@@ -1,6 +1,8 @@
 """以同库 ASGI 请求核对原学习页簇与向量响应。"""
 
+from contextlib import closing
 from pathlib import Path
+from sqlite3 import connect
 
 import pytest
 from fastapi.testclient import TestClient
@@ -79,19 +81,29 @@ def _add_source(rig: VectorRig, target: str) -> ConversationKey:
     return route
 
 
-def test_workbench_clusters_map_granted_original_not_matching_text(workbench) -> None:
+def test_workbench_clusters_map_granted_original_not_matching_text(
+    workbench, tmp_path: Path
+) -> None:
     rig, display, client = workbench
     alpha, beta = (_add_source(rig, name) for name in ("alpha", "beta"))
     scopes = frozenset(route.language_scope_key() for route in (alpha, beta))
-    wanted, private = (
-        rig.language.add_entry(
-            EXPRESSION,
-            LanguageContent("同一写法", "同一情景"),
-            origin_scope=scope,
-            recorded_at=rig.web.clock.now(),
-        )
-        for scope in (alpha.language_scope_key(), beta.language_scope_key())
+    wanted = rig.language.add_entry(
+        EXPRESSION,
+        LanguageContent("同一写法", "同一情景"),
+        origin_scope=alpha.language_scope_key(),
+        recorded_at=rig.web.clock.now(),
     )
+    with closing(connect(tmp_path / "aureus.db")) as connection, connection:
+        [private] = connection.execute(
+            "INSERT INTO language_manual(kind, text, detail, example) VALUES (?, ?, ?, '') "
+            "RETURNING json_array('manual', id)",
+            (EXPRESSION, "同一写法", "同一情景"),
+        ).fetchone()
+        connection.execute(
+            "INSERT INTO learning_workbench_metadata(kind, entry_key, origin_scope, created_at) "
+            "VALUES (?, ?, ?, ?)",
+            (EXPRESSION, private, beta.language_scope_key(), rig.web.clock.now().timestamp()),
+        )
     entries = rig.language.entries(EXPRESSION)
     rig.index.publish(ACTIVE, entries, ((1.0, 2.0),) * len(entries))
     version, _ = display.selection(wanted, scopes)
