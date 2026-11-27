@@ -150,6 +150,13 @@ CREATE TABLE IF NOT EXISTS language_expression_reviews (
 );
 CREATE INDEX IF NOT EXISTS language_expression_reviews_entry
     ON language_expression_reviews (entry_key, id);
+CREATE TABLE IF NOT EXISTS language_usage (
+    entry_key TEXT PRIMARY KEY,
+    first_used_at TEXT NOT NULL,
+    last_used_at TEXT NOT NULL,
+    use_count INTEGER NOT NULL CHECK (use_count >= 0),
+    restored_at TEXT
+);
 """
 
 
@@ -799,6 +806,52 @@ class LanguageStore:
                     (kind, key, origin_scope, recorded_at.timestamp()),
                 )
             return key
+
+    def record_usage(self, kind: LanguageKind, keys: Sequence[str], now: datetime) -> None:
+        """记录本次真正选入回复参考的现存学习条目。"""
+        if not keys:
+            return
+        entry_keys: dict[int, str] = {}
+        for key in keys:
+            try:
+                identity = json.loads(key)
+            except (TypeError, json.JSONDecodeError):
+                continue
+            if (
+                not isinstance(identity, list)
+                or len(identity) != 2
+                or identity[0] != "observed"
+                or not isinstance(identity[1], int)
+                or isinstance(identity[1], bool)
+                or identity[1] < 1
+            ):
+                continue
+            entry_id = identity[1]
+            if key == _local_key("observed", entry_id):
+                entry_keys[entry_id] = key
+        if not entry_keys:
+            return
+
+        values = ", ".join("(?, ?)" for _ in entry_keys)
+        parameters: list[object] = [
+            value for entry_id, key in entry_keys.items() for value in (entry_id, key)
+        ]
+        timestamp = now.isoformat()
+        parameters.extend((timestamp, timestamp, kind))
+        with closing(open_connection(self._path)) as connection, connection:
+            connection.execute(
+                f"""WITH requested(entry_id, entry_key) AS (VALUES {values})
+                    INSERT INTO language_usage
+                        (entry_key, first_used_at, last_used_at, use_count)
+                    SELECT requested.entry_key, ?, ?, 1
+                    FROM requested
+                    JOIN language_entries AS entry ON entry.id = requested.entry_id
+                    WHERE entry.kind = ?
+                    ON CONFLICT(entry_key) DO UPDATE SET
+                        use_count = language_usage.use_count + 1,
+                        last_used_at = excluded.last_used_at""",
+                parameters,
+            )
 
     def workbench_metadata(self, kind: LanguageKind) -> dict[str, dict[str, object]]:
         """读取工作台实际记载的来源及时间，存量缺失值保持缺失。"""

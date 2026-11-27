@@ -1,7 +1,10 @@
 """统一语言库的证据、排序与整条裁剪。"""
 
+from contextlib import closing
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from sqlite3 import connect
 
 from aureus.memory import (
     LanguageContent,
@@ -18,6 +21,52 @@ from aureus.memory.language_matching import (
     match_jargons,
     select_expressions,
 )
+
+
+def test_record_usage_counts_only_selected_observed_entries_of_the_given_kind(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "language.sqlite"
+    store = LanguageStore(path)
+    store.open()
+    for number in range(1, 5):
+        sample = LanguageSample(f"timeline:{number}", number, "person:1", "小队集合 GO")
+        store.observe(
+            [sample],
+            [
+                LanguageProposal(LanguageKind.EXPRESSION, "小队集合", "集合时", (number,)),
+                LanguageProposal(LanguageKind.JARGON, "GO", "出发", (number,)),
+            ],
+        )
+    [expression] = store.entries(LanguageKind.EXPRESSION)
+    [jargon] = store.entries(LanguageKind.JARGON)
+    manual = store.add_entry(LanguageKind.EXPRESSION, LanguageContent("手工表达", "场景"))
+    first = datetime(2026, 1, 1, tzinfo=UTC)
+    later = first + timedelta(hours=2)
+    store.record_usage(
+        LanguageKind.EXPRESSION,
+        [expression.entry_key, expression.entry_key, jargon.entry_key, manual, "package:synthetic",
+         '["observed",999999]'],
+        first,
+    )
+    store.record_usage(LanguageKind.EXPRESSION, [expression.entry_key], later)
+    store.record_usage(LanguageKind.JARGON, [jargon.entry_key], later)
+    store.open()
+    with closing(connect(path)) as connection:
+        rows = connection.execute(
+            "SELECT entry_key, first_used_at, last_used_at, use_count, restored_at "
+            "FROM language_usage"
+        ).fetchall()
+    assert set(rows) == {
+        (expression.entry_key, first.isoformat(), later.isoformat(), 2, None),
+        (jargon.entry_key, later.isoformat(), later.isoformat(), 1, None),
+    }
+
+
+def test_record_usage_without_selections_does_not_open_database(tmp_path: Path) -> None:
+    path = tmp_path / "absent.sqlite"
+    LanguageStore(path).record_usage(LanguageKind.EXPRESSION, [], datetime(2026, 1, 1, tzinfo=UTC))
+    assert not path.exists()
 
 
 def test_jargon_match_keeps_senses_and_uses_frequency_and_position() -> None:
