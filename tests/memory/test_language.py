@@ -15,7 +15,9 @@ from aureus.memory import (
     LanguageSample,
     LanguageStore,
 )
+from aureus.memory.language import LanguagePackageRow
 from aureus.memory.language_matching import (
+    ExpressionReviewStatus,
     JargonStatus,
     LanguageEntry,
     TermFrequency,
@@ -54,7 +56,7 @@ def test_record_usage_counts_only_selected_observed_entries_of_the_given_kind(
     store.record_usage(LanguageKind.EXPRESSION, [expression.entry_key], later)
     store.record_usage(LanguageKind.JARGON, [jargon.entry_key], later)
     store.open()
-    with closing(connect(path)) as connection:
+    with closing(connect(path)) as connection, connection:
         rows = connection.execute(
             "SELECT entry_key, first_used_at, last_used_at, use_count, restored_at "
             "FROM language_usage"
@@ -78,6 +80,175 @@ def test_manual_entry_rejects_normalized_duplicate(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="这条表达/黑话已经存在"):
         store.add_entry(LanguageKind.EXPRESSION, LanguageContent("  月兔冲线 ", "庆祝   跑步"))
     assert len(store.entries(LanguageKind.EXPRESSION, include_disabled=True)) == 1
+
+
+def test_deduplicate_keeps_manual_and_disables_observed_duplicate(tmp_path: Path) -> None:
+    path = tmp_path / "language.sqlite"
+    store = LanguageStore(path)
+    store.open()
+    manual = store.add_entry(LanguageKind.EXPRESSION, LanguageContent("月兔冲线", "庆祝 跑步"))
+    with closing(connect(path)) as connection:
+        connection.execute(
+            "INSERT INTO language_manual (kind, text, detail, example) VALUES (?, ?, ?, ?)",
+            (LanguageKind.EXPRESSION, "月兔冲线", "庆祝 跑步", "第二条手工记录"),
+        )
+        connection.commit()
+    store.observe(
+        [LanguageSample("timeline:1", 1, "person:1", "月兔冲线")],
+        [LanguageProposal(LanguageKind.EXPRESSION, "月兔冲线", "庆祝 跑步", (1,))],
+    )
+
+    assert store.deduplicate(LanguageKind.EXPRESSION) == 2
+    entries = store.entries(LanguageKind.EXPRESSION, include_disabled=True)
+    assert [entry.entry_key for entry in entries if entry.is_enabled] == [manual]
+    assert sum(not entry.is_enabled for entry in entries) == 2
+    assert all(not entry.is_removed for entry in entries)
+
+
+def test_deduplicate_merges_evidence_for_duplicate_observed_rows(tmp_path: Path) -> None:
+    path = tmp_path / "language.sqlite"
+    store = LanguageStore(path)
+    store.open()
+    store.observe(
+        [LanguageSample("timeline:1", 1, "person:1", "月兔冲线")],
+        [LanguageProposal(LanguageKind.EXPRESSION, "月兔冲线", "庆祝 跑步", (1,))],
+    )
+    with closing(connect(path)) as connection:
+        connection.execute("ALTER TABLE language_entries RENAME TO language_entries_unique")
+        connection.execute(
+            """CREATE TABLE language_entries (
+                id INTEGER PRIMARY KEY,
+                kind TEXT NOT NULL,
+                text TEXT NOT NULL,
+                detail TEXT NOT NULL,
+                example TEXT NOT NULL,
+                text_key TEXT NOT NULL,
+                detail_key TEXT NOT NULL
+            )"""
+        )
+        connection.execute(
+            """INSERT INTO language_entries
+               SELECT id, kind, text, detail, example, text_key, detail_key
+               FROM language_entries_unique"""
+        )
+        connection.execute("DROP TABLE language_entries_unique")
+        original = connection.execute("SELECT * FROM language_entries").fetchone()
+        connection.execute(
+            """INSERT INTO language_entries
+               (kind, text, detail, example, text_key, detail_key)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            tuple(original[index] for index in range(1, 7)),
+        )
+        duplicate_id = connection.execute("SELECT max(id) FROM language_entries").fetchone()[0]
+        connection.execute(
+            "INSERT INTO language_observations VALUES (?, ?, ?)",
+            ("timeline:2", 2, "person:2"),
+        )
+        connection.execute(
+            "INSERT INTO language_observations VALUES (?, ?, ?)",
+            ("timeline:3", 3, "person:3"),
+        )
+        connection.execute(
+            "INSERT INTO language_evidence VALUES (?, ?)", (duplicate_id, "timeline:2")
+        )
+        connection.execute(
+            "INSERT INTO language_evidence VALUES (?, ?)", (duplicate_id, "timeline:3")
+        )
+        connection.commit()
+
+    assert store.deduplicate(LanguageKind.EXPRESSION) == 1
+    entries = store.entries(LanguageKind.EXPRESSION, include_disabled=True)
+    enabled = [entry for entry in entries if entry.is_enabled]
+    disabled = [entry for entry in entries if not entry.is_enabled]
+    assert len(enabled) == len(disabled) == 1
+    assert enabled[0].entry_key == '["observed",2]'
+    assert enabled[0].evidence_ids == (1, 2, 3)
+    assert disabled[0].evidence_ids == (1,)
+
+
+def test_deduplicate_skips_reviewed_and_package_entries(tmp_path: Path) -> None:
+    path = tmp_path / "language.sqlite"
+    store = LanguageStore(path)
+    store.open()
+    kind = LanguageKind.EXPRESSION
+    store.observe(
+        [LanguageSample("timeline:1", 1, "person:1", "受保护表达")],
+        [LanguageProposal(kind, "受保护表达", "保护场景", (1,))],
+    )
+    with closing(connect(path)) as connection:
+        connection.execute("ALTER TABLE language_entries RENAME TO language_entries_unique")
+        connection.execute(
+            """CREATE TABLE language_entries (
+                id INTEGER PRIMARY KEY,
+                kind TEXT NOT NULL,
+                text TEXT NOT NULL,
+                detail TEXT NOT NULL,
+                example TEXT NOT NULL,
+                text_key TEXT NOT NULL,
+                detail_key TEXT NOT NULL
+            )"""
+        )
+        connection.execute(
+            """INSERT INTO language_entries
+               SELECT id, kind, text, detail, example, text_key, detail_key
+               FROM language_entries_unique"""
+        )
+        connection.execute("DROP TABLE language_entries_unique")
+        original = connection.execute("SELECT * FROM language_entries").fetchone()
+        connection.execute(
+            """INSERT INTO language_entries
+               (kind, text, detail, example, text_key, detail_key)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            tuple(original[index] for index in range(1, 7)),
+        )
+        duplicate_id = connection.execute("SELECT max(id) FROM language_entries").fetchone()[0]
+        connection.execute(
+            "INSERT INTO language_observations VALUES (?, ?, ?)",
+            ("timeline:2", 2, "person:2"),
+        )
+        connection.execute(
+            "INSERT INTO language_evidence VALUES (?, ?)", (duplicate_id, "timeline:2")
+        )
+        connection.commit()
+    [protected] = [entry for entry in store.entries(kind) if entry.evidence_ids == (1,)]
+    store.review_expressions(
+        [protected.entry_key],
+        ExpressionReviewStatus.APPROVED,
+        "",
+        datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    assert store.deduplicate(kind) == 0
+    assert all(entry.is_enabled for entry in store.entries(kind, include_disabled=True))
+
+    retained_manual = store.add_entry(kind, LanguageContent("已移除重复", "旧场景"))
+    store.observe(
+        [LanguageSample("timeline:4", 4, "person:1", "已移除重复")],
+        [LanguageProposal(kind, "已移除重复", "旧场景", (4,))],
+    )
+    removed = next(
+        entry
+        for entry in store.entries(kind, include_disabled=True)
+        if entry.text == "已移除重复" and entry.entry_key.startswith('["observed"')
+    )
+    assert store.set_removed(kind, [removed.entry_key], True)
+    assert store.deduplicate(kind) == 0
+    entries = store.entries(kind, include_disabled=True)
+    assert next(entry for entry in entries if entry.entry_key == retained_manual).is_enabled
+    assert next(entry for entry in entries if entry.entry_key == removed.entry_key).is_removed
+
+    package = LanguagePackageRow(LanguageContent("包表达", "包场景"), 1, "合成包", "{}")
+    assert store.save_package(kind, [package]) == 1
+    store.observe(
+        [LanguageSample("timeline:3", 3, "person:1", "包表达")],
+        [LanguageProposal(kind, "包表达", "包场景", (3,))],
+    )
+    assert store.deduplicate(kind) == 0
+    entries = store.entries(kind, include_disabled=True)
+    assert any(entry.entry_key.startswith("package:") for entry in entries)
+    assert any(
+        entry.text == "包表达" and entry.entry_key.startswith('["observed"')
+        for entry in entries
+    )
 
 
 def test_jargon_match_keeps_senses_and_uses_frequency_and_position() -> None:

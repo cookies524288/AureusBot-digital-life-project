@@ -191,6 +191,20 @@ class LanguageContent:
         return LanguageContent(text, detail, example)
 
 
+@dataclass(frozen=True)
+class _DeduplicateCandidate:
+    """参与本地重复合并排序的条目快照。"""
+
+    group: tuple[str, str]
+    entry_key: str
+    entry_id: int | None
+    manual: bool
+    evidence_count: int
+    enabled: bool
+    removed: bool
+    protected: bool
+
+
 def _local_key(kind: str, entry_id: int) -> str:
     return json.dumps((kind, entry_id), separators=(",", ":"))
 
@@ -866,6 +880,114 @@ class LanguageStore:
                         last_used_at = excluded.last_used_at""",
                 parameters,
             )
+
+    def deduplicate(self, kind: LanguageKind) -> int:
+        """合并本地重复语言条目并停用非保留项，不删除任何原件。"""
+        with closing(open_connection(self._path)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            removed = {
+                row["entry_key"]
+                for row in connection.execute("SELECT entry_key FROM language_removed")
+            }
+            review_table = (
+                "language_expression_reviews"
+                if kind == LanguageKind.EXPRESSION
+                else "language_jargon_reviews"
+            )
+            protected = {
+                row["entry_key"]
+                for row in connection.execute(f"SELECT DISTINCT entry_key FROM {review_table}")
+            }
+            edits = {
+                row["entry_key"]: row["is_enabled"]
+                for row in connection.execute("SELECT entry_key, is_enabled FROM language_edits")
+            }
+            candidates: list[_DeduplicateCandidate] = []
+            for row in connection.execute(
+                """SELECT id, text, detail, text_key, detail_key,
+                          (SELECT count(*) FROM language_evidence WHERE entry_id = entry.id)
+                              AS evidence_count
+                   FROM language_entries AS entry WHERE kind = ? ORDER BY id""",
+                (kind,),
+            ):
+                entry_key = _local_key("observed", row["id"])
+                candidates.append(
+                    _DeduplicateCandidate(
+                        (row["text_key"], row["detail_key"]),
+                        entry_key,
+                        row["id"],
+                        False,
+                        row["evidence_count"],
+                        edits.get(entry_key, 1) != 0,
+                        entry_key in removed,
+                        entry_key in protected,
+                    )
+                )
+            for row in connection.execute(
+                "SELECT id, text, detail FROM language_manual WHERE kind = ? ORDER BY id", (kind,)
+            ):
+                entry_key = _local_key("manual", row["id"])
+                candidates.append(
+                    _DeduplicateCandidate(
+                        (normalize(row["text"]), normalize(row["detail"])),
+                        entry_key,
+                        None,
+                        True,
+                        0,
+                        edits.get(entry_key, 1) != 0,
+                        entry_key in removed,
+                        entry_key in protected,
+                    )
+                )
+
+            groups: dict[tuple[str, str], list[_DeduplicateCandidate]] = {}
+            for candidate in candidates:
+                groups.setdefault(candidate.group, []).append(candidate)
+            disabled = 0
+            for group in groups.values():
+                eligible = [
+                    candidate
+                    for candidate in group
+                    if candidate.enabled and not candidate.removed and not candidate.protected
+                ]
+                if len(eligible) < 2:
+                    continue
+                winner = min(
+                    eligible,
+                    key=lambda candidate: (
+                        not candidate.manual,
+                        0 if candidate.manual else -candidate.evidence_count,
+                        candidate.entry_id if candidate.entry_id is not None else 0,
+                    ),
+                )
+                if winner.entry_id is not None and not winner.manual:
+                    for candidate in group:
+                        source_id = candidate.entry_id
+                        if (
+                            source_id is not None
+                            and source_id != winner.entry_id
+                            and not candidate.removed
+                            and not candidate.protected
+                        ):
+                            connection.execute(
+                                """INSERT OR IGNORE INTO language_evidence
+                                   (entry_id, source_key)
+                                   SELECT ?, source_key FROM language_evidence
+                                   WHERE entry_id = ?""",
+                                (winner.entry_id, source_id),
+                            )
+                for candidate in eligible:
+                    if candidate == winner:
+                        continue
+                    connection.execute(
+                        """INSERT INTO language_edits
+                           (entry_key, text, detail, example, is_enabled)
+                           VALUES (?, NULL, NULL, NULL, 0)
+                           ON CONFLICT(entry_key) DO UPDATE SET is_enabled = 0""",
+                        (candidate.entry_key,),
+                    )
+                    disabled += 1
+            return disabled
 
     def workbench_metadata(self, kind: LanguageKind) -> dict[str, dict[str, object]]:
         """读取工作台实际记载的来源及时间，存量缺失值保持缺失。"""
