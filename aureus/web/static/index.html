@@ -2294,12 +2294,17 @@ function readChatScrollMemory() {
 function writeChatScrollMemory() {
   chatScrollSaveTimer = null;
   const log = $('chat-log');
-  const first = chatEntries.find(entry => entry.stored && entry.node.parentElement === log);
-  if (!first || state.loaded.chatReadingOlder) return;
-  const base = log.getBoundingClientRect().top;
-  const offset = first.node.getBoundingClientRect().top - base;
+  if (state.loaded.chatReadingOlder) return;
+  const bounds = log.getBoundingClientRect();
+  const visible = chatEntries.find(entry => {
+    if (!entry.stored || entry.id == null || entry.node.parentElement !== log) return false;
+    const rect = entry.node.getBoundingClientRect();
+    return rect.bottom > bounds.top && rect.top < bounds.bottom;
+  });
+  if (!visible) return;
+  const offset = visible.node.getBoundingClientRect().top - bounds.top;
   try {
-    localStorage.setItem(CHAT_SCROLL_STORAGE, JSON.stringify({id:first.id, offset, atBottom:chatKeepBottom}));
+    localStorage.setItem(CHAT_SCROLL_STORAGE, JSON.stringify({id:visible.id, offset, atBottom:chatKeepBottom}));
   } catch (error) { /* 隐私模式或配额不足时退回默认最新位置。 */ }
 }
 function rememberChatScroll() {

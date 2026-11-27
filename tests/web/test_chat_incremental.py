@@ -240,3 +240,62 @@ def test_chat_scroll_memory_restores_anchor_and_invalid_anchor_goes_latest() -> 
         """,
         include_resource_pages=False,
     )
+
+
+def test_chat_scroll_memory_saves_first_visible_stored_message() -> None:
+    run_page_script(
+        r"""
+        const log = $('chat-log'), rowHeight = 40;
+        let scrollTop = 0;
+        Object.defineProperty(log, 'scrollTop', {
+          get:() => scrollTop, set:value => scrollTop = value,
+        });
+        Object.defineProperty(log, 'scrollHeight', {
+          get:() => log.children.length * rowHeight,
+        });
+        log.clientHeight = 200;
+        log.getBoundingClientRect = () => ({top:100, bottom:300});
+        const insert = log.insertBefore;
+        log.insertBefore = function(node, next) {
+          insert.call(log, node, next);
+          node.getBoundingClientRect = () => {
+            const messages = [...log.children].filter(child => child.className.startsWith('msg '));
+            const index = messages.indexOf(node);
+            const top = 100 + index * rowHeight - log.scrollTop;
+            return {top, bottom:top + rowHeight};
+          };
+          Object.defineProperty(node, 'offsetTop', {
+            get:() => [...log.children].filter(child => child.className.startsWith('msg ')).indexOf(node) * rowHeight,
+          });
+        };
+        const rows = Array.from({length:80}, (_, index) => ({
+          id:index+1, who:'me', channel:'web', content:String(index+1),
+          time:'2026-11-27T12:00:00Z', message_key:`web:${index+1}`,
+        }));
+        state.incrementalUpdates = false;
+        localStorage.store = null;
+        localStorage.getItem = key => key === 'aureus.chat.scroll.v1' ? localStorage.store : null;
+        localStorage.setItem = (key, value) => {
+          if (key === 'aureus.chat.scroll.v1') localStorage.store = value;
+        };
+        await loadChatHistory();
+        appendChatHistory(rows);
+        log.scrollTop = 51 * rowHeight + 10;
+        const firstVisible = chatEntries.find(entry => entry.node.getBoundingClientRect().bottom > 100);
+        assert.equal(firstVisible.id, 52);
+
+        chatKeepBottom = false;
+        writeChatScrollMemory();
+        const saved = JSON.parse(localStorage.store);
+        assert.equal(saved.id, 52);
+        assert.equal(saved.offset, -10);
+
+        localStorage.store = JSON.stringify(saved);
+        log.scrollTop = 0;
+        restoreChatScroll();
+        const restored = chatEntries.find(entry => entry.id === saved.id).node;
+        assert.equal(restored.getBoundingClientRect().top, 90);
+        assert.ok(restored.getBoundingClientRect().bottom > 100);
+        """,
+        include_resource_pages=False,
+    )
