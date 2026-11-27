@@ -23,6 +23,9 @@ def _delivery_metadata(reply: TimelineRecord) -> dict[str, Any]:
     fields: dict[str, Any] = {"channel": reply.metadata.get("channel", ""), "reply_id": reply.id}
     for key in (
         "round_id",
+        "organ_calls",
+        "planner_tools",
+        "total_first_token_ms",
         "account_id",
         "recipient_id",
         "message_type",
@@ -162,6 +165,8 @@ def delivery_callbacks(
                 else len(reply.metadata.get("reply_segments") or [reply.content])
             )
             details["stage_timings"] = timing.observe_delivery(segment, total)
+            if (first_token_ms := timing.total_first_token_ms()) is not None:
+                details["total_first_token_ms"] = first_token_ms
         if defer is not None:
             settled = True
             defer(lambda: record_confirmed(details))

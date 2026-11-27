@@ -72,6 +72,9 @@ async def test_stage_timings_present_and_monotonic(
     await heartbeat.beat()
     [first_record] = harness.records(EVENT_REPLY_DELIVERED)
     assert first_record.metadata["stage_timings"] == {**before_delivery, "first_delivery_ms": 6000}
+    assert first_record.metadata["total_first_token_ms"] == 6000
+    assert first_record.metadata["organ_calls"] == reference.metadata["organ_calls"]
+    assert "actions" not in first_record.metadata
 
     harness.clock.advance(timedelta(seconds=3600))
     await heartbeat.beat()
@@ -82,6 +85,7 @@ async def test_stage_timings_present_and_monotonic(
     monotonic += 1
     await heartbeat.beat()
     _, last_record = harness.records(EVENT_REPLY_DELIVERED)
+    assert last_record.metadata["total_first_token_ms"] == 6000
     assert last_record.metadata["stage_timings"] == {
         **before_delivery,
         "first_delivery_ms": 6000,
