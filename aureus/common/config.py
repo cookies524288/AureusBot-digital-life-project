@@ -101,6 +101,11 @@ class HeartbeatConfig(BaseModel):
     planner_message_steering: bool = True
     # 一轮规划最多因新消息打断重来几次；0 表示从不打断（D142）。
     planner_steering_max_interrupts: int = Field(default=4, ge=0, le=20)
+    # Planner 工具循环上限（D158）；第 1 小步仍保持每轮单工具行为。
+    planner_max_rounds: int = Field(default=8, ge=1, le=32)
+    planner_max_calls_per_round: int = Field(default=4, ge=1, le=8)
+    planner_max_total_calls: int = Field(default=12, ge=1, le=64)
+    planner_duplicate_call_limit: int = Field(default=2, ge=1, le=5)
     plan_organ: ClassVar[str] = "planner"
     qq_emoji_collection_enabled: bool = False
     qq_emoji_selection_enabled: bool = True

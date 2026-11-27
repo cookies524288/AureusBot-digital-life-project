@@ -349,6 +349,12 @@ def test_heartbeat_defaults_when_section_is_missing(tmp_path: Path) -> None:
     assert heartbeat.message_debounce_mode == "steady"  # D142：本机 MaiBot 当前值
     assert heartbeat.planner_message_steering is True
     assert heartbeat.planner_steering_max_interrupts == 4
+    assert (
+        heartbeat.planner_max_rounds,
+        heartbeat.planner_max_calls_per_round,
+        heartbeat.planner_max_total_calls,
+        heartbeat.planner_duplicate_call_limit,
+    ) == (8, 4, 12, 2)
     assert heartbeat.inbox_read_limit == 15  # D145
     assert heartbeat.inbox_residence_seconds == 300
     assert heartbeat.mention_pull_enabled is True
@@ -373,6 +379,37 @@ def test_working_memory_defaults_example_and_explicit_values(tmp_path: Path) -> 
     write_runtime_config(paths, "[heartbeat]\n")
     restored = load_runtime_config(paths).heartbeat
     assert (restored.working_memory_capacity, restored.working_memory_retain) == (50, 20)
+
+
+def test_planner_tool_loop_values_load_from_example_and_explicit_config(
+    tmp_path: Path,
+) -> None:
+    example = Path(__file__).parents[2] / "config" / "aureus.example.toml"
+    lines = example.read_text(encoding="utf-8").splitlines()
+    values = {
+        "planner_max_rounds": 8,
+        "planner_max_calls_per_round": 4,
+        "planner_max_total_calls": 12,
+        "planner_duplicate_call_limit": 2,
+    }
+    for name, value in values.items():
+        assert f"# {name} = {value}" in lines
+    paths = AureusPaths(tmp_path)
+    write_runtime_config(
+        paths,
+        "[heartbeat]\n"
+        "planner_max_rounds = 3\n"
+        "planner_max_calls_per_round = 2\n"
+        "planner_max_total_calls = 5\n"
+        "planner_duplicate_call_limit = 1\n",
+    )
+    heartbeat = load_runtime_config(paths).heartbeat
+    assert (
+        heartbeat.planner_max_rounds,
+        heartbeat.planner_max_calls_per_round,
+        heartbeat.planner_max_total_calls,
+        heartbeat.planner_duplicate_call_limit,
+    ) == (3, 2, 5, 1)
 
 
 def test_working_memory_retain_must_be_smaller_than_capacity(tmp_path: Path) -> None:
@@ -508,6 +545,15 @@ def test_heartbeat_integer_seconds_are_accepted(tmp_path: Path) -> None:
         ("planner_steering_max_interrupts", "21"),
         ("planner_steering_max_interrupts", "true"),
         ("planner_steering_max_interrupts", '"4"'),
+        ("planner_max_rounds", "0"),
+        ("planner_max_rounds", "33"),
+        ("planner_max_calls_per_round", "0"),
+        ("planner_max_calls_per_round", "9"),
+        ("planner_max_total_calls", "0"),
+        ("planner_max_total_calls", "65"),
+        ("planner_duplicate_call_limit", "0"),
+        ("planner_duplicate_call_limit", "6"),
+        ("planner_max_rounds", '"8"'),
         ("inbox_read_limit", "0"),
         ("inbox_read_limit", "201"),
         ("inbox_read_limit", "35.5"),

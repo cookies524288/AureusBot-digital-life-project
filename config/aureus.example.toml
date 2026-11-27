@@ -61,6 +61,11 @@ config_version = 1
 # planner_message_steering = true
 # 一轮规划最多被打断重来几次，范围 0–20；0 表示从不打断。
 # planner_steering_max_interrupts = 4
+# Planner 工具循环上限（D158）；第 1 小步仍保持每轮单工具行为。
+# planner_max_rounds = 8
+# planner_max_calls_per_round = 4
+# planner_max_total_calls = 12
+# planner_duplicate_call_limit = 2
 # QQ 表情收集与回复选择。配置 [organs.emoji] 可使用专门的文字模型。
 # qq_emoji_collection_enabled = false
 # qq_emoji_selection_enabled = true

@@ -32,6 +32,16 @@ _TOOL_NAMES = frozenset(
 
 
 @dataclass(frozen=True)
+class PlannerToolLoopConfig:
+    """Planner 工具循环的配置骨架；当前执行器仍保持旧行为。"""
+
+    max_rounds: int = 8
+    max_calls_per_round: int = 4
+    max_total_calls: int = 12
+    duplicate_call_limit: int = 2
+
+
+@dataclass(frozen=True)
 class PlannerAction:
     """可展示的行动证据，只保留已知动作、状态与显式回复参考。"""
 
