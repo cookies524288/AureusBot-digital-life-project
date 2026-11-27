@@ -84,6 +84,7 @@ function element(tag = 'div') {
       if (key === 'value') this.value = value;
     },
     getAttribute(key) { return this.attributes[key] ?? null; },
+    getBoundingClientRect() { return {top:0, bottom:0}; },
     removeAttribute(key) { delete this.attributes[key]; },
     addEventListener(name, callback) { (this.listeners[name] ||= []).push(callback); },
     removeEventListener() {},
@@ -663,18 +664,26 @@ def test_chat_reconnect_supplements_confirmed_segments_without_repeating_live_bu
           content:index === 0 ? '同一段文字' : '补读 ' + index,
         }));
         const requested = [];
+        let inboxRefreshes = 0;
         api = async path => {
           if (path === '/api/chat/typing') return typing;
+          if (path === '/api/inbox/conversations') {
+            inboxRefreshes++;
+            return {ok:true, data:{enabled:false}};
+          }
           requested.push(path);
-          if (requested.length === 1) {
+          const cursor = new URLSearchParams(path.split('?')[1]).get('since_id');
+          if (cursor === '41') {
             push(replacement, 2, '同一段文字');
             push(firstSocket, 3, '旧连接不能插入');
             return {ok:true, data:recovered.slice(0, 50)};
           }
+          assert.equal(cursor, '91');
           return {ok:true, data:recovered.slice(50)};
         };
         await replacement.onopen();
         await showPage('chat');
+        assert.equal(inboxRefreshes, 1);
         assert.deepEqual(requested, [
           '/api/history?replies_only=true&since_id=41&limit=50',
           '/api/history?replies_only=true&since_id=91&limit=50',
