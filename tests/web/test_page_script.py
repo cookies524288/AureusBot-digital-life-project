@@ -17,6 +17,7 @@ function element(tag = 'div') {
   const classes = new Set();
   return {
     nodeType: 1, tagName: tag.toUpperCase(), dataset: {}, style: {}, value: '', textContent: '',
+    checked: false, disabled: false, open: false,
     children: [], listeners: {}, attributes: {},
     validity: { valid: true, badInput: false },
     get className() { return [...classes].join(' '); },
@@ -79,6 +80,8 @@ function element(tag = 'div') {
       this.attributes[key] = value;
       if (key === 'id') nodes.set(value, this);
       if (key === 'disabled') this.disabled = true;
+      if (key === 'checked') this.checked = true;
+      if (key === 'value') this.value = value;
     },
     getAttribute(key) { return this.attributes[key] ?? null; },
     removeAttribute(key) { delete this.attributes[key]; },
@@ -108,6 +111,24 @@ function element(tag = 'div') {
     showModal() { this.open = true; }, close() { this.open = false; },
   };
 }
+function attributes(text) {
+  const result = {};
+  for (const match of text.matchAll(/([\w-]+)(?:="([^"]*)")?/g)) result[match[1]] = match[2] ?? '';
+  return result;
+}
+function hydrateForms(html) {
+  for (const match of html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/gi)) {
+    const formAttributes = attributes(match[1]);
+    if (!formAttributes.id) continue;
+    const form = element('form');
+    for (const [key, value] of Object.entries(formAttributes)) form.setAttribute(key, value);
+    for (const control of match[2].matchAll(/<(input|select|textarea|button)\b([^>]*)>/gi)) {
+      const node = element(control[1]);
+      for (const [key, value] of Object.entries(attributes(control[2]))) node.setAttribute(key, value);
+      form.insertBefore(node, null);
+    }
+  }
+}
 const timers = [], sockets = [];
 const reply = (status, data) => ({
   ok: status >= 200 && status < 300, status,
@@ -115,6 +136,7 @@ const reply = (status, data) => ({
 });
 const context = vm.createContext({
   assert, timers, sockets, reply, URLSearchParams, AbortController, setImmediate,
+  performance: {now: () => Date.now()},
   URL: {
     count: 0,
     createObjectURL() { return 'blob:inbox-avatar-' + (++this.count); },
@@ -146,6 +168,7 @@ const context = vm.createContext({
   WebSocket: class { constructor() { sockets.push(this); } close() {} },
 });
 async function main() {
+  hydrateForms(input.html);
   for (const script of input.scripts) vm.runInContext(script, context);
   vm.runInContext(input.html.match(/<script>([\s\S]*?)<\/script>/)[1], context);
   await new Promise(resolve => setImmediate(resolve));
