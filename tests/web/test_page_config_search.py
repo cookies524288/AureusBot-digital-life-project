@@ -58,7 +58,7 @@ def test_settings_catalog_covers_the_received_schema(config_response: dict[str, 
           const [sec, title] = section;
           const card = buildConfigSection(...section);
           checkHelp(card.children[0].children[0].children[0].children[0], title);
-          for (const {id, key, name} of entries.filter(entry => entry.sec === sec)) {
+          for (const {id, key, name} of entries.filter(entry => entry.tab === sec)) {
             const target = $(id);
             const row = target.closest('.cfg-field');
             const help = checkHelp(row.children[0].children[0], name);
@@ -130,6 +130,7 @@ def test_chat_settings_render_typed_controls_and_a_glossary_count(
           [['natural', '自然分段'], ['explicit', '仅按显式标记分段']]);
         split.value = 'explicit'; split.listeners.change[0]();
         assert.equal(cf.changes['heartbeat.reply_split_mode'], 'explicit');
+        cf.tabs.get('qq').button.click();
         const term = $('cf-field-heartbeat.chat_meme_glossary');
         const value = term.closest('.cfg-field').children.at(-1);
         assert.equal(value.children.length, 1);
@@ -140,7 +141,7 @@ def test_chat_settings_render_typed_controls_and_a_glossary_count(
           'chat_group_lookup_enabled', 'chat_meme_lookup_enabled', 'chat_assets_enabled'],
           qq:['chat_actions_enabled', 'poke_response_enabled', 'follow_recall_enabled']};
         for (const [section, fields] of Object.entries(flags)) {
-          cf.tabs.get(section).button.click();
+          assert.equal(cf.tab, 'qq');
           for (const field of fields) {
             const key = `${section}.${field}`;
             const target = $('cf-field-' + key);
@@ -157,6 +158,42 @@ def test_chat_settings_render_typed_controls_and_a_glossary_count(
         }
         assert.equal(Object.keys(cf.changes).length, 14);
         assert.equal($('cf-field-qq.endpoint').className, 'setting-term');
+        """,
+        include_resource_pages=False,
+    )
+
+
+def test_qq_virtual_tab_routes_search_and_saves_each_real_section(config_response) -> None:
+    run_page_script(
+        "const response = " + json.dumps(config_response) + ";"
+        r"""
+        applyConfigData(state.loaded, response);
+        const edits = [
+          ['heartbeat','qq_emoji_followup_enabled'], ['qq','poke_response_enabled'],
+          ['web','qq_avatars_enabled'],
+        ];
+        const expected = {};
+        for (const [sec, field] of edits) {
+          const [entry] = cf.searchEntries.filter(item => item.key === `${sec}.${field}`);
+          assert.equal(entry.sec, sec); assert.equal(entry.tab, 'qq');
+          locateConfigField(entry); assert.equal(cf.tab, 'qq');
+          const input = document.activeElement;
+          input.checked = !response.config[sec][field]; input.listeners.change[0]();
+          expected[sec] = {[field]:input.checked};
+        }
+        assert.equal(cf.tabs.get('qq').count.textContent, ' · 改了 3 项');
+        assert.equal(cf.tabs.get('heartbeat').count.textContent, '');
+        assert.equal(cf.tabs.get('web').count.textContent, '');
+        assert.equal($('cf-password-box').classList.contains('hidden'), false);
+        const sent = [];
+        api = async (path, method, body) => {
+          if (!method) return {ok:true, data:response};
+          sent.push([path, method, body.changes]);
+          return {ok:true, data:{changed:Object.keys(cf.changes),restart_required:true}};
+        };
+        await $('cf-save').listeners.click[0]();
+        assert.deepEqual(sent, [['/api/config', 'PUT', expected]]);
+        assert.equal(Object.keys(cf.changes).length, 0);
         """,
         include_resource_pages=False,
     )

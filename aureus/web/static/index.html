@@ -7142,7 +7142,7 @@ function refreshConfigDirty() {
   $('cf-password-box').classList.toggle('hidden', !needPassword);
   const drafts = keys.concat([...cf.invalid]);
   for (const [sec, { count }] of cf.tabs) {
-    const total = drafts.filter(key => (sec ? key.startsWith(sec + '.') : !key.includes('.'))).length;
+    const total = drafts.filter(key => configOwnerTab(key) === sec).length;
     setLiveText(count, total ? ' · 改了 ' + total + ' 项' : '');
   }
 }
@@ -7272,10 +7272,20 @@ const QQ_SETTINGS_GROUPS = [
   ['advanced', '高级与排障', '部署参数在数据根目录的 config/aureus.toml 修改；真实令牌在本机密钥库维护。'],
 ];
 function qqSettingsGroup(key) {
-  if (key === 'qq.allowed_group_id') return 'scope';
+  if (key === 'qq.allowed_group_id' || key === 'web.qq_avatars_enabled') return 'scope';
+  if (key.startsWith('heartbeat.qq_emoji_')) return 'emoji';
+  if (key.startsWith('heartbeat.chat_')) return 'tools';
   if (key === 'qq.chat_actions_enabled' || key.startsWith('qq.poke_') || key === 'qq.follow_recall_enabled') return 'actions';
   if (key.startsWith('qq.')) return 'connection';
   return null;
+}
+function configOwnerTab(key) {
+  return qqSettingsGroup(key) ? 'qq' : key.includes('.') ? key.split('.')[0] : '';
+}
+function configTabFields(tab) {
+  const sections = tab === 'qq' ? ['qq', 'heartbeat', 'web'] : [tab];
+  return sections.flatMap(sec => cfFields(sec).filter(field => configOwnerTab(cfKey(sec, field)) === tab)
+    .map(field => [sec, field]));
 }
 function buildConfigSection(sec, title, hint) {
   const container = el('div', {class:'card'});
@@ -7287,18 +7297,19 @@ function buildConfigSection(sec, title, hint) {
       text: `恢复只读项的默认值时，在 config/aureus.toml 的 [${sec}] 节只删除对应的键值行，保留其他项，保存后重启。` }));
   }
   if (sec === 'qq') {
+    const fields = configTabFields(sec);
     for (const [group, name, description] of QQ_SETTINGS_GROUPS) {
       const block = el('section', {class:'cfg-qq-group', 'data-group':group},
         el('h4', {text:name}), el('p', {class:'muted', text:description}));
-      for (const field of cfFields(sec)) {
-        if (qqSettingsGroup(cfKey(sec, field)) === group) block.append(cfRow(sec, field));
+      for (const [source, field] of fields) {
+        if (qqSettingsGroup(cfKey(source, field)) === group) block.append(cfRow(source, field));
       }
       container.append(block);
     }
     return container;
   }
   if (!sec) container.append(cfFontRow());
-  for (const field of cfFields(sec)) container.append(cfRow(sec, field));
+  for (const [source, field] of configTabFields(sec)) container.append(cfRow(source, field));
   return container;
 }
 function renderConfigSection(sec) {
@@ -7331,18 +7342,20 @@ function selectConfigSection(sec) {
 
 function configSearchEntries(sections) {
   return sections.flatMap(([sec, title, sectionHint]) => {
-    const entries = cfFields(sec).map(field => {
-      const key = cfKey(sec, field);
+    const entries = configTabFields(sec).map(([source, field]) => {
+      const key = cfKey(source, field);
       const [name, hint] = CFG_FIELDS[key];
-      return {key, id:'cf-field-' + key, name, hint};
+      const group = sec === 'qq' && QQ_SETTINGS_GROUPS.find(([group]) => group === qqSettingsGroup(key));
+      return {key, source, id:'cf-field-' + key, name, hint, group};
     });
     if (sec === '') entries.unshift(CFG_FONT);
-    return entries.map(({key, id, name, hint}) => ({sec, title, key, id, name,
-      terms:[title, sectionHint, key, name, hint].join(' ').toLowerCase()}));
+    return entries.map(({key, id, name, hint, source, group}) => ({sec:source ?? sec, tab:sec,
+      title:group ? `${title} · ${group[1]}` : title, key, id, name,
+      terms:[title, sectionHint, group ? group[1] : '', group ? group[2] : '', key, name, hint].join(' ').toLowerCase()}));
   });
 }
-function locateConfigField({sec, id}) {
-  selectConfigSection(sec);
+function locateConfigField({tab, id}) {
+  selectConfigSection(tab);
   const control = $(id);
   control.closest('.cfg-field').scrollIntoView({block:'center', inline:'nearest'});
   control.focus({preventScroll:true});
