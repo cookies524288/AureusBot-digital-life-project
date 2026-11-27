@@ -116,7 +116,7 @@ def test_emoji_integrity_preview_requires_ready_same_origin_login(rig: Rig) -> N
         assert client.post(endpoint, headers=origin).status_code == 409
 
 
-def test_emoji_review_persists_and_gates_sending_without_changing_registration(
+def test_emoji_review_persists_and_gates_sending_and_registration(
     tmp_path: Path,
 ) -> None:
     database = tmp_path / "emoji.db"
@@ -147,7 +147,9 @@ def test_emoji_review_persists_and_gates_sending_without_changing_registration(
             assert store.read_sendable(digest) == image
 
             assert client.patch(endpoint, json=rejected, headers=origin).json() == {
-                "review": "rejected"
+                "review": "rejected",
+                "is_registered": True,
+                "reason": None,
             }
             listing = client.get(
                 "/api/resources/media", params={"kind": "emoji", "review": "rejected"}
@@ -165,14 +167,26 @@ def test_emoji_review_persists_and_gates_sending_without_changing_registration(
             assert store.set_removed([f"asset:{digest}"], False)
             assert store.update_catalog(digest, is_registered=False)
             assert store.update_catalog(digest, description="")
-            assert client.patch(endpoint, json=approved, headers=origin).status_code == 422
-            assert store.browse("", 0, 10)[0].review == "rejected"
+            assert client.patch(endpoint, json=approved, headers=origin).json() == {
+                "review": "approved",
+                "is_registered": False,
+                "reason": "missing_description",
+            }
+            assert store.browse("", 0, 10)[0].review == "approved"
+            assert reopened.read_sendable(digest) is None
             assert store.update_catalog(digest, description="合成握手", is_banned=True)
             assert client.patch(endpoint, json=approved, headers=origin).json() == {
-                "review": "approved"
+                "review": "approved",
+                "is_registered": False,
+                "reason": "banned",
             }
             assert not reopened.candidates() and reopened.read_sendable(digest) is None
-            assert store.update_catalog(digest, is_registered=True, is_banned=False)
+            assert store.update_catalog(digest, is_banned=False)
+            assert client.patch(endpoint, json=approved, headers=origin).json() == {
+                "review": "approved",
+                "is_registered": True,
+                "reason": None,
+            }
             assert [entry.digest for entry in reopened.candidates()] == [digest]
             assert reopened.read_sendable(digest) == image
     finally:
