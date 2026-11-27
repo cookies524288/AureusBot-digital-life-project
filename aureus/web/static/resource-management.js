@@ -46,13 +46,15 @@ function createResourcePageControls({el, label, select}) {
 }
 
 function createPagedResource({el, list, label = '分页', request, render, measure, prepare, loaded, empty, error,
-  clearOnError = false, isVisible = () => true, cacheKey, cacheTtl = 15000}) {
+  clearOnError = false, isVisible = () => true, cacheKey, cachePrefix, cacheTtl = 15000}) {
   let page = 0, pages = null, limit = 0, active = false, pending;
+  let hasData = false, failure;
   const controls = createResourcePageControls({el, label, select:read});
 
   function sync() {
     controls.sync(page, active ? pages : null, Boolean(pending));
     list.setAttribute('aria-busy', Boolean(pending));
+    list.inert = Boolean(pending);
   }
   function message(text) {
     list.replaceChildren(el('p', {class:'muted resource-empty', text}));
@@ -65,15 +67,22 @@ function createPagedResource({el, list, label = '分页', request, render, measu
       return read(Math.max(0, pages - 1));
     }
     sync();
+    const outer = list.closest('.page');
+    const outerTop = outer?.scrollTop;
     if (data.items.length) list.replaceChildren(...data.items.map(render));
     else message(data.enabled ? (empty?.(data) ?? '没有符合条件的记录') : '此功能当前关闭');
+    hasData = true;
+    list.scrollTop = 0;
     loaded?.(data);
+    if (outer && outer.scrollTop !== outerTop) outer.scrollTop = outerTop;
   }
   async function read(target = page) {
     if (!active || !isVisible()) return;
     pending?.abort();
     const controller = new AbortController();
     pending = controller;
+    failure?.remove();
+    failure = null;
     page = target;
     sync();
     prepare?.();
@@ -81,24 +90,33 @@ function createPagedResource({el, list, label = '分页', request, render, measu
     const cached = key ? cacheRead(key, cacheTtl) : null;
     if (cached?.fresh) { pending = null; renderData(cached.data); return; }
     if (cached) renderData(cached.data);
-    else message('读取中…');
+    else if (!hasData || clearOnError) message('读取中…');
     const response = await request({offset:target * limit, limit, signal:controller.signal});
     if (pending !== controller || !isVisible()) return;
     pending = null;
     if (!response.ok) {
-      pages = null;
+      if (clearOnError || response.status === 401 || response.status === 403) {
+        hasData = false;
+        if (cachePrefix) clearPageCache(cachePrefix + ':');
+      }
+      if (!hasData) pages = null;
       if (clearOnError) page = 0;
       sync();
-      if (cached) { error(response); return; }   // 刷新失败保留缓存内容
-      list.replaceChildren(el('div', {class:'row resource-empty'}, el('span', {text:'读取失败'}),
-        el('button', {class:'btn small', type:'button', text:'重试', onclick:() => read(clearOnError ? 0 : target)})));
+      failure = el('div', {class:'row resource-page-error', role:'status'},
+        el('span', {text:`第 ${target + 1} 页读取失败`}),
+        el('button', {class:'btn small', type:'button', text:'重试', onclick:() => read(page)}));
+      if (hasData) {
+        for (const child of list.children) child.inert = true;
+        list.prepend(failure);
+      } else list.replaceChildren(failure);
       error(response);
       return;
     }
     if (key) cacheWrite(key, response.data, cacheTtl);
     renderData(response.data);
   }
-  function reset(newLimit = measure()) {
+  function reset(newLimit = measure(), newSource = false) {
+    if (newSource) hasData = false;
     limit = newLimit;
     page = 0;
     pages = null;
@@ -120,7 +138,10 @@ function createPagedResource({el, list, label = '分页', request, render, measu
       setTimeout(recheck, 50);
       return pending;
     },
-    hide() { active = false; pending?.abort(); pending = null; pages = null; sync(); prepare?.(); },
+    hide() {
+      active = false; pending?.abort(); pending = null; pages = null; hasData = false;
+      list.replaceChildren(); sync(); prepare?.();
+    },
     resize() {
       if (!active || !list.clientWidth) return;
       const capacity = measure();
@@ -290,8 +311,10 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
   function searchable(options, form, endpoint, getParams) {
     let params = getParams(form.elements);
     function apply() {
-      params = getParams(form.elements);
-      return pager.reset();
+      const next = getParams(form.elements);
+      const changed = Object.keys(next).some(key => next[key] !== params?.[key]);
+      params = next;
+      return pager.reset(undefined, changed);
     }
     const pager = createResourcePager({...options, el, error:fail,
       cacheKey: options.cachePrefix && (({offset, limit}) => offset === 0 && params
@@ -304,7 +327,7 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
     form.addEventListener('change', event => { if (event.target.name !== 'q') apply(); });
     return Object.assign(pager, {apply, resetApplied(overrides) {
       params = {...params, ...overrides};
-      return pager.reset();
+      return pager.reset(undefined, true);
     }});
   }
   function textControl(label, value, max, required = false) {
@@ -616,14 +639,15 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
   const counts = $('memory-counts');
   const memory = searchable({panel:$('memory-query-text'), id:'memory', cachePrefix:'memory', render:renderMemory, prepare:() => {
     selected.clear();
+    for (const box of memory.list.querySelectorAll('input:checked')) box.checked = false;
     selection.checked = selection.indeterminate = false;
     selection.disabled = correct.disabled = toggleRemoved.disabled = true;
-    counts.textContent = selectedCount.textContent = '';
+    selectedCount.textContent = '';
   }, empty:() => removedView
     ? '没有已移除的文字记忆。'
     : '没有符合条件的文字记忆。可以先在私聊里聊几句，或调整筛选条件后查询。',
   loaded:data => {
-    if (data.counts) counts.textContent = Object.entries(data.counts).filter(([kind]) => kind in labels)
+    counts.textContent = Object.entries(data.counts ?? {}).filter(([kind]) => kind in labels)
       .map(([kind, count]) => labels[kind] + ' ' + count).join('　');
     syncSelection();
   }}, $('memory-search'), '/api/resources/memory', fields => {

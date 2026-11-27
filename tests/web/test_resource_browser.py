@@ -2207,6 +2207,126 @@ def test_memory_fact_identifiers_only_in_detail(browser: Browser) -> None:
     )
 
 
+@pytest.mark.parametrize(("width", "height"), [(375, 812), (1280, 900)])
+@pytest.mark.parametrize(("theme", "motion"), [("dark", "reduce"), ("light", "no-preference")])
+def test_memory_paging_preserves_visible_records_and_geometry(
+    browser: Browser, width: int, height: int, theme: str, motion: str
+) -> None:
+    browser.open("memory", width, height)
+    browser.command(
+        "Emulation.setEmulatedMedia", features=[{"name": "prefers-reduced-motion", "value": motion}]
+    )
+    _run(
+        browser,
+        f"document.documentElement.dataset.theme = '{theme}';"
+        """
+      await waitFor(() => find('#memory-result .memory-card'), '合成文字记录已加载');
+      await document.fonts.ready;
+      await Promise.all(root().getAnimations().map(animation => animation.finished));
+      const frames = () => new Promise(done =>
+        requestAnimationFrame(() => requestAnimationFrame(done)));
+      await frames();
+      const list = find('#memory-result');
+      const outer = root(), pager = find('.resource-pagination');
+      outer.scrollTop = 120;
+      const geometry = () => [list.offsetHeight, pager.getBoundingClientRect().top,
+        outer.scrollTop];
+      const initial = geometry();
+      check(initial[2] === Math.min(120, outer.scrollHeight - outer.clientHeight) &&
+        (innerWidth > 820 || initial[2] > 0), '桌面原位，窄屏有非零外层滚动位置');
+      const stable = () => check(geometry().every((value, index) =>
+        Math.abs(value - initial[index]) < 1),
+        `列表高度/分页条/外层滚动：${geometry()} 原值：${initial}`);
+      const original = window.fetch, requests = [];
+      window.fetch = (url, options) => {
+        const path = new URL(url, location.href);
+        if (path.pathname !== '/api/resources/memory') return original(url, options);
+        return new Promise(resolve => requests.push({params:path.searchParams, resolve}));
+      };
+      try {
+        const first = list.firstElementChild;
+        const answer = (index, text) => requests[index].resolve(Response.json({
+          enabled:true, total:100,
+          counts:{paragraphs:100}, items:[{text, source:{table:'paragraphs'}}]}));
+        press('下一页');
+        check(list.inert && list.getAttribute('aria-busy') === 'true' &&
+          first.parentElement === list &&
+          !button('上一页').disabled && !button('下一页').disabled, '留旧记录、锁列表、不锁分页');
+        stable();
+        const jump = pager.querySelector('input');
+        const go = value => {
+          jump.value = value;
+          jump.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', cancelable:true}));
+        };
+        go('4');
+        const params = requests[1].params;
+        check(Number(params.get('offset')) === 3 * Number(params.get('limit')),
+          '乱序跳页的最新意图');
+        requests[1].resolve(Response.json({detail:'合成暂时失败'}, {status:503}));
+        await waitFor(() => button('重试'), '失败提示可重试');
+        answer(0, '迟到的第二页'); await frames();
+        check(first.parentElement === list && first.inert && text('第 4 页读取失败') &&
+          !text('迟到的第二页') && !jump.disabled, '失败保留原记录，乱序返回不覆盖');
+        stable();
+        press('重试');
+        check(requests[1].params.toString() === requests[2].params.toString(), '只重试失败页');
+        answer(2, '合成第四页');
+        await waitFor(() => text('合成第四页'), '恢复正确记录'); await frames();
+        check(!first.isConnected && !list.inert && !list.scrollTop && !button('重试') &&
+          !list.getAnimations({subtree:true}).length && !root().getAnimations().length,
+          '完成后恢复交互和内层滚动，无列表或页面入场动画');
+        stable();
+        go('1');
+        check(requests.length === 3 && !list.inert && text('合成记忆000'), '第一页缓存立即渲染');
+        stable();
+        const form = document.querySelector('#memory-search');
+        form.elements.q.value = '合成新搜索'; form.elements.type.value = 'paragraphs';
+        form.requestSubmit();
+        check(!text('合成记忆000') && requests[3].params.get('q') === '合成新搜索' &&
+          requests[3].params.get('category') === 'paragraphs', '新查询不暴露前一个来源');
+        answer(3, '新搜索的结果'); await waitFor(() => text('新搜索的结果'), '新筛选已加载');
+        stable();
+        press('下一页'); requests[4].resolve(Response.json({detail:'合成失权'}, {status:403}));
+        await waitFor(() => button('重试') && !text('新搜索的结果'), '授权失效时清除旧内容');
+        form.requestSubmit();
+        check(requests.length === 6 && !text('新搜索的结果'), '授权失败不能再次命中旧首页缓存');
+        answer(5, '重新授权的第一页'); await waitFor(() => text('重新授权的第一页'), '权限恢复');
+      } finally { window.fetch = original; }
+    """,
+    )
+
+
+def test_profile_pager_remeasures_without_clearing_previous_records(browser: Browser) -> None:
+    browser.open("memory", 375, 812)
+    _run(
+        browser,
+        """
+      await waitFor(() => find('#memory-result .memory-card'), '首次合成查询就绪');
+      click('[data-memory-query=profiles]');
+      const list = find('#profiles-result');
+      await waitFor(() => list.children.length && !list.inert, '合成人物画像已加载');
+      const original = window.fetch, requests = [];
+      window.fetch = (url, options) => {
+        const path = new URL(url, location.href);
+        if (path.pathname !== '/api/resources/profiles') return original(url, options);
+        return new Promise(resolve => requests.push({params:path.searchParams, resolve}));
+      };
+      try {
+        const first = list.firstElementChild;
+        list.style.height = '104px';
+        await waitFor(() => requests.length === 1, '容量变化时触发一次重查');
+        check(list.inert && first.isConnected && requests[0].params.get('limit') === '1' &&
+          requests[0].params.get('offset') === '0', '容量变化保留旧记录，重新读取第一页');
+        requests[0].resolve(Response.json({enabled:true, total:10, items:[{
+          record:{name:'容量调整后的画像', instance:'browser-fixture'}, person_id:1}]}));
+        await waitFor(() => list.textContent.includes('容量调整后的画像') && !list.inert,
+          '新容量生效');
+        check(!first.isConnected && page() === '第 1 / 10 页', '替换旧节点并更新页数');
+      } finally { window.fetch = original; }
+    """,
+    )
+
+
 def test_memory_inspection_shows_counts_and_limits(browser: Browser) -> None:
     browser.open("memory", 390, 740)
     _run(

@@ -757,6 +757,8 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 .resource-filters label{font-size:13px}
 .resource-counts{min-height:1.5em;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .resource-list{display:grid;gap:6px;--resource-row:42px;flex:1;align-content:start;contain:size;min-height:var(--resource-row)}
+.resource-list[aria-busy=true]{opacity:.7;pointer-events:none}
+.resource-page-error{position:sticky;top:0;z-index:1;grid-column:1/-1;justify-content:center;background:var(--surface);color:var(--text)}
 .resource-record{display:flex;align-items:center;min-width:0;gap:8px;height:var(--resource-row)}
 .resource-record .btn{height:100%;flex:1;justify-content:flex-start;min-width:0}
 .resource-record .btn span,.resource-tile span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
