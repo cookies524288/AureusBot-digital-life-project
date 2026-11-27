@@ -95,6 +95,7 @@ class Rig:
         password_set: bool = True,
         recall_feedback_enabled: bool = True,
         allows: Callable[[ConversationKey], bool] | None = None,
+        scope_checker: bool = True,
     ) -> None:
         self.clock = ManualClock(NOW)
         self.heartbeat = FakeHeartbeat()
@@ -119,7 +120,9 @@ class Rig:
             maintenance_paused=lambda: self.heartbeat.maintenance_paused,
             set_maintenance_paused=self.heartbeat.set_maintenance_paused,
             recall_feedback_enabled=recall_feedback_enabled,
-            allows_inbox_conversation=allows if allows is not None else lambda _key: True,
+            allows_inbox_conversation=(
+                (allows if allows is not None else lambda _key: True) if scope_checker else None
+            ),
         )
         self.client = TestClient(app, client=("127.0.0.1", 50000))
 

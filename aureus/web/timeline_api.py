@@ -351,4 +351,13 @@ def register_timeline_routes(
         if key is not None and (allows_conversation is None or not allows_conversation(key)):
             raise HTTPException(404, detail="会话不可用。")
         snapshot = heartbeat.live_round_snapshot(key)
+        if key is None and snapshot is not None:
+            route = snapshot.get("conversation")
+            if route is not None:
+                try:
+                    snapshot_key = _conversation_key(json.dumps(route, ensure_ascii=False))
+                except (TypeError, HTTPException):
+                    return {"active": False, "round": None}
+                if allows_conversation is None or not allows_conversation(snapshot_key):
+                    return {"active": False, "round": None}
         return {"active": snapshot is not None, "round": snapshot}
