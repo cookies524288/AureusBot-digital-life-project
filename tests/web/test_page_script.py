@@ -224,10 +224,14 @@ def test_platform_desktop_prefetches_by_cursor_and_loads_older_on_scroll() -> No
           sender_name:direction === 'outgoing' ? 'Aureus' : '访客',
           event_type:'message', attachments:[], ...extra,
         });
-        const requests = [];
+        const requests = [], fetched = [], imageRequests = [];
+        const imagePaths = [0, 1].map(position => `/api/inbox/messages/13/images/${position}?`
+          + 'platform=qq&account_id=14&kind=group&recipient_id=62');
+        URL.createObjectURL = blob => `blob:test-image-${blob.position}`;
         let olderFails = true;
         state.loggedIn = true;
-        fetch = async path => {
+        fetch = async (path, options) => {
+          fetched.push(path);
           if (path === '/api/inbox/conversations') return reply(200, {
             enabled:true, conversations:[{key:route, name:'同名测试群', unread_count:120}],
             archives:[{archive:'imported', name:'迁入原件'}],
@@ -239,6 +243,11 @@ def test_platform_desktop_prefetches_by_cursor_and_loads_older_on_scroll() -> No
             return reply(200, path.includes('/images/1?')
               ? {source:'emoji_catalog', description:'合成描述'}
               : {source:null, description:null});
+          }
+          const position = imagePaths.indexOf(path);
+          if (position !== -1) {
+            imageRequests.push([path, options.credentials]);
+            return {ok:true, blob:async () => ({size:1, position})};
           }
           if (path.startsWith('/api/inbox/history-cleanup?')) return reply(200, {preview:null});
           if (path.startsWith('/api/inbox/uncategorized?')) return reply(200,
@@ -293,10 +302,10 @@ def test_platform_desktop_prefetches_by_cursor_and_loads_older_on_scroll() -> No
         assert.equal(time.textContent, fmtTime(stamp));
         const [body, first, second] = outgoing.children[1].children[1].children;
         assert.equal(body.textContent, '发件 3');
-        assert.match(first.children[0].children[0].attributes.src,
-          /^\/api\/inbox\/messages\/13\/images\/0\?/);
-        assert.match(second.children[0].children[0].attributes.src,
-          /^\/api\/inbox\/messages\/13\/images\/1\?/);
+        await settle();
+        assert.deepEqual(imageRequests, imagePaths.map(path => [path, 'same-origin']));
+        assert.equal(first.children[0].children[0].attributes.src, 'blob:test-image-0');
+        assert.equal(second.children[0].children[0].attributes.src, 'blob:test-image-1');
         await first.children[2].listeners.click[0]();
         assert.match(first.children[1].textContent, /没有可核验的已有描述/);
         assert.equal(second.children[1].classList.contains('hidden'), true);
@@ -304,6 +313,9 @@ def test_platform_desktop_prefetches_by_cursor_and_loads_older_on_scroll() -> No
         assert.match(second.children[1].textContent, /来源：表情资料库.*\n合成描述/);
         await first.children[2].listeners.click[0]();
         assert.equal(second.children[1].classList.contains('hidden'), false);
+        assert.deepEqual(fetched.filter(path => path.includes('view=description')),
+          imagePaths.map(path => path + '&view=description'));
+        assert.ok(fetched.every(path => !/invalid\.test|private\.png/.test(path)));
 
         list.scrollTop = 0;
         list.listeners.scroll[0]();
