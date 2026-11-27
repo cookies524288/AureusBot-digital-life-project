@@ -8,7 +8,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from enum import StrEnum
 from hashlib import sha256
 from itertools import groupby
@@ -16,6 +16,7 @@ from pathlib import Path
 from sqlite3 import Connection, Row, connect
 from typing import Any
 
+from aureus.common.clock import Clock, SystemClock
 from aureus.common.sqlite import open_connection
 from aureus.memory.expression_quality import (
     QUALITY_SCHEMA,
@@ -327,10 +328,15 @@ class LanguageStore:
     """在同一个运行主库读写习得语言，连接只在当前操作内使用。"""
 
     def __init__(
-        self, path: Path, *, old_source_scope: Callable[[int, str], str | None] | None = None
+        self,
+        path: Path,
+        *,
+        old_source_scope: Callable[[int, str], str | None] | None = None,
+        clock: Clock | None = None,
     ) -> None:
         self._path = path
         self._old_source_scope = old_source_scope
+        self._clock = clock or SystemClock()
         self._allows_learning_source: Callable[[str], bool] | None = None
         self.learning_evidence_available: Callable[[str, str, int, Connection], bool] | None = None
 
@@ -989,6 +995,51 @@ class LanguageStore:
                     disabled += 1
             return disabled
 
+    def disable_unused(self, kind: LanguageKind, limit: int, now: datetime) -> int:
+        """停用尚无释义、从未被召回且未受人工关注的学习条目。"""
+        if limit <= 0:
+            return 0
+        review_table = (
+            "language_expression_reviews"
+            if kind == LanguageKind.EXPRESSION
+            else "language_jargon_reviews"
+        )
+        restored_before = (now - timedelta(days=1)).isoformat()
+        with closing(open_connection(self._path)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            rows = connection.execute(
+                f"""SELECT entry.id
+                    FROM language_entries AS entry
+                    LEFT JOIN language_edits AS edit
+                        ON edit.entry_key = json_array('observed', entry.id)
+                    LEFT JOIN language_usage AS usage
+                        ON usage.entry_key = json_array('observed', entry.id)
+                    WHERE entry.kind = ?
+                      AND coalesce(edit.is_enabled, 1) = 1
+                      AND trim(coalesce(edit.detail, entry.detail)) = ''
+                      AND NOT EXISTS (
+                          SELECT 1 FROM language_removed AS removed
+                          WHERE removed.entry_key = json_array('observed', entry.id)
+                      )
+                      AND coalesce(usage.use_count, 0) = 0
+                      AND (usage.restored_at IS NULL OR usage.restored_at < ?)
+                      AND NOT EXISTS (
+                          SELECT 1 FROM {review_table} AS review
+                          WHERE review.entry_key = json_array('observed', entry.id)
+                      )
+                    ORDER BY entry.id LIMIT ?""",
+                (kind, restored_before, limit),
+            ).fetchall()
+            keys = [_local_key("observed", row["id"]) for row in rows]
+            connection.executemany(
+                """INSERT INTO language_edits
+                   (entry_key, text, detail, example, is_enabled)
+                   VALUES (?, NULL, NULL, NULL, 0)
+                   ON CONFLICT(entry_key) DO UPDATE SET is_enabled = 0""",
+                ((key,) for key in keys),
+            )
+            return len(keys)
+
     def workbench_metadata(self, kind: LanguageKind) -> dict[str, dict[str, object]]:
         """读取工作台实际记载的来源及时间，存量缺失值保持缺失。"""
         with closing(open_connection(self._path)) as connection:
@@ -1343,7 +1394,7 @@ class LanguageStore:
             entry = next(
                 (
                     entry
-                    for entry in self._read_entries(connection, kind)
+                    for entry in self._catalog_entries(connection, kind, include_disabled=True)
                     if entry.entry_key == entry_key
                 ),
                 None,
@@ -1368,6 +1419,15 @@ class LanguageStore:
                     is_enabled,
                 ),
             )
+            if is_enabled and not entry.is_enabled:
+                timestamp = self._clock.now().isoformat()
+                connection.execute(
+                    """INSERT INTO language_usage
+                       (entry_key, first_used_at, last_used_at, use_count, restored_at)
+                       VALUES (?, ?, ?, 0, ?)
+                       ON CONFLICT(entry_key) DO UPDATE SET restored_at = excluded.restored_at""",
+                    (entry_key, timestamp, timestamp, timestamp),
+                )
         return True
 
     def entries(self, kind: LanguageKind, *, include_disabled: bool = False) -> list[LanguageEntry]:

@@ -318,7 +318,9 @@ def open_core(
         language: LanguageStore | None = None
         try:
             language = LanguageStore(
-                paths.database_file, old_source_scope=partial(previous_language_scope, timeline)
+                paths.database_file,
+                old_source_scope=partial(previous_language_scope, timeline),
+                clock=the_clock,
             )
             language.open()
         except sqlite3.Error:

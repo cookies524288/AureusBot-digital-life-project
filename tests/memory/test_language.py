@@ -8,6 +8,7 @@ from sqlite3 import connect
 
 import pytest
 
+from aureus.common import ManualClock
 from aureus.memory import (
     LanguageContent,
     LanguageKind,
@@ -249,6 +250,147 @@ def test_deduplicate_skips_reviewed_and_package_entries(tmp_path: Path) -> None:
         entry.text == "包表达" and entry.entry_key.startswith('["observed"')
         for entry in entries
     )
+
+
+def test_disable_unused_only_observed_empty_detail_without_usage(tmp_path: Path) -> None:
+    path = tmp_path / "language.sqlite"
+    store = LanguageStore(path)
+    store.open()
+    kind = LanguageKind.EXPRESSION
+    keys = _insert_empty_observed_entries(
+        path,
+        kind,
+        ("可停用甲", "可停用乙", "可停用丙", "有使用", "有释义", "已审核", "已移除"),
+    )
+    store.record_usage(kind, [keys["有使用"]], datetime(2026, 1, 1, tzinfo=UTC))
+    with closing(connect(path)) as connection:
+        connection.execute(
+            "UPDATE language_entries SET detail = '有释义场景' WHERE text = '有释义'"
+        )
+        connection.commit()
+    store.review_expressions(
+        [keys["已审核"]],
+        ExpressionReviewStatus.APPROVED,
+        "",
+        datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    store.set_removed(kind, [keys["已移除"]], True)
+    now = datetime(2026, 1, 2, tzinfo=UTC)
+
+    assert store.disable_unused(kind, 2, now) == 2
+    entries = {entry.entry_key: entry for entry in store.entries(kind, include_disabled=True)}
+    assert not entries[keys["可停用甲"]].is_enabled
+    assert not entries[keys["可停用乙"]].is_enabled
+    assert entries[keys["可停用丙"]].is_enabled
+    assert entries[keys["有使用"]].is_enabled
+    assert entries[keys["有释义"]].is_enabled
+    assert entries[keys["已审核"]].is_enabled
+    assert entries[keys["已移除"]].is_removed
+    assert store.disable_unused(kind, 10, now) == 1
+    assert not store.entries(kind, include_disabled=True)[2].is_enabled
+
+
+def test_disable_unused_respects_jargon_classification_and_excludes_manual_package(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "language.sqlite"
+    store = LanguageStore(path)
+    store.open()
+    kind = LanguageKind.JARGON
+    keys = _insert_empty_observed_entries(path, kind, ("候选黑话", "已定性黑话"), evidence_count=4)
+    manual = store.add_entry(kind, LanguageContent("手工黑话", ""))
+    package = LanguagePackageRow(LanguageContent("包内黑话", ""), 1, "合成包", "{}")
+    assert store.save_package(kind, [package]) == 1
+    store.classify_jargons(
+        [keys["已定性黑话"]], JargonStatus.NON_JARGON, datetime(2026, 1, 1, tzinfo=UTC)
+    )
+
+    assert store.disable_unused(kind, 10, datetime(2026, 1, 2, tzinfo=UTC)) == 1
+    entries = store.entries(kind, include_disabled=True)
+    assert not next(entry for entry in entries if entry.entry_key == keys["候选黑话"]).is_enabled
+    assert next(entry for entry in entries if entry.entry_key == keys["已定性黑话"]).is_enabled
+    assert next(entry for entry in entries if entry.entry_key == manual).is_enabled
+    assert any(entry.entry_key.startswith("package:") for entry in entries)
+
+
+def test_restored_entry_gets_clock_timestamp_and_one_day_protection(tmp_path: Path) -> None:
+    path = tmp_path / "language.sqlite"
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    clock = ManualClock(now)
+    store = LanguageStore(path, clock=clock)
+    store.open()
+    keys = _insert_empty_observed_entries(
+        path, LanguageKind.EXPRESSION, ("恢复后保护", "已有使用计数")
+    )
+    assert store.disable_unused(LanguageKind.EXPRESSION, 10, now) == 2
+    assert store.update_entry(LanguageKind.EXPRESSION, keys["已有使用计数"], None, True)
+    first_restored_at = clock.now().isoformat()
+    with closing(connect(path)) as connection:
+        initial = connection.execute(
+            "SELECT first_used_at, use_count, restored_at FROM language_usage WHERE entry_key = ?",
+            (keys["已有使用计数"],),
+        ).fetchone()
+    assert initial is not None
+    assert initial[1] == 0 and initial[2] == first_restored_at
+    store.record_usage(LanguageKind.EXPRESSION, [keys["已有使用计数"]], clock.now())
+    assert store.update_entry(LanguageKind.EXPRESSION, keys["已有使用计数"], None, False)
+    with closing(connect(path)) as connection:
+        before = connection.execute(
+            "SELECT first_used_at, use_count, restored_at FROM language_usage WHERE entry_key = ?",
+            (keys["已有使用计数"],),
+        ).fetchone()
+    assert before is not None
+    assert before[0] == initial[0]
+    assert before[1] == 1 and before[2] == first_restored_at
+
+    clock.advance(timedelta(hours=1))
+    assert store.update_entry(LanguageKind.EXPRESSION, keys["已有使用计数"], None, True)
+    with closing(connect(path)) as connection:
+        after = connection.execute(
+            "SELECT first_used_at, use_count, restored_at FROM language_usage WHERE entry_key = ?",
+            (keys["已有使用计数"],),
+        ).fetchone()
+    assert after is not None
+    assert after[0] == before[0]
+    assert after[1] == before[1]
+    assert after[2] == clock.now().isoformat()
+
+    assert store.update_entry(LanguageKind.EXPRESSION, keys["恢复后保护"], None, True)
+    assert store.disable_unused(LanguageKind.EXPRESSION, 10, clock.now()) == 0
+    clock.advance(timedelta(days=1, seconds=1))
+    assert store.disable_unused(LanguageKind.EXPRESSION, 10, clock.now()) == 1
+
+
+def _insert_empty_observed_entries(
+    path: Path,
+    kind: LanguageKind,
+    texts: tuple[str, ...],
+    *,
+    evidence_count: int = 1,
+) -> dict[str, str]:
+    keys: dict[str, str] = {}
+    with closing(connect(path)) as connection, connection:
+        for entry_index, text in enumerate(texts, start=1):
+            cursor = connection.execute(
+                """INSERT INTO language_entries
+                   (kind, text, detail, example, text_key, detail_key)
+                   VALUES (?, ?, '', '', ?, '')""",
+                (kind, text, text.lower()),
+            )
+            entry_id = cursor.lastrowid
+            key = f'["observed",{entry_id}]'
+            keys[text] = key
+            for evidence_index in range(evidence_count):
+                source_key = f"synthetic:{entry_index}:{evidence_index}"
+                record_id = entry_index * 10 + evidence_index
+                connection.execute(
+                    "INSERT INTO language_observations VALUES (?, ?, ?)",
+                    (source_key, record_id, f"person:{evidence_index}"),
+                )
+                connection.execute(
+                    "INSERT INTO language_evidence VALUES (?, ?)", (entry_id, source_key)
+                )
+    return keys
 
 
 def test_jargon_match_keeps_senses_and_uses_frequency_and_position() -> None:
