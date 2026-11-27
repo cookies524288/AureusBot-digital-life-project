@@ -23,6 +23,7 @@ from aureus.heartbeat import (
     MessageRoute,
     OutgoingMessage,
     Perception,
+    QQChatAction,
     TrustLevel,
     VisibilityScope,
     mentions_bot,
@@ -52,6 +53,9 @@ _RECENT_MESSAGE_LIMIT = 16_384
 _OUTGOING_LIMIT = 64
 # 转码结果位于单个 WebSocket 帧，编码后需给 OneBot 的 JSON 信封留空间。
 _MP3_LIMIT = 700 * 1024
+
+type _ActionKey = tuple[ConversationKey, str, QQChatAction]
+type _PokeTimes = OrderedDict[tuple[ConversationKey, str], datetime]
 
 
 def _display_name(value: object) -> str:
@@ -116,8 +120,10 @@ class QQChannel:
         )
         self._seen: OrderedDict[tuple[ConversationKey, str], None] = OrderedDict()
         self._recent_notices: OrderedDict[tuple[ConversationKey, str], Perception] = OrderedDict()
-        self._recent_actions: OrderedDict[tuple[ConversationKey, str], None] = OrderedDict()
-        self._cooldowns: OrderedDict[tuple[ConversationKey, str, str], datetime] = OrderedDict()
+        self._pending_actions: set[_ActionKey] = set()
+        self._recent_actions: OrderedDict[_ActionKey, None] = OrderedDict()
+        self._received_pokes: _PokeTimes = OrderedDict()
+        self._sent_pokes: _PokeTimes = OrderedDict()
         self._fetching: dict[tuple[ConversationKey, str], asyncio.Task[None]] = {}
         self._sending: set[asyncio.Task[None]] = set()
         self._in_flight: set[asyncio.Task[None]] = set()
@@ -320,16 +326,16 @@ class QQChannel:
                 replace(perception, components=components, content=content), route, payload
             )
 
-    def _cooldown(self, key: ConversationKey, actor: str, kind: str) -> bool:
-        slot, now = (key, actor, kind), self._clock.now()
-        last = self._cooldowns.get(slot)
-        if last is not None and now - last < timedelta(seconds=self._config.poke_cooldown_seconds):
-            return False
-        self._cooldowns[slot] = now
-        self._cooldowns.move_to_end(slot)
-        if len(self._cooldowns) > _RECENT_MESSAGE_LIMIT:
-            self._cooldowns.popitem(last=False)
-        return True
+    def _poke_cooling_down(self, last: datetime | None) -> bool:
+        return last is not None and self._clock.now() - last < timedelta(
+            seconds=self._config.poke_cooldown_seconds
+        )
+
+    def _record_poke(self, times: _PokeTimes, slot: tuple[ConversationKey, str]) -> None:
+        times[slot] = self._clock.now()
+        times.move_to_end(slot)
+        if len(times) > _RECENT_MESSAGE_LIMIT:
+            times.popitem(last=False)
 
     def _receive_notice(
         self, perception: Perception, route: MessageRoute, payload: dict[str, Any]
@@ -378,8 +384,11 @@ class QQChannel:
             component.kind == "poke"
             and self._config.poke_response_enabled
             and component.target_account_id == route.account_id
-            and self._cooldown(key, perception.sender_id, "received")
         ):
+            slot = key, perception.sender_id
+            if self._poke_cooling_down(self._received_pokes.get(slot)):
+                return
+            self._record_poke(self._received_pokes, slot)
             self._notify_social(
                 replace(
                     perception,
@@ -648,16 +657,30 @@ class QQChannel:
             route.recipient_id,
             route.temporary_group_id,
         )
+        action_key = None
+        if (action := message.qq_action) is not None:
+            original_id = (
+                action.target_id
+                if action.kind in {"react", "recall", "resend_image"}
+                else action.source_message_id or route.message_id
+            )
+            action_key = conversation, original_id, action
+            if action_key in self._pending_actions or action_key in self._recent_actions:
+                raise OneBotError("同一原件的相同动作已在发送或已成功")
         task = asyncio.create_task(
-            self._send(socket, message, route, self._last_send.get(conversation)),
+            self._send(socket, message, route, self._last_send.get(conversation), action_key),
             name="aureus-onebot-send",
         )
         self._last_send[conversation] = task
         self._sending.add(task)
+        if action_key is not None:
+            self._pending_actions.add(action_key)
 
         def drop(finished: asyncio.Task[None]) -> None:
             self._sending.discard(finished)
             self._in_flight.discard(finished)
+            if action_key is not None:
+                self._pending_actions.remove(action_key)
             if self._last_send.get(conversation) is finished:
                 del self._last_send[conversation]
             if finished.cancelled() and message.report_delivery_failure is not None:
@@ -720,6 +743,7 @@ class QQChannel:
         message: OutgoingMessage,
         route: MessageRoute,
         previous: asyncio.Task[None] | None,
+        action_key: _ActionKey | None,
     ) -> None:
         identifier = None
         digest = message.emoji_digest
@@ -798,12 +822,6 @@ class QQChannel:
             method = "send_msg"
             params: dict[str, Any] = {}
             if action is not None:
-                dedup = (key, f"{route.message_id}:{action}")
-                if dedup in self._recent_actions:
-                    raise OneBotError("同一原件的相同动作已处理")
-                self._recent_actions[dedup] = None
-                if len(self._recent_actions) > _RECENT_MESSAGE_LIMIT:
-                    self._recent_actions.popitem(last=False)
                 if action.kind in {"at", "poke"}:
                     notice = self._recent_notices.get((key, route.message_id))
                     received_poke = bool(
@@ -831,7 +849,7 @@ class QQChannel:
                     if not received_poke:
                         original(action.source_message_id or route.message_id)
                     if action.kind == "poke":
-                        if not self._cooldown(key, action.target_id, "send"):
+                        if self._poke_cooling_down(self._sent_pokes.get((key, action.target_id))):
                             raise OneBotError("戳一戳仍在冷却")
                         method = "send_poke"
                         params = {"user_id": action.target_id}
@@ -926,6 +944,12 @@ class QQChannel:
             if message.report_delivery_failure is not None:
                 message.report_delivery_failure("QQ 未确认这段回复投递成功。")
             return
+        if action_key is not None:
+            self._recent_actions[action_key] = None
+            if len(self._recent_actions) > _RECENT_MESSAGE_LIMIT:
+                self._recent_actions.popitem(last=False)
+        if method == "send_poke" and action is not None:
+            self._record_poke(self._sent_pokes, (key, action.target_id))
         if identifier is not None and message.confirm_platform_delivery is not None:
             message.confirm_platform_delivery(identifier)
         elif message.confirm_delivery is not None:
