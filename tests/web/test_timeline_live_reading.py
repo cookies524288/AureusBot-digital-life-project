@@ -14,13 +14,15 @@ def test_timeline_call_details_format_seconds_and_old_records() -> None:
           planner_tools:[{action:'query_memory',status:'completed',duration_ms:340}],
           total_first_token_ms:2300}, 'reply_delivered');
         const find = label => rows.find(row => row.label === label).node;
-        const text = node => typeof node === 'string' ? node : node.textContent + node.children.map(text).join('');
+        const text = node => typeof node === 'string' ? node
+          : node.textContent + node.children.map(text).join('');
         assert.equal(find('耗时'), '0.8 秒'); assert.equal(find('本轮总用时'),'2.3 秒');
         assert.ok(text(find('本轮阶段计时')).includes('<0.1 秒'));
         assert.ok(text(find('器官调用')).includes('replyer · 合成 · 失败 · —'));
         assert.ok(text(find('规划工具')).includes('query_memory'));
         assert.ok(text(find('规划工具')).includes('0.3 秒'));
-        assert.ok(timelineDetailRows({}, 'reply_delivered').some(row => row.node === '没有调用记录'));
+        assert.ok(timelineDetailRows({}, 'reply_delivered')
+          .some(row => row.node === '没有调用记录'));
         """,
         include_resource_pages=False,
     )
