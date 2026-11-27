@@ -6855,7 +6855,7 @@ const CFG_SECTIONS = [
   ['snapshots', '快照', '限制保存的历史快照合计可占用多少磁盘空间。'],
   ['safety', '安全', '设置模型使用额度和调用失控时的暂停规则。'],
   ['web', '网页', '查看网页服务部署状态，设置网页登录有效期与失败锁定。'],
-  ['qq', 'QQ 通道', '查看 QQ 连接与会话范围；部署参数只能在本机修改。'],
+  ['qq', 'QQ 设置', '连接、会话范围、聊天动作、表情与聊天工具。'],
 ];
 const CFG_FIELDS = {
   'heartbeat.inbox_residence_seconds': ['会话驻留时长（秒）', '回复后留在当前会话继续接收消息的时间；设为零关闭，其他值为三十到三千六百秒。'],
@@ -7263,6 +7263,20 @@ function cfFontRow() {
       el('div', {class:'mono cfg-path', text:key})),
     el('div', { class: 'cfg-control' }, font, resetFont));
 }
+const QQ_SETTINGS_GROUPS = [
+  ['connection', '连接与账号', '连接网关并核对机器人账号。部署参数在本机配置文件中修改。'],
+  ['scope', '会话范围', '查看允许的群号和平台会话的显示设置。'],
+  ['actions', '聊天动作', '管理戳一戳、撤回等平台交互。'],
+  ['emoji', '表情', '管理表情收集、选择、补发与维护。'],
+  ['tools', '聊天工具', '选择允许的聊天查询、提醒及素材工具。'],
+  ['advanced', '高级与排障', '部署参数在数据根目录的 config/aureus.toml 修改；真实令牌在本机密钥库维护。'],
+];
+function qqSettingsGroup(key) {
+  if (key === 'qq.allowed_group_id') return 'scope';
+  if (key === 'qq.chat_actions_enabled' || key.startsWith('qq.poke_') || key === 'qq.follow_recall_enabled') return 'actions';
+  if (key.startsWith('qq.')) return 'connection';
+  return null;
+}
 function buildConfigSection(sec, title, hint) {
   const container = el('div', {class:'card'});
   container.append(el('div', {class:'card-head cfg-section-head'},
@@ -7273,8 +7287,15 @@ function buildConfigSection(sec, title, hint) {
       text: `恢复只读项的默认值时，在 config/aureus.toml 的 [${sec}] 节只删除对应的键值行，保留其他项，保存后重启。` }));
   }
   if (sec === 'qq') {
-    container.append(el('p', {class:'muted',
-      text:'QQ / SnowLuma 的连接和权限项在网页上只读。在数据根目录的 config/aureus.toml 中编辑 [qq]，保存后重启。真实令牌在本机密钥库维护。'}));
+    for (const [group, name, description] of QQ_SETTINGS_GROUPS) {
+      const block = el('section', {class:'cfg-qq-group', 'data-group':group},
+        el('h4', {text:name}), el('p', {class:'muted', text:description}));
+      for (const field of cfFields(sec)) {
+        if (qqSettingsGroup(cfKey(sec, field)) === group) block.append(cfRow(sec, field));
+      }
+      container.append(block);
+    }
+    return container;
   }
   if (!sec) container.append(cfFontRow());
   for (const field of cfFields(sec)) container.append(cfRow(sec, field));
