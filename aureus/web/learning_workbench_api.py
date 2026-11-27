@@ -230,7 +230,6 @@ def register_learning_workbench_routes(
             targets = set(
                 filter(None, (chat_id, session_id, *(chat_ids or []), *(session_ids or [])))
             )
-            disabled_count = await run(service.language_disabled_count, kind)
             statuses = {
                 "confirmed_jargon": "confirmed",
                 "manual_jargon": "confirmed",
@@ -259,7 +258,6 @@ def register_learning_workbench_routes(
                 return {
                     "success": True,
                     "total": total,
-                    "disabled_count": disabled_count,
                     "page": page,
                     "page_size": page_size,
                     "data": items,
@@ -292,7 +290,6 @@ def register_learning_workbench_routes(
             return {
                 "success": True,
                 "total": len(rows),
-                "disabled_count": disabled_count,
                 "page": page,
                 "page_size": page_size,
                 "data": rows[offset : offset + page_size],

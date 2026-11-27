@@ -175,7 +175,6 @@ export interface ExpressionListResponse {
   page: number
   page_size: number
   data: Expression[]
-  disabled_count?: number
 }
 
 /**
@@ -237,6 +236,7 @@ export interface ExpressionDeleteResponse {
  */
 export interface ExpressionStats {
   total: number
+  disabled_count: number
   recent_7days: number
   chat_count: number
   top_chats: Record<string, number>

@@ -211,12 +211,6 @@ class LearningWorkbench:
             "complete_count": sum(row["is_complete"] for row in rows),
         }
 
-    def language_disabled_count(self, kind: LanguageKind) -> int:
-        """返回当前获准来源内的停用条目数量。"""
-        if self.language is None:
-            raise ValueError("学习功能当前关闭。")
-        return self.language.disabled_count(kind, self.scopes().keys())
-
     def language_chats(self, kind: LanguageKind) -> list[dict[str, Any]]:
         """仅列获准目标和角色实际采用的学习、召回状态。"""
         targets = (

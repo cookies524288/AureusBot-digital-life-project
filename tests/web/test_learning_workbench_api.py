@@ -274,6 +274,7 @@ def test_expression_list_filters_and_pages_all_authoritative_sources_in_sql(
     statements: list[str] = []
     monkeypatch.setattr(service, "language_payloads", forbidden)
     monkeypatch.setattr(store, "entries", forbidden)
+    monkeypatch.setattr(store, "_catalog_entries", forbidden)
     _trace_language_sql(monkeypatch, statements.append)
     endpoint = "/api/webui/expression/list"
     with client:

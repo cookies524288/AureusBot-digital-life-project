@@ -1453,24 +1453,6 @@ class LanguageStore:
             connection.execute("BEGIN")
             return self._catalog_entries(connection, kind, include_disabled=include_disabled)
 
-    def disabled_count(
-        self, kind: LanguageKind, scopes: Collection[str] | None = None
-    ) -> int:
-        """统计指定语言类型的停用条目，不装载完整工作台内容。"""
-        with closing(open_connection(self._path)) as connection:
-            entries = self._catalog_entries(connection, kind, include_disabled=True)
-        if scopes is not None:
-            allowed = set(scopes)
-            entries = [
-                entry
-                for entry in entries
-                if (
-                    (entry.learning_source is None or entry.learning_source in allowed)
-                    and (not entry.scope_keys or bool(set(entry.scope_keys) & allowed))
-                )
-            ]
-        return sum(not entry.is_enabled for entry in entries)
-
     def _catalog_entries(
         self, connection: Connection, kind: LanguageKind, *, include_disabled: bool = False
     ) -> list[LanguageEntry]:

@@ -129,7 +129,6 @@ export interface JargonListResponse {
   page: number
   page_size: number
   data: Jargon[]
-  disabled_count?: number
 }
 
 /**
@@ -197,6 +196,7 @@ export interface JargonDeleteResponse {
  */
 export interface JargonStats {
   total: number
+  disabled_count: number
   confirmed_jargon: number
   confirmed_not_jargon: number
   manual_jargon: number
