@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import sqlite3
-from contextlib import suppress
+from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from aureus.common import Clock
@@ -31,7 +31,7 @@ class LanguageMaintenance:
         self._next_run: datetime | None = None
         self._task: asyncio.Task[tuple[int, int]] | None = None
 
-    def maybe_start(self, now: datetime) -> None:
+    def maybe_start(self, now: datetime, *, available: bool = True) -> None:
         """首次心跳启动计时；到期时只安排一个后台任务。"""
         task = self._task
         if task is not None and task.done():
@@ -40,40 +40,44 @@ class LanguageMaintenance:
             return
         if self._next_run is None:
             self._next_run = now + self._interval
-        elif now >= self._next_run and self._task is None:
+        elif available and now >= self._next_run and self._task is None:
             self._next_run = now + self._interval
-            self._task = asyncio.create_task(
-                self.run_once(), name="aureus-language-maintenance"
-            )
+            self._task = asyncio.create_task(self.run_once(), name="aureus-language-maintenance")
             self._task.add_done_callback(self._finished)
+        if not available:
+            self.cancel()
 
     async def run_once(self) -> tuple[int, int]:
         """在线程里完成两类语言的去重和限批停用。"""
-        worker = asyncio.create_task(asyncio.to_thread(self._run_once))
+        merged = disabled = 0
+        now = self._clock.now()
         try:
-            result = await asyncio.shield(worker)
+            for kind in LanguageKind:
+                remaining = self._batch_limit - merged - disabled
+                if remaining <= 0:
+                    break
+                merged += await self._transaction(self._store.deduplicate, kind, remaining)
+                remaining = self._batch_limit - merged - disabled
+                if remaining > 0:
+                    disabled += await self._transaction(
+                        self._store.disable_unused, kind, remaining, now
+                    )
+        except (OSError, sqlite3.Error):
+            logger.exception("习得语言维护未完成，保留失败条目的状态")
+            return merged, disabled
+        logger.info("习得语言维护完成：合并停用 %d 条，无用停用 %d 条", merged, disabled)
+        return merged, disabled
+
+    @staticmethod
+    async def _transaction[**Params](
+        function: Callable[Params, int], *args: Params.args, **kwargs: Params.kwargs
+    ) -> int:
+        worker = asyncio.create_task(asyncio.to_thread(function, *args, **kwargs))
+        try:
+            return await asyncio.shield(worker)
         except asyncio.CancelledError:
             await worker
             raise
-        except (OSError, sqlite3.Error):
-            logger.exception("习得语言维护未完成，保留失败条目的状态")
-            return 0, 0
-        logger.info("习得语言维护完成：合并停用 %d 条，无用停用 %d 条", *result)
-        return result
-
-    def _run_once(self) -> tuple[int, int]:
-        merged = 0
-        disabled = 0
-        now = self._clock.now()
-        for kind in LanguageKind:
-            remaining = self._batch_limit - merged - disabled
-            if remaining <= 0:
-                break
-            merged += self._store.deduplicate(kind, remaining)
-            remaining = self._batch_limit - merged - disabled
-            if remaining > 0:
-                disabled += self._store.disable_unused(kind, remaining, now)
-        return merged, disabled
 
     @staticmethod
     def _finished(task: asyncio.Task[tuple[int, int]]) -> None:
@@ -95,8 +99,6 @@ class LanguageMaintenance:
         task = self._task
         if task is None:
             return
-        try:
-            await task
-        except asyncio.CancelledError:
-            with suppress(asyncio.CancelledError):
-                await task
+        await asyncio.wait({task})
+        if not task.cancelled():
+            task.result()

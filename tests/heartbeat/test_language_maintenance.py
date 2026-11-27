@@ -1,5 +1,7 @@
 """假时钟验证习得语言的周期维护。"""
 
+import asyncio
+import threading
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -115,3 +117,45 @@ async def test_cancelled_task_is_consumed_by_wait(tmp_path: Path) -> None:
     maintenance.cancel()
     await maintenance.wait()
     assert task.cancelled() or task.done()
+
+
+@pytest.mark.asyncio
+async def test_busy_deadline_defers_and_cancel_drains_only_started_transaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = ManualClock(START)
+    store = LanguageStore(tmp_path / "language.sqlite", clock=clock)
+    maintenance = LanguageMaintenance(store, clock, True, timedelta(hours=1), 2)
+    entered = asyncio.Event()
+    release = threading.Event()
+    loop = asyncio.get_running_loop()
+    calls: list[str] = []
+
+    def hold_transaction(kind: LanguageKind, limit: int) -> int:
+        calls.append(f"merge:{kind}")
+        loop.call_soon_threadsafe(entered.set)
+        assert release.wait(5)
+        return 0
+
+    def next_transaction(kind: LanguageKind, limit: int, now: datetime) -> int:
+        calls.append(f"disable:{kind}")
+        return 0
+
+    monkeypatch.setattr(store, "deduplicate", hold_transaction)
+    monkeypatch.setattr(store, "disable_unused", next_transaction)
+    maintenance.maybe_start(clock.now())
+    clock.advance(timedelta(hours=1))
+    maintenance.maybe_start(clock.now(), available=False)
+    assert maintenance._task is None
+    maintenance.maybe_start(clock.now())
+    try:
+        await asyncio.wait_for(entered.wait(), 3)
+        maintenance.cancel()
+        await asyncio.sleep(0)
+        task = maintenance._task
+        assert task is not None and not task.done()
+    finally:
+        release.set()
+    await maintenance.wait()
+    assert task.cancelled()
+    assert calls == [f"merge:{LanguageKind.EXPRESSION}"]

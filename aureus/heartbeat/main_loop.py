@@ -1151,6 +1151,7 @@ class Heartbeat:
         if self._stop_requested:
             return
         self._stop_requested = True
+        self._cancel_language_maintenance()
         self._cancel_emoji_label()
         self.live_events.pause()
         self._cancel_language_task()
@@ -1390,9 +1391,9 @@ class Heartbeat:
             if not self._can_label_emoji():
                 self._cancel_emoji_label()
         if self._language_maintenance is not None:
-            self._language_maintenance.maybe_start(self._clock.now())
-            if not self._can_maintain_language():
-                self._cancel_language_maintenance()
+            self._language_maintenance.maybe_start(
+                self._clock.now(), available=self._can_maintain_language()
+            )
         self._publish_round_state()
         await self._broadcast_cognitive_state()
         self._record_body_sample()
