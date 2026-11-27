@@ -4,6 +4,41 @@ from tests.web.test_live_foreground import foreground_clock as foreground_clock
 from tests.web.test_page_script import run_page_script
 
 
+def test_live_calls_poll_after_completion_and_cancel_on_leave() -> None:
+    run_page_script(
+        """
+        state.loggedIn = true; state.page = 'overview';
+        let reads = 0, resolveRead, signal;
+        fetch = async (path, options) => {
+          assert.equal(path, '/api/live-round'); reads++; signal = options.signal;
+          return new Promise((resolve, reject) => {
+            resolveRead = resolve; signal.addEventListener('abort', () => reject(Error('abort')));
+          });
+        };
+        const frame = () => reply(200,{active:true,round:{id:12,
+          calls:[{organ:'planner',label:'规划',model:'合成',status:'running',duration_ms:830}],
+          tools:[],total_first_token_ms:null}});
+        showOverviewSignal({thinking:false}); assert.equal(reads, 0);
+        showOverviewSignal({thinking:true}); showOverviewSignal({thinking:true});
+        assert.equal(reads, 1); await advance(500); resolveRead(frame()); await advance(0);
+        const node = $('overview-live-calls'), first = node.children[0];
+        assert.equal(first.textContent, '轮次 #12 调用详情');
+        assert.ok(node.children[1].children[0].textContent.includes('0.8 秒'));
+        await advance(999); assert.equal(reads, 1);
+        await advance(1); assert.equal(reads, 2); resolveRead(frame()); await advance(0);
+        assert.equal(node.children[0], first);
+        await advance(1000); await advance(1000); assert.equal(signal.aborted, true);
+        assert.equal(node.children[0].textContent, first.textContent);
+        assert.equal(node.children.at(-1).textContent, '实时读取失败');
+        await advance(1000); PAGES.persona.load = async () => {};
+        await showPage('persona'); assert.equal(signal.aborted, true);
+        const stopped = reads; await advance(3000); assert.equal(reads, stopped);
+        assert.equal(node.children.length, 0);
+        """,
+        include_resource_pages=False,
+    )
+
+
 def test_disconnected_inbox_activity_polls_until_leaving() -> None:
     run_page_script(
         """
@@ -28,6 +63,30 @@ def test_disconnected_inbox_activity_polls_until_leaving() -> None:
         await showPage('persona'); await advance(30000);
         assert.equal(state.page, 'persona');
         assert.deepEqual(requests, [snapshot, snapshot + '&since_id=32']);
+        """,
+        include_resource_pages=False,
+    )
+
+
+def test_selected_conversation_live_calls_do_not_follow_hidden_or_switched_panel() -> None:
+    run_page_script(
+        """
+        state.loggedIn = true; state.page = 'inbox';
+        const key = {platform:'qq',account_id:'42',kind:'group',recipient_id:'A',temporary_group_id:null};
+        inbox.selected = {key}; inboxActivitySession = {key};
+        let reads = 0, resolveRead, signal;
+        fetch = async (path, options) => {
+          assert.deepEqual(JSON.parse(new URLSearchParams(path.split('?')[1]).get('conversation')),key);
+          reads++; signal = options.signal; return new Promise(resolve => resolveRead = resolve);
+        };
+        followLiveCalls('inbox',true,key); assert.equal(reads,1);
+        inbox.selected = {key:{...key,recipient_id:'B'}}; stopInboxActivity();
+        assert.equal(signal.aborted,true);
+        resolveRead(reply(200,{active:true,round:{id:7,conversation:key,calls:[],tools:[]}}));
+        await advance(2000); assert.equal($('inbox-live-calls').children.length,0);
+        inbox.selected = {key}; inboxActivitySession = {key}; followLiveCalls('inbox',true,key);
+        document.hidden = true; followLiveCalls('inbox',true,key);
+        assert.equal(signal.aborted,true); assert.equal(reads,2);
         """,
         include_resource_pages=False,
     )

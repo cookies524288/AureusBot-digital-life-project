@@ -732,6 +732,7 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 .inbox-activity-message b{color:var(--accent-strong);font-weight:700}
 .inbox-activity-actions{display:grid;gap:2px;margin:4px 0 0;padding:0;list-style:none}
 .inbox-activity-actions li{display:flex;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--text-2)}
+.inbox-activity-live-call{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline}.inbox-activity-live-call>span:last-child{color:var(--text-2)}.inbox-activity-live-reason{color:var(--danger)}.inbox-activity-total{margin-top:4px;color:var(--text-2);font-size:12px;font-variant-numeric:tabular-nums}
 .inbox-activity-tool{color:var(--accent-strong);font-family:var(--mono)}
 .inbox-activity-idle{display:flex;align-items:center;gap:8px;min-height:44px;color:var(--text-2)}
 .inbox-activity-idle-pixels{display:inline-flex;gap:3px}
@@ -1077,7 +1078,7 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 <div class="ov-task"><span>当前任务</span><strong id="ov-task"></strong></div></div></article>
 <article class="ov-slot ov-energy"><div class="ov-face"><h3 class="ov-label"><svg class="ico" aria-hidden="true"><use href="#i-zap"/></svg>精力</h3><div class="ov-energy-line"><strong id="ov-energy" class="ov-readout"></strong><span id="ov-tier" class="ov-tier"></span></div><div class="ov-gauge" aria-hidden="true"><div class="ov-cells"><i id="ov-meter"></i></div></div></div></article>
 <article class="ov-slot"><div class="ov-face"><div class="ov-card-head"><h3 class="ov-label"><svg class="ico" aria-hidden="true"><use href="#i-pulse"/></svg>状态摘要</h3></div><div id="ov-state" class="ov-state"></div></div></article>
-<article class="ov-slot ov-reference"><div class="ov-face"><div class="ov-card-head"><h3 class="ov-label">调用详情</h3><span class="ov-period">最新一轮</span></div><div id="ov-activity-flow" class="ov-activity-flow"></div></div></article>
+<article class="ov-slot ov-reference"><div class="ov-face"><div class="ov-card-head"><h3 class="ov-label">调用详情</h3><span class="ov-period">最新一轮</span></div><div id="ov-activity-flow" class="ov-activity-flow"></div><div id="overview-live-calls"></div></div></article>
 <article class="ov-slot"><div class="ov-face"><div class="ov-card-head"><h3 class="ov-label"><svg class="ico" aria-hidden="true"><use href="#i-timeline"/></svg>最近动态</h3><span class="ov-period">近 24 小时</span></div><ul id="ov-activity" class="ov-activity"></ul></div></article>
 <div class="ov-links"><button type="button" class="ov-slot ov-link" data-go="chat"><span class="ov-face"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg><span>私聊</span><svg class="ico ov-arrow" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 5h5V3h2v2h2v2H9v2H7V7H2z"/></svg></span></button>
 <button type="button" class="ov-slot ov-link" data-go="monitor"><span class="ov-face"><svg class="ico" aria-hidden="true"><use href="#i-pulse"/></svg><span>内部状态</span><svg class="ico ov-arrow" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 5h5V3h2v2h2v2H9v2H7V7H2z"/></svg></span></button>
@@ -1219,6 +1220,7 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 <section id="inbox-activity" class="inbox-activity hidden" aria-label="Bot 活动">
 <div class="inbox-activity-head"><span class="inbox-activity-title">BOT ACTIVITY</span><span id="inbox-activity-state" class="inbox-activity-state" role="status">待机</span></div>
 <div id="inbox-activity-log" class="inbox-activity-log"></div>
+<div id="inbox-live-calls"></div>
 </section>
 </div>
 </div></div></section>
@@ -2112,6 +2114,7 @@ function showOverviewSignal(snapshot) {
   const task = snapshot ? snapshot.current_task || '待机' : '—';
   setLiveText($('ov-thinking'), label);
   setLiveText($('ov-task'), paused ? '—' : task);
+  if (state.page === 'overview') followLiveCalls('overview', signal === 'thinking');
 }
 
 // 3.45：调用详情卡片显示最新一轮的活动步骤，复用平台会话的轮次渲染函数，样式由总览卡片接管。
@@ -2833,6 +2836,7 @@ function catchUpLiveUpdates() {
 function clearLiveTimers() {
   for (const timer of liveRefreshTimers.values()) clearTimeout(timer);
   liveRefreshTimers.clear();
+  if (typeof stopLiveRoundPolling === 'function') stopLiveRoundPolling();
   liveRefreshPending = false;
   inboxLiveRefresh = {all:false, keys:new Map()};
 }
@@ -2901,6 +2905,7 @@ function closeSocket() {
   socketNeedsCatchUp = false;
   catchUpChatOnShow = false;
   clearLiveTimers();
+  if (typeof stopLiveRoundPolling === 'function') stopLiveRoundPolling();
   const old = socket;
   socket = null;
   pendingChatSend = null;
@@ -3053,7 +3058,10 @@ const TL_FIELDS = {
   summary: {label:'摘要'},
   result: {label:'结果'},
   changed: {label:'改动', format: value => Array.isArray(value) ? value.join('、') : tlText(value)},
-  elapsed_ms: {label:'耗时（毫秒）'},
+  elapsed_ms: {label:'耗时', format:tlMilliseconds},
+  total_first_token_ms: {label:'本轮总用时', format:tlMilliseconds},
+  organ_calls: {label:'器官调用', format:tlOrganCalls},
+  planner_tools: {label:'规划工具', format:tlPlannerTools},
   stage_timings: {label:'本轮阶段计时', format:tlRoundTiming},
   probability: {label:'概率', format: tlPercent},
   recall: {label:'召回关键词', format: value => Array.isArray(value) ? value.join('、') : tlText(value)},
@@ -3304,6 +3312,26 @@ function tlStrategyNode(strategy, context) {
   }
   return rows.length ? tlDetailList(rows) : '—';
 }
+function tlMilliseconds(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return tlText(value);
+  return value < 50 ? '<0.1 秒' : `${(value / 1000).toFixed(1)} 秒`;
+}
+function tlCallStatus(status) {
+  return ({running:'进行中', requested:'进行中', completed:'完成', failed:'失败', rejected:'被拒绝', not_run:'未执行'})[status] || tlText(status);
+}
+function tlOrganCalls(value) {
+  if (!Array.isArray(value) || !value.length) return tlText(value);
+  return el('ul', {}, value.map(call => el('li', {text:
+    [call.label || call.organ || '器官', call.model || '—', tlCallStatus(call.status),
+      tlMilliseconds(call.duration_ms)].join(' · ') + (call.reason ? `：${call.reason}` : '')})));
+}
+function tlPlannerTools(value) {
+  if (!Array.isArray(value) || !value.length) return tlText(value);
+  return el('ul', {}, value.map(tool => el('li', {},
+    el('code', {text:tool.action || '工具'}),
+    ` · ${tlCallStatus(tool.status)} · ${tlMilliseconds(tool.duration_ms)}`,
+    tool.reason ? `：${tool.reason}` : null)));
+}
 function tlRoundTiming(value) {
   const stages = {
     inbox_wait_ms:'入队等待', debounce_ms:'防抖（已含在入队等待内）', context_ms:'组装上下文',
@@ -3311,7 +3339,7 @@ function tlRoundTiming(value) {
     first_delivery_ms:'入队到首次投递确认', last_delivery_ms:'入队到全部投递确认',
   };
   const rows = Object.entries(stages).filter(([key]) => typeof value?.[key] === 'number')
-    .map(([key, label]) => ({label, node:`${value[key]} 毫秒`}));
+    .map(([key, label]) => ({label, node:tlMilliseconds(value[key])}));
   return rows.length ? tlDetailList(rows) : null;
 }
 // 只列真正起作用的项：0 怒气、没回击、没有的布尔项都不显示。
@@ -3544,7 +3572,11 @@ function timelineDetailRows(metadata, eventType, recordTime) {
   const builder = TL_EVENT_DETAILS[eventType];
   if (builder) builder(metadata, add, addRow, skip, context);
   else for (const key of Object.keys(metadata)) if (TL_FIELDS[key]) add(key);
-  if (!used.has('stage_timings')) add('stage_timings');
+  for (const key of ['stage_timings','elapsed_ms','organ_calls','planner_tools','total_first_token_ms']) {
+    if (!used.has(key)) add(key);
+  }
+  if (['reply_delivered','reply_reference','reply_declined','reply_delivery_failed','planning_interrupted'].includes(eventType)
+      && !metadata.organ_calls?.length && !metadata.planner_tools?.length) addRow('调用详情', '没有调用记录');
   const leftovers = Object.entries(metadata).filter(([key]) => !used.has(key) && !tlHiddenKey(key));
   if (leftovers.length) rows.push({label:'其它', node:tlGenericValue(Object.fromEntries(leftovers), context)});
   return rows;
@@ -4155,6 +4187,7 @@ function sameInboxKey(first, second) {
 }
 
 function showTypingState(current, active, needsMessageRead) {
+  if (!current.chat && active !== null) followLiveCalls('inbox', active, current.key);
   if (current.chat) {
     if (!active) current.status.replaceChildren();
     else if (!current.status.firstChild) current.status.append(typingIndicator(true));
@@ -4279,6 +4312,7 @@ function inboxActivityStatus(text) {
 
 // 切页、页面隐藏或离线时停止轮询；请求还没回来时一并取消，不弹提示。
 function stopInboxActivity() {
+  if (liveRoundPolling?.page === 'inbox') stopLiveRoundPolling();
   const current = inboxActivitySession;
   inboxActivitySession = null;
   if (!current) return;
@@ -4320,6 +4354,9 @@ function startInboxActivity(conversation) {
   $('inbox-activity').classList.remove('hidden');
   inboxActivityStatus('同步中');
   const current = inboxActivitySession = {controller:null, timer:null, signature:'', key:conversation.key, records:[], cursor:null};
+  if (typingSession?.wasActive && sameInboxKey(typingSession.key, conversation.key)) {
+    followLiveCalls('inbox', true, conversation.key);
+  }
   if (state.incrementalUpdates) { refreshInboxActivity(); return; }
   async function refresh() {
     if (inboxActivitySession !== current) return;
@@ -4443,13 +4480,18 @@ function inboxActivityRound(round) {
     step('调用详情', 3, references.length ? references.map(text => el('div', {text})) : null),
     step('投递', 4, deliveries.length ? deliveries.map(event => el('div', {text:event.content})) : null),
   ];
+  const measured = events.map(event => event.metadata).reverse().find(meta =>
+    meta && (meta.organ_calls || meta.planner_tools || meta.total_first_token_ms != null));
+  const history = measured ? callDetailNodes({id:round.id, calls:measured.organ_calls || [],
+    tools:measured.planner_tools || [], total_first_token_ms:measured.total_first_token_ms}, false,
+    deliveryFailed ? '未送达' : terminal ? '—' : '等待首字') : [];
   if (deliveryFailed) steps[4].className = 'inbox-activity-step failed';
   const times = [...round.messages, ...events].map(record => record.time).sort();
   return el('section', {class:'inbox-activity-round'},
     el('div', {class:'inbox-activity-round-head'},
       el('span', {text:round.id ? `轮次 #${round.id}` : '当前来信'}),
       times.length ? el('time', {datetime:times[times.length - 1], text:fmtTime(times[times.length - 1], true)}) : null),
-    el('ol', {class:'inbox-activity-steps'}, ...steps));
+    el('ol', {class:'inbox-activity-steps'}, ...steps), ...history);
 }
 
 function renderInboxActivity(records, session) {
@@ -4463,6 +4505,20 @@ function renderInboxActivity(records, session) {
   const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   log.replaceChildren(round ? inboxActivityRound(round) : inboxActivityIdle());
   if (nearBottom) log.scrollTop = log.scrollHeight;
+}
+
+function callDetailNodes(round, failed, pending = '等待首字') {
+  const nodes = [];
+  if (round) {
+    nodes.push(el('strong', {text:`轮次 #${round.id} 调用详情`}));
+    if (round.calls.length) nodes.push(tlOrganCalls(round.calls));
+    if (round.tools.length) nodes.push(tlPlannerTools(round.tools));
+    if (!round.calls.length && !round.tools.length) nodes.push(el('span', {text:'没有调用记录'}));
+    nodes.push(el('p', {class:'inbox-activity-total', text:'本轮总用时 · ' +
+      (round.total_first_token_ms == null ? pending : tlMilliseconds(round.total_first_token_ms))}));
+  }
+  if (failed) nodes.push(el('p', {class:'inbox-activity-live-reason', text:'实时读取失败'}));
+  return nodes;
 }
 
 function followInboxActivity(event) {

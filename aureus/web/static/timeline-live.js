@@ -11,6 +11,86 @@ function fetchTimelineDelta(query, cursor, current, apply, onError = fail) {
   return read(cursor);
 }
 
+const LIVE_ROUND_REFRESH_MS = 1000;
+const LIVE_ROUND_TIMEOUT_MS = 1000;
+let liveRoundPolling = null;
+
+function stopLiveRoundPolling(session = liveRoundPolling) {
+  if (!session || liveRoundPolling !== session) return;
+  liveRoundPolling = null;
+  session.controller?.abort();
+  clearTimeout(session.timer);
+  pendingLiveUpdates.delete(session.node);
+  session.node.replaceChildren();
+}
+
+function liveRoundConversationQuery(conversation) {
+  if (!conversation) return '';
+  return '?conversation=' + encodeURIComponent(JSON.stringify({
+    platform:conversation.platform,
+    account_id:conversation.account_id,
+    kind:conversation.kind,
+    recipient_id:conversation.recipient_id,
+    temporary_group_id:conversation.temporary_group_id ?? null,
+  }));
+}
+
+function followLiveCalls(page, active, conversation = null) {
+  if (!active || !state.loggedIn || document.hidden || !navigator.onLine || state.page !== page ||
+      (page === 'inbox' && (!inboxActivitySession || inbox.selected?.archive || !sameInboxKey(inboxActivitySession.key, conversation)))) {
+    if (liveRoundPolling?.page === page) stopLiveRoundPolling();
+    return;
+  }
+  const conversationKey = conversation ? JSON.stringify(conversation) : '';
+  const previous = liveRoundPolling;
+  if (previous && previous.page === page && previous.conversationKey === conversationKey) return;
+  stopLiveRoundPolling(previous);
+  if (!state.loggedIn || document.hidden || !navigator.onLine || state.page !== page) return;
+  const session = liveRoundPolling = {
+    page,
+    conversation,
+    conversationKey,
+    node:$(page + '-live-calls'),
+    signature:null,
+    round: null,
+    controller: null,
+    timer: null,
+  };
+  const current = () => liveRoundPolling === session && state.loggedIn &&
+    !document.hidden && navigator.onLine && state.page === page &&
+    (!conversation || (state.page === 'inbox' && sameInboxKey(inbox.selected?.key, conversation)));
+  async function poll() {
+    if (!current()) { stopLiveRoundPolling(session); return; }
+    const controller = session.controller = new AbortController();
+    const result = await api('/api/live-round' + liveRoundConversationQuery(conversation),
+      undefined, undefined, {}, controller.signal, false, LIVE_ROUND_TIMEOUT_MS);
+    if (!current()) { stopLiveRoundPolling(session); return; }
+    session.controller = null;
+    if ([401, 403, 404].includes(result.status) || (result.ok && result.data?.active === false)) {
+      stopLiveRoundPolling(session); return;
+    }
+    const round = result.data?.round;
+    const valid = result.ok && result.data.active === true && Number.isInteger(round?.id) &&
+      Array.isArray(round.calls) && round.calls.every(call => call && typeof call.organ === 'string') &&
+      Array.isArray(round.tools) && round.tools.every(tool => tool && typeof tool.action === 'string') &&
+      (!conversation || sameInboxKey(round.conversation, conversation));
+    if (valid) session.round = round;
+    const signature = JSON.stringify([session.round, valid]);
+    if (signature !== session.signature) {
+      session.signature = signature;
+      updateLiveRegion(session.node, () => session.node.replaceChildren(
+        ...callDetailNodes(session.round, !valid)));
+    }
+    session.timer = setTimeout(poll, LIVE_ROUND_REFRESH_MS);
+  }
+  poll();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopLiveRoundPolling();
+});
+window.addEventListener('offline', () => stopLiveRoundPolling());
+
 function loadTimelineSince() {
   const session = state.loaded, navigation = pageNavigation, base = String(timelineParams());
   const generation = timelineGeneration;
@@ -63,6 +143,7 @@ function refreshOverviewLive(skipRecent = false) {
           if (JSON.stringify(live.snapshot) !== JSON.stringify(res.data)) renderOverview(res.data);
           live.snapshot = res.data;
           cacheWrite('overview', res.data, OVERVIEW_CACHE_MS);
+          followLiveCalls('overview', res.data.thinking === true && !res.data.maintenance_paused);
         } else {
           if (!live.snapshot) showOverviewSignal(null);
           fail(res);
