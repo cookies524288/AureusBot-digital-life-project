@@ -3367,8 +3367,11 @@ def test_memory_image_bookmark_filter_and_flow(browser: Browser) -> None:
           style.backgroundColor === themeField.backgroundColor &&
           style.fontFamily === themeField.fontFamily;
       }), '开始和结束时间沿用表单主题');
+      const login = document.querySelector('#password');
+      check(login.getAttribute('autocomplete') === 'current-password', '允许自动填充登录密码');
       check([...document.querySelectorAll('input, textarea, select, form')].every(node =>
-        node.getAttribute('autocomplete') === 'off'), '静态和动态表单均关闭浏览器自动填充');
+        node === login || node.getAttribute('autocomplete') === 'off'),
+        '其它静态和动态控件均关闭自动填充');
       press('下一页');
       await waitFor(() => text('合成事件') && !text('合成事件000'), '记忆流分页');
       press('最近24小时');
