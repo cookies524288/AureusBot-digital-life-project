@@ -698,11 +698,17 @@ async def test_planner_leave_stops_new_batches_and_finishes_segments(tmp_path: P
         clock.advance(timedelta(seconds=30))
         await heart.beat()
         assert heart._thought is None
-        assert sent[-1].content == "留下第二段"
-        for message in sent[1:]:
-            assert message.can_deliver is not None and message.can_deliver()
-            assert message.confirm_delivery is not None
-            message.confirm_delivery()
+        assert [item.content for item in sent] == ["收到。", "留下第一段"]
+        first = sent[1]
+        assert first.can_deliver is not None and first.can_deliver()
+        assert first.confirm_delivery is not None
+        first.confirm_delivery()
+        await heart.beat()
+        assert [item.content for item in sent] == ["收到。", "留下第一段", "留下第二段"]
+        second = sent[2]
+        assert second.can_deliver is not None and second.can_deliver()
+        assert second.confirm_delivery is not None
+        second.confirm_delivery()
         await finish_round(heart)
         assert len(organs.plans) == 3 and "下一会话" in organs.plans[-1].prompt
         assert "不再开批" not in organs.plans[-1].prompt
