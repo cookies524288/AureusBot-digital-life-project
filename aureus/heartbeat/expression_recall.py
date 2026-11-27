@@ -13,9 +13,9 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import uuid4
 
-from aureus.common import Clock, LanguageConfig, SystemClock
+from aureus.common import LanguageConfig
 from aureus.heartbeat.planning import Plan, first_json_object
-from aureus.memory import ExpressionVectorIndex, LanguageKind, LanguageStore
+from aureus.memory import ExpressionVectorIndex, LanguageStore
 from aureus.memory.expression_index import (
     EXPRESSION_BACKFILL_BATCH,
     MIN_INDEXED_EXPRESSIONS,
@@ -73,10 +73,8 @@ class ExpressionRecall:
         index: ExpressionVectorIndex,
         config: LanguageConfig,
         call: Callable[[OrganRequest], Awaitable[OrganResponse]],
-        clock: Clock | None = None,
     ) -> None:
         self._language, self._index, self._config, self._call = language, index, config, call
-        self._clock = clock or SystemClock()
         self.space: str | None = None
         self._backfill: asyncio.Task[None] | None = None
         self._maintenance: asyncio.Task[None] | None = None
@@ -105,6 +103,7 @@ class ExpressionRecall:
         scope: str | None,
         *,
         recheck: Callable[[], Awaitable[None]] | None = None,
+        selected_keys: list[str] | None = None,
     ) -> str | None:
         """无可用向量结果时返回 None，调用方继续使用原有普通表达。"""
         space = self.space
@@ -151,13 +150,8 @@ class ExpressionRecall:
             ]
             # 选择为空时返回空字符串，本轮不注入表达块；None 只表示向量路线不可用。
             reference = format_vector_expressions(valid)
-            if reference:
-                await asyncio.to_thread(
-                    self._language.record_usage,
-                    LanguageKind.EXPRESSION,
-                    [entry.entry_key for entry in valid],
-                    self._clock.now(),
-                )
+            if reference and selected_keys is not None:
+                selected_keys.extend(entry.entry_key for entry in valid)
             return reference
         except (CallRejectedError, OrganCallError, ValueError, sqlite3.Error) as error:
             logger.warning("表达向量查询未采用（%s），使用普通候选", type(error).__name__)

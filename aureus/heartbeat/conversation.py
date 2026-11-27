@@ -106,7 +106,14 @@ from aureus.hormones import (
     make_triggers_from_judgment,
 )
 from aureus.identity import Identity, IdentityLayer
-from aureus.memory import EmojiStore, ExpressionVectorIndex, LanguageStore, MemoryHit, MemoryIndex
+from aureus.memory import (
+    EmojiStore,
+    ExpressionVectorIndex,
+    LanguageKind,
+    LanguageStore,
+    MemoryHit,
+    MemoryIndex,
+)
 from aureus.mood import MoodReading
 from aureus.organs import CallPurpose, OrganCallError, OrganRequest, OrganResponse, join_prompt
 from aureus.people import AffinityBook, HistoricalEntry, PeopleDirectory
@@ -606,7 +613,7 @@ class ConversationFlow:
         self._language = language
         self._language_config = language_config or LanguageConfig()
         self.expression_recall = (
-            ExpressionRecall(language, expression_index, self._language_config, call, clock)
+            ExpressionRecall(language, expression_index, self._language_config, call)
             if language is not None and expression_index is not None
             else None
         )
@@ -2051,7 +2058,9 @@ class ConversationFlow:
     def _can_recall_language(self) -> bool:
         return self._language is not None and self._language_config.recall_enabled
 
-    async def _jargon_reference(self, job: _ReplyJob) -> str:
+    async def _jargon_reference(
+        self, job: _ReplyJob, selected_keys: list[str] | None = None
+    ) -> str:
         if self._language is None or not self._can_recall_language():
             return ""
         texts = [
@@ -2064,12 +2073,15 @@ class ConversationFlow:
                 self._language.jargon_reference,
                 texts,
                 conversation_key=job.language_scope_key,
+                selected_keys=selected_keys,
             )
         except sqlite3.Error:
             logger.exception("读取黑话参考失败")
             return ""
 
-    async def _expression_reference(self, job: _ReplyJob, plan: Plan, recall: _RoundRecall) -> str:
+    async def _expression_reference(
+        self, job: _ReplyJob, plan: Plan, recall: _RoundRecall, selected_keys: list[str]
+    ) -> str:
         if self._language is None or not self._can_recall_language():
             return ""
         if self.expression_recall is not None:
@@ -2077,6 +2089,7 @@ class ConversationFlow:
                 plan,
                 job.language_scope_key,
                 recheck=lambda: self._require_current_recall(job, recall),
+                selected_keys=selected_keys,
             )
             if vector_reference is not None:
                 return vector_reference
@@ -2090,10 +2103,20 @@ class ConversationFlow:
                 plan.expression_avoid,
                 speaker_key(job.messages[-1]),
                 conversation_key=job.language_scope_key,
+                selected_keys=selected_keys,
             )
         except sqlite3.Error:
             logger.exception("读取习得表达参考失败")
             return ""
+
+    async def _record_reply_language(self, jargon: list[str], expressions: list[str]) -> None:
+        """在回复器收到参考后，异步登记其中实际选中的条目。"""
+        if self._language is None or not (jargon or expressions):
+            return
+        now = self._clock.now()
+        for kind, keys in ((LanguageKind.JARGON, jargon), (LanguageKind.EXPRESSION, expressions)):
+            if keys:
+                await asyncio.to_thread(self._language.record_usage, kind, keys, now)
 
     async def _retrieve(
         self, job: _ReplyJob, words: tuple[str, ...], limit: int
@@ -2209,6 +2232,8 @@ class ConversationFlow:
             recall_text, hits = format_recall_hits(
                 keywords, candidates, self._timezone, heuristic=True
             )
+        used_jargon: list[str] = []
+        used_expressions: list[str] = []
         request = replace(
             build_reply_request(
                 self._config.reply_organ,
@@ -2226,8 +2251,8 @@ class ConversationFlow:
                 with_splits=self._config.split_reply_enabled,
                 length=length,
                 recall=recall_text,
-                jargon=await self._jargon_reference(job),
-                expressions=await self._expression_reference(job, plan, recall),
+                jargon=await self._jargon_reference(job, used_jargon),
+                expressions=await self._expression_reference(job, plan, recall, used_expressions),
                 people_context=(
                     format_people_context(
                         job.people_history,
@@ -2253,6 +2278,8 @@ class ConversationFlow:
                 return _ThoughtOutcome(notice=f"没能调用模型，这次没有回复：{rejection.reason}")
             except OrganCallError as failure:
                 _trace_action(job, PlannerAction("replyer", "failed", "回复器调用失败"))
+                if failure.attempts:
+                    await self._record_reply_language(used_jargon, used_expressions)
                 return _ThoughtOutcome(notice=f"模型调用失败，这次没有回复。{failure}")
             except Exception as error:
                 _trace_action(job, PlannerAction("replyer", "failed", "回复器调用失败"))
@@ -2261,6 +2288,7 @@ class ConversationFlow:
                 return _ThoughtOutcome(
                     notice=f"调用模型时出错（{type(error).__name__}），这次没有回复，详情见日志。"
                 )
+            await self._record_reply_language(used_jargon, used_expressions)
             await self._require_current_recall(job, recall)
             if self.expression_recall is not None:
                 self.expression_recall.backfill(job.language_scope_key)

@@ -11,6 +11,8 @@ from aureus.heartbeat.expression_recall import ExpressionRecall
 from aureus.heartbeat.planning import Plan
 from aureus.memory import ExpressionVectorIndex, LanguageContent, LanguageKind, LanguageStore
 from aureus.organs import LOCAL_EXPRESSION_EMBEDDING, OrganCallError, OrganRequest, OrganResponse
+from tests.heartbeat.test_main_loop import Factory, ScriptedOrgans
+from tests.planner_fixtures import plan_response
 
 SPACE = "synthetic-expression-space"
 PLAN = Plan(
@@ -144,8 +146,72 @@ async def test_vector_selection_records_usage_off_event_loop_and_waits(
 
     monkeypatch.setattr(recall._language, "record_usage", record_usage)
 
-    block = await recall.reference(PLAN, None)
-
-    assert block and len(recorded) == 1
+    factory = Factory(tmp_path / "timeline.sqlite")
+    try:
+        harness = factory.make()
+        harness.heartbeat._conversation.expression_recall = recall
+        harness.heartbeat._conversation._language = recall._language
+        harness.heartbeat.wake_up()
+        await harness.exchange("测试场景")
+        replies = [r for r in harness.organs.requests if r.context.get("task") == "reply"]
+        assert len(replies) == 1
+        assert any("可用「" in text for _, text in replies[0].preceding_messages)
+    finally:
+        await recall.close()
+        factory.close()
+    assert len(recorded) == 1
     assert len(recorded[0]) == 1
     assert worker_threads[0] != loop_thread
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reply", [False, True])
+async def test_planner_only_is_read_only_and_reply_records_its_prompt_once(
+    tmp_path: Path, reply: bool
+) -> None:
+    from contextlib import closing
+    from sqlite3 import connect
+
+    from aureus.memory import LanguageProposal, LanguageSample
+
+    path = tmp_path / "language.sqlite"
+    store = LanguageStore(path)
+    store.open()
+    samples = [
+        LanguageSample(f"t:{index}", index, f"person:{index}", "GG 跑步向前冲")
+        for index in range(1, 5)
+    ]
+    store.observe(
+        samples,
+        [
+            LanguageProposal(LanguageKind.JARGON, "GG", "午后训练", (1, 2, 3, 4)),
+            LanguageProposal(LanguageKind.EXPRESSION, "向前冲", "跑步", (1,)),
+        ],
+    )
+
+    class Caller(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.context.get("task") == "plan":
+                self.requests.append(request)
+                return plan_response(request, {"reply": reply, "intent": "跑步"})
+            return await super().call(request)
+
+    factory = Factory(tmp_path / "timeline.sqlite")
+    try:
+        harness = factory.make(Caller())
+        harness.heartbeat._conversation._language = store
+        harness.heartbeat.wake_up()
+        await harness.exchange("GG 跑步")
+        plans = [r for r in harness.organs.requests if r.context.get("task") == "plan"]
+        assert plans and "午后训练" in plans[0].prompt
+        replies = [r for r in harness.organs.requests if r.context.get("task") == "reply"]
+        assert len(replies) == int(reply)
+        if replies:
+            assert any(
+                "午后训练" in text and "向前冲" in text for _, text in replies[0].preceding_messages
+            )
+        with closing(connect(path)) as connection:
+            counts = connection.execute("SELECT use_count FROM language_usage").fetchall()
+        assert counts == ([(1,), (1,)] if reply else [])
+    finally:
+        factory.close()

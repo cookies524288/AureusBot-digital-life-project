@@ -1721,7 +1721,11 @@ class LanguageStore:
         return entries
 
     def jargon_reference(
-        self, texts: Sequence[str], *, conversation_key: str | None = None
+        self,
+        texts: Sequence[str],
+        *,
+        conversation_key: str | None = None,
+        selected_keys: list[str] | None = None,
     ) -> str:
         """生成规划与回复的黑话参考，按统一库的高频词加权。"""
         with closing(open_connection(self._path)) as connection:
@@ -1747,12 +1751,8 @@ class LanguageStore:
         entries = self._visible_entries(LanguageKind.JARGON, conversation_key)
         matches = match_jargons(texts, entries, frequencies)
         reference = format_language(matches, jargon=True)
-        if reference:
-            self.record_usage(
-                LanguageKind.JARGON,
-                [entry.entry_key for entry in matches],
-                self._clock.now(),
-            )
+        if reference and selected_keys is not None:
+            selected_keys.extend(entry.entry_key for entry in matches)
         return reference
 
     def expression_reference(
@@ -1763,17 +1763,14 @@ class LanguageStore:
         speaker: str,
         *,
         conversation_key: str | None = None,
+        selected_keys: list[str] | None = None,
     ) -> str:
         """生成 Replyer 的情景表达参考。"""
         entries = self.expression_candidates(conversation_key)
         matches = select_expressions(entries, topic, intent, avoid, speaker)
         reference = format_language(matches, jargon=False)
-        if reference:
-            self.record_usage(
-                LanguageKind.EXPRESSION,
-                [entry.entry_key for entry in matches],
-                self._clock.now(),
-            )
+        if reference and selected_keys is not None:
+            selected_keys.extend(entry.entry_key for entry in matches)
         return reference
 
     def expression_candidates(self, conversation_key: str | None) -> list[LanguageEntry]:
