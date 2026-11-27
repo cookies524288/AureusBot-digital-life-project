@@ -955,6 +955,9 @@ async def test_language_normal_inbound_across_group_and_private_after_restart(
     with runtime.open_core(paths, clock=clock, to_console=False) as core:
         heart = core.heartbeat
         heart.wake_up()
+        owner = core.people.find("web", "local")
+        assert owner is not None
+        core.people.bind_verified_account(owner, "qq", "10", None)
         core.timeline.append("message", "历史回放，无入站", ActorType.USER)
         heart._submit_inbox(
             [sample for sample in [*stored_samples, stored_samples[0]] if sample is not None]
@@ -1006,10 +1009,11 @@ async def test_language_normal_inbound_across_group_and_private_after_restart(
         def submit(kind: str, recipient: str, text: str, number: str) -> None:
             message = Perception(
                 "qq",
-                "local",
+                "10",
                 text,
                 VisibilityScope.USER_ONLY if kind == "private" else VisibilityScope.GROUP,
-                TrustLevel.VERIFIED_USER,
+                TrustLevel.VERIFIED_USER if kind == "private" else TrustLevel.VERIFIED_CONTACT,
+                source_message_id=number,
                 route=MessageRoute("42", kind, recipient, number),
                 mentioned=True,
             )
