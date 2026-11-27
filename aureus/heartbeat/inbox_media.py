@@ -233,9 +233,11 @@ class InboxMedia:
         if self._inbox_store is None or identifier is None:
             return
         try:
-            await asyncio.to_thread(
+            saved = await asyncio.to_thread(
                 self._inbox_store.save_image_note, identifier, source, position, note
             )
+            if not saved:
+                logger.warning("收件箱附件说明未写入（原件校验未命中）")
         except sqlite3.Error:
             logger.warning("未保存收件箱附件的已有描述")
 

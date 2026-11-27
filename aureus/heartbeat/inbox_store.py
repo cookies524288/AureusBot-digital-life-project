@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import asdict, dataclass, replace
@@ -21,6 +22,8 @@ from .perception import (
     TrustLevel,
     VisibilityScope,
 )
+
+logger = logging.getLogger(__name__)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS inbox_conversations (
@@ -701,22 +704,40 @@ class InboxStore:
         attachment = perception.attachments[position]
         if attachment.kind != "image":
             return None
-        note = json.loads(row["image_notes"]).get(str(position))
-        return perception, attachment, InboxImageNote(*note) if note is not None else None
+        try:
+            notes = json.loads(row["image_notes"])
+            if not isinstance(notes, dict):
+                raise ValueError("image_notes 不是对象")
+            note = notes.get(str(position))
+            if note is None:
+                parsed = None
+            elif (
+                isinstance(note, list)
+                and len(note) == 2
+                and note[0] in {"vlm", "emoji_catalog", "voice", "document", "video"}
+                and isinstance(note[1], str)
+            ):
+                parsed = InboxImageNote(note[0], note[1])
+            else:
+                raise ValueError("image_notes 条目格式不对")
+        except (TypeError, ValueError, json.JSONDecodeError):
+            logger.warning("收件箱图片说明格式损坏，按无说明处理")
+            return perception, attachment, None
+        return perception, attachment, parsed
 
     def save_image_note(
         self, identifier: int, source: Perception, position: int, note: InboxImageNote
-    ) -> None:
+    ) -> bool:
         """仅当会话、平台消息键及原位置附件仍匹配时保存已有识别。"""
         if not note.value or source.route is None or not source.route.message_id:
-            return
+            return False
         if not 0 <= position < len(source.attachments):
-            return
+            return False
         attachment = source.attachments[position]
         if not _note_matches(attachment, note.source):
-            return
+            return False
         with closing(open_connection(self._path)) as database, database:
-            database.execute(
+            result = database.execute(
                 f"""UPDATE inbox_messages AS m
                     SET image_notes = json_set(image_notes, ?, json(?))
                     WHERE id = ? AND message_id = ? AND direction = 'incoming'
@@ -733,6 +754,7 @@ class InboxStore:
                     json.dumps(_attachment_data(attachment)),
                 ),
             )
+            return result.rowcount > 0
 
     def list_unread(self, conversation: ConversationKey, *, limit: int = 50) -> list[InboxMessage]:
         """从最早的未读开始读取一批。"""

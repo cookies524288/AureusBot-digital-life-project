@@ -631,7 +631,11 @@ def test_inbox_image_requires_visible_message_exact_scope_and_component(tmp_path
         ordinary_description = rig.client.get(
             f"{endpoint}/1", params={**GROUP, "view": "description"}
         )
-        assert ordinary_description.json()["description"] is None
+        assert ordinary_description.json() == {
+            "description": None,
+            "source": None,
+            "reason": "missing",
+        }
         assert not reads
         result = rig.client.get(f"{endpoint}/1", params=GROUP)
         assert result.content == photo
@@ -642,10 +646,14 @@ def test_inbox_image_requires_visible_message_exact_scope_and_component(tmp_path
             visible.id, visible.perception, 2, InboxImageNote("emoji_catalog", digest)
         )
         description = rig.client.get(f"{endpoint}/2", params={**GROUP, "view": "description"})
-        assert description.json() == {"source": "emoji_catalog", "description": "编造描述"}
+        assert description.json() == {
+            "source": "emoji_catalog",
+            "description": "编造描述",
+            "reason": None,
+        }
         emojis.set_removed([f"asset:{digest}"], True)
         removed = rig.client.get(f"{endpoint}/2", params={**GROUP, "view": "description"})
-        assert removed.json()["description"] is None
+        assert removed.json() == {"description": None, "source": None, "reason": "failed"}
         assert rig.client.get(f"{endpoint}/3", params=GROUP).status_code == 404
         assert rig.client.get(f"{endpoint}/4", params=GROUP).status_code == 404
         assert reads == ["photo", "bad-type", "revoked"]
@@ -748,8 +756,14 @@ def test_captions_follow_attachment_positions_and_complete_conversations(tmp_pat
             )
             return response.status_code, response.json()
 
-        assert caption(first.id, 0, "2") == (200, {"description": "甲", "source": "vlm"})
-        assert caption(first.id, 1, "2") == (200, {"description": "乙", "source": "vlm"})
+        assert caption(first.id, 0, "2") == (
+            200,
+            {"description": "甲", "source": "vlm", "reason": None},
+        )
+        assert caption(first.id, 1, "2") == (
+            200,
+            {"description": "乙", "source": "vlm", "reason": None},
+        )
         assert caption(other.id, 0, "3")[1]["description"] == "另一群的甲"
         assert caption(other.id, 1, "3")[1]["description"] is None
         assert caption(first.id, 0, "3")[0] == 404

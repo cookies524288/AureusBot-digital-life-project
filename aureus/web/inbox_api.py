@@ -204,10 +204,13 @@ def register_inbox_routes(
         perception, attachment, note = image
         if view == "description":
             description = None
+            reason = "missing"
             if note is not None and note.source == "vlm":
                 description = note.value
+                reason = None
             elif note is not None and note.source == "emoji_catalog" and emojis is not None:
                 description = await asyncio.to_thread(emojis.read_catalog_description, note.value)
+                reason = None if description else "failed"
             current = await asyncio.to_thread(store.get_visible_image, key, identifier, position)
             if current != image or not authorized():
                 raise unavailable
@@ -215,6 +218,7 @@ def register_inbox_routes(
                 {
                     "description": description,
                     "source": note.source if description and note else None,
+                    "reason": reason,
                 },
                 headers={"Cache-Control": "no-store"},
             )
