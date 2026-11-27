@@ -5,6 +5,7 @@ import asyncio
 import pytest
 
 from aureus.heartbeat import round_timing
+from aureus.heartbeat.chat_plugins import ChatRequest
 from aureus.heartbeat.planner_tools import (
     PlannerToolLoopConfig,
     PlannerToolOptions,
@@ -78,6 +79,43 @@ async def test_cancelled_query_does_not_remain_requested(monkeypatch):
 
 def test_planner_tool_loop_config_defaults_match_d158() -> None:
     assert PlannerToolLoopConfig() == PlannerToolLoopConfig(8, 4, 12, 2)
+
+
+@pytest.mark.asyncio
+async def test_revoked_during_first_query_discards_result_and_skips_write_and_reply() -> None:
+    authorized = True
+    requests: list[OrganRequest] = []
+    writes: list[str] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        return OrganResponse("planner", "", tool_calls=(
+            _query("lookup"),
+            ToolCall("chat_lookup", "write", {"operation": "create_reminder", "text": "合成提醒"}),
+            _REPLY,
+        ))
+
+    async def retrieve(words: tuple[str, ...], _limit: int | None) -> tuple[str, tuple[str, ...]]:
+        nonlocal authorized
+        authorized = False
+        return "失权后不能回填的合成结果", words
+
+    async def write(request: ChatRequest) -> str:
+        writes.append(request.operation)
+        return "已登记"
+
+    actions = []
+    plan, recalled = await dispatch_planner_tools(
+        OrganRequest("planner", "合成来信"),
+        planner_tools(PlannerToolOptions(recall=True, chat_operations=("create_reminder",))),
+        call, retrieve, chat_lookup=write, still_authorized=lambda: authorized,
+        loop_config=PlannerToolLoopConfig(), actions=actions,
+    )
+    assert len(requests) == 1 and writes == []
+    assert plan is None and recalled is None
+    assert [(entry.action, entry.status) for entry in actions] == [
+        ("query_memory", "requested"), ("query_memory", "rejected")
+    ]
 
 
 def test_planner_tool_loop_config_accepts_explicit_limits() -> None:

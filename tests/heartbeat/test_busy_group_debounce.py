@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from aureus.common import HeartbeatConfig, ManualClock
+from aureus.common import HeartbeatConfig, ManualClock, MemoryConfig
 from aureus.heartbeat import (
     Heartbeat,
     MediaReference,
@@ -19,8 +19,10 @@ from aureus.heartbeat.inbox_attention import InboxResidence
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.main_loop import _debounce_shape
 from aureus.heartbeat.perception import MessageRoute
+from aureus.heartbeat.platform_history import HistoryQuery, PlatformHistory
 from aureus.identity import Identity
-from aureus.organs import OrganRequest, OrganResponse
+from aureus.memory import MemoryIndex
+from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from tests.heartbeat.test_inbox_attention import Organs
@@ -502,7 +504,10 @@ async def test_planner_is_not_interrupted_when_zero_limit_or_steering_off(
 
 
 @pytest.mark.asyncio
-async def test_off_mode_still_interrupts_with_quick_reaction(tmp_path: Path) -> None:
+@pytest.mark.parametrize("mode", ["cancel", "late_history", "late_memory"])
+async def test_off_mode_still_interrupts_with_quick_reaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
     """D142：关闭防抖时不等待，但快速反应仍可打断规划并带上新消息重来。"""
     clock = ManualClock(datetime(2026, 11, 26, 10, tzinfo=UTC))
     database = tmp_path / "aureus.db"
@@ -514,16 +519,56 @@ async def test_off_mode_still_interrupts_with_quick_reaction(tmp_path: Path) -> 
     release = asyncio.Event()
     cancelled = asyncio.Event()
     plans: list[OrganRequest] = []
+    queries: list[str | None] = []
+    read = PlatformHistory.read
+    memory_config = MemoryConfig(heuristic_recall_enabled=False)
+    memory = (
+        MemoryIndex(database, timeline, clock, config=memory_config)
+        if mode == "late_memory" else None
+    )
+    if memory is not None:
+        memory.open()
+        search = memory.search
+
+        def observe_search(words, *args, **kwargs):
+            queries.extend(words)
+            return search(words, *args, **kwargs)
+
+        monkeypatch.setattr(memory, "search", observe_search)
+
+    def observe_read(
+        history: PlatformHistory, key: ConversationKey,
+        visibility: VisibilityScope, query: HistoryQuery,
+    ) -> str:
+        queries.append(query.keyword)
+        return read(history, key, visibility, query)
+
+    monkeypatch.setattr(PlatformHistory, "read", observe_read)
+
+    def lookup(call_id: str, keyword: str) -> ToolCall:
+        if mode == "late_memory":
+            return ToolCall("query_memory", call_id, {"keywords": [keyword]})
+        return ToolCall("read_platform_history", call_id, {"keyword": keyword})
 
     class InterruptibleOrgans(Organs):
         async def call(self, request: OrganRequest) -> OrganResponse:
             if request.context.get("task") == "plan":
                 plans.append(request)
+                if mode != "cancel" and len(plans) == 1:
+                    return OrganResponse("planner", "", tool_calls=(
+                        lookup("first", "已完成查询"),
+                    ))
                 started.set()
                 try:
                     await release.wait()
                 except asyncio.CancelledError:
                     cancelled.set()
+                    if mode != "cancel":
+                        return OrganResponse("planner", "", tool_calls=(
+                            lookup("stale", "已作废查询"),
+                            ToolCall("reply", "stale-reply", {"addressed_to_me": "yes",
+                                                            "reply_reference": "已作废回复"}),
+                        ))
                     raise
                 return plan_response(
                     request, {"reply": True, "intent": "回应", "stay_in_conversation": True}
@@ -534,6 +579,7 @@ async def test_off_mode_still_interrupts_with_quick_reaction(tmp_path: Path) -> 
         clock=clock,
         timeline=timeline,
         organs=InterruptibleOrgans(),
+        memory=memory, memory_config=memory_config,
         identity=Identity.model_validate(_IDENTITY),
         config=HeartbeatConfig(
             message_debounce_mode="off",
@@ -545,6 +591,8 @@ async def test_off_mode_still_interrupts_with_quick_reaction(tmp_path: Path) -> 
     )
     sent = []
     heart.attach_channel("qq", sent.append)
+    if mode == "late_history":
+        heart.set_inbox_route_filter(lambda key: key.recipient_id == "busy")
     heart.wake_up()
 
     async def receive(number: int, text: str) -> None:
@@ -574,7 +622,12 @@ async def test_off_mode_still_interrupts_with_quick_reaction(tmp_path: Path) -> 
         await heart.beat()
         await asyncio.wait_for(started.wait(), timeout=1)
         started.clear()
-        assert len(plans) == 2
+        assert len(plans) == (2 if mode == "cancel" else 3)
+        if mode != "cancel":
+            assert queries == ["已完成查询"]
+            assert plans[1].tool_history[0].results[0].call_id == "first"
+            assert not plans[-1].tool_history
+        assert not sent
         assert plans[-1].stream is True
         assert len(plans[-1].context["in_reply_to"]) == 2
         assert "打断" in plans[-1].prompt
@@ -582,10 +635,13 @@ async def test_off_mode_still_interrupts_with_quick_reaction(tmp_path: Path) -> 
         release.set()
         await heart.wait_for_thought()
         await heart.beat()
-        assert sent and sent[-1].route is not None
+        assert len(sent) == 1 and sent[-1].route is not None
         assert sent[-1].route.recipient_id == "busy"
     finally:
+        release.set()
         await heart.shut_down()
+        if memory is not None:
+            memory.close()
         timeline.close()
 
 

@@ -1811,12 +1811,15 @@ class ConversationFlow:
         source = job.target_candidates[-1].perception if job.target_candidates else None
         writable = len(job.target_candidates) == 1 and not timed and not review_reason
 
+        def planning_current() -> bool:
+            return job.planner_run is None or not job.planner_run.restart_requested
+
         def still_authorized() -> bool:
             return (
                 history is not None
                 and key is not None
                 and history.permits(key)
-                and (job.planner_run is None or not job.planner_run.restart_requested)
+                and planning_current()
             )
 
         can_read_history = (
@@ -2012,7 +2015,7 @@ class ConversationFlow:
                 preview_cleanup=preview_cleanup if options.platform_cleanup else None,
                 still_authorized=still_authorized
                 if options.platform_history or options.chat_operations
-                else None,
+                else planning_current,
                 history_used=mark_history_used,
                 tool_timing=trace.timing if trace is not None else None,
                 summarize_reply=trace is None or not trace.used_platform_history,
