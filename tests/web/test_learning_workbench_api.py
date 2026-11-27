@@ -161,6 +161,36 @@ def test_manual_language_duplicate_returns_422_with_chinese_message(tmp_path: Pa
         assert duplicate_jargon.json() == {"detail": "这条表达/黑话已经存在。"}
 
 
+def test_disabled_language_statistics_only_count_authorized_entries(tmp_path: Path) -> None:
+    client, _service, scopes = _client(tmp_path)
+    expression = client.post(
+        "/api/webui/expression/",
+        json={"situation": "庆祝", "style": "月兔冲线", "chat_id": "source-a"},
+    )
+    jargon = client.post(
+        "/api/webui/jargon/",
+        json={"content": "月兔 GO", "meaning": "出发", "session_id": "source-a"},
+    )
+    assert expression.status_code == jargon.status_code == 200
+    expression_id = expression.json()["data"]["id"]
+    jargon_id = jargon.json()["data"]["id"]
+    assert client.patch(
+        f"/api/webui/expression/{expression_id}", json={"is_enabled": False}
+    ).is_success
+    assert client.patch(f"/api/webui/jargon/{jargon_id}", json={"is_enabled": False}).is_success
+
+    expression_stats = client.get("/api/webui/expression/stats/summary").json()["data"]
+    jargon_stats = client.get("/api/webui/jargon/stats/summary").json()["data"]
+    assert expression_stats["disabled_count"] == 1
+    assert jargon_stats["disabled_count"] == 1
+
+    del scopes["source-a"]
+    expression_stats = client.get("/api/webui/expression/stats/summary").json()["data"]
+    jargon_stats = client.get("/api/webui/jargon/stats/summary").json()["data"]
+    assert expression_stats["disabled_count"] == 0
+    assert jargon_stats["disabled_count"] == 0
+
+
 def test_expression_list_filters_and_pages_all_authoritative_sources_in_sql(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -152,7 +152,8 @@ class ExpressionRecall:
             # 选择为空时返回空字符串，本轮不注入表达块；None 只表示向量路线不可用。
             reference = format_vector_expressions(valid)
             if reference:
-                self._language.record_usage(
+                await asyncio.to_thread(
+                    self._language.record_usage,
                     LanguageKind.EXPRESSION,
                     [entry.entry_key for entry in valid],
                     self._clock.now(),

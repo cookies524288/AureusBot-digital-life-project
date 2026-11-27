@@ -1,6 +1,7 @@
 """表达召回：快速模型选择与失败回退（D119）。"""
 
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -125,3 +126,26 @@ async def test_expression_selection_filters_invalid_ids(tmp_path: Path) -> None:
     block = await recall.reference(PLAN, None)
     assert block is not None
     assert len([line for line in block.splitlines() if line.startswith("- 当「")]) == 1
+
+
+@pytest.mark.asyncio
+async def test_vector_selection_records_usage_off_event_loop_and_waits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recall, _call = build_recall(tmp_path, selected=[2])
+    loop_thread = threading.get_ident()
+    recorded: list[tuple[str, ...]] = []
+    worker_threads: list[int] = []
+
+    def record_usage(kind: LanguageKind, keys: list[str], _now: object) -> None:
+        assert kind == LanguageKind.EXPRESSION
+        recorded.append(tuple(keys))
+        worker_threads.append(threading.get_ident())
+
+    monkeypatch.setattr(recall._language, "record_usage", record_usage)
+
+    block = await recall.reference(PLAN, None)
+
+    assert block and len(recorded) == 1
+    assert len(recorded[0]) == 1
+    assert worker_threads[0] != loop_thread

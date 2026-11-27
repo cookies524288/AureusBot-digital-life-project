@@ -186,6 +186,7 @@ class LearningWorkbench:
             "top_chats": dict(
                 sorted(conversations.items(), key=lambda item: (-item[1], item[0]))[:5]
             ),
+            "disabled_count": sum(not row["is_enabled"] for row in rows),
         }
         if kind == LanguageKind.EXPRESSION:
             now = self.clock.now()
