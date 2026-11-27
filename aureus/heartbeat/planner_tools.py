@@ -1,5 +1,6 @@
 """会话规划可用的工具目录及有界执行（D103）。"""
 
+import asyncio
 import json
 from collections import Counter
 from collections.abc import Awaitable, Callable
@@ -574,8 +575,7 @@ async def dispatch_planner_tools[Recall](
 
     def mark_not_run(call: Any, reason: str) -> None:
         if tool_timing is not None:
-            tool = tool_timing.begin_tool(call.name if call.name in _TOOL_NAMES else "unknown_tool")
-            tool_timing.finish_tool(tool, status="not_run", reason=reason)
+            tool_timing.skip_tool(call.name if call.name in _TOOL_NAMES else "unknown_tool", reason)
         evidence.append(
             PlannerAction(
                 call.name if call.name in _TOOL_NAMES else "unknown_tool", "not_run", reason
@@ -729,6 +729,7 @@ async def dispatch_planner_tools[Recall](
                 stop_after_queries = True
                 break
             if legacy_mode and round_number + 1 == _MAX_ROUNDS:
+                finish_tool("not_run", "本轮已达到查询上限")
                 evidence.append(PlannerAction(name, "not_run", "本轮已达到查询上限"))
                 break
             try:
@@ -747,6 +748,9 @@ async def dispatch_planner_tools[Recall](
                 else:
                     assert isinstance(result, _MemoryQuery)
                     fetched = await retrieve(result.keywords, result.limit)
+            except asyncio.CancelledError:
+                finish_tool("failed", "查询被取消")
+                raise
             except CallRejectedError:
                 reason = "安全网关拒绝查询"
                 finish_tool("rejected", reason)
@@ -769,8 +773,11 @@ async def dispatch_planner_tools[Recall](
                 evidence.append(PlannerAction(name, "rejected", reason))
                 stop_after_queries = True
                 break
-            evidence.append(PlannerAction(name, "completed", "已查询，结果已交给规划器"))
             finish_tool("completed")
+            evidence.append(
+                PlannerAction(name, "completed", "已查询，结果已交给规划器",
+                              duration_ms=tool_entry.duration_ms if tool_entry else None)
+            )
             if isinstance(result, (HistoryQuery, ChatRequest)):
                 summarize_reply = False
                 if history_used is not None:

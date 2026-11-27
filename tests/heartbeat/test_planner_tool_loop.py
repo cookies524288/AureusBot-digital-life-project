@@ -1,7 +1,10 @@
 """Planner 工具循环的有界行为（D158）。"""
 
+import asyncio
+
 import pytest
 
+from aureus.heartbeat import round_timing
 from aureus.heartbeat.planner_tools import (
     PlannerToolLoopConfig,
     PlannerToolOptions,
@@ -16,6 +19,60 @@ def _query(call_id: str, word: str = "木卫二") -> ToolCall:
 
 
 _REPLY = ToolCall("reply", "reply", {"addressed_to_me": "yes", "reply_reference": "回应"})
+
+
+@pytest.mark.asyncio
+async def test_bounded_tool_measurements_keep_each_query_and_no_time_for_skipped(monkeypatch):
+    now = 1.0
+    monkeypatch.setattr(round_timing, "monotonic", lambda: now)
+    timing = round_timing.RoundTiming(queued_at=now)
+    responses = iter(((_query("1", "木卫二"), _query("2", "土卫六")), (_REPLY, _query("3"))))
+
+    async def call(_request):
+        return OrganResponse("planner", "", tool_calls=next(responses))
+
+    async def retrieve(words, _limit):
+        nonlocal now
+        now += 0.125 if words == ("木卫二",) else 0.375
+        assert timing.tools_snapshot()[-1]["status"] == "requested"
+        return "不进调用清单的合成查询结果", words
+
+    actions = []
+    await dispatch_planner_tools(
+        OrganRequest("planner", "合成来信"), planner_tools(PlannerToolOptions(recall=True)),
+        call, retrieve, loop_config=PlannerToolLoopConfig(2, 2, 4, 1), actions=actions,
+        tool_timing=timing,
+    )
+    snapshot = timing.tools_snapshot()
+    assert [(item["action"], item["status"], item["duration_ms"]) for item in snapshot] == [
+        ("query_memory", "completed", 125), ("query_memory", "completed", 375),
+        ("reply", "completed", 0), ("query_memory", "not_run", None),
+    ]
+    assert [item.to_metadata().get("duration_ms") for item in actions if item.status == "completed"] == [125, 375, 0]
+    assert all(set(item) == {"action", "status", "reason", "duration_ms"} for item in snapshot)
+
+
+@pytest.mark.asyncio
+async def test_cancelled_query_does_not_remain_requested(monkeypatch):
+    now = 1.0
+    monkeypatch.setattr(round_timing, "monotonic", lambda: now)
+    timing = round_timing.RoundTiming(queued_at=now)
+
+    async def call(_request):
+        return OrganResponse("planner", "", tool_calls=(_query("query"),))
+
+    async def retrieve(_words, _limit):
+        nonlocal now
+        now += 0.5
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        await dispatch_planner_tools(
+            OrganRequest("planner", "合成来信"), planner_tools(PlannerToolOptions(recall=True)),
+            call, retrieve, loop_config=PlannerToolLoopConfig(), tool_timing=timing,
+        )
+    [tool] = timing.tools_snapshot()
+    assert (tool["status"], tool["duration_ms"]) == ("failed", 500)
 
 
 def test_planner_tool_loop_config_defaults_match_d158() -> None:

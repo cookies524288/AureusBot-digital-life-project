@@ -112,6 +112,10 @@ class RoundTiming:
         self.tools.append(tool)
         return tool
 
+    def skip_tool(self, action: str, reason: str) -> None:
+        """没有实际执行的工具不生成起止测量。"""
+        self.tools.append(RoundToolCall(action, status="not_run", reason=reason))
+
     @staticmethod
     def finish_tool(
         tool: RoundToolCall,
@@ -123,7 +127,7 @@ class RoundTiming:
         """补上工具终态和执行耗时。"""
         tool.status = status
         tool.reason = reason
-        if tool._started_at is not None:
+        if status != "not_run" and tool._started_at is not None:
             finish = timing_now() if ended is None else ended
             tool.duration_ms = max(0, round((finish - tool._started_at) * 1000))
 
