@@ -125,6 +125,19 @@ export async function getExpressionList(params: {
   return requireSuccess(data, '获取表达方式列表失败')
 }
 
+export async function setExpressionEnabled(
+  expressionId: number,
+  isEnabled: boolean
+): Promise<Expression> {
+  const data = await backendApi.patch<ExpressionUpdateResponse>(
+    `${API_BASE}/${expressionId}`,
+    { body: { is_enabled: isEnabled }, errorMessage: isEnabled ? '恢复表达方式失败' : '停用表达方式失败' }
+  )
+  const result = requireSuccess(data, isEnabled ? '恢复表达方式失败' : '停用表达方式失败').data
+  if (!result) throw new Error(isEnabled ? '恢复表达方式失败' : '停用表达方式失败')
+  return result
+}
+
 /**
  * 导出表达方式；不传 chat_id 时按全局范围导出。导出的 JSON 不包含 session_id。
  */

@@ -113,6 +113,7 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxSto
 from aureus.heartbeat.initiative import InitiativeDecision, decide
 from aureus.heartbeat.initiative_runner import InitiativeTracker, read_last_conversation
 from aureus.heartbeat.judging import Judgment, TowardMeKind
+from aureus.heartbeat.language_maintenance import LanguageMaintenance
 from aureus.heartbeat.live import (
     RESOURCE_EMOJI,
     RESOURCE_EXPRESSION,
@@ -439,6 +440,17 @@ class Heartbeat:
             if config.qq_emoji_maintenance_enabled and emoji_store is not None
             else None
         )
+        self._language_maintenance = (
+            LanguageMaintenance(
+                language,
+                clock,
+                self._language_config.cleanup_enabled,
+                timedelta(hours=self._language_config.cleanup_interval_hours),
+                self._language_config.cleanup_batch_limit,
+            )
+            if language is not None
+            else None
+        )
         self._conversation = ConversationFlow(
             clock=clock,
             timeline=timeline,
@@ -714,6 +726,7 @@ class Heartbeat:
         if perception.channel == WEB_CHANNEL_NAME and self._web_inbound_full():
             raise InboundQueueFullError("网页待处理消息已满，这句没有收到。请稍后再发。")
         self._pending.append((perception, None))
+        self._cancel_language_maintenance()
         self._cancel_emoji_label()
         self._wake.set()
         return True
@@ -833,6 +846,7 @@ class Heartbeat:
                     )
                 )
             if allowed and message.direction == "incoming":
+                self._cancel_language_maintenance()
                 self._cancel_emoji_label()
                 self._sticker_followups.cancel(message.conversation)
                 if chat := self._conversation.chat_plugins:
@@ -899,6 +913,7 @@ class Heartbeat:
         """
         engaged = self._emergency_stop.engage(reason)
         if engaged:
+            self._cancel_language_maintenance()
             self._cancel_emoji_label()
             # 先停推送，再清理：取消分段时写的记录也不该推给网页。
             self.live_events.pause()
@@ -1159,6 +1174,7 @@ class Heartbeat:
         # 先停推送，再取消进行中的回复：取消时写的记录也不该推给网页。
         self._update_live_pause()
         if paused:
+            self._cancel_language_maintenance()
             self._cancel_emoji_label()
             self._cancel_indexing()
             self._inbox_followups.clear()
@@ -1373,6 +1389,10 @@ class Heartbeat:
             self._emoji_maintenance.maybe_start(self._clock.now())
             if not self._can_label_emoji():
                 self._cancel_emoji_label()
+        if self._language_maintenance is not None:
+            self._language_maintenance.maybe_start(self._clock.now())
+            if not self._can_maintain_language():
+                self._cancel_language_maintenance()
         self._publish_round_state()
         await self._broadcast_cognitive_state()
         self._record_body_sample()
@@ -1405,10 +1425,14 @@ class Heartbeat:
         self._phase = _Phase.STOPPING
         recall = self._conversation.expression_recall
         maintenance = self._emoji_maintenance
+        language_maintenance = self._language_maintenance
         async with (
             finish_after(recall.close if recall is not None else None),
             finish_after(self._wait_for_indexing),
             finish_after(maintenance.wait if maintenance is not None else None),
+            finish_after(
+                language_maintenance.wait if language_maintenance is not None else None
+            ),
             finish_after(self._settle_judgments_before_shutdown),
         ):
             await self._settle_thought_before_shutdown()
@@ -1446,6 +1470,7 @@ class Heartbeat:
         self._halt_status = status
         self._update_live_pause()
         if status.halted:
+            self._cancel_language_maintenance()
             self._cancel_emoji_label()
             self._sticker_followups.clear()
             self._reply_outbox.clear()
@@ -3263,6 +3288,21 @@ class Heartbeat:
             or self._unanswered
             or self._thought is not None
         )
+
+    def _can_maintain_language(self) -> bool:
+        """只在没有聊天工作或停机状态时整理习得语言。"""
+        return not (
+            self._stop_requested
+            or self._maintenance_paused
+            or self._halt_status.halted
+            or self._pending
+            or self._unanswered
+            or self._thought is not None
+        )
+
+    def _cancel_language_maintenance(self) -> None:
+        if self._language_maintenance is not None:
+            self._language_maintenance.cancel()
 
     def _cancel_emoji_label(self) -> None:
         if self._emoji_maintenance is not None:

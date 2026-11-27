@@ -45,6 +45,7 @@ import {
   getExpressionGroups,
   getExpressionList,
   getExpressionStats,
+  setExpressionEnabled,
 } from '@/lib/expression-api'
 
 import { useExpressionImportExport } from './hooks/useExpressionImportExport'
@@ -260,6 +261,16 @@ export function ExpressionManagementPage({ browserHeader }: { browserHeader?: Re
     }
   }
 
+  const handleToggleEnabled = async (expression: Expression) => {
+    try {
+      await setExpressionEnabled(expression.id, expression.is_enabled === false)
+      toast({ title: expression.is_enabled === false ? '恢复成功' : '停用成功' })
+      refreshAll()
+    } catch (error) {
+      toast({ title: '状态更新失败', description: error instanceof Error ? error.message : '无法更新状态', variant: 'destructive' })
+    }
+  }
+
   // 批量删除（成功后清空选中并 invalidate 刷新）
   const handleBatchDelete = async () => {
     try {
@@ -350,6 +361,7 @@ export function ExpressionManagementPage({ browserHeader }: { browserHeader?: Re
                     value: `+${stats.recent_7days.toLocaleString()}`,
                     positive: true,
                   },
+                  { label: '已停用', value: (stats.disabled_count ?? 0).toLocaleString() },
                 ]}
               />
             </>
@@ -585,6 +597,7 @@ export function ExpressionManagementPage({ browserHeader }: { browserHeader?: Re
             }
             onEdit={handleEdit}
             onDelete={(expression) => setDeleteConfirmExpression(expression)}
+            onToggleEnabled={handleToggleEnabled}
             onToggleSelect={list.toggle}
             onToggleSelectAll={list.toggleAll}
             onPageChange={list.goToPage}

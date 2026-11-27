@@ -887,8 +887,10 @@ class LanguageStore:
                 parameters,
             )
 
-    def deduplicate(self, kind: LanguageKind) -> int:
+    def deduplicate(self, kind: LanguageKind, limit: int | None = None) -> int:
         """合并本地重复语言条目并停用非保留项，不删除任何原件。"""
+        if limit is not None and limit <= 0:
+            return 0
         with closing(open_connection(self._path)) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
             removed = {
@@ -951,6 +953,8 @@ class LanguageStore:
                 groups.setdefault(candidate.group, []).append(candidate)
             disabled = 0
             for group in groups.values():
+                if limit is not None and disabled >= limit:
+                    break
                 eligible = [
                     candidate
                     for candidate in group
@@ -966,8 +970,11 @@ class LanguageStore:
                         candidate.entry_id if candidate.entry_id is not None else 0,
                     ),
                 )
+                losers = [candidate for candidate in eligible if candidate != winner]
+                if limit is not None:
+                    losers = losers[: limit - disabled]
                 if winner.entry_id is not None and not winner.manual:
-                    for candidate in group:
+                    for candidate in losers:
                         source_id = candidate.entry_id
                         if (
                             source_id is not None
@@ -982,9 +989,7 @@ class LanguageStore:
                                    WHERE entry_id = ?""",
                                 (winner.entry_id, source_id),
                             )
-                for candidate in eligible:
-                    if candidate == winner:
-                        continue
+                for candidate in losers:
                     connection.execute(
                         """INSERT INTO language_edits
                            (entry_key, text, detail, example, is_enabled)
@@ -1436,6 +1441,24 @@ class LanguageStore:
             connection.execute("BEGIN")
             return self._catalog_entries(connection, kind, include_disabled=include_disabled)
 
+    def disabled_count(
+        self, kind: LanguageKind, scopes: Collection[str] | None = None
+    ) -> int:
+        """统计指定语言类型的停用条目，不装载完整工作台内容。"""
+        with closing(open_connection(self._path)) as connection:
+            entries = self._catalog_entries(connection, kind, include_disabled=True)
+        if scopes is not None:
+            allowed = set(scopes)
+            entries = [
+                entry
+                for entry in entries
+                if (
+                    (entry.learning_source is None or entry.learning_source in allowed)
+                    and (not entry.scope_keys or bool(set(entry.scope_keys) & allowed))
+                )
+            ]
+        return sum(not entry.is_enabled for entry in entries)
+
     def _catalog_entries(
         self, connection: Connection, kind: LanguageKind, *, include_disabled: bool = False
     ) -> list[LanguageEntry]:
@@ -1729,7 +1752,14 @@ class LanguageStore:
                         frequencies[key] = current
         entries = self._visible_entries(LanguageKind.JARGON, conversation_key)
         matches = match_jargons(texts, entries, frequencies)
-        return format_language(matches, jargon=True)
+        reference = format_language(matches, jargon=True)
+        if reference:
+            self.record_usage(
+                LanguageKind.JARGON,
+                [entry.entry_key for entry in matches],
+                self._clock.now(),
+            )
+        return reference
 
     def expression_reference(
         self,
@@ -1743,7 +1773,14 @@ class LanguageStore:
         """生成 Replyer 的情景表达参考。"""
         entries = self.expression_candidates(conversation_key)
         matches = select_expressions(entries, topic, intent, avoid, speaker)
-        return format_language(matches, jargon=False)
+        reference = format_language(matches, jargon=False)
+        if reference:
+            self.record_usage(
+                LanguageKind.EXPRESSION,
+                [entry.entry_key for entry in matches],
+                self._clock.now(),
+            )
+        return reference
 
     def expression_candidates(self, conversation_key: str | None) -> list[LanguageEntry]:
         """返回某一会话可用的表达；来源不限制在线记录的召回。"""

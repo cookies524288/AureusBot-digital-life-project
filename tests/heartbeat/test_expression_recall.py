@@ -58,6 +58,7 @@ def build_recall(
     selected: list[object] | None = None,
     failure: Exception | None = None,
 ) -> tuple[ExpressionRecall, FakeCall]:
+    tmp_path.mkdir(parents=True, exist_ok=True)
     store = LanguageStore(tmp_path / "language.sqlite")
     store.open()
     for index in range(count):
@@ -103,8 +104,8 @@ async def test_expression_selection_falls_back_to_top_five(tmp_path: Path) -> No
         ValueError("器官 fast_model 未注册"),
         OrganCallError("fast_model", ["合成失败"]),
     ]
-    for failure in failures:
-        recall, _call = build_recall(tmp_path, failure=failure)
+    for index, failure in enumerate(failures):
+        recall, _call = build_recall(tmp_path / str(index), failure=failure)
         block = await recall.reference(PLAN, None)
         assert block is not None
         assert len([line for line in block.splitlines() if line.startswith("- 当「")]) == 5

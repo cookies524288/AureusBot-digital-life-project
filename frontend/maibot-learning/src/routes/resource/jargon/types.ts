@@ -15,4 +15,5 @@ export interface StatsData {
   complete_count: number
   chat_count: number
   top_chats: Record<string, number>
+  disabled_count?: number
 }

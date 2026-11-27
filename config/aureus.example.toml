@@ -471,6 +471,10 @@ config_version = 1
 # 每日日记（D80）：失败当天不再试，不补写；与记忆开关相互独立。
 [language]
 expression_quality_enabled = true  # 用 judge 每批另检查最多 10 条表达，按可选模型预算计费。
+# 定期合并重复条目并停用“从未召回且无释义”的学习条目；只停用，可恢复。
+cleanup_enabled = true
+# cleanup_interval_hours = 24
+# cleanup_batch_limit = 200
 # 有未标价的本机回环 OpenAI 兼容 text_embedding 路线时，表达自动使用本地向量（D101、D107）。
 recall_enabled = true
 # 合格来源可自动学习；无可用学习模型时跳过，仍受安全与预算限制。

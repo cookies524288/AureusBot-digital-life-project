@@ -74,6 +74,13 @@ export async function getJargonList(params: {
   })
 }
 
+export async function setJargonEnabled(jargonId: number, isEnabled: boolean): Promise<JargonUpdateResponse> {
+  return backendApi.patch<JargonUpdateResponse>(`${API_BASE}/${jargonId}`, {
+    body: { is_enabled: isEnabled },
+    errorMessage: isEnabled ? '恢复黑话失败' : '停用黑话失败',
+  })
+}
+
 /**
  * 获取黑话详细信息
  */

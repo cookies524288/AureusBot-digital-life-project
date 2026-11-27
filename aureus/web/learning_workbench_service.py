@@ -210,6 +210,12 @@ class LearningWorkbench:
             "complete_count": sum(row["is_complete"] for row in rows),
         }
 
+    def language_disabled_count(self, kind: LanguageKind) -> int:
+        """返回当前获准来源内的停用条目数量。"""
+        if self.language is None:
+            raise ValueError("学习功能当前关闭。")
+        return self.language.disabled_count(kind, self.scopes().keys())
+
     def language_chats(self, kind: LanguageKind) -> list[dict[str, Any]]:
         """仅列获准目标和角色实际采用的学习、召回状态。"""
         targets = (
@@ -343,7 +349,12 @@ class LearningWorkbench:
         )
 
     def update_language(
-        self, kind: LanguageKind, identifier: int, text: str | None, detail: str | None
+        self,
+        kind: LanguageKind,
+        identifier: int,
+        text: str | None,
+        detail: str | None,
+        is_enabled: bool | None = None,
     ) -> dict[str, Any]:
         """正文维护保留原件和来源；不由客户端改写真实来源。"""
         entry = self.language_target(kind, identifier)
@@ -353,7 +364,7 @@ class LearningWorkbench:
             entry.detail if detail is None else detail,
             entry.example,
         )
-        if not self.language.update_entry(kind, entry.entry_key, content, None):
+        if not self.language.update_entry(kind, entry.entry_key, content, is_enabled):
             raise LookupError("条目已变化。")
         return next(item for item in self.language_payloads(kind) if item["id"] == identifier)
 

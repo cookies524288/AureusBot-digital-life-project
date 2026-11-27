@@ -1,4 +1,4 @@
-import { Edit, Trash2 } from 'lucide-react'
+import { Edit, Eye, EyeOff, Trash2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -33,6 +33,7 @@ export function ExpressionList({
   toolbar,
   onEdit,
   onDelete,
+  onToggleEnabled,
   onToggleSelect,
   onToggleSelectAll,
   onPageChange,
@@ -50,6 +51,7 @@ export function ExpressionList({
   toolbar?: ReactNode
   onEdit: (expression: Expression) => void
   onDelete: (expression: Expression) => void
+  onToggleEnabled: (expression: Expression) => void
   onToggleSelect: (id: number) => void
   onToggleSelectAll: () => void
   onPageChange: (newPage: number) => void
@@ -176,6 +178,15 @@ export function ExpressionList({
                       <Button
                         variant="ghost"
                         size="icon-xs"
+                        onClick={() => onToggleEnabled(expression)}
+                        title={expression.is_enabled === false ? '恢复' : '停用'}
+                        aria-label={expression.is_enabled === false ? '恢复' : '停用'}
+                      >
+                        {expression.is_enabled === false ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
                         className="text-muted-foreground/50 hover:text-destructive focus-visible:text-destructive"
                         onClick={() => onDelete(expression)}
                         title="删除"
@@ -271,6 +282,16 @@ export function ExpressionList({
                 >
                   <Trash2 className="mr-1 h-3 w-3" />
                   删除
+                </Button>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={() => onToggleEnabled(expression)}
+                  className="h-9 w-full justify-center"
+                  title={expression.is_enabled === false ? '恢复' : '停用'}
+                  aria-label={expression.is_enabled === false ? '恢复' : '停用'}
+                >
+                  {expression.is_enabled === false ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
                 </Button>
               </div>
             </div>

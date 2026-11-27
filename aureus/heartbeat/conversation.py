@@ -603,7 +603,7 @@ class ConversationFlow:
         self._language = language
         self._language_config = language_config or LanguageConfig()
         self.expression_recall = (
-            ExpressionRecall(language, expression_index, self._language_config, call)
+            ExpressionRecall(language, expression_index, self._language_config, call, clock)
             if language is not None and expression_index is not None
             else None
         )

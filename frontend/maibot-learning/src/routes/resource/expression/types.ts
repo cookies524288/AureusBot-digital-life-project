@@ -20,6 +20,7 @@ export interface StatsData {
   recent_7days: number
   chat_count: number
   top_chats: Record<string, number>
+  disabled_count?: number
 }
 
 /**

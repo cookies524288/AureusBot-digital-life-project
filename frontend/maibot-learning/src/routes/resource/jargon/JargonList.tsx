@@ -1,4 +1,4 @@
-import { Check, Edit, Globe, HelpCircle, Trash2, X } from 'lucide-react'
+import { Check, Edit, Eye, EyeOff, Globe, HelpCircle, Trash2, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { Badge } from '@/components/ui/badge'
@@ -31,6 +31,7 @@ interface JargonListProps {
   toolbar?: ReactNode
   onEdit: (jargon: Jargon) => void
   onDelete: (jargon: Jargon) => void
+  onToggleEnabled: (jargon: Jargon) => void
   onToggleSelect: (id: number) => void
   onToggleSelectAll: () => void
   onPageChange: (page: number) => void
@@ -102,6 +103,7 @@ export function JargonList({
   toolbar,
   onEdit,
   onDelete,
+  onToggleEnabled,
   onToggleSelect,
   onToggleSelectAll,
   onPageChange,
@@ -241,6 +243,15 @@ export function JargonList({
                       <Button
                         variant="ghost"
                         size="icon-xs"
+                        onClick={() => onToggleEnabled(jargon)}
+                        title={jargon.is_enabled === false ? '恢复' : '停用'}
+                        aria-label={jargon.is_enabled === false ? '恢复' : '停用'}
+                      >
+                        {jargon.is_enabled === false ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
                         className="text-muted-foreground/50 hover:text-destructive focus-visible:text-destructive"
                         onClick={() => onDelete(jargon)}
                         title="删除"
@@ -320,6 +331,15 @@ export function JargonList({
                   aria-label="删除黑话"
                 >
                   <Trash2 className="h-3 w-3" />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onToggleEnabled(jargon)}
+                  className="h-auto px-2 py-1 text-xs"
+                >
+                  {jargon.is_enabled === false ? <Eye className="mr-1 h-3 w-3" /> : <EyeOff className="mr-1 h-3 w-3" />}
+                  {jargon.is_enabled === false ? '恢复' : '停用'}
                 </Button>
               </div>
             </div>

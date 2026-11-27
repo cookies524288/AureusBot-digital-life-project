@@ -37,6 +37,7 @@ import {
   getJargonGroups,
   getJargonList,
   getJargonStats,
+  setJargonEnabled,
 } from '@/lib/jargon-api'
 
 import {
@@ -261,6 +262,16 @@ export function JargonManagementPage({ browserHeader }: { browserHeader?: ReactN
   // 编辑黑话
   const handleEdit = (jargon: Jargon) => {
     handleViewDetail(jargon)
+  }
+
+  const handleToggleEnabled = async (jargon: Jargon) => {
+    try {
+      await setJargonEnabled(jargon.id, jargon.is_enabled === false)
+      toast({ title: jargon.is_enabled === false ? '恢复成功' : '停用成功' })
+      invalidateJargon()
+    } catch (error) {
+      toast({ title: '状态更新失败', description: error instanceof Error ? error.message : '无法更新状态', variant: 'destructive' })
+    }
   }
 
   // 删除黑话（失败由全局 mutation 错误 toast 呈现）
@@ -517,6 +528,7 @@ export function JargonManagementPage({ browserHeader }: { browserHeader?: ReactN
                   positive: true,
                 },
                 { label: '推断完成', value: stats.complete_count.toLocaleString() },
+                { label: '已停用', value: (stats.disabled_count ?? 0).toLocaleString() },
               ]}
             />
           }
@@ -622,6 +634,7 @@ export function JargonManagementPage({ browserHeader }: { browserHeader?: ReactN
               }
               onEdit={handleEdit}
               onDelete={(jargon) => setDeleteConfirmJargon(jargon)}
+              onToggleEnabled={handleToggleEnabled}
               onToggleSelect={list.toggle}
               onToggleSelectAll={list.toggleAll}
               onPageChange={list.goToPage}

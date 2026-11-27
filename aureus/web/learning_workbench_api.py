@@ -71,6 +71,7 @@ class ExpressionFields(BaseModel):
     style: str | None = Field(default=None, max_length=80)
     chat_id: str | None = Field(default=None, max_length=4096)
     is_global: bool = False
+    is_enabled: bool | None = None
 
 
 class JargonFields(BaseModel):
@@ -84,6 +85,7 @@ class JargonFields(BaseModel):
     is_global: bool | None = None
     is_jargon: bool | None = None
     created_by: Literal["AI", "MANUAL"] | None = None
+    is_enabled: bool | None = None
 
 
 class LanguageBatch(BaseModel):
@@ -228,6 +230,7 @@ def register_learning_workbench_routes(
             targets = set(
                 filter(None, (chat_id, session_id, *(chat_ids or []), *(session_ids or [])))
             )
+            disabled_count = await run(service.language_disabled_count, kind)
             statuses = {
                 "confirmed_jargon": "confirmed",
                 "manual_jargon": "confirmed",
@@ -256,6 +259,7 @@ def register_learning_workbench_routes(
                 return {
                     "success": True,
                     "total": total,
+                    "disabled_count": disabled_count,
                     "page": page,
                     "page_size": page_size,
                     "data": items,
@@ -288,6 +292,7 @@ def register_learning_workbench_routes(
             return {
                 "success": True,
                 "total": len(rows),
+                "disabled_count": disabled_count,
                 "page": page,
                 "page_size": page_size,
                 "data": rows[offset : offset + page_size],
@@ -612,7 +617,12 @@ def register_learning_workbench_routes(
         if body.chat_id is not None or body.is_global:
             raise HTTPException(422, "来源由原件确定，请通过会话授权入口维护。")
         row = await run(
-            service.update_language, LanguageKind.EXPRESSION, identifier, body.style, body.situation
+            service.update_language,
+            LanguageKind.EXPRESSION,
+            identifier,
+            body.style,
+            body.situation,
+            body.is_enabled,
         )
         return {"success": True, "message": "已保存修订。", "data": row}
 
@@ -643,7 +653,12 @@ def register_learning_workbench_routes(
         if body.is_jargon is not None:
             await run(service.classify_jargons, [identifier], body.is_jargon)
         row = await run(
-            service.update_language, LanguageKind.JARGON, identifier, body.content, body.meaning
+            service.update_language,
+            LanguageKind.JARGON,
+            identifier,
+            body.content,
+            body.meaning,
+            body.is_enabled,
         )
         return {"success": True, "message": "已保存黑话。", "data": row}
 

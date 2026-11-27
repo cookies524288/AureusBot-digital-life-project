@@ -765,6 +765,9 @@ class LanguageConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     recall_enabled: bool = True
+    cleanup_enabled: bool = True
+    cleanup_interval_hours: int = Field(default=24, ge=1, le=168)
+    cleanup_batch_limit: int = Field(default=200, ge=1, le=1000)
     # 器官绑定固定（D107）；向量索引随嵌入模型自动启用，不再有开关。
     organ: ClassVar[str] = "summarizer"
     expression_quality_enabled: bool = True
