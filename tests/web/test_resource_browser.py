@@ -2155,6 +2155,58 @@ def test_resource_pagination_clears_failed_reload_and_retries_same_page(
     )
 
 
+def test_memory_fact_identifiers_only_in_detail(browser: Browser) -> None:
+    browser.open("memory", 1280, 900)
+    _run(
+        browser,
+        """
+      await waitFor(() => find('#memory-result .memory-card'), '合成长期记忆已加载');
+      const hash = 'A3f1'.repeat(16);
+      const original = window.fetch;
+      const names = [hash, 'a'.repeat(31), 'g'.repeat(32), '合成发送者', ''];
+      const form = document.querySelector('#memory-search');
+      const source = {instance:'fixture', role:'memory', table:'fact_claims', key:'one'};
+      let row;
+      window.fetch = (url, options) => {
+        const path = new URL(url, location.href).pathname;
+        if (path === '/api/resources/memory') {
+          return Promise.resolve(Response.json({enabled:true, total:1, items:[row]}));
+        }
+        if (path === '/api/resources/memory/facts/detail') {
+          return Promise.resolve(Response.json({text:row.text, status:'active', source}));
+        }
+        return original(url, options);
+      };
+      const show = async (kind, table, actor, number) => {
+        row = {kind, labels:[table], source:{...source, table}, actor_label:actor,
+          record_id:number, text:number === 2 ? hash : '正文保留 ' + hash, status:'active'};
+        form.elements.q.value = '合成查询' + number;
+        form.requestSubmit();
+        const summary = number === 2 ? '没有证据的事实' : row.text;
+        await waitFor(() => find('.memory-card-summary')?.textContent === summary &&
+          find('#memory-result').getAttribute('aria-busy') === 'false', '新事实已加载');
+        const title = find('.memory-card-title');
+        check(title.textContent === (actor === hash || !actor ? '事实' : actor), '标题范围');
+        title.click();
+        const dialog = document.querySelector('#editor-dialog');
+        await waitFor(() => dialog.open && dialog.querySelector('.memory-detail'), '详情已就绪');
+        const identifier = [...dialog.querySelectorAll('p')]
+          .find(field => field.querySelector('strong')?.textContent === '事实标识：');
+        if (table === 'paragraphs') check(!identifier, '段落没有事实标识');
+        else check(identifier?.textContent === '事实标识：' + (actor === hash ? hash + ' · ' : '') +
+          '#' + number, '保留隐藏的完整哈希和记录编号');
+        dialog.close();
+      };
+      try {
+        for (const [index, actor] of names.entries()) {
+          await show(index === 0 ? 'summary' : 'history', 'fact_claims', actor, index + 1);
+        }
+        await show('history', 'paragraphs', '合成段落', 10);
+      } finally { window.fetch = original; }
+    """,
+    )
+
+
 def test_memory_inspection_shows_counts_and_limits(browser: Browser) -> None:
     browser.open("memory", 390, 740)
     _run(

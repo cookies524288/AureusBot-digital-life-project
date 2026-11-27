@@ -243,6 +243,18 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
       ? value.replace(/^(?:statement|paragraph):[0-9a-f]{32,}:\s*/i, '')
       : value;
   }
+  function looksLikeFactHash(value) {
+    return typeof value === 'string' && /^[0-9a-f]{32,}$/i.test(value);
+  }
+  function isFact(item) {
+    return item.kind === 'summary' || item.category === 'fact_claims' || memoryCategory(item) === 'fact_claims';
+  }
+  function factIdentifier(item) {
+    if (!isFact(item)) return null;
+    const hash = looksLikeFactHash(item.actor_label) ? item.actor_label : null;
+    const identifier = item.entry_id ?? item.record_id;
+    return [hash, identifier == null ? null : '#' + identifier].filter(Boolean).join(' · ') || null;
+  }
   // 画像的 occurred_at/expires_at 是秒级时间戳；文字记录的时间是 ISO 字符串，两者都兼容。
   function fmtStamp(value) {
     if (value == null || value === '') return '';
@@ -507,13 +519,14 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
     }
     return actions('记忆操作', ...buttons);
   }
-  function memoryCard(item, open, box, titleOverride) {
+  function memoryCard(item, open, box) {
     const category = memoryCategory(item);
     const type = memoryType(item);
     const status = item.is_removed ? '已移除' : item.is_recallable ? '' : '未参与召回';
-    const title = titleOverride || item.actor_label || type;
+    const actor = isFact(item) && looksLikeFactHash(item.actor_label) ? null : item.actor_label;
+    const title = actor || (isFact(item) ? '事实' : type);
     const text = memoryText(item.text);
-    const summary = text || (item.kind === 'summary'
+    const summary = (isFact(item) && looksLikeFactHash(text) ? '' : text) || (isFact(item)
       ? (item.status === 'superseded' ? '已更正的事实' : '没有证据的事实') : '空文本');
     return el('article', {class:'memory-card' + (item.is_removed ? ' is-removed' : '')},
       box,
@@ -534,6 +547,7 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
       el('div', {class:'memory-detail-meta'}, typeBadge(type, memoryCategory(item)),
         el('span', {class:'muted', text:source})),
       field('类型与来源', type + ' · ' + source),
+      field('事实标识', factIdentifier(item)),
       field('时间', item.recorded_at ? fmtTime(item.recorded_at, true) : '暂无'),
       field('全文', memoryText(item.text) || '暂无'),
       field('来源', source),
@@ -586,6 +600,7 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
         el('div', {class:'memory-detail-meta'}, typeBadge('事实', 'fact_claims'),
           el('span', {class:'muted', text:source})),
         field('类型与来源', '会话总结事实 · ' + source),
+        field('事实标识', factIdentifier({...merged, actor_label:item.actor_label || merged.actor_label})),
         field('时间', merged.recorded_at ? fmtTime(merged.recorded_at, true) : '暂无'),
         field('全文', memoryText(fact.text) || '暂无'),
         field('来源', source),
@@ -596,7 +611,7 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
         lifecycleActions(merged, ['correct', 'remove']),
         el('div', {class:'row resource-actions'}, action('关闭', () => $('editor-dialog').close())));
       detail('会话总结事实', body);
-    }, box, '会话总结事实');
+    }, box);
   }
   const counts = $('memory-counts');
   const memory = searchable({panel:$('memory-query-text'), id:'memory', cachePrefix:'memory', render:renderMemory, prepare:() => {
