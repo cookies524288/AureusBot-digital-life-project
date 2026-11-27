@@ -625,7 +625,7 @@ def test_inbox_components_render_in_order_and_treat_poke_hints_as_text(browser: 
         """
       await waitFor(() => typeof renderInboxMessage === 'function', '收件箱脚本未就绪');
       const group = {account_id:'9000', kind:'group', recipient_id:'8000'};
-      const bubble = message => renderInboxMessage(message).querySelector('.inbox-bubble');
+      const bubble = message => renderInboxMessage(message).querySelector('.msg-line .bubble');
       const mixed = bubble({conversation:group, sender_id:'2200', direction:'incoming',
         content:'兼容正文不可重复展示', components:[
           {kind:'text', text:'起始 '}, {kind:'at', target_account_id:'9000'},
@@ -752,8 +752,8 @@ def test_narrow_inbox_captions_are_independent_and_ignore_stale_requests(browser
       const list = document.querySelector('#inbox-messages');
       const images = [renderInboxImage(message, 0), renderInboxImage(message, 1)];
       list.append(...images);
-      const first = images[0].querySelector('button');
-      const second = images[1].querySelector('button');
+      const first = images[0].querySelector('button[aria-label="查看图片 1描述"]');
+      const second = images[1].querySelector('button[aria-label="查看图片 2描述"]');
       first.click();
       second.click();
       check(requests[0].path.includes('/images/0?') && requests[1].path.includes('/images/1?'),
