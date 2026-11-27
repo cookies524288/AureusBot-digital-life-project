@@ -124,16 +124,24 @@ def test_timeline_paginates_once_and_never_uses_a_cursor_for_another_filter() ->
     )
 
 
-def test_overview_reference_updates_without_exposing_a_raw_object() -> None:
+def test_overview_latest_round_updates_without_exposing_a_raw_object() -> None:
     run_page_script(
         r"""
-        showOverviewReference({reply_reference:{content:'建议不回复\n依据：只是在道别',
-          channel:'qq', visibility:'group', time:'2026-11-23T10:00:00Z'}});
-        assert.equal($('ov-reference').textContent, '建议不回复\n依据：只是在道别');
-        assert.match($('ov-reference-source').textContent, /QQ · 群聊/);
-        showOverviewReference({reply_reference:null});
-        assert.equal($('ov-reference').textContent, '暂无回复参考');
-        assert.equal($('ov-reference-source').textContent, '');
+        const content = '建议不回复\n依据：<b>只是在道别</b>';
+        const record = {round_id:5, event_type:'reply_reference', content,
+          channel:'qq', visibility:'group', time:'2026-11-23T10:00:00Z',
+          metadata:{internal:'不应显示的内部数据'}};
+        const nodes = node => [node, ...node.children.flatMap(nodes)];
+        const flow = () => nodes($('ov-activity-flow'));
+        renderOverviewRound([{...record, round_id:2, content:'上一轮'}, record]);
+        const text = flow().map(node => node.textContent);
+        assert.ok(text.includes('轮次 #5')); assert.ok(text.includes(content));
+        assert.ok(!text.includes('上一轮'));
+        assert.ok(!text.join('').match(/内部数据|\[object Object\]/));
+        assert.ok(!flow().some(node => node.tagName === 'B'));
+        renderOverviewRound([]);
+        assert.ok(flow().some(node => node.textContent === '待机中'));
+        assert.ok(!flow().some(node => node.textContent === content));
         """
     )
 
@@ -147,16 +155,17 @@ def test_timeline_details_translate_fields_and_preserve_plain_text() -> None:
         const descendants = node => [node, ...node.children.flatMap(descendants)];
         const nodes = descendants(card);
         const text = nodes.map(node => node.textContent);
-        const labels = ['群聊','QQ','规划建议','是否建议回复','否','依据','<b>只是道别</b>','9'];
+        const labels = ['群聊','QQ','规划建议','是否建议回复','否','依据','<b>只是道别</b>'];
         for (const expected of labels) {
           assert.ok(text.includes(expected), expected);
         }
         assert.equal(nodes.some(node => ['PRE','B'].includes(node.tagName)), false);
+        assert.doesNotMatch(text.join(' '), /\b9\b|in_reply_to/);
         """
     )
 
 
-def test_monitor_visibility_tags_do_not_change_timeline_or_overview_labels() -> None:
+def test_monitor_visibility_tags_do_not_change_timeline_or_overview_records() -> None:
     run_page_script(
         r"""
         const scopes = ['private', 'user_only', 'group', 'public'];
@@ -184,9 +193,14 @@ def test_monitor_visibility_tags_do_not_change_timeline_or_overview_labels() -> 
         renderTimeline();
         for (const [index, record] of records.entries()) {
           assert.equal(record.visibility, scopes[index]);
-          assert.equal(badge($('tl-list').children.at(-1 - index)), originalLabels[index]);
-          showOverviewReference({reply_reference:record});
-          assert.ok($('ov-reference-source').textContent.endsWith(originalLabels[index]));
+          const row = $('tl-list').children.find(
+            node => node.dataset.recordId === String(record.id));
+          assert.equal(badge(row), originalLabels[index]);
+          renderOverviewRound([{...record, round_id:record.id}]);
+          const all = node => [node, ...node.children.flatMap(all)];
+          const flow = all($('ov-activity-flow'));
+          assert.ok(flow.some(node => node.textContent === record.content));
+          assert.ok(flow.every(node => node.className !== 'tag'));
         }
         """
     )
@@ -220,19 +234,24 @@ def test_timeline_rounds_merge_across_pages_and_never_label_plans_as_sent() -> N
           .map(item => texts(item).find(text => /^#\d+$/.test(text)));
         // 上下文分界内外各画一次边框；翻页拼接后同一轮的记录合在一组，标题只出现一次。
         assert.deepEqual(sections.map(section => section.attributes['aria-label']),
-          ['对话轮次 #5', '对话轮次 #6', '对话轮次 #5', '对话轮次 #6']);
+          ['对话轮次 #5', '对话轮次 #6', '对话轮次 #6', '对话轮次 #5']);
         assert.equal(JSON.stringify(sections.map(ids)),
-          JSON.stringify([['#7'], ['#6'], ['#2', '#3', '#5'], ['#4']]));
+          JSON.stringify([['#2', '#3', '#5'], ['#4'], ['#6'], ['#7']]));
+        assert.equal(list.filter(node => node.className === 'tl-divider').length, 1);
+        assert.equal(list.indexOf(sections[1]) + 2, list.indexOf(sections[2]));
+        assert.equal(list[list.indexOf(sections[1]) + 1].className, 'tl-divider');
         for (const title of ['对话轮次 #5', '对话轮次 #6']) {
           assert.equal(list.filter(node => texts(node).includes(title)).length, 1, title);
         }
-        const legacy = list.at(-1);
+        const legacy = list[0];
         assert.equal(legacy.className, 'tl-item');
         assert.ok(texts(legacy).includes('历史回复 · 未标投递'));
         const all = list.flatMap(texts);
         assert.ok(all.includes('本轮行动记录'));
-        assert.ok(all.includes('回复参考（不是已发正文）：只是参考'));
-        assert.ok(all.includes('选择回复（不是发送） · 完成'));
+        assert.ok(all.includes('回复建议：只是参考'));
+        assert.ok(all.includes('选择回复 · 完成'));
+        const plan = sections[0].children.find(node => node.dataset.recordId === '3');
+        assert.ok(!texts(plan).includes('回复 · 已投递'));
         assert.ok(all.includes('回复 · 未确认投递'));
         assert.equal(all.filter(text => text === '回复 · 已投递').length, 2);
         """
