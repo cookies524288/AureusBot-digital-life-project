@@ -85,13 +85,20 @@ async def test_maintenance_applies_disable_limit_across_both_kinds(tmp_path: Pat
     maintenance = LanguageMaintenance(store, clock, True, timedelta(hours=1), 2)
 
     assert await maintenance.run_once() == (0, 2)
-    assert sum(
-        not entry.is_enabled
-        for entry in store.entries(LanguageKind.EXPRESSION, include_disabled=True)
-    ) == 2
-    assert sum(
-        not entry.is_enabled for entry in store.entries(LanguageKind.JARGON, include_disabled=True)
-    ) == 0
+    assert (
+        sum(
+            not entry.is_enabled
+            for entry in store.entries(LanguageKind.EXPRESSION, include_disabled=True)
+        )
+        == 2
+    )
+    assert (
+        sum(
+            not entry.is_enabled
+            for entry in store.entries(LanguageKind.JARGON, include_disabled=True)
+        )
+        == 0
+    )
 
 
 @pytest.mark.asyncio
@@ -108,4 +115,3 @@ async def test_cancelled_task_is_consumed_by_wait(tmp_path: Path) -> None:
     maintenance.cancel()
     await maintenance.wait()
     assert task.cancelled() or task.done()
-
