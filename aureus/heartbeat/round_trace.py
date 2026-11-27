@@ -1,12 +1,13 @@
 """对话轮次的器官调用观测；没有轮次上下文时完全旁路。"""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, Protocol
 
-from aureus.heartbeat.round_timing import RoundTiming
+from aureus.heartbeat.round_timing import RoundCall, RoundTiming, timing_now
 from aureus.organs import OrganCallError, OrganRequest, OrganResponse
-from aureus.safety import CallRejectedError
+from aureus.safety import CallRejectedError, SafetyGateway
 
 CURRENT_TRACE: ContextVar[Any | None] = ContextVar("aureus_current_round_trace", default=None)
 
@@ -40,8 +41,16 @@ def _error_model(error: BaseException) -> str:
     return ""
 
 
+class OrganCaller(Protocol):
+    """向实际接入的器官调用器发出请求；正式运行时是安全网关。"""
+
+    async def call(self, request: OrganRequest) -> OrganResponse:
+        """经过安全检查后调用器官。"""
+        ...
+
+
 def instrument_organ_calls(
-    call: Callable[[OrganRequest], Awaitable[OrganResponse]],
+    caller: OrganCaller,
 ) -> Callable[[OrganRequest], Awaitable[OrganResponse]]:
     """记录当前 ContextVar 轮次的器官调用，不改变调用结果和异常。"""
 
@@ -49,30 +58,49 @@ def instrument_organ_calls(
         trace = CURRENT_TRACE.get()
         timing: RoundTiming | None = getattr(trace, "timing", None)
         if timing is None:
-            return await call(request)
-        entry = timing.begin_call(request.organ_id, _LABELS.get(request.organ_id, request.organ_id))
+            return await caller.call(request)
+        label = _LABELS.get(request.organ_id, request.organ_id)
+        entry: RoundCall | None = None
+        ended: float | None = None
+
+        @contextmanager
+        def measure() -> Iterator[None]:
+            nonlocal entry, ended
+            entry = timing.begin_call(request.organ_id, label)
+            try:
+                yield
+            except BaseException:
+                ended = timing_now()
+                timing.finish_call(entry, status="failed", reason="调用出错", ended=ended)
+                raise
+            else:
+                ended = timing_now()
+                timing.finish_call(entry, ended=ended)
+
         try:
-            response = await call(request)
+            if isinstance(caller, SafetyGateway):
+                response = await caller.call(request, measurement=measure())
+            else:
+                with measure():
+                    response = await caller.call(request)
         except CallRejectedError as error:
-            timing.finish_call(
-                entry,
-                model=_error_model(error),
-                status="rejected",
-                reason=error.reason,
-            )
+            if entry is None:
+                timing.reject_before_call(request.organ_id, label, error.reason)
+            else:
+                timing.finish_call(entry, model=_error_model(error), status="rejected",
+                                   reason=error.reason, ended=ended)
             raise
         except OrganCallError as error:
-            timing.finish_call(
-                entry,
-                model=_error_model(error),
-                status="failed",
-                reason="调用失败",
-            )
+            if entry is not None:
+                timing.finish_call(entry, model=_error_model(error), status="failed",
+                                   reason="调用失败", ended=ended)
             raise
         except BaseException:
-            timing.finish_call(entry, status="failed", reason="调用出错")
+            if entry is not None:
+                timing.finish_call(entry, status="failed", reason="调用出错", ended=ended)
             raise
-        timing.finish_call(entry, model=_model_name(response))
+        if entry is not None:
+            timing.finish_call(entry, model=_model_name(response), ended=ended)
         return response
 
     return observed

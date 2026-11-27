@@ -112,6 +112,10 @@ class RoundTiming:
         self.tools.append(tool)
         return tool
 
+    def reject_before_call(self, organ: str, label: str, reason: str) -> None:
+        """安全网关未放行：记录原因，不伪造器官调用耗时。"""
+        self.calls.append(RoundCall(organ, label, status="rejected", reason=reason))
+
     def skip_tool(self, action: str, reason: str) -> None:
         """没有实际执行的工具不生成起止测量。"""
         self.tools.append(RoundToolCall(action, status="not_run", reason=reason))

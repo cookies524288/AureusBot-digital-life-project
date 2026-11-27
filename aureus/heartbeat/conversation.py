@@ -12,7 +12,6 @@ from datetime import date, datetime, timedelta, tzinfo
 from functools import partial
 from hashlib import sha256
 from math import hypot, sumprod
-from typing import Protocol
 from uuid import uuid4
 
 from aureus.agenda import AgendaStore
@@ -96,7 +95,7 @@ from aureus.heartbeat.reply_outbox import EmojiReplyPart
 from aureus.heartbeat.reply_segments import ReplyDraft, prepare_reply
 from aureus.heartbeat.reply_strategy import ReplyStrategy, judge_allowed
 from aureus.heartbeat.round_timing import Phase, RoundTiming, timing_now
-from aureus.heartbeat.round_trace import CURRENT_TRACE, instrument_organ_calls
+from aureus.heartbeat.round_trace import CURRENT_TRACE
 from aureus.hormones import (
     HormoneEffects,
     Hormones,
@@ -155,14 +154,6 @@ def recent_dialogue(
     return timeline.query(
         TimelineQuery(event_type=EVENT_MESSAGE, visibility=visibility, latest=True, limit=limit)
     )
-
-
-class OrganCaller(Protocol):
-    """心跳调用器官用的对象。核心组装时传入安全网关 SafetyGateway，不传器官总线（D39、D41）。"""
-
-    async def call(self, request: OrganRequest) -> OrganResponse:
-        """经过安全检查后调用器官。"""
-        ...
 
 
 def _person_id_of(record: TimelineRecord) -> int | None:
@@ -592,8 +583,7 @@ class ConversationFlow:
             else None
         )
         self.qq_actions_enabled = False
-        self._call, self._timezone = instrument_organ_calls(call), timezone
-        call = self._call
+        self._call, self._timezone = call, timezone
         self.inbox_media = InboxMedia(
             call, emoji_store if config.qq_emoji_collection_enabled else None, inbox_store
         )

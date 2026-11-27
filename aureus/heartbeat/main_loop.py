@@ -58,7 +58,6 @@ from aureus.heartbeat.chat_plugins import AssetNames, GroupReader
 from aureus.heartbeat.context import build_initiative_plan_prompt, build_initiative_reply_prompt
 from aureus.heartbeat.conversation import (
     ConversationFlow,
-    OrganCaller,
     _Heard,
     _InitiativeJob,
     _JudgeAttempt,
@@ -155,6 +154,7 @@ from aureus.heartbeat.reply_records import (
 )
 from aureus.heartbeat.reply_strategy import ReplyStrategy, choose_strategy
 from aureus.heartbeat.round_timing import RoundTiming, timing_now
+from aureus.heartbeat.round_trace import OrganCaller, instrument_organ_calls
 from aureus.heartbeat.self_check import describe_self_check
 from aureus.hormones import (
     HormoneEffects,
@@ -370,7 +370,7 @@ class Heartbeat:
         self._clock = clock
         self._timeline = timeline
         self._working_memory = working_memory
-        self._organs = organs
+        self._observed_call = instrument_organ_calls(organs)
         self._identity = identity
         self._config = config
         self._indexing = indexing or IndexingConfig()
@@ -674,7 +674,7 @@ class Heartbeat:
             organ = resolve_task_organ(request.organ_id, task, self._available_organs)
         if organ != request.organ_id:
             request = replace(request, organ_id=organ)
-        return await self._organs.call(request)
+        return await self._observed_call(request)
 
     @property
     def expression_recall(self) -> ExpressionRecall | None:
@@ -2300,7 +2300,7 @@ class Heartbeat:
             if thought.round_trace.timing is not None:
                 metadata["stage_timings"] = thought.round_trace.timing.metadata()
                 timing = thought.round_trace.timing
-                if calls := timing.calls_snapshot():
+                if calls := [item for item in timing.calls_snapshot() if item["status"] != "running"]:
                     metadata["organ_calls"] = calls
                 if tools := timing.tools_snapshot():
                     metadata["planner_tools"] = tools

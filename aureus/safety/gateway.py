@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from typing import Protocol
 
 from aureus.common import Clock, SafetyConfig
@@ -93,11 +94,14 @@ class SafetyGateway:
         if not config.runaway_guard_enabled:
             logger.warning("失控拦截已关闭：调用频率和连续失败都不再受限制。")
 
-    async def call(self, request: OrganRequest) -> OrganResponse:
+    async def call(
+        self, request: OrganRequest, *, measurement: AbstractContextManager[None] | None = None
+    ) -> OrganResponse:
         """经过安全检查后调用器官。
 
         Args:
             request: 器官请求。
+            measurement: 只包住总线执行的计时范围，不含等待许可、安全检查或记账。
 
         Returns:
             器官的响应。
@@ -117,8 +121,13 @@ class SafetyGateway:
         # 检查、一起花钱（审查 S1，实测上限 100 用掉 290）。同时放行数限制为
         # max_concurrent_organ_calls（D117）：上限的语义是「到点后不再发起新调用」，
         # 最多只有检查通过时已经在途的那些调用会超出（D48 第 1 条，按 D117 修订）。
+        async def invoke() -> OrganResponse:
+            with measurement if measurement is not None else nullcontext():
+                response = await self._bus.send(request)
+            return response
+
         async with self._call_permits:
-            return await self._call_admitted(request, lambda: self._bus.send(request))
+            return await self._call_admitted(request, invoke)
 
     async def test_model(self, probe: Callable[[], Awaitable[OrganResponse]]) -> OrganResponse:
         """手动测试走同一套预算和记账，独立于后台器官的失败计数和并发许可（3.53）。"""
