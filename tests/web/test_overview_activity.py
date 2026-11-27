@@ -1,9 +1,13 @@
 """总览最近动态：缓存和网络结果显示同一份活动列表。"""
 
+from pathlib import Path
+
 import pytest
 
 from tests.web.test_live_foreground import foreground_clock as foreground_clock
 from tests.web.test_page_script import run_page_script
+
+ROOT = Path(__file__).resolve().parents[2]
 
 SETUP = """
 state.loggedIn = true; state.page = 'persona';
@@ -83,3 +87,10 @@ def test_cold_activity_failure_is_not_empty() -> None:
         assert.deepEqual(reads, [query, query]);
     """
     )
+
+
+def test_call_detail_card_and_state_summary_align_from_the_top() -> None:
+    html = (ROOT / "aureus/web/static/index.html").read_text(encoding="utf-8")
+    assert '<h3 class="ov-label">调用详情</h3>' in html
+    assert ".ov-grid>.ov-slot:has(#ov-state){align-self:start}" in html
+    assert ".ov-grid>.ov-slot:has(#ov-state)>.ov-face{height:auto}" in html

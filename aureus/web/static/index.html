@@ -246,6 +246,7 @@ textarea{resize:vertical;min-height:96px;line-height:1.6}
 .ov-head{align-items:center;margin-bottom:24px}.ov-head h2{font-size:26px;line-height:1.25}
 .ov-meta{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:6px;color:var(--text-2);font-size:12px}.ov-meta b{color:var(--text);letter-spacing:.06em}.ov-meta time{padding-left:12px;border-left:1px solid var(--stitch)}
 .ov-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:18px;align-items:stretch}.ov-slot{position:relative;min-width:0;perspective:1100px}
+.ov-grid>.ov-slot:has(#ov-state){align-self:start}.ov-grid>.ov-slot:has(#ov-state)>.ov-face{height:auto}
 .ov-face{position:relative;height:100%;padding:20px 22px 25px;filter:drop-shadow(0 4px 1px var(--tile-shadow));transform:var(--ov-tilt,none);transition:transform .18s var(--ease),translate .18s var(--ease)}
 .ov-reference{align-self:start}.ov-reference>.ov-face{height:auto}
 .ov-label,.ov-card-head{display:flex;align-items:center;gap:9px}.ov-label{color:var(--tile-muted);font-size:14px;font-weight:600}.ov-card-head{justify-content:space-between;margin-bottom:12px}
@@ -275,7 +276,7 @@ textarea{resize:vertical;min-height:96px;line-height:1.6}
 .ov-cells{height:100%;background:var(--signal-track);mask-image:repeating-linear-gradient(90deg,#000 0 calc(8.33333% - 2px),transparent calc(8.33333% - 2px) 8.33333%)}.ov-cells i{display:block;height:100%;background:var(--signal);transition:width .71s var(--ease)}.ov-gauge.unlimited .ov-cells{background:repeating-linear-gradient(135deg,var(--signal-track) 0 3px,transparent 3px 6px)}
 .ov-state,.ov-activity{font-size:14px;line-height:1.7;overflow-wrap:anywhere}.ov-state .state-line{border:0;padding:0}.ov-state .state-line+.state-line{margin-top:4px}.ov-state details{margin-top:7px}.ov-state summary{cursor:pointer;color:var(--tile-muted);width:fit-content;font-size:13px}.ov-state summary:focus-visible{outline:2px solid var(--signal)}
 .ov-activity{list-style:none;padding:0;margin:0}.ov-activity li{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.ov-activity li+li{margin-top:5px;padding-top:5px;border-top:1px dashed var(--tile-rule)}.ov-activity time{flex:none;font-variant-numeric:tabular-nums}.ov-empty{color:var(--tile-muted);font-size:14px}
-/* 3.45 总览「回复参考」复用平台活动面板的步骤结构，颜色改回总览卡片体系。 */
+/* 3.45 总览「调用详情」复用平台活动面板的步骤结构，颜色改回总览卡片体系。 */
 .ov-activity-flow{font-size:13px;line-height:1.6;overflow-wrap:anywhere}
 .ov-activity-flow .inbox-activity-round{gap:5px}
 .ov-activity-flow .inbox-activity-round-head{color:var(--tile-muted);font-size:12px}
@@ -1076,7 +1077,7 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 <div class="ov-task"><span>当前任务</span><strong id="ov-task"></strong></div></div></article>
 <article class="ov-slot ov-energy"><div class="ov-face"><h3 class="ov-label"><svg class="ico" aria-hidden="true"><use href="#i-zap"/></svg>精力</h3><div class="ov-energy-line"><strong id="ov-energy" class="ov-readout"></strong><span id="ov-tier" class="ov-tier"></span></div><div class="ov-gauge" aria-hidden="true"><div class="ov-cells"><i id="ov-meter"></i></div></div></div></article>
 <article class="ov-slot"><div class="ov-face"><div class="ov-card-head"><h3 class="ov-label"><svg class="ico" aria-hidden="true"><use href="#i-pulse"/></svg>状态摘要</h3></div><div id="ov-state" class="ov-state"></div></div></article>
-<article class="ov-slot ov-reference"><div class="ov-face"><div class="ov-card-head"><h3 class="ov-label">回复参考</h3><span class="ov-period">最新一轮</span></div><div id="ov-activity-flow" class="ov-activity-flow"></div></div></article>
+<article class="ov-slot ov-reference"><div class="ov-face"><div class="ov-card-head"><h3 class="ov-label">调用详情</h3><span class="ov-period">最新一轮</span></div><div id="ov-activity-flow" class="ov-activity-flow"></div></div></article>
 <article class="ov-slot"><div class="ov-face"><div class="ov-card-head"><h3 class="ov-label"><svg class="ico" aria-hidden="true"><use href="#i-timeline"/></svg>最近动态</h3><span class="ov-period">近 24 小时</span></div><ul id="ov-activity" class="ov-activity"></ul></div></article>
 <div class="ov-links"><button type="button" class="ov-slot ov-link" data-go="chat"><span class="ov-face"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg><span>私聊</span><svg class="ico ov-arrow" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 5h5V3h2v2h2v2H9v2H7V7H2z"/></svg></span></button>
 <button type="button" class="ov-slot ov-link" data-go="monitor"><span class="ov-face"><svg class="ico" aria-hidden="true"><use href="#i-pulse"/></svg><span>内部状态</span><svg class="ico ov-arrow" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 5h5V3h2v2h2v2H9v2H7V7H2z"/></svg></span></button>
@@ -2113,7 +2114,7 @@ function showOverviewSignal(snapshot) {
   setLiveText($('ov-task'), paused ? '—' : task);
 }
 
-// 3.45：回复参考卡片显示最新一轮的活动步骤，复用平台会话的轮次渲染函数，样式由总览卡片接管。
+// 3.45：调用详情卡片显示最新一轮的活动步骤，复用平台会话的轮次渲染函数，样式由总览卡片接管。
 function renderOverviewRound(records, ok = true) {
   const flow = $('ov-activity-flow');
   const round = ok ? inboxActivityLatestRound(records) : null;
@@ -3607,7 +3608,7 @@ function recallFeedback(replyId) {
 }
 
 const PLANNER_ACTION_NAMES = {
-  reply: '选择回复（不是发送）', stop: '结束规划', query_memory: '查询记忆',
+  reply: '选择回复', stop: '结束规划', query_memory: '查询记忆',
   read_platform_history: '读取平台历史', propose_platform_history_cleanup: '预览历史清理',
   inbox_attention: '收件箱关注', planner: '规划器', replyer: '回复器', review: '二次审视', unknown_tool: '未知工具',
 };
@@ -3646,7 +3647,7 @@ function timelineItem(rec, inContext, {
     actions.map(({action, status, reason, reference}) => el('li', {},
       el('strong', {text: `${PLANNER_ACTION_NAMES[action] || '行动'} · ${PLANNER_ACTION_STATES[status] || '未知状态'}`}),
       reason ? el('div', {text:`依据或结果：${reason}`}) : null,
-      reference ? el('div', {text:`回复参考（不是已发正文）：${reference}`}) : null))) : null;
+      reference ? el('div', {text:`回复建议：${reference}`}) : null))) : null;
   const detailRows = timelineDetailRows(metadata, rec.event_type, rec.time);
   // 有行动记录时正文让给「本轮行动记录」，规划方向、篇幅和依据仍在详情里保留一份（3.20 验收第 4 条）。
   if (showPlan && rec.content) {
@@ -4257,7 +4258,7 @@ function selectInboxConversation(conversation) {
     showInboxRetention(conversation.archive ? null : conversation.key)]);
 }
 
-// 平台会话的 Bot 活动：只轮询当前会话，按轮次展示来信、判断、规划、回复参考和投递（D123）。
+// 平台会话的 Bot 活动：只轮询当前会话，按轮次展示来信、判断、规划、调用详情和投递（D123）。
 const INBOX_ACTIVITY_REFRESH_MS = 15000;
 const LEGACY_INBOX_ACTIVITY_REFRESH_MS = 1500;
 const INBOX_ACTIVITY_TIMEOUT_MS = 5000;
@@ -4363,6 +4364,33 @@ function inboxActivityWaiting() {
   return [el('span', {text:'等待'}), el('span', {class:'inbox-activity-cursor', 'aria-hidden':'true'})];
 }
 
+function inboxActivityMessageText(content) {
+  const text = String(content ?? '');
+  const characters = Array.from(text);
+  if (characters.length <= 160 && text.split('\n').length <= 3) return text;
+  const headLength = characters.length > 160 ? 120 : Math.ceil(characters.length * 0.6);
+  const head = characters.slice(0, headLength).join('');
+  const tailStart = Math.max(headLength, characters.length - 80);
+  const tail = characters.slice(tailStart).join('');
+  return `${head}\n…\n${tail}`;
+}
+
+function inboxActivityMessage(message) {
+  return el('div', {class:'inbox-activity-message'},
+    el('b', {text:`${message.metadata?.sender_name || message.actor_id || '对方'}：`}),
+    inboxActivityMessageText(message.content));
+}
+
+function inboxActivityMessages(messages) {
+  if (!messages.length) return [];
+  if (messages.length === 1) return [inboxActivityMessage(messages[0])];
+  return [
+    inboxActivityMessage(messages[0]),
+    el('div', {class:'inbox-activity-message inbox-activity-message-gap', text:`…（共 ${messages.length} 条）`}),
+    inboxActivityMessage(messages.at(-1)),
+  ];
+}
+
 // 工具只显示名称、状态和一句结果；参数和器官原始响应不进面板。
 function inboxActivityActions(actions) {
   if (!actions.length) return null;
@@ -4396,8 +4424,7 @@ function inboxActivityRound(round) {
       el('div', {class:'inbox-activity-step-body'},
         ...(content || (state === 'waiting' ? inboxActivityWaiting() : [el('span', {text:'跳过'})]))));
   };
-  const messages = round.messages.map(message => el('div', {class:'inbox-activity-message'},
-    el('b', {text:`${message.metadata?.sender_name || message.actor_id || '对方'}：`}), message.content));
+  const messages = inboxActivityMessages(round.messages);
   const deliveryFailed = deliveries.some(event => event.event_type === 'reply_delivery_failed');
   const steps = [
     step('收到消息', 0, messages.length ? messages : null),
@@ -4406,7 +4433,7 @@ function inboxActivityRound(round) {
       ...plans.map(event => el('div', {text:event.content})),
       inboxActivityActions(actions),
     ].filter(Boolean) : null),
-    step('回复参考', 3, references.length ? references.map(text => el('div', {text})) : null),
+    step('调用详情', 3, references.length ? references.map(text => el('div', {text})) : null),
     step('投递', 4, deliveries.length ? deliveries.map(event => el('div', {text:event.content})) : null),
   ];
   if (deliveryFailed) steps[4].className = 'inbox-activity-step failed';
