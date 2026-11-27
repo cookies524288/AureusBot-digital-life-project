@@ -2,10 +2,11 @@
 
 import json
 from collections.abc import Callable
+from contextlib import closing
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
-from sqlite3 import Connection
+from sqlite3 import Connection, connect
 
 import pytest
 from fastapi import FastAPI, HTTPException, Request
@@ -189,6 +190,28 @@ def test_disabled_language_statistics_only_count_authorized_entries(tmp_path: Pa
     jargon_stats = client.get("/api/webui/jargon/stats/summary").json()["data"]
     assert expression_stats["disabled_count"] == 0
     assert jargon_stats["disabled_count"] == 0
+
+
+def test_restore_expression_with_empty_legacy_situation(tmp_path: Path) -> None:
+    client, service, _ = _client(tmp_path)
+    store = service.language
+    assert store is not None
+    kind = LanguageKind.EXPRESSION
+    store.observe(
+        [LanguageSample("fixture:1", 1, "person:test", "早安")],
+        [LanguageProposal(kind, "早安", "打招呼", (1,))],
+    )
+    with closing(connect(tmp_path / "shared.db")) as connection, connection:
+        connection.execute("UPDATE language_entries SET detail = '', detail_key = ''")
+    assert store.disable_unused(kind, 1, service.clock.now()) == 1
+    prefix = "/api/webui/expression"
+    with client:
+        [row] = client.get(prefix + "/list").json()["data"]
+        restored = client.patch(prefix + f"/{row['id']}", json={"is_enabled": True})
+        assert restored.status_code == 200, restored.text
+        assert restored.json()["data"]["is_enabled"]
+        assert restored.json()["data"]["situation"] == ""
+        assert store.disable_unused(kind, 1, service.clock.now()) == 0
 
 
 def test_expression_list_filters_and_pages_all_authoritative_sources_in_sql(

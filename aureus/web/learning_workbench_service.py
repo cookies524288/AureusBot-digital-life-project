@@ -360,11 +360,13 @@ class LearningWorkbench:
         """正文维护保留原件和来源；不由客户端改写真实来源。"""
         entry = self.language_target(kind, identifier)
         assert self.language is not None
-        content = LanguageContent(
-            entry.text if text is None else text,
-            entry.detail if detail is None else detail,
-            entry.example,
-        )
+        content = None
+        if text is not None or detail is not None:
+            content = LanguageContent(
+                entry.text if text is None else text,
+                entry.detail if detail is None else detail,
+                entry.example,
+            )
         if not self.language.update_entry(kind, entry.entry_key, content, is_enabled):
             raise LookupError("条目已变化。")
         return next(item for item in self.language_payloads(kind) if item["id"] == identifier)

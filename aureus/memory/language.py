@@ -906,33 +906,45 @@ class LanguageStore:
                 row["entry_key"]
                 for row in connection.execute(f"SELECT DISTINCT entry_key FROM {review_table}")
             }
-            edits = {
-                row["entry_key"]: row["is_enabled"]
-                for row in connection.execute("SELECT entry_key, is_enabled FROM language_edits")
-            }
+            protected.update(
+                row["entry_key"]
+                for row in connection.execute(
+                    "SELECT entry_key FROM language_usage "
+                    "WHERE julianday(restored_at) > julianday(?)",
+                    ((self._clock.now() - timedelta(days=1)).isoformat(),),
+                )
+            )
             candidates: list[_DeduplicateCandidate] = []
             for row in connection.execute(
-                """SELECT id, text, detail, text_key, detail_key,
+                """SELECT entry.id, coalesce(edit.text, entry.text) AS text,
+                          coalesce(edit.detail, entry.detail) AS detail, edit.is_enabled,
                           (SELECT count(*) FROM language_evidence WHERE entry_id = entry.id)
                               AS evidence_count
-                   FROM language_entries AS entry WHERE kind = ? ORDER BY id""",
+                   FROM language_entries AS entry LEFT JOIN language_edits AS edit
+                       ON edit.entry_key = json_array('observed', entry.id)
+                   WHERE entry.kind = ? ORDER BY entry.id""",
                 (kind,),
             ):
                 entry_key = _local_key("observed", row["id"])
                 candidates.append(
                     _DeduplicateCandidate(
-                        (row["text_key"], row["detail_key"]),
+                        (normalize(row["text"]), normalize(row["detail"])),
                         entry_key,
                         row["id"],
                         False,
                         row["evidence_count"],
-                        edits.get(entry_key, 1) != 0,
+                        row["is_enabled"] != 0,
                         entry_key in removed,
                         entry_key in protected,
                     )
                 )
             for row in connection.execute(
-                "SELECT id, text, detail FROM language_manual WHERE kind = ? ORDER BY id", (kind,)
+                """SELECT manual.id, coalesce(edit.text, manual.text) AS text,
+                          coalesce(edit.detail, manual.detail) AS detail, edit.is_enabled
+                   FROM language_manual AS manual LEFT JOIN language_edits AS edit
+                       ON edit.entry_key = json_array('manual', manual.id)
+                   WHERE manual.kind = ? ORDER BY manual.id""",
+                (kind,),
             ):
                 entry_key = _local_key("manual", row["id"])
                 candidates.append(
@@ -942,7 +954,7 @@ class LanguageStore:
                         None,
                         True,
                         0,
-                        edits.get(entry_key, 1) != 0,
+                        row["is_enabled"] != 0,
                         entry_key in removed,
                         entry_key in protected,
                     )

@@ -106,6 +106,29 @@ def test_deduplicate_keeps_manual_and_disables_observed_duplicate(tmp_path: Path
     assert all(not entry.is_removed for entry in entries)
 
 
+def test_deduplicate_uses_edited_values_and_preserves_a_restored_duplicate(tmp_path: Path) -> None:
+    clock = ManualClock(datetime(2026, 1, 1, tzinfo=UTC))
+    store = LanguageStore(tmp_path / "language.sqlite", clock=clock)
+    store.open()
+    kind = LanguageKind.EXPRESSION
+    manual = store.add_entry(kind, LanguageContent("月兔冲线", "跑步"))
+    store.observe(
+        [LanguageSample("timeline:1", 1, "person:1", "月兔冲线")],
+        [LanguageProposal(kind, "月兔冲线", "跑步", (1,))],
+    )
+    observed = next(entry.entry_key for entry in store.entries(kind) if entry.entry_key != manual)
+    assert store.update_entry(kind, observed, LanguageContent("慢跑", "热身"), None)
+    assert store.deduplicate(kind) == 0
+    assert store.update_entry(kind, manual, LanguageContent("慢跑", "热身"), None)
+    assert store.deduplicate(kind) == 1
+    assert store.update_entry(kind, observed, None, True)
+    clock.advance(timedelta(hours=23))
+    assert store.deduplicate(kind) == 0
+    clock.advance(timedelta(hours=1))
+    assert store.deduplicate(kind) == 1
+    assert [entry.entry_key for entry in store.entries(kind)] == [manual]
+
+
 def test_deduplicate_merges_evidence_for_duplicate_observed_rows(tmp_path: Path) -> None:
     path = tmp_path / "language.sqlite"
     store = LanguageStore(path)
