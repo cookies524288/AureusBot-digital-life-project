@@ -1837,7 +1837,7 @@ class Heartbeat:
             segments,
             emoji=outcome.emoji,
             qq_action=outcome.qq_action,
-            quote_source=outcome.plan is not None and outcome.plan.quote_source,
+            quote_source=outcome.quote_source,
             can_deliver=None if graceful_local_delivery else can_deliver,
             on_receipt=after_receipt,
             timing=trace.timing if trace is not None else None,

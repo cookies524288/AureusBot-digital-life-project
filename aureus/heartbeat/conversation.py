@@ -86,6 +86,7 @@ from aureus.heartbeat.planning import (
     clean_text,
 )
 from aureus.heartbeat.platform_history import HistoryQuery, PlatformHistory
+from aureus.heartbeat.quote_distance import QuoteDistance, message_distance_records, should_quote
 from aureus.heartbeat.recall import (
     MAX_RECALL_CHARS,
     format_recall_hits,
@@ -225,6 +226,8 @@ class _ReplyJob:
     viewer_is_user: bool
     # 把激素的文字（规划器和合并调用用的、回复器用的）放进系统上下文，返回两份新的上下文。
     build_contexts: Callable[[str, str, str | None], tuple[str, str]]
+    # 组装材料时的注入时钟读数；旧合成 job 未提供时按目标时间计算。
+    quote_now: datetime | None = None
     read_mood: Callable[[datetime, Sequence[HormoneTrigger]], MoodReading] | None = None
     mood_reading: MoodReading | None = None
     empathy_detail_for_all: bool = False
@@ -256,6 +259,10 @@ class _ReplyJob:
     target_builder: Callable[[_Heard, Sequence[TimelineRecord]], Awaitable["_ReplyJob"]] | None = (
         None
     )
+
+    def quote_distance(self, target: TimelineRecord, *, now: datetime) -> QuoteDistance:
+        """按本轮冻结的 history/messages 计算最终目标距离。"""
+        return message_distance_records(target, (*self.history, *self.messages), now=now)
 
 
 _RECENT_CONVERSATION_ACTIVITY = timedelta(minutes=5)
@@ -420,6 +427,7 @@ class _ThoughtOutcome:
     emoji_task: asyncio.Task[EmojiReplyPart | None] | None = None
     after_text_selection: StartSelection | None = None
     target_record_id: int | None = None
+    quote_source: bool = False
     timed_out: bool = False
 
 
@@ -1187,6 +1195,7 @@ class ConversationFlow:
                 _trace_action(job, PlannerAction("reply", "rejected", "回复对象已失效"))
                 return _ThoughtOutcome(declined=True)
             action = None
+            quote_source = self.quote_decision(selected, decision)
             if decision.qq_action is not None:
                 heard = next(
                     (
@@ -1236,6 +1245,8 @@ class ConversationFlow:
                         target_recall.automatic = words, hits
             with _time_phase(selected, "replyer_ms"):
                 result = await self._reply(selected, decision, target_recall, memory)
+            if result.response is not None:
+                result = replace(result, quote_source=quote_source)
             if job.target_builder is not None and result.response is not None:
                 self._start_judgment(selected, register_judgment)
             choose_after = None
@@ -1283,6 +1294,16 @@ class ConversationFlow:
             _trace_action(job, PlannerAction("replyer", "rejected", "重新审视后仍被驳回，不发言"))
             outcome = _ThoughtOutcome(declined=True)
         return replace(outcome, reference_plan=revised)
+
+    def quote_decision(self, job: _ReplyJob, plan: Plan) -> bool:
+        """只给文字首段计算自动引用；目标失效仍由原有 source_available 拦截。"""
+        if plan.reply_mode != "text" or not job.messages:
+            return False
+        return should_quote(
+            plan.quote_mode,
+            job.quote_distance(job.messages[-1], now=self._clock.now()),
+            can_quote=job.can_quote,
+        )
 
     def _qq_action(self, job: _ReplyJob, plan: Plan, heard: _Heard | None) -> QQChatAction | None:
         intent, key, store = plan.qq_action, job.history_route, self.inbox_store

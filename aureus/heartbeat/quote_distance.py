@@ -1,9 +1,11 @@
 """只按已授权的同会话消息序号和时钟读数判定引用，不接触正文（D156）。"""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
+
+from aureus.timeline import ActorType, TimelineRecord
 
 QuoteMode = Literal["auto", "always", "never"]
 
@@ -26,6 +28,43 @@ class QuoteDistance:
     distance: int | None
     age_seconds: float | None
     source_count: int
+
+
+def message_distance_records(
+    target: TimelineRecord,
+    records: Sequence[TimelineRecord],
+    *,
+    now: datetime,
+) -> QuoteDistance:
+    """从冻结的同会话窗口提取普通消息并测量目标距离。"""
+    target_route = {
+        key: target.metadata.get(key)
+        for key in ("channel", "account_id", "message_type", "recipient_id", "temporary_group_id")
+    }
+    scoped = all(
+        isinstance(value, str) and value
+        for key, value in target_route.items()
+        if key != "temporary_group_id"
+    )
+    messages = {
+        record.id: record
+        for record in records
+        if record.event_type == "message"
+        and record.actor_type in (ActorType.ME, ActorType.USER, ActorType.PERSON)
+        and (
+            not scoped
+            or all(record.metadata.get(key) == value for key, value in target_route.items())
+        )
+        and not record.metadata.get("delivery_status")
+        and not record.metadata.get("qq_social_notice")
+        and not record.metadata.get("outbox_internal")
+    }
+    return measure_quote_distance(
+        target.id,
+        messages,
+        target_time=target.timestamp,
+        now=now,
+    )
 
 
 def measure_quote_distance(
