@@ -224,7 +224,7 @@ def test_confirmed_cleanup_removes_caption_and_discards_late_write(rig: Retentio
     assert old is not None
     rig.store.mark_read([old.id])
     caption = InboxImageNote("vlm", "只属于将清理的旧图")
-    rig.store.save_image_note(old.id, source, 0, caption)
+    assert rig.store.save_image_note(old.id, source, 0, caption)
     rig.advance_to_today()
     rig.web.log_in()
     endpoint = f"/api/inbox/messages/{old.id}/images/0"
@@ -232,11 +232,12 @@ def test_confirmed_cleanup_removes_caption_and_discards_late_write(rig: Retentio
     assert rig.client.get(endpoint, params=params).json() == {
         "source": "vlm",
         "description": caption.value,
+        "reason": None,
     }
     preview = rig.preview()
     assert rig.confirm(preview).status_code == 200
     assert rig.store.add(source) is None
-    rig.store.save_image_note(old.id, source, 0, caption)
+    assert not rig.store.save_image_note(old.id, source, 0, caption)
     assert rig.client.get(endpoint, params=params).status_code == 404
     with closing(open_connection(rig.path, read_only=True)) as connection:
         assert not connection.execute(
