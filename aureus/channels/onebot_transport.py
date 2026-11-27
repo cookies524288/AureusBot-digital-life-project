@@ -9,6 +9,7 @@ import logging
 from base64 import b64decode
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from sqlite3 import Error as SQLiteError
 from typing import Any
 from urllib.parse import urlencode
 from uuid import uuid4
@@ -133,6 +134,8 @@ class OneBotTransport:
                     close_timeout=self._config.action_timeout_seconds,
                 ) as socket:
                     await self._serve(socket)
+            except SQLiteError:
+                logger.exception("QQ 连接处理数据库失败，等待重连")
             except (OSError, TimeoutError, WebSocketException, OneBotError) as error:
                 logger.warning("QQ 连接结束（%s），等待重连", type(error).__name__)
             await asyncio.sleep(self._config.reconnect_seconds)
@@ -177,7 +180,10 @@ class OneBotTransport:
                         # 首个 echo 后可能紧接消息，等账号核对完再继续读。
                         await ready.wait()
                 elif self.socket is socket:
-                    self._receive(payload)
+                    try:
+                        self._receive(payload)
+                    except SQLiteError:
+                        logger.exception("QQ 入站事件数据库处理失败")
         finally:
             self.socket = None
             for future in self._pending.values():

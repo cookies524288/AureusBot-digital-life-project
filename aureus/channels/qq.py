@@ -118,7 +118,7 @@ class QQChannel:
         self._recent_notices: OrderedDict[tuple[ConversationKey, str], Perception] = OrderedDict()
         self._recent_actions: OrderedDict[tuple[ConversationKey, str], None] = OrderedDict()
         self._cooldowns: OrderedDict[tuple[ConversationKey, str, str], datetime] = OrderedDict()
-        self._fetching: set[asyncio.Task[None]] = set()
+        self._fetching: dict[tuple[ConversationKey, str], asyncio.Task[None]] = {}
         self._sending: set[asyncio.Task[None]] = set()
         self._in_flight: set[asyncio.Task[None]] = set()
         self._last_send: dict[ConversationKey, asyncio.Task[None]] = {}
@@ -149,7 +149,11 @@ class QQChannel:
     async def _drain_sends(self) -> None:
         async with finish_after(self._disconnect):
             sending = set(self._sending)
-            tasks = [*self._fetching, *self._group_lookups.values(), *(sending - self._in_flight)]
+            tasks = [
+                *self._fetching.values(),
+                *self._group_lookups.values(),
+                *(sending - self._in_flight),
+            ]
             for task in tasks:
                 task.cancel()
             await self._settle(set(tasks) | sending)
@@ -220,7 +224,10 @@ class QQChannel:
         if not self._allows_route(route):
             return
         if notice:
-            self._receive_notice(perception, route, payload)
+            try:
+                self._receive_notice(perception, route, payload)
+            except SQLiteError:
+                logger.exception("QQ %s 通知处理失败", perception.components[0].kind)
             return
         archived = not perception.attachments and not any(
             (item.kind == "text" and item.text and item.text.strip())
@@ -237,11 +244,8 @@ class QQChannel:
                 )
             return
         key = ConversationKey.from_perception(perception), route.message_id
-        if key in self._seen:
+        if key in self._seen or key in self._fetching:
             return
-        self._seen[key] = None
-        if len(self._seen) > _RECENT_MESSAGE_LIMIT:
-            self._seen.popitem(last=False)
         if (
             not self._closing
             and any(
@@ -254,8 +258,8 @@ class QQChannel:
             task = asyncio.create_task(
                 self._fetch_forward(self._transport.socket, perception, route, payload)
             )
-            self._fetching.add(task)
-            task.add_done_callback(self._fetching.discard)
+            self._fetching[key] = task
+            task.add_done_callback(lambda _: self._fetching.pop(key))
             return
         self._receive_message(perception, route, payload)
 
@@ -272,9 +276,14 @@ class QQChannel:
                     perception, trust=TrustLevel.VERIFIED_USER, visibility=VisibilityScope.USER_ONLY
                 )
             if self._inbox_store is not None:
-                self._save_inbox(perception, route, payload)
-            else:
-                self._heartbeat.submit(perception)
+                if not self._save_inbox(perception, route, payload):
+                    return
+            elif not self._heartbeat.submit(perception):
+                return
+        key = ConversationKey.from_perception(perception), route.message_id
+        self._seen[key] = None
+        if len(self._seen) > _RECENT_MESSAGE_LIMIT:
+            self._seen.popitem(last=False)
 
     async def _fetch_forward(
         self,
@@ -360,19 +369,18 @@ class QQChannel:
                 and original is not None
                 and original.direction == "incoming"
             ):
-                callback = self._on_social_notice
                 sending = self._last_send.get(key)
                 if sending is not None and not sending.done():
-                    sending.add_done_callback(lambda _: callback(perception))
+                    sending.add_done_callback(lambda _: self._notify_social(perception))
                 else:
-                    callback(perception)
+                    self._notify_social(perception)
         elif (
             component.kind == "poke"
             and self._config.poke_response_enabled
             and component.target_account_id == route.account_id
             and self._cooldown(key, perception.sender_id, "received")
         ):
-            self._on_social_notice(
+            self._notify_social(
                 replace(
                     perception,
                     content="对方戳了你一下。",
@@ -391,7 +399,7 @@ class QQChannel:
                 if item.emoji_id is not None
             )
             verb = "取消了" if component.action == "remove" else "贴了"
-            self._on_social_notice(
+            self._notify_social(
                 replace(
                     perception,
                     content=f"对方{verb}你那条消息下的表情：{detail}",
@@ -399,6 +407,14 @@ class QQChannel:
                     quoted_message_id=target,
                 )
             )
+
+    def _notify_social(self, perception: Perception) -> None:
+        """延后到发送结束的通知也只隔离本条的数据库异常。"""
+        assert self._on_social_notice is not None
+        try:
+            self._on_social_notice(perception)
+        except SQLiteError:
+            logger.exception("QQ %s 通知回调失败", perception.components[0].kind)
 
     def allows_inbox_perception(self, perception: Perception) -> bool:
         """恢复未读时重新检查接收账号和当前允许的 QQ 范围。"""
