@@ -11,6 +11,7 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from aureus.common.limits import MAX_INTEREST_CHARS
+from aureus.heartbeat.quote_distance import QuoteMode, normalize_quote_mode
 
 _MAX_INTEREST_REASON_CHARS = 100
 # D80 第 3 条：召回关键词最多 3 个，每个 2～20 字。
@@ -150,12 +151,17 @@ class Plan:
     expression_intent_lines: tuple[str, ...] = ()
     reply_reference: str = ""
     addressed_to_me: Literal["yes", "no", "uncertain"] | None = None
-    quote_source: bool = False
+    quote_mode: QuoteMode = "auto"
     target_record_id: int | None = None
     wait_seconds: int = 0
     followup_seconds: int = 0
     reply_mode: Literal["text", "sticker", "sticker_duel", "repeat"] = "text"
     qq_action: QQActionIntent | None = None
+
+    @property
+    def quote_source(self) -> bool:
+        """仅显式引用可直接交给尚未计算距离的投递方。"""
+        return self.quote_mode == "always"
 
     def to_metadata(self) -> dict[str, Any]:
         """写进时间线 metadata 的样子。"""
@@ -164,6 +170,7 @@ class Plan:
             "intent": self.intent,
             "length": self.length.value if self.length is not None else None,
             "reason": self.reason,
+            "quote_source": self.quote_mode,
         }
         if self.commit is not None:
             metadata["commit"] = self.commit.to_metadata()
@@ -183,8 +190,6 @@ class Plan:
                 "emotion": self.emoji.emotion,
                 "before_text": self.emoji.before_text,
             }
-        if self.quote_source:
-            metadata["quote_source"] = True
         if self.target_record_id is not None:
             metadata["target_record_id"] = self.target_record_id
         if self.reply_mode != "text":
@@ -219,6 +224,10 @@ def parse_plan_data(data: dict[str, Any]) -> Plan | None:
     intent = clean_text(data.get("intent"), _MAX_INTENT_CHARS)
     if should_reply and not intent:
         return None
+    try:
+        quote_mode = normalize_quote_mode(data.get("quote_source"))
+    except ValueError:
+        return None
     length_text = data.get("length")
     length = (
         _LENGTH_BY_TEXT.get(length_text.strip().lower()) if isinstance(length_text, str) else None
@@ -230,6 +239,7 @@ def parse_plan_data(data: dict[str, Any]) -> Plan | None:
         should_reply=should_reply,
         intent=intent,
         length=length,
+        quote_mode=quote_mode,
         reason=clean_text(data.get("reason"), _MAX_REASON_CHARS),
         commit=_parse_commit(data.get("commit")),
         resolutions=_parse_resolutions(data.get("resolve")),

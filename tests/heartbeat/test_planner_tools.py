@@ -59,25 +59,32 @@ async def test_missing_or_invalid_tool_cannot_authorize_reply(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "available, value, accepted",
+    "available, value, expected_mode",
     [
-        (False, True, False),
-        (True, True, True),
-        (True, False, True),
-        (True, "701", False),
+        (False, True, None),
+        (False, "auto", None),
+        (True, True, "always"),
+        (True, False, "never"),
+        (True, None, "auto"),
+        (True, "always", "always"),
+        (True, "never", "never"),
+        (True, "auto", "auto"),
+        (True, "701", None),
+        (True, 1, None),
     ],
 )
-async def test_reply_quote_requires_capability_and_boolean(
+async def test_reply_quote_requires_capability_and_valid_mode(
     available: bool,
-    value: bool | str,
-    accepted: bool,
+    value: bool | str | int | None,
+    expected_mode: str | None,
 ) -> None:
     tools = planner_tools(PlannerToolOptions(quote_source=available))
     reply_tool = next(tool for tool in tools if tool.name == "reply")
     properties = reply_tool.arguments.model_json_schema()["properties"]
     assert ("quote_source" in properties) is available
     if available:
-        assert properties["quote_source"]["default"] is False
+        assert properties["quote_source"]["default"] == "auto"
+        assert properties["quote_source"]["enum"] == ["auto", "always", "never"]
 
     async def call(request: OrganRequest) -> OrganResponse:
         reply = ToolCall("reply", "quote-1", {**_REPLY.arguments, "quote_source": value})
@@ -89,8 +96,9 @@ async def test_reply_quote_requires_capability_and_boolean(
     plan, _ = await dispatch_planner_tools(
         OrganRequest("planner", "当前消息"), tools, call, retrieve
     )
-    if accepted:
-        assert plan is not None and plan.quote_source is value
+    if expected_mode is not None:
+        assert plan is not None and plan.quote_mode == expected_mode
+        assert plan.quote_source is (expected_mode == "always")
     else:
         assert plan is None
 

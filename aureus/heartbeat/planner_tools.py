@@ -7,12 +7,13 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, create_model
 
 from aureus.common.limits import MAX_INTEREST_CHARS
 from aureus.heartbeat.chat_plugins import ChatRequest
 from aureus.heartbeat.planning import Plan, QQActionIntent, parse_plan_data
 from aureus.heartbeat.platform_history import MAX_HISTORY_ROWS, HistoryBoundary, HistoryQuery
+from aureus.heartbeat.quote_distance import QuoteMode, normalize_quote_mode
 from aureus.organs import OrganRequest, OrganResponse, ToolDefinition, ToolExchange, ToolResult
 from aureus.safety import CallRejectedError
 
@@ -264,7 +265,6 @@ def _reply(arguments: _Arguments) -> Plan | None:
     return replace(
         plan,
         addressed_to_me=data["addressed_to_me"],
-        quote_source=data.get("quote_source", False),
         target_record_id=data.get("target_record_id"),
         followup_seconds=data.get("followup_seconds", 0),
         reply_mode=data.get("reply_mode", "text"),
@@ -437,10 +437,13 @@ def planner_tools(options: PlannerToolOptions = PlannerToolOptions()) -> tuple[P
         )
     if options.quote_source:
         extras["quote_source"] = (
-            bool,
+            Annotated[QuoteMode, BeforeValidator(normalize_quote_mode)],
             Field(
-                default=False,
-                description="在本次回复首段显示对所选消息的引用；默认不显示，不影响回复对象。",
+                default="auto",
+                description=(
+                    "只影响首段引用，不改变回复对象。auto 按消息距离、年龄或是否超出窗口决定；"
+                    "always 要求引用；never 不引用。"
+                ),
             ),
         )
     tools = [

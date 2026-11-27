@@ -113,8 +113,36 @@ def test_length_is_capped_by_the_tier_limit(
 
 def test_metadata_is_plain_json() -> None:
     metadata = FULL_PLAN.to_metadata()
-    assert metadata == {"reply": True, "intent": "安慰一下", "length": "短", "reason": "对方难过"}
+    assert metadata == {
+        "reply": True,
+        "intent": "安慰一下",
+        "length": "短",
+        "reason": "对方难过",
+        "quote_source": "auto",
+    }
     json.dumps(metadata, ensure_ascii=False)
+
+
+@pytest.mark.parametrize(
+    ("value", "mode"),
+    [
+        (None, "auto"),
+        (True, "always"),
+        (False, "never"),
+        *[(mode, mode) for mode in ("auto", "always", "never")],
+    ],
+)
+def test_quote_modes_round_trip_old_and_new_metadata(value: object, mode: str) -> None:
+    plan = parse_plan(_with(quote_source=value))
+    assert plan is not None and plan.quote_mode == mode
+    assert plan.quote_source is (mode == "always")
+    assert plan.to_metadata()["quote_source"] == mode
+    assert parse_plan(json.dumps(plan.to_metadata())) == plan
+
+
+@pytest.mark.parametrize("value", [0, 1, "false", [], {}])
+def test_invalid_quote_mode_is_not_a_boolean(value: object) -> None:
+    assert parse_plan(_with(quote_source=value)) is None
 
 
 # ---------- 日程字段（D74 第 3 条） ----------

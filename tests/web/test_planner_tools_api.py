@@ -99,7 +99,8 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
             tool for tool in rig.client.get(path).json()["tools"] if tool["name"] == "reply"
         )
         reply_options = reply["parameters"]["properties"]
-        assert reply_options["quote_source"]["default"] is False
+        assert reply_options["quote_source"]["default"] == "auto"
+        assert reply_options["quote_source"]["enum"] == ["auto", "always", "never"]
         assert rig.client.put(path, json={}).status_code == 405
     finally:
         if memory is not None:

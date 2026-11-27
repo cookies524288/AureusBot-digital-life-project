@@ -1,0 +1,67 @@
+"""只按已授权的同会话消息序号和时钟读数判定引用，不接触正文（D156）。"""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
+
+QuoteMode = Literal["auto", "always", "never"]
+
+
+def normalize_quote_mode(value: object) -> QuoteMode:
+    """旧布尔值是显式选择；缺失的选择是 auto，不把任意真值当成 always。"""
+    if value is True or value == "always":
+        return "always"
+    if value is False or value == "never":
+        return "never"
+    if value is None or value == "auto":
+        return "auto"
+    raise ValueError("quote_source 需要 auto、always 或 never")
+
+
+@dataclass(frozen=True)
+class QuoteDistance:
+    """目标之后的普通消息数、目标年龄及窗口内普通消息总数。"""
+
+    distance: int | None
+    age_seconds: float | None
+    source_count: int
+
+
+def measure_quote_distance(
+    target_id: int | None,
+    visible_message_ids: Iterable[int],
+    *,
+    target_time: datetime | None,
+    now: datetime,
+) -> QuoteDistance:
+    """序号取自同一来源的可见普通消息；历史与本批重叠时一条只算一次。"""
+    identifiers = set(visible_message_ids)
+    distance = (
+        sum(identifier > target_id for identifier in identifiers)
+        if target_id is not None and target_id in identifiers
+        else None
+    )
+    age = (now - target_time).total_seconds() if target_time is not None else None
+    return QuoteDistance(distance, age, len(identifiers))
+
+
+def should_quote(
+    mode: QuoteMode,
+    distance: QuoteDistance,
+    *,
+    can_quote: bool,
+    enabled: bool = True,
+    threshold: int = 8,
+    max_age: float = 120.0,
+) -> bool:
+    """通道能力先于显式选择；时间阈值为零只关闭时间条件。"""
+    if not can_quote or mode == "never":
+        return False
+    if mode == "always":
+        return True
+    return enabled and (
+        distance.distance is None
+        or distance.distance >= threshold
+        or (max_age > 0 and distance.age_seconds is not None and distance.age_seconds >= max_age)
+    )
