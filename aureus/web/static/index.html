@@ -1605,7 +1605,6 @@ for (const editor of ['editor', 'provider-key']) {
     clearEditorSecrets(editor);
     $(editor + '-body').replaceChildren();
     $(editor + '-footer').replaceChildren();
-    if (editor === 'provider-key') $('editor-dialog').setAttribute('closedby', 'any');
   });
 }
 
@@ -6380,6 +6379,7 @@ function keyValueField(label, kind, value = '') {
 function openKeyEditor(entry, action = 'create', onProviderKey) {
   const creating = action === 'create', renaming = action === 'rename', removing = action === 'remove';
   const editor = onProviderKey ? 'provider-key' : 'editor';
+  const providerForm = onProviderKey ? $('model-editor-body').firstElementChild : null;
   const fields = {};
   if (creating || renaming) {
     fields.name = editorField('名称', entry ? entry.name : '', {required:true});
@@ -6428,7 +6428,8 @@ function openKeyEditor(entry, action = 'create', onProviderKey) {
     if (onProviderKey) {
       const created = {id:res.data.id, name:data.name, kind:data.kind};
       mdl.entries = [...(mdl.entries || []), created];
-      if (dialog.open && $('editor-dialog').open && body.parentElement === $('provider-key-body') && generation === editorGeneration) {
+      if (dialog.open && $('model-editor-dialog').open && providerForm?.parentElement === $('model-editor-body')
+          && body.parentElement === $('provider-key-body')) {
         dialog.close();
         onProviderKey(created);
       }
