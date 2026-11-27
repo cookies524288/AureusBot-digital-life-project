@@ -143,6 +143,15 @@ class EmojiRecord:
 
 
 @dataclass(frozen=True)
+class EmojiReviewResult:
+    """同一事务内的审批与实际登记结果。"""
+
+    review: EmojiVerdict
+    is_registered: bool
+    reason: str | None = None
+
+
+@dataclass(frozen=True)
 class EmojiIntegrityPreview:
     """当前活跃登记条目的原件检查统计与问题示例。"""
 
@@ -246,6 +255,7 @@ class EmojiStore:
         clock: Clock,
         *,
         registration_limit: int = DEFAULT_EMOJI_REGISTRATION_LIMIT,
+        review_auto_register: bool = True,
     ) -> None:
         self._database_file = database_file
         self._memory_dir = memory_dir
@@ -253,6 +263,7 @@ class EmojiStore:
         self.thumbnails = EmojiThumbnailCache(memory_dir, self.thumbnail_digests)
         self._clock = clock
         self.registration_limit = registration_limit
+        self._review_auto_register = review_auto_register
         self._unavailable_digests: frozenset[str] = frozenset()
 
     def open(self) -> None:
@@ -474,20 +485,23 @@ class EmojiStore:
             )
         return True
 
-    def review_catalog(self, digest: str, verdict: EmojiVerdict) -> bool:
-        """保存用户审核决定；拒绝不改变登记、禁用或移除，但会拦截发送。"""
+    def review_catalog(self, digest: str, verdict: EmojiVerdict) -> EmojiReviewResult | None:
+        """保存审批；通过后按容量占用空位，拒绝只拦截发送。"""
         data = self.read_media(digest) if verdict == "approved" else None
         if data is not None:
             _validate_image(data)
         with closing(open_connection(self._database_file)) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
-                """SELECT description FROM emoji_assets WHERE digest = ? AND NOT EXISTS (
+                """SELECT description, is_registered, is_banned FROM emoji_assets
+                   WHERE digest = ? AND NOT EXISTS (
                        SELECT 1 FROM emoji_removed WHERE entry_key = 'asset:' || digest)""",
                 (digest,),
             ).fetchone()
             if row is None:
-                return False
+                return None
+            registered = bool(row["is_registered"])
+            reason = None
             if verdict == "approved":
                 if data is None:
                     raise ValueError("找不到可用原件，不能通过表情审批。")
@@ -499,9 +513,21 @@ class EmojiStore:
                    WHERE verdict <> excluded.verdict""",
                 (digest, verdict),
             ).rowcount
-            if changed:
+            if verdict == "approved" and not registered:
+                if row["is_banned"]:
+                    reason = "banned"
+                elif not self._review_auto_register:
+                    reason = "auto_register_disabled"
+                elif not self._has_slot(connection):
+                    reason = "capacity_full"
+                else:
+                    connection.execute(
+                        "UPDATE emoji_assets SET is_registered = 1 WHERE digest = ?", (digest,)
+                    )
+                    registered = True
+            if changed and registered == bool(row["is_registered"]):
                 _version(connection, digest)
-        return True
+        return EmojiReviewResult(verdict, registered, reason)
 
     def set_status(self, digest: str, *, is_registered: bool, is_banned: bool) -> None:
         """设置表情当前的登记、禁用状态。"""
@@ -855,6 +881,10 @@ class EmojiStore:
             for row in rows
             if row["digest"] not in unavailable and (entry := self._record(row)).has_file
         ]
+
+    def candidate_count(self) -> int:
+        """按与选择器相同的本地原件及审批条件统计。"""
+        return len(self.candidates())
 
     def read_media(self, digest: str) -> bytes | None:
         """读回表情字节，校验文件格式和内容地址。"""

@@ -45,6 +45,7 @@ from aureus.memory.emoji import (
     EmojiIntegrityPreview,
     EmojiReplacement,
     EmojiReview,
+    EmojiReviewResult,
     EmojiSort,
     EmojiStatus,
     EmojiVerdict,
@@ -424,14 +425,14 @@ def register_resource_routes(
         digest: str,
         body: EmojiReviewUpdate,
         store: Annotated[EmojiStore, Depends(require_emoji_editor)],
-    ) -> dict[str, EmojiVerdict]:
+    ) -> EmojiReviewResult:
         try:
             found = await asyncio.to_thread(store.review_catalog, digest, body.verdict)
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
         if not found:
             raise HTTPException(404, "找不到可以审批的表情记录。")
-        return {"review": body.verdict}
+        return found
 
     @app.get("/api/resources/media")
     async def browse_media(

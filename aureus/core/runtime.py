@@ -341,6 +341,7 @@ def open_core(
             paths.memory_dir,
             the_clock,
             registration_limit=heartbeat_config.qq_emoji_registration_limit,
+            review_auto_register=heartbeat_config.qq_emoji_review_auto_register,
         )
         emoji_store.open()
         heartbeat = Heartbeat(

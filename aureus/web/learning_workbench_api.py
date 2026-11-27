@@ -964,9 +964,16 @@ def register_learning_workbench_routes(
         if entry.digest is None:
             raise HTTPException(409, "该表情缺少原件。")
         assert service.emojis is not None
-        if not await run(service.emojis.review_catalog, entry.digest, body.verdict):
+        result = await run(service.emojis.review_catalog, entry.digest, body.verdict)
+        if result is None:
             raise HTTPException(409, "表情已变化。")
-        return {**await emoji(identifier), "message": "已保存独立审批。"}
+        return {
+            **await emoji(identifier),
+            "reason": result.reason,
+            "message": "已审核、待登记：登记容量已满。"
+            if result.reason == "capacity_full"
+            else "已保存表情审批。",
+        }
 
     @router.get("/emoji/{identifier}/thumbnail")
     async def media(

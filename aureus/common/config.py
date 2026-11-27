@@ -109,6 +109,7 @@ class HeartbeatConfig(BaseModel):
     qq_emoji_play_enabled: bool = True
     qq_emoji_maintenance_enabled: bool = True
     qq_emoji_registration_limit: int = Field(default=DEFAULT_EMOJI_REGISTRATION_LIMIT, ge=1)
+    qq_emoji_review_auto_register: bool = Field(default=True, strict=True)
     qq_emoji_replacement_suggestion_enabled: bool = False
     qq_emoji_visual_enabled: bool = True
     qq_emoji_semantic_refresh_seconds: float = Field(default=300.0, gt=0, allow_inf_nan=False)
