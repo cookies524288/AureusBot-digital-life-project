@@ -2280,14 +2280,19 @@ def test_memory_paging_preserves_visible_records_and_geometry(
         check(requests.length === 3 && !list.inert && text('合成记忆000'), '第一页缓存立即渲染');
         stable();
         const form = document.querySelector('#memory-search');
+        const counts = document.querySelector('#memory-counts');
         form.elements.q.value = '合成新搜索'; form.elements.type.value = 'paragraphs';
         form.requestSubmit();
         check(!text('合成记忆000') && requests[3].params.get('q') === '合成新搜索' &&
-          requests[3].params.get('category') === 'paragraphs', '新查询不暴露前一个来源');
+          requests[3].params.get('category') === 'paragraphs' && !counts.textContent,
+          '新查询不暴露前一个来源或其计数');
         answer(3, '新搜索的结果'); await waitFor(() => text('新搜索的结果'), '新筛选已加载');
         stable();
-        press('下一页'); requests[4].resolve(Response.json({detail:'合成失权'}, {status:403}));
+        press('下一页');
+        check(counts.textContent === '段落 100', '同源翻页保留计数');
+        requests[4].resolve(Response.json({detail:'合成失权'}, {status:403}));
         await waitFor(() => button('重试') && !text('新搜索的结果'), '授权失效时清除旧内容');
+        check(!counts.textContent, '失权后也清除旧计数');
         form.requestSubmit();
         check(requests.length === 6 && !text('新搜索的结果'), '授权失败不能再次命中旧首页缓存');
         answer(5, '重新授权的第一页'); await waitFor(() => text('重新授权的第一页'), '权限恢复');

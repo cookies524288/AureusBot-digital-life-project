@@ -45,7 +45,7 @@ function createResourcePageControls({el, label, select}) {
   }};
 }
 
-function createPagedResource({el, list, label = '分页', request, render, measure, prepare, loaded, empty, error,
+function createPagedResource({el, list, label = '分页', request, render, measure, prepare, cleared, loaded, empty, error,
   clearOnError = false, isVisible = () => true, cacheKey, cachePrefix, cacheTtl = 15000}) {
   let page = 0, pages = null, limit = 0, active = false, pending;
   let hasData = false, failure;
@@ -98,6 +98,7 @@ function createPagedResource({el, list, label = '分页', request, render, measu
       if (clearOnError || response.status === 401 || response.status === 403) {
         hasData = false;
         if (cachePrefix) clearPageCache(cachePrefix + ':');
+        cleared?.();
       }
       if (!hasData) pages = null;
       if (clearOnError) page = 0;
@@ -116,7 +117,7 @@ function createPagedResource({el, list, label = '分页', request, render, measu
     renderData(response.data);
   }
   function reset(newLimit = measure(), newSource = false) {
-    if (newSource) hasData = false;
+    if (newSource) { hasData = false; cleared?.(); }
     limit = newLimit;
     page = 0;
     pages = null;
@@ -140,7 +141,7 @@ function createPagedResource({el, list, label = '分页', request, render, measu
     },
     hide() {
       active = false; pending?.abort(); pending = null; pages = null; hasData = false;
-      list.replaceChildren(); sync(); prepare?.();
+      list.replaceChildren(); sync(); cleared?.(); prepare?.();
     },
     resize() {
       if (!active || !list.clientWidth) return;
@@ -637,7 +638,8 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
     }, box);
   }
   const counts = $('memory-counts');
-  const memory = searchable({panel:$('memory-query-text'), id:'memory', cachePrefix:'memory', render:renderMemory, prepare:() => {
+  const memory = searchable({panel:$('memory-query-text'), id:'memory', cachePrefix:'memory', render:renderMemory,
+    cleared:() => { counts.textContent = ''; }, prepare:() => {
     selected.clear();
     for (const box of memory.list.querySelectorAll('input:checked')) box.checked = false;
     selection.checked = selection.indeterminate = false;
