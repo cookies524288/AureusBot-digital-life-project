@@ -20,7 +20,7 @@ from aureus.heartbeat import (
     Perception,
     TrustLevel,
 )
-from aureus.heartbeat.events import EVENT_REPLY_DELIVERED
+from aureus.heartbeat.events import EVENT_REPLY_DELIVERED, EVENT_REPLY_DELIVERY_FAILED
 from aureus.identity import Identity
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.safety import ACTION_REPLY_TO_USER, EmergencyStop, PermissionChecker, PermissionDecision
@@ -57,16 +57,18 @@ class Rig:
         clock: ManualClock,
         organs: FixedOrgans,
         permissions: PermissionChecker,
+        channel: str,
     ) -> None:
         self.timeline = timeline
         self.heartbeat = heartbeat
         self.clock = clock
         self.organs = organs
         self.permissions = permissions
+        self.channel = channel
         self.started_at = clock.now()
         self.sent: list[OutgoingMessage] = []
         self.delivery_times: list[datetime] = []
-        heartbeat.attach_channel(CHANNEL, self.capture)
+        heartbeat.attach_channel(channel, self.capture)
         heartbeat.wake_up()
 
     def capture(self, message: OutgoingMessage) -> None:
@@ -79,7 +81,7 @@ class Rig:
     ) -> None:
         assert self.heartbeat.submit(
             Perception(
-                channel=CHANNEL,
+                channel=self.channel,
                 sender_id=sender_id,
                 content=content,
                 visibility=VisibilityScope.GROUP if route else VisibilityScope.USER_ONLY,
@@ -108,7 +110,12 @@ def made(tmp_path: Path) -> Iterator[list[TimelineDatabase]]:
 
 
 def make_rig(
-    made: list[TimelineDatabase], tmp_path: Path, *, replies: list[str] | None = None, **config: Any
+    made: list[TimelineDatabase],
+    tmp_path: Path,
+    *,
+    replies: list[str] | None = None,
+    channel: str = CHANNEL,
+    **config: Any,
 ) -> Rig:
     clock = ManualClock(datetime(2026, 11, 17, 12, 0, tzinfo=UTC))
     timeline = TimelineDatabase(tmp_path / "aureus.db", clock)
@@ -135,7 +142,7 @@ def make_rig(
         timezone=UTC,
         working_memory=WorkingMemory(timeline, heartbeat_config),
     )
-    return Rig(timeline, heartbeat, clock, organs, permissions)
+    return Rig(timeline, heartbeat, clock, organs, permissions, channel)
 
 
 async def test_a_reply_is_sent_as_several_short_messages(
@@ -183,6 +190,70 @@ async def test_switching_splitting_off_sends_the_whole_reply(
     await rig.say("我今天不太顺")
 
     assert rig.replies() == [REPLY]
+
+
+@pytest.mark.parametrize(
+    ("failed", "stop", "attempts"), [(1, True, 1), (2, True, 2), (1, False, 3)]
+)
+async def test_first_text_segment_failure_stops_remaining(
+    made: list[TimelineDatabase],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failed: int,
+    stop: bool,
+    attempts: int,
+) -> None:
+    tried: list[str] = []
+    capture = Rig.capture
+
+    def reject_one(rig: Rig, message: OutgoingMessage) -> None:
+        tried.append(message.content)
+        if len(tried) == failed:
+            raise OSError("测试通道拒收")
+        capture(rig, message)
+
+    monkeypatch.setattr(Rig, "capture", reject_one)
+    rig = make_rig(
+        made,
+        tmp_path,
+        typing_delay_enabled=False,
+        stop_segments_on_failure=stop,
+    )
+    await rig.say("试试分段")
+    await rig.advance(10)
+    assert tried == PIECES[:attempts]
+    failures = rig.timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERY_FAILED))
+    assert [row.metadata["segment"] for row in failures] == (
+        list(range(failed, 4)) if stop else [failed]
+    )
+    assert all(row.metadata["segment_total"] == 3 for row in failures)
+    assert all(f"第 {row.metadata['segment']}/3 段" in row.content for row in failures)
+    assert all(all(piece not in row.content for piece in PIECES) for row in failures)
+    assert rig.replies() == [text for index, text in enumerate(tried, 1) if index != failed]
+    delivered = rig.timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERED))
+    assert [row.content for row in delivered] == rig.replies()
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+async def test_web_waits_for_text_receipt_before_next_segment(
+    made: list[TimelineDatabase], tmp_path: Path, accepted: bool
+) -> None:
+    rig = make_rig(made, tmp_path, channel="web", typing_delay_enabled=False)
+    await rig.say("试试延迟回执")
+    await rig.advance(60)
+    assert rig.replies() == PIECES[:1]
+    first = rig.sent[0]
+    if accepted:
+        assert first.confirm_delivery is not None
+        first.confirm_delivery()
+    else:
+        assert first.report_delivery_failure is not None
+        first.report_delivery_failure("测试平台拒收")
+    await rig.advance(1)
+    assert rig.replies() == PIECES[: 2 if accepted else 1]
+    if not accepted:
+        failures = rig.timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERY_FAILED))
+        assert [row.metadata["segment"] for row in failures] == [1, 2, 3]
 
 
 @pytest.mark.parametrize("max_chars", [0, len(REPLY) - 1, len(REPLY)])

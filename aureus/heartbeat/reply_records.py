@@ -122,6 +122,8 @@ def delivery_callbacks(
         nonlocal settled
         if settled:
             return
+        if segment is not None:
+            reason = f"第 {segment}/{fields['segment_total']} 段：{reason}"
         if defer is not None:
             settled = True
             defer(lambda: record_failed(reason))

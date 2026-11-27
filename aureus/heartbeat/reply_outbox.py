@@ -72,7 +72,8 @@ class _Reply:
     delivered: bool = False
     text_parts: int = 0
     on_receipt: PartReceipt | None = None
-    mention_confirmed: bool | None = True
+    segment_confirmed: bool | None = True
+    await_platform_receipt: bool = False
     track_receipts: bool = False
     on_activity: Callable[[], None] | None = None
     timing: RoundTiming | None = None
@@ -89,9 +90,9 @@ class _ConversationOutbox:
 
     def seconds_until_due(self, now: datetime) -> float:
         reply = self.replies[0]
-        if reply.mention_confirmed is None:
+        if reply.segment_confirmed is None:
             return float("inf")
-        if not reply.mention_confirmed:
+        if not reply.segment_confirmed:
             return 0.0
         delay = reply.parts[0][1]
         return max(0.0, delay - (now - self.last_sent_at).total_seconds())
@@ -150,6 +151,7 @@ class ReplyOutbox:
         can_deliver: _DeliveryGuard | None = None,
         on_receipt: PartReceipt | None = None,
         track_receipts: bool = False,
+        await_platform_receipt: bool = False,
         on_activity: Callable[[], None] | None = None,
         timing: RoundTiming | None = None,
     ) -> bool:
@@ -185,6 +187,7 @@ class ReplyOutbox:
             quote_source,
             on_receipt=on_receipt,
             track_receipts=track_receipts,
+            await_platform_receipt=await_platform_receipt,
             on_activity=on_activity,
             timing=timing,
         )
@@ -227,9 +230,9 @@ class ReplyOutbox:
             default=float("inf"),
         )
 
-    def _mention_receipt(self, reply: _Reply) -> PartReceipt:
+    def _segment_receipt(self, reply: _Reply) -> PartReceipt:
         def receipt(segment: int | None, accepted: bool) -> None:
-            reply.mention_confirmed = accepted
+            reply.segment_confirmed = accepted
             self._wake()
             if reply.on_receipt is not None:
                 reply.on_receipt(segment, accepted)
@@ -259,7 +262,7 @@ class ReplyOutbox:
     def _deliver_due(self, address: _Address, queue: _ConversationOutbox) -> None:
         while queue.replies:
             reply = queue.replies[0]
-            if reply.mention_confirmed is False or (
+            if reply.segment_confirmed is False or (
                 reply.can_deliver is not None and not reply.can_deliver()
             ):
                 queue.replies.popleft()
@@ -273,9 +276,13 @@ class ReplyOutbox:
                 reply.text_parts += 1
                 segment = reply.text_parts
             receipt = reply.on_receipt
-            if isinstance(content, AtReplyPart) and reply.parts:
-                reply.mention_confirmed = None
-                receipt = self._mention_receipt(reply)
+            stop_on_failure = isinstance(content, str) and self._config.stop_segments_on_failure
+            if reply.parts and (
+                isinstance(content, AtReplyPart)
+                or (stop_on_failure and reply.await_platform_receipt)
+            ):
+                reply.segment_confirmed = None
+                receipt = self._segment_receipt(reply)
             if reply.track_receipts:
                 receipt = self._track_receipt(address, reply, receipt)
             delivered = self._send(
@@ -290,6 +297,8 @@ class ReplyOutbox:
             )
             if delivered and not reply.track_receipts and reply.on_activity is not None:
                 reply.on_activity()
+            if not delivered and (stop_on_failure or isinstance(content, AtReplyPart)):
+                reply.segment_confirmed = False
             reply.quote_source = False
             queue.last_sent_at = self._clock.now()
             if not reply.parts:

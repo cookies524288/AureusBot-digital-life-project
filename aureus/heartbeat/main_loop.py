@@ -1963,6 +1963,7 @@ class Heartbeat:
             can_deliver=can_deliver,
             on_receipt=on_receipt,
             track_receipts=residence is not None and target.channel in self._receipt_channels,
+            await_platform_receipt=target.channel in ("qq", "web"),
             on_activity=renew_residence if residence is not None else None,
             timing=timing,
         )
