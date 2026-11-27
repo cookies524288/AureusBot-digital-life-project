@@ -1563,12 +1563,23 @@ class Heartbeat:
                 None,
             )
             if candidate is None:
+                self._record_interrupted_round(thought, "回复目标不在本批，未投递。")
                 return
             selected = candidate
-        elif (
-            outcome.notice and len(thought.replying_to) > 1 and _platform_key(selected) is not None
-        ):
-            return
+        if len(thought.replying_to) > 1 and _platform_key(selected) is not None:
+            failure = outcome.notice
+            if not failure and outcome.declined and outcome.plan is None and thought.round_trace:
+                failure = next(
+                    (
+                        action.reason
+                        for action in reversed(thought.round_trace.actions)
+                        if action.action == "planner" and action.status == "failed"
+                    ),
+                    "",
+                )
+            if failure:
+                self._record_interrupted_round(thought, failure)
+                return
         target, target_key = selected.perception, _platform_key(selected)
         if not self._conversation.source_available(
             selected
