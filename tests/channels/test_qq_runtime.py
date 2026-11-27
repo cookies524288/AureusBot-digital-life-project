@@ -550,6 +550,7 @@ async def test_qq_emoji_order_scope_and_successful_use(tmp_path: Path) -> None:
             digest = store.collect(image).digest
             assert digest is not None
             store.set_status(digest, is_registered=True, is_banned=False)
+            core.heartbeat.wake_up()
             record = core.timeline.append("message", "测试回复", ActorType.ME)
             async with channel:
                 await fake.connections.get()
@@ -567,7 +568,11 @@ async def test_qq_emoji_order_scope_and_successful_use(tmp_path: Path) -> None:
                 assert delivered(
                     target, record, ("后置",), emoji=EmojiReplyPart(digest), quote_source=True
                 )
-                messages = [await fake.messages.get() for _ in range(4)]
+                messages = [await fake.messages.get() for _ in range(3)]
+                await asyncio.gather(*channel._sending)
+                assert fake.messages.empty()
+                await core.heartbeat.beat()
+                messages.append(await fake.messages.get())
                 assert {message["group_id"] for message in messages} == {str(GROUP)}
                 parts = [message["message"] for message in messages]
                 quote = {"type": "reply", "data": {"id": "1"}}
@@ -588,6 +593,7 @@ async def test_qq_emoji_order_scope_and_successful_use(tmp_path: Path) -> None:
                 core.heartbeat.set_maintenance_paused(True)
                 assert (await fake.messages.get())["message"][0]["data"]["text"] == "暂停前"
                 await asyncio.gather(*channel._sending)
+                await core.heartbeat.beat()
                 assert fake.messages.empty() and store.browse("", 0, 10)[0].use_count == 1
 
                 core.heartbeat.set_maintenance_paused(False)
@@ -595,6 +601,7 @@ async def test_qq_emoji_order_scope_and_successful_use(tmp_path: Path) -> None:
                 assert core.heartbeat.halt("合成急停")
                 assert (await fake.messages.get())["message"][0]["data"]["text"] == "急停前"
                 await asyncio.gather(*channel._sending)
+                await core.heartbeat.beat()
                 assert fake.messages.empty() and store.browse("", 0, 10)[0].use_count == 1
 
 
