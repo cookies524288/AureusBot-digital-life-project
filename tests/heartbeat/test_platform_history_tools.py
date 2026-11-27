@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from aureus.common import HeartbeatConfig, ManualClock, MemoryConfig
-from aureus.heartbeat import Heartbeat, MessageRoute, Perception, TrustLevel
+from aureus.heartbeat import Heartbeat, MessageRoute, OutgoingMessage, Perception, TrustLevel
 from aureus.heartbeat.events import EVENT_REPLY_REFERENCE
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource
@@ -446,6 +446,113 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
         assert heart.history_retention is not None
         assert (heart.history_retention.pending(KEY) is not None) == (action == "cleanup")
         assert store.get_visible_message(KEY, old.id) is not None
+    finally:
+        await heart.shut_down()
+        timeline.close()
+
+
+@pytest.mark.asyncio
+async def test_history_action_ids_accumulate_across_pages(tmp_path: Path) -> None:
+    path = tmp_path / "test.db"
+    clock = ManualClock(NOW)
+    store, timeline = InboxStore(path, clock), TimelineDatabase(path, clock)
+    timeline.open()
+    older = store.add(perception(KEY, "older-platform-id", "page-token older"))
+    assert older is not None
+    store.mark_read([older.id])
+    clock.advance(timedelta(seconds=1))
+    newer = store.add(perception(KEY, "newer-platform-id", "page-token newer"))
+    assert newer is not None
+    store.mark_read([newer.id])
+    clock.advance(timedelta(seconds=1))
+    stop = EmergencyStop(tmp_path / "halt.json", clock)
+    first_row_id: int | None = None
+
+    class Organs:
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            nonlocal first_row_id
+            if request.organ_id == "planner":
+                if not request.tool_history:
+                    return OrganResponse(
+                        "planner",
+                        "",
+                        tool_calls=(
+                            ToolCall(
+                                "read_platform_history",
+                                "history-first",
+                                {"keyword": "page-token", "limit": 1},
+                            ),
+                        ),
+                    )
+                if len(request.tool_history) == 1:
+                    first_result = json.loads(request.tool_history[0].results[0].content)
+                    [first_row] = first_result["messages"]
+                    first_row_id = first_row["id"]
+                    assert first_row["platform_message_id"] == "newer-platform-id"
+                    return OrganResponse(
+                        "planner",
+                        "",
+                        tool_calls=(
+                            ToolCall(
+                                "read_platform_history",
+                                "history-second",
+                                {
+                                    "keyword": "page-token",
+                                    "limit": 1,
+                                    "before": first_result["next_before"],
+                                },
+                            ),
+                        ),
+                    )
+                second_result = json.loads(request.tool_history[1].results[0].content)
+                [second_row] = second_result["messages"]
+                assert second_row["platform_message_id"] == "older-platform-id"
+                return plan_response(
+                    request,
+                    {
+                        "reply": True,
+                        "intent": "回应",
+                        "qq_action": {
+                            "kind": "react",
+                            "source": "history",
+                            "history_record_id": first_row_id,
+                            "emoji_id": "14",
+                        },
+                    },
+                )
+            pytest.fail("历史动作应直接交给通道，不调用回复器")
+
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=Organs(),
+        identity=Identity.model_validate(
+            {
+                "facts": {"name": "测试", "birthday": "2026-11-24"},
+                "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+                "persona": {"immutable": "温和。"},
+            }
+        ),
+        config=HeartbeatConfig(message_debounce_mode="off", planner_message_steering=False),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+    )
+    delivered: list[OutgoingMessage] = []
+    heart.attach_channel("qq", delivered.append)
+    heart.set_inbox_route_filter(lambda key: key == KEY)
+    heart.enable_qq_actions(True)
+    try:
+        heart.wake_up()
+        heart.submit(perception(KEY, "current-id", "请用历史结果回应"))
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert first_row_id is not None
+        [outgoing] = delivered
+        assert outgoing.qq_action is not None
+        assert outgoing.qq_action.kind == "react"
+        assert outgoing.qq_action.target_id == "newer-platform-id"
     finally:
         await heart.shut_down()
         timeline.close()

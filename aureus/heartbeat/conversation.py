@@ -1963,11 +1963,13 @@ class ConversationFlow:
             assert history is not None and key is not None
             result = await asyncio.to_thread(history.read, key, job.history_visibility, query)
             if trace is not None:
-                trace.action_history = {
-                    row["id"]: row["platform_message_id"]
-                    for row in json.loads(result)["messages"]
-                    if row["source"] == "inbox" and row["platform_message_id"]
-                }
+                trace.action_history.update(
+                    {
+                        row["id"]: row["platform_message_id"]
+                        for row in json.loads(result)["messages"]
+                        if row["source"] == "inbox" and row["platform_message_id"]
+                    }
+                )
             return result
 
         async def chat_lookup(query: ChatRequest) -> str:
