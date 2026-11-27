@@ -160,9 +160,7 @@ class EmojiSelector:
                 if record.digest and any(record.vector_text(axis) for axis in _AXES)
             ][: self._config.qq_emoji_candidate_limit]
             established = {
-                digest
-                for axis in _AXES
-                for digest in self._store.read_vectors("tag", axis, space)
+                digest for axis in _AXES for digest in self._store.read_vectors("tag", axis, space)
             }
             return sum(record.digest in established for record in candidates), len(candidates)
 

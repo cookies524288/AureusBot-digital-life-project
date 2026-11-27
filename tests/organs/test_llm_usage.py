@@ -137,9 +137,7 @@ def test_cached_tokens_never_exceed_prompt_tokens() -> None:
 def period_model() -> ModelConfig:
     return make_model(
         price_cache_in=1.0,
-        price_periods=(
-            period("08:00", "12:00", price_in=10.0, price_out=20.0, cache=5.0),
-        ),
+        price_periods=(period("08:00", "12:00", price_in=10.0, price_out=20.0, cache=5.0),),
     )
 
 
@@ -176,9 +174,7 @@ def test_price_period_uses_the_local_wall_clock() -> None:
     usage = TokenUsage(prompt_tokens=1000, completion_tokens=100, cached_tokens=400)
     utc_moment = datetime(2026, 11, 26, 1, 0, tzinfo=UTC)
     shanghai = timezone(timedelta(hours=8))
-    assert compute_cost(period_model(), usage, utc_moment, timezone=shanghai) == pytest.approx(
-        0.01
-    )
+    assert compute_cost(period_model(), usage, utc_moment, timezone=shanghai) == pytest.approx(0.01)
 
 
 def test_price_period_can_supply_prices_when_defaults_are_missing() -> None:
@@ -186,9 +182,7 @@ def test_price_period_can_supply_prices_when_defaults_are_missing() -> None:
         name="m",
         identifier="m-id",
         provider="p",
-        price_periods=(
-            period("08:00", "12:00", price_in=10.0, price_out=20.0, cache=5.0),
-        ),
+        price_periods=(period("08:00", "12:00", price_in=10.0, price_out=20.0, cache=5.0),),
     )
     usage = TokenUsage(prompt_tokens=1000, completion_tokens=100, cached_tokens=400)
     assert compute_cost(model, usage, MOMENT, timezone=UTC) == pytest.approx(0.01)

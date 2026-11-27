@@ -40,14 +40,20 @@ async def test_bounded_tool_measurements_keep_each_query_and_no_time_for_skipped
 
     actions = []
     await dispatch_planner_tools(
-        OrganRequest("planner", "合成来信"), planner_tools(PlannerToolOptions(recall=True)),
-        call, retrieve, loop_config=PlannerToolLoopConfig(2, 2, 4, 1), actions=actions,
+        OrganRequest("planner", "合成来信"),
+        planner_tools(PlannerToolOptions(recall=True)),
+        call,
+        retrieve,
+        loop_config=PlannerToolLoopConfig(2, 2, 4, 1),
+        actions=actions,
         tool_timing=timing,
     )
     snapshot = timing.tools_snapshot()
     assert [(item["action"], item["status"], item["duration_ms"]) for item in snapshot] == [
-        ("query_memory", "completed", 125), ("query_memory", "completed", 375),
-        ("reply", "completed", 0), ("query_memory", "not_run", None),
+        ("query_memory", "completed", 125),
+        ("query_memory", "completed", 375),
+        ("reply", "completed", 0),
+        ("query_memory", "not_run", None),
     ]
     completed = [item.to_metadata() for item in actions if item.status == "completed"]
     assert [item.get("duration_ms") for item in completed] == [125, 375, 0]
@@ -70,8 +76,12 @@ async def test_cancelled_query_does_not_remain_requested(monkeypatch):
 
     with pytest.raises(asyncio.CancelledError):
         await dispatch_planner_tools(
-            OrganRequest("planner", "合成来信"), planner_tools(PlannerToolOptions(recall=True)),
-            call, retrieve, loop_config=PlannerToolLoopConfig(), tool_timing=timing,
+            OrganRequest("planner", "合成来信"),
+            planner_tools(PlannerToolOptions(recall=True)),
+            call,
+            retrieve,
+            loop_config=PlannerToolLoopConfig(),
+            tool_timing=timing,
         )
     [tool] = timing.tools_snapshot()
     assert (tool["status"], tool["duration_ms"]) == ("failed", 500)
@@ -89,11 +99,17 @@ async def test_revoked_during_first_query_discards_result_and_skips_write_and_re
 
     async def call(request: OrganRequest) -> OrganResponse:
         requests.append(request)
-        return OrganResponse("planner", "", tool_calls=(
-            _query("lookup"),
-            ToolCall("chat_lookup", "write", {"operation": "create_reminder", "text": "合成提醒"}),
-            _REPLY,
-        ))
+        return OrganResponse(
+            "planner",
+            "",
+            tool_calls=(
+                _query("lookup"),
+                ToolCall(
+                    "chat_lookup", "write", {"operation": "create_reminder", "text": "合成提醒"}
+                ),
+                _REPLY,
+            ),
+        )
 
     async def retrieve(words: tuple[str, ...], _limit: int | None) -> tuple[str, tuple[str, ...]]:
         nonlocal authorized
@@ -108,13 +124,18 @@ async def test_revoked_during_first_query_discards_result_and_skips_write_and_re
     plan, recalled = await dispatch_planner_tools(
         OrganRequest("planner", "合成来信"),
         planner_tools(PlannerToolOptions(recall=True, chat_operations=("create_reminder",))),
-        call, retrieve, chat_lookup=write, still_authorized=lambda: authorized,
-        loop_config=PlannerToolLoopConfig(), actions=actions,
+        call,
+        retrieve,
+        chat_lookup=write,
+        still_authorized=lambda: authorized,
+        loop_config=PlannerToolLoopConfig(),
+        actions=actions,
     )
     assert len(requests) == 1 and writes == []
     assert plan is None and recalled is None
     assert [(entry.action, entry.status) for entry in actions] == [
-        ("query_memory", "requested"), ("query_memory", "rejected")
+        ("query_memory", "requested"),
+        ("query_memory", "rejected"),
     ]
 
 

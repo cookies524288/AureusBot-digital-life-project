@@ -67,9 +67,7 @@ class EmojiMaintenance:
             self._remaining = _LABEL_BATCH_LIMIT
         if self._remaining and (self._next_label is None or now >= self._next_label):
             self._next_label = now + _LABEL_SPACING
-            self._label_task = asyncio.create_task(
-                self._label_one(), name="aureus-emoji-label"
-            )
+            self._label_task = asyncio.create_task(self._label_one(), name="aureus-emoji-label")
 
     def cancel_label(self) -> None:
         """把在途视觉调用让给来信，或响应维护暂停、急停与关机。"""

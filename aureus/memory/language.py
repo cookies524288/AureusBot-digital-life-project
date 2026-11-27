@@ -815,11 +815,14 @@ class LanguageStore:
             if allowed is not None and not allowed():
                 raise ValueError("创建来源已撤权，请刷新后重试。")
             text_key, detail_key = normalize(content.text), normalize(content.detail)
-            if connection.execute(
-                """SELECT 1 FROM language_entries
+            if (
+                connection.execute(
+                    """SELECT 1 FROM language_entries
                    WHERE kind = ? AND text_key = ? AND detail_key = ? LIMIT 1""",
-                (kind, text_key, detail_key),
-            ).fetchone() is not None:
+                    (kind, text_key, detail_key),
+                ).fetchone()
+                is not None
+            ):
                 raise ValueError("这条表达/黑话已经存在。")
             if any(
                 normalize(row["text"]) == text_key and normalize(row["detail"]) == detail_key

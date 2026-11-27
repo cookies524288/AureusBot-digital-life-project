@@ -200,9 +200,7 @@ async def test_image_backfill_builds_gif_vectors_and_reports_more(tmp_path: Path
         assert prepared.format == "JPEG"
         assert prepared.height == 200
     assert store.read_vector(digests[0], "image", "", "image-space") == (1.0, 0.0)
-    second = store.collect(
-        synthetic_image("blue"), description="static blue", register=True
-    )
+    second = store.collect(synthetic_image("blue"), description="static blue", register=True)
     assert second.digest is not None
     more, did = await selector.prebuild_image_cache(((1, "image-space"),), 1)
     assert not more and did
@@ -316,9 +314,7 @@ async def test_image_vector_backfill_reaches_late_catalog_items(tmp_path: Path) 
     )
     targets = store.candidates()
     for offset in (0, 1):
-        assert store.write_vector(
-            targets[offset].digest or "", "image", "", "space", (1.0, 0.0)
-        )
+        assert store.write_vector(targets[offset].digest or "", "image", "", "space", (1.0, 0.0))
     more, did = await selector.prebuild_image_cache(((1, "space"),), 2)
     assert more and did
     more, did = await selector.prebuild_image_cache(((1, "space"),), 2)

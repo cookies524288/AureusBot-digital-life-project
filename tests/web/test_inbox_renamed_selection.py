@@ -55,7 +55,9 @@ SETUP = r"""
 
 
 def test_same_route_refresh_updates_title_without_reopening() -> None:
-    run_page_script(SETUP + r"""
+    run_page_script(
+        SETUP
+        + r"""
         let displayed = title.textContent, writes = 0;
         Object.defineProperty(title, 'textContent', {
           get:() => displayed, set(value) { displayed = value; writes++; },
@@ -73,11 +75,14 @@ def test_same_route_refresh_updates_title_without_reopening() -> None:
         assert.equal(inbox.selected.unread_count, 3);
         assert.equal(writes, 1);
         assert.deepEqual(requests, ['GET ' + listPath, 'GET ' + listPath]);
-    """)
+    """
+    )
 
 
 def test_late_list_cannot_undo_rename_and_removed_selection_still_switches() -> None:
-    run_page_script(SETUP + r"""
+    run_page_script(
+        SETUP
+        + r"""
         let finish;
         replies.push(new Promise(resolve => { finish = resolve; }));
         now += INBOX_CACHE_MS + 1;
@@ -100,4 +105,5 @@ def test_late_list_cannot_undo_rename_and_removed_selection_still_switches() -> 
         assert.equal(reads.length, 1);
         assert.equal(new URLSearchParams(reads[0].split('?')[1]).get('account_id'), '2');
         assert.ok(requests.every(path => path.startsWith('GET ')));
-    """)
+    """
+    )

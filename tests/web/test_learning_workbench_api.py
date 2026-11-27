@@ -151,9 +151,7 @@ def test_manual_language_duplicate_returns_422_with_chinese_message(tmp_path: Pa
         assert duplicate_expression.status_code == 422
         assert duplicate_expression.json() == {"detail": "这条表达/黑话已经存在。"}
 
-        jargon = client.post(
-            "/api/webui/jargon/", json={"content": "月兔 GO", "meaning": "出发"}
-        )
+        jargon = client.post("/api/webui/jargon/", json={"content": "月兔 GO", "meaning": "出发"})
         assert jargon.status_code == 200, jargon.text
         duplicate_jargon = client.post(
             "/api/webui/jargon/", json={"content": " 月兔   go ", "meaning": "出发"}

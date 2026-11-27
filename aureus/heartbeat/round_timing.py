@@ -82,9 +82,7 @@ class RoundTiming:
         self.calls: list[RoundCall] = []
         self.tools: list[RoundToolCall] = []
 
-    def begin_call(
-        self, organ: str, label: str, *, started: float | None = None
-    ) -> RoundCall:
+    def begin_call(self, organ: str, label: str, *, started: float | None = None) -> RoundCall:
         """先记录 running，再交给调用方发起器官请求。"""
         call = RoundCall(organ, label, _started_at=timing_now() if started is None else started)
         self.calls.append(call)
@@ -166,9 +164,7 @@ class RoundTiming:
             return None
         return max(
             0,
-            first_delivery
-            - metadata.get("inbox_wait_ms", 0)
-            - metadata.get("debounce_ms", 0),
+            first_delivery - metadata.get("inbox_wait_ms", 0) - metadata.get("debounce_ms", 0),
         )
 
     def calls_snapshot(self, now: float | None = None) -> list[dict[str, object]]:

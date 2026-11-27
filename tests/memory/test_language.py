@@ -50,8 +50,14 @@ def test_record_usage_counts_only_selected_observed_entries_of_the_given_kind(
     later = first + timedelta(hours=2)
     store.record_usage(
         LanguageKind.EXPRESSION,
-        [expression.entry_key, expression.entry_key, jargon.entry_key, manual, "package:synthetic",
-         '["observed",999999]'],
+        [
+            expression.entry_key,
+            expression.entry_key,
+            jargon.entry_key,
+            manual,
+            "package:synthetic",
+            '["observed",999999]',
+        ],
         first,
     )
     store.record_usage(LanguageKind.EXPRESSION, [expression.entry_key], later)
@@ -270,8 +276,7 @@ def test_deduplicate_skips_reviewed_and_package_entries(tmp_path: Path) -> None:
     entries = store.entries(kind, include_disabled=True)
     assert any(entry.entry_key.startswith("package:") for entry in entries)
     assert any(
-        entry.text == "包表达" and entry.entry_key.startswith('["observed"')
-        for entry in entries
+        entry.text == "包表达" and entry.entry_key.startswith('["observed"') for entry in entries
     )
 
 

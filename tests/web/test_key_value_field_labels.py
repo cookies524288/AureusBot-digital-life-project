@@ -51,7 +51,9 @@ function checkValueField(title, tag) {
 
 
 def test_existing_other_key_opens_labeled_textarea_without_writing() -> None:
-    run_page_script(SETUP + """
+    run_page_script(
+        SETUP
+        + """
     applyKeysPage({entries:[{id:'sample', name:'合成条目', kind:'other'}]});
     const edit = descendants($('ky-list')).find(node => node.tagName === 'BUTTON' &&
                                                  node.getAttribute('aria-label') === '修改密钥值');
@@ -60,11 +62,14 @@ def test_existing_other_key_opens_labeled_textarea_without_writing() -> None:
     checkValueField('新密钥值', 'TEXTAREA');
     await new Promise(setImmediate);
     assert.equal(writes, 0);
-    """)
+    """
+    )
 
 
 def test_new_key_keeps_one_labeled_control_across_type_changes_without_writing() -> None:
-    run_page_script(SETUP + """
+    run_page_script(
+        SETUP
+        + """
     $('ky-add').click();
     assert.equal($('editor-dialog').open, true);
     const kind = labeledControl('类型', 'SELECT');
@@ -77,4 +82,5 @@ def test_new_key_keeps_one_labeled_control_across_type_changes_without_writing()
     }
     await new Promise(setImmediate);
     assert.equal(writes, 0);
-    """)
+    """
+    )

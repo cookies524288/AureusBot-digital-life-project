@@ -6,19 +6,28 @@ from tests.web import test_page_script
 from tests.web.test_page_script import run_page_script
 
 
-@pytest.mark.parametrize(('response', 'expected_reads'), [
-    ('reply(503, {})', 1),
-    ('reply(200, {typing:"false"})', 1),
-    ('reply(403, {})', 0),
-])
+@pytest.mark.parametrize(
+    ("response", "expected_reads"),
+    [
+        ("reply(503, {})", 1),
+        ('reply(200, {typing:"false"})', 1),
+        ("reply(403, {})", 0),
+    ],
+)
 def test_typing_poll(response: str, expected_reads: int, monkeypatch: pytest.MonkeyPatch) -> None:
     """执行真正的轮询，逐次检查气泡和停止后的补读。"""
-    marker = '  vm.runInContext(input.html.match'
+    marker = "  vm.runInContext(input.html.match"
     stub = "  vm.runInContext('installResourcePages = () => () => {}', context);\n"
-    monkeypatch.setattr(test_page_script, 'HARNESS', test_page_script.HARNESS.replace(
-        marker, stub + marker,
-    ))
-    run_page_script("""
+    monkeypatch.setattr(
+        test_page_script,
+        "HARNESS",
+        test_page_script.HARNESS.replace(
+            marker,
+            stub + marker,
+        ),
+    )
+    run_page_script(
+        """
         state.loggedIn = true;
         state.page = 'inbox';
         inbox.selected = {key:'test'};
@@ -38,4 +47,5 @@ def test_typing_poll(response: str, expected_reads: int, monkeypatch: pytest.Mon
           await tick();
           assert.deepEqual([visible, reads, state.loggedIn], [false, count, true]);
         }
-    """.replace('RESPONSE', response).replace('EXPECTED', str(expected_reads)))
+    """.replace("RESPONSE", response).replace("EXPECTED", str(expected_reads))
+    )

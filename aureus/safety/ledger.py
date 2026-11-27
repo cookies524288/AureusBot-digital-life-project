@@ -245,9 +245,7 @@ class Ledger:
 
     def _write_rows(self, rows: Sequence[_LedgerRow]) -> None:
         """用独立连接在一个事务里写入；在调用方的工作线程中执行。"""
-        connection = open_connection(
-            self._db_path, busy_timeout=LEDGER_WRITE_BUSY_TIMEOUT_SECONDS
-        )
+        connection = open_connection(self._db_path, busy_timeout=LEDGER_WRITE_BUSY_TIMEOUT_SECONDS)
         try:
             # `with connection` 在成功时提交、出错时回滚。
             with connection:

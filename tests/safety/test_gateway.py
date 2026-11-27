@@ -274,9 +274,7 @@ async def test_one_permit_keeps_the_monthly_limit_overshoot_to_one_call(harness:
 
     organ = harness.add_organ([ok(make_attempt(50, 50))], during_call=yield_to_other_tasks)
     harness.ledger.record(ORGAN, [make_attempt(45, 45)])
-    gateway = harness.build(
-        SafetyConfig(monthly_token_limit=100, max_concurrent_organ_calls=1)
-    )
+    gateway = harness.build(SafetyConfig(monthly_token_limit=100, max_concurrent_organ_calls=1))
     results = await asyncio.gather(
         gateway.call(harness.request()), gateway.call(harness.request()), return_exceptions=True
     )
@@ -328,13 +326,9 @@ async def test_gateway_budget_overshoot_is_bounded_by_in_flight_calls(
     async def hold() -> None:
         await gate.wait()
 
-    organ = harness.add_organ(
-        [ok(make_attempt(25, 25))], during_call=hold
-    )
+    organ = harness.add_organ([ok(make_attempt(25, 25))], during_call=hold)
     harness.ledger.record(ORGAN, [make_attempt(45, 45)])
-    gateway = harness.build(
-        SafetyConfig(monthly_token_limit=100, max_concurrent_organ_calls=5)
-    )
+    gateway = harness.build(SafetyConfig(monthly_token_limit=100, max_concurrent_organ_calls=5))
     calls = [asyncio.create_task(gateway.call(harness.request())) for _ in range(5)]
     for _ in range(100):
         if organ.calls >= 5:
@@ -372,9 +366,7 @@ async def test_runaway_guard_counts_concurrent_calls_without_losing_any(
         await asyncio.sleep(0)
 
     organ = harness.add_organ([ok()], during_call=yield_to_other_tasks)
-    gateway = harness.build(
-        SafetyConfig(max_calls_per_minute=3, max_concurrent_organ_calls=5)
-    )
+    gateway = harness.build(SafetyConfig(max_calls_per_minute=3, max_concurrent_organ_calls=5))
     results = await asyncio.gather(
         *(gateway.call(harness.request()) for _ in range(10)), return_exceptions=True
     )

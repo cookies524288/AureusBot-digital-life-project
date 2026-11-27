@@ -34,6 +34,8 @@ _TOOL_NAMES = frozenset(
         "wait",
     }
 )
+
+
 @dataclass(frozen=True)
 class PlannerToolLoopConfig:
     """Planner 工具循环的有界参数。"""
@@ -775,8 +777,12 @@ async def dispatch_planner_tools[Recall](
                 break
             finish_tool("completed")
             evidence.append(
-                PlannerAction(name, "completed", "已查询，结果已交给规划器",
-                              duration_ms=tool_entry.duration_ms if tool_entry else None)
+                PlannerAction(
+                    name,
+                    "completed",
+                    "已查询，结果已交给规划器",
+                    duration_ms=tool_entry.duration_ms if tool_entry else None,
+                )
             )
             if isinstance(result, (HistoryQuery, ChatRequest)):
                 summarize_reply = False

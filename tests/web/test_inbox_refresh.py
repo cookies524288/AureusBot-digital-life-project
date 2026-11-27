@@ -11,9 +11,14 @@ def isolate_resource_forms(monkeypatch: pytest.MonkeyPatch) -> None:
     """模拟 DOM 不解析资源页表单；该页与收件箱无关。"""
     marker = "  vm.runInContext(input.html.match"
     stub = "  vm.runInContext('installResourcePages = () => () => {}', context);\n"
-    monkeypatch.setattr(test_page_script, "HARNESS", test_page_script.HARNESS.replace(
-        marker, stub + marker,
-    ))
+    monkeypatch.setattr(
+        test_page_script,
+        "HARNESS",
+        test_page_script.HARNESS.replace(
+            marker,
+            stub + marker,
+        ),
+    )
 
 
 SETUP = """
@@ -49,11 +54,13 @@ const seed = async () => {
 @pytest.mark.parametrize("first_page_failed", [True, False])
 def test_cached_refresh_retries_from_latest(first_page_failed: bool) -> None:
     failure = (
-        "answers.push(error);"
-        if first_page_failed
-        else "answers.push(page([6,5], 5), error);"
+        "answers.push(error);" if first_page_failed else "answers.push(page([6,5], 5), error);"
     )
-    run_page_script(SETUP + "await seed();" + failure + """
+    run_page_script(
+        SETUP
+        + "await seed();"
+        + failure
+        + """
         await loadInboxMessages();
         assert.equal(rows(), '1,2,3,4');
         assert.equal(pageCache.get(key).at, 0);
@@ -70,11 +77,14 @@ def test_cached_refresh_retries_from_latest(first_page_failed: bool) -> None:
         assert.equal(rows(), '3,4,5,6');
         assert.equal(pageCache.get(key).at, now);
         assert.ok(retry.classList.contains('hidden'));
-    """)
+    """
+    )
 
 
 def test_cold_partial_retry_uses_history_cursor() -> None:
-    run_page_script(SETUP + """
+    run_page_script(
+        SETUP
+        + """
         answers.push(page([4,3], 3), error);
         await loadInboxMessages();
         assert.equal(rows(), '3,4');
@@ -84,22 +94,28 @@ def test_cold_partial_retry_uses_history_cursor() -> None:
         await new Promise(setImmediate);
         assert.deepEqual(cursors, [null, '3', '3']);
         assert.equal(rows(), '1,2,3,4');
-    """)
+    """
+    )
 
 
 def test_expired_session_does_not_restore_cached_messages() -> None:
-    run_page_script(SETUP + """
+    run_page_script(
+        SETUP
+        + """
         await seed();
         answers.push(page([6,5], 5), reply(401, {}));
         await loadInboxMessages();
         assert.equal(state.loggedIn, false);
         assert.equal(pageCache.has(key), false);
         assert.ok($('app').classList.contains('hidden'));
-    """)
+    """
+    )
 
 
 def test_late_failure_does_not_change_new_thread() -> None:
-    run_page_script(SETUP + """
+    run_page_script(
+        SETUP
+        + """
         await seed();
         let finish;
         answers.push(page([6,5], 5), new Promise(resolve => { finish = resolve; }));
@@ -113,4 +129,5 @@ def test_late_failure_does_not_change_new_thread() -> None:
         assert.equal(rows(), '9');
         assert.ok(retry.classList.contains('hidden'));
         assert.equal(pageCache.get(key).at, 0);
-    """)
+    """
+    )

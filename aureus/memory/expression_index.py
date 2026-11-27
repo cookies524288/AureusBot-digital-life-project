@@ -318,9 +318,7 @@ def rank_expressions(
     return _select_by_mmr(pool, limit)
 
 
-def _select_by_mmr(
-    pool: list[tuple[float, IndexedExpression]], limit: int
-) -> list[LanguageEntry]:
+def _select_by_mmr(pool: list[tuple[float, IndexedExpression]], limit: int) -> list[LanguageEntry]:
     remaining = dict(enumerate(pool))
     penalties: dict[int, float] = {}
     selected: list[tuple[float, IndexedExpression]] = []

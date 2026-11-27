@@ -40,7 +40,7 @@ def _rgb(value: str, palette: dict[str, str]) -> RGB:
     digits = value[1:]
     if len(digits) == 3:
         digits = "".join(char * 2 for char in digits)
-    return tuple(int(digits[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    return tuple(int(digits[i : i + 2], 16) / 255 for i in (0, 2, 4))
 
 
 def _luminance(rgb: RGB) -> float:
@@ -62,8 +62,16 @@ def test_solid_reading_paths(dark: bool) -> None:
             value = RULES.get(selector, {}).get(name, value)
         return value
 
-    def check(role: str, fg: str, bg: str, *, minimum: float = 4.5,
-              opacity: float = 1, behind: str = "var(--surface)", brightness: float = 1) -> None:
+    def check(
+        role: str,
+        fg: str,
+        bg: str,
+        *,
+        minimum: float = 4.5,
+        opacity: float = 1,
+        behind: str = "var(--surface)",
+        brightness: float = 1,
+    ) -> None:
         colors = [_mix(_rgb(paint, palette), opacity, _rgb(behind, palette)) for paint in (fg, bg)]
         low, high = sorted(_luminance(tuple(v * brightness for v in color)) for color in colors)
         ratio = (high + 0.05) / (low + 0.05)
@@ -91,20 +99,33 @@ def test_solid_reading_paths(dark: bool) -> None:
             bg = prop("background", *row)
             for text in (".provider-name", ".provider-base", ".provider-count"):
                 selectors = [ancestor + " " + text for ancestor in row]
-                check(f"厂商 {active=} {hover=} {text}", prop("color", *selectors),
-                      background(".model-vendors") if bg == "transparent" else bg)
+                check(
+                    f"厂商 {active=} {hover=} {text}",
+                    prop("color", *selectors),
+                    background(".model-vendors") if bg == "transparent" else bg,
+                )
 
-    for path in ((".model-compact-meta",), (".muted", ".model-id", ".model-compact .model-id"),
-                 (".model-use-toggle", ".model-use-toggle>span"),
-                 (".model-vision-status", ".model-vision-status>span[aria-hidden]")):
+    for path in (
+        (".model-compact-meta",),
+        (".muted", ".model-id", ".model-compact .model-id"),
+        (".model-use-toggle", ".model-use-toggle>span"),
+        (".model-vision-status", ".model-vision-status>span[aria-hidden]"),
+    ):
         check(path[-1], prop("color", *path), background(".card"))
     switch = ".model-switch-copy small"
     check(switch, prop("color", switch), background(".model-switch-row"))
-    check("禁用开关说明", prop("color", switch, ".model-switch-disabled " + switch),
-          background(".model-switch-row"),
-          opacity=float(RULES[".model-switch-disabled"]["opacity"]), behind=background("dialog"))
-    for path in ((".dialog-body .hint",), (".field .hint", ".dialog-body .hint"),
-                 (".model-editor-note", ".dialog-body .model-editor-note")):
+    check(
+        "禁用开关说明",
+        prop("color", switch, ".model-switch-disabled " + switch),
+        background(".model-switch-row"),
+        opacity=float(RULES[".model-switch-disabled"]["opacity"]),
+        behind=background("dialog"),
+    )
+    for path in (
+        (".dialog-body .hint",),
+        (".field .hint", ".dialog-body .hint"),
+        (".model-editor-note", ".dialog-body .model-editor-note"),
+    ):
         check(path[0], prop("color", *path), background("dialog"))
 
     for removed in (False, True):
@@ -114,9 +135,13 @@ def test_solid_reading_paths(dark: bool) -> None:
             if removed:
                 path.append(".memory-card.is-removed " + role)
             for card in (".memory-card", ".memory-card:hover"):
-                check(f"{card} {role} {removed=}", prop("color", *path),
-                      prop("background", role, default=background(card)), opacity=opacity,
-                      behind=background("#pages"))
+                check(
+                    f"{card} {role} {removed=}",
+                    prop("color", *path),
+                    prop("background", role, default=background(card)),
+                    opacity=opacity,
+                    behind=background("#pages"),
+                )
 
     for hover in (False, True):
         danger = [".btn", ".btn.danger"]
@@ -128,6 +153,11 @@ def test_solid_reading_paths(dark: bool) -> None:
         filter_value = prop("filter", *icon, default="brightness(1)")
         factor = float(filter_value.removeprefix("brightness(").removesuffix(")"))
         assert RULES[".ico"]["fill"] == "currentColor"
-        check(f"删除图标 {hover=}", prop("color", *icon), prop("background", *icon),
-              minimum=3, brightness=factor)
+        check(
+            f"删除图标 {hover=}",
+            prop("color", *icon),
+            prop("background", *icon),
+            minimum=3,
+            brightness=factor,
+        )
     assert not failures, "\n".join(failures)

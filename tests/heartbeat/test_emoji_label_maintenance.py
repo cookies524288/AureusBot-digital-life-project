@@ -46,9 +46,7 @@ async def test_label_batch_caps_at_thirty_and_waits_three_hours(tmp_path: Path) 
 
     async def recognize(request: OrganRequest) -> OrganResponse:
         calls.append(request)
-        return OrganResponse(
-            "vlm", '{"emotion_tags":["惊讶"],"content_tags":["新内容"]}'
-        )
+        return OrganResponse("vlm", '{"emotion_tags":["惊讶"],"content_tags":["新内容"]}')
 
     maintenance = EmojiMaintenance(store, recognize, lambda: True)
     await _start(maintenance, clock)

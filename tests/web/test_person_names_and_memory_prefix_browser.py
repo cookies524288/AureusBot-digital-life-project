@@ -153,9 +153,7 @@ def test_memory_prefix_is_hidden_and_batch_correction_submits_visible_text(
       await waitFor(() => !document.querySelector('#editor-dialog').open, '保存后关闭');
     """,
     )
-    assert memory_patches == [
-        {"kind": "live", "entry_id": "900", "text": "合成前缀正文（已改）"}
-    ]
+    assert memory_patches == [{"kind": "live", "entry_id": "900", "text": "合成前缀正文（已改）"}]
 
 
 def test_memory_flow_hides_the_prefix(browser: Browser, prefixed_items: None) -> None:

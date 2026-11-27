@@ -55,5 +55,6 @@ async def test_gateway_wait_rejection_and_bookkeeping_are_not_execution_time(
         CURRENT_TRACE.reset(token)
     assert organ.calls == 1
     assert [(item["status"], item["duration_ms"]) for item in timing.calls_snapshot()] == [
-        ("completed", 375), ("rejected", None),
+        ("completed", 375),
+        ("rejected", None),
     ]

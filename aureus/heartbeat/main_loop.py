@@ -1431,9 +1431,7 @@ class Heartbeat:
             finish_after(recall.close if recall is not None else None),
             finish_after(self._wait_for_indexing),
             finish_after(maintenance.wait if maintenance is not None else None),
-            finish_after(
-                language_maintenance.wait if language_maintenance is not None else None
-            ),
+            finish_after(language_maintenance.wait if language_maintenance is not None else None),
             finish_after(self._settle_judgments_before_shutdown),
         ):
             await self._settle_thought_before_shutdown()

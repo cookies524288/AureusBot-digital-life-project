@@ -14,9 +14,11 @@ async function reconnect() {
 """
 
 
-@pytest.mark.parametrize('foreground', [True, False])
+@pytest.mark.parametrize("foreground", [True, False])
 def test_timeline_reconnect(foreground: bool) -> None:
-    run_page_script(RECONNECT + """
+    run_page_script(
+        RECONNECT
+        + """
         const front = FRONT, paths = [], query = 'hours=24&limit=100';
         const url = '/api/timeline?' + query;
         let release;
@@ -44,14 +46,23 @@ def test_timeline_reconnect(foreground: bool) -> None:
         assert.deepEqual(paths, [url, '/api/status', url]);
         assert.equal($('tl-summary').children[0].children[1].textContent, '新');
         assert.equal(cacheRead('timeline:' + query).data.summary.sample, '新');
-    """.replace('FRONT', 'true' if foreground else 'false'))
+    """.replace("FRONT", "true" if foreground else "false")
+    )
 
 
-@pytest.mark.parametrize(('event', 'old_first'), [
-    ('inbox', True), ('inbox', False), ('reconnect', False), ('round', False),
-])
+@pytest.mark.parametrize(
+    ("event", "old_first"),
+    [
+        ("inbox", True),
+        ("inbox", False),
+        ("reconnect", False),
+        ("round", False),
+    ],
+)
 def test_inbox_list_snapshot(event: str, old_first: bool) -> None:
-    run_page_script(RECONNECT + """
+    run_page_script(
+        RECONNECT
+        + """
         const event = EVENT, oldFirst = OLD_FIRST, paths = [], url = '/api/inbox/conversations';
         const key = {kind:'group', platform:'qq', account_id:'10', recipient_id:'1'};
         let release;
@@ -84,7 +95,8 @@ def test_inbox_list_snapshot(event: str, old_first: bool) -> None:
         assert.equal($('inbox-thread-name').textContent, expected);
         assert.equal(cacheRead('inbox-conversations').data.conversations[0].name, expected);
         assert.deepEqual(paths, event === 'round' ? initial : [...initial, url]);
-    """.replace('EVENT', repr(event)).replace('OLD_FIRST', 'true' if old_first else 'false'))
+    """.replace("EVENT", repr(event)).replace("OLD_FIRST", "true" if old_first else "false")
+    )
 
 
 def test_late_foreground_list_does_not_start_another_message_refresh() -> None:

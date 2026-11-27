@@ -524,7 +524,8 @@ async def test_off_mode_still_interrupts_with_quick_reaction(
     memory_config = MemoryConfig(heuristic_recall_enabled=False)
     memory = (
         MemoryIndex(database, timeline, clock, config=memory_config)
-        if mode == "late_memory" else None
+        if mode == "late_memory"
+        else None
     )
     if memory is not None:
         memory.open()
@@ -537,8 +538,10 @@ async def test_off_mode_still_interrupts_with_quick_reaction(
         monkeypatch.setattr(memory, "search", observe_search)
 
     def observe_read(
-        history: PlatformHistory, key: ConversationKey,
-        visibility: VisibilityScope, query: HistoryQuery,
+        history: PlatformHistory,
+        key: ConversationKey,
+        visibility: VisibilityScope,
+        query: HistoryQuery,
     ) -> str:
         queries.append(query.keyword)
         return read(history, key, visibility, query)
@@ -555,20 +558,25 @@ async def test_off_mode_still_interrupts_with_quick_reaction(
             if request.context.get("task") == "plan":
                 plans.append(request)
                 if mode != "cancel" and len(plans) == 1:
-                    return OrganResponse("planner", "", tool_calls=(
-                        lookup("first", "已完成查询"),
-                    ))
+                    return OrganResponse("planner", "", tool_calls=(lookup("first", "已完成查询"),))
                 started.set()
                 try:
                     await release.wait()
                 except asyncio.CancelledError:
                     cancelled.set()
                     if mode != "cancel":
-                        return OrganResponse("planner", "", tool_calls=(
-                            lookup("stale", "已作废查询"),
-                            ToolCall("reply", "stale-reply", {"addressed_to_me": "yes",
-                                                            "reply_reference": "已作废回复"}),
-                        ))
+                        return OrganResponse(
+                            "planner",
+                            "",
+                            tool_calls=(
+                                lookup("stale", "已作废查询"),
+                                ToolCall(
+                                    "reply",
+                                    "stale-reply",
+                                    {"addressed_to_me": "yes", "reply_reference": "已作废回复"},
+                                ),
+                            ),
+                        )
                     raise
                 return plan_response(
                     request, {"reply": True, "intent": "回应", "stay_in_conversation": True}
@@ -579,7 +587,8 @@ async def test_off_mode_still_interrupts_with_quick_reaction(
         clock=clock,
         timeline=timeline,
         organs=InterruptibleOrgans(),
-        memory=memory, memory_config=memory_config,
+        memory=memory,
+        memory_config=memory_config,
         identity=Identity.model_validate(_IDENTITY),
         config=HeartbeatConfig(
             message_debounce_mode="off",

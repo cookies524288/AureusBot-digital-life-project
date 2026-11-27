@@ -235,9 +235,7 @@ async def test_emoji_progress_only_counts_valid_cached_descriptions_in_the_same_
     store.open()
     first = store.collect(synthetic_emoji("red"), register=False)
     assert first.digest is not None
-    assert store.register_recognition(
-        first.digest, EmojiTags(emotion=("开心",), content=("愉快",))
-    )
+    assert store.register_recognition(first.digest, EmojiTags(emotion=("开心",), content=("愉快",)))
     assert store.update_catalog(first.digest, is_registered=True)
     assert store.write_vector(
         first.digest,

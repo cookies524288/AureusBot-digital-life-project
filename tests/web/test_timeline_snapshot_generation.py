@@ -30,7 +30,9 @@ function release(path) {
 
 
 def test_foreground_refresh_does_not_share_the_pre_event_read() -> None:
-    run_page_script(SETUP + """
+    run_page_script(
+        SETUP
+        + """
         state.page = 'timeline';
         const old = loadTimeline(false);
         changeTimeline(); await advance(200); changeTimeline(); await advance(249);
@@ -39,11 +41,14 @@ def test_foreground_refresh_does_not_share_the_pre_event_read() -> None:
         const during = shown();
         release(); await old; await advance(0);
         assert.deepEqual([requests, during, shown(), cached()], [[url, url], '新', '新', '新']);
-    """)
+    """
+    )
 
 
 def test_hidden_timeline_discards_old_page_read_until_foreground() -> None:
-    run_page_script(SETUP + """
+    run_page_script(
+        SETUP
+        + """
         state.page = 'timeline';
         const old = loadTimeline(false);
         hidden(true); changeTimeline(); await advance(500);
@@ -51,12 +56,15 @@ def test_hidden_timeline_discards_old_page_read_until_foreground() -> None:
         assert.deepEqual([requests, shown(), cached()], [[url], undefined, undefined]);
         hidden(false); await advance(0);
         assert.deepEqual([requests, shown(), cached()], [[url, url], '新', '新']);
-    """)
+    """
+    )
 
 
-@pytest.mark.parametrize('old_first', [True, False], ids=['before-entry', 'after-new-page'])
+@pytest.mark.parametrize("old_first", [True, False], ids=["before-entry", "after-new-page"])
 def test_off_page_prefetch_never_restores_invalidated_cache(old_first: bool) -> None:
-    run_page_script(SETUP + """
+    run_page_script(
+        SETUP
+        + """
         state.page = 'persona';
         const old = PAGE_PREFETCH.timeline();
         changeTimeline(); await advance(500);
@@ -66,11 +74,14 @@ def test_off_page_prefetch_never_restores_invalidated_cache(old_first: bool) -> 
         const during = shown();
         release(); await Promise.all([old, visit]);
         assert.deepEqual([requests, during, shown(), cached()], [[url, url], '新', '新', '新']);
-    """.replace('OLD_FIRST', 'true' if old_first else 'false'))
+    """.replace("OLD_FIRST", "true" if old_first else "false")
+    )
 
 
 def test_unrelated_event_keeps_same_snapshot_shared_across_navigation() -> None:
-    run_page_script(SETUP + """
+    run_page_script(
+        SETUP
+        + """
         state.page = 'persona';
         const prefetch = PAGE_PREFETCH.timeline();
         notify('round'); await advance(250);
@@ -78,11 +89,14 @@ def test_unrelated_event_keeps_same_snapshot_shared_across_navigation() -> None:
         const again = loadTimeline(false);
         release(); await Promise.all([prefetch, visit, again]);
         assert.deepEqual([requests, shown(), cached()], [[url], '旧', '旧']);
-    """)
+    """
+    )
 
 
 def test_completed_overview_is_not_replayed_by_slow_timelines() -> None:
-    run_page_script(SETUP + """
+    run_page_script(
+        SETUP
+        + """
         state.page = 'persona';
         const overview = '/api/overview';
         const round = '/api/timeline?hours=24&limit=60';
@@ -101,12 +115,15 @@ def test_completed_overview_is_not_replayed_by_slow_timelines() -> None:
         assert.deepEqual(fresh, ['新', '新', '新']);
         assert.deepEqual(snapshot(), fresh);
         assert.deepEqual(early, ['旧', undefined, undefined]);
-    """)
+    """
+    )
 
 
-@pytest.mark.parametrize('page', ['overview', 'monitor'])
+@pytest.mark.parametrize("page", ["overview", "monitor"])
 def test_aggregate_prefetch_shares_only_unaffected_reads_across_event(page: str) -> None:
-    run_page_script(SETUP + """
+    run_page_script(
+        SETUP
+        + """
         state.page = 'persona';
         const page = 'PAGE', overview = '/api/overview';
         const old = PAGE_PREFETCH[page]();
@@ -130,4 +147,5 @@ def test_aggregate_prefetch_shares_only_unaffected_reads_across_event(page: str)
             assert.ok(data[key].ok); assert.equal(data[key].data.summary.sample, '新');
           }
         }
-    """.replace("'PAGE'", repr(page)))
+    """.replace("'PAGE'", repr(page))
+    )
