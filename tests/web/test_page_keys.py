@@ -2,6 +2,16 @@
 
 from tests.web.test_page_script import run_page_script
 
+KEY_EDITOR_CONTROLS = """
+const body = openKeyEditor(null);
+const descendants = node => node.children.flatMap(child => [child, ...descendants(child)]);
+const control = label => {
+  const matches = descendants(body).filter(node => node.getAttribute('aria-label') === label);
+  assert.equal(matches.length, 1, label);
+  return matches[0];
+};
+"""
+
 
 def test_key_cards_render_metadata_as_text_and_have_no_reveal_action() -> None:
     run_page_script(
@@ -25,16 +35,17 @@ def test_key_cards_render_metadata_as_text_and_have_no_reveal_action() -> None:
 
 def test_create_clears_secret_inputs_before_request_and_never_retains_response_values() -> None:
     run_page_script(
-        r"""
-        const body = openKeyEditor(null);
-        const inputs = body.children.map(field => field.children.at(-1));
-        for (const input of inputs) input.reportValidity = () => true;
+        KEY_EDITOR_CONTROLS
+        + r"""
+        const inputs = ['名称', '类型', '密钥原文', '当前密码'].map(control);
         const [name, kind, secret, password] = inputs;
+        for (const input of inputs) input.reportValidity = () => input.value !== '';
         name.value = '我的接口'; kind.value = 'api_key';
         secret.value = 'fake-private-value'; password.value = 'fake-login';
-        let requests = 0;
+        let requests = 0, submitted;
         api = async (path, method, data) => {
           if (method === 'POST') {
+            submitted = data;
             requests++; assert.equal(path, '/api/keys');
             assert.equal(data.value, 'fake-private-value');
             assert.equal(data.password, 'fake-login');
@@ -46,26 +57,37 @@ def test_create_clears_secret_inputs_before_request_and_never_retains_response_v
         await $('editor-footer').children[0].listeners.click[0]();
         assert.equal(requests, 1);
         assert.equal(secret.value, ''); assert.equal(password.value, '');
+        assert.equal(Object.hasOwn(submitted, 'value'), false);
+        assert.equal(Object.hasOwn(submitted, 'password'), false);
         """
     )
 
 
 def test_other_type_can_enter_multiline_values() -> None:
     run_page_script(
-        r"""
-        const body = openKeyEditor(null);
-        const kind = body.children[1].children.at(-1);
-        assert.equal(body.children[2].lastChild.attributes.type, 'password');
+        KEY_EDITOR_CONTROLS
+        + r"""
+        const kind = control('类型');
+        const checkMasked = () => {
+          const value = control('密钥原文');
+          assert.equal(value.tagName, 'INPUT');
+          assert.equal(value.getAttribute('type'), 'text');
+          assert.equal(value.classList.contains('secret-input'), true);
+          assert.equal(value.getAttribute('data-secret'), '');
+        };
+        checkMasked();
         kind.value = 'other';
         kind.listeners.change[0]();
-        const value = body.children[2].children.at(-1);
+        const value = control('密钥原文');
         assert.equal(value.tagName, 'TEXTAREA');
         value.value = 'fake-line-one\n fake-line-two ';
         assert.equal(value.value.endsWith(' '), true);
         assert.equal(value.value.includes(String.fromCharCode(10)), true);
         kind.value = 'password';
         kind.listeners.change[0]();
-        assert.equal(body.children[2].lastChild.attributes.type, 'password');
+        checkMasked();
+        assert.equal(value.value, '');
+        assert.equal(control('密钥原文').value, 'fake-line-one\n fake-line-two ');
         """
     )
 
