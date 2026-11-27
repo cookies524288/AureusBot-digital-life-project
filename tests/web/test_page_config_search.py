@@ -194,6 +194,47 @@ def test_qq_virtual_tab_routes_search_and_saves_each_real_section(config_respons
         await $('cf-save').listeners.click[0]();
         assert.deepEqual(sent, [['/api/config', 'PUT', expected]]);
         assert.equal(Object.keys(cf.changes).length, 0);
+        const [section, field] = edits[0];
+        const draft = $('cf-field-' + section + '.' + field);
+        draft.checked = !response.config[section][field]; draft.listeners.change[0]();
+        confirmAction = async () => true;
+        await $('cf-reset').listeners.click[0]();
+        assert.equal(cf.tabs.get('qq').count.textContent, '');
+        const restored = $('cf-field-' + section + '.' + field);
+        assert.equal(restored.checked, response.config[section][field]);
+        assert.equal(sent.length, 1);
+        """,
+        include_resource_pages=False,
+    )
+
+
+def test_qq_link_moves_without_losing_its_challenge_and_masks_status(config_response) -> None:
+    run_page_script(
+        "const response = " + json.dumps(config_response) + ";"
+        r"""
+        state.qqLink = true;
+        response.config.qq.account_id = '987654321';
+        response.config.qq.allowed_group_id = '123456789';
+        applyConfigData(state.loaded, response);
+        const panel = $('qq-link');
+        assert.ok(panel.classList.contains('hidden'));
+        selectConfigSection('qq');
+        assert.equal(panel.parentElement.attributes['data-group'], 'connection');
+        assert.ok(!panel.classList.contains('hidden'));
+        const summary = cf.sections.get('qq').children.find(n => n.className === 'cfg-qq-summary');
+        assert.ok(summary.children[1].textContent.includes('未提供实时信息'));
+        assert.ok(summary.children[2].textContent.includes('••••4321'));
+        assert.ok(!summary.children[2].textContent.includes('123456789'));
+        $('qq-link-command').value = 'synthetic';
+        selectConfigSection('web');
+        assert.ok(panel.classList.contains('hidden'));
+        applyConfigData(state.loaded, response);
+        selectConfigSection('qq');
+        assert.equal($('qq-link'), panel);
+        assert.equal($('qq-link-command').value, 'synthetic');
+        assert.deepEqual(cf.changes, {});
+        state.qqLink = false; refreshQQLinkVisibility();
+        assert.ok(panel.classList.contains('hidden'));
         """,
         include_resource_pages=False,
     )

@@ -6799,8 +6799,9 @@ $('og-reset').addEventListener('click', () => organGraph?.reset());
 
 // ---------- 设置：QQ 账号关联 ----------
 function refreshQQLinkVisibility() {
-  $('qq-link').classList.toggle('hidden', !state.qqLink || cf.tab !== '');
+  qqLinkPanel.classList.toggle('hidden', !state.qqLink || cf.tab !== 'qq');
 }
+const qqLinkPanel = $('qq-link');
 function clearQQLink() {
   $('qq-link-command').value = '';
   $('qq-link-account').value = '';
@@ -7298,12 +7299,18 @@ function buildConfigSection(sec, title, hint) {
   }
   if (sec === 'qq') {
     const fields = configTabFields(sec);
+    const config = cf.data.qq;
+    const mask = value => value ? '••••' + String(value).slice(-4) : '未配置';
+    if (config) container.append(el('section', {class:'cfg-qq-summary'},
+      el('h4', {text:'通道状态'}), el('p', {text:`配置开关：${config.enabled ? '已开启' : '未开启'} · 连接状态：未提供实时信息`}),
+      el('p', {text:`机器人账号：${mask(config.account_id)} · 配置允许群：${config.allowed_group_id ? mask(config.allowed_group_id) : '未限定群号'}`})));
     for (const [group, name, description] of QQ_SETTINGS_GROUPS) {
       const block = el('section', {class:'cfg-qq-group', 'data-group':group},
         el('h4', {text:name}), el('p', {class:'muted', text:description}));
       for (const [source, field] of fields) {
         if (qqSettingsGroup(cfKey(source, field)) === group) block.append(cfRow(source, field));
       }
+      if (group === 'connection') block.append(qqLinkPanel);
       container.append(block);
     }
     return container;
@@ -7322,6 +7329,7 @@ function renderConfigSection(sec) {
   for (const [key, section] of cf.sections) section.classList.toggle('hidden', key !== sec);
 }
 function resetConfigSections() {
+  $('cf-details').append(qqLinkPanel);
   cf.sections.clear();
   $('cf-section').replaceChildren();
   renderConfigSection(cf.tab);
