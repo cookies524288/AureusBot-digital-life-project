@@ -2,7 +2,7 @@
 
 import json
 from base64 import b64decode
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from datetime import UTC
 from hashlib import sha256
 from io import BytesIO
@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 import pytest
+import pytest_asyncio
 from PIL import Image
 
 from aureus.attention import WorkingMemory, summarize
@@ -65,6 +66,7 @@ from aureus.organs import (
     OrganResponse,
 )
 from aureus.organs.api_keys import KeyResolver
+from aureus.organs.llm_adapter import close_shared_clients
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker, SafetyGateway
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 from tests.channels.test_qq_runtime import ACCOUNT, event
@@ -80,6 +82,23 @@ def emoji_store(tmp_path: Path) -> EmojiStore:
     store = EmojiStore(tmp_path / "emoji-catalog.db", tmp_path, ManualClock(NOW))
     store.open()
     return store
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def isolate_model_clients(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    import litellm
+
+    async def forbid_network(*_args, **_kwargs):
+        pytest.fail("模型联测不能使用真实 HTTP 传输")
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", forbid_network)
+    session = litellm.aclient_session
+    try:
+        yield
+    finally:
+        litellm.aclient_session = session
+        await close_shared_clients()
 
 
 @pytest.fixture
@@ -202,8 +221,7 @@ async def test_memory_summary_preview_and_fake_organ_share_narrative_protocol(
             },
         )
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(provider_reply)) as client:
-        monkeypatch.setattr(litellm, "aclient_session", client)
+    async with httpx.MockTransport(provider_reply) as transport:
         litellm.in_memory_llm_clients_cache.flush_cache()
         preview = rig.client.get("/api/organs/summarizer/prompt-preview").json()["scenes"]
         summary = next(item for item in preview if item["id"] == "memory_consolidation")
@@ -217,6 +235,7 @@ async def test_memory_summary_preview_and_fake_organ_share_narrative_protocol(
             ),
             token_counter=lambda _messages: 12,
             prompts=rig.models.prompts,
+            transport=transport,
         )
         result = await _extract(window, adapter.process, ModelPreference.CHEAPEST)
         assert result is not None and result.summary == narrative != result.facts[0].text
@@ -265,10 +284,12 @@ async def test_emoji_text_preview_matches_actual_http_request(
             },
         )
 
+    transport = httpx.MockTransport(provider_reply)
     adapter = LLMOrgan(
         "replyer",
         mock_models().routes_for("replyer"),
         KeyResolver(tmp_path / "unused", environ={"AUREUS_KEY_PROMPT_HTTP_TEST": "mock"}),
+        transport=transport,
         token_counter=lambda _messages: 12,
         prompts=rig.models.prompts,
     )
@@ -279,8 +300,7 @@ async def test_emoji_text_preview_matches_actual_http_request(
     def forbid_catalog(*_args: object) -> None:
         pytest.fail("预览不可读取表情目录或媒体")
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(provider_reply)) as client:
-        monkeypatch.setattr(litellm, "aclient_session", client)
+    async with transport:
         litellm.in_memory_llm_clients_cache.flush_cache()
         try:
             with monkeypatch.context() as patch:
@@ -309,21 +329,24 @@ async def test_emoji_text_preview_matches_actual_http_request(
     assert selected is not None and selected.digest == first.digest and selected.before_text
     assert unselected == [None, None, None]
     assert [message["role"] for message in scene["messages"]] == ["system", "user"]
+    labels = []
+    for entry in (first, second):
+        assert entry.digest is not None
+        labels.append(f"{' '.join(entry.description.split())}（#{entry.digest[:8]}）")
     expected = _expanded_messages(
         scene["messages"],
         {
             "〔聊天历史〕": f"[{NOW:%m-%d %H:%M}] 模拟群友：合成招呼",
             "〔表情情绪意图〕": "合成情绪",
-            "〔候选表情描述一〕": " ".join(first.description.split()),
-            "〔候选表情描述二〕": " ".join(second.description.split()),
+            "〔候选表情描述一〕": labels[0],
+            "〔候选表情描述二〕": labels[1],
         },
     )
     assert '只返回 JSON {"selected": 编号}' in expected[0]["content"]
     assert expected[1]["content"].split("\n\n") == [
         f"近期对话\n[{NOW:%m-%d %H:%M}] 模拟群友：合成招呼",
         "情绪意图：合成情绪",
-        f"候选表情\n1. {' '.join(first.description.split())}"
-        f"\n2. {' '.join(second.description.split())}",
+        f"候选表情\n1. {labels[0]}\n2. {labels[1]}",
     ]
     assert actual == [expected] * 4
 
@@ -362,17 +385,18 @@ async def test_emoji_visual_preview_matches_actual_http_request_without_reading_
             },
         )
 
+    transport = httpx.MockTransport(provider_reply)
     adapter = LLMOrgan(
         "vlm",
         mock_models(vision=True).routes_for("vlm"),
         KeyResolver(tmp_path / "unused", environ={"AUREUS_KEY_PROMPT_HTTP_TEST": "mock"}),
+        transport=transport,
         token_counter=lambda _messages: 12,
         prompts=rig.models.prompts,
     )
     selector = EmojiSelector(emoji_store, adapter.process, ManualClock(NOW), config, UTC)
     try:
-        async with httpx.AsyncClient(transport=httpx.MockTransport(provider_reply)) as client:
-            monkeypatch.setattr(litellm, "aclient_session", client)
+        async with transport:
             litellm.in_memory_llm_clients_cache.flush_cache()
             history = [_dialogue(1, ActorType.PERSON, "合成招呼")]
             result = await selector.select(
@@ -469,15 +493,16 @@ async def test_working_memory_preview_matches_partitioned_summary_http_request(
             },
         )
 
+    transport = httpx.MockTransport(provider_reply)
     adapter = LLMOrgan(
         "utils",
         mock_models().routes_for("utils"),
         KeyResolver(rig.paths.home / "unused", environ={"AUREUS_KEY_PROMPT_HTTP_TEST": "mock"}),
+        transport=transport,
         token_counter=lambda _messages: 12,
         prompts=rig.models.prompts,
     )
-    async with httpx.AsyncClient(transport=httpx.MockTransport(provider_reply)) as client:
-        monkeypatch.setattr(litellm, "aclient_session", client)
+    async with transport:
         litellm.in_memory_llm_clients_cache.flush_cache()
         try:
             with monkeypatch.context() as preview_only:
@@ -560,8 +585,7 @@ async def test_image_prompt_preview_matches_inbox_vision_http_request(
         captured.append(body)
         instruction = body["messages"][1]["content"][0]["text"]
         suggestion = (
-            '{"emotion_tags":["惊讶","犹豫","惊讶","无奈"],'
-            '"content_tags":["庆祝","打招呼"]}'
+            '{"emotion_tags":["惊讶","犹豫","惊讶","无奈"],"content_tags":["庆祝","打招呼"]}'
             if instruction.startswith("输入类型：")
             else "模拟图片说明"
         )
@@ -582,13 +606,14 @@ async def test_image_prompt_preview_matches_inbox_vision_http_request(
             },
         )
 
+    transport = httpx.MockTransport(provider_reply)
     adapter = LLMOrgan(
         "vlm",
         mock_models(vision=True).routes_for("vlm"),
         KeyResolver(rig.paths.home / "unused", environ={"AUREUS_KEY_PROMPT_HTTP_TEST": "mock"}),
         token_counter=lambda _messages: 12,
         prompts=rig.models.prompts,
-        transport=httpx.MockTransport(provider_reply),
+        transport=transport,
     )
     clock = ManualClock(NOW)
     bus = OrganBus()
@@ -668,8 +693,7 @@ async def test_image_prompt_preview_matches_inbox_vision_http_request(
     flow.read = read
     flow.available = frozenset({"vlm"})
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(provider_reply)) as client:
-        monkeypatch.setattr(litellm, "aclient_session", client)
+    async with transport:
         litellm.in_memory_llm_clients_cache.flush_cache()
         try:
             paused_source = Perception(
@@ -882,8 +906,15 @@ async def test_live_chat_http_uses_fixed_maibot_prompt_fragments(
         tmp_path / "does-not-exist.env",
         environ={"AUREUS_KEY_PROMPT_HTTP_TEST": "sk-mock-only"},
     )
+    transport = httpx.MockTransport(provider_reply)
     adapters = {
-        name: LLMOrgan(name, models.routes_for(name), resolver, token_counter=lambda _messages: 12)
+        name: LLMOrgan(
+            name,
+            models.routes_for(name),
+            resolver,
+            token_counter=lambda _messages: 12,
+            transport=transport,
+        )
         for name in ("planner", "replyer")
     }
 
@@ -891,8 +922,7 @@ async def test_live_chat_http_uses_fixed_maibot_prompt_fragments(
         return await adapters[request.organ_id].process(request)
 
     monkeypatch.setattr(env.organs, "call", call)
-    async with httpx.AsyncClient(transport=httpx.MockTransport(provider_reply)) as client:
-        monkeypatch.setattr(litellm, "aclient_session", client)
+    async with transport:
         litellm.in_memory_llm_clients_cache.flush_cache()
         try:
             env.timeline.append(
@@ -1178,8 +1208,7 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
             },
         )
 
-    client = httpx.AsyncClient(transport=httpx.MockTransport(provider_reply))
-    monkeypatch.setattr(litellm, "aclient_session", client)
+    transport = httpx.MockTransport(provider_reply)
     litellm.in_memory_llm_clients_cache.flush_cache()
     resolver = KeyResolver(
         rig.paths.home / "does-not-exist.env",
@@ -1194,6 +1223,7 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
             organ,
             models.routes_for(organ),
             resolver,
+            transport=transport,
             token_counter=lambda _messages: 12,
             prompts=rig.models.prompts,
         )
@@ -1326,6 +1356,7 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
                     "planner",
                     build_plan_prompt([], message, IDENTITY.user.name),
                     system_context=full,
+                    stream=True,
                 ),
                 common,
             ),
@@ -1368,9 +1399,13 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
                 scenes = rig.client.get(f"/api/organs/{organ}/prompt-preview").json()["scenes"]
                 preview = next(scene["messages"] for scene in scenes if scene["id"] == scene_id)
                 count = len(captured)
-                await adapter(organ).process(request)
+                response = await adapter(organ).process(request)
                 body = captured[-1]
                 assert len(captured) == count + 1
+                if scene_id == "plan":
+                    assert body["stream"] is True and response.suggestion == '{"action":"reply"}'
+                elif scene_id == "judge":
+                    assert not body.get("stream")
                 messages = body["messages"]
                 assert messages == _expanded_messages(preview, replacements)
                 if scene_id in {"plan", "plan_references", "reply", "reply_references"}:
@@ -1549,4 +1584,3 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
         if restarted_rig is not None:
             restarted_rig.close()
         litellm.in_memory_llm_clients_cache.flush_cache()
-        await client.aclose()
