@@ -454,6 +454,18 @@ textarea{resize:vertical;min-height:96px;line-height:1.6}
 .cfg-tabs,.cfg-details,.cfg-search-results{min-width:0;min-height:0;overflow:hidden auto;overscroll-behavior:contain}
 .cfg-tabs{display:flex;flex-direction:column;gap:2px}
 .cfg-tabs .nav-item{flex:none}
+.cfg-detail-column{display:flex;flex-direction:column;min-width:0;min-height:0}
+.cfg-detail-column>.cfg-details{flex:1}
+.cfg-qq-footer{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:8px;background:var(--surface);border-top:1px solid var(--border)}
+.cfg-qq-footer [role=status]{margin-inline-end:auto;color:var(--text-2)}
+.cfg-qq-group{padding-block:14px;border-top:1px solid var(--border);min-width:0}
+.cfg-qq-fields{display:grid;gap:0 20px;grid-template-columns:minmax(0,1fr)}
+.cfg-qq-group .cfg-field{min-width:0;overflow-wrap:anywhere}
+.cfg-qq-group .cfg-control{flex-wrap:wrap}
+.cfg-qq-group .cfg-control input{max-width:100%}
+.cfg-qq-group .switch{min-height:44px;min-width:44px}
+@media(min-width:1101px){.cfg-qq-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.cfg-qq-fields .cfg-field{grid-template-columns:minmax(0,1fr);align-content:start}}
+@media(max-width:820px){#page-config :is(button,input:not([type=checkbox]),select){min-height:44px}#page-config button{min-width:44px}.cfg-tabs .count{position:static}.cfg-qq-group #qq-link{padding:10px}.cfg-qq-group #qq-link input{min-width:0;max-width:100%}}
 @media (max-width:820px){.cfg-layout{gap:12px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.cfg-tabs{flex-direction:row;overflow:auto hidden}.cfg-tabs .nav-item{width:auto}.cfg-search-results{max-height:20vh}}
 .cfg-field{display:grid;gap:4px 16px;grid-template-columns:minmax(0,1fr) minmax(0,220px);align-items:center;padding:10px 0;border-top:1px solid var(--border)}
 .cfg-field:first-child{border-top:0}
@@ -1323,7 +1335,7 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 <div id="cf-search-results" class="cfg-search-results hidden" role="region" aria-label="设置搜索结果"></div>
 <div id="cf-tabs" class="cfg-tabs"></div>
 </div>
-<div id="cf-details" class="cfg-details" role="region" aria-label="设置项" tabindex="0"><div class="stack">
+<div class="cfg-detail-column"><div id="cf-details" class="cfg-details" role="region" aria-label="设置项" tabindex="0"><div class="stack">
 <div id="cf-restart" class="banner hidden">配置已保存，重启后生效。</div>
 <div id="cf-missing" class="empty hidden"></div>
 <div id="cf-content" class="stack hidden">
@@ -1345,6 +1357,7 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 </div>
 </section>
 </div></div>
+<div id="cf-qq-footer" class="cfg-qq-footer hidden" aria-label="QQ 设置操作"><span id="cf-qq-drafts" role="status"></span><button id="cf-qq-reset" type="button" class="btn" disabled>放弃修改</button><button id="cf-qq-save" type="button" class="btn primary" disabled>保存</button></div></div>
 </div></section>
 <section id="page-prompts" class="page wide"><div class="page-head"><h2>Prompt 管理</h2></div>
 <div class="page-body stack">
@@ -7142,6 +7155,10 @@ function refreshConfigDirty() {
   const needPassword = cf.pwSections.has(cf.tab) || keys.some(key => key.includes('.') && cf.pwSections.has(key.split('.')[0]));
   $('cf-password-box').classList.toggle('hidden', !needPassword);
   const drafts = keys.concat([...cf.invalid]);
+  $('cf-qq-footer').classList.toggle('hidden', cf.tab !== 'qq' || $('cf-content').classList.contains('hidden'));
+  $('cf-qq-save').disabled = $('cf-save').disabled;
+  $('cf-qq-reset').disabled = $('cf-reset').disabled;
+  setLiveText($('cf-qq-drafts'), `未保存 ${new Set(drafts).size} 项`);
   for (const [sec, { count }] of cf.tabs) {
     const total = drafts.filter(key => configOwnerTab(key) === sec).length;
     setLiveText(count, total ? ' · 改了 ' + total + ' 项' : '');
@@ -7307,9 +7324,15 @@ function buildConfigSection(sec, title, hint) {
     for (const [group, name, description] of QQ_SETTINGS_GROUPS) {
       const block = el('section', {class:'cfg-qq-group', 'data-group':group},
         el('h4', {text:name}), el('p', {class:'muted', text:description}));
+      const rows = el('div', {class:'cfg-qq-fields'});
+      let editable = false;
       for (const [source, field] of fields) {
-        if (qqSettingsGroup(cfKey(source, field)) === group) block.append(cfRow(source, field));
+        const key = cfKey(source, field);
+        if (qqSettingsGroup(key) !== group) continue;
+        rows.append(cfRow(source, field));
+        if (!cf.readonly.has(key)) editable = true;
       }
+      block.append(el('small', {class:'cfg-path', text:editable ? '保存配置后重启生效' : '配置只读'}), rows);
       if (group === 'connection') block.append(qqLinkPanel);
       container.append(block);
     }
@@ -7523,6 +7546,8 @@ $('cf-reset').addEventListener('click', async () => {
   try { await loadConfigPage(true); }
   finally { cf.busy = false; refreshConfigDirty(); }
 });
+$('cf-qq-save').addEventListener('click', () => $('cf-save').click());
+$('cf-qq-reset').addEventListener('click', () => $('cf-reset').click());
 
 const configRestoreDialog = $('cf-restore-all-dialog');
 function clearConfigRestoreDialog() {
