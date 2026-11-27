@@ -1,14 +1,19 @@
 """通过合成会话验证回复批次边界和回执语义。"""
 
 import asyncio
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
 from aureus.heartbeat.conversation import _ThoughtOutcome
+from aureus.heartbeat.perception import MessageRoute, Perception, QQChatAction, TrustLevel
+from aureus.heartbeat.planning import Commitment, Plan
+from aureus.heartbeat.reply_outbox import EmojiReplyPart
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError
-from aureus.timeline import TimelineQuery
+from aureus.timeline import TimelineQuery, VisibilityScope
+from tests.heartbeat.test_agenda_flow import Env
 from tests.heartbeat.test_residence import (
     Organs,
     active_inbox,
@@ -99,3 +104,57 @@ async def test_multi_message_failure_records_interrupted_round(
         else:
             assert not interrupted
         assert not sent
+
+
+@pytest.mark.parametrize("sticker", [True, False], ids=["sticker", "poke"])
+@pytest.mark.parametrize("accepted", [True, False], ids=["delivered", "failed"])
+async def test_sticker_only_updates_last_conversation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sticker: bool, accepted: bool
+) -> None:
+    env = Env(tmp_path)
+    rig, agenda, _ = env.build([])
+    assert agenda is not None
+    heart = rig.heartbeat
+    assert heart._people is not None
+    heart._people.ensure_user("阿明", [("qq", "owner")])
+    plan = Plan(True, "回应", None, "", commit=Commitment("明天提醒", None))
+
+    async def nontext(*args: object) -> _ThoughtOutcome:
+        return _ThoughtOutcome(
+            plan=plan,
+            emoji=EmojiReplyPart("a" * 64) if sticker else None,
+            qq_action=None if sticker else QQChatAction("poke", target_id="owner"),
+        )
+
+    monkeypatch.setattr(heart._conversation, "_think", nontext)
+    heart.attach_channel("qq", rig.sent.append, confirms_delivery=True)
+    try:
+        assert heart.submit(
+            Perception(
+                "qq",
+                "owner",
+                "合成来信",
+                VisibilityScope.USER_ONLY,
+                TrustLevel.VERIFIED_USER,
+                route=MessageRoute("bot", "private", "owner", "123"),
+            )
+        )
+        await finish_round(heart)
+        [message] = rig.sent
+        assert not message.content and bool(message.emoji_digest) == sticker
+        assert heart._last_conversation_at is None
+        env.clock.advance(timedelta(seconds=3))
+        if accepted:
+            assert message.confirm_platform_delivery is not None
+            message.confirm_platform_delivery("321")
+        else:
+            assert message.report_delivery_failure is not None
+            message.report_delivery_failure("平台拒绝")
+        await heart.beat()
+        assert heart._last_conversation_at == (env.clock.now() if accepted else None)
+        assert len(rig.records("reply_delivered")) == int(accepted)
+        assert len(rig.records("reply_delivery_failed")) == int(not accepted)
+        assert not agenda.open_items() and not rig.records("agenda_added")
+    finally:
+        await heart.shut_down()
+        env.close()

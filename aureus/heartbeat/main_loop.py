@@ -1787,7 +1787,11 @@ class Heartbeat:
             nonlocal acknowledged
             if receipt is not None:
                 receipt(segment, accepted)
-            if not accepted or segment is None:
+            if not accepted:
+                return
+            if segment is None:
+                if not segments and target.trust is TrustLevel.VERIFIED_USER:
+                    self._last_conversation_at = self._clock.now()
                 return
             confirmed_segments.add(segment)
             if not acknowledged:
