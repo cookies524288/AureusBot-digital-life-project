@@ -249,6 +249,8 @@ textarea{resize:vertical;min-height:96px;line-height:1.6}
 .ov-grid>.ov-slot:has(#ov-state){align-self:start}.ov-grid>.ov-slot:has(#ov-state)>.ov-face{height:auto}
 .ov-face{position:relative;height:100%;padding:20px 22px 25px;filter:drop-shadow(0 4px 1px var(--tile-shadow));transform:var(--ov-tilt,none);transition:transform .18s var(--ease),translate .18s var(--ease)}
 .ov-reference{align-self:start}.ov-reference>.ov-face{height:auto}
+.ov-call-body{max-height:min(42dvh,360px);overflow:auto;overflow-wrap:anywhere;color:var(--tile-ink)}
+.ov-call-body .inbox-activity-total,.ov-call-body .inbox-activity-live-reason{color:var(--tile-ink)}
 .ov-label,.ov-card-head{display:flex;align-items:center;gap:9px}.ov-label{color:var(--tile-muted);font-size:14px;font-weight:600}.ov-card-head{justify-content:space-between;margin-bottom:12px}
 .ov-status-body{display:flex;align-items:center;gap:clamp(16px,2.5vw,32px)}.ov-emitter{display:block;flex:none;width:160px;height:auto;shape-rendering:crispEdges;color:var(--signal)}
 /* 所有轮廓和位移都落在 32 格画布的整格上；四象限复用同一块像素图形。 */
@@ -714,7 +716,7 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 /* 窗口很矮时活动面板让出高度给消息区，自己的内容在内部滚动，不把会话卡片撑破。 */
 #inbox-thread>#inbox-activity{flex:0 1 auto;min-height:0}
 .inbox-activity-head{position:sticky;top:-10px;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-10px -12px 8px;padding:8px 12px 6px;background:var(--surface-2);border-bottom:2px solid var(--border);letter-spacing:1px}
-.inbox-activity-title{font-weight:700;color:var(--accent-strong)}
+.inbox-activity-title{display:inline-flex;align-items:center;gap:6px;font-weight:700;color:var(--accent-strong)}
 .inbox-activity-state{display:inline-flex;align-items:center;gap:5px;color:var(--text-2);font-size:12px}
 .inbox-activity-state::before{content:'';width:7px;height:7px;background:var(--accent);animation:inbox-activity-blink 1.2s step-end infinite}
 .inbox-activity-round{display:grid;gap:6px}
@@ -941,6 +943,7 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
 <!-- Square cells and stepped edges share a 16-pixel grid. -->
+<symbol id="i-call-detail" viewBox="0 0 16 16" shape-rendering="crispEdges"><path d="M1 2h14v12H1zm2 2v8h10V4zm1 1h2v1h1v1H6v1H4V7h1V6H4zm4 4h4v1H8z" fill-rule="evenodd"/></symbol>
 <symbol id="i-chat" viewBox="0 0 16 16"><path d="M3 2h10v1h1v8h-1v1H8v1H7v1H6v1H4v-3H3v-1H2V3h1zm1 2v6h2v2h1v-1h1v-1h4V4zm1 1h6v1H5zm0 2h4v1H5z"/></symbol>
 <symbol id="i-pulse" viewBox="0 0 16 16"><path d="M1 8h3V6h1V4h1V2h2v3h1v3h1v3h1V9h1V7h3v2h-2v2h-1v3h-2v-2H9v-3H8V6H7V5H6v3H5v2H1z"/></symbol>
 <symbol id="i-timeline" viewBox="0 0 16 16"><path d="M2 1h3v3H4v2h1v4H4v2h1v3H2v-3h1v-2H2V6h1V4H2zm5 1h7v1H7zm0 5h5v2H7zm0 6h7v1H7z"/></symbol>
@@ -1080,7 +1083,7 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 <div class="ov-task"><span>当前任务</span><strong id="ov-task"></strong></div></div></article>
 <article class="ov-slot ov-energy"><div class="ov-face"><h3 class="ov-label"><svg class="ico" aria-hidden="true"><use href="#i-zap"/></svg>精力</h3><div class="ov-energy-line"><strong id="ov-energy" class="ov-readout"></strong><span id="ov-tier" class="ov-tier"></span></div><div class="ov-gauge" aria-hidden="true"><div class="ov-cells"><i id="ov-meter"></i></div></div></div></article>
 <article class="ov-slot"><div class="ov-face"><div class="ov-card-head"><h3 class="ov-label"><svg class="ico" aria-hidden="true"><use href="#i-pulse"/></svg>状态摘要</h3></div><div id="ov-state" class="ov-state"></div></div></article>
-<article class="ov-slot ov-reference"><div class="ov-face"><div class="ov-card-head"><h3 class="ov-label">调用详情</h3><span class="ov-period">最新一轮</span></div><div id="ov-activity-flow" class="ov-activity-flow"></div><div id="overview-live-calls"></div></div></article>
+<article class="ov-slot ov-reference"><div class="ov-face"><div class="ov-card-head"><h3 class="ov-label"><svg class="ico" aria-hidden="true"><use href="#i-call-detail"/></svg>调用详情</h3><span class="ov-period">最新一轮</span></div><div class="ov-call-body"><div id="ov-activity-flow" class="ov-activity-flow"></div><div id="overview-live-calls"></div></div></div></article>
 <article class="ov-slot"><div class="ov-face"><div class="ov-card-head"><h3 class="ov-label"><svg class="ico" aria-hidden="true"><use href="#i-timeline"/></svg>最近动态</h3><span class="ov-period">近 24 小时</span></div><ul id="ov-activity" class="ov-activity"></ul></div></article>
 <div class="ov-links"><button type="button" class="ov-slot ov-link" data-go="chat"><span class="ov-face"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg><span>私聊</span><svg class="ico ov-arrow" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 5h5V3h2v2h2v2H9v2H7V7H2z"/></svg></span></button>
 <button type="button" class="ov-slot ov-link" data-go="monitor"><span class="ov-face"><svg class="ico" aria-hidden="true"><use href="#i-pulse"/></svg><span>内部状态</span><svg class="ico ov-arrow" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 5h5V3h2v2h2v2H9v2H7V7H2z"/></svg></span></button>
@@ -1220,7 +1223,7 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 <div id="inbox-messages" class="inbox-messages"></div>
 <div id="inbox-typing" role="status"></div>
 <section id="inbox-activity" class="inbox-activity hidden" aria-label="Bot 活动">
-<div class="inbox-activity-head"><span class="inbox-activity-title">BOT ACTIVITY</span><span id="inbox-activity-state" class="inbox-activity-state" role="status">待机</span></div>
+<div class="inbox-activity-head"><span class="inbox-activity-title"><svg class="ico" aria-hidden="true"><use href="#i-call-detail"/></svg>调用详情</span><span id="inbox-activity-state" class="inbox-activity-state" role="status">待机</span></div>
 <div id="inbox-activity-log" class="inbox-activity-log"></div>
 <div id="inbox-live-calls"></div>
 </section>
@@ -3330,6 +3333,7 @@ function tlPlannerTools(value) {
   if (!Array.isArray(value) || !value.length) return tlText(value);
   return el('ul', {}, value.map(tool => el('li', {},
     el('code', {text:tool.action || '工具'}),
+    PLANNER_ACTION_NAMES[tool.action] ? ` · ${PLANNER_ACTION_NAMES[tool.action]}` : '',
     ` · ${tlCallStatus(tool.status)} · ${tlMilliseconds(tool.duration_ms)}`,
     tool.reason ? `：${tool.reason}` : null)));
 }
@@ -4478,7 +4482,7 @@ function inboxActivityRound(round) {
       ...plans.map(event => el('div', {text:event.content})),
       inboxActivityActions(actions),
     ].filter(Boolean) : null),
-    step('调用详情', 3, references.length ? references.map(text => el('div', {text})) : null),
+    step('回复建议', 3, references.length ? references.map(text => el('div', {text})) : null),
     step('投递', 4, deliveries.length ? deliveries.map(event => el('div', {text:event.content})) : null),
   ];
   const measured = events.map(event => event.metadata).reverse().find(meta =>

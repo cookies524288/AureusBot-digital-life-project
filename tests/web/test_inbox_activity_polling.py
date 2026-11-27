@@ -72,11 +72,13 @@ def test_selected_conversation_live_calls_do_not_follow_hidden_or_switched_panel
     run_page_script(
         """
         state.loggedIn = true; state.page = 'inbox';
-        const key = {platform:'qq',account_id:'42',kind:'group',recipient_id:'A',temporary_group_id:null};
+        const key = {platform:'qq',account_id:'42',kind:'group',recipient_id:'A',
+          temporary_group_id:null};
         inbox.selected = {key}; inboxActivitySession = {key};
         let reads = 0, resolveRead, signal;
         fetch = async (path, options) => {
-          assert.deepEqual(JSON.parse(new URLSearchParams(path.split('?')[1]).get('conversation')),key);
+          const params = new URLSearchParams(path.split('?')[1]);
+          assert.deepEqual(JSON.parse(params.get('conversation')), key);
           reads++; signal = options.signal; return new Promise(resolve => resolveRead = resolve);
         };
         followLiveCalls('inbox',true,key); assert.equal(reads,1);
@@ -123,7 +125,8 @@ def test_inbox_activity_truncates_messages_and_uses_call_detail_label() -> None:
         ]});
         const descendants = node => [node, ...node.children.flatMap(descendants)];
         const labels = descendants(round).map(node => node.textContent);
-        assert.ok(labels.includes('调用详情'));
+        assert.ok(labels.includes('回复建议'));
+        assert.ok(!labels.includes('调用详情'));
         assert.ok(labels.includes('选择回复'));
         assert.ok(labels.includes('只是建议'));
         assert.equal(labels.some(text =>

@@ -91,6 +91,7 @@ def test_cold_activity_failure_is_not_empty() -> None:
 
 def test_call_detail_card_and_state_summary_align_from_the_top() -> None:
     html = (ROOT / "aureus/web/static/index.html").read_text(encoding="utf-8")
-    assert '<h3 class="ov-label">调用详情</h3>' in html
+    assert html.count('<use href="#i-call-detail"/></svg>调用详情') == 2
+    assert '.ov-call-body{max-height:min(42dvh,360px);overflow:auto;' in html
     assert ".ov-grid>.ov-slot:has(#ov-state){align-self:start}" in html
     assert ".ov-grid>.ov-slot:has(#ov-state)>.ov-face{height:auto}" in html
