@@ -420,6 +420,7 @@ def test_picture_catalog_filters_and_counts_the_unpaged_snapshot(tmp_path: Path)
     memory = MemoryIndex(path, timeline, clock)
     memory.open()
     emojis = EmojiStore(path, tmp_path / "media", clock)
+    emojis.open()
     archived = "a" * 64
     try:
         memory.publish(
@@ -473,11 +474,14 @@ def test_picture_catalog_filters_and_counts_the_unpaged_snapshot(tmp_path: Path)
                 endpoint,
                 params={"availability": "reference", "limit": 1, "offset": 3},
             ).json()
+            emoji_catalog = client.get("/api/resources/media", params={"kind": "emoji"}).json()
         assert first["total"] == second["total"] == 3
         assert first["next_offset"] == 1 and second["next_offset"] == 2
         assert archived_page["total"] == 2 and archived_page["items"][0]["digest"] == archived
         assert filtered["total"] == 1 and filtered["items"][0]["kind"] == "inbox"
         assert beyond["items"] == [] and beyond["total"] == 3 and beyond["next_offset"] is None
+        assert emoji_catalog["capacity"]["candidate_count"] == 0
+        assert emoji_catalog["capacity"]["vector_coverage"] is None
     finally:
         memory.close()
         timeline.close()

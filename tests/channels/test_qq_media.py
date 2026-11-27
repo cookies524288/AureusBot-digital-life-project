@@ -76,7 +76,10 @@ async def test_qq_collects_marked_emoji_and_preserves_moderation(tmp_path: Path)
         prompts.append(request.prompt)
         if rejected:
             raise CallRejectedError(request.organ_id, "测试拒绝")
-        return OrganResponse(request.organ_id, "高兴，打招呼")
+        return OrganResponse(
+            request.organ_id,
+            '{"emotion_tags":["高兴"],"content_tags":["打招呼"]}',
+        )
 
     flow = InboxMedia(recognize, store)
     flow.read = read
@@ -100,6 +103,8 @@ async def test_qq_collects_marked_emoji_and_preserves_moderation(tmp_path: Path)
     [entry] = store.candidates()
     assert entry.description == "高兴，打招呼" and entry.collection_count == 2
     assert entry.tags == ("高兴", "打招呼")
+    assert entry.grouped_tags.emotion == ("高兴",)
+    assert entry.grouped_tags.content == ("打招呼",)
     assert entry.digest is not None
     store.set_status(entry.digest, is_registered=False, is_banned=True)
     await flow.enrich([record], [message.perception], ModelPreference.PREFERRED)
@@ -156,8 +161,12 @@ async def test_qq_legacy_emoji_uses_only_this_incoming_image(tmp_path: Path, sta
         calls.append(request)
         assert private_description not in request.prompt
         assert request.organ_id == "vlm" and request.prompt.startswith("输入类型：STATIC\n")
+        assert request.context == {"task": "emoji_grouped_tags"}
         assert request.media_bytes == image and request.media_type == "image/png"
-        return OrganResponse(request.organ_id, "惊讶，庆祝")
+        return OrganResponse(
+            request.organ_id,
+            '{"emotion_tags":["惊讶"],"content_tags":["庆祝"]}',
+        )
 
     flow = InboxMedia(recognize, store)
     flow.read = read

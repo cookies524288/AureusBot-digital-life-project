@@ -6,10 +6,12 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
 from typing import Any, NoReturn
 
 import pytest
+from PIL import Image
 
 from aureus.common import (
     AcceleratedClock,
@@ -34,8 +36,10 @@ from aureus.heartbeat import (
     Perception,
     TrustLevel,
 )
+from aureus.heartbeat.emoji_maintenance import EmojiMaintenance
 from aureus.heartbeat.main_loop import SHUTDOWN_INTERRUPTED, TASK_IDLE, TASK_REPLYING
 from aureus.identity import Identity
+from aureus.memory import EmojiStore
 from aureus.organs import (
     CallAttempt,
     FakePlanner,
@@ -868,6 +872,64 @@ async def test_halt_cancels_a_call_in_progress_and_discards_the_answer(harness: 
     assert any("急停" in text for text in notices(harness))
     # 只有用户那一条，没有它的回复。
     assert [r.actor_type for r in harness.records(EVENT_MESSAGE)] == [ActorType.USER]
+
+
+async def _start_emoji_label_call(
+    harness: Harness, tmp_path: Path
+) -> tuple[EmojiStore, EmojiMaintenance, asyncio.Event, str]:
+    store = EmojiStore(tmp_path / "emoji-label.db", tmp_path / "emoji-media", harness.clock)
+    store.open()
+    image = BytesIO()
+    with Image.new("RGB", (4, 4), "red") as source:
+        source.save(image, format="PNG")
+    entry = store.collect(image.getvalue(), description="合成表情", tags=("内容",))
+    assert entry.digest is not None
+    started = asyncio.Event()
+    gate = asyncio.Event()
+
+    async def recognize(request: OrganRequest) -> OrganResponse:
+        assert request.context == {"task": "emoji_grouped_tags"}
+        started.set()
+        await gate.wait()
+        return OrganResponse("vlm", '{"emotion_tags":["合成"],"content_tags":[]}')
+
+    heartbeat = harness.heartbeat
+    heartbeat._available_organs = frozenset({"vlm"})
+    maintenance = EmojiMaintenance(store, recognize, heartbeat._can_label_emoji)
+    heartbeat._emoji_maintenance = maintenance
+    maintenance.maybe_start(harness.clock.now())
+    harness.clock.advance(timedelta(hours=3))
+    await heartbeat.beat()
+    await asyncio.wait_for(started.wait(), timeout=2)
+    return store, maintenance, gate, entry.digest
+
+
+async def test_incoming_message_cancels_emoji_label_call(harness: Harness, tmp_path: Path) -> None:
+    store, maintenance, _gate, digest = await _start_emoji_label_call(harness, tmp_path)
+    task = maintenance._label_task
+    assert task is not None and not task.done()
+
+    assert harness.heartbeat.submit(said("新来信"))
+    await maintenance.wait()
+
+    assert task.cancelled()
+    assert maintenance._after_digest == ""
+    entry = store.catalog_entry(f"asset:{digest}")
+    assert entry is not None and entry.grouped_tags.emotion == ()
+
+
+async def test_halt_cancels_emoji_label_call(harness: Harness, tmp_path: Path) -> None:
+    store, maintenance, _gate, digest = await _start_emoji_label_call(harness, tmp_path)
+    task = maintenance._label_task
+    assert task is not None and not task.done()
+
+    harness.heartbeat.halt("测试停止后台整理")
+    await maintenance.wait()
+
+    assert task.cancelled()
+    assert maintenance._after_digest == ""
+    entry = store.catalog_entry(f"asset:{digest}")
+    assert entry is not None and entry.grouped_tags.emotion == ()
 
 
 async def test_an_answer_that_arrives_during_a_halt_is_not_spoken(harness: Harness) -> None:

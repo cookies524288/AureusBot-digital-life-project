@@ -24,7 +24,7 @@ from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.planning import EmojiIntent, parse_plan
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
 from aureus.identity import Identity
-from aureus.memory import EmojiStore
+from aureus.memory import EmojiStore, EmojiTags
 from aureus.organs import CallPurpose, ModelPreference, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError, EmergencyStop, PermissionChecker
 from aureus.timeline import TimelineDatabase, VisibilityScope
@@ -41,6 +41,7 @@ def synthetic_emoji(color: str) -> bytes:
 @pytest.mark.asyncio
 async def test_visual_grid_filters_candidates_and_maps_labels_to_the_same_order(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
     store = EmojiStore(tmp_path / "test.db", tmp_path, clock)
@@ -50,6 +51,10 @@ async def test_visual_grid_filters_candidates_and_maps_labels_to_the_same_order(
         color: store.collect(synthetic_emoji(color), description=color, register=True)
         for color in colors
     }
+    monkeypatch.setattr(
+        "aureus.heartbeat.emoji_selection.random.sample",
+        lambda population, count: list(population)[:count],
+    )
     red_digest = entries["red"].digest
     assert red_digest is not None
     store.record_use(red_digest)
@@ -61,7 +66,7 @@ async def test_visual_grid_filters_candidates_and_maps_labels_to_the_same_order(
     store.collect(synthetic_emoji("cyan"), description="未登记", register=False)
     store.collect(PNG + b"invalid", description="坏图", register=True)
     ordered = [entry for entry in store.candidates() if entry.description in colors]
-    assert len(ordered) == 3 and ordered[-1].digest == red_digest
+    assert len(ordered) == 3 and red_digest in {entry.digest for entry in ordered}
     calls = []
 
     async def call(request: OrganRequest) -> OrganResponse:
@@ -88,6 +93,7 @@ async def test_visual_grid_filters_candidates_and_maps_labels_to_the_same_order(
         return OrganResponse(request.organ_id, '{"emoji_index":3,"reason":"合成"}')
 
     selector = EmojiSelector(store, call, clock, HeartbeatConfig(qq_emoji_visual_enabled=True), UTC)
+    selector.update_spaces((), ())
     selected = await selector.select(
         EmojiIntent("庆祝", True), (), "用户", ModelPreference.CHEAPEST, has_embedding=True
     )
@@ -129,6 +135,7 @@ async def test_visual_no_selection_and_late_moderation_do_not_try_text(
 
     config = HeartbeatConfig(qq_emoji_visual_enabled=True)
     selector = EmojiSelector(store, call, clock, config, UTC)
+    selector.update_spaces(((1, "test"),), ())
     result = await selector.select(
         EmojiIntent(), (), "用户", ModelPreference.PREFERRED, has_embedding=True
     )
@@ -186,9 +193,13 @@ async def test_semantic_selection_refreshes_incrementally_and_falls_back(tmp_pat
     clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
     store = EmojiStore(tmp_path / "test.db", tmp_path, clock)
     store.open()
-    happy = store.collect(PNG + b"happy", description="笑脸", tags=("高兴",), register=True)
-    sad = store.collect(PNG + b"sad", description="哭脸", tags=("难过",), register=True)
+    happy = store.collect(PNG + b"happy", register=False)
+    sad = store.collect(PNG + b"sad", register=False)
     assert happy.digest is not None and sad.digest is not None
+    store.register_recognition(happy.digest, EmojiTags(emotion=("高兴",), content=("笑脸",)))
+    store.register_recognition(sad.digest, EmojiTags(emotion=("难过",), content=("哭脸",)))
+    store.update_catalog(happy.digest, is_registered=True)
+    store.update_catalog(sad.digest, is_registered=True)
     requests: list[tuple[str | bytes, ...]] = []
     vectors = {
         "笑脸": (1.0, 0.0, 0.0),
@@ -200,7 +211,8 @@ async def test_semantic_selection_refreshes_incrementally_and_falls_back(tmp_pat
 
     async def call(request: OrganRequest) -> OrganResponse:
         assert request.purpose is CallPurpose.OPTIONAL
-        requests.append(request.embedding_inputs)
+        if request.embedding_inputs:
+            requests.append(request.embedding_inputs)
         if request.context.get("task") == "emoji":
             return OrganResponse(request.organ_id, '{"selected": 1}')
         if request.embedding_inputs == ("拒绝",):
@@ -214,6 +226,17 @@ async def test_semantic_selection_refreshes_incrementally_and_falls_back(tmp_pat
 
     config = HeartbeatConfig(qq_emoji_visual_enabled=False)  # 本用例测语义选择，关掉默认的视觉选择
     selector = EmojiSelector(store, call, clock, config, UTC)
+    selector.update_spaces(((1, "test"),), ())
+    for entry, text in ((happy, "高兴"), (sad, "难过")):
+        assert entry.digest is not None
+        store.write_vector(
+            entry.digest,
+            "tag",
+            "emotion",
+            "test",
+            (1.0, 0.0, 0.0) if text == "高兴" else (0.0, 1.0, 0.0),
+            expected_text=text,
+        )
 
     async def select(emotion: str) -> EmojiReplyPart | None:
         return await selector.select(
@@ -221,25 +244,30 @@ async def test_semantic_selection_refreshes_incrementally_and_falls_back(tmp_pat
         )
 
     assert await select("高兴") == EmojiReplyPart(happy.digest, True)
-    assert set(requests[0]) == {"笑脸", "哭脸"}
-    assert requests[1:] == [("高兴",)]
+    assert requests[-1] == ("高兴",)
     await select("困惑")
-    assert requests[-2:] == [("困惑",), ()]
+    assert requests[-1] == ("困惑",)
 
-    added = store.collect(PNG + b"confused", description="问号", tags=("困惑",), register=True)
+    added = store.collect(PNG + b"confused", register=False)
     assert added.digest is not None
+    store.register_recognition(added.digest, EmojiTags(emotion=("困惑",), content=("问号",)))
+    store.update_catalog(added.digest, is_registered=True)
+    store.write_vector(
+        added.digest, "tag", "emotion", "test", (0.0, 0.0, 1.0), expected_text="困惑"
+    )
     await select("困惑")
-    assert requests[-2:] == [("困惑",), ()]
+    assert requests[-1] == ("困惑",)
     clock.advance(timedelta(seconds=300))
     assert await select("困惑") == EmojiReplyPart(added.digest, True)
-    assert requests[-2:] == [("问号",), ("困惑",)]
-    assert await select("拒绝") is not None
-    assert requests[-2:] == [("拒绝",), ()]
+    assert requests[-1] == ("困惑",)
+    fallback = await select("拒绝")
+    assert fallback is not None and fallback.digest in {happy.digest, sad.digest, added.digest}
+    assert requests[-1] == ("拒绝",)
 
     store.set_status(added.digest, is_registered=True, is_banned=True)
     result = await select("困惑")
-    assert result is not None and result.digest != added.digest
-    assert requests[-2:] == [("困惑",), ()]
+    assert result is None or result.digest != added.digest
+    assert requests[-1] == ("困惑",)
 
 
 @pytest.mark.asyncio
@@ -256,7 +284,7 @@ async def test_no_embedding_uses_text_and_skips_missing_or_invalid_selection(
         calls.append(request)
         assert not request.embedding_inputs
         assert request.context["task"] == "emoji"
-        assert request.prompt.count("表示喜欢") == 1
+        assert request.prompt.count("表示喜欢（#") == 2
         return OrganResponse(request.organ_id, next(answers))
 
     config = HeartbeatConfig(qq_emoji_visual_enabled=False)  # 本用例测文字选择，关掉默认的视觉选择
@@ -274,16 +302,37 @@ async def test_no_embedding_uses_text_and_skips_missing_or_invalid_selection(
     assert calls == []
     for data in (b"first", b"second"):
         store.collect(PNG + data, description="表示喜欢", register=True)
-    assert await select() is None
+    second = await select()
+    assert second is not None
     assert await select() is None
     selection = await select()
     assert selection is not None and selection.before_text is False
+    assert selection.digest != second.digest
+
+
+def test_selector_keeps_one_hundred_shared_descriptions_and_tags(tmp_path: Path) -> None:
+    clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
+    store = EmojiStore(tmp_path / "test.db", tmp_path, clock)
+    store.open()
+    digests = {
+        store.collect(
+            synthetic_emoji(f"#{index:06x}"), description="笑脸", tags=("笑",), register=True
+        ).digest
+        for index in range(100)
+    }
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        raise AssertionError(request.organ_id)
+
+    candidates = EmojiSelector(store, call, clock, HeartbeatConfig(), UTC)._candidates()
+    assert set(candidates) == digests and len(candidates) == 100
 
 
 class GatedHeartbeatOrgans:
     """规划器直接给出表情意图；回复器和表情选择各有一道闸门，控制完成顺序。"""
 
     def __init__(self) -> None:
+        self.requests: list[OrganRequest] = []
         self.reply_started = asyncio.Event()
         self.emoji_started = asyncio.Event()
         self.emoji_done = asyncio.Event()
@@ -292,6 +341,7 @@ class GatedHeartbeatOrgans:
         self.emoji_cancelled = asyncio.Event()
 
     async def call(self, request: OrganRequest) -> OrganResponse:
+        self.requests.append(request)
         task = request.context.get("task")
         if task == "plan":
             from tests.planner_fixtures import plan_response
@@ -323,8 +373,9 @@ def make_qq_heartbeat(
     timeline.open()
     store = EmojiStore(tmp_path / "emoji.db", tmp_path / "memory", clock)
     store.open()
-    entry = store.collect(synthetic_emoji("red"), description="高兴", register=True)
+    entry = store.collect(synthetic_emoji("red"), register=False)
     assert entry.digest is not None
+    store.register_recognition(entry.digest, EmojiTags(emotion=("高兴",), content=("开心",)))
     emergency_stop = EmergencyStop(tmp_path / "halt.json", clock)
     beating = Heartbeat(
         clock=clock,
@@ -337,7 +388,12 @@ def make_qq_heartbeat(
                 "persona": {"immutable": "温和。"},
             }
         ),
-        config=HeartbeatConfig(qq_emoji_visual_enabled=False, typing_delay_enabled=False, **config),
+        config=HeartbeatConfig(
+            qq_emoji_visual_enabled=False,
+            qq_emoji_followup_enabled=False,
+            typing_delay_enabled=False,
+            **config,
+        ),
         permissions=PermissionChecker(emergency_stop),
         emergency_stop=emergency_stop,
         timezone=UTC,
@@ -390,9 +446,18 @@ async def test_emoji_selection_runs_parallel_with_replyer(
     await beating.wait_for_thought()
     await beating.beat()
 
-    assert any(
-        message.kind is MessageKind.REPLY and message.content == "好的。" for message in sent
-    )
+    [body] = [
+        message
+        for message in sent
+        if message.kind is MessageKind.REPLY and message.content == "好的。"
+    ]
+    assert body.emoji_digest is None
+    assert body.confirm_platform_delivery is not None
+    assert not any(message.emoji_digest == digest for message in sent)
+
+    body.confirm_platform_delivery("synthetic-message-id")
+    await beating.beat()
+
     assert any(message.emoji_digest == digest for message in sent)
 
 

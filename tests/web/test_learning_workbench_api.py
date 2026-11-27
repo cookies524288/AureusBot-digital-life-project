@@ -14,11 +14,20 @@ from PIL import Image
 
 import aureus.memory.language as language_module
 from aureus.common import ManualClock
-from aureus.memory import EmojiStore, LanguageContent, LanguageKind, LanguageProposal, LanguageStore
+from aureus.core.embedding_progress import EmbeddingProgress
+from aureus.core.model_runtime import ModelRuntime
+from aureus.memory import (
+    EmojiStore,
+    EmojiTags,
+    LanguageContent,
+    LanguageKind,
+    LanguageProposal,
+    LanguageStore,
+)
 from aureus.memory.language import LanguagePackageRow, LanguageSample
 from aureus.memory.language_import import EXPRESSION_TABLE, ImportedLanguageRow
 from aureus.memory.language_matching import ExpressionReviewStatus
-from aureus.organs import OrganRequest, OrganResponse
+from aureus.organs import KeyResolver, OrganBus, OrganRequest, OrganResponse
 from aureus.timeline import TimelineDatabase
 from aureus.web.learning_workbench_api import register_learning_workbench_routes
 from aureus.web.learning_workbench_service import LearningWorkbench
@@ -523,6 +532,77 @@ def test_emoji_review_is_independent_and_persistent(tmp_path: Path) -> None:
         with Image.open(BytesIO(client.get(thumbnail).raise_for_status().content)) as preview:
             assert preview.format == "WEBP" and preview.size == (8, 8)
         assert client.get(thumbnail, params={"original": True}).content == data
+
+
+def test_emoji_review_capacity_status_and_candidate_vector_coverage(tmp_path: Path) -> None:
+    client, service, _scopes = _client(tmp_path)
+    store = service.emojis
+    assert store is not None
+    store.registration_limit = 1
+    with Image.new("RGB", (2, 2), "red") as image, BytesIO() as buffer:
+        image.save(buffer, format="PNG")
+        first_data = buffer.getvalue()
+    first, _ = store.upload(first_data, registration_description="同一描述")
+    assert store.update_catalog(first, tags=("celebration",))
+    with Image.new("RGB", (2, 2), "blue") as image, BytesIO() as buffer:
+        image.save(buffer, format="PNG")
+        second_data = buffer.getvalue()
+    second, _ = store.upload(second_data, registration_description="同一描述", is_registered=False)
+    first_entry = store.catalog_entry(f"asset:{first}")
+    second_entry = store.catalog_entry(f"asset:{second}")
+    assert first_entry is not None and second_entry is not None
+    second_id = store.workbench_ids((second_entry.entry_key,))[second_entry.entry_key]
+    assert store.fill_missing_tags(first, EmojiTags(emotion=("joy",), content=("celebration",)))
+
+    runtime = ModelRuntime(
+        OrganBus(), KeyResolver(tmp_path / "unused.env", environ={}), fake_organs=True
+    )
+    runtime.embedding_spaces = type(runtime.embedding_spaces)(
+        text=((1, "text-space"),), image=((2, "image-space"),)
+    )
+    progress = EmbeddingProgress(runtime, emoji_store=store)
+    service.emoji_coverage = progress.emoji_coverage
+    with client:
+        review = client.patch(f"/api/webui/emoji/{second_id}/review", json={"verdict": "approved"})
+        assert review.status_code == 200
+        assert review.json()["reason"] == "capacity_full"
+        assert review.json()["is_registered"] is False
+        assert review.json()["data"]["waiting_registration"] is True
+        assert store.read_sendable(second) is None
+        assert store.read_sendable(first) == first_data
+
+        assert store.write_vector(
+            first, "tag", "emotion", "text-space", (1.0, 0.0), expected_text="joy"
+        )
+        assert not store.write_vector(
+            first,
+            "tag",
+            "content",
+            "text-space",
+            (0.0, 1.0),
+            expected_text="old content",
+        )
+        assert store.write_vector(
+            first,
+            "tag",
+            "content",
+            "text-space",
+            (0.0, 1.0),
+            expected_text="celebration",
+        )
+        assert store.write_vector(first, "image", "", "image-space", (1.0, 0.0))
+        stats = client.get("/api/webui/emoji/stats/summary")
+        assert stats.status_code == 200
+        data = stats.json()["data"]
+        assert data["candidate_count"] == 1
+        assert data["vector_coverage"] == {
+            "candidate_count": 1,
+            "text_vectors": {
+                "emotion": {"established": 1, "eligible": 1},
+                "content": {"established": 1, "eligible": 1},
+            },
+            "image_vectors": {"established": 1, "eligible": 1},
+        }
 
 
 def test_emoji_upload_register_ban_remove_stats_and_cache_contract(tmp_path: Path) -> None:

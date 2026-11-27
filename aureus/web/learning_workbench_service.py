@@ -4,8 +4,9 @@
 资料和修改由 Aureus 权威存储负责；稳定编号与当前来源范围由宿主核定。
 """
 
+import asyncio
 from collections import Counter
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from datetime import timedelta
 from typing import Any
 
@@ -25,9 +26,11 @@ class LearningWorkbench:
         clock: Clock,
         scopes: Callable[[], dict[str, str]],
         chat_targets: Callable[[], dict[str, dict[str, Any]]] | None = None,
+        emoji_coverage: Callable[[], Awaitable[dict[str, object] | None]] | None = None,
     ) -> None:
         self.language, self.emojis, self.clock, self.scopes = language, emojis, clock, scopes
         self.chat_targets = chat_targets
+        self.emoji_coverage = emoji_coverage
 
     def language_rows(
         self, kind: LanguageKind, *, removed: bool = False, scopes: dict[str, str] | None = None
@@ -402,6 +405,10 @@ class LearningWorkbench:
                 "is_registered": entry.is_registered,
                 "is_banned": entry.is_banned,
                 "review": entry.review,
+                "waiting_registration": entry.review == "approved" and not entry.is_registered,
+                "registration_block_reason": "missing_description"
+                if entry.review == "approved" and not entry.is_registered and not entry.description
+                else None,
                 "is_removed": entry.is_removed,
                 "status": "discarded"
                 if entry.is_banned
@@ -458,3 +465,20 @@ class LearningWorkbench:
         if self.emojis is None:
             raise ValueError("表情库当前关闭。")
         return self.emojis.catalog_counts()
+
+    async def emoji_stats(self) -> dict[str, Any]:
+        """组合权威目录计数与当前运行模型下的实际向量覆盖。"""
+        counts = await asyncio.to_thread(self.emoji_counts)
+        coverage = await self.emoji_coverage() if self.emoji_coverage else None
+        candidate_count = (
+            coverage["candidate_count"]
+            if coverage is not None
+            else await asyncio.to_thread(self.emojis.candidate_count)
+            if self.emojis is not None
+            else 0
+        )
+        return {
+            **counts,
+            "candidate_count": candidate_count,
+            "vector_coverage": coverage,
+        }

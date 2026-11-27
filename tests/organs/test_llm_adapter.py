@@ -193,6 +193,53 @@ async def test_image_embedding_uses_jina_protocol_and_reports_usage(tmp_path: Pa
 
 
 @pytest.mark.asyncio
+async def test_embedding_space_selects_exact_route_and_rejects_missing_space(
+    tmp_path: Path,
+) -> None:
+    keys = KeyResolver(tmp_path / "test.env")
+    first = image_embedding_route(
+        provider_name="first", identifier="model-one", base_url="https://one.example/v1"
+    )
+    second = image_embedding_route(
+        provider_name="second", identifier="model-two", base_url="https://two.example/v1"
+    )
+    calls: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.host)
+        vector = [2.0] if request.url.host == "two.example" else [1.0]
+        return httpx.Response(200, json={"data": [{"index": 0, "embedding": vector}]})
+
+    organ = EmbeddingOrgan(
+        "image_embedding",
+        [first, second],
+        keys,
+        transport=httpx.MockTransport(respond),
+    )
+    second_space = organ.spaces()[1][1]
+    request = OrganRequest(
+        "image_embedding",
+        "",
+        embedding_inputs=(make_image_bytes("PNG"),),
+        embedding_space=second_space,
+    )
+    response = await organ.process(request)
+    assert response.embeddings == ((2.0,),)
+    assert response.metadata["embedding_space"] == second_space
+    assert calls == ["two.example"]
+
+    with pytest.raises(OrganCallError, match="嵌入空间已不可用"):
+        await organ.process(
+            OrganRequest(
+                "image_embedding",
+                "",
+                embedding_inputs=(make_image_bytes("PNG"),),
+                embedding_space="removed-space",
+            )
+        )
+
+
+@pytest.mark.asyncio
 async def test_image_embedding_data_uri_sends_data_uri_strings(tmp_path: Path) -> None:
     """声明 data URI 格式时发字符串数组，不带 embedding_type（D150）。"""
     image = make_image_bytes("PNG")
@@ -877,9 +924,7 @@ def test_model_probe_inputs_use_maibot_prompt_image_and_tool() -> None:
                     {"type": "text", "text": _model_test_prompt(with_image=True)},
                     {
                         "type": "image_url",
-                        "image_url": {
-                            "url": "data:image/png;base64," + _MODEL_TEST_IMAGE_BASE64
-                        },
+                        "image_url": {"url": "data:image/png;base64," + _MODEL_TEST_IMAGE_BASE64},
                     },
                 ],
             }
@@ -1154,9 +1199,7 @@ async def test_local_embedding_probe_failures_are_reported(
 
     route = local_embedding_route()
     with pytest.raises(OrganCallError, match=reason) as error:
-        await probe_model(
-            route.model, route.provider, keys, transport=httpx.MockTransport(respond)
-        )
+        await probe_model(route.model, route.provider, keys, transport=httpx.MockTransport(respond))
 
     assert error.value.attempts[0].succeeded is False
     assert error.value.attempts[0].failure_reason == reason
@@ -1358,9 +1401,7 @@ async def test_local_chat_probe_uses_direct_http(
     assert bodies == [
         {
             "model": "magpie-chat",
-            "messages": [
-                {"role": "user", "content": _model_test_prompt(with_image=False)}
-            ],
+            "messages": [{"role": "user", "content": _model_test_prompt(with_image=False)}],
             "tools": [_model_test_tool()],
             "max_tokens": 512,
             "stream": True,
@@ -1481,9 +1522,7 @@ async def test_tool_probe_uses_the_shared_tool_parsing(
         llm_adapter, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
     )
     config = make_config()
-    result = await probe_model(
-        config.models[0], config.providers[0], keys, capability="tools"
-    )
+    result = await probe_model(config.models[0], config.providers[0], keys, capability="tools")
 
     assert json.loads(result.suggestion) == [
         {
@@ -1515,9 +1554,7 @@ async def test_tool_probe_requires_the_maibot_test_tool(
     )
     config = make_config()
     with pytest.raises(ModelProbeError, match=MODEL_TEST_TOOL_MISSING_REASON):
-        await probe_model(
-            config.models[0], config.providers[0], keys, capability="tools"
-        )
+        await probe_model(config.models[0], config.providers[0], keys, capability="tools")
 
 
 @pytest.mark.asyncio
@@ -1560,9 +1597,7 @@ async def test_reasoning_probe_rejects_reasoning_without_tool_call(
     )
     config = make_config()
     with pytest.raises(ModelProbeError, match=MODEL_TEST_TOOL_MISSING_REASON) as error:
-        await probe_model(
-            config.models[0], config.providers[0], keys, capability="reasoning/high"
-        )
+        await probe_model(config.models[0], config.providers[0], keys, capability="reasoning/high")
 
     assert error.value.reply == REASONING_ONLY_REASON
 
@@ -1938,9 +1973,7 @@ async def test_local_chat_usage_and_failures_match_litellm_mapping(keys: KeyReso
             },
         )
 
-    organ = local_chat_organ(
-        keys, httpx.MockTransport(respond), prices=True, max_tokens=300
-    )
+    organ = local_chat_organ(keys, httpx.MockTransport(respond), prices=True, max_tokens=300)
     response = await organ.process(ask())
 
     assert response.suggestion == "嗨"
@@ -2055,9 +2088,7 @@ async def test_local_calls_stay_direct_and_proxy_free(
     assert completion.calls == []  # 本地直连不经过 litellm
     assert len(created) == 1  # 两次调用复用同一个客户端
     assert created[0][1] is False  # trust_env=False：不读环境代理
-    assert {str(request.url) for request in requests} == {
-        LOCAL_CHAT_URL + "/chat/completions"
-    }
+    assert {str(request.url) for request in requests} == {LOCAL_CHAT_URL + "/chat/completions"}
     await close_shared_clients()
 
 
@@ -2275,9 +2306,7 @@ async def test_organ_uses_the_clock_to_choose_period_prices(keys: KeyResolver) -
 @pytest.mark.asyncio
 async def test_web_search_is_added_only_for_the_responses_protocol(keys: KeyResolver) -> None:
     supported = FakeCompletion(make_response("嗨"))
-    await make_organ(
-        supported, keys, protocol="openai_responses", web_search=True
-    ).process(ask())
+    await make_organ(supported, keys, protocol="openai_responses", web_search=True).process(ask())
     assert supported.calls[0]["tools"] == [{"type": "web_search"}]
 
     unsupported = FakeCompletion(make_response("嗨"), make_response("嗨"))
@@ -2587,9 +2616,7 @@ async def test_transient_failure_retries_once(keys: KeyResolver) -> None:
     await close_shared_clients()
 
 
-@pytest.mark.parametrize(
-    "error_name", ["RateLimitError", "AuthenticationError", "BadRequestError"]
-)
+@pytest.mark.parametrize("error_name", ["RateLimitError", "AuthenticationError", "BadRequestError"])
 @pytest.mark.asyncio
 async def test_client_errors_do_not_retry(keys: KeyResolver, error_name: str) -> None:
     # 4xx / 认证失败 / 限流不重试（D132）。
@@ -2708,9 +2735,7 @@ async def test_missing_key_reports_no_attempt(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_success_reports_every_attempt_in_order(keys: KeyResolver) -> None:
     wasted = make_response(None, prompt=1000, completion=500)
-    completion = FakeCompletion(
-        wasted, wasted, make_response("备用", prompt=10, completion=5)
-    )
+    completion = FakeCompletion(wasted, wasted, make_response("备用", prompt=10, completion=5))
     response = await make_organ(completion, keys).process(ask())
 
     assert [(a.model, a.provider, a.succeeded) for a in response.attempts] == [

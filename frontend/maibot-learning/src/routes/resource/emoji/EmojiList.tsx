@@ -120,7 +120,7 @@ export function EmojiList({
                 >
                   <Edit />
                 </Button>
-                {emoji.status !== 'adopted' && (
+                {emoji.status !== 'adopted' && !emoji.waiting_registration && (
                   <Button
                     variant="ghost"
                     size="icon-xs"
@@ -159,6 +159,13 @@ export function EmojiList({
                 ×{emoji.usage_count}
               </span>
             </div>
+            {emoji.waiting_registration && (
+              <Badge variant="outline" className="absolute right-1 bottom-8 bg-background/90 text-[10px]">
+                {emoji.registration_block_reason === 'missing_description'
+                  ? '已审核 · 待补描述'
+                  : '已审核 · 待登记'}
+              </Badge>
+            )}
             <EmojiApproval emoji={emoji} />
           </Card>
           <p

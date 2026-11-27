@@ -72,6 +72,14 @@ config_version = 1
 # 每 10 分钟核对原件，只影响发送候选；不修改登记或原件。
 # qq_emoji_maintenance_enabled = true
 # qq_emoji_registration_limit = 500
+# 审核通过后在描述、原件和容量允许时自动登记；容量满时保留待登记状态。
+# qq_emoji_review_auto_register = true
+# 选图前先排序完整候选再截断；范围 1–200。
+# qq_emoji_candidate_limit = 50
+# 斗图/相似图路径只用图片向量；无 image_embedding 时明确关闭此路径。
+# qq_emoji_image_similarity_enabled = true
+# 同一会话自动或补发表情间隔；0 表示关闭冷却，范围 0–86400 秒。
+# qq_emoji_cooldown_seconds = 180.0
 # 手动请求替换建议才调用表情器官，该调用可能收费；默认关闭。
 # qq_emoji_replacement_suggestion_enabled = false
 # 可选视觉选择改用 vlm 查看候选拼图；关闭时，有 text_embedding 就优先语义匹配，否则按文字选择。

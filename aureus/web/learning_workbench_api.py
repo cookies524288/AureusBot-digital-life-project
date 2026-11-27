@@ -697,12 +697,14 @@ def register_learning_workbench_routes(
 
     @router.get("/emoji/stats/summary")
     async def emoji_stats() -> dict[str, Any]:
-        counts = await run(service.emoji_counts)
+        counts = await service.emoji_stats()
         return {
             "success": True,
             "data": {
                 "total": counts["total"],
                 "registered": counts["registered"],
+                "candidate_count": counts["candidate_count"],
+                "vector_coverage": counts["vector_coverage"],
                 "banned": counts["banned"],
                 "unregistered": counts["unregistered"],
                 "known": counts["registered"] + counts["banned"],
@@ -969,9 +971,12 @@ def register_learning_workbench_routes(
             raise HTTPException(409, "表情已变化。")
         return {
             **await emoji(identifier),
+            "is_registered": result.is_registered,
             "reason": result.reason,
             "message": "已审核、待登记：登记容量已满。"
             if result.reason == "capacity_full"
+            else "已审核、待登记：请先补充表情描述。"
+            if result.reason == "missing_description"
             else "已保存表情审批。",
         }
 

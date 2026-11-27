@@ -22,6 +22,7 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.planning import EmojiIntent
 from aureus.memory import (
     EmojiStore,
+    EmojiTags,
     ExpressionVectorIndex,
     LanguageContent,
     LanguageKind,
@@ -232,7 +233,20 @@ async def test_emoji_progress_only_counts_valid_cached_descriptions_in_the_same_
     clock = ManualClock(NOW)
     store = EmojiStore(tmp_path / "test.db", tmp_path, clock)
     store.open()
-    store.collect(synthetic_emoji("red"), description="开心", register=True)
+    first = store.collect(synthetic_emoji("red"), register=False)
+    assert first.digest is not None
+    assert store.register_recognition(
+        first.digest, EmojiTags(emotion=("开心",), content=("愉快",))
+    )
+    assert store.update_catalog(first.digest, is_registered=True)
+    assert store.write_vector(
+        first.digest,
+        "tag",
+        "emotion",
+        "test-space",
+        (1.0, 0.0),
+        expected_text="开心",
+    )
     calls: list[OrganRequest] = []
 
     async def embed(request: OrganRequest) -> OrganResponse:
@@ -249,17 +263,17 @@ async def test_emoji_progress_only_counts_valid_cached_descriptions_in_the_same_
     config = HeartbeatConfig(qq_emoji_visual_enabled=False)
     selector = EmojiSelector(store, embed, clock, config, None)
     spaces = ((1, "new-space"), (2, "test-space"))
-    assert await selector.cache_coverage(spaces) == [(1, 0, 1), (2, 0, 1)]
-    assert not calls
+    selector.update_spaces(spaces, ())
+    assert await selector.cache_coverage(spaces) == [(1, 0, 1), (2, 1, 1)]
     assert (
         await selector.select(
-            EmojiIntent("开心", False), (), "用户", ModelPreference.PREFERRED, has_embedding=True
+            EmojiIntent("开心"), (), "用户", ModelPreference.PREFERRED, has_embedding=True
         )
         is not None
     )
     store.collect(synthetic_emoji("blue"), description="难过", register=True)
     assert await selector.cache_coverage(spaces) == [(1, 0, 2), (2, 1, 2)]
-    assert len(calls) == 2
+    assert len(calls) == 1
 
 
 @pytest.mark.asyncio
@@ -288,7 +302,8 @@ async def test_progress_discards_snapshot_if_models_change_mid_read(
 
 
 def test_editor_ignores_responses_after_close_organ_change_and_model_edit() -> None:
-    run_page_script(r"""
+    run_page_script(
+        r"""
     const dialog = $('editor-dialog'), body = $('editor-body');
     body.contains = node => node.parentElement === body;
     const panel = el('aside', {});
@@ -325,11 +340,14 @@ def test_editor_ignores_responses_after_close_organ_change_and_model_edit() -> N
     assert.equal(track.attributes['aria-valuemax'], 3);
     assert.equal(track.children.filter(cell => cell.className === 'filled').length, 8);
     assert.equal(panel.children[0].children.at(-1).textContent, '部分已建立');
-    """)
+        """,
+        include_resource_pages=False,
+    )
 
 
 def test_disabled_rows_name_the_remaining_requirements() -> None:
-    run_page_script(r"""
+    run_page_script(
+        r"""
     const textOf = node => (node.textContent || '') + node.children.map(textOf).join('');
     const row = (kind, state) => textOf(renderIndexProgress(
       {kind, state, route:null, established:0, eligible:null}));
@@ -360,11 +378,14 @@ def test_disabled_rows_name_the_remaining_requirements() -> None:
     for (const kind of ['images', 'memory_rerank']) {
       assert.ok(!row(kind, 'disabled').includes('保存后重启生效'), kind);
     }
-    """)
+        """,
+        include_resource_pages=False,
+    )
 
 
 def test_disabled_hint_link_closes_editor_and_locates_the_setting() -> None:
-    run_page_script(r"""
+    run_page_script(
+        r"""
     const findButton = node => node.tagName === 'BUTTON'
       ? node : node.children.map(findButton).find(Boolean);
     const recall = 'language.recall_enabled';
@@ -380,4 +401,6 @@ def test_disabled_hint_link_closes_editor_and_locates_the_setting() -> None:
     assert.equal($('editor-dialog').open, false);
     assert.deepEqual(shown, ['config']);
     assert.deepEqual(located.map(entry => entry.id), ['cf-field-' + recall]);
-    """)
+        """,
+        include_resource_pages=False,
+    )

@@ -14,6 +14,7 @@ from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.memory import ExpressionVectorIndex, LanguageStore
+from aureus.memory.emoji import EmojiStore
 from aureus.memory.expression_index import ExpressionSpaceCoverage
 
 _LOCAL_EXPRESSION_SCOPES = frozenset(
@@ -62,6 +63,7 @@ class EmbeddingProgress:
     language: LanguageStore | None = None
     expression_index: ExpressionVectorIndex | None = None
     emoji_selector: EmojiSelector | None = None
+    emoji_store: EmojiStore | None = None
     memory_rerank_enabled: bool = False
     inbox: InboxStore | None = None
     images: InboxImageIndex | None = None
@@ -83,6 +85,45 @@ class EmbeddingProgress:
                 IndexProgress("memory_rerank", rerank),
             ]
         return result if self.models.embedding_spaces is spaces else None
+
+    async def emoji_coverage(self) -> dict[str, object] | None:
+        """返回真实可发送数和当前模型空间的持久化覆盖数。"""
+        spaces = self.models.embedding_spaces
+        if self.emoji_store is None:
+            return None
+        selector = self.emoji_selector
+        candidates = await asyncio.to_thread(self.emoji_store.candidates)
+        candidate_digests = {item.digest for item in candidates if item.digest}
+        candidate_count = (
+            await asyncio.to_thread(selector.candidate_count)
+            if selector is not None
+            else len(candidate_digests)
+        )
+        text: dict[str, dict[str, int]] = {}
+        for axis in ("emotion", "content"):
+            eligible = {
+                item.digest
+                for item in candidates
+                if item.digest and item.vector_text(axis) is not None
+            }
+            established = 0
+            for _route, space in spaces.text:
+                vectors = await asyncio.to_thread(self.emoji_store.read_vectors, "tag", axis, space)
+                established = max(established, len(eligible & vectors.keys()))
+            text[axis] = {"established": established, "eligible": len(eligible)}
+        image_established = 0
+        for _route, space in spaces.image:
+            vectors = await asyncio.to_thread(self.emoji_store.read_vectors, "image", "", space)
+            image_established = max(image_established, len(candidate_digests & vectors.keys()))
+        coverage: dict[str, object] = {
+            "candidate_count": candidate_count,
+            "text_vectors": text,
+            "image_vectors": {
+                "established": image_established,
+                "eligible": len(candidate_digests),
+            },
+        }
+        return coverage if self.models.embedding_spaces is spaces else None
 
     async def _expression(self, space: str | None) -> IndexProgress:
         if not self.expression_enabled:

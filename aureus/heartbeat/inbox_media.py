@@ -14,7 +14,7 @@ from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganReq
 from aureus.safety import CallRejectedError
 from aureus.timeline import TimelineRecord
 
-from .emoji_recognition import build_emoji_analysis_request, parse_emoji_tags, prepare_emoji_image
+from .emoji_recognition import build_emoji_analysis_request, parse_grouped_tags, prepare_emoji_image
 from .inbox_store import ConversationKey, InboxImageNote, InboxStore
 from .media_extract import document_excerpt, requested_second, sample_clip
 from .perception import MediaReference, Perception
@@ -249,12 +249,12 @@ class InboxMedia:
             except (OSError, sqlite3.Error, ValueError):
                 logger.warning("QQ 表情收集未完成")
                 return ""
-            if entry.is_banned or entry.is_removed:
+            if entry.is_banned or entry.is_removed or entry.review == "rejected":
                 return ""
             if entry.is_registered:
-                if entry.tags:
-                    return "，".join(entry.tags) if "vlm" in self.available else ""
-            elif entry.description or entry.tags:
+                if existing := (*entry.grouped_tags.emotion, *entry.grouped_tags.content):
+                    return "，".join(existing) if "vlm" in self.available else ""
+            elif entry.description or entry.grouped_tags.emotion or entry.grouped_tags.content:
                 return ""
             else:
                 registration_digest = entry.digest
@@ -271,7 +271,7 @@ class InboxMedia:
         request = build_emoji_analysis_request(
             image_type, preference, data=payload, mime=payload_mime
         )
-        if not (tags := parse_emoji_tags(await self._suggest(request))):
+        if not (tags := parse_grouped_tags(await self._suggest(request))):
             return ""
         if store is not None and registration_digest is not None:
             try:
@@ -283,7 +283,7 @@ class InboxMedia:
             except (OSError, sqlite3.Error, ValueError):
                 logger.warning("QQ 表情登记未完成")
                 return ""
-        return "，".join(tags)
+        return "，".join((*tags.emotion, *tags.content))
 
     async def _suggest(self, request: OrganRequest) -> str:
         try:

@@ -18,7 +18,7 @@ import type {
 const API_BASE = '/api/webui/emoji'
 
 export function reviewEmoji(id: number, verdict: 'approved' | 'rejected') {
-  return backendApi.patch<EmojiDetailResponse>(`${API_BASE}/${id}/review`, {
+  return backendApi.patch<EmojiDetailResponse & { message?: string; reason?: string }>(`${API_BASE}/${id}/review`, {
     body: { verdict }, errorMessage: '表情审批失败',
   })
 }

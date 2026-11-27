@@ -1424,10 +1424,22 @@ class ConversationFlow:
                         ):
                             return _ThoughtOutcome(plan=plan, emoji=EmojiReplyPart(digest))
                 return quiet
-            if not any(item.kind == "image" and item.is_emoji for item in perception.attachments):
+            attachment = next(
+                (item for item in perception.attachments if item.kind == "image" and item.is_emoji),
+                None,
+            )
+            if attachment is None or self.inbox_media.read is None:
                 return quiet
+            media = await self.inbox_media.read(perception, attachment)
+            if media is None or not self.source_available(heard):
+                return quiet
+            image_query = (media[0], media[1])
+        else:
+            image_query = None
         selection = self._start_emoji_selection(
-            job, replace(plan, emoji=plan.emoji or EmojiIntent(plan.intent))
+            job,
+            replace(plan, emoji=plan.emoji or EmojiIntent(plan.intent)),
+            image_query=image_query,
         )
         emoji = await selection if selection is not None else None
         return _ThoughtOutcome(plan=plan, emoji=emoji) if emoji is not None else quiet
@@ -1490,7 +1502,11 @@ class ConversationFlow:
             await self._stop_emoji_selection(emoji_task)
 
     def _start_emoji_selection(
-        self, job: _ReplyJob, plan: Plan
+        self,
+        job: _ReplyJob,
+        plan: Plan,
+        *,
+        image_query: tuple[bytes, str] | None = None,
     ) -> asyncio.Task[EmojiReplyPart | None] | None:
         """在回复器出发前启动表情选择，和回复器同时跑（D117，修订 D48 第 2 条）。"""
         if self.emoji_selector is None or job.emoji_history is None or plan.emoji is None:
@@ -1502,6 +1518,7 @@ class ConversationFlow:
                 job.user_name,
                 job.strategy.model_preference,
                 has_embedding=self.has_text_embedding,
+                image_query=image_query,
             ),
             name="aureus-emoji-selection",
         )

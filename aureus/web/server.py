@@ -819,6 +819,7 @@ def create_app(
         clock or SystemClock(),
         learning_scopes,
         learning_targets,
+        embedding_progress.emoji_coverage if embedding_progress else None,
     )
     register_expression_cluster_routes(
         app,
@@ -880,6 +881,7 @@ def create_app(
         inbox=inbox_store,
         can_show_summary=can_show_summary,
         suggest_emoji_replacement=suggest_emoji_replacement,
+        emoji_vector_coverage=embedding_progress.emoji_coverage if embedding_progress else None,
     )
 
     register_learning_workbench_routes(

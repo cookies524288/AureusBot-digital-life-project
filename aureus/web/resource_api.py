@@ -215,6 +215,7 @@ def register_resource_routes(
     inbox: InboxStore | None = None,
     can_show_summary: Callable[[SummaryScope], bool] | None = None,
     suggest_emoji_replacement: Callable[[OrganRequest], Awaitable[OrganResponse]] | None = None,
+    emoji_vector_coverage: Callable[[], Awaitable[dict[str, object] | None]] | None = None,
 ) -> None:
     """注册资源浏览和维护，使用工作线程里的独立数据库连接。"""
     review_clock = clock if clock is not None else SystemClock()
@@ -470,6 +471,10 @@ def register_resource_routes(
                 "capacity": {
                     "active": await asyncio.to_thread(emojis.registration_count),
                     "limit": emojis.registration_limit,
+                    "candidate_count": await asyncio.to_thread(emojis.candidate_count),
+                    "vector_coverage": await emoji_vector_coverage()
+                    if emoji_vector_coverage
+                    else None,
                 }
                 if emojis
                 else None,

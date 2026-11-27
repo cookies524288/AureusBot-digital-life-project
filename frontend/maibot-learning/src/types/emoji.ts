@@ -19,6 +19,8 @@ export interface Emoji {
   is_banned: boolean
   status: EmojiStatus
   review: 'unreviewed' | EmojiVerdict
+  waiting_registration?: boolean
+  registration_block_reason?: 'missing_description' | null
   emotion: string | null
   record_time: number
   register_time: number | null
@@ -80,6 +82,15 @@ export interface EmojiStats {
   recent_count?: number
   collecting_enabled?: boolean
   registered: number
+  candidate_count?: number
+  vector_coverage?: {
+    candidate_count: number
+    text_vectors: {
+      emotion: { established: number; eligible: number }
+      content: { established: number; eligible: number }
+    }
+    image_vectors: { established: number; eligible: number }
+  } | null
   banned: number
   unregistered: number
   known: number

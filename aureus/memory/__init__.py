@@ -8,6 +8,7 @@ from aureus.memory.emoji import (
     MAX_EMOJI_TAG,
     EmojiRecord,
     EmojiStore,
+    EmojiTags,
 )
 from aureus.memory.expression_clusters import ExpressionClusterStore, VisibleExpressionCluster
 from aureus.memory.expression_index import ExpressionVectorIndex
@@ -85,6 +86,7 @@ __all__ = [
     "DiaryBook",
     "EmojiRecord",
     "EmojiStore",
+    "EmojiTags",
     "ExpressionClusterStore",
     "ExpressionQualityAction",
     "ExpressionQualityDecision",

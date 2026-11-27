@@ -376,6 +376,7 @@ class Heartbeat:
         self._indexing_task: asyncio.Task[None] | None = None
         self._indexing_retry_at: datetime | None = None
         self._text_spaces: tuple[tuple[int, str], ...] = ()
+        self._image_spaces: tuple[tuple[int, str], ...] = ()
         self._inbox_image_index: InboxImageIndex | None = None
         self._permissions = permissions
         self._emergency_stop = emergency_stop
@@ -434,7 +435,7 @@ class Heartbeat:
         # 模型热重载提供当前路线；清空备用器官的模型即可关闭其路由。
         self._available_organs: frozenset[str] = frozenset()
         self._emoji_maintenance = (
-            EmojiMaintenance(emoji_store)
+            EmojiMaintenance(emoji_store, self._call_organ, self._can_label_emoji)
             if config.qq_emoji_maintenance_enabled and emoji_store is not None
             else None
         )
@@ -583,6 +584,7 @@ class Heartbeat:
         *,
         expression_space: str | None = None,
         text_spaces: tuple[tuple[int, str], ...] = (),
+        image_spaces: tuple[tuple[int, str], ...] = (),
     ) -> None:
         """模型热重载后同步可选总结任务的可用性，不改当天执行记录（D86）。
 
@@ -591,7 +593,12 @@ class Heartbeat:
         self._cancel_indexing()
         self._indexing_retry_at = None
         self._text_spaces = text_spaces
+        self._image_spaces = image_spaces
         self._available_organs = available
+        if selector := self._conversation.emoji_selector:
+            selector.update_spaces(text_spaces, image_spaces)
+        if "vlm" not in available:
+            self._cancel_emoji_label()
         if (
             self._thought is not None
             and self._thought.task.get_name() == language_runner.TASK_NAME
@@ -648,9 +655,11 @@ class Heartbeat:
 
     async def _call_organ(self, request: OrganRequest) -> OrganResponse:
         """在安全网关检查和记账之前选择实际承担该任务的器官。"""
-        organ = resolve_task_organ(
-            request.organ_id, request.context.get("task"), self._available_organs
-        )
+        task = request.context.get("task")
+        if task == "emoji":
+            organ = resolve_task_organ("replyer", task, self._available_organs)
+        else:
+            organ = resolve_task_organ(request.organ_id, task, self._available_organs)
         if organ != request.organ_id:
             request = replace(request, organ_id=organ)
         return await self._organs.call(request)
@@ -705,6 +714,7 @@ class Heartbeat:
         if perception.channel == WEB_CHANNEL_NAME and self._web_inbound_full():
             raise InboundQueueFullError("网页待处理消息已满，这句没有收到。请稍后再发。")
         self._pending.append((perception, None))
+        self._cancel_emoji_label()
         self._wake.set()
         return True
 
@@ -823,6 +833,7 @@ class Heartbeat:
                     )
                 )
             if allowed and message.direction == "incoming":
+                self._cancel_emoji_label()
                 self._sticker_followups.cancel(message.conversation)
                 if chat := self._conversation.chat_plugins:
                     chat.new_message(message)
@@ -888,6 +899,7 @@ class Heartbeat:
         """
         engaged = self._emergency_stop.engage(reason)
         if engaged:
+            self._cancel_emoji_label()
             # 先停推送，再清理：取消分段时写的记录也不该推给网页。
             self.live_events.pause()
             self._sticker_followups.clear()
@@ -1124,6 +1136,7 @@ class Heartbeat:
         if self._stop_requested:
             return
         self._stop_requested = True
+        self._cancel_emoji_label()
         self.live_events.pause()
         self._cancel_language_task()
         self._cancel_indexing()
@@ -1146,6 +1159,7 @@ class Heartbeat:
         # 先停推送，再取消进行中的回复：取消时写的记录也不该推给网页。
         self._update_live_pause()
         if paused:
+            self._cancel_emoji_label()
             self._cancel_indexing()
             self._inbox_followups.clear()
             self._sticker_followups.clear()
@@ -1307,8 +1321,6 @@ class Heartbeat:
             self._maintenance_task = None
         if self._maintenance_paused or self._maintenance_task is not None:
             return
-        if self._emoji_maintenance is not None:
-            self._emoji_maintenance.maybe_start(self._clock.now())
         self._initiative.begin_beat(self._clock.now())
         self._exploration.begin_beat(self._clock.now())
         await self._watch_emergency_stop()
@@ -1357,6 +1369,10 @@ class Heartbeat:
         if not diary_running:
             self._maybe_start_persona_review()
         self._maybe_consolidate_memory()
+        if self._emoji_maintenance is not None:
+            self._emoji_maintenance.maybe_start(self._clock.now())
+            if not self._can_label_emoji():
+                self._cancel_emoji_label()
         self._publish_round_state()
         await self._broadcast_cognitive_state()
         self._record_body_sample()
@@ -1430,6 +1446,7 @@ class Heartbeat:
         self._halt_status = status
         self._update_live_pause()
         if status.halted:
+            self._cancel_emoji_label()
             self._sticker_followups.clear()
             self._reply_outbox.clear()
             if self._platform_inbox is not None:
@@ -1790,6 +1807,11 @@ class Heartbeat:
             if not accepted:
                 return
             if segment is None:
+                if (
+                    isinstance(outcome.emoji, EmojiReplyPart)
+                    and (emoji_selector := self._conversation.emoji_selector) is not None
+                ):
+                    emoji_selector.record_sent(outcome.emoji.digest)
                 if not segments and target.trust is TrustLevel.VERIFIED_USER:
                     self._last_conversation_at = self._clock.now()
                 return
@@ -3231,6 +3253,21 @@ class Heartbeat:
 
     # ---------- 自动建索引（D125） ----------
 
+    def _can_label_emoji(self) -> bool:
+        """只在视觉路线可用、当前无聊天工作时用安全网关整理旧表情。"""
+        return "vlm" in self._available_organs and not (
+            self._stop_requested
+            or self._maintenance_paused
+            or self._halt_status.halted
+            or self._pending
+            or self._unanswered
+            or self._thought is not None
+        )
+
+    def _cancel_emoji_label(self) -> None:
+        if self._emoji_maintenance is not None:
+            self._emoji_maintenance.cancel_label()
+
     def _maybe_start_indexing(self) -> None:
         """有嵌入路线且没有在跑时，启动一个后台构建任务。"""
         if (
@@ -3280,7 +3317,7 @@ class Heartbeat:
         if recall is not None and recall.space is not None:
             builders.append((_INDEX_EXPRESSION, self._build_expression_batch))
         selector = self._conversation.emoji_selector
-        if selector is not None and self._conversation.has_text_embedding and self._text_spaces:
+        if selector is not None and (self._text_spaces or self._image_spaces):
             builders.append((_INDEX_EMOJI, self._build_emoji_batch))
         if self._image_backfill_available():
             builders.append((_INDEX_IMAGES, self._build_image_batch))
@@ -3302,9 +3339,19 @@ class Heartbeat:
 
     async def _build_emoji_batch(self) -> tuple[bool, bool]:
         selector = self._conversation.emoji_selector
-        if selector is None or not self._conversation.has_text_embedding:
+        if selector is None:
             return False, False
-        return await selector.prebuild_cache(self._text_spaces, self._indexing.batch_size)
+        text_more, text_did = (
+            await selector.prebuild_cache(self._text_spaces, self._indexing.batch_size)
+            if self._conversation.has_text_embedding
+            else (False, False)
+        )
+        image_more, image_did = (
+            await selector.prebuild_image_cache(self._image_spaces, self._indexing.batch_size)
+            if "image_embedding" in self._available_organs
+            else (False, False)
+        )
+        return text_more or image_more, text_did or image_did
 
     async def _build_image_batch(self) -> tuple[bool, bool]:
         images = self._inbox_image_index

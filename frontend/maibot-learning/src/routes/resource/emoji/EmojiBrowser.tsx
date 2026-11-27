@@ -112,6 +112,19 @@ export function EmojiBrowser({
             <MetricStrip
               items={[
                 { label: '总数量', value: stats?.total.toLocaleString() ?? '—' },
+                { label: '可发送候选', value: stats?.candidate_count?.toLocaleString() ?? '—' },
+                {
+                  label: '标签文本向量',
+                  value: stats?.vector_coverage
+                    ? `情绪 ${stats.vector_coverage.text_vectors.emotion.established}/${stats.vector_coverage.text_vectors.emotion.eligible} · 内容 ${stats.vector_coverage.text_vectors.content.established}/${stats.vector_coverage.text_vectors.content.eligible}`
+                    : '未接入',
+                },
+                {
+                  label: '图片向量',
+                  value: stats?.vector_coverage
+                    ? `${stats.vector_coverage.image_vectors.established}/${stats.vector_coverage.image_vectors.eligible}`
+                    : '未接入',
+                },
                 {
                   label: '近 7 天新增',
                   value:

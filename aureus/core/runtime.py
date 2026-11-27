@@ -400,6 +400,7 @@ def open_core(
                 available,
                 expression_space=models.local_expression_space,
                 text_spaces=models.embedding_spaces.text,
+                image_spaces=models.embedding_spaces.image,
             )
 
         models.on_reload = update_organs
@@ -477,11 +478,8 @@ def open_core(
             expression_enabled=expression_enabled,
             language=language,
             expression_index=expression_index,
-            emoji_selector=(
-                heartbeat.emoji_selector
-                if qq is not None and not heartbeat_config.qq_emoji_visual_enabled
-                else None
-            ),
+            emoji_selector=heartbeat.emoji_selector if qq is not None else None,
+            emoji_store=emoji_store,
             memory_rerank_enabled=(
                 memory is not None and runtime.memory.recall_enabled and not roleplay
             ),

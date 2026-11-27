@@ -1,6 +1,7 @@
 """按内容哈希维护学习页和回复流程使用的表情库。"""
 
 import json
+import math
 import re
 from collections.abc import Callable, Iterable
 from contextlib import closing
@@ -36,6 +37,8 @@ _UPLOAD_FORMATS = ("PNG", "JPEG", "GIF", "WEBP")
 type EmojiStatus = Literal["", "registered", "unregistered", "banned"]
 type EmojiReview = Literal["unreviewed", "approved", "rejected"]
 type EmojiVerdict = Literal["approved", "rejected"]
+type EmojiVectorKind = Literal["tag", "image"]
+type EmojiVectorAxis = Literal["", "emotion", "content"]
 type EmojiFormat = Literal["", "png", "jpeg", "gif", "webp"]
 type EmojiSort = Literal["recent", "most_used", "most_collected", "last_used"]
 _SORT_COLUMNS: dict[EmojiSort, str] = {
@@ -59,7 +62,7 @@ _CATALOG = f"""WITH entries AS (
         coalesce(json_extract(original, '$.is_registered') IN (1, '1', 'True'), 0),
         coalesce(json_extract(original, '$.is_banned') IN (1, '1', 'True'), 0), 1,
         max(0, coalesce(CAST(json_extract(original, '$.query_count') AS INTEGER), 0)),
-        NULL, NULL, source_key, 'unreviewed'
+        NULL, NULL, '[]', '[]', source_key, 'unreviewed'
     FROM emoji_sources WHERE digest IS NULL
 ), catalog AS (
     SELECT *, EXISTS (SELECT 1 FROM emoji_removed WHERE entry_key =
@@ -76,7 +79,9 @@ CREATE TABLE IF NOT EXISTS emoji_assets (
     collection_count INTEGER NOT NULL,
     use_count INTEGER NOT NULL,
     first_collected_at REAL,
-    last_used_at REAL
+    last_used_at REAL,
+    emotion_tags TEXT NOT NULL DEFAULT '[]',
+    content_tags TEXT NOT NULL DEFAULT '[]'
 );
 CREATE TABLE IF NOT EXISTS emoji_sources (
     source_key TEXT PRIMARY KEY,
@@ -91,6 +96,16 @@ CREATE TABLE IF NOT EXISTS emoji_reviews (
 );
 CREATE TABLE IF NOT EXISTS emoji_registration_versions (
     digest TEXT PRIMARY KEY REFERENCES emoji_assets(digest), version INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS emoji_vectors (
+    digest TEXT NOT NULL REFERENCES emoji_assets(digest),
+    kind TEXT NOT NULL CHECK (kind IN ('tag', 'image')),
+    axis TEXT NOT NULL DEFAULT '' CHECK (axis IN ('', 'emotion', 'content')),
+    space TEXT NOT NULL,
+    vector TEXT NOT NULL,
+    model TEXT NOT NULL DEFAULT '',
+    updated_at REAL NOT NULL,
+    PRIMARY KEY (digest, kind, axis, space)
 );
 CREATE TRIGGER IF NOT EXISTS emoji_registration_update
 AFTER UPDATE OF description, tags, is_registered, is_banned ON emoji_assets
@@ -117,6 +132,31 @@ def _active_count(connection: Connection) -> int:
     )
 
 
+def _invalidate_changed_tag_vectors(
+    connection: Connection, before: "EmojiRecord", after: "EmojiRecord"
+) -> None:
+    changed_axes = tuple(
+        axis
+        for axis in ("emotion", "content")
+        if before.vector_text(axis) != after.vector_text(axis)
+    )
+    if not changed_axes:
+        return
+    placeholders = ",".join("?" for _ in changed_axes)
+    connection.execute(
+        f"DELETE FROM emoji_vectors WHERE digest = ? AND kind = 'tag' AND axis IN ({placeholders})",
+        (before.digest, *changed_axes),
+    )
+
+
+@dataclass(frozen=True)
+class EmojiTags:
+    """表情语义按情绪与内容分组。"""
+
+    emotion: tuple[str, ...] = ()
+    content: tuple[str, ...] = ()
+
+
 @dataclass(frozen=True)
 class EmojiRecord:
     """一份表情媒体及其当前登记、使用和可读状态。"""
@@ -135,11 +175,28 @@ class EmojiRecord:
     review: EmojiReview = "unreviewed"
     collected_at: float | None = None
     last_used_at: float | None = None
+    emotion_tags: tuple[str, ...] = ()
+    content_tags: tuple[str, ...] = ()
 
     @property
     def entry_key(self) -> str:
         """有摘要时定位媒体，否则定位保留的迁入原件。"""
         return f"asset:{self.digest}" if self.digest else f"source:{self.source}"
+
+    @property
+    def grouped_tags(self) -> EmojiTags:
+        """返回按新维度分组的标签，并兼容旧平铺标签。"""
+        content = self.content_tags
+        if not content and not self.emotion_tags:
+            content = self.tags
+        return EmojiTags(self.emotion_tags, content)
+
+    def vector_text(self, axis: EmojiVectorAxis) -> str | None:
+        """返回对应维度的标签文本；没有内容标签时使用可读描述。"""
+        tags = self.grouped_tags.emotion if axis == "emotion" else self.grouped_tags.content
+        if not tags and axis == "content" and not self.grouped_tags.emotion:
+            return self.description.strip() or None
+        return "，".join(tags) or None
 
 
 @dataclass(frozen=True)
@@ -269,7 +326,20 @@ class EmojiStore:
     def open(self) -> None:
         """初始化表情资源与迁移来源表。"""
         with closing(open_connection(self._database_file)) as connection:
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(emoji_assets)")}
+            migrate_legacy_tags = "tags" in columns and "content_tags" not in columns
             connection.executescript(_SCHEMA)
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(emoji_assets)")}
+            if "emotion_tags" not in columns:
+                connection.execute(
+                    "ALTER TABLE emoji_assets ADD COLUMN emotion_tags TEXT NOT NULL DEFAULT '[]'"
+                )
+            if "content_tags" not in columns:
+                connection.execute(
+                    "ALTER TABLE emoji_assets ADD COLUMN content_tags TEXT NOT NULL DEFAULT '[]'"
+                )
+            if migrate_legacy_tags:
+                connection.execute("UPDATE emoji_assets SET content_tags = tags")
             initialize_workbench_ids(connection)
 
     def workbench_ids(self, keys: Iterable[str]) -> dict[str, int]:
@@ -298,9 +368,17 @@ class EmojiStore:
         description = description.strip()
         with closing(open_connection(self._database_file)) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
+            previous_row = connection.execute(
+                f"SELECT *, NULL AS source, {_REVIEW} AS review FROM emoji_assets WHERE digest = ?",
+                (digest,),
+            ).fetchone()
+            previous = self._record(previous_row) if previous_row is not None else None
             can_register = register and bool(description) and self._has_slot(connection)
             row = connection.execute(
-                f"""INSERT INTO emoji_assets VALUES (?, ?, ?, ?, 0, 1, 0, ?, NULL)
+                f"""INSERT INTO emoji_assets
+                   (digest, description, tags, is_registered, is_banned, collection_count,
+                    use_count, first_collected_at, last_used_at)
+                   VALUES (?, ?, ?, ?, 0, 1, 0, ?, NULL)
                    ON CONFLICT(digest) DO UPDATE SET collection_count = collection_count + ?,
                        is_registered = is_registered OR (
                            excluded.is_registered AND NOT is_banned AND description = ''
@@ -323,29 +401,119 @@ class EmojiStore:
                     digest,
                 ),
             ).fetchone()
+            if previous is not None:
+                _invalidate_changed_tag_vectors(connection, previous, self._record(row))
         return replace(self._record(row), is_removed=bool(row["is_removed"]))
 
-    def register_recognition(self, digest: str, tags: tuple[str, ...]) -> bool:
-        """只登记仍未维护的已收集条目，不重复计数或覆盖人工操作。"""
-        if not 0 < len(tags) <= MAX_EMOJI_RECOGNITION_TAGS or any(
-            not tag.strip() or len(tag) > MAX_EMOJI_TAG for tag in tags
-        ):
-            raise ValueError("表情标签数量或长度不可用。")
+    @staticmethod
+    def _clean_grouped_tags(tags: EmojiTags) -> EmojiTags:
+        cleaned = EmojiTags(
+            tuple(dict.fromkeys(tag.strip() for tag in tags.emotion if tag.strip())),
+            tuple(dict.fromkeys(tag.strip() for tag in tags.content if tag.strip())),
+        )
+        flat = (*cleaned.emotion, *cleaned.content)
+        if len(flat) > MAX_EMOJI_TAGS or any(len(tag) > MAX_EMOJI_TAG for tag in flat):
+            raise ValueError("最多填写 20 个标签，每个不超过 40 字。")
+        return cleaned
+
+    def register_recognition(self, digest: str, tags: EmojiTags | tuple[str, ...]) -> bool:
+        """登记初次识别；旧平铺标签作为内容，不推断情绪。"""
+        grouped = tags if isinstance(tags, EmojiTags) else EmojiTags(content=tags)
+        grouped = self._clean_grouped_tags(grouped)
+        if not grouped.content and not grouped.emotion:
+            raise ValueError("表情缺少分组识别标签。")
+        if len(grouped.content) > MAX_EMOJI_RECOGNITION_TAGS:
+            raise ValueError("表情内容标签数量不可用。")
+        if len(grouped.emotion) > MAX_EMOJI_RECOGNITION_TAGS:
+            raise ValueError("表情情绪标签数量不可用。")
+        tags = (*grouped.emotion, *grouped.content)
         description = "，".join(tags)
         with closing(open_connection(self._database_file)) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
             can_register = self._has_slot(connection)
-            return bool(
-                connection.execute(
-                    f"""UPDATE emoji_assets SET description = ?, tags = ?, is_registered = ?
-                       WHERE digest = ? AND NOT is_registered AND NOT is_banned
-                         AND {_REVIEW} <> 'rejected'
-                         AND description = '' AND tags = '[]' AND NOT EXISTS (
-                             SELECT 1 FROM emoji_removed WHERE entry_key = 'asset:' || digest)""",
-                    (description, json.dumps(tags, ensure_ascii=False), can_register, digest),
-                ).rowcount
-                and can_register
-            )
+            previous_row = connection.execute(
+                f"SELECT *, NULL AS source, {_REVIEW} AS review FROM emoji_assets WHERE digest = ?",
+                (digest,),
+            ).fetchone()
+            changed = connection.execute(
+                f"""UPDATE emoji_assets SET description = ?, tags = ?,
+                        emotion_tags = ?, content_tags = ?, is_registered = ?
+                   WHERE digest = ? AND NOT is_registered AND NOT is_banned
+                     AND {_REVIEW} <> 'rejected'
+                     AND description = '' AND tags = '[]' AND NOT EXISTS (
+                         SELECT 1 FROM emoji_removed WHERE entry_key = 'asset:' || digest)""",
+                (
+                    description,
+                    json.dumps(tags, ensure_ascii=False),
+                    json.dumps(grouped.emotion, ensure_ascii=False),
+                    json.dumps(grouped.content, ensure_ascii=False),
+                    can_register,
+                    digest,
+                ),
+            ).rowcount
+            if changed and previous_row is not None:
+                updated_row = connection.execute(
+                    f"""SELECT *, NULL AS source, {_REVIEW} AS review FROM emoji_assets
+                        WHERE digest = ?""",
+                    (digest,),
+                ).fetchone()
+                _invalidate_changed_tag_vectors(
+                    connection, self._record(previous_row), self._record(updated_row)
+                )
+            return bool(changed and can_register)
+
+    def iter_missing_emotion(self, limit: int, after: str = "") -> list[EmojiRecord]:
+        """按指纹读取可整理目录项；媒体可读性由 read_label_media 单独校验。"""
+        with closing(open_connection(self._database_file, read_only=True)) as connection:
+            rows = connection.execute(
+                f"""SELECT *, NULL AS source, {_REVIEW} AS review FROM emoji_assets
+                    WHERE digest > ? AND NOT is_banned AND {_REVIEW} <> 'rejected'
+                      AND NOT EXISTS (SELECT 1 FROM emoji_removed
+                          WHERE entry_key = 'asset:' || emoji_assets.digest)
+                      AND emotion_tags = '[]'
+                    ORDER BY digest LIMIT ?""",
+                (after, limit),
+            ).fetchall()
+        return [self._record(row) for row in rows]
+
+    def read_label_media(self, digest: str) -> bytes | None:
+        """读取仍可供标签整理的本地原件，不要求已经登记。"""
+        with closing(open_connection(self._database_file, read_only=True)) as connection:
+            eligible = connection.execute(
+                f"""SELECT 1 FROM emoji_assets WHERE digest = ? AND NOT is_banned
+                    AND {_REVIEW} <> 'rejected' AND NOT EXISTS (
+                        SELECT 1 FROM emoji_removed WHERE entry_key = 'asset:' || digest)""",
+                (digest,),
+            ).fetchone()
+        return self.read_media(digest) if eligible else None
+
+    def fill_missing_tags(self, digest: str, tags: EmojiTags) -> bool:
+        """只補缺少的情緒標籤，不覆蓋已保存的內容標籤。"""
+        cleaned = self._clean_grouped_tags(tags)
+        with closing(open_connection(self._database_file)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            previous_row = connection.execute(
+                f"SELECT *, NULL AS source, {_REVIEW} AS review FROM emoji_assets WHERE digest = ?",
+                (digest,),
+            ).fetchone()
+            changed = connection.execute(
+                f"""UPDATE emoji_assets SET emotion_tags = ?, content_tags = CASE
+                        WHEN content_tags = '[]' THEN tags ELSE content_tags END
+                    WHERE digest = ? AND emotion_tags = '[]' AND NOT is_banned
+                      AND {_REVIEW} <> 'rejected' AND NOT EXISTS (
+                          SELECT 1 FROM emoji_removed WHERE entry_key = 'asset:' || digest)""",
+                (json.dumps(cleaned.emotion, ensure_ascii=False), digest),
+            ).rowcount
+            if changed and previous_row is not None:
+                updated_row = connection.execute(
+                    f"""SELECT *, NULL AS source, {_REVIEW} AS review FROM emoji_assets
+                        WHERE digest = ?""",
+                    (digest,),
+                ).fetchone()
+                _invalidate_changed_tag_vectors(
+                    connection, self._record(previous_row), self._record(updated_row)
+                )
+            return bool(changed)
 
     def import_records(self, records: Iterable[ImportedEmoji]) -> tuple[int, int]:
         """按来源增量登记，返回新增来源和内容地址数。"""
@@ -360,7 +528,10 @@ class EmojiStore:
                     continue
                 if row.digest is not None:
                     asset_count += connection.execute(
-                        """INSERT INTO emoji_assets VALUES (?, ?, '[]', ?, ?, ?, ?, ?, ?)
+                        """INSERT INTO emoji_assets
+                           (digest, description, tags, is_registered, is_banned,
+                            collection_count, use_count, first_collected_at, last_used_at)
+                           VALUES (?, ?, '[]', ?, ?, ?, ?, ?, ?)
                            ON CONFLICT(digest) DO NOTHING""",
                         (
                             row.digest,
@@ -406,7 +577,10 @@ class EmojiStore:
             self._write_media(digest, data)
             registered = registered and self._has_slot(connection)
             created = connection.execute(
-                """INSERT INTO emoji_assets VALUES (?, ?, ?, ?, 0, 0, 0, ?, NULL)
+                """INSERT INTO emoji_assets
+                   (digest, description, tags, is_registered, is_banned, collection_count,
+                    use_count, first_collected_at, last_used_at)
+                   VALUES (?, ?, ?, ?, 0, 0, 0, ?, NULL)
                    ON CONFLICT(digest) DO NOTHING""",
                 (
                     digest,
@@ -447,7 +621,7 @@ class EmojiStore:
         with closing(open_connection(self._database_file)) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
-                f"""SELECT *, {_REVIEW} AS review, EXISTS (
+                f"""SELECT *, NULL AS source, {_REVIEW} AS review, EXISTS (
                     SELECT 1 FROM emoji_removed WHERE entry_key = 'asset:' || digest
                 ) AS is_removed FROM emoji_assets WHERE digest = ?""",
                 (digest,),
@@ -472,17 +646,24 @@ class EmojiStore:
                     raise ValueError("已移除或被拒绝的表情不能登记。")
                 if not self._has_slot(connection):
                     raise ValueError("登记容量已满，请先取消旧登记或使用替换。")
+            previous = self._record(row)
             connection.execute(
                 """UPDATE emoji_assets SET description = ?, tags = ?, is_registered = ?,
-                   is_banned = ? WHERE digest = ?""",
+                   is_banned = ?, content_tags = coalesce(?, content_tags) WHERE digest = ?""",
                 (
                     new_description,
                     row["tags"] if tags is None else json.dumps(tags, ensure_ascii=False),
                     registered,
                     banned,
+                    None if tags is None else json.dumps(tags, ensure_ascii=False),
                     digest,
                 ),
             )
+            updated_row = connection.execute(
+                f"SELECT *, NULL AS source, {_REVIEW} AS review FROM emoji_assets WHERE digest = ?",
+                (digest,),
+            ).fetchone()
+            _invalidate_changed_tag_vectors(connection, previous, self._record(updated_row))
         return True
 
     def review_catalog(self, digest: str, verdict: EmojiVerdict) -> EmojiReviewResult | None:
@@ -502,11 +683,8 @@ class EmojiStore:
                 return None
             registered = bool(row["is_registered"])
             reason = None
-            if verdict == "approved":
-                if data is None:
-                    raise ValueError("找不到可用原件，不能通过表情审批。")
-                if not row["description"].strip():
-                    raise ValueError("请先填写表情描述，再通过审批。")
+            if verdict == "approved" and data is None:
+                raise ValueError("找不到可用原件，不能通过表情审批。")
             changed = connection.execute(
                 """INSERT INTO emoji_reviews VALUES (?, ?)
                    ON CONFLICT(digest) DO UPDATE SET verdict = excluded.verdict
@@ -516,6 +694,8 @@ class EmojiStore:
             if verdict == "approved" and not registered:
                 if row["is_banned"]:
                     reason = "banned"
+                elif not row["description"].strip():
+                    reason = "missing_description"
                 elif not self._review_auto_register:
                     reason = "auto_register_disabled"
                 elif not self._has_slot(connection):
@@ -633,7 +813,10 @@ class EmojiStore:
                 if confirmed:
                     self._write_media(material.digest, material.data)
                     connection.execute(
-                        "INSERT INTO emoji_assets VALUES (?, ?, '[]', ?, 0, 0, 0, ?, NULL)",
+                        """INSERT INTO emoji_assets
+                           (digest, description, tags, is_registered, is_banned,
+                            collection_count, use_count, first_collected_at, last_used_at)
+                           VALUES (?, ?, '[]', ?, 0, 0, 0, ?, NULL)""",
                         (
                             material.digest,
                             material.description,
@@ -886,6 +1069,172 @@ class EmojiStore:
         """按与选择器相同的本地原件及审批条件统计。"""
         return len(self.candidates())
 
+    def iter_vector_targets(
+        self, kind: EmojiVectorKind, axis: EmojiVectorAxis, space: str, limit: int
+    ) -> list[EmojiRecord]:
+        """按维度返回当前可发送且缺少向量的候选。"""
+        if kind == "tag" and axis not in {"emotion", "content"}:
+            raise ValueError("标签向量必须指定 emotion 或 content 维度。")
+        if kind == "image" and axis != "":
+            raise ValueError("图片向量不使用标签维度。")
+        candidates = self.candidates()
+        with closing(open_connection(self._database_file, read_only=True)) as connection:
+            rows = connection.execute(
+                "SELECT digest FROM emoji_vectors WHERE kind = ? AND axis = ? AND space = ?",
+                (kind, axis, space),
+            ).fetchall()
+        established = {row["digest"] for row in rows}
+        return [
+            item
+            for item in candidates
+            if item.digest not in established
+            and (kind != "tag" or item.vector_text(axis) is not None)
+        ][:limit]
+
+    def read_vector(
+        self, digest: str, kind: EmojiVectorKind, axis: EmojiVectorAxis, space: str
+    ) -> tuple[float, ...] | None:
+        """读取精确类别和模型空间下的向量。"""
+        with closing(open_connection(self._database_file, read_only=True)) as connection:
+            row = connection.execute(
+                """SELECT vector FROM emoji_vectors
+                   WHERE digest = ? AND kind = ? AND axis = ? AND space = ?""",
+                (digest, kind, axis, space),
+            ).fetchone()
+        return tuple(json.loads(row["vector"])) if row else None
+
+    def read_vectors(
+        self, kind: EmojiVectorKind, axis: EmojiVectorAxis, space: str
+    ) -> dict[str, tuple[float, ...]]:
+        """批量读取精确向量空间，不返回其他轴或类别。"""
+        with closing(open_connection(self._database_file, read_only=True)) as connection:
+            rows = connection.execute(
+                """SELECT digest, vector FROM emoji_vectors
+                   WHERE kind = ? AND axis = ? AND space = ?""",
+                (kind, axis, space),
+            ).fetchall()
+        return {row["digest"]: tuple(json.loads(row["vector"])) for row in rows}
+
+    def write_vector(
+        self,
+        digest: str,
+        kind: EmojiVectorKind,
+        axis: EmojiVectorAxis,
+        space: str,
+        vector: tuple[float, ...],
+        model: str = "",
+        *,
+        expected_text: str | None = None,
+    ) -> bool:
+        """写入已登记表情的向量；标签写入前再次验证文本版本。"""
+        if kind == "tag" and axis not in {"emotion", "content"}:
+            raise ValueError("标签向量必须指定 emotion 或 content 维度。")
+        if kind == "image" and axis != "":
+            raise ValueError("图片向量不使用标签维度。")
+        if not vector or not all(math.isfinite(value) for value in vector):
+            raise ValueError("向量必须为有限非空数字。")
+        with closing(open_connection(self._database_file)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            record = connection.execute(
+                f"""SELECT *, NULL AS source, {_REVIEW} AS review FROM emoji_assets
+                    WHERE digest = ? AND {_SENDABLE}""",
+                (digest,),
+            ).fetchone()
+            if record is None:
+                return False
+            emoji = self._record(record)
+            if kind == "tag" and expected_text != emoji.vector_text(axis):
+                return False
+            connection.execute(
+                """INSERT INTO emoji_vectors VALUES (?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(digest, kind, axis, space) DO UPDATE SET
+                       vector = excluded.vector, model = excluded.model,
+                       updated_at = excluded.updated_at""",
+                (
+                    digest,
+                    kind,
+                    axis,
+                    space,
+                    json.dumps(vector),
+                    model,
+                    self._clock.now().timestamp(),
+                ),
+            )
+        return True
+
+    def clear_space(self, space: str) -> int:
+        """清除已失效的标签或图片向量空间。"""
+        with closing(open_connection(self._database_file)) as connection, connection:
+            return connection.execute(
+                "DELETE FROM emoji_vectors WHERE space = ?", (space,)
+            ).rowcount
+
+    def prune_vector_spaces(self, kind: EmojiVectorKind, spaces: tuple[str, ...]) -> int:
+        """删除指定类别中不再可用的向量空间。"""
+        with closing(open_connection(self._database_file)) as connection, connection:
+            if spaces:
+                placeholders = ",".join("?" for _ in spaces)
+                return connection.execute(
+                    f"DELETE FROM emoji_vectors WHERE kind = ? AND space NOT IN ({placeholders})",
+                    (kind, *spaces),
+                ).rowcount
+            return connection.execute("DELETE FROM emoji_vectors WHERE kind = ?", (kind,)).rowcount
+
+    def vector_coverage(
+        self, kind: EmojiVectorKind, axis: EmojiVectorAxis, space: str
+    ) -> tuple[int, int]:
+        """返回已建数和有本地原件的当前可发送候选数。"""
+        candidates = self.candidates()
+        eligible = {
+            item.digest
+            for item in candidates
+            if kind == "image" or item.vector_text(axis) is not None
+        }
+        vectors = self.read_vectors(kind, axis, space)
+        return len(eligible & vectors.keys()), len(eligible)
+
+    def batch_register_approved(self, limit: int = 100) -> dict[str, int]:
+        """登记有限批次已批准、待登记表情；容量满时保留其待登记状态。"""
+        if limit < 1:
+            raise ValueError("批次上限必须为正数。")
+        registered = capacity_blocked = media_unavailable = 0
+        with closing(open_connection(self._database_file)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            available = max(0, self.registration_limit - _active_count(connection))
+            rows = connection.execute(
+                f"""SELECT digest FROM emoji_assets
+                    WHERE NOT is_registered AND NOT is_banned AND description <> ''
+                      AND {_REVIEW} = 'approved'
+                      AND NOT EXISTS (SELECT 1 FROM emoji_removed
+                          WHERE entry_key = 'asset:' || digest)
+                    ORDER BY digest LIMIT ?""",
+                (limit,),
+            ).fetchall()
+            for row in rows:
+                data = self.read_media(row["digest"])
+                if data is None:
+                    media_unavailable += 1
+                    continue
+                try:
+                    _validate_image(data)
+                except ValueError:
+                    media_unavailable += 1
+                    continue
+                if available:
+                    connection.execute(
+                        "UPDATE emoji_assets SET is_registered = 1 WHERE digest = ?",
+                        (row["digest"],),
+                    )
+                    registered += 1
+                    available -= 1
+                else:
+                    capacity_blocked += 1
+        return {
+            "registered": registered,
+            "capacity_blocked": capacity_blocked,
+            "media_unavailable": media_unavailable,
+        }
+
     def read_media(self, digest: str) -> bytes | None:
         """读回表情字节，校验文件格式和内容地址。"""
         path = self._attachment(digest)
@@ -956,6 +1305,8 @@ class EmojiStore:
             review=row["review"],
             collected_at=row["first_collected_at"],
             last_used_at=row["last_used_at"],
+            emotion_tags=tuple(json.loads(row["emotion_tags"])),
+            content_tags=tuple(json.loads(row["content_tags"])),
         )
 
     def _attachment(self, digest: str | None) -> Path | None:

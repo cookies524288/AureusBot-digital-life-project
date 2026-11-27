@@ -517,8 +517,7 @@ _MODEL_TEST_PROMPT_HEADER = (
     "测试目标：确认模型可以读取普通文本，并可以按工具定义发起 tool call。\n"
 )
 _MODEL_TEST_IMAGE_INSTRUCTION = (
-    "本次消息还附带了一张测试图片，请在工具参数 saw_image 中填 true，"
-    "并简要描述图片。"
+    "本次消息还附带了一张测试图片，请在工具参数 saw_image 中填 true，并简要描述图片。"
 )
 _MODEL_TEST_NO_IMAGE_INSTRUCTION = "本次消息没有附带图片，请在工具参数 saw_image 中填 false。"
 _MODEL_TEST_PROMPT_FOOTER = (
@@ -529,9 +528,7 @@ _MODEL_TEST_PROMPT_FOOTER = (
 
 def _model_test_prompt(*, with_image: bool) -> str:
     """按 MaiBot 的模型测试提示词生成文本；视觉测试附带图片说明。"""
-    instruction = (
-        _MODEL_TEST_IMAGE_INSTRUCTION if with_image else _MODEL_TEST_NO_IMAGE_INSTRUCTION
-    )
+    instruction = _MODEL_TEST_IMAGE_INSTRUCTION if with_image else _MODEL_TEST_NO_IMAGE_INSTRUCTION
     return _MODEL_TEST_PROMPT_HEADER + instruction + "\n" + _MODEL_TEST_PROMPT_FOOTER
 
 
@@ -876,9 +873,7 @@ def _chat_response(result: dict[str, Any]) -> Any:
                 continue
             message = raw.get("message")
             choices.append(
-                SimpleNamespace(
-                    message=_chat_message(message if isinstance(message, dict) else {})
-                )
+                SimpleNamespace(message=_chat_message(message if isinstance(message, dict) else {}))
             )
     response = SimpleNamespace(choices=choices)
     usage = _usage_object(result.get("usage"))
@@ -1082,9 +1077,7 @@ async def probe_model(
     route = ModelRoute(model, provider, None, None)
     if model.kind == "embedding" and local_expression_endpoint(route) is not None:
         # 回环免费的嵌入直连，不导入也不经过 litellm（D128）。
-        organ = EmbeddingOrgan(
-            organ_id, [route], resolver, transport=transport, clock=the_clock
-        )
+        organ = EmbeddingOrgan(organ_id, [route], resolver, transport=transport, clock=the_clock)
         measured = []
         response = await organ.process(
             OrganRequest(organ_id, "", embedding_inputs=(_MODEL_TEST_INPUT,)),
@@ -1136,9 +1129,7 @@ async def probe_model(
         if latency is None:
             latency = loop.time() - started
 
-    usage = _probe_usage(
-        inputs, 0 if embedding or transcription else _MODEL_TEST_MAX_TOKENS
-    )
+    usage = _probe_usage(inputs, 0 if embedding or transcription else _MODEL_TEST_MAX_TOKENS)
     try:
         if transcription:
             assert library is not None
@@ -1233,9 +1224,7 @@ async def probe_model(
                         library=library,
                         transport=transport,
                     )
-                text, actual, reasoning, tool_calls = _read_completion(
-                    result, fallback_collector
-                )
+                text, actual, reasoning, tool_calls = _read_completion(result, fallback_collector)
                 tool_calls = tool_calls or ()
                 if actual.known:
                     usage = actual
@@ -1404,10 +1393,20 @@ class EmbeddingOrgan:
             local_space is None or request.embedding_space != local_space
         ):
             raise OrganCallError(self.organ_id, ["本地表达嵌入路线已变更或不可用"])
+        routes = order_routes(self._routes, request.model_preference)
+        if request.embedding_space is not None and self.organ_id != LOCAL_EXPRESSION_EMBEDDING:
+            routes = [
+                route for route in routes if self._route_space(route) == request.embedding_space
+            ]
+            if not routes:
+                raise OrganCallError(
+                    self.organ_id,
+                    ["请求的嵌入空间已不可用；模型路线可能已变更。"],
+                )
         attempts: list[CallAttempt] = []
         failures: list[str] = []
         skipped = 0
-        for route in order_routes(self._routes, request.model_preference):
+        for route in routes:
             try:
                 params = _provider_arguments(route.provider, self._resolver)
                 if route.model.kind == "image_embedding":
@@ -1946,9 +1945,7 @@ class LLMOrgan:
                 history = encode_tool_history(request.tool_history)
                 messages_for_call = [*messages_for_call, *history]
                 tool_names = {tool.name for tool in request.tools}
-                extra_bytes += len(
-                    json.dumps((tools, history), ensure_ascii=False).encode("utf-8")
-                )
+                extra_bytes += len(json.dumps((tools, history), ensure_ascii=False).encode("utf-8"))
             kwargs = _chat_kwargs(
                 route,
                 params,

@@ -28,6 +28,7 @@ export function EmojiApproval({ emoji }: { emoji: Emoji }) {
           <Button size="xs" disabled={mutation.isPending} onClick={() => mutation.mutate('approved')}>通过</Button>
           <Button size="xs" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate('rejected')}>拒绝</Button>
         </div>
+        {mutation.data?.message && <p role="status" className="text-xs">{mutation.data.message}</p>}
         {mutation.error && <p role="alert" className="text-destructive text-xs">{mutation.error.message}</p>}
       </PopoverContent>
     </Popover>

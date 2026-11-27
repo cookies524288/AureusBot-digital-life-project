@@ -25,7 +25,7 @@ from aureus.heartbeat.context import (
     build_system_context,
 )
 from aureus.heartbeat.downtime import Downtime
-from aureus.heartbeat.emoji_recognition import build_emoji_analysis_request
+from aureus.heartbeat.emoji_recognition import EMOJI_GROUPED_TAGS, build_emoji_analysis_request
 from aureus.heartbeat.emoji_selection import build_text_selection_request
 from aureus.heartbeat.emoji_visual_selection import build_visual_selection_request
 from aureus.heartbeat.inbox_media import build_image_description_request
@@ -128,6 +128,7 @@ def registered_templates() -> tuple[PromptTemplate, ...]:
         HEURISTIC_MEMORY_REFERENCE_MARKER,
         REPLYER_MEMORY_REFERENCE_MARKER,
         SEGMENT_PROMPT,
+        EMOJI_GROUPED_TAGS,
     )
 
 
