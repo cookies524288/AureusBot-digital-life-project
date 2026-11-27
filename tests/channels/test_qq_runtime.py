@@ -107,8 +107,11 @@ def available_port() -> int:
 
 @asynccontextmanager
 async def run_chat(
-    paths: AureusPaths, *chat_args: str, request_log: Path | None = None,
-    browse_inbox: bool = False, leave_after_reply: bool = False,
+    paths: AureusPaths,
+    *chat_args: str,
+    request_log: Path | None = None,
+    browse_inbox: bool = False,
+    leave_after_reply: bool = False,
 ) -> AsyncIterator[asyncio.subprocess.Process]:
     arguments = ["--home", str(paths.home), "chat", *chat_args]
     setup = (
