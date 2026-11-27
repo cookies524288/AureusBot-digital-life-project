@@ -134,6 +134,7 @@ class HeartbeatConfig(BaseModel):
     max_reply_messages: int = Field(default=4, ge=1)
     # 一条至少多少个字；更短的句子并进相邻的一句。
     min_message_chars: int = Field(default=4, ge=1)
+    incomplete_reply_grace_minutes: int = Field(default=10, ge=1, le=1440)
     stop_segments_on_failure: bool = True
     typing_delay_enabled: bool = True
     typing_speed_multiplier: float = Field(default=1.0, ge=0.1, le=10, allow_inf_nan=False)

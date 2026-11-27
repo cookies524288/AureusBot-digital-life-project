@@ -146,7 +146,12 @@ from aureus.heartbeat.planning import InitiativePlan, Plan, parse_initiative_pla
 from aureus.heartbeat.platform_history import PlatformHistory
 from aureus.heartbeat.recall import MemoryTracker
 from aureus.heartbeat.reply_outbox import AtReplyPart, EmojiReplyPart, PartReceipt, ReplyOutbox
-from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD, delivery_callbacks
+from aureus.heartbeat.reply_records import (
+    INTERNAL_REPLY_RECORD,
+    PLANNED_REPLY_EMOJI,
+    delivery_callbacks,
+    reconcile_incomplete_replies,
+)
 from aureus.heartbeat.reply_strategy import ReplyStrategy, choose_strategy
 from aureus.heartbeat.round_timing import RoundTiming, timing_now
 from aureus.heartbeat.self_check import describe_self_check
@@ -1191,6 +1196,9 @@ class Heartbeat:
             metadata=downtime.to_metadata(),
         )
         # 写在 woke_up 之后：停机时长看的是醒来前的最后一条记录，不能被这条挡住。
+        reconcile_incomplete_replies(
+            self._timeline, now - timedelta(minutes=self._config.incomplete_reply_grace_minutes)
+        )
         self._record_identity_changes()
         self._restore_hormones(now)
         self._restore_last_conversation()
@@ -1658,6 +1666,8 @@ class Heartbeat:
             metadata["in_reply_to"] = [selected.record.id]
         if not segments:
             metadata["nontext_reply"] = True
+        elif outcome.emoji is not None:
+            metadata[PLANNED_REPLY_EMOJI] = True
         if outcome.qq_action is not None:
             metadata["qq_action"] = outcome.qq_action.kind
         if outcome.plan and outcome.plan.reply_mode in ("repeat", "sticker_duel"):

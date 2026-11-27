@@ -10,7 +10,12 @@ from aureus.heartbeat.events import (
 )
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import TrustLevel
-from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
+from aureus.heartbeat.reply_records import (
+    INTERNAL_REPLY_RECORD,
+    RECONCILED_REPLY,
+    REPLY_DELIVERY_EVENTS,
+    unsettled_reply_parts,
+)
 from aureus.timeline import (
     ActorType,
     TimelineDatabase,
@@ -19,7 +24,7 @@ from aureus.timeline import (
     VisibilityScope,
 )
 
-CHAT_EVENTS = (EVENT_MESSAGE, EVENT_REPLY_DELIVERED, EVENT_REPLY_DELIVERY_FAILED)
+CHAT_EVENTS = (EVENT_MESSAGE, *REPLY_DELIVERY_EVENTS)
 
 
 def record_route(record: TimelineRecord) -> ConversationKey | None:
@@ -150,25 +155,29 @@ class ChatHistory:
         if meta.get("qq_social_notice") == "reaction" and self.reaction_target(record) is None:
             return None
         if meta.get(INTERNAL_REPLY_RECORD):
-            total = len(meta.get("reply_segments") or [None])
+            if meta.get("nontext_reply"):
+                return None
             settled = await self.timeline.async_query(
                 TimelineQuery(
-                    event_types=CHAT_EVENTS[1:], metadata={"reply_id": record.id}, limit=-1
+                    event_types=REPLY_DELIVERY_EVENTS,
+                    since_id=record.id,
+                    metadata={"reply_id": record.id},
+                    limit=-1,
                 )
             )
-            pending = total - len(
-                {
-                    item.metadata["segment"]
-                    for item in settled
-                    if type(item.metadata.get("segment")) is int
-                }
-            )
-            if pending <= 0 or meta.get("nontext_reply"):
+            pending = unsettled_reply_parts(record, settled)
+            if not pending:
                 return None
+            count = len(pending - {None})
+            parts = [f"{count} 段回复"] if count else []
+            if None in pending:
+                parts.append("一份表情")
             return self._status(
-                record, f"另有 {pending} 段回复待确认，不能当作已发，也不必重复补发。"
+                record, f"另有 {'和'.join(parts)}待确认，不能当作已发，也不必重复补发。"
             )
         if record.event_type == EVENT_REPLY_DELIVERY_FAILED:
+            if meta.get(RECONCILED_REPLY):
+                return self._status(record, record.content)
             return self._status(record, "一段回复没有获确认，不能当作已发。")
         outgoing = record.event_type == EVENT_REPLY_DELIVERED
         if (

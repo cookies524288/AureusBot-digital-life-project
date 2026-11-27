@@ -101,6 +101,8 @@ config_version = 1
 # max_reply_messages = 4
 # 自动分段时，切点两侧各至少保留多少个字。
 # min_message_chars = 4
+# 启动时把超过此分钟数仍未结清的内部回复草稿标记为失败，不自动补发（范围 1～1440）。
+# incomplete_reply_grace_minutes = 10
 # 某段文字投递失败后不再发送同一回复的剩余段；关闭可对照逐段独立发送。
 # stop_segments_on_failure = true
 # 首段无需等待打字。开启后，同一回复的后续段按打字时长和随机延迟依次发出。

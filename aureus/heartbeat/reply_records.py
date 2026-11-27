@@ -1,17 +1,95 @@
 """将通道逐段投递的事实追加到时间线（3.15），不改写已存在的回复记录。"""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
+from datetime import datetime
 from typing import Any, Protocol
 
 from aureus.heartbeat.events import (
+    EVENT_MESSAGE,
     EVENT_RECALL_REPLY_DELIVERED,
     EVENT_REPLY_DELIVERED,
     EVENT_REPLY_DELIVERY_FAILED,
 )
 from aureus.heartbeat.round_timing import RoundTiming
-from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord
+from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, TimelineRecord
 
 INTERNAL_REPLY_RECORD = "outbox_internal"
+PLANNED_REPLY_EMOJI = "planned_emoji"
+RECONCILED_REPLY = "reconciled_after_restart"
+REPLY_DELIVERY_EVENTS = (EVENT_REPLY_DELIVERED, EVENT_REPLY_DELIVERY_FAILED)
+
+
+def _delivery_metadata(reply: TimelineRecord) -> dict[str, Any]:
+    fields: dict[str, Any] = {"channel": reply.metadata.get("channel", ""), "reply_id": reply.id}
+    for key in (
+        "round_id",
+        "account_id",
+        "recipient_id",
+        "message_type",
+        "temporary_group_id",
+        "to_user",
+        "chat_play",
+    ):
+        if key in reply.metadata:
+            fields[key] = reply.metadata[key]
+    return fields
+
+
+def unsettled_reply_parts(
+    reply: TimelineRecord, receipts: Iterable[TimelineRecord]
+) -> set[int | None]:
+    """找出原定但没有终态的段；None 指一份独立表情或动作。"""
+    meta = reply.metadata
+    if meta.get("nontext_reply"):
+        missing: set[int | None] = {None}
+    else:
+        missing = set(range(1, len(meta.get("reply_segments") or [None]) + 1))
+        if meta.get(PLANNED_REPLY_EMOJI):
+            missing.add(None)
+    for receipt in receipts:
+        if receipt.metadata.get(RECONCILED_REPLY):
+            return set()
+        segment = receipt.metadata.get("segment")
+        if segment is None or type(segment) is int:
+            missing.discard(segment)
+    return missing
+
+
+def reconcile_incomplete_replies(timeline: TimelineDatabase, cutoff: datetime) -> None:
+    """启动时为超过宽限期的草稿追加一条终态，不接触发件队列（D154、D162）。"""
+    drafts = [
+        draft
+        for draft in timeline.query(
+            TimelineQuery(
+                event_type=EVENT_MESSAGE, metadata={INTERNAL_REPLY_RECORD: True}, limit=-1
+            )
+        )
+        if draft.timestamp < cutoff
+    ]
+    if not drafts:
+        return
+    receipts: dict[int, list[TimelineRecord]] = {draft.id: [] for draft in drafts}
+    for receipt in timeline.query(
+        TimelineQuery(event_types=REPLY_DELIVERY_EVENTS, since_id=drafts[0].id, limit=-1)
+    ):
+        reply_id = receipt.metadata.get("reply_id")
+        if type(reply_id) is int and reply_id in receipts:
+            receipts[reply_id].append(receipt)
+    for draft in drafts:
+        missing = unsettled_reply_parts(draft, receipts[draft.id])
+        if missing:
+            timeline.append(
+                EVENT_REPLY_DELIVERY_FAILED,
+                "进程中断，未确认全部段。",
+                ActorType.SYSTEM,
+                visibility=draft.visibility,
+                metadata={
+                    **_delivery_metadata(draft),
+                    RECONCILED_REPLY: True,
+                    "missing_segments": sorted(part for part in missing if part is not None),
+                    "missing_nontext": None in missing,
+                },
+            )
 
 
 class DeliveryConfirm(Protocol):
@@ -34,18 +112,7 @@ def delivery_callbacks(
     defer: Callable[[Callable[[], Awaitable[None]]], None] | None = None,
 ) -> tuple[DeliveryConfirm, Callable[[str], None]]:
     """最多保留一个投递结果；网页同一条发给多个连接时不重复记录。"""
-    fields: dict[str, Any] = {"channel": reply.metadata.get("channel", ""), "reply_id": reply.id}
-    for key in (
-        "round_id",
-        "account_id",
-        "recipient_id",
-        "message_type",
-        "temporary_group_id",
-        "to_user",
-        "chat_play",
-    ):
-        if key in reply.metadata:
-            fields[key] = reply.metadata[key]
+    fields = _delivery_metadata(reply)
     if segment is not None:
         fields["segment"] = segment
         fields["segment_total"] = len(reply.metadata.get("reply_segments") or [content])
