@@ -2826,10 +2826,9 @@ class Heartbeat:
                 # 旧驻留还有分段在打字：先让它发完，下一拍再切换，别丢掉正在投递的回复。
                 return
             self._interrupt_inbox(inbox, "会话已切换，原批次未投递。")
-        if (
-            residence is None
-            and self._working_memory is not None
-            and self._config.working_memory_enabled
+        key = _platform_key(batch[-1])
+        if self._config.working_memory_enabled and (
+            key is not None or self._working_memory is not None
         ):
             # 最新 capacity 条进本轮上下文，更早的丢弃出上下文（D146）。
             # 丢弃只移出上下文，不删除时间线/收件箱原件，引用或 planner 查历史仍能取回。
@@ -2838,7 +2837,6 @@ class Heartbeat:
                 self._unanswered.remove(batch[:-capacity])
                 batch = batch[-capacity:]
         # 先组装材料再出队：组装出错时（比如读不了时间线），这些消息还留在队里。
-        key = _platform_key(batch[-1])
         debouncer = self._debouncers.get(key) if key is not None else None
         timing = RoundTiming(
             min(heard.queued_at for heard in batch),
