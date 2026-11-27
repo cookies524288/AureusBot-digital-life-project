@@ -9,12 +9,14 @@ import logging
 import sqlite3
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import suppress
+from contextvars import copy_context
 from dataclasses import dataclass
 from typing import Literal
 from uuid import uuid4
 
 from aureus.common import LanguageConfig
 from aureus.heartbeat.planning import Plan, first_json_object
+from aureus.heartbeat.round_trace import CURRENT_TRACE
 from aureus.memory import ExpressionVectorIndex, LanguageStore
 from aureus.memory.expression_index import (
     EXPRESSION_BACKFILL_BATCH,
@@ -160,8 +162,10 @@ class ExpressionRecall:
     def backfill(self, scope: str | None) -> None:
         """只启动一个补建任务，在对应回复调用之后处理当前合规材料。"""
         if self.space is not None and not self.build_busy:
+            context = copy_context()
+            context.run(CURRENT_TRACE.set, None)
             self._backfill = asyncio.create_task(
-                self._build(self.space, scope), name="aureus-expression-index"
+                self._build(self.space, scope), name="aureus-expression-index", context=context
             )
 
     @property

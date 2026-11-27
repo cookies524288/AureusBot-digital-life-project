@@ -1,5 +1,6 @@
 """表达召回：快速模型选择与失败回退（D119）。"""
 
+import asyncio
 import json
 import threading
 from pathlib import Path
@@ -9,6 +10,7 @@ import pytest
 from aureus.common import LanguageConfig
 from aureus.heartbeat.expression_recall import ExpressionRecall
 from aureus.heartbeat.planning import Plan
+from aureus.heartbeat.round_trace import CURRENT_TRACE
 from aureus.memory import ExpressionVectorIndex, LanguageContent, LanguageKind, LanguageStore
 from aureus.organs import LOCAL_EXPRESSION_EMBEDDING, OrganCallError, OrganRequest, OrganResponse
 from tests.heartbeat.test_main_loop import Factory, ScriptedOrgans
@@ -81,6 +83,27 @@ def build_recall(
 def _candidate_styles(prompt: str) -> list[str]:
     block = prompt.split("候选表达方式：\n", 1)[1]
     return [line.split("风格=")[1] for line in block.splitlines()]
+
+
+@pytest.mark.asyncio
+async def test_background_backfill_does_not_inherit_active_round(tmp_path, monkeypatch):
+    recall, _call = build_recall(tmp_path)
+    seen = []
+
+    async def probe(_space, _scope):
+        seen.append(CURRENT_TRACE.get())
+
+    monkeypatch.setattr(recall, "_build", probe)
+    trace = object()
+    token = CURRENT_TRACE.set(trace)
+    try:
+        recall.backfill(None)
+        await asyncio.sleep(0)
+        assert seen == [None]
+        assert CURRENT_TRACE.get() is trace
+    finally:
+        CURRENT_TRACE.reset(token)
+        await recall.close()
 
 
 @pytest.mark.asyncio
