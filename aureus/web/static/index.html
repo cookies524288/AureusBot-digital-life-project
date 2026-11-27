@@ -2330,7 +2330,8 @@ function restoreChatScroll({forceLatest = false} = {}) {
     chatKeepBottom = true;
     return;
   }
-  log.scrollTop = Math.max(0, node.offsetTop - Number(memory.offset || 0));
+  const offset = node.getBoundingClientRect().top - log.getBoundingClientRect().top;
+  log.scrollTop += offset - memory.offset;
   chatKeepBottom = false;
 }
 function markChatUserScroll() {
@@ -2552,6 +2553,7 @@ function loadChatHistory(detached = false, quiet = false) {
     if (state.incrementalUpdates) {
       loaded.chatHasOlder = res.data.length >= CHAT_RECOVERY_PAGE_SIZE || loaded.chatHasOlder;
       renderChatPages(loaded);
+      restoreChatScroll();
     }
   });
   return loaded.chat;

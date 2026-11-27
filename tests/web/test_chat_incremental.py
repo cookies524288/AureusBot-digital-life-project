@@ -231,7 +231,9 @@ def test_chat_scroll_memory_restores_anchor_and_invalid_anchor_goes_latest() -> 
         await loadChatHistory();
         appendChatHistory(rows([1,2,3]));
         const anchored = chatEntries.find(entry => entry.id === 2).node;
-        anchored.offsetTop = 118;
+        log.scrollTop = 0;
+        log.getBoundingClientRect = () => ({top:50});
+        anchored.getBoundingClientRect = () => ({top:50 + 118 - log.scrollTop});
         restoreChatScroll();
         assert.equal(log.scrollTop, 100);
         localStorage.store = JSON.stringify({id:99, offset:0, atBottom:false});
@@ -264,9 +266,6 @@ def test_chat_scroll_memory_saves_first_visible_stored_message() -> None:
             const top = 100 + index * rowHeight - log.scrollTop;
             return {top, bottom:top + rowHeight};
           };
-          Object.defineProperty(node, 'offsetTop', {
-            get:() => [...log.children].filter(child => child.className.startsWith('msg ')).indexOf(node) * rowHeight,
-          });
         };
         const rows = Array.from({length:80}, (_, index) => ({
           id:index+1, who:'me', channel:'web', content:String(index+1),
@@ -281,7 +280,8 @@ def test_chat_scroll_memory_saves_first_visible_stored_message() -> None:
         await loadChatHistory();
         appendChatHistory(rows);
         log.scrollTop = 51 * rowHeight + 10;
-        const firstVisible = chatEntries.find(entry => entry.node.getBoundingClientRect().bottom > 100);
+        const firstVisible = chatEntries.find(
+          entry => entry.node.getBoundingClientRect().bottom > 100);
         assert.equal(firstVisible.id, 52);
 
         chatKeepBottom = false;
