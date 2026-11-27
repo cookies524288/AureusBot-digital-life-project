@@ -159,11 +159,12 @@ async def test_cli_scope_lasts_one_process(tmp_path: Path) -> None:
             reply = await fake.messages.get()
             assert reply["group_id"] == str(GROUP)
             assert [part["type"] for part in reply["message"]] == ["text"]
-        async with run_chat(paths):
+        async with run_chat(paths, leave_after_reply=True):
             remote = await fake.connections.get()
             await fake.send(remote, **event(23, 2100, "重新启动后的私聊"))
             reply = await fake.messages.get()
-            assert reply["user_id"] == "2100" and reply["message"][0]["data"]["id"] == "23"
+            assert reply["user_id"] == "2100" and "group_id" not in reply
+            assert [part["type"] for part in reply["message"]] == ["text"]
             await fake.send(remote, **event(24, 2100, "其他群", group=GROUP + 1))
             reply = await fake.messages.get()
             assert reply["group_id"] == str(GROUP + 1)

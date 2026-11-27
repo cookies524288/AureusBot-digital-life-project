@@ -107,7 +107,8 @@ def available_port() -> int:
 
 @asynccontextmanager
 async def run_chat(
-    paths: AureusPaths, *chat_args: str, request_log: Path | None = None, browse_inbox: bool = False
+    paths: AureusPaths, *chat_args: str, request_log: Path | None = None,
+    browse_inbox: bool = False, leave_after_reply: bool = False,
 ) -> AsyncIterator[asyncio.subprocess.Process]:
     arguments = ["--home", str(paths.home), "chat", *chat_args]
     setup = (
@@ -115,6 +116,8 @@ async def run_chat(
         "from aureus.cli.main import main; import sys; drive_inbox_clock(); "
     )
     fixture_args: list[str] = []
+    if leave_after_reply:
+        setup += "from tests.channels.test_qq_runtime import plan_to_leave; plan_to_leave(); "
     if request_log is not None:
         setup += "capture_language_requests(sys.argv.pop(1), sys.argv.pop(1) == '1'); "
         fixture_args = [str(request_log), "1" if browse_inbox else "0"]
@@ -159,6 +162,21 @@ def drive_inbox_clock() -> None:
             return await super().browse(clock.now(), can_browse=can_browse)
 
     main_loop.InboxAttention = TimedInboxAttention
+
+
+def plan_to_leave() -> None:
+    """跨会话路由回放显式离开已回复的会话，不用墙钟等待驻留到期。"""
+    original = FakePlanner.process
+
+    async def process(self: FakePlanner, request: OrganRequest) -> OrganResponse:
+        response = await original(self, request)
+        if request.context.get("task") == "plan":
+            for call in response.tool_calls:
+                if call.name == "reply":
+                    call.arguments["stay_in_conversation"] = False
+        return response
+
+    FakePlanner.process = process
 
 
 def capture_language_requests(log_file: str, browse_inbox: bool = False) -> None:
@@ -256,7 +274,10 @@ action_timeout_seconds = 0.4
             encoding="utf-8",
         )
         runtime_config_bytes = paths.runtime_config_file.read_bytes()
-        async with run_chat(paths), httpx.AsyncClient(base_url=url, trust_env=False) as web:
+        async with (
+            run_chat(paths, leave_after_reply=True),
+            httpx.AsyncClient(base_url=url, trust_env=False) as web,
+        ):
             remote = await fake.connections.get()
             await login(web)
             assert fake.handshakes == [(f"/onebot?access_token={TOKEN}", f"Bearer {TOKEN}")]
@@ -270,7 +291,7 @@ action_timeout_seconds = 0.4
             first = await fake.messages.get()
             await fake.send(remote, **event(102, 2200, "合成群聊乙", group=GROUP))
             second_reply = await fake.messages.get()
-            await fake.send(remote, **event(103, 2100, "合成私聊", group_id=GROUP))
+            await fake.send(remote, **event(103, 2100, "合成私聊"))
             await fake.send(remote, **event(6000, ACCOUNT, "机器人回显", group=GROUP))
             await fake.send(
                 remote, **{**event(6000, ACCOUNT, "机器人回显"), "post_type": "message_sent"}
