@@ -1,11 +1,11 @@
 """对话轮次的器官调用观测；没有轮次上下文时完全旁路。"""
 
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Protocol
 
-from aureus.heartbeat.round_timing import RoundCall, RoundTiming, timing_now
+from aureus.heartbeat.round_timing import RoundCall, RoundTiming
 from aureus.organs import OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError, SafetyGateway
 
@@ -49,58 +49,42 @@ class OrganCaller(Protocol):
         ...
 
 
-def instrument_organ_calls(
-    caller: OrganCaller,
-) -> Callable[[OrganRequest], Awaitable[OrganResponse]]:
+async def observed_organ_call(caller: OrganCaller, request: OrganRequest) -> OrganResponse:
     """记录当前 ContextVar 轮次的器官调用，不改变调用结果和异常。"""
 
-    async def observed(request: OrganRequest) -> OrganResponse:
-        trace = CURRENT_TRACE.get()
-        timing: RoundTiming | None = getattr(trace, "timing", None)
-        if timing is None:
-            return await caller.call(request)
-        label = _LABELS.get(request.organ_id, request.organ_id)
-        entry: RoundCall | None = None
-        ended: float | None = None
+    timing: RoundTiming | None = getattr(CURRENT_TRACE.get(), "timing", None)
+    if timing is None:
+        return await caller.call(request)
+    label = _LABELS.get(request.organ_id, request.organ_id)
+    entry: RoundCall | None = None
 
-        @contextmanager
-        def measure() -> Iterator[None]:
-            nonlocal entry, ended
-            entry = timing.begin_call(request.organ_id, label)
-            try:
-                yield
-            except BaseException:
-                ended = timing_now()
-                timing.finish_call(entry, status="failed", reason="调用出错", ended=ended)
-                raise
-            else:
-                ended = timing_now()
-                timing.finish_call(entry, ended=ended)
-
+    @contextmanager
+    def measure() -> Iterator[None]:
+        nonlocal entry
+        entry = timing.begin_call(request.organ_id, label)
         try:
-            if isinstance(caller, SafetyGateway):
-                response = await caller.call(request, measurement=measure())
-            else:
-                with measure():
-                    response = await caller.call(request)
-        except CallRejectedError as error:
-            if entry is None:
-                timing.reject_before_call(request.organ_id, label, error.reason)
-            else:
-                timing.finish_call(entry, model=_error_model(error), status="rejected",
-                                   reason=error.reason, ended=ended)
-            raise
+            yield
         except OrganCallError as error:
-            if entry is not None:
-                timing.finish_call(entry, model=_error_model(error), status="failed",
-                                   reason="调用失败", ended=ended)
+            timing.finish_call(entry, model=_error_model(error), status="failed", reason="调用失败")
             raise
         except BaseException:
-            if entry is not None:
-                timing.finish_call(entry, status="failed", reason="调用出错", ended=ended)
+            timing.finish_call(entry, status="failed", reason="调用出错")
             raise
-        if entry is not None:
-            timing.finish_call(entry, model=_model_name(response), ended=ended)
-        return response
+        else:
+            timing.finish_call(entry)
 
-    return observed
+    try:
+        if isinstance(caller, SafetyGateway):
+            response = await caller.call(request, measurement=measure())
+        else:
+            with measure():
+                response = await caller.call(request)
+    except CallRejectedError as error:
+        if entry is None:
+            timing.reject_before_call(request.organ_id, label, error.reason)
+        else:
+            entry.status, entry.reason = "rejected", error.reason
+        raise
+    if entry is not None:
+        entry.model = _model_name(response)
+    return response

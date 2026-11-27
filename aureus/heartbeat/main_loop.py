@@ -154,7 +154,7 @@ from aureus.heartbeat.reply_records import (
 )
 from aureus.heartbeat.reply_strategy import ReplyStrategy, choose_strategy
 from aureus.heartbeat.round_timing import RoundTiming, timing_now
-from aureus.heartbeat.round_trace import OrganCaller, instrument_organ_calls
+from aureus.heartbeat.round_trace import OrganCaller, observed_organ_call
 from aureus.heartbeat.self_check import describe_self_check
 from aureus.hormones import (
     HormoneEffects,
@@ -370,7 +370,7 @@ class Heartbeat:
         self._clock = clock
         self._timeline = timeline
         self._working_memory = working_memory
-        self._observed_call = instrument_organ_calls(organs)
+        self._organs = organs
         self._identity = identity
         self._config = config
         self._indexing = indexing or IndexingConfig()
@@ -674,7 +674,7 @@ class Heartbeat:
             organ = resolve_task_organ(request.organ_id, task, self._available_organs)
         if organ != request.organ_id:
             request = replace(request, organ_id=organ)
-        return await self._observed_call(request)
+        return await observed_organ_call(self._organs, request)
 
     @property
     def expression_recall(self) -> ExpressionRecall | None:
