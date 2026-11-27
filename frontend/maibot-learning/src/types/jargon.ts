@@ -23,6 +23,7 @@ export interface Jargon {
   created_by: JargonCreatedBy
   created_timestamp: string
   updated_timestamp: string
+  is_enabled?: boolean
 }
 
 /**
@@ -128,6 +129,7 @@ export interface JargonListResponse {
   page: number
   page_size: number
   data: Jargon[]
+  disabled_count?: number
 }
 
 /**
@@ -160,6 +162,7 @@ export interface JargonUpdateRequest {
   is_global?: boolean
   is_jargon?: boolean
   created_by?: JargonCreatedBy
+  is_enabled?: boolean
 }
 
 /**

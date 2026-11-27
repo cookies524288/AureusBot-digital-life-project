@@ -15,6 +15,7 @@ export interface Expression {
   create_date: number | null
   checked: boolean
   modified_by: 'ai' | 'user' | null // 最后修改来源
+  is_enabled?: boolean
 }
 
 /**
@@ -174,6 +175,7 @@ export interface ExpressionListResponse {
   page: number
   page_size: number
   data: Expression[]
+  disabled_count?: number
 }
 
 /**
@@ -201,6 +203,7 @@ export interface ExpressionUpdateRequest {
   situation?: string
   style?: string
   chat_id?: string
+  is_enabled?: boolean
 }
 
 /**
