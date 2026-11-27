@@ -73,6 +73,7 @@ from aureus.heartbeat.perception import (
 from aureus.heartbeat.persona_growth_runner import PersonaReviewOutcome
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
+    PlannerToolLoopConfig,
     PlannerToolOptions,
     dispatch_planner_tools,
     planner_tools,
@@ -1987,6 +1988,12 @@ class ConversationFlow:
                 else None,
                 history_used=mark_history_used,
                 summarize_reply=trace is None or not trace.used_platform_history,
+                loop_config=PlannerToolLoopConfig(
+                    max_rounds=self._config.planner_max_rounds,
+                    max_calls_per_round=self._config.planner_max_calls_per_round,
+                    max_total_calls=self._config.planner_max_total_calls,
+                    duplicate_call_limit=self._config.planner_duplicate_call_limit,
+                ),
             )
             if pending is not None and still_authorized() and trace is not None:
                 trace.cleanup_preview = pending

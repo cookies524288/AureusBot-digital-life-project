@@ -1,6 +1,21 @@
-"""Planner 工具循环配置骨架，D158 第 1 小步仍保持旧执行行为。"""
+"""Planner 工具循环的有界行为（D158）。"""
 
-from aureus.heartbeat.planner_tools import PlannerToolLoopConfig
+import pytest
+
+from aureus.heartbeat.planner_tools import (
+    PlannerToolLoopConfig,
+    PlannerToolOptions,
+    dispatch_planner_tools,
+    planner_tools,
+)
+from aureus.organs import OrganRequest, OrganResponse, ToolCall
+
+
+def _query(call_id: str, word: str = "木卫二") -> ToolCall:
+    return ToolCall("query_memory", call_id, {"keywords": [word]})
+
+
+_REPLY = ToolCall("reply", "reply", {"addressed_to_me": "yes", "reply_reference": "回应"})
 
 
 def test_planner_tool_loop_config_defaults_match_d158() -> None:
@@ -14,3 +29,145 @@ def test_planner_tool_loop_config_accepts_explicit_limits() -> None:
         max_total_calls=5,
         duplicate_call_limit=1,
     )
+
+
+@pytest.mark.asyncio
+async def test_multiple_query_tools_execute_in_order_and_share_one_exchange() -> None:
+    requests: list[OrganRequest] = []
+    results = iter(
+        (
+            (_query("first", "木卫二"), _query("second", "土卫六")),
+            (_REPLY,),
+        )
+    )
+    calls: list[str] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        return OrganResponse("planner", "", tool_calls=next(results))
+
+    async def retrieve(words: tuple[str, ...], _limit: int | None) -> tuple[str, tuple[str, ...]]:
+        calls.append(words[0])
+        return f"结果:{words[0]}", words
+
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(PlannerToolOptions(recall=True)),
+        call,
+        retrieve,
+        loop_config=PlannerToolLoopConfig(4, 2, 4, 2),
+    )
+
+    assert plan is not None and plan.should_reply
+    assert calls == ["木卫二", "土卫六"]
+    assert requests[1].tool_history[0].calls[0].call_id == "first"
+    assert requests[1].tool_history[0].results[0].content == "结果:木卫二"
+    assert requests[1].tool_history[0].calls[1].call_id == "second"
+    assert requests[1].tool_history[0].results[1].content == "结果:土卫六"
+
+
+@pytest.mark.asyncio
+async def test_multiple_terminal_tools_only_first_terminal_wins() -> None:
+    calls = 0
+
+    async def call(_request: OrganRequest) -> OrganResponse:
+        nonlocal calls
+        calls += 1
+        return OrganResponse("planner", "", tool_calls=(_REPLY, ToolCall("stop", "stop", {})))
+
+    async def retrieve(_words: tuple[str, ...], _limit: int | None) -> None:
+        pytest.fail("终止工具后不应查询")
+
+    actions = []
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(),
+        call,
+        retrieve,
+        actions=actions,
+        loop_config=PlannerToolLoopConfig(2, 4, 4, 2),
+    )
+
+    assert calls == 1 and plan is not None and plan.should_reply
+    assert [(item.action, item.status) for item in actions[-2:]] == [
+        ("reply", "completed"),
+        ("stop", "not_run"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_total_call_limit_stops_without_fabricating_reply() -> None:
+    async def call(_request: OrganRequest) -> OrganResponse:
+        return OrganResponse("planner", "", tool_calls=(_query("only"),))
+
+    async def retrieve(words: tuple[str, ...], _limit: int | None) -> tuple[str, tuple[str, ...]]:
+        return "结果", words
+
+    actions = []
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(PlannerToolOptions(recall=True)),
+        call,
+        retrieve,
+        actions=actions,
+        loop_config=PlannerToolLoopConfig(4, 1, 1, 2),
+    )
+
+    assert plan is None
+    assert actions[-1].reason == "规划工具循环达到调用上限"
+
+
+@pytest.mark.asyncio
+async def test_duplicate_call_limit_stops_repeated_query() -> None:
+    calls = 0
+    retrieved = 0
+
+    async def call(_request: OrganRequest) -> OrganResponse:
+        nonlocal calls
+        calls += 1
+        return OrganResponse("planner", "", tool_calls=(_query(f"query-{calls}"),))
+
+    async def retrieve(_words: tuple[str, ...], _limit: int | None) -> tuple[str, tuple[str, ...]]:
+        nonlocal retrieved
+        retrieved += 1
+        return "结果", ("木卫二",)
+
+    actions = []
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(PlannerToolOptions(recall=True)),
+        call,
+        retrieve,
+        actions=actions,
+        loop_config=PlannerToolLoopConfig(4, 1, 4, 1),
+    )
+
+    assert plan is None and calls == 2 and retrieved == 1
+    assert actions[-1].status == "rejected"
+    assert actions[-1].reason == "重复工具调用超过上限"
+
+
+@pytest.mark.asyncio
+async def test_max_rounds_exhausted_stops_without_reply() -> None:
+    calls = 0
+
+    async def call(_request: OrganRequest) -> OrganResponse:
+        nonlocal calls
+        calls += 1
+        return OrganResponse("planner", "", tool_calls=(_query(str(calls)),))
+
+    async def retrieve(_words: tuple[str, ...], _limit: int | None) -> tuple[str, tuple[str, ...]]:
+        return "结果", ("木卫二",)
+
+    actions = []
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(PlannerToolOptions(recall=True)),
+        call,
+        retrieve,
+        actions=actions,
+        loop_config=PlannerToolLoopConfig(2, 1, 8, 2),
+    )
+
+    assert plan is None and calls == 2
+    assert actions[-1].reason == "规划工具循环达到轮数上限"
