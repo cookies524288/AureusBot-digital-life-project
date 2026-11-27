@@ -6,6 +6,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from sqlite3 import connect
 
+import pytest
+
 from aureus.memory import (
     LanguageContent,
     LanguageKind,
@@ -67,6 +69,15 @@ def test_record_usage_without_selections_does_not_open_database(tmp_path: Path) 
     path = tmp_path / "absent.sqlite"
     LanguageStore(path).record_usage(LanguageKind.EXPRESSION, [], datetime(2026, 1, 1, tzinfo=UTC))
     assert not path.exists()
+
+
+def test_manual_entry_rejects_normalized_duplicate(tmp_path: Path) -> None:
+    store = LanguageStore(tmp_path / "language.sqlite")
+    store.open()
+    store.add_entry(LanguageKind.EXPRESSION, LanguageContent("月兔冲线", "庆祝 跑步"))
+    with pytest.raises(ValueError, match="这条表达/黑话已经存在"):
+        store.add_entry(LanguageKind.EXPRESSION, LanguageContent("  月兔冲线 ", "庆祝   跑步"))
+    assert len(store.entries(LanguageKind.EXPRESSION, include_disabled=True)) == 1
 
 
 def test_jargon_match_keeps_senses_and_uses_frequency_and_position() -> None:

@@ -135,6 +135,32 @@ def test_expression_crud_ids_paging_restart_and_source_revocation(tmp_path: Path
         assert client.get(prefix + f"/{identifier}").is_success
 
 
+def test_manual_language_duplicate_returns_422_with_chinese_message(tmp_path: Path) -> None:
+    client, _service, _scopes = _client(tmp_path)
+    with client:
+        expression = client.post(
+            "/api/webui/expression/",
+            json={"situation": "庆祝 跑步", "style": "月兔冲线", "chat_id": "source-a"},
+        )
+        assert expression.status_code == 200, expression.text
+        duplicate_expression = client.post(
+            "/api/webui/expression/",
+            json={"situation": " 庆祝   跑步 ", "style": " 月兔冲线 ", "chat_id": "source-a"},
+        )
+        assert duplicate_expression.status_code == 422
+        assert duplicate_expression.json() == {"detail": "这条表达/黑话已经存在。"}
+
+        jargon = client.post(
+            "/api/webui/jargon/", json={"content": "月兔 GO", "meaning": "出发"}
+        )
+        assert jargon.status_code == 200, jargon.text
+        duplicate_jargon = client.post(
+            "/api/webui/jargon/", json={"content": " 月兔   go ", "meaning": "出发"}
+        )
+        assert duplicate_jargon.status_code == 422
+        assert duplicate_jargon.json() == {"detail": "这条表达/黑话已经存在。"}
+
+
 def test_expression_list_filters_and_pages_all_authoritative_sources_in_sql(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
