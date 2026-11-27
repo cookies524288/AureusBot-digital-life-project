@@ -96,6 +96,7 @@ from aureus.heartbeat.reply_outbox import EmojiReplyPart
 from aureus.heartbeat.reply_segments import ReplyDraft, prepare_reply
 from aureus.heartbeat.reply_strategy import ReplyStrategy, judge_allowed
 from aureus.heartbeat.round_timing import Phase, RoundTiming, timing_now
+from aureus.heartbeat.round_trace import CURRENT_TRACE, instrument_organ_calls
 from aureus.hormones import (
     HormoneEffects,
     Hormones,
@@ -344,6 +345,7 @@ class _RoundTrace:
     mention_pull: tuple[MentionPull, ...] = ()
     other_mention_count: int = 0
     timing: RoundTiming | None = None
+    started_at: datetime | None = None
 
     def attention_metadata(self) -> dict[str, object]:
         """仅公开本轮实际使用的截止时间和摘要，不序列化内部路由。"""
@@ -583,7 +585,8 @@ class ConversationFlow:
             else None
         )
         self.qq_actions_enabled = False
-        self._call, self._timezone = call, timezone
+        self._call, self._timezone = instrument_organ_calls(call), timezone
+        call = self._call
         self.inbox_media = InboxMedia(
             call, emoji_store if config.qq_emoji_collection_enabled else None, inbox_store
         )
@@ -978,17 +981,21 @@ class ConversationFlow:
         register_judgment: Callable[["_PendingJudgment"], None] | None = None,
     ) -> _ThoughtOutcome:
         """普通回复和到期回看共用单轮时限；外部取消不冒充超时（D148）。"""
+        token = CURRENT_TRACE.set(job.round_trace)
         deadline = asyncio.timeout(self._config.thought_deadline_seconds or None)
         try:
-            async with deadline:
-                outcome = await self._generate_reply(job, register_judgment)
-        except TimeoutError:
-            if not deadline.expired():
-                raise
-        else:
-            if not deadline.expired():
-                return outcome
-        return _ThoughtOutcome(timed_out=True)
+            try:
+                async with deadline:
+                    outcome = await self._generate_reply(job, register_judgment)
+            except TimeoutError:
+                if not deadline.expired():
+                    raise
+            else:
+                if not deadline.expired():
+                    return outcome
+            return _ThoughtOutcome(timed_out=True)
+        finally:
+            CURRENT_TRACE.reset(token)
 
     async def _generate_reply(
         self,
@@ -2010,6 +2017,7 @@ class ConversationFlow:
                 if options.platform_history or options.chat_operations
                 else None,
                 history_used=mark_history_used,
+                tool_timing=trace.timing if trace is not None else None,
                 summarize_reply=trace is None or not trace.used_platform_history,
                 loop_config=PlannerToolLoopConfig(
                     max_rounds=self._config.planner_max_rounds,

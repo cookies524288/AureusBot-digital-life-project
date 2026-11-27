@@ -14,6 +14,7 @@ from aureus.heartbeat.chat_plugins import ChatRequest
 from aureus.heartbeat.planning import Plan, QQActionIntent, parse_plan_data
 from aureus.heartbeat.platform_history import MAX_HISTORY_ROWS, HistoryBoundary, HistoryQuery
 from aureus.heartbeat.quote_distance import QuoteMode, normalize_quote_mode
+from aureus.heartbeat.round_timing import RoundTiming, ToolStatus
 from aureus.organs import OrganRequest, OrganResponse, ToolDefinition, ToolExchange, ToolResult
 from aureus.safety import CallRejectedError
 
@@ -50,14 +51,17 @@ class PlannerAction:
     status: Literal["requested", "rejected", "not_run", "failed", "completed"]
     reason: str = ""
     reference: str = ""
+    duration_ms: int | None = None
 
-    def to_metadata(self) -> dict[str, str]:
+    def to_metadata(self) -> dict[str, Any]:
         """不保存工具参数、工具结果或器官的原始响应。"""
-        details = {"action": self.action, "status": self.status}
+        details: dict[str, Any] = {"action": self.action, "status": self.status}
         if self.reason:
             details["reason"] = self.reason
         if self.reference:
             details["reference"] = self.reference
+        if self.duration_ms is not None:
+            details["duration_ms"] = self.duration_ms
         return details
 
 
@@ -542,6 +546,7 @@ async def dispatch_planner_tools[Recall](
     history_used: Callable[[], None] | None = None,
     summarize_reply: bool = True,
     loop_config: PlannerToolLoopConfig | None = None,
+    tool_timing: RoundTiming | None = None,
 ) -> tuple[Plan | None, Recall | None]:
     """按声明顺序执行有界工具调用，结果通过请求历史回填。"""
     by_name = {tool.name: tool for tool in tools}
@@ -568,6 +573,9 @@ async def dispatch_planner_tools[Recall](
         )
 
     def mark_not_run(call: Any, reason: str) -> None:
+        if tool_timing is not None:
+            tool = tool_timing.begin_tool(call.name if call.name in _TOOL_NAMES else "unknown_tool")
+            tool_timing.finish_tool(tool, status="not_run", reason=reason)
         evidence.append(
             PlannerAction(
                 call.name if call.name in _TOOL_NAMES else "unknown_tool", "not_run", reason
@@ -631,22 +639,40 @@ async def dispatch_planner_tools[Recall](
         for index, call in enumerate(selected):
             name = call.name if call.name in _TOOL_NAMES else "unknown_tool"
             evidence.append(PlannerAction(name, "requested"))
+            tool_entry = tool_timing.begin_tool(name) if tool_timing is not None else None
+
+            def finish_tool(
+                status: ToolStatus,
+                reason: str = "",
+                *,
+                entry=tool_entry,
+                timing=tool_timing,
+            ) -> None:
+                if entry is not None and timing is not None:
+                    timing.finish_tool(entry, status=status, reason=reason)
+
             tool = by_name.get(call.name)
             if tool is None or not call.call_id or call.call_id in used_call_ids:
-                evidence.append(PlannerAction(name, "rejected", "工具未启用或调用编号无效"))
+                reason = "工具未启用或调用编号无效"
+                finish_tool("rejected", reason)
+                evidence.append(PlannerAction(name, "rejected", reason))
                 stop_after_queries = True
                 break
             call_key = canonical_call(call)
             seen_calls[call_key] += 1
             if seen_calls[call_key] > loop_config.duplicate_call_limit:
-                evidence.append(PlannerAction(name, "rejected", "重复工具调用超过上限"))
+                reason = "重复工具调用超过上限"
+                finish_tool("rejected", reason)
+                evidence.append(PlannerAction(name, "rejected", reason))
                 stop_after_queries = True
                 break
             try:
                 arguments = tool.arguments.model_validate(call.arguments)
             except ValidationError as error:
                 if not isinstance(call.arguments, dict) or not _interest_only_errors(error):
-                    evidence.append(PlannerAction(name, "rejected", "工具参数无效"))
+                    reason = "工具参数无效"
+                    finish_tool("rejected", reason)
+                    evidence.append(PlannerAction(name, "rejected", reason))
                     stop_after_queries = True
                     break
                 try:
@@ -654,7 +680,9 @@ async def dispatch_planner_tools[Recall](
                         {key: value for key, value in call.arguments.items() if key != "interest"}
                     )
                 except ValidationError:
-                    evidence.append(PlannerAction(name, "rejected", "工具参数无效"))
+                    reason = "工具参数无效"
+                    finish_tool("rejected", reason)
+                    evidence.append(PlannerAction(name, "rejected", reason))
                     stop_after_queries = True
                     break
             used_call_ids.add(call.call_id)
@@ -671,16 +699,33 @@ async def dispatch_planner_tools[Recall](
                     }[name]
                 )
                 if name == "reply" and not summarize_reply:
-                    evidence.append(PlannerAction(name, "completed", "已选择回复"))
-                else:
+                    finish_tool("completed")
                     evidence.append(
-                        PlannerAction(name, "completed", reason, result.reply_reference)
+                        PlannerAction(
+                            name,
+                            "completed",
+                            "已选择回复",
+                            duration_ms=tool_entry.duration_ms if tool_entry else None,
+                        )
+                    )
+                else:
+                    finish_tool("completed")
+                    evidence.append(
+                        PlannerAction(
+                            name,
+                            "completed",
+                            reason,
+                            result.reply_reference,
+                            tool_entry.duration_ms if tool_entry else None,
+                        )
                     )
                 for later in selected[index + 1 :]:
                     mark_not_run(later, "终止工具已结束规划")
                 return result, recalled
             if result is None:
-                evidence.append(PlannerAction(name, "rejected", "工具参数不能形成有效建议"))
+                reason = "工具参数不能形成有效建议"
+                finish_tool("rejected", reason)
+                evidence.append(PlannerAction(name, "rejected", reason))
                 stop_after_queries = True
                 break
             if legacy_mode and round_number + 1 == _MAX_ROUNDS:
@@ -703,22 +748,29 @@ async def dispatch_planner_tools[Recall](
                     assert isinstance(result, _MemoryQuery)
                     fetched = await retrieve(result.keywords, result.limit)
             except CallRejectedError:
-                evidence.append(PlannerAction(name, "rejected", "安全网关拒绝查询"))
+                reason = "安全网关拒绝查询"
+                finish_tool("rejected", reason)
+                evidence.append(PlannerAction(name, "rejected", reason))
                 raise
             except Exception:
-                evidence.append(PlannerAction(name, "failed", "查询失败"))
+                reason = "查询失败"
+                finish_tool("failed", reason)
+                evidence.append(PlannerAction(name, "failed", reason))
                 raise
             if fetched is None:
-                evidence.append(PlannerAction(name, "failed", "没有取得查询结果"))
+                reason = "没有取得查询结果"
+                finish_tool("failed", reason)
+                evidence.append(PlannerAction(name, "failed", reason))
                 stop_after_queries = True
                 break
             if still_authorized is not None and not still_authorized():
-                evidence.append(
-                    PlannerAction(name, "rejected", "会话已被抢占或失去读取权限，丢弃查询结果")
-                )
+                reason = "会话已被抢占或失去读取权限，丢弃查询结果"
+                finish_tool("rejected", reason)
+                evidence.append(PlannerAction(name, "rejected", reason))
                 stop_after_queries = True
                 break
             evidence.append(PlannerAction(name, "completed", "已查询，结果已交给规划器"))
+            finish_tool("completed")
             if isinstance(result, (HistoryQuery, ChatRequest)):
                 summarize_reply = False
                 if history_used is not None:

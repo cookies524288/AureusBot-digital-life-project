@@ -2298,7 +2298,39 @@ class Heartbeat:
             metadata["round_id"] = thought.round_trace.id
             if thought.round_trace.timing is not None:
                 metadata["stage_timings"] = thought.round_trace.timing.metadata()
+                timing = thought.round_trace.timing
+                if calls := timing.calls_snapshot():
+                    metadata["organ_calls"] = calls
+                if tools := timing.tools_snapshot():
+                    metadata["planner_tools"] = tools
+                if (total := timing.total_first_token_ms()) is not None:
+                    metadata["total_first_token_ms"] = total
         return metadata
+
+    def live_round_snapshot(
+        self, conversation: ConversationKey | None = None
+    ) -> dict[str, Any] | None:
+        """返回当前对话轮次的器官/工具耗时，不泄露提示词或工具参数。"""
+        thought = self._thought
+        trace = thought.round_trace if thought is not None else None
+        if thought is None or trace is None or trace.timing is None:
+            return None
+        if conversation is not None and self._thought_conversation(thought) != conversation:
+            return None
+        timing = trace.timing
+        return {
+            "id": trace.id,
+            "started_at": trace.started_at.isoformat() if trace.started_at else None,
+            "conversation": (
+                self._thought_conversation(thought).__dict__
+                if self._thought_conversation(thought) is not None
+                else None
+            ),
+            "calls": timing.calls_snapshot(),
+            "tools": timing.tools_snapshot(),
+            "stage_timings": timing.metadata(),
+            "total_first_token_ms": timing.total_first_token_ms(),
+        }
 
     def _record_interrupted_round(
         self, thought: _Thought, reason: str, *, reason_code: str | None = None
@@ -2803,7 +2835,13 @@ class Heartbeat:
             metadata={"kind": item.kind, "anchor_id": records[0].id},
         )
         timing = RoundTiming(heard.queued_at)
-        trace = _RoundTrace(attempt.id, timed_chat=item, used_platform_history=True, timing=timing)
+        trace = _RoundTrace(
+            attempt.id,
+            timed_chat=item,
+            used_platform_history=True,
+            timing=timing,
+            started_at=self._clock.now(),
+        )
         with timing.phase("context_ms"):
             job = replace(await self._reply_job((heard,)), round_trace=trace, media_sources=())
         if (
@@ -2910,6 +2948,7 @@ class Heartbeat:
                 inbox.deadline if inbox is not None and residence is not None else None
             ),
             timing=timing,
+            started_at=self._clock.now(),
         )
         with timing.phase("context_ms"):
             bound_arrivals = self._bound_arrivals

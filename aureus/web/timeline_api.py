@@ -219,6 +219,12 @@ class HeartbeatView(Protocol):
         """指定会话是否有进行中的回复。"""
         ...
 
+    def live_round_snapshot(
+        self, conversation: ConversationKey | None = None
+    ) -> dict[str, Any] | None:
+        """读取当前轮次的安全调用快照。"""
+        ...
+
 
 def register_timeline_routes(
     app: FastAPI,
@@ -336,3 +342,13 @@ def register_timeline_routes(
             "restart_required": restart_required() if restart_required else False,
             **({"maintenance_paused": maintenance_paused()} if maintenance_paused else {}),
         }
+
+    @app.get("/api/live-round")
+    async def live_round(
+        _token: Annotated[str, Depends(require_ready)], conversation: str | None = None
+    ) -> dict[str, Any]:
+        key = _conversation_key(conversation) if conversation is not None else None
+        if key is not None and (allows_conversation is None or not allows_conversation(key)):
+            raise HTTPException(404, detail="会话不可用。")
+        snapshot = heartbeat.live_round_snapshot(key)
+        return {"active": snapshot is not None, "round": snapshot}

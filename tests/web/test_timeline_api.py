@@ -83,6 +83,9 @@ class FakeHeartbeat:
     def working_memory_capacity(self) -> int | None:
         return self.capacity
 
+    def live_round_snapshot(self, conversation: ConversationKey | None = None) -> dict | None:
+        return None
+
 
 class Rig:
     def __init__(
