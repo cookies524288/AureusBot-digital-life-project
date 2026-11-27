@@ -12,7 +12,7 @@ def test_live_reading(focus: str) -> None:
         r"""
         state.loggedIn = true; state.page = 'timeline';
         state.incrementalUpdates = false;
-        const list = $('tl-list'), page = $('page-timeline');
+        const list = $('tl-list'), scroll = $('tl-scroll');
         Object.defineProperty(list, 'textContent', {set() { this.replaceChildren(); }});
         const descendants = n => n.children.flatMap(c => [c, ...descendants(c)]);
         list.querySelectorAll = selector => descendants(list)
@@ -35,21 +35,21 @@ def test_live_reading(focus: str) -> None:
         const details = row => row.children.find(n => n.tagName === 'DETAILS');
         const control = () => ({body:button(rows()[0]), details:details(rows()[0]).children[0],
           outside:$('tl-hours')})['FOCUS'];
-        page.scrollHeight = 1000;
+        scroll.scrollHeight = 1000;
         await loadTimeline(false);
         assert.equal(list.children[0].tagName, 'SECTION');
         button(rows()[0]).click(); details(rows()[0]).open = true;
-        control().focus(); page.scrollTop = 70;
+        control().focus(); scroll.scrollTop = 70;
         ids = [1,2,3]; await push();
         assert.equal(rows().length, 3);
         assert.equal(rows()[0].querySelector('.tl-content').textContent, full + '1');
         assert.equal(button(rows()[0]).getAttribute('aria-expanded'), 'true');
         assert.equal(details(rows()[0]).open, true);
         assert.equal(control(), document.activeElement);
-        assert.equal(page.scrollTop, 70);
+        assert.equal(scroll.scrollTop, 70);
         assert.equal(button(rows()[1]).getAttribute('aria-expanded'), 'false');
         ids = [2,3]; await push();
-        assert.equal(page.scrollTop, 1000);
+        assert.equal(scroll.scrollTop, 1000);
         ids = [1,2,3]; await push();
         assert.equal(button(rows()[0]).getAttribute('aria-expanded'), 'false');
         assert.ok(!details(rows()[0]).open);

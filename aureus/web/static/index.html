@@ -348,8 +348,13 @@ textarea{resize:vertical;min-height:96px;line-height:1.6}
 
 /* ---------- 时间线 ---------- */
 /* 3.39：标题与刷新按钮吸顶，滚动列表时始终可见；背景和底边线随头部一起盖住下方内容 */
-#page-timeline{padding-top:0}
-#page-timeline>.page-head{position:sticky;top:0;z-index:4;padding-top:16px;padding-bottom:8px;margin-bottom:12px;background:var(--bg)}
+#page-timeline{padding:0;overflow:hidden}
+#page-timeline>.page-head{flex:none;width:100%;max-width:none;z-index:4;padding:14px 24px;margin:0;background:var(--surface);border-bottom:1px solid var(--border)}
+#page-timeline>.page-head::after{display:none}
+.timeline-main{display:flex;flex:1;min-height:0;flex-direction:column;width:100%;max-width:960px;margin:0 auto}
+.timeline-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 0 32px}
+.timeline-scroll>.row{justify-content:center;margin-bottom:12px}
+#page-timeline .tl-toolbar-bottom{flex:none;margin:0;padding:12px 0 calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--border);background:var(--surface)}
 #page-timeline>.page-head::after{bottom:0}
 .tl-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .tl-toolbar select{width:auto}
@@ -371,6 +376,16 @@ textarea{resize:vertical;min-height:96px;line-height:1.6}
 .tl-event{color:var(--text);font-size:15px;font-weight:700;overflow-wrap:anywhere}
 .tl-meta{display:flex;min-width:0;gap:3px 9px;align-items:baseline;flex-wrap:wrap;color:var(--ink-secondary,var(--text-2));font-size:12px;overflow-wrap:anywhere}
 @media(max-width:680px){.tl-meta{flex-basis:100%}}
+.timeline-page .timeline-scroll{scrollbar-gutter:stable}
+@media(max-width:960px){
+  .timeline-main{max-width:none;padding-inline:16px}
+  #page-timeline>.page-head{padding-inline:16px}
+}
+@media(max-width:820px){
+  .timeline-main{padding-inline:0}
+  #page-timeline .timeline-scroll{padding-inline:16px}
+  #page-timeline .tl-toolbar-bottom{padding-inline:16px}
+}
 .tl-content{margin-top:2px;white-space:pre-wrap;overflow-wrap:anywhere}
 .tl-details{font-size:12px}.tl-details :is(dl,ul){margin:4px 0}.tl-details dt{font-weight:600}.tl-details dd{margin:0 0 6px 12px;overflow-wrap:anywhere;white-space:pre-wrap}
 .tl-divider{display:flex;align-items:center;gap:10px;margin:10px 0 10px -22px;color:var(--accent-strong);font-size:12px;font-weight:600}
@@ -1081,8 +1096,9 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 <button id="chat-send" class="btn primary" disabled><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-send"/></svg>发送</button>
 </div>
 </div></section>
-<section id="page-timeline" class="page"><div class="page-head"><div><h2>时间线</h2></div></div>
-<div class="page-body">
+<section id="page-timeline" class="page timeline-page"><div class="page-head"><div><h2>时间线</h2></div></div>
+<div class="timeline-main">
+<div id="tl-scroll" class="timeline-scroll">
 <div id="tl-missing" class="empty hidden"></div>
 <div class="row" style="justify-content:center;margin-bottom:12px"><button id="tl-more" class="btn hidden" disabled>加载更早的</button></div>
 <div id="tl-list" class="tl-list card"></div>
@@ -1090,13 +1106,14 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 <div class="card-head"><h3>滚动摘要</h3></div>
 <div id="tl-summary" class="muted">暂无滚动摘要。</div>
 </div>
+</div>
 <div class="tl-toolbar tl-toolbar-bottom">
 <select id="tl-hours" aria-label="时间范围">
 <option value="1">最近 1 小时</option><option value="6">最近 6 小时</option><option value="24" selected>最近 24 小时</option><option value="72">最近 3 天</option><option value="168">最近 7 天</option><option value="720">最近 30 天</option>
 </select>
 <div id="tl-chips" class="row" style="gap:6px"></div>
 </div>
-</div></section>
+</div></div></section>
 <section id="page-learning" class="page wide resource-page">
   <div class="page-head"><div><h2>学习</h2></div></div>
   <div id="learning-workbench-host"></div>
@@ -1802,6 +1819,7 @@ async function showPage(name, onShown) {
   abortPageRequests();
   pendingLiveUpdates.clear();
   clearScrollbarEdge();
+  if (state.page === 'chat') writeChatScrollMemory();
   PAGES[state.page]?.leave?.();
   clearLiveTimers();
   state.page = name;
@@ -2262,6 +2280,58 @@ let socket = null, socketWanted = false, lastDay = '';
 let pendingChatSend = null, nextChatRequest = 0;
 const chatEntries = [];
 const chatEntriesByKey = new Map();
+const CHAT_SCROLL_STORAGE = 'aureus.chat.scroll.v1';
+let chatScrollSaveTimer = null;
+let chatKeepBottom = true;
+
+function readChatScrollMemory() {
+  try {
+    const value = JSON.parse(localStorage.getItem(CHAT_SCROLL_STORAGE) || 'null');
+    return value && typeof value === 'object' ? value : null;
+  } catch (error) { return null; }
+}
+function writeChatScrollMemory() {
+  chatScrollSaveTimer = null;
+  const log = $('chat-log');
+  const first = chatEntries.find(entry => entry.stored && entry.node.parentElement === log);
+  if (!first || state.loaded.chatReadingOlder) return;
+  const base = log.getBoundingClientRect().top;
+  const offset = first.node.getBoundingClientRect().top - base;
+  try {
+    localStorage.setItem(CHAT_SCROLL_STORAGE, JSON.stringify({id:first.id, offset, atBottom:chatKeepBottom}));
+  } catch (error) { /* 隐私模式或配额不足时退回默认最新位置。 */ }
+}
+function rememberChatScroll() {
+  if (chatScrollSaveTimer !== null) return;
+  chatScrollSaveTimer = setTimeout(writeChatScrollMemory, 250);
+}
+function clearChatScrollMemory() {
+  try { localStorage.removeItem(CHAT_SCROLL_STORAGE); } catch (error) { /* ignore */ }
+}
+function restoreChatScroll({forceLatest = false} = {}) {
+  const loaded = state.loaded;
+  if (loaded.chatReadingOlder) return;
+  const memory = forceLatest ? null : readChatScrollMemory();
+  const log = $('chat-log');
+  if (!memory || memory.atBottom || memory.id == null) {
+    if (!selectionTouches(log)) log.scrollTop = log.scrollHeight;
+    chatKeepBottom = true;
+    return;
+  }
+  const node = chatEntries.find(entry => entry.id === memory.id)?.node;
+  if (!node || node.parentElement !== log) {
+    if (!selectionTouches(log)) log.scrollTop = log.scrollHeight;
+    chatKeepBottom = true;
+    return;
+  }
+  log.scrollTop = Math.max(0, node.offsetTop - Number(memory.offset || 0));
+  chatKeepBottom = false;
+}
+function markChatUserScroll() {
+  const log = $('chat-log');
+  chatKeepBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  rememberChatScroll();
+}
 
 function setConn(text, kind) {
   setLiveText($('conn-text'), text);
@@ -2283,6 +2353,7 @@ function chatMessage({kind, channel, content, time, notice, id}) {
   const suffix = ' · ' + (channel || '未标通道') + ' · ' + fmtTime(when.toISOString());
   const node = el('div', {class:'msg ' + (notice ? 'notice' : kind)},
     el('div', {class:'bubble', text:content}), actorLabel('div', notice ? '系统通知' : kind, suffix, 'meta'));
+  if (id !== undefined && id !== null) node.dataset.messageId = String(id);
   return {node, when, id, stored:false, dayMarker:null};
 }
 
@@ -2390,7 +2461,9 @@ function addMessage(message) {
     if (stick && !loaded.chatReadingOlder && !selectionTouches(log)) {
       delete loaded.chatScrollAdjustment;
       log.scrollTop = log.scrollHeight;
+      chatKeepBottom = true;
     } else restore();
+    rememberChatScroll();
     return;
   }
   chatEntries.push(entry);
@@ -2403,7 +2476,8 @@ function addMessage(message) {
     log.append(chatDay(when));
   }
   log.append(node);
-  if (stick && !selectionTouches(log)) log.scrollTop = log.scrollHeight;
+  if (stick && !selectionTouches(log)) { log.scrollTop = log.scrollHeight; chatKeepBottom = true; }
+  rememberChatScroll();
 }
 
 function mergeChatHistory(items) {
@@ -2412,6 +2486,7 @@ function mergeChatHistory(items) {
     log.setAttribute('data-incremental', '');
     appendChatHistory(items, {initial:true});
     if (!chatEntries.length) log.append(el('div', {class:'empty', id:'chat-empty', text:'还没有对话，说点什么吧。'}));
+    restoreChatScroll();
     return;
   }
   for (const item of items) {
@@ -2434,7 +2509,7 @@ function mergeChatHistory(items) {
     if (next !== node) log.insertBefore(node, next || null);
   }
   if (!chatEntries.length) log.append(el('div', {class:'empty', id:'chat-empty', text:'还没有对话，说点什么吧。'}));
-  if (!selectionTouches(log)) log.scrollTop = log.scrollHeight;
+  restoreChatScroll();
 }
 
 function appendChatHistory(items, {initial = false, older = false} = {}) {
@@ -2453,7 +2528,10 @@ function appendChatHistory(items, {initial = false, older = false} = {}) {
   if (!older && stick && !selectionTouches(log)) {
     delete loaded.chatScrollAdjustment;
     log.scrollTop = log.scrollHeight;
+    chatKeepBottom = true;
   } else restore();
+  if (initial) restoreChatScroll();
+  else rememberChatScroll();
 }
 
 function loadChatHistory(detached = false, quiet = false) {
@@ -2529,11 +2607,26 @@ function replaceChatWindow(loaded, items) {
   }
   if (document.activeElement === $('chat-latest')) $('chat-log').focus();
   mergeChatHistory(items);
+  clearChatScrollMemory();
+  chatKeepBottom = true;
+  restoreChatScroll({forceLatest:true});
   loaded.chatCursor = items.at(-1)?.id ?? 0;
   renderChatPages(loaded);
 }
 $('chat-older').addEventListener('click', loadOlderChatHistory);
-$('chat-latest').addEventListener('click', () => returnToLatestChat());
+$('chat-latest').addEventListener('click', () => {
+  clearChatScrollMemory();
+  chatKeepBottom = true;
+  return returnToLatestChat();
+});
+$('chat-log').addEventListener('scroll', markChatUserScroll, {passive:true});
+for (const event of ['wheel', 'touchmove', 'pointerdown']) {
+  $('chat-log').addEventListener(event, () => {
+    chatKeepBottom = false;
+    rememberChatScroll();
+  }, {passive:true});
+}
+window.addEventListener('beforeunload', writeChatScrollMemory);
 
 function loadChatSince(cursor, ws = socket) {
   const loaded = state.loaded;
@@ -2571,7 +2664,11 @@ function chatLiveEvent(data) {
   }
   loaded.chatWanted = Math.max(loaded.chatWanted ?? 0, data.id);
   const entry = chatEntriesByKey.get(data.delivery_key);
-  if (entry) { entry.id = data.id; entry.stored = true; }
+  if (entry) {
+    entry.id = data.id;
+    entry.stored = true;
+    entry.node.dataset.messageId = String(data.id);
+  }
   if (document.hidden || loaded.chatReadingOlder) return;
   if (loaded.chatDeltaRequest || loaded.chatCursor === undefined || data.id <= loaded.chatCursor) return;
   if (data.previous_id <= loaded.chatCursor && entry) loaded.chatCursor = data.id;
@@ -3604,7 +3701,7 @@ function renderTimeline(added = null) {
 }
 // 只在实际替换时读取开关，选中文本延后刷新期间用户仍可改变展开状态。
 function renderLiveTimeline(list) {
-  const reading = new Map(), top = $('page-timeline').scrollTop;
+  const reading = new Map(), scroll = $('tl-scroll'), top = scroll.scrollTop;
   for (const row of list.querySelectorAll('.tl-item')) {
     const body = row.querySelector('.tl-body-toggle'), details = row.querySelector('.tl-details');
     const expanded = body?.getAttribute('aria-expanded') === 'true';
@@ -3613,6 +3710,7 @@ function renderLiveTimeline(list) {
     if (expanded || details?.open || focus) reading.set(row.dataset.recordId, {expanded, open:details?.open, focus});
   }
   renderTimeline();
+  list.setAttribute('data-live-render', '1');
   let retained = false;
   for (const row of list.querySelectorAll('.tl-item')) {
     const saved = reading.get(row.dataset.recordId);
@@ -3623,7 +3721,7 @@ function renderLiveTimeline(list) {
     const control = saved.focus === 'body' ? body : saved.focus === 'details' ? details?.firstElementChild : null;
     if (control) { control.focus({preventScroll:true}); retained = true; }
   }
-  if (retained) $('page-timeline').scrollTop = top;
+  if (retained) scroll.scrollTop = top;
   else scrollTimelineToLatest();
 }
 function tlDivider() {
@@ -3637,34 +3735,34 @@ function tlDivider() {
 // 时间线按旧在上、新在下显示；进入时停在最新一条，加载更早时按列表高度差补回滚动位置。
 // 摘要卡在列表下方，不计入锚点：否则摘要内容变化会被当成列表增高，位置就补错了。
 function timelineScrollAnchor() {
-  const page = $('page-timeline');
-  return {top: page.scrollTop, height: $('tl-list').offsetHeight};
+  const scroll = $('tl-scroll');
+  return {top: scroll.scrollTop, height: $('tl-list').offsetHeight};
 }
 function scrollTimelineToLatest() {
-  const page = $('page-timeline');
-  page.scrollTop = page.scrollHeight;
+  const scroll = $('tl-scroll');
+  scroll.scrollTop = scroll.scrollHeight;
 }
 function restoreTimelineScroll(anchor) {
-  const page = $('page-timeline');
-  page.scrollTop = anchor.top + $('tl-list').offsetHeight - anchor.height;
+  const scroll = $('tl-scroll');
+  scroll.scrollTop = anchor.top + $('tl-list').offsetHeight - anchor.height;
 }
 // 切换筛选只换列表内容，不把页面拉回最新：按整页可滚动高度的比例记住位置，内容变高变矮后按比例补回。
 function timelineScrollRatio() {
-  const page = $('page-timeline');
-  const range = page.scrollHeight - page.clientHeight;
-  return {ratio: range > 0 ? page.scrollTop / range : 0, top: page.scrollTop};
+  const scroll = $('tl-scroll');
+  const range = scroll.scrollHeight - scroll.clientHeight;
+  return {ratio: range > 0 ? scroll.scrollTop / range : 0, top: scroll.scrollTop};
 }
 function restoreTimelineScrollRatio(anchor) {
-  const page = $('page-timeline');
-  const range = page.scrollHeight - page.clientHeight;
-  page.scrollTop = range > 0 ? Math.round(anchor.ratio * range) : anchor.top;
+  const scroll = $('tl-scroll');
+  const range = scroll.scrollHeight - scroll.clientHeight;
+  scroll.scrollTop = range > 0 ? Math.round(anchor.ratio * range) : anchor.top;
 }
 // 筛选后的列表可能比视口还短，页面暂时不能滚动，scrollTop 会被压到 0。
 // 记住最近一次页面还能滚动时的位置，等内容重新变长后再补回；否则连续切换会把位置丢在顶部（3.35）。
 function timelineScrollablePosition() {
-  const page = $('page-timeline');
-  const range = page.scrollHeight - page.clientHeight;
-  return range > 0 ? {ratio: page.scrollTop / range, top: page.scrollTop} : null;
+  const scroll = $('tl-scroll');
+  const range = scroll.scrollHeight - scroll.clientHeight;
+  return range > 0 ? {ratio: scroll.scrollTop / range, top: scroll.scrollTop} : null;
 }
 
 let timelineRequest = 0;
@@ -3711,8 +3809,8 @@ function applyTimelineData(data, {more = false, scroll = 'latest', added = null}
     updateLiveRegion(list, () => { renderTimeline(); restoreTimelineScroll(anchor); });
   } else if (added && JSON.stringify(previousContext) === JSON.stringify(tl.context) && !pendingLiveUpdates.has(list)) {
     if (added.length) {
-      const page = $('page-timeline');
-      const stick = page.scrollHeight - page.scrollTop - page.clientHeight < 80 &&
+      const scroll = $('tl-scroll');
+      const stick = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80 &&
         !list.contains(document.activeElement) && !selectionTouches(list);
       renderTimeline(added);
       if (stick) scrollTimelineToLatest();

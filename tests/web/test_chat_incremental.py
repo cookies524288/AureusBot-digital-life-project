@@ -215,3 +215,28 @@ def test_repeated_chat_trimming_preserves_fractional_scroll_anchor() -> None:
         """,
         include_resource_pages=False,
     )
+
+
+def test_chat_scroll_memory_restores_anchor_and_invalid_anchor_goes_latest() -> None:
+    run_page_script(
+        r"""
+        const log = $('chat-log');
+        const rows = ids => ids.map(id => ({id, who:'me', channel:'web', content:String(id),
+          time:'2026-11-27T12:00:00Z', message_key:'web:' + id}));
+        Object.defineProperty(log, 'scrollHeight', {get:() => 1000});
+        log.clientHeight = 200;
+        state.incrementalUpdates = false;
+        localStorage.store = JSON.stringify({id:2, offset:18, atBottom:false});
+        localStorage.getItem = key => key === 'aureus.chat.scroll.v1' ? localStorage.store : null;
+        await loadChatHistory();
+        appendChatHistory(rows([1,2,3]));
+        const anchored = chatEntries.find(entry => entry.id === 2).node;
+        anchored.offsetTop = 118;
+        restoreChatScroll();
+        assert.equal(log.scrollTop, 100);
+        localStorage.store = JSON.stringify({id:99, offset:0, atBottom:false});
+        restoreChatScroll();
+        assert.equal(log.scrollTop, 1000);
+        """,
+        include_resource_pages=False,
+    )
