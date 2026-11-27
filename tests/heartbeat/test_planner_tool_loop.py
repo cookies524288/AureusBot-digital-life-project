@@ -48,7 +48,8 @@ async def test_bounded_tool_measurements_keep_each_query_and_no_time_for_skipped
         ("query_memory", "completed", 125), ("query_memory", "completed", 375),
         ("reply", "completed", 0), ("query_memory", "not_run", None),
     ]
-    assert [item.to_metadata().get("duration_ms") for item in actions if item.status == "completed"] == [125, 375, 0]
+    completed = [item.to_metadata() for item in actions if item.status == "completed"]
+    assert [item.get("duration_ms") for item in completed] == [125, 375, 0]
     assert all(set(item) == {"action", "status", "reason", "duration_ms"} for item in snapshot)
 
 

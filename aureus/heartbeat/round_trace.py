@@ -51,7 +51,6 @@ class OrganCaller(Protocol):
 
 async def observed_organ_call(caller: OrganCaller, request: OrganRequest) -> OrganResponse:
     """记录当前 ContextVar 轮次的器官调用，不改变调用结果和异常。"""
-
     timing: RoundTiming | None = getattr(CURRENT_TRACE.get(), "timing", None)
     if timing is None:
         return await caller.call(request)

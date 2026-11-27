@@ -2300,7 +2300,8 @@ class Heartbeat:
             if thought.round_trace.timing is not None:
                 metadata["stage_timings"] = thought.round_trace.timing.metadata()
                 timing = thought.round_trace.timing
-                if calls := [item for item in timing.calls_snapshot() if item["status"] != "running"]:
+                calls = [item for item in timing.calls_snapshot() if item["status"] != "running"]
+                if calls:
                     metadata["organ_calls"] = calls
                 if tools := timing.tools_snapshot():
                     metadata["planner_tools"] = tools
