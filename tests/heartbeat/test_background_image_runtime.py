@@ -1,6 +1,8 @@
 """从假 QQ 来信到真实心跳投递，验证后台普通图识别不会挡住前台回复。"""
 
 import asyncio
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -16,9 +18,10 @@ from aureus.heartbeat import (
     Perception,
     TrustLevel,
 )
-from aureus.heartbeat.events import EVENT_BACKGROUND_IMAGES, EVENT_REPLY_DELIVERED
+from aureus.heartbeat.events import EVENT_BACKGROUND_IMAGES, EVENT_REPLY_DELIVERED, EVENT_SHUT_DOWN
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxStore
+from aureus.heartbeat.main_loop import SHUTDOWN_REQUESTED
 from aureus.heartbeat.perception import MessageRoute
 from aureus.identity import Identity
 from aureus.organs import CallPurpose, OrganRequest, OrganResponse
@@ -28,6 +31,110 @@ from tests.heartbeat.test_busy_group_debounce import _IDENTITY
 from tests.heartbeat.test_inbox_attention import Organs
 from tests.heartbeat.test_vision_selection import image_bytes
 from tests.prompt_assertions import dialogue_text
+
+
+@pytest.mark.asyncio
+async def test_background_trace_write_failure_does_not_stop_live_group_reply(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
+    path = tmp_path / "synthetic.db"
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    store = InboxStore(path, clock)
+    stop = EmergencyStop(tmp_path / "halt.json", clock)
+    replying, release, delivered = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    description = "合成图注"
+
+    class GatedOrgans(Organs):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.organ_id == "vlm":
+                await replying.wait()
+                return OrganResponse("vlm", description)
+            if request.context.get("task") == "reply":
+                replying.set()
+                await release.wait()
+            return await super().call(request)
+
+    organs = GatedOrgans()
+    organs.plan = '{"reply":true,"intent":"回应","stay_in_conversation":true}'
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=organs,
+        identity=Identity.model_validate(_IDENTITY),
+        config=HeartbeatConfig(message_debounce_mode="off", split_reply_enabled=False),
+        indexing=IndexingConfig(auto_build_enabled=False),
+        vision=VisionConfig(enabled=False, background_descriptions=True),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+    )
+    key = ConversationKey("qq", "bot", "group", "room")
+
+    async def read(_source: Perception, _reference: MediaReference) -> tuple[bytes, str]:
+        return image_bytes("purple", size=(4, 4)), "image/png"
+
+    def acknowledge(message: OutgoingMessage) -> None:
+        if message.kind == MessageKind.REPLY:
+            assert message.confirm_platform_delivery is not None
+            message.confirm_platform_delivery("synthetic-receipt")
+            delivered.set()
+
+    heart.attach_channel("qq", acknowledge, confirms_delivery=True)
+    heart.set_inbox_route_filter(lambda candidate: candidate == key)
+    heart.set_inbox_attachment_reader(read)
+    heart.update_available_organs(frozenset({"planner", "replyer", "vlm"}))
+    with closing(sqlite3.connect(path, autocommit=True)) as connection:
+        connection.execute("""
+            CREATE TRIGGER reject_background_trace BEFORE INSERT ON timeline
+            WHEN NEW.event_type = 'background_images'
+            BEGIN SELECT RAISE(ABORT, 'synthetic background trace write failure'); END
+            """)
+
+    message = store.add(
+        Perception(
+            "qq",
+            "owner",
+            "看看这张图",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("bot", "group", "room", "incoming"),
+            attachments=(MediaReference("image", "picture"),),
+        )
+    )
+    assert message is not None
+    running = asyncio.create_task(heart.run())
+    receipt = asyncio.create_task(delivered.wait())
+    with closing(timeline):
+        try:
+            async with asyncio.timeout(5):
+                while heart.downtime is None:
+                    await asyncio.sleep(0)
+                heart.on_inbox_message(message)
+                await replying.wait()
+                await heart._wait_for_background_images()
+                release.set()
+                await asyncio.wait({receipt, running}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            release.set()
+            heart.request_stop()
+            receipt.cancel()
+            await asyncio.gather(receipt, return_exceptions=True)
+            await asyncio.wait_for(running, 5)
+        assert delivered.is_set()
+        assert len(timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERED))) == 1
+        assert timeline.query(TimelineQuery(event_type=EVENT_BACKGROUND_IMAGES)) == []
+        (shutdown,) = timeline.query(TimelineQuery(event_type=EVENT_SHUT_DOWN))
+        assert shutdown.metadata["reason"] == SHUTDOWN_REQUESTED
+        image = store.get_visible_image(key, message.id, 0)
+        assert image and image[2] == InboxImageNote("vlm", description)
+        assert any(
+            "后台图片轨迹写入失败" in record.message
+            and record.exc_info
+            and isinstance(record.exc_info[1], sqlite3.IntegrityError)
+            for record in caplog.records
+        )
 
 
 @pytest.mark.asyncio

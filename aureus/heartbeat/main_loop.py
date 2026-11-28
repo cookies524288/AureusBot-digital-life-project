@@ -2911,20 +2911,29 @@ class Heartbeat:
         ):
             self._background_images = image_trace
         if image_trace.status != "running":
-            self._defer_timeline(
+            self._defer_record(lambda: self._append_background_image_trace(image_trace))
+
+    async def _append_background_image_trace(self, trace: BackgroundImageTrace) -> None:
+        """后台观测记录写入失败只记日志，不中止前台回复（D185）。"""
+        route = trace.conversation
+        try:
+            await self._timeline.async_append(
                 EVENT_BACKGROUND_IMAGES,
                 "后台图片描述（并行）",
-                visibility=image_trace.visibility,
+                ActorType.ME,
+                visibility=trace.visibility,
                 metadata={
-                    "round_id": image_trace.origin_round_id,
+                    "round_id": trace.origin_round_id,
                     "channel": route.platform,
                     "account_id": route.account_id,
                     "message_type": route.kind,
                     "recipient_id": route.recipient_id,
                     "temporary_group_id": route.temporary_group_id,
-                    "background_images": image_trace.snapshot(),
+                    "background_images": trace.snapshot(),
                 },
             )
+        except sqlite3.Error:
+            logger.exception("后台图片轨迹写入失败（轮次 %s）", trace.origin_round_id)
 
     def live_background_image_snapshot(
         self, conversation: ConversationKey | None = None
