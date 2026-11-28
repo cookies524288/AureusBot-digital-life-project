@@ -8,6 +8,9 @@
 # 配置文件的格式版本。软件更新后如果配置格式变了，会靠它判断；一般不用改。
 config_version = 1
 
+# 日志级别：DEBUG / INFO / WARNING / ERROR，默认 INFO。
+# log_level = "INFO"
+
 [vision]
 # 规划器与回复器只向实际支持视觉的模型路线附图。
 # enabled = true
@@ -21,9 +24,6 @@ config_version = 1
 # background_descriptions = true
 # 每轮后台识别的普通图片上限。
 # background_description_limit = 8
-
-# 日志级别：DEBUG / INFO / WARNING / ERROR，默认 INFO。
-# log_level = "INFO"
 
 # 安全网关（设计见 docs/06-safety.md 第 12 节）。下面的值都是默认值，需要改再取消注释。
 # 注意：true / false 不能写成引号或数字，数字不能加引号。

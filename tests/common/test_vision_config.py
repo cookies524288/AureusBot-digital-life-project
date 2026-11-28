@@ -26,6 +26,8 @@ def test_vision_defaults_and_independent_controls() -> None:
         "\n".join(line[2:] for line in section.splitlines() if line[2:].split(" = ")[0] in fields)
     )
     assert values == defaults.model_dump()
+    parsed = tomllib.loads(example.replace('# log_level = "INFO"', 'log_level = "DEBUG"'))
+    assert RuntimeConfig.model_validate(parsed).log_level == "DEBUG"
     assert VisionConfig(enabled=False, max_images_per_request=0).background_descriptions
 
 

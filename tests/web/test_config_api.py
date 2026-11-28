@@ -149,6 +149,30 @@ def test_chat_settings_save_scalars_but_only_report_glossary_size(rig: ConfigRig
     assert original in path.read_text(encoding="utf-8")
 
 
+def test_vision_settings_schema_save_reload_and_restore(rig: ConfigRig) -> None:
+    data = rig.client.get("/api/config").json()
+    fields = data["schema"]["$defs"]["VisionConfig"]["properties"]
+    assert fields["max_images_per_request"]["maximum"] == 10
+    changes = {"enabled": False, "image_max_side": 1024}
+    result = rig.client.put("/api/config", json={"changes": {"vision": changes}})
+    assert result.status_code == 200 and result.json()["restart_required"]
+    loaded = load_runtime_config(rig.paths).vision
+    assert not loaded.enabled and loaded.image_max_side == 1024 and loaded.background_descriptions
+    assert rig.client.get("/api/config").json()["config"]["vision"] == loaded.model_dump()
+    assert (
+        rig.client.put(
+            "/api/config", json={"changes": {"vision": {"image_max_side": 0}}}
+        ).status_code
+        == 422
+    )
+    restored = rig.client.post(
+        "/api/config/restore-default", json={"field": "vision.image_max_side"}
+    )
+    assert (
+        restored.status_code == 200 and load_runtime_config(rig.paths).vision.image_max_side == 512
+    )
+
+
 def test_d171_reaction_ids_save_validate_and_restore(rig: ConfigRig) -> None:
     field = "qq_reaction_allowed_ids"
     key = f"heartbeat.{field}"
