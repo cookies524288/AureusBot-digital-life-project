@@ -62,7 +62,9 @@ def test_timeline_shows_read_only_residence_trace() -> None:
             {label:'开批时的驻留截止', node:tlTimeText(deadline, {day:tlDayKey(time)})},
             {label:'其他会话优先来信',
               node:'会话 <示例>：点名 3 条；仅特别关心：特别关心来信 4 条；另有 2 个会话'},
+            {label:'调用详情', node:'没有调用记录'},
           ]);
         }
-        assert.deepEqual(timelineDetailRows({}, 'reply_reference', time), []);
+        assert.deepEqual(timelineDetailRows({}, 'reply_reference', time),
+          [{label:'调用详情', node:'没有调用记录'}]);
     """)
