@@ -323,9 +323,15 @@ async def test_timeline_uses_one_writer_and_separate_read_connections(
     readers_ready = Barrier(2)
 
     def track_open_connection(
-        db_path: Path, *, read_only: bool = False, busy_timeout: float | None = None
+        db_path: Path,
+        *,
+        read_only: bool = False,
+        busy_timeout: float | None = None,
+        create: bool = True,
     ) -> sqlite3.Connection:
-        connection = original_open(db_path, read_only=read_only, busy_timeout=busy_timeout)
+        connection = original_open(
+            db_path, read_only=read_only, busy_timeout=busy_timeout, create=create
+        )
         target = read_connections if read_only else writer_connections
         target.append((current_thread(), connection))
         return connection
@@ -386,15 +392,21 @@ async def test_inbox_operations_open_and_close_each_connection_on_the_calling_th
     connections: list[TrackedConnection] = []
 
     def connect(
-        db_path: Path, *, read_only: bool = False, busy_timeout: float | None = None
+        db_path: Path,
+        *,
+        read_only: bool = False,
+        busy_timeout: float | None = None,
+        create: bool = True,
     ) -> TrackedConnection:
+        uri = read_only or not create
+        mode = "ro" if read_only else "rw"
         connection = sqlite3.connect(
-            db_path.resolve().as_uri() + "?mode=ro" if read_only else str(db_path),
+            f"{db_path.resolve().as_uri()}?mode={mode}" if uri else str(db_path),
             factory=TrackedConnection,
             timeout=(
                 sqlite_support.SQLITE_BUSY_TIMEOUT_SECONDS if busy_timeout is None else busy_timeout
             ),
-            uri=read_only,
+            uri=uri,
         )
         connection.row_factory = sqlite3.Row
         connection.owner = current_thread()

@@ -12,8 +12,15 @@ from threading import Event
 import pytest
 
 from aureus.common import ManualClock
-from aureus.common.sqlite import write_transaction
-from aureus.memory import MemoryEntry, MemoryIndex
+from aureus.common.sqlite import WriteGateTimeoutError, open_connection, write_transaction
+from aureus.memory import (
+    HistoricalMemory,
+    MemoryEntry,
+    MemoryGraphSource,
+    MemoryIndex,
+    MemorySource,
+)
+from aureus.memory import index as index_module
 from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord
 
 
@@ -134,6 +141,77 @@ def test_index_write_waits_without_blocking_search(
             assert not result.done()
         assert result.result(timeout=2) == 1
     assert {hit.record_id for hit in index.search(["木卫二"], (), 5)} == {pending.id, committed.id}
+
+
+def test_index_schema_and_publication_share_gate_but_history_reads_do_not(
+    opened: tuple[TimelineDatabase, MemoryIndex], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    timeline, index = opened
+    database = tmp_path / "aureus.db"
+    second_index = MemoryIndex(database, timeline)
+    source = MemorySource("fixture", "memory", "entities", (1,))
+    original = HistoricalMemory(source, "合成原件")
+    monkeypatch.setattr("aureus.common.sqlite.WRITE_GATE_TIMEOUT_SECONDS", 0.05)
+
+    with (
+        ThreadPoolExecutor(max_workers=1) as executor,
+        write_transaction(database, operation="test.memory_holder"),
+    ):
+        initializing = executor.submit(second_index.open)
+        with pytest.raises(WriteGateTimeoutError) as schema_error:
+            initializing.result(timeout=2)
+        assert schema_error.value.operation == "memory.index_schema"
+        publishing = executor.submit(index.publish, [original])
+        with pytest.raises(WriteGateTimeoutError) as publish_error:
+            publishing.result(timeout=2)
+        assert publish_error.value.operation == "memory.publish"
+        assert executor.submit(index.get_history, source).result(timeout=2) is None
+
+    second_index.open()
+    try:
+        assert index.publish([original]) == 1
+        saved = second_index.get_history(source)
+        assert saved is not None and saved.text == original.text
+        assert second_index._conn is not None
+        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+            second_index._conn.execute("CREATE TABLE unexpected (id INTEGER PRIMARY KEY)")
+    finally:
+        second_index.close()
+
+
+def test_failed_publication_rolls_back_history_fts_graph_and_snapshot(
+    opened: tuple[TimelineDatabase, MemoryIndex], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _timeline, index = opened
+    database = tmp_path / "aureus.db"
+    source = MemorySource("fixture", "memory", "entities", (1,))
+    original = HistoricalMemory(source, "合成木卫二原件")
+    graph = MemoryGraphSource(source, "entity", "active", name="合成木卫二")
+    register = index_module.register_bundle_source
+
+    def broken_registration(
+        conn: sqlite3.Connection, instance: str, sources: set[str], origin: str
+    ) -> None:
+        register(conn, instance, sources, origin)
+        raise OSError("合成发布中断")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(index_module, "register_bundle_source", broken_registration)
+        with pytest.raises(OSError, match="合成发布中断"):
+            index.publish([original], snapshot=("fixture", "failed"), graph_sources=[graph])
+
+    assert index.get_history(source) is None
+    assert not index.search(["木卫二"], (), 5)
+    with closing(open_connection(database, read_only=True)) as connection:
+        graph_table = connection.execute(
+            "SELECT name FROM sqlite_schema WHERE name = 'memory_graph_sources'"
+        ).fetchone()
+        assert graph_table is None
+        assert connection.execute("SELECT count(*) FROM memory_graph_batches").fetchone()[0] == 0
+        assert connection.execute("SELECT count(*) FROM memory_bundle_origins").fetchone()[0] == 0
+    assert index.publish([original], snapshot=("fixture", "saved"), graph_sources=[graph]) == 1
+    assert [hit.source for hit in index.search(["木卫二"], (), 5)] == [source]
+    assert len(index.read_graph(allowed_sources=[source]).nodes) == 1
 
 
 @pytest.mark.asyncio

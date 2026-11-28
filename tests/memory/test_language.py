@@ -1,14 +1,17 @@
 """统一语言库的证据、排序与整条裁剪。"""
 
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from sqlite3 import connect
+from sqlite3 import OperationalError, connect
 
 import pytest
 
 from aureus.common import ManualClock
+from aureus.common.sqlite import WriteGateTimeoutError, open_connection, write_transaction
 from aureus.memory import (
     LanguageContent,
     LanguageKind,
@@ -16,7 +19,8 @@ from aureus.memory import (
     LanguageSample,
     LanguageStore,
 )
-from aureus.memory.language import LanguagePackageRow
+from aureus.memory.language import LanguagePackageRow, LanguageTargetError
+from aureus.memory.language_import import EXPRESSION_TABLE, ImportedLanguageRow
 from aureus.memory.language_matching import (
     ExpressionReviewStatus,
     JargonStatus,
@@ -26,6 +30,60 @@ from aureus.memory.language_matching import (
     match_jargons,
     select_expressions,
 )
+from aureus.timeline import TimelineDatabase
+
+
+def test_publish_rejects_missing_and_uninitialized_targets(tmp_path: Path) -> None:
+    missing = tmp_path / "missing.db"
+    with pytest.raises(OperationalError, match="unable to open database file"):
+        LanguageStore(missing).publish("fixture", "manifest", {}, ())
+    assert not missing.exists()
+
+    uninitialized = tmp_path / "uninitialized.db"
+    with closing(connect(uninitialized)) as connection, connection:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("CREATE TABLE unrelated (id INTEGER PRIMARY KEY)")
+    with pytest.raises(LanguageTargetError, match="language_target_not_runtime"):
+        LanguageStore(uninitialized).publish("fixture", "manifest", {}, ())
+    with closing(open_connection(uninitialized, read_only=True)) as connection:
+        assert [row[0] for row in connection.execute("SELECT name FROM sqlite_schema")] == [
+            "unrelated"
+        ]
+
+
+def test_publish_waits_for_gate_and_rolls_back_schema_and_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = tmp_path / "合成 #语言.db"
+    timeline = TimelineDatabase(database, ManualClock(datetime(2026, 11, 24, tzinfo=UTC)))
+    timeline.open()
+    timeline.close()
+    store = LanguageStore(database)
+    row = ImportedLanguageRow(EXPRESSION_TABLE, "first", {}, "received", text="合成表达")
+    counts = {EXPRESSION_TABLE: 1}
+    monkeypatch.setattr("aureus.common.sqlite.WRITE_GATE_TIMEOUT_SECONDS", 0.05)
+
+    with (
+        ThreadPoolExecutor(max_workers=1) as executor,
+        write_transaction(database, operation="test.language_holder"),
+    ):
+        publication = executor.submit(store.publish, "fixture", "manifest", counts, [row])
+        with pytest.raises(WriteGateTimeoutError) as error:
+            publication.result(timeout=2)
+        assert error.value.operation == "memory.language.publish"
+
+    def broken_rows() -> Iterator[ImportedLanguageRow]:
+        yield row
+        raise ValueError("合成发布失败")
+
+    with pytest.raises(ValueError, match="合成发布失败"):
+        store.publish("fixture", "failed-manifest", counts, broken_rows())
+    with closing(open_connection(database, read_only=True)) as connection:
+        created = connection.execute("SELECT name FROM sqlite_schema WHERE name LIKE 'language_%'")
+        assert created.fetchall() == []
+
+    store.publish("fixture", "manifest", counts, [row])
+    assert [entry.text for entry in store.entries(LanguageKind.EXPRESSION)] == ["合成表达"]
 
 
 def test_record_usage_counts_only_selected_observed_entries_of_the_given_kind(

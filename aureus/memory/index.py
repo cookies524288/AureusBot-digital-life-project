@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from aureus.common import Clock, MemoryConfig, SystemClock
-from aureus.common.sqlite import open_connection, write_transaction
+from aureus.common.sqlite import open_connection, write_connection, write_transaction
 from aureus.memory import bundles
 from aureus.memory.bundle_closure import BundleProfileSource
 from aureus.memory.bundle_export import export_knowledge, generate_bundle
@@ -275,8 +275,7 @@ class MemoryIndex:
         if self._conn is not None:
             return
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = open_connection(self._db_path)
-        try:
+        with write_connection(self._db_path, operation="memory.index_schema") as conn:
             open_history(conn)
             _open_live_index(conn)
             open_edits(conn)
@@ -288,13 +287,10 @@ class MemoryIndex:
             open_summaries(conn)
             open_lifecycle(conn)
             open_flow(conn)
-        except BaseException:
-            conn.close()
-            raise
-        self._conn = conn
+        self._conn = open_connection(self._db_path, read_only=True)
 
     def close(self) -> None:
-        """关闭增量索引使用的连接。"""
+        """关闭常驻的记忆原件只读连接。"""
         if self._conn is not None:
             self._conn.close()
             self._conn = None
@@ -370,17 +366,16 @@ class MemoryIndex:
                         portable.add(record.source.encode())
                 yield record
 
-        with self._conn:
-            self._conn.execute("BEGIN IMMEDIATE")
-            written = publish_history(self._conn, published_records(), snapshot)
+        with write_transaction(self._db_path, operation="memory.publish") as conn:
+            written = publish_history(conn, published_records(), snapshot)
             if snapshot is None:
-                put_graph_sources(self._conn, graph_sources)
+                put_graph_sources(conn, graph_sources)
             else:
                 projected = tuple(graph_sources)
-                put_graph_sources(self._conn, projected)
+                put_graph_sources(conn, projected)
                 members = collect_graph_batch_members(snapshot[0], published, projected)
-                save_graph_batch(self._conn, snapshot, members)
-                register_bundle_source(self._conn, snapshot[0], portable, bundle_origin)
+                save_graph_batch(conn, snapshot, members)
+                register_bundle_source(conn, snapshot[0], portable, bundle_origin)
         return written
 
     def read_graph(self, *, allowed_sources: Collection[MemorySource] | GraphAccess) -> MemoryGraph:

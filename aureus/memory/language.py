@@ -13,7 +13,7 @@ from enum import StrEnum
 from hashlib import sha256
 from itertools import groupby
 from pathlib import Path
-from sqlite3 import Connection, Row, connect
+from sqlite3 import Connection, Row
 from typing import Any
 
 from aureus.common.clock import Clock, SystemClock
@@ -73,6 +73,7 @@ MAX_EXAMPLE = 2000
 MAX_REVIEW_REASON = 500
 BATCH_SIZE = ONLINE_BATCH_SIZE
 _FREQUENCY_LIMIT = 1000
+_LANGUAGE_PUBLISH_BUSY_TIMEOUT_SECONDS = 5.0
 _MIN_TERM_COUNT = 2
 _FREQUENCY_TOKEN = re.compile(r"[a-z][a-z0-9_+-]+|[\u3400-\u9fff]{2,}")
 _MEDIA_MARKERS = ("[表情包", "[图片")
@@ -535,9 +536,12 @@ class LanguageStore:
         rows: Iterable[ImportedLanguageRow],
     ) -> dict[str, object]:
         """发布一份正式暂存快照到显式指定的 Aureus 运行主库。"""
-        uri = f"{self._path.absolute().as_uri()}?mode=rw"
-        with closing(connect(uri, uri=True)) as connection, connection:
-            connection.row_factory = Row
+        with write_transaction(
+            self._path,
+            operation="memory.language.publish",
+            busy_timeout=_LANGUAGE_PUBLISH_BUSY_TIMEOUT_SECONDS,
+            create=False,
+        ) as connection:
             if (
                 connection.execute(
                     "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'timeline'"
@@ -545,7 +549,7 @@ class LanguageStore:
                 is None
             ):
                 raise LanguageTargetError("language_target_not_runtime")
-            connection.executescript("BEGIN IMMEDIATE;\n" + _LANGUAGE_SCHEMA)
+            execute_script(connection, _LANGUAGE_SCHEMA)
             return publish_rows(connection, instance, manifest, source_counts, rows)
 
     def unseen(self, samples: Sequence[LanguageSample]) -> list[LanguageSample]:

@@ -52,8 +52,9 @@ def write_transaction(
     *,
     operation: str,
     busy_timeout: float | None = None,
+    create: bool = True,
 ) -> Iterator[sqlite3.Connection]:
-    """按规范化数据库路径串行执行一次原子写事务。"""
+    """按规范化数据库路径串行执行一次原子写事务，create=False 不创建目标。"""
     database = db_path.resolve()
     key = os.path.normcase(str(database))
     active_paths: set[str] = getattr(_active_write_paths, "paths", set())
@@ -82,7 +83,9 @@ def write_transaction(
     outcome = "error"
     try:
         with (
-            closing(open_connection(database, busy_timeout=busy_timeout)) as connection,
+            closing(
+                open_connection(database, busy_timeout=busy_timeout, create=create)
+            ) as connection,
             connection,
         ):
             connection.execute("BEGIN IMMEDIATE")
@@ -171,6 +174,7 @@ def open_connection(
     *,
     read_only: bool = False,
     busy_timeout: float | None = None,
+    create: bool = True,
 ) -> sqlite3.Connection:
     """打开一个数据库连接，等锁的时间有上限。
 
@@ -179,6 +183,8 @@ def open_connection(
         read_only: 只读打开已有数据库，不创建数据库。
         busy_timeout: 等锁上限（秒）。None 表示用当前的 SQLITE_BUSY_TIMEOUT_SECONDS；
             账本写入在工作线程里等得更久（D126），由调用方传入。
+        create: 可写打开时是否允许创建数据库；False 使用 SQLite URI 的 mode=rw，
+            目标不存在时直接失败。
 
     Returns:
         新的连接，行用 sqlite3.Row 表示。
@@ -186,11 +192,13 @@ def open_connection(
     Raises:
         sqlite3.Error: 打不开文件。
     """
+    uri = read_only or not create
+    mode = "ro" if read_only else "rw"
     connection = sqlite3.connect(
-        db_path.resolve().as_uri() + "?mode=ro" if read_only else str(db_path),
+        f"{db_path.resolve().as_uri()}?mode={mode}" if uri else str(db_path),
         timeout=SQLITE_BUSY_TIMEOUT_SECONDS if busy_timeout is None else busy_timeout,
         check_same_thread=False,
-        uri=read_only,
+        uri=uri,
     )
     connection.row_factory = sqlite3.Row
     return connection
