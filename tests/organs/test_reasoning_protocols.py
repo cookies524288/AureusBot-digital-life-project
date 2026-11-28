@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from aureus.organs.api_keys import KeyResolver
-from aureus.organs.interface import OrganCallError, OrganRequest
+from aureus.organs.interface import OrganCallError, OrganRequest, VisionImage
 from aureus.organs.llm_adapter import (
     LITELLM_PREFIX_BY_PROTOCOL,
     LLMOrgan,
@@ -112,6 +112,66 @@ def _wire_reasoning(body: dict[str, Any]) -> dict[str, Any]:
     if "thinkingConfig" in config:
         fields["thinkingConfig"] = config["thinkingConfig"]
     return fields
+
+
+@pytest.mark.parametrize(
+    ("protocol", "identifier", "part_kind"),
+    [
+        ("openai", "gpt-4o", "image_url"),
+        ("openai_responses", "gpt-4o", "input_image"),
+        ("anthropic", "claude-sonnet-4-20250514", "base64"),
+        ("gemini", "gemini-2.5-pro", "inline_data"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_wire_vision_fallback(
+    protocol: ProviderProtocol,
+    identifier: str,
+    part_kind: str,
+    tmp_path: Path,
+    captured_requests: list[httpx.Request],
+) -> None:
+    config = ModelsConfig.model_validate(
+        {
+            "providers": [
+                {
+                    "name": "fixture",
+                    "protocol": protocol,
+                    "api_key_env": "AUREUS_KEY_FIXTURE",
+                    "max_retry": 0,
+                }
+            ],
+            "models": [
+                {"name": name, "identifier": identifier, "provider": "fixture", "vision": enabled}
+                for name, enabled in [("vision", True), ("text", False)]
+            ],
+            "organs": {"planner": {"models": ["vision", "text"]}},
+        }
+    )
+    organ = LLMOrgan.from_config(
+        "planner",
+        config,
+        KeyResolver(tmp_path / "absent", {"AUREUS_KEY_FIXTURE": "synthetic"}),
+        token_counter=lambda _: 1,
+    )
+    try:
+        with pytest.raises(OrganCallError):
+            await organ.process(
+                OrganRequest(
+                    "planner",
+                    "[图片]",
+                    vision_images=(VisionImage(b"synthetic", "image/png", 5, "fixture"),),
+                )
+            )
+    finally:
+        await close_shared_clients()
+    vision, text = [
+        json.dumps(json.loads(request.content), ensure_ascii=False) for request in captured_requests
+    ]
+    if protocol == "gemini":
+        vision = vision.replace('"inlineData"', '"inline_data"')
+    assert part_kind in vision and "c3ludGhldGlj" in vision and "[图片 1/1 · fixture]" in vision
+    assert "[图片]" in text and "c3ludGhldGlj" not in text and "[图片 1/1" not in text
 
 
 def _expected_level(protocol: ProviderProtocol, level: str) -> dict[str, Any]:
