@@ -1,0 +1,343 @@
+"""D185 C：后台普通图片描述 worker 的隔离、上限和取消语义。"""
+
+import asyncio
+from contextlib import suppress
+from datetime import UTC, datetime
+from pathlib import Path
+from threading import Event
+
+import pytest
+
+from aureus.common import ManualClock
+from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
+from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxStore
+from aureus.heartbeat.perception import MediaReference, MessageRoute, Perception, TrustLevel
+from aureus.heartbeat.round_trace import CURRENT_TRACE, BackgroundImageTrace
+from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
+
+NOW = datetime(2026, 11, 28, tzinfo=UTC)
+KEY = ConversationKey("qq", "bot", "group", "room")
+
+
+def _source(
+    message_id: str,
+    *,
+    emoji: bool = False,
+    visibility: VisibilityScope = VisibilityScope.GROUP,
+    conversation: ConversationKey = KEY,
+) -> Perception:
+    return Perception(
+        "qq",
+        "sender",
+        "看图",
+        visibility,
+        TrustLevel.VERIFIED_CONTACT,
+        route=MessageRoute("bot", "group", conversation.recipient_id, message_id),
+        attachments=(MediaReference("image", message_id, emoji),),
+    )
+
+
+def _record(
+    message_id: int, *, visibility: VisibilityScope = VisibilityScope.GROUP
+) -> TimelineRecord:
+    return TimelineRecord(
+        id=message_id,
+        timestamp=NOW,
+        actor_type=ActorType.PERSON,
+        actor_id="sender",
+        event_type="message",
+        content="看图",
+        visibility=visibility,
+        metadata={"inbox_message_id": message_id},
+    )
+
+
+def _store_message(store: InboxStore, platform_id: str, *, emoji: bool = False) -> int:
+    message = store.add(_source(platform_id, emoji=emoji))
+    assert message is not None
+    return message.id
+
+
+@pytest.mark.asyncio
+async def test_worker_describes_only_visible_recent_non_emoji_images_and_saves_notes(
+    tmp_path: Path,
+) -> None:
+    store = InboxStore(tmp_path / "inbox.db", ManualClock(NOW))
+    ordinary = _store_message(store, "ordinary")
+    existing = _store_message(store, "existing")
+    assert store.save_image_note(existing, _source("existing"), 0, InboxImageNote("vlm", "旧说明"))
+    recalled = _store_message(store, "recalled")
+    store.mark_recalled(KEY, "recalled")
+    emoji = _store_message(store, "emoji", emoji=True)
+    hidden_source = _source("hidden", visibility=VisibilityScope.PRIVATE)
+    hidden = store.add(hidden_source)
+    assert hidden is not None
+    other_source = _source("other", conversation=ConversationKey("qq", "bot", "group", "else"))
+    other = store.add(other_source)
+    assert other is not None
+    read_ids: list[str] = []
+    described: list[str] = []
+
+    async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        read_ids.append(attachment.file_id)
+        return attachment.file_id.encode(), "image/png"
+
+    async def describe(
+        source: Perception, attachment: MediaReference, data: bytes, mime: str
+    ) -> str:
+        assert CURRENT_TRACE.get() is None
+        described.append(attachment.file_id)
+        return f"说明 {attachment.file_id}"
+
+    worker = ImageDescriptionWorker(store, read, describe=describe)
+    token = CURRENT_TRACE.set(object())
+    try:
+        worker.start(
+            KEY,
+            VisibilityScope.GROUP,
+            1,
+            [_record(ordinary), _record(existing)],
+            [_record(recalled), _record(emoji), _record(hidden.id), _record(other.id)],
+            [_source("recalled"), _source("emoji", emoji=True), hidden_source, other_source],
+        )
+        await worker.wait()
+        assert CURRENT_TRACE.get() is not None
+    finally:
+        CURRENT_TRACE.reset(token)
+
+    assert read_ids == ["ordinary"]
+    assert described == ["ordinary"]
+    saved = store.get_visible_image(KEY, ordinary, 0)
+    assert saved is not None and saved[2] is not None and saved[2].value == "说明 ordinary"
+    assert worker.trace is not None and worker.trace.status == "completed"
+    assert worker.trace.image_count == 1
+    assert worker.trace.duration_ms is not None
+
+
+@pytest.mark.asyncio
+async def test_worker_caps_eight_and_deduplicates_actual_bytes(tmp_path: Path) -> None:
+    store = InboxStore(tmp_path / "inbox.db", ManualClock(NOW))
+    records: list[TimelineRecord] = []
+    sources: list[Perception] = []
+    payloads: dict[str, bytes] = {}
+    for index in range(11):
+        platform_id = f"image-{index}"
+        identifier = _store_message(store, platform_id)
+        records.append(_record(identifier))
+        sources.append(_source(platform_id))
+        payloads[platform_id] = b"same" if index >= 9 else platform_id.encode()
+    read_ids: list[str] = []
+    described: list[str] = []
+
+    async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        read_ids.append(attachment.file_id)
+        return payloads[attachment.file_id], "image/png"
+
+    async def describe(
+        source: Perception, attachment: MediaReference, data: bytes, mime: str
+    ) -> str:
+        described.append(attachment.file_id)
+        return "ok"
+
+    worker = ImageDescriptionWorker(store, read, describe=describe)
+    worker.start(KEY, VisibilityScope.GROUP, 2, (), records, sources)
+    await worker.wait()
+
+    assert read_ids == [f"image-{index}" for index in range(10, 1, -1)]
+    assert described == [file_id for file_id in read_ids if file_id != "image-9"]
+    assert worker.trace is not None and worker.trace.image_count == 8
+
+
+@pytest.mark.asyncio
+async def test_worker_limits_combined_history_and_current_to_latest_twenty(
+    tmp_path: Path,
+) -> None:
+    store = InboxStore(tmp_path / "inbox.db", ManualClock(NOW))
+    history: list[TimelineRecord] = []
+    messages: list[TimelineRecord] = []
+    sources: list[Perception] = []
+    for index in range(10):
+        platform_id = f"history-{index}"
+        identifier = _store_message(store, platform_id)
+        history.append(_record(identifier))
+    for index in range(11):
+        platform_id = f"current-{index}"
+        identifier = _store_message(store, platform_id)
+        messages.append(_record(identifier))
+        sources.append(_source(platform_id))
+    read_ids: list[str] = []
+
+    async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        read_ids.append(attachment.file_id)
+        return attachment.file_id.encode(), "image/png"
+
+    async def describe(
+        source: Perception, attachment: MediaReference, data: bytes, mime: str
+    ) -> str:
+        return "ok"
+
+    worker = ImageDescriptionWorker(store, read, describe=describe, max_images=20)
+    worker.start(KEY, VisibilityScope.GROUP, 8, history, messages, sources)
+    await worker.wait()
+
+    assert read_ids == [
+        *(f"current-{index}" for index in range(10, -1, -1)),
+        *(f"history-{index}" for index in range(9, 0, -1)),
+    ]
+    assert worker.trace is not None and worker.trace.image_count == 20
+
+
+@pytest.mark.asyncio
+async def test_worker_index_only_does_not_publish_description_trace(tmp_path: Path) -> None:
+    store = InboxStore(tmp_path / "inbox.db", ManualClock(NOW))
+    identifier = _store_message(store, "index-only")
+    indexed: list[str] = []
+
+    async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        return b"index-bytes", "image/png"
+
+    async def index(source: Perception, attachment: MediaReference, data: bytes) -> None:
+        indexed.append(attachment.file_id)
+
+    worker = ImageDescriptionWorker(store, read, describe=None, index_image=index)
+    worker.start(
+        KEY,
+        VisibilityScope.GROUP,
+        9,
+        (),
+        [_record(identifier)],
+        [_source("index-only")],
+        vlm_enabled=False,
+    )
+    await worker.wait()
+
+    assert indexed == ["index-only"]
+    assert worker.trace is None
+
+
+@pytest.mark.asyncio
+async def test_worker_cancellation_prevents_late_note_and_index(tmp_path: Path) -> None:
+    store = InboxStore(tmp_path / "inbox.db", ManualClock(NOW))
+    identifier = _store_message(store, "cancel")
+    started = asyncio.Event()
+    indexed = False
+
+    async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        return b"cancel-bytes", "image/png"
+
+    async def describe(
+        source: Perception, attachment: MediaReference, data: bytes, mime: str
+    ) -> str:
+        started.set()
+        with suppress(asyncio.CancelledError):
+            await asyncio.Event().wait()
+        return "迟到说明"
+
+    async def index(source: Perception, attachment: MediaReference, data: bytes) -> None:
+        nonlocal indexed
+        indexed = True
+
+    worker = ImageDescriptionWorker(store, read, describe=describe, index_image=index)
+    worker.start(KEY, VisibilityScope.GROUP, 3, (), [_record(identifier)], [_source("cancel")])
+    await started.wait()
+    worker.cancel()
+    await worker.wait()
+
+    saved = store.get_visible_image(KEY, identifier, 0)
+    assert saved is not None and saved[2] is None
+    assert not indexed
+    assert worker.trace is not None and worker.trace.status == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_stale_task_cannot_publish_over_new_conversation_trace(tmp_path: Path) -> None:
+    store = InboxStore(tmp_path / "inbox.db", ManualClock(NOW))
+    first_id = _store_message(store, "first")
+    second_key = ConversationKey("qq", "bot", "group", "other")
+    second_source = _source("second", conversation=second_key)
+    second = store.add(second_source)
+    assert second is not None
+    started = asyncio.Event()
+    traces: list[BackgroundImageTrace] = []
+
+    async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        return b"data-" + attachment.file_id.encode(), "image/png"
+
+    async def describe(
+        source: Perception, attachment: MediaReference, data: bytes, mime: str
+    ) -> str:
+        if attachment.file_id == "first":
+            started.set()
+            await asyncio.Event().wait()
+        return "ok"
+
+    worker = ImageDescriptionWorker(store, read, describe=describe, on_update=traces.append)
+    worker.start(KEY, VisibilityScope.GROUP, 4, (), [_record(first_id)], [_source("first")])
+    await started.wait()
+    worker.start(
+        second_key,
+        VisibilityScope.GROUP,
+        5,
+        (),
+        [_record(second.id)],
+        [second_source],
+    )
+    await worker.wait()
+    assert [(trace.conversation, trace.status) for trace in traces] == [
+        (KEY, "running"),
+        (KEY, "cancelled"),
+        (second_key, "running"),
+        (second_key, "completed"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_switch_does_not_block_on_an_inflight_note_transaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = InboxStore(tmp_path / "inbox.db", ManualClock(NOW))
+    first_id = _store_message(store, "first")
+    second_key = ConversationKey("qq", "bot", "group", "other")
+    second_source = _source("second", conversation=second_key)
+    second = store.add(second_source)
+    assert second is not None
+    loop = asyncio.get_running_loop()
+    first_writing = asyncio.Event()
+    second_describing = asyncio.Event()
+    release_write = Event()
+    write_ids: list[int] = []
+    original_save = store.save_image_note
+
+    def save(identifier: int, source: Perception, position: int, note: InboxImageNote) -> bool:
+        write_ids.append(identifier)
+        if identifier == first_id:
+            loop.call_soon_threadsafe(first_writing.set)
+            assert release_write.wait(timeout=5)
+        return original_save(identifier, source, position, note)
+
+    async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        return attachment.file_id.encode(), "image/png"
+
+    async def describe(
+        source: Perception, attachment: MediaReference, data: bytes, mime: str
+    ) -> str:
+        if attachment.file_id == "second":
+            second_describing.set()
+        return "说明"
+
+    monkeypatch.setattr(store, "save_image_note", save)
+    worker = ImageDescriptionWorker(store, read, describe=describe)
+    worker.start(KEY, VisibilityScope.GROUP, 10, (), [_record(first_id)], [_source("first")])
+    try:
+        await asyncio.wait_for(first_writing.wait(), timeout=2)
+        worker.start(
+            second_key, VisibilityScope.GROUP, 11, (), [_record(second.id)], [second_source]
+        )
+        await asyncio.wait_for(second_describing.wait(), timeout=2)
+        assert write_ids == [first_id]
+    finally:
+        release_write.set()
+        await worker.wait()
+
+    assert write_ids == [first_id, second.id]
+    assert worker.trace is not None and worker.trace.status == "completed"
