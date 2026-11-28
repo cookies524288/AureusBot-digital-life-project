@@ -208,6 +208,29 @@ def test_mobile_single_upload_keeps_registration_separate(tmp_path: Path) -> Non
         )
 
 
+def test_desktop_emoji_review_filter_uses_independent_query(tmp_path: Path) -> None:
+    with _open_browser(tmp_path) as browser:
+        run_contract(
+            browser,
+            """
+          const emoji=nodes('[role=tab]').find(tab=>tab.textContent.includes('表情'));
+          emoji.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true}));
+          const statusAll=await wait(()=>nodes('[aria-label="表情包状态"] button')
+            .find(node=>node.textContent.includes('全部')),'状态筛选');
+          statusAll.click();
+          await wait(()=>find('[aria-label="审批状态"]'),'审批筛选');
+          const approved=nodes('[aria-label="审批状态"] button')
+            .find(node=>node.textContent.trim()==='已通过');
+          check(approved,'缺少已通过筛选'); approved.click();
+          await wait(()=>fixture.requests.some(row=>row.path==='/emoji/list' &&
+            row.query.review==='approved'),'审批筛选请求');
+          check(fixture.requests.filter(row=>row.path==='/emoji/list').at(-1).query.review==='approved',
+            '审批筛选使用独立 review 参数');
+        """,
+            width=1280,
+        )
+
+
 def test_emoji_access_denial_and_retry_use_same_applied_page(tmp_path: Path) -> None:
     with _open_browser(tmp_path) as browser:
         run_contract(
