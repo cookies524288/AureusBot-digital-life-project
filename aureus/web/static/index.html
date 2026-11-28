@@ -28,7 +28,7 @@ color-scheme:light;
 --frame:#25292b;
 --bg:#2e3436;--surface:#373d3f;--surface-2:#414749;--border:#555753;
 --text:#eeeeec;--text-2:#babdb6;--ink-on-faded:#fff;--delete-glyph:var(--on-accent);
---accent:#edd400;--accent-strong:#fce94f;--accent-soft:#48421f;--on-accent:#2e3436;
+--accent:#edd400;--accent-strong:#edd400;--accent-soft:#48421f;--on-accent:#2e3436;
 --danger:#ef7676;--danger-soft:#4d2828;--ok:#8ae234;--ok-soft:#303f23;--warn:#fcaf3e;--warn-soft:#493521;
 --shadow:0 1px 2px rgba(0,0,0,.4),0 4px 16px rgba(0,0,0,.35);
 --thread-warp:rgb(211 215 207 / 3.5%);--thread-weft:rgb(0 0 0 / 7%);--thread-glint:rgb(211 215 207 / 4%);
@@ -159,6 +159,7 @@ section.page{padding:18px 16px 24px}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
 .btn.primary:where(:not(:disabled,[aria-disabled=true])):hover{background:var(--accent-strong);border-color:var(--accent-strong)}
+:root[data-theme='dark'] .btn.primary:where(:not(:disabled,[aria-disabled=true])):hover{background:#d9c200;border-color:#d9c200}
 .btn.danger{color:var(--ink-danger,color-mix(in srgb,var(--danger) 80%,var(--text)));border-color:var(--danger)}
 .btn.danger:where(:not(:disabled,[aria-disabled=true])):hover{background:var(--danger-soft)}
 .btn.small{padding:4px 10px;font-size:13px}
@@ -210,12 +211,15 @@ textarea{resize:vertical;min-height:96px;line-height:1.6}
 /* 提示条：保存结果、重启提示、后端还没做好 */
 #toasts{position:fixed;z-index:50;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;align-items:center;width:min(92vw,420px);pointer-events:none}
 @media (min-width:821px){#toasts{bottom:28px}}
-.toast{pointer-events:auto;padding:10px 16px;border-radius:var(--radius-sm);background:var(--text);color:var(--bg);box-shadow:var(--shadow);font-size:14px;animation:toast-in var(--dur-reveal) var(--ease) both;transform-origin:right bottom}
-.toast.error{background:var(--danger);color:#fff}
-.toast.ok{background:var(--ok);color:#fff}
-.toast.leaving{pointer-events:none;opacity:0;animation:toast-out var(--dur-out) ease-in both}
-@keyframes toast-in{from{opacity:0;translate:0 8px;scale:.98}to{opacity:1;translate:0;scale:1}}
-@keyframes toast-out{from{opacity:1;translate:0}to{opacity:0;translate:0 5px}}
+.notice-card{pointer-events:auto;display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);box-shadow:4px 4px 0 var(--border);overflow-wrap:anywhere;font:14px 'Ark Pixel',var(--font);animation:toast-in 150ms ease both}
+.notice-card.error{border-left:3px solid var(--danger)}
+.notice-card.ok{border-left:3px solid var(--ok)}
+.notice-card.leaving{pointer-events:none;opacity:0;animation:toast-out 150ms ease both}
+.notice-copy{flex:1;min-width:0}.notice-copy strong{display:block}
+.notice-actions{display:flex;gap:4px}.notice-actions .btn{width:28px;height:28px;padding:0}
+@keyframes toast-in{from{opacity:0}to{opacity:1}}
+@keyframes toast-out{from{opacity:1}to{opacity:0}}
+@media(prefers-reduced-motion:reduce){.notice-card,.notice-card.leaving{animation:none}}
 .banner{display:flex;gap:10px;align-items:flex-start;padding:12px 16px;border-radius:var(--radius-sm);background:var(--warn-soft);color:var(--ink-warn,var(--warn));font-size:14px}
 .banner.danger{background:var(--danger-soft);color:var(--ink-danger,var(--danger))}
 .banner.info{background:var(--accent-soft);color:var(--ink-accent,var(--accent-strong))}
@@ -462,7 +466,7 @@ textarea{resize:vertical;min-height:96px;line-height:1.6}
 .cfg-qq-footer{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:8px;background:var(--surface);border-top:1px solid var(--border)}
 .cfg-qq-footer [role=status]{margin-inline-end:auto;color:var(--text-2)}
 body:has(#page-config.active #cf-qq-footer:not(.hidden)) #toasts{bottom:calc(104px + env(safe-area-inset-bottom));pointer-events:none}
-body:has(#page-config.active #cf-qq-footer:not(.hidden)) .toast{pointer-events:none}
+body:has(#restart-overlay:not(.hidden)) :is(#toasts,#model-test-status){visibility:hidden}
 .cfg-qq-group{padding-block:14px;border-top:1px solid var(--border);min-width:0}
 .cfg-qq-fields{display:grid;gap:0 20px;grid-template-columns:minmax(0,1fr)}
 .cfg-qq-group .cfg-field{min-width:0;overflow-wrap:anywhere}
@@ -512,9 +516,7 @@ nav.side .nav-label{text-align:center}
 #app:has(.nav-trigger:hover) .nav-group::before{top:0}
 #app:has(.nav-trigger:hover) .nav-group::after{opacity:1}
 }
-#toasts{right:18px;left:auto;top:auto;margin:0;padding:0;border:0;background:transparent;overflow:visible;transform:none;align-items:stretch;width:min(94vw,460px);z-index:80}
-.toast,.toast.error,.toast.ok{border-radius:var(--radius-sm);background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--danger-soft) 70%,transparent) 14%,color-mix(in srgb,var(--danger-soft) 70%,transparent) 86%,transparent);color:var(--text);box-shadow:none;text-align:center;padding:12px 28px;overflow-wrap:anywhere}
-.toast.error{color:var(--danger)}
+#toasts{right:18px;left:auto;top:auto;margin:0;padding:0;border:0;background:transparent;overflow:visible;transform:none;align-items:stretch;width:min(94vw,460px);z-index:900}
 #ps-mutable{height:calc(7.5lh + 27px)}
 #ps-behavior_style,#ps-expression_style{height:calc(12.5lh + 45px)}
 .danger-text{color:var(--danger)}
@@ -645,7 +647,7 @@ select option,.searchable-select-option{padding:6px 8px}
 .extra-add{justify-self:start}
 @media(max-width:640px){.extra-row{grid-template-columns:minmax(0,1fr) 90px 30px}.extra-array-row{grid-template-columns:30px 90px 30px}.extra-row .extra-value,.extra-array-row .extra-value{grid-column:1/-1}.extra-row .extra-remove,.extra-array-row .extra-remove{grid-column:3;grid-row:1;justify-self:end}}
 @media(max-width:820px){.model-editor-dialog{width:calc(100vw - 16px)}.model-form-grid,.model-form-grid.three{grid-template-columns:1fr}.model-price-period{grid-template-columns:1fr 1fr}.model-price-period .model-period-remove{justify-self:end}}
-#model-test-status{position:fixed;z-index:52;top:max(20px,env(safe-area-inset-top));right:18px;display:grid;gap:6px;max-height:75dvh;overflow:auto}
+#model-test-status{position:fixed;z-index:900;top:max(18px,env(safe-area-inset-top));right:18px;display:grid;gap:6px;max-height:75dvh;overflow:auto;pointer-events:none;width:min(320px,calc(100vw - 36px))}
 .probe-detail pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
 .model-test-notice{width:min(320px,calc(100vw - 36px));padding:12px 28px;color:#292d2e;overflow-wrap:anywhere;
 background:linear-gradient(90deg,transparent,rgba(255,255,255,.95) 15%,rgba(255,255,255,.95) 85%,transparent);
@@ -1619,19 +1621,29 @@ const notBuilt = res => res.status === 404 || res.status === 405;
 const NOT_BUILT_TEXT = '这项功能的后端还没做好（路线图 2.12b），所以这里暂时没有内容。';
 
 const NOTICE_DURATION_MS = 5000;
+function notificationCard(host, title, message, kind, details) {
+  const key = JSON.stringify([title, message, kind]);
+  if ([...host.children].some(node => node.dataset.message === key && !node.classList.contains('leaving'))) return;
+  const actions = el('div',{class:'notice-actions'});
+  const node = el('div',{class:'notice-card ' + kind, role:kind === 'error' ? 'alert' : 'status'},
+    el('div',{class:'notice-copy'},title ? el('strong',{text:title}) : null, el('span',{text:message})),actions);
+  node.dataset.message = key;
+  function dismiss() {
+    if (node.classList.contains('leaving')) return;
+    node.classList.add('leaving');
+    Promise.allSettled(node.getAnimations().map(item => item.finished)).then(() => node.remove());
+  }
+  if (details) actions.append(el('button',{type:'button',class:'btn notice-info',text:'i','aria-label':'查看详情',onclick:details}));
+  actions.append(el('button',{type:'button',class:'btn notice-close','aria-label':'关闭提示',onclick:dismiss},pixelIcon('close')));
+  host.append(node);
+  if (kind !== 'error') setTimeout(dismiss,NOTICE_DURATION_MS);
+}
 function toast(text, kind) {
   if (!text) return;
   const host = $('toasts');
   // 提示也要在原生编辑对话框之上；manual popover 不抢焦点，不阻挡操作。
   if (host.showPopover) { host.hidePopover(); host.showPopover(); }
-  if ([...host.children].some(node => node.dataset.message === text && !node.classList.contains('leaving'))) return;
-  const node = el('div', { class: 'toast ' + (kind || ''), text });
-  node.dataset.message = text;
-  host.append(node);
-  setTimeout(() => {
-    node.classList.add('leaving');
-    Promise.allSettled(node.getAnimations().map(animation => animation.finished)).then(() => node.remove());
-  }, NOTICE_DURATION_MS);
+  notificationCard(host, '', text, kind || '', null);
 }
 const fail = res => toast(errorText(res), 'error');
 
@@ -5788,14 +5800,8 @@ async function runProbe(kind, name, send) {
     refresh();
   }
 }
-function probeNotice(title, summary, details) {
-  const actions = el('div', {class:'probe-actions'});
-  const notice = el('div', {class:'model-test-notice'}, el('div', {class:'probe-copy'},
-    title ? el('strong', {text:title}) : null, el('small', {text:summary})), actions);
-  if (details) actions.append(el('button', {class:'btn small', text:'详情', onclick:details}));
-  actions.append(el('button', {class:'btn small', text:'×', 'aria-label':'关闭提示', onclick:() => notice.remove()}));
-  $('model-test-status').append(notice);
-  setTimeout(() => notice.remove(), NOTICE_DURATION_MS);
+function probeNotice(title, summary, details, kind = 'ok') {
+  notificationCard($('model-test-status'),title,summary,kind,details);
 }
 // 模型测速要依次探测多项能力，每项都可能等满服务商超时；文本探测还可能先流式等首包
 // （最多 20 秒）再非流式等一次完整超时。按“所有项各一次完整超时 + 文本额外一次”估算，
@@ -5822,13 +5828,13 @@ async function testModel(model) {
     }
     const res = await api('/api/models/test', 'POST', {model: savedModel.name},
       {}, undefined, false, probeRequestTimeoutMs(savedModel));
-    if (!res.ok) { probeNotice('模型测试失败', savedModel.name + ' · ' + errorText(res)); return; }
+    if (!res.ok) { probeNotice('模型测试失败', savedModel.name + ' · ' + errorText(res), null, 'error'); return; }
     const data = res.data, passed = data.checks.filter(check => !check.error).length;
     const labels = { llm: '首字延迟', embedding: '向量响应耗时', image_embedding: '向量响应耗时', transcription: '转写响应耗时' };
     const label = labels[data.kind];
     const latency = data.latency_ms == null ? '' : ' · ' + label + ' ' + data.latency_ms + ' ms';
     probeNotice(passed === data.checks.length ? '模型测试通过' : '模型测试 ' + passed + '/' + data.checks.length + ' 通过',
-      data.model + ' · ' + data.provider + latency, () => showProbeDetails(data));
+      data.model + ' · ' + data.provider + latency, () => showProbeDetails(data), passed === data.checks.length ? 'ok' : 'error');
   });
 }
 function showProbeDetails(data) {
@@ -5873,7 +5879,7 @@ $('md-test-provider').addEventListener('click', async () => {
   await runProbe('provider', provider, async () => {
     await mdl.queue;
     const res = await api('/api/models/provider-test', 'POST', {provider}, {}, undefined, false, timeoutMs);
-    probeNotice('', provider + ' · ' + (res.ok ? res.data.latency_ms + ' ms' : errorText(res)));
+    probeNotice('', provider + ' · ' + (res.ok ? res.data.latency_ms + ' ms' : errorText(res)), null, res.ok ? 'ok' : 'error');
   });
 });
 async function loadModelsPage() {

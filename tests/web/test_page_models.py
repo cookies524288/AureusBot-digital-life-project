@@ -191,7 +191,7 @@ def test_repeated_model_warnings_share_one_visible_toast() -> None:
     )
 
 
-def test_model_results_and_toasts_expire_independently_after_five_seconds() -> None:
+def test_model_results_expire_and_errors_require_individual_dismissal() -> None:
     run_page_script(
         r"""
         let now = 0;
@@ -230,12 +230,16 @@ def test_model_results_and_toasts_expire_independently_after_five_seconds() -> N
         assertVisible(toasts, firstToast, secondToast);
         await advance(5000);
         assertVisible(probes, secondProbe);
+        assertVisible(toasts, firstToast, secondToast);
+        firstToast.lastChild.lastChild.click(); await new Promise(setImmediate);
         assertVisible(toasts, secondToast);
         await advance(5999);
         assertVisible(probes, secondProbe);
         assertVisible(toasts, secondToast);
         await advance(6000);
         assertVisible(probes);
+        assertVisible(toasts, secondToast);
+        secondToast.lastChild.lastChild.click(); await new Promise(setImmediate);
         assertVisible(toasts);
         """
     )

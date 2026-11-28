@@ -90,6 +90,7 @@ function element(tag = 'div') {
     removeEventListener() {},
     dispatchEvent(event) { for (const fn of this.listeners[event.type] || []) fn(event); },
     focus() { context.document.activeElement = this; },
+    getAnimations() { return []; },
     setCustomValidity() {},
     click() { for (const callback of this.listeners.click || []) callback(); },
     closest(selector) {
@@ -371,7 +372,8 @@ def test_page_script_api_timeout_and_abort_on_leave() -> None:
         assert.equal(signal.aborted, true);
         const toasts = $('toasts');
         assert.equal(toasts.children.length, 1);
-        assert.equal(toasts.children[0].textContent, '请求超时，请稍后再试。');
+        assert.equal(toasts.children[0].children[0].lastChild.textContent,
+          '请求超时，请稍后再试。');
 
         state.loggedIn = true;
         state.page = 'chat';

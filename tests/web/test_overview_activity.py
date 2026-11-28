@@ -80,7 +80,8 @@ def test_cold_activity_failure_is_not_empty() -> None:
         assert.deepEqual(
           Array.from($('ov-activity-flow').children, node => node.textContent), ['暂时无法读取活动']
         );
-        assert.equal($('toasts').firstElementChild.textContent, '合成动态服务不可用');
+        assert.equal($('toasts').firstElementChild.children[0].lastChild.textContent,
+          '合成动态服务不可用');
         result = () => snapshot([], 0);
         await refreshOverviewLive();
         assert.deepEqual(labels(), ['近 24 小时没有动态']);

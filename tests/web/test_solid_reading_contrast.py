@@ -81,6 +81,11 @@ def test_solid_reading_paths(dark: bool) -> None:
     def background(selector: str) -> str:
         return RULES[selector]["background"]
 
+    check("提示卡正文", prop("color", ".notice-card"), background(".notice-card"))
+    if dark:
+        check("Tango 主按钮", prop("color", ".btn.primary"), background(".btn.primary"))
+        check("Tango 导航", prop("color", ".nav-item.active"), background(".nav-item.active"))
+
     bubble = ".msg.user .bubble"
     check("私聊和平台金底正文", prop("color", bubble), background(bubble))
     for child in (".inbox-component.muted", ".inbox-image>p.muted"):
