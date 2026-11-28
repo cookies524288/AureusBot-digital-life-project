@@ -1453,3 +1453,8 @@ QQ 在 D93 的接收范围内先保存到用户数据目录，网页可按平台
 ### D180 · Planner 工具参数先归一化再严格校验（2026-11-28）
 
 维护者反馈 Planner 经常报“工具参数无效”。时间线元数据表明 15 次中 13 次是 `reply`、2 次是 `query_memory`；工具名和调用编号都能解析，失败发生在严格 Pydantic 参数校验，且旧实现只记通用原因、不记字段。决定：一，模型输出先经过显式归一化：长度中英文互认、`addressed_to_me` 接受是/否/不确定与布尔、可选空串省略、纯数字字符串转整数、关键词单字符串拆分、`emoji_id` 提取末尾数字；未知顶层字段只忽略明确无副作用的旧规划字段（`reply`、`should_reply`、`thought`、`analysis`、`confidence`、`explanation`、`reason`），其他未知字段（如 `person_id`、`target`）仍由严格校验拒绝。二，归一化后仍用严格模型校验，必填缺失、真正未知枚举、越界、关键词过短、目标不在候选内等照常拒绝；拒绝 reason 带最多 3 个字段路径，日志记录 loc/type 不含用户值。三，不新增模型重试或二次调用；工具名、call_id、重复、权限、上限顺序不变。四，归一化只作用于 Planner 工具参数，不影响普通 JSON 解析和其它器官。实现见 3.96。
+
+
+### D181 · fast_model 调用按任务标注，不再一律写成“分段”（2026-11-28）
+
+维护者反馈“现在会触发两次分段”。调查近 1500 条轮次：31 个唯一轮次出现两次 `fast_model`，全部是一次在回复器之前（`expression_selection`）、一次在回复器之后（`reply_segments`），没有两次真实分段。原因是 `round_trace._LABELS` 只按器官名把 `fast_model` 标成“分段”，表达选择也被误标。决定：按 `request.context["task"]` 标注：`reply_segments` → 分段，`expression_selection` → 表达选择，其他 `fast_model` → 快速模型；其他器官保持现状。旧记录不回填、不改写；不改调用次数、时机和分段算法。实现见 3.97。
