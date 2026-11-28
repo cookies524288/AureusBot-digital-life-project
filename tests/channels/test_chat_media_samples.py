@@ -15,7 +15,7 @@ from PIL import Image
 from websockets.asyncio.server import ServerConnection
 
 from aureus.common import ManualClock
-from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import VisibilityScope
 from tests.channels.test_qq_behavior_replay import START, ReplayOrgan, open_replay
@@ -109,6 +109,9 @@ def install_media_server(
             elif action == "get_group_file_url":
                 assert params == {"group_id": str(GROUP), "file_id": media_id}
                 await bot.send(remote, **envelope, data={"url": platform_url})
+            elif action == "send_msg":
+                bot.messages.put_nowait(params)
+                await bot.send(remote, **envelope, data={"message_id": 6000})
             elif action in ("download_file_image_stream", "download_file_stream"):
                 assert params.get("file", params.get("file_id")) == (
                     media_id if action == "download_file_image_stream" else platform_url
@@ -175,10 +178,12 @@ async def test_scoped_media_reaches_real_decoder_and_planner(
     )
     contents = await asyncio.to_thread(sample, name)
     actions = install_media_server(monkeypatch, group_message, contents)
+    gif = name.endswith(".gif")
     audio = name.endswith(".wav")
     timed = audio or name.endswith(".mp4")
     interpreter = ReplayOrgan("voice" if audio else "vlm", clock)
     observed: list[bytes] = []
+    description_started, finish_description = asyncio.Event(), asyncio.Event()
 
     async def analyze(request: OrganRequest) -> OrganResponse:
         content = request.media_bytes
@@ -195,11 +200,13 @@ async def test_scoped_media_reaches_real_decoder_and_planner(
                 start = 3 * (frame.width * (frame.height // 2) + horizontal)
                 return pixels[start : start + 3]
 
-            if name.endswith(".gif"):
+            if gif:
                 assert "普通动图" in request.prompt and frame.width == frame.height * 2
                 assert (
                     color_at(frame.width // 4)[0] > 230 and color_at(3 * frame.width // 4)[2] > 230
                 )
+                description_started.set()
+                await finish_description.wait()
                 return OrganResponse(request.organ_id, "画面先红后蓝")
             return OrganResponse(
                 request.organ_id, "蓝色画面" if color_at(frame.width // 2)[2] > 230 else "红色画面"
@@ -207,9 +214,43 @@ async def test_scoped_media_reaches_real_decoder_and_planner(
 
     monkeypatch.setattr(interpreter, "process", analyze)
     async with open_replay(tmp_path, monkeypatch, clock, emoji_vlm=interpreter) as replay:
+        if gif:
+            replay.planner.plan = {"reply": True, "intent": "先回应收到图片"}
         await replay.receive(group_message)
         await replay.step()
-        if timed:
+        store = replay.core.inbox_store
+        assert store is not None
+        key = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
+        if gif:
+            expected = "画面先红后蓝"
+            async with asyncio.timeout(2):
+                await description_started.wait()
+                await replay.assert_sent()
+                echoed = await replay.accepted.get()
+            assert echoed.direction == "outgoing" and echoed.conversation == key
+            assert (
+                echoed.perception.route is not None and echoed.perception.route.message_id == "6000"
+            )
+            original = store.find_platform_message(key, "5701")
+            assert original is not None
+            pending = store.get_visible_image(key, original.id, 0)
+            assert pending is not None and pending[2] is None
+            for organ in (replay.planner, replay.replyer):
+                prompt = dialogue_text(organ.calls[0][1])
+                assert "[图片]" in prompt and expected not in prompt
+
+            finish_description.set()
+            await asyncio.wait_for(replay.core.heartbeat._wait_for_background_images(), 2)
+            described = store.get_visible_image(key, original.id, 0)
+            assert described == (*pending[:2], InboxImageNote("vlm", expected))
+
+            replay.planner.plan = {"reply": False}
+            await replay.receive(event(5702, 2571, "刚才的动图有什么变化？", group=GROUP))
+            await replay.step()
+            assert len(replay.planner.calls) == 2 and len(observed) == 1
+            assert len(replay.replyer.calls) == 1 and actions.count("send_msg") == 1
+            assert actions.count("download_file_image_stream") == 1
+        elif timed:
             await replay.receive(
                 event(
                     5702,
@@ -233,11 +274,8 @@ async def test_scoped_media_reaches_real_decoder_and_planner(
             else:
                 assert "红色画面" in dialogue_text(replay.planner.calls[0][1])
         else:
-            expected = "画面先红后蓝" if name.endswith(".gif") else "园内集合处是风车下面。"
+            expected = "园内集合处是风车下面。"
         assert expected in dialogue_text(replay.planner.calls[-1][1])
-        store = replay.core.inbox_store
-        assert store is not None
-        key = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
         [saved] = store.list_read_history(
             key, VisibilityScope.GROUP, before_id=None, keyword=expected, limit=3
         )
@@ -263,4 +301,6 @@ async def test_scoped_media_reaches_real_decoder_and_planner(
             await replay.step()
             assert len(observed) == 2
             assert "99 秒附近：" not in dialogue_text(replay.planner.calls[-1][1])
-        assert replay.fake.messages.empty() and not replay.replyer.calls
+        assert replay.fake.messages.empty()
+        if not gif:
+            assert not replay.replyer.calls

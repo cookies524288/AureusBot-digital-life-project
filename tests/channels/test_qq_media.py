@@ -19,7 +19,8 @@ from aureus.channels.qq import QQChannel
 from aureus.common import ManualClock, QQConfig
 from aureus.common.sqlite import open_connection
 from aureus.heartbeat import MediaReference, MessageRoute
-from aureus.heartbeat.inbox_media import InboxMedia
+from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
+from aureus.heartbeat.inbox_media import InboxMedia, describe_ordinary_image
 from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxMessage, InboxStore
 from aureus.memory import EmojiStore
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
@@ -28,7 +29,6 @@ from aureus.timeline import ActorType, TimelineRecord
 from tests.channels.test_qq_inbox import Receiver
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event
 
-IMAGE = b"\x89PNG\r\n\x1a\nfake-image"
 SPEECH = b"ID3fake-audio"
 
 
@@ -93,8 +93,8 @@ async def test_qq_collects_marked_emoji_and_preserves_moderation(tmp_path: Path)
         visibility=source.visibility,
     )
     await flow.enrich([record], [message.perception], ModelPreference.PREFERRED)
-    assert prompts[0].startswith("输入类型：STATIC\n")
-    assert prompts[1].startswith("请用中文详细描述这张图片的内容。")
+    [prompt] = prompts
+    assert prompt.startswith("输入类型：STATIC\n")
     [entry] = store.browse("", 0, 10)
     assert entry.collection_count == 1 and not entry.is_registered
 
@@ -111,7 +111,7 @@ async def test_qq_collects_marked_emoji_and_preserves_moderation(tmp_path: Path)
     assert not store.candidates()
     [entry] = store.browse("", 0, 10)
     assert entry.collection_count == 3 and entry.is_banned and not entry.is_registered
-    assert sum(prompt.startswith("输入类型：STATIC\n") for prompt in prompts) == 2
+    assert len(prompts) == 2 and all(prompt.startswith("输入类型：STATIC\n") for prompt in prompts)
 
 
 @pytest.mark.asyncio
@@ -245,6 +245,9 @@ async def test_invalid_emoji_recognition_keeps_original_unregistered(
 @pytest.mark.asyncio
 @pytest.mark.qq_integration
 async def test_qq_reads_saved_media_on_demand(tmp_path: Path) -> None:
+    with BytesIO() as buffer:
+        Image.new("RGB", (4, 4), "blue").save(buffer, "PNG")
+        image = buffer.getvalue()
     requests: list[dict[str, Any]] = []
     connected: asyncio.Queue[ServerConnection] = asyncio.Queue()
     received: asyncio.Queue[InboxMessage] = asyncio.Queue()
@@ -277,9 +280,9 @@ async def test_qq_reads_saved_media_on_demand(tmp_path: Path) -> None:
                 await remote.send(json.dumps({**envelope, "data": {"base64": encoded}}))
                 continue
             assert action == "download_file_image_stream"
-            parts = (IMAGE[:9], IMAGE[9:])
+            parts = (image[:9], image[9:])
             packets = [
-                {"type": "stream", "data_type": "file_info", "file_size": len(IMAGE)},
+                {"type": "stream", "data_type": "file_info", "file_size": len(image)},
                 *[
                     {
                         "type": "stream",
@@ -293,7 +296,7 @@ async def test_qq_reads_saved_media_on_demand(tmp_path: Path) -> None:
                 {
                     "type": "response",
                     "data_type": "file_complete",
-                    "total_bytes": len(IMAGE),
+                    "total_bytes": len(image),
                     "total_chunks": len(parts),
                 },
             ]
@@ -319,6 +322,9 @@ async def test_qq_reads_saved_media_on_demand(tmp_path: Path) -> None:
             assert request.prompt == ""
         text = {"vlm": "图片里的字", "voice": "语音里的话"}[request.organ_id]
         return OrganResponse(request.organ_id, text)
+
+    async def describe(_source: object, _attachment: MediaReference, data: bytes, mime: str) -> str:
+        return await describe_ordinary_image(recognize, data, mime)
 
     async with asyncio.timeout(5), serve(handle, "127.0.0.1", 0) as server:
         port = server.sockets[0].getsockname()[1]
@@ -389,22 +395,31 @@ async def test_qq_reads_saved_media_on_demand(tmp_path: Path) -> None:
             flow.read = channel.read_inbox_attachment
             flow.available = frozenset({"vlm", "voice"})
             enriched = await flow.enrich(records, sources, ModelPreference.PREFERRED)
+            assert [request["params"]["file_id"] for request in requests] == ["voice.amr"]
+            pending = reopened.get_visible_image(pure.conversation, pure.id, 0)
+            assert pending is not None and pending[2] is None
+
+            worker = ImageDescriptionWorker(
+                reopened, channel.read_inbox_attachment, describe=describe
+            )
+            worker.start(pure.conversation, pure.perception.visibility, 1, (), records, sources)
+            await worker.wait()
             ordinary = reopened.get_visible_image(pure.conversation, pure.id, 0)
             missing = reopened.get_visible_image(mixed.conversation, mixed.id, 0)
-            assert ordinary is not None and ordinary[2] == InboxImageNote("vlm", "图片里的字")
+            assert ordinary == (*pending[:2], InboxImageNote("vlm", "图片里的字"))
             assert missing is not None and missing[2] is None
     assert [record.content for record in enriched] == [
-        "[图片]\n[图片识别] 图片里的字",
+        "[图片]",
         "原文\n[语音转写] 语音里的话",
     ]
     assert [record.content for record in records] == ["[图片]", "原文"]
-    assert sent_to_organs == [("vlm", IMAGE, "image/png"), ("voice", SPEECH, "audio/mpeg")]
+    assert sent_to_organs == [("voice", SPEECH, "audio/mpeg"), ("vlm", image, "image/png")]
     assert [request["params"]["file_id"] for request in requests] == [
-        "ok.png",
-        "broken.png",
         "voice.amr",
+        "broken.png",
+        "ok.png",
     ]
-    assert requests[-1]["params"] == {"file_id": "voice.amr", "out_format": "mp3"}
+    assert requests[0]["params"] == {"file_id": "voice.amr", "out_format": "mp3"}
 
 
 def test_previous_inbox_schema_keeps_text_messages(tmp_path: Path) -> None:

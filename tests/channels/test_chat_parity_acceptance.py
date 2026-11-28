@@ -3,9 +3,11 @@
 import asyncio
 import json
 from datetime import timedelta
+from io import BytesIO
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from aureus.channels.onebot import decode_message
 from aureus.common import ManualClock
@@ -126,14 +128,25 @@ async def test_followup_can_read_only_a_description_actually_obtained(
     interpreter = ReplayOrgan("vlm" if kind == "image" else "voice", clock)
     description = "左边是银色风车" if kind == "image" else "语音里约了九点半"
     samples: list[bytes | None] = []
+    analysis_started, finish_analysis = asyncio.Event(), asyncio.Event()
+    if kind == "image":
+        with BytesIO() as buffer:
+            Image.new("RGB", (4, 4), "silver").save(buffer, "PNG")
+            media = buffer.getvalue(), "image/png"
+    else:
+        media = b"fixture", "audio/wav"
 
     async def interpret(request: OrganRequest) -> OrganResponse:
         samples.append(request.media_bytes)
+        assert request.media_type == media[1]
+        if kind == "image":
+            analysis_started.set()
+            await finish_analysis.wait()
         return OrganResponse(request.organ_id, description)
 
     async def read(_source: Perception, reference: MediaReference) -> tuple[bytes, str] | None:
         assert reference.file_id == "scoped-media-01"
-        return (b"fixture", "image/png" if kind == "image" else "audio/wav") if available else None
+        return media if available else None
 
     monkeypatch.setattr(interpreter, "process", interpret)
     async with open_replay(tmp_path, monkeypatch, clock, emoji_vlm=interpreter) as replay:
@@ -150,7 +163,14 @@ async def test_followup_can_read_only_a_description_actually_obtained(
             )
         )
         await replay.step()
-        assert samples == ([b"fixture"] if available else [])
+        if kind == "image":
+            first_prompt = dialogue_text(replay.planner.calls[0][1])
+            assert "[图片]" in first_prompt and description not in first_prompt
+            if available:
+                await asyncio.wait_for(analysis_started.wait(), 2)
+                finish_analysis.set()
+            await asyncio.wait_for(replay.core.heartbeat._wait_for_background_images(), 2)
+        assert samples == ([media[0]] if available else [])
         results: list[dict] = []
 
         async def ask_history(request: OrganRequest) -> OrganResponse:

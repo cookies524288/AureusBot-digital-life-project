@@ -1276,6 +1276,13 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
         sent: list[OutgoingMessage] = []
         heart.attach_channel("qq", sent.append)
         heart.update_available_organs(frozenset({"vlm"}))
+        contact_key = ConversationKey("qq", "bot", "private", "visitor")
+        allowed = {
+            contact_key,
+            ConversationKey("qq", "bot", "private", "owner"),
+            ConversationKey("qq", "bot", "group", "group"),
+        }
+        heart.set_inbox_route_filter(allowed.__contains__)
         picture = MediaReference("image", "group.png")
         reads: list[tuple[Perception, MediaReference]] = []
 
@@ -1301,7 +1308,7 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
             perception = Perception(
                 "qq",
                 sender,
-                f"消息 {message_id}",
+                f"消息 {message_id}" + (" [图片]" if attachments else ""),
                 VisibilityScope.USER_ONLY
                 if private
                 else (VisibilityScope.PRIVATE if contact_private else VisibilityScope.GROUP),
@@ -1339,9 +1346,19 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
         await heart.wait_for_thought()
         await heart.beat()
         assert sent[-1].route == contact.route
-        assert reads == [(contact, picture)]
-        assert "识别出的内容" in organs.requests[-2].prompt
-        assert "private-only" not in organs.requests[-2].prompt
+        await asyncio.wait_for(heart._wait_for_background_images(), 2)
+        assert reads == []
+        contact_plan = next(
+            request
+            for request in reversed(organs.requests)
+            if request.context.get("task") == "plan"
+        )
+        prompt = dialogue_text(contact_plan)
+        assert "消息 private-contact" in prompt and "[图片]" in prompt
+        assert "识别出的内容" not in prompt and "private-only" not in prompt
+        original = store.find_platform_message(contact_key, "private-contact")
+        assert original is not None and original.perception.attachments == (picture,)
+        assert store.get_visible_image(contact_key, original.id, 0) is None
         assert store.add(contact) is None
         changes = timeline.query(TimelineQuery(event_type="special_contact_changed"))
         assert len(changes) == 1
@@ -1359,6 +1376,13 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
         await heart.wait_for_thought()
         await heart.beat()
         assert sent[-1].route == priority.route
+        group_plan = next(
+            request
+            for request in reversed(organs.requests)
+            if request.context.get("task") == "plan"
+        )
+        group_prompt = dialogue_text(group_plan)
+        assert "private-contact" not in group_prompt and "识别出的内容" not in group_prompt
         # D145：优先来信提交后清空同会话未读，先前那条普通消息一并标已读，不再留成积压。
         assert sum(row.unread_count for row in store.list_conversations()) == 0
         assert sum(item.route == priority.route for item in sent) == 1
