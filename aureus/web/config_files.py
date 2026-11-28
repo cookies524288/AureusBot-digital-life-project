@@ -30,7 +30,12 @@ from aureus.organs import (
     ReasoningLevel,
     validate_models_config,
 )
-from aureus.organs.model_config import ModelConfig, OrganConfig, ProviderConfig
+from aureus.organs.model_config import (
+    VERIFIED_REASONING_OFF,
+    ModelConfig,
+    OrganConfig,
+    ProviderConfig,
+)
 from aureus.organs.topology import organ_connections
 
 logger = logging.getLogger(__name__)
@@ -202,6 +207,13 @@ def _edit_models(
     for section in ("providers", "models"):
         old_entries = {item["name"]: item for item in previous_values[section]}
         entries = next_values[section]
+        if section == "models":
+            for table in document.get(section, []):
+                if "thinking" in table:
+                    table.pop("thinking")
+                    table_value = old_entries[table["name"]]["extra_params"]
+                    if table_value != table.get("extra_params", {}):
+                        table["extra_params"] = table_value
         if list(old_entries.values()) == entries:
             continue
         old_tables = {table["name"]: table for table in document.get(section, [])}
@@ -306,6 +318,10 @@ class ConfigService:
                 "kinds": list(get_args(ModelKind)),
                 "strategies": list(get_args(OrganStrategy)),
                 "reasoning_levels": list(get_args(ReasoningLevel)),
+                "reasoning_off": {
+                    protocol: {"hostname": hostname, "identifiers": sorted(identifiers)}
+                    for protocol, (hostname, identifiers) in VERIFIED_REASONING_OFF.items()
+                },
             },
             "key_status": self.key_status(names, refs),
             "key_entries": self.view_keys()["entries"],

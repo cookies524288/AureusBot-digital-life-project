@@ -9,9 +9,18 @@ import json
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Literal, Self
+from typing import Any, Literal, Self, get_args
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from aureus.common.config import ConfigError
 from aureus.common.paths import AureusPaths
@@ -71,6 +80,48 @@ ModelKind = Literal["llm", "embedding", "image_embedding", "transcription"]
 OrganStrategy = Literal["sequential"]
 # litellm 1.109.1 的 reasoning_effort 取值（D84）。
 ReasoningLevel = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max", "default"]
+VERIFIED_REASONING_OFF: dict[ProviderProtocol, tuple[str, frozenset[str]]] = {
+    "openai": ("api.openai.com", frozenset({"gpt-5.1"})),
+    "openai_responses": ("api.openai.com", frozenset({"gpt-5.1"})),
+    "anthropic": ("api.anthropic.com", frozenset({"claude-sonnet-4-20250514"})),
+    "gemini": ("generativelanguage.googleapis.com", frozenset({"gemini-2.5-flash"})),
+}
+_LEGACY_THINKING = TypeAdapter(bool)
+_REASONING_KEYS = frozenset(
+    {"reasoning_effort", "reasoning", "thinking", "thinking_config", "thinkingConfig"}
+)
+_REASONING_NESTED_KEYS = {
+    "output_config": frozenset({"effort"}),
+    "generationConfig": frozenset({"thinkingConfig"}),
+    "extra_body": _REASONING_KEYS,
+}
+
+
+def without_reasoning_params(params: dict[str, Any]) -> dict[str, Any]:
+    """移除思考参数，保留同一厂商对象里的其它参数。"""
+    result = {key: value for key, value in params.items() if key not in _REASONING_KEYS}
+    for key, fields in _REASONING_NESTED_KEYS.items():
+        value = result.get(key)
+        if isinstance(value, dict):
+            kept = {name: item for name, item in value.items() if name not in fields}
+            if len(kept) != len(value):
+                if kept:
+                    result[key] = kept
+                else:
+                    del result[key]
+    return result
+
+
+def supports_reasoning_off(
+    protocol: ProviderProtocol, base_url: str | None, identifier: str
+) -> bool:
+    """只在已验证的厂商端点和型号上提供真正的关闭。"""
+    hostname, identifiers = VERIFIED_REASONING_OFF[protocol]
+    if base_url:
+        endpoint = urlsplit(base_url)
+        if endpoint.scheme != "https" or endpoint.netloc != hostname:
+            return False
+    return identifier in identifiers
 
 
 class ProviderConfig(BaseModel):
@@ -194,8 +245,6 @@ class ModelConfig(BaseModel):
     max_tokens: int | None = Field(default=None, gt=0)
     # 没列等级表示模型不声明支持思考等级（D84）。
     reasoning_levels: tuple[ReasoningLevel, ...] = ()
-    # 为 true 时请求里写 thinking: {"type": "enabled"}（D134）。
-    thinking: bool = False
     # 为 true 时给支持原生联网搜索的协议加搜索工具（D134）。
     web_search: bool = False
     # 合并进请求参数的补充设置；不能覆盖核心请求字段（D134）。
@@ -204,11 +253,24 @@ class ModelConfig(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _normalize_legacy_options(cls, data: Any) -> Any:
-        if isinstance(data, dict) and "tool_calls" in data:
-            # 旧版保存过工具调用开关；现在每个 LLM 都会测试工具调用。
-            data = {key: value for key, value in data.items() if key != "tool_calls"}
-        if isinstance(data, dict) and data.get("kind") == "vision":
-            return {**data, "kind": "llm", "vision": True}
+        if not isinstance(data, dict):
+            return data
+        data = {key: value for key, value in data.items() if key != "tool_calls"}
+        if data.get("kind") == "vision":
+            data.update(kind="llm", vision=True)
+        if "thinking" in data:
+            try:
+                legacy_thinking = _LEGACY_THINKING.validate_python(data.pop("thinking"))
+            except ValidationError:
+                raise ValueError("旧 thinking 开关必须是布尔值。") from None
+            extra = data.get("extra_params", {})
+            if (
+                legacy_thinking
+                and data.get("kind", "llm") == "llm"
+                and isinstance(extra, dict)
+                and extra == without_reasoning_params(extra)
+            ):
+                data["extra_params"] = {**extra, "reasoning_effort": "medium"}
         return data
 
     @model_validator(mode="after")
@@ -233,6 +295,10 @@ class ModelConfig(BaseModel):
         core = sorted(EXTRA_PARAMS_CORE_KEYS.intersection(self.extra_params))
         if core:
             raise ValueError(f"额外参数不能覆盖核心请求字段：{'、'.join(core)}")
+        if "reasoning_effort" in self.extra_params and self.extra_params[
+            "reasoning_effort"
+        ] not in get_args(ReasoningLevel):
+            raise ValueError("思考力度必须是 " + "/".join(get_args(ReasoningLevel)) + " 之一。")
         if IMAGE_EMBEDDING_INPUT_KEY in self.extra_params:
             if self.kind != "image_embedding":
                 raise ValueError(
@@ -322,7 +388,7 @@ class ModelsConfig(BaseModel):
                 if not model.enabled:
                     continue
                 if (
-                    organ.reasoning_effort is not None
+                    organ.reasoning_effort not in (None, "default")
                     and organ.reasoning_effort not in model.reasoning_levels
                 ):
                     raise ValueError(

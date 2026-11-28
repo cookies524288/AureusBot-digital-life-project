@@ -271,7 +271,7 @@ def test_new_model_fields_have_defaults_for_old_configs(tmp_path: Path) -> None:
     big = config.models[0]
     assert big.enabled is True
     assert big.price_periods == ()
-    assert big.thinking is False
+    assert "thinking" not in big.model_dump()
     assert big.web_search is False
     assert big.extra_params == {}
 

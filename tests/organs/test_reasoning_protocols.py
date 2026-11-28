@@ -1,36 +1,25 @@
 """离线检查 LiteLLM 转换后的服务商请求体，不连接服务商。"""
 
 import json
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 
-from aureus.organs.llm_adapter import LITELLM_PREFIX_BY_PROTOCOL, _import_litellm
-from aureus.organs.model_config import ProviderProtocol
-
-
-@pytest.mark.parametrize(
-    ("protocol", "identifier", "endpoint"),
-    [
-        ("openai", "o3", "/chat/completions"),
-        ("openai_responses", "o3", "/responses"),
-        ("anthropic", "claude-sonnet-4-20250514", "/v1/messages"),
-        ("gemini", "gemini-2.5-pro", "/models/gemini-2.5-pro:generateContent"),
-    ],
+from aureus.organs.api_keys import KeyResolver
+from aureus.organs.interface import OrganCallError, OrganRequest
+from aureus.organs.llm_adapter import (
+    LITELLM_PREFIX_BY_PROTOCOL,
+    LLMOrgan,
+    _import_litellm,
+    close_shared_clients,
 )
-@pytest.mark.parametrize("bare_thinking", [False, True])
-@pytest.mark.parametrize("effort", [None, "high"])
-@pytest.mark.asyncio
-async def test_provider_request_mapping(
-    protocol: ProviderProtocol,
-    identifier: str,
-    endpoint: str,
-    bare_thinking: bool,
-    effort: str | None,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    library = _import_litellm()
+from aureus.organs.model_config import VERIFIED_REASONING_OFF, ModelsConfig, ProviderProtocol
+
+
+@pytest.fixture
+def captured_requests(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
     requests: list[httpx.Request] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
@@ -51,6 +40,30 @@ async def test_provider_request_mapping(
 
     monkeypatch.setattr(httpx.AsyncClient, "send", send)
     monkeypatch.setattr(httpx.Client, "send", reject_sync)
+    return requests
+
+
+@pytest.mark.parametrize(
+    ("protocol", "identifier", "endpoint"),
+    [
+        ("openai", "o3", "/chat/completions"),
+        ("openai_responses", "o3", "/responses"),
+        ("anthropic", "claude-sonnet-4-20250514", "/v1/messages"),
+        ("gemini", "gemini-2.5-pro", "/models/gemini-2.5-pro:generateContent"),
+    ],
+)
+@pytest.mark.parametrize("bare_thinking", [False, True])
+@pytest.mark.parametrize("effort", [None, "high"])
+@pytest.mark.asyncio
+async def test_provider_request_mapping(
+    protocol: ProviderProtocol,
+    identifier: str,
+    endpoint: str,
+    bare_thinking: bool,
+    effort: str | None,
+    captured_requests: list[httpx.Request],
+) -> None:
+    library = _import_litellm()
     options: dict[str, Any] = {}
     if bare_thinking:
         options["thinking"] = {"type": "enabled"}
@@ -67,9 +80,9 @@ async def test_provider_request_mapping(
             **options,
         )
     if rejected:
-        assert not requests
+        assert not captured_requests
         return
-    (request,) = requests
+    (request,) = captured_requests
     assert request.url.path == endpoint
     body = json.loads(request.content)
     sent = {
@@ -89,3 +102,169 @@ async def test_provider_request_mapping(
     else:
         config = {"includeThoughts": True, **({} if bare_thinking else {"thinkingBudget": 4096})}
         assert sent == {"generationConfig": {"thinkingConfig": config}}
+
+
+def _wire_reasoning(body: dict[str, Any]) -> dict[str, Any]:
+    fields = {
+        key: body[key] for key in ("reasoning_effort", "reasoning", "thinking") if key in body
+    }
+    config = body.get("generationConfig", {})
+    if "thinkingConfig" in config:
+        fields["thinkingConfig"] = config["thinkingConfig"]
+    return fields
+
+
+def _expected_level(protocol: ProviderProtocol, level: str) -> dict[str, Any]:
+    if protocol == "openai":
+        return {"reasoning_effort": level}
+    if protocol == "openai_responses":
+        return {"reasoning": {"effort": level}}
+    budget = {"medium": 2048, "high": 4096, "none": 0}[level]
+    if protocol == "anthropic":
+        return {
+            "thinking": (
+                {"type": "enabled", "budget_tokens": budget} if budget else {"type": "disabled"}
+            )
+        }
+    return {"thinkingConfig": {"includeThoughts": bool(budget), "thinkingBudget": budget}}
+
+
+@pytest.mark.parametrize("protocol", VERIFIED_REASONING_OFF)
+@pytest.mark.parametrize(
+    ("legacy", "model_level", "organ_level", "expected"),
+    [
+        (False, None, None, None),
+        (True, "default", None, None),
+        (True, None, None, "medium"),
+        (True, "high", None, "high"),
+        (True, "medium", "high", "high"),
+        (True, "high", "default", None),
+        (False, "none", None, "none"),
+        (True, "high", "none", "none"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_organ_serializes_reasoning_at_the_transport_boundary(
+    protocol: ProviderProtocol,
+    legacy: bool,
+    model_level: str | None,
+    organ_level: str | None,
+    expected: str | None,
+    tmp_path: Path,
+    captured_requests: list[httpx.Request],
+) -> None:
+    hostname, identifiers = VERIFIED_REASONING_OFF[protocol]
+    (identifier,) = identifiers
+    await _invoke_organ(
+        protocol,
+        identifier,
+        tmp_path,
+        legacy=legacy,
+        organ_level=organ_level,
+        extra={"reasoning_effort": model_level} if model_level else {},
+    )
+    (request,) = captured_requests
+    assert request.url.host == hostname
+    assert _wire_reasoning(json.loads(request.content)) == (
+        _expected_level(protocol, expected) if expected else {}
+    )
+
+
+async def _invoke_organ(
+    protocol: ProviderProtocol,
+    identifier: str,
+    tmp_path: Path,
+    *,
+    legacy: bool = False,
+    organ_level: str | None = None,
+    extra: dict[str, Any],
+    base_url: str | None = None,
+    failure: str = "请求被拒绝",
+) -> None:
+    config = ModelsConfig.model_validate(
+        {
+            "providers": [
+                {
+                    "name": "fixture",
+                    "protocol": protocol,
+                    "base_url": base_url,
+                    "api_key_env": "AUREUS_KEY_TEST",
+                    "max_retry": 0,
+                }
+            ],
+            "models": [
+                {
+                    "name": "fixture",
+                    "identifier": identifier,
+                    "provider": "fixture",
+                    "thinking": legacy,
+                    "reasoning_levels": ["high", "none"],
+                    "extra_params": extra,
+                }
+            ],
+            "organs": {"replyer": {"models": ["fixture"], "reasoning_effort": organ_level}},
+        }
+    )
+    resolver = KeyResolver(tmp_path / ".env", {"AUREUS_KEY_TEST": "synthetic"})
+    organ = LLMOrgan.from_config("replyer", config, resolver, token_counter=lambda _: 1)
+    try:
+        with pytest.raises(OrganCallError, match=failure):
+            await organ.process(OrganRequest(organ_id="replyer", prompt="fixture", stream=False))
+    finally:
+        await close_shared_clients()
+
+
+@pytest.mark.parametrize(
+    ("protocol", "identifier", "base_url"),
+    [
+        ("openai", "o3", None),
+        ("openai_responses", "o3", None),
+        ("anthropic", "claude-opus-4-7", None),
+        ("gemini", "gemini-2.5-pro", None),
+        ("openai", "gpt-5.1", "http://127.0.0.1:12345/v1"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_unverified_off_is_rejected_before_sending(
+    protocol: ProviderProtocol,
+    identifier: str,
+    base_url: str | None,
+    tmp_path: Path,
+    captured_requests: list[httpx.Request],
+) -> None:
+    await _invoke_organ(
+        protocol,
+        identifier,
+        tmp_path,
+        extra={"reasoning_effort": "none"},
+        base_url=base_url,
+        failure="未验证支持关闭思考",
+    )
+    assert not captured_requests
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ({}, {"reasoning_effort": "medium"}),
+        ({"thinking": {"type": "enabled"}}, {"thinking": {"type": "enabled"}}),
+    ],
+)
+@pytest.mark.asyncio
+async def test_local_transport_preserves_explicit_native_parameters(
+    raw: dict[str, Any],
+    expected: dict[str, Any],
+    tmp_path: Path,
+    captured_requests: list[httpx.Request],
+) -> None:
+    await _invoke_organ(
+        "openai",
+        "fixture-local",
+        tmp_path,
+        legacy=True,
+        extra=raw,
+        base_url="http://127.0.0.1:12345/v1",
+    )
+    (request,) = captured_requests
+    assert request.url.path == "/v1/chat/completions"
+    assert _wire_reasoning(json.loads(request.content)) == expected

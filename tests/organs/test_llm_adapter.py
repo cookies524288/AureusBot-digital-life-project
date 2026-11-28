@@ -1334,17 +1334,19 @@ def local_chat_route(
     extra_params: dict[str, Any] | None = None,
 ) -> ModelRoute:
     provider = ProviderConfig(name="local-chat", protocol="openai", base_url=LOCAL_CHAT_URL)
-    model = ModelConfig(
-        name="local-chat",
-        identifier="magpie-chat",
-        provider="local-chat",
-        vision=vision,
-        price_in=4.0 if prices else None,
-        price_out=8.0 if prices else None,
-        price_cache_in=1.0 if prices else None,
-        reasoning_levels=("high",) if reasoning else (),
-        thinking=thinking,
-        extra_params=extra_params or {},
+    model = ModelConfig.model_validate(
+        {
+            "name": "local-chat",
+            "identifier": "magpie-chat",
+            "provider": "local-chat",
+            "vision": vision,
+            "price_in": 4.0 if prices else None,
+            "price_out": 8.0 if prices else None,
+            "price_cache_in": 1.0 if prices else None,
+            "reasoning_levels": ("high",) if reasoning else (),
+            "thinking": thinking,
+            "extra_params": extra_params or {},
+        }
     )
     return ModelRoute(model, provider, temperature, max_tokens, reasoning_effort)
 
@@ -1925,7 +1927,7 @@ async def test_local_chat_supports_tools_and_vision(keys: KeyResolver) -> None:
 
 
 @pytest.mark.asyncio
-async def test_local_chat_sends_thinking_and_extra_params_but_not_client_options(
+async def test_local_chat_migrates_thinking_to_medium_but_excludes_client_options(
     keys: KeyResolver,
 ) -> None:
     bodies: list[dict[str, Any]] = []
@@ -1950,7 +1952,8 @@ async def test_local_chat_sends_thinking_and_extra_params_but_not_client_options
 
     assert response.suggestion == "嗨"
     body = bodies[0]
-    assert body["thinking"] == {"type": "enabled"}
+    assert body["reasoning_effort"] == "medium"
+    assert "thinking" not in body
     assert body["top_p"] == 0.8
     assert "timeout" not in body
     assert "num_retries" not in body
@@ -2238,7 +2241,7 @@ async def test_configured_reasoning_effort_is_passed_to_litellm(keys: KeyResolve
 
 
 @pytest.mark.asyncio
-async def test_thinking_and_extra_params_are_passed_to_litellm(keys: KeyResolver) -> None:
+async def test_migrated_thinking_and_extra_params_are_passed_to_litellm(keys: KeyResolver) -> None:
     completion = FakeCompletion(make_response("嗨"))
     organ = make_organ(
         completion,
@@ -2249,7 +2252,8 @@ async def test_thinking_and_extra_params_are_passed_to_litellm(keys: KeyResolver
     await organ.process(ask())
 
     call = completion.calls[0]
-    assert call["thinking"] == {"type": "enabled"}
+    assert call["reasoning_effort"] == "medium"
+    assert "thinking" not in call
     assert call["top_p"] == 0.8
     assert call["stop"] == ["再见"]
 

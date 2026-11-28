@@ -63,6 +63,8 @@ from aureus.organs.model_config import (
     ModelsConfig,
     ProviderConfig,
     ProviderProtocol,
+    supports_reasoning_off,
+    without_reasoning_params,
 )
 from aureus.organs.prompts import PromptStore
 from aureus.organs.provider_breaker import ProviderCircuitBreaker, ProviderCircuitOpenError
@@ -394,9 +396,11 @@ def _warn_web_search_ignored(route: ModelRoute) -> None:
     )
 
 
-def _merge_extra_params(kwargs: dict[str, Any], model: ModelConfig) -> None:
+def _merge_extra_params(
+    kwargs: dict[str, Any], model: ModelConfig, extra_params: dict[str, Any]
+) -> None:
     """把额外参数合并进请求；和显式字段冲突时保留显式字段（D134）。"""
-    for key, value in model.extra_params.items():
+    for key, value in extra_params.items():
         if key in kwargs:
             if kwargs[key] == value:
                 continue
@@ -433,7 +437,7 @@ def _chat_kwargs(
         tools: 已编码的工具声明；没有工具时为 None。
         temperature: 采样温度；None 表示不传。
         max_tokens: 输出上限；None 表示不传。
-        reasoning_effort: 思考等级；None 表示不传。
+        reasoning_effort: 器官或测速指定的等级；None 表示继承模型配置。
 
     Returns:
         litellm 风格的请求参数；直连时由 `_send_chat` 从中取出请求体。
@@ -447,10 +451,27 @@ def _chat_kwargs(
         kwargs["temperature"] = temperature
     if max_tokens is not None:
         kwargs["max_tokens"] = max_tokens
-    if reasoning_effort is not None:
-        kwargs["reasoning_effort"] = reasoning_effort
-    if route.model.thinking:
-        kwargs["thinking"] = {"type": "enabled"}
+    extra_params = route.model.extra_params
+    effort = (
+        reasoning_effort if reasoning_effort is not None else extra_params.get("reasoning_effort")
+    )
+    if effort == "none":
+        if not supports_reasoning_off(
+            route.provider.protocol, route.provider.base_url, route.model.identifier
+        ):
+            raise _RouteFailureError("此模型未验证支持关闭思考，请选择模型默认或支持的等级")
+        if route.provider.protocol == "anthropic":
+            kwargs["thinking"] = {"type": "disabled"}
+        else:
+            kwargs["reasoning_effort"] = effort
+    elif effort not in (None, "default"):
+        kwargs["reasoning_effort"] = effort
+    if effort is not None:
+        extra_params = without_reasoning_params(extra_params)
+        if reasoning_effort not in (None, "none", "default") and (
+            model_effort := route.model.extra_params.get("reasoning_effort")
+        ) not in (None, "default"):
+            extra_params["reasoning_effort"] = model_effort
     if stream:
         kwargs["stream"] = True
         # 只有 OpenAI 协议的流式响应带用量；其它协议不开这个选项。
@@ -463,7 +484,7 @@ def _chat_kwargs(
             _warn_web_search_ignored(route)
     if tools is not None:
         kwargs["tools"] = tools
-    _merge_extra_params(kwargs, route.model)
+    _merge_extra_params(kwargs, route.model, extra_params)
     return kwargs
 
 
@@ -1022,7 +1043,7 @@ async def _send_chat(
         assert completion is not None  # 远程路线在构造器官时已加载 litellm。
         _share_remote_client(library, transport, route.provider.name)
         return await completion(**kwargs)
-    # 除了不进请求体的参数，其余都原样带上：额外参数、思考开关等新字段
+    # 除了不进请求体的参数，其余都原样带上：额外参数、思考等级等新字段
     # 不需要在这里逐个登记（D134）。
     payload = {key: value for key, value in kwargs.items() if key not in NON_BODY_KWARGS}
     payload["model"] = route.model.identifier

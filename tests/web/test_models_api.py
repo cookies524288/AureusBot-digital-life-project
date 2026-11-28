@@ -33,6 +33,7 @@ from aureus.organs import (
     ReasoningLevel,
     llm_adapter,
 )
+from aureus.organs.model_config import VERIFIED_REASONING_OFF
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker, SafetyGateway
 from aureus.web import create_app
 from tests.web.config_rig import ConfigRig
@@ -105,6 +106,10 @@ def test_missing_models_file_returns_empty_config_and_literal_choices(rig: Confi
         "kinds": list(get_args(ModelKind)),
         "strategies": list(get_args(OrganStrategy)),
         "reasoning_levels": list(get_args(ReasoningLevel)),
+        "reasoning_off": {
+            protocol: {"hostname": hostname, "identifiers": sorted(identifiers)}
+            for protocol, (hostname, identifiers) in VERIFIED_REASONING_OFF.items()
+        },
     }
     assert data["key_status"] == {}
 
@@ -684,7 +689,8 @@ def test_new_model_fields_round_trip_and_old_files_use_defaults(rig: ConfigRig) 
     config = saved_config(rig)
     first = config["models"][0]
     assert (first["enabled"], first["price_periods"]) == (True, [])
-    assert (first["thinking"], first["web_search"], first["extra_params"]) == (False, False, {})
+    assert (first["web_search"], first["extra_params"]) == (False, {})
+    assert "thinking" not in first
     first.update(
         enabled=False,
         price_periods=[
@@ -706,14 +712,15 @@ def test_new_model_fields_round_trip_and_old_files_use_defaults(rig: ConfigRig) 
     saved = rig.client.get("/api/models").json()["config"]["models"][0]
     assert saved["enabled"] is False
     assert saved["price_periods"] == first["price_periods"]
-    assert saved["thinking"] is True
+    assert "thinking" not in saved
     assert saved["web_search"] is True
-    assert saved["extra_params"] == {"top_p": 0.8, "stop": ["再见"]}
+    assert saved["extra_params"] == {"top_p": 0.8, "stop": ["再见"], "reasoning_effort": "medium"}
 
     raw = tomllib.loads(rig.paths.models_config_file.read_text(encoding="utf-8"))
     assert raw["models"][0]["enabled"] is False
     assert raw["models"][0]["price_periods"][0]["start"] == "08:00"
-    assert raw["models"][0]["extra_params"] == {"top_p": 0.8, "stop": ["再见"]}
+    assert "thinking" not in raw["models"][0]
+    assert raw["models"][0]["extra_params"] == saved["extra_params"]
     # 没改的模型保持旧文件的样子，默认值不写进文件。
     assert "enabled" not in raw["models"][1]
     assert "price_periods" not in raw["models"][1]
