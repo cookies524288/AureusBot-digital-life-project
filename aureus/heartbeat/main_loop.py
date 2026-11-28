@@ -602,7 +602,7 @@ class Heartbeat:
         # 判断与回复分开持有：回复交付后仍在跑、等后续拍收取（D110）。
         self._pending_judgments: list[_PendingJudgment] = []
         self._planner_restarts: dict[ConversationKey, int] = {}
-        self._inbox_followups: set[ConversationKey] = set()
+        self._inbox_followups: dict[ConversationKey, bool] = {}
         self._debouncers: dict[ConversationKey, MessageDebouncer] = {}
         self._wake = asyncio.Event()
         self._phase = _Phase.NOT_STARTED
@@ -908,8 +908,22 @@ class Heartbeat:
                     self._bound_arrivals += 1
                     self._preempt_inbox(inbox, message.conversation)
                 self._wake.set()
-            if message.conversation == self._inbox_followup_key():
-                self._inbox_followups.add(message.conversation)
+            if (
+                allowed
+                and message.direction == "incoming"
+                and message.conversation == self._inbox_followup_key()
+            ):
+                perception = message.perception
+                media_only = (
+                    any(_debounce_shape(perception))
+                    and all(item.kind == "image" for item in perception.attachments)
+                    and all(item.kind in ("image", "text") for item in perception.components)
+                )
+                self._inbox_followups[message.conversation] = (
+                    self._inbox_followups.get(message.conversation, False)
+                    or not media_only
+                    or inbox.is_priority(perception)
+                )
                 self._wake.set()
         except (sqlite3.Error, RuntimeError):
             logger.exception("处理收件箱来信时读库失败，消息已保存，下一拍照常处理")
@@ -3004,7 +3018,7 @@ class Heartbeat:
         if self._halt_status.halted or self._stop_requested:
             return
         conversation = self._inbox_followup_key()
-        arrivals, self._inbox_followups = self._inbox_followups, set()
+        arrivals, self._inbox_followups = self._inbox_followups, {}
         if inbox.active_conversation is not None:
             # D116：活跃会话不再提前返回，防抖窗口和规划期间的新未读并入当前批次。
             if conversation is not None and conversation in arrivals:
@@ -3017,7 +3031,7 @@ class Heartbeat:
         if (
             not self._config.planner_message_steering
             or conversation is None
-            or conversation not in arrivals
+            or not arrivals.get(conversation)
             or conversation != self._thought_conversation()
         ):
             return

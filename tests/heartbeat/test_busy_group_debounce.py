@@ -3,6 +3,7 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -23,6 +24,7 @@ from aureus.heartbeat.platform_history import HistoryQuery, PlatformHistory
 from aureus.identity import Identity
 from aureus.memory import MemoryIndex
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
+from aureus.people import PeopleDirectory
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from tests.heartbeat.test_inbox_attention import Organs
@@ -33,6 +35,142 @@ _IDENTITY = {
     "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
     "persona": {"immutable": "温和。"},
 }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("arrival", "limit", "should_cancel"),
+    [
+        ("image", 4, False),
+        ("emoji", 4, False),
+        ("text", 4, True),
+        ("mention", 4, True),
+        ("owner", 4, True),
+        ("special", 4, True),
+        ("mention", 1, False),
+    ],
+)
+async def test_only_nonpriority_bare_media_avoids_restart(
+    tmp_path: Path,
+    arrival: Literal["image", "emoji", "text", "mention", "owner", "special"],
+    limit: int,
+    should_cancel: bool,
+) -> None:
+    clock = ManualClock(datetime(2026, 11, 28, 10, tzinfo=UTC))
+    database = tmp_path / "synthetic.db"
+    timeline = TimelineDatabase(database, clock)
+    timeline.open()
+    store = InboxStore(database, clock)
+    stop = EmergencyStop(tmp_path / "stop.json", clock)
+    people = PeopleDirectory(database, clock)
+    people.open()
+    people.ensure_user("绑定用户", [("qq", "owner")])
+    started, cancelled, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    batches: list[list[int]] = []
+
+    class WaitingPlanner(Organs):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.context.get("task") == "plan":
+                batches.append(request.context["in_reply_to"])
+                started.set()
+                try:
+                    await release.wait()
+                except asyncio.CancelledError:
+                    cancelled.set()
+                    raise
+                return plan_response(request, {"reply": True, "intent": "回应"})
+            return await super().call(request)
+
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=WaitingPlanner(),
+        identity=Identity.model_validate(_IDENTITY),
+        config=HeartbeatConfig(
+            message_debounce_mode="off",
+            planner_message_steering=True,
+            planner_steering_max_interrupts=limit,
+            split_reply_enabled=False,
+        ),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+        people=people,
+    )
+    heart.attach_channel("qq", lambda _message: None)
+    heart.set_inbox_route_filter(lambda _key: True)
+    heart.wake_up()
+
+    def receive(sender: str, kind: str, number: int) -> InboxMessage:
+        content = "讨论一下" if kind == "text" else "[图片]"
+        components = [MessageComponent("image", 0, attachment_index=0)]
+        mentioned = kind == "mention"
+        if kind == "text":
+            components.append(MessageComponent("text", 1, text=content))
+        elif mentioned:
+            components.append(MessageComponent("at", 1, target_account_id="bot"))
+        message = store.add(
+            Perception(
+                "qq",
+                sender,
+                content,
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "group", "busy", str(number)),
+                mentioned=mentioned,
+                attachments=(MediaReference("image", f"synthetic-{number}", kind == "emoji"),),
+                components=tuple(components),
+            )
+        )
+        assert message
+        return message
+
+    try:
+        if arrival == "special":
+            special_person = people.meet("qq", "special")
+            assert heart._platform_inbox is not None
+            assert await heart._platform_inbox.set_special(
+                special_person.id, True, by="maintainer", reason="测试"
+            )
+        first = receive("owner", "text", 1)
+        heart.on_inbox_message(first)
+        await heart.beat()
+        await asyncio.wait_for(started.wait(), timeout=1)
+        if limit == 1:
+            route = ConversationKey("qq", "bot", "group", "busy")
+            heart._planner_restarts[route] = 1
+        sender = "owner" if arrival == "owner" else "special" if arrival == "special" else "visitor"
+        followup = receive(sender, arrival, 2)
+        heart.on_inbox_message(followup)
+        await heart.beat()
+        await asyncio.sleep(0)
+        assert cancelled.is_set() is should_cancel
+        if not should_cancel:
+            assert any(
+                item.record.metadata.get("inbox_message_id") == followup.id
+                for item in heart._unanswered
+            )
+        if arrival == "mention" and limit == 4:
+            assert heart._planner_restarts[ConversationKey("qq", "bot", "group", "busy")] == 1
+        if arrival in ("image", "emoji"):
+            for number in range(3, 13):
+                heart.on_inbox_message(
+                    receive("visitor", "image" if number % 2 else "emoji", number)
+                )
+            await heart.beat()
+            pending = sorted(item.record.id for item in heart._unanswered)
+            assert len(pending) == 11 and len(batches) == 1 and not cancelled.is_set()
+            release.set()
+            await heart.wait_for_thought()
+            await heart.beat()
+            await heart.wait_for_thought()
+            await heart.beat()
+            assert len(batches) == 2 and batches[-1] == pending
+    finally:
+        release.set()
+        await heart.shut_down()
+        people.close()
+        timeline.close()
 
 
 @pytest.mark.asyncio
