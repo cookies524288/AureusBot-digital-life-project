@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from aureus.common import HeartbeatConfig, ManualClock
+from aureus.common import HeartbeatConfig, ManualClock, VisionConfig
 from aureus.heartbeat import Heartbeat, MediaReference, MessageComponent, Perception, TrustLevel
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.perception import MessageRoute
@@ -19,10 +19,17 @@ from tests.heartbeat.test_vision_selection import image_bytes
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "vision_organs", [frozenset({"planner", "replyer"}), frozenset({"replyer"}), frozenset()]
+    ("vision_organs", "vision"),
+    [
+        (frozenset({"planner", "replyer"}), VisionConfig()),
+        (frozenset({"replyer"}), VisionConfig()),
+        (frozenset(), VisionConfig()),
+        (frozenset({"planner", "replyer"}), VisionConfig(enabled=False)),
+        (frozenset({"planner", "replyer"}), VisionConfig(max_images_per_request=0)),
+    ],
 )
 async def test_planner_replyer_use_current_and_then_recorded_history(
-    tmp_path: Path, vision_organs: frozenset[str]
+    tmp_path: Path, vision_organs: frozenset[str], vision: VisionConfig
 ) -> None:
     clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
     timeline = TimelineDatabase(tmp_path / "synthetic.db", clock)
@@ -40,6 +47,7 @@ async def test_planner_replyer_use_current_and_then_recorded_history(
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         inbox_store=store,
+        vision=vision,
     )
     heart.attach_channel("qq", lambda _: None)
     heart.set_inbox_route_filter(lambda key: key.recipient_id == "room")
@@ -82,14 +90,18 @@ async def test_planner_replyer_use_current_and_then_recorded_history(
             by_task = {req.context.get("task"): req for req in organs.requests}
             for task, name in (("plan", "planner"), ("reply", "replyer")):
                 assert [item.record_id for item in by_task[task].vision_images] == (
-                    [original.id] if name in vision_organs else []
+                    [original.id]
+                    if name in vision_organs and vision.enabled and vision.max_images_per_request
+                    else []
                 )
             assert all(
                 not req.vision_images
                 for req in organs.requests
                 if req.context.get("task") not in ("plan", "reply")
             )
-        assert len(reads) == (2 if vision_organs else 0)
+        assert len(reads) == (
+            2 if vision_organs and vision.enabled and vision.max_images_per_request else 0
+        )
     finally:
         await heart.shut_down()
         timeline.close()
