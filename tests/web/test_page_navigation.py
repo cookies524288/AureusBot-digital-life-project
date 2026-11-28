@@ -29,6 +29,21 @@ def test_controls_start_disabled_before_javascript() -> None:
         assert re.search(rf'<button\b[^>]*\bid="{control}"[^>]*\bdisabled\b', html), control
 
 
+def test_native_and_searchable_select_share_the_same_surface_and_focus() -> None:
+    html = (ROOT / "aureus/web/static/index.html").read_text(encoding="utf-8")
+    selector = "select,.searchable-select>.btn{"
+    rule = html.split(selector, 1)[1].split("}", 1)[0]
+    for declaration in (
+        "border:1px solid var(--border)",
+        "border-radius:var(--radius-sm)",
+        "background-color:var(--surface)",
+        "appearance:none",
+        "min-height:36px",
+    ):
+        assert declaration in rule
+    assert "select:focus,.searchable-select>.btn:focus-visible{" in html
+
+
 def test_images_bookmark_opens_requested_tab_without_loading_memory_query() -> None:
     run_page_script(
         r"""
