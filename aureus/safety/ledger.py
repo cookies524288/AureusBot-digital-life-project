@@ -306,6 +306,23 @@ class Ledger:
         ).fetchone()
         return int(row["calls"])
 
+    def call_times_since(self, moment: datetime) -> list[datetime]:
+        """从某个时刻起（含）每次模型请求的时间，按时间升序（身体的疲劳用，D190）。
+
+        只查时间列、不读账本其它内容；时间用和 `calls_since` 相同的格式比较。
+
+        Raises:
+            RuntimeError: 账本没有打开。
+            ValueError: 时间不带时区。
+            sqlite3.Error: 读取失败。
+        """
+        conn = self._require_open()
+        rows = conn.execute(
+            "SELECT timestamp FROM ledger WHERE timestamp >= ? ORDER BY timestamp ASC",
+            (_format_timestamp(moment),),
+        )
+        return [datetime.fromisoformat(row["timestamp"]) for row in rows]
+
     def failures_since(self, moment: datetime, limit: int = 500) -> list[LedgerEntry]:
         """只读最近失败的请求，按序号倒序，不带出成功记录。"""
         rows = self._require_open().execute(

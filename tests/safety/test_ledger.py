@@ -111,6 +111,40 @@ def test_entries_support_paging(ledger: Ledger) -> None:
     assert [entry.id for entry in ledger.entries(since_id=2, limit=10)] == [3, 4, 5]
 
 
+def test_call_times_since_returns_aware_timestamps_in_order(
+    ledger: Ledger, clock: ManualClock
+) -> None:
+    ledger.record("replyer", [make_attempt()])  # START
+    clock.advance(timedelta(minutes=5))
+    ledger.record("planner", [make_attempt(), make_attempt()])  # 12:05
+    clock.advance(timedelta(minutes=10))
+    ledger.record("replyer", [make_attempt()])  # 12:15
+
+    times = ledger.call_times_since(START + timedelta(minutes=1))
+
+    assert times == [START + timedelta(minutes=5)] * 2 + [START + timedelta(minutes=15)]
+    assert all(moment.tzinfo is not None for moment in times)
+
+
+def test_call_times_since_includes_the_boundary_and_excludes_later_than_it(
+    ledger: Ledger,
+) -> None:
+    ledger.record("replyer", [make_attempt()])  # START
+
+    assert ledger.call_times_since(START) == [START]
+    # 账本时间精确到微秒，晚一微秒就查不到 START 那条。
+    assert ledger.call_times_since(START + timedelta(microseconds=1)) == []
+
+
+def test_call_times_since_on_an_empty_ledger_is_empty(ledger: Ledger) -> None:
+    assert ledger.call_times_since(START) == []
+
+
+def test_naive_time_is_rejected_by_call_times_since(ledger: Ledger) -> None:
+    with pytest.raises(ValueError, match="时区"):
+        ledger.call_times_since(datetime(2026, 11, 16, 12, 0))
+
+
 def test_records_survive_reopening(db_path: Path, clock: ManualClock) -> None:
     first = Ledger(db_path, clock, calendar=UTC_CALENDAR)
     first.open()
