@@ -160,6 +160,33 @@ CREATE TABLE IF NOT EXISTS language_usage (
 );
 """
 
+_PACKAGE_CORPUS_SCHEMA = """
+CREATE TABLE language_package_corpus (
+    digest TEXT PRIMARY KEY NOT NULL REFERENCES language_package_rows(digest)
+)
+"""
+_APPROVED_PACKAGE_ROWS = """
+    SELECT package.digest FROM language_package_rows AS package
+    LEFT JOIN language_edits AS edit ON edit.entry_key = 'package:' || package.digest
+    LEFT JOIN language_removed AS removed ON removed.entry_key = 'package:' || package.digest
+    WHERE edit.is_enabled IS NOT 0 AND removed.entry_key IS NULL AND CASE package.kind
+      WHEN 'expression' THEN coalesce(
+        (SELECT status = 'approved' FROM language_expression_reviews AS review
+         WHERE review.entry_key = 'package:' || package.digest ORDER BY id DESC LIMIT 1),
+        CASE WHEN json_valid(package.original) THEN
+          json_type(package.original, '$.checked') = 'true' END
+      )
+      WHEN 'jargon' THEN length(trim(coalesce(edit.detail, package.detail))) > 0 AND coalesce(
+        (SELECT status = 'confirmed' FROM language_jargon_reviews AS review
+         WHERE review.entry_key = 'package:' || package.digest ORDER BY id DESC LIMIT 1),
+        CASE WHEN json_valid(package.original) THEN
+          json_type(package.original, '$.is_jargon') = 'true'
+          AND json_extract(package.original, '$.aureus_jargon_status') IS NOT 'candidate'
+        END
+      )
+    END
+"""
+
 
 class LanguageKind(StrEnum):
     """两种语言材料的用途。"""
@@ -212,7 +239,7 @@ def _local_key(kind: str, entry_id: int) -> str:
 
 @dataclass(frozen=True)
 class LanguagePackageRow:
-    """待映射的包记录，原有会话标签与原始字段只用于保存和导出。"""
+    """语言包原件；来源会话不是复用授权。"""
 
     content: LanguageContent
     count: int
@@ -455,10 +482,23 @@ class LanguageStore:
 
     def open(self) -> None:
         """初始化语言子系统持有的表。"""
-        with closing(open_connection(self._path)) as connection:
+        with closing(open_connection(self._path)) as connection, connection:
             connection.executescript(
                 _SCHEMA + IMPORT_SCHEMA + ONLINE_SCHEMA + QUALITY_SCHEMA + WORKBENCH_SCHEMA
             )
+            connection.execute("BEGIN IMMEDIATE")
+            if (
+                connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name = 'language_package_corpus'"
+                ).fetchone()
+                is None
+            ):
+                connection.execute(_PACKAGE_CORPUS_SCHEMA)
+                connection.execute(
+                    "INSERT INTO language_package_corpus "
+                    "SELECT digest FROM language_package_scopes WHERE conversation_key <> '' "
+                    "UNION " + _APPROVED_PACKAGE_ROWS
+                )
 
     def workbench_ids(self, kind: LanguageKind, keys: Iterable[str]) -> dict[str, int]:
         """返回语言条目的稳定整数编号，不改变语言条目本身。"""
@@ -1117,14 +1157,17 @@ class LanguageStore:
             return result
 
     def save_package(self, kind: LanguageKind, rows: Sequence[LanguagePackageRow]) -> int:
-        """一次追加整包待映射原件，不修改任何现有条目或覆盖。"""
+        """一次追加整包原件及审核合格的语料，不覆盖任何现有条目。"""
         with closing(open_connection(self._path)) as connection, connection:
-            return connection.executemany(
-                """INSERT INTO language_package_rows VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                   ON CONFLICT(digest) DO NOTHING""",
-                (
+            connection.execute("BEGIN IMMEDIATE")
+            added = 0
+            for row in rows:
+                digest = row.digest
+                changed = connection.execute(
+                    """INSERT INTO language_package_rows VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                       ON CONFLICT(digest) DO NOTHING""",
                     (
-                        row.digest,
+                        digest,
                         kind,
                         row.content.text,
                         row.content.detail,
@@ -1132,10 +1175,17 @@ class LanguageStore:
                         row.count,
                         row.source_chat_name,
                         row.original,
+                    ),
+                ).rowcount
+                if changed:
+                    added += changed
+                    connection.execute(
+                        "INSERT INTO language_package_corpus "
+                        + _APPROVED_PACKAGE_ROWS
+                        + " AND package.digest = ?",
+                        (digest,),
                     )
-                    for row in rows
-                ),
-            ).rowcount
+            return added
 
     def import_workbench_entries(
         self,
@@ -1238,6 +1288,7 @@ class LanguageStore:
                         "INSERT INTO language_package_scopes VALUES (?, ?)",
                         ((digest, scope) for scope in scopes),
                     )
+                    connection.execute("INSERT INTO language_package_corpus VALUES (?)", (digest,))
                     key = f"package:{digest}"
                 else:
                     assert identifier is not None
@@ -1271,7 +1322,7 @@ class LanguageStore:
         *,
         confirm: bool,
     ) -> tuple[str, ...] | None:
-        """返回原来的目标范围；明确确认时仅改包记录的会话授权。"""
+        """返回原来的会话标记；确认只改维护元数据，不启停语料。"""
         prefix = "package:"
         if not entry_key.startswith(prefix):
             return None
@@ -1422,7 +1473,7 @@ class LanguageStore:
             if entry is None:
                 return False
             if entry.pending_scope and is_enabled:
-                raise ValueError("包记录尚未映射会话，不能参与召回。")
+                raise ValueError("包记录未达到复用条件，不能参与召回。")
             connection.execute(
                 """INSERT INTO language_edits (entry_key, text, detail, example, is_enabled)
                    VALUES (?, ?, ?, ?, ?)
@@ -1689,8 +1740,10 @@ class LanguageStore:
     @staticmethod
     def _package_entries(connection: Connection, kind: LanguageKind) -> list[LanguageEntry]:
         rows = connection.execute(
-            """SELECT package.*, scope.conversation_key FROM language_package_rows AS package
+            """SELECT package.*, scope.conversation_key, corpus.digest IS NOT NULL AS active
+               FROM language_package_rows AS package
                LEFT JOIN language_package_scopes AS scope USING (digest)
+               LEFT JOIN language_package_corpus AS corpus USING (digest)
                WHERE kind = ? ORDER BY digest, conversation_key""",
             (kind,),
         )
@@ -1710,8 +1763,8 @@ class LanguageStore:
                     (),
                     frozenset(),
                     entry_key=f"package:{digest}",
-                    is_enabled=bool(keys),
-                    pending_scope=not keys,
+                    is_enabled=bool(row["active"]),
+                    pending_scope=not row["active"],
                     scope_keys=keys,
                     package_source=row["source_chat_name"],
                     jargon_status=(
@@ -1751,7 +1804,7 @@ class LanguageStore:
                     current = TermFrequency(row["rank"], row["occurrence_count"])
                     if previous is None or current.count > previous.count:
                         frequencies[key] = current
-        entries = self._visible_entries(LanguageKind.JARGON, conversation_key)
+        entries = self.entries(LanguageKind.JARGON)
         matches = match_jargons(texts, entries, frequencies)
         reference = format_language(matches, jargon=True)
         if reference and selected_keys is not None:
@@ -1777,8 +1830,8 @@ class LanguageStore:
         return reference
 
     def expression_candidates(self, conversation_key: str | None) -> list[LanguageEntry]:
-        """返回某一会话可用的表达；来源不限制在线记录的召回。"""
-        return [entry for entry in self.expression_pool() if entry.visible_in(conversation_key)]
+        """返回全局表达候选；兼容旧调用传入的会话参数。"""
+        return self.expression_pool()
 
     def expression_pool(self, connection: Connection | None = None) -> list[LanguageEntry]:
         """在应用会话授权前读取有效表达；可在调用方的同库读事务中取值。"""
@@ -1787,11 +1840,6 @@ class LanguageStore:
             if connection is None
             else self._catalog_entries(connection, LanguageKind.EXPRESSION)
         )
-
-    def _visible_entries(
-        self, kind: LanguageKind, conversation_key: str | None
-    ) -> list[LanguageEntry]:
-        return [entry for entry in self.entries(kind) if entry.visible_in(conversation_key)]
 
 
 def _packaged_jargon_status(original: str) -> JargonStatus:
