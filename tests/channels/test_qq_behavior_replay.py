@@ -544,7 +544,8 @@ async def test_group_replay_same_input_changes_timing_with_fatigue(
         attempt = CallAttempt(
             model="test", provider="test", prompt_tokens=10, completion_tokens=5, succeeded=True
         )
-        for _ in range(60):
+        # 这些调用发生在 10 分钟前：先衰减到四分之一，再扣掉 30 次免费额度后仍偏高。
+        for _ in range(400):
             replay.core.ledger.record("replyer", [attempt])
         replay.planner.plan = {"reply": True, "intent": "回应群聊"}
         await replay.receive(event(301, 2300, "这周有人参加活动吗？", group=GROUP))
