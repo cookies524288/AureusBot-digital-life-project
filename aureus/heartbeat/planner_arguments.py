@@ -3,6 +3,7 @@
 模型常把篇幅写成英文、把是否判断写成中文或布尔、把数字写成字符串，
 或把单个关键词写成字符串。这里只修正这些明确的写法差异；
 归一化后的参数仍交给 Pydantic 严格校验，真正缺失、越界或不认识的枚举照常拒绝。
+未知顶层字段只丢弃明确无副作用的旧规划字段，其他未知字段保留给严格校验拒绝。
 """
 
 import logging
@@ -47,7 +48,11 @@ _INT_FIELDS = frozenset(
         "target_record_id",
     }
 )
-# 每个工具允许出现的顶层字段；不在表里的字段只记录名字后丢弃（D180）。
+# 只忽略这些明确无副作用的旧规划字段；其他未声明字段继续让 extra="forbid" 拒绝（D180）。
+_IGNORED_LEGACY_FIELDS = frozenset(
+    {"reply", "should_reply", "thought", "analysis", "confidence", "explanation", "reason"}
+)
+# 每个工具允许出现的顶层字段；用于区分合法字段和可忽略的旧规划字段（D180）。
 _KNOWN_FIELDS: dict[str, frozenset[str]] = {
     "reply": frozenset(
         {
@@ -92,17 +97,19 @@ def normalize_tool_arguments(name: str, arguments: dict[str, Any]) -> dict[str, 
         arguments: 模型给出的原始参数。
 
     Returns:
-        新的参数字典。未知顶层字段只记录字段名后丢弃；已知字段按工具规则修正，
-        无法确认的写法保持原样，交给调用方的严格校验拒绝。
+        新的参数字典。已知字段按工具规则修正；没有副作用的旧规划字段记录后丢弃；
+        其他未知字段保留，交给调用方的严格校验拒绝。无法确认的写法也保持原样。
     """
     known_fields = _KNOWN_FIELDS.get(name)
     if known_fields is None:
         return dict(arguments)
     normalized = dict(arguments)
-    unknown_fields = sorted(key for key in normalized if key not in known_fields)
-    if unknown_fields:
-        logger.warning("规划工具 %s 忽略未声明的参数：%s", name, "、".join(unknown_fields))
-        for key in unknown_fields:
+    ignored_fields = sorted(
+        key for key in normalized if key not in known_fields and key in _IGNORED_LEGACY_FIELDS
+    )
+    if ignored_fields:
+        logger.warning("规划工具 %s 忽略无副作用的旧规划参数：%s", name, "、".join(ignored_fields))
+        for key in ignored_fields:
             del normalized[key]
     for field in _INT_FIELDS:
         if field in normalized:

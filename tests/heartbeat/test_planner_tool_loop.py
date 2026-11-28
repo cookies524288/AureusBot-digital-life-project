@@ -303,7 +303,7 @@ async def test_normalized_arguments_keep_order_and_termination() -> None:
                         "addressed_to_me": "是",
                         "reply_reference": "回应",
                         "length": "short",
-                        "extra": True,
+                        "thought": "内部草稿",
                     },
                 ),
             ),

@@ -47,13 +47,17 @@ async def test_robot_tool_accepts_only_current_sender_and_summarizes_reason(
             retrieve,
             actions=actions,
         )
-    # D180：多写的 person_id 只记录字段名后丢弃，不能改去标记第三方。
-    assert plan and plan.robot is True and not plan.should_reply
-    assert plan.reason == "对方自称机器人"
     assert "不应保存" not in str(actions)
     if other_person:
+        # 有语义的未知字段不能被静默忽略，否则可能把当前发送者误标成机器人。
+        assert plan is None
+        assert actions[-1].status == "rejected"
+        assert actions[-1].reason == "工具参数无效：person_id"
         assert "person_id" in caplog.text
         assert "第三方" not in caplog.text
+    else:
+        assert plan and plan.robot is True and not plan.should_reply
+        assert plan.reason == "对方自称机器人"
 
 
 @pytest.mark.asyncio
@@ -83,6 +87,7 @@ async def test_robot_tool_accepts_only_current_sender_and_summarizes_reason(
             ),
             False,
         ),
+        ((ToolCall("stop", "wrong-stop", {"unexpected": True}),), False),
         ((_REPLY, ToolCall("stop", "stop-1", {})), False),
         ((ToolCall("query_memory", "undeclared", {"keywords": ["木卫二"]}),), False),
     ],
@@ -285,6 +290,14 @@ async def test_common_model_argument_shapes_are_normalized_before_validation() -
     [
         ({"addressed_to_me": "maybe", "reply_reference": "回应"}, "addressed_to_me"),
         ({"addressed_to_me": "yes", "reply_reference": ""}, "reply_reference"),
+        (
+            {"addressed_to_me": "yes", "reply_reference": "回应", "target": "第三方"},
+            "target",
+        ),
+        (
+            {"addressed_to_me": "yes", "reply_reference": "回应", "person_id": "第三方"},
+            "person_id",
+        ),
     ],
 )
 async def test_invalid_reply_arguments_report_specific_field(
@@ -363,7 +376,7 @@ async def test_one_character_keyword_reports_index_and_rejects_call() -> None:
 
 
 @pytest.mark.asyncio
-async def test_unknown_argument_names_are_logged_without_values(
+async def test_rejected_unknown_argument_logs_name_without_value(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     async def call(request: OrganRequest) -> OrganResponse:
@@ -373,7 +386,7 @@ async def test_unknown_argument_names_are_logged_without_values(
             {
                 "addressed_to_me": "yes",
                 "reply_reference": "回应",
-                "extra": "不该记录",
+                "person_id": "不该记录",
             },
         )
         return OrganResponse(request.organ_id, "", tool_calls=(reply,))
@@ -381,12 +394,17 @@ async def test_unknown_argument_names_are_logged_without_values(
     async def retrieve(words: tuple[str, ...], limit: int | None) -> None:
         pytest.fail(f"不应读取记忆：{words}，limit={limit}")
 
+    actions: list[PlannerAction] = []
     with caplog.at_level(logging.WARNING):
-        plan, _ = await dispatch_planner_tools(
-            OrganRequest("planner", "当前消息"), planner_tools(), call, retrieve
-        )
-    assert plan is not None
-    assert "extra" in caplog.text
+        assert await dispatch_planner_tools(
+            OrganRequest("planner", "当前消息"),
+            planner_tools(),
+            call,
+            retrieve,
+            actions=actions,
+        ) == (None, None)
+    assert actions[-1].reason == "工具参数无效：person_id"
+    assert "person_id" in caplog.text
     assert "不该记录" not in caplog.text
 
 

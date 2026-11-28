@@ -229,7 +229,9 @@ def test_history_before_id_numeric_string_is_converted() -> None:
     assert data["before"]["id"] == 12
 
 
-def test_unknown_top_level_field_is_dropped_and_logged(caplog: pytest.LogCaptureFixture) -> None:
+def test_legacy_planning_fields_are_dropped_and_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     with caplog.at_level(logging.WARNING):
         data = _validated(
             "reply",
@@ -237,12 +239,26 @@ def test_unknown_top_level_field_is_dropped_and_logged(caplog: pytest.LogCapture
                 "addressed_to_me": "yes",
                 "reply_reference": "回应",
                 "reply": True,
-                "extra": "不该记录",
+                "should_reply": True,
+                "thought": "不该记录",
+                "confidence": 0.8,
             },
         )
     assert data["addressed_to_me"] == "yes"
-    assert "reply" in caplog.text and "extra" in caplog.text
+    assert "reply" in caplog.text and "should_reply" in caplog.text
+    assert "thought" in caplog.text and "confidence" in caplog.text
     assert "不该记录" not in caplog.text
+
+
+@pytest.mark.parametrize("field", ["extra", "person_id", "target"])
+def test_other_unknown_top_level_field_is_still_rejected(field: str) -> None:
+    with pytest.raises(ValidationError) as caught:
+        _validated(
+            "reply",
+            {"addressed_to_me": "yes", "reply_reference": "回应", field: "不该记录"},
+        )
+    assert caught.value.errors()[0]["loc"] == (field,)
+    assert caught.value.errors()[0]["type"] == "extra_forbidden"
 
 
 def test_unknown_tool_arguments_are_not_normalized() -> None:
