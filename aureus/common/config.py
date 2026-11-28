@@ -27,6 +27,7 @@ DEFAULT_WEB_PORT = 28976
 DEFAULT_WEB_INBOUND_QUEUE_LIMIT = 500
 DEFAULT_EMOJI_REGISTRATION_LIMIT = 500
 DEFAULT_THOUGHT_DEADLINE_SECONDS = 180.0
+QQEmojiID = Annotated[str, Field(pattern=r"^(?:0|[1-9][0-9]{0,9})$")]
 
 
 class ConfigError(Exception):
@@ -111,7 +112,72 @@ class HeartbeatConfig(BaseModel):
     qq_emoji_selection_enabled: bool = True
     qq_emoji_followup_enabled: bool = True
     qq_emoji_followup_seconds: float = Field(default=15.0, gt=0, le=120)
+    qq_emoji_followup_probability: float = Field(default=0.2, ge=0, le=1)
+    qq_emoji_followup_quiet_seconds: float = Field(default=4.0, ge=0, le=120)
+    qq_emoji_followup_round_window_seconds: float = Field(default=90.0, gt=0, le=120)
+    qq_emoji_followup_cooldown_seconds: float = Field(default=180.0, ge=0, le=86400)
+    qq_emoji_had_emoji_window_seconds: float = Field(default=15.0, ge=0, le=120)
     qq_emoji_play_enabled: bool = True
+    qq_emoji_duel_enabled: bool = True
+    qq_emoji_duel_threshold: int = Field(default=2, ge=2, le=20)
+    qq_emoji_duel_probability: float = Field(default=0.4, ge=0, le=1)
+    qq_emoji_duel_window_seconds: float = Field(default=120.0, gt=0, le=3600)
+    qq_reaction_enabled: bool = True
+    qq_reaction_probability: float = Field(default=0.04, ge=0, le=1)
+    qq_reaction_keyword_probability: float = Field(default=0.1, ge=0, le=1)
+    qq_reaction_cooldown_seconds: float = Field(default=180.0, ge=0, le=86400)
+    qq_reaction_min_text_length: int = Field(default=2, ge=1, le=500)
+    qq_reaction_allowed_ids: list[QQEmojiID] = [
+        "76",
+        "307",
+        "285",
+        "66",
+        "147",
+        "424",
+        "49",
+        "38",
+        "277",
+        "265",
+        "63",
+        "212",
+        "5",
+        "9",
+        "350",
+        "175",
+        "344",
+        "187",
+        "144",
+        "311",
+        "59",
+        "46",
+        "37",
+        "13",
+        "124",
+        "20",
+        "293",
+        "182",
+        "264",
+        "271",
+        "356",
+        "357",
+        "319",
+        "355",
+        "99",
+        "360",
+        "12",
+        "28",
+        "30",
+        "118",
+        "320",
+        "333",
+        "60",
+        "74",
+        "75",
+        "22",
+        "25",
+        "462",
+        "106",
+    ]
     qq_emoji_maintenance_enabled: bool = True
     qq_emoji_registration_limit: int = Field(default=DEFAULT_EMOJI_REGISTRATION_LIMIT, ge=1)
     qq_emoji_review_auto_register: bool = Field(default=True, strict=True)

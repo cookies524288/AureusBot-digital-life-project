@@ -7123,9 +7123,24 @@ const CFG_FIELDS = {
   'heartbeat.quote_distance_threshold': ['自动引用消息距离', '目标之后同会话普通消息达到此数量时引用，范围 1–100；默认 8。'],
   'heartbeat.quote_max_age_seconds': ['自动引用时间阈值（秒）', '目标达到此年龄时引用，范围 0–86400；默认 120，0 仅关闭时间条件。'],
   'heartbeat.qq_emoji_selection_enabled': ['QQ 回复表情选择', '回复计划需要表情时，允许从可发送的候选中选取。'],
-  'heartbeat.qq_emoji_followup_enabled': ['正文后补发表情', '选图较慢时先发正文。只有正文全部送达、原会话仍有效，才补发这一次表情。'],
+  'heartbeat.qq_emoji_followup_enabled': ['正文后补发表情', '允许把明确安排但尚未选好的表情放在正文之后，也允许偶尔随机补图。正文必须全部送达。'],
   'heartbeat.qq_emoji_followup_seconds': ['表情补发时限（秒）', '补发表情最多等多久。超过时限就不再补发。'],
-  'heartbeat.qq_emoji_play_enabled': ['群聊斗图与复读', '允许在不同群友接连发同类内容时跟一次表情、图片或短句。'],
+  'heartbeat.qq_emoji_followup_probability': ['随机补图概率', '0–1；0 关闭随机补图，不影响明确安排的表情。'],
+  'heartbeat.qq_emoji_followup_quiet_seconds': ['补图前静默（秒）', '正文全部送达之后，至少安静这么久才尝试选图；同会话新来信会取消。'],
+  'heartbeat.qq_emoji_followup_round_window_seconds': ['随机补图轮次时限（秒）', '从本轮开始投递计时，与表情补发时限相比取更早的期限。'],
+  'heartbeat.qq_emoji_followup_cooldown_seconds': ['补图与斗图冷却（秒）', '同一会话随机发送成功后才开始冷却；明确安排的内容不受影响。'],
+  'heartbeat.qq_emoji_had_emoji_window_seconds': ['近期已发表情窗口（秒）', '本轮开始前这么久内发过图片表情或贴过表情，就不再随机补图。'],
+  'heartbeat.qq_emoji_play_enabled': ['计划斗图与复读', '允许回复计划在不同群友接连发同类内容时跟一次表情、图片或短句。'],
+  'heartbeat.qq_emoji_duel_enabled': ['随机斗图', '不同群友连续发图时，偶尔接一张相近的已登记表情。'],
+  'heartbeat.qq_emoji_duel_threshold': ['随机斗图人数', '连续发图至少来自这么多不同群友，才会尝试斗图。'],
+  'heartbeat.qq_emoji_duel_probability': ['随机斗图概率', '0–1；0 关闭随机斗图，不影响明确安排的群聊动作。'],
+  'heartbeat.qq_emoji_duel_window_seconds': ['群友连续发图窗口（秒）', '只看这段时间内的连续图片。'],
+  'heartbeat.qq_reaction_enabled': ['随机贴原生表情', '只对获准群聊里的其他群友原消息贴表情，不发文字。'],
+  'heartbeat.qq_reaction_probability': ['普通消息贴表情概率', '0–1；用于不含明显情绪关键词的群聊消息。'],
+  'heartbeat.qq_reaction_keyword_probability': ['关键词贴表情概率', '0–1；用于包含明显情绪关键词的群聊消息。'],
+  'heartbeat.qq_reaction_cooldown_seconds': ['贴表情冷却（秒）', '独立于随机补图和斗图，只在同一会话的随机贴表情成功后开始。'],
+  'heartbeat.qq_reaction_min_text_length': ['贴表情的最短文本', '不对比此长度更短的文本贴表情。'],
+  'heartbeat.qq_reaction_allowed_ids': ['随机贴表情白名单', '填写 QQ 原生表情数字 ID，用逗号或空格分隔；留空不随机贴。'],
   'heartbeat.qq_emoji_maintenance_enabled': ['QQ 表情定期复查', '定期检查表情库候选的可用状态，更新可发送的候选。'],
   'heartbeat.qq_emoji_registration_limit': ['表情登记上限', '限制新增活跃登记；不自动撤销旧登记。'],
   'heartbeat.qq_emoji_review_auto_register': ['审核后自动登记', '审核通过且有原件、描述和容量时自动登记；容量满会明确显示待登记。'],
@@ -7386,6 +7401,23 @@ function cfControl(sec, field, info, attributes) {
     select.addEventListener('change', () => cfSet(key, select.value, original));
     return select;
   }
+  if (key === 'heartbeat.qq_reaction_allowed_ids') {
+    const input = el('input', {...attributes, type:'text', placeholder:'例如 76, 66, 182'});
+    input.value = (current || []).join(', ');
+    input.addEventListener('input', () => {
+      const ids = input.value.split(/[,，\s]+/).filter(Boolean);
+      const invalid = ids.some(id => !/^(?:0|[1-9][0-9]{0,9})$/.test(id));
+      input.setAttribute('aria-invalid', String(invalid));
+      if (invalid) {
+        delete cf.changes[key];
+        cf.invalid.add(key);
+        refreshConfigDirty();
+      } else {
+        cfSet(key, ids.join(',') === (original || []).join(',') ? original : ids, original);
+      }
+    });
+    return input;
+  }
   const numeric = info.type === 'integer' || info.type === 'number';
   const input = el('input', { ...attributes, type: numeric ? 'number' : 'text', step: info.type === 'integer' ? '1' : 'any', min: info.min, max: info.max,
     placeholder: current === null || current === undefined ? '不写（用默认）' : '' });
@@ -7499,6 +7531,7 @@ function qqSettingsGroup(key) {
   if (['heartbeat.quote_auto_enabled', 'heartbeat.quote_distance_threshold', 'heartbeat.quote_max_age_seconds'].includes(key)) return 'actions';
   if (key === 'qq.allowed_group_id' || key === 'web.qq_avatars_enabled') return 'scope';
   if (key.startsWith('heartbeat.qq_emoji_')) return 'emoji';
+  if (key.startsWith('heartbeat.qq_reaction_')) return 'actions';
   if (key.startsWith('heartbeat.chat_')) return 'tools';
   if (key === 'qq.chat_actions_enabled' || key.startsWith('qq.poke_') || key === 'qq.follow_recall_enabled') return 'actions';
   if (key.startsWith('qq.')) return 'connection';

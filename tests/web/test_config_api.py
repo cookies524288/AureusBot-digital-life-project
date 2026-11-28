@@ -149,6 +149,27 @@ def test_chat_settings_save_scalars_but_only_report_glossary_size(rig: ConfigRig
     assert original in path.read_text(encoding="utf-8")
 
 
+def test_d171_reaction_ids_save_validate_and_restore(rig: ConfigRig) -> None:
+    field = "qq_reaction_allowed_ids"
+    key = f"heartbeat.{field}"
+    defaults = rig.client.get("/api/config").json()["config"]["heartbeat"]
+    assert len(defaults[field]) == 49 and defaults[field][:3] == ["76", "307", "285"]
+    assert defaults["qq_reaction_probability"] == 0.04
+    assert defaults["qq_reaction_keyword_probability"] == 0.1
+    for values in (["0", "429"], []):
+        reply = rig.client.put("/api/config", json={"changes": {"heartbeat": {field: values}}})
+        assert reply.status_code == 200
+        assert rig.client.get("/api/config").json()["config"]["heartbeat"][field] == values
+    path = rig.paths.runtime_config_file
+    before = path.read_bytes()
+    for invalid in ([True], ["01"], ["face"], "76"):
+        reply = rig.client.put("/api/config", json={"changes": {"heartbeat": {field: invalid}}})
+        assert reply.status_code == 422
+    assert path.read_bytes() == before
+    restored = rig.client.post("/api/config/restore-default", json={"field": key})
+    assert restored.status_code == 200 and restored.json()["value"] == defaults[field]
+
+
 @pytest.mark.parametrize(
     "changes",
     [

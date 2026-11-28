@@ -69,11 +69,29 @@ config_version = 1
 # QQ 表情收集与回复选择。配置 [organs.emoji] 可使用专门的文字模型。
 # qq_emoji_collection_enabled = false
 # qq_emoji_selection_enabled = true
-# 正文先发；本轮仍有效且所有文字已获回执时，允许稍晚补一张已批准表情。单位：秒。
+# 正文先发；本轮仍有效且所有文字已获回执时，允许稍晚补一张已登记表情。单位：秒。
 # qq_emoji_followup_enabled = true
 # qq_emoji_followup_seconds = 15.0
-# 允许在群友斗图或确实复读时接一次；不把普通私聊变成复读。
+# 随机补图与随机斗图共享同会话的成功冷却；概率为 0 只关随机，不影响明确安排的表情。
+# qq_emoji_followup_probability = 0.2
+# qq_emoji_followup_quiet_seconds = 4.0
+# qq_emoji_followup_round_window_seconds = 90.0
+# qq_emoji_followup_cooldown_seconds = 180.0
+# qq_emoji_had_emoji_window_seconds = 15.0
+# 允许按回复计划在群友斗图或确实复读时接一次；不把普通私聊变成复读。
 # qq_emoji_play_enabled = true
+# 不同群友连续发图时有机会接一张，随机斗图独立开关。
+# qq_emoji_duel_enabled = true
+# qq_emoji_duel_threshold = 2
+# qq_emoji_duel_probability = 0.4
+# qq_emoji_duel_window_seconds = 120.0
+# 群聊随机贴原生表情：跳过自身消息，冷却独立于图片表情；空白名单不发送。
+# qq_reaction_enabled = true
+# qq_reaction_probability = 0.04
+# qq_reaction_keyword_probability = 0.1
+# qq_reaction_cooldown_seconds = 180.0
+# qq_reaction_min_text_length = 2
+# qq_reaction_allowed_ids = ["76", "307", "285", "66", "147", "424", "49", "38", "277", "265", "63", "212", "5", "9", "350", "175", "344", "187", "144", "311", "59", "46", "37", "13", "124", "20", "293", "182", "264", "271", "356", "357", "319", "355", "99", "360", "12", "28", "30", "118", "320", "333", "60", "74", "75", "22", "25", "462", "106"]
 # 每 10 分钟核对原件，只影响发送候选；不修改登记或原件。
 # qq_emoji_maintenance_enabled = true
 # qq_emoji_registration_limit = 500

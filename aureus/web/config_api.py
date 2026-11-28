@@ -114,10 +114,15 @@ def _runtime_changes(body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(422, detail="提交的配置改动必须是对象。")
     check_biochemical_write(changes)
     _check_hidden_runtime_fields(runtime_field_names(changes))
-    for value in changes.values():
-        fields = value.values() if isinstance(value, dict) else [value]
-        if any(not isinstance(item, (bool, int, float, str)) for item in fields):
-            raise HTTPException(422, detail="配置的值只能是开关、数字或文字。")
+    for section, value in changes.items():
+        fields = value.items() if isinstance(value, dict) else [(section, value)]
+        for field, item in fields:
+            if (section, field) == ("heartbeat", "qq_reaction_allowed_ids") and isinstance(
+                item, list
+            ):
+                continue
+            if not isinstance(item, (bool, int, float, str)):
+                raise HTTPException(422, detail="配置的值只能是开关、数字或文字。")
     return changes
 
 
