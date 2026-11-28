@@ -51,7 +51,11 @@ from aureus.heartbeat import Heartbeat, Perception, registered_templates
 from aureus.heartbeat.chat_assets import ApprovedAssets
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_store import InboxStore
-from aureus.heartbeat.language_runner import learning_evidence_available, previous_language_scope
+from aureus.heartbeat.language_runner import (
+    learning_evidence_available,
+    learning_evidence_current,
+    previous_language_scope,
+)
 from aureus.hormones import Hormones
 from aureus.identity import Identity, IdentityHistory
 from aureus.identity.service import IdentityService
@@ -339,6 +343,7 @@ def open_core(
             language.learning_evidence_available = partial(
                 learning_evidence_available, timeline, inbox_store
             )
+            language.learning_evidence_current = learning_evidence_current
         emoji_store = EmojiStore(
             paths.database_file,
             paths.memory_dir,

@@ -690,6 +690,21 @@ class InboxStore:
         ).fetchone()
         return _message(row) if row is not None else None
 
+    @staticmethod
+    def has_learning_original(
+        conversation: ConversationKey, identifier: int, connection: Connection
+    ) -> bool:
+        """仅核对原件仍在、未撤回，不读取消息或附件正文。"""
+        return (
+            connection.execute(
+                f"""SELECT 1 FROM inbox_messages m JOIN inbox_conversations c
+                    ON c.id = m.conversation_id
+                    WHERE {_KEY} AND m.id = ? AND m.direction = 'incoming'""",
+                (*conversation.parameters(), identifier),
+            ).fetchone()
+            is not None
+        )
+
     def get_visible_image(
         self, conversation: ConversationKey, identifier: int, position: int
     ) -> tuple[Perception, MediaReference, InboxImageNote | None] | None:

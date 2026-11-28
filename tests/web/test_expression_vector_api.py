@@ -104,7 +104,9 @@ class VectorRig:
         route = ConversationKey.from_perception(heard)
         self.allowed.add(route)
         scope = route.language_scope_key()
-        package = LanguagePackageRow(LanguageContent("限群表达", "合成情景"), 1, "合成来源", "{}")
+        package = LanguagePackageRow(
+            LanguageContent("限群表达", "合成情景"), 1, "合成来源", '{"checked":true}'
+        )
         assert self.language.save_package(EXPRESSION, [package]) == 1
         key = f"package:{package.digest}"
         assert self.language.package_scope(EXPRESSION, key, [scope], confirm=True) == ()
@@ -167,8 +169,8 @@ def test_selected_space_writes_only_a_batch_and_does_not_grant_clusters(rig: Vec
         assert client.get(CLUSTERS + "/detail", params={"location": location}).status_code == 404
 
 
-@pytest.mark.parametrize("change", ["model", "source"])
-def test_backfill_discards_completed_embedding_after_route_or_source_change(
+@pytest.mark.parametrize("change", ["model", "disabled"])
+def test_backfill_discards_completed_embedding_after_model_or_resource_change(
     rig: VectorRig, change: str
 ) -> None:
     scope = rig.scoped_package()
@@ -182,11 +184,13 @@ def test_backfill_discards_completed_embedding_after_route_or_source_change(
             rig.models.embedding_spaces = EmbeddingSpaces(expression=PREVIOUS)
             rig.recall.space = PREVIOUS
         else:
-            rig.allowed.clear()
+            [entry] = rig.language.expression_candidates(None)
+            assert rig.language.update_entry(EXPRESSION, entry.entry_key, None, False)
         rig.release.set()
-        assert _finished(client, "cancelled")["written"] == 0
-        assert rig.index.coverage(rig.language, ACTIVE, frozenset({scope})) == (0, 1)
-        assert rig.index.coverage(rig.language, PREVIOUS, frozenset({scope})) == (0, 1)
+        assert _finished(client, "cancelled" if change == "model" else "unchanged")["written"] == 0
+        eligible = int(change == "model")
+        assert rig.index.coverage(rig.language, ACTIVE, frozenset({scope})) == (0, eligible)
+        assert rig.index.coverage(rig.language, PREVIOUS, frozenset({scope})) == (0, eligible)
         assert all(not item["established"] for item in client.get(SPACES).json()["items"])
 
 

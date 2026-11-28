@@ -83,7 +83,7 @@ async def test_expression_clusters_do_not_embed_without_explicit_permission(
 
 
 @pytest.mark.asyncio
-async def test_expression_cluster_embedding_inputs_require_live_scope_and_permission(
+async def test_expression_cluster_embedding_inputs_require_active_corpus_and_permission(
     store: LanguageStore,
 ) -> None:
     allowed = store.add_entry(EXPRESSION, LanguageContent("明示许可", "允许材料"))
@@ -96,7 +96,7 @@ async def test_expression_cluster_embedding_inputs_require_live_scope_and_permis
     stamp = datetime(2026, 11, 24, tzinfo=UTC)
     assert store.review_expressions([rejected], ExpressionReviewStatus.REJECTED, "不采用", stamp)
     package = LanguagePackageRow(
-        LanguageContent("包材料", "包内情景"), 1, "只作来源", '{"is_global":true}'
+        LanguageContent("包材料", "包内情景"), 1, "只作来源", '{"checked":true}'
     )
     assert store.save_package(EXPRESSION, [package]) == 1
     package_key = f"package:{package.digest}"
@@ -125,13 +125,11 @@ async def test_expression_cluster_embedding_inputs_require_live_scope_and_permis
     await build(GROUP)
     assert store.package_scope(EXPRESSION, package_key, [], confirm=True) == (GROUP,)
     await build(GROUP)
-    assert [set(request.embedding_inputs) for request in fake.requests] == [
-        {allowed_input, rejected_input},
-        {allowed_input, rejected_input},
-        {allowed_input, rejected_input},
-        {allowed_input, rejected_input, package_input},
-        {allowed_input, rejected_input},
-    ]
+    assert store.update_entry(EXPRESSION, package_key, None, False)
+    await build(GROUP)
+    assert [set(request.embedding_inputs) for request in fake.requests] == (
+        [{allowed_input, rejected_input, package_input}] * 5 + [{allowed_input, rejected_input}]
+    )
 
 
 @pytest.mark.asyncio
@@ -223,11 +221,13 @@ async def test_expression_cluster_recall_keeps_source_separate_from_package_scop
         [LanguageProposal(EXPRESSION, "同名", "在线情景", (sample.record_id,))],
     )
     package = LanguagePackageRow(
-        LanguageContent("同名", "包内情景"), 4, "只作来源", '{"is_global":true}'
+        LanguageContent("同名", "包内情景"), 4, "只作来源", '{"checked":true}'
     )
     assert store.save_package(EXPRESSION, [package]) == 1
     package_key = f"package:{package.digest}"
-    online_key = store.expression_candidates(GROUP)[0].entry_key
+    online_key = next(
+        entry.entry_key for entry in store.expression_candidates(GROUP) if entry.learning_source
+    )
     fake = FakeExpressionOrgan(
         {_embedding_text("在线情景", "同名"): (1, 0), _embedding_text("包内情景", "同名"): (1, 1)}
     )
@@ -247,14 +247,16 @@ async def test_expression_cluster_recall_keeps_source_separate_from_package_scop
     )
     assert granted is not None
     assert _member_keys(granted, store) == {frozenset((online_key, package_key))}
-    [outside] = granted.recall_members(store, OTHER)[0]
+    other_members = granted.recall_members(store, OTHER)[0]
+    [outside] = [entry for entry in other_members if entry.learning_source]
     [inside] = [entry for entry in granted.recall_members(store, GROUP)[0] if entry.package_source]
+    assert {entry.entry_key for entry in other_members} == {online_key, package_key}
     assert outside.learning_source == PRIVATE and outside.evidence_ids == (sample.record_id,)
     assert inside.package_source == "只作来源" and inside.scope_keys == (GROUP,)
     source_page, total = store.browse_page(EXPRESSION, 0, 10, conversation_key=PRIVATE)
     assert total == 1 and source_page[0].entry_key == online_key
     assert store.package_scope(EXPRESSION, package_key, [], confirm=True) == (GROUP,)
-    assert _member_keys(granted, store) == {frozenset((online_key,))}
+    assert _member_keys(granted, store) == {frozenset((online_key, package_key))}
 
 
 @pytest.mark.asyncio

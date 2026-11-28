@@ -173,7 +173,7 @@ def register_expression_cluster_routes(
         allowed_keys = {member.entry_key for cluster in clusters for member in cluster.members}
         entries = {
             entry.entry_key: entry
-            for entry in workbench.language_rows(LanguageKind.EXPRESSION, scopes=labels)
+            for entry in workbench.language_rows(LanguageKind.EXPRESSION)
             if entry.entry_key in allowed_keys
         }
         identifiers = language.workbench_ids(LanguageKind.EXPRESSION, entries)

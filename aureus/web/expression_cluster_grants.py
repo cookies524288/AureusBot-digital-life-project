@@ -26,7 +26,11 @@ class ExpressionClusterDisplay:
 
     @staticmethod
     def _visible(entry: LanguageEntry, scopes: frozenset[str]) -> bool:
-        return entry.visible_in(None) or any(entry.visible_in(scope) for scope in scopes)
+        return (
+            (entry.learning_source is None or entry.learning_source in scopes)
+            and (entry.restricted_scope is None or entry.restricted_scope in scopes)
+            and (not entry.scope_keys or bool(scopes.intersection(entry.scope_keys)))
+        )
 
     def access(self, scopes: frozenset[str]) -> dict[str, str]:
         """仅返回当前仍符合授权内容和来源范围的原件。"""

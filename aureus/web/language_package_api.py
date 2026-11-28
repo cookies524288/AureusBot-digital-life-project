@@ -21,7 +21,7 @@ def register_language_package_routes(
     language: LanguageStore | None,
     clock: Clock | None,
 ) -> None:
-    """包只保存到已有语言库，未知会话永远不默认进入召回。"""
+    """包的复用由条目审核和状态决定，不使用会话标记授权。"""
     package_clock = clock or SystemClock()
 
     @app.get(_PATH)
@@ -70,6 +70,8 @@ def register_language_package_routes(
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
         if confirmed is None:
-            return {"digest": digest, "can_save": len(rows), "can_recall": 0}
+            can_recall = await asyncio.to_thread(language.package_recall_count, kind, rows)
+            return {"digest": digest, "can_save": len(rows), "can_recall": can_recall}
         added = await asyncio.to_thread(language.save_package, kind, rows)
-        return {"added": added, "skipped": len(rows) - added, "can_recall": 0}
+        can_recall = await asyncio.to_thread(language.package_recall_count, kind, rows)
+        return {"added": added, "skipped": len(rows) - added, "can_recall": can_recall}

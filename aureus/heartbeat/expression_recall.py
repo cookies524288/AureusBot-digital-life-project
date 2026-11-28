@@ -248,7 +248,7 @@ class ExpressionRecall:
                 logger.warning("人工表达向量补建失败（%s）", type(error).__name__)
 
     async def build_authorized_batch(self, limit: int) -> tuple[bool, bool]:
-        """心跳自动构建：为所有已授权范围补一批缺项（D125）。
+        """心跳自动构建：为全局语料补一批缺项（D125、D170）。
 
         Returns:
             （是否还有缺项，本批是否写入过）。按需补建或人工维护在途时让出这一轮。
@@ -260,8 +260,7 @@ class ExpressionRecall:
             return True, False
         self._auto_building = True
         try:
-            scopes = await asyncio.to_thread(self.authorized_scopes)
-            entries = await asyncio.to_thread(self._index.candidates, self._language, scopes)
+            entries = await asyncio.to_thread(self._candidates, None, ())
             return await self._publish_missing(
                 space,
                 entries,
@@ -277,7 +276,7 @@ class ExpressionRecall:
         self._scope_provider = provider
 
     def authorized_scopes(self) -> frozenset[str]:
-        """当前可处理的来源范围；全局候选由索引自己并入。
+        """当前可供维护页面标记和授权展示的来源范围。
 
         心跳提供范围时以它为准；独立使用时退回语言库里的来源过滤器。
         """
@@ -285,12 +284,12 @@ class ExpressionRecall:
             return self._scope_provider()
         pool = self._language.expression_pool()
         scopes = {scope for entry in pool for scope in entry.scope_keys}
+        scopes.update(entry.learning_source for entry in pool if entry.learning_source)
         scopes.update(entry.restricted_scope for entry in pool if entry.restricted_scope)
         return frozenset(scope for scope in scopes if self._language.learning_source_allowed(scope))
 
     async def _authorized_fingerprints(self) -> dict[str, str]:
-        scopes = await asyncio.to_thread(self.authorized_scopes)
-        entries = await asyncio.to_thread(self._index.candidates, self._language, scopes)
+        entries = await asyncio.to_thread(self._candidates, None, ())
         return {entry.entry_key: fingerprint(entry) for entry in entries}
 
     async def _publish_missing(

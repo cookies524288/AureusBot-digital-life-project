@@ -161,7 +161,10 @@ def test_learning_browse_combines_explicit_conversation_and_filters(
         ("待审", "合成场景", [first_group] if kind == LanguageKind.EXPRESSION else []),
     ):
         package = LanguagePackageRow(
-            LanguageContent(text, detail), 2, "同名群", json.dumps({"text": text})
+            LanguageContent(text, detail),
+            2,
+            "同名群",
+            json.dumps({"text": text, "is_jargon": text not in {"待审", "未映射"}}),
         )
         assert language.save_package(kind, [package]) == 1
         key = f"package:{package.digest}"
@@ -206,8 +209,6 @@ def test_learning_browse_combines_explicit_conversation_and_filters(
         params = {"kind": kind, "q": "合成场景", "recall": "enabled", "limit": 1}
         first = client.get(endpoint, params={**params, "conversation_key": first_group}).json()
         expected = {"群内", "共享"}
-        if kind == LanguageKind.EXPRESSION:
-            expected.add("待审")
         assert first["total"] == len(expected) and first["next_offset"] == 1
         second = client.get(
             endpoint, params={**params, "conversation_key": first_group, "offset": 1, "limit": 2}
@@ -292,9 +293,12 @@ def test_learning_origin_and_authorization_are_independent(
             language.record_jargon_inference(attempt, "accepted", detail)
     packages = [
         LanguagePackageRow(
-            LanguageContent(word, "合成场景"), 1, "同名群", json.dumps({"text": word})
+            LanguageContent(word, "合成场景"),
+            1,
+            "同名群",
+            json.dumps({"text": word, "checked": approved, "is_jargon": approved}),
         )
-        for word in ("包内有授权", "包内待授权")
+        for word, approved in (("包内有授权", True), ("包内待授权", False))
     ]
     language.save_package(kind, packages)
     language.package_scope(kind, f"package:{packages[0].digest}", [authorized], confirm=True)
@@ -312,7 +316,7 @@ def test_learning_origin_and_authorization_are_independent(
 
     before = references()
     assert all("在线甲" in reference and "迁入词" in reference for reference in before)
-    assert "包内有授权" in before[1] and "包内有授权" not in before[0]
+    assert all("包内有授权" in reference for reference in before)
     assert all("包内待授权" not in reference for reference in before)
 
     async def require_ready() -> str:

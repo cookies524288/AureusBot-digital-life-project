@@ -65,12 +65,6 @@ class LanguageEntry:
     restricted_scope: str | None = None
     jargon_status: JargonStatus | None = None
 
-    def visible_in(self, conversation_key: str | None) -> bool:
-        """在线来源仅用于管理筛选；导入包仍遵守显式授权。"""
-        return (self.restricted_scope is None or conversation_key == self.restricted_scope) and (
-            self.package_source is None or conversation_key in self.scope_keys
-        )
-
     def can_reference_expression(self) -> bool:
         """D109：来源可见、启用且未移除的表达不以人工审批状态拦截。"""
         return self.is_enabled and not self.is_removed
@@ -180,7 +174,7 @@ def select_expressions(
     topic: str,
     intent: str,
     avoid: tuple[str, ...],
-    speaker: str,
+    speaker: str | None,
 ) -> list[LanguageEntry]:
     """按话题、回复意图和已观察的说话人选取表达。"""
     topic_terms, intent_terms = _terms(topic), _terms(intent)
@@ -195,7 +189,7 @@ def select_expressions(
         intent_hits = len(terms & intent_terms)
         if topic_hits or intent_hits:
             score = topic_hits * 2 + intent_hits
-            ranked.append((score, int(speaker in entry.speakers), entry))
+            ranked.append((score, int(speaker is not None and speaker in entry.speakers), entry))
     ranked.sort(key=lambda match: (-match[0], -match[1], -match[2].count, match[2].text))
     return _deduplicate(entry for _, _, entry in ranked)[:MAX_EXPRESSION_MATCHES]
 

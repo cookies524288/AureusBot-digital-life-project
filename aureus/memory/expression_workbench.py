@@ -25,8 +25,7 @@ class WorkbenchExpression:
 
 
 _CATALOG = """
-WITH allowed(scope) AS (SELECT value FROM json_each(:scopes)),
-sources(entry_key, text, detail, source_scope, term_id, digest) AS (
+WITH sources(entry_key, text, detail, source_scope, term_id, digest) AS (
     SELECT json_array('observed', entry.id), entry.text, entry.detail, NULL, NULL, NULL
     FROM language_entries AS entry
     WHERE entry.kind = 'expression' AND EXISTS (
@@ -51,8 +50,8 @@ sources(entry_key, text, detail, source_scope, term_id, digest) AS (
     FROM language_manual WHERE kind = 'expression'
 ),
 packages AS (
-    SELECT digest, min(allowed.scope) AS visible_scope
-    FROM language_package_scopes LEFT JOIN allowed ON allowed.scope = conversation_key
+    SELECT digest, min(conversation_key) AS source_scope
+    FROM language_package_scopes
     WHERE conversation_key <> '' GROUP BY digest
 ),
 catalog AS (
@@ -61,10 +60,9 @@ catalog AS (
            CASE WHEN edit.text IS NULL THEN sources.detail ELSE edit.detail END AS detail,
            CASE WHEN meta.entry_key IS NULL THEN sources.source_scope ELSE meta.origin_scope END
                AS origin_scope,
-           CASE WHEN quality.is_scoped <> 0 THEN sources.source_scope END AS restricted_scope,
-           packages.visible_scope AS package_scope,
-           meta.created_at,
-           edit.is_enabled IS NOT 0 AND (sources.digest IS NULL OR packages.digest IS NOT NULL)
+           packages.source_scope AS package_scope,
+           meta.created_at, package.original AS package_original,
+           edit.is_enabled IS NOT 0 AND (sources.digest IS NULL OR reusable.digest IS NOT NULL)
                AS enabled,
            removed.entry_key IS NOT NULL OR (quality.term_id IS NOT NULL AND EXISTS (
                SELECT 1 FROM language_expression_quality_actions
@@ -77,14 +75,12 @@ catalog AS (
     LEFT JOIN learning_workbench_metadata AS meta
         ON meta.kind = 'expression' AND meta.entry_key = sources.entry_key
     LEFT JOIN packages USING (digest)
-    WHERE packages.digest IS NULL OR packages.visible_scope IS NOT NULL
+    LEFT JOIN language_package_rows AS package USING (digest)
+    LEFT JOIN language_reusable_packages AS reusable USING (digest)
 ),
 visible AS (
-    SELECT *, coalesce(nullif(origin_scope, ''), nullif(restricted_scope, ''), package_scope, '')
-        AS scope
+    SELECT *, coalesce(nullif(origin_scope, ''), package_scope, '') AS scope
     FROM catalog WHERE removed = :removed
-        AND (origin_scope IS NULL OR origin_scope IN allowed)
-        AND (restricted_scope IS NULL OR restricted_scope IN allowed)
 ),
 unidentified AS (
     SELECT visible.entry_key FROM visible
@@ -93,7 +89,10 @@ unidentified AS (
 ),
 matched AS (
     SELECT * FROM visible
-    WHERE (:targets = '[]' OR scope IN (SELECT value FROM json_each(:targets)))
+    WHERE (:targets = '[]' OR scope IN (SELECT value FROM json_each(:targets))
+       OR EXISTS (SELECT 1 FROM language_package_scopes AS source
+           WHERE 'package:' || source.digest = visible.entry_key
+           AND source.conversation_key IN (SELECT value FROM json_each(:targets))))
         AND (:search = '' OR instr(language_casefold(text || ' ' || detail || '  '), :search) > 0)
 )
 """
@@ -101,7 +100,6 @@ matched AS (
 
 def read_expression_page(
     connection: Connection,
-    scopes: Collection[str],
     targets: Collection[str],
     search: str,
     offset: int,
@@ -116,7 +114,6 @@ def read_expression_page(
     )
     connection.create_function("language_casefold", 1, str.casefold, deterministic=True)
     params = {
-        "scopes": json.dumps(list(scopes)),
         "targets": json.dumps(list(targets)),
         "search": search.casefold(),
         "offset": offset,
@@ -142,9 +139,10 @@ def read_expression_page(
         _CATALOG
         + f"""SELECT identifiers.id, matched.entry_key, matched.text, matched.detail,
               matched.scope, matched.created_at, matched.enabled,
-              (SELECT status FROM language_expression_reviews AS review
-               WHERE review.entry_key = matched.entry_key ORDER BY review.id DESC LIMIT 1)
-                  = 'approved' AS approved
+              coalesce((SELECT status = 'approved' FROM language_expression_reviews AS review
+                  WHERE review.entry_key = matched.entry_key ORDER BY review.id DESC LIMIT 1),
+                  CASE WHEN json_valid(package_original) THEN
+                    json_type(package_original, '$.checked') = 'true' END) AS approved
               FROM matched JOIN learning_workbench_ids AS identifiers USING (entry_key)
               WHERE identifiers.kind = 'expression'
               ORDER BY identifiers.id {direction} LIMIT :limit OFFSET :offset""",

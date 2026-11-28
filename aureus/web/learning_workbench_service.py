@@ -32,35 +32,30 @@ class LearningWorkbench:
         self.chat_targets = chat_targets
         self.emoji_coverage = emoji_coverage
 
-    def language_rows(
-        self, kind: LanguageKind, *, removed: bool = False, scopes: dict[str, str] | None = None
-    ) -> list[LanguageEntry]:
-        """返回当前来源允许管理的条目，保留待映射包的管理语义。"""
+    def language_rows(self, kind: LanguageKind, *, removed: bool = False) -> list[LanguageEntry]:
+        """维护者可浏览全局语料，审批和删除状态仍独立。"""
         if self.language is None:
             raise ValueError("学习功能当前关闭。")
-        current = self.scopes() if scopes is None else scopes
         return [
             entry
             for entry in self.language.entries(kind, include_disabled=True)
-            if entry.is_removed == removed and self._entry_in_scopes(entry, current)
+            if entry.is_removed == removed
         ]
 
     def language_payloads(
         self, kind: LanguageKind, *, removed: bool = False
     ) -> list[dict[str, Any]]:
         """投影原页面响应；审核字段只展示存量记录。"""
-        scopes = self.scopes()
-        entries = self.language_rows(kind, removed=removed, scopes=scopes)
+        entries = self.language_rows(kind, removed=removed)
         assert self.language is not None
         identifiers = self.language.workbench_ids(kind, (entry.entry_key for entry in entries))
         metadata = self.language.workbench_metadata(kind)
+        scopes = self.scopes()
         result = []
         for entry in entries:
             stamp = metadata.get(entry.entry_key, {}).get("created_at")
             scope = (
-                entry.learning_source
-                or entry.restricted_scope
-                or next((key for key in entry.scope_keys if key in scopes), "")
+                entry.learning_source or entry.restricted_scope or next(iter(entry.scope_keys), "")
             )
             common = {
                 "id": identifiers[entry.entry_key],
@@ -83,9 +78,7 @@ class LearningWorkbench:
                     }
                 )
             else:
-                sessions = list(
-                    dict.fromkeys(key for key in (scope, *entry.scope_keys) if key in scopes)
-                )
+                sessions = list(dict.fromkeys(key for key in (scope, *entry.scope_keys) if key))
                 result.append(
                     {
                         **common,
@@ -99,7 +92,7 @@ class LearningWorkbench:
                         "jargon_status": entry.jargon_status,
                         "is_complete": bool(entry.detail),
                         "is_legacy_empty_meaning": not bool(entry.detail),
-                        "is_global": not sessions and not entry.pending_scope,
+                        "is_global": not entry.pending_scope,
                         "created_by": "MANUAL"
                         if entry.entry_key.startswith('["manual",')
                         else "AI",
@@ -107,8 +100,6 @@ class LearningWorkbench:
                         "updated_timestamp": None,
                     }
                 )
-        if scopes != self.scopes():
-            raise PermissionError("来源授权已变化，请刷新后重试。")
         return result
 
     def expression_page(
@@ -121,15 +112,13 @@ class LearningWorkbench:
         ascending: bool,
         removed: bool,
     ) -> tuple[list[dict[str, Any]], int]:
-        """交由语言库筛选和分页，出库后复核实时授权再交给网页。"""
+        """交由语言库全局分页；当前授权仅用于显示已知来源的名称。"""
         if self.language is None:
             raise ValueError("学习功能当前关闭。")
-        scopes = self.scopes()
         rows, total = self.language.workbench_expression_page(
-            scopes, targets, search, offset, limit, ascending=ascending, removed=removed
+            targets, search, offset, limit, ascending=ascending, removed=removed
         )
-        if scopes != self.scopes():
-            raise PermissionError("来源授权已变化，请刷新后重试。")
+        scopes = self.scopes()
         return [
             {
                 "id": row.identifier,
@@ -174,7 +163,7 @@ class LearningWorkbench:
         return entry
 
     def language_statistics(self, kind: LanguageKind) -> dict[str, Any]:
-        """按当前可管理资料统计，不把未知时间当成最近发生。"""
+        """按全局语料统计，不把未知时间当成最近发生。"""
         rows = self.language_payloads(kind)
         conversations: Counter[str] = Counter()
         for row in rows:
@@ -212,7 +201,7 @@ class LearningWorkbench:
         }
 
     def language_chats(self, kind: LanguageKind) -> list[dict[str, Any]]:
-        """仅列获准目标和角色实际采用的学习、召回状态。"""
+        """显示当前可核实的来源标签和角色实际采用的学习、召回状态。"""
         targets = (
             self.chat_targets()
             if self.chat_targets is not None

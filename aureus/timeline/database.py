@@ -579,6 +579,20 @@ class TimelineDatabase:
         )
         return {int(row[0]) for row in rows}
 
+    @staticmethod
+    def learning_record_reference(
+        record_id: int, connection: sqlite3.Connection
+    ) -> tuple[bool, int | None]:
+        """只返回现存人类入站记录及其收件箱指针，不读取正文或人物详情。"""
+        row = connection.execute(
+            """SELECT json_extract(metadata, '$.inbox_message_id') AS inbox_id FROM timeline
+               WHERE id = ? AND event_type = 'message' AND actor_type IN ('user', 'person')""",
+            (record_id,),
+        ).fetchone()
+        if row is None:
+            return False, None
+        return True, row["inbox_id"] if type(row["inbox_id"]) is int else None
+
     def get_latest_id(self) -> int:
         """获取当前最大的记录 ID。
 

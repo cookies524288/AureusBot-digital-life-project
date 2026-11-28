@@ -249,6 +249,20 @@ def learning_evidence_available(
         return False
 
 
+def learning_evidence_current(scope: str, record_id: int, connection: sqlite3.Connection) -> bool:
+    """全局语料只核对原件的存续状态，不读取原话或重新应用来源路由权限。"""
+    if not allows_learning_scope(scope, lambda _route: True):
+        return False
+    exists, inbox_id = TimelineDatabase.learning_record_reference(record_id, connection)
+    if not exists:
+        return False
+    if len(json.loads(scope)) == 2:
+        return inbox_id is None
+    return inbox_id is not None and InboxStore.has_learning_original(
+        ConversationKey.from_scope_key(scope), inbox_id, connection
+    )
+
+
 def select_language_batch(
     pending: Sequence[QueuedLanguageSample], limit: int
 ) -> list[QueuedLanguageSample]:

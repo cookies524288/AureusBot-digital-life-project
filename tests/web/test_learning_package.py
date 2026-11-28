@@ -129,10 +129,11 @@ def test_language_package_preview_round_trip_and_deduplication(
         **fields,
     }
     endpoint = f"{LEARNING}/package/{kind}"
+    can_recall = int(kind == LanguageKind.JARGON)
     with _client(store) as client:
         assert client.post(endpoint, json=package).status_code == 403
         preview = client.post(endpoint, json=package, headers=ORIGIN).json()
-        assert preview["can_save"] == 1 and preview["can_recall"] == 0
+        assert preview["can_save"] == 1 and preview["can_recall"] == can_recall
         assert len(store.entries(kind, include_disabled=True)) == 1
         invalid = {**package, "count": 2, spelling: [raw, {}]}
         assert client.post(endpoint, json=invalid, headers=ORIGIN).status_code == 422
@@ -143,22 +144,26 @@ def test_language_package_preview_round_trip_and_deduplication(
         )
         assert len(store.entries(kind, include_disabled=True)) == 1
         imported = client.post(endpoint, params=confirm, json=package, headers=ORIGIN)
-        assert imported.json() == {"added": 1, "skipped": 0, "can_recall": 0}
+        assert imported.json() == {"added": 1, "skipped": 0, "can_recall": can_recall}
         duplicate = client.post(endpoint, params=confirm, json=package, headers=ORIGIN)
-        assert duplicate.json() == {"added": 0, "skipped": 1, "can_recall": 0}
-        [entry] = store.entries(kind)
-        assert entry.detail == "本地释义"
-        [pending] = [
-            item for item in store.entries(kind, include_disabled=True) if item.pending_scope
+        assert duplicate.json() == {"added": 0, "skipped": 1, "can_recall": can_recall}
+        [packaged] = [
+            item
+            for item in store.entries(kind, include_disabled=True)
+            if item.package_source is not None
         ]
-        enable = {"kind": kind, "entry_key": pending.entry_key, "is_enabled": True}
-        assert client.patch(LEARNING, json=enable, headers=ORIGIN).status_code == 422
-        removal = {"kind": kind, "entry_keys": [pending.entry_key], "removed": True}
+        assert packaged.is_enabled == bool(can_recall)
+        if not can_recall:
+            enable = {"kind": kind, "entry_key": packaged.entry_key, "is_enabled": True}
+            assert client.patch(LEARNING, json=enable, headers=ORIGIN).status_code == 422
+        removal = {"kind": kind, "entry_keys": [packaged.entry_key], "removed": True}
         assert client.patch(f"{LEARNING}/batch", json=removal, headers=ORIGIN).status_code == 200
+        assert {entry.detail for entry in store.entries(kind)} == {"本地释义"}
+        assert client.post(endpoint, json=package, headers=ORIGIN).json()["can_recall"] == 0
         removal["removed"] = False
         assert client.patch(f"{LEARNING}/batch", json=removal, headers=ORIGIN).status_code == 200
-        assert store.entries(kind) == [entry]
-        assert store.update_entry(kind, pending.entry_key, LanguageContent("月兔", "覆盖"), None)
+        assert len(store.entries(kind)) == 1 + can_recall
+        assert store.update_entry(kind, packaged.entry_key, LanguageContent("月兔", "覆盖"), None)
         exported = client.get(endpoint)
         assert exported.headers["Cache-Control"] == "no-store"
         assert exported.json()["type"] == package["type"]
@@ -178,11 +183,11 @@ def test_language_package_preview_round_trip_and_deduplication(
             headers=headers,
             params={"confirmed": preview["digest"]},
         )
-        assert result.json() == {"added": 2, "skipped": 0, "can_recall": 0}
+        assert result.json() == {"added": 2, "skipped": 0, "can_recall": 2 * can_recall}
         assert {value for value in store.package_originals(kind).values()} <= set(
             destination.package_originals(kind).values()
         )
-        assert not destination.entries(kind)
+        assert len(destination.entries(kind)) == 2 * can_recall
 
 
 def test_legacy_jargon_classification_survives_package_without_gating_meaning(
@@ -231,7 +236,11 @@ def test_legacy_jargon_classification_survives_package_without_gating_meaning(
             == 3
         )
         listed = client.get(LEARNING, params={"kind": "jargon"}).json()["items"]
-        assert all(item["pending_scope"] for item in listed)
+        assert {item["jargon_status"]: item["is_enabled"] for item in listed} == {
+            "candidate": False,
+            "confirmed": True,
+            "non_jargon": False,
+        }
         assert sorted(item["jargon_status"] for item in listed) == [
             "candidate",
             "confirmed",

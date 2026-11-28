@@ -3376,11 +3376,12 @@ class Heartbeat:
         self._indexing_task.add_done_callback(self._indexing_finished)
 
     def _expression_scopes(self) -> frozenset[str]:
-        """当前可见、已授权的表达来源范围；全局候选由索引自己并入。"""
+        """提供表达来源的展示范围，不限制运行索引或回复使用。"""
         scopes: set[str] = set()
         if self._language is not None:
             pool = self._language.expression_pool()
             present = {scope for entry in pool for scope in entry.scope_keys}
+            present.update(entry.learning_source for entry in pool if entry.learning_source)
             present.update(entry.restricted_scope for entry in pool if entry.restricted_scope)
             # 这里只挑两段的本机范围键；平台范围键由下面当前可见的会话给出。
             scopes.update(

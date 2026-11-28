@@ -160,7 +160,7 @@ def test_manual_language_duplicate_returns_422_with_chinese_message(tmp_path: Pa
         assert duplicate_jargon.json() == {"detail": "这条表达/黑话已经存在。"}
 
 
-def test_disabled_language_statistics_only_count_authorized_entries(tmp_path: Path) -> None:
+def test_disabled_language_statistics_count_global_entries(tmp_path: Path) -> None:
     client, _service, scopes = _client(tmp_path)
     expression = client.post(
         "/api/webui/expression/",
@@ -186,8 +186,8 @@ def test_disabled_language_statistics_only_count_authorized_entries(tmp_path: Pa
     del scopes["source-a"]
     expression_stats = client.get("/api/webui/expression/stats/summary").json()["data"]
     jargon_stats = client.get("/api/webui/jargon/stats/summary").json()["data"]
-    assert expression_stats["disabled_count"] == 0
-    assert jargon_stats["disabled_count"] == 0
+    assert expression_stats["disabled_count"] == 1
+    assert jargon_stats["disabled_count"] == 1
 
 
 def test_restore_expression_with_empty_legacy_situation(tmp_path: Path) -> None:
@@ -242,7 +242,9 @@ def test_expression_list_filters_and_pages_all_authoritative_sources_in_sql(
             ImportedLanguageRow(EXPRESSION_TABLE, "待处理", {}, "pending", text="Straße 不可见"),
         ],
     )
-    mapped = LanguagePackageRow(LanguageContent("Straße 包记录", "包场景"), 1, "测试", "{}")
+    mapped = LanguagePackageRow(
+        LanguageContent("Straße 包记录", "包场景"), 1, "测试", '{"checked":true}'
+    )
     pending = LanguagePackageRow(LanguageContent("Straße 待映射", "待映射场景"), 1, "测试", "[]")
     assert store.save_package(kind, [mapped, pending]) == 2
     assert (
@@ -301,6 +303,7 @@ def test_expression_list_filters_and_pages_all_authoritative_sources_in_sql(
         assert not by_style["Straße 待映射"]["is_enabled"]
         assert by_style["Straße 待映射"]["chat_name"] == "共享资料"
         assert by_style["Straße 包记录"]["chat_id"] == "source-a"
+        assert by_style["Straße 包记录"]["is_enabled"] and by_style["Straße 包记录"]["checked"]
         edited = by_style["Straße 100%"]
         assert edited["id"] == old_id and not edited["is_enabled"] and edited["checked"]
         assert edited["situation"] == "新场景"
@@ -321,17 +324,13 @@ def test_expression_list_filters_and_pages_all_authoritative_sources_in_sql(
         assert [row["style"] for row in filtered["data"]] == ["观察说法", "Straße 包记录"]
         assert filtered["data"][1]["id"] == by_style["Straße 包记录"]["id"]
         empty = client.get(endpoint, params={"page": 10**20, "search": "STRASSE"}).json()
-        assert empty["total"] == 5 and empty["data"] == []
+        assert empty["total"] == 6 and empty["data"] == []
         del scopes["source-b"]
         shared = client.get(endpoint).raise_for_status().json()
-        assert {row["style"] for row in shared["data"]} == {
-            "Straße 观察说法",
-            "Straße 历史说法",
-            "Straße 待映射",
-        }
+        assert {row["id"] for row in shared["data"]} == {row["id"] for row in rows}
 
 
-def test_expression_page_reports_authorization_changed_during_sql_read(
+def test_global_expression_page_uses_current_source_labels_after_sql_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, service, scopes = _client(tmp_path)
@@ -351,8 +350,9 @@ def test_expression_page_reports_authorization_changed_during_sql_read(
     _trace_language_sql(monkeypatch, revoke_during_query)
     with client:
         result = client.get("/api/webui/expression/list")
-    assert result.status_code == 403
-    assert result.json() == {"detail": "来源授权已变化，请刷新后重试。"}
+    assert result.status_code == 200
+    [row] = result.json()["data"]
+    assert row["style"] == "私有合成条目" and row["chat_name"] == ""
 
 
 def test_jargon_classification_is_atomic_and_used_by_runtime(tmp_path: Path) -> None:
@@ -458,7 +458,7 @@ def test_expression_import_reaches_reference_and_export_survives_reopen(tmp_path
                         "count": 3,
                         "last_active_time": None,
                         "create_time": None,
-                        "checked": False,
+                        "checked": True,
                         "modified_by": None,
                     }
                 ],

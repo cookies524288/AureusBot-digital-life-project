@@ -1,6 +1,7 @@
 """心跳后台自动建索引：假器官、手动时钟，不联网（D125）。"""
 
 import asyncio
+import json
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
@@ -257,15 +258,19 @@ async def test_auto_builder_starts_when_embedding_available(tmp_path: Path) -> N
 
 
 @pytest.mark.asyncio
-async def test_auto_builder_skips_revoked_sources(tmp_path: Path) -> None:
-    """来源撤权后不再为该会话补建；已建部分保留，统计如实反映缺项（验收 3）。"""
+async def test_auto_builder_indexes_global_corpus_after_source_route_changes(
+    tmp_path: Path,
+) -> None:
+    """群路由关闭不影响全局语料补建；候选与覆盖未重新按群计算。"""
     harness = Harness(tmp_path, language=True, inbox=True)
     assert harness.language is not None and harness.inbox is not None
     scope = ConversationKey("qq", "bot", "group", "group-1").language_scope_key()
 
     def add_package(text: str) -> None:
         assert harness.language is not None
-        package = LanguagePackageRow(LanguageContent(text, "测试"), 1, "来源", text)
+        package = LanguagePackageRow(
+            LanguageContent(text, "测试"), 1, "来源", json.dumps({"style": text, "checked": True})
+        )
         harness.language.save_package(LanguageKind.EXPRESSION, [package])
         harness.language.package_scope(
             LanguageKind.EXPRESSION, f"package:{package.digest}", [scope], confirm=True
@@ -292,8 +297,8 @@ async def test_auto_builder_skips_revoked_sources(tmp_path: Path) -> None:
     harness.heartbeat.set_inbox_route_filter(lambda _key: False)
     before = len(harness.call.requests)
     await harness.beat_and_wait()
-    assert len(harness.call.requests) == before
-    assert harness.expression_index.coverage(harness.language, SPACE, frozenset({scope})) == (1, 2)
+    assert len(harness.call.requests) == before + 1
+    assert harness.expression_index.coverage(harness.language, SPACE, frozenset({scope})) == (2, 2)
 
 
 @pytest.mark.asyncio

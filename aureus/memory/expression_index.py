@@ -194,16 +194,8 @@ class ExpressionVectorIndex:
     def candidates(
         language: LanguageStore, scopes: frozenset[str], connection: Connection | None = None
     ) -> list[LanguageEntry]:
-        """取普通候选和已授权会话候选的并集，包括仅限原会话的人工挽回表达。"""
-        pool = language.expression_pool(connection)
-        scoped = {scope for entry in pool for scope in entry.scope_keys}
-        scoped.update(entry.restricted_scope for entry in pool if entry.restricted_scope)
-        candidates: dict[str, LanguageEntry] = {}
-        for scope in (None, *sorted(scopes & scoped)):
-            visible = [entry for entry in pool if entry.visible_in(scope)]
-            for entry in distinct_expressions(visible, ()):
-                candidates[entry.entry_key] = entry
-        return list(candidates.values())
+        """构建全局语料的去重索引；网页展示授权另行核对。"""
+        return distinct_expressions(language.expression_pool(connection), ())
 
     def browse(
         self,

@@ -24,7 +24,7 @@ from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.planning import EmojiIntent, parse_plan
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
 from aureus.identity import Identity
-from aureus.memory import EmojiStore, EmojiTags
+from aureus.memory import EmojiStore, EmojiTags, LanguageStore
 from aureus.organs import CallPurpose, ModelPreference, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError, EmergencyStop, PermissionChecker
 from aureus.timeline import TimelineDatabase, VisibilityScope
@@ -36,6 +36,55 @@ def synthetic_emoji(color: str) -> bytes:
     with Image.new("RGB", (100, 100), color) as image, BytesIO() as buffer:
         image.save(buffer, format="PNG")
         return buffer.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_global_corpus_upgrade_keeps_only_sendable_registered_emoji(tmp_path: Path) -> None:
+    clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
+    path = tmp_path / "old.db"
+    store = EmojiStore(path, tmp_path, clock, review_auto_register=False)
+    store.open()
+    entries = {
+        state: store.collect(synthetic_emoji(color), description=state, register=registered)
+        for state, color, registered in (
+            ("active", "red", True),
+            ("disabled", "blue", True),
+            ("removed", "green", True),
+            ("pending", "purple", False),
+            ("unregistered", "yellow", False),
+            ("rejected", "cyan", True),
+        )
+    }
+    disabled, unregistered, rejected = (
+        entries[state].digest for state in ("disabled", "unregistered", "rejected")
+    )
+    assert disabled and unregistered and rejected
+    store.set_status(disabled, is_registered=True, is_banned=True)
+    assert store.set_removed([entries["removed"].entry_key], True)
+    assert store.review_catalog(unregistered, "approved")
+    assert store.review_catalog(rejected, "rejected")
+
+    async def choose(request: OrganRequest) -> OrganResponse:
+        assert "active" in request.prompt
+        assert all(state not in request.prompt for state in entries if state != "active")
+        return OrganResponse(request.organ_id, '{"selected": 1}')
+
+    for _ in range(2):
+        LanguageStore(path).open()
+        store = EmojiStore(path, tmp_path, clock, review_auto_register=False)
+        store.open()
+        assert {record.digest for record in store.candidates()} == {entries["active"].digest}
+        for state, entry in entries.items():
+            assert entry.digest is not None and store.read_media(entry.digest) is not None
+            assert store.allows_send(entry.digest) is (state == "active")
+        selector = EmojiSelector(
+            store, choose, clock, HeartbeatConfig(qq_emoji_visual_enabled=False), UTC
+        )
+        for recipient in ("合成甲群", "合成乙群"):
+            selected = await selector.select(
+                EmojiIntent(), (), recipient, ModelPreference.PREFERRED, has_embedding=False
+            )
+            assert selected is not None and selected.digest == entries["active"].digest
 
 
 @pytest.mark.asyncio

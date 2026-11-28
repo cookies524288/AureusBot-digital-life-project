@@ -162,10 +162,10 @@ def test_rescue_preserves_rejection_and_cannot_expand_scope(tmp_path: Path) -> N
             assert client.post(target, headers=headers, json=confirmation).status_code == 409
             entry_key = response.json()["entry_key"]
             assert [entry.entry_key for entry in store.expression_candidates(scope)] == [entry_key]
-            assert not store.expression_candidates(other_scope)
+            assert store.expression_candidates(other_scope) == store.expression_candidates(scope)
             index = ExpressionVectorIndex(path)
             assert index.coverage(store, "synthetic", frozenset({scope})) == (0, 1)
-            assert index.coverage(store, "synthetic", frozenset({other_scope})) == (0, 0)
+            assert index.coverage(store, "synthetic", frozenset({other_scope})) == (0, 1)
             assert (
                 json.loads(make_package(store, LanguageKind.EXPRESSION, NOW.isoformat()))["count"]
                 == 0

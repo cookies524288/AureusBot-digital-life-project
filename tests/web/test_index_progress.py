@@ -209,19 +209,21 @@ async def test_expression_progress_excludes_stale_and_removed_but_not_old_review
     assert (result[0].state, result[0].established, result[0].eligible) == ("partial", 2, 3)
 
 
-def test_expression_counts_only_package_grants_for_allowed_scopes(tmp_path: Path) -> None:
+def test_expression_counts_global_packages_independently_of_source_labels(tmp_path: Path) -> None:
     database = tmp_path / "test.db"
     language = LanguageStore(database)
     language.open()
     index = ExpressionVectorIndex(database)
-    package = LanguagePackageRow(LanguageContent("限范围表达", "测试"), 1, "来源", "原件")
+    package = LanguagePackageRow(
+        LanguageContent("限范围表达", "测试"), 1, "来源", '{"checked":true}'
+    )
     language.save_package(LanguageKind.EXPRESSION, [package])
     scope = ConversationKey("qq", "9", "group", "1").language_scope_key()
     language.package_scope(
         LanguageKind.EXPRESSION, f"package:{package.digest}", [scope], confirm=True
     )
     index.publish("test-space", language.expression_candidates(scope), [(1.0, 0.0)])
-    assert index.coverage(language, "test-space", frozenset()) == (0, 0)
+    assert index.coverage(language, "test-space", frozenset()) == (1, 1)
     assert index.coverage(language, "test-space", frozenset({scope})) == (1, 1)
     assert index.coverage(language, "old-space", frozenset({scope})) == (0, 1)
 

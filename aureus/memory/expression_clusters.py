@@ -56,7 +56,7 @@ class ExpressionClusters:
     def recall_members(
         self, store: LanguageStore, conversation_key: str | None
     ) -> dict[int, tuple[LanguageEntry, ...]]:
-        """按实时条目状态和已有会话授权投影成员，不以来源过滤召回。"""
+        """按实时条目状态投影全局语料成员，网页展示仍走独立授权。"""
         current = {
             entry.entry_key: entry for entry in store.expression_candidates(conversation_key)
         }

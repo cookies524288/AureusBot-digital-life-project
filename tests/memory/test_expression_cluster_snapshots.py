@@ -191,11 +191,13 @@ async def test_snapshot_contains_only_derived_references_and_rechecks_live_conte
 
 
 @pytest.mark.asyncio
-async def test_loaded_snapshot_does_not_override_package_scope(
+async def test_loaded_snapshot_respects_disable_but_not_source_labels(
     language: LanguageStore, snapshot_path: Path
 ) -> None:
     conversation = "synthetic:group"
-    package = LanguagePackageRow(LanguageContent("包表达", "包内情景"), 1, "合成来源", "{}")
+    package = LanguagePackageRow(
+        LanguageContent("包表达", "包内情景"), 1, "合成来源", '{"checked":true}'
+    )
     assert language.save_package(EXPRESSION, [package]) == 1
     key = f"package:{package.digest}"
     assert language.package_scope(EXPRESSION, key, [conversation], confirm=True) == ()
@@ -206,8 +208,12 @@ async def test_loaded_snapshot_does_not_override_package_scope(
     loaded = store.load(FIRST_SPACE)
     assert loaded is not None
     assert [entry.entry_key for entry in loaded.recall_members(language, conversation)[0]] == [key]
-    assert not loaded.recall_members(language, "synthetic:other")
+    assert [entry.entry_key for entry in loaded.recall_members(language, "synthetic:other")[0]] == [
+        key
+    ]
     assert language.package_scope(EXPRESSION, key, [], confirm=True) == (conversation,)
+    assert loaded.recall_members(language, conversation)
+    assert language.update_entry(EXPRESSION, key, None, False)
     assert not loaded.recall_members(language, conversation)
 
 

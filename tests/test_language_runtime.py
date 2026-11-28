@@ -592,7 +592,7 @@ async def test_language_learning_maps_only_presented_evidence_ids(tmp_path: Path
 
 
 @pytest.mark.asyncio
-async def test_explicit_language_scope_filters_real_planner_and_replyer_requests(
+async def test_language_scope_labels_do_not_filter_real_planner_and_replyer_requests(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     paths = _paths(tmp_path)
@@ -661,7 +661,10 @@ async def test_explicit_language_scope_filters_real_planner_and_replyer_requests
     with TestClient(app) as client:
         assert {item["key"] for item in client.get(endpoint).json()["items"]} == set(keys)
         for index, (kind, content, targets) in enumerate(entries):
-            package = LanguagePackageRow(content, 2, "不可信来源会话", json.dumps({"id": index}))
+            original = json.dumps(
+                {"id": index, "checked": bool(targets), "is_jargon": bool(targets)}
+            )
+            package = LanguagePackageRow(content, 2, "不可信来源会话", original)
             assert store.save_package(kind, [package]) == 1
             entry_key = f"package:{package.digest}"
             payload = {"kind": kind, "entry_key": entry_key, "conversation_keys": targets}
@@ -687,11 +690,7 @@ async def test_explicit_language_scope_filters_real_planner_and_replyer_requests
         heart = core.heartbeat
         heart.attach_channel("scope_test", lambda _message: None)
         heart.wake_up()
-        for target, jargon, expression in (
-            (first, "甲群异义", "甲群招呼"),
-            (second, "乙群异义", "乙群招呼"),
-            (private, None, "甲群招呼"),
-        ):
+        for target in (first, second, private):
             requests.clear()
             assert target.route is not None
             assert heart.submit(message(target.route.kind, target.route.recipient_id, 2))
@@ -707,10 +706,11 @@ async def test_explicit_language_scope_filters_real_planner_and_replyer_requests
             assert all(word not in reply_text for word in ("永不映射", "已移除义项"))
             assert "GG：\n" not in reply_text
             for word in ("甲群异义", "乙群异义"):
-                assert (word in plan.prompt) == (word == jargon)
-                assert (word in reply_text) == (word == jargon)
+                assert word in plan.prompt and word in reply_text
             for word in ("甲群招呼", "乙群招呼"):
-                assert (word in dialogue_text(reply)) == (word == expression)
+                assert word in reply_text
+            assert "不可信来源会话" not in plan.prompt and "不可信来源会话" not in reply_text
+            assert all(key not in reply_text for key in keys)
         assert store.update_entry(
             LanguageKind.JARGON, empty, LanguageContent("GG", "新增义项"), None
         )
@@ -738,12 +738,14 @@ async def test_explicit_language_scope_filters_real_planner_and_replyer_requests
             },
         )
         assert removed.json()["after"] == []
-    assert not store.expression_reference("跑步", "庆祝跑步成绩", (), "", conversation_key=keys[0])
+    assert "甲群招呼" in store.expression_reference(
+        "跑步", "庆祝跑步成绩", (), "", conversation_key=keys[1]
+    )
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("source", ["online", "pending", "granted", "revoked"])
-async def test_same_language_in_reply_depends_on_explicit_package_grant(
+@pytest.mark.parametrize("source", ["online", "unapproved", "approved", "old_scope_cleared"])
+async def test_same_language_in_reply_depends_on_reuse_eligibility(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
 ) -> None:
     paths = _paths(tmp_path)
@@ -825,7 +827,7 @@ async def test_same_language_in_reply_depends_on_explicit_package_grant(
                         "content": "GG",
                         "meaning": "抵达终点",
                         "count": 4,
-                        "is_jargon": True,
+                        "is_jargon": source != "unapproved",
                         "is_complete": True,
                         "is_global": True,
                         "targets": [{"platform": "qq", "id": "20", "type": "group", "count": 4}],
@@ -839,7 +841,7 @@ async def test_same_language_in_reply_depends_on_explicit_package_grant(
                         "style": "月兔冲线",
                         "situation": "庆祝跑步成绩",
                         "count": 4,
-                        "checked": False,
+                        "checked": source != "unapproved",
                         "content_list": "[]",
                     },
                 ),
@@ -861,7 +863,11 @@ async def test_same_language_in_reply_depends_on_explicit_package_grant(
                     json=package,
                     params={"confirmed": preview.json()["digest"]},
                 )
-                assert confirmed.json() == {"added": 1, "skipped": 0, "can_recall": 0}
+                assert confirmed.json() == {
+                    "added": 1,
+                    "skipped": 0,
+                    "can_recall": int(source != "unapproved"),
+                }
                 [entry] = store.entries(kind, include_disabled=True)
                 scope = "/api/resources/learning/scope"
                 payload = {
@@ -870,13 +876,13 @@ async def test_same_language_in_reply_depends_on_explicit_package_grant(
                     "conversation_keys": [group_key],
                 }
                 assert client.post(scope, headers=headers, json=payload).json()["before"] == []
-                if source in {"granted", "revoked"}:
+                if source in {"approved", "old_scope_cleared"}:
                     grant = client.post(scope, headers=headers, json={**payload, "confirm": True})
                     assert grant.status_code == 200 and grant.json()["confirmed"]
                     assert store.package_scope(kind, entry.entry_key, [], confirm=False) == (
                         group_key,
                     )
-                if source == "revoked":
+                if source == "old_scope_cleared":
                     revoked = client.post(
                         scope,
                         headers=headers,
@@ -898,7 +904,7 @@ async def test_same_language_in_reply_depends_on_explicit_package_grant(
         await heart.shut_down()
     plan = next(request for request in requests if request.context["task"] == "plan")
     reply = next(request for request in requests if request.context["task"] == "reply")
-    expected = source == "granted"
+    expected = source in {"approved", "old_scope_cleared"}
     assert ("GG：抵达终点" in plan.prompt) is expected
     assert ("当「庆祝跑步成绩」时，可用「月兔冲线」" in dialogue_text(reply)) is expected
 
@@ -1058,7 +1064,7 @@ async def test_language_normal_inbound_across_group_and_private_after_restart(
                 await heart.wait_for_thought()
             plan = next(request for request in requests if request.context["task"] == "plan")
             reply = next(request for request in requests if request.context["task"] == "reply")
-            expected = recall and allowed and not removed
+            expected = recall and not removed
             assert ("GG：抵达终点" in plan.prompt) is expected
             assert ("GG：抵达终点" in dialogue_text(reply)) is expected
             assert ("月兔冲线" in dialogue_text(reply)) is expected
