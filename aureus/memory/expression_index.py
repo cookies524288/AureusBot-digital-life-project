@@ -5,6 +5,7 @@ SQLite 替代 JSON/NPZ；键、有效范围及向量计算接 Aureus，不复制
 """
 
 import json
+from _thread import LockType
 from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from contextlib import closing
@@ -12,6 +13,7 @@ from dataclasses import dataclass
 from math import sumprod
 from pathlib import Path
 from sqlite3 import Connection
+from threading import Lock
 
 from aureus.common.sqlite import open_connection, write_transaction
 from aureus.memory.expression_clusters import (
@@ -36,6 +38,26 @@ _CLUSTER_WEIGHT = 0.125
 _DIVERSITY_LAMBDA = 0.85
 
 type Vector = tuple[float, ...]
+type _StoredVector = tuple[str, str, int, int]
+
+_mutation_locks: dict[tuple[Path, str], LockType] = {}
+_mutation_locks_guard = Lock()
+
+
+def _mutation_lock(path: Path, space: str) -> LockType:
+    with _mutation_locks_guard:
+        key = path, space
+        if key not in _mutation_locks:
+            _mutation_locks[key] = Lock()
+        return _mutation_locks[key]
+
+
+class ExpressionIndexConflictError(RuntimeError):
+    """索引准备期间同一空间发生了外部修改，拒绝覆盖新快照。"""
+
+    def __init__(self, space: str) -> None:
+        self.space = space
+        super().__init__(f"表达索引空间在发布前已变化：空间={space}")
 
 
 @dataclass(frozen=True)
@@ -62,8 +84,10 @@ class ExpressionVectorIndex:
     """供 D101 本机嵌入路线使用的派生数据。"""
 
     def __init__(self, path: Path) -> None:
-        self._path = path
-        with write_transaction(path, operation="memory.expression_index_schema") as connection:
+        self._path = path.resolve()
+        with write_transaction(
+            self._path, operation="memory.expression_index_schema"
+        ) as connection:
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS expression_runtime_vectors (
                     space TEXT NOT NULL, entry_key TEXT NOT NULL, fingerprint TEXT NOT NULL,
@@ -85,9 +109,12 @@ class ExpressionVectorIndex:
 
     def discard_incompatible(self, space: str, dimension: int) -> None:
         """清除查询确认不兼容的派生向量，让下次补建重新编码。"""
-        with write_transaction(
-            self._path, operation="memory.expression_index_discard"
-        ) as connection:
+        with (
+            _mutation_lock(self._path, space),
+            write_transaction(
+                self._path, operation="memory.expression_index_discard"
+            ) as connection,
+        ):
             connection.execute(
                 "DELETE FROM expression_runtime_vectors WHERE space = ? AND dimension != ?",
                 (space, dimension),
@@ -101,33 +128,82 @@ class ExpressionVectorIndex:
         if len(vectors) != len(entries) or len({len(vector) for vector in vectors}) != 1:
             raise ValueError("表达向量数量或维度无效。")
         dimension = len(vectors[0])
-        with write_transaction(
-            self._path, operation="memory.expression_index_publish"
-        ) as connection:
-            old_rows = connection.execute(
-                "SELECT entry_key, fingerprint, vector FROM expression_runtime_vectors "
-                "WHERE space = ? ORDER BY entry_key",
-                (space,),
-            )
+        with _mutation_lock(self._path, space):
+            previous = self._read_snapshot(space)
             current = {
-                key: (mark, vector)
-                for key, mark, encoded in old_rows
+                key: (mark, encoded, vector)
+                for key, (mark, encoded, _, _) in previous.items()
                 if len(vector := tuple(json.loads(encoded))) == dimension
             }
             current.update(
-                (entry.entry_key, (fingerprint(entry), vector))
+                (entry.entry_key, (fingerprint(entry), json.dumps(vector), vector))
                 for entry, vector in zip(entries, vectors, strict=True)
             )
             items = list(current.items())
-            count = min(_MAX_CLUSTERS, len(current))
-            labels, _ = _fit_clusters([vector for _, (_, vector) in items], count)
-            connection.execute("DELETE FROM expression_runtime_vectors WHERE space = ?", (space,))
+            labels, _ = _fit_clusters(
+                [vector for _, (_, _, vector) in items], min(_MAX_CLUSTERS, len(items))
+            )
+            self._commit_publication(space, dimension, previous, current, labels)
+
+    def _read_snapshot(self, space: str) -> dict[str, _StoredVector]:
+        with closing(open_connection(self._path, read_only=True)) as connection:
+            return self._read_snapshot_from_connection(connection, space)
+
+    @staticmethod
+    def _read_snapshot_from_connection(
+        connection: Connection, space: str
+    ) -> dict[str, _StoredVector]:
+        return {
+            key: (mark, encoded, dimension, label)
+            for key, mark, encoded, dimension, label in connection.execute(
+                "SELECT entry_key, fingerprint, vector, dimension, cluster "
+                "FROM expression_runtime_vectors WHERE space = ? ORDER BY entry_key",
+                (space,),
+            )
+        }
+
+    def _commit_publication(
+        self,
+        space: str,
+        dimension: int,
+        previous: dict[str, _StoredVector],
+        current: dict[str, tuple[str, str, Vector]],
+        labels: list[int],
+    ) -> None:
+        removed = [(space, key) for key in previous if key not in current]
+        changed = []
+        relabelled = []
+        for (key, (mark, encoded, _)), label in zip(current.items(), labels, strict=True):
+            old = previous.get(key)
+            if old is not None and old[:3] == (mark, encoded, dimension):
+                if old[3] != label:
+                    relabelled.append((label, space, key))
+            else:
+                changed.append((space, key, mark, encoded, dimension, label))
+        if not (removed or changed or relabelled):
+            return
+
+        with write_transaction(
+            self._path, operation="memory.expression_index_publish"
+        ) as connection:
+            if self._read_snapshot_from_connection(connection, space) != previous:
+                raise ExpressionIndexConflictError(space)
             connection.executemany(
-                "INSERT INTO expression_runtime_vectors VALUES (?, ?, ?, ?, ?, ?)",
-                (
-                    (space, key, mark, json.dumps(vector), dimension, label)
-                    for (key, (mark, vector)), label in zip(items, labels, strict=True)
-                ),
+                "DELETE FROM expression_runtime_vectors WHERE space = ? AND entry_key = ?", removed
+            )
+            connection.executemany(
+                "UPDATE expression_runtime_vectors SET cluster = ? "
+                "WHERE space = ? AND entry_key = ?",
+                relabelled,
+            )
+            connection.executemany(
+                """
+                INSERT INTO expression_runtime_vectors VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(space, entry_key) DO UPDATE SET fingerprint = excluded.fingerprint,
+                    vector = excluded.vector, dimension = excluded.dimension,
+                    cluster = excluded.cluster
+                """,
+                changed,
             )
 
     def indexed(self, space: str, entries: Sequence[LanguageEntry]) -> list[IndexedExpression]:
