@@ -98,6 +98,31 @@ def test_call_detail_card_and_state_summary_align_from_the_top() -> None:
     assert ".ov-grid>.ov-slot:has(#ov-state)>.ov-face{height:auto}" in html
 
 
+def test_overview_background_result_does_not_move_to_the_latest_round() -> None:
+    run_page_script(
+        """
+        const time = '2026-11-20T12:00:00Z';
+        const plan = id => ({id:id + 1, round_id:id, event_type:'reply_reference', time,
+          content:'建议回复', metadata:{total_first_token_ms:450}});
+        const latestResult = {id:30, round_id:10, event_type:'background_images', time,
+          metadata:{background_images:{round_id:10, image_count:2, status:'failed',
+            duration_ms:1400, reason:'描述未保存'}}};
+        const descendants = node => [node, ...node.children.flatMap(descendants)];
+        const texts = () => descendants($('ov-activity-flow')).map(node => node.textContent);
+        renderOverviewRound([plan(10), latestResult]);
+        assert.ok(texts().includes('后台图片描述（并行）'));
+        assert.ok(texts().includes('2 张 · 失败 · 1.4 秒'));
+        assert.ok(texts().includes('描述未保存'));
+        assert.ok(texts().includes('本轮总用时 · 0.5 秒'));
+        renderOverviewRound([plan(10), plan(20), latestResult]);
+        assert.ok(texts().includes('轮次 #20'));
+        assert.ok(texts().includes('没有后台描述'));
+        assert.ok(!texts().includes('描述未保存'));
+        """,
+        include_resource_pages=False,
+    )
+
+
 def test_overview_masonry_measures_cards_and_tracks_layout_changes() -> None:
     run_page_script(r"""
         state.page = 'overview';
