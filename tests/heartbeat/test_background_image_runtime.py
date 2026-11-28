@@ -1,0 +1,195 @@
+"""从假 QQ 来信到真实心跳投递，验证后台普通图识别不会挡住前台回复。"""
+
+import asyncio
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from aureus.common import HeartbeatConfig, IndexingConfig, ManualClock, VisionConfig
+from aureus.heartbeat import (
+    Heartbeat,
+    MediaReference,
+    MessageComponent,
+    MessageKind,
+    OutgoingMessage,
+    Perception,
+    TrustLevel,
+)
+from aureus.heartbeat.events import EVENT_BACKGROUND_IMAGES, EVENT_REPLY_DELIVERED
+from aureus.heartbeat.inbox_images import InboxImageIndex
+from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxStore
+from aureus.heartbeat.perception import MessageRoute
+from aureus.identity import Identity
+from aureus.organs import CallPurpose, OrganRequest, OrganResponse
+from aureus.safety import EmergencyStop, PermissionChecker
+from aureus.timeline import TimelineDatabase, TimelineQuery, VisibilityScope
+from tests.heartbeat.test_busy_group_debounce import _IDENTITY
+from tests.heartbeat.test_inbox_attention import Organs
+from tests.heartbeat.test_vision_selection import image_bytes
+from tests.prompt_assertions import dialogue_text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("describe", "index"),
+    [(True, False), (False, True), (False, False)],
+    ids=["slow-vlm", "only-index", "no-image-work"],
+)
+async def test_background_work_is_independent_of_text_delivery(
+    tmp_path: Path, describe: bool, index: bool
+) -> None:
+    clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
+    path = tmp_path / "synthetic.db"
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    store = InboxStore(path, clock)
+    stop = EmergencyStop(tmp_path / "halt.json", clock)
+    started, release = asyncio.Event(), asyncio.Event()
+    description = "紫色方块上有蓝色三角形"
+    payload = image_bytes("purple", size=(4, 4))
+
+    class GatedOrgans(Organs):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.organ_id == "vlm":
+                self.requests.append(request)
+                assert request.purpose == CallPurpose.OPTIONAL and request.media_bytes == payload
+                started.set()
+                await release.wait()
+                return OrganResponse("vlm", description)
+            if request.organ_id == "image_embedding":
+                self.requests.append(request)
+                assert request.embedding_inputs == (payload,)
+                return OrganResponse(
+                    "image_embedding",
+                    "",
+                    embeddings=((1.0, 0.0),),
+                    metadata={"embedding_space": "mock"},
+                )
+            return await super().call(request)
+
+    organs = GatedOrgans()
+    organs.plan = '{"reply":true,"intent":"回应","stay_in_conversation":true}'
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=organs,
+        identity=Identity.model_validate(_IDENTITY),
+        config=HeartbeatConfig(message_debounce_mode="off", split_reply_enabled=False),
+        indexing=IndexingConfig(auto_build_enabled=False),
+        vision=VisionConfig(enabled=False, background_descriptions=describe),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+    )
+    sent: list[OutgoingMessage] = []
+    reads: list[str] = []
+    key = ConversationKey("qq", "bot", "group", "room")
+
+    async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        assert ConversationKey.from_perception(source) == key
+        reads.append(attachment.file_id)
+        return payload, "image/png"
+
+    def acknowledge(message: OutgoingMessage) -> None:
+        sent.append(message)
+        if message.kind == MessageKind.REPLY:
+            assert message.confirm_platform_delivery is not None
+            message.confirm_platform_delivery(f"synthetic-{len(sent)}")
+
+    heart.attach_channel("qq", acknowledge, confirms_delivery=True)
+    heart.set_inbox_route_filter(lambda candidate: candidate == key)
+    heart.set_inbox_attachment_reader(read)
+    image_index = InboxImageIndex(path, organs.call, lambda: index, clock=clock)
+    heart.set_inbox_image_indexer(image_index)
+    available = {"planner", "replyer", "vlm"} | ({"image_embedding"} if index else set())
+    heart.update_available_organs(
+        frozenset(available), vision_organs=frozenset({"planner", "replyer"})
+    )
+    heart.wake_up()
+
+    async def receive(number: int) -> int:
+        message = store.add(
+            Perception(
+                "qq",
+                "owner",
+                "[图片]" if number == 1 else "之前的图是什么？",
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "group", "room", str(number)),
+                attachments=(MediaReference("image", "picture"),) if number == 1 else (),
+                components=(MessageComponent("image", 0, attachment_index=0),)
+                if number == 1
+                else (),
+            )
+        )
+        assert message
+        heart.on_inbox_message(message)
+        await heart.beat()
+        return message.id
+
+    try:
+        async with asyncio.timeout(8):
+            identifier = await receive(1)
+            if describe:
+                await started.wait()
+            await heart.wait_for_thought()
+            await heart.beat()
+            await heart.flush_channel_records()
+            assert len(sent) == 1 and sent[0].kind == MessageKind.REPLY
+            (delivery,) = timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERED))
+            metadata = delivery.metadata
+            calls = [call["organ"] for call in metadata["organ_calls"]]
+            assert "planner" in calls and "replyer" in calls and "vlm" not in calls
+            assert "image_embedding" not in calls and "background_images" not in metadata
+            assert all(not request.vision_images for request in organs.requests)
+            if describe:
+                running = heart.live_background_image_snapshot(key)
+                assert (
+                    running
+                    and running["status"] == "running"
+                    and running["round_id"] == metadata["round_id"]
+                )
+                assert not timeline.query(TimelineQuery(event_type=EVENT_BACKGROUND_IMAGES))
+            snapshot = store.get_visible_image(key, identifier, 0)
+            assert snapshot and snapshot[2] is None
+            release.set()
+            await heart._wait_for_background_images()
+            await heart.flush_channel_records()
+            saved = InboxStore(path, clock).get_visible_image(key, identifier, 0)
+            assert saved and saved[2] == (InboxImageNote("vlm", description) if describe else None)
+            assert len(image_index.browse(None, 10)) == int(index)
+            assert reads == (["picture"] if describe or index else [])
+            assert [req.organ_id for req in organs.requests].count("vlm") == int(describe)
+            if describe:
+                (background,) = timeline.query(TimelineQuery(event_type=EVENT_BACKGROUND_IMAGES))
+                summary = background.metadata["background_images"]
+                assert (summary["round_id"], summary["image_count"], summary["status"]) == (
+                    metadata["round_id"],
+                    1,
+                    "completed",
+                )
+                assert summary["duration_ms"] >= 0
+                assert (
+                    timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERED))[0].metadata
+                    == metadata
+                )
+                organs.requests.clear()
+                await receive(2)
+                await heart.wait_for_thought()
+                await heart.beat()
+                text_calls = [
+                    request
+                    for request in organs.requests
+                    if request.context.get("task") in ("plan", "reply")
+                ]
+                assert {request.context["task"] for request in text_calls} == {"plan", "reply"}
+                assert all(
+                    not request.vision_images and description in dialogue_text(request)
+                    for request in text_calls
+                )
+                assert len(sent) == 2
+    finally:
+        release.set()
+        await heart.shut_down()
+        timeline.close()
