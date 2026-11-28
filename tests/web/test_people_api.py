@@ -11,7 +11,7 @@ from aureus.channels import WebChannel
 from aureus.common.sqlite import open_connection
 from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_store import InboxStore
-from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
+from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory, PersonPlatformProfile
 from aureus.timeline import TimelineQuery
 from aureus.web.server import create_app
 from tests.web.test_server import GOOD, FakeHeartbeat, Rig, login, set_password
@@ -200,11 +200,11 @@ def test_people_routes_authentication_groups_and_special_updates(
             for endpoint in endpoints:
                 assert "已授权摘要" not in client.get(endpoint).text
 
-            def revoked(_person_id: int) -> list[str]:
+            def revoked(person_id: int) -> tuple[PersonPlatformProfile, ...]:
                 rig.sessions.revoke_all()
-                return ["已失权的结果"]
+                return (PersonPlatformProfile("qq", "已失权的结果", (), 1, person_id, 1, 1),)
 
-            monkeypatch.setattr(people, "visible_profile_sections", revoked)
+            monkeypatch.setattr(people, "platform_profiles", revoked)
             for endpoint in endpoints:
                 login(client, GOOD)
                 response = client.get(endpoint)
@@ -212,6 +212,63 @@ def test_people_routes_authentication_groups_and_special_updates(
     finally:
         people.close()
         rig.close()
+
+
+def test_people_detail_uses_linked_platform_summaries_without_raw_material(
+    people_rig: tuple[Rig, PeopleDirectory],
+) -> None:
+    rig, people = people_rig
+    history = []
+    for platform, account, version in (("qq", "101", 1), ("qq", "102", 2), ("wechat", "103", 1)):
+        history.extend(
+            (
+                HistoricalRecord(
+                    instance="test",
+                    kind=HistoricalKind.PROFILE,
+                    source_key=account,
+                    subject_key=account,
+                    account=(platform, account),
+                    impression="档案原文",
+                ),
+                HistoricalRecord(
+                    instance="test",
+                    kind=HistoricalKind.PROFILE_SNAPSHOT,
+                    source_key=f"profile-{account}",
+                    subject_key=account,
+                    summary=f"摘要{account}",
+                    profile_version=version,
+                    occurred_at=rig.clock.now().timestamp(),
+                    evidence=["证据原文"],
+                    aliases=["原始别名"],
+                ),
+            )
+        )
+    people.publish_history(history)
+    target = people.find("qq", "101")
+    assert target is not None
+    assert people.link_person_account(target.id, "qq", "102")
+    assert people.link_person_account(target.id, "wechat", "103")
+    set_password(rig)
+    endpoint = f"/api/people/{target.id}"
+    with rig.client() as client:
+        assert client.get(endpoint).status_code == 401
+        login(client, GOOD)
+        response = client.get(endpoint)
+        assert response.status_code == 200
+        assert response.json()["profile_platforms"] == [
+            {"platform": "qq", "summary": "摘要102"},
+            {"platform": "wechat", "summary": "摘要103"},
+        ]
+        assert response.json()["profile_sections"] == ["摘要102", "摘要103"]
+        assert all(
+            text not in response.text for text in ("摘要101", "档案原文", "证据原文", "原始别名")
+        )
+        overview = client.get("/api/people/overview").json()
+        card = next(card for card in overview["others"] if card["person_id"] == target.id)
+        assert card["profile_summary"] == "摘要102"
+        assert "profile_platforms" not in card and "profile_sections" not in card
+        assert people.unlink_person_account(target.id, "wechat", "103")
+        assert client.get(endpoint).json()["profile_sections"] == ["摘要102"]
 
 
 def test_people_account_links_require_ready_same_origin_session(

@@ -75,11 +75,13 @@ def register_people_routes(
         *,
         special: bool,
         robots: dict[int, RobotMark],
+        include_profile_details: bool = False,
     ) -> dict[str, Any]:
         value = affinity.current(person.id) if affinity else None
         mark = robots.get(person.id)
-        sections = directory.visible_profile_sections(person.id)
-        return {
+        profiles = directory.platform_profiles(person.id)
+        sections = [profile.summary for profile in profiles if profile.summary]
+        item: dict[str, Any] = {
             "person_id": person.id,
             "name": person.name,
             "accounts": accounts,
@@ -94,8 +96,15 @@ def register_people_routes(
             if value is not None
             else "好感记录未启用",
             "profile_summary": next(iter(sections), ""),
-            "profile_sections": sections,
         }
+        if include_profile_details:
+            item["profile_sections"] = sections
+            item["profile_platforms"] = [
+                {"platform": profile.platform, "summary": profile.summary}
+                for profile in profiles
+                if profile.summary
+            ]
+        return item
 
     @app.get("/api/people/overview")
     def overview(_token: Annotated[str, Depends(require_ready)]) -> dict[str, Any]:
@@ -119,7 +128,6 @@ def register_people_routes(
             else:
                 continue
             item = cards(people, person, accounts, special=group == "special", robots=robots)
-            del item["profile_sections"]
             group_accounts = set(accounts)
             for related_id in people.linked_person_ids(person.id):
                 if related_id != person.id:
@@ -146,6 +154,7 @@ def register_people_routes(
             people.accounts_of(person_id),
             special=person.is_user or bool(attention and person_id in attention.special_ids()),
             robots=people.robot_marks(),
+            include_profile_details=True,
         )
         item["linked_persons"] = linked_contacts(people, person_id)
         item["links"] = [
