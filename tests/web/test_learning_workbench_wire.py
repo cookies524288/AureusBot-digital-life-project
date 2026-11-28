@@ -52,7 +52,8 @@ def test_summary_fields_follow_clock_and_current_records(tmp_path: Path) -> None
         assert stats["top_chats"] == {"source-a": 1, "source-b": 1}
         del scopes["source-a"]
         stats = client.get("/api/webui/expression/stats/summary").json()["data"]
-        assert stats["total"] == 1 and "source-a" not in stats["top_chats"]
+        assert stats["total"] == 2 and stats["recent_7days"] == 1
+        assert stats["top_chats"] == {"source-a": 1, "source-b": 1}
         client.post(
             "/api/webui/jargon/",
             json={
@@ -65,25 +66,29 @@ def test_summary_fields_follow_clock_and_current_records(tmp_path: Path) -> None
         assert stats["confirmed_jargon"] == stats["manual_jargon"] == 1
         assert stats["confirmed_not_jargon"] == stats["pending"] == 0
         assert stats["complete_count"] == stats["chat_count"] == 1
-        assert stats["global_count"] == 0
+        assert stats["global_count"] == 1
 
 
-@pytest.mark.parametrize("revoke", [False, True])
-def test_json_classification_rechecks_source_and_updates_same_store(
+@pytest.mark.parametrize("change", ["none", "source", "session"])
+def test_json_classification_uses_global_corpus_and_rechecks_session(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    revoke: bool,
+    change: str,
 ) -> None:
-    client, service, scopes = _client(tmp_path)
+    session_active = True
+    client, service, scopes = _client(tmp_path, session_is_active=lambda: session_active)
     assert service.language is not None
     classify = service.language.classify_jargons
 
-    def classify_after_scope_change(*args, **kwargs):
-        del scopes["source-b"]
+    def classify_after_access_change(*args, **kwargs):
+        nonlocal session_active
+        if change == "source":
+            del scopes["source-b"]
+        elif change == "session":
+            session_active = False
         return classify(*args, **kwargs)
 
-    if revoke:
-        monkeypatch.setattr(service.language, "classify_jargons", classify_after_scope_change)
+    monkeypatch.setattr(service.language, "classify_jargons", classify_after_access_change)
     with client:
         jargon = (
             client.post(
@@ -103,7 +108,7 @@ def test_json_classification_rechecks_source_and_updates_same_store(
         [unchanged] = service.language.entries(LanguageKind.JARGON)
         assert unchanged.jargon_status == JargonStatus.CONFIRMED
         result = client.post(path, json=payload)
-        if revoke:
+        if change == "session":
             assert result.status_code == 404, result.text
         else:
             assert result.status_code == 200, result.text
@@ -112,9 +117,9 @@ def test_json_classification_rechecks_source_and_updates_same_store(
             assert stats["confirmed_not_jargon"] == 1
         rows = service.language.entries(LanguageKind.JARGON, include_disabled=True)
         assert rows[0].jargon_status == (
-            JargonStatus.CONFIRMED if revoke else JargonStatus.NON_JARGON
+            JargonStatus.CONFIRMED if change == "session" else JargonStatus.NON_JARGON
         )
-        if not revoke:
+        if change != "session":
             [candidate] = service.language.entries(LanguageKind.JARGON)
             assert candidate.jargon_status == JargonStatus.NON_JARGON
             assert candidate.detail == "表示完成" and candidate.can_reference_jargon()

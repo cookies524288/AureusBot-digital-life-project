@@ -182,6 +182,15 @@ CREATE VIEW IF NOT EXISTS language_reusable_packages AS
     END;
 """
 
+_LANGUAGE_SCHEMA = (
+    _SCHEMA
+    + IMPORT_SCHEMA
+    + ONLINE_SCHEMA
+    + QUALITY_SCHEMA
+    + WORKBENCH_SCHEMA
+    + _PACKAGE_CORPUS_SCHEMA
+)
+
 
 class LanguageKind(StrEnum):
     """两种语言材料的用途。"""
@@ -479,14 +488,7 @@ class LanguageStore:
     def open(self) -> None:
         """初始化语言子系统持有的表。"""
         with closing(open_connection(self._path)) as connection:
-            connection.executescript(
-                _SCHEMA
-                + IMPORT_SCHEMA
-                + ONLINE_SCHEMA
-                + QUALITY_SCHEMA
-                + WORKBENCH_SCHEMA
-                + _PACKAGE_CORPUS_SCHEMA
-            )
+            connection.executescript(_LANGUAGE_SCHEMA)
 
     def workbench_ids(self, kind: LanguageKind, keys: Iterable[str]) -> dict[str, int]:
         """返回语言条目的稳定整数编号，不改变语言条目本身。"""
@@ -540,14 +542,7 @@ class LanguageStore:
                 is None
             ):
                 raise LanguageTargetError("language_target_not_runtime")
-            connection.executescript(
-                "BEGIN IMMEDIATE;\n"
-                + _SCHEMA
-                + IMPORT_SCHEMA
-                + ONLINE_SCHEMA
-                + QUALITY_SCHEMA
-                + WORKBENCH_SCHEMA
-            )
+            connection.executescript("BEGIN IMMEDIATE;\n" + _LANGUAGE_SCHEMA)
             return publish_rows(connection, instance, manifest, source_counts, rows)
 
     def unseen(self, samples: Sequence[LanguageSample]) -> list[LanguageSample]:

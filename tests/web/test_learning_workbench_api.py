@@ -35,7 +35,9 @@ from aureus.web.learning_workbench_service import LearningWorkbench
 from aureus.web.text_learning import register_text_learning_routes
 
 
-def _client(tmp_path: Path) -> tuple[TestClient, LearningWorkbench, dict[str, str]]:
+def _client(
+    tmp_path: Path, *, session_is_active: Callable[[], bool] = lambda: True
+) -> tuple[TestClient, LearningWorkbench, dict[str, str]]:
     clock = ManualClock(datetime(2026, 11, 24, tzinfo=UTC))
     database = tmp_path / "shared.db"
     language = LanguageStore(database)
@@ -69,7 +71,7 @@ def _client(tmp_path: Path) -> tuple[TestClient, LearningWorkbench, dict[str, st
         return request.headers.get("origin") == "http://testserver"
 
     def active(token: str) -> bool:
-        return token == "fixture"
+        return token == "fixture" and session_is_active()
 
     app = FastAPI()
     register_learning_workbench_routes(app, service, ready, origin, active)
