@@ -3209,7 +3209,9 @@ def test_image_prompt_preview_displays_text_then_attachment(browser: Browser) ->
     _run(
         browser,
         r"""
-      await waitFor(() => typeof openPromptPreview === 'function', '加载预览入口');
+      await waitFor(() => typeof openPromptPreview === 'function' && state.loggedIn &&
+        root()?.id === 'page-timeline' && visible(document.querySelector('#app')),
+        '登录完成且时间线已打开');
       await openPromptPreview('vlm');
       const dialog = document.querySelector('#prompt-preview');
       check(dialog.open && visible(dialog), '显示提示词对话框');
