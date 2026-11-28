@@ -393,7 +393,7 @@ def test_heartbeat_defaults_when_section_is_missing(tmp_path: Path) -> None:
     assert heartbeat.plan_organ == "planner"
     assert heartbeat.message_debounce_mode == "steady"  # D142：本机 MaiBot 当前值
     assert heartbeat.planner_message_steering is True
-    assert heartbeat.planner_steering_max_interrupts == 4
+    assert heartbeat.planner_steering_max_interrupts == 0
     assert (
         heartbeat.planner_max_rounds,
         heartbeat.planner_max_calls_per_round,

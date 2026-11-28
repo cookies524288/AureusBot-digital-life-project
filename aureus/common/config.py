@@ -101,7 +101,7 @@ class HeartbeatConfig(BaseModel):
     # 快速反应模式（D142）：规划器使用流式请求，新消息可打断并带上新消息重来。
     planner_message_steering: bool = True
     # 一轮规划最多因新消息打断重来几次；0 表示从不打断（D142）。
-    planner_steering_max_interrupts: int = Field(default=4, ge=0, le=20)
+    planner_steering_max_interrupts: int = Field(default=0, ge=0, le=20)
     # Planner 工具循环上限（D158）；第 1 小步仍保持每轮单工具行为。
     planner_max_rounds: int = Field(default=8, ge=1, le=32)
     planner_max_calls_per_round: int = Field(default=4, ge=1, le=8)

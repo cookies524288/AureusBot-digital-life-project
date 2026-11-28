@@ -74,7 +74,7 @@ config_version = 1
 # 快速反应模式：规划器用流式请求，思考期间的新消息可打断并带上新消息重来。
 # planner_message_steering = true
 # 一轮规划最多被打断重来几次，范围 0–20；0 表示从不打断。
-# planner_steering_max_interrupts = 4
+# planner_steering_max_interrupts = 0
 # Planner 工具循环上限（D158）；第 1 小步仍保持每轮单工具行为。
 # planner_max_rounds = 8
 # planner_max_calls_per_round = 4
