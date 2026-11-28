@@ -183,6 +183,11 @@ class HeartbeatConfig(BaseModel):
     qq_emoji_review_auto_register: bool = Field(default=True, strict=True)
     qq_emoji_candidate_limit: int = Field(default=50, ge=1, le=200)
     qq_emoji_image_similarity_enabled: bool = Field(default=True, strict=True)
+    qq_emoji_inbound_match_enabled: bool = Field(default=True, strict=True)
+    qq_emoji_inbound_match_threshold: float = Field(
+        default=0.90, ge=0.50, le=0.99, allow_inf_nan=False
+    )
+    qq_emoji_inbound_match_margin: float = Field(default=0.03, ge=0.0, le=0.20, allow_inf_nan=False)
     qq_emoji_cooldown_seconds: float = Field(default=180.0, ge=0, le=86400, allow_inf_nan=False)
     qq_emoji_replacement_suggestion_enabled: bool = False
     qq_emoji_visual_enabled: bool = True

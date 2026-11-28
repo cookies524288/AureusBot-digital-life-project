@@ -101,6 +101,12 @@ config_version = 1
 # qq_emoji_candidate_limit = 50
 # 斗图/相似图路径只用图片向量；无 image_embedding 时明确关闭此路径。
 # qq_emoji_image_similarity_enabled = true
+# 入站 QQ 表情先匹配已登记表情的图片向量；命中后复用描述，不调用看图器官。
+# qq_emoji_inbound_match_enabled = true
+# 入站匹配最高相似度阈值 0.50～0.99。
+# qq_emoji_inbound_match_threshold = 0.90
+# 入站匹配第一名领先第二名的最小差距 0～0.20。
+# qq_emoji_inbound_match_margin = 0.03
 # 同一会话自动或补发表情间隔；0 表示关闭冷却，范围 0–86400 秒。
 # qq_emoji_cooldown_seconds = 180.0
 # 手动请求替换建议才调用表情器官，该调用可能收费；默认关闭。
