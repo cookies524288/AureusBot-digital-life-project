@@ -1083,12 +1083,18 @@ def test_legacy_removed_switches_ignored_d107(tmp_path: Path, switch: str) -> No
 
 
 def test_expression_vector_candidates_default_and_bounds(tmp_path: Path) -> None:
-    """表达向量候选默认 50，范围 1–50（D119）。"""
-    assert LanguageConfig().expression_vector_candidates == 50
+    """表达向量候选默认 20，范围 1–50（D119、D184）。"""
+    assert LanguageConfig().expression_vector_candidates == 20
     paths = AureusPaths(tmp_path)
+    write_runtime_config(paths, "[language]\nrecall_enabled = true\n")
+    assert load_runtime_config(paths).language.expression_vector_candidates == 20
     for value in ("0", "51"):
         write_runtime_config(paths, f"[language]\nexpression_vector_candidates = {value}\n")
         assert "expression_vector_candidates" in error_message_of(paths)
+    write_runtime_config(paths, "[language]\nexpression_vector_candidates = 50\n")
+    assert load_runtime_config(paths).language.expression_vector_candidates == 50
+    example = Path(__file__).parents[2] / "config" / "aureus.example.toml"
+    assert "# expression_vector_candidates = 20" in example.read_text(encoding="utf-8")
 
 
 def test_legacy_reference_chars_is_ignored(tmp_path: Path) -> None:

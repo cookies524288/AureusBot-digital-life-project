@@ -28,4 +28,5 @@ def test_rank_expressions_respects_candidate_limit() -> None:
     ]
     assert MAX_VECTOR_CANDIDATES == 50
     assert len(rank_expressions(indexed, (1.0, 0.0), 50)) == 50
+    assert len(rank_expressions(indexed, (1.0, 0.0), 20)) == 20
     assert len(rank_expressions(indexed, (1.0, 0.0), 5)) == 5

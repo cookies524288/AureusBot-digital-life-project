@@ -124,6 +124,17 @@ async def test_expression_selection_uses_fast_model(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_default_candidate_limit_is_twenty(tmp_path: Path) -> None:
+    """默认配置只把 20 条候选交给 fast_model，最终仍最多选中 5 条（D184）。"""
+    recall, call = build_recall(tmp_path, count=60, selected=[1, 2, 3, 4, 5, 6])
+    block = await recall.reference(PLAN, None)
+    assert block is not None
+    [request] = call.selection_requests
+    assert len(_candidate_styles(request.prompt)) == 20
+    assert len([line for line in block.splitlines() if line.startswith("- 当「")]) == 5
+
+
+@pytest.mark.asyncio
 async def test_expression_selection_falls_back_to_top_five(tmp_path: Path) -> None:
     """没有 fast_model 或调用失败时退回向量前 5，不整池注入。"""
     failures: list[Exception] = [
@@ -131,7 +142,7 @@ async def test_expression_selection_falls_back_to_top_five(tmp_path: Path) -> No
         OrganCallError("fast_model", ["合成失败"]),
     ]
     for index, failure in enumerate(failures):
-        recall, _call = build_recall(tmp_path / str(index), failure=failure)
+        recall, _call = build_recall(tmp_path / str(index), count=60, failure=failure)
         block = await recall.reference(PLAN, None)
         assert block is not None
         assert len([line for line in block.splitlines() if line.startswith("- 当「")]) == 5
