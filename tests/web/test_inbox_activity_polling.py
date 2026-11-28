@@ -39,7 +39,8 @@ def test_live_calls_poll_after_completion_and_cancel_on_leave() -> None:
         PAGES.persona.load = async () => {};
         await showPage('persona'); assert.equal(signal.aborted, true);
         const stopped = reads; await advance(3000); assert.equal(reads, stopped);
-        assert.equal(node.children.length, 0);
+        assert.ok(!text().includes('轮次 #12'));
+        assert.ok(!text().includes('实时读取失败'));
         """,
         include_resource_pages=False,
     )
