@@ -550,6 +550,30 @@ class PeopleDirectory:
             use_local_content=use_local_content,
         )
 
+    def profile_for_account(
+        self,
+        platform: str,
+        account_id: str,
+        *,
+        use_local_aliases: bool,
+        use_local_content: bool,
+    ) -> tuple[Person, HistoricalEntry] | None:
+        """用独立只读连接，按当前账号读取已经生效的一条回复画像。"""
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            conn.execute("BEGIN")
+            person = self.find(platform, account_id, connection=conn)
+            if person is None or person.is_user:
+                return None
+            entries = history.for_recall(
+                conn,
+                person.id,
+                1,
+                self._clock.now().timestamp(),
+                use_local_aliases=use_local_aliases,
+                use_local_content=use_local_content,
+            )
+            return (person, entries[0]) if entries else None
+
     def historical_record(
         self, instance: str, kind: HistoricalKind, source_key: str
     ) -> HistoricalEntry | None:

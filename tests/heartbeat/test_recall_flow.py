@@ -652,6 +652,7 @@ async def test_legacy_preference_recalls_fact_without_original(
         consolidation_extract_enabled=True,
         heuristic_recall_enabled=True,
         heuristic_max_results=1,
+        heuristic_fact_max_results=1,
         query_default_limit=1,
     )
     original = env.timeline.append(

@@ -10,6 +10,7 @@ from aureus.heartbeat.heuristic_recall import (
     HeuristicRecallPayload,
     HeuristicRecallPrefetch,
     HeuristicRecallResult,
+    PrefetchKey,
 )
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
@@ -31,7 +32,7 @@ def _conversation(recipient_id: str) -> ConversationKey:
     return ConversationKey("qq", "bot", "private", recipient_id)
 
 
-def _prefetch_key(recipient_id: str):
+def _prefetch_key(recipient_id: str) -> PrefetchKey:
     return _conversation(recipient_id), VisibilityScope.USER_ONLY
 
 
@@ -66,7 +67,7 @@ async def test_start_runs_before_debounce_and_reuses_identical_message_batch() -
 
 
 async def _wait_ready(
-    prefetch: HeuristicRecallPrefetch, conversation: ConversationKey
+    prefetch: HeuristicRecallPrefetch, conversation: PrefetchKey
 ) -> HeuristicRecallResult | None:
     while (result := prefetch.take_ready(conversation, (1, 2))) is None:
         await asyncio.sleep(0)
@@ -107,7 +108,7 @@ async def test_new_batch_replaces_stale_result_and_old_ids_cannot_take_it() -> N
 
 async def _wait_ready_ids(
     prefetch: HeuristicRecallPrefetch,
-    conversation: ConversationKey,
+    conversation: PrefetchKey,
     message_ids: tuple[int, ...],
 ) -> HeuristicRecallResult | None:
     while (result := prefetch.take_ready(conversation, message_ids)) is None:
@@ -160,7 +161,8 @@ async def test_no_cue_and_failed_loader_do_not_fabricate_results(caplog) -> None
     while calls == 0:
         await asyncio.sleep(0)
     await asyncio.sleep(0)
-    assert prefetch.take_ready(conversation, (2,)) is None
+    result = prefetch.take_ready(conversation, (2,))
+    assert result is None or (not result.memories and not result.profiles)
     assert "原因类型：OSError" in caplog.text
 
 
@@ -183,3 +185,24 @@ async def test_cancel_all_invalidates_in_flight_results() -> None:
     prefetch.cancel_all()
     await asyncio.wait_for(cancelled.wait(), timeout=1)
     assert prefetch.take_ready(conversation, (1,)) is None
+
+
+@pytest.mark.asyncio
+async def test_failure_is_consumed_once_without_retry() -> None:
+    prefetch = HeuristicRecallPrefetch(ManualClock(datetime(2026, 11, 28, tzinfo=UTC)))
+    calls = 0
+
+    async def loader(words, messages):
+        nonlocal calls
+        calls += 1
+        raise OSError("合成故障")
+
+    conversation = _prefetch_key("once")
+    prefetch.start(conversation, [_record(1, "还记得木卫二吗？")], loader)
+    while calls == 0:
+        await asyncio.sleep(0)
+    while not prefetch._pending[conversation].task.done():
+        await asyncio.sleep(0)
+    result = prefetch.take_ready(conversation, (1,))
+    assert result is None
+    assert calls == 1

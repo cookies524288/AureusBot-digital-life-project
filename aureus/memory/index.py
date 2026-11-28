@@ -860,6 +860,7 @@ class MemoryIndex:
         before: datetime | None = None,
         include_user_extractions: bool = True,
         summary_scope: SummaryScope | None = None,
+        fact_only: bool | None = None,
     ) -> list[MemoryHit]:
         """在同一次查询内召回历史与新经历，按稳定人物键和时间过滤。"""
         clauses, terms = effective_keyword_conditions(
@@ -915,7 +916,7 @@ class MemoryIndex:
                     + "CAST(record_id AS INTEGER) DESC LIMIT ?",
                     [*rank_parameters, *terms, *parameters],
                 ).fetchall()
-                if has_timeline
+                if has_timeline and fact_only is not True
                 else []
             )
             hits = [
@@ -932,6 +933,7 @@ class MemoryIndex:
             if (
                 has_timeline
                 and clauses
+                and fact_only is not False
                 and include_user_extractions
                 and self._config.consolidation_enabled
                 and self._config.consolidation_extract_enabled
@@ -949,6 +951,7 @@ class MemoryIndex:
                 )
             if (
                 clauses
+                and fact_only is not False
                 and summary_scope is not None
                 and person_keys is None
                 and self.summary_evidence is not None
@@ -1001,6 +1004,7 @@ class MemoryIndex:
                 person_keys=person_keys,
                 since=since,
                 before=before,
+                fact_only=fact_only,
             )
         finally:
             conn.close()

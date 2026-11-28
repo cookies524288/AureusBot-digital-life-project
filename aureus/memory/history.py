@@ -350,6 +350,7 @@ def search_history(
     person_keys: tuple[str, ...] | None,
     since: datetime | None,
     before: datetime | None,
+    fact_only: bool | None = None,
 ) -> list[tuple[HistoricalMemory, int, float]]:
     """只查当前有效的资料。起始时间包含端点，截止时间排除端点。"""
     clauses, terms = effective_keyword_conditions(
@@ -369,6 +370,12 @@ def search_history(
     ]
     point = now.timestamp()
     parameters: list[str | int | float] = [point, point]
+    if fact_only is not None:
+        fact_source = (
+            "json_extract(memory_history.source_key, '$[2]') "
+            "IN ('summary_facts', 'extracted_facts')"
+        )
+        where.append(fact_source if fact_only else f"NOT ({fact_source})")
     if clauses:
         where.append("(" + " OR ".join(clauses) + ")")
         parameters.extend(terms)

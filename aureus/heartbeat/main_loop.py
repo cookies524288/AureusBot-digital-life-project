@@ -1602,6 +1602,7 @@ class Heartbeat:
         if self._stop_requested:
             return
         self._stop_requested = True
+        self._conversation.heuristic_prefetch.cancel_all()
         self._cancel_background_images()
         self._cancel_language_maintenance()
         self._cancel_emoji_label()
@@ -1629,6 +1630,7 @@ class Heartbeat:
         # 先停推送，再取消进行中的回复：取消时写的记录也不该推给网页。
         self._update_live_pause()
         if paused:
+            self._conversation.heuristic_prefetch.cancel_all()
             self._cancel_background_images()
             self._cancel_language_maintenance()
             self._cancel_emoji_label()
@@ -1933,6 +1935,7 @@ class Heartbeat:
         self._halt_status = status
         self._update_live_pause()
         if status.halted:
+            self._conversation.heuristic_prefetch.cancel_all()
             self._cancel_background_images()
             self._cancel_language_maintenance()
             self._cancel_emoji_label()
@@ -3185,6 +3188,7 @@ class Heartbeat:
         residence = inbox.residence
         if residence is None:
             return
+        self._conversation.heuristic_prefetch.cancel_route(residence.conversation)
         if (
             self._background_image_scope
             and self._background_image_scope[0] == residence.conversation
@@ -3487,6 +3491,15 @@ class Heartbeat:
             _reply_address(heard.perception, browsed=group_by_route),
             arrival=heard.record.id,
         )
+        if (
+            not self._stop_requested
+            and not self._maintenance_paused
+            and self._permissions.check(ACTION_CALL_ORGAN).allowed
+        ):
+            prefetch_key = heard.recall_key()
+            self._conversation.prefetch_recall(
+                [item for item in self._unanswered if item.recall_key() == prefetch_key]
+            )
 
     def _peek_reply_batch(self, conversation: ConversationKey | None = None) -> list[_Heard]:
         """优先级选会话和可见范围；同一平台批次按到达顺序聚合，不受入队地址影响（D175）。"""
@@ -3644,6 +3657,7 @@ class Heartbeat:
             )
             if waiting is not None:
                 # 驻留会话空闲、也没有分段在打字：结束驻留，让别的会话的优先来信开始（D137、D138）。
+                self._conversation.heuristic_prefetch.cancel_route(active)
                 inbox.interrupt()
                 active = None
         queued = self._peek_reply_batch(active)
@@ -3657,10 +3671,12 @@ class Heartbeat:
         key = _platform_key(batch[-1])
         trimmed: list[_Heard] = []
         if inbox is not None and key is not None and not inbox.allows(key):
+            self._conversation.heuristic_prefetch.cancel_route(key)
             self._clear_planner_restarts(key)
             self._unanswered.remove(queued)
             return
         if residence is not None and (inbox is None or not inbox.permits(residence)):
+            self._conversation.heuristic_prefetch.cancel_route(residence.conversation)
             self._clear_planner_restarts(residence.conversation)
             self._unanswered.remove(queued)
             return
@@ -4400,6 +4416,7 @@ class Heartbeat:
 
         每个对话对象只通知一次，不管他在这一拍里说了几句。
         """
+        self._conversation.heuristic_prefetch.cancel_all()
         latest: dict[tuple[str, str], Perception] = {}
         for heard in self._unanswered.drain():
             latest[_conversation_of(heard.perception)] = heard.perception

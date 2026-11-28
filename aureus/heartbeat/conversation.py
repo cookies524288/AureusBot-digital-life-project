@@ -55,6 +55,14 @@ from aureus.heartbeat.events import (
     EVENT_REPLY_DELIVERED,
 )
 from aureus.heartbeat.expression_recall import ExpressionRecall
+from aureus.heartbeat.heuristic_recall import (
+    HeuristicRecallPayload,
+    HeuristicRecallPrefetch,
+    HeuristicRecallResult,
+    PersonProfileSummary,
+    PrefetchKey,
+    format_heuristic_recall,
+)
 from aureus.heartbeat.history_retention import CleanupPreview, HistoryRetention
 from aureus.heartbeat.inbox_attention import (
     MENTION_PULL_LIMIT,
@@ -122,7 +130,7 @@ from aureus.memory import (
 )
 from aureus.mood import MoodReading
 from aureus.organs import CallPurpose, OrganCallError, OrganRequest, OrganResponse, join_prompt
-from aureus.people import AffinityBook, HistoricalEntry, PeopleDirectory
+from aureus.people import AffinityBook, HistoricalEntry, HistoricalKind, PeopleDirectory
 from aureus.safety import (
     CallRejectedError,
 )
@@ -152,6 +160,7 @@ class _RoundRecall:
     """只跟踪本轮提示词中实际交给规划器的派生事实。"""
 
     automatic: _Recall | None = None
+    heuristic: HeuristicRecallResult | None = None
     seen: list[MemoryHit] = field(default_factory=list)
 
 
@@ -206,6 +215,15 @@ class _Heard:
     is_user: bool
     residence: InboxResidence | None = None
     queued_at: float = field(default_factory=timing_now)
+
+    def recall_key(self) -> PrefetchKey:
+        target = self.perception
+        route = (
+            ConversationKey.from_perception(target)
+            if target.route is not None
+            else ConversationKey(target.channel, "", "local", target.sender_id)
+        )
+        return route, target.visibility
 
 
 @dataclass(frozen=True)
@@ -268,6 +286,7 @@ class _ReplyJob:
     target_builder: Callable[[_Heard, Sequence[TimelineRecord]], Awaitable["_ReplyJob"]] | None = (
         None
     )
+    recall_key: PrefetchKey | None = None
 
     def quote_distance(self, target: TimelineRecord, *, now: datetime) -> QuoteDistance:
         """按本轮冻结的 history/messages 计算最终目标距离。"""
@@ -529,6 +548,7 @@ async def _reply_job(
         residence=batch[-1].residence,
         target_candidates=candidates,
         target_builder=partial(build, frozen_history=job) if mixed else None,
+        recall_key=last.recall_key(),
     )
     if any(heard.perception.attachments or heard.perception.quoted_message_id for heard in batch):
         return replace(job, media_sources=tuple(heard.perception for heard in batch))
@@ -625,6 +645,7 @@ class ConversationFlow:
             else None
         )
         self._memory_config = memory_config or MemoryConfig()
+        self.heuristic_prefetch = HeuristicRecallPrefetch(clock)
         self.has_text_embedding = False
         self.has_fast_model = False
         self._language = language
@@ -647,6 +668,179 @@ class ConversationFlow:
     def _route_allowed(self, key: ConversationKey) -> bool:
         history = self.platform_history
         return history is None or history.allows is None or history.permits(key)
+
+    def prefetch_recall(self, batch: Sequence[_Heard]) -> None:
+        """在入队时启动检索；调用方不等待 SQLite 或嵌入器。"""
+        last = batch[-1]
+        key = last.recall_key()
+        profiles = self._can_recall_profiles()
+        if not (profiles or self._can_recall()) or not self._route_allowed_for_recall(key):
+            return
+        target = last.perception
+        summary_scope = summary_scope_for(
+            target.channel,
+            target.sender_id,
+            target.trust,
+            target.visibility,
+            key[0].language_scope_key() if target.route else None,
+        )
+        legacy_user_extractions = (
+            target.channel == "terminal"
+            and last.is_user
+            and target.visibility is VisibilityScope.USER_ONLY
+        )
+
+        async def load(
+            words: tuple[str, ...], records: tuple[TimelineRecord, ...]
+        ) -> HeuristicRecallPayload:
+            return await self._load_heuristic(
+                words,
+                records,
+                key,
+                tuple(record.id for record in records),
+                summary_scope,
+                legacy_user_extractions,
+            )
+
+        self.heuristic_prefetch.start(
+            key,
+            [heard.record for heard in batch],
+            load,
+            with_profiles=profiles
+            and any(heard.record.actor_type is ActorType.PERSON for heard in batch),
+        )
+
+    def _route_allowed_for_recall(self, key: PrefetchKey) -> bool:
+        return key[0].kind == "local" or self._route_allowed(key[0])
+
+    def _can_recall_profiles(self) -> bool:
+        return bool(
+            self._people is not None
+            and self._people_config.history_in_reply_enabled
+            and self._memory_config.heuristic_recall_enabled
+            and self._memory_config.heuristic_profile_max_results
+        )
+
+    def _profile_summaries(
+        self, records: Sequence[TimelineRecord], key: PrefetchKey
+    ) -> tuple[PersonProfileSummary, ...]:
+        if self._people is None:
+            return ()
+        summaries: list[PersonProfileSummary] = []
+        seen: set[int] = set()
+        for record in records:
+            person_id = _person_id_of(record)
+            if (
+                record.actor_type is not ActorType.PERSON
+                or record.visibility is not key[1]
+                or person_id is None
+                or person_id in seen
+                or record.metadata.get("qq_social_notice")
+                or record.metadata.get("channel") != key[0].platform
+                or (key[0].kind != "local" and record_route(record) != key[0])
+            ):
+                continue
+            try:
+                result = self._people.profile_for_account(
+                    key[0].platform,
+                    record.actor_id or "",
+                    use_local_aliases=self._people_config.profile_alias_maintenance_in_reply_enabled,
+                    use_local_content=self._people_config.profile_content_maintenance_in_reply_enabled,
+                )
+            except Exception as error:
+                logger.warning("启发式画像读取失败，原因类型：%s", type(error).__name__)
+                continue
+            if result is None or result[0].id != person_id:
+                continue
+            person, entry = result
+            profile = entry.record
+            if profile.kind in (
+                HistoricalKind.PROFILE_SNAPSHOT,
+                HistoricalKind.PROFILE_OVERRIDE,
+                HistoricalKind.LOCAL_PROFILE_OVERRIDE,
+            ):
+                summary = profile.summary or ""
+            elif profile.kind.is_profile:
+                summary = "；".join(
+                    part
+                    for part in (profile.impression, profile.relationship_state)
+                    if isinstance(part, str) and part
+                )
+            else:
+                continue
+            text = " ".join(summary.split()).replace("【", "［").replace("】", "］")
+            if not text:
+                continue
+            limit = self._memory_config.heuristic_profile_chars
+            if len(text) > limit:
+                text = text[: limit - 1] + "…"
+            name = " ".join(person.name.split()).replace("【", "［").replace("】", "］")[:48]
+            summaries.append(PersonProfileSummary(person_id, name or "联系人", text))
+            seen.add(person_id)
+            if len(summaries) >= self._memory_config.heuristic_profile_max_results:
+                break
+        return tuple(summaries)
+
+    async def _load_heuristic(
+        self,
+        words: tuple[str, ...],
+        records: tuple[TimelineRecord, ...],
+        key: PrefetchKey,
+        exclude_ids: tuple[int, ...],
+        summary_scope: tuple[str, str] | None,
+        legacy_user_extractions: bool,
+    ) -> HeuristicRecallPayload:
+        if not self._route_allowed_for_recall(key):
+            return HeuristicRecallPayload()
+
+        async def memory() -> tuple[tuple[MemoryHit, ...], tuple[MemoryHit, ...]]:
+            if (
+                not words
+                or not self._can_recall()
+                or not (
+                    self._memory_config.heuristic_recall_enabled
+                    or _self_recall(records[-1].content)
+                )
+            ):
+                return (), ()
+            person_id = _person_id_of(records[-1])
+            if _self_recall(records[-1].content) and any(
+                record.actor_id != records[-1].actor_id for record in records
+            ):
+                return (), ()
+            hits = await self._search_memory(
+                words,
+                self._memory_config.heuristic_max_results,
+                exclude_ids,
+                person_id,
+                records[-1].content,
+                summary_scope,
+                legacy_user_extractions,
+                fact_only=False,
+            )
+            facts = None
+            if self._memory_config.heuristic_fact_max_results:
+                facts = await self._search_memory(
+                    words,
+                    self._memory_config.heuristic_fact_max_results,
+                    exclude_ids,
+                    person_id,
+                    records[-1].content,
+                    summary_scope,
+                    legacy_user_extractions,
+                    fact_only=True,
+                )
+            return tuple(hits or ()), tuple(facts or ())
+
+        async def profiles() -> tuple[PersonProfileSummary, ...]:
+            return (
+                await asyncio.to_thread(self._profile_summaries, records, key)
+                if self._can_recall_profiles()
+                else ()
+            )
+
+        (memories, facts), summaries = await asyncio.gather(memory(), profiles())
+        return HeuristicRecallPayload(memories, summaries, facts)
 
     async def _working_context(
         self, memory: WorkingMemory, target: Perception, batch_ids: set[int], limit: int
@@ -1132,18 +1326,7 @@ class ConversationFlow:
             recall = _RoundRecall()
             if job.target_builder is None:
                 self._start_judgment(job, register_judgment)
-            if (
-                job.target_builder is None
-                and self._can_recall()
-                and (
-                    self._memory_config.heuristic_recall_enabled
-                    or _self_recall(originals[-1].content)
-                )
-            ):
-                words = heuristic_keywords(originals)
-                limit = self._memory_config.heuristic_max_results
-                if words and (hits := await self._retrieve(job, words, limit)):
-                    recall.automatic = words, hits
+            recall.heuristic = await self._heuristic_for_plan(job, originals)
         try:
             with _time_phase(job, "planner_ms"):
                 plan, recalled = await self._plan(job, recall)
@@ -2027,15 +2210,22 @@ class ConversationFlow:
         jargon = await self._jargon_reference(job)
         heuristic_recall = ""
         pending_hits: Sequence[MemoryHit] = ()
-        if recall.automatic is not None:
-            words, hits = recall.automatic
-            verified = await self._verified_memory(job, hits)
-            recall.automatic = None
-            if verified:
-                heuristic_recall, pending_hits = format_recall_hits(
-                    words, verified, self._timezone, heuristic=True
-                )
-                recall.automatic = words, pending_hits
+        if (heuristic := recall.heuristic) is not None:
+            try:
+                facts = await self._verified_memory(job, heuristic.facts)
+            except Exception as error:
+                logger.warning("启发式事实复核失败，原因类型：%s", type(error).__name__)
+                facts = ()
+            heuristic_recall, memories, shown_facts = format_heuristic_recall(
+                heuristic.words,
+                HeuristicRecallPayload(heuristic.memories, heuristic.profiles, tuple(facts)),
+                self._timezone,
+                min(MAX_RECALL_CHARS, self._memory_config.max_recall_chars)
+                - len(jargon)
+                - len(job.working_context),
+            )
+            pending_hits = (*memories, *shown_facts)
+            recall.automatic = (heuristic.words, memories) if memories else None
         prompt = build_plan_prompt(
             job.history,
             job.messages,
@@ -2258,39 +2448,123 @@ class ConversationFlow:
             if keys:
                 await asyncio.to_thread(self._language.record_usage, kind, keys, now)
 
+    async def _heuristic_for_plan(
+        self, job: _ReplyJob, originals: Sequence[TimelineRecord]
+    ) -> HeuristicRecallResult | None:
+        if not originals:
+            return None
+        key = job.recall_key
+        ids = tuple(sorted({record.id for record in originals}))
+        words = heuristic_keywords(originals)
+        if key is not None:
+            if not self._route_allowed_for_recall(key):
+                self.heuristic_prefetch.cancel(key)
+                return None
+            started = self.heuristic_prefetch.has(key, ids)
+            result = await self.heuristic_prefetch.take(key, ids) if started else None
+            if result is None and started:
+                return HeuristicRecallResult(words, (), (), ids, self._clock.now(), ())
+            if result is None:
+                self.heuristic_prefetch.cancel(key)
+            if not self._route_allowed_for_recall(key):
+                return None
+            if result is not None:
+                excluded = set(job.history_ids)
+                if not any(hit.record_id in excluded for hit in result.memories):
+                    return result
+        if not words and not (key is not None and self._can_recall_profiles()):
+            return None
+        if key is None:
+            if (
+                not words
+                or job.target_builder is not None
+                or not self._can_recall()
+                or not (
+                    self._memory_config.heuristic_recall_enabled
+                    or _self_recall(originals[-1].content)
+                )
+            ):
+                return None
+            memories = await self._retrieve(
+                job, words, self._memory_config.heuristic_max_results, fact_only=False
+            )
+            facts = None
+            if self._memory_config.heuristic_fact_max_results:
+                facts = await self._retrieve(
+                    job, words, self._memory_config.heuristic_fact_max_results, fact_only=True
+                )
+            return HeuristicRecallResult(
+                words, tuple(memories or ()), (), ids, self._clock.now(), tuple(facts or ())
+            )
+        payload = await self._load_heuristic(
+            words,
+            tuple(originals),
+            key,
+            job.history_ids,
+            job.summary_scope,
+            job.legacy_user_extractions,
+        )
+        return HeuristicRecallResult(
+            words, payload.memories, payload.profiles, ids, self._clock.now(), payload.facts
+        )
+
     async def _retrieve(
-        self, job: _ReplyJob, words: tuple[str, ...], limit: int
+        self, job: _ReplyJob, words: tuple[str, ...], limit: int, *, fact_only: bool | None = None
+    ) -> list[MemoryHit] | None:
+        return await self._search_memory(
+            words,
+            limit,
+            job.history_ids,
+            job.person_id,
+            job.messages[-1].content,
+            job.summary_scope,
+            job.legacy_user_extractions,
+            fact_only=fact_only,
+        )
+
+    async def _search_memory(
+        self,
+        words: tuple[str, ...],
+        limit: int,
+        history_ids: tuple[int, ...],
+        person_id: int | None,
+        newest: str,
+        summary_scope: tuple[str, str] | None,
+        legacy_user_extractions: bool,
+        *,
+        fact_only: bool | None = None,
     ) -> list[MemoryHit] | None:
         """后台读取有上限的检索结果，保留查询失败与无命中的区别。"""
         if self._memory is None:
             return None
         try:
             person_keys = None
-            if _self_recall(job.messages[-1].content):
-                if job.person_id is None or self._people is None:
+            if _self_recall(newest):
+                if person_id is None or self._people is None:
                     return []
-                person_keys = self._people.memory_person_keys(job.person_id)
+                person_keys = self._people.memory_person_keys(person_id)
                 words = tuple("喜欢" if "喜欢什么" in term else term for term in words)
             hits = await asyncio.to_thread(
                 self._memory.search,
                 words,
-                job.history_ids,
+                history_ids,
                 limit * 3 if self.has_text_embedding else limit,
                 person_key=person_keys,
-                include_user_extractions=job.legacy_user_extractions,
-                summary_scope=job.summary_scope,
+                include_user_extractions=legacy_user_extractions,
+                summary_scope=summary_scope,
+                fact_only=fact_only,
             )
             if self.has_text_embedding and len(hits) > 1:
                 hits = await self._rerank_memory(words, hits)
-        except Exception:
-            logger.exception("记忆检索失败，这次检索不附记忆")
+        except Exception as error:
+            logger.warning("记忆检索失败，原因类型：%s", type(error).__name__)
             return None
-        if person_keys is not None or not self._memory_config.graph_recall_enabled:
+        if fact_only or person_keys is not None or not self._memory_config.graph_recall_enabled:
             return hits[:limit]
         try:
             graph_hits = await asyncio.to_thread(self._memory.search_graph_recall, words, limit)
-        except sqlite3.Error:
-            logger.exception("关系图召回失败，仅保留文字检索")
+        except sqlite3.Error as error:
+            logger.warning("关系图召回失败，原因类型：%s", type(error).__name__)
             return hits[:limit]
         relation_keys = {hit.source.encode() for hit in graph_hits if hit.source is not None}
         hits = [
