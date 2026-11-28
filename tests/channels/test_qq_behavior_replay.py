@@ -36,6 +36,7 @@ from aureus.organs import (
     OrganRequest,
     OrganResponse,
     PromptStore,
+    ToolCall,
     assemble_messages,
 )
 from aureus.people import HistoricalKind, HistoricalRecord
@@ -140,6 +141,7 @@ async def open_replay(
     judge_enabled: bool = False,
     history_limit: int = 20,
     heuristic: bool = False,
+    heuristic_fact_max_results: int = 0,
     cortisol: bool | None = None,
     qq_test_group: str | None = None,
     allowed_group_id: str | None = None,
@@ -222,6 +224,7 @@ cold_shoulder_at = 0.3
 learning_enabled = {str(learn).lower()}
 [memory]
 heuristic_recall_enabled = {str(heuristic).lower()}
+heuristic_fact_max_results = {heuristic_fact_max_results}
 [diary]
 enabled = false
 [qq]
@@ -663,22 +666,52 @@ async def test_group_replay_history_matches_or_exposes_empty_result(
             await replay.receive(payload)
             await replay.step()
             clock.advance(timedelta(minutes=1))
-        replay.planner.plan = {"reply": True, "intent": "谈之前的约定", "recall": [keyword]}
+        early, late, _ = replay.records()
+        requests: list[OrganRequest] = []
+
+        async def use_history(request: OrganRequest) -> OrganResponse:
+            requests.append(request)
+            if not request.tool_history:
+                assert "read_platform_history" in {tool.name for tool in request.tools}
+                return OrganResponse(
+                    "planner",
+                    "",
+                    tool_calls=(
+                        ToolCall(
+                            "read_platform_history",
+                            "group-history",
+                            {"keyword": "看" if hits else "不存在"},
+                        ),
+                    ),
+                )
+            return plan_response(request, {"reply": True, "intent": "谈之前的约定"})
+
+        monkeypatch.setattr(replay.planner, "process", use_history)
         await replay.receive(event(504, 2300, f"还记得{keyword}吗？", group=GROUP))
         await replay.step()
         await replay.assert_sent()
-        early, late, _, question, answer = replay.records()
-        plan, reply = replay.planner.calls[-1][1], replay.replyer.calls[-1][1]
-        assert plan.context["in_reply_to"] == reply.context["in_reply_to"] == [question.id]
-        assert late.content not in plan.prompt
-        text = dialogue_text(reply)
-        assert f"查询：{keyword}\n命中：{hits} 条" in text
-        assert answer.metadata["recall_keywords"] == [keyword]
-        assert answer.metadata["recall_record_ids"] == ([late.id, early.id] if hits else [])
-        if hits:
-            assert text.index(late.content) < text.index(early.content)
-        else:
-            assert "没有找到相关的记忆。" in text
+        _, _, _, question, answer = replay.records()
+        initial, followup = requests
+        [(_, reply, _)] = replay.replyer.calls
+        for request in (initial, followup, reply):
+            assert request.context["in_reply_to"] == [question.id]
+            assert early.content not in dialogue_text(request)
+            assert late.content not in dialogue_text(request)
+        [exchange] = followup.tool_history
+        assert exchange.calls[0].name == "read_platform_history"
+        assert exchange.calls[0].call_id == "group-history"
+        assert exchange.calls[0].arguments["keyword"] == ("看" if hits else "不存在")
+        [result] = exchange.results
+        assert result.call_id == "group-history"
+        page = json.loads(result.content)
+        assert page["status"] == ("ok" if hits else "no_results")
+        assert page["next_before"] is None
+        assert [
+            (row["platform_message_id"], row["content"].strip()) for row in page["messages"]
+        ] == ([("502", late.content), ("501", early.content)] if hits else [])
+        assert not reply.tool_history
+        assert not answer.metadata.get("recall_record_ids")
+        assert not answer.metadata.get("recall_source_keys")
 
 
 @pytest.mark.parametrize("topic", ["木卫二", "海王星"])
@@ -687,8 +720,10 @@ async def test_imported_memory_and_edited_prompts_in_group_replay(
 ) -> None:
     clock = ManualClock(START)
     async with open_replay(tmp_path, monkeypatch, clock, heuristic=True) as replay:
-        source = MemorySource("synthetic", "main", "mai_messages", (81,))
-        memory = HistoricalMemory(source, "约定拍木卫二照片", "小青", recorded_at=START)
+        source = MemorySource("synthetic", "main", "episodes", (81,))
+        memory = HistoricalMemory(
+            source, "稳定事实：观测约定拍木卫二照片。", "小青", recorded_at=START
+        )
         with closing(
             MemoryIndex(replay.core.paths.database_file, replay.core.timeline, clock)
         ) as index:
@@ -696,7 +731,11 @@ async def test_imported_memory_and_edited_prompts_in_group_replay(
             assert index.publish([memory]) == 1
         prompts = PromptStore(tmp_path / "prompts.toml", registered_templates())
         prompts.write("new_messages", "待回应的群消息：\n$messages")
-        replay.planner.plan = {"reply": True, "intent": "回应观测约定", "recall": [topic]}
+        replay.planner.plan = {
+            "reply": True,
+            "intent": "回应观测约定",
+            "recall": ["木卫二" if topic == "木卫二" else topic],
+        }
         question = f"还记得{topic}吗？"
         await replay.receive(event(601, 2300, question, group=GROUP))
         await replay.step()
@@ -708,7 +747,18 @@ async def test_imported_memory_and_edited_prompts_in_group_replay(
             (replay.planner, "plan", "plan_contact"),
             (replay.replyer, "reply", "reply_contact"),
         ):
-            [(_, request, response)] = organ.calls
+            if task == "plan":
+                assert len(organ.calls) == 2
+                _, initial_request, _ = organ.calls[0]
+                _, request, response = organ.calls[1]
+                assert not initial_request.tool_history
+                assert (memory.text in dialogue_text(initial_request)) is hits
+                [exchange] = request.tool_history
+                [query] = exchange.calls
+                assert query.name == "query_memory"
+                assert query.call_id == "synthetic_query"
+            else:
+                [(_, request, response)] = organ.calls
             scenes = build_prompt_scenes(organ.organ_id, {task}, replay.core.identity, START)
             scene = next(scene for scene in scenes if scene.key == scene_key)
             preview = assemble_messages(scene.request, prompts)
@@ -731,13 +781,13 @@ async def test_imported_memory_and_edited_prompts_in_group_replay(
             system, *conversation = call["messages"]
             assert system["role"] == "system"
             assert [row["role"] for row in conversation] == (
-                ["user"] if task == "plan" else ["user", "user", "user"]
+                ["user", "assistant", "tool"] if task == "plan" else ["user", "user", "user"]
             )
             assert "Preserve this personality." in system["content"]
-            content = "\n".join(row["content"] for row in conversation)
+            content = "\n".join(row["content"] or "" for row in conversation)
             assert "待回应的群消息：\n" in content and question in content
             assert (memory.text in content) is hits
-            assert ("来源 mai_messages/" in content) is hits
+            assert ("来源 episodes/" in content) is hits
             if task == "plan":
                 assert ("启发式记忆" in content) is hits
             else:
@@ -858,7 +908,12 @@ async def test_private_memory_and_disclosure_reminder_reach_group_replyer(
 ) -> None:
     clock = ManualClock(START)
     async with open_replay(
-        tmp_path, monkeypatch, clock, history_limit=1, heuristic=heuristic
+        tmp_path,
+        monkeypatch,
+        clock,
+        history_limit=1,
+        heuristic=heuristic,
+        heuristic_fact_max_results=1 if heuristic else 0,
     ) as replay:
         private_text = "约好给木卫二的观测照取名冰下暗灯。"
         await replay.receive(event(701, 2100, private_text))
@@ -870,6 +925,9 @@ async def test_private_memory_and_disclosure_reminder_reach_group_replyer(
 
         memory = replay.core.memory
         assert memory is not None
+        stable_source = MemorySource("synthetic", "memory", "episodes", (701,))
+        stable_fact = "稳定事实：木卫二观测照的代号是冰下暗灯。"
+        assert memory.publish([HistoricalMemory(stable_source, stable_fact)]) == 1
         disabled, removed, expired, retracted = [
             MemorySource("synthetic", "memory", "fact_claims", (number,)) for number in range(1, 5)
         ]
@@ -904,7 +962,7 @@ async def test_private_memory_and_disclosure_reminder_reach_group_replyer(
         monkeypatch.setattr(replay.replyer, "process", reply_through_adapter)
         replay.planner.plan = {"reply": True, "intent": "回应观测话题"}
         if not heuristic:
-            replay.planner.plan["recall"] = ["木卫二"]
+            replay.planner.plan["recall"] = ["冰下暗灯"]
         question = "还记得木卫二吗？"
         await replay.receive(event(702, 2200, question, group=GROUP))
         await replay.step()
@@ -914,8 +972,7 @@ async def test_private_memory_and_disclosure_reminder_reach_group_replyer(
         assert group.metadata["trust"] == "verified_contact"
         assert group.metadata["recipient_id"] == reply.metadata["recipient_id"] == str(GROUP)
         assert reply.metadata["in_reply_to"] == [group.id]
-        assert reply.metadata["recall_record_ids"] == [private.id]
-        assert not reply.metadata.get("recall_source_keys")
+        assert reply.metadata.get("recall_record_ids", []) == []
         assert reply.content == "收到。"
 
         _, planner_request, _ = replay.planner.calls[-1]
@@ -930,16 +987,16 @@ async def test_private_memory_and_disclosure_reminder_reach_group_replyer(
             assert "另一个人，账号是“qq:2200”" in system["content"]
             assert contact_notice in system["content"]
             assert all(contact_notice not in row["content"] for row in dialogue)
-        heading = "启发式记忆" if heuristic else "长期记忆检索结果"
-        reminder = f"【{heading}·内部参考】只供参考，不要原样念出来。"
         private_messages = [row for row in call["messages"] if private_text in row["content"]]
-        assert len(private_messages) == 1
-        [reference] = private_messages
-        assert reference["role"] == "user" and reminder in reference["content"]
-        assert "查询：木卫二\n命中：1 条" in reference["content"]
-        assert any(question in row["content"] for row in call["messages"] if row is not reference)
+        assert private_messages == []
+        assert any(question in row["content"] for row in call["messages"])
+        assert any(stable_fact in row["content"] for row in call["messages"])
         planner_text = dialogue_text(planner_request)
-        assert (private_text in planner_text) is heuristic
+        assert private_text not in planner_text
+        if not heuristic:
+            [exchange] = planner_request.tool_history
+            [result] = exchange.results
+            assert stable_fact in result.content
         for item in restricted:
             assert item.text not in planner_text
             assert all(item.text not in row["content"] for row in call["messages"])
