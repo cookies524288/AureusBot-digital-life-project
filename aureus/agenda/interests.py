@@ -9,7 +9,7 @@ from pathlib import Path
 from aureus.agenda.store import parse, stamp
 from aureus.common import Clock, InterestsConfig
 from aureus.common.limits import MAX_INTEREST_CHARS
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 
 logger = logging.getLogger(__name__)
 
@@ -41,9 +41,8 @@ class InterestStore:
         if self._conn is not None:
             return
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = open_connection(self._db_path)
-        try:
-            conn.executescript(f"""
+        with write_transaction(self._db_path, operation="interests.open") as conn:
+            conn.execute(f"""
                 CREATE TABLE IF NOT EXISTS interests (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND {MAX_INTEREST_CHARS}),
@@ -53,23 +52,26 @@ class InterestStore:
                     replaced_by INTEGER, source_record_id INTEGER,
                     CHECK(end_reason IS NULL OR end_reason IN
                         ('user_removed', 'self_removed', 'replaced'))
-                );
+                )
+            """)
+            conn.execute("""
                 CREATE TRIGGER IF NOT EXISTS no_delete_interests BEFORE DELETE ON interests
-                BEGIN SELECT RAISE(ABORT, 'Interests cannot be deleted'); END;
+                BEGIN SELECT RAISE(ABORT, 'Interests cannot be deleted'); END
+            """)
+            conn.execute("""
                 CREATE TRIGGER IF NOT EXISTS no_rewrite_interests BEFORE UPDATE ON interests
                 WHEN OLD.status != 'active' OR NEW.status != 'removed'
                   OR OLD.id IS NOT NEW.id OR OLD.text IS NOT NEW.text
                   OR OLD.origin IS NOT NEW.origin OR OLD.created_at IS NOT NEW.created_at
                   OR OLD.source_record_id IS NOT NEW.source_record_id
-                BEGIN SELECT RAISE(ABORT, 'Interests are immutable'); END;
+                BEGIN SELECT RAISE(ABORT, 'Interests are immutable'); END
+            """)
+            conn.execute("""
                 CREATE TRIGGER IF NOT EXISTS no_replace_interests BEFORE INSERT ON interests
                 WHEN EXISTS(SELECT 1 FROM interests WHERE id = NEW.id)
-                BEGIN SELECT RAISE(ABORT, 'Interests cannot be replaced'); END;
+                BEGIN SELECT RAISE(ABORT, 'Interests cannot be replaced'); END
             """)
-        except BaseException:
-            conn.close()
-            raise
-        self._conn = conn
+        self._conn = open_connection(self._db_path)
 
     def close(self) -> None:
         """关闭连接。"""
@@ -84,50 +86,56 @@ class InterestStore:
 
     def active(self) -> list[Interest]:
         """返回在用兴趣，按编号升序。"""
+        return self._active(self._require_open())
+
+    @staticmethod
+    def _active(conn: sqlite3.Connection) -> list[Interest]:
         return [
             _interest(row)
-            for row in self._require_open().execute(
-                "SELECT * FROM interests WHERE status = 'active' ORDER BY id"
-            )
+            for row in conn.execute("SELECT * FROM interests WHERE status = 'active' ORDER BY id")
         ]
 
     def get(self, interest_id: int) -> Interest | None:
         """按编号读取，缺失返回 None。"""
-        row = (
-            self._require_open()
-            .execute("SELECT * FROM interests WHERE id = ?", (interest_id,))
-            .fetchone()
-        )
+        return self._get(self._require_open(), interest_id)
+
+    @staticmethod
+    def _get(conn: sqlite3.Connection, interest_id: int) -> Interest | None:
+        row = conn.execute("SELECT * FROM interests WHERE id = ?", (interest_id,)).fetchone()
         return _interest(row) if row is not None else None
 
-    def _can_add(self, text: str) -> bool:
-        return 1 <= len(text) <= MAX_INTEREST_CHARS and all(
-            item.text != text for item in self.active()
-        )
+    @staticmethod
+    def _can_add(text: str, active: list[Interest]) -> bool:
+        return 1 <= len(text) <= MAX_INTEREST_CHARS and all(item.text != text for item in active)
 
-    def _insert(self, text: str, origin: str, source: int | None) -> Interest:
-        cursor = self._require_open().execute(
+    def _insert(
+        self, conn: sqlite3.Connection, text: str, origin: str, source: int | None
+    ) -> Interest:
+        cursor = conn.execute(
             "INSERT INTO interests(text, origin, created_at, source_record_id) VALUES (?, ?, ?, ?)",
             (text, origin, stamp(self._clock.now()), source),
         )
         assert cursor.lastrowid is not None
-        item = self.get(cursor.lastrowid)
+        item = self._get(conn, cursor.lastrowid)
         assert item is not None
         return item
 
     def add(self, text: str, origin: str, source_record_id: int | None = None) -> Interest | None:
         """新增合法且不重复的兴趣；容量已满时返回 None。"""
         text = text.strip()
-        with self._require_open():
-            if not self._can_add(text) or len(self.active()) >= self.config.max_active:
+        self._require_open()
+        with write_transaction(self._db_path, operation="interests.add") as conn:
+            active = self._active(conn)
+            if not self._can_add(text, active) or len(active) >= self.config.max_active:
                 return None
-            return self._insert(text, origin, source_record_id)
+            return self._insert(conn, text, origin, source_record_id)
 
     def remove(
         self, interest_id: int, reason: str, replaced_by: int | None = None
     ) -> Interest | None:
         """结束在用兴趣；已经结束或不存在时返回 None。"""
-        with self._require_open() as conn:
+        self._require_open()
+        with write_transaction(self._db_path, operation="interests.remove") as conn:
             changed = conn.execute(
                 "UPDATE interests SET status = 'removed', ended_at = ?, end_reason = ?,"
                 " replaced_by = ? WHERE id = ? AND status = 'active'",
@@ -138,11 +146,12 @@ class InterestStore:
     def replace(self, interest_id: int, new_text: str, source_record_id: int) -> Interest | None:
         """同一事务里新增、结束旧兴趣；替换不增加在用总数（D79）。"""
         text = new_text.strip()
-        with self._require_open() as conn:
-            old = self.get(interest_id)
-            if old is None or old.status != "active" or not self._can_add(text):
+        self._require_open()
+        with write_transaction(self._db_path, operation="interests.replace") as conn:
+            old = self._get(conn, interest_id)
+            if old is None or old.status != "active" or not self._can_add(text, self._active(conn)):
                 return None
-            new = self._insert(text, "self", source_record_id)
+            new = self._insert(conn, text, "self", source_record_id)
             conn.execute(
                 "UPDATE interests SET status = 'removed', ended_at = ?, end_reason = 'replaced',"
                 " replaced_by = ? WHERE id = ?",

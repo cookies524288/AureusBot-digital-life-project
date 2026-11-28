@@ -9,7 +9,7 @@ from pathlib import Path
 from aureus.agenda.store import parse, stamp
 from aureus.common import Clock
 from aureus.common.limits import MAX_FINDING_CHARS
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 
 
 @dataclass(frozen=True)
@@ -38,9 +38,8 @@ class FindingStore:
         if self._conn is not None:
             return
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = open_connection(self._db_path)
-        try:
-            conn.executescript(f"""
+        with write_transaction(self._db_path, operation="findings.open") as conn:
+            conn.execute(f"""
                 CREATE TABLE IF NOT EXISTS findings (
                     id INTEGER PRIMARY KEY AUTOINCREMENT, interest_id INTEGER NOT NULL,
                     text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND {MAX_FINDING_CHARS}),
@@ -48,23 +47,26 @@ class FindingStore:
                     page_url TEXT NOT NULL, created_at TEXT NOT NULL,
                     shared_at TEXT, shared_record_id INTEGER,
                     CHECK((shared_at IS NULL) = (shared_record_id IS NULL))
-                );
+                )
+            """)
+            conn.execute("""
                 CREATE TRIGGER IF NOT EXISTS no_delete_findings BEFORE DELETE ON findings
-                BEGIN SELECT RAISE(ABORT, 'Findings cannot be deleted'); END;
+                BEGIN SELECT RAISE(ABORT, 'Findings cannot be deleted'); END
+            """)
+            conn.execute("""
                 CREATE TRIGGER IF NOT EXISTS no_rewrite_findings BEFORE UPDATE ON findings
                 WHEN OLD.shared_at IS NOT NULL OR NEW.shared_at IS NULL
                   OR OLD.id IS NOT NEW.id OR OLD.interest_id IS NOT NEW.interest_id
                   OR OLD.text IS NOT NEW.text OR OLD.page_title IS NOT NEW.page_title
                   OR OLD.page_url IS NOT NEW.page_url OR OLD.created_at IS NOT NEW.created_at
-                BEGIN SELECT RAISE(ABORT, 'Findings are immutable'); END;
+                BEGIN SELECT RAISE(ABORT, 'Findings are immutable'); END
+            """)
+            conn.execute("""
                 CREATE TRIGGER IF NOT EXISTS no_replace_findings BEFORE INSERT ON findings
                 WHEN EXISTS(SELECT 1 FROM findings WHERE id = NEW.id)
-                BEGIN SELECT RAISE(ABORT, 'Findings cannot be replaced'); END;
+                BEGIN SELECT RAISE(ABORT, 'Findings cannot be replaced'); END
             """)
-        except BaseException:
-            conn.close()
-            raise
-        self._conn = conn
+        self._conn = open_connection(self._db_path)
 
     def close(self) -> None:
         """关闭连接。"""
@@ -79,7 +81,8 @@ class FindingStore:
 
     def add(self, interest_id: int, text: str, page_title: str, page_url: str) -> Finding:
         """保存一句收获，标题截到 200 字。"""
-        with self._require_open() as conn:
+        self._require_open()
+        with write_transaction(self._db_path, operation="findings.add") as conn:
             cursor = conn.execute(
                 "INSERT INTO findings(interest_id, text, page_title, page_url, created_at)"
                 " VALUES (?, ?, ?, ?, ?)",
@@ -129,7 +132,8 @@ class FindingStore:
 
     def mark_shared(self, finding_id: int, record_id: int, at: datetime) -> bool:
         """只标记一次；已分享过或不存在返回 False。"""
-        with self._require_open() as conn:
+        self._require_open()
+        with write_transaction(self._db_path, operation="findings.mark_shared") as conn:
             cursor = conn.execute(
                 "UPDATE findings SET shared_at = ?, shared_record_id = ?"
                 " WHERE id = ? AND shared_at IS NULL",

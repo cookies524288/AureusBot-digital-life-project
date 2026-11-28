@@ -15,7 +15,7 @@ from pathlib import Path
 
 from aureus.common import AgendaConfig, Clock
 from aureus.common.clock import ensure_aware
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 
 _TIMESTAMP_PRECISION = "microseconds"
 # 条目内容最多这么长：只是一句话的约定，太长说明模型在抄对话（D74 第 3 条）。
@@ -98,13 +98,9 @@ class AgendaStore:
         if self._conn is not None:
             return
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = open_connection(self._db_path)
-        try:
+        with write_transaction(self._db_path, operation="agenda.open") as conn:
             self._init_schema(conn)
-        except BaseException:
-            conn.close()
-            raise
-        self._conn = conn
+        self._conn = open_connection(self._db_path, read_only=True)
 
     def close(self) -> None:
         """关闭数据库连接。"""
@@ -165,7 +161,6 @@ class AgendaStore:
             END
             """
         )
-        conn.commit()
 
     def _require_open(self) -> sqlite3.Connection:
         if self._conn is None:
@@ -189,8 +184,8 @@ class AgendaStore:
         text = " ".join(content.split())[:MAX_CONTENT_CHARS]
         if not text:
             raise AgendaError("日程条目的内容不能是空的")
-        conn = self._require_open()
-        with conn:
+        self._require_open()
+        with write_transaction(self._db_path, operation="agenda.add") as conn:
             count = conn.execute(
                 "SELECT COUNT(*) FROM agenda_items WHERE person_id = ? AND status = 'open'",
                 (person_id,),
@@ -246,8 +241,8 @@ class AgendaStore:
 
     def mark_due_noticed(self, item_id: int) -> None:
         """记下这条的到期已经提醒过（每条只提醒一次）。"""
-        conn = self._require_open()
-        with conn:
+        self._require_open()
+        with write_transaction(self._db_path, operation="agenda.mark_due") as conn:
             conn.execute("UPDATE agenda_items SET due_noticed = 1 WHERE id = ?", (item_id,))
 
     def finish(self, item_id: int, status: ItemStatus, reason: str = "") -> AgendaItem | None:
@@ -261,8 +256,8 @@ class AgendaStore:
         text = " ".join(reason.split())[:MAX_CONTENT_CHARS]
         if status is ItemStatus.DROPPED and not text:
             raise AgendaError("放弃承诺必须说明原因")
-        conn = self._require_open()
-        with conn:
+        self._require_open()
+        with write_transaction(self._db_path, operation="agenda.finish") as conn:
             cursor = conn.execute(
                 "UPDATE agenda_items SET status = ?, closed_at = ?, reason = ?"
                 " WHERE id = ? AND status = 'open'",
