@@ -6,14 +6,14 @@ if TYPE_CHECKING:
     from tests.web.test_resource_browser import Browser
 
 
-def run_contract(browser: "Browser", script: str, fixture: str = "") -> None:
+def run_contract(browser: "Browser", script: str, fixture: str = "", *, width: int = 390) -> None:
     from tests.web.test_learning_workbench_browser import WORKBENCH_RESPONSES
 
     init = browser.command(
         "Page.addScriptToEvaluateOnNewDocument", source=WORKBENCH_RESPONSES + ";" + fixture
     )
     try:
-        browser.open("learning", 390, 740)
+        browser.open("learning", width, 740)
         assert browser.evaluate(
             """(async () => {
           const root=()=>document.getElementById('learning-workbench-host')?.shadowRoot;
