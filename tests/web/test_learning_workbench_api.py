@@ -13,6 +13,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 from PIL import Image
 
+import aureus.common.sqlite as sqlite_module
 import aureus.memory.language as language_module
 from aureus.common import ManualClock
 from aureus.core.embedding_progress import EmbeddingProgress
@@ -83,14 +84,23 @@ def _client(
 
 
 def _trace_language_sql(monkeypatch: pytest.MonkeyPatch, trace: Callable[[str], None]) -> None:
-    open_connection = language_module.open_connection
+    open_connection = sqlite_module.open_connection
 
-    def traced_connection(path: Path) -> Connection:
-        connection = open_connection(path)
+    def traced_connection(
+        db_path: Path,
+        *,
+        read_only: bool = False,
+        busy_timeout: float | None = None,
+        create: bool = True,
+    ) -> Connection:
+        connection = open_connection(
+            db_path, read_only=read_only, busy_timeout=busy_timeout, create=create
+        )
         connection.set_trace_callback(trace)
         return connection
 
     monkeypatch.setattr(language_module, "open_connection", traced_connection)
+    monkeypatch.setattr(sqlite_module, "open_connection", traced_connection)
 
 
 def test_expression_crud_ids_paging_restart_and_source_filter_only(tmp_path: Path) -> None:
@@ -283,12 +293,22 @@ def test_expression_list_filters_and_pages_all_authoritative_sources_in_sql(
     _trace_language_sql(monkeypatch, statements.append)
     endpoint = "/api/webui/expression/list"
     with client:
-        pages = [
-            client.get(endpoint, params={"page": page, "page_size": 2, "search": "STRASSE"})
-            .raise_for_status()
-            .json()
-            for page in (1, 2, 3)
-        ]
+        pages = []
+        for page_number, expected_writes in enumerate((1, 0, 0), start=1):
+            statements.clear()
+            pages.append(
+                client.get(
+                    endpoint, params={"page": page_number, "page_size": 2, "search": "STRASSE"}
+                )
+                .raise_for_status()
+                .json()
+            )
+            assert any("SELECT count(*) FROM matched" in query for query in statements)
+            assert any(f"LIMIT 2 OFFSET {2 * (page_number - 1)}" in query for query in statements)
+            assert statements.count("BEGIN IMMEDIATE") == expected_writes
+            assert sum("INSERT INTO learning_workbench_ids" in query for query in statements) == (
+                expected_writes
+            )
         assert [page["total"] for page in pages] == [6, 6, 6]
         assert [len(page["data"]) for page in pages] == [2, 2, 2]
         rows = [row for page in pages for row in page["data"]]
@@ -313,9 +333,6 @@ def test_expression_list_filters_and_pages_all_authoritative_sources_in_sql(
         assert edited["id"] == old_id and not edited["is_enabled"] and edited["checked"]
         assert edited["situation"] == "新场景"
         assert edited["create_date"] == service.clock.now().timestamp()
-        assert any("SELECT count(*) FROM matched" in query for query in statements)
-        assert any("LIMIT 2 OFFSET 2" in query for query in statements)
-        assert sum("INSERT INTO learning_workbench_ids" in query for query in statements) == 1
 
         filtered = client.get(endpoint, params={"chat_id": "source-a", "search": "%"}).json()
         assert filtered["total"] == 1 and filtered["data"] == [edited]
