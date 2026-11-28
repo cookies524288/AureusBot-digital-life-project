@@ -33,7 +33,7 @@ internal sealed class LauncherWindow : IDisposable
 
     public void Ready(string url)
     {
-        Status("Aureus 已启动", "正在打开主页面。", "0;url=" + browser.TabUrl(url));
+        Status("Aureus 已启动", "正在打开主页面。", "0;url=" + browser.TabUrl(url), "ready");
         ready = true;
     }
 
@@ -46,24 +46,19 @@ internal sealed class LauncherWindow : IDisposable
     {
         if (!ready) return;
         browser.ConfirmExit();
-        Status("Aureus 已退出", "可以关闭这个标签页。", null);
+        Status("Aureus 已退出", "可以关闭这个标签页。", null, "exited");
     }
 
     public void Failure(string error)
     {
-        Status("Aureus 启动失败", error, null);
+        Status("Aureus 启动失败", error, null, "failed");
         browser.ShowFailure();
         if (ready) OpenTab(browser.StartPageUrl);
     }
 
-    private void Status(string title, string text, string refresh)
+    private void Status(string title, string text, string refresh, string mode = "loading")
     {
-        string markup = "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
-            + "<link rel='icon' href='" + iconUrl + "'>"
-            + (refresh == null ? "" : "<meta http-equiv='refresh' content='" + WebUtility.HtmlEncode(refresh) + "'>")
-            + "<title>" + title + "</title><style>body{font:17px system-ui;margin:10vh auto;padding:24px;max-width:620px}p{white-space:pre-wrap}</style>"
-            + "<img width='64' height='64' alt='' src='" + iconUrl + "'><h1>" + title + "</h1><p>" + WebUtility.HtmlEncode(text) + "</p></html>";
-        browser.SetPage(markup);
+        browser.SetPage(LauncherPage.Build(title, text, refresh, mode, iconUrl));
     }
 
     public void Dispose()
