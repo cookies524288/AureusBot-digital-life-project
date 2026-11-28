@@ -1,13 +1,15 @@
 """D167 的维护者人际页；只输出人物摘要，不返回归档聊天与证据原件。"""
 
+import sqlite3
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.heartbeat.inbox_attention import InboxAttention
-from aureus.people import AffinityBook, PeopleDirectory, Person, describe_affinity
+from aureus.people import AffinityBook, PeopleDirectory, PeopleError, Person, describe_affinity
 from aureus.people.directory import RobotMark
 
 
@@ -36,6 +38,14 @@ class VerifiedRobot(BaseModel):
     verified: Literal[True]
 
 
+class AccountLinkChange(BaseModel):
+    """维护者指定的平台账号。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    platform: str = Field(min_length=1, max_length=64)
+    account_id: str = Field(min_length=1, max_length=200)
+
+
 def register_people_routes(
     app: FastAPI,
     require_ready: Callable[..., Awaitable[str]],
@@ -46,6 +56,17 @@ def register_people_routes(
     attention: InboxAttention | None,
 ) -> None:
     """复用已登录维护者和同源检查；不创建独立的名单。"""
+
+    def linked_contacts(directory: PeopleDirectory, person_id: int) -> list[dict[str, Any]]:
+        return [
+            {
+                "person_id": related.id,
+                "name": related.name,
+                "accounts": directory.accounts_of(related.id),
+            }
+            for related_id in directory.linked_person_ids(person_id)
+            if related_id != person_id and (related := directory.get(related_id)) is not None
+        ]
 
     def cards(
         directory: PeopleDirectory,
@@ -99,6 +120,12 @@ def register_people_routes(
                 continue
             item = cards(people, person, accounts, special=group == "special", robots=robots)
             del item["profile_sections"]
+            group_accounts = set(accounts)
+            for related_id in people.linked_person_ids(person.id):
+                if related_id != person.id:
+                    group_accounts.update(people.accounts_of(related_id))
+            item["account_count"] = len(group_accounts)
+            item["platform_count"] = len({platform for platform, _ in group_accounts})
             groups[group].append(item)
         groups["others"].sort(
             key=lambda item: (item["affinity"] or 0, item["first_seen"]), reverse=True
@@ -120,10 +147,62 @@ def register_people_routes(
             special=person.is_user or bool(attention and person_id in attention.special_ids()),
             robots=people.robot_marks(),
         )
+        item["linked_persons"] = linked_contacts(people, person_id)
+        item["links"] = [
+            {
+                "platform": link.platform,
+                "account_id": link.account_id,
+                "owner_person_id": link.owner_person_id,
+                "owner_name": link.owner_name,
+                "direction": "outgoing" if link.target_person_id == person_id else "incoming",
+            }
+            for link in people.person_account_links(person_id)
+        ]
         if not active(_token):
             raise HTTPException(401, "请先登录。")
         item["clues"] = []
         return item
+
+    def change_link(
+        person_id: int, platform: str, account_id: str, request: Request, token: str, *, add: bool
+    ) -> dict[str, Any]:
+        if not same_origin(request):
+            raise HTTPException(403, "需要同源请求。")
+        if people is None or attention is None:
+            raise HTTPException(409, "人物操作当前关闭。")
+
+        def check_access() -> None:
+            if not active(token):
+                raise HTTPException(401, "请先登录。")
+
+        operation = people.link_person_account if add else people.unlink_single_person_account
+        try:
+            changed = operation(person_id, platform, account_id, check_access=check_access)
+        except PeopleError as error:
+            raise HTTPException(409, str(error)) from error
+        except (sqlite3.Error, WriteGateTimeoutError) as error:
+            raise HTTPException(409, "暂时无法修改人物关联，没有修改。") from error
+        if not changed:
+            return {"changed": False}
+        return {"changed": True, "reason": "已建立人物关联。" if add else "已拆分人物关联。"}
+
+    @app.post("/api/people/{person_id}/links")
+    def add_link(
+        person_id: int,
+        body: AccountLinkChange,
+        request: Request,
+        token: Annotated[str, Depends(require_ready)],
+    ) -> dict[str, Any]:
+        return change_link(person_id, body.platform, body.account_id, request, token, add=True)
+
+    @app.delete("/api/people/{person_id}/links")
+    def remove_link(
+        person_id: int,
+        request: Request,
+        token: Annotated[str, Depends(require_ready)],
+        query: Annotated[AccountLinkChange, Query()],
+    ) -> dict[str, Any]:
+        return change_link(person_id, query.platform, query.account_id, request, token, add=False)
 
     @app.post("/api/people/{person_id}/special")
     async def set_special(

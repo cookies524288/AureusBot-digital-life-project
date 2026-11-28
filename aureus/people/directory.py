@@ -61,6 +61,17 @@ class RobotMark:
 
 
 @dataclass(frozen=True)
+class PersonAccountLink:
+    """当前仍然有效的直接人物关联。"""
+
+    target_person_id: int
+    platform: str
+    account_id: str
+    owner_person_id: int
+    owner_name: str
+
+
+@dataclass(frozen=True)
 class Person:
     """一份人物档案。"""
 
@@ -243,6 +254,22 @@ class PeopleDirectory:
         )
         return tuple(int(row[0]) for row in rows)
 
+    def person_account_links(self, person_id: int) -> list[PersonAccountLink]:
+        """返回详情中可见的双向直接关联，不展示主人账号上的失效关联。"""
+        rows = self._require_open().execute(
+            """
+            SELECT link.target_person_id, link.platform, link.account_id, owner.id, owner.name
+            FROM person_account_links link
+            JOIN accounts account USING (platform, account_id)
+            JOIN people target ON target.id = link.target_person_id AND target.kind = 'contact'
+            JOIN people owner ON owner.id = account.person_id AND owner.kind = 'contact'
+            WHERE link.target_person_id = ? OR owner.id = ?
+            ORDER BY link.platform, link.account_id, link.target_person_id
+            """,
+            (person_id, person_id),
+        )
+        return [PersonAccountLink(*row) for row in rows]
+
     @staticmethod
     def _link_account_key(platform: str, account_id: str) -> tuple[str, str]:
         platform, account_id = platform.strip(), account_id.strip()
@@ -274,11 +301,20 @@ class PeopleDirectory:
             ),
         )
 
-    def link_person_account(self, target_person_id: int, platform: str, account_id: str) -> bool:
+    def link_person_account(
+        self,
+        target_person_id: int,
+        platform: str,
+        account_id: str,
+        *,
+        check_access: Callable[[], None] | None = None,
+    ) -> bool:
         """为维护者建立一条关联，不转移账号或历史资料。"""
         self._require_open()
         platform, account_id = self._link_account_key(platform, account_id)
         with write_transaction(self._db_path, operation="people.link_person_account") as conn:
+            if check_access is not None:
+                check_access()
             owner = self._link_owner(conn, target_person_id, platform, account_id)
             owner_id = owner.id if owner is not None else self._meet_id(conn, platform, account_id)
             if owner_id == target_person_id:
@@ -305,15 +341,56 @@ class PeopleDirectory:
             owner = self._link_owner(conn, target_person_id, platform, account_id)
             if owner is None:
                 return False
-            removed = conn.execute(
-                "DELETE FROM person_account_links "
-                "WHERE target_person_id = ? AND platform = ? AND account_id = ?",
-                (target_person_id, platform, account_id),
-            )
-            if not removed.rowcount:
+            return self._remove_person_link(conn, target_person_id, platform, account_id, owner.id)
+
+    def unlink_single_person_account(
+        self,
+        person_id: int,
+        platform: str,
+        account_id: str,
+        *,
+        check_access: Callable[[], None],
+    ) -> bool:
+        """仅拆分当前人物参与的唯一匹配边；不猜测多条匹配的入边。"""
+        self._require_open()
+        platform, account_id = self._link_account_key(platform, account_id)
+        with write_transaction(self._db_path, operation="people.unlink_person_account") as conn:
+            check_access()
+            owner = self._link_owner(conn, person_id, platform, account_id)
+            if owner is None:
                 return False
-            self._audit_person_link(conn, "拆分", target_person_id, owner.id)
-            return True
+            candidates = conn.execute(
+                """
+                SELECT target.id FROM person_account_links link
+                JOIN people target ON target.id = link.target_person_id AND target.kind = 'contact'
+                WHERE link.platform = ? AND link.account_id = ? AND (target.id = ? OR ? = ?)
+                LIMIT 2
+                """,
+                (platform, account_id, person_id, person_id, owner.id),
+            ).fetchall()
+            if len(candidates) > 1:
+                raise PeopleError("同一账号有多条关联，无法确定要拆分哪一条。")
+            if not candidates:
+                return False
+            return self._remove_person_link(conn, candidates[0][0], platform, account_id, owner.id)
+
+    def _remove_person_link(
+        self,
+        conn: sqlite3.Connection,
+        target_person_id: int,
+        platform: str,
+        account_id: str,
+        owner_person_id: int,
+    ) -> bool:
+        removed = conn.execute(
+            "DELETE FROM person_account_links "
+            "WHERE target_person_id = ? AND platform = ? AND account_id = ?",
+            (target_person_id, platform, account_id),
+        )
+        if not removed.rowcount:
+            return False
+        self._audit_person_link(conn, "拆分", target_person_id, owner_person_id)
+        return True
 
     def imported_contact(self, platform: str, account_id: str) -> int | None:
         """只有来源人物键和唯一平台账号同时明确时，允许验证已有联系人。"""
