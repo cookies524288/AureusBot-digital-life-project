@@ -604,7 +604,11 @@ async (run) => {
     throw Error(message + '\\n' + (root()?.innerText ?? document.body?.innerText.slice(0, 1000)));
   };
   const click = selector => find(selector).click();
-  const press = label => button(label).click();
+  const press = label => {
+    const control = button(label);
+    check(control, '未找到可见按钮：' + label);
+    control.click();
+  };
   const page = () => find('.resource-pagination span')?.textContent.trim();
   return run({root, find, visible, button, text, check, waitFor, click, press, page});
 }
@@ -703,7 +707,7 @@ def test_narrow_typing_bubbles_follow_only_the_open_conversation(browser: Browse
       check(bubble('inbox').getBoundingClientRect().left > 195, '窄屏贴平台机器人右侧');
       check(getComputedStyle(bubble('inbox').lastChild).display === 'none',
         '减少动效时只留静态文字');
-      check(!document.querySelector('#inbox-send') && visible(document.querySelector('#inbox-activity')),
+      check(!document.querySelector('#inbox-send') && visible(find('#inbox-activity')),
         '平台只读，不恢复人工发送入口，也不挤掉 Bot 活动面板');
       await showPage('chat');
       check(!bubble('inbox') && !bubble('chat'), '切页立即清除桌面，不显示跨会话输入');
@@ -864,14 +868,16 @@ def test_inbox_activity_panel_shows_latest_round_and_stops_after_leaving(browser
 def test_page_entrance_keeps_current_and_disabled_button_styles(
     browser: Browser, motion: str
 ) -> None:
-    browser.open("learning", 1280, 900)
+    browser.open("chat", 1280, 900)
     browser.command(
         "Emulation.setEmulatedMedia", features=[{"name": "prefers-reduced-motion", "value": motion}]
     )
     _run(
         browser,
         r"""
-      await waitFor(() => text('合成表达000'), '学习页就绪');
+      await waitFor(() => typeof state !== 'undefined' && state.loggedIn && state.page === 'chat'
+        && visible(find('#chat-text')),
+        '私聊页就绪');
       const nav = name => document.querySelector(`[data-page="${name}"]`);
       const requests = [];
       api = path => new Promise(resolve => requests.push({path, resolve}));
@@ -921,9 +927,9 @@ def test_page_entrance_keeps_current_and_disabled_button_styles(
         check(JSON.stringify(saves.map(disabledStyle)) === still,
           '入场动画不覆盖禁用按钮位移、透明度或基座');
         nav('config').focus();
-        requests.at(-1).resolve({ok:false, status:0});
+        requests.find(request => request.path === '/api/config').resolve({ok:false, status:0});
         await newer;
-        requests[0].resolve({ok:false, status:0});
+        for (const request of requests) request.resolve({ok:false, status:0});
         await older;
         check(root().id === 'page-config' &&
           nav('config').getAttribute('aria-current') === 'page' &&
@@ -2575,7 +2581,8 @@ def test_memory_batch_remove_and_restore(browser: Browser) -> None:
         await waitFor(() => page() === `第 ${target} / ${pages} 页`, '到达下一页');
         check(toggle().disabled && boxes().every(box => !box.checked), '翻页清空上一页的选择');
       }
-      const selected = boxes().map(box => box.parentElement.innerText.trim());
+      const selected = boxes().map(box => box.closest('.memory-card')
+        .querySelector('.memory-card-summary').textContent.trim());
       const targets = selected.map(title => {
         const number = Number(title.slice(-3));
         return {kind: number % 2 ? 'history' : 'live', entry_id: Math.floor(number / 2) + 1};
@@ -2594,7 +2601,10 @@ def test_memory_batch_remove_and_restore(browser: Browser) -> None:
         '仅提交本页选中类型及编号');
       check(!selected.some(title => text(title)), '移除记录不在普通文字列表');
       click('#memory-search [name="removed"]');
-      await waitFor(() => text('已移除 · 合成批量014') && page() === '第 1 / 1 页', '查看已移除');
+      await waitFor(() => [...list().querySelectorAll('.memory-card.is-removed')].some(card =>
+        card.querySelector('.memory-card-summary').textContent === '合成批量014' &&
+        card.querySelector('.memory-card-status').textContent === '已移除') &&
+        page() === '第 1 / 1 页', '查看已移除');
       check(boxes().length === selected.length && find('#memory-correct').disabled,
         '只显示移除的记录');
       click('#memory-select-all');
@@ -2610,7 +2620,11 @@ def test_memory_batch_remove_and_restore(browser: Browser) -> None:
         press('下一页');
         await waitFor(() => page() === `第 ${target} / ${pages} 页`, '返回恢复过的末页');
       }
-      press('未参与召回 · 合成批量014');
+      const restored = [...list().querySelectorAll('.memory-card')].find(card =>
+        card.querySelector('.memory-card-summary').textContent === '合成批量014');
+      check(restored.querySelector('.memory-card-status').textContent === '未参与召回',
+        '移除后恢复仍保留原召回状态');
+      restored.querySelector('.memory-card-title').click();
       check(dialog.open && dialog.innerText.includes('恢复召回'), '恢复移除不启用原停用记录');
     """,
     )
@@ -2648,10 +2662,12 @@ def test_memory_operations_show_states_and_paginate_at_390px(browser: Browser) -
       await waitFor(() => text('没有可见的移除或恢复记录') && page() === '第 0 / 0 页', '空态');
       press('记忆查询');
       mode = 'disabled';
+      clearPageCache('memory-operations:');
       press('记忆移除');
       await waitFor(() => text('此功能当前关闭'), '关闭状态');
       press('记忆查询');
       mode = 'error';
+      clearPageCache('memory-operations:');
       press('记忆移除');
       await waitFor(() => text('读取失败') && button('重试'), '读取失败不伪装成空态');
       mode = 'records';
@@ -2726,6 +2742,7 @@ def test_memory_graph_pages_and_discards_stale_results_at_390px(browser: Browser
         }
         return Promise.resolve(response);
       };
+      await waitFor(() => button('关系图'), '记忆查询入口就绪');
       press('关系图');
       await waitFor(() => page() === '第 1 / 3 页' && text('合成图谱实体0'), '首屏图谱');
       check(text(`共 ${size * 2 + 1} 项可见资料`), '只显示可见总数');
@@ -2779,7 +2796,7 @@ def test_memory_graph_pages_and_discards_stale_results_at_390px(browser: Browser
       check(page() === '第 3 / 3 页' && !text(`合成图谱实体${size}`), '较早页不得覆盖跳页结果');
       press('刷新');
       await waitFor(() => text('合成图谱实体0'), '刷新回到第一页');
-      press('实体 · 合成图谱实体0');
+      click('button[aria-label^="实体 · 合成图谱实体0 · 来源："]');
       await waitFor(() => document.querySelector('#editor-dialog').open, '显示获准详情');
       document.querySelector('[data-graph-detail] button').click();
       await waitFor(() => text('合成图谱实体0 → 观察 → 合成图谱实体1'), '单跳保留方向');
@@ -2793,7 +2810,7 @@ def test_memory_graph_pages_and_discards_stale_results_at_390px(browser: Browser
       press('查询');
       await waitFor(() => text('合成图谱实体0'), '恢复全量浏览');
       delay = path + '/detail';
-      press('实体 · 合成图谱实体0');
+      click('button[aria-label^="实体 · 合成图谱实体0 · 来源："]');
       await waitFor(() => resume, '详情正在返回');
       const oldDetail = resume;
       resume = null;
@@ -2816,7 +2833,7 @@ def test_memory_graph_pages_and_discards_stale_results_at_390px(browser: Browser
       granted = true;
       press('刷新');
       await waitFor(() => canvas.querySelector('.memory-graph-node'), '重新查询获准图谱');
-      press('实体 · 合成图谱实体0');
+      click('button[aria-label^="实体 · 合成图谱实体0 · 来源："]');
       await waitFor(() => document.querySelector('#editor-dialog').open, '撤权前已有详情');
       granted = false;
       window.dispatchEvent(new Event('focus'));
@@ -2965,6 +2982,7 @@ def test_memory_graph_grant_editor_and_late_response_at_390px(browser: Browser) 
         }
         return realFetch(resource, options);
       };
+      await waitFor(() => button('关系图'), '记忆查询入口就绪');
       press('关系图');
       await waitFor(() => text('当前没有获准的图谱资料'), '关闭态不显示图');
       const panel = find('#memory-panel-graph');
@@ -2984,7 +3002,7 @@ def test_memory_graph_grant_editor_and_late_response_at_390px(browser: Browser) 
       check(root().scrollWidth <= innerWidth, '展开管理操作后窄屏不溢出');
 
       pauseDetail = true;
-      press('实体 · 获准合成节点');
+      click('button[aria-label^="实体 · 获准合成节点 · 来源："]');
       await waitFor(() => releaseDetail, '旧详情尚在途中');
       panel.querySelector('input[type=password]').value = 'synthetic';
       press('撤回本批授权');
