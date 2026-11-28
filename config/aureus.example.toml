@@ -486,6 +486,8 @@ config_version = 1
 # heuristic_max_results = 3
 # 查询工具不传条数时的默认值，1～20。
 # query_default_limit = 8
+# 多轮 Planner 记忆召回合并后的完整条目字符预算。
+# max_recall_chars = 4000
 # 每拍最多处理几条新的时间线记录，1～5000。
 # index_batch = 200
 # 夜间空闲时整理派生候选，保留时间线与迁入原件。

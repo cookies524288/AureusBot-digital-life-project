@@ -303,6 +303,66 @@ async def test_recall_reaches_reply_prompt_and_metadata(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("budget", [4000, 220])
+async def test_multi_round_memory_recall_reaches_replyer_in_query_order(
+    env: MemoryEnv, budget: int
+) -> None:
+    first = env.timeline.append("diary_written", "约好一起看木卫二的照片" + "甲" * 90, ActorType.ME)
+    second = env.timeline.append("diary_written", "土卫六偏好橙色天空" + "乙" * 90, ActorType.ME)
+    original = env.timeline.append(
+        "message",
+        "受权原句：木卫二的私人约定",
+        ActorType.USER,
+        visibility=VisibilityScope.USER_ONLY,
+    )
+    env.index_more()
+    requests: list[OrganRequest] = []
+    original_call = env.organs.call
+
+    async def scripted_call(request: OrganRequest) -> OrganResponse:
+        if request.context.get("task") != "plan":
+            return await original_call(request)
+        requests.append(request)
+        round_number = len(request.tool_history)
+        if round_number == 0:
+            tool = ToolCall("query_memory", "query-europa", {"keywords": ["木卫二"]})
+        elif round_number == 1:
+            tool = ToolCall("query_memory", "query-titan", {"keywords": ["土卫六"]})
+        else:
+            tool = ToolCall(
+                "reply",
+                "reply-memories",
+                {"addressed_to_me": "yes", "reply_reference": "结合检索到的两件事。"},
+            )
+        return OrganResponse("planner", "", tool_calls=(tool,))
+
+    env.organs.call = scripted_call
+    await env.exchange(env.build(MemoryConfig(max_recall_chars=budget)))
+
+    [replyer] = [
+        request for request in env.organs.requests if request.context.get("task") == "reply"
+    ]
+    text = dialogue_text(replyer)
+    assert [request.tool_history[-1].calls[0].name for request in requests[1:]] == [
+        "query_memory",
+        "query_memory",
+    ]
+    assert first.content in text
+    assert (second.content in text) is (budget == 4000)
+    assert ("土卫六偏好橙色天空" in text) is (budget == 4000)
+    if budget == 4000:
+        assert text.index(first.content) < text.index(second.content)
+    assert original.content not in text
+    assert requests[2].tool_history[0].results[0].call_id == "query-europa"
+    assert requests[2].tool_history[1].results[0].call_id == "query-titan"
+    reply_record = env.records("message")[-1]
+    assert reply_record.metadata["recall_keywords"] == ["木卫二", "土卫六"]
+    assert reply_record.metadata["recall_record_ids"] == (
+        [first.id, second.id] if budget == 4000 else [first.id]
+    )
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("keywords", [None, 42])
 async def test_missing_or_invalid_keywords_do_not_query(
     env: MemoryEnv, keywords: int | None

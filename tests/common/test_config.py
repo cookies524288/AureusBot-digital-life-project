@@ -131,6 +131,7 @@ def test_memory_and_diary_switches_are_independent(tmp_path: Path) -> None:
 def test_memory_config_defaults_match_mai_mai_bot() -> None:
     """D118：自然召回 3、普通检索 6、查询工具 8、人物历史 5。"""
     memory = MemoryConfig()
+    assert memory.max_recall_chars == 4000
     assert memory.max_results == 6
     assert memory.heuristic_max_results == 3
     assert memory.query_default_limit == 8

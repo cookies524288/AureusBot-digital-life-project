@@ -600,7 +600,7 @@ async def dispatch_planner_tools[Recall](
     summarize_reply: bool = True,
     loop_config: PlannerToolLoopConfig | None = None,
     tool_timing: RoundTiming | None = None,
-) -> tuple[Plan | None, Recall | None]:
+) -> tuple[Plan | None, tuple[Recall, ...] | None]:
     """按声明顺序执行有界工具调用，结果通过请求历史回填。"""
     by_name = {tool.name: tool for tool in tools}
     legacy_mode = loop_config is None
@@ -611,7 +611,7 @@ async def dispatch_planner_tools[Recall](
         duplicate_call_limit=1,
     )
     request = replace(request, tools=tuple(tool.definition() for tool in tools))
-    recalled: Recall | None = None
+    recalled_results: list[Recall] = []
     evidence = [] if actions is None else actions
     seen_calls: Counter[tuple[str, str]] = Counter()
     used_call_ids = {
@@ -780,7 +780,7 @@ async def dispatch_planner_tools[Recall](
                     )
                 for later in selected[index + 1 :]:
                     mark_not_run(later, "终止工具已结束规划")
-                return result, recalled
+                return result, tuple(recalled_results) if recalled_results else None
             if result is None:
                 reason = "工具参数不能形成有效建议"
                 finish_tool("rejected", reason)
@@ -845,7 +845,9 @@ async def dispatch_planner_tools[Recall](
                 summarize_reply = False
                 if history_used is not None:
                     history_used()
-            content, recalled = fetched
+            content, recall_result = fetched
+            if recall_result is not None:
+                recalled_results.append(recall_result)
             query_calls.append(call)
             query_results.append(ToolResult(call.call_id, content))
 

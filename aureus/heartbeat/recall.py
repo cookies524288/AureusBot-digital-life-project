@@ -98,8 +98,9 @@ def format_recall_hits(
     timezone: tzinfo | None = None,
     *,
     heuristic: bool = False,
+    max_chars: int = MAX_RECALL_CHARS,
 ) -> tuple[str, Sequence[MemoryHit]]:
-    """移植 MaiBot 的查询、命中数和编号行格式；从末尾删整条至 900 字内。"""
+    """移植 MaiBot 的查询、命中数和编号行格式；从末尾删整条至字符预算内。"""
     query = f"查询：{'、'.join(keywords)}"
     hit_lines: list[str] = []
     for index, hit in enumerate(hits, start=1):
@@ -123,9 +124,40 @@ def format_recall_hits(
             [query, f"命中：{len(hit_lines)} 条", *(hit_lines or ["没有找到相关的记忆。"])]
         )
         block = recall_reference(body, heuristic=heuristic)
-        if len(block) <= MAX_RECALL_CHARS:
+        if len(block) <= max_chars:
             return block, hits[: len(hit_lines)]
+        if not hit_lines:
+            return "", ()
         hit_lines.pop()
+
+
+def merge_recall_results(
+    recalls: Sequence[tuple[Sequence[str], Sequence[MemoryHit]]],
+) -> tuple[tuple[str, ...], tuple[MemoryHit, ...]]:
+    """按查询顺序稳定去重，保留首次命中的完整来源。"""
+    keywords: list[str] = []
+    seen_keywords: set[str] = set()
+    hits: list[MemoryHit] = []
+    seen_hits: set[tuple[str, str | int]] = set()
+    for query_words, query_hits in recalls:
+        for word in query_words:
+            if word not in seen_keywords:
+                seen_keywords.add(word)
+                keywords.append(word)
+        for hit in query_hits:
+            if hit.record_id is not None:
+                identity = ("record", hit.record_id)
+            elif hit.source is not None:
+                identity = ("source", hit.source.encode())
+            else:
+                hits.append(hit)
+                continue
+            if identity in seen_hits:
+                continue
+            seen_hits.add(identity)
+            hits.append(hit)
+
+    return tuple(keywords), tuple(hits)
 
 
 def recall_reference(body: str, *, heuristic: bool = False) -> str:

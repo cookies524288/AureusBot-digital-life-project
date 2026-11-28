@@ -225,7 +225,7 @@ async def test_only_explicit_terminal_choice_after_real_tool_result(finish: Tool
     assert exchange.calls == (query,)
     assert exchange.results[0].call_id == query.call_id
     assert exchange.results[0].content == "限量内部记忆"
-    assert recalled == ("木卫二",)
+    assert recalled == (("木卫二",),)
     assert plan is not None and plan.should_reply is (finish.name == "reply")
     assert plan.addressed_to_me == ("no" if finish.name == "reply" else None)
     assert [(action.action, action.status) for action in actions] == [

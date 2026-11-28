@@ -92,6 +92,7 @@ from aureus.heartbeat.recall import (
     MAX_RECALL_CHARS,
     format_recall_hits,
     heuristic_keywords,
+    merge_recall_results,
 )
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
 from aureus.heartbeat.reply_segments import ReplyDraft, prepare_reply
@@ -135,6 +136,7 @@ _DEFAULT_STRANGER_AFFINITY = PeopleConfig().stranger_affinity
 _REVIEW_SENTINEL_PREFIX = "reply_review_"
 _MAX_REVIEW_REASON_CHARS = 500
 type _Recall = tuple[tuple[str, ...], Sequence[MemoryHit]]
+type _Recalled = tuple[_Recall, ...]
 
 
 class _SummaryRecallChangedError(Exception):
@@ -1202,12 +1204,12 @@ class ConversationFlow:
         job: _ReplyJob,
         plan: Plan,
         recall: _RoundRecall,
-        recalled: _Recall | None,
+        recalled: _Recalled | None,
         register_judgment: Callable[[_PendingJudgment], None] | None = None,
     ) -> _ThoughtOutcome:
         """把有效的驳回理由交给规划器重审一次。"""
 
-        async def reply(decision: Plan, memory: _Recall | None) -> _ThoughtOutcome:
+        async def reply(decision: Plan, memory: _Recalled | None) -> _ThoughtOutcome:
             with _time_phase(job, "context_ms"):
                 selected = await self._targeted_job(job, decision)
             if selected is None:
@@ -1832,7 +1834,7 @@ class ConversationFlow:
         recall: _RoundRecall,
         *,
         review_reason: str = "",
-    ) -> tuple[Plan | None, _Recall | None]:
+    ) -> tuple[Plan | None, _Recalled | None]:
         """调用有界的工具规划；失败不发言，网关的拒绝照常抛出。"""
         organ_id = self._config.plan_organ
         history, key = self.platform_history, job.history_route
@@ -1993,10 +1995,13 @@ class ConversationFlow:
             )
             if hits is None:
                 return None
-            content, pending_hits = format_recall_hits(
-                words, await self._verified_memory(job, hits), self._timezone
+            content, current_hits = format_recall_hits(
+                words,
+                await self._verified_memory(job, hits),
+                self._timezone,
             )
-            return content, (words, pending_hits)
+            pending_hits = (*pending_hits, *current_hits)
+            return content, (words, current_hits)
 
         async def call_planner(request: OrganRequest) -> OrganResponse:
             nonlocal pending_hits
@@ -2069,6 +2074,8 @@ class ConversationFlow:
             )
             if pending is not None and still_authorized() and trace is not None:
                 trace.cleanup_preview = pending
+            if result[0] is not None and result[0].should_reply:
+                recall.seen.extend(hit for hit in pending_hits if hit.is_summary_fact)
             return result
         except (CallRejectedError, _SummaryRecallChangedError):
             raise
@@ -2244,7 +2251,7 @@ class ConversationFlow:
         job: _ReplyJob,
         plan: Plan,
         recall: _RoundRecall,
-        recalled: _Recall | None,
+        recalled: _Recalled | None,
     ) -> _ThoughtOutcome:
         """让回复器按明确的发言规划写成发言或通过内部标记驳回（D103）。"""
         strategy = job.strategy
@@ -2259,8 +2266,13 @@ class ConversationFlow:
         keywords: tuple[str, ...] = ()
         hits: Sequence[MemoryHit] = ()
         if recalled is not None:
-            keywords, explicit = recalled
-            recall_text, hits = format_recall_hits(keywords, explicit, self._timezone)
+            keywords, explicit = merge_recall_results(recalled)
+            recall_text, hits = format_recall_hits(
+                keywords,
+                explicit,
+                self._timezone,
+                max_chars=self._memory_config.max_recall_chars,
+            )
         elif recall.automatic is not None:
             keywords, candidates = recall.automatic
             recall_text, hits = format_recall_hits(
