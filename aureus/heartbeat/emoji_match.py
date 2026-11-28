@@ -54,7 +54,6 @@ class EmojiImageMatcher:
         spaces: Callable[[], tuple[tuple[int, str], ...]],
     ) -> None:
         self._store, self._call, self._config, self._spaces = store, call, config, spaces
-        self.last_embedding_called = False
 
     def update_spaces(self, spaces: tuple[tuple[int, str], ...]) -> None:
         """同步当前热加载的图片嵌入空间。"""
@@ -69,7 +68,6 @@ class EmojiImageMatcher:
         """命中才返回；任何不可比情况返回 None 让调用方走原有 VLM。"""
         if not self._config.qq_emoji_inbound_match_enabled:
             return None
-        self.last_embedding_called = False
         space = primary_image_space(self._spaces())
         if space is None:
             return None
@@ -93,7 +91,6 @@ class EmojiImageMatcher:
         if len({len(vector) for vector in vectors.values() if vector}) != 1:
             return None
         _, payload, _ = await asyncio.to_thread(prepare_emoji_image, data, mime)
-        self.last_embedding_called = True
         response = await self._call(
             OrganRequest(
                 "image_embedding", "", purpose=CallPurpose.OPTIONAL,
