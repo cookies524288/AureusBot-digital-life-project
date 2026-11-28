@@ -6,9 +6,11 @@ from pathlib import Path
 
 import pytest
 
+from aureus.attention import WorkingMemory
 from aureus.common import HeartbeatConfig, ManualClock, VisionConfig
 from aureus.heartbeat import Heartbeat, MediaReference, MessageComponent, Perception, TrustLevel
-from aureus.heartbeat.inbox_store import InboxImageNote, InboxStore
+from aureus.heartbeat.events import EVENT_BACKGROUND_IMAGES
+from aureus.heartbeat.inbox_store import InboxImageNote, InboxMessage, InboxStore
 from aureus.heartbeat.perception import MessageRoute
 from aureus.identity import Identity
 from aureus.organs import OrganRequest, OrganResponse
@@ -17,24 +19,125 @@ from aureus.timeline import TimelineDatabase, TimelineQuery, VisibilityScope
 from tests.heartbeat.test_busy_group_debounce import _IDENTITY
 from tests.heartbeat.test_inbox_attention import Organs
 from tests.heartbeat.test_vision_selection import image_bytes
+from tests.prompt_assertions import dialogue_text
 
 
-class SlowBackgroundOrgans(Organs):
-    """让后台 VLM 等待，确认主规划可以先完成。"""
+class LateBackgroundOrgans(Organs):
+    """模拟收到取消后仍迟到返回的图片器官。"""
 
     def __init__(self) -> None:
         super().__init__()
-        self.vlm_started = asyncio.Event()
-        self.vlm_release = asyncio.Event()
-        self.vlm_requests = 0
+        self.old_started = asyncio.Event()
+        self.old_cancelled = asyncio.Event()
+        self.release_old = asyncio.Event()
+        self.new_started = asyncio.Event()
 
     async def call(self, request: OrganRequest) -> OrganResponse:
         if request.organ_id == "vlm":
-            self.vlm_requests += 1
-            self.vlm_started.set()
-            await self.vlm_release.wait()
-            return OrganResponse("vlm", "后台合成图注")
+            if request.media_bytes == b"old-picture":
+                self.old_started.set()
+                try:
+                    await self.release_old.wait()
+                except asyncio.CancelledError:
+                    self.old_cancelled.set()
+                    await self.release_old.wait()
+                return OrganResponse("vlm", "旧会话迟到图注")
+            assert request.media_bytes == b"new-picture"
+            self.new_started.set()
+            return OrganResponse("vlm", "新会话图注")
         return await super().call(request)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("using_focus", [False, True])
+@pytest.mark.parametrize(
+    ("text_limit", "image_limit", "direct"), [(5, 20, True), (20, 5, True), (5, 20, False)]
+)
+async def test_image_six_messages_back_uses_image_window_not_text_window(
+    tmp_path: Path, text_limit: int, image_limit: int, direct: bool, using_focus: bool
+) -> None:
+    clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
+    database = tmp_path / "synthetic.db"
+    timeline = TimelineDatabase(database, clock)
+    timeline.open()
+    store = InboxStore(database, clock)
+    stop = EmergencyStop(tmp_path / "stop.json", clock)
+    organs = Organs()
+    organs.plan = '{"reply":false,"stay_in_conversation":true}'
+    config = HeartbeatConfig(message_debounce_mode="off", recent_message_limit=text_limit)
+    memory = WorkingMemory(timeline, config) if using_focus else None
+    if memory is not None:
+        memory.restore()
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=organs,
+        identity=Identity.model_validate(_IDENTITY),
+        config=config,
+        working_memory=memory,
+        vision=VisionConfig(
+            enabled=direct, history_scan_limit=image_limit, background_descriptions=not direct
+        ),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+    )
+    heart.attach_channel("qq", lambda _: None)
+    heart.set_inbox_route_filter(lambda key: key.recipient_id == "room")
+    heart.update_available_organs(frozenset({"planner", "replyer"}))
+    reads: list[str] = []
+
+    async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        reads.append(attachment.file_id)
+        return image_bytes("green", size=(8, 4)), "image/png"
+
+    heart.set_inbox_attachment_reader(read)
+    heart.wake_up()
+    first = None
+    try:
+        for number in range(7):
+            if number == 6:
+                available = {"planner", "replyer"} if direct else {"planner", "replyer", "vlm"}
+                heart.update_available_organs(
+                    frozenset(available),
+                    vision_organs=frozenset({"planner"}) if direct else frozenset(),
+                )
+            message = store.add(
+                Perception(
+                    "qq",
+                    "owner",
+                    "紫方块样本[图片]" if not number else f"当前话题第 {number} 项",
+                    VisibilityScope.GROUP,
+                    TrustLevel.VERIFIED_CONTACT,
+                    route=MessageRoute("bot", "group", "room", str(number)),
+                    attachments=() if number else (MediaReference("image", "picture"),),
+                )
+            )
+            assert message is not None
+            organs.requests.clear()
+            heart.on_inbox_message(message)
+            await heart.beat()
+            await heart.wait_for_thought()
+            await heart.beat()
+            assert any(req.context.get("task") == "plan" for req in organs.requests)
+            if not number:
+                first = message
+        await heart._wait_for_background_images()
+        (plan,) = [req for req in organs.requests if req.context.get("task") == "plan"]
+        assert ("紫方块样本" in dialogue_text(plan)) == (text_limit >= 6)
+        assert reads == (["picture"] if image_limit >= 6 else [])
+        original = timeline.query(
+            TimelineQuery(event_type="message", metadata={"message_id": "0"})
+        )[0]
+        assert [image.record_id for image in plan.vision_images] == (
+            [original.id] if direct and image_limit >= 6 else []
+        )
+        assert first is not None
+        stored = store.get_visible_image(first.conversation, first.id, 0)
+        assert stored and stored[2] == (None if direct else InboxImageNote("vlm", "识别出的内容"))
+    finally:
+        await heart.shut_down()
+        timeline.close()
 
 
 @pytest.mark.asyncio
@@ -128,78 +231,104 @@ async def test_planner_replyer_use_current_and_then_recorded_history(
 
 
 @pytest.mark.asyncio
-async def test_background_vlm_does_not_block_planner_when_direct_vision_is_disabled(
-    tmp_path: Path,
+@pytest.mark.parametrize("switch", [True, False], ids=["switch-conversation", "shutdown"])
+async def test_heartbeat_discard_late_background_image_description(
+    tmp_path: Path, switch: bool
 ) -> None:
-    """后台 VLM 仍运行时，视觉直连关闭也不阻塞规划和回复。"""
     clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
     database = tmp_path / "synthetic.db"
     timeline = TimelineDatabase(database, clock)
     timeline.open()
     store = InboxStore(database, clock)
     stop = EmergencyStop(tmp_path / "stop.json", clock)
-    organs = SlowBackgroundOrgans()
+    organs = LateBackgroundOrgans()
+    organs.plan = '{"reply":true,"intent":"回应","stay_in_conversation":true}'
     heart = Heartbeat(
         clock=clock,
         timeline=timeline,
         organs=organs,
         identity=Identity.model_validate(_IDENTITY),
         config=HeartbeatConfig(message_debounce_mode="off", split_reply_enabled=False),
-        vision=VisionConfig(enabled=False, background_descriptions=True),
+        vision=VisionConfig(enabled=False),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         inbox_store=store,
     )
-    heart.attach_channel("qq", lambda message: None)
-    heart.set_inbox_route_filter(lambda key: key.recipient_id == "room")
-    heart.update_available_organs(
-        frozenset({"planner", "replyer", "vlm"}), vision_organs=frozenset()
-    )
-    reads: list[str] = []
+    heart.attach_channel("qq", lambda _: None)
+    heart.set_inbox_route_filter(lambda key: key.recipient_id in {"old", "new"})
+    heart.update_available_organs(frozenset({"planner", "replyer", "vlm"}))
 
     async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
-        reads.append(attachment.file_id)
-        return b"synthetic-background-image", "image/png"
+        return attachment.file_id.encode(), "image/png"
 
     heart.set_inbox_attachment_reader(read)
     heart.wake_up()
-    source = Perception(
-        "qq",
-        "owner",
-        "[图片]",
-        VisibilityScope.GROUP,
-        TrustLevel.VERIFIED_CONTACT,
-        route=MessageRoute("bot", "group", "room", "slow-vlm"),
-        attachments=(MediaReference("image", "slow-vlm-image"),),
-        components=(MessageComponent("image", 0, attachment_index=0),),
-    )
-    message = store.add(source)
-    assert message is not None
-    try:
-        heart.on_inbox_message(message)
-        await heart.beat()
-        await asyncio.wait_for(organs.vlm_started.wait(), timeout=2)
+    shutdown: asyncio.Task[None] | None = None
 
-        await asyncio.wait_for(heart.wait_for_thought(), timeout=2)
-        assert organs.vlm_requests == 1
-        assert reads == ["slow-vlm-image"]
-        assert not any(request.vision_images for request in organs.requests)
-        pending = store.get_visible_image(message.conversation, message.id, 0)
-        assert pending is not None and pending[2] is None
-
-        organs.vlm_release.set()
-        await asyncio.wait_for(heart._wait_for_background_images(), timeout=3)
-        saved = store.get_visible_image(message.conversation, message.id, 0)
-        assert saved is not None and saved[2] == InboxImageNote("vlm", "后台合成图注")
-
-        record = timeline.query(
-            TimelineQuery(event_type="message", metadata={"inbox_message_id": message.id})
-        )[0]
-        projected = await heart._conversation.inbox_media.cached_descriptions(
-            [record], message.conversation
+    def receive(room: str) -> InboxMessage:
+        message = store.add(
+            Perception(
+                "qq",
+                "owner",
+                "[图片]",
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "group", room, "picture"),
+                attachments=(MediaReference("image", f"{room}-picture"),),
+                components=(MessageComponent("image", 0, attachment_index=0),),
+            )
         )
-        assert projected[0].content == "[图片识别] 后台合成图注"
+        assert message is not None
+        heart.on_inbox_message(message)
+        return message
+
+    def round_id(message: InboxMessage) -> int:
+        (record,) = timeline.query(
+            TimelineQuery(event_type="message", metadata={"inbox_message_id": message.id})
+        )
+        return record.id
+
+    try:
+        async with asyncio.timeout(8):
+            new = None
+            old = receive("old")
+            await heart.beat()
+            await organs.old_started.wait()
+            await heart.wait_for_thought()
+            await heart.beat()
+
+            if switch:
+                new = receive("new")
+                await heart.beat()
+                await organs.new_started.wait()
+                await heart.wait_for_thought()
+                await heart.beat()
+            else:
+                shutdown = asyncio.create_task(heart.shut_down())
+            await organs.old_cancelled.wait()
+            assert heart.live_background_image_snapshot(old.conversation) is None
+            if shutdown is not None:
+                assert not shutdown.done()
+            organs.release_old.set()
+            if shutdown is not None:
+                await shutdown
+            else:
+                await heart._wait_for_background_images()
+                await heart.flush_channel_records()
+
+            saved = store.get_visible_image(old.conversation, old.id, 0)
+            assert saved is not None and saved[2] is None
+            events = timeline.query(TimelineQuery(event_type=EVENT_BACKGROUND_IMAGES))
+            assert len(events) == (2 if switch else 1)
+            traces = {
+                event.metadata["round_id"]: event.metadata["background_images"] for event in events
+            }
+            assert traces[round_id(old)]["status"] == "cancelled"
+            if new is not None:
+                assert traces[round_id(new)]["status"] == "completed"
+                saved = store.get_visible_image(new.conversation, new.id, 0)
+                assert saved is not None and saved[2] == InboxImageNote("vlm", "新会话图注")
     finally:
-        organs.vlm_release.set()
+        organs.release_old.set()
         await heart.shut_down()
         timeline.close()
