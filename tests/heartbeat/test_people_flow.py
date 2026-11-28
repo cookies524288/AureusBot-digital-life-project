@@ -217,7 +217,9 @@ async def test_local_profile_aliases_reach_only_the_exact_accounts_reply(
         web.cookies.set("session", "test")
         profiles = {
             item["record"]["source_key"]: item
-            for item in web.get("/api/resources/profiles").json()["items"]
+            for item in web.get(
+                "/api/resources/profiles", params={"include_versions": True}
+            ).json()["items"]
             if item["entry_type"] == "profile"
         }
         base_url = "/api/resources/profiles"
