@@ -684,7 +684,8 @@ def test_narrow_typing_bubbles_follow_only_the_open_conversation(browser: Browse
       await showPage('inbox');
       const latest = () => requests.at(-1);
       const respond = (request, typing) => request.resolve({ok:true,data:{typing}});
-      const bubble = id => document.querySelector(`#${id}-typing .typing-status`);
+      const bubble = id => document.querySelector(id === 'chat'
+        ? '#chat-typing .typing-status' : '#inbox-messages .inbox-typing .bubble');
       await waitFor(() => latest()?.path.includes('recipient_id=A'), '无 WS 时桌面仍请求认证接口');
       const stale = latest();
       const conversations = document.querySelectorAll('#inbox-conversations button');
@@ -702,7 +703,8 @@ def test_narrow_typing_bubbles_follow_only_the_open_conversation(browser: Browse
       check(bubble('inbox').getBoundingClientRect().left > 195, '窄屏贴平台机器人右侧');
       check(getComputedStyle(bubble('inbox').lastChild).display === 'none',
         '减少动效时只留静态文字');
-      check(visible(document.querySelector('#inbox-send')), '不影响发送按钮');
+      check(!document.querySelector('#inbox-send') && visible(document.querySelector('#inbox-activity')),
+        '平台只读，不恢复人工发送入口，也不挤掉 Bot 活动面板');
       await showPage('chat');
       check(!bubble('inbox') && !bubble('chat'), '切页立即清除桌面，不显示跨会话输入');
       window.WebSocket = class {
@@ -2480,8 +2482,8 @@ def test_memory_package_preview_requires_current_file_confirmation_at_390px(
       await waitFor(() => requests.length === 4, '完整包检视开始');
       requests[3].resolve(summary(2, {messages:1, paragraphs:1}));
       await waitFor(() => !confirm().disabled, '检视完成才可确认');
-      check(text('版本 1') && text('包内共 2 条') && text('不是预计新增') &&
-        text('消息 1 条') && text('段落 1 条'), '显示包内版本、分类与计数边界');
+      check(!text('版本 1') && text('文字包共 2 条') && text('不是预计新增') &&
+        text('消息 1 条') && text('段落 1 条'), '不显示内部版本，保留分类与计数边界');
       check(document.documentElement.scrollWidth === 390 && !button('下一页'),
         '390 px 无横向溢出或长列表分页');
       check(imports.length === 0, '检视成功也不自动导入');
