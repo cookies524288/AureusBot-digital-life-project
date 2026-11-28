@@ -259,9 +259,9 @@ endpoint = "ws://127.0.0.1:{port}/onebot"
     assert paths.identity_file.read_bytes() == IDENTITY
 
 
-@pytest.mark.parametrize("accepted", [1, 2, None])
+@pytest.mark.parametrize("accepted", [0, 1, 2])
 async def test_qq_recall_receipts_only_mark_successful_text_parts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, accepted: int | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, accepted: int
 ) -> None:
     clock = ManualClock(START)
     async with open_replay(tmp_path, monkeypatch, clock, split_reply=True) as replay:
@@ -276,23 +276,28 @@ async def test_qq_recall_receipts_only_mark_successful_text_parts(
             return OrganResponse("replyer", "第一段<n>后续段")
 
         monkeypatch.setattr(replay.replyer, "process", reply)
-        replay.fake.reply_with[:] = ["ok" if part == accepted else "failed" for part in (1, 2)]
+        replay.fake.reply_with[:] = ["ok" if part <= accepted else "failed" for part in (1, 2)]
         await replay.receive(event(711, 2100, "木卫二照片呢？", group=GROUP))
         await replay.step()
-        await replay.fake.messages.get()
+        first = await replay.fake.messages.get()
+        assert first["message"] == [{"type": "text", "data": {"text": "第一段"}}]
         await asyncio.gather(*channel._sending)
         clock.advance(timedelta(seconds=10))
         await replay.core.heartbeat.beat()
-        await replay.fake.messages.get()
+        if accepted:
+            second = await replay.fake.messages.get()
+            assert second["message"] == [{"type": "text", "data": {"text": "后续段"}}]
         await asyncio.gather(*channel._sending)
+        assert replay.fake.messages.empty()
+        assert replay.fake.reply_with == ([] if accepted else ["failed"])
         await replay.core.heartbeat.flush_channel_records()
 
         _, answer = replay.records()
         assert answer.metadata["recall_feedback_refs"] == [f"source:{source.encode()}"]
         receipts = replay.records(EVENT_RECALL_REPLY_DELIVERED)
-        assert [receipt.metadata for receipt in receipts] == (
-            [] if accepted is None else [{"reply_id": answer.id, "segment": accepted}]
-        )
+        assert [receipt.metadata for receipt in receipts] == [
+            {"reply_id": answer.id, "segment": number} for number in range(1, accepted + 1)
+        ]
         assert all(receipt.visibility is answer.visibility for receipt in receipts)
 
 
