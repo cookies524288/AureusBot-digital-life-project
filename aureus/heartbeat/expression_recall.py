@@ -21,6 +21,7 @@ from aureus.memory import ExpressionVectorIndex, LanguageStore
 from aureus.memory.expression_index import (
     EXPRESSION_BACKFILL_BATCH,
     MIN_INDEXED_EXPRESSIONS,
+    ExpressionIndexConflictError,
     distinct_expressions,
     embedding_text,
     fingerprint,
@@ -333,7 +334,13 @@ class ExpressionRecall:
                 purpose=CallPurpose.USER_REPLY,
                 current=lambda: self._current_fingerprints(scope, ()),
             )
-        except (CallRejectedError, OrganCallError, ValueError, sqlite3.Error) as error:
+        except (
+            CallRejectedError,
+            ExpressionIndexConflictError,
+            OrganCallError,
+            ValueError,
+            sqlite3.Error,
+        ) as error:
             logger.warning("表达向量补建未完成（%s），普通回复不受影响", type(error).__name__)
 
     async def _current_fingerprints(

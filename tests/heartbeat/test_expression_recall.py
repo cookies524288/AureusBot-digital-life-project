@@ -12,6 +12,7 @@ from aureus.heartbeat.expression_recall import ExpressionRecall
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.round_trace import CURRENT_TRACE
 from aureus.memory import ExpressionVectorIndex, LanguageContent, LanguageKind, LanguageStore
+from aureus.memory.expression_index import ExpressionIndexConflictError
 from aureus.organs import LOCAL_EXPRESSION_EMBEDDING, OrganCallError, OrganRequest, OrganResponse
 from tests.heartbeat.test_main_loop import Factory, ScriptedOrgans
 from tests.planner_fixtures import plan_response
@@ -103,6 +104,32 @@ async def test_background_backfill_does_not_inherit_active_round(tmp_path, monke
         assert CURRENT_TRACE.get() is trace
     finally:
         CURRENT_TRACE.reset(token)
+        await recall.close()
+
+
+@pytest.mark.asyncio
+async def test_background_backfill_conflict_is_logged_without_unhandled_task(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    recall, _call = build_recall(tmp_path)
+
+    async def fail_publish(*_args: object, **_kwargs: object) -> None:
+        raise ExpressionIndexConflictError(SPACE)
+
+    monkeypatch.setattr(recall, "_publish_missing", fail_publish)
+    caplog.set_level("WARNING", logger="aureus.heartbeat.expression_recall")
+    try:
+        recall.backfill(None)
+        task = recall._backfill
+        assert task is not None
+        await task
+        assert not task.cancelled()
+        assert task.exception() is None
+        assert any(
+            "表达向量补建未完成（ExpressionIndexConflictError）" in record.getMessage()
+            for record in caplog.records
+        )
+    finally:
         await recall.close()
 
 
