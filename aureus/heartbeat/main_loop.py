@@ -97,6 +97,7 @@ from aureus.heartbeat.empathy import EmpathyFocus
 from aureus.heartbeat.events import (
     EVENT_BACKGROUND_IMAGES,
     EVENT_COGNITIVE_STATE,
+    EVENT_CONTEXT_TRIMMED,
     EVENT_EMERGENCY_RESUME,
     EVENT_EMERGENCY_STOP,
     EVENT_HORMONE_TRIGGERED,
@@ -3645,6 +3646,23 @@ class Heartbeat:
             # 丢弃只移出上下文，不删除时间线/收件箱原件，引用或 planner 查历史仍能取回。
             capacity = self._config.working_memory_capacity
             if len(batch) > capacity:
+                trimmed = batch[:-capacity]
+                if key is not None and trimmed:
+                    await self._timeline.async_append(
+                        EVENT_CONTEXT_TRIMMED,
+                        "超出工作记忆容量，未进入本轮",
+                        ActorType.SYSTEM,
+                        visibility=batch[-1].perception.visibility,
+                        metadata={
+                            "round_id": batch[0].record.id,
+                            "trimmed_record_ids": [heard.record.id for heard in trimmed],
+                            "channel": key.platform,
+                            "account_id": key.account_id,
+                            "message_type": key.kind,
+                            "recipient_id": key.recipient_id,
+                            "temporary_group_id": key.temporary_group_id,
+                        },
+                    )
                 self._unanswered.remove(batch[:-capacity])
                 batch = batch[-capacity:]
         # 先组装材料再出队：组装出错时（比如读不了时间线），这些消息还留在队里。

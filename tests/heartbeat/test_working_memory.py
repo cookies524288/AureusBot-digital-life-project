@@ -11,7 +11,9 @@ from fastapi import FastAPI
 
 from aureus.attention import WorkingMemory, route_scope, summarize
 from aureus.common import HeartbeatConfig, ManualClock
-from aureus.heartbeat import Heartbeat, Perception, TrustLevel
+from aureus.heartbeat import Heartbeat, MessageRoute, Perception, TrustLevel
+from aureus.heartbeat.events import EVENT_CONTEXT_TRIMMED
+from aureus.heartbeat.inbox_store import InboxStore
 from aureus.identity import Identity
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, PermissionChecker
@@ -230,6 +232,7 @@ def _heartbeat(
     timeline: TimelineDatabase,
     config: HeartbeatConfig,
     organs: _Organs,
+    inbox_store: InboxStore | None = None,
 ) -> Heartbeat:
     stop = EmergencyStop(tmp_path / "halt.json", clock)
     heart = Heartbeat(
@@ -237,6 +240,7 @@ def _heartbeat(
         timeline=timeline,
         organs=organs,
         config=config,
+        inbox_store=inbox_store,
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         identity=Identity.model_validate(
@@ -358,17 +362,26 @@ async def test_pending_replies_above_working_memory_capacity_drop_the_oldest(
     timeline.open()
     config = HeartbeatConfig(working_memory_capacity=2, working_memory_retain=1)
     organs = _Organs()
-    heart = _heartbeat(tmp_path, clock, timeline, config, organs)
+    inbox_store = InboxStore(tmp_path / "aureus.db", clock)
+    heart = _heartbeat(tmp_path, clock, timeline, config, organs, inbox_store)
     heart.update_available_organs(frozenset({"planner", "replyer"}))
+    heart.attach_channel("qq", lambda _: None)
     heart.wake_up()
     messages = [f"排队来信{index:02d}" for index in range(5)]
     try:
         for message in messages:
-            assert heart.submit(
+            saved = inbox_store.add(
                 Perception(
-                    "web", "user", message, VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER
+                    "qq",
+                    "user",
+                    message,
+                    VisibilityScope.GROUP,
+                    TrustLevel.VERIFIED_CONTACT,
+                    route=MessageRoute("bot", "group", "synthetic-group", f"id-{message}"),
                 )
             )
+            assert saved is not None
+            heart._submit_inbox([saved])
         await heart.beat()
         await heart.wait_for_thought()
         await heart.beat()
@@ -376,6 +389,19 @@ async def test_pending_replies_above_working_memory_capacity_drop_the_oldest(
         records = timeline.query(TimelineQuery(event_type="message"))
         message_ids = [record.id for record in records if record.content in messages]
         assert len(message_ids) == 5  # 丢弃只针对上下文，时间线仍保留全部来信
+        [trimmed] = timeline.query(TimelineQuery(event_type=EVENT_CONTEXT_TRIMMED))
+        assert trimmed.content == "超出工作记忆容量，未进入本轮"
+        assert trimmed.visibility is VisibilityScope.GROUP
+        assert trimmed.metadata == {
+            "round_id": message_ids[0],
+            "trimmed_record_ids": message_ids[:-2],
+            "channel": "qq",
+            "account_id": "bot",
+            "message_type": "group",
+            "recipient_id": "synthetic-group",
+            "temporary_group_id": None,
+        }
+        assert not any(message in trimmed.content for message in messages)
         expected = [message_ids[-2:]]
         for organ_id in ("planner", "replyer"):
             requests = [request for request in organs.requests if request.organ_id == organ_id]
@@ -390,6 +416,52 @@ async def test_pending_replies_above_working_memory_capacity_drop_the_oldest(
         await heart.wait_for_thought()
         assert len([request for request in organs.requests if request.organ_id == "planner"]) == 1
         assert len([request for request in organs.requests if request.organ_id == "replyer"]) == 1
+    finally:
+        await heart.shut_down()
+        timeline.close()
+
+
+@pytest.mark.asyncio
+async def test_context_trimmed_event_uses_private_visibility_and_only_exceeds_platform_capacity(
+    tmp_path: Path,
+) -> None:
+    clock = ManualClock(NOW)
+    timeline = TimelineDatabase(tmp_path / "aureus.db", clock)
+    timeline.open()
+    config = HeartbeatConfig(working_memory_capacity=2, working_memory_retain=1)
+    organs = _Organs()
+    inbox_store = InboxStore(tmp_path / "aureus.db", clock)
+    heart = _heartbeat(tmp_path, clock, timeline, config, organs, inbox_store)
+    heart.update_available_organs(frozenset({"planner", "replyer"}))
+    heart.attach_channel("qq", lambda _: None)
+    heart.wake_up()
+    messages = ["私聊甲", "私聊乙", "私聊丙"]
+    try:
+        for number, text in enumerate(messages):
+            saved = inbox_store.add(
+                Perception(
+                    "qq",
+                    "contact",
+                    text,
+                    VisibilityScope.USER_ONLY,
+                    TrustLevel.VERIFIED_CONTACT,
+                    route=MessageRoute("bot", "private", "contact", str(number)),
+                )
+            )
+            assert saved is not None
+            heart._submit_inbox([saved])
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        await heart.wait_for_thought()
+        [trimmed] = timeline.query(TimelineQuery(event_type=EVENT_CONTEXT_TRIMMED))
+        assert trimmed.visibility is VisibilityScope.USER_ONLY
+        assert trimmed.metadata["trimmed_record_ids"] == [
+            record.id
+            for record in timeline.query(TimelineQuery(event_type="message"))
+            if record.content == messages[0]
+        ]
+        assert not any(text in trimmed.content for text in messages)
     finally:
         await heart.shut_down()
         timeline.close()
