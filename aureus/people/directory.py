@@ -539,9 +539,10 @@ class PeopleDirectory:
         limit: int | None = None,
         use_local_aliases: bool = True,
         use_local_content: bool = True,
+        connection: sqlite3.Connection | None = None,
     ) -> list[HistoricalEntry]:
         """按人物取历史资料，可使用当前发言人账号查到的人物编号。"""
-        conn = self._require_open()
+        conn = self._require_open() if connection is None else connection
         if limit is None:
             return history.for_person(conn, person_id)
         return history.for_recall(
@@ -805,4 +806,44 @@ class PeopleDirectory:
                 self._clock.now().timestamp(),
                 use_local_aliases=use_local_aliases,
                 use_local_content=use_local_content,
+            )
+
+    def recall_group(
+        self,
+        person_id: int,
+        *,
+        limit: int,
+        current_platform: str | None = None,
+        use_local_aliases: bool = True,
+        use_local_content: bool = True,
+    ) -> history.PersonRecallGroup:
+        """在同一只读快照中读取关联组；无关联时保留旧历史入口。"""
+        self._require_open()
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            conn.execute("BEGIN")
+            person_ids = self.linked_person_ids(person_id, connection=conn)
+            if len(person_ids) > 1:
+                return history.recall_group(
+                    conn,
+                    person_id,
+                    person_ids,
+                    limit,
+                    self._clock.now().timestamp(),
+                    current_platform=current_platform,
+                    use_local_aliases=use_local_aliases,
+                    use_local_content=use_local_content,
+                )
+            return history.PersonRecallGroup(
+                person_ids,
+                {},
+                (),
+                tuple(
+                    self.history_for(
+                        person_id,
+                        limit=limit,
+                        use_local_aliases=use_local_aliases,
+                        use_local_content=use_local_content,
+                        connection=conn,
+                    )
+                ),
             )

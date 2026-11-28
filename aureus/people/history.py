@@ -447,6 +447,13 @@ def profile_platform(entry: HistoricalEntry, owner_platform: str | None) -> str 
     return platform.strip() if isinstance(platform, str) and platform.strip() else owner_platform
 
 
+def _unique_platform(conn: sqlite3.Connection, person_id: int) -> str | None:
+    platforms = conn.execute(
+        "SELECT DISTINCT platform FROM accounts WHERE person_id = ? LIMIT 2", (person_id,)
+    ).fetchall()
+    return str(platforms[0][0]) if len(platforms) == 1 else None
+
+
 def _profile_candidates(
     conn: sqlite3.Connection,
     person_id: int,
@@ -455,10 +462,7 @@ def _profile_candidates(
     use_local_aliases: bool,
     use_local_content: bool,
 ) -> Iterable[_ProfileCandidate]:
-    platforms = conn.execute(
-        "SELECT DISTINCT platform FROM accounts WHERE person_id = ? LIMIT 2", (person_id,)
-    ).fetchall()
-    owner_platform = str(platforms[0][0]) if len(platforms) == 1 else None
+    owner_platform = _unique_platform(conn, person_id)
     local_aliases = profile_aliases.for_person(conn, person_id) if use_local_aliases else {}
     original_groups = _latest_profiles(conn, person_id) if use_local_content else {}
     for source, group in _latest_effective_sources(conn, person_id, now).items():
@@ -544,6 +548,147 @@ def platform_profiles(
         result.append(replace(body, view=replace(body.view, aliases=names.view.aliases)))
     result.sort(key=lambda item: _profile_revision(item.revision), reverse=True)
     return tuple(item.view for item in result if item.view.summary or item.view.aliases)
+
+
+def _profile_text(value: JsonValue) -> str:
+    if value is None:
+        return ""
+    return (
+        value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True)
+    )
+
+
+def _join_profile_values(values: Iterable[str]) -> str:
+    return "／".join(dict.fromkeys(value.strip() for value in values if value.strip()))
+
+
+def _linked_profile_info(
+    conn: sqlite3.Connection, person_id: int, person_ids: tuple[int, ...]
+) -> list[tuple[str | None, HistoricalEntry]]:
+    placeholders = ",".join("?" for _ in person_ids)
+    rows = conn.execute(
+        f"""SELECT history.* FROM people_history history
+            WHERE history.person_id IN ({placeholders}) AND {_EDITABLE_PROFILE}
+                AND history.kind IN ('person_info', 'person_state')""",
+        person_ids,
+    )
+    owner_platforms = {owner: _unique_platform(conn, owner) for owner in person_ids}
+    latest: dict[tuple[int, str, HistoricalKind], HistoricalEntry] = {}
+    unknown: list[tuple[str | None, HistoricalEntry]] = []
+    for entry in map(_entry, rows):
+        owner = entry.person_id
+        if owner is None:
+            continue
+        platform = profile_platform(entry, owner_platforms[owner])
+        if platform is None:
+            unknown.append((None, entry))
+            continue
+        key = (owner, platform, entry.record.kind)
+        previous = latest.get(key)
+        if previous is None or _profile_revision(entry) > _profile_revision(previous):
+            latest[key] = entry
+    return sorted(
+        [*unknown, *((platform, entry) for (_, platform, _), entry in latest.items())],
+        key=lambda item: (item[1].person_id == person_id, _profile_revision(item[1])),
+        reverse=True,
+    )
+
+
+def _recall_profiles(
+    profiles: tuple[PersonPlatformProfile, ...],
+    info: Sequence[tuple[str | None, HistoricalEntry]],
+) -> tuple[PersonPlatformProfile, ...]:
+    known = {profile.platform: profile for profile in profiles if profile.platform is not None}
+    unknown = [profile for profile in profiles if profile.platform is None]
+    details: dict[str, list[PersonPlatformProfile]] = {}
+    for platform, entry in info:
+        impression, points = (
+            entry.record.impression or "",
+            _profile_text(entry.record.memory_points),
+        )
+        if not (impression or points) or entry.person_id is None:
+            continue
+        material = PersonPlatformProfile(
+            platform,
+            None,
+            (),
+            entry.id,
+            entry.person_id,
+            entry.record.profile_version,
+            None,
+            impression,
+            points,
+        )
+        if platform is None:
+            unknown.append(material)
+        else:
+            details.setdefault(platform, []).append(material)
+    for platform, entries in details.items():
+        original = known.get(platform, entries[0])
+        known[platform] = replace(
+            original,
+            impression=_join_profile_values(item.impression for item in entries),
+            memory_points=_join_profile_values(item.memory_points for item in entries),
+        )
+    return (*known.values(), *unknown)
+
+
+def recall_group(
+    conn: sqlite3.Connection,
+    person_id: int,
+    person_ids: tuple[int, ...],
+    limit: int,
+    now: float,
+    *,
+    current_platform: str | None,
+    use_local_aliases: bool,
+    use_local_content: bool,
+) -> PersonRecallGroup:
+    """收集已关联人物的生效画像和已解析人际记录。"""
+    if limit == 0:
+        return PersonRecallGroup(person_ids, {}, (), ())
+    profiles = platform_profiles(
+        conn,
+        person_ids,
+        now,
+        use_local_aliases=use_local_aliases,
+        use_local_content=use_local_content,
+    )
+    info = _linked_profile_info(conn, person_id, person_ids)
+    common = {
+        field: _join_profile_values(
+            _profile_text(getattr(entry.record, field)) for _, entry in info
+        )
+        for field in ("name", "nickname", "known_since", "relationship_state")
+    }
+    ordered = sorted(profiles, key=lambda item: item.owner_person_id != person_id)
+    common["aliases"] = _join_profile_values(
+        alias for profile in ordered for alias in profile.aliases
+    )
+    material = sorted(
+        _recall_profiles(profiles, info),
+        key=lambda profile: current_platform is None or profile.platform != current_platform,
+    )
+    if limit > 0:
+        material = material[:limit]
+    remaining = limit - len(material) if limit > 0 else -1
+    placeholders = ",".join("?" for _ in person_ids)
+    others = conn.execute(
+        f"""WITH candidates AS (
+                SELECT id, row_number() OVER (
+                    PARTITION BY kind, source_key
+                    ORDER BY (person_id = ? OR other_person_id = ?) DESC, id DESC
+                ) AS duplicate
+                FROM people_history
+                WHERE (person_id IN ({placeholders}) OR other_person_id IN ({placeholders}))
+                    AND pending_reason IS NULL AND NOT bundle_disabled
+                    AND kind IN ('relation_edge', 'events', 'thread_item')
+            )
+            SELECT people_history.* FROM candidates JOIN people_history USING (id)
+            WHERE duplicate = 1 ORDER BY id DESC LIMIT ?""",
+        (person_id, person_id, *person_ids, *person_ids, remaining),
+    )
+    return PersonRecallGroup(person_ids, common, tuple(material), tuple(map(_entry, others)))
 
 
 def _evidence_choices(evidence: JsonValue) -> list[JsonValue]:

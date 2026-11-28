@@ -5,6 +5,7 @@
 """
 
 import asyncio
+import sqlite3
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -274,6 +275,81 @@ async def test_local_profile_aliases_reach_only_the_exact_accounts_reply(
             and original.record.aliases == ["甲原有别名"]
             and original.record.evidence == [2]
         )
+
+
+async def test_reply_uses_linked_profiles_until_the_link_is_split(
+    made: list[Rig], tmp_path: Path
+) -> None:
+    rig = make_rig(made, tmp_path)
+    rig.people.publish_history(
+        [
+            entry
+            for platform, account, name in (
+                (CHANNEL, STRANGER, "甲"),
+                ("wechat", "202", "乙"),
+                ("forum", "303", "外人"),
+            )
+            for entry in (
+                HistoricalRecord(
+                    instance="fixture",
+                    kind=HistoricalKind.PROFILE,
+                    source_key=account,
+                    subject_key=account,
+                    account=(platform, account),
+                    name=name,
+                    impression=f"{name}的印象",
+                    memory_points=[f"{name}的记忆点"],
+                ),
+                HistoricalRecord(
+                    instance="fixture",
+                    kind=HistoricalKind.PROFILE_SNAPSHOT,
+                    source_key=f"snapshot-{account}",
+                    subject_key=account,
+                    summary=f"{name}的独立画像",
+                    aliases=["合成别名"],
+                    occurred_at=NOW.timestamp(),
+                ),
+            )
+        ]
+    )
+    person = rig.people.find(CHANNEL, STRANGER)
+    assert person is not None
+    assert rig.people.link_person_account(person.id, "wechat", "202")
+    limited = rig.people.recall_group(person.id, limit=1, current_platform=CHANNEL)
+    assert [profile.platform for profile in limited.platforms] == [CHANNEL]
+    assert not limited.others
+    rig.say(STRANGER, "合成问候", TrustLevel.VERIFIED_CONTACT)
+    await rig.settle()
+    prompt = dialogue_text(rig.organs.requests[-1])
+    assert prompt.count("[人物公共资料]") == 1
+    assert "称呼：甲／乙" in prompt and prompt.count("合成别名") == 1
+    assert prompt.index(f"[平台 {CHANNEL}") < prompt.index("[平台 wechat")
+    for marker in ("甲的独立画像", "乙的独立画像", "乙的印象", "乙的记忆点"):
+        assert marker in prompt
+    assert "外人的独立画像" not in prompt
+
+    assert rig.people.unlink_person_account(person.id, "wechat", "202")
+    rig.say(STRANGER, "继续合成问候", TrustLevel.VERIFIED_CONTACT)
+    await rig.settle()
+    prompt = dialogue_text(rig.organs.requests[-1])
+    assert "甲的独立画像" in prompt
+    assert "乙的独立画像" not in prompt and "[人物公共资料]" not in prompt
+
+
+async def test_people_recall_database_failure_does_not_prevent_reply(
+    made: list[Rig], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = make_rig(made, tmp_path)
+
+    def unavailable(*args: object, **kwargs: object) -> None:
+        raise sqlite3.OperationalError("synthetic failure")
+
+    monkeypatch.setattr(rig.people, "recall_group", unavailable)
+    rig.say(STRANGER, "合成问候", TrustLevel.VERIFIED_CONTACT)
+    await rig.settle()
+
+    assert rig.replies_to(STRANGER) == ["嗯。"]
+    assert "历史人物资料" not in dialogue_text(rig.organs.requests[-1])
 
 
 async def test_another_person_gets_a_reply_and_the_user_is_not_addressed(

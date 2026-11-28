@@ -76,7 +76,7 @@ from aureus.heartbeat.judging import SENDER_SUBJECT, Judgment, parse_judgment
 from aureus.heartbeat.language_runner import local_language_scope, speaker_key
 from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
 from aureus.heartbeat.memory_summary_source import summary_scope_for
-from aureus.heartbeat.people_context import format_people_context
+from aureus.heartbeat.people_context import format_people_context_group
 from aureus.heartbeat.perception import (
     Perception,
     QQChatAction,
@@ -130,7 +130,7 @@ from aureus.memory import (
 )
 from aureus.mood import MoodReading
 from aureus.organs import CallPurpose, OrganCallError, OrganRequest, OrganResponse, join_prompt
-from aureus.people import AffinityBook, HistoricalEntry, HistoricalKind, PeopleDirectory
+from aureus.people import AffinityBook, HistoricalKind, PeopleDirectory, PersonRecallGroup
 from aureus.safety import (
     CallRejectedError,
 )
@@ -261,7 +261,7 @@ class _ReplyJob:
     with_interests: bool = False
     history_ids: tuple[int, ...] = ()
     working_context: str = ""
-    people_history: tuple[HistoricalEntry, ...] = ()
+    people_history: PersonRecallGroup | None = None
     inbox_attention: bool = False
     media_sources: tuple[Perception, ...] = ()
     image_history: Sequence[TimelineRecord] = ()
@@ -1063,21 +1063,24 @@ class ConversationFlow:
             if judge_count > 0
             else []
         )
-        people_history = (
-            tuple(
-                self._people.history_for(
-                    person_id,
-                    limit=self._people_config.history_in_reply_limit,
-                    use_local_aliases=self._people_config.profile_alias_maintenance_in_reply_enabled,
-                    use_local_content=self._people_config.profile_content_maintenance_in_reply_enabled,
-                )
-            )
-            if messages
+        people_history = None
+        if (
+            messages
             and person_id is not None
             and self._people is not None
             and self._people_config.history_in_reply_enabled
-            else ()
-        )
+        ):
+            try:
+                people_history = await asyncio.to_thread(
+                    self._people.recall_group,
+                    person_id,
+                    limit=self._people_config.history_in_reply_limit,
+                    current_platform=target.channel,
+                    use_local_aliases=self._people_config.profile_alias_maintenance_in_reply_enabled,
+                    use_local_content=self._people_config.profile_content_maintenance_in_reply_enabled,
+                )
+            except sqlite3.Error as error:
+                logger.warning("读取回复人物资料失败，原因类型：%s", type(error).__name__)
         history_ids = (*experience_ids, *(record.id for record in [*history, *messages]))
         history_route = ConversationKey.from_perception(target) if target.route else None
         route_key = history_route.language_scope_key() if history_route is not None else None
@@ -2678,12 +2681,12 @@ class ConversationFlow:
                 jargon=await self._jargon_reference(job, used_jargon),
                 expressions=await self._expression_reference(job, plan, recall, used_expressions),
                 people_context=(
-                    format_people_context(
+                    format_people_context_group(
                         job.people_history,
                         job.person_id,
                         MAX_RECALL_CHARS - len(recall_text) - (2 if recall_text else 0),
                     )
-                    if job.person_id is not None
+                    if job.person_id is not None and job.people_history is not None
                     else ""
                 ),
             ),

@@ -24,7 +24,7 @@ def _quote(value: JsonValue) -> str:
     return normalized.replace("【", "［").replace("】", "］")
 
 
-def _line(entry: HistoricalEntry, person_id: int) -> str:
+def _line(entry: HistoricalEntry, person_id: int, *, group: bool = False) -> str:
     record = entry.record
     if record.kind.is_profile:
         fields = [
@@ -46,7 +46,10 @@ def _line(entry: HistoricalEntry, person_id: int) -> str:
     else:
         direction = None
         if record.kind is HistoricalKind.RELATION:
-            direction = "发出" if entry.person_id == person_id else "指向此人"
+            if entry.person_id == person_id:
+                direction = "发出"
+            elif not group or entry.other_person_id == person_id:
+                direction = "指向此人"
         fields = [
             ("关系方向", direction),
             ("关系", record.relation_type),
@@ -60,7 +63,7 @@ def _line(entry: HistoricalEntry, person_id: int) -> str:
     )
     if not material:
         return ""
-    return f"[{record.kind.value} #{entry.id}] {material[:MAX_HIT_CHARS]}"
+    return f"[{record.kind.value} #{entry.id}] {material if group else material[:MAX_HIT_CHARS]}"
 
 
 def format_people_context(
@@ -85,7 +88,11 @@ def _platform_line(profile: PersonPlatformProfile) -> str:
         ("记忆点", profile.memory_points),
     )
     text = "；".join(f"{label}：{_quote(value)}" for label, value in fields if value)
-    return f"[平台 {_quote(profile.platform or '未知平台')} · 画像 #{profile.entry_id}] {text}"
+    return (
+        f"[平台 {_quote(profile.platform or '未知平台')} · 画像 #{profile.entry_id}] {text}"
+        if text
+        else ""
+    )
 
 
 def format_people_context_group(group: PersonRecallGroup, person_id: int, max_chars: int) -> str:
@@ -121,5 +128,5 @@ def format_people_context_group(group: PersonRecallGroup, person_id: int, max_ch
     for profile in group.platforms:
         append(_platform_line(profile))
     for entry in group.others:
-        append(_line(entry, person_id))
+        append(_line(entry, person_id, group=True))
     return PEOPLE_CONTEXT_TEMPLATE.fill(people_records="\n".join(lines)) if lines else ""
