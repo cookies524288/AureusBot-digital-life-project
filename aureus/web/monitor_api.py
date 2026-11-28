@@ -17,7 +17,7 @@ from aureus.heartbeat.events import (
 )
 from aureus.safety import Ledger
 from aureus.safety.gateway import EVENT_CALL_FAILED, EVENT_CALL_REJECTED
-from aureus.timeline import TimelineDatabase, TimelineQuery
+from aureus.timeline import TimelineDatabase
 
 from .log_digest import SOURCE_HELP, Problem, diagnose, group_key, read_recent_problems
 
@@ -106,13 +106,8 @@ def register_monitor_routes(
             return result
         entries, events, tail = await asyncio.gather(
             asyncio.to_thread(ledger.failures_since, start, _RECORD_LIMIT + 1),
-            timeline.async_query(
-                TimelineQuery(
-                    since_time=start,
-                    limit=_RECORD_LIMIT + 1,
-                    latest=True,
-                    event_types=tuple(_EVENTS),
-                )
+            timeline.async_read(
+                timeline.diagnostic_events_since, start, tuple(_EVENTS), _RECORD_LIMIT + 1
             ),
             asyncio.to_thread(read_recent_problems, log_dir),
         )
@@ -132,16 +127,10 @@ def register_monitor_routes(
                     suggestion=suggestion,
                 )
             )
-        for event in events[-_RECORD_LIMIT:]:
-            origin, severity, title = _EVENTS[event.event_type]
-            key = group_key(
-                "timeline",
-                event.event_type,
-                str(event.metadata.get("organ_id", "")),
-                str(event.metadata.get("reason_code", "")),
-                str(event.metadata.get("channel", "")),
-            )
-            problems.append(Problem(key, event.timestamp, severity, origin, title, title))
+        for stamp, event_type, organ, reason, channel in events[:_RECORD_LIMIT]:
+            origin, severity, title = _EVENTS[event_type]
+            key = group_key("timeline", event_type, organ, reason, channel)
+            problems.append(Problem(key, stamp, severity, origin, title, title))
         items, more = _group(problems, start, end, source, level, limit)
         return {
             **result,

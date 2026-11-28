@@ -363,6 +363,32 @@ class TimelineDatabase:
             readers, partial(read, *args, **kwargs)
         )
 
+    def diagnostic_events_since(
+        self, start: datetime, event_types: tuple[str, ...], limit: int
+    ) -> list[tuple[datetime, str, str, str, str]]:
+        """按序号倒序读取诊断索引，不选择正文、参与者或完整元数据（D168）。"""
+        placeholders = ",".join("?" for _ in event_types)
+        rows = self._connection().execute(
+            f"""SELECT timestamp, event_type,
+                       CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.organ_id') END,
+                       CASE WHEN json_valid(metadata)
+                            THEN json_extract(metadata, '$.reason_code') END,
+                       CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.channel') END
+                FROM timeline WHERE timestamp >= ? AND event_type IN ({placeholders})
+                ORDER BY id DESC LIMIT ?""",
+            (ensure_aware(start).isoformat(), *event_types, limit),
+        )
+        return [
+            (
+                datetime.fromisoformat(stamp),
+                kind,
+                str(organ or ""),
+                str(reason or ""),
+                str(channel or ""),
+            )
+            for stamp, kind, organ, reason, channel in rows
+        ]
+
     def query(self, query: TimelineQuery) -> list[TimelineRecord]:
         """查询时间线记录。
 
