@@ -20,6 +20,8 @@
 
 ## 验证
 
+主线 `28f7571d` 与 3.89 批次改动共同复跑下列五文件：**113 passed / 34.94s**。这是对空轮询、重复确认和真实写失败边界的离线验证；正式日志没有未读数或锁持有者身份，不能由此断言三次停机都属于空操作，也不能断言 QQ 入箱写锁故障均已解决。
+
 - `tests/common/test_sqlite.py tests/heartbeat/test_inbox_store.py tests/heartbeat/test_inbox_attention.py tests/heartbeat/test_residence.py tests/heartbeat/test_busy_group_debounce.py`：独立树最近一轮 112 passed；主树 cherry-pick 后需用独立 basetemp 复跑。
 - 目标 WAL 锁场景 `pytest -vv tests/common/test_sqlite.py -k "inbox_empty_poll or inbox_read_with_unread or inbox_ack_with_unread"`：4 passed / 1.49s。
 - Ruff check/format、Pyright（目标两个文件）和 `git diff --check` 通过。
