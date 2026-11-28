@@ -2,11 +2,12 @@
 
 import asyncio
 import json
+import logging
 import random
 import sqlite3
 from collections import deque
 from collections.abc import Awaitable, Callable, Iterator, Sequence
-from datetime import tzinfo
+from datetime import datetime, tzinfo
 from math import exp, hypot, isfinite, sumprod
 
 from aureus.common import Clock, HeartbeatConfig
@@ -25,6 +26,8 @@ from .emoji_visual_selection import (
 )
 from .planning import EmojiIntent, first_json_object
 from .reply_outbox import EmojiReplyPart
+
+logger = logging.getLogger(__name__)
 
 EMOJI_CONTEXT_LIMIT = 30
 _EMBED_BATCH_SIZE = 64
@@ -175,10 +178,11 @@ class EmojiSelector:
         await asyncio.to_thread(
             self._store.prune_vector_spaces, "tag", tuple(space for _, space in spaces)
         )
+        now = self._clock.now()
         for _, space in spaces:
             for axis in _AXES:
                 targets = await asyncio.to_thread(
-                    self._store.iter_vector_targets, "tag", axis, space, limit
+                    self._store.iter_vector_targets, "tag", axis, space, limit, now=now
                 )
                 if not targets:
                     continue
@@ -200,46 +204,64 @@ class EmojiSelector:
                         "",
                         expected_text=text,
                     )
-                more = await self._has_missing_tags(spaces)
+                more = await self._has_missing_tags(spaces, now)
                 return more, saved > 0
         return False, False
 
-    async def _has_missing_tags(self, spaces: tuple[tuple[int, str], ...]) -> bool:
+    async def _has_missing_tags(
+        self, spaces: tuple[tuple[int, str], ...], now: datetime
+    ) -> bool:
         for _, space in spaces:
             for axis in _AXES:
-                if await asyncio.to_thread(self._store.iter_vector_targets, "tag", axis, space, 1):
+                if await asyncio.to_thread(
+                    self._store.iter_vector_targets, "tag", axis, space, 1, now=now
+                ):
                     return True
         return False
 
     async def prebuild_image_cache(
         self, spaces: tuple[tuple[int, str], ...], limit: int
     ) -> tuple[bool, bool]:
-        """按批建立图片向量；GIF 与查询图统一转换为有界帧拼图。"""
+        """按批建立图片向量；GIF 与查询图统一转换为有界帧拼图。
+
+        单张原件读不到或超出解码上限时只记一次退避，不打断同批其他表情（D151）。
+        """
         if not spaces or not self._config.qq_emoji_image_similarity_enabled:
             return False, False
         await asyncio.to_thread(
             self._store.prune_vector_spaces, "image", tuple(space for _, space in spaces)
         )
+        now = self._clock.now()
         for _, space in spaces:
             targets = await asyncio.to_thread(
-                self._store.iter_vector_targets, "image", "", space, limit
+                self._store.iter_vector_targets, "image", "", space, limit, now=now
             )
             if not targets:
                 continue
-            prepared: list[bytes] = []
+            valid: list[tuple[EmojiRecord, bytes]] = []
             for record in targets:
-                if record.digest is None:
+                digest = record.digest
+                if digest is None:
                     continue
-                data = await asyncio.to_thread(self._store.read_sendable, record.digest)
-                media = await asyncio.to_thread(self._prepare_image, data)
-                prepared.append(media)
-            response = await self._embed_images(tuple(prepared), space)
-            if response is None or len(response.embeddings) != len(targets):
-                return True, False
+                data = await asyncio.to_thread(self._store.read_sendable, digest)
+                if data is None:
+                    await self._record_image_retry(digest, space, now, "原件不可用")
+                    continue
+                try:
+                    media = await asyncio.to_thread(self._prepare_image, data)
+                except ValueError as error:
+                    await self._record_image_retry(digest, space, now, str(error))
+                    continue
+                valid.append((record, media))
             saved = 0
-            for record, vector in zip(targets, response.embeddings, strict=True):
-                if record.digest and (normalized := _normalized(vector)):
-                    saved += await asyncio.to_thread(
+            if valid:
+                response = await self._embed_images(tuple(media for _, media in valid), space)
+                if response is None or len(response.embeddings) != len(valid):
+                    return True, False
+                for (record, _media), vector in zip(valid, response.embeddings, strict=True):
+                    if record.digest is None or not (normalized := _normalized(vector)):
+                        continue
+                    written = await asyncio.to_thread(
                         self._store.write_vector,
                         record.digest,
                         "image",
@@ -247,13 +269,35 @@ class EmojiSelector:
                         space,
                         normalized,
                     )
-            more = await self._has_missing_images(spaces)
+                    if not written:
+                        continue
+                    await asyncio.to_thread(
+                        self._store.clear_vector_retry,
+                        record.digest,
+                        "image",
+                        "",
+                        space,
+                    )
+                    saved += 1
+            more = await self._has_missing_images(spaces, now)
             return bool(more), saved > 0
         return False, False
 
-    async def _has_missing_images(self, spaces: tuple[tuple[int, str], ...]) -> bool:
+    async def _record_image_retry(
+        self, digest: str, space: str, now: datetime, reason: str
+    ) -> None:
+        await asyncio.to_thread(
+            self._store.record_vector_retry, digest, "image", "", space, now, reason
+        )
+        logger.warning("表情图片向量跳过 %s：%s", digest, reason)
+
+    async def _has_missing_images(
+        self, spaces: tuple[tuple[int, str], ...], now: datetime
+    ) -> bool:
         for _, space in spaces:
-            if await asyncio.to_thread(self._store.iter_vector_targets, "image", "", space, 1):
+            if await asyncio.to_thread(
+                self._store.iter_vector_targets, "image", "", space, 1, now=now
+            ):
                 return True
         return False
 

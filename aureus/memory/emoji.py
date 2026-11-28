@@ -6,6 +6,7 @@ import re
 from collections.abc import Callable, Iterable
 from contextlib import closing
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -34,6 +35,9 @@ _MAX_FRAME_PIXELS = 4_000_000
 _MAX_TOTAL_PIXELS = 64_000_000
 _MAX_FRAMES = 200
 _UPLOAD_FORMATS = ("PNG", "JPEG", "GIF", "WEBP")
+# 向量失败后的退避：首次 30 分钟，逐次翻倍，封顶 24 小时（D151）。
+_RETRY_BASE_SECONDS = 30 * 60
+_RETRY_MAX_SECONDS = 24 * 60 * 60
 type EmojiStatus = Literal["", "registered", "unregistered", "banned"]
 type EmojiReview = Literal["unreviewed", "approved", "rejected"]
 type EmojiVerdict = Literal["approved", "rejected"]
@@ -105,6 +109,16 @@ CREATE TABLE IF NOT EXISTS emoji_vectors (
     vector TEXT NOT NULL,
     model TEXT NOT NULL DEFAULT '',
     updated_at REAL NOT NULL,
+    PRIMARY KEY (digest, kind, axis, space)
+);
+CREATE TABLE IF NOT EXISTS emoji_vector_retries (
+    digest TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    axis TEXT NOT NULL,
+    space TEXT NOT NULL,
+    attempts INTEGER NOT NULL CHECK (attempts > 0),
+    retry_after TEXT NOT NULL,
+    reason TEXT NOT NULL,
     PRIMARY KEY (digest, kind, axis, space)
 );
 CREATE TRIGGER IF NOT EXISTS emoji_registration_update
@@ -1069,10 +1083,54 @@ class EmojiStore:
         """按与选择器相同的本地原件及审批条件统计。"""
         return len(self.candidates())
 
+    def record_vector_retry(
+        self,
+        digest: str,
+        kind: EmojiVectorKind,
+        axis: EmojiVectorAxis,
+        space: str,
+        now: datetime,
+        reason: str,
+    ) -> None:
+        """记录一次向量构建失败，按次数延长退避（D151）。"""
+        with closing(open_connection(self._database_file)) as connection, connection:
+            row = connection.execute(
+                """SELECT attempts FROM emoji_vector_retries
+                   WHERE digest = ? AND kind = ? AND axis = ? AND space = ?""",
+                (digest, kind, axis, space),
+            ).fetchone()
+            attempts = (int(row["attempts"]) if row is not None else 0) + 1
+            delay = min(_RETRY_BASE_SECONDS * 2 ** (attempts - 1), _RETRY_MAX_SECONDS)
+            retry_after = (now + timedelta(seconds=delay)).isoformat(timespec="microseconds")
+            connection.execute(
+                """INSERT INTO emoji_vector_retries VALUES (?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(digest, kind, axis, space) DO UPDATE SET
+                       attempts = excluded.attempts, retry_after = excluded.retry_after,
+                       reason = excluded.reason""",
+                (digest, kind, axis, space, attempts, retry_after, reason),
+            )
+
+    def clear_vector_retry(
+        self, digest: str, kind: EmojiVectorKind, axis: EmojiVectorAxis, space: str
+    ) -> None:
+        """向量写入成功后删除对应退避记录。"""
+        with closing(open_connection(self._database_file)) as connection, connection:
+            connection.execute(
+                """DELETE FROM emoji_vector_retries
+                   WHERE digest = ? AND kind = ? AND axis = ? AND space = ?""",
+                (digest, kind, axis, space),
+            )
+
     def iter_vector_targets(
-        self, kind: EmojiVectorKind, axis: EmojiVectorAxis, space: str, limit: int
+        self,
+        kind: EmojiVectorKind,
+        axis: EmojiVectorAxis,
+        space: str,
+        limit: int,
+        *,
+        now: datetime | None = None,
     ) -> list[EmojiRecord]:
-        """按维度返回当前可发送且缺少向量的候选。"""
+        """按维度返回当前可发送且缺少向量的候选；给了时刻就跳过退避期内的条目。"""
         if kind == "tag" and axis not in {"emotion", "content"}:
             raise ValueError("标签向量必须指定 emotion 或 content 维度。")
         if kind == "image" and axis != "":
@@ -1083,11 +1141,22 @@ class EmojiStore:
                 "SELECT digest FROM emoji_vectors WHERE kind = ? AND axis = ? AND space = ?",
                 (kind, axis, space),
             ).fetchall()
-        established = {row["digest"] for row in rows}
+            established = {row["digest"] for row in rows}
+            retrying: set[str] = set()
+            if now is not None:
+                retrying = {
+                    row["digest"]
+                    for row in connection.execute(
+                        """SELECT digest FROM emoji_vector_retries
+                           WHERE kind = ? AND axis = ? AND space = ? AND retry_after > ?""",
+                        (kind, axis, space, now.isoformat(timespec="microseconds")),
+                    )
+                }
         return [
             item
             for item in candidates
             if item.digest not in established
+            and item.digest not in retrying
             and (kind != "tag" or item.vector_text(axis) is not None)
         ][:limit]
 
