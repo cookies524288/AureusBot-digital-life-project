@@ -26,6 +26,7 @@ function element(tag = 'div') {
       for (const name of value.split(/\s+/).filter(Boolean)) classes.add(name);
     },
     get lastChild() { return this.children.at(-1) ?? null; },
+    get type() { return this.attributes.type ?? (this.tagName === 'INPUT' ? 'text' : undefined); },
     get firstElementChild() { return this.children.find(child => child.nodeType === 1) ?? null; },
     get nextElementSibling() {
       const siblings = this.parentElement?.children ?? [];

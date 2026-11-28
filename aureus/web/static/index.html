@@ -7385,6 +7385,7 @@ const CFG_FIELDS = {
   'memory.max_results': ['记忆检索上限', '一次最多找回多少条相关记忆。'],
   'memory.heuristic_max_results': ['自然召回条数', '每轮规划前按回忆提示词自然召回的条数，范围 1–20。'],
   'memory.query_default_limit': ['查询工具默认条数', '规划器查询记忆时没有指定条数，就使用这个默认条数，范围 1–20。'],
+  'memory.max_recall_chars': ['多轮召回字符上限', '规划器合并多轮记忆查询时的总字符预算，范围 100–20000；只保留放得下的完整条目。'],
   'memory.recall_feedback_enabled': ['人工召回评价', '允许评价已投递回复使用的召回依据，不改变召回结果。'],
   'memory.index_batch': ['索引批量条数', '每次最多把多少条记录加入索引。'],
   'memory.consolidation_enabled': ['后台记忆整理', '允许在后台整理之前尚未处理的记忆记录。'],
