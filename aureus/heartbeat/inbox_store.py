@@ -832,12 +832,22 @@ class InboxStore:
         Returns:
             最新的至多 limit 条未读，按入箱序号升序（时间顺序）；没有未读时返回空列表。
         """
+        if limit == 0:
+            return []
+        eligibility = f"{_KEY} AND {_UNREAD} AND (? IS NULL OR m.id <= ?)"
+        arguments = (*conversation.parameters(), through, through)
+        with closing(open_connection(self._path, read_only=True)) as database:
+            if not database.execute(
+                "SELECT 1 FROM inbox_messages m JOIN inbox_conversations c "
+                f"ON c.id = m.conversation_id WHERE {eligibility} LIMIT 1",
+                arguments,
+            ).fetchall():
+                return []
         with closing(open_connection(self._path)) as database, database:
             database.execute("BEGIN IMMEDIATE")
             rows = database.execute(
-                f"{_MESSAGES} WHERE {_KEY} AND {_UNREAD}"
-                " AND (? IS NULL OR m.id <= ?) ORDER BY m.id DESC LIMIT ?",
-                (*conversation.parameters(), through, through, limit),
+                f"{_MESSAGES} WHERE {eligibility} ORDER BY m.id DESC LIMIT ?",
+                (*arguments, limit),
             ).fetchall()
             if not rows:
                 return []
@@ -1071,13 +1081,16 @@ class InboxStore:
         confirmed = set(ids)
         if not confirmed:
             return
+        selection = f"""SELECT DISTINCT m.conversation_id
+            FROM inbox_messages m JOIN inbox_conversations c ON c.id = m.conversation_id
+            WHERE m.id IN (SELECT value FROM json_each(?)) AND {_UNREAD}"""
+        arguments = (json.dumps(sorted(confirmed)),)
+        with closing(open_connection(self._path, read_only=True)) as database:
+            if not database.execute(selection + " LIMIT 1", arguments).fetchall():
+                return
         with closing(open_connection(self._path)) as database, database:
             database.execute("BEGIN IMMEDIATE")
-            conversations = database.execute(
-                """SELECT DISTINCT conversation_id FROM inbox_messages
-                WHERE id IN (SELECT value FROM json_each(?))""",
-                (json.dumps(sorted(confirmed)),),
-            ).fetchall()
+            conversations = database.execute(selection, arguments).fetchall()
             for conversation in conversations:
                 _advance_read_range(database, conversation["conversation_id"], confirmed)
 

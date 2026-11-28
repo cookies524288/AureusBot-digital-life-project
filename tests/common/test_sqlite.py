@@ -54,6 +54,95 @@ def test_open_connection_returns_rows_addressable_by_name(tmp_path: Path) -> Non
     assert row["seven"] == 7
 
 
+@pytest.fixture
+def wal_inbox(tmp_path: Path) -> tuple[Path, InboxStore]:
+    db_path = tmp_path / "aureus.db"
+    with closing(sqlite_support.open_connection(db_path)) as database:
+        sqlite_support.enable_wal(database)
+    return db_path, InboxStore(db_path, ManualClock(START))
+
+
+def _inbox_perception(identifier: str) -> Perception:
+    return Perception(
+        "qq",
+        "sample-sender",
+        "合成消息",
+        VisibilityScope.GROUP,
+        TrustLevel.VERIFIED_CONTACT,
+        route=MessageRoute("sample-account", "group", "sample-group", identifier),
+    )
+
+
+@pytest.mark.usefixtures("short_busy_timeout")
+@pytest.mark.parametrize("operation", ["poll", "confirm"])
+def test_inbox_empty_poll_and_already_read_confirmation_do_not_need_write_lock(
+    wal_inbox: tuple[Path, InboxStore], operation: str
+) -> None:
+    db_path, store = wal_inbox
+    first = store.add(_inbox_perception("first"))
+    assert first is not None
+    assert store.read_latest_and_clear(first.conversation, limit=1) == [first]
+    with write_lock_held_elsewhere(db_path):
+        started = time.monotonic()
+        if operation == "poll":
+            assert store.read_latest_and_clear(first.conversation, limit=1) == []
+        else:
+            store.mark_read([first.id])
+        assert time.monotonic() - started < SHORT_TIMEOUT_SECONDS + SLACK_SECONDS
+
+    next_message = store.add(_inbox_perception("second"))
+    assert next_message is not None
+    with write_lock_held_elsewhere(db_path):
+        started = time.monotonic()
+        if operation == "poll":
+            assert store.read_latest_and_clear(first.conversation, limit=1, through=first.id) == []
+        else:
+            store.mark_read([first.id])
+        assert time.monotonic() - started < SHORT_TIMEOUT_SECONDS + SLACK_SECONDS
+
+    assert store.list_unread(first.conversation) == [next_message]
+
+
+@pytest.mark.usefixtures("short_busy_timeout")
+def test_inbox_read_with_unread_must_write_atomically_and_exposes_lock_failure(
+    wal_inbox: tuple[Path, InboxStore],
+) -> None:
+    db_path, store = wal_inbox
+    message = store.add(_inbox_perception("unread"))
+    assert message is not None and store.list_unread(message.conversation) == [message]
+    started = time.monotonic()
+    with (
+        write_lock_held_elsewhere(db_path),
+        pytest.raises(sqlite3.OperationalError, match="locked"),
+    ):
+        store.read_latest_and_clear(message.conversation, limit=1)
+    assert time.monotonic() - started < SHORT_TIMEOUT_SECONDS + SLACK_SECONDS
+    assert store.list_unread(message.conversation) == [message]
+    assert store.read_latest_and_clear(message.conversation, limit=1) == [message]
+    assert store.list_unread(message.conversation) == []
+
+
+@pytest.mark.usefixtures("short_busy_timeout")
+def test_inbox_ack_with_unread_must_write_and_exposes_lock_failure(
+    wal_inbox: tuple[Path, InboxStore],
+) -> None:
+    db_path, store = wal_inbox
+    first = store.add(_inbox_perception("first"))
+    second = store.add(_inbox_perception("second"))
+    assert first is not None and second is not None
+    assert store.list_unread(first.conversation) == [first, second]
+    started = time.monotonic()
+    with (
+        write_lock_held_elsewhere(db_path),
+        pytest.raises(sqlite3.OperationalError, match="locked"),
+    ):
+        store.mark_read([first.id])
+    assert time.monotonic() - started < SHORT_TIMEOUT_SECONDS + SLACK_SECONDS
+    assert store.list_unread(first.conversation) == [first, second]
+    store.mark_read([first.id])
+    assert store.list_unread(first.conversation) == [second]
+
+
 @pytest.mark.usefixtures("short_busy_timeout")
 def test_timeline_append_gives_up_when_the_write_lock_is_held(tmp_path: Path) -> None:
     db_path = tmp_path / "aureus.db"

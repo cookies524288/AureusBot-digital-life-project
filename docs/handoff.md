@@ -35,6 +35,8 @@
 
 **发布门禁**：冻结点 `4c807b18` 日常门禁 3975 过、8 败、2 跳过；`2ef71a70` 定向重跑这 8 个失败，全部复现。范围和分类见 [3.75 验收记录](tasks/3.75-test-baseline-cleanup.md#验收意见)。最终门禁未通过，未推送。
 
+**SQLite 收件箱锁专项**：合成 WAL 回放确认空闲 `read_latest_and_clear` 和已读 `mark_read` 旧实现无条件 `BEGIN IMMEDIATE`，会在 QQ `_add` 写锁竞争时把活跃轮询打成 `database is locked`；修复先用只读连接确认是否存在 eligible 未读，无需推进时不取写锁，真未读仍进入原子写事务并保留原始锁错误。证据与命令见 [SQLite 锁专项](tasks/evidence/sqlite-read-lock-2026-11-28.md)。独立树 `codex/sqlite-read-lock-scope` 待主会话 cherry-pick，未读写锁失败和 112 项收件箱组合均为合成数据，未读正式库/未停服务。
+
 台账2 依赖：3.89 先于 3.90；3.91→3.92→3.95 串行；3.93 可与 3.90 并行；3.94 独立。人际页 UI 重做及器官流程图细化不在本批。
 
 **复核**：当前主树 D171/3.89/3.90/3.93/3.96–3.99 组合定向回归 **454 passed**（50.57 秒）。静态格式/Ruff/Pyright/依赖规则均通过；修正 Pyright 替身签名和 Ruff 行宽后，D171/3.89 前端/3.93/3.84 与状态端点组合 **49 passed**（36.10 秒）。此前旧冻结版本日常运行 3884 passed、8 failed、2 skipped；该结果不代表当前主树。当前发布前须在最终冻结树运行 `scripts/check.py --daily` 与 `scripts/check.py --all`，不能用专项结果推断全量通过。正式实例未重启，根目录 `Aureus.exe` 未覆盖，未推送。
