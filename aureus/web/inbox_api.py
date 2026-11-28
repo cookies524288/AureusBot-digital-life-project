@@ -212,7 +212,7 @@ def register_inbox_routes(
                 description = await asyncio.to_thread(emojis.read_catalog_description, note.value)
                 if not description:
                     tags = await asyncio.to_thread(emojis.read_catalog_tags, note.value)
-                    description = "，".join((*tags.emotion, *tags.content)) or None
+                    description = "，".join(tags) or None
                 reason = None if description else "failed"
             current = await asyncio.to_thread(store.get_visible_image, key, identifier, position)
             if current != image or not authorized():

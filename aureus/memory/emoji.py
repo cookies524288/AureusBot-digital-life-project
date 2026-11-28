@@ -1359,8 +1359,8 @@ class EmojiStore:
             ).fetchone()
         return (entry["description"].strip() or None) if entry is not None else None
 
-    def read_catalog_tags(self, digest: str) -> EmojiTags:
-        """读取未移除表情的分组标签，不改变登记或审核状态。"""
+    def read_catalog_tags(self, digest: str) -> tuple[str, ...]:
+        """读取未移除表情的扁平标签，不改变登记或审核状态。"""
         with closing(open_connection(self._database_file, read_only=True)) as connection:
             entry = connection.execute(
                 """SELECT tags, emotion_tags, content_tags FROM emoji_assets
@@ -1369,12 +1369,12 @@ class EmojiStore:
                 (digest,),
             ).fetchone()
         if entry is None:
-            return EmojiTags()
+            return ()
         emotion = tuple(json.loads(entry["emotion_tags"]))
         content = tuple(json.loads(entry["content_tags"]))
         if not emotion and not content:
             content = tuple(json.loads(entry["tags"]))
-        return EmojiTags(emotion, content)
+        return (*emotion, *content)
 
     def read_sendable_catalog_match(self, digest: str) -> tuple[str, EmojiTags] | None:
         """只读返回仍可发送的精确摘要描述和标签。"""
