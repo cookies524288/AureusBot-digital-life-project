@@ -91,3 +91,65 @@ async def test_onebot_echo_failure_timeout_disconnect_and_shutdown() -> None:
         assert transport.socket is None
         assert not transport._pending
         assert not any(task.get_name() == "aureus-onebot-reader" for task in asyncio.all_tasks())
+
+
+@pytest.mark.asyncio
+async def test_connection_status_tracks_account_verification_errors_and_reconnect() -> None:
+    connections = asyncio.Queue[tuple[int, ServerConnection]]()
+    count = 0
+
+    async def handle(remote: ServerConnection) -> None:
+        nonlocal count
+        count += 1
+        number = count
+        async for frame in remote:
+            request = json.loads(frame)
+            if request["action"] == "get_login_info":
+                user_id = "wrong-account" if number == 1 else "9000"
+                await remote.send(
+                    json.dumps(
+                        {
+                            "echo": request["echo"],
+                            "status": "ok",
+                            "retcode": 0,
+                            "data": {"user_id": user_id},
+                        }
+                    )
+                )
+                if number > 1:
+                    connections.put_nowait((number, remote))
+
+    async def wait_for_status(transport: OneBotTransport, expected: dict[str, object]) -> None:
+        async with asyncio.timeout(2):
+            while transport.status() != expected:
+                await asyncio.sleep(0.01)
+
+    async with asyncio.timeout(10), serve(handle, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        config = QQConfig(
+            enabled=True,
+            endpoint=f"ws://127.0.0.1:{port}/secret-path",
+            account_id="9000",
+            reconnect_seconds=0.01,
+        )
+        transport = OneBotTransport(config, "synthetic-token", lambda _: None)
+        assert transport.status() == {"connected": False, "last_error": None}
+        connection = asyncio.create_task(transport.run())
+        try:
+            await wait_for_status(
+                transport, {"connected": False, "last_error": "account_mismatch"}
+            )
+            number, remote = await connections.get()
+            assert number == 2
+            await wait_for_status(transport, {"connected": True, "last_error": None})
+            assert "secret-path" not in str(transport.status())
+            await remote.close()
+            await wait_for_status(transport, {"connected": False, "last_error": "disconnected"})
+            number, _ = await connections.get()
+            assert number == 3
+            await wait_for_status(transport, {"connected": True, "last_error": None})
+        finally:
+            connection.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await connection
+        assert transport.status() == {"connected": False, "last_error": None}

@@ -36,6 +36,7 @@ class ConfigRig:
         qq_desktop: QQDesktop | None = None,
         qq_avatars: QQAvatars | None = None,
         allows_qq_delivery: Callable[[], bool] | None = None,
+        qq_status: Callable[[], dict[str, bool | str | None]] | None = None,
         emoji_store: EmojiStore | None = None,
         runtime: RuntimeConfig | None = None,
         planner_tool_definitions: Callable[[], tuple[ToolDefinition, ...]] | None = None,
@@ -87,6 +88,7 @@ class ConfigRig:
             qq_desktop=qq_desktop,
             qq_avatars=qq_avatars,
             allows_qq_delivery=allows_qq_delivery,
+            qq_status=qq_status,
             resource_emojis=emoji_store,
             resource_database=self.paths.database_file,
         )

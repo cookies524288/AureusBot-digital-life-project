@@ -99,6 +99,7 @@ def open_web(
             set_maintenance_paused=core.heartbeat.set_maintenance_paused,
             run_model_test=core.gateway.test_model,
             qq_link=core.qq_link,
+            qq_status=core.qq.status if core.qq is not None else None,
             inbox_store=core.inbox_store,
             inbox_retention=core.heartbeat.history_retention,
             allows_inbox_conversation=(

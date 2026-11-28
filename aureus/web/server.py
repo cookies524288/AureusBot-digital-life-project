@@ -363,6 +363,7 @@ def create_app(
     run_model_test: Callable[[Callable[[], Awaitable[OrganResponse]]], Awaitable[OrganResponse]]
     | None = None,
     qq_link: AccountLink | None = None,
+    qq_status: Callable[[], dict[str, bool | str | None]] | None = None,
     inbox_store: InboxStore | None = None,
     inbox_retention: HistoryRetention | None = None,
     allows_inbox_conversation: Callable[[ConversationKey], bool] | None = None,
@@ -507,6 +508,17 @@ def create_app(
             qq_link.revoke(token)
         response.delete_cookie(SESSION_COOKIE, path="/")
         return {"ok": True}
+
+    @app.get("/api/qq/status")
+    async def read_qq_status(
+        response: Response, _token: Annotated[str, Depends(require_ready)]
+    ) -> dict[str, bool | str | None]:
+        response.headers["Cache-Control"] = "no-store"
+        return (
+            qq_status()
+            if qq_status is not None
+            else {"enabled": False, "connected": False, "last_error": None}
+        )
 
     if request_shutdown is not None:
 

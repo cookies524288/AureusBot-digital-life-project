@@ -34,6 +34,10 @@ class OneBotError(RuntimeError):
     """OneBot 动作失败或连接不可用"""
 
 
+class OneBotAccountMismatchError(OneBotError):
+    """连接已建立，但登录账号不是配置的账号。"""
+
+
 class OneBotUnsupportedError(OneBotError):
     """连接明确返回未知动作。"""
 
@@ -116,6 +120,17 @@ class OneBotTransport:
         self.socket: ClientConnection | None = None
         self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._image_streams: dict[str, _ImageStream] = {}
+        self._last_error: str | None = None
+
+    def status(self) -> dict[str, bool | str | None]:
+        """返回网页可展示的连接快照，不暴露地址、令牌或原始异常。"""
+        return {
+            "connected": self.socket is not None,
+            "last_error": self._last_error,
+        }
+
+    def _record_error(self, category: str) -> None:
+        self._last_error = category
 
     async def run(self) -> None:
         """保持连接，断开后重新验证收发账号"""
@@ -133,27 +148,44 @@ class OneBotTransport:
                     proxy=None,
                     close_timeout=self._config.action_timeout_seconds,
                 ) as socket:
-                    await self._serve(socket)
+                    verified = await self._serve(socket)
+                    if verified:
+                        self._record_error("disconnected")
             except SQLiteError:
+                self._record_error("database")
                 logger.exception("QQ 连接处理数据库失败，等待重连")
-            except (OSError, TimeoutError, WebSocketException, OneBotError) as error:
-                logger.warning("QQ 连接结束（%s），等待重连", type(error).__name__)
+            except TimeoutError:
+                self._record_error("timeout")
+                logger.warning("QQ 连接结束（timeout），等待重连")
+            except OneBotAccountMismatchError:
+                self._record_error("account_mismatch")
+                logger.warning("QQ 登录账号核验失败，等待重连")
+            except OneBotError:
+                self._record_error("protocol")
+                logger.warning("QQ 连接结束（protocol），等待重连")
+            except (OSError, WebSocketException):
+                self._record_error("connection")
+                logger.warning("QQ 连接结束（connection），等待重连")
             await asyncio.sleep(self._config.reconnect_seconds)
 
-    async def _serve(self, socket: ClientConnection) -> None:
+    async def _serve(self, socket: ClientConnection) -> bool:
         ready = asyncio.Event()
         reader = asyncio.create_task(self._read(socket, ready), name="aureus-onebot-reader")
+        verified = False
         try:
             login = await self.call(socket, "get_login_info", {})
             if account_id(login.get("user_id")) != self._config.account_id:
-                raise OneBotError("OneBot 登录账号与部署配置不一致")
+                raise OneBotAccountMismatchError("OneBot 登录账号与部署配置不一致")
             self.socket = socket
+            verified = True
+            self._last_error = None
             ready.set()
             await reader
         finally:
             self.socket = None
             reader.cancel()
             await asyncio.gather(reader, return_exceptions=True)
+        return verified
 
     async def _read(self, socket: ClientConnection, ready: asyncio.Event) -> None:
         try:

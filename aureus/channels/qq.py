@@ -198,6 +198,15 @@ class QQChannel:
             return route.recipient_id == group
         return route.kind == "private" and self._is_owner(route.recipient_id)
 
+    def status(self) -> dict[str, bool | str | None]:
+        """返回已核验 QQ 连接的脱敏实时快照。"""
+        return {
+            "enabled": self._config.enabled,
+            "account_id": self._config.account_id,
+            "allowed_group_id": self._config.allowed_group_id,
+            **self._transport.status(),
+        }
+
     def _receive(self, payload: dict[str, Any]) -> None:
         notice = payload.get("post_type") == "notice"
         account = self._config.account_id
