@@ -2316,8 +2316,9 @@ class Heartbeat:
                 self._after_reply_delivery(selected, outcome.plan, person_id, reply_record)
             chat = self._conversation.chat_plugins
             if chat is not None and target_key is not None:
+                nudge_target = target_key
                 if nudge_id := metadata.get("chat_nudge_id"):
-                    self._defer_record(lambda: chat.consume_nudge(target_key, nudge_id))
+                    self._defer_record(lambda: chat.consume_nudge(nudge_target, nudge_id))
                 if len(confirmed_segments) == len(segments) and (
                     seconds := metadata.get("followup_seconds")
                 ):

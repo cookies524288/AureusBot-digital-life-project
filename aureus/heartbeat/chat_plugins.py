@@ -7,7 +7,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
 from sqlite3 import Row
-from typing import Literal
+from typing import Literal, cast
 
 from aureus.common import Clock, HeartbeatConfig
 from aureus.common.sqlite import open_connection, write_transaction
@@ -356,7 +356,7 @@ class ChatPluginTools:
             )
             if not cursor.rowcount:
                 return None
-            return int(cursor.lastrowid), due
+            return int(cast(int, cursor.lastrowid)), due
 
     async def recheck(
         self, kind: Literal["wait", "followup"], source: Perception, seconds: int
