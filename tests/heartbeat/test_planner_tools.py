@@ -1,13 +1,17 @@
 """工具规划必须有真实、可校验的发言选择，不采用普通输出。"""
 
+import logging
+
 import pytest
 
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
+    PlannerToolLoopConfig,
     PlannerToolOptions,
     dispatch_planner_tools,
     planner_tools,
 )
+from aureus.heartbeat.planning import ReplyLength
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 
 _REPLY = ToolCall(
@@ -18,7 +22,7 @@ _REPLY = ToolCall(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("other_person", [False, True])
 async def test_robot_tool_accepts_only_current_sender_and_summarizes_reason(
-    other_person: bool,
+    other_person: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
     options = PlannerToolOptions(inbox=True, robot_marks=True)
     assert all(tool.name != "robot_mark" for tool in planner_tools())
@@ -35,15 +39,21 @@ async def test_robot_tool_accepts_only_current_sender_and_summarizes_reason(
         pytest.fail("标记不应召回")
 
     actions: list[PlannerAction] = []
-    plan, _ = await dispatch_planner_tools(
-        OrganRequest("planner", "当前消息"), planner_tools(options), call, retrieve, actions=actions
-    )
-    if other_person:
-        assert plan is None and any(action.status == "rejected" for action in actions)
-    else:
-        assert plan and plan.robot is True and not plan.should_reply
-        assert plan.reason == "对方自称机器人"
+    with caplog.at_level(logging.WARNING):
+        plan, _ = await dispatch_planner_tools(
+            OrganRequest("planner", "当前消息"),
+            planner_tools(options),
+            call,
+            retrieve,
+            actions=actions,
+        )
+    # D180：多写的 person_id 只记录字段名后丢弃，不能改去标记第三方。
+    assert plan and plan.robot is True and not plan.should_reply
+    assert plan.reason == "对方自称机器人"
     assert "不应保存" not in str(actions)
+    if other_person:
+        assert "person_id" in caplog.text
+        assert "第三方" not in caplog.text
 
 
 @pytest.mark.asyncio
@@ -54,10 +64,25 @@ async def test_robot_tool_accepts_only_current_sender_and_summarizes_reason(
         ((_REPLY,), True),
         ((ToolCall("reply", "malformed", {"addressed_to_me": "yes"}),), False),
         (
-            (ToolCall("reply", "bad-type", {"addressed_to_me": True, "reply_reference": "回应"}),),
+            (
+                ToolCall(
+                    "reply",
+                    "bad-addressed",
+                    {"addressed_to_me": "maybe", "reply_reference": "回应"},
+                ),
+            ),
             False,
         ),
-        ((ToolCall("stop", "wrong-stop", {"unexpected": True}),), False),
+        (
+            (
+                ToolCall(
+                    "reply",
+                    "blank-reference",
+                    {"addressed_to_me": "yes", "reply_reference": ""},
+                ),
+            ),
+            False,
+        ),
         ((_REPLY, ToolCall("stop", "stop-1", {})), False),
         ((ToolCall("query_memory", "undeclared", {"keywords": ["木卫二"]}),), False),
     ],
@@ -162,6 +187,7 @@ async def test_invalid_non_interest_argument_still_rejects_whole_call() -> None:
         actions=actions,
     ) == (None, None)
     assert actions[-1].status == "rejected"
+    assert actions[-1].reason == "工具参数无效：addressed_to_me"
 
 
 @pytest.mark.asyncio
@@ -206,3 +232,182 @@ async def test_only_explicit_terminal_choice_after_real_tool_result(finish: Tool
     assert actions[-1].reference == ("只补充相关信息" if finish.name == "reply" else "")
     assert "限量内部记忆" not in str(actions)
     assert "木卫二" not in str(actions)
+
+
+@pytest.mark.asyncio
+async def test_common_model_argument_shapes_are_normalized_before_validation() -> None:
+    options = PlannerToolOptions(
+        chat_rechecks=True,
+        qq_actions=True,
+        target_record_ids=(7,),
+    )
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        reply = ToolCall(
+            "reply",
+            "normalized",
+            {
+                "addressed_to_me": True,
+                "reply_reference": "回应这条消息",
+                "intent": "",
+                "length": "medium",
+                "followup_seconds": "8",
+                "target_record_id": "7",
+                "qq_action": {"kind": "face", "emoji_id": "微笑14"},
+                "reply": True,
+            },
+        )
+        return OrganResponse(request.organ_id, "", tool_calls=(reply,))
+
+    async def retrieve(words: tuple[str, ...], limit: int | None) -> None:
+        pytest.fail(f"不应读取记忆：{words}，limit={limit}")
+
+    actions: list[PlannerAction] = []
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(options),
+        call,
+        retrieve,
+        actions=actions,
+    )
+    assert plan is not None
+    assert plan.addressed_to_me == "yes"
+    assert plan.length is ReplyLength.MEDIUM
+    assert plan.followup_seconds == 8
+    assert plan.target_record_id == 7
+    assert plan.qq_action is not None and plan.qq_action.emoji_id == "14"
+    assert actions[-1].status == "completed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("arguments", "field"),
+    [
+        ({"addressed_to_me": "maybe", "reply_reference": "回应"}, "addressed_to_me"),
+        ({"addressed_to_me": "yes", "reply_reference": ""}, "reply_reference"),
+    ],
+)
+async def test_invalid_reply_arguments_report_specific_field(
+    arguments: dict[str, object], field: str
+) -> None:
+    async def call(request: OrganRequest) -> OrganResponse:
+        return OrganResponse(
+            request.organ_id, "", tool_calls=(ToolCall("reply", "invalid", arguments),)
+        )
+
+    async def retrieve(words: tuple[str, ...], limit: int | None) -> None:
+        pytest.fail(f"不应读取记忆：{words}，limit={limit}")
+
+    actions: list[PlannerAction] = []
+    assert await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(),
+        call,
+        retrieve,
+        actions=actions,
+    ) == (None, None)
+    assert actions[-1].status == "rejected"
+    assert actions[-1].reason == f"工具参数无效：{field}"
+
+
+@pytest.mark.asyncio
+async def test_query_memory_accepts_single_string_keywords() -> None:
+    responses = iter(
+        (
+            (ToolCall("query_memory", "query", {"keywords": "木卫二"}),),
+            (_REPLY,),
+        )
+    )
+    retrieved: list[tuple[tuple[str, ...], int | None]] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        return OrganResponse(request.organ_id, "", tool_calls=next(responses))
+
+    async def retrieve(words: tuple[str, ...], limit: int | None) -> tuple[str, tuple[str, ...]]:
+        retrieved.append((words, limit))
+        return "合成结果", words
+
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(PlannerToolOptions(recall=True)),
+        call,
+        retrieve,
+        loop_config=PlannerToolLoopConfig(2, 1, 2, 2),
+    )
+    assert retrieved == [(("木卫二",), None)]
+    assert plan is not None and plan.should_reply
+
+
+@pytest.mark.asyncio
+async def test_one_character_keyword_reports_index_and_rejects_call() -> None:
+    async def call(request: OrganRequest) -> OrganResponse:
+        return OrganResponse(
+            request.organ_id,
+            "",
+            tool_calls=(ToolCall("query_memory", "short", {"keywords": "梗"}),),
+        )
+
+    async def retrieve(words: tuple[str, ...], limit: int | None) -> None:
+        pytest.fail(f"不应读取记忆：{words}，limit={limit}")
+
+    actions: list[PlannerAction] = []
+    assert await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(PlannerToolOptions(recall=True)),
+        call,
+        retrieve,
+        actions=actions,
+    ) == (None, None)
+    assert actions[-1].status == "rejected"
+    assert actions[-1].reason == "工具参数无效：keywords.0"
+
+
+@pytest.mark.asyncio
+async def test_unknown_argument_names_are_logged_without_values(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def call(request: OrganRequest) -> OrganResponse:
+        reply = ToolCall(
+            "reply",
+            "extra",
+            {
+                "addressed_to_me": "yes",
+                "reply_reference": "回应",
+                "extra": "不该记录",
+            },
+        )
+        return OrganResponse(request.organ_id, "", tool_calls=(reply,))
+
+    async def retrieve(words: tuple[str, ...], limit: int | None) -> None:
+        pytest.fail(f"不应读取记忆：{words}，limit={limit}")
+
+    with caplog.at_level(logging.WARNING):
+        plan, _ = await dispatch_planner_tools(
+            OrganRequest("planner", "当前消息"), planner_tools(), call, retrieve
+        )
+    assert plan is not None
+    assert "extra" in caplog.text
+    assert "不该记录" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_validation_log_does_not_include_chat_text(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def call(request: OrganRequest) -> OrganResponse:
+        reply = ToolCall(
+            "reply",
+            "too-long",
+            {"addressed_to_me": "yes", "reply_reference": "聊天正文" * 100},
+        )
+        return OrganResponse(request.organ_id, "", tool_calls=(reply,))
+
+    async def retrieve(words: tuple[str, ...], limit: int | None) -> None:
+        pytest.fail(f"不应读取记忆：{words}，limit={limit}")
+
+    with caplog.at_level(logging.WARNING):
+        assert await dispatch_planner_tools(
+            OrganRequest("planner", "当前消息"), planner_tools(), call, retrieve
+        ) == (None, None)
+    assert "reply_reference" in caplog.text
+    assert "聊天正文" not in caplog.text

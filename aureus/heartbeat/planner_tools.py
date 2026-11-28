@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
@@ -12,12 +13,15 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationEr
 
 from aureus.common.limits import MAX_INTEREST_CHARS
 from aureus.heartbeat.chat_plugins import ChatRequest
+from aureus.heartbeat.planner_arguments import normalize_tool_arguments
 from aureus.heartbeat.planning import Plan, QQActionIntent, parse_plan_data, robot_reason
 from aureus.heartbeat.platform_history import MAX_HISTORY_ROWS, HistoryBoundary, HistoryQuery
 from aureus.heartbeat.quote_distance import QuoteMode, normalize_quote_mode
 from aureus.heartbeat.round_timing import RoundTiming, ToolStatus
 from aureus.organs import OrganRequest, OrganResponse, ToolDefinition, ToolExchange, ToolResult
 from aureus.safety import CallRejectedError
+
+logger = logging.getLogger(__name__)
 
 _MAX_ROUNDS = 2
 # 查询工具一次最多取多少条记忆；与 [memory] max_results 的范围一致（D118）。
@@ -75,7 +79,8 @@ class _Arguments(BaseModel):
 
 class _ReplyArguments(_Arguments):
     addressed_to_me: Literal["yes", "no", "uncertain"] = Field(
-        description="先判断是否在对你说话：yes 是，no 否，uncertain 不确定。"
+        description="先判断是否在对你说话：yes 是，no 否，uncertain 不确定；"
+        "也接受 是/否/不确定 或 true/false。"
     )
     reply_reference: str = Field(
         min_length=1, max_length=300, description="回复所需的上下文关键信息与回复方向。"
@@ -86,7 +91,9 @@ class _ReplyArguments(_Arguments):
     reason: str | None = Field(
         default=None, max_length=120, description="一句可展示的行动依据，不写推理过程。"
     )
-    length: Literal["短", "中", "长"] | None = Field(default=None, description="建议篇幅。")
+    length: Literal["短", "中", "长"] | None = Field(
+        default=None, description="建议篇幅：短、中、长；也接受 short、medium、long。"
+    )
 
 
 class _RobotArguments(_Arguments):
@@ -147,7 +154,7 @@ class _QQAction(_Arguments):
     emoji_id: str = Field(
         default="",
         pattern=r"^(?:0|[1-9][0-9]{0,9})?$",
-        description="仅 face/react 填；QQ 表情例如微笑14、偷笑20、捂脸264。",
+        description="仅 face/react 填；QQ 表情的纯数字 ID，例如 14、20、264。",
     )
     image_number: int = Field(
         default=1,
@@ -164,7 +171,10 @@ class _QQAction(_Arguments):
 
 class _QueryArguments(_Arguments):
     keywords: list[Annotated[str, Field(min_length=2, max_length=20)]] = Field(
-        min_length=1, max_length=3, description="与当前聊天相关的关键词，最多三个。"
+        min_length=1,
+        max_length=3,
+        description="与当前聊天相关的关键词，最多三个；填写字符串数组，"
+        "单个字符串也接受，会按逗号、顿号或空白拆分。",
     )
     limit: int | None = Field(
         default=None,
@@ -255,6 +265,24 @@ def _interest_only_errors(error: ValidationError) -> bool:
     """所有校验错误都落在 interest 字段内时返回 True（D115）。"""
     errors = error.errors()
     return bool(errors) and all(item["loc"][:1] == ("interest",) for item in errors)
+
+
+def _validation_reason(error: ValidationError) -> str:
+    """把校验错误写成带最多三个字段路径的拒绝原因（D180）。"""
+    fields = list(
+        dict.fromkeys(".".join(str(part) for part in item["loc"]) for item in error.errors())
+    )
+    fields = [field for field in fields if field][:3]
+    return "工具参数无效" + (f"：{'、'.join(fields)}" if fields else "")
+
+
+def _log_validation_failure(name: str, error: ValidationError) -> None:
+    """记录字段位置、错误类型和说明，不记录模型给出的值（D180）。"""
+    logger.warning(
+        "规划工具 %s 参数校验失败：%s",
+        name,
+        [(item["loc"], item["type"], item["msg"]) for item in error.errors()],
+    )
 
 
 def _reply(arguments: _Arguments) -> Plan | None:
@@ -591,10 +619,10 @@ async def dispatch_planner_tools[Recall](
     }
     total_calls = 0
 
-    def canonical_call(call: Any) -> tuple[str, str]:
+    def canonical_call(name: str, arguments: Any) -> tuple[str, str]:
         return (
-            call.name,
-            json.dumps(call.arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+            name,
+            json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
         )
 
     def mark_not_run(call: Any, reason: str) -> None:
@@ -682,7 +710,10 @@ async def dispatch_planner_tools[Recall](
                 evidence.append(PlannerAction(name, "rejected", reason))
                 stop_after_queries = True
                 break
-            call_key = canonical_call(call)
+            arguments_data: Any = call.arguments
+            if isinstance(arguments_data, dict):
+                arguments_data = normalize_tool_arguments(call.name, arguments_data)
+            call_key = canonical_call(call.name, arguments_data)
             seen_calls[call_key] += 1
             if seen_calls[call_key] > loop_config.duplicate_call_limit:
                 reason = "重复工具调用超过上限"
@@ -691,20 +722,22 @@ async def dispatch_planner_tools[Recall](
                 stop_after_queries = True
                 break
             try:
-                arguments = tool.arguments.model_validate(call.arguments)
+                arguments = tool.arguments.model_validate(arguments_data)
             except ValidationError as error:
-                if not isinstance(call.arguments, dict) or not _interest_only_errors(error):
-                    reason = "工具参数无效"
+                if not isinstance(arguments_data, dict) or not _interest_only_errors(error):
+                    reason = _validation_reason(error)
+                    _log_validation_failure(name, error)
                     finish_tool("rejected", reason)
                     evidence.append(PlannerAction(name, "rejected", reason))
                     stop_after_queries = True
                     break
                 try:
                     arguments = tool.arguments.model_validate(
-                        {key: value for key, value in call.arguments.items() if key != "interest"}
+                        {key: value for key, value in arguments_data.items() if key != "interest"}
                     )
-                except ValidationError:
-                    reason = "工具参数无效"
+                except ValidationError as error:
+                    reason = _validation_reason(error)
+                    _log_validation_failure(name, error)
                     finish_tool("rejected", reason)
                     evidence.append(PlannerAction(name, "rejected", reason))
                     stop_after_queries = True
