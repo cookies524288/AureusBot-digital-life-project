@@ -113,7 +113,7 @@ async def test_image_match_never_compares_vectors_across_spaces() -> None:
 
 
 @pytest.mark.asyncio
-async def test_primary_image_space_uses_first_route_and_ignores_other_spaces() -> None:
+async def test_primary_image_space_requires_one_distinct_space() -> None:
     store = FakeStore()
     store.vectors[("image", "", "space-a")] = {"a" * 64: (1.0, 0.0)}
     store.vectors[("image", "", "space-b")] = {"b" * 64: (1.0, 0.0)}
@@ -137,10 +137,71 @@ async def test_primary_image_space_uses_first_route_and_ignores_other_spaces() -
     )
 
     match = await matcher.match(synthetic_image(), "image/png")
+    assert match is None
+    assert calls == 0
+    assert primary_image_space(((3, "first"), (4, "second"))) is None
+    assert primary_image_space(((4, "second"), (3, "first"))) is None
+    assert primary_image_space(((2, "same"), (1, "same"))) == "same"
+    assert primary_image_space(((3, "first"),)) == "first"
+    assert primary_image_space(()) is None
+
+
+@pytest.mark.asyncio
+async def test_image_match_uses_single_route_space_once() -> None:
+    store = FakeStore()
+    store.vectors[("image", "", "space-a")] = {"a" * 64: (1.0, 0.0)}
+    calls = 0
+
+    async def call(request):
+        nonlocal calls
+        calls += 1
+        return OrganResponse(
+            request.organ_id,
+            "",
+            metadata={"embedding_space": request.embedding_space},
+            embeddings=((1.0, 0.0),),
+        )
+
+    matcher = EmojiImageMatcher(
+        cast(EmojiStore, store),
+        call,
+        HeartbeatConfig(),
+        lambda: ((2, "space-a"),),
+    )
+
+    match = await matcher.match(synthetic_image(), "image/png")
+
     assert match is not None and match.digest == "a" * 64
     assert calls == 1
-    assert primary_image_space(((3, "first"), (4, "second"))) == "first"
-    assert primary_image_space(()) is None
+
+
+@pytest.mark.asyncio
+async def test_image_match_collapses_identical_route_spaces() -> None:
+    store = FakeStore()
+    store.vectors[("image", "", "space-a")] = {"a" * 64: (1.0, 0.0)}
+    calls = 0
+
+    async def call(request):
+        nonlocal calls
+        calls += 1
+        return OrganResponse(
+            request.organ_id,
+            "",
+            metadata={"embedding_space": request.embedding_space},
+            embeddings=((1.0, 0.0),),
+        )
+
+    matcher = EmojiImageMatcher(
+        cast(EmojiStore, store),
+        call,
+        HeartbeatConfig(),
+        lambda: ((1, "space-a"), (2, "space-a")),
+    )
+
+    match = await matcher.match(synthetic_image(), "image/png")
+
+    assert match is not None and match.digest == "a" * 64
+    assert calls == 1
 
 
 @pytest.mark.asyncio

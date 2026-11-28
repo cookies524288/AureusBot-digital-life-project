@@ -19,11 +19,9 @@ logger = logging.getLogger(__name__)
 
 
 def primary_image_space(spaces: tuple[tuple[int, str], ...]) -> str | None:
-    """选择模型运行时路线中的首个图片空间作为唯一主空间。"""
-    for _route_number, space in spaces:
-        if space:
-            return space
-    return None
+    """只有当前路线集合能核实出唯一空间时才返回它。"""
+    unique_spaces = {space for _route_number, space in spaces if space}
+    return next(iter(unique_spaces)) if len(unique_spaces) == 1 else None
 
 
 @dataclass(frozen=True)

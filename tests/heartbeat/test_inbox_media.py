@@ -257,7 +257,13 @@ async def test_single_space_vector_hit_embeds_once_and_skips_vlm(tmp_path: Path)
 
 
 @pytest.mark.asyncio
-async def test_low_match_falls_back_to_existing_emoji_vlm_flow(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "spaces",
+    [(), ((1, "space-without-vectors"),), ((1, "vector-space"), (2, "other-space"))],
+)
+async def test_missing_primary_match_falls_back_to_existing_emoji_vlm_flow(
+    tmp_path: Path, spaces: tuple[tuple[int, str], ...]
+) -> None:
     clock = ManualClock(NOW)
     emoji_store = EmojiStore(tmp_path / "emoji.db", tmp_path / "memory", clock)
     emoji_store.open()
@@ -268,6 +274,10 @@ async def test_low_match_falls_back_to_existing_emoji_vlm_flow(tmp_path: Path) -
     image = BytesIO()
     Image.new("RGB", (4, 4), "blue").save(image, "PNG")
     incoming = image.getvalue()
+    catalog = BytesIO()
+    Image.new("RGB", (4, 4), "red").save(catalog, "PNG")
+    digest, _ = emoji_store.upload(catalog.getvalue(), registration_description="合成目录")
+    assert emoji_store.write_vector(digest, "image", "", "vector-space", (1.0, 0.0))
     organs: list[str] = []
 
     async def call(request: OrganRequest) -> OrganResponse:
@@ -280,16 +290,14 @@ async def test_low_match_falls_back_to_existing_emoji_vlm_flow(tmp_path: Path) -
     async def read(_source: Perception, _attachment: MediaReference) -> tuple[bytes, str]:
         return incoming, "image/png"
 
-    matcher = EmojiImageMatcher(
-        emoji_store, call, HeartbeatConfig(), lambda: ((1, "space-without-vectors"),)
-    )
+    matcher = EmojiImageMatcher(emoji_store, call, HeartbeatConfig(), lambda: spaces)
     flow = InboxMedia(call, emoji_store, inbox, image_matcher=matcher)
     flow.available = frozenset({"image_embedding", "vlm"})
-    flow.image_spaces = ((1, "space-without-vectors"),)
+    flow.image_spaces = spaces
     flow.read = read
     [enriched] = await flow.enrich([_record(message.id)], [source], ModelPreference.PREFERRED)
 
-    [registered] = emoji_store.browse("", 0, 1)
+    [registered] = emoji_store.browse("挥手", 0, 1)
     assert enriched.content.endswith("[表情识别] 开心，挥手")
     assert organs == ["vlm"]
     assert registered.digest is not None and registered.description == "开心，挥手"
