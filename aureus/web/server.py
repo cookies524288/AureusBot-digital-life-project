@@ -64,6 +64,7 @@ from aureus.memory import (
 from aureus.memory.imported_messages import ImportedPlatformHistory
 from aureus.organs import OrganRequest, OrganResponse, ToolDefinition
 from aureus.people import LINK_COMMAND, LINK_LIFETIME, AccountLink, PeopleDirectory, PeopleError
+from aureus.safety import Ledger
 from aureus.timeline import (
     ActorType,
     TimelineDatabase,
@@ -108,6 +109,7 @@ from .memory_lifecycle_api import (
     register_profile_lifecycle_routes,
 )
 from .memory_transfer_api import register_memory_transfer_routes
+from .monitor_api import register_monitor_routes
 from .prompt_api import register_prompt_routes
 from .recall_feedback_api import register_recall_feedback_routes
 from .resource_api import register_resource_routes
@@ -379,6 +381,8 @@ def create_app(
     expression_recall: ExpressionRecall | None = None,
     learning_call: Callable[[OrganRequest], Awaitable[OrganResponse]] | None = None,
     live_events: LiveEventHub | None = None,
+    ledger: Ledger | None = None,
+    log_dir: Path | None = None,
 ) -> FastAPI:
     """建网页服务的 FastAPI 应用。依赖都由核心组装时传进来，这里不自己打开任何东西。"""
     # 接口文档会把所有接口列给没登录的人看，关掉。
@@ -975,6 +979,14 @@ def create_app(
 
     # ---------- 网页本身 ----------
     # 和 API 一起加载，避免更新磁盘文件后旧进程提供依赖新接口的页面。
+    register_monitor_routes(
+        app,
+        require_ready=require_ready,
+        timeline=timeline,
+        ledger=ledger,
+        log_dir=log_dir,
+        clock=clock or SystemClock(),
+    )
     register_learning_assets(app, require_ready)
     index_html = INDEX_PAGE.read_bytes()
     organ_graph = INDEX_PAGE.with_name("organ-graph.js").read_bytes()

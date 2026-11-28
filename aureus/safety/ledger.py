@@ -306,6 +306,14 @@ class Ledger:
         ).fetchone()
         return int(row["calls"])
 
+    def failures_since(self, moment: datetime, limit: int = 500) -> list[LedgerEntry]:
+        """只读最近失败的请求，按序号倒序，不带出成功记录。"""
+        rows = self._require_open().execute(
+            "SELECT * FROM ledger WHERE timestamp >= ? AND succeeded = 0 ORDER BY id DESC LIMIT ?",
+            (_format_timestamp(moment), limit),
+        )
+        return [_entry_from_row(row) for row in rows]
+
     def latest_entries(self, limit: int) -> list[LedgerEntry]:
         """最近的 limit 条记录，从新到旧（身体的压力用）。
 

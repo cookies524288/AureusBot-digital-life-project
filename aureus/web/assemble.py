@@ -83,6 +83,8 @@ def open_web(
             sessions=sessions,
             channel=channel,
             timeline=core.timeline,
+            ledger=core.ledger,
+            log_dir=core.paths.log_dir,
             settings=settings,
             heartbeat=core.heartbeat,
             clock=clock,
