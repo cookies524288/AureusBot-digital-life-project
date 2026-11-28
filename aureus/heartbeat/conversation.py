@@ -2277,21 +2277,10 @@ class ConversationFlow:
 
         async def retrieve(words: tuple[str, ...], limit: int | None) -> tuple[str, _Recall] | None:
             nonlocal pending_hits
-            requested = self._memory_config.query_default_limit if limit is None else limit
-            heuristic = recall.heuristic
-            if (
-                heuristic is not None
-                and tuple(words) == heuristic.words
-                and requested <= len(heuristic.memories)
-            ):
-                current_hits = await self._verified_memory(job, heuristic.memories[:requested])
-                content = format_recall_hits(words, current_hits, self._timezone)
-                pending_hits = (*pending_hits, *current_hits)
-                return content, (words, current_hits)
             hits = await self._retrieve(
                 job,
                 words,
-                requested,
+                self._memory_config.query_default_limit if limit is None else limit,
             )
             if hits is None:
                 return None

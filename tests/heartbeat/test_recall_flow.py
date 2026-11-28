@@ -643,6 +643,39 @@ async def test_heuristic_empty_search_keeps_both_prompts_clear(env: MemoryEnv) -
 
 
 @pytest.mark.asyncio
+async def test_same_keyword_active_query_retains_highest_ranked_fact(env: MemoryEnv) -> None:
+    config = MemoryConfig(
+        consolidation_enabled=True,
+        consolidation_extract_enabled=True,
+        query_default_limit=1,
+    )
+    env.index.close()
+    env.index = CountingIndex(env.database, env.timeline, clock=env.clock, config=config)
+    env.index.open()
+    ordinary = "木卫二合成旧日记"
+    fact = "偏好木卫二合成事实"
+    env.timeline.append("diary_written", ordinary, ActorType.ME)
+    env.clock.advance(timedelta(days=1))
+    original = env.timeline.append(
+        "message",
+        "我喜欢那颗有冰壳的卫星。",
+        ActorType.USER,
+        visibility=VisibilityScope.USER_ONLY,
+    )
+    env.index_more()
+    source = env.seed_legacy_fact(original, "preference", fact)
+    assert [hit.source for hit in env.index.search(["木卫二"], (), 1)] == [source]
+
+    await env.exchange(env.build(config))
+
+    planner, continued, replyer = env.organs.requests
+    assert ordinary in planner.prompt and fact not in planner.prompt
+    result = continued.tool_history[0].results[0].content
+    assert fact in result and ordinary not in result
+    assert fact in dialogue_text(replyer) and original.content not in dialogue_text(replyer)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("enabled", [False, True])
 async def test_legacy_preference_recalls_fact_without_original(
     env: MemoryEnv, enabled: bool
