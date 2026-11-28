@@ -723,7 +723,7 @@ class Heartbeat:
             emoji=self._platform_inbox is not None,
             inbox=self._inbox_attention_enabled(),
             special_contact=self._people is not None,
-            robot_marks=self._people is not None,
+            robot_marks=self._people is not None and self._platform_inbox is not None,
             stay_in_conversation=self._platform_inbox is not None,
             quote_source=bool(self._quote_routes),
             platform_history=True,

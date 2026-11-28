@@ -1927,6 +1927,94 @@ async def test_known_group_member_can_queue_but_never_preempt(tmp_path: Path) ->
 
 
 @pytest.mark.asyncio
+async def test_planner_can_mark_explicit_account_without_inbox_attention(tmp_path: Path) -> None:
+    """D193：明确平台账号不依赖收件箱开关，也不依赖当前消息路由。"""
+    clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
+    database = tmp_path / "aureus.db"
+    timeline = TimelineDatabase(database, clock)
+    timeline.open()
+    people = PeopleDirectory(database, clock)
+    people.open()
+    try:
+        attention = InboxAttention(
+            InboxStore(database, clock),
+            timeline,
+            people,
+            [],
+            enabled=False,
+            read_limit=35,
+            clock=clock,
+            residence_seconds=300,
+            mention_pull_enabled=True,
+        )
+        source = timeline.append("message", "身份说明", ActorType.PERSON)
+        target = Perception(
+            "terminal", "local", "身份说明", VisibilityScope.PRIVATE, TrustLevel.VERIFIED_USER
+        )
+        plan = Plan(
+            False,
+            "",
+            None,
+            "收到身份说明",
+            robot=True,
+            robot_target=("qq", "other-bot"),
+        )
+        await attention.apply_plan(plan, target, source, now=clock.now())
+        marked = people.find("qq", "other-bot")
+        assert marked is not None and people.is_robot(marked.id)
+        [event] = timeline.query(TimelineQuery(event_type="robot_mark_changed"))
+        assert event.metadata["by"] == "planner"
+        assert event.metadata["source_record_id"] == source.id
+        assert event.visibility is VisibilityScope.PRIVATE
+        await attention.apply_plan(plan, target, source, now=clock.now())
+        assert len(timeline.query(TimelineQuery(event_type="robot_mark_changed"))) == 1
+        await attention.apply_plan(replace(plan, robot=False), target, source, now=clock.now())
+        assert not people.is_robot(marked.id)
+    finally:
+        people.close()
+        timeline.close()
+
+
+@pytest.mark.asyncio
+async def test_planner_explicit_account_cannot_mark_user(tmp_path: Path) -> None:
+    """D193：明确目标账号属于用户时仍拒绝。"""
+    clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
+    database = tmp_path / "aureus.db"
+    timeline = TimelineDatabase(database, clock)
+    timeline.open()
+    people = PeopleDirectory(database, clock)
+    people.open()
+    try:
+        user = people.ensure_user("维护者", [("qq", "owner")])
+        attention = InboxAttention(
+            InboxStore(database, clock),
+            timeline,
+            people,
+            [],
+            enabled=True,
+            read_limit=35,
+            clock=clock,
+            residence_seconds=300,
+            mention_pull_enabled=True,
+        )
+        source = timeline.append("message", "身份说明", ActorType.PERSON)
+        plan = Plan(False, "", None, "收到身份说明", robot=True, robot_target=("qq", "owner"))
+        await attention.apply_plan(
+            plan,
+            Perception("qq", "visitor", "说明", VisibilityScope.GROUP, TrustLevel.VERIFIED_CONTACT),
+            source,
+            now=clock.now(),
+        )
+        assert not people.is_robot(user.id)
+        [event] = timeline.query(TimelineQuery(event_type="robot_mark_changed"))
+        assert event.metadata["changed"] is False
+        assert "主人" in event.content
+    finally:
+        people.close()
+        timeline.close()
+
+
+@pytest.mark.asyncio
 async def test_take_in_perceptions_queues_mentions_before_contacts(tmp_path: Path) -> None:
     """D137：提及排在普通消息之前，但仍排在用户和特别关心之后。"""
     clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))

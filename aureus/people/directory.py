@@ -253,18 +253,20 @@ class PeopleDirectory:
                 ),
             )
 
-    def find(self, platform: str, account_id: str) -> Person | None:
+    def find(
+        self, platform: str, account_id: str, *, connection: sqlite3.Connection | None = None
+    ) -> Person | None:
         """按账号找人；没见过的账号返回 None。"""
-        conn = self._require_open()
+        conn = self._require_open() if connection is None else connection
         row = conn.execute(
             "SELECT person_id FROM accounts WHERE platform = ? AND account_id = ?",
             (platform, account_id),
         ).fetchone()
         return None if row is None else self._load(conn, int(row["person_id"]))
 
-    def get(self, person_id: int) -> Person | None:
+    def get(self, person_id: int, *, connection: sqlite3.Connection | None = None) -> Person | None:
         """按人物编号取档案；不存在返回 None，供经历中的称呼查询（D80）。"""
-        conn = self._require_open()
+        conn = self._require_open() if connection is None else connection
         row = conn.execute("SELECT id FROM people WHERE id = ?", (person_id,)).fetchone()
         return self._load(conn, person_id) if row is not None else None
 
@@ -536,6 +538,15 @@ class PeopleDirectory:
     def meet_robot_account(self, conn: sqlite3.Connection, platform: str, account_id: str) -> int:
         """手动登记账号和标记属于同一事务。"""
         return self._meet_id(conn, platform, account_id)
+
+    def robot_is_verified(self, conn: sqlite3.Connection, person_id: int) -> bool:
+        """在标记事务里核对维护者是否已验证该机器人。"""
+        return (
+            conn.execute(
+                "SELECT 1 FROM robot_marks WHERE person_id = ? AND verified = 1", (person_id,)
+            ).fetchone()
+            is not None
+        )
 
     def browse_people(self, *, limit: int = 500) -> list[tuple[Person, list[tuple[str, str]]]]:
         """查询人物与账号，主人优先，然后按首次记录倒序。"""

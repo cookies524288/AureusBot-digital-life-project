@@ -1981,7 +1981,7 @@ class ConversationFlow:
             interests=job.with_interests,
             emoji=job.emoji_history is not None,
             inbox=job.inbox_attention,
-            robot_marks=known_sender,
+            robot_marks=bool(self._people and self.inbox_store and job.messages),
             special_contact=bool(
                 known_sender and sender and self._people and not self._people.is_robot(sender.id)
             ),

@@ -600,7 +600,7 @@ def planner_tools(options: PlannerToolOptions = PlannerToolOptions()) -> tuple[P
                 _inbox,
             )
         )
-    if options.inbox and options.robot_marks:
+    if options.robot_marks:
         tools.append(
             PlannerTool(
                 "robot_mark",

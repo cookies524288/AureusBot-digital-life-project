@@ -433,7 +433,38 @@ class InboxAttention:
         self, plan: Plan, target: Perception, source: TimelineRecord, *, now: datetime
     ) -> None:
         """采用规划器的翻阅意愿和对本轮已认出联系人的特别关心建议。"""
-        if not self._enabled or target.trust is TrustLevel.UNVERIFIED:
+        if target.trust is TrustLevel.UNVERIFIED:
+            return
+        if plan.robot is not None:
+            if plan.robot_target is not None:
+                key = ConversationKey.from_perception(target) if target.route is not None else None
+                await self.set_robot(
+                    plan.robot_target,
+                    plan.robot,
+                    by="planner",
+                    verified=False,
+                    reason=plan.reason,
+                    source_record_id=source.id,
+                    active=lambda: key is None or self.allows(key),
+                )
+            elif (
+                target.route is not None
+                and target.route.kind in ("private", "group")
+                and target.route.temporary_group_id is None
+                and self._people is not None
+            ):
+                person = self._people.find(target.channel, target.sender_id)
+                if person is not None and not person.is_user:
+                    await self.set_robot(
+                        person.id,
+                        plan.robot,
+                        by="planner",
+                        verified=False,
+                        reason=plan.reason,
+                        source_record_id=source.id,
+                        active=lambda: self.allows(ConversationKey.from_perception(target)),
+                    )
+        if not self._enabled:
             return
         self._wants_to_read |= plan.read_inbox
         if target.route is not None and plan.stay_in_conversation is not None:
@@ -456,16 +487,6 @@ class InboxAttention:
         person = self._people.find(target.channel, target.sender_id)
         if person is None:
             return
-        if plan.robot is not None and not person.is_user:
-            await self.set_robot(
-                person.id,
-                plan.robot,
-                by="planner",
-                verified=False,
-                reason=plan.reason,
-                source_record_id=source.id,
-                active=lambda: self.allows(ConversationKey.from_perception(target)),
-            )
         if plan.special_contact is None:
             return
         await self.set_special(
@@ -493,11 +514,7 @@ class InboxAttention:
     ) -> bool:
         """机器人身份、自动移出特别关心及对应审计在同一事务提交。"""
         people = self._people
-        if (
-            not self._enabled
-            or people is None
-            or (isinstance(target, tuple) and by != "maintainer")
-        ):
+        if people is None or (by == "maintainer" and not self._enabled):
             return False
         async with self._special_lock:
             if not active():
@@ -508,14 +525,26 @@ class InboxAttention:
             def change(conn: sqlite3.Connection) -> tuple[tuple[int, bool], list[PrivateEvent]]:
                 if not active():
                     return (0, False), []
-                person_id = (
-                    people.meet_robot_account(conn, *target)
-                    if isinstance(target, tuple)
-                    else target
-                )
-                changed = people.change_robot(
-                    conn, person_id, robot=robot, by=by, verified=verified, reason=summary
-                )
+                if isinstance(target, tuple):
+                    person = people.find(*target, connection=conn)
+                    if person is None:
+                        if not robot:
+                            return (0, False), []
+                        person_id = people.meet_robot_account(conn, *target)
+                    else:
+                        person_id = person.id
+                else:
+                    person_id = target
+                    person = people.get(person_id, connection=conn)
+                if person is not None and person.is_user:
+                    changed, rejection = False, "不能调整主人的机器人标记。"
+                elif not robot and by == "planner" and people.robot_is_verified(conn, person_id):
+                    changed, rejection = False, "已验证机器人仅维护者可取消。"
+                else:
+                    changed = people.change_robot(
+                        conn, person_id, robot=robot, by=by, verified=verified, reason=summary
+                    )
+                    rejection = ""
                 meta = {
                     "person_id": person_id,
                     "robot": robot,
@@ -529,18 +558,12 @@ class InboxAttention:
                     [
                         PrivateEvent(
                             "robot_mark_changed",
-                            "调整机器人标记。"
-                            if changed
-                            else (
-                                "已验证机器人仅维护者可取消。"
-                                if not robot and people.is_robot(person_id)
-                                else "机器人标记未调整。"
-                            ),
+                            "调整机器人标记。" if changed else rejection,
                             actor,
                             meta,
                         )
                     ]
-                    if changed or by == "planner"
+                    if changed or (by == "planner" and rejection)
                     else []
                 )
                 if changed and robot and person_id in self._special:
