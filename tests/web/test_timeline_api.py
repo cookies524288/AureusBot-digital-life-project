@@ -18,6 +18,7 @@ from aureus.common import ManualClock, WebConfig
 from aureus.core import CognitiveState
 from aureus.heartbeat import EVENT_REPLY_REFERENCE, Perception, recent_dialogue
 from aureus.heartbeat.events import (
+    EVENT_BACKGROUND_IMAGES,
     EVENT_JUDGMENT,
     EVENT_RECALL_FEEDBACK,
     EVENT_RECALL_REPLY_DELIVERED,
@@ -25,6 +26,7 @@ from aureus.heartbeat.events import (
 )
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
+from aureus.heartbeat.round_trace import BackgroundImageTrace
 from aureus.timeline import (
     ActorType,
     TimelineDatabase,
@@ -84,6 +86,11 @@ class FakeHeartbeat:
         return self.capacity
 
     def live_round_snapshot(self, conversation: ConversationKey | None = None) -> dict | None:
+        return None
+
+    def live_background_image_snapshot(
+        self, conversation: ConversationKey | None = None
+    ) -> dict | None:
         return None
 
 
@@ -427,6 +434,58 @@ def test_conversation_filter_rejects_malformed_values(rig: Rig, value: str) -> N
     response = rig.client.get("/api/timeline", params={"conversation": value})
     assert response.status_code == 422
     assert isinstance(response.json()["detail"], str)
+
+
+def test_background_images_history_keeps_original_round_and_scope(tmp_path: Path) -> None:
+    group = ConversationKey("qq", "bot", "temporary", "contact", "allowed")
+    other = ConversationKey("qq", "bot", "temporary", "contact", "revoked")
+    rig = Rig(tmp_path, allows=lambda key: key == group)
+    try:
+        rig.log_in()
+        scope = {
+            "channel": group.platform,
+            "account_id": group.account_id,
+            "message_type": group.kind,
+            "recipient_id": group.recipient_id,
+            "temporary_group_id": group.temporary_group_id,
+        }
+        original = rig.timeline.append("message", "合成来信", ActorType.USER, metadata=scope)
+        later = rig.timeline.append("message", "下一轮", ActorType.USER, metadata=scope)
+        for route in (group, other):
+            trace = BackgroundImageTrace(route, original.id, VisibilityScope.GROUP, 2, "failed", 90)
+            rig.timeline.append(
+                EVENT_BACKGROUND_IMAGES,
+                "后台图片描述（并行）",
+                ActorType.ME,
+                metadata={
+                    **scope,
+                    "temporary_group_id": route.temporary_group_id,
+                    "round_id": original.id,
+                    "background_images": trace.snapshot(),
+                },
+            )
+
+        for params in ({}, {"since_id": later.id}):
+            for conversation in ({}, {"conversation": json.dumps(asdict(group))}):
+                response = rig.client.get("/api/timeline", params={**params, **conversation})
+                records = response.json()["records"]
+                [terminal] = [
+                    row for row in records if row["event_type"] == EVENT_BACKGROUND_IMAGES
+                ]
+                assert terminal["round_id"] == original.id
+                assert terminal["metadata"]["background_images"]["status"] == "failed"
+                assert terminal["metadata"]["temporary_group_id"] == "allowed"
+                assert all(
+                    "background_images" not in row["metadata"]
+                    for row in records
+                    if row["event_type"] == "message"
+                )
+        response = rig.client.get(
+            "/api/timeline", params={"conversation": json.dumps(asdict(other))}
+        )
+        assert response.status_code == 404
+    finally:
+        rig.close()
 
 
 def test_types_filter_and_private_metadata_are_returned_without_mutation(rig: Rig) -> None:

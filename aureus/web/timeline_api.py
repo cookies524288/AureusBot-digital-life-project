@@ -11,7 +11,7 @@ from aureus import __version__
 from aureus.common import Clock
 from aureus.core import CognitiveState
 from aureus.heartbeat import EVENT_REPLY_REFERENCE, recent_dialogue
-from aureus.heartbeat.events import EVENT_REPLY_DELIVERED
+from aureus.heartbeat.events import EVENT_BACKGROUND_IMAGES, EVENT_REPLY_DELIVERED
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.timeline import TimelineDatabase, TimelineQuery, TimelineRecord, VisibilityScope
@@ -31,6 +31,10 @@ def _conversation_key(value: str) -> ConversationKey:
         decoded = json.loads(value)
     except json.JSONDecodeError:
         decoded = None
+    return _decode_conversation(decoded)
+
+
+def _decode_conversation(decoded: object) -> ConversationKey:
     if not isinstance(decoded, dict):
         raise HTTPException(422, detail="会话过滤参数要是包含平台、账号、类型和对方的 JSON 对象。")
     fields: dict[str, str] = {}
@@ -51,6 +55,14 @@ def _conversation_key(value: str) -> ConversationKey:
         fields["recipient_id"],
         temporary_group,
     )
+
+
+def _snapshot_conversation(snapshot: dict[str, Any] | None) -> ConversationKey | None:
+    """后台与前台快照使用同一完整会话键。"""
+    try:
+        return _decode_conversation(snapshot.get("conversation") if snapshot else None)
+    except HTTPException:
+        return None
 
 
 def _conversation_records(
@@ -225,6 +237,12 @@ class HeartbeatView(Protocol):
         """读取当前轮次的安全调用快照。"""
         ...
 
+    def live_background_image_snapshot(
+        self, conversation: ConversationKey | None = None
+    ) -> dict[str, Any] | None:
+        """读取匹配会话的后台图片描述快照。"""
+        ...
+
 
 def register_timeline_routes(
     app: FastAPI,
@@ -299,6 +317,8 @@ def register_timeline_routes(
             message_limit, boundary_id = focus
         if key is not None and (allows_conversation is None or not allows_conversation(key)):
             raise HTTPException(404, detail="会话不可用。")
+        items = [item for item in items if _timeline_item_allowed(item, key, allows_conversation)]
+        background = heartbeat.live_background_image_snapshot(key) if key is not None else None
         return {
             "summary": heartbeat.working_memory_summaries(),
             "records": items,
@@ -307,6 +327,11 @@ def register_timeline_routes(
             ),
             "since_id": cursor,
             "has_more": has_more,
+            **(
+                {"background_images_running": True}
+                if key is not None and _snapshot_conversation(background) == key
+                else {}
+            ),
             "context": {
                 "message_limit": message_limit,
                 "boundary_id": boundary_id,
@@ -321,10 +346,18 @@ def register_timeline_routes(
         )
         reference = references[0] if references else None
         state = heartbeat.cognitive_state
+        background = heartbeat.live_background_image_snapshot()
+        background_key = _snapshot_conversation(background)
+        background_running = (
+            background_key is not None
+            and allows_conversation is not None
+            and allows_conversation(background_key)
+        )
         return {
             "version": __version__,
             "state_text": await heartbeat.async_describe_state(),
             "thinking": heartbeat.is_thinking,
+            **({"background_images_running": True} if background_running else {}),
             "energy_level": state.energy_level if state else None,
             "energy_tier": state.energy_state if state else "",
             "current_task": state.current_task if state else "",
@@ -351,13 +384,56 @@ def register_timeline_routes(
         if key is not None and (allows_conversation is None or not allows_conversation(key)):
             raise HTTPException(404, detail="会话不可用。")
         snapshot = heartbeat.live_round_snapshot(key)
-        if key is None and snapshot is not None:
-            route = snapshot.get("conversation")
-            if route is not None:
-                try:
-                    snapshot_key = _conversation_key(json.dumps(route, ensure_ascii=False))
-                except (TypeError, HTTPException):
-                    return {"active": False, "round": None}
-                if allows_conversation is None or not allows_conversation(snapshot_key):
-                    return {"active": False, "round": None}
+        background = heartbeat.live_background_image_snapshot(key)
+        background_key = _snapshot_conversation(background)
+        if (
+            background_key is None
+            or (key is not None and key != background_key)
+            or allows_conversation is None
+            or not allows_conversation(background_key)
+        ):
+            background = None
+        if snapshot is None and background is not None:
+            snapshot = {
+                "id": background["round_id"],
+                "started_at": None,
+                "conversation": background["conversation"],
+                "calls": [],
+                "tools": [],
+                "stage_timings": {},
+                "total_first_token_ms": None,
+                "background_only": True,
+            }
+        if snapshot is not None:
+            snapshot_key = _snapshot_conversation(snapshot)
+            if snapshot.get("conversation") is not None and (
+                snapshot_key is None
+                or (key is not None and key != snapshot_key)
+                or allows_conversation is None
+                or not allows_conversation(snapshot_key)
+            ):
+                return {"active": False, "round": None}
+            if (
+                background is not None
+                and snapshot_key == background_key
+                and snapshot.get("id") == background.get("round_id")
+            ):
+                snapshot = {**snapshot, "background_images": background}
         return {"active": snapshot is not None, "round": snapshot}
+
+
+def _timeline_item_allowed(
+    item: dict[str, Any],
+    requested: ConversationKey | None,
+    allows: Callable[[ConversationKey], bool] | None,
+) -> bool:
+    if item["event_type"] != EVENT_BACKGROUND_IMAGES:
+        return True
+    trace = item["metadata"].get("background_images")
+    conversation = _snapshot_conversation(trace if isinstance(trace, dict) else None)
+    return (
+        conversation is not None
+        and allows is not None
+        and (requested is None or requested == conversation)
+        and allows(conversation)
+    )
