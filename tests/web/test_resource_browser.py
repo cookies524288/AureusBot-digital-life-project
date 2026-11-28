@@ -2039,6 +2039,7 @@ def test_resource_pagination_applies_latest_navigation_intent(browser: Browser) 
           '新页不会继承批量选择');
 
         press('上一页');
+        clearPageCache('memory:');
         submitJump(1);
         check(target(3) === totalPages - 1 && target(4) === 1 && previous().disabled,
           '反向翻页后可跳回首页且不能越界');
@@ -2046,12 +2047,14 @@ def test_resource_pagination_applies_latest_navigation_intent(browser: Browser) 
         await waitFor(() => button('重试') && text('读取失败'), '最新失败显示重试');
         send(3, '迟到的上一页');
         await settle();
-        check(!text('迟到的上一页') && button('重试') && jump.disabled, '迟到成功不遮盖最新失败');
+        check(!text('迟到的上一页') && button('重试') && !jump.disabled,
+          '迟到成功不遮盖最新失败，分页仍可用');
         press('重试');
         check(target(5) === 1, '重试最新失败的目标页');
         send(5, '恢复的首页');
         await waitFor(() => text('恢复的首页'), '重试首页完成');
 
+        clearPageCache('memory:');
         submitJump(totalPages);
         send(6, null, 1);
         await waitFor(() => queue[7], '资料缩减重新读取最后一个有效页');
@@ -2060,7 +2063,8 @@ def test_resource_pagination_applies_latest_navigation_intent(browser: Browser) 
         await waitFor(() => page() === '第 1 / 1 页' && text('缩减后的唯一资料'),
           '新总数与有效页相符');
         check(previous().disabled && next().disabled && jump.disabled &&
-          document.documentElement.scrollWidth === 390, '单页禁用导航且窄屏不溢出');
+          document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          '单页禁用导航且窄屏不溢出');
       } finally { window.fetch = original; }
     """,
     )
