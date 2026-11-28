@@ -763,6 +763,7 @@ async def dispatch_planner_tools[Recall](
                             name,
                             "completed",
                             "已选择回复",
+                            reference=result.reply_reference,
                             duration_ms=tool_entry.duration_ms if tool_entry else None,
                         )
                     )
