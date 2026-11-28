@@ -140,13 +140,13 @@ async def test_failed_reaction_does_not_cool_down_and_explicit_react_is_independ
         await receive_text(replay, 113, "另一群不共享冷却", group=GROUP + 1)
         await settle_social(replay)
         assert [params["message_id"] for _, params in peer.writes] == ["111", "113"]
-        choose(replay, "react", emoji_id="0")
+        choose(replay, "react", emoji_id="76")
         await ask(replay, 114)
         await replay.step()
         await settle(replay)
         assert peer.writes[-1] == (
             "set_msg_emoji_like",
-            {"message_id": "114", "emoji_id": "0", "set": True},
+            {"message_id": "114", "emoji_id": "76", "set": True},
         )
 
 

@@ -176,7 +176,7 @@ class _QQAction(_Arguments):
     emoji_id: str = Field(
         default="",
         pattern=r"^(?:0|[1-9][0-9]{0,9})?$",
-        description="仅 face/react 填；QQ 表情的纯数字 ID，例如 14、20、264。",
+        description="仅 face/react 填；QQ 表情的纯数字 ID，例如 14、20、264。0 只用于 face。",
     )
     image_number: int = Field(
         default=1,
@@ -423,7 +423,8 @@ def planner_tools(options: PlannerToolOptions = PlannerToolOptions()) -> tuple[P
             Field(
                 default=None,
                 description=(
-                    "无需文字时单独发原生 face、群消息贴表情 react、群内戳或回戳 poke、"
+                    "无需文字时单独发原生 face、群消息贴表情 react（私聊不支持）、"
+                    "群内戳或回戳 poke、"
                     "撤回自己已送达原件 recall、重发指定原图 resend_image、"
                     "发送受托素材 send_asset。at 是群回复首段的真实提及；"
                     "at/poke 的对象是所选来源的发言者。"

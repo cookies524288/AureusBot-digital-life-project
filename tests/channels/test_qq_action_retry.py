@@ -24,7 +24,7 @@ from tests.channels.test_qq_behavior_replay import START, open_replay
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.qq_integration]
-REACTION = ("set_msg_emoji_like", {"message_id": "7101", "emoji_id": "0", "set": True})
+REACTION = ("set_msg_emoji_like", {"message_id": "7101", "emoji_id": "76", "set": True})
 POKE = ("send_poke", {"user_id": str(SENDER), "group_id": str(GROUP)})
 
 
@@ -72,7 +72,7 @@ async def test_failed_react_can_retry(
         qq = replay.core.qq
         assert qq is not None
         await replay.receive(event(7101, SENDER, "合成原件", group=GROUP))
-        action = QQChatAction("react", "7101", "0")
+        action = QQChatAction("react", "7101", "76")
         peer.failure = "reject"
         first = send_action(qq, 7101, action)
         await settle(replay)
@@ -94,7 +94,7 @@ async def test_concurrent_reactions_to_one_original_send_once(
         assert qq is not None
         await replay.receive(event(7101, SENDER, "合成被贴原件", group=GROUP))
         await replay.receive(event(7102, SENDER, "引用同一原件的另一条来信", group=GROUP))
-        action = QQChatAction("react", "7101", "0")
+        action = QQChatAction("react", "7101", "76")
         peer.hold = asyncio.Event()
         peer.failure = "reject" if reject_first else ""
         first = send_action(qq, 7101, action)

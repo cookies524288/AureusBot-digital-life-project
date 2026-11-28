@@ -1492,7 +1492,7 @@ class ConversationFlow:
                 return QQChatAction(
                     intent.kind, original.perception.sender_id, source_message_id=identifier
                 )
-        elif intent.kind == "react" and key.kind == "group":
+        elif intent.kind == "react":
             return QQChatAction("react", identifier, intent.emoji_id)
         elif (
             intent.kind == "recall"

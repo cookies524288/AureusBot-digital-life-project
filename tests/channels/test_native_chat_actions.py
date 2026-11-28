@@ -157,14 +157,16 @@ async def until(check: Callable[[], bool]) -> None:
         ("poke", GROUP),
         ("poke", None),
         ("at", None),
-        ("react", None),
     ],
 )
 async def test_native_action_is_one_platform_request_without_fake_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, peer: ActionPeer, kind: str, group: int | None
 ) -> None:
     async with open_replay(tmp_path, monkeypatch, ManualClock(START)) as replay:
-        choose(replay, kind, **({"emoji_id": "0"} if kind in {"react", "face"} else {}))
+        arguments = (
+            {"emoji_id": "76" if kind == "react" else "0"} if kind in {"react", "face"} else {}
+        )
+        choose(replay, kind, **arguments)
         await replay.receive(event(7101, SENDER, "收到这张卡了吗？", group=group))
         await replay.step()
         await settle(replay)
@@ -186,13 +188,75 @@ async def test_native_action_is_one_platform_request_without_fake_text(
             assert peer.writes == (
                 [("send_poke", {"group_id": str(group), "user_id": str(SENDER)})]
                 if kind == "poke"
-                else [("set_msg_emoji_like", {"message_id": "7101", "emoji_id": "0", "set": True})]
+                else [("set_msg_emoji_like", {"message_id": "7101", "emoji_id": "76", "set": True})]
             )
+            if kind == "react":
+                assert (
+                    "get_group_member_info",
+                    {"group_id": str(GROUP), "user_id": str(SENDER), "no_cache": True},
+                ) in peer.requests
             assert (
                 len(replay.records("reply_delivered")) == 1
                 and "message_id" not in replay.records("reply_delivered")[0].metadata
             )
         assert not replay.replyer.calls
+
+
+@pytest.mark.parametrize(
+    ("group", "emoji", "reason"),
+    [(GROUP, "0", "贴表情编号必须是正整数"), (None, "76", "当前 QQ 连接不支持私聊贴表情")],
+    ids=["zero", "private"],
+)
+async def test_unsupported_reaction_records_an_explicit_local_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    peer: ActionPeer,
+    group: int | None,
+    emoji: str,
+    reason: str,
+) -> None:
+    async with open_replay(tmp_path, monkeypatch, ManualClock(START)) as replay:
+        choose(replay, "react", emoji_id=emoji)
+        await replay.receive(event(-7101, SENDER, "合成贴表情原件", group=group))
+        await replay.step()
+        await settle(replay)
+
+        assert peer.writes == []
+        assert not replay.records("reply_delivered") and not replay.replyer.calls
+        (failure,) = replay.records("reply_delivery_failed")
+        assert reason in failure.content
+
+
+@pytest.mark.parametrize("failure", ["reject", "timeout", "wrong_group", "wrong_author"])
+async def test_group_reaction_does_not_deliver_on_failed_receipt_or_wrong_original(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, peer: ActionPeer, failure: str
+) -> None:
+    async with open_replay(tmp_path, monkeypatch, ManualClock(START)) as replay:
+        qq = replay.core.qq
+        assert qq is not None
+        monkeypatch.setattr(
+            qq._transport, "_config", qq._config.model_copy(update={"action_timeout_seconds": 0.1})
+        )
+        choose(replay, "react", emoji_id="76")
+        await replay.receive(event(-7101, SENDER, "合成贴表情原件", group=GROUP))
+        if failure == "wrong_group":
+            peer.originals["-7101"]["group_id"] = GROUP + 1
+        elif failure == "wrong_author":
+            peer.originals["-7101"]["user_id"] = SENDER + 1
+        else:
+            peer.failure = failure
+        await replay.step()
+        await settle(replay)
+
+        assert ("get_msg", {"message_id": "-7101"}) in peer.requests
+        assert peer.writes == (
+            []
+            if failure.startswith("wrong_")
+            else [("set_msg_emoji_like", {"message_id": "-7101", "emoji_id": "76", "set": True})]
+        )
+        (failed,) = replay.records("reply_delivery_failed")
+        assert ("超时" in failed.content) is (failure == "timeout")
+        assert not replay.records("reply_delivered") and not replay.replyer.calls
 
 
 @pytest.mark.parametrize("failure", ["reject", "timeout", "missing"])

@@ -857,6 +857,16 @@ class QQChannel:
             method = "send_msg"
             params: dict[str, Any] = {}
             if action is not None:
+                if action.kind == "react":
+                    reason = None
+                    if key.kind != "group":
+                        reason = "当前 QQ 连接不支持私聊贴表情，未投递。"
+                    elif emoji_id(action.emoji_id) in (None, "0"):
+                        reason = "贴表情编号必须是正整数，未投递。"
+                    if reason is not None:
+                        if message.report_delivery_failure is not None:
+                            message.report_delivery_failure(reason)
+                        return
                 if action.kind in {"at", "poke"}:
                     notice = self._recent_notices.get((key, route.message_id))
                     received_poke = bool(
@@ -896,14 +906,13 @@ class QQChannel:
                         row.direction != "outgoing" or row.perception.sender_id != key.account_id
                     ):
                         raise OneBotError("只能撤回自己的已送达消息")
-                    if action.kind == "react" and (
-                        key.kind != "group" or emoji_id(action.emoji_id) is None
-                    ):
-                        raise OneBotError("贴表情的会话或表情无效")
-                    if action.kind == "react" and action.proactive:
-                        if action.target_id != route.message_id or row.direction != "incoming":
+                    if action.kind == "react":
+                        if action.proactive and (
+                            action.target_id != route.message_id or row.direction != "incoming"
+                        ):
                             raise OneBotError("随机贴表情只能针对触发它的原消息")
-                        await self.desktop.verify_member(socket, key, row.perception.sender_id)
+                        if row.perception.sender_id != key.account_id:
+                            await self.desktop.verify_member(socket, key, row.perception.sender_id)
                     verified = await self.desktop.verified_message_data(socket, key, row)
                     if action.kind == "recall":
                         method, params = "delete_msg", {"message_id": action.target_id}
