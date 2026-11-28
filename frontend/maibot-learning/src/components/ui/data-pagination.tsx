@@ -11,6 +11,7 @@ interface DataPaginationProps {
   page: number
   pageSize: number
   onPageChange: (page: number) => void
+  onPrefetchPage?: (page: number) => void
   onPageSizeChange?: (pageSize: number) => void
   pageSizeOptions?: number[]
   disabled?: boolean
@@ -79,6 +80,7 @@ function DataPagination({
   pageSize,
   onPageChange,
   onPageSizeChange,
+  onPrefetchPage,
   pageSizeOptions = [10, 20, 50, 100],
   disabled = false,
   className,
@@ -133,6 +135,8 @@ function DataPagination({
             aria-label="上一页"
             disabled={unavailable || currentPage <= 1}
             onClick={() => onPageChange(currentPage - 1)}
+            onMouseEnter={() => onPrefetchPage?.(currentPage - 1)}
+            onFocus={() => onPrefetchPage?.(currentPage - 1)}
           >
             <ChevronLeft />
           </Button>
@@ -149,6 +153,8 @@ function DataPagination({
                 aria-pressed={item === currentPage}
                 disabled={unavailable}
                 onClick={() => onPageChange(item)}
+                onMouseEnter={() => onPrefetchPage?.(item)}
+                onFocus={() => onPrefetchPage?.(item)}
               >
                 {item}
               </Button>
@@ -161,6 +167,8 @@ function DataPagination({
             aria-label="下一页"
             disabled={unavailable || currentPage >= totalPages}
             onClick={() => onPageChange(currentPage + 1)}
+            onMouseEnter={() => onPrefetchPage?.(currentPage + 1)}
+            onFocus={() => onPrefetchPage?.(currentPage + 1)}
           >
             <ChevronRight />
           </Button>

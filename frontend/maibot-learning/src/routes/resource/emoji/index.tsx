@@ -115,7 +115,7 @@ export function EmojiManagementPage({ browserHeader }: { browserHeader?: ReactNo
       sortOrder: 'desc',
     },
     queryOptions: { refetchInterval: EMOJI_REFRESH_INTERVAL },
-    queryFn: async ({ page, pageSize, search, filters }) => {
+    queryFn: async ({ page, pageSize, search, filters, signal }) => {
       const result = await getEmojiList({
         page,
         page_size: pageSize,
@@ -124,7 +124,7 @@ export function EmojiManagementPage({ browserHeader }: { browserHeader?: ReactNo
         search: search.trim() || undefined,
         sort_by: filters.sortBy,
         sort_order: filters.sortOrder,
-      })
+      }, signal)
       return { items: result.data, total: result.total }
     },
   })
@@ -317,6 +317,7 @@ export function EmojiManagementPage({ browserHeader }: { browserHeader?: ReactNo
             if (option) setPreferredPageSize(option.value)
           }}
           onPageChange={list.goToPage}
+          onPrefetchPage={list.prefetchPage}
           selectedIds={list.selectedIds}
           onToggleSelect={list.toggle}
           onEdit={handleEdit}
@@ -411,6 +412,7 @@ export function EmojiManagementPage({ browserHeader }: { browserHeader?: ReactNo
             selecting={selecting}
             selectedIds={list.selectedIds}
             onPageChange={list.goToPage}
+            onPrefetchPage={list.prefetchPage}
             onOpen={handleViewDetail}
             onStartSelecting={(id) => {
               setMobileSelecting(true)

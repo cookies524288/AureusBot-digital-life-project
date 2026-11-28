@@ -50,6 +50,7 @@ interface EmojiBrowserProps extends ComponentProps<typeof EmojiList> {
   pageSize: number
   pageSizeOptions: number[]
   onPageChange: (page: number) => void
+  onPrefetchPage: (page: number) => void
   onPageSizeChange: (size: number) => void
   onUpload: () => void
   onRefresh: () => void
@@ -73,6 +74,7 @@ export function EmojiBrowser({
   pageSize,
   pageSizeOptions,
   onPageChange,
+  onPrefetchPage,
   onPageSizeChange,
   onUpload,
   onRefresh,
@@ -294,6 +296,7 @@ export function EmojiBrowser({
             pageSize={pageSize}
             pageSizeOptions={pageSizeOptions}
             onPageChange={onPageChange}
+            onPrefetchPage={onPrefetchPage}
             onPageSizeChange={onPageSizeChange}
           />
         </PageFrame>

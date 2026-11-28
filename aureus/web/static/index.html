@@ -1955,6 +1955,7 @@ $('theme-btn').addEventListener('click', () => {
 function showAuth(view, message) {
   PAGES[state.page]?.leave?.();
   state.loggedIn = false;
+  PAGES.learning?.endSession?.();
   $('monitor-log-list').replaceChildren();
   $('monitor-log-status').textContent = '';
   setBotPronoun();

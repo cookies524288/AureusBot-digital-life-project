@@ -37,6 +37,7 @@ export function ExpressionList({
   onToggleSelect,
   onToggleSelectAll,
   onPageChange,
+  onPrefetchPage,
   onPageSizeChange,
 }: {
   expressions: Expression[]
@@ -55,6 +56,7 @@ export function ExpressionList({
   onToggleSelect: (id: number) => void
   onToggleSelectAll: () => void
   onPageChange: (newPage: number) => void
+  onPrefetchPage: (page: number) => void
   onPageSizeChange?: (newPageSize: number) => void
 }) {
   const getChatName = (expression: Expression): string => {
@@ -305,6 +307,7 @@ export function ExpressionList({
         page={page}
         pageSize={pageSize}
         onPageChange={onPageChange}
+        onPrefetchPage={onPrefetchPage}
         onPageSizeChange={onPageSizeChange}
         className="shrink-0"
       />

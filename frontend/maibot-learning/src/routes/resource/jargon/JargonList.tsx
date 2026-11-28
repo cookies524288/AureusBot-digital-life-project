@@ -35,6 +35,7 @@ interface JargonListProps {
   onToggleSelect: (id: number) => void
   onToggleSelectAll: () => void
   onPageChange: (page: number) => void
+  onPrefetchPage: (page: number) => void
   onPageSizeChange?: (pageSize: number) => void
 }
 
@@ -107,6 +108,7 @@ export function JargonList({
   onToggleSelect,
   onToggleSelectAll,
   onPageChange,
+  onPrefetchPage,
   onPageSizeChange,
 }: JargonListProps) {
   const tableColSpan = hideChatColumn ? 6 : 7
@@ -353,6 +355,7 @@ export function JargonList({
         page={page}
         pageSize={pageSize}
         onPageChange={onPageChange}
+        onPrefetchPage={onPrefetchPage}
         onPageSizeChange={onPageSizeChange}
         className="shrink-0"
       />

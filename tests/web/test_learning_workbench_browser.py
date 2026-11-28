@@ -321,6 +321,12 @@ def test_workbench_product_entry_paging_selection_and_emoji_review(tmp_path: Pat
 
 
 def _run_workbench(browser: Browser) -> None:
+    browser.command(
+        "Page.addScriptToEvaluateOnNewDocument",
+        source="""
+      Object.defineProperty(navigator,'connection',{value:{saveData:true},configurable:true});
+    """,
+    )
     browser.command("Page.addScriptToEvaluateOnNewDocument", source=WORKBENCH_RESPONSES)
     browser.open("learning", width=1440, height=1000)
     assert browser.evaluate(INTERACTION) is True

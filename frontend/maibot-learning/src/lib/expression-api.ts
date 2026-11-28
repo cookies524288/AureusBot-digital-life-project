@@ -109,8 +109,9 @@ export async function getExpressionList(params: {
   chat_ids?: string[]
   include_legacy?: boolean
   sort_by?: 'time' | 'time_asc' | 'created' | 'created_asc'
-}): Promise<ExpressionListResponse> {
+}, signal?: AbortSignal): Promise<ExpressionListResponse> {
   const data = await backendApi.get<ExpressionListResponse>(`${API_BASE}/list`, {
+    signal,
     query: {
       page: params.page || undefined,
       page_size: params.page_size || undefined,

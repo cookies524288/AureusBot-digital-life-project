@@ -21,6 +21,7 @@ interface MobileEmojiGridProps {
   selecting: boolean
   selectedIds: Set<number>
   onPageChange: (page: number) => void
+  onPrefetchPage: (page: number) => void
   onOpen: (emoji: Emoji) => void
   /** 长按某一张：进入多选并选中它 */
   onStartSelecting: (id: number) => void
@@ -39,6 +40,7 @@ export function MobileEmojiGrid({
   selecting,
   selectedIds,
   onPageChange,
+  onPrefetchPage,
   onOpen,
   onStartSelecting,
   onToggleSelect,
@@ -142,7 +144,7 @@ export function MobileEmojiGrid({
         })}
       </div>
 
-      {totalPages > 1 && <DataPagination total={total} page={page} pageSize={pageSize} onPageChange={onPageChange} />}
+      {totalPages > 1 && <DataPagination total={total} page={page} pageSize={pageSize} onPageChange={onPageChange} onPrefetchPage={onPrefetchPage} />}
     </div>
   )
 }

@@ -97,7 +97,7 @@ export function JargonManagementPage({ browserHeader }: { browserHeader?: ReactN
     getId: (jargon) => jargon.id,
     initialFilters: { summary: 'total', chatId: 'all', browseMode: 'all', groupIndex: null, sortBy: 'time' },
     preserveSelectionOnParamsChange: true,
-    queryFn: async ({ page, pageSize, search, filters }) => {
+    queryFn: async ({ page, pageSize, search, filters, signal }) => {
       const summaryStatus: JargonStatusFilter | undefined = [
         'confirmed_jargon',
         'confirmed_not_jargon',
@@ -131,7 +131,7 @@ export function JargonManagementPage({ browserHeader }: { browserHeader?: ReactN
         sort_by: filters.sortBy,
         is_complete: filters.summary === 'complete_count' ? true : undefined,
         is_global: filters.summary === 'global_count' ? true : undefined,
-      })
+      }, signal)
       return { items: result.data, total: result.total }
     },
   })
@@ -638,6 +638,7 @@ export function JargonManagementPage({ browserHeader }: { browserHeader?: ReactN
               onToggleSelect={list.toggle}
               onToggleSelectAll={list.toggleAll}
               onPageChange={list.goToPage}
+              onPrefetchPage={list.prefetchPage}
               onPageSizeChange={list.setPageSize}
             />
           )}

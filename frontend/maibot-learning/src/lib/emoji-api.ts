@@ -36,8 +36,9 @@ export async function getEmojiList(params: {
   format?: string
   sort_by?: string
   sort_order?: 'asc' | 'desc'
-}): Promise<EmojiListResponse> {
+}, signal?: AbortSignal): Promise<EmojiListResponse> {
   return backendApi.get<EmojiListResponse>(`${API_BASE}/list`, {
+    signal,
     query: {
       page: params.page || undefined,
       page_size: params.page_size || undefined,

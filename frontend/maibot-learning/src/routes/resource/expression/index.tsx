@@ -121,7 +121,7 @@ export function ExpressionManagementPage({ browserHeader }: { browserHeader?: Re
     getId: (expression) => expression.id,
     initialFilters: INITIAL_FILTERS,
     preserveSelectionOnParamsChange: true,
-    queryFn: async ({ page, pageSize, search, filters }) => {
+    queryFn: async ({ page, pageSize, search, filters, signal }) => {
       // 按共享组浏览时取该组的 chat_ids（全局组传 undefined，让后端返回全部）
       const selectedGroup =
         filters.browseMode === 'group'
@@ -139,7 +139,7 @@ export function ExpressionManagementPage({ browserHeader }: { browserHeader?: Re
         chat_ids: selectedGroup && !selectedGroup.is_global ? selectedGroup.chat_ids : undefined,
         include_legacy: true,
         sort_by: filters.sortBy,
-      })
+      }, signal)
       return { items: response.data, total: response.total }
     },
   })
@@ -598,6 +598,7 @@ export function ExpressionManagementPage({ browserHeader }: { browserHeader?: Re
             onToggleSelect={list.toggle}
             onToggleSelectAll={list.toggleAll}
             onPageChange={list.goToPage}
+            onPrefetchPage={list.prefetchPage}
             onPageSizeChange={list.setPageSize}
           />
         </DataBrowserLayout>

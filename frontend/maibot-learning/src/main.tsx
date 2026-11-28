@@ -88,7 +88,12 @@ const queryClient = new QueryClient({
     },
   }),
 })
-createRoot(host).render(
+const root = createRoot(host)
+window.addEventListener('aureus-learning-session-end', () => {
+  root.unmount()
+  queryClient.clear()
+}, {once:true})
+root.render(
   <QueryClientProvider client={queryClient}>
     <PortalContainerContext.Provider value={portalContainer}>
       <AnnouncerProvider>

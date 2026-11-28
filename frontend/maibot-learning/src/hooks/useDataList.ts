@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export interface DataListQueryParams<TFilters> {
+  signal?: AbortSignal
   page: number
   pageSize: number
   /** 已防抖的搜索值（searchDebounceMs 为 0 时即为输入框当前值） */
@@ -57,6 +58,7 @@ export interface UseDataListResult<TItem, TFilters, TId> {
   page: number
   setPage: (n: number) => void
   goToPage: (n: number) => void
+  prefetchPage: (n: number) => void
   pageSize: number
   setPageSize: (n: number) => void
   // 搜索（受控输入；内部防抖值驱动查询，变更重置页码并清空选中）
@@ -114,9 +116,16 @@ export function useDataList<TItem, TFilters, TId = string>(
     setSelectedIds((prev) => (prev.size === 0 ? prev : new Set()))
   }, [])
 
+  const queryClient = useQueryClient()
+  const fetchList = useRef(config.queryFn)
+  fetchList.current = config.queryFn
+  const optionsFor = useCallback((target: number) => ({
+    queryKey: [domain, 'list', { page:target, pageSize, search, filters }],
+    queryFn: ({signal}: {signal: AbortSignal}) => fetchList.current({page:target, pageSize, search, filters, signal}),
+    staleTime: 60_000,
+  }), [domain, pageSize, search, filters])
   const query = useQuery({
-    queryKey: [domain, 'list', { page, pageSize, search, filters }],
-    queryFn: () => config.queryFn({ page, pageSize, search, filters }),
+    ...optionsFor(page),
     // 翻页/改参时保留上一页数据（含 total）直到新页落定：稳住分页钳制、避免骨架屏闪烁
     placeholderData: keepPreviousData,
     ...config.queryOptions,
@@ -126,6 +135,52 @@ export function useDataList<TItem, TFilters, TId = string>(
   const items = useMemo(() => query.data?.items ?? [], [query.data?.items])
   const total = query.data?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  const enqueue = useRef<(target: number) => void>(() => {})
+  const prefetchPage = useCallback((target: number) => enqueue.current(target), [])
+  useEffect(() => {
+    if (!query.isSuccess || query.isPlaceholderData || !total) return
+    let active = true
+    let fetching: number | null = null
+    const queue = new Set<number>()
+    const canRead = () => active && !document.hidden &&
+      !(navigator as Navigator & {connection?: {saveData: boolean}}).connection?.saveData &&
+      (document.getElementById('page-learning')?.classList.contains('active') ?? true)
+    async function drain() {
+      if (fetching != null) return
+      while (canRead() && queue.size) {
+        const target = queue.values().next().value!
+        queue.delete(target)
+        fetching = target
+        const options = optionsFor(target)
+        await queryClient.prefetchQuery(options)
+        fetching = null
+        const error = queryClient.getQueryState(options.queryKey)?.error as {status?: number} | null
+        if (error?.status === 401 || error?.status === 403) {
+          queryClient.removeQueries({queryKey:[domain, 'list'], type:'inactive'})
+          queue.clear()
+        }
+      }
+    }
+    enqueue.current = target => {
+      if (canRead() && target !== page && target !== fetching && target >= 1 && target <= totalPages) {
+        queue.add(target)
+        void drain()
+      }
+    }
+    const around = () => [page+1, page-1, page+2, page-2].forEach(target => enqueue.current(target))
+    const stop = () => {
+      queue.clear()
+      if (fetching != null) void queryClient.cancelQueries({queryKey:optionsFor(fetching).queryKey, exact:true, type:'inactive'})
+    }
+    const timer = window.setTimeout(around, 0)
+    window.addEventListener('aureus-learning-leave', stop)
+    window.addEventListener('aureus-learning-enter', around)
+    return () => {
+      active = false; clearTimeout(timer); stop(); enqueue.current = () => {}
+      window.removeEventListener('aureus-learning-leave', stop)
+      window.removeEventListener('aureus-learning-enter', around)
+    }
+  }, [page, total, totalPages, optionsFor, domain, queryClient, query.isSuccess, query.isPlaceholderData, query.dataUpdatedAt])
 
   const goToPage = useCallback(
     (n: number) => {
@@ -220,7 +275,6 @@ export function useDataList<TItem, TFilters, TId = string>(
 
   const isSelected = useCallback((id: TId) => selectedIds.has(id), [selectedIds])
 
-  const queryClient = useQueryClient()
   const invalidate = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: [domain] })
   }, [queryClient, domain])
@@ -238,6 +292,7 @@ export function useDataList<TItem, TFilters, TId = string>(
     page,
     setPage: goToPage,
     goToPage,
+    prefetchPage,
     pageSize,
     setPageSize,
     searchInput,

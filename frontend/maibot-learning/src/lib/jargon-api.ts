@@ -56,8 +56,9 @@ export async function getJargonList(params: {
   is_jargon?: boolean | null
   is_complete?: boolean
   is_global?: boolean
-}): Promise<JargonListResponse> {
+}, signal?: AbortSignal): Promise<JargonListResponse> {
   return backendApi.get<JargonListResponse>(`${API_BASE}/list`, {
+    signal,
     query: {
       page: params.page || undefined,
       page_size: params.page_size || undefined,

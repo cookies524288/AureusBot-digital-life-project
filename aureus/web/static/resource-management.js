@@ -1345,7 +1345,7 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
   window.__aureusWorkbenchApplyTheme = applyLearningWorkbenchTheme;
 
   function loadLearningWorkbench() {
-    if (workbench.mounted) return Promise.resolve();
+    if (workbench.mounted) { window.dispatchEvent(new Event('aureus-learning-enter')); return Promise.resolve(); }
     if (workbench.loading) return workbench.loading;
     const host = $('learning-workbench-host');
     const status = $('learning-workbench-status');
@@ -1385,7 +1385,21 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
     return workbench.loading;
   }
   $('learning-workbench-retry').addEventListener('click', loadLearningWorkbench);
-  PAGES.learning = {load:loadLearningWorkbench};
+  PAGES.learning = {load:loadLearningWorkbench,
+    leave() { window.dispatchEvent(new Event('aureus-learning-leave')); },
+    endSession() {
+      const dispose = () => {
+        window.dispatchEvent(new Event('aureus-learning-session-end'));
+        workbench.mounted = false;
+        $('learning-workbench-host').shadowRoot?.replaceChildren();
+      };
+      if (workbench.loading) workbench.loading.then(() => {
+        dispose();
+        if (state.loggedIn && state.page === 'learning') loadLearningWorkbench();
+      });
+      else if (workbench.mounted) dispose();
+    },
+  };
   PAGES.memory = {
     prepare:prepareMemory,
     leave:() => activeMemory?.hide(),
