@@ -853,7 +853,7 @@ class MemoryConfig(BaseModel):
 
     enabled: bool = True
     recall_enabled: bool = True
-    heuristic_recall_enabled: bool = False
+    heuristic_recall_enabled: bool = True
     graph_recall_enabled: bool = True
     recall_feedback_enabled: bool = True
     removal_operations_enabled: bool = True
@@ -861,6 +861,9 @@ class MemoryConfig(BaseModel):
     max_results: int = Field(default=6, ge=1, le=20)
     # 每轮规划前按回忆提示词自然召回的条数（D118）。
     heuristic_max_results: int = Field(default=3, ge=1, le=20)
+    heuristic_profile_max_results: int = Field(default=2, ge=0, le=5)
+    heuristic_fact_max_results: int = Field(default=0, ge=0, le=20)
+    heuristic_profile_chars: int = Field(default=120, ge=40, le=300)
     # 规划器的 query_memory 不传 limit 时的条数（D118）。
     query_default_limit: int = Field(default=8, ge=1, le=20)
     # 多轮规划器记忆召回合并后的完整条目字符预算（D172）。

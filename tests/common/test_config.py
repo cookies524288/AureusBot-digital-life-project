@@ -206,6 +206,40 @@ def test_saved_max_results_still_wins(tmp_path: Path) -> None:
     assert (memory.heuristic_max_results, memory.query_default_limit) == (3, 8)
 
 
+def test_heuristic_recall_defaults_and_disabled_overrides(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path)
+    defaults = load_runtime_config(paths).memory
+    assert defaults.heuristic_recall_enabled
+    assert defaults.heuristic_profile_max_results == 2
+    assert defaults.heuristic_fact_max_results == 0
+    assert defaults.heuristic_profile_chars == 120
+    write_runtime_config(
+        paths,
+        "[memory]\nheuristic_recall_enabled = false\nheuristic_profile_max_results = 0\n"
+        "heuristic_fact_max_results = 0\n",
+    )
+    memory = load_runtime_config(paths).memory
+    assert not memory.heuristic_recall_enabled
+    assert memory.heuristic_profile_max_results == memory.heuristic_fact_max_results == 0
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("heuristic_profile_max_results", -1),
+        ("heuristic_profile_max_results", 6),
+        ("heuristic_fact_max_results", -1),
+        ("heuristic_fact_max_results", 21),
+        ("heuristic_profile_chars", 39),
+        ("heuristic_profile_chars", 301),
+    ],
+)
+def test_heuristic_recall_limits_are_validated(tmp_path: Path, field: str, value: int) -> None:
+    paths = AureusPaths(tmp_path)
+    write_runtime_config(paths, f"[memory]\n{field} = {value}\n")
+    assert field in error_message_of(paths)
+
+
 def test_values_from_file_are_used_and_level_is_case_insensitive(tmp_path: Path) -> None:
     paths = AureusPaths(tmp_path)
     write_runtime_config(paths, 'log_level = "debug"\n')
