@@ -208,9 +208,7 @@ class EmojiSelector:
                 return more, saved > 0
         return False, False
 
-    async def _has_missing_tags(
-        self, spaces: tuple[tuple[int, str], ...], now: datetime
-    ) -> bool:
+    async def _has_missing_tags(self, spaces: tuple[tuple[int, str], ...], now: datetime) -> bool:
         for _, space in spaces:
             for axis in _AXES:
                 if await asyncio.to_thread(
@@ -291,9 +289,7 @@ class EmojiSelector:
         )
         logger.warning("表情图片向量跳过 %s：%s", digest, reason)
 
-    async def _has_missing_images(
-        self, spaces: tuple[tuple[int, str], ...], now: datetime
-    ) -> bool:
+    async def _has_missing_images(self, spaces: tuple[tuple[int, str], ...], now: datetime) -> bool:
         for _, space in spaces:
             if await asyncio.to_thread(
                 self._store.iter_vector_targets, "image", "", space, 1, now=now

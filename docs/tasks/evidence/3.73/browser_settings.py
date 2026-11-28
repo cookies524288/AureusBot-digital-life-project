@@ -70,30 +70,46 @@ def main() -> None:
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     results = []
-    with TemporaryDirectory(ignore_cleanup_errors=True) as profile, _serve(
-        Preview, ROOT / "aureus/web/static", False
-    ) as origin, _chrome(args.chrome, Path(profile)) as browser:
+    with (
+        TemporaryDirectory(ignore_cleanup_errors=True) as profile,
+        _serve(Preview, ROOT / "aureus/web/static", False) as origin,
+        _chrome(args.chrome, Path(profile)) as browser,
+    ):
+
         def click(selector):
-            probe = browser.evaluate("""(() => {
+            probe = browser.evaluate(
+                """(() => {
               const node = document.querySelector(SELECTOR);
               node.scrollIntoView({block:'center',behavior:'instant'});
               const rect = node.getBoundingClientRect();
               const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
               const top = document.elementFromPoint(x,y);
               return {x,y,hit:node.contains(top),top:top?.outerHTML.slice(0,180)};
-            })()""".replace("SELECTOR", json.dumps(selector)))
+            })()""".replace("SELECTOR", json.dumps(selector))
+            )
             assert probe["hit"], (selector, probe)
             for event in ["mousePressed", "mouseReleased"]:
-                browser._command("Input.dispatchMouseEvent", type=event,
-                                 x=probe["x"], y=probe["y"], button="left", clickCount=1)
+                browser._command(
+                    "Input.dispatchMouseEvent",
+                    type=event,
+                    x=probe["x"],
+                    y=probe["y"],
+                    button="left",
+                    clickCount=1,
+                )
 
         def fill(selector, value):
             click(selector)
             browser._command("Input.insertText", text=value)
 
         for width, height in [(1280, 900), (375, 812)]:
-            browser._command("Emulation.setDeviceMetricsOverride", width=width, height=height,
-                             deviceScaleFactor=1, mobile=False)
+            browser._command(
+                "Emulation.setDeviceMetricsOverride",
+                width=width,
+                height=height,
+                deviceScaleFactor=1,
+                mobile=False,
+            )
             for theme in ["light", "dark"]:
                 browser.navigate(f"{origin}/?fixture=normal#config")
                 _wait_until(lambda: browser.evaluate("cf.tabs.has('qq')"), "设置没有加载")
@@ -102,30 +118,39 @@ def main() -> None:
                 click("#cf-tabs [data-sec='qq']")
                 fill("#qq-link-account", "123456789")
                 click("#qq-link-form button")
-                _wait_until(lambda: browser.evaluate("$('qq-link-command').value.length > 0"),
-                            "验证码")
+                _wait_until(
+                    lambda: browser.evaluate("$('qq-link-command').value.length > 0"), "验证码"
+                )
                 fill("#cf-search", "自动引用消息距离")
                 click("#cf-search-results button")
                 assert browser.evaluate("document.activeElement.id") == (
-                    "cf-field-heartbeat.quote_distance_threshold")
+                    "cf-field-heartbeat.quote_distance_threshold"
+                )
                 click("#cf-search-clear")
-                for key in ["heartbeat.qq_emoji_followup_enabled", "qq.poke_response_enabled",
-                            "web.qq_avatars_enabled"]:
+                for key in [
+                    "heartbeat.qq_emoji_followup_enabled",
+                    "qq.poke_response_enabled",
+                    "web.qq_avatars_enabled",
+                ]:
                     click(f"[id='cf-field-{key}'] + .track")
                 assert browser.evaluate("$('cf-qq-drafts').textContent") == "未保存 3 项"
                 assert browser.evaluate("$('qq-link-command').value") == "合成验证码，仅测试"
                 fill("#cf-password", "synthetic-password")
                 click("#cf-qq-save")
-                _wait_until(lambda: browser.evaluate("!cf.busy && !Object.keys(cf.changes).length"),
-                            "保存未完成")
+                _wait_until(
+                    lambda: browser.evaluate("!cf.busy && !Object.keys(cf.changes).length"),
+                    "保存未完成",
+                )
                 assert set(writes[-1]) == {"qq", "heartbeat", "web"}
                 assert browser.evaluate("!$('cf-restart').classList.contains('hidden')")
                 assert browser.evaluate("$('qq-link-command').value") == "合成验证码，仅测试"
                 click("[id='cf-field-heartbeat.qq_emoji_followup_enabled'] + .track")
                 click("#cf-qq-reset")
                 click("#confirm-dialog button[value='yes']")
-                _wait_until(lambda: browser.evaluate("!cf.busy && !Object.keys(cf.changes).length"),
-                            "放弃未完成")
+                _wait_until(
+                    lambda: browser.evaluate("!cf.busy && !Object.keys(cf.changes).length"),
+                    "放弃未完成",
+                )
                 browser.evaluate("$('cf-details').scrollTop = $('cf-details').scrollHeight")
                 _wait_until(lambda: browser.evaluate("!$('toasts').children.length"), "提示收起")
                 metrics = browser.evaluate("""(() => {
@@ -153,7 +178,8 @@ def main() -> None:
                 (output / f"qq-{width}-{theme}.png").write_bytes(base64.b64decode(shot["data"]))
         (output / "metrics.json").write_text(
             json.dumps({"cases": results, "writes": writes}, ensure_ascii=False, indent=2),
-            encoding="utf-8")
+            encoding="utf-8",
+        )
 
 
 if __name__ == "__main__":
