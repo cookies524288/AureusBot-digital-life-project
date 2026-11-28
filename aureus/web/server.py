@@ -565,7 +565,7 @@ def create_app(
                 account_id = await links.confirm(token)
             except PeopleError as error:
                 raise HTTPException(409, detail=str(error)) from None
-            timeline.append(
+            await timeline.async_append(
                 "account_linked",
                 "已通过网页会话和 QQ 私聊验证关联账号。",
                 ActorType.USER,

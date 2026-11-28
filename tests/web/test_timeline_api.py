@@ -1,13 +1,17 @@
 """时间线和总览接口：假时钟、真数据库，不开网络端口（D84）。"""
 
+import asyncio
 import json
+import sqlite3
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
-from threading import get_ident
+from threading import Event, get_ident
 
+import httpx
 import pytest
 from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
@@ -15,6 +19,7 @@ from fastapi.testclient import TestClient
 from aureus import __version__
 from aureus.channels import WebChannel
 from aureus.common import ManualClock, WebConfig
+from aureus.common.sqlite import write_transaction
 from aureus.core import CognitiveState
 from aureus.heartbeat import EVENT_REPLY_REFERENCE, Perception, recent_dialogue
 from aureus.heartbeat.events import (
@@ -28,6 +33,7 @@ from aureus.heartbeat.events import (
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.heartbeat.round_trace import BackgroundImageTrace
+from aureus.people import AccountLink, PeopleDirectory
 from aureus.timeline import (
     ActorType,
     TimelineDatabase,
@@ -35,6 +41,7 @@ from aureus.timeline import (
     TimelineRecord,
     VisibilityScope,
 )
+from aureus.timeline import database as timeline_module
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
 
 NOW = datetime(2026, 11, 21, 12, tzinfo=UTC)
@@ -104,6 +111,7 @@ class Rig:
         recall_feedback_enabled: bool = True,
         allows: Callable[[ConversationKey], bool] | None = None,
         scope_checker: bool = True,
+        qq_link: AccountLink | None = None,
     ) -> None:
         self.clock = ManualClock(NOW)
         self.heartbeat = FakeHeartbeat()
@@ -128,6 +136,7 @@ class Rig:
             maintenance_paused=lambda: self.heartbeat.maintenance_paused,
             set_maintenance_paused=self.heartbeat.set_maintenance_paused,
             recall_feedback_enabled=recall_feedback_enabled,
+            qq_link=qq_link,
             allows_inbox_conversation=(
                 (allows if allows is not None else lambda _key: True) if scope_checker else None
             ),
@@ -271,6 +280,119 @@ def test_recall_feedback_switch_hides_controls_and_rejects_mutation(tmp_path: Pa
         [record] = rig.client.get("/api/timeline?types=message").json()["records"]
         assert "recall_feedback_available" not in record
     finally:
+        rig.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("event_type", [EVENT_RECALL_FEEDBACK, "account_linked"])
+async def test_timeline_mutation_keeps_http_responsive_until_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event_type: str
+) -> None:
+    database = tmp_path / "aureus.db"
+    clock = ManualClock(NOW)
+    people = PeopleDirectory(database, clock)
+    web_account = ("web", "local")
+    links = AccountLink(people, clock, web_account, "qq", "9000")
+    rig = Rig(tmp_path, qq_link=links)
+    people.open()
+    try:
+        user = people.ensure_user("合成用户", [web_account])
+        headers = {"Origin": "http://testserver"}
+        transport = httpx.ASGITransport(app=rig.client.app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            assert (await client.post("/api/login", json={"password": GOOD})).is_success
+            query = TimelineQuery(event_type=event_type)
+            if event_type == EVENT_RECALL_FEEDBACK:
+                reference = "timeline:42"
+                reply = await rig.timeline.async_append(
+                    "message",
+                    "合成回复",
+                    ActorType.ME,
+                    visibility=VisibilityScope.USER_ONLY,
+                    metadata={"recall_feedback_refs": [reference]},
+                )
+                await rig.timeline.async_append(
+                    EVENT_RECALL_REPLY_DELIVERED,
+                    "合成回执",
+                    ActorType.SYSTEM,
+                    visibility=reply.visibility,
+                    metadata={"reply_id": reply.id},
+                )
+                method = "PATCH"
+                path = f"/api/timeline/{reply.id}/recall-feedback"
+                payload = {
+                    "evidence_key": sha256(reference.encode()).hexdigest(),
+                    "rating": "useful",
+                }
+                expected = {"rating": "useful"}
+                metadata = {"reply_id": reply.id, **payload}
+            else:
+                method, path, payload = "POST", "/api/qq-link/confirm", None
+                expected = {"account_id": "2000"}
+                metadata = {"platform": "qq", **expected}
+                assert (await client.post(path, headers=headers)).status_code == 409
+                challenge = await client.post("/api/qq-link", json=expected, headers=headers)
+                assert challenge.is_success
+                assert links.receive("2000", challenge.json()["command"], is_direct=True)
+            assert (await client.request(method, path, json=payload)).status_code == 403
+
+            writing, held, release = Event(), Event(), Event()
+
+            def hold_gate() -> None:
+                assert writing.wait(timeout=3)
+                with write_transaction(database, operation="test.http_timeline_holder"):
+                    held.set()
+                    release.wait(timeout=4)
+
+            @contextmanager
+            def trace_write(path: Path, *, operation: str) -> Iterator[sqlite3.Connection]:
+                writing.set()
+                assert held.wait(timeout=3)
+                with write_transaction(path, operation=operation) as connection:
+                    yield connection
+
+            with monkeypatch.context() as patch:
+                patch.setattr(timeline_module, "write_transaction", trace_write)
+                holder = asyncio.create_task(asyncio.to_thread(hold_gate))
+                mutation = asyncio.create_task(
+                    client.request(method, path, json=payload, headers=headers)
+                )
+                try:
+                    assert await asyncio.to_thread(held.wait, 3)
+                    assert (await asyncio.wait_for(client.get("/api/status"), 2)).is_success
+                    assert not mutation.done()
+                    assert rig.timeline.query(query) == []
+                finally:
+                    release.set()
+                    await asyncio.gather(holder, mutation)
+            response = mutation.result()
+            assert response.is_success and response.json() == expected
+            [event] = rig.timeline.query(query)
+            assert event.actor_type is ActorType.USER
+            assert event.visibility is VisibilityScope.USER_ONLY
+            assert event.metadata == metadata
+
+            with write_transaction(database, operation="test.reject_timeline") as connection:
+                connection.execute("""
+                    CREATE TRIGGER reject_fixture_timeline BEFORE INSERT ON timeline
+                    BEGIN SELECT RAISE(ABORT, 'synthetic timeline failure'); END
+                """)
+            if payload is None:
+                assert people.find("qq", "2000") == user
+                challenge = await client.post(
+                    "/api/qq-link", json={"account_id": "2001"}, headers=headers
+                )
+                assert challenge.is_success
+                assert links.receive("2001", challenge.json()["command"], is_direct=True)
+            else:
+                payload["rating"] = "not_useful"
+            failure = await client.request(method, path, json=payload, headers=headers)
+            assert failure.status_code == 500
+            assert rig.timeline.query(query) == [event]
+            if payload is None:
+                assert people.find("qq", "2001") == user
+    finally:
+        people.close()
         rig.close()
 
 
