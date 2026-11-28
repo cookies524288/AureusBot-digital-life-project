@@ -354,6 +354,7 @@ class _RoundTrace:
     other_mention_count: int = 0
     timing: RoundTiming | None = None
     started_at: datetime | None = None
+    record_ids: tuple[int, ...] = ()
 
     def attention_metadata(self) -> dict[str, object]:
         """仅公开本轮实际使用的截止时间和摘要，不序列化内部路由。"""

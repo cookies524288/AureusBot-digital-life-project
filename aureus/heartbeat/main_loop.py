@@ -1005,7 +1005,7 @@ class Heartbeat:
             if (
                 allowed
                 and message.direction == "incoming"
-                and message.conversation == self._inbox_followup_key()
+                and self._accepts_inbox_followup(message.conversation)
             ):
                 perception = message.perception
                 media_only = (
@@ -2086,14 +2086,14 @@ class Heartbeat:
         person_id = _person_id_of(selected.record)
         if inbox is not None and outcome.plan is not None and not self._halt_status.halted:
             plan = outcome.plan
-            queued = self._unanswered.peek_batch()
+            queued = self._peek_reply_batch()
             if plan.stay_in_conversation and not (
                 self._permissions.check(ACTION_CALL_ORGAN).allowed and self.allows_emoji_delivery()
             ):
                 plan = replace(plan, stay_in_conversation=None)
             elif (
                 target_key is not None
-                and not self._unanswered.peek_batch((None, target_key))
+                and not self._peek_reply_batch(target_key)
                 and any(
                     _platform_key(heard) not in (None, target_key)
                     and inbox.yields_to_when_idle(heard.perception)
@@ -2106,7 +2106,7 @@ class Heartbeat:
             if inbox.residence is not None and inbox.residence.conversation == target_key:
                 residence = inbox.residence
                 if was_active and inbox.active_conversation is None:
-                    self._discard_residence_batches(residence, "已离开会话，未开始这批规划。")
+                    self._release_residence_batches(residence)
         await self._flush_deferred_records()
         await self._record_reply_reference(thought, outcome.reference_plan, target)
         if self._bound_arrivals != bound_arrivals:
@@ -2864,14 +2864,18 @@ class Heartbeat:
 
     @staticmethod
     def _round_metadata(thought: _Thought) -> dict[str, Any]:
+        trace = thought.round_trace
         metadata: dict[str, Any] = {
-            "in_reply_to": [heard.record.id for heard in thought.replying_to]
+            "in_reply_to": (
+                list(trace.record_ids)
+                if trace and trace.record_ids
+                else [heard.record.id for heard in thought.replying_to]
+            )
         }
-        if thought.round_trace is not None:
-            metadata["round_id"] = thought.round_trace.id
-            if thought.round_trace.timing is not None:
-                metadata["stage_timings"] = thought.round_trace.timing.metadata()
-                timing = thought.round_trace.timing
+        if trace is not None:
+            metadata["round_id"] = trace.id
+            if (timing := trace.timing) is not None:
+                metadata["stage_timings"] = timing.metadata()
                 calls = [item for item in timing.calls_snapshot() if item["status"] != "running"]
                 if calls:
                     metadata["organ_calls"] = calls
@@ -3048,15 +3052,14 @@ class Heartbeat:
         thought = self._thought if thought is None else thought
         return _platform_key(thought.replying_to[-1]) if thought and thought.replying_to else None
 
-    def _inbox_followup_key(self) -> ConversationKey | None:
+    def _accepts_inbox_followup(self, key: ConversationKey) -> bool:
+        """同会话来信继续排队；防抖和重开设置不决定是否收进下一批（D175）。"""
         inbox = self._platform_inbox
-        if inbox is not None and inbox.active_conversation is not None:
-            return inbox.active_conversation
-        # 防抖开启时新来信并入同会话批次；关闭防抖但开着快速反应时仍要能打断本轮。
-        if self._config.planner_message_steering or self._config.message_debounce_mode != "off":
-            batch = self._unanswered.peek_batch()
-            return self._thought_conversation() or (_platform_key(batch[-1]) if batch else None)
-        return None
+        return (
+            key == self._thought_conversation()
+            or (inbox is not None and key == inbox.active_conversation)
+            or any(_platform_key(heard) == key for heard in self._unanswered)
+        )
 
     def _debouncer_for(self, key: ConversationKey) -> MessageDebouncer:
         """按会话取防抖状态；每个会话单独计时（D142）。"""
@@ -3099,23 +3102,30 @@ class Heartbeat:
         for message in batch.messages:
             if inbox.preempts(message.perception):
                 self._preempt_inbox(inbox, message.conversation)
-        self._submit_inbox(batch.messages)
-        # D145：优先来信单独处理，提交后按会话把未读水位推到最大入站消息；
-        # 同会话更早或同时段的普通未读不再逐条追赶，也不会混进这一批优先回复。
+        messages = {message.id: message for message in batch.messages}
         for conversation in dict.fromkeys(message.conversation for message in batch.messages):
-            await asyncio.to_thread(
+            recent = await asyncio.to_thread(
                 inbox.store.read_latest_and_clear,
                 conversation,
                 limit=inbox.read_limit,
                 through=batch.through[conversation],
             )
+            for message in recent:
+                messages.setdefault(message.id, message)
+        self._submit_inbox(
+            [
+                message
+                for message in sorted(messages.values(), key=lambda message: message.id)
+                if inbox.allows(message.conversation)
+            ]
+        )
 
     def _preempt_inbox(self, inbox: InboxAttention, conversation: ConversationKey) -> None:
         reason = "绑定用户的来信抢占了注意力，未投递。"
         if self._background_image_scope and self._background_image_scope[0] != conversation:
             self._cancel_background_images()
         if inbox.residence is not None and conversation != inbox.residence.conversation:
-            self._interrupt_inbox(inbox, reason)
+            self._interrupt_inbox(inbox, reason, preserve_queued=True)
         thought = self._thought
         if thought is not None and self._thought_conversation(thought) != conversation:
             if (
@@ -3127,7 +3137,9 @@ class Heartbeat:
             elif not thought.task.done():
                 thought.task.cancel()
 
-    def _interrupt_inbox(self, inbox: InboxAttention, reason: str) -> None:
+    def _interrupt_inbox(
+        self, inbox: InboxAttention, reason: str, *, preserve_queued: bool = False
+    ) -> None:
         # 这里不清 _planner_restarts：抢占、切换、急停打断都不该重置重开上限，
         # 只有正常完成一轮才清零（D138）。失去阅读权限时由调用方单独清。
         residence = inbox.residence
@@ -3140,7 +3152,10 @@ class Heartbeat:
             self._cancel_background_images()
         inbox.interrupt()
         self._invalidate_judgments(residence=residence)
-        self._discard_residence_batches(residence, reason)
+        if preserve_queued:
+            self._release_residence_batches(residence)
+        else:
+            self._discard_residence_batches(residence, reason)
         thought = self._thought
         if (
             thought is not None
@@ -3148,6 +3163,15 @@ class Heartbeat:
             and thought.replying_to[-1].residence is residence
         ):
             self._discard_inbox_thought(thought, reason)
+
+    def _release_residence_batches(self, residence: InboxResidence) -> None:
+        self._unanswered.replace_items(
+            {
+                id(heard): replace(heard, residence=None)
+                for heard in self._unanswered
+                if heard.residence is residence
+            }
+        )
 
     def _discard_residence_batches(self, residence: InboxResidence, reason: str) -> None:
         queued = [heard for heard in self._unanswered if heard.residence is residence]
@@ -3175,28 +3199,31 @@ class Heartbeat:
     async def _take_inbox_followups(self, inbox: InboxAttention) -> None:
         if self._halt_status.halted or self._stop_requested:
             return
-        conversation = self._inbox_followup_key()
         arrivals, self._inbox_followups = self._inbox_followups, {}
-        if inbox.active_conversation is not None:
-            # D116：活跃会话不再提前返回，防抖窗口和规划期间的新未读并入当前批次。
-            if conversation is not None and conversation in arrivals:
+        for conversation in arrivals:
+            if conversation == inbox.active_conversation:
                 self._submit_inbox(await inbox.active_messages(now=self._clock.now()))
-            await self._take_in_perceptions(browsing=True, residence=inbox.residence)
-        else:
-            if conversation is not None and conversation in arrivals:
+                await self._take_in_perceptions(browsing=True, residence=inbox.residence)
+            else:
                 self._submit_inbox(await inbox.debounce_messages(conversation))
-            await self._take_in_perceptions(browsing=True)
+                await self._take_in_perceptions(browsing=True)
+        conversation = self._thought_conversation()
         if (
             not self._config.planner_message_steering
             or conversation is None
             or not arrivals.get(conversation)
-            or conversation != self._thought_conversation()
         ):
             return
+        thought = self._thought
+        assert thought is not None
+        visibility = thought.replying_to[-1].perception.visibility
         count = self._planner_restarts.get(conversation, 0)
         if (
             count < self._config.planner_steering_max_interrupts
-            and self._unanswered.peek_batch((None, conversation))
+            and any(
+                _platform_key(heard) == conversation and heard.perception.visibility is visibility
+                for heard in self._unanswered
+            )
             and self._restart_planner()
         ):
             self._planner_restarts[conversation] = count + 1
@@ -3388,14 +3415,23 @@ class Heartbeat:
             inbox.renew(self._clock.now())
 
     def _enqueue_reply(self, heard: _Heard, priority: Priority) -> None:
-        key = _platform_key(heard)
+        thought = self._thought
+        if thought is not None and any(
+            source.record.id == heard.record.id for source in thought.replying_to
+        ):
+            return
+        key = _reply_route(heard.perception)
         inbox = self._platform_inbox
-        # 防抖或快速反应都按平台会话攒批：重开时要能找到同一会话的待回复消息（D142）。
         group_by_route = key is not None and (
             heard.record.metadata.get("inbox_browsed") is True
             or self._config.message_debounce_mode != "off"
             or self._config.planner_message_steering
             or (inbox is not None and key == inbox.active_conversation)
+            or (
+                thought is not None
+                and any(_reply_route(source.perception) == key for source in thought.replying_to)
+            )
+            or any(_reply_route(source.perception) == key for source in self._unanswered)
         )
         self._unanswered.add(
             heard,
@@ -3403,6 +3439,27 @@ class Heartbeat:
             _reply_address(heard.perception, browsed=group_by_route),
             arrival=heard.record.id,
         )
+
+    def _peek_reply_batch(self, conversation: ConversationKey | None = None) -> list[_Heard]:
+        """优先级选会话和可见范围；同一平台批次按到达顺序聚合，不受入队地址影响（D175）。"""
+        first = self._unanswered.peek_first(
+            None
+            if conversation is None
+            else lambda heard: _reply_route(heard.perception) == conversation
+        )
+        if first is None:
+            return []
+        route = _reply_route(first.perception)
+        if route is None:
+            return self._unanswered.peek_batch(_reply_address(first.perception))
+        return [
+            heard
+            for heard in self._unanswered
+            if (
+                _reply_route(heard.perception) == route
+                and heard.perception.visibility is first.perception.visibility
+            )
+        ]
 
     def _identify(self, perception: Perception, sender_name: str = "") -> Person | None:
         """按（通道, 账号）认人；没有人物档案时返回 None。
@@ -3473,6 +3530,7 @@ class Heartbeat:
             used_platform_history=True,
             timing=timing,
             started_at=self._clock.now(),
+            record_ids=(heard.record.id,),
         )
         with timing.phase("context_ms"):
             job = replace(await self._reply_job((heard,)), round_trace=trace, media_sources=())
@@ -3522,7 +3580,7 @@ class Heartbeat:
         if (
             inbox is not None
             and active is not None
-            and not self._unanswered.peek_batch((None, active))
+            and not self._peek_reply_batch(active)
             and not self._residence_waiting_for_delivery()
         ):
             waiting = next(
@@ -3538,27 +3596,28 @@ class Heartbeat:
                 # 驻留会话空闲、也没有分段在打字：结束驻留，让别的会话的优先来信开始（D137、D138）。
                 inbox.interrupt()
                 active = None
-        address = (None, active) if active is not None else None
-        batch = sorted(self._unanswered.peek_batch(address), key=lambda heard: heard.record.id)
-        if batch and _platform_key(batch[0]) is not None:
-            batch = [
-                heard
-                for heard in batch
-                if heard.perception.visibility is batch[0].perception.visibility
-            ]
+        queued = self._peek_reply_batch(active)
+        unique: dict[int, _Heard] = {}
+        for heard in queued:
+            unique.setdefault(heard.record.id, heard)
+        batch = list(unique.values())
         if not batch or self._debounce_remaining(batch) > 0:
             return
         residence = batch[-1].residence
+        key = _platform_key(batch[-1])
+        if inbox is not None and key is not None and not inbox.allows(key):
+            self._clear_planner_restarts(key)
+            self._unanswered.remove(queued)
+            return
         if residence is not None and (inbox is None or not inbox.permits(residence)):
             self._clear_planner_restarts(residence.conversation)
-            self._unanswered.remove(batch)
+            self._unanswered.remove(queued)
             return
         if inbox is not None and inbox.residence is not None and residence is None:
             if self._residence_waiting_for_delivery():
                 # 旧驻留还有分段在打字：先让它发完，下一拍再切换，别丢掉正在投递的回复。
                 return
             self._interrupt_inbox(inbox, "会话已切换，原批次未投递。")
-        key = _platform_key(batch[-1])
         if self._config.working_memory_enabled and (
             key is not None or self._working_memory is not None
         ):
@@ -3581,6 +3640,7 @@ class Heartbeat:
             ),
             timing=timing,
             started_at=self._clock.now(),
+            record_ids=tuple(heard.record.id for heard in batch),
         )
         with timing.phase("context_ms"):
             bound_arrivals = self._bound_arrivals
@@ -3593,9 +3653,11 @@ class Heartbeat:
             return
         if not self._permissions.check(ACTION_CALL_ORGAN).allowed:
             return
+        if inbox is not None and key is not None and not inbox.allows(key):
+            return
         if residence is not None and (inbox is None or not inbox.permits(residence)):
             return
-        self._unanswered.remove(batch)
+        self._unanswered.remove(queued)
         if debouncer is not None:
             # 批次已经取走：清掉这一批的起点和截止时间，保留上一条供下一批判断（D142）。
             debouncer.consume()
@@ -4431,10 +4493,9 @@ class Heartbeat:
                 and self._permissions.check(ACTION_CALL_ORGAN).allowed
             ):
                 interval = min(interval, chat.remaining())
-            address = (None, active) if active is not None else None
             remaining = max(
                 await self._batch_wait_remaining(),
-                self._debounce_remaining(self._unanswered.peek_batch(address)),
+                self._debounce_remaining(self._peek_reply_batch(active)),
             )
             if remaining > 0:
                 interval = min(interval, remaining)
@@ -4772,14 +4833,16 @@ def _conversation_of(perception: Perception) -> tuple[str, str]:
 def _reply_address(
     perception: Perception, *, browsed: bool = False
 ) -> tuple[tuple[str, str] | None, ConversationKey | None]:
-    route = ConversationKey.from_perception(perception) if perception.route is not None else None
+    route = _reply_route(perception)
     return (None if browsed and route is not None else _conversation_of(perception)), route
 
 
+def _reply_route(perception: Perception) -> ConversationKey | None:
+    return ConversationKey.from_perception(perception) if perception.route is not None else None
+
+
 def _platform_key(heard: _Heard) -> ConversationKey | None:
-    if "inbox_message_id" in heard.record.metadata and heard.perception.route is not None:
-        return ConversationKey.from_perception(heard.perception)
-    return None
+    return _reply_route(heard.perception) if "inbox_message_id" in heard.record.metadata else None
 
 
 def _debounce_shape(perception: Perception) -> tuple[bool, bool]:

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from aureus.attention.inbox import Priority
 from aureus.body import Body
 from aureus.common import BodyConfig, BudgetCalendar, HeartbeatConfig, ManualClock
 from aureus.heartbeat import (
@@ -26,6 +27,7 @@ from aureus.heartbeat.events import (
 )
 from aureus.heartbeat.inbox_attention import InboxAttention, InboxSelection, select_conversations
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
+from aureus.heartbeat.main_loop import _Heard
 from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.planning import Plan
 from aureus.identity import Identity
@@ -411,10 +413,10 @@ async def test_debounce_messages_reads_latest_limit_and_clears(tmp_path: Path) -
 
 
 @pytest.mark.asyncio
-async def test_priority_path_submits_priority_and_clears_same_conversation_backlog(
+async def test_priority_path_merges_priority_and_same_conversation_backlog(
     tmp_path: Path,
 ) -> None:
-    """D145：优先来信单独回复；同会话更早的未读提交后一并清掉，不堆积。"""
+    """D175：优先级只选会话；优先消息和普通未读一起进入该轮。"""
     clock = ManualClock(datetime(2026, 11, 26, tzinfo=UTC))
     database = tmp_path / "aureus.db"
     timeline = TimelineDatabase(database, clock)
@@ -472,7 +474,7 @@ async def test_priority_path_submits_priority_and_clears_same_conversation_backl
         assert inbox is not None
         await heart._take_inbox_priority(inbox)
         submitted = [perception.content for perception, _ in heart._pending]
-        assert submitted == ["紧急"]
+        assert submitted == [*(f"第 {number} 条" for number in range(6, 20)), "紧急"]
         assert store.list_unread(key) == []
         await heart._take_in_perceptions()
         assert store.list_unread(key) == []
@@ -489,6 +491,123 @@ async def test_priority_path_submits_priority_and_clears_same_conversation_backl
         assert later is not None
         assert store.list_unread(key) == [later]
     finally:
+        timeline.close()
+
+
+@pytest.mark.asyncio
+async def test_queued_platform_messages_merge_by_route_and_visibility(tmp_path: Path) -> None:
+    clock = ManualClock(datetime(2026, 11, 26, tzinfo=UTC))
+    database = tmp_path / "aureus.db"
+    timeline = TimelineDatabase(database, clock)
+    timeline.open()
+    store = InboxStore(database, clock)
+    stop = EmergencyStop(tmp_path / "halt.json", clock)
+    organs = Organs()
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=organs,
+        identity=Identity.model_validate(
+            {
+                "facts": {"name": "测试助手", "birthday": "2026-11-23"},
+                "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+                "persona": {"immutable": "温和。"},
+            }
+        ),
+        config=HeartbeatConfig(message_debounce_mode="off", planner_message_steering=False),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+    )
+    heart.attach_channel("qq", lambda _message: None)
+    heart.attach_channel("web", lambda _message: None)
+    heart.wake_up()
+    try:
+        ids = []
+        for sender, text, priority, browsed in (
+            ("contact-a", "普通来信", Priority.CONTACT, False),
+            ("owner", "绑定用户来信", Priority.USER, True),
+            ("contact-b", "被提及来信", Priority.MENTION, False),
+        ):
+            message = store.add(
+                Perception(
+                    "qq",
+                    sender,
+                    text,
+                    VisibilityScope.GROUP,
+                    TrustLevel.VERIFIED_USER if sender == "owner" else TrustLevel.VERIFIED_CONTACT,
+                    route=MessageRoute("bot", "group", "busy", text),
+                )
+            )
+            assert message is not None
+            record = timeline.append(
+                "message",
+                text,
+                ActorType.PERSON,
+                sender,
+                VisibilityScope.GROUP,
+                metadata={
+                    "inbox_message_id": message.id,
+                    **({"inbox_browsed": True} if browsed else {}),
+                },
+            )
+            heard = _Heard(message.perception, record, False)
+            heart._enqueue_reply(heard, priority)
+            ids.append(record.id)
+            if sender == "contact-a":
+                heart._enqueue_reply(heard, Priority.CONTACT)
+
+        other = Perception(
+            "qq",
+            "contact-c",
+            "另一个群",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("bot", "group", "elsewhere", "other"),
+        )
+        other_record = timeline.append(
+            "message",
+            other.content,
+            ActorType.PERSON,
+            other.sender_id,
+            VisibilityScope.GROUP,
+            metadata={"inbox_message_id": 9000},
+        )
+        heart._enqueue_reply(_Heard(other, other_record, False), Priority.CONTACT)
+        hidden = replace(
+            other,
+            content="另一可见范围",
+            visibility=VisibilityScope.USER_ONLY,
+            route=MessageRoute("bot", "group", "busy", "hidden"),
+        )
+        hidden_record = timeline.append(
+            "message", hidden.content, ActorType.PERSON, hidden.sender_id, hidden.visibility
+        )
+        heart._enqueue_reply(_Heard(hidden, hidden_record, False), Priority.CONTACT)
+        await heart._maybe_start_thought()
+        await heart.wait_for_thought()
+        thought = heart._thought
+        assert thought is not None and thought.round_trace is not None
+        assert thought.round_trace.record_ids == tuple(ids)
+        await heart._collect_finished_thought()
+        await heart._flush_deferred_records()
+
+        requests = [request for request in organs.requests if request.organ_id == "planner"]
+        assert len(requests) == 1
+        assert requests[0].context["in_reply_to"] == ids
+        assert all(
+            text in dialogue_text(requests[0])
+            for text in ("普通来信", "绑定用户来信", "被提及来信")
+        )
+        prompt = dialogue_text(requests[0])
+        assert "另一个群" not in prompt and "另一可见范围" not in prompt
+        assert len([request for request in organs.requests if request.organ_id == "planner"]) == 1
+        assert [heard.record.id for heard in heart._unanswered] == [
+            other_record.id,
+            hidden_record.id,
+        ]
+    finally:
+        await heart.shut_down()
         timeline.close()
 
 
@@ -597,6 +716,14 @@ async def test_active_conversation_merges_during_planning_and_handles_priority(
         assert not heart.is_replying_to(conversation=other)
         assert not heart.is_replying_to(web_visibility=VisibilityScope.USER_ONLY)
         assert all(text in plans[0].prompt for text in ("first-alert", "second-window"))
+        assert (
+            plans[0].context["in_reply_to"]
+            == [
+                record.id
+                for record in timeline.query(TimelineQuery(event_type="message", limit=100))
+                if record.metadata.get("inbox_message_id")
+            ][:2]
+        )
         await finish_plan()
         assert not heart.is_replying_to(conversation=selected)
 
@@ -615,6 +742,15 @@ async def test_active_conversation_merges_during_planning_and_handles_priority(
             text in plans[-1].prompt
             for text in ("ongoing-message", "next-batch-first", "next-batch-second")
         )
+        assert (
+            plans[-1].context["in_reply_to"]
+            == [
+                record.id
+                for record in timeline.query(TimelineQuery(event_type="message", limit=100))
+                if record.metadata.get("inbox_message_id")
+            ][2:]
+        )
+        assert len(replies) == 1
         await finish_plan()
 
         await receive("priority-elsewhere", sender="owner", group="priority-group")
@@ -1249,7 +1385,25 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
         people.ensure_user("主人", [])
         store = InboxStore(database, clock)
         stop = EmergencyStop(tmp_path / "halt.json", clock)
-        organs = Organs()
+
+        class TargetingOrgans(Organs):
+            async def call(self, request: OrganRequest) -> OrganResponse:
+                if (
+                    request.context.get("task") == "plan"
+                    and len(request.context["in_reply_to"]) > 1
+                ):
+                    self.requests.append(request)
+                    return plan_response(
+                        request,
+                        {
+                            "reply": True,
+                            "intent": "回应",
+                            "target_record_id": request.context["in_reply_to"][-1],
+                        },
+                    )
+                return await super().call(request)
+
+        organs = TargetingOrgans()
         heart = Heartbeat(
             clock=clock,
             timeline=timeline,
@@ -1376,14 +1530,16 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
         await heart.wait_for_thought()
         await heart.beat()
         assert sent[-1].route == priority.route
-        group_plan = next(
+        group_request = next(
             request
             for request in reversed(organs.requests)
-            if request.context.get("task") == "plan"
+            if request.context.get("task") == "plan" and len(request.context["in_reply_to"]) > 1
         )
-        group_prompt = dialogue_text(group_plan)
+        assert len(group_request.context["in_reply_to"]) == 2
+        group_prompt = dialogue_text(group_request)
         assert "private-contact" not in group_prompt and "识别出的内容" not in group_prompt
-        # D145：优先来信提交后清空同会话未读，先前那条普通消息一并标已读，不再留成积压。
+        assert "night-ordinary" in group_prompt and "priority" in group_prompt
+        # D145：同会话未读在这轮统一推进水位，不留成积压。
         assert sum(row.unread_count for row in store.list_conversations()) == 0
         assert sum(item.route == priority.route for item in sent) == 1
         assert ordinary.route is not None

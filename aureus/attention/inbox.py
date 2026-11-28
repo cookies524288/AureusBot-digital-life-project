@@ -8,7 +8,7 @@ Phase 1 只有前面几种会出现，枚举里先只放用得到的两种，别
 """
 
 from bisect import insort
-from collections.abc import Hashable, Iterator, Sequence
+from collections.abc import Callable, Hashable, Iterator, Sequence
 from dataclasses import dataclass
 from enum import IntEnum
 
@@ -61,11 +61,15 @@ class Inbox[T]:
         """按到达先后列出所有待处理的事，不取出。"""
         return iter([entry.item for entry in self._entries])
 
-    def _first(self) -> _Entry[T] | None:
+    def _first(self, predicate: Callable[[T], bool] | None = None) -> _Entry[T] | None:
         """优先级最高的里面，最早到的那一件。"""
-        if not self._entries:
-            return None
-        return min(self._entries, key=lambda entry: (entry.priority, entry.order))
+        eligible = (entry for entry in self._entries if predicate is None or predicate(entry.item))
+        return min(eligible, key=lambda entry: (entry.priority, entry.order), default=None)
+
+    def peek_first(self, predicate: Callable[[T], bool] | None = None) -> T | None:
+        """查看符合条件的最高优先级条目，不取出。"""
+        first = self._first(predicate)
+        return first.item if first is not None else None
 
     def peek_oldest(self) -> T | None:
         """到得最早的一件（不管优先级），没有时是 None。疲劳偏高时算「已经等了多久」用它。"""
@@ -104,6 +108,15 @@ class Inbox[T]:
         """只取出已组装进任务的队列条目，同一对话的其余条目继续排队。"""
         selected = {id(item) for item in items}
         self._entries = [entry for entry in self._entries if id(entry.item) not in selected]
+
+    def replace_items(self, replacements: dict[int, T]) -> None:
+        """按对象身份替换队列条目，不改变优先级、地址或到达顺序。"""
+        self._entries = [
+            _Entry(replacements[id(entry.item)], entry.priority, entry.conversation, entry.order)
+            if id(entry.item) in replacements
+            else entry
+            for entry in self._entries
+        ]
 
     def drain(self) -> list[T]:
         """取出全部，按到达先后。"""
