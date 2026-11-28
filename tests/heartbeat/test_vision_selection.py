@@ -187,3 +187,48 @@ def test_compression_preserves_original_and_alpha(side: int) -> None:
         with Image.open(BytesIO(compressed)) as resized, Image.open(BytesIO(raw)) as original:
             assert mime == "image/png" and "A" in resized.getbands() and original.size == size
             assert resized.width == min(side, size[0]) and resized.height == resized.width // 2
+
+
+def test_tiny_gif_uses_bounded_sheet_without_enlarging_frames() -> None:
+    output = BytesIO()
+    frames = [Image.new("RGB", (8, 4), color) for color in ("red", "blue")]
+    frames[0].save(output, format="GIF", save_all=True, append_images=frames[1:])
+    data, mime = prepare_vision_image(output.getvalue(), "image/gif", 512)
+    with Image.open(BytesIO(data)) as image:
+        assert mime == "image/jpeg" and image.size == (16, 4)
+
+
+@pytest.mark.asyncio
+async def test_bad_image_skipped_and_next_valid_source_returned(tmp_path: Path) -> None:
+    now = datetime(2026, 11, 28, tzinfo=UTC)
+    store = InboxStore(tmp_path / "inbox.db", ManualClock(now))
+    rows = []
+    for name in ("valid", "damaged", "missing", "offline"):
+        original = store.add(source(name, name))
+        assert original
+        rows.append(original)
+
+    async def read(_source: Perception, attachment: MediaReference) -> tuple[bytes, str] | None:
+        if attachment.file_id == "offline":
+            raise OSError("fixture")
+        if attachment.file_id == "missing":
+            return None
+        return (
+            image_bytes("green", size=(4, 4)) if attachment.file_id == "valid" else b"invalid",
+            "image/png",
+        )
+
+    key = rows[0].conversation
+    records = [record(row.id, row.perception.attachments[0].file_id, now) for row in rows]
+    picked = await select_vision_images(
+        VisionConfig(),
+        store,
+        read,
+        lambda _: True,
+        key,
+        VisibilityScope.GROUP,
+        records,
+        [row.perception for row in rows],
+        [],
+    )
+    assert [item.inbox_id for item in picked] == [rows[0].id]

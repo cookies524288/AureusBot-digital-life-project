@@ -60,14 +60,16 @@ def build_emoji_analysis_request(
     )
 
 
-def prepare_emoji_image(data: bytes, mime: str) -> tuple[EmojiImageType, bytes, str]:
+def prepare_emoji_image(
+    data: bytes, mime: str, *, upscale_frames: bool = True
+) -> tuple[EmojiImageType, bytes, str]:
     """验证静态表情或生成有界 GIF 拼图，失败时抛出 ValueError。"""
     if not data or len(data) > MAX_EMOJI_BYTES:
         raise ValueError("表情原件超过识别大小限制。")
     try:
         if mime == "image/gif":
             frame_count = _check_gif(data)
-            return "GIF", _make_gif_sheet(data, frame_count), "image/jpeg"
+            return "GIF", _make_gif_sheet(data, frame_count, upscale_frames), "image/jpeg"
         with Image.open(BytesIO(data), formats=tuple(_STATIC_FORMATS)) as image:
             _check_static(image, mime)
             image.verify()
@@ -145,11 +147,12 @@ def _frame_difference(previous: Image.Image, frame: Image.Image) -> float:
     return squared_distance / (frame.width * frame.height * len(frame.getbands()))
 
 
-def _make_gif_sheet(data: bytes, frame_count: int) -> bytes:
+def _make_gif_sheet(data: bytes, frame_count: int, upscale_frames: bool) -> bytes:
     selected: list[Image.Image] = []
     previous: Image.Image | None = None
     with Image.open(BytesIO(data), formats=("GIF",)) as animation:
-        width = max(1, animation.width * _TARGET_HEIGHT // animation.height)
+        height = _TARGET_HEIGHT if upscale_frames else min(_TARGET_HEIGHT, animation.height)
+        width = max(1, animation.width * height // animation.height)
         decoded = 0
         for frame in ImageSequence.Iterator(animation):
             decoded += 1
@@ -160,13 +163,13 @@ def _make_gif_sheet(data: bytes, frame_count: int) -> bytes:
             if previous is not None and _frame_difference(previous, rgb) <= _SIMILARITY_THRESHOLD:
                 continue
             total_width = width * (len(selected) + 1)
-            if total_width * _TARGET_HEIGHT > _MAX_SHEET_PIXELS:
+            if total_width * height > _MAX_SHEET_PIXELS:
                 raise ValueError("GIF 表情拼图过大。")
-            selected.append(rgb.resize((width, _TARGET_HEIGHT), Image.Resampling.LANCZOS))
+            selected.append(rgb.resize((width, height), Image.Resampling.LANCZOS))
             previous = rgb
     if decoded != frame_count or not selected:
         raise ValueError("GIF 解码帧数异常。")
-    with Image.new("RGB", (width * len(selected), _TARGET_HEIGHT)) as sheet:
+    with Image.new("RGB", (width * len(selected), height)) as sheet:
         for index, frame in enumerate(selected):
             sheet.paste(frame, (index * width, 0))
         with BytesIO() as buffer:

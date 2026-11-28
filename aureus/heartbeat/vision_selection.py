@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 def prepare_vision_image(data: bytes, mime: str, side: int) -> tuple[bytes, str]:
     """沿用已有 MIME、像素和动图帧界限；清除原文件元数据，不放大静图。"""
-    _, safe, kind = prepare_emoji_image(data, mime)
+    _, safe, kind = prepare_emoji_image(data, mime, upscale_frames=False)
     with Image.open(BytesIO(safe)) as original:
         transparent = "A" in original.getbands() or "transparency" in original.info
         with original.convert("RGBA" if transparent else "RGB") as image:
