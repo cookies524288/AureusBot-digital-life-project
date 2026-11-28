@@ -12,6 +12,7 @@ from websockets.asyncio.server import serve
 from aureus.cli.main import main
 from aureus.common import AureusPaths, ManualClock
 from aureus.core.runtime import open_core
+from aureus.memory import HistoricalMemory, MemorySource
 from aureus.people import HistoricalKind, PeopleDirectory
 from aureus.web import PasswordStore
 from tests.channels.test_qq_runtime import (
@@ -114,6 +115,25 @@ async def test_verified_qq_recalls_imported_person_after_restart(tmp_path: Path)
         assert user and contact and other and len({user.id, contact.id, other.id}) == 3
     finally:
         people.close()
+    with open_core(paths, fake_organs=True, clock=ManualClock(NOW), to_console=False) as core:
+        assert core.memory is not None
+        assert (
+            core.memory.publish(
+                [
+                    HistoricalMemory(
+                        MemorySource("fixture", "memory", "paragraphs", (account,)),
+                        fact,
+                        "同名",
+                        person_key=f"aureus:{person.id}",
+                    )
+                    for account, person, fact in (
+                        ("alpha", user, "重要信物放在青铜匣。"),
+                        ("beta", other, "纪念信物收在白玉瓶。"),
+                    )
+                ]
+            )
+            == 2
+        )
     fake = FakeOneBot()
     fake.reply_with.clear()
     url = f"http://127.0.0.1:{available_port()}"
@@ -173,13 +193,18 @@ async def test_verified_qq_recalls_imported_person_after_restart(tmp_path: Path)
         assert ("一起修过铜钟" in prompt) == (turn < 2)
         assert ("喜欢观星" in prompt) == (turn == 2)
         assert ("一起绘过星图" in prompt) == (turn == 2)
-        assert "mai_messages/" in prompt
-        assert ("信物藏在青铜匣" in prompt) == (turn < 2)
-        assert ("信物藏在白玉瓶" in prompt) == (turn == 2)
+        for text in (plan["prompt"], prompt):
+            assert "mai_messages/" not in text
+            assert "信物藏在青铜匣" not in text and "信物藏在白玉瓶" not in text
+        assert ("重要信物放在青铜匣" in prompt) == (turn < 2)
+        assert ("纪念信物收在白玉瓶" in prompt) == (turn == 2)
         assert "孤立画像" not in prompt and command not in prompt
     people.open()
     try:
-        assert people.find("qq", "2100") == user and people.find("qq", "2200") == other
+        bound = people.find("qq", "2100")
+        same_name = people.find("qq", "2200")
+        assert bound is not None and bound.id == user.id
+        assert same_name is not None and same_name.id == other.id
         assert {entry.record.subject_key for entry in people.history_for(user.id)} == {
             md5(b"qq_2100", usedforsecurity=False).hexdigest()
         }

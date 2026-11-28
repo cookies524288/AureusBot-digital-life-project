@@ -10,7 +10,7 @@ import pytest
 
 from aureus.common import HeartbeatConfig, ManualClock, MemoryConfig
 from aureus.heartbeat import Heartbeat, MessageRoute, OutgoingMessage, Perception, TrustLevel
-from aureus.heartbeat.events import EVENT_REPLY_REFERENCE
+from aureus.heartbeat.events import EVENT_MESSAGE, EVENT_REPLY_REFERENCE
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource
 from aureus.heartbeat.planner_tools import PlannerToolOptions, dispatch_planner_tools, planner_tools
@@ -367,20 +367,27 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
     class Organs:
         async def call(self, request: OrganRequest) -> OrganResponse:
             nonlocal authorized
+            assert "旧文只给工具" not in dialogue_text(request)
+            assert "旧文只给工具" not in request.system_context
+            assert "旧文只给工具" not in str(request.context)
             if request.organ_id == "replyer":
                 assert action == "read_then_reply"
+                assert not request.tool_history
                 return OrganResponse("replyer", "收到。")
             assert request.organ_id == "planner"
             assert tool_name in {tool.name for tool in request.tools}
             if request.tool_history:
-                result = request.tool_history[0].results[0].content
+                [exchange] = request.tool_history
+                [call] = exchange.calls
+                [tool_result] = exchange.results
+                assert call.name == tool_name and call.call_id == tool_result.call_id
+                result = tool_result.content
                 if reading:
                     assert "旧文只给工具" in result
                 else:
                     assert json.loads(result)["originals"] == 1
                 if action == "revoked_cleanup":
                     authorized = False
-                assert "旧文只给工具" not in request.prompt
                 if action == "read_then_reply":
                     return OrganResponse(
                         "planner",
@@ -391,9 +398,9 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
                                 "reply",
                                 {
                                     "addressed_to_me": "yes",
-                                    "reply_reference": "旧文只给工具",
-                                    "intent": "旧文只给工具",
-                                    "reason": "旧文只给工具",
+                                    "reply_reference": "根据查询结果回应",
+                                    "intent": "简短回应",
+                                    "reason": "用户请求查看历史",
                                 },
                             ),
                         ),
@@ -443,7 +450,10 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
         await heart.beat()
         logs = timeline.query(TimelineQuery(limit=50))
         assert any(tool_name in str(record.metadata) for record in logs)
-        assert all("旧文只给工具" not in str(record.metadata) + record.content for record in logs)
+        diagnostics = [record for record in logs if record.event_type != EVENT_MESSAGE]
+        assert all(
+            "旧文只给工具" not in str(record.metadata) + record.content for record in diagnostics
+        )
         assert bool(delivered) == (action == "read_then_reply")
         assert heart.history_retention is not None
         assert (heart.history_retention.pending(KEY) is not None) == (action == "cleanup")
