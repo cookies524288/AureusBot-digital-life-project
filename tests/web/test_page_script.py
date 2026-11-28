@@ -88,6 +88,7 @@ function element(tag = 'div') {
     removeAttribute(key) { delete this.attributes[key]; },
     addEventListener(name, callback) { (this.listeners[name] ||= []).push(callback); },
     removeEventListener() {},
+    dispatchEvent(event) { for (const fn of this.listeners[event.type] || []) fn(event); },
     focus() { context.document.activeElement = this; },
     setCustomValidity() {},
     click() { for (const callback of this.listeners.click || []) callback(); },
@@ -138,7 +139,8 @@ const reply = (status, data) => ({
   json: async () => data, headers: { get: () => null },
 });
 const context = vm.createContext({
-  assert, timers, sockets, reply, URLSearchParams, AbortController, TextEncoder, setImmediate,
+  assert, timers, sockets, reply, URLSearchParams, AbortController, Event, TextEncoder,
+  setImmediate,
   performance: {now: () => Date.now()},
   URL: {
     count: 0,

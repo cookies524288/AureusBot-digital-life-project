@@ -3,6 +3,37 @@
 from tests.web.test_page_script import ROOT, run_page_script
 
 
+def test_organ_search_keyboard_selection_through_existing_change_handler() -> None:
+    run_page_script(
+        r"""
+        const walk = node => [node,...node.children.flatMap(walk)];
+        mdl.cfg = {providers:[{name:'Cloud',protocol:'openai'}],
+          models:['red','blue'].map(name => ({name,kind:'llm',provider:'Cloud'})),
+          organs:{replyer:{models:[]}}};
+        markDirty = () => {}; renderModels = () => {}; notifyModelWarnings = () => {};
+        openOrganEditor('replyer');
+        const nodes = walk($('editor-body'));
+        const trigger = nodes.find(n=>n.getAttribute('aria-haspopup')==='listbox');
+        const search = nodes.find(n=>n.getAttribute('role')==='searchbox');
+        const panel = search.parentElement, list = panel.lastChild;
+        const key = key => search.listeners.keydown[0]({key, preventDefault(){},
+          stopPropagation(){}});
+        trigger.click(); assert.equal(document.activeElement,search);
+        assert.equal(search,panel.children[0]);
+        search.value='missing'; search.listeners.input[0]();
+        assert.equal(list.lastChild.textContent,'没有匹配的模型');
+        key('Escape'); assert.equal(document.activeElement,trigger);
+        assert.equal(trigger.getAttribute('aria-expanded'),'false');
+        trigger.click(); search.value='CLOUD'; search.listeners.input[0]();
+        assert.equal(list.children[0].getAttribute('aria-label'),'Cloud');
+        key('ArrowDown'); key('ArrowDown'); key('ArrowUp'); key('Enter');
+        assert.equal(mdl.cfg.organs.replyer.models.join(','),'red');
+        assert.equal(document.activeElement,trigger);
+        trigger.click(); key('Tab'); assert.equal(trigger.getAttribute('aria-expanded'),'false');
+        """
+    )
+
+
 def test_effort_editor_keeps_supported_levels_and_default_in_the_draft() -> None:
     run_page_script(
         r"""
