@@ -1,6 +1,7 @@
 """用合成图片和假器官回放表情标签/图片向量选择。"""
 
-from datetime import UTC, datetime
+from contextlib import closing
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import pytest
 from PIL import Image
 
 from aureus.common import HeartbeatConfig, ManualClock
+from aureus.common.sqlite import open_connection
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.planning import EmojiIntent
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
@@ -26,6 +28,31 @@ def synthetic_gif() -> bytes:
     with BytesIO() as buffer:
         frames[0].save(buffer, format="GIF", save_all=True, append_images=frames[1:])
         return buffer.getvalue()
+
+
+def oversized_gif() -> bytes:
+    """超过 200 帧上限的合成 GIF，每帧颜色不同以免被合并。"""
+    frames = [Image.new("RGB", (1, 1), (index % 256, 0, 0)) for index in range(201)]
+    with BytesIO() as buffer:
+        frames[0].save(buffer, format="GIF", save_all=True, append_images=frames[1:])
+        return buffer.getvalue()
+
+
+def vector_retries(database: Path) -> list[tuple[str, str, str, str, int, str, str]]:
+    """读取表情向量退避记录，按内容地址排序。"""
+    with closing(open_connection(database)) as connection:
+        return [
+            (
+                row["digest"],
+                row["kind"],
+                row["axis"],
+                row["space"],
+                row["attempts"],
+                row["retry_after"],
+                row["reason"],
+            )
+            for row in connection.execute("SELECT * FROM emoji_vector_retries ORDER BY digest")
+        ]
 
 
 def make_store(
@@ -324,6 +351,81 @@ async def test_image_vector_backfill_reaches_late_catalog_items(tmp_path: Path) 
         store.read_vector(record.digest or "", "image", "", "space") == (1.0, 0.0)
         for record in targets
     )
+
+
+@pytest.mark.asyncio
+async def test_prebuild_image_cache_skips_oversized_gif_and_backs_off(tmp_path: Path) -> None:
+    """坏 GIF 只跳过自己并记退避，同批正常表情照常写入（D151）。"""
+    store, digests = make_store(
+        tmp_path,
+        (oversized_gif(), EmojiTags(content=("坏动画",))),
+        (synthetic_image(), EmojiTags(content=("静态",))),
+    )
+    oversized, normal = digests
+    for digest in digests:
+        store.update_catalog(digest, is_registered=True)
+    start = datetime(2026, 11, 23, tzinfo=UTC)
+    clock = ManualClock(start)
+    requests: list[OrganRequest] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        return OrganResponse(
+            request.organ_id,
+            "",
+            metadata={"embedding_space": "image-space"},
+            embeddings=tuple((1.0, 0.0) for _ in request.embedding_inputs),
+        )
+
+    selector = EmojiSelector(store, call, clock, HeartbeatConfig(), UTC)
+    more, did = await selector.prebuild_image_cache(((1, "image-space"),), 2)
+
+    assert not more and did
+    assert len(requests) == 1
+    assert store.read_vector(normal, "image", "", "image-space") == (1.0, 0.0)
+    assert store.read_vector(oversized, "image", "", "image-space") is None
+    [row] = vector_retries(tmp_path / "emoji.db")
+    assert row[0] == oversized
+    assert row[4] == 1
+    assert row[5] == (start + timedelta(minutes=30)).isoformat(timespec="microseconds")
+    assert row[6] == "GIF 帧数或总像素过大。"
+    assert store.iter_vector_targets("image", "", "image-space", 10, now=start) == []
+
+    clock.advance(timedelta(minutes=31))
+    due = store.iter_vector_targets("image", "", "image-space", 10, now=clock.now())
+    assert [record.digest for record in due] == [oversized]
+
+    more, did = await selector.prebuild_image_cache(((1, "image-space"),), 2)
+
+    assert (more, did) == (False, False)
+    assert len(requests) == 1
+    [row] = vector_retries(tmp_path / "emoji.db")
+    assert row[4] == 2
+    assert row[5] == (start + timedelta(minutes=91)).isoformat(timespec="microseconds")
+    assert store.iter_vector_targets("image", "", "image-space", 10, now=clock.now()) == []
+
+
+@pytest.mark.asyncio
+async def test_prebuild_image_cache_missing_media_records_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """候选仍在目录里但原件读不到时只记退避，不调用嵌入模型。"""
+    store, digests = make_store(tmp_path, (synthetic_image(), EmojiTags(content=("坏原件",))))
+    store.update_catalog(digests[0], is_registered=True)
+    monkeypatch.setattr(store, "read_sendable", lambda digest: None)
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        raise AssertionError("没有可读原件时不应调用嵌入模型")
+
+    selector = EmojiSelector(
+        store, call, ManualClock(datetime(2026, 11, 23, tzinfo=UTC)), HeartbeatConfig(), UTC
+    )
+    more, did = await selector.prebuild_image_cache(((1, "space"),), 1)
+
+    assert (more, did) == (False, False)
+    [row] = vector_retries(tmp_path / "emoji.db")
+    assert row[:4] == (digests[0], "image", "", "space")
+    assert row[6] == "原件不可用"
 
 
 @pytest.mark.asyncio
