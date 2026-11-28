@@ -1,10 +1,10 @@
 """D167 的维护者人际页；只输出人物摘要，不返回归档聊天与证据原件。"""
 
 from collections.abc import Awaitable, Callable
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.people import AffinityBook, PeopleDirectory, Person, describe_affinity
@@ -17,6 +17,23 @@ class SpecialChange(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     special: bool
+
+
+class RobotChange(BaseModel):
+    """维护者可设置、验证或取消机器人标记。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    robot: bool
+    verified: bool = False
+
+
+class VerifiedRobot(BaseModel):
+    """按平台账号手动登记已验证机器人。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    platform: str = Field(min_length=1, max_length=64)
+    account_id: str = Field(min_length=1, max_length=200)
+    verified: Literal[True]
 
 
 def register_people_routes(
@@ -124,3 +141,36 @@ def register_people_routes(
         ):
             raise HTTPException(409, "该人物不能这样调整，或状态未变化。")
         return {"changed": True, "reason": "已更新特别关心。"}
+
+    async def robot_update(
+        target: int | tuple[str, str], robot: bool, verified: bool, request: Request, token: str
+    ) -> dict[str, Any]:
+        if not same_origin(request):
+            raise HTTPException(403, "需要同源请求。")
+        if attention is None:
+            raise HTTPException(409, "人物操作当前关闭。")
+        if not await attention.set_robot(
+            target,
+            robot,
+            by="maintainer",
+            verified=verified,
+            reason="维护者调整",
+            active=lambda: active(token),
+        ):
+            raise HTTPException(409, "不能调整主人、重复或无效的标记。")
+        return {"changed": True, "reason": "已更新机器人标记。"}
+
+    @app.post("/api/people/{person_id}/robot")
+    async def robot_change(
+        person_id: int,
+        body: RobotChange,
+        request: Request,
+        token: Annotated[str, Depends(require_ready)],
+    ) -> dict[str, Any]:
+        return await robot_update(person_id, body.robot, body.verified, request, token)
+
+    @app.post("/api/people/robots")
+    async def robot_add(
+        body: VerifiedRobot, request: Request, token: Annotated[str, Depends(require_ready)]
+    ) -> dict[str, Any]:
+        return await robot_update((body.platform, body.account_id), True, True, request, token)

@@ -1,11 +1,15 @@
 """人际页浏览器验证；只使用本地合成接口与临时浏览器。"""
 
 from pathlib import Path
+from time import monotonic, sleep
+
+import pytest
 
 from tests.web.test_resource_browser import _open_browser
 
 
-def test_people_search_detail_and_failed_write_preserve_state(tmp_path: Path) -> None:
+@pytest.mark.parametrize("width", [1280, 375])
+def test_people_search_detail_and_failed_write_preserve_state(tmp_path: Path, width: int) -> None:
     with _open_browser(tmp_path) as browser:
         browser.command(
             "Page.addScriptToEvaluateOnNewDocument",
@@ -27,20 +31,28 @@ def test_people_search_detail_and_failed_write_preserve_state(tmp_path: Path) ->
           };
         })()""",
         )
-        for width in (1280, 375):
-            browser.open("people", width, 800)
-            assert browser.evaluate("""(async () => {
-              for(let n=0;n<100;n++){
-                if(document.querySelectorAll('#people-sections button').length===3) return true;
-                await new Promise(resolve=>setTimeout(resolve,40)); } return false;})()""")
-            for theme in ("light", "dark"):
-                browser.evaluate(f"document.documentElement.dataset.theme='{theme}'")
-                assert browser.evaluate("""(() => {
+        browser.open("people", width, 800)
+        until = monotonic() + 4
+        while not browser.evaluate(
+            "document.querySelectorAll('#people-sections button').length===3"
+        ):
+            assert monotonic() < until, (
+                width,
+                browser.evaluate("""({url:location.href,ready:document.readyState,
+                  query:document.querySelector('#people-search')?.value,
+                  page:document.querySelector('.page.active')?.id,
+                  people:document.querySelector('#people-sections')?.innerText,
+                  dialog:document.querySelector('dialog[open]')?.id})"""),
+            )
+            sleep(0.04)
+        for theme in ("light", "dark"):
+            browser.evaluate(f"document.documentElement.dataset.theme='{theme}'")
+            assert browser.evaluate("""(() => {
                   const page=document.querySelector('#page-people');
                   return page.closest('#pages') && page.getBoundingClientRect().width<=innerWidth &&
                          document.documentElement.scrollWidth<=innerWidth;
                 })()""")
-            assert browser.evaluate("""(async () => {
+        assert browser.evaluate("""(async () => {
               const search=document.querySelector('#people-search'); search.value='访客';
               search.dispatchEvent(new Event('input'));
               const buttons=document.querySelectorAll('#people-sections button');

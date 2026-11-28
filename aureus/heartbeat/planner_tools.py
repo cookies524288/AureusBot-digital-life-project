@@ -12,7 +12,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationEr
 
 from aureus.common.limits import MAX_INTEREST_CHARS
 from aureus.heartbeat.chat_plugins import ChatRequest
-from aureus.heartbeat.planning import Plan, QQActionIntent, parse_plan_data
+from aureus.heartbeat.planning import Plan, QQActionIntent, parse_plan_data, robot_reason
 from aureus.heartbeat.platform_history import MAX_HISTORY_ROWS, HistoryBoundary, HistoryQuery
 from aureus.heartbeat.quote_distance import QuoteMode, normalize_quote_mode
 from aureus.heartbeat.round_timing import RoundTiming, ToolStatus
@@ -30,6 +30,7 @@ _TOOL_NAMES = frozenset(
         "read_platform_history",
         "propose_platform_history_cleanup",
         "inbox_attention",
+        "robot_mark",
         "chat_lookup",
         "wait",
     }
@@ -86,6 +87,11 @@ class _ReplyArguments(_Arguments):
         default=None, max_length=120, description="一句可展示的行动依据，不写推理过程。"
     )
     length: Literal["短", "中", "长"] | None = Field(default=None, description="建议篇幅。")
+
+
+class _RobotArguments(_Arguments):
+    is_robot: bool
+    reason: str = Field(min_length=1, max_length=200)
 
 
 class _Commit(_Arguments):
@@ -232,6 +238,7 @@ class PlannerToolOptions:
     emoji: bool = False
     inbox: bool = False
     special_contact: bool = False
+    robot_marks: bool = False
     stay_in_conversation: bool = False
     quote_source: bool = False
     platform_history: bool = False
@@ -286,6 +293,12 @@ def _stop(arguments: _Arguments) -> Plan:
 def _inbox(arguments: _Arguments) -> Plan | None:
     data = arguments.model_dump(exclude_none=True)
     return parse_plan_data({"reply": False, **data}) if data else None
+
+
+def _robot(arguments: _Arguments) -> Plan:
+    assert isinstance(arguments, _RobotArguments)
+    reason = robot_reason(arguments.reason)
+    return Plan(False, "", None, reason, robot=arguments.is_robot)
 
 
 def _query(arguments: _Arguments) -> _MemoryQuery:
@@ -532,6 +545,15 @@ def planner_tools(options: PlannerToolOptions = PlannerToolOptions()) -> tuple[P
                 _inbox,
             )
         )
+    if options.inbox and options.robot_marks:
+        tools.append(
+            PlannerTool(
+                "robot_mark",
+                "仅建议标记或取消当前发送者的机器人身份，不发言。对方否认或第三方说明可撤销未验证标记。",
+                _RobotArguments,
+                _robot,
+            )
+        )
     return tuple(tools)
 
 
@@ -698,6 +720,7 @@ async def dispatch_planner_tools[Recall](
                         "stop": "选择结束规划，不发言",
                         "wait": "在当前会话等一次，不发言",
                         "inbox_attention": "提交收件箱关注建议，不发言",
+                        "robot_mark": "提交当前发送者机器人身份建议，不发言",
                     }[name]
                 )
                 if name == "reply" and not summarize_reply:

@@ -1771,6 +1771,7 @@ class ConversationFlow:
         emoji: bool,
         inbox: bool,
         special_contact: bool,
+        robot_marks: bool = False,
         stay_in_conversation: bool,
         quote_source: bool,
         platform_history: bool = False,
@@ -1786,6 +1787,7 @@ class ConversationFlow:
             emoji=emoji and self.emoji_selector is not None,
             inbox=inbox,
             special_contact=special_contact,
+            robot_marks=robot_marks,
             stay_in_conversation=stay_in_conversation,
             quote_source=quote_source,
             target_record_ids=target_record_ids,
@@ -1841,23 +1843,28 @@ class ConversationFlow:
             )
             and still_authorized()
         )
+        sender = (
+            self._people.find(source.channel, source.sender_id) if self._people and source else None
+        )
+        known_sender = bool(
+            writable
+            and source
+            and source.trust is TrustLevel.VERIFIED_CONTACT
+            and sender
+            and not sender.is_user
+            and sender.id == job.person_id
+            and not job.viewer_is_user
+            and job.history_route
+            and job.history_route.kind in ("private", "group")
+            and job.history_route.temporary_group_id is None
+        )
         options = self.planner_tool_options(
             interests=job.with_interests,
             emoji=job.emoji_history is not None,
             inbox=job.inbox_attention,
-            special_contact=(
-                source is not None
-                and source.trust is TrustLevel.VERIFIED_CONTACT
-                and job.person_id is not None
-                and self._people is not None
-                and (sender := self._people.find(source.channel, source.sender_id)) is not None
-                and sender.id == job.person_id
-                and not sender.is_user
-                and not self._people.is_robot(sender.id)
-                and not job.viewer_is_user
-                and job.history_route is not None
-                and job.history_route.kind in ("private", "group")
-                and job.history_route.temporary_group_id is None
+            robot_marks=known_sender,
+            special_contact=bool(
+                known_sender and sender and self._people and not self._people.is_robot(sender.id)
             ),
             stay_in_conversation=any(
                 "inbox_message_id" in record.metadata for record in job.messages

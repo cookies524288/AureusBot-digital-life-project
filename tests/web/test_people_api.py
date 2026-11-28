@@ -1,5 +1,6 @@
 """临时人物库验证维护者人际接口与实际特别关心事件。"""
 
+import sqlite3
 from contextlib import closing
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from aureus.common.sqlite import open_connection
 from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
+from aureus.timeline import TimelineQuery
 from aureus.web.server import create_app
 from tests.web.test_server import GOOD, FakeHeartbeat, Rig, login, set_password
 
@@ -81,6 +83,43 @@ def test_people_routes_authentication_groups_and_special_updates(
                 == 409
             )
             assert client.get(f"/api/people/{contact.id}").json()["special"]
+            robot_url = f"/api/people/{contact.id}/robot"
+            assert client.post(robot_url, json={"robot": True}).status_code == 403
+            with closing(open_connection(path)) as conn, conn:
+                conn.execute(
+                    "CREATE TRIGGER fail_audit BEFORE INSERT ON timeline "
+                    "WHEN NEW.event_type='special_contact_changed' "
+                    "BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END"
+                )
+            with pytest.raises(sqlite3.IntegrityError, match="synthetic failure"):
+                client.post(robot_url, json={"robot": True}, headers=origin)
+            assert not people.is_robot(contact.id) and contact.id in attention.special_ids()
+            assert not rig.timeline.query(TimelineQuery(event_type="robot_mark_changed"))
+            with closing(open_connection(path)) as conn, conn:
+                conn.execute("DROP TRIGGER fail_audit")
+            assert client.post(
+                robot_url, json={"robot": True, "verified": True}, headers=origin
+            ).json()["changed"]
+            assert people.is_robot(contact.id) and contact.id not in attention.special_ids()
+            [change] = rig.timeline.query(TimelineQuery(event_type="robot_mark_changed"))
+            assert change.metadata["by"] == "maintainer" and change.metadata["verified"] is True
+            assert client.post(robot_url, json={"robot": False}, headers=origin).json()["changed"]
+            assert client.post(url, json={"special": True}, headers=origin).json()["changed"]
+            assert client.post(
+                "/api/people/robots",
+                json={"platform": "test", "account_id": "synthetic-bot", "verified": True},
+                headers=origin,
+            ).json()["changed"]
+            added = people.find("test", "synthetic-bot")
+            assert added and people.robot_marks()[added.id].verified
+            assert (
+                client.post(
+                    "/api/people/robots",
+                    json={"platform": "test", "account_id": "local", "verified": True},
+                    headers=origin,
+                ).status_code
+                == 409
+            )
             assert client.post(url, json={"special": False}, headers=origin).json()["changed"]
             assert not attention.special_ids()
             info = HistoricalRecord(

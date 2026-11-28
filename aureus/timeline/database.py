@@ -13,6 +13,7 @@ import sqlite3
 import threading
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -30,6 +31,16 @@ logger = logging.getLogger(__name__)
 # 旧记录的 metadata 实在读不出来时，原文放在这个键下面，不丢、也不报错（D41 第 9 条）。
 UNREADABLE_METADATA_KEY = "unreadable_metadata"
 _READ_WORKERS = 2
+
+
+@dataclass(frozen=True)
+class PrivateEvent:
+    """与同库业务变更一起追加的内部审计事件。"""
+
+    event_type: str
+    content: str
+    actor_type: ActorType
+    metadata: dict[str, Any]
 
 
 def _encode_metadata(metadata: dict[str, Any]) -> str:
@@ -296,27 +307,50 @@ class TimelineDatabase:
         visibility: VisibilityScope,
         metadata: dict | None,
     ) -> TimelineRecord:
-        metadata_json = _encode_metadata(metadata or {})
         connection = self._connection(read_only=False)
         with connection:
-            cursor = connection.execute(
-                """
+            record = self._insert_record(
+                connection,
+                timestamp,
+                event_type,
+                content,
+                actor_type,
+                actor_id,
+                visibility,
+                metadata,
+            )
+        self._notify_record(listener_loop, record)
+        return record
+
+    @staticmethod
+    def _insert_record(
+        connection: sqlite3.Connection,
+        timestamp: datetime,
+        event_type: str,
+        content: str,
+        actor_type: ActorType,
+        actor_id: str,
+        visibility: VisibilityScope,
+        metadata: dict | None,
+    ) -> TimelineRecord:
+        cursor = connection.execute(
+            """
                 INSERT INTO timeline
                 (timestamp, actor_type, actor_id, event_type, content, visibility, metadata)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (
-                    timestamp.isoformat(),
-                    actor_type.value,
-                    actor_id,
-                    event_type,
-                    content,
-                    visibility.value,
-                    metadata_json,
-                ),
-            )
+            (
+                timestamp.isoformat(),
+                actor_type.value,
+                actor_id,
+                event_type,
+                content,
+                visibility.value,
+                _encode_metadata(metadata or {}),
+            ),
+        )
 
-        record = TimelineRecord(
+        return TimelineRecord(
             id=cursor.lastrowid or 0,
             timestamp=timestamp,
             actor_type=actor_type,
@@ -326,6 +360,10 @@ class TimelineDatabase:
             visibility=visibility,
             metadata=metadata or {},
         )
+
+    def _notify_record(
+        self, listener_loop: asyncio.AbstractEventLoop | None, record: TimelineRecord
+    ) -> None:
         self._notifications.put(record)
         if listener_loop is not None and listener_loop.is_running():
             try:
@@ -333,7 +371,40 @@ class TimelineDatabase:
             except RuntimeError:
                 if listener_loop.is_running():
                     raise
-        return record
+
+    async def audited_change[T](
+        self, change: Callable[[sqlite3.Connection], tuple[T, list[PrivateEvent]]]
+    ) -> T:
+        """由单写线程原子提交子系统变更与只追加审计，提交前不通知网页。"""
+        if self._writer is None:
+            raise RuntimeError("Database is not open")
+        loop = asyncio.get_running_loop()
+        listener = self._get_listener_loop(loop)
+        timestamp = ensure_aware(self._clock.now())
+
+        def commit() -> T:
+            connection = self._connection(read_only=False)
+            with connection:
+                connection.execute("BEGIN IMMEDIATE")
+                result, events = change(connection)
+                records = [
+                    self._insert_record(
+                        connection,
+                        timestamp,
+                        event.event_type,
+                        event.content,
+                        event.actor_type,
+                        "",
+                        VisibilityScope.PRIVATE,
+                        event.metadata,
+                    )
+                    for event in events
+                ]
+            for record in records:
+                self._notify_record(listener, record)
+            return result
+
+        return await loop.run_in_executor(self._writer, commit)
 
     def _dispatch_notifications(self) -> None:
         with self._notification_lock:

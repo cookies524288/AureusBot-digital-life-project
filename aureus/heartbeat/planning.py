@@ -24,6 +24,22 @@ _MAX_EXPRESSION_INTENT_CHARS = 80
 _MAX_EXPRESSION_INTENT_ITEMS = 3
 
 
+def robot_reason(reason: str) -> str:
+    """只记录固定的理由摘要，不让身份说明夹带聊天原文。"""
+    return next(
+        (
+            label
+            for signal, label in (
+                ("自称", "对方自称机器人"),
+                ("否认", "对方否认机器人身份"),
+                ("说明", "收到身份说明"),
+            )
+            if signal in reason
+        ),
+        "规划器判断当前发送者身份",
+    )
+
+
 class ReplyLength(StrEnum):
     """回复多长。值是写进提示词和时间线的中文。"""
 
@@ -157,6 +173,7 @@ class Plan:
     followup_seconds: int = 0
     reply_mode: Literal["text", "sticker", "sticker_duel", "repeat"] = "text"
     qq_action: QQActionIntent | None = None
+    robot: bool | None = None
 
     @property
     def quote_source(self) -> bool:

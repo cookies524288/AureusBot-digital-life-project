@@ -1177,6 +1177,7 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 <section id="page-people" class="page wide resource-page">
   <div class="page-head"><div><h2>人际</h2></div></div>
   <div class="row"><label for="people-search">查找联系人</label><input id="people-search" type="search" placeholder="称呼或账号"><button type="button" class="btn small" id="people-refresh">刷新</button></div>
+  <div class="row"><button class="btn small" id="people-add-robot" type="button" hidden>登记已验证机器人</button></div>
   <div class="stack" id="people-sections" aria-live="polite"></div>
 </section>
 <section id="page-memory" class="page wide resource-page">
@@ -7974,10 +7975,36 @@ async function viewPerson(personId) {
       $('editor-dialog').close(); toast(changed.data.reason); await loadPeople(true);
     }}));
   }
+  if (!person.is_user && cacheRead('people')?.data?.can_change_special) {
+    const action = (label, robot, verified) => el('button',{type:'button',class:'btn',text:label,
+      onclick:event => changeRobot('/api/people/' + personId + '/robot',{robot,verified},event.currentTarget)});
+    if (!person.is_robot) actions.push(action('标记为机器人',true,false));
+    if (person.is_robot && !person.robot_verified) actions.push(action('验证机器人',true,true));
+    if (person.is_robot) actions.push(action('取消机器人标记',false,false));
+  }
   openEditor(person.name, body, true, actions);
 }
+async function changeRobot(path, payload, button) {
+  const dialog = editorGeneration; button.disabled = true;
+  const result = await api(path,'POST',payload); button.disabled = false;
+  if (!result.ok) { fail(result); return; }
+  clearPageCache('people');
+  if (state.page !== 'people' || !state.loggedIn) return;
+  if (editorGeneration === dialog) $('editor-dialog').close();
+  toast(result.data.reason); await loadPeople(true);
+}
+$('people-add-robot').addEventListener('click',() => {
+  const platform = el('input',{type:'text',maxlength:64,value:'qq','aria-label':'平台'});
+  const account = el('input',{type:'text',maxlength:200,'aria-label':'账号'});
+  const add = el('button',{type:'button',class:'btn',text:'确认登记',onclick:event => {
+    if (!platform.value.trim() || !account.value.trim()) { toast('请填写平台和账号。'); return; }
+    changeRobot('/api/people/robots',{platform:platform.value.trim(),account_id:account.value.trim(),verified:true},event.currentTarget);
+  }});
+  openEditor('登记已验证机器人',el('div',{class:'stack'},el('label',{},'平台',platform),el('label',{},'账号',account)),true,[add]);
+});
 function renderPeople(data) {
   const host = $('people-sections');
+  $('people-add-robot').hidden = !data.enabled || !data.can_change_special;
   if (!data.enabled) { host.replaceChildren(el('p',{text:'人物资料当前关闭。'})); return; }
   const query = $('people-search').value.trim().toLocaleLowerCase();
   host.replaceChildren(...[['special','特别关心'],['robots','机器人'],['others','其他用户']].map(([key,title]) => {

@@ -16,6 +16,37 @@ _REPLY = ToolCall(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("other_person", [False, True])
+async def test_robot_tool_accepts_only_current_sender_and_summarizes_reason(
+    other_person: bool,
+) -> None:
+    options = PlannerToolOptions(inbox=True, robot_marks=True)
+    assert all(tool.name != "robot_mark" for tool in planner_tools())
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        args = {"is_robot": True, "reason": "自称机器人；不应保存的聊天内容"}
+        if other_person:
+            args["person_id"] = "第三方"
+        return OrganResponse(
+            request.organ_id, "", tool_calls=(ToolCall("robot_mark", "one", args),)
+        )
+
+    async def retrieve(words: tuple[str, ...], limit: int | None) -> None:
+        pytest.fail("标记不应召回")
+
+    actions: list[PlannerAction] = []
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"), planner_tools(options), call, retrieve, actions=actions
+    )
+    if other_person:
+        assert plan is None and any(action.status == "rejected" for action in actions)
+    else:
+        assert plan and plan.robot is True and not plan.should_reply
+        assert plan.reason == "对方自称机器人"
+    assert "不应保存" not in str(actions)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "calls, invalid",
     [

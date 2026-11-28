@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import sqlite3
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
@@ -16,12 +17,13 @@ from aureus.heartbeat.inbox_store import (
     InboxStore,
 )
 from aureus.heartbeat.perception import Perception, TrustLevel
-from aureus.heartbeat.planning import Plan
+from aureus.heartbeat.planning import Plan, robot_reason
 from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganRequest, OrganResponse
 from aureus.people import PeopleDirectory
 from aureus.people.directory import MarkSource
 from aureus.safety import CallRejectedError
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, TimelineRecord
+from aureus.timeline.database import PrivateEvent
 
 EVENT_SPECIAL_CONTACT = "special_contact_changed"
 SELECTION_TASK = "aureus-inbox-selection"
@@ -449,11 +451,22 @@ class InboxAttention:
             or target.route.temporary_group_id is not None
             or not self.allows(ConversationKey.from_perception(target))
             or self._people is None
-            or plan.special_contact is None
         ):
             return
         person = self._people.find(target.channel, target.sender_id)
         if person is None:
+            return
+        if plan.robot is not None and not person.is_user:
+            await self.set_robot(
+                person.id,
+                plan.robot,
+                by="planner",
+                verified=False,
+                reason=plan.reason,
+                source_record_id=source.id,
+                active=lambda: self.allows(ConversationKey.from_perception(target)),
+            )
+        if plan.special_contact is None:
             return
         await self.set_special(
             person.id,
@@ -466,6 +479,99 @@ class InboxAttention:
     def special_ids(self) -> frozenset[int]:
         """返回可调整的特别关心；主人单走绑定身份路径。"""
         return frozenset(self._special)
+
+    async def set_robot(
+        self,
+        target: int | tuple[str, str],
+        robot: bool,
+        *,
+        by: MarkSource,
+        verified: bool,
+        reason: str,
+        source_record_id: int | None = None,
+        active: Callable[[], bool] = lambda: True,
+    ) -> bool:
+        """机器人身份、自动移出特别关心及对应审计在同一事务提交。"""
+        people = self._people
+        if (
+            not self._enabled
+            or people is None
+            or (isinstance(target, tuple) and by != "maintainer")
+        ):
+            return False
+        async with self._special_lock:
+            if not active():
+                return False
+            actor = ActorType.USER if by == "maintainer" else ActorType.ME
+            summary = robot_reason(reason) if by == "planner" else "维护者在人际页调整"
+
+            def change(conn: sqlite3.Connection) -> tuple[tuple[int, bool], list[PrivateEvent]]:
+                if not active():
+                    return (0, False), []
+                person_id = (
+                    people.meet_robot_account(conn, *target)
+                    if isinstance(target, tuple)
+                    else target
+                )
+                changed = people.change_robot(
+                    conn, person_id, robot=robot, by=by, verified=verified, reason=summary
+                )
+                meta = {
+                    "person_id": person_id,
+                    "robot": robot,
+                    "verified": verified,
+                    "by": by,
+                    "reason": summary,
+                    "source_record_id": source_record_id,
+                    "changed": changed,
+                }
+                events = (
+                    [
+                        PrivateEvent(
+                            "robot_mark_changed",
+                            "调整机器人标记。"
+                            if changed
+                            else (
+                                "已验证机器人仅维护者可取消。"
+                                if not robot and people.is_robot(person_id)
+                                else "机器人标记未调整。"
+                            ),
+                            actor,
+                            meta,
+                        )
+                    ]
+                    if changed or by == "planner"
+                    else []
+                )
+                if changed and robot and person_id in self._special:
+                    events.append(
+                        PrivateEvent(
+                            EVENT_SPECIAL_CONTACT,
+                            "移除特别关心。",
+                            actor,
+                            {
+                                "person_id": person_id,
+                                "add": False,
+                                "by": by,
+                                "reason": "转为机器人",
+                                "source_record_id": source_record_id,
+                            },
+                        )
+                    )
+                return (person_id, changed), events
+
+            async def apply() -> bool:
+                person_id, changed = await self._timeline.audited_change(change)
+                if changed and robot:
+                    self._special.discard(person_id)
+                return changed
+
+            task = asyncio.create_task(apply())
+            try:
+                return await asyncio.shield(task)
+            except asyncio.CancelledError:
+                await task
+                raise
 
     async def set_special(
         self,

@@ -495,25 +495,24 @@ class PeopleDirectory:
 
     def mark_robot(self, person_id: int, *, by: MarkSource, verified: bool, reason: str) -> bool:
         """只有维护者可验证；规划器不得覆盖维护者的验证。"""
-        if verified and by != "maintainer":
-            return False
         conn = self._require_open()
         with conn:
-            changed = conn.execute(
-                "INSERT INTO robot_marks(person_id, marked_at, marked_by, verified, reason) "
-                "SELECT id, ?, ?, ?, ? FROM people WHERE id = ? AND kind = 'contact' "
-                "ON CONFLICT(person_id) DO UPDATE SET marked_at=excluded.marked_at, "
-                "marked_by=excluded.marked_by, verified=excluded.verified, reason=excluded.reason "
-                "WHERE excluded.marked_by='maintainer' AND "
-                "(marked_by != excluded.marked_by OR verified != excluded.verified)",
-                (self._now(), by, int(verified), reason, person_id),
+            return self.change_robot(
+                conn, person_id, robot=True, by=by, verified=verified, reason=reason
             )
-            return changed.rowcount == 1
 
-    def unmark_robot(self, person_id: int, *, by: MarkSource) -> bool:
-        """规划器只可撤销未验证标记。"""
-        conn = self._require_open()
-        with conn:
+    def change_robot(
+        self,
+        conn: sqlite3.Connection,
+        person_id: int,
+        *,
+        robot: bool,
+        by: MarkSource,
+        verified: bool,
+        reason: str,
+    ) -> bool:
+        """在调用方持有的同库事务内改变标记，不单独提交。"""
+        if not robot:
             return (
                 conn.execute(
                     "DELETE FROM robot_marks WHERE person_id = ? "
@@ -522,6 +521,28 @@ class PeopleDirectory:
                 ).rowcount
                 == 1
             )
+        if verified and by != "maintainer":
+            return False
+        changed = conn.execute(
+            "INSERT INTO robot_marks(person_id, marked_at, marked_by, verified, reason) "
+            "SELECT id, ?, ?, ?, ? FROM people WHERE id = ? AND kind = 'contact' "
+            "ON CONFLICT(person_id) DO UPDATE SET marked_at=excluded.marked_at, "
+            "marked_by=excluded.marked_by, verified=excluded.verified, reason=excluded.reason "
+            "WHERE excluded.marked_by='maintainer' AND "
+            "(marked_by != excluded.marked_by OR verified != excluded.verified)",
+            (self._now(), by, int(verified), reason, person_id),
+        )
+        return changed.rowcount == 1
+
+    def unmark_robot(self, person_id: int, *, by: MarkSource) -> bool:
+        """规划器只可撤销未验证标记。"""
+        conn = self._require_open()
+        with conn:
+            return self.change_robot(conn, person_id, robot=False, by=by, verified=False, reason="")
+
+    def meet_robot_account(self, conn: sqlite3.Connection, platform: str, account_id: str) -> int:
+        """手动登记账号和标记属于同一事务。"""
+        return self._meet_id(conn, platform, account_id)
 
     def browse_people(self, *, limit: int = 500) -> list[tuple[Person, list[tuple[str, str]]]]:
         """查询人物与账号，主人优先，然后按首次记录倒序。"""

@@ -1718,6 +1718,20 @@ async def test_known_group_member_can_queue_but_never_preempt(tmp_path: Path) ->
         assert people.mark_robot(person.id, by="maintainer", verified=True, reason="机器人")
         await attention.apply_plan(plan, private, source, now=clock.now())
         assert not attention.special_ids()
+        cancel = replace(
+            plan, robot=False, special_contact=None, reason="否认机器人身份，隐私原文不应出现"
+        )
+        await attention.apply_plan(cancel, group, source, now=clock.now())
+        assert people.is_robot(person.id)
+        [rejected] = timeline.query(TimelineQuery(event_type="robot_mark_changed"))
+        assert rejected.metadata["changed"] is False and "隐私原文" not in str(rejected.metadata)
+        assert await attention.set_robot(
+            person.id, False, by="maintainer", verified=False, reason="核实"
+        )
+        await attention.apply_plan(replace(cancel, robot=True), group, source, now=clock.now())
+        assert people.is_robot(person.id)
+        await attention.apply_plan(cancel, group, source, now=clock.now())
+        assert not people.is_robot(person.id)
         attention.restore()
         assert not attention.special_ids()
     finally:
