@@ -42,13 +42,25 @@ def test_attention_drift_disabled_is_empty() -> None:
 
 def test_attention_drift_options_render_the_selected_rule() -> None:
     options = (
-        ("drift_level", ("subtle", "active", "scattered", "wild"), "漂移档位："),
-        ("anchor_policy", ("strict", "balanced", "loose"), "回钩策略："),
-        ("reaction_style", ("reserved", "natural", "lively"), "短反应风格："),
+        (
+            lambda value: AttentionDriftConfig(drift_level=value),
+            ("subtle", "active", "scattered", "wild"),
+            "漂移档位：",
+        ),
+        (
+            lambda value: AttentionDriftConfig(anchor_policy=value),
+            ("strict", "balanced", "loose"),
+            "回钩策略：",
+        ),
+        (
+            lambda value: AttentionDriftConfig(reaction_style=value),
+            ("reserved", "natural", "lively"),
+            "短反应风格：",
+        ),
     )
-    for field, values, label in options:
+    for make_config, values, label in options:
         for value in values:
-            config = AttentionDriftConfig(**{field: value})
+            config = make_config(value)
             block = build_attention_drift_block(config)
             assert label in block
             assert any(line.startswith(f"- {label}") and value for line in block.splitlines())

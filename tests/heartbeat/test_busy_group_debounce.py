@@ -730,6 +730,7 @@ async def test_off_mode_still_interrupts_with_quick_reaction(
         identity=Identity.model_validate(_IDENTITY),
         config=HeartbeatConfig(
             message_debounce_mode="off",
+            planner_steering_max_interrupts=4,
             split_reply_enabled=False,
         ),
         permissions=PermissionChecker(stop),

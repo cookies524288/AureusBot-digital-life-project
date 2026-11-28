@@ -434,7 +434,10 @@ async def test_priority_path_merges_priority_and_same_conversation_backlog(
                 "persona": {"immutable": "温和。"},
             }
         ),
-        config=HeartbeatConfig(split_reply_enabled=False),
+        config=HeartbeatConfig(
+            planner_steering_max_interrupts=4,
+            split_reply_enabled=False,
+        ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         inbox_store=store,
@@ -665,7 +668,10 @@ async def test_active_conversation_merges_during_planning_and_handles_priority(
         timeline=timeline,
         organs=StreamingOrgans(),
         identity=identity,
-        config=HeartbeatConfig(split_reply_enabled=False),
+        config=HeartbeatConfig(
+            planner_steering_max_interrupts=4,
+            split_reply_enabled=False,
+        ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         inbox_store=store,
@@ -946,7 +952,10 @@ async def test_active_conversation_interrupts_planning_and_merges_batch(
         timeline=timeline,
         organs=InterruptibleOrgans(),
         identity=identity,
-        config=HeartbeatConfig(split_reply_enabled=False),
+        config=HeartbeatConfig(
+            planner_steering_max_interrupts=4,
+            split_reply_enabled=False,
+        ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         inbox_store=store,
