@@ -1,0 +1,49 @@
+"""视觉路线配置独立约束直连、历史窗口及后台说明。"""
+
+import tomllib
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from aureus.common import RuntimeConfig, VisionConfig
+
+
+def test_vision_defaults_and_independent_controls() -> None:
+    defaults = RuntimeConfig().vision
+    assert defaults.model_dump() == {
+        "enabled": True,
+        "max_images_per_request": 3,
+        "history_scan_limit": 20,
+        "image_max_side": 512,
+        "background_descriptions": True,
+        "background_description_limit": 8,
+    }
+    example = (Path(__file__).parents[2] / "config/aureus.example.toml").read_text("utf-8")
+    section = example.split("[vision]\n", 1)[1].split("\n[", 1)[0]
+    fields = VisionConfig.model_fields
+    values = tomllib.loads(
+        "\n".join(line[2:] for line in section.splitlines() if line[2:].split(" = ")[0] in fields)
+    )
+    assert values == defaults.model_dump()
+    assert VisionConfig(enabled=False, max_images_per_request=0).background_descriptions
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("max_images_per_request", -1),
+        ("max_images_per_request", 11),
+        ("history_scan_limit", 0),
+        ("history_scan_limit", 51),
+        ("image_max_side", 255),
+        ("image_max_side", 2049),
+        ("background_description_limit", 0),
+        ("background_description_limit", 21),
+        ("enabled", 1),
+        ("background_descriptions", "true"),
+    ],
+)
+def test_reject_invalid_vision_config(key: str, value: object) -> None:
+    with pytest.raises(ValidationError):
+        VisionConfig.model_validate({key: value})

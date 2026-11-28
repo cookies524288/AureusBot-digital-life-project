@@ -8,6 +8,20 @@
 # 配置文件的格式版本。软件更新后如果配置格式变了，会靠它判断；一般不用改。
 config_version = 1
 
+[vision]
+# 规划器与回复器只向实际支持视觉的模型路线附图。
+# enabled = true
+# 单请求最多附带的普通图片；设为 0 关闭直连，不影响后台说明。
+# max_images_per_request = 3
+# 仅限选图时回看的历史记录数，不改变心跳对话上下文条数。
+# history_scan_limit = 20
+# 图片最长边（像素）；小图不放大。
+# image_max_side = 512
+# 后台识图独立于直连，不因关闭直连恢复同步等待。
+# background_descriptions = true
+# 每轮后台识别的普通图片上限。
+# background_description_limit = 8
+
 # 日志级别：DEBUG / INFO / WARNING / ERROR，默认 INFO。
 # log_level = "INFO"
 

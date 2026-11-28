@@ -7093,6 +7093,7 @@ $('qq-link-revoke').addEventListener('click', async () => {
 // ---------- 设置：运行配置（/api/config，2.12b 的接口） ----------
 // 字段的类型、范围、默认值都从后端给的 schema 读；只有明确提供中文说明的节和字段才展示。
 const CFG_SECTIONS = [
+  ['vision', '聊天视觉', '设置规划器和回复器使用的图片，以及后台图片说明。'],
   ['', '通用', '查看配置格式版本、调整日志详细程度，或更改当前浏览器的字体。'],
   ['heartbeat', '心跳与回复', '控制检查待办的频率、收件箱处理、对话上下文和回复分段方式。'],
   ['body', '身体', '调整精力档位、疲劳、压力、社交需求与夜间作息，并设置观察台采样。'],
@@ -7119,6 +7120,12 @@ const CFG_SECTIONS = [
   ['qq', 'QQ 设置', '连接、会话范围、聊天动作、表情与聊天工具。'],
 ];
 const CFG_FIELDS = {
+  'vision.enabled': ['视觉模型直接看图', '只给支持看图的规划或回复模型附图，不影响后台生成说明。'],
+  'vision.max_images_per_request': ['单次附图上限', '每次请求最多附带几张普通图片；填零不附图。'],
+  'vision.history_scan_limit': ['选图回看条数', '筛选普通图片时回看多少条历史记录，不改变规划器的文字上下文。'],
+  'vision.image_max_side': ['附图最长边（像素）', '等比缩小超过此尺寸的图片，不放大小图或改变原件。'],
+  'vision.background_descriptions': ['后台图片说明', '在当前会话后台生成缺少的普通图片说明，不阻塞规划。'],
+  'vision.background_description_limit': ['每轮后台描述上限', '每轮最多处理多少张缺少说明的普通图片。'],
   'heartbeat.inbox_residence_seconds': ['会话驻留时长（秒）', '回复后留在当前会话继续接收消息的时间；设为零关闭，其他值为三十到三千六百秒。'],
   'heartbeat.mention_pull_enabled': ['优先读取点名消息', '优先读取提及自己或特别关心联系人的消息；不会授予抢占当前思考的权限。'],
   'heartbeat.incomplete_reply_grace_minutes': ['旧草稿核对宽限（分钟）', '启动后核对超过宽限的未结清草稿，只检查已记录内容与回执，不自动补发。'],

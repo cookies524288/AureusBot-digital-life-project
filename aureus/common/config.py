@@ -304,6 +304,19 @@ class HeartbeatConfig(BaseModel):
         return self
 
 
+class VisionConfig(BaseModel):
+    """普通会话图片的直连预算与后台描述开关（D185）。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    enabled: bool = True
+    max_images_per_request: int = Field(default=3, ge=0, le=10)
+    history_scan_limit: int = Field(default=20, ge=1, le=50)
+    image_max_side: int = Field(default=512, ge=256, le=2048)
+    background_descriptions: bool = True
+    background_description_limit: int = Field(default=8, ge=1, le=20)
+
+
 class IndexingConfig(BaseModel):
     """配置好嵌入模型后自动持续建索引（aureus.toml 的 [indexing]，设计见 D125）。"""
 
@@ -930,6 +943,7 @@ class RuntimeConfig(BaseModel):
     safety: SafetyConfig = Field(default_factory=SafetyConfig)
     heartbeat: HeartbeatConfig = Field(default_factory=HeartbeatConfig)
     indexing: IndexingConfig = Field(default_factory=IndexingConfig)
+    vision: VisionConfig = Field(default_factory=VisionConfig)
     body: BodyConfig = Field(default_factory=BodyConfig)
     time: TimeConfig = Field(default_factory=TimeConfig)
     snapshots: SnapshotsConfig = Field(default_factory=SnapshotsConfig)
