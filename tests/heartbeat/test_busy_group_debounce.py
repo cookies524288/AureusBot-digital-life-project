@@ -16,6 +16,7 @@ from aureus.heartbeat import (
     TrustLevel,
 )
 from aureus.heartbeat.conversation import _Heard
+from aureus.heartbeat.heuristic_recall import HeuristicRecallPayload
 from aureus.heartbeat.inbox_attention import InboxResidence
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.main_loop import _debounce_shape
@@ -26,7 +27,7 @@ from aureus.memory import MemoryIndex
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.people import PeopleDirectory
 from aureus.safety import EmergencyStop, PermissionChecker
-from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
+from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord, VisibilityScope
 from tests.heartbeat.test_inbox_attention import Organs
 from tests.planner_fixtures import plan_response
 
@@ -170,6 +171,85 @@ async def test_only_nonpriority_bare_media_avoids_restart(
         release.set()
         await heart.shut_down()
         people.close()
+        timeline.close()
+
+
+@pytest.mark.asyncio
+async def test_enqueue_prefetch_is_ready_before_debounce(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = ManualClock(datetime(2026, 11, 26, 10, tzinfo=UTC))
+    database = tmp_path / "synthetic.db"
+    timeline = TimelineDatabase(database, clock)
+    timeline.open()
+    store = InboxStore(database, clock)
+    stop = EmergencyStop(tmp_path / "halt.json", clock)
+    organs = Organs()
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=organs,
+        identity=Identity.model_validate(_IDENTITY),
+        config=HeartbeatConfig(split_reply_enabled=False),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+    )
+    heart.attach_channel("qq", lambda _message: None)
+    heart.wake_up()
+    started, adopted = asyncio.Event(), asyncio.Event()
+    calls: list[tuple[int, ...]] = []
+
+    async def load(
+        words: tuple[str, ...], records: tuple[TimelineRecord, ...], *scope: object
+    ) -> HeuristicRecallPayload:
+        assert words == ("木卫二",)
+        calls.append(tuple(record.id for record in records))
+        started.set()
+        return HeuristicRecallPayload()
+
+    prefetch = heart._conversation.heuristic_prefetch
+    take_ready = prefetch.take_ready
+
+    def observe_take_ready(*args):
+        result = take_ready(*args)
+        if result is not None:
+            adopted.set()
+        return result
+
+    monkeypatch.setattr(heart._conversation, "_can_recall", lambda: True)
+    monkeypatch.setattr(heart._conversation, "_load_heuristic", load)
+    monkeypatch.setattr(prefetch, "take_ready", observe_take_ready)
+    try:
+        message = store.add(
+            Perception(
+                "qq",
+                "owner",
+                "还记得木卫二吗？",
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_USER,
+                route=MessageRoute("bot", "group", "busy", "first"),
+            )
+        )
+        assert message is not None
+        heart.on_inbox_message(message)
+        await heart.beat()
+        await asyncio.wait_for(started.wait(), timeout=2)
+        assert not heart.is_thinking
+        assert not organs.requests
+        await asyncio.sleep(0)
+
+        clock.advance(timedelta(seconds=8))
+        await heart.beat()
+        await asyncio.wait_for(adopted.wait(), timeout=2)
+        assert heart.is_thinking
+        await asyncio.wait_for(heart.wait_for_thought(), timeout=2)
+        [planner] = [
+            request for request in organs.requests if request.context.get("task") == "plan"
+        ]
+        assert len(calls) == 1 and list(calls[0]) == planner.context["in_reply_to"]
+    finally:
+        await heart.shut_down()
         timeline.close()
 
 
