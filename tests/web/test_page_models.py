@@ -3,6 +3,19 @@
 from tests.web.test_page_script import ROOT, run_page_script
 
 
+def test_model_action_buttons_keep_accessible_names_and_danger_style() -> None:
+    run_page_script(
+        r"""
+        for (const [icon,label] of [['zap','测速'],['pencil','编辑'],['trash','删除']]) {
+          const button = modelAction(icon,label,{name:'样本'},()=>{});
+          assert.ok(button.classList.contains('model-action'));
+          assert.equal(button.classList.contains('delete'),icon==='trash');
+          assert.equal(button.getAttribute('aria-label'),label+'模型 样本');
+        }
+        """
+    )
+
+
 def test_catalog_load_error_and_selection_keeps_manual_identifier_editable() -> None:
     run_page_script(
         r"""

@@ -560,7 +560,10 @@ nav.side .nav-label{text-align:center}
 .model-compact-meta,.model-compact .model-id,.model-use-toggle>span,.model-vision-status>span[aria-hidden]{color:var(--ink-secondary,var(--text-2))}
 .model-compact-prices{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;font-variant-numeric:tabular-nums}
 .model-actions{display:flex;gap:5px;flex:none;justify-content:flex-end}
-.model-action.btn{width:30px;height:30px;padding:0;border-radius:7px}
+.model-action.btn{width:30px;height:30px;flex:none;padding:0;border-radius:var(--radius-sm);box-shadow:0 2px 0 var(--border),inset 0 1px 0 rgba(255,255,255,.35)}
+.model-action.btn:not(:disabled,[aria-disabled=true]):hover{transform:translateY(-1px)}
+.model-action.btn:not(:disabled,[aria-disabled=true]):active{transform:translateY(1px);border-color:currentColor;box-shadow:inset 0 2px 3px rgba(0,0,0,.25)}
+@media(prefers-reduced-motion:reduce){.model-action.btn:not(:disabled,[aria-disabled=true]):is(:hover,:active){transform:none;box-shadow:0 2px 0 var(--border),inset 0 1px 0 rgba(255,255,255,.35)}}
 .model-action .ico{width:16px;height:16px}
 .model-effort-preview{font-family:monospace;overflow-wrap:anywhere}
 .searchable-select{flex:1;min-width:0}
