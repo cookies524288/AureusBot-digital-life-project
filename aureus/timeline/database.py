@@ -108,11 +108,13 @@ class TimelineDatabase:
             return
 
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        with write_connection(self._db_path, operation="timeline.schema") as connection:
+        with write_connection(self._db_path, operation="timeline.schema") as setup:
             # 主库启动时最先由这里打开；WAL 让网页读和心跳写不再互相等锁（D121）。
-            enable_wal(connection)
-            connection.execute("BEGIN IMMEDIATE")
-            self._init_schema(connection)
+            enable_wal(setup)
+            setup.execute("BEGIN IMMEDIATE")
+            self._init_schema(setup)
+        # 门闩里的连接在退出 with 时关闭；这里另开一条保持打开的常驻连接供读取。
+        connection = open_connection(self._db_path)
         self._local.connection = connection
         self._connections.append(connection)
         self._writer = ThreadPoolExecutor(1, thread_name_prefix="aureus-timeline-write")
