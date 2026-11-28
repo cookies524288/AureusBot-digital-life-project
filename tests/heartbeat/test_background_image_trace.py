@@ -14,9 +14,7 @@ def _conversation(recipient_id: str = "room-1") -> ConversationKey:
 
 
 def _trace(conversation: ConversationKey, round_id: int) -> BackgroundImageTrace:
-    return BackgroundImageTrace(
-        conversation, round_id, VisibilityScope.GROUP, 1, "running"
-    )
+    return BackgroundImageTrace(conversation, round_id, VisibilityScope.GROUP, 1, "running")
 
 
 def test_snapshot_keeps_conversation_and_origin_round() -> None:

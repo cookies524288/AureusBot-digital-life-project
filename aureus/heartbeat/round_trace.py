@@ -75,6 +75,7 @@ class BackgroundImageTrace:
             "reason": self.reason,
         }
 
+
 _LABELS = {
     "judge": "判断",
     "planner": "规划",
