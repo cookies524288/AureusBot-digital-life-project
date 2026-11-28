@@ -2797,6 +2797,7 @@ function invalidateLiveTopic(topic) {
       if (path.startsWith('/api/timeline?')) inFlightGets.delete(path);
     }
   } else if (topic === 'inbox') {
+    clearInboxPagePrefetch();
     inboxListGeneration++;
     inFlightGets.delete('/api/inbox/conversations');
   }
@@ -2952,6 +2953,7 @@ function openSocket() {
       detail:'连接断开，未能确认这句话是否收到。请先查看聊天记录。'});
     socket = null;
     state.loaded.chatDeltaRequest?.controller.abort();
+    clearInboxPagePrefetch();
     delete state.loaded.chatDeltaRequest;
     socketNeedsCatchUp = true;
     liveRound = null;
@@ -4317,6 +4319,7 @@ function inboxStatus(id, text) {
 }
 
 function clearInboxThread() {
+  clearInboxPagePrefetch();
   if (state.page === 'inbox') clearTyping();
   ++inbox.messageRequest;
   ++inbox.olderRequest;
@@ -4994,6 +4997,7 @@ function renderInboxMessages(pages, before, source, failure) {
 // 进入会话先取最新一页，再向前预取一页；两页合起来直接渲染，首屏停在最新处（批次 2）。
 async function loadInboxMessages() {
   if (!inbox.selected) return;
+  clearInboxPagePrefetch();
   const request = ++inbox.messageRequest, session = state.loaded;
   ++inbox.olderRequest;
   ++inbox.latestRequest;
@@ -5044,22 +5048,67 @@ async function loadInboxMessages() {
 }
 
 // 滚到接近顶部时自动向前加载；失败后停下等用户点「重试」，避免反复请求（批次 2）。
+const INBOX_OLDER_CACHE_MS = 60000;
+let inboxWarm = null;
+function clearInboxPagePrefetch() {
+  inboxWarm?.controller.abort();
+  inboxWarm = null;
+  clearPageCache('inbox-older:');
+}
+function olderInboxPath(before, source) {
+  return `${inboxMessageURL()}?${inboxPageQuery(before, source)}`;
+}
+async function prefetchInboxOlder() {
+  if (inboxWarm || !inbox.selected || inbox.historyError || inbox.nextBefore == null || document.hidden
+      || state.page !== 'inbox' || socketNeedsCatchUp || globalThis.navigator?.connection?.saveData) return;
+  const job = inboxWarm = {controller:new AbortController(), path:null, request:null};
+  let before = inbox.nextBefore, source = inbox.nextBeforeSource;
+  try {
+    for (let depth = 0; depth < INBOX_PREFETCH_PAGES && before != null; depth++) {
+      if (inboxWarm !== job || document.hidden || socketNeedsCatchUp) break;
+      const path = olderInboxPath(before, source), key = 'inbox-older:' + path;
+      const cached = cacheRead(key, INBOX_OLDER_CACHE_MS);
+      let data = cached?.fresh ? cached.data : null;
+      if (!data) {
+        job.path = path;
+        job.request = api(path, 'GET', undefined, {}, job.controller.signal, true);
+        const res = await job.request;
+        if (inboxWarm !== job) break;
+        if (!res.ok || !Array.isArray(res.data?.messages)) {
+          if ([401,403].includes(res.status)) clearInboxPagePrefetch();
+          break;
+        }
+        data = res.data;
+        cacheWrite(key, data, INBOX_OLDER_CACHE_MS);
+      }
+      before = data.next_before_id;
+      source = data.next_before_source || null;
+    }
+  } finally { if (inboxWarm === job) inboxWarm = null; }
+}
 function maybeLoadOlderInboxMessages() {
   if (!inbox.selected || inbox.loadingOlder || inbox.historyError || inbox.nextBefore == null) return;
-  if ($('inbox-messages').scrollTop <= INBOX_OLDER_THRESHOLD) loadOlderInboxMessages();
+  const list = $('inbox-messages');
+  if (list.scrollTop <= INBOX_OLDER_THRESHOLD) loadOlderInboxMessages();
+  else if (list.scrollTop <= list.clientHeight * 1.5) prefetchInboxOlder();
 }
 
 async function loadOlderInboxMessages() {
   if (!inbox.selected || inbox.loadingOlder || inbox.historyError || inbox.nextBefore == null) return;
   const request = ++inbox.olderRequest, thread = inbox.messageRequest, session = state.loaded;
   const list = $('inbox-messages');
-  const query = inboxPageQuery(inbox.nextBefore, inbox.nextBeforeSource);
+  const path = olderInboxPath(inbox.nextBefore, inbox.nextBeforeSource);
+  const cached = cacheRead('inbox-older:' + path, INBOX_OLDER_CACHE_MS);
+  const shared = inboxWarm?.path === path ? inboxWarm.request : null;
   inbox.loadingOlder = true;
   inboxHistoryStatus('正在加载更早的消息…');
-  const res = await api(`${inboxMessageURL()}?${query}`);
+  let res = cached?.fresh ? {ok:true, data:cached.data} : await (shared || api(path));
+  if (shared && res.aborted && request === inbox.olderRequest && thread === inbox.messageRequest
+      && session === state.loaded && state.page === 'inbox') res = await api(path);
   if (request !== inbox.olderRequest || thread !== inbox.messageRequest || session !== state.loaded) return;
   inbox.loadingOlder = false;
   if (!res.ok) {
+    if ([401,403].includes(res.status)) clearInboxPagePrefetch();
     inbox.historyError = true;
     inboxHistoryStatus(errorText(res) || '加载更早的消息失败。', true);
     return;
@@ -5141,6 +5190,7 @@ $('inbox-history-retry').addEventListener('click', () => {
   loadOlderInboxMessages();
 });
 PAGES.inbox = {load:loadInbox, leave() {
+  clearInboxPagePrefetch();
   ++inbox.conversationRequest;
   clearInboxActivity();
   inbox.conversations = [];
