@@ -100,15 +100,16 @@ async def test_slow_queued_event_does_not_block_echo_and_preserves_event_order()
     remotes = asyncio.Queue[ServerConnection]()
     first_started = asyncio.Event()
     release_first = asyncio.Event()
-    second_finished = asyncio.Event()
+    burst_finished = asyncio.Event()
+    burst_size = 64
 
     async def receive(payload: dict[str, Any]) -> None:
         events.append(str(payload["message_id"]))
         if payload["message_id"] == 1:
             first_started.set()
             await release_first.wait()
-        else:
-            second_finished.set()
+        elif payload["message_id"] == burst_size:
+            burst_finished.set()
 
     async def handle(remote: ServerConnection) -> None:
         async for frame in remote:
@@ -150,13 +151,14 @@ async def test_slow_queued_event_does_not_block_echo_and_preserves_event_order()
             assert socket is not None
             await remote.send(json.dumps({"post_type": "message", "message_id": 1}))
             await first_started.wait()
-            await remote.send(json.dumps({"post_type": "message", "message_id": 2}))
+            for message_id in range(2, burst_size + 1):
+                await remote.send(json.dumps({"post_type": "message", "message_id": message_id}))
             receipt = await transport.call(socket, "during_slow_write", {})
             assert receipt == {}
-            assert events == ["1"] and not second_finished.is_set()
+            assert events == ["1"] and not burst_finished.is_set()
             release_first.set()
-            await second_finished.wait()
-            assert events == ["1", "2"]
+            await burst_finished.wait()
+            assert events == [str(message_id) for message_id in range(1, burst_size + 1)]
         finally:
             release_first.set()
             connection.cancel()
