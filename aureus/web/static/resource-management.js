@@ -84,7 +84,7 @@ function createPagedResource({el, list, label = '分页', request, render, measu
         if (warm !== job || cacheRead(origin)?.data !== data) break;
         if (!response.ok) {
           if ([401,403].includes(response.status)) {
-            clearPageCache(cachePrefix + ':'); hasData = false; pages = null; cleared?.();
+            clearPageCache(cachePrefix + ':'); hasData = false; pages = null; cleared?.(); prepare?.();
             list.replaceChildren(); sync();
           }
           break;

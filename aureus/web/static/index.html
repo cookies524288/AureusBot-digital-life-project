@@ -4697,6 +4697,7 @@ async function loadInbox() {
   inbox.enabled = res.data.enabled;
   inbox.conversations = res.data.conversations;
   inbox.archives = res.data.archives || [];
+  clearInboxPagePrefetch();
   cacheWrite('inbox-conversations', res.data, INBOX_CACHE_MS);
   await renderInboxView({keepSelection: true});
 }
@@ -4723,6 +4724,7 @@ async function refreshInboxMessages() {
   if (!res.ok) return;
   const messages = res.data.messages;
   if (Array.isArray(messages) && !messages.length && res.data.next_before_id == null) {
+    clearInboxPagePrefetch();
     // 最新页的完整空快照优先于更早发出的预取和历史翻页（3.64）。
     ++inbox.messageRequest;
     pageCache.delete('inbox-messages:' + inboxKey(inbox.selected));
