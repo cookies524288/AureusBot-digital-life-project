@@ -1662,8 +1662,8 @@ async def test_new_attention_recovers_unread_mentions_but_skips_disallowed_route
 
 
 @pytest.mark.asyncio
-async def test_group_member_cannot_become_a_special_contact(tmp_path: Path) -> None:
-    """D137：特别关心只在普通私聊里生效，群聊里的建议一律忽略。"""
+async def test_known_group_member_can_queue_but_never_preempt(tmp_path: Path) -> None:
+    """D167：已验证群成员可成为特别关心，但与主人保持不同权限。"""
     clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
     database = tmp_path / "aureus.db"
     timeline = TimelineDatabase(database, clock)
@@ -1701,14 +1701,25 @@ async def test_group_member_cannot_become_a_special_contact(tmp_path: Path) -> N
             TrustLevel.VERIFIED_CONTACT,
             route=MessageRoute("bot", "private", "visitor", "two"),
         )
-        await attention.apply_plan(plan, group, source, now=clock.now())
+        await attention.apply_plan(
+            plan, replace(group, trust=TrustLevel.UNVERIFIED), source, now=clock.now()
+        )
         assert timeline.query(TimelineQuery(event_type="special_contact_changed")) == []
-        assert person.id not in attention._special
-
+        await attention.apply_plan(plan, group, source, now=clock.now())
+        assert attention.is_priority(group) and not attention.preempts(group)
         await attention.apply_plan(plan, private, source, now=clock.now())
         [change] = timeline.query(TimelineQuery(event_type="special_contact_changed"))
         assert change.metadata["person_id"] == person.id
         assert change.metadata["add"] is True
+        assert (
+            change.metadata["by"] == "planner" and change.metadata["source_record_id"] == source.id
+        )
+        assert await attention.set_special(person.id, False, by="maintainer", reason="取消")
+        assert people.mark_robot(person.id, by="maintainer", verified=True, reason="机器人")
+        await attention.apply_plan(plan, private, source, now=clock.now())
+        assert not attention.special_ids()
+        attention.restore()
+        assert not attention.special_ids()
     finally:
         people.close()
         timeline.close()

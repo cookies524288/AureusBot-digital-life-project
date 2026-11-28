@@ -19,6 +19,7 @@ from aureus.heartbeat.perception import Perception, TrustLevel
 from aureus.heartbeat.planning import Plan
 from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganRequest, OrganResponse
 from aureus.people import PeopleDirectory
+from aureus.people.directory import MarkSource
 from aureus.safety import CallRejectedError
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, TimelineRecord
 
@@ -144,6 +145,7 @@ class InboxAttention:
         self._residence_window = timedelta(seconds=residence_seconds) if residence_seconds else None
         self._mention_pull_enabled = mention_pull_enabled
         self._special: set[int] = set()
+        self._special_lock = asyncio.Lock()
         self._idle_since: datetime | None = None
         self._wants_to_read = False
         self.residence: InboxResidence | None = None
@@ -443,28 +445,63 @@ class InboxAttention:
                 self._leave()
         if (
             target.route is None
-            or target.route.kind != "private"
+            or target.route.kind not in ("private", "group")
             or target.route.temporary_group_id is not None
+            or not self.allows(ConversationKey.from_perception(target))
             or self._people is None
             or plan.special_contact is None
         ):
-            # 只有普通私聊能改特别关心，避免群成员借提示注入把自己升级（D137）。
             return
         person = self._people.find(target.channel, target.sender_id)
-        if person is None or person.is_user or (person.id in self._special) == plan.special_contact:
+        if person is None:
             return
-        await self._timeline.async_append(
-            EVENT_SPECIAL_CONTACT,
-            "添加特别关心。" if plan.special_contact else "移除特别关心。",
-            ActorType.ME,
-            metadata={
-                "person_id": person.id,
-                "add": plan.special_contact,
-                "source_record_id": source.id,
-                "reason": plan.reason,
-            },
+        await self.set_special(
+            person.id,
+            plan.special_contact,
+            by="planner",
+            reason=plan.reason,
+            source_record_id=source.id,
         )
-        if plan.special_contact:
-            self._special.add(person.id)
-        else:
-            self._special.discard(person.id)
+
+    def special_ids(self) -> frozenset[int]:
+        """返回可调整的特别关心；主人单走绑定身份路径。"""
+        return frozenset(self._special)
+
+    async def set_special(
+        self,
+        person_id: int,
+        special: bool,
+        *,
+        by: MarkSource,
+        reason: str,
+        source_record_id: int | None = None,
+    ) -> bool:
+        """先追加来源事件再更新排队名单，不授予权限或抢占正在进行的思考。"""
+        async with self._special_lock:
+            if not self._enabled or self._people is None:
+                return False
+            person = self._people.get(person_id)
+            if (
+                person is None
+                or person.is_user
+                or (special and self._people.is_robot(person_id))
+                or (person_id in self._special) == special
+            ):
+                return False
+            await self._timeline.async_append(
+                EVENT_SPECIAL_CONTACT,
+                "添加特别关心。" if special else "移除特别关心。",
+                ActorType.ME if by == "planner" else ActorType.USER,
+                metadata={
+                    "person_id": person_id,
+                    "add": special,
+                    "by": by,
+                    "source_record_id": source_record_id,
+                    "reason": reason[:200],
+                },
+            )
+            if special:
+                self._special.add(person_id)
+            else:
+                self._special.discard(person_id)
+            return True

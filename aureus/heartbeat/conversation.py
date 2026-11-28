@@ -1838,12 +1838,18 @@ class ConversationFlow:
             interests=job.with_interests,
             emoji=job.emoji_history is not None,
             inbox=job.inbox_attention,
-            # 只有非用户的普通私聊能改特别关心；群聊里不声明这个工具，避免提示注入升级（D137）。
             special_contact=(
-                job.person_id is not None
+                source is not None
+                and source.trust is TrustLevel.VERIFIED_CONTACT
+                and job.person_id is not None
+                and self._people is not None
+                and (sender := self._people.find(source.channel, source.sender_id)) is not None
+                and sender.id == job.person_id
+                and not sender.is_user
+                and not self._people.is_robot(sender.id)
                 and not job.viewer_is_user
                 and job.history_route is not None
-                and job.history_route.kind == "private"
+                and job.history_route.kind in ("private", "group")
                 and job.history_route.temporary_group_id is None
             ),
             stay_in_conversation=any(
