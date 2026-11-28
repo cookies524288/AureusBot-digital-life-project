@@ -308,7 +308,7 @@ def test_tab_icon_is_served_before_login(rig: ConfigRig) -> None:
     [href] = links
     url = urlsplit(href)
     assert not url.scheme and not url.netloc and url.path == "/favicon.ico"
-    assert parse_qs(url.query).get("v")
+    assert parse_qs(url.query).get("v") == ["vector-edge-gloss"]
     result = rig.client.get(href)
     assert result.status_code == 200
     assert result.headers["content-type"] == "image/x-icon"
