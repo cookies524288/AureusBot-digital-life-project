@@ -93,8 +93,12 @@ class EmojiImageMatcher:
         _, payload, _ = await asyncio.to_thread(prepare_emoji_image, data, mime)
         response = await self._call(
             OrganRequest(
-                "image_embedding", "", purpose=CallPurpose.OPTIONAL,
-                model_preference=preference, embedding_inputs=(payload,), embedding_space=space,
+                "image_embedding",
+                "",
+                purpose=CallPurpose.OPTIONAL,
+                model_preference=preference,
+                embedding_inputs=(payload,),
+                embedding_space=space,
             )
         )
         if response.metadata.get("embedding_space") != space or len(response.embeddings) != 1:

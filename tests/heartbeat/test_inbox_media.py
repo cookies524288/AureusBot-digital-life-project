@@ -11,7 +11,7 @@ from PIL import Image
 from aureus.common import HeartbeatConfig, ManualClock
 from aureus.common.sqlite import open_connection
 from aureus.heartbeat.context import _dialogue_line, prompt_speakers
-from aureus.heartbeat.emoji_match import EmojiImageMatcher
+from aureus.heartbeat.emoji_match import EmojiImageMatcher, EmojiMatch
 from aureus.heartbeat.inbox_media import InboxMedia
 from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxStore
 from aureus.heartbeat.language_runner import trimmed_learning_sample
@@ -232,9 +232,7 @@ async def test_single_space_vector_hit_embeds_once_and_skips_vlm(tmp_path: Path)
     async def read(_source: Perception, _attachment: MediaReference) -> tuple[bytes, str]:
         return incoming, "image/png"
 
-    matcher = EmojiImageMatcher(
-        emoji_store, call, HeartbeatConfig(), lambda: ((1, "space"),)
-    )
+    matcher = EmojiImageMatcher(emoji_store, call, HeartbeatConfig(), lambda: ((1, "space"),))
     flow = InboxMedia(call, emoji_store, inbox, image_matcher=matcher)
     flow.available = frozenset({"image_embedding", "vlm"})
     flow.image_spaces = ((1, "space"),)
@@ -309,10 +307,12 @@ async def test_ordinary_image_never_calls_emoji_matcher(tmp_path: Path) -> None:
         return b"synthetic-image", "image/png"
 
     class FailingMatcher:
-        async def match(self, *_args, **_kwargs):
+        async def match(
+            self, data: bytes, mime: str, preference: ModelPreference
+        ) -> EmojiMatch | None:
             pytest.fail("普通图片不应参与表情匹配")
 
-        def update_spaces(self, _spaces) -> None:
+        def update_spaces(self, spaces: tuple[tuple[int, str], ...]) -> None:
             pytest.fail("普通图片不应更新表情匹配空间")
 
     flow = InboxMedia(call, image_matcher=FailingMatcher())

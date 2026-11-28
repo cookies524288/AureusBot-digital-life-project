@@ -39,9 +39,7 @@ class EmojiMatcher(Protocol):
         """更新当前可用图片向量空间。"""
         ...
 
-    async def match(
-        self, data: bytes, mime: str, preference: ModelPreference
-    ) -> EmojiMatch | None:
+    async def match(self, data: bytes, mime: str, preference: ModelPreference) -> EmojiMatch | None:
         """尝试匹配一张表情图片。"""
         ...
 
@@ -166,8 +164,7 @@ class InboxMedia:
                     and matching_enabled
                     and self._emoji_store is not None
                     and not (
-                        self._robot_sender
-                        and self._robot_sender(source.channel, source.sender_id)
+                        self._robot_sender and self._robot_sender(source.channel, source.sender_id)
                     )
                 )
                 else None

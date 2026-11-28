@@ -225,7 +225,9 @@ def test_chat_history_ignores_legacy_scroll_memory_and_opens_latest() -> None:
           time:'2026-11-27T12:00:00Z', message_key:'web:' + id}));
         let scrollTop = 0;
         Object.defineProperty(log, 'scrollHeight', {get:() => 1000});
-        Object.defineProperty(log, 'scrollTop', {get:() => scrollTop, set:value => scrollTop = value});
+        Object.defineProperty(log, 'scrollTop', {
+          get:() => scrollTop, set:value => scrollTop = value,
+        });
         log.clientHeight = 200;
         state.incrementalUpdates = false;
         localStorage.store = JSON.stringify({id:2, offset:18, atBottom:false});
@@ -235,7 +237,9 @@ def test_chat_history_ignores_legacy_scroll_memory_and_opens_latest() -> None:
           if (key === 'aureus.chat.scroll.v1') scrollStorageReads++;
           return key === 'aureus.chat.scroll.v1' ? localStorage.store : null;
         };
-        localStorage.setItem = key => { if (key === 'aureus.chat.scroll.v1') scrollStorageWrites++; };
+        localStorage.setItem = key => {
+          if (key === 'aureus.chat.scroll.v1') scrollStorageWrites++;
+        };
         await loadChatHistory();
         appendChatHistory(rows([1,2,3]));
         scrollChatToLatest();
@@ -294,7 +298,8 @@ def test_chat_scroll_keeps_user_position_and_resumes_following_at_bottom() -> No
         log.scrollTop = log.scrollHeight - log.clientHeight - 30;
         log.dispatchEvent({type:'scroll'});
         assert.equal(chatKeepBottom, true);
-        addMessage({kind:'person', channel:'web', content:'回到底部后继续跟随', time:'2026-11-27T12:03:00Z'});
+        addMessage({kind:'person', channel:'web', content:'回到底部后继续跟随',
+          time:'2026-11-27T12:03:00Z'});
         assert.equal(log.scrollTop, log.scrollHeight);
         """,
         include_resource_pages=False,
@@ -306,7 +311,9 @@ def test_chat_image_load_keeps_bottom_only_until_user_scrolls_up() -> None:
         r"""
         const log = $('chat-log');
         let scrollTop = 0, scrollHeight = 600;
-        Object.defineProperty(log, 'scrollTop', {get:() => scrollTop, set:value => scrollTop = value});
+        Object.defineProperty(log, 'scrollTop', {
+          get:() => scrollTop, set:value => scrollTop = value,
+        });
         Object.defineProperty(log, 'scrollHeight', {get:() => scrollHeight});
         log.clientHeight = 200;
         const image = document.createElement('img');

@@ -136,9 +136,7 @@ async def test_connection_status_tracks_account_verification_errors_and_reconnec
         assert transport.status() == {"connected": False, "last_error": None}
         connection = asyncio.create_task(transport.run())
         try:
-            await wait_for_status(
-                transport, {"connected": False, "last_error": "account_mismatch"}
-            )
+            await wait_for_status(transport, {"connected": False, "last_error": "account_mismatch"})
             number, remote = await connections.get()
             assert number == 2
             await wait_for_status(transport, {"connected": True, "last_error": None})

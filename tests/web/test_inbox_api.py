@@ -663,9 +663,7 @@ def test_inbox_image_requires_visible_message_exact_scope_and_component(tmp_path
         assert store.save_image_note(
             visible.id, visible.perception, 2, InboxImageNote("emoji_catalog", tags_digest)
         )
-        tag_description = rig.client.get(
-            f"{endpoint}/2", params={**GROUP, "view": "description"}
-        )
+        tag_description = rig.client.get(f"{endpoint}/2", params={**GROUP, "view": "description"})
         assert tag_description.json() == {
             "source": "emoji_catalog",
             "description": "庆祝",

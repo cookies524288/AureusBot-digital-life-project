@@ -10,13 +10,16 @@ from tests.web.config_rig import ConfigRig
 
 @pytest.fixture
 def rig(tmp_path: Path) -> Iterator[ConfigRig]:
-    made = ConfigRig(tmp_path, qq_status=lambda: {
-        "enabled": True,
-        "connected": False,
-        "account_id": "9000",
-        "allowed_group_id": None,
-        "last_error": "account_mismatch",
-    })
+    made = ConfigRig(
+        tmp_path,
+        qq_status=lambda: {
+            "enabled": True,
+            "connected": False,
+            "account_id": "9000",
+            "allowed_group_id": None,
+            "last_error": "account_mismatch",
+        },
+    )
     made.log_in()
     yield made
     made.close()

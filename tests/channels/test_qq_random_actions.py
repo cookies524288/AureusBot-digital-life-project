@@ -115,7 +115,11 @@ async def test_failed_reaction_does_not_cool_down_and_explicit_react_is_independ
         peer.failure = "reject" if first == "reject" else ""
         peer.bad_member = first == "bad_member"
         if first == "revoked":
-            peer.on_member = lambda: heart.halt("合成急停")
+
+            def halt_heart() -> None:
+                heart.halt("合成急停")
+
+            peer.on_member = halt_heart
         await receive_text(replay, 110, "第一条测试内容")
         await settle_social(replay)
         assert not replay.records("reply_delivered")
@@ -222,7 +226,7 @@ async def test_duel_uses_image_vectors_and_shares_only_image_cooldown(
         await receive_text(replay, 124, "天气适合散步")
         await settle_social(replay)
         assert [kind for kind, _ in peer.writes] == ["send_msg", "set_msg_emoji_like"], (
-            [request.context for request in replay.replyer.calls],
+            [request[1].context for request in replay.replyer.calls],
             heart._social_receipts.get(KEY),
             peer.requests,
             replay.records("reply_delivery_failed"),
