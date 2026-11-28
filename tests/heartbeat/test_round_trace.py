@@ -1,17 +1,21 @@
 """阶段计时基于单调时钟，且只在收到真实投递回执后记投递用时。"""
 
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
 
 from aureus.heartbeat import (
+    EVENT_BACKGROUND_IMAGES,
     EVENT_REPLY_REFERENCE,
+    BackgroundImageTrace,
     MessageKind,
     Perception,
     TrustLevel,
     round_timing,
 )
 from aureus.heartbeat.events import EVENT_REPLY_DELIVERED
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import VisibilityScope
 from tests.heartbeat.test_main_loop import Factory, ScriptedOrgans
@@ -100,3 +104,42 @@ def test_round_wait_reports_only_debounce_window_not_later_queue_time(
     monkeypatch.setattr(round_timing, "monotonic", lambda: 11)
     timing = round_timing.RoundTiming(queued_at=5, debounce_until=7)
     assert timing.metadata() == {"inbox_wait_ms": 6000, "debounce_ms": 2000}
+
+
+@pytest.mark.asyncio
+async def test_background_trace_persists_only_terminal_status_at_original_round(
+    factory: Factory,
+) -> None:
+    harness = factory.make()
+    heartbeat = harness.heartbeat
+    heartbeat.wake_up()
+    first = ConversationKey("qq", "fixture", "group", "one")
+    second = replace(first, recipient_id="two")
+    running = BackgroundImageTrace(first, 10, VisibilityScope.GROUP, 2, "running", 18)
+    heartbeat._record_background_images(replace(running, image_count=0))
+    assert heartbeat.live_background_image_snapshot() is None
+    heartbeat._record_background_images(running)
+    await heartbeat.flush_channel_records()
+    assert harness.records(EVENT_BACKGROUND_IMAGES) == []
+    assert heartbeat.live_background_image_snapshot(first) == running.snapshot()
+    assert heartbeat.live_background_image_snapshot(second) is None
+    assert heartbeat.live_round_snapshot() is None
+
+    current = replace(running, conversation=second, round_id=11)
+    terminal = replace(running, status="failed", reason="描述失败", duration_ms=80)
+    heartbeat._record_background_images(current)
+    heartbeat._record_background_images(terminal)
+    assert heartbeat.live_background_image_snapshot(second) == current.snapshot()
+    assert heartbeat.live_background_image_snapshot(first) is None
+    await heartbeat.shut_down(finalize=False)
+    cancelled = replace(current, status="cancelled", reason="后台任务已取消")
+    heartbeat._record_background_images(cancelled)
+    await heartbeat.finalize_shutdown()
+
+    old, new = harness.records(EVENT_BACKGROUND_IMAGES)
+    assert (old.metadata["round_id"], new.metadata["round_id"]) == (10, 11)
+    assert old.metadata["background_images"] == terminal.snapshot()
+    assert new.metadata["background_images"] == cancelled.snapshot()
+    assert old.visibility is new.visibility is VisibilityScope.GROUP
+    assert "organ_calls" not in old.metadata and "total_first_token_ms" not in old.metadata
+    assert heartbeat.live_background_image_snapshot() is None

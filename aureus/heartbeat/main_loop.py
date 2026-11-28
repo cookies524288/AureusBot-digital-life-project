@@ -90,6 +90,7 @@ from aureus.heartbeat.emoji_maintenance import EmojiMaintenance
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.empathy import EmpathyFocus
 from aureus.heartbeat.events import (
+    EVENT_BACKGROUND_IMAGES,
     EVENT_COGNITIVE_STATE,
     EVENT_EMERGENCY_RESUME,
     EVENT_EMERGENCY_STOP,
@@ -164,7 +165,7 @@ from aureus.heartbeat.reply_records import (
 )
 from aureus.heartbeat.reply_strategy import ReplyStrategy, choose_strategy
 from aureus.heartbeat.round_timing import RoundTiming, timing_now
-from aureus.heartbeat.round_trace import OrganCaller, observed_organ_call
+from aureus.heartbeat.round_trace import BackgroundImageTrace, OrganCaller, observed_organ_call
 from aureus.heartbeat.self_check import describe_self_check
 from aureus.hormones import (
     HormoneEffects,
@@ -595,6 +596,7 @@ class Heartbeat:
         self._pending: deque[tuple[Perception, InboxMessage | None]] = deque()
         self._beat_lock = asyncio.Lock()
         self._deferred_records: deque[Callable[[], Awaitable[None]]] = deque()
+        self._background_images: BackgroundImageTrace | None = None
         self._bound_arrivals = 0
         self._unanswered: Inbox[_Heard] = Inbox()  # 记进时间线了、还没开始回复；用户先回（1.8）
         self._web_inbound_queue_limit = web_inbound_queue_limit
@@ -2789,22 +2791,64 @@ class Heartbeat:
         trace = thought.round_trace if thought is not None else None
         if thought is None or trace is None or trace.timing is None:
             return None
-        if conversation is not None and self._thought_conversation(thought) != conversation:
+        route = self._thought_conversation(thought)
+        if conversation is not None and route != conversation:
             return None
         timing = trace.timing
         return {
             "id": trace.id,
             "started_at": trace.started_at.isoformat() if trace.started_at else None,
-            "conversation": (
-                self._thought_conversation(thought).__dict__
-                if self._thought_conversation(thought) is not None
-                else None
-            ),
+            "conversation": asdict(route) if route is not None else None,
             "calls": timing.calls_snapshot(),
             "tools": timing.tools_snapshot(),
             "stage_timings": timing.metadata(),
             "total_first_token_ms": timing.total_first_token_ms(),
         }
+
+    def _record_background_images(self, image_trace: BackgroundImageTrace) -> None:
+        """同步交接安全快照；只有终态沿用启动轮次独立追加（D185）。"""
+        if image_trace.image_count == 0 or self._phase is _Phase.STOPPED:
+            return
+        route = image_trace.conversation
+        previous = self._background_images
+        if (
+            previous is None
+            or image_trace.origin_round_id > previous.origin_round_id
+            or (
+                image_trace.origin_round_id == previous.origin_round_id
+                and route == previous.conversation
+                and previous.status == "running"
+            )
+        ):
+            self._background_images = image_trace
+        if image_trace.status != "running":
+            self._defer_timeline(
+                EVENT_BACKGROUND_IMAGES,
+                "后台图片描述（并行）",
+                visibility=image_trace.visibility,
+                metadata={
+                    "round_id": image_trace.origin_round_id,
+                    "channel": route.platform,
+                    "account_id": route.account_id,
+                    "message_type": route.kind,
+                    "recipient_id": route.recipient_id,
+                    "temporary_group_id": route.temporary_group_id,
+                    "background_images": image_trace.snapshot(),
+                },
+            )
+
+    def live_background_image_snapshot(
+        self, conversation: ConversationKey | None = None
+    ) -> dict[str, Any] | None:
+        """只返回当前运行中且会话匹配的后台描述状态。"""
+        trace = self._background_images
+        if (
+            trace is None
+            or trace.status != "running"
+            or (conversation is not None and trace.conversation != conversation)
+        ):
+            return None
+        return trace.snapshot()
 
     def _record_interrupted_round(
         self, thought: _Thought, reason: str, *, reason_code: str | None = None
