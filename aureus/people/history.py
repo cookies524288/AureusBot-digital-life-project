@@ -424,6 +424,21 @@ def _profile_view(target: ProfileTarget, edit: ProfileEdit) -> dict[str, object]
     }
 
 
+def visible_profile_sections(conn: sqlite3.Connection, person_id: int, now: datetime) -> list[str]:
+    """只返回已绑定来源组当前生效的摘要，复用画像维护的归属、版本和启停检查。"""
+    conn.execute("BEGIN")
+    result: list[str] = []
+    for group in _latest_profiles(conn, person_id).values():
+        record = next(iter(group.values())).record
+        source = ProfileSource(record.instance, record.kind, record.source_key)
+        target = _profile_target(conn, source, now)
+        if target:
+            summary = _profile_view(target, target.edit)["summary"]
+            if isinstance(summary, str) and summary:
+                result.append(summary)
+    return result
+
+
 def profile_details(
     conn: sqlite3.Connection,
     source: ProfileSource,

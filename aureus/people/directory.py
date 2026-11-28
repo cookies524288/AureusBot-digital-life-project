@@ -537,9 +537,15 @@ class PeopleDirectory:
         return (
             self._require_open()
             .execute(
-                "SELECT 1 FROM people_history WHERE person_id = ? OR other_person_id = ? LIMIT 1",
+                "SELECT 1 FROM people_history WHERE (person_id = ? OR other_person_id = ?) "
+                "AND pending_reason IS NULL AND NOT bundle_disabled LIMIT 1",
                 (person_id, person_id),
             )
             .fetchone()
             is not None
         )
+
+    def visible_profile_sections(self, person_id: int) -> list[str]:
+        """按长期记忆人物维护的同一读模型取生效摘要，绝不回传原件或证据。"""
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            return history.visible_profile_sections(conn, person_id, self._clock.now())

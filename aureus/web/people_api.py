@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
 from aureus.heartbeat.inbox_attention import InboxAttention
-from aureus.people import AffinityBook, HistoricalKind, PeopleDirectory, Person, describe_affinity
+from aureus.people import AffinityBook, PeopleDirectory, Person, describe_affinity
 from aureus.people.directory import RobotMark
 
 
@@ -23,6 +23,7 @@ def register_people_routes(
     app: FastAPI,
     require_ready: Callable[..., Awaitable[str]],
     same_origin: Callable[[Request], bool],
+    active: Callable[[str], bool],
     people: PeopleDirectory | None,
     affinity: AffinityBook | None,
     attention: InboxAttention | None,
@@ -39,19 +40,7 @@ def register_people_routes(
     ) -> dict[str, Any]:
         value = affinity.current(person.id) if affinity else None
         mark = robots.get(person.id)
-        sections = [
-            entry.record.summary or entry.record.impression
-            for entry in directory.history_for(person.id, limit=10)
-            if not entry.pending_reason
-            and entry.record.kind
-            in (
-                HistoricalKind.PROFILE,
-                HistoricalKind.PROFILE_SNAPSHOT,
-                HistoricalKind.PROFILE_OVERRIDE,
-                HistoricalKind.LOCAL_PROFILE_OVERRIDE,
-            )
-            and (entry.record.summary or entry.record.impression)
-        ]
+        sections = directory.visible_profile_sections(person.id)
         return {
             "person_id": person.id,
             "name": person.name,
@@ -97,6 +86,8 @@ def register_people_routes(
         groups["others"].sort(
             key=lambda item: (item["affinity"] or 0, item["first_seen"]), reverse=True
         )
+        if not active(_token):
+            raise HTTPException(401, "请先登录。")
         return {"enabled": True, "can_change_special": attention is not None, **groups}
 
     @app.get("/api/people/{person_id}")
@@ -112,13 +103,9 @@ def register_people_routes(
             special=person.is_user or bool(attention and person_id in attention.special_ids()),
             robots=people.robot_marks(),
         )
-        item["clues"] = [
-            entry.record.relation_type
-            for entry in people.history_for(person_id, limit=10)
-            if not entry.pending_reason
-            and entry.record.kind is HistoricalKind.RELATION
-            and entry.record.relation_type
-        ]
+        if not active(_token):
+            raise HTTPException(401, "请先登录。")
+        item["clues"] = []
         return item
 
     @app.post("/api/people/{person_id}/special")

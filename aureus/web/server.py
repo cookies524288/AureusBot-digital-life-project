@@ -999,7 +999,13 @@ def create_app(
         clock=clock or SystemClock(),
     )
     register_people_routes(
-        app, require_ready, _same_http_origin, resource_people, people_affinity, people_attention
+        app,
+        require_ready,
+        _same_http_origin,
+        sessions.is_active,
+        resource_people,
+        people_affinity,
+        people_attention,
     )
     register_learning_assets(app, require_ready)
     index_html = INDEX_PAGE.read_bytes()
