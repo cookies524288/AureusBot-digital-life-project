@@ -217,34 +217,37 @@ def test_repeated_chat_trimming_preserves_fractional_scroll_anchor() -> None:
     )
 
 
-def test_chat_scroll_memory_restores_anchor_and_invalid_anchor_goes_latest() -> None:
+def test_chat_history_ignores_legacy_scroll_memory_and_opens_latest() -> None:
     run_page_script(
         r"""
         const log = $('chat-log');
         const rows = ids => ids.map(id => ({id, who:'me', channel:'web', content:String(id),
           time:'2026-11-27T12:00:00Z', message_key:'web:' + id}));
+        let scrollTop = 0;
         Object.defineProperty(log, 'scrollHeight', {get:() => 1000});
+        Object.defineProperty(log, 'scrollTop', {get:() => scrollTop, set:value => scrollTop = value});
         log.clientHeight = 200;
         state.incrementalUpdates = false;
         localStorage.store = JSON.stringify({id:2, offset:18, atBottom:false});
-        localStorage.getItem = key => key === 'aureus.chat.scroll.v1' ? localStorage.store : null;
+        let scrollStorageReads = 0;
+        let scrollStorageWrites = 0;
+        localStorage.getItem = key => {
+          if (key === 'aureus.chat.scroll.v1') scrollStorageReads++;
+          return key === 'aureus.chat.scroll.v1' ? localStorage.store : null;
+        };
+        localStorage.setItem = key => { if (key === 'aureus.chat.scroll.v1') scrollStorageWrites++; };
         await loadChatHistory();
         appendChatHistory(rows([1,2,3]));
-        const anchored = chatEntries.find(entry => entry.id === 2).node;
-        log.scrollTop = 0;
-        log.getBoundingClientRect = () => ({top:50});
-        anchored.getBoundingClientRect = () => ({top:50 + 118 - log.scrollTop});
-        restoreChatScroll();
-        assert.equal(log.scrollTop, 100);
-        localStorage.store = JSON.stringify({id:99, offset:0, atBottom:false});
-        restoreChatScroll();
+        scrollChatToLatest();
         assert.equal(log.scrollTop, 1000);
+        assert.equal(scrollStorageReads, 0);
+        assert.equal(scrollStorageWrites, 0);
         """,
         include_resource_pages=False,
     )
 
 
-def test_chat_scroll_memory_saves_first_visible_stored_message() -> None:
+def test_chat_scroll_keeps_user_position_and_resumes_following_at_bottom() -> None:
     run_page_script(
         r"""
         const log = $('chat-log'), rowHeight = 40;
@@ -272,30 +275,53 @@ def test_chat_scroll_memory_saves_first_visible_stored_message() -> None:
           time:'2026-11-27T12:00:00Z', message_key:`web:${index+1}`,
         }));
         state.incrementalUpdates = false;
-        localStorage.store = null;
-        localStorage.getItem = key => key === 'aureus.chat.scroll.v1' ? localStorage.store : null;
-        localStorage.setItem = (key, value) => {
-          if (key === 'aureus.chat.scroll.v1') localStorage.store = value;
-        };
         await loadChatHistory();
         appendChatHistory(rows);
-        log.scrollTop = 51 * rowHeight + 10;
-        const firstVisible = chatEntries.find(
-          entry => entry.node.getBoundingClientRect().bottom > 100);
-        assert.equal(firstVisible.id, 52);
+        assert.equal(log.scrollTop, log.scrollHeight);
+        log.scrollTop = log.scrollHeight - log.clientHeight;
+        log.dispatchEvent({type:'scroll'});
+        assert.equal(chatKeepBottom, true);
+        addMessage({kind:'person', channel:'web', content:'最新回复', time:'2026-11-27T12:01:00Z'});
+        assert.equal(log.scrollTop, log.scrollHeight);
 
-        chatKeepBottom = false;
-        writeChatScrollMemory();
-        const saved = JSON.parse(localStorage.store);
-        assert.equal(saved.id, 52);
-        assert.equal(saved.offset, -10);
+        log.scrollTop = 600;
+        log.dispatchEvent({type:'scroll'});
+        assert.equal(chatKeepBottom, false);
+        const readingPosition = log.scrollTop;
+        addMessage({kind:'person', channel:'web', content:'新来消息', time:'2026-11-27T12:02:00Z'});
+        assert.equal(log.scrollTop, readingPosition);
 
-        localStorage.store = JSON.stringify(saved);
-        log.scrollTop = 0;
-        restoreChatScroll();
-        const restored = chatEntries.find(entry => entry.id === saved.id).node;
-        assert.equal(restored.getBoundingClientRect().top, 90);
-        assert.ok(restored.getBoundingClientRect().bottom > 100);
+        log.scrollTop = log.scrollHeight - log.clientHeight - 30;
+        log.dispatchEvent({type:'scroll'});
+        assert.equal(chatKeepBottom, true);
+        addMessage({kind:'person', channel:'web', content:'回到底部后继续跟随', time:'2026-11-27T12:03:00Z'});
+        assert.equal(log.scrollTop, log.scrollHeight);
+        """,
+        include_resource_pages=False,
+    )
+
+
+def test_chat_image_load_keeps_bottom_only_until_user_scrolls_up() -> None:
+    run_page_script(
+        r"""
+        const log = $('chat-log');
+        let scrollTop = 0, scrollHeight = 600;
+        Object.defineProperty(log, 'scrollTop', {get:() => scrollTop, set:value => scrollTop = value});
+        Object.defineProperty(log, 'scrollHeight', {get:() => scrollHeight});
+        log.clientHeight = 200;
+        const image = document.createElement('img');
+        log.querySelectorAll = selector => selector === 'img' ? [image] : [];
+        log.append(image);
+        scrollChatToLatest();
+        assert.equal(log.scrollTop, 600);
+        scrollHeight = 900;
+        image.dispatchEvent({type:'load'});
+        assert.equal(log.scrollTop, 900);
+        log.scrollTop = 300;
+        markChatUserScroll();
+        scrollHeight = 1100;
+        image.dispatchEvent({type:'error'});
+        assert.equal(log.scrollTop, 300);
         """,
         include_resource_pages=False,
     )
