@@ -4,7 +4,7 @@ from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 from aureus.memory import LanguageStore
 from aureus.memory.expression_index import display_version
 from aureus.memory.language_matching import LanguageEntry
@@ -16,7 +16,7 @@ class ExpressionClusterDisplay:
     def __init__(self, path: Path, language: LanguageStore) -> None:
         self._path = path
         self._language = language
-        with closing(open_connection(path)) as connection, connection:
+        with write_transaction(path, operation="expression_cluster_grants.open") as connection:
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS web_expression_cluster_grants (
                     entry_key TEXT PRIMARY KEY NOT NULL,
@@ -55,8 +55,7 @@ class ExpressionClusterDisplay:
         self, key: str, mark: str | None, scopes: frozenset[str], active: Callable[[], bool]
     ) -> bool:
         """授权之前复核原件；撤权不依赖原件仍可用。"""
-        with closing(open_connection(self._path)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(self._path, operation="expression_cluster_grants.set") as connection:
             if mark is not None and not any(
                 entry.entry_key == key
                 and display_version(entry) == mark
