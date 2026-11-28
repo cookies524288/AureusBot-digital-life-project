@@ -26,8 +26,9 @@ async def receive_mention(
     replay.core.people.bind_verified_account(owner, "qq", "2100", None)
     received: asyncio.Queue[InboxMessage] = asyncio.Queue()
 
-    def observe(message: InboxMessage) -> None:
-        replay.core.heartbeat.on_inbox_message(message)
+    async def observe(message: InboxMessage) -> None:
+        if pending := replay.core.heartbeat.on_inbox_message(message):
+            await pending
         received.put_nowait(message)
 
     monkeypatch.setattr(channel, "_on_inbox_message", observe)

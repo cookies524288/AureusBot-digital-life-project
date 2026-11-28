@@ -1,6 +1,8 @@
 """验证实际使用的本地词典、群查询边界、持久化提醒和文件授权。"""
 
+import asyncio
 import json
+import threading
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -11,7 +13,7 @@ from PIL import Image
 from aureus.common import HeartbeatConfig, ManualClock
 from aureus.heartbeat.chat_assets import ApprovedAssets
 from aureus.heartbeat.chat_plugins import ChatPluginTools, ChatRequest
-from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
+from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel, VisibilityScope
 
 NOW = datetime(2026, 11, 27, 12, tzinfo=UTC)
@@ -43,6 +45,45 @@ def plugins(store: InboxStore, clock: ManualClock) -> ChatPluginTools:
     result.allows = lambda key: key in (GROUP_KEY, OWNER_KEY)
     result.is_owner = lambda account: account == OWNER
     return result
+
+
+@pytest.mark.asyncio
+async def test_new_message_write_runs_in_worker_and_keeps_event_loop_responsive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = ManualClock(NOW)
+    inbox = InboxStore(tmp_path / "db", clock)
+    chat = plugins(inbox, clock)
+    source = received(inbox)
+    await chat.recheck("wait", source, 10)
+    newer = received(inbox, message="12")
+    assert newer.route is not None
+    message = inbox.find_platform_message(GROUP_KEY, newer.route.message_id)
+    assert message is not None
+
+    started = threading.Event()
+    release = threading.Event()
+    worker_names: list[str] = []
+    write = chat._new_message
+
+    def slow_write(row: InboxMessage) -> None:
+        worker_names.append(threading.current_thread().name)
+        started.set()
+        assert release.wait(2)
+        write(row)
+
+    monkeypatch.setattr(chat, "_new_message", slow_write)
+    task = asyncio.create_task(chat.new_message(message))
+    try:
+        assert await asyncio.to_thread(started.wait, 2)
+        await asyncio.sleep(0)
+        assert not task.done()
+        assert worker_names != [threading.current_thread().name]
+    finally:
+        release.set()
+    await task
+    clock.advance(timedelta(seconds=10))
+    assert await chat.take_due() is None
 
 
 @pytest.mark.asyncio
@@ -93,15 +134,15 @@ async def test_due_and_nudge_restore_use_only_authorized_originals(tmp_path: Pat
     assert "登记" in await chat.run(owner, reminder, writable=True)
     assert "登记" in await chat.run(owner, nudge, writable=True)
     resumed = plugins(InboxStore(tmp_path / "db", clock), clock)
-    assert resumed.take_due() is None
+    assert await resumed.take_due() is None
     assert resumed.nudge(OWNER_KEY) is None
     active = resumed.nudge(GROUP_KEY)
     assert active and active.note == nudge.text
     clock.advance(timedelta(seconds=30))
-    due = resumed.take_due()
+    due = await resumed.take_due()
     assert due and due[0].note == reminder.text and due[1].perception == member
-    assert resumed.take_due() is None and resumed.nudge(GROUP_KEY) == active
-    resumed.consume_nudge(OWNER_KEY, active.id)
+    assert await resumed.take_due() is None and resumed.nudge(GROUP_KEY) == active
+    await resumed.consume_nudge(OWNER_KEY, active.id)
     assert resumed.nudge(GROUP_KEY) == active
     resumed.is_owner = lambda _: False
     assert resumed.nudge(GROUP_KEY) is None

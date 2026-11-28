@@ -50,6 +50,7 @@ from aureus.common import (
 )
 from aureus.common.async_cleanup import finish_after
 from aureus.common.config import DEFAULT_WEB_INBOUND_QUEUE_LIMIT, CortisolConfig
+from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
 from aureus.core import CognitiveObserver, CognitiveState
 from aureus.feedback import FeedbackStore, Outcome
@@ -58,7 +59,7 @@ from aureus.heartbeat import persona_growth_runner as growth
 from aureus.heartbeat.agenda_hooks import AgendaHooks
 from aureus.heartbeat.background_tasks import IndexBatch, IndexKind, IndexSupervisor
 from aureus.heartbeat.chat_play import duel_image, duel_streak, has_reaction_keyword, reaction_text
-from aureus.heartbeat.chat_plugins import AssetNames, GroupReader
+from aureus.heartbeat.chat_plugins import AssetNames, ChatPluginTools, GroupReader
 from aureus.heartbeat.context import (
     build_initiative_plan_prompt,
     build_initiative_reply_prompt,
@@ -970,7 +971,7 @@ class Heartbeat:
                 vlm_enabled=describe,
             )
 
-    def on_inbox_message(self, message: InboxMessage) -> None:
+    def on_inbox_message(self, message: InboxMessage) -> Awaitable[None] | None:
         """来信已保存，重要来信立即叫醒心跳；提及只唤醒，不抢占（D94、D137）。
 
         这个回调由 OneBot 读取任务直接调用；查库或认人失败只记日志，不能让它把读取任务带崩。
@@ -978,6 +979,7 @@ class Heartbeat:
         inbox = self._platform_inbox
         if self._maintenance_paused or inbox is None:
             return
+        chat_write: Awaitable[None] | None = None
         try:
             allowed = inbox.allows(message.conversation)
             if allowed:
@@ -997,8 +999,10 @@ class Heartbeat:
                     self._cancel_social_conversation(message.conversation, action="duel")
                 self._sticker_followups.cancel(message.conversation)
                 self._observe_qq_social(message, inbox.store)
-                if chat := self._conversation.chat_plugins:
-                    chat.new_message(message)
+                if (chat := self._conversation.chat_plugins) and chat.has_timed_items():
+                    chat_write = self._schedule_chat_write(
+                        self._cancel_chat_rechecks(chat, message)
+                    )
                 # 命令、通知和机器人自己不会走到这里；它们由通道直接归档（D142）。
                 self._observe_debounce(message)
             if allowed and inbox.is_priority(message.perception):
@@ -1025,6 +1029,25 @@ class Heartbeat:
                 self._wake.set()
         except (sqlite3.Error, RuntimeError):
             logger.exception("处理收件箱来信时读库失败，消息已保存，下一拍照常处理")
+        return chat_write
+
+    @staticmethod
+    def _schedule_chat_write(operation: Coroutine[Any, Any, None]) -> asyncio.Task[None] | None:
+        """立即排队聊天插件写入，让同步的状态更新仍可由调用方等待。"""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            operation.close()
+            logger.error("当前没有事件循环，无法调度聊天插件写入")
+            return None
+        return loop.create_task(operation)
+
+    async def _cancel_chat_rechecks(self, chat: ChatPluginTools, message: InboxMessage) -> None:
+        """等待旧回看取消，同时保留来信回调的错误隔离。"""
+        try:
+            await chat.new_message(message)
+        except (sqlite3.Error, RuntimeError, WriteGateTimeoutError):
+            logger.exception("处理收件箱来信时取消旧回看失败，消息已保存，下一拍照常处理")
 
     def _observe_qq_social(self, source: InboxMessage, store: InboxStore) -> None:
         key, perception = source.conversation, source.perception
@@ -2137,7 +2160,7 @@ class Heartbeat:
                 and self.allows_emoji_delivery()
                 and (chat := self._conversation.chat_plugins)
             ):
-                chat.recheck("wait", target, outcome.plan.wait_seconds)
+                await chat.recheck("wait", target, outcome.plan.wait_seconds)
             if outcome.plan is not None:
                 if self._hormones is not None:
                     self._hormones.note_decline(person_id, self._clock.now())
@@ -2294,11 +2317,11 @@ class Heartbeat:
             chat = self._conversation.chat_plugins
             if chat is not None and target_key is not None:
                 if nudge_id := metadata.get("chat_nudge_id"):
-                    chat.consume_nudge(target_key, nudge_id)
+                    self._defer_record(lambda: chat.consume_nudge(target_key, nudge_id))
                 if len(confirmed_segments) == len(segments) and (
                     seconds := metadata.get("followup_seconds")
                 ):
-                    chat.recheck("followup", target, seconds)
+                    self._defer_record(lambda: chat.recheck("followup", target, seconds))
 
         if self._bound_arrivals != bound_arrivals:
             self._record_interrupted_round(thought, "绑定用户的来信抢占了注意力，未投递。")
@@ -3526,7 +3549,7 @@ class Heartbeat:
             or not self._permissions.check(ACTION_CALL_ORGAN).allowed
         ):
             return
-        due = chat.take_due()
+        due = await chat.take_due()
         if due is None:
             return
         item, anchor = due

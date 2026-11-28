@@ -10,7 +10,7 @@ from sqlite3 import Row
 from typing import Literal
 
 from aureus.common import Clock, HeartbeatConfig
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 
 from .chat_capabilities import (
     GroupMembership,
@@ -62,15 +62,17 @@ _MEMES = (
         "Aureus 自编通用释义，不代表首次出处",
     ),
 )
-_SCHEMA = """
+_SCHEMA = (
+    """
 CREATE TABLE IF NOT EXISTS chat_pending (
     id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, source TEXT NOT NULL,
     message TEXT NOT NULL, actor TEXT NOT NULL, target TEXT NOT NULL, note TEXT NOT NULL,
     due REAL NOT NULL, UNIQUE(kind, source, message)
-);
-CREATE INDEX IF NOT EXISTS chat_pending_due ON chat_pending(due) WHERE kind <> 'nudge';
-CREATE INDEX IF NOT EXISTS chat_pending_target ON chat_pending(target, kind);
-"""
+)
+""",
+    "CREATE INDEX IF NOT EXISTS chat_pending_due ON chat_pending(due) WHERE kind <> 'nudge'",
+    "CREATE INDEX IF NOT EXISTS chat_pending_target ON chat_pending(target, kind)",
+)
 _MAX_PENDING = 20
 _UNAVAILABLE = "未获准、目标不存在或参数不适用，没有执行。"
 
@@ -124,8 +126,10 @@ class ChatPluginTools:
         self.is_owner: Callable[[str], bool] = lambda _: False
         self.groups: GroupReader | None = None
         self.assets: AssetNames | None = None
-        with closing(open_connection(inbox.database_path)) as database:
-            database.executescript(_SCHEMA)
+        self._timed_lock = asyncio.Lock()
+        with write_transaction(inbox.database_path, operation="chat_plugins.open") as database:
+            for statement in _SCHEMA:
+                database.execute(statement)
             self._next_due = self._earliest(
                 database.execute(
                     "SELECT min(due) FROM chat_pending WHERE kind <> 'nudge'"
@@ -139,6 +143,10 @@ class ChatPluginTools:
     def remaining(self) -> float:
         """下一次提醒或回看离心跳时钟还有几秒。"""
         return max(0.0, self._next_due - self.clock.now().timestamp())
+
+    def has_timed_items(self) -> bool:
+        """是否有待定时项，或定时项正在写入。"""
+        return self._next_due != float("inf") or self._timed_lock.locked()
 
     def permitted(self, source: Perception) -> bool:
         """核对渠道、权限、发送者与仍可读的入站原件。"""
@@ -283,12 +291,9 @@ class ChatPluginTools:
                     ensure_ascii=False,
                 )
         if req.operation == "cancel_reminder":
-            with closing(open_connection(self.inbox.database_path)) as db, db:
-                deleted = db.execute(
-                    "DELETE FROM chat_pending WHERE kind = 'reminder' AND id = ? "
-                    "AND source = ? AND actor = ?",
-                    (req.identifier, key.language_scope_key(), source.sender_id),
-                ).rowcount
+            deleted = await asyncio.to_thread(
+                self._cancel_reminder, req.identifier, key.language_scope_key(), source.sender_id
+            )
             return "已取消。" if deleted else "没有可取消的此项提醒。"
         nudge = req.operation == "owner_nudge"
         if nudge and target == key:
@@ -299,23 +304,36 @@ class ChatPluginTools:
             or not 1 <= req.seconds <= (3600 if nudge else 31_536_000)
         ):
             return _UNAVAILABLE
-        identifier = self._add(
-            "nudge" if nudge else "reminder", source, target, req.text, req.seconds
-        )
-        if identifier is None:
+        async with self._timed_lock:
+            result = await asyncio.to_thread(
+                self._add, "nudge" if nudge else "reminder", source, target, req.text, req.seconds
+            )
+            if result is not None and not nudge:
+                self._next_due = min(self._next_due, result[1])
+        if result is None:
             return "没有新建；该来信已处理或已达待办上限。"
-        return f"已登记 #{identifier}；仅供目标会话判断，不保证发言。"
+        return f"已登记 #{result[0]}；仅供目标会话判断，不保证发言。"
+
+    def _cancel_reminder(self, identifier: int, source_key: str, actor: str) -> int:
+        with write_transaction(
+            self.inbox.database_path, operation="chat_plugins.cancel_reminder"
+        ) as db:
+            deleted = db.execute(
+                "DELETE FROM chat_pending WHERE kind = 'reminder' AND id = ? "
+                "AND source = ? AND actor = ?",
+                (identifier, source_key, actor),
+            ).rowcount
+        return deleted
 
     def _add(
         self, kind: str, source: Perception, target: ConversationKey, note: str, seconds: int
-    ) -> int | None:
+    ) -> tuple[int, float] | None:
         if source.route is None or not self.permitted(source) or not self.allows(target):
             return None
         source_key = ConversationKey.from_perception(source).language_scope_key()
         now = self.clock.now().timestamp()
         due = now + seconds
-        with closing(open_connection(self.inbox.database_path)) as db, db:
-            db.execute("BEGIN IMMEDIATE")
+        with write_transaction(self.inbox.database_path, operation="chat_plugins.add") as db:
             db.execute("DELETE FROM chat_pending WHERE kind='nudge' AND due <= ?", (now,))
             count = db.execute(
                 "SELECT count(*) FROM chat_pending WHERE source=? AND actor=?",
@@ -338,29 +356,101 @@ class ChatPluginTools:
             )
             if not cursor.rowcount:
                 return None
-            if kind != "nudge":
-                self._next_due = min(self._next_due, due)
-            return cursor.lastrowid
+            return int(cursor.lastrowid), due
 
-    def recheck(self, kind: Literal["wait", "followup"], source: Perception, seconds: int) -> None:
+    async def recheck(
+        self, kind: Literal["wait", "followup"], source: Perception, seconds: int
+    ) -> None:
         """只给仍是最新来信的原件登记一次回看。"""
+        async with self._timed_lock:
+            due = await asyncio.to_thread(self._recheck, kind, source, seconds)
+            if due is not None:
+                self._next_due = min(self._next_due, due)
+
+    def _recheck(
+        self, kind: Literal["wait", "followup"], source: Perception, seconds: int
+    ) -> float | None:
         if not self.config.chat_rechecks_enabled or not 1 <= seconds <= 300 or source.route is None:
-            return
+            return None
         key = ConversationKey.from_perception(source)
         latest = self.inbox.last_incoming(key)
         if latest and latest.perception.route == source.route:
-            self._add(kind, source, key, "", seconds)
+            result = self._add(kind, source, key, "", seconds)
+            if result is not None:
+                return result[1]
+        return None
 
-    def new_message(self, message: InboxMessage) -> None:
+    async def new_message(self, message: InboxMessage) -> None:
         """新来信取消本会话之前的等待或续话，不影响显式提醒。"""
-        if self._next_due == float("inf") or not message.perception.route:
+        async with self._timed_lock:
+            if self._next_due != float("inf") and message.perception.route is not None:
+                await asyncio.to_thread(self._new_message, message)
+
+    def _new_message(self, message: InboxMessage) -> None:
+        if not message.perception.route:
             return
-        with closing(open_connection(self.inbox.database_path)) as db, db:
+        with write_transaction(
+            self.inbox.database_path, operation="chat_plugins.new_message"
+        ) as db:
             db.execute(
                 "DELETE FROM chat_pending WHERE kind IN ('wait','followup') "
                 "AND target=? AND message <> ?",
                 (message.conversation.language_scope_key(), message.perception.route.message_id),
             )
+
+    async def consume_nudge(self, target: ConversationKey, identifier: int) -> None:
+        """成功回执只消费本次发言实际使用的目的会话叮嘱。"""
+        await asyncio.to_thread(self._consume_nudge, target, identifier)
+
+    def _consume_nudge(self, target: ConversationKey, identifier: int) -> None:
+        with write_transaction(
+            self.inbox.database_path, operation="chat_plugins.consume_nudge"
+        ) as db:
+            db.execute(
+                "DELETE FROM chat_pending WHERE kind='nudge' AND target=? AND id=?",
+                (target.language_scope_key(), identifier),
+            )
+
+    async def take_due(self) -> tuple[PendingChat, InboxMessage] | None:
+        """原子取出一条到期登记与可读原件；交给心跳判断，不代发。"""
+        async with self._timed_lock:
+            if self.remaining() > 0:
+                return None
+            result, self._next_due = await asyncio.to_thread(self._take_due)
+        return result
+
+    def _take_due(self) -> tuple[tuple[PendingChat, InboxMessage] | None, float]:
+        with write_transaction(self.inbox.database_path, operation="chat_plugins.take_due") as db:
+            row = db.execute(
+                "SELECT * FROM chat_pending WHERE kind <> 'nudge' AND due <= ? "
+                "ORDER BY due,id LIMIT 1",
+                (self.clock.now().timestamp(),),
+            ).fetchone()
+            if row:
+                db.execute("DELETE FROM chat_pending WHERE id=?", (row["id"],))
+            next_due = self._earliest(
+                db.execute("SELECT min(due) FROM chat_pending WHERE kind <> 'nudge'").fetchone()
+            )
+        if not row:
+            return None, next_due
+        item = PendingChat.from_row(row)
+        if not self._still_valid(item):
+            return None, next_due
+        if item.kind == "reminder" and not self.config.chat_reminders_enabled:
+            return None, next_due
+        anchor = self.inbox.last_incoming(item.target, read_only=True)
+        if item.kind != "reminder":
+            latest = self.inbox.last_incoming(item.target)
+            if (
+                not self.config.chat_rechecks_enabled
+                or not latest
+                or not latest.perception.route
+                or latest.perception.route.message_id != item.message
+            ):
+                return None, next_due
+            anchor = latest if latest.status == "read" else None
+        result = (item, anchor) if anchor and self.permitted(anchor.perception) else None
+        return result, next_due
 
     def _still_valid(self, item: PendingChat) -> bool:
         if not self.allows(item.target) or not self.allows(item.source):
@@ -408,47 +498,3 @@ class ChatPluginTools:
         return bool(
             self.config.chat_rechecks_enabled and latest and latest.perception.route == anchor.route
         )
-
-    def consume_nudge(self, target: ConversationKey, identifier: int) -> None:
-        """成功回执只消费本次发言实际使用的目的会话叮嘱。"""
-        with closing(open_connection(self.inbox.database_path)) as db, db:
-            db.execute(
-                "DELETE FROM chat_pending WHERE kind='nudge' AND target=? AND id=?",
-                (target.language_scope_key(), identifier),
-            )
-
-    def take_due(self) -> tuple[PendingChat, InboxMessage] | None:
-        """原子取出一条到期登记与可读原件；交给心跳判断，不代发。"""
-        if self.remaining() > 0:
-            return None
-        with closing(open_connection(self.inbox.database_path)) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute(
-                "SELECT * FROM chat_pending WHERE kind <> 'nudge' AND due <= ? "
-                "ORDER BY due,id LIMIT 1",
-                (self.clock.now().timestamp(),),
-            ).fetchone()
-            if row:
-                db.execute("DELETE FROM chat_pending WHERE id=?", (row["id"],))
-            self._next_due = self._earliest(
-                db.execute("SELECT min(due) FROM chat_pending WHERE kind <> 'nudge'").fetchone()
-            )
-        if not row:
-            return None
-        item = PendingChat.from_row(row)
-        if not self._still_valid(item):
-            return None
-        if item.kind == "reminder" and not self.config.chat_reminders_enabled:
-            return None
-        anchor = self.inbox.last_incoming(item.target, read_only=True)
-        if item.kind != "reminder":
-            latest = self.inbox.last_incoming(item.target)
-            if (
-                not self.config.chat_rechecks_enabled
-                or not latest
-                or not latest.perception.route
-                or latest.perception.route.message_id != item.message
-            ):
-                return None
-            anchor = latest if latest.status == "read" else None
-        return (item, anchor) if anchor and self.permitted(anchor.perception) else None

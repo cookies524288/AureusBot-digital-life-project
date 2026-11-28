@@ -234,9 +234,11 @@ endpoint = "ws://127.0.0.1:{port}/onebot"
                 assert core.qq is not None
                 accepted: asyncio.Queue[InboxMessage] = asyncio.Queue()
 
-                def observe(message: InboxMessage) -> None:
-                    core.heartbeat.on_inbox_message(message)
-                    accepted.put_nowait(message)
+                async def observe(message: InboxMessage) -> None:
+                    if pending := core.heartbeat.on_inbox_message(message):
+                        await pending
+                    if message.direction == "incoming":
+                        accepted.put_nowait(message)
 
                 patch.setattr(core.qq, "_on_inbox_message", observe)
                 core.heartbeat.wake_up()
