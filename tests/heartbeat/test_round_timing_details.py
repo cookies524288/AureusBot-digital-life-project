@@ -3,13 +3,32 @@
 from aureus.heartbeat import round_timing
 
 
-def test_total_first_token_excludes_queue_and_debounce(monkeypatch) -> None:
+def test_total_first_token_excludes_queue_wait_without_double_counting_debounce(
+    monkeypatch,
+) -> None:
     values = iter([9.2, 12.3])
     monkeypatch.setattr(round_timing, "monotonic", lambda: next(values))
     timing = round_timing.RoundTiming(queued_at=8.0, debounce_until=8.8)
     assert timing.total_first_token_ms() is None
     timing.observe_delivery(1, 1)
-    assert timing.total_first_token_ms() == 2300
+    assert timing.total_first_token_ms() == 3100
+
+
+def test_first_token_example_counts_only_queue_wait(monkeypatch) -> None:
+    values = iter([11.0, 15.0])
+    monkeypatch.setattr(round_timing, "monotonic", lambda: next(values))
+    timing = round_timing.RoundTiming(queued_at=5.0, debounce_until=7.0)
+    assert timing.metadata() == {"inbox_wait_ms": 6000, "debounce_ms": 2000}
+    timing.observe_delivery(1, 1)
+    assert timing.total_first_token_ms() == 4000
+
+
+def test_first_token_is_zero_when_queue_wait_exceeds_elapsed_time(monkeypatch) -> None:
+    values = iter([11.0, 10.0])
+    monkeypatch.setattr(round_timing, "monotonic", lambda: next(values))
+    timing = round_timing.RoundTiming(queued_at=5.0, debounce_until=7.0)
+    timing.observe_delivery(1, 1)
+    assert timing.total_first_token_ms() == 0
 
 
 def test_total_is_zero_when_stage_missing(monkeypatch) -> None:

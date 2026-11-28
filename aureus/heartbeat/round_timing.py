@@ -157,15 +157,12 @@ class RoundTiming:
         return {stage: round(seconds * 1000) for stage, seconds in self._elapsed.items()}
 
     def total_first_token_ms(self) -> int | None:
-        """返回扣除入队等待和防抖后的首字用时；尚未投递时返回 None。"""
+        """返回扣除入队等待后的首字用时；尚未投递时返回 None。"""
         metadata = self.metadata()
         first_delivery = metadata.get("first_delivery_ms")
         if first_delivery is None:
             return None
-        return max(
-            0,
-            first_delivery - metadata.get("inbox_wait_ms", 0) - metadata.get("debounce_ms", 0),
-        )
+        return max(0, first_delivery - metadata.get("inbox_wait_ms", 0))
 
     def calls_snapshot(self, now: float | None = None) -> list[dict[str, object]]:
         """获取器官调用快照；运行中调用包含实时耗时。"""
