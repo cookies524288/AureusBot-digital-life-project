@@ -244,6 +244,7 @@ class _ReplyJob:
     people_history: tuple[HistoricalEntry, ...] = ()
     inbox_attention: bool = False
     media_sources: tuple[Perception, ...] = ()
+    image_history: Sequence[TimelineRecord] = ()
     selected_images: tuple[SelectedImage, ...] = ()
     planner_run: "_PlannerRun | None" = None
     emoji_history: Sequence[TimelineRecord] | None = None
@@ -674,7 +675,7 @@ class ConversationFlow:
         return history, material, tuple(record.id for record in experiences)
 
     async def _recent_history(self, target: Perception, limit: int) -> Sequence[TimelineRecord]:
-        """停用工作记忆时沿用按精力档位查询对话的规则（D59、D61、D84）。"""
+        """按会话和可见范围取最近的对话原件投影。"""
         if target.route is None:
             if (
                 target.visibility is VisibilityScope.USER_ONLY
@@ -714,6 +715,24 @@ class ConversationFlow:
             before_id = page[0].id
         return visible[::-1]
 
+    def _image_history_limit(self, target: Perception) -> int:
+        """仅为有权读取当前会话且实际会查图的轮次保留独立窗口。"""
+        media = self.inbox_media
+        if (
+            target.route is None
+            or media.read is None
+            or self.platform_history is None
+            or not self.platform_history.permits(ConversationKey.from_perception(target))
+        ):
+            return 0
+        if (
+            (self.vision.enabled and self.vision.max_images_per_request and self.vision_organs)
+            or (self.vision.background_descriptions and "vlm" in media.available)
+            or (media.index_image is not None and "image_embedding" in media.available)
+        ):
+            return self.vision.history_scan_limit
+        return 0
+
     async def _conversation_job(
         self,
         target: Perception,
@@ -746,19 +765,38 @@ class ConversationFlow:
         contact_account = f"{target.channel}:{target.sender_id}" if contact else None
         memory = self._working_memory
         if frozen_history is not None:
+            image_history = frozen_history.image_history
             history, working_context, experience_ids = (
                 frozen_history.history,
                 frozen_history.working_context,
                 (),
             )
-        elif memory is not None and memory.config.working_memory_enabled and memory.is_ready:
-            history, working_context, experience_ids = await self._working_context(
-                memory, target, batch_ids, strategy.message_limit
-            )
         else:
-            recent = await self._recent_history(target, strategy.message_limit)
-            history = [record for record in recent if record.id not in batch_ids]
-            working_context, experience_ids = "", ()
+            use_focus = (
+                memory is not None and memory.config.working_memory_enabled and memory.is_ready
+            )
+            image_limit = self._image_history_limit(target)
+            limit = max(
+                image_limit + len(batch_ids) if image_limit else 0,
+                0 if use_focus else strategy.message_limit,
+            )
+            recent = await self._recent_history(target, limit) if limit else ()
+            image_history = (
+                [record for record in recent if record.id not in batch_ids][-image_limit:]
+                if image_limit
+                else ()
+            )
+            if use_focus and memory is not None:
+                history, working_context, experience_ids = await self._working_context(
+                    memory, target, batch_ids, strategy.message_limit
+                )
+            else:
+                history = [
+                    record
+                    for record in recent[-strategy.message_limit :]
+                    if record.id not in batch_ids
+                ]
+                working_context, experience_ids = "", ()
         body_state = self._body_state_for_context(strategy, body, reading)
         now = self._clock.now()
         identity_changes = (
@@ -846,6 +884,7 @@ class ConversationFlow:
         job = _ReplyJob(
             strategy=strategy,
             history=history,
+            image_history=image_history,
             messages=messages,
             user_name=identity.user.name,
             full_context=context(include_behavior_style=True),
@@ -1081,7 +1120,7 @@ class ConversationFlow:
                     job.history_visibility,
                     job.messages,
                     job.media_sources,
-                    job.history,
+                    job.image_history,
                 )
                 job = replace(job, selected_images=selected)
             recall = _RoundRecall()

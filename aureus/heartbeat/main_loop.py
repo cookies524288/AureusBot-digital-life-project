@@ -951,7 +951,7 @@ class Heartbeat:
                 key,
                 job.history_visibility,
                 round_id,
-                job.history,
+                job.image_history,
                 job.messages,
                 job.media_sources,
                 vlm_enabled=describe,
