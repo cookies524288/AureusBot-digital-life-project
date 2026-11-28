@@ -138,7 +138,7 @@ const reply = (status, data) => ({
   json: async () => data, headers: { get: () => null },
 });
 const context = vm.createContext({
-  assert, timers, sockets, reply, URLSearchParams, AbortController, setImmediate,
+  assert, timers, sockets, reply, URLSearchParams, AbortController, TextEncoder, setImmediate,
   performance: {now: () => Date.now()},
   URL: {
     count: 0,

@@ -563,6 +563,7 @@ nav.side .nav-label{text-align:center}
 .model-actions{display:flex;gap:5px;flex:none;justify-content:flex-end}
 .model-action.btn{width:30px;height:30px;padding:0;border-radius:7px}
 .model-action .ico{width:16px;height:16px}
+.model-effort-preview{font-family:monospace;overflow-wrap:anywhere}
 .model-action.delete{background:var(--danger);border-color:var(--danger);color:var(--delete-glyph,#fff)}
 .model-action.delete:hover{background:var(--danger);border-color:var(--danger);filter:brightness(.92)}
 .model-editor-dialog{width:min(960px,calc(100vw - 32px))}
@@ -5918,6 +5919,9 @@ function extraConvert(value, type) {
 }
 function extraParamsError(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return '额外参数必须是 JSON 对象。';
+  const effort = value.reasoning_effort;
+  if (effort != null && effort !== '' && !mdl.choices.reasoning_levels?.includes(effort))
+    return '思考力度必须是 none/minimal/low/medium/high/xhigh/max/default 之一。';
   const core = EXTRA_PARAM_CORE_KEYS.filter(key => Object.prototype.hasOwnProperty.call(value, key));
   if (core.length) return '额外参数不能覆盖核心请求字段：' + core.join('、') + '。';
   const unsafe = extraUnsafeKey(value);
@@ -6178,12 +6182,25 @@ function openModelEditor(model, identifier = '') {
   }
   renderPeriods();
   const levelSet = new Set(draft.reasoning_levels || []);
+  const levelInputs = new Map();
+  const effortError = el('div', { class: 'model-editor-error', role: 'alert' });
+  const effortPreview = el('code', { class: 'model-effort-preview' });
   const levelLabels = { low: '低', medium: '中', high: '高' };
   const levelChoice = (level, label) => {
     const checkbox = el('input', { type: 'checkbox', checked: levelSet.has(level) });
+    levelInputs.set(level, checkbox);
     checkbox.addEventListener('change', () => {
-      if (checkbox.checked) levelSet.add(level); else levelSet.delete(level);
-      draft.reasoning_levels = [...levelSet];
+      if (checkbox.checked) {
+        levelSet.add(level);
+        draft.extra_params.reasoning_effort = level;
+      } else {
+        levelSet.delete(level);
+        if (draft.extra_params.reasoning_effort === level) {
+          if (levelSet.size) draft.extra_params.reasoning_effort = [...levelSet][0];
+          else delete draft.extra_params.reasoning_effort;
+        }
+      }
+      updateExtra();
     });
     return el('label', { class: 'model-level-choice' }, checkbox, label);
   };
@@ -6198,6 +6215,11 @@ function openModelEditor(model, identifier = '') {
   const webSearchSwitch = modelEditorSwitch('启用联网搜索', '给支持的协议添加原生 web_search 工具。',
     !!draft.web_search, checked => { draft.web_search = checked; });
   const updateWebSearch = () => {
+    const thinkingHint = thinkingSwitch.node.querySelector('small');
+    const protocol = providerProtocol();
+    if (thinkingHint) thinkingHint.textContent = protocol === 'anthropic' || protocol === 'gemini'
+      ? '等级由 LiteLLM 映射为思考预算；另开此开关会发送原始 thinking，可能覆盖预算。'
+      : '等级使用 reasoning_effort；此开关另发原始 thinking，OpenAI 原生协议可能拒绝。';
     const supported = providerProtocol() === 'openai_responses';
     webSearchSwitch.input.disabled = !supported;
     webSearchSwitch.node.classList.toggle('model-switch-disabled', !supported);
@@ -6239,16 +6261,25 @@ function openModelEditor(model, identifier = '') {
   const extraButton = el('button', { type: 'button', class: 'btn model-extra-button' });
   const extraKeys = el('div', { class: 'model-extra-keys' });
   const updateExtra = () => {
+    const effort = draft.extra_params.reasoning_effort;
+    effortError.textContent = extraParamsError(draft.extra_params);
+    effortPreview.textContent = 'reasoning_effort: ' + (effort ?? '未设置');
     const keys = Object.keys(draft.extra_params || {});
     extraButton.textContent = keys.length ? '已配置 ' + keys.length + ' 个参数' : '未配置额外参数';
     extraKeys.replaceChildren(...keys.slice(0, 5).map(key => el('code', { text: key })));
     if (keys.length > 5) extraKeys.append(el('span', { class: 'muted', text: '…' }));
   };
-  extraButton.addEventListener('click', () => openExtraParamsEditor(draft.extra_params, value => {
+  function syncLevelsFromExtra(value) {
+    if (Object.hasOwn(value, 'reasoning_effort') && (value.reasoning_effort === null || value.reasoning_effort === '')) {
+      delete value.reasoning_effort;
+      levelSet.clear();
+    } else if (levelInputs.has(value.reasoning_effort)) levelSet.add(value.reasoning_effort);
+    for (const [level, input] of levelInputs) input.checked = levelSet.has(level);
     draft.extra_params = value;
     updateExtra();
-  }));
-  updateExtra();
+  }
+  extraButton.addEventListener('click', () => openExtraParamsEditor(draft.extra_params, syncLevelsFromExtra));
+  syncLevelsFromExtra(draft.extra_params);
   const catalogHost = el('div', { class: 'model-catalog-host' });
   fields.identifier.node.append(catalogHost);
   const loadCatalog = () => mountCatalog(catalogHost, fields.provider.input.value, id => {
@@ -6276,25 +6307,23 @@ function openModelEditor(model, identifier = '') {
         addPeriod),
       periodsHost),
     el('section', { class: 'model-form-section' },
-      el('div', { class: 'model-form-section-head' }, el('h3', { text: '思考与联网' })),
+      el('div', { class: 'model-form-section-head' }, el('h3', { text: '思考与参数' })),
       thinkingSwitch.node,
       el('div', { class: 'field' }, el('label', { text: '思考力度（模型支持的等级）' }),
-        el('span', { class: 'hint', text: '器官页按这些等级选择；与启用思考独立。' }), levelChoices, levelMore),
-      webSearchSwitch.node),
+        el('span', { class: 'hint', text: '器官页选择的等级优先于模型默认值。' }), levelChoices, levelMore),
+      effortPreview, extraButton, extraKeys, effortError),
     el('section', { class: 'model-form-section' },
       el('div', { class: 'model-form-section-head' }, el('h3', { text: '生成参数' })),
       el('div', { class: 'model-form-grid' },
         el('div', { class: 'model-parameter-box' }, temperatureSwitch.node, fields.temperature.node),
-        el('div', { class: 'model-parameter-box' }, maxTokensSwitch.node, fields.max_tokens.node))),
-    el('section', { class: 'model-form-section' },
-      el('div', { class: 'model-form-section-head' }, el('h3', { text: '额外参数' }),
-        el('span', { class: 'hint', text: '合并进请求参数；不能覆盖核心字段' })),
-      extraButton, extraKeys));
+        el('div', { class: 'model-parameter-box' }, maxTokensSwitch.node, fields.max_tokens.node)), webSearchSwitch.node));
   const cancel = el('button', { type: 'button', class: 'btn', text: '取消',
     onclick: () => $('model-editor-dialog').close() });
   const save = el('button', { type: 'button', class: 'btn primary', text: '保存' });
   save.addEventListener('click', async () => {
     error.textContent = '';
+    effortError.textContent = extraParamsError(draft.extra_params);
+    if (effortError.textContent) return;
     if (!validFields(fields)) return;
     const name = fields.name.input.value.trim() || defaultName();
     if (mdl.cfg.models.some(item => item !== original && item.name === name)) {

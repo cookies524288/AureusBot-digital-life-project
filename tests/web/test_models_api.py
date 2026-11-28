@@ -114,6 +114,19 @@ def test_get_supplies_defaults_and_key_status_is_boolean(rig: ConfigRig) -> None
     assert rig.client.get("/api/models").json()["key_status"] == {"AUREUS_KEY_D84_TEST": False}
 
 
+def test_model_reasoning_default_roundtrip_and_invalid_put(rig: ConfigRig) -> None:
+    config = saved_config(rig)
+    model = config["models"][0]
+    model.update(reasoning_levels=["low", "high"], extra_params={"reasoning_effort": "high"})
+    assert rig.client.put("/api/models", json={"config": config}).status_code == 200
+    for invalid in ["other", 12, [], {}]:
+        model["extra_params"]["reasoning_effort"] = invalid
+        assert rig.client.put("/api/models", json={"config": config}).status_code == 422
+    saved = rig.client.get("/api/models").json()["config"]["models"][0]
+    assert saved["reasoning_levels"] == ["low", "high"]
+    assert saved["extra_params"] == {"reasoning_effort": "high"}
+
+
 def test_legacy_vision_model_can_be_edited_as_llm(rig: ConfigRig) -> None:
     rig.paths.models_config_file.write_text(
         ORIGINAL.replace('identifier = "first-id"', 'identifier = "first-id"\nkind = "vision"'),

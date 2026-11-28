@@ -3,6 +3,61 @@
 from tests.web.test_page_script import ROOT, run_page_script
 
 
+def test_effort_editor_keeps_supported_levels_and_default_in_the_draft() -> None:
+    run_page_script(
+        r"""
+        const walk = node => [node, ...node.children.flatMap(walk)];
+        const model = normalizeModel({name:'test', identifier:'test', provider:'p', kind:'llm',
+          reasoning_levels:[], extra_params:{top_p:0.8}});
+        mdl.cfg = {providers:[{name:'p',protocol:'openai'}], models:[model], organs:{}};
+        mdl.choices.reasoning_levels = 'none minimal low medium high xhigh max default'.split(' ');
+        openModelEditor(model);
+        const nodes = walk($('model-editor-body'));
+        const choices = nodes.filter(node => node.classList.contains('model-level-choice'));
+        const check = (level, checked) => {
+          const input = choices.find(n => n.lastChild.textContent.includes(level)).children[0];
+          input.checked = checked;
+          input.listeners.change[0]();
+        };
+        const preview = nodes.find(node => node.classList.contains('model-effort-preview'));
+        check('low',true); check('high',true);
+        assert.equal(preview.textContent,'reasoning_effort: high');
+        check('high',false); assert.equal(preview.textContent,'reasoning_effort: low');
+        check('low',false); assert.equal(preview.textContent,'reasoning_effort: 未设置');
+        const open = () => {
+          nodes.find(node => node.classList.contains('model-extra-button')).click();
+          walk($('extra-params-body')).find(node => node.textContent === 'JSON 编辑').click();
+          return walk($('extra-params-body')).find(node => node.tagName === 'TEXTAREA');
+        };
+        const edit = (input, value) => {
+          input.value = JSON.stringify({top_p:0.8,reasoning_effort:value});
+          input.listeners.input[0](); $('extra-params-footer').lastChild.click();
+        };
+        const input = open();
+        for (const value of ['unknown',123,[],{}]) {
+          edit(input,value);
+          assert.equal($('extra-params-dialog').open,true);
+          assert.ok(walk($('extra-params-body')).some(n=>n.textContent.startsWith('思考力度必须是')));
+          assert.equal(preview.textContent,'reasoning_effort: 未设置');
+        }
+        edit(input,'max'); assert.equal($('extra-params-dialog').open,false);
+        assert.equal(preview.textContent,'reasoning_effort: max');
+        assert.ok(choices.find(node => node.lastChild.textContent==='max').children[0].checked);
+        edit(open(),null);
+        assert.ok(choices.every(node => !node.children[0].checked));
+        edit(open(),'high');
+        let submitted;
+        validFields = () => true;
+        saveModelsConfig = async cfg => { submitted = cfg.models[0]; return false; };
+        await $('model-editor-footer').lastChild.listeners.click[0]();
+        assert.equal(JSON.stringify(submitted.reasoning_levels),'["high"]');
+        assert.equal(submitted.extra_params.reasoning_effort,'high');
+        assert.equal(submitted.extra_params.top_p,0.8);
+        assert.equal(model.extra_params.reasoning_effort,undefined);
+        """
+    )
+
+
 def test_late_close_event_preserves_reopened_model_editor() -> None:
     run_page_script(
         r"""

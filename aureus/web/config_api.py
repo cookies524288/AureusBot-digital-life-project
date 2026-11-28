@@ -6,7 +6,7 @@ import re
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from functools import partial
-from typing import Annotated, Any
+from typing import Annotated, Any, get_args
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from tomlkit.exceptions import TOMLKitError
@@ -25,6 +25,7 @@ from aureus.organs import (
 )
 from aureus.organs.llm_adapter import ModelProbeError, model_probe_inputs, probe_model
 from aureus.organs.model_catalog import list_provider_models, probe_provider
+from aureus.organs.model_config import ReasoningLevel
 from aureus.safety import CallRejectedError
 
 from .auth import LoginLockedError, LoginRejectedError, WebAuth, is_loopback
@@ -276,6 +277,14 @@ def register_config_routes(
             if not isinstance(raw, dict):
                 raise HTTPException(422, detail="提交的模型配置必须是对象。")
             submitted = validate_models_config(raw, "提交的模型配置")
+            for model in submitted.models:
+                if "reasoning_effort" in model.extra_params and model.extra_params[
+                    "reasoning_effort"
+                ] not in get_args(ReasoningLevel):
+                    raise HTTPException(
+                        422,
+                        detail="思考力度必须是 " + "/".join(get_args(ReasoningLevel)) + " 之一。",
+                    )
             async with service.write_lock:
                 _, current = await asyncio.to_thread(service.read_models)
                 submitted = submitted.model_copy(update={"config_version": current.config_version})
