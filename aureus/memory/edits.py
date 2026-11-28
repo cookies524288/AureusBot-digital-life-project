@@ -1,9 +1,11 @@
 """记忆的维护者覆盖和可重建全文索引。"""
 
 from collections.abc import Sequence
+from pathlib import Path
 from sqlite3 import Connection
 from typing import Literal
 
+from aureus.common.sqlite import write_transaction
 from aureus.memory.message_boundary import is_message_event, is_message_source
 from aureus.memory.sparse import keyword_conditions, ranked_matches
 
@@ -71,7 +73,7 @@ def open_edits(connection: Connection) -> None:
 
 
 def write_edit(
-    connection: Connection,
+    db_path: Path,
     kind: MemoryKind,
     entry_id: int,
     text: str | None,
@@ -92,8 +94,7 @@ def write_edit(
         else "SELECT 1 FROM memory_index entry JOIN timeline event ON event.id = entry.record_id "
         f"WHERE entry.rowid = ? AND NOT ({is_message_event('event.event_type')})"
     )
-    with connection:
-        connection.execute("BEGIN IMMEDIATE")
+    with write_transaction(db_path, operation="memory.update_resource") as connection:
         if connection.execute(target, (entry_id,)).fetchone() is None:
             return False
         connection.execute(

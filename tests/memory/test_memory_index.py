@@ -3,13 +3,16 @@
 import asyncio
 import sqlite3
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Event
 
 import pytest
 
 from aureus.common import ManualClock
+from aureus.common.sqlite import write_transaction
 from aureus.memory import MemoryEntry, MemoryIndex
 from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord
 
@@ -105,6 +108,32 @@ def test_failed_description_rolls_back_entries_and_cursor(
     assert not index.search(["木卫二"], (), 5)
     assert index.index_more(20, describe) == 2
     assert len(index.search(["木卫二"], (), 5)) == 2
+
+
+def test_index_write_waits_without_blocking_search(
+    opened: tuple[TimelineDatabase, MemoryIndex], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    timeline, index = opened
+    database = tmp_path / "aureus.db"
+    committed = timeline.append("diary_written", "木卫二已有经验", ActorType.USER)
+    assert index.index_more(1, describe) == 1
+    pending = timeline.append("diary_written", "木卫二待保存经验", ActorType.USER)
+    entered = Event()
+    monkeypatch.setattr("aureus.common.sqlite.SQLITE_BUSY_TIMEOUT_SECONDS", 0.0)
+
+    def index_pending() -> int:
+        entered.set()
+        return index.index_more(1, describe)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        with write_transaction(database, operation="test.memory_hold"):
+            result = executor.submit(index_pending)
+            assert entered.wait(2)
+            snapshot = executor.submit(index.search, ["木卫二"], (), 5).result(timeout=2)
+            assert [hit.record_id for hit in snapshot] == [committed.id]
+            assert not result.done()
+        assert result.result(timeout=2) == 1
+    assert {hit.record_id for hit in index.search(["木卫二"], (), 5)} == {pending.id, committed.id}
 
 
 @pytest.mark.asyncio

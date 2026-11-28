@@ -8,7 +8,7 @@ from typing import BinaryIO
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 from aureus.memory.edits import MAX_MEMORY_TEXT
 from aureus.memory.history import (
     MEDIA_ASSET_TABLES,
@@ -163,45 +163,40 @@ def _parse_archive(file: BinaryIO) -> Iterator[tuple[int, _ArchiveRecord]]:
 
 def import_archive(db_path: Path, file: BinaryIO) -> tuple[int, int]:
     """原子追加文字原件和覆盖，已有相同条目跳过，遇到冲突整批回滚。"""
-    conn = open_connection(db_path)
     added = skipped = 0
-    try:
-        with conn:
-            conn.execute("BEGIN IMMEDIATE")
-            for line_number, entry in _parse_archive(file):
-                if entry.source.table in MESSAGE_SOURCE_TABLES:
-                    skipped += 1
-                    continue
-                record = entry.record()
-                current = read_history(conn, record.source)
-                if current is not None:
-                    edit = conn.execute(
-                        """SELECT edited_content, coalesce(edit.is_enabled, 1) AS is_enabled
-                           FROM memory_history history LEFT JOIN memory_edits edit
-                             ON edit.kind = 'history' AND edit.entry_id = history.id
-                           WHERE source_key = ?""",
-                        (record.source.encode(),),
-                    ).fetchone()
-                    if (
-                        current != record
-                        or edit["edited_content"] != entry.edited_text
-                        or bool(edit["is_enabled"]) != entry.is_enabled
-                    ):
-                        raise MemoryArchiveConflictError(
-                            f"记忆包第 {line_number} 行与现有同来源记录冲突。"
-                        )
-                    skipped += 1
-                    continue
-                put_history_record(conn, record)
-                if entry.edited_text is not None or not entry.is_enabled:
-                    conn.execute(
-                        """INSERT INTO memory_edits(kind, entry_id, edited_content, is_enabled)
-                           SELECT 'history', id, ?, ? FROM memory_history WHERE source_key = ?""",
-                        (entry.edited_text, entry.is_enabled, record.source.encode()),
+    with write_transaction(db_path, operation="memory.import_archive") as conn:
+        for line_number, entry in _parse_archive(file):
+            if entry.source.table in MESSAGE_SOURCE_TABLES:
+                skipped += 1
+                continue
+            record = entry.record()
+            current = read_history(conn, record.source)
+            if current is not None:
+                edit = conn.execute(
+                    """SELECT edited_content, coalesce(edit.is_enabled, 1) AS is_enabled
+                       FROM memory_history history LEFT JOIN memory_edits edit
+                         ON edit.kind = 'history' AND edit.entry_id = history.id
+                       WHERE source_key = ?""",
+                    (record.source.encode(),),
+                ).fetchone()
+                if (
+                    current != record
+                    or edit["edited_content"] != entry.edited_text
+                    or bool(edit["is_enabled"]) != entry.is_enabled
+                ):
+                    raise MemoryArchiveConflictError(
+                        f"记忆包第 {line_number} 行与现有同来源记录冲突。"
                     )
-                added += 1
-    finally:
-        conn.close()
+                skipped += 1
+                continue
+            put_history_record(conn, record)
+            if entry.edited_text is not None or not entry.is_enabled:
+                conn.execute(
+                    """INSERT INTO memory_edits(kind, entry_id, edited_content, is_enabled)
+                       SELECT 'history', id, ?, ? FROM memory_history WHERE source_key = ?""",
+                    (entry.edited_text, entry.is_enabled, record.source.encode()),
+                )
+            added += 1
     return added, skipped
 
 

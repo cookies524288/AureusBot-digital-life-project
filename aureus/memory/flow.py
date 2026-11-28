@@ -50,29 +50,27 @@ def open_flow(conn: sqlite3.Connection) -> None:
 def publish_events(
     conn: sqlite3.Connection, events: Iterable[MemoryEvent], snapshot: tuple[str, str]
 ) -> int:
-    """仅从已发布的同一母本追加真实事件，返回新登记数。"""
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
-        match = conn.execute(
-            "SELECT fingerprint FROM memory_history_snapshots WHERE instance = ?", snapshot[:1]
-        ).fetchone()
-        if match is None or match[0] != snapshot[1]:
-            raise MemorySnapshotConflictError
-        written = 0
-        for event in events:
-            if event.source is None or event.source.instance != snapshot[0]:
-                raise ValueError("迁入事件缺少对应的原来源")
-            written += conn.execute(
-                """INSERT INTO memory_imported_events VALUES (?, ?, ?, ?, ?)
-                   ON CONFLICT(source, event_type) DO NOTHING""",
-                (
-                    event.source.encode(),
-                    event.event_type,
-                    event.recorded_at.timestamp() if event.recorded_at else None,
-                    event.summary,
-                    json.dumps(event.conversations, ensure_ascii=False),
-                ),
-            ).rowcount
+    """在调用方事务内仅从已发布的同一母本追加事件，返回新登记数。"""
+    match = conn.execute(
+        "SELECT fingerprint FROM memory_history_snapshots WHERE instance = ?", snapshot[:1]
+    ).fetchone()
+    if match is None or match[0] != snapshot[1]:
+        raise MemorySnapshotConflictError
+    written = 0
+    for event in events:
+        if event.source is None or event.source.instance != snapshot[0]:
+            raise ValueError("迁入事件缺少对应的原来源")
+        written += conn.execute(
+            """INSERT INTO memory_imported_events VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(source, event_type) DO NOTHING""",
+            (
+                event.source.encode(),
+                event.event_type,
+                event.recorded_at.timestamp() if event.recorded_at else None,
+                event.summary,
+                json.dumps(event.conversations, ensure_ascii=False),
+            ),
+        ).rowcount
     return written
 
 

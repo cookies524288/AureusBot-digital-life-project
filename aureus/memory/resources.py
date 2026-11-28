@@ -5,8 +5,10 @@ import sqlite3
 from collections.abc import Sequence
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
+from aureus.common.sqlite import write_transaction
 from aureus.memory.edits import MemoryKind
 from aureus.memory.history import MemorySource, decode_history_row
 from aureus.memory.message_boundary import is_message_event, is_message_source
@@ -205,7 +207,7 @@ def _text_resource(
 
 
 def set_resources_removed(
-    connection: sqlite3.Connection,
+    db_path: Path,
     targets: Sequence[tuple[MemoryKind, int]],
     removed: bool,
     now: datetime,
@@ -224,8 +226,7 @@ def set_resources_removed(
     for index, (kind, entry_id) in enumerate(targets):
         params[f"kind{index}"] = kind
         params[f"entry{index}"] = entry_id
-    with connection:
-        connection.execute("BEGIN IMMEDIATE")
+    with write_transaction(db_path, operation="memory.set_resources_removed") as connection:
         matched = connection.execute(
             _TEXT_CATALOG
             + "SELECT original_id FROM catalog WHERE category IS NOT NULL "

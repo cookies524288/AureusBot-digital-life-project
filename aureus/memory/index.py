@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from aureus.common import Clock, MemoryConfig, SystemClock
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 from aureus.memory import bundles
 from aureus.memory.bundle_closure import BundleProfileSource
 from aureus.memory.bundle_export import export_knowledge, generate_bundle
@@ -305,9 +305,8 @@ class MemoryIndex:
         """最多看 limit 条；正文与进度同批提交，异常回滚并往外抛。"""
         if self._conn is None:
             raise RuntimeError("记忆索引还没有打开")
-        with closing(open_connection(self._db_path)) as conn, conn:
+        with write_transaction(self._db_path, operation="memory.index_more") as conn:
             # 同步维护与拍内索引各用自己的连接；先拿写锁再读游标，避免重复索引。
-            conn.execute("BEGIN IMMEDIATE")
             through = conn.execute("SELECT indexed_through FROM memory_index_state WHERE id = 1")
             records = self._timeline.query(
                 TimelineQuery(since_id=through.fetchone()[0], limit=limit)
@@ -456,7 +455,7 @@ class MemoryIndex:
         check = self.summary_evidence
         if check is None:
             return False
-        with closing(open_connection(self._db_path)) as conn:
+        with write_transaction(self._db_path, operation="memory.commit_summary") as conn:
             return save_summary(conn, window, delta, self._clock.now(), check_window, check)
 
     def browse_history(
@@ -571,16 +570,15 @@ class MemoryIndex:
         session_active: Callable[[], bool],
     ) -> dict[str, object] | None:
         """预览可信事实、关系或情景的单项变更。"""
-        with closing(open_connection(self._db_path)) as conn:
-            return preview_change(
-                conn,
-                source,
-                action,
-                text,
-                self._clock.now(),
-                self._summary_access(can_show_summary),
-                session_active,
-            )
+        return preview_change(
+            self._db_path,
+            source,
+            action,
+            text,
+            self._clock.now(),
+            self._summary_access(can_show_summary),
+            session_active,
+        )
 
     def lifecycle_history(
         self,
@@ -611,15 +609,14 @@ class MemoryIndex:
         undo: bool,
     ) -> dict[str, object] | None:
         """应用或撤销服务端计划，原子复核有效来源和版本。"""
-        with closing(open_connection(self._db_path)) as conn:
-            return change_plan(
-                conn,
-                plan,
-                self._clock.now(),
-                self._summary_access(can_show_summary),
-                session_active,
-                undo=undo,
-            )
+        return change_plan(
+            self._db_path,
+            plan,
+            self._clock.now(),
+            self._summary_access(can_show_summary),
+            session_active,
+            undo=undo,
+        )
 
     def recheck_summary_hits(
         self, hits: Sequence[MemoryHit], target: SummaryScope | None
@@ -648,14 +645,13 @@ class MemoryIndex:
         self, targets: Sequence[tuple[MemoryKind, int]], removed: bool
     ) -> bool:
         """原子移除或恢复所选文字记忆，不修改正文覆盖或原召回状态。"""
-        with closing(open_connection(self._db_path)) as conn:
-            return set_resources_removed(
-                conn,
-                targets,
-                removed,
-                self._clock.now(),
-                record_operation=self._config.removal_operations_enabled,
-            )
+        return set_resources_removed(
+            self._db_path,
+            targets,
+            removed,
+            self._clock.now(),
+            record_operation=self._config.removal_operations_enabled,
+        )
 
     def browse_removal_operations(
         self, visibility: VisibilityScope, offset: int, limit: int
@@ -667,7 +663,7 @@ class MemoryIndex:
 
     def publish_events(self, events: Iterable[MemoryEvent], snapshot: tuple[str, str]) -> int:
         """从相同迁入快照追加缺失的事件，保留原记忆。"""
-        with closing(open_connection(self._db_path)) as conn:
+        with write_transaction(self._db_path, operation="memory.publish_events") as conn:
             return publish_events(conn, events, snapshot)
 
     def browse_flow(
@@ -721,8 +717,7 @@ class MemoryIndex:
         self, file: BinaryIO, mode: BundleMode, people: BundlePeople | None = None
     ) -> dict[str, Any]:
         """将兼容的包安装到实际记忆原件和索引。"""
-        with closing(open_connection(self._db_path)) as connection:
-            return bundles.install_bundle(connection, file, mode, self._clock.now(), people)
+        return bundles.install_bundle(self._db_path, file, mode, self._clock.now(), people)
 
     def read_bundle_image(self, digest: str) -> tuple[bytes, str] | None:
         """按摘要读取当前仍有有效包归属的图片。"""
@@ -738,10 +733,9 @@ class MemoryIndex:
         self, installation_id: str, installed: bool, people: BundlePeople | None = None
     ) -> bool:
         """可逆停用或恢复该包的独占资料。"""
-        with closing(open_connection(self._db_path)) as connection:
-            return bundles.set_bundle_installed(
-                connection, installation_id, installed, self._clock.now(), people
-            )
+        return bundles.set_bundle_installed(
+            self._db_path, installation_id, installed, self._clock.now(), people
+        )
 
     def export_bundle(self, installation_id: str, output: BinaryIO) -> bool:
         """下载保存的原包资料。"""
@@ -839,8 +833,7 @@ class MemoryIndex:
         is_enabled: bool | None,
     ) -> bool:
         """修订召回正文或设置召回开关，保留关联原件。"""
-        with closing(open_connection(self._db_path)) as conn:
-            return write_edit(conn, kind, entry_id, text, is_enabled)
+        return write_edit(self._db_path, kind, entry_id, text, is_enabled)
 
     def save_consolidation(
         self,
@@ -848,7 +841,7 @@ class MemoryIndex:
         extracted: Iterable[tuple[CandidateKind, str, ConsolidationItem]],
     ) -> bool:
         """在后台连接中原子提交整理结果。"""
-        with closing(open_connection(self._db_path)) as conn:
+        with write_transaction(self._db_path, operation="memory.save_consolidation") as conn:
             return save_batch(conn, batch, extracted, self._clock.now().timestamp())
 
     def consolidated_candidates(self, limit: int) -> list[DerivedCandidate]:

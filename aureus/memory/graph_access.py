@@ -11,7 +11,7 @@ from typing import Literal
 from uuid import uuid4
 
 from aureus.common import Clock
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 from aureus.memory.history import MemorySource
 
 type GraphCategory = Literal["entities", "relations", "evidence"]
@@ -182,8 +182,7 @@ class MemoryGraphDisplay:
 
     def set_categories(self, batch_id: str, categories: tuple[GraphCategory, ...]) -> bool:
         """替换指定发布快照的展示类别；空类别撤权，不修改图资料。"""
-        with closing(open_connection(self._database)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(self._database, operation="memory.graph_access") as connection:
             row = connection.execute(
                 """
                 SELECT batch.* FROM memory_graph_batches batch

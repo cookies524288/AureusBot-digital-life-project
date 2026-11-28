@@ -6,8 +6,10 @@ from collections import Counter
 from dataclasses import asdict, replace
 from datetime import datetime
 from io import BytesIO
+from pathlib import Path
 from typing import Any, BinaryIO, Protocol
 
+from aureus.common.sqlite import write_transaction
 from aureus.memory.bundle_format import (
     BundleMode,
     MemoryBundle,
@@ -255,7 +257,7 @@ def _refresh_removed(connection: sqlite3.Connection, installation_id: str) -> No
 
 
 def install_bundle(
-    connection: sqlite3.Connection,
+    db_path: Path,
     file: BinaryIO,
     mode: BundleMode,
     now: datetime,
@@ -269,8 +271,7 @@ def install_bundle(
     projection = project_bundle(bundle)
     profiles = _prepare_profiles(bundle, projection, people)
     vector_report = prepare_vectors(bundle)
-    with connection:
-        connection.execute("BEGIN IMMEDIATE")
+    with write_transaction(db_path, operation="memory.install_bundle") as connection:
         report = _inspect(connection, bundle, projection, people)
         report["components"].extend(vector_report)
         if mode == "restore" and report["restore_blocked"]:
@@ -327,15 +328,14 @@ def list_bundles(connection: sqlite3.Connection, offset: int, limit: int) -> lis
 
 
 def set_bundle_installed(
-    connection: sqlite3.Connection,
+    db_path: Path,
     installation_id: str,
     installed: bool,
     now: datetime,
     people: BundlePeople | None,
 ) -> bool:
     """只更改包的可用状态；独占原件不删除，共享原件不失效。"""
-    with connection:
-        connection.execute("BEGIN IMMEDIATE")
+    with write_transaction(db_path, operation="memory.set_bundle_installed") as connection:
         result = connection.execute(
             """
             UPDATE memory_bundles SET installed = ?, changed_at = ?

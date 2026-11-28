@@ -271,35 +271,33 @@ def save_summary(
     check_window: WindowCheck,
     check_evidence: EvidenceCheck,
 ) -> bool:
-    """游标比较、来源重验、去重和整批新事实共用一个写事务。"""
-    with connection:
-        connection.execute("BEGIN IMMEDIATE")
-        if (
-            not window.messages
-            or summary_cursor(connection, window.scope) != window.start
-            or not check_window(connection, window)
-        ):
-            return False
-        summary, previous_facts = previous_summary(connection, window.scope, check_evidence)
-        if (summary, previous_facts) != (window.previous_summaries, window.previous_facts):
-            return False
-        validate_delta(delta, window)
-        if delta.facts:
-            proposals = {(fact.claim_owner, fact.predicate, fact.value) for fact in delta.facts}
-            for row in _facts(connection, window.scope):
-                if (
-                    row["sender_id"],
-                    row["predicate"],
-                    row["value"],
-                ) in proposals and _source_exists(connection, window.scope, row, check_evidence):
-                    return False
-            _write_delta(connection, window, delta, timestamp)
-        connection.execute(
-            """INSERT INTO memory_summary_cursors VALUES (?, ?, ?)
-            ON CONFLICT(route, visibility) DO UPDATE SET sequence=excluded.sequence""",
-            (*window.scope, window.messages[-1].sequence),
-        )
-        return True
+    """在调用方事务内比较游标、重验来源、去重并登记整批新事实。"""
+    if (
+        not window.messages
+        or summary_cursor(connection, window.scope) != window.start
+        or not check_window(connection, window)
+    ):
+        return False
+    summary, previous_facts = previous_summary(connection, window.scope, check_evidence)
+    if (summary, previous_facts) != (window.previous_summaries, window.previous_facts):
+        return False
+    validate_delta(delta, window)
+    if delta.facts:
+        proposals = {(fact.claim_owner, fact.predicate, fact.value) for fact in delta.facts}
+        for row in _facts(connection, window.scope):
+            if (
+                row["sender_id"],
+                row["predicate"],
+                row["value"],
+            ) in proposals and _source_exists(connection, window.scope, row, check_evidence):
+                return False
+        _write_delta(connection, window, delta, timestamp)
+    connection.execute(
+        """INSERT INTO memory_summary_cursors VALUES (?, ?, ?)
+        ON CONFLICT(route, visibility) DO UPDATE SET sequence=excluded.sequence""",
+        (*window.scope, window.messages[-1].sequence),
+    )
+    return True
 
 
 def search_summaries(

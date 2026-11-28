@@ -178,27 +178,25 @@ def save_batch(
     extracted: Iterable[tuple[CandidateKind, str, ConsolidationItem]],
     now: float,
 ) -> bool:
-    """原子更新游标和候选。两个工作者读到同一批时只接受一个。"""
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
-        if _cursor(conn) != batch.start:
-            return False
-        material = {item.reference: _source_is_memory(conn, item.reference) for item in batch.items}
-        for item in batch.items:
-            if material[item.reference] and (text := " ".join(item.text.split())):
-                _merge(conn, "experience", text, item, now)
-        for kind, text, item in extracted:
-            if (
-                kind != "experience"
-                and material.get(item.reference)
-                and (normalized := " ".join(text.split()))
-            ):
-                _merge(conn, kind, normalized, item, now)
-        conn.execute(
-            "UPDATE memory_consolidation_state SET history_cursor=?, timeline_cursor=? WHERE id=1",
-            batch.end,
-        )
-        return True
+    """在调用方事务内更新游标和候选；同一批只接受一次。"""
+    if _cursor(conn) != batch.start:
+        return False
+    material = {item.reference: _source_is_memory(conn, item.reference) for item in batch.items}
+    for item in batch.items:
+        if material[item.reference] and (text := " ".join(item.text.split())):
+            _merge(conn, "experience", text, item, now)
+    for kind, text, item in extracted:
+        if (
+            kind != "experience"
+            and material.get(item.reference)
+            and (normalized := " ".join(text.split()))
+        ):
+            _merge(conn, kind, normalized, item, now)
+    conn.execute(
+        "UPDATE memory_consolidation_state SET history_cursor=?, timeline_cursor=? WHERE id=1",
+        batch.end,
+    )
+    return True
 
 
 def _source_is_memory(conn: sqlite3.Connection, reference: str) -> bool:

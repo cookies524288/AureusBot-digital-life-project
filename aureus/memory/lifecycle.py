@@ -5,10 +5,12 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from hashlib import sha256
+from pathlib import Path
 from sqlite3 import Connection
 from typing import Literal
 from uuid import uuid4
 
+from aureus.common.sqlite import write_transaction
 from aureus.memory.edits import MAX_MEMORY_TEXT
 from aureus.memory.history import MemorySource
 from aureus.memory.summary_store import EvidenceCheck, ScopeCheck, summary_detail
@@ -190,7 +192,7 @@ def _latest_applied(connection: Connection, source: MemorySource) -> str | None:
 
 
 def preview_change(
-    connection: Connection,
+    db_path: Path,
     source: MemorySource,
     action: LifecycleAction,
     text: str | None,
@@ -199,8 +201,7 @@ def preview_change(
     session_active: Callable[[], bool],
 ) -> dict[str, object] | None:
     """预览当前及拟议影响，记住版本，不写覆盖。"""
-    with connection:
-        connection.execute("BEGIN IMMEDIATE")
+    with write_transaction(db_path, operation="memory.preview_lifecycle") as connection:
         target = _target(connection, source, now, access)
         if target is None or not session_active():
             return None
@@ -293,7 +294,7 @@ def _write(
 
 
 def change_plan(
-    connection: Connection,
+    db_path: Path,
     identifier: str,
     now: datetime,
     access: SummaryAccess | None,
@@ -302,8 +303,7 @@ def change_plan(
     undo: bool,
 ) -> dict[str, object] | None:
     """确认或撤销时，同一写事务复核会话、原件、状态及应用版本。"""
-    with connection:
-        connection.execute("BEGIN IMMEDIATE")
+    with write_transaction(db_path, operation="memory.apply_lifecycle") as connection:
         if not session_active():
             return None
         plan = connection.execute(
