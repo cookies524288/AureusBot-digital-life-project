@@ -3,6 +3,8 @@
 from collections.abc import Iterable
 from sqlite3 import Connection
 
+from aureus.memory.sqlite import execute_script
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS learning_workbench_ids (
     id INTEGER PRIMARY KEY,
@@ -64,4 +66,4 @@ def resolve(connection: Connection, kind: str, identifiers: Iterable[int]) -> di
 
 def initialize(connection: Connection) -> None:
     """创建工作台编号表；它只保存命名空间与稳定键。"""
-    connection.executescript(SCHEMA)
+    execute_script(connection, SCHEMA)

@@ -6,7 +6,7 @@ import json
 import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from enum import StrEnum
@@ -17,7 +17,7 @@ from sqlite3 import Connection, Row, connect
 from typing import Any
 
 from aureus.common.clock import Clock, SystemClock
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 from aureus.memory.expression_quality import (
     QUALITY_SCHEMA,
     ExpressionQualityAction,
@@ -65,6 +65,7 @@ from aureus.memory.language_online import (
 from aureus.memory.learning_workbench_ids import SCHEMA as WORKBENCH_SCHEMA
 from aureus.memory.learning_workbench_ids import identify as identify_workbench_ids
 from aureus.memory.learning_workbench_ids import resolve as resolve_workbench_ids
+from aureus.memory.sqlite import execute_script
 
 MAX_TEXT = 80
 MAX_DETAIL = 160
@@ -401,8 +402,9 @@ class LanguageStore:
         """同事务消费稳定样本键并合并词频；不保存正文或重复计数。"""
         if not scope or not samples:
             return 0
-        with closing(open_connection(self._path)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(
+            self._path, operation="memory.language.frequency_terms"
+        ) as connection:
             if not self.learning_source_allowed(scope):
                 return 0
             counts: Counter[str] = Counter()
@@ -487,19 +489,19 @@ class LanguageStore:
 
     def open(self) -> None:
         """初始化语言子系统持有的表。"""
-        with closing(open_connection(self._path)) as connection:
-            connection.executescript(_LANGUAGE_SCHEMA)
+        with write_transaction(self._path, operation="memory.language_schema") as connection:
+            execute_script(connection, _LANGUAGE_SCHEMA)
 
     def workbench_ids(self, kind: LanguageKind, keys: Iterable[str]) -> dict[str, int]:
         """返回语言条目的稳定整数编号，不改变语言条目本身。"""
-        with closing(open_connection(self._path)) as connection, connection:
+        with write_transaction(self._path, operation="memory.language_workbench_ids") as connection:
             return identify_workbench_ids(connection, kind, keys)
 
     def resolve_workbench_ids(
         self, kind: LanguageKind, identifiers: Iterable[int]
     ) -> dict[int, str]:
         """解析已分配的工作台编号，目标仍由调用方复验。"""
-        with closing(open_connection(self._path)) as connection:
+        with closing(open_connection(self._path)) as connection, connection:
             return resolve_workbench_ids(connection, kind, identifiers)
 
     def workbench_expression_page(
@@ -513,9 +515,10 @@ class LanguageStore:
         removed: bool,
     ) -> tuple[list[WorkbenchExpression], int]:
         """查询全局表达列表页及总数；群键只用于筛选来源。"""
-        with closing(open_connection(self._path)) as connection, connection:
+        with closing(open_connection(self._path)) as connection:
             return read_expression_page(
                 connection,
+                self._path,
                 targets,
                 search,
                 offset,
@@ -566,8 +569,9 @@ class LanguageStore:
         presented_content: Mapping[int, str] | None = None,
     ) -> None:
         """一次事务记录原文观察；提议只从本轮展示的原文前缀取证。"""
-        with closing(open_connection(self._path)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(
+            self._path, operation="memory.language.observe_samples"
+        ) as connection:
             accepted: dict[int, LanguageSample] = {}
             for sample in samples:
                 if not _is_learnable(sample) or self._observation(connection, sample) is not None:
@@ -621,8 +625,9 @@ class LanguageStore:
         quality: Mapping[LanguageProposal, ExpressionQualityDecision] | None = None,
     ) -> list[JargonInference]:
         """独立消费成功的抽取，并返回本轮达到门槛的黑话候选。"""
-        with closing(open_connection(self._path)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(
+            self._path, operation="memory.language.observe_extractions"
+        ) as connection:
             if not self.learning_source_allowed(scope):
                 return []
             accepted: dict[int, tuple[str, str]] = {}
@@ -712,8 +717,9 @@ class LanguageStore:
             not _online_text(meaning, MAX_DETAIL) or normalize(attempt.text) == normalize(meaning)
         ):
             outcome, meaning = "insufficient", ""
-        with closing(open_connection(self._path)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(
+            self._path, operation="memory.language.jargon_inference"
+        ) as connection:
             row = connection.execute(
                 "SELECT scope FROM language_online_terms WHERE id = ?", (attempt.term_id,)
             ).fetchone()
@@ -751,8 +757,15 @@ class LanguageStore:
         version: str | None = None,
     ) -> ExpressionRescuePreview | str | None:
         """无版本只预览，确认时以当前授权及目标版本复核后原子追加。"""
-        with closing(open_connection(self._path)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE" if version is not None else "BEGIN")
+        if version is None:
+            transaction = closing(open_connection(self._path))
+        else:
+            transaction = write_transaction(
+                self._path, operation="memory.language.expression_quality"
+            )
+        with transaction as connection, connection if version is None else nullcontext():
+            if version is None:
+                connection.execute("BEGIN")
             target = quality_rescue_target(connection, identifier, action, source_check)
             if target is None:
                 return None
@@ -831,8 +844,7 @@ class LanguageStore:
     ) -> str:
         """新增一条维护者指定的语言参考，返回稳定标识。"""
         content = content.validated(allow_empty_detail=kind == LanguageKind.JARGON)
-        with closing(open_connection(self._path)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(self._path, operation="memory.language.add_entry") as connection:
             if allowed is not None and not allowed():
                 raise ValueError("创建来源已撤权，请刷新后重试。")
             text_key, detail_key = normalize(content.text), normalize(content.detail)
@@ -896,7 +908,7 @@ class LanguageStore:
         ]
         timestamp = now.isoformat()
         parameters.extend((timestamp, timestamp, kind))
-        with closing(open_connection(self._path)) as connection, connection:
+        with write_transaction(self._path, operation="memory.language.record_usage") as connection:
             connection.execute(
                 f"""WITH requested(entry_id, entry_key) AS (VALUES {values})
                     INSERT INTO language_usage
@@ -915,8 +927,7 @@ class LanguageStore:
         """合并本地重复语言条目并停用非保留项，不删除任何原件。"""
         if limit is not None and limit <= 0:
             return 0
-        with closing(open_connection(self._path)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(self._path, operation="memory.language.deduplicate") as connection:
             removed = {
                 row["entry_key"]
                 for row in connection.execute("SELECT entry_key FROM language_removed")
@@ -1046,8 +1057,9 @@ class LanguageStore:
             else "language_jargon_reviews"
         )
         restored_before = (now - timedelta(days=1)).isoformat()
-        with closing(open_connection(self._path)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(
+            self._path, operation="memory.language.disable_unused"
+        ) as connection:
             rows = connection.execute(
                 f"""SELECT entry.id
                     FROM language_entries AS entry
@@ -1139,7 +1151,7 @@ class LanguageStore:
 
     def save_package(self, kind: LanguageKind, rows: Sequence[LanguagePackageRow]) -> int:
         """一次追加整包原件，不覆盖任何现有条目。"""
-        with closing(open_connection(self._path)) as connection, connection:
+        with write_transaction(self._path, operation="memory.language.save_package") as connection:
             return connection.executemany(
                 """INSERT INTO language_package_rows VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(digest) DO NOTHING""",
@@ -1187,8 +1199,9 @@ class LanguageStore:
         groups: Sequence[tuple[Sequence[LanguagePackageRow], tuple[str, ...]]] | None = None,
     ) -> int | None:
         """按明确选择原子导入；覆盖只写现有条目的内容层。"""
-        with closing(open_connection(self._path)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(
+            self._path, operation="memory.language.import_entries"
+        ) as connection:
             if not allowed():
                 return None
             return sum(
@@ -1314,8 +1327,14 @@ class LanguageStore:
         if not entry_key.startswith(prefix):
             return None
         digest = entry_key.removeprefix(prefix)
-        with closing(open_connection(self._path)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE" if confirm else "BEGIN")
+        transaction = (
+            write_transaction(self._path, operation="memory.language.package_scope")
+            if confirm
+            else closing(open_connection(self._path))
+        )
+        with transaction as connection, nullcontext() if confirm else connection:
+            if not confirm:
+                connection.execute("BEGIN")
             if (
                 connection.execute(
                     "SELECT 1 FROM language_package_rows WHERE kind = ? AND digest = ?",
@@ -1351,8 +1370,7 @@ class LanguageStore:
         allowed: Callable[[], bool] | None = None,
     ) -> bool:
         """标记整批条目移除或恢复，不触碰原件及原有召回设置。"""
-        with closing(open_connection(self._path)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(self._path, operation="memory.language.set_removed") as connection:
             if allowed is not None and not allowed():
                 return False
             if not set(keys) <= {entry.entry_key for entry in self._read_entries(connection, kind)}:
@@ -1374,8 +1392,9 @@ class LanguageStore:
         allowed: Callable[[], bool] = lambda: True,
     ) -> int | None:
         """锁定后复验整批条目，只记载真正变化的定性。"""
-        with closing(open_connection(self._path)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(
+            self._path, operation="memory.language.classify_jargons"
+        ) as connection:
             entries = {
                 entry.entry_key: entry
                 for entry in self._catalog_entries(
@@ -1409,8 +1428,9 @@ class LanguageStore:
         if len(reason) > MAX_REVIEW_REASON:
             raise ValueError(f"审核理由最多 {MAX_REVIEW_REASON} 字。")
         targets = set(keys)
-        with closing(open_connection(self._path)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(
+            self._path, operation="memory.language.review_expressions"
+        ) as connection:
             entries = self._read_entries(connection, LanguageKind.EXPRESSION)
             if not targets <= {entry.entry_key for entry in entries}:
                 return 0
@@ -1447,8 +1467,7 @@ class LanguageStore:
         """保存指定条目的内容或启停覆盖，返回条目是否存在。"""
         if content is not None:
             content = content.validated(allow_empty_detail=kind == LanguageKind.JARGON)
-        with closing(open_connection(self._path)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(self._path, operation="memory.language.update_entry") as connection:
             entry = next(
                 (
                     entry

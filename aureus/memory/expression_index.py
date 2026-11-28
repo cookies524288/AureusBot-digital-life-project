@@ -13,7 +13,7 @@ from math import sumprod
 from pathlib import Path
 from sqlite3 import Connection
 
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 from aureus.memory.expression_clusters import (
     ExpressionClusterMember,
     VisibleExpressionCluster,
@@ -63,7 +63,7 @@ class ExpressionVectorIndex:
 
     def __init__(self, path: Path) -> None:
         self._path = path
-        with closing(open_connection(path)) as connection, connection:
+        with write_transaction(path, operation="memory.expression_index_schema") as connection:
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS expression_runtime_vectors (
                     space TEXT NOT NULL, entry_key TEXT NOT NULL, fingerprint TEXT NOT NULL,
@@ -85,7 +85,9 @@ class ExpressionVectorIndex:
 
     def discard_incompatible(self, space: str, dimension: int) -> None:
         """清除查询确认不兼容的派生向量，让下次补建重新编码。"""
-        with closing(open_connection(self._path)) as connection, connection:
+        with write_transaction(
+            self._path, operation="memory.expression_index_discard"
+        ) as connection:
             connection.execute(
                 "DELETE FROM expression_runtime_vectors WHERE space = ? AND dimension != ?",
                 (space, dimension),
@@ -99,7 +101,9 @@ class ExpressionVectorIndex:
         if len(vectors) != len(entries) or len({len(vector) for vector in vectors}) != 1:
             raise ValueError("表达向量数量或维度无效。")
         dimension = len(vectors[0])
-        with closing(open_connection(self._path)) as connection, connection:
+        with write_transaction(
+            self._path, operation="memory.expression_index_publish"
+        ) as connection:
             old_rows = connection.execute(
                 "SELECT entry_key, fingerprint, vector FROM expression_runtime_vectors "
                 "WHERE space = ? ORDER BY entry_key",
@@ -114,14 +118,15 @@ class ExpressionVectorIndex:
                 (entry.entry_key, (fingerprint(entry), vector))
                 for entry, vector in zip(entries, vectors, strict=True)
             )
+            items = list(current.items())
             count = min(_MAX_CLUSTERS, len(current))
-            labels, _ = _fit_clusters([vector for _, vector in current.values()], count)
+            labels, _ = _fit_clusters([vector for _, (_, vector) in items], count)
             connection.execute("DELETE FROM expression_runtime_vectors WHERE space = ?", (space,))
             connection.executemany(
                 "INSERT INTO expression_runtime_vectors VALUES (?, ?, ?, ?, ?, ?)",
                 (
                     (space, key, mark, json.dumps(vector), dimension, label)
-                    for (key, (mark, vector)), label in zip(current.items(), labels, strict=True)
+                    for (key, (mark, vector)), label in zip(items, labels, strict=True)
                 ),
             )
 

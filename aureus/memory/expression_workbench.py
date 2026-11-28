@@ -4,8 +4,10 @@ import json
 from collections.abc import Collection
 from dataclasses import dataclass
 from functools import partial
+from pathlib import Path
 from sqlite3 import Connection
 
+from aureus.common.sqlite import write_transaction
 from aureus.memory.language_import import EXPRESSION_TABLE, import_entry_key
 
 
@@ -100,6 +102,7 @@ matched AS (
 
 def read_expression_page(
     connection: Connection,
+    database: Path,
     targets: Collection[str],
     search: str,
     offset: int,
@@ -109,10 +112,6 @@ def read_expression_page(
     removed: bool,
 ) -> tuple[list[WorkbenchExpression], int]:
     """在同一事务分配缺失编号、统计并分页；热路径只读，旧编号不更改。"""
-    connection.create_function(
-        "expression_import_key", 2, partial(import_entry_key, EXPRESSION_TABLE), deterministic=True
-    )
-    connection.create_function("language_casefold", 1, str.casefold, deterministic=True)
     params = {
         "targets": json.dumps(list(targets)),
         "search": search.casefold(),
@@ -121,16 +120,33 @@ def read_expression_page(
         "removed": removed,
         "import_table": EXPRESSION_TABLE,
     }
+    connection.create_function(
+        "expression_import_key",
+        2,
+        partial(import_entry_key, EXPRESSION_TABLE),
+        deterministic=True,
+    )
+    connection.create_function("language_casefold", 1, str.casefold, deterministic=True)
     connection.execute("BEGIN")
     if connection.execute(_CATALOG + "SELECT 1 FROM unidentified LIMIT 1", params).fetchone():
         connection.rollback()
-        connection.execute("BEGIN IMMEDIATE")
-        connection.execute(
-            _CATALOG
-            + """INSERT INTO learning_workbench_ids(kind, entry_key)
-                 SELECT 'expression', entry_key FROM unidentified ORDER BY entry_key""",
-            params,
-        )
+        with write_transaction(
+            database, operation="memory.language.workbench_expression_ids"
+        ) as writer:
+            writer.create_function(
+                "expression_import_key",
+                2,
+                partial(import_entry_key, EXPRESSION_TABLE),
+                deterministic=True,
+            )
+            writer.create_function("language_casefold", 1, str.casefold, deterministic=True)
+            writer.execute(
+                _CATALOG
+                + """INSERT INTO learning_workbench_ids(kind, entry_key)
+                     SELECT 'expression', entry_key FROM unidentified ORDER BY entry_key""",
+                params,
+            )
+        connection.execute("BEGIN")
     total = connection.execute(_CATALOG + "SELECT count(*) FROM matched", params).fetchone()[0]
     if offset >= total:
         return [], total

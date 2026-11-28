@@ -4,7 +4,7 @@ import json
 import math
 import re
 from collections.abc import Callable, Iterable
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from hashlib import sha256
@@ -18,12 +18,13 @@ from PIL import Image, ImageSequence
 
 from aureus.common import Clock
 from aureus.common.config import DEFAULT_EMOJI_REGISTRATION_LIMIT
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 from aureus.memory.emoji_thumbnails import EmojiThumbnailCache
 from aureus.memory.history import MemorySource
 from aureus.memory.learning_workbench_ids import identify as identify_workbench_ids
 from aureus.memory.learning_workbench_ids import initialize as initialize_workbench_ids
 from aureus.memory.learning_workbench_ids import resolve as resolve_workbench_ids
+from aureus.memory.sqlite import execute_script
 
 _DIGEST = re.compile(r"[a-f0-9]{64}")
 MAX_EMOJI_BYTES = 6 * 1024 * 1024
@@ -339,10 +340,10 @@ class EmojiStore:
 
     def open(self) -> None:
         """初始化表情资源与迁移来源表。"""
-        with closing(open_connection(self._database_file)) as connection:
+        with write_transaction(self._database_file, operation="memory.emoji_schema") as connection:
             columns = {row["name"] for row in connection.execute("PRAGMA table_info(emoji_assets)")}
             migrate_legacy_tags = "tags" in columns and "content_tags" not in columns
-            connection.executescript(_SCHEMA)
+            execute_script(connection, _SCHEMA)
             columns = {row["name"] for row in connection.execute("PRAGMA table_info(emoji_assets)")}
             if "emotion_tags" not in columns:
                 connection.execute(
@@ -358,7 +359,9 @@ class EmojiStore:
 
     def workbench_ids(self, keys: Iterable[str]) -> dict[str, int]:
         """返回表情目录条目的稳定整数编号。"""
-        with closing(open_connection(self._database_file)) as connection, connection:
+        with write_transaction(
+            self._database_file, operation="memory.emoji_workbench_ids"
+        ) as connection:
             return identify_workbench_ids(connection, "emoji", keys)
 
     def resolve_workbench_ids(self, identifiers: Iterable[int]) -> dict[int, str]:
@@ -380,8 +383,7 @@ class EmojiStore:
         digest = sha256(data).hexdigest()
         self._write_media(digest, data)
         description = description.strip()
-        with closing(open_connection(self._database_file)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(self._database_file, operation="memory.emoji.collect") as connection:
             previous_row = connection.execute(
                 f"SELECT *, NULL AS source, {_REVIEW} AS review FROM emoji_assets WHERE digest = ?",
                 (digest,),
@@ -442,8 +444,9 @@ class EmojiStore:
             raise ValueError("表情情绪标签数量不可用。")
         tags = (*grouped.emotion, *grouped.content)
         description = "，".join(tags)
-        with closing(open_connection(self._database_file)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(
+            self._database_file, operation="memory.emoji.register_recognition"
+        ) as connection:
             can_register = self._has_slot(connection)
             previous_row = connection.execute(
                 f"SELECT *, NULL AS source, {_REVIEW} AS review FROM emoji_assets WHERE digest = ?",
@@ -504,8 +507,9 @@ class EmojiStore:
     def fill_missing_tags(self, digest: str, tags: EmojiTags) -> bool:
         """只補缺少的情緒標籤，不覆蓋已保存的內容標籤。"""
         cleaned = self._clean_grouped_tags(tags)
-        with closing(open_connection(self._database_file)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(
+            self._database_file, operation="memory.emoji.fill_tags"
+        ) as connection:
             previous_row = connection.execute(
                 f"SELECT *, NULL AS source, {_REVIEW} AS review FROM emoji_assets WHERE digest = ?",
                 (digest,),
@@ -532,8 +536,9 @@ class EmojiStore:
     def import_records(self, records: Iterable[ImportedEmoji]) -> tuple[int, int]:
         """按来源增量登记，返回新增来源和内容地址数。"""
         source_count = asset_count = 0
-        with closing(open_connection(self._database_file)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(
+            self._database_file, operation="memory.emoji.import_records"
+        ) as connection:
             for row in records:
                 source = row.source.encode()
                 if connection.execute(
@@ -584,8 +589,7 @@ class EmojiStore:
             raise ValueError(_REGISTRATION_DESCRIPTION_REQUIRED)
         _validate_image(data)
         digest = sha256(data).hexdigest()
-        with closing(open_connection(self._database_file)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(self._database_file, operation="memory.emoji.upload") as connection:
             if not allowed():
                 raise PermissionError("登录已失效，未保存表情。")
             self._write_media(digest, data)
@@ -632,8 +636,9 @@ class EmojiStore:
                     _validate_image(data)
                 except ValueError as error:
                     media_error = str(error)
-        with closing(open_connection(self._database_file)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(
+            self._database_file, operation="memory.emoji.update_catalog"
+        ) as connection:
             row = connection.execute(
                 f"""SELECT *, NULL AS source, {_REVIEW} AS review, EXISTS (
                     SELECT 1 FROM emoji_removed WHERE entry_key = 'asset:' || digest
@@ -685,8 +690,9 @@ class EmojiStore:
         data = self.read_media(digest) if verdict == "approved" else None
         if data is not None:
             _validate_image(data)
-        with closing(open_connection(self._database_file)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(
+            self._database_file, operation="memory.emoji.review_catalog"
+        ) as connection:
             row = connection.execute(
                 """SELECT description, is_registered, is_banned FROM emoji_assets
                    WHERE digest = ? AND NOT EXISTS (
@@ -725,7 +731,9 @@ class EmojiStore:
 
     def set_status(self, digest: str, *, is_registered: bool, is_banned: bool) -> None:
         """设置表情当前的登记、禁用状态。"""
-        with closing(open_connection(self._database_file)) as connection, connection:
+        with write_transaction(
+            self._database_file, operation="memory.emoji.set_status"
+        ) as connection:
             connection.execute(
                 "UPDATE emoji_assets SET is_registered = ?, is_banned = ? WHERE digest = ?",
                 (is_registered, is_banned, digest),
@@ -733,7 +741,9 @@ class EmojiStore:
 
     def record_use(self, digest: str) -> None:
         """在确认发送成功后累计一次实际使用。"""
-        with closing(open_connection(self._database_file)) as connection, connection:
+        with write_transaction(
+            self._database_file, operation="memory.emoji.record_use"
+        ) as connection:
             connection.execute(
                 "UPDATE emoji_assets SET use_count = use_count + 1, last_used_at = ? "
                 "WHERE digest = ?",
@@ -742,8 +752,9 @@ class EmojiStore:
 
     def set_removed(self, keys: list[str], removed: bool) -> bool:
         """整批设置或撤销移除标记，保留媒体和登记、禁用状态。"""
-        with closing(open_connection(self._database_file)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(
+            self._database_file, operation="memory.emoji.set_removed"
+        ) as connection:
             for key in keys:
                 prefix, _, value = key.partition(":")
                 if prefix == "asset":
@@ -815,8 +826,14 @@ class EmojiStore:
         self, materials: list[EmojiMaterial], *, confirmed: bool, register: bool
     ) -> dict[str, int]:
         """按内容键去重，只登记已确认的新素材，返回预检或实际数量。"""
-        with closing(open_connection(self._database_file)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE" if confirmed else "BEGIN")
+        transaction = (
+            write_transaction(self._database_file, operation="memory.emoji.import_materials")
+            if confirmed
+            else closing(open_connection(self._database_file))
+        )
+        with transaction as connection, nullcontext() if confirmed else connection:
+            if not confirmed:
+                connection.execute("BEGIN")
             slots = max(0, self.registration_limit - _active_count(connection))
             added = registered = skipped = no_slot = no_description = 0
             for material in materials:
@@ -891,8 +908,9 @@ class EmojiStore:
         if data is None:
             raise ValueError("找不到可用原件，不能替换。")
         _validate_image(data)
-        with closing(open_connection(self._database_file)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(
+            self._database_file, operation="memory.emoji.confirm_replacement"
+        ) as connection:
             target = self._replacement_row(connection, incoming)
             previous = self._replacement_row(connection, outgoing)
             self._check_replacement_target(target)
@@ -1093,7 +1111,9 @@ class EmojiStore:
         reason: str,
     ) -> None:
         """记录一次向量构建失败，按次数延长退避（D151）。"""
-        with closing(open_connection(self._database_file)) as connection, connection:
+        with write_transaction(
+            self._database_file, operation="memory.emoji.record_vector_retry"
+        ) as connection:
             row = connection.execute(
                 """SELECT attempts FROM emoji_vector_retries
                    WHERE digest = ? AND kind = ? AND axis = ? AND space = ?""",
@@ -1114,7 +1134,9 @@ class EmojiStore:
         self, digest: str, kind: EmojiVectorKind, axis: EmojiVectorAxis, space: str
     ) -> None:
         """向量写入成功后删除对应退避记录。"""
-        with closing(open_connection(self._database_file)) as connection, connection:
+        with write_transaction(
+            self._database_file, operation="memory.emoji.clear_vector_retry"
+        ) as connection:
             connection.execute(
                 """DELETE FROM emoji_vector_retries
                    WHERE digest = ? AND kind = ? AND axis = ? AND space = ?""",
@@ -1202,8 +1224,9 @@ class EmojiStore:
             raise ValueError("图片向量不使用标签维度。")
         if not vector or not all(math.isfinite(value) for value in vector):
             raise ValueError("向量必须为有限非空数字。")
-        with closing(open_connection(self._database_file)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(
+            self._database_file, operation="memory.emoji.write_vector"
+        ) as connection:
             record = connection.execute(
                 f"""SELECT *, NULL AS source, {_REVIEW} AS review FROM emoji_assets
                     WHERE digest = ? AND {_SENDABLE}""",
@@ -1233,14 +1256,18 @@ class EmojiStore:
 
     def clear_space(self, space: str) -> int:
         """清除已失效的标签或图片向量空间。"""
-        with closing(open_connection(self._database_file)) as connection, connection:
+        with write_transaction(
+            self._database_file, operation="memory.emoji.clear_space"
+        ) as connection:
             return connection.execute(
                 "DELETE FROM emoji_vectors WHERE space = ?", (space,)
             ).rowcount
 
     def prune_vector_spaces(self, kind: EmojiVectorKind, spaces: tuple[str, ...]) -> int:
         """删除指定类别中不再可用的向量空间。"""
-        with closing(open_connection(self._database_file)) as connection, connection:
+        with write_transaction(
+            self._database_file, operation="memory.emoji.prune_spaces"
+        ) as connection:
             if spaces:
                 placeholders = ",".join("?" for _ in spaces)
                 return connection.execute(
@@ -1267,8 +1294,9 @@ class EmojiStore:
         if limit < 1:
             raise ValueError("批次上限必须为正数。")
         registered = capacity_blocked = media_unavailable = 0
-        with closing(open_connection(self._database_file)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(
+            self._database_file, operation="memory.emoji.register_batch"
+        ) as connection:
             available = max(0, self.registration_limit - _active_count(connection))
             rows = connection.execute(
                 f"""SELECT digest FROM emoji_assets

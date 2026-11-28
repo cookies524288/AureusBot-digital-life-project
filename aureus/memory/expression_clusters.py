@@ -11,9 +11,10 @@ from pathlib import Path
 from random import Random
 from uuid import uuid4
 
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 from aureus.memory.language import LanguageKind, LanguageStore
 from aureus.memory.language_matching import LanguageEntry
+from aureus.memory.sqlite import execute_script
 
 _CLUSTER_SEED = 20260621
 _MAX_ITERATIONS = 100
@@ -97,15 +98,22 @@ class ExpressionClusterStore:
 
     def __init__(self, db_path: Path) -> None:
         self._path = db_path
-        with closing(open_connection(self._path)) as connection, connection:
-            connection.executescript("BEGIN;\n" + _SNAPSHOT_SCHEMA)
+        with write_transaction(
+            self._path, operation="memory.expression_cluster_schema"
+        ) as connection:
+            execute_script(connection, _SNAPSHOT_SCHEMA)
 
     def save(self, snapshot: ExpressionClusters) -> None:
         """原子替换该空间的快照，不修改表达原件或授权。"""
         snapshot_id = uuid4().hex
-        with closing(open_connection(self._path)) as connection, connection:
-            connection.execute("PRAGMA foreign_keys = ON")
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(
+            self._path, operation="memory.expression_cluster_save"
+        ) as connection:
+            connection.execute(
+                "DELETE FROM expression_cluster_members WHERE snapshot_id IN "
+                "(SELECT snapshot_id FROM expression_cluster_snapshots WHERE embedding_space = ?)",
+                (snapshot.embedding_space,),
+            )
             connection.execute(
                 "DELETE FROM expression_cluster_snapshots WHERE embedding_space = ?",
                 (snapshot.embedding_space,),
