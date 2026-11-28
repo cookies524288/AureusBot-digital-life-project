@@ -244,6 +244,8 @@ async def test_diary_gates_and_busy_scheduling(
 ) -> None:
     rig = env.diary(DiaryConfig(enabled=blocked != "disabled"))
     env.hour(17, 22)
+    release: asyncio.Event | None = None
+    started: asyncio.Event | None = None
     if blocked == "halted":
         rig.halt("测试")
     elif blocked == "overdraft":
@@ -265,18 +267,42 @@ async def test_diary_gates_and_busy_scheduling(
             )
         )
         if blocked == "slot":
-            await rig.beat()
-        else:
+            release = asyncio.Event()
+            started = asyncio.Event()
+            original = env.summary.call
 
-            async def skip() -> None:
-                pass
+            async def hold_reply(request: OrganRequest) -> OrganResponse:
+                if request.context.get("task") == "reply":
+                    started.set()
+                    await release.wait()
+                return await original(request)
 
+            monkeypatch.setattr(env.summary, "call", hold_reply)
+
+        async def skip() -> None:
+            pass
+
+        if blocked != "slot":
             monkeypatch.setattr(rig, "_maybe_start_thought", skip)
-            if blocked == "pending":
-                monkeypatch.setattr(rig, "_take_in_perceptions", skip)
+        if blocked == "pending":
+            monkeypatch.setattr(rig, "_take_in_perceptions", skip)
     await rig.beat()
-    await asyncio.sleep(0)
-    assert not env.calls()
+    if blocked == "slot":
+        assert started is not None and release is not None
+        async with asyncio.timeout(2):
+            await started.wait()
+        thought = rig._thought
+        assert thought is not None and not thought.task.done()
+        await rig.beat()
+        assert rig._thought is thought and not env.calls()
+        release.set()
+        await env.finish(rig)
+        await env.finish(rig)
+        assert len(env.calls()) == 1
+        assert env.records("diary_written")
+    else:
+        await asyncio.sleep(0)
+        assert not env.calls()
 
 
 async def test_material_keeps_latest_whole_lines_and_excludes_other_days(env: DiaryEnv) -> None:
