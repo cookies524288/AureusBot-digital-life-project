@@ -12,11 +12,13 @@ from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import pytest
 
 from aureus.common import BudgetCalendar, ManualClock, SafetyConfig
+from aureus.common.sqlite import write_transaction
 from aureus.organs import (
     CallAttempt,
     OrganBus,
@@ -893,6 +895,85 @@ async def test_failures_are_recorded_in_ledger_and_timeline(harness: Harness) ->
     assert record.visibility == VisibilityScope.PRIVATE
     assert record.metadata == {"organ_id": ORGAN}
     assert "model-a" in record.content
+
+
+@pytest.mark.parametrize(
+    ("organ_fails", "ledger_fails"),
+    [(True, False), (True, True), (False, True)],
+)
+async def test_cancel_during_failure_audit_waits_for_audit_and_usage(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, organ_fails: bool, ledger_fails: bool
+) -> None:
+    attempt = make_attempt(5, 3, succeeded=not organ_fails)
+    organ = harness.add_organ([all_models_failed(attempt) if organ_fails else ok(attempt)])
+    gateway = harness.build()
+    loop = asyncio.get_running_loop()
+    acquired = asyncio.Event()
+    writing = asyncio.Event()
+    holding = Event()
+    release = Event()
+    write_record = harness.timeline._write_record
+
+    def hold_write_gate() -> None:
+        with write_transaction(harness.db_path, operation="test.gateway_audit_holder"):
+            holding.set()
+            loop.call_soon_threadsafe(acquired.set)
+            release.wait(timeout=5)
+            holding.clear()
+
+    def track_write(*args: Any, **kwargs: Any) -> TimelineRecord:
+        loop.call_soon_threadsafe(writing.set)
+        return write_record(*args, **kwargs)
+
+    ledger_error = sqlite3.OperationalError("disk is full")
+
+    def fail_ledger_write(rows: Any) -> None:
+        raise ledger_error
+
+    monkeypatch.setattr(harness.timeline, "_write_record", track_write)
+    if ledger_fails:
+        monkeypatch.setattr(harness.ledger, "_write_rows", fail_ledger_write)
+    holder = asyncio.create_task(asyncio.to_thread(hold_write_gate))
+    try:
+        await asyncio.wait_for(acquired.wait(), timeout=5)
+        call = asyncio.create_task(gateway.call(harness.request()))
+        try:
+            await asyncio.wait_for(writing.wait(), timeout=5)
+            assert holding.is_set()
+            assert not harness.events(EVENT_CALL_FAILED)
+            assert not harness.events(EVENT_CALL_REJECTED)
+            assert not harness.ledger.entries()
+            assert call.cancel()
+            await asyncio.sleep(0)
+            assert not call.done()
+            assert call.cancel()
+            await asyncio.sleep(0)
+            assert not call.done()
+        finally:
+            release.set()
+            await asyncio.gather(call, return_exceptions=True)
+    finally:
+        release.set()
+        await holder
+
+    failed_calls = harness.events(EVENT_CALL_FAILED)
+    assert len(failed_calls) == int(organ_fails)
+    assert all(event.visibility is VisibilityScope.PRIVATE for event in failed_calls)
+    if ledger_fails:
+        with pytest.raises(LedgerUnavailableError, match="作废") as failure:
+            await call
+        assert failure.value.__cause__ is ledger_error
+        [rejection] = harness.events(EVENT_CALL_REJECTED)
+        assert rejection.visibility is VisibilityScope.PRIVATE
+        assert all(event.id < rejection.id for event in failed_calls)
+        assert harness.ledger.entries() == []
+        with pytest.raises(LedgerUnavailableError, match="重启"):
+            await gateway.call(harness.request())
+        assert organ.calls == 1
+    else:
+        assert call.cancelled()
+        [entry] = harness.ledger.entries()
+        assert (entry.prompt_tokens, entry.completion_tokens, entry.succeeded) == (5, 3, False)
 
 
 async def test_timeline_failure_does_not_hide_the_rejection(

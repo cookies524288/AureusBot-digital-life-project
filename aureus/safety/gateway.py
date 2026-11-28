@@ -46,6 +46,20 @@ EVENT_CALL_FAILED = "organ_call_failed"
 MODEL_TEST_PERMITS = 2
 
 
+async def _wait_for_audit(task: asyncio.Task[None]) -> None:
+    """等待审计收尾；重复取消只在收尾完成后传播。"""
+    cancellation: asyncio.CancelledError | None = None
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError as error:
+            if cancellation is None:
+                cancellation = error
+    task.result()
+    if cancellation is not None:
+        raise cancellation
+
+
 class EnergyGate(Protocol):
     """精力闸门：身体（body）实现它，网关只认这个接口，不依赖身体（D56）。"""
 
@@ -144,10 +158,14 @@ class SafetyGateway:
             self._admit(request)
         except CallRejectedError as rejection:
             logger.warning("%s", rejection)
-            self._note_to_timeline(
-                EVENT_CALL_REJECTED,
-                str(rejection),
-                {"organ_id": organ_id, "kind": type(rejection).__name__},
+            await _wait_for_audit(
+                asyncio.create_task(
+                    self._note_to_timeline(
+                        EVENT_CALL_REJECTED,
+                        str(rejection),
+                        {"organ_id": organ_id, "kind": type(rejection).__name__},
+                    )
+                )
             )
             raise
 
@@ -232,8 +250,18 @@ class SafetyGateway:
             LedgerUnavailableError: 账本写不进去。
         """
         self._guard.report(organ_id, succeeded=succeeded)
-        if not succeeded:
-            self._note_to_timeline(EVENT_CALL_FAILED, detail, {"organ_id": organ_id})
+        if succeeded:
+            await self._record_usage(organ_id, attempts)
+        else:
+            await _wait_for_audit(
+                asyncio.create_task(self._audit_failure(organ_id, attempts, detail))
+            )
+
+    async def _audit_failure(
+        self, organ_id: str, attempts: Sequence[CallAttempt], detail: str
+    ) -> None:
+        """先记失败，再记已有的用量；等待审计时不能因取消跳过记账。"""
+        await self._note_to_timeline(EVENT_CALL_FAILED, detail, {"organ_id": organ_id})
         await self._record_usage(organ_id, attempts)
 
     async def _record_usage(self, organ_id: str, attempts: Sequence[CallAttempt]) -> None:
@@ -244,17 +272,23 @@ class SafetyGateway:
             self._ledger_write_failed = True
             logger.exception("账本写入失败，器官 %s 这次的用量没有记上，网关已锁定", organ_id)
             reason = f"账本写入失败，这次的结果作废，重启之前不再放行（{type(error).__name__}）"
-            self._note_to_timeline(
-                EVENT_CALL_REJECTED,
-                reason,
-                {"organ_id": organ_id, "kind": "LedgerUnavailableError"},
-            )
-            raise LedgerUnavailableError(organ_id, reason, sent=bool(attempts)) from error
 
-    def _note_to_timeline(self, event_type: str, content: str, metadata: dict[str, str]) -> None:
+            async def reject(cause: Exception) -> None:
+                await self._note_to_timeline(
+                    EVENT_CALL_REJECTED,
+                    reason,
+                    {"organ_id": organ_id, "kind": "LedgerUnavailableError"},
+                )
+                raise LedgerUnavailableError(organ_id, reason, sent=bool(attempts)) from cause
+
+            await _wait_for_audit(asyncio.create_task(reject(error)))
+
+    async def _note_to_timeline(
+        self, event_type: str, content: str, metadata: dict[str, str]
+    ) -> None:
         """把拒绝和失败记进时间线，只有自己可见。尽力而为：写不进去只记日志。"""
         try:
-            self._timeline.append(
+            await self._timeline.async_append(
                 event_type=event_type,
                 content=content,
                 actor_type=ActorType.ME,
