@@ -39,8 +39,9 @@ from aureus.heartbeat.context import (
     build_system_context,
 )
 from aureus.heartbeat.emoji_selection import EmojiSelector
-from aureus.heartbeat.inbox_media import InboxMedia
-from aureus.heartbeat.inbox_store import InboxStore
+from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
+from aureus.heartbeat.inbox_media import InboxMedia, describe_ordinary_image
+from aureus.heartbeat.inbox_store import InboxImageNote, InboxStore
 from aureus.heartbeat.language_runner import learn_language
 from aureus.heartbeat.memory_consolidation import _extract, summary_material
 from aureus.heartbeat.people_context import PEOPLE_CONTEXT_TEMPLATE
@@ -633,9 +634,11 @@ async def test_image_prompt_preview_matches_inbox_vision_http_request(
     async def call(request: OrganRequest) -> OrganResponse:
         assert request.organ_id == "vlm"
         assert request.purpose == CallPurpose.OPTIONAL
-        assert request.model_preference == ModelPreference.CHEAPEST
         if request.context:
             assert request.context == {"task": "emoji_grouped_tags"}
+            assert request.model_preference == ModelPreference.CHEAPEST
+        else:
+            assert request.model_preference == ModelPreference.PREFERRED
         response = await gateway.call(request)
         responses.append(response)
         return response
@@ -656,6 +659,7 @@ async def test_image_prompt_preview_matches_inbox_vision_http_request(
             50,
             2100,
             "",
+            group=42,
             message=[
                 {"type": "image", "data": {"file": attachment.file_id}},
                 {"type": "image", "data": {"file": emoji.file_id, "sub_type": 1}},
@@ -682,8 +686,8 @@ async def test_image_prompt_preview_matches_inbox_vision_http_request(
     assert source.attachments == (attachment, emoji, gif, ordinary_gif)
     reads: list[MediaReference] = []
 
-    async def read(media_source: object, reference: MediaReference) -> tuple[bytes, str]:
-        assert media_source is source
+    async def read(media_source: Perception, reference: MediaReference) -> tuple[bytes, str]:
+        assert media_source == source
         reads.append(reference)
         if reference in (gif, ordinary_gif):
             return gif_bytes, "image/gif"
@@ -692,6 +696,16 @@ async def test_image_prompt_preview_matches_inbox_vision_http_request(
     flow = InboxMedia(call, emoji_store)
     flow.read = read
     flow.available = frozenset({"vlm"})
+    message_record = _dialogue(1, ActorType.PERSON, source.content).model_copy(
+        update={"visibility": source.visibility, "metadata": {"inbox_message_id": saved.id}}
+    )
+
+    async def describe(
+        _source: Perception, _reference: MediaReference, data: bytes, mime: str
+    ) -> str:
+        return await describe_ordinary_image(call, data, mime)
+
+    worker = ImageDescriptionWorker(inbox, read, describe=describe)
 
     async with transport:
         litellm.in_memory_llm_clients_cache.flush_cache()
@@ -711,23 +725,27 @@ async def test_image_prompt_preview_matches_inbox_vision_http_request(
             )
             assert blocked.content == "[表情]" and not captured
             assert stop.release()
-            [record] = await flow.enrich(
-                [_dialogue(1, ActorType.PERSON, source.content)], [source], ModelPreference.CHEAPEST
-            )
+            [record] = await flow.enrich([message_record], [source], ModelPreference.CHEAPEST)
             rendered_tags = "惊讶，犹豫，无奈，庆祝，打招呼"
             assert record.content.splitlines()[1:] == [
-                "[图片识别] 模拟图片说明",
                 f"[表情识别] {rendered_tags}",
                 f"[表情识别] {rendered_tags}",
-                "[图片识别] 模拟图片说明",
             ]
-            assert reads == [attachment, emoji, gif, ordinary_gif]
+            assert reads == [emoji, gif]
+            assert len(captured) == 2
+            worker.start(saved.conversation, source.visibility, 1, (), [message_record], [source])
+            await worker.wait()
+            assert worker.trace is not None and worker.trace.status == "completed"
+            for position in (0, 3):
+                note = inbox.get_visible_image(saved.conversation, saved.id, position)
+                assert note is not None and note[2] == InboxImageNote("vlm", "模拟图片说明")
+            assert reads == [emoji, gif, ordinary_gif, attachment]
             assert len(responses) == 4
             assert all(response.metadata["model"] == "sample" for response in responses)
             assert all(
                 response.attempts and response.attempts[-1].succeeded for response in responses
             )
-            [actual, actual_emoji, actual_gif, actual_ordinary_gif] = [
+            [actual_emoji, actual_gif, actual_ordinary_gif, actual] = [
                 body["messages"] for body in captured
             ]
             [system, user] = actual
@@ -824,7 +842,7 @@ async def test_image_prompt_preview_matches_inbox_vision_http_request(
                     },
                 ]
             assert "data:" not in preview.text and encoded not in preview.text
-            assert len(captured) == 4 and reads == [attachment, emoji, gif, ordinary_gif]
+            assert len(captured) == 4 and reads == [emoji, gif, ordinary_gif, attachment]
             for organ in ("planner", "voice"):
                 scenes = rig.client.get(f"/api/organs/{organ}/prompt-preview").json()["scenes"]
                 assert all(scene["id"] != "image_description" for scene in scenes)
@@ -834,6 +852,8 @@ async def test_image_prompt_preview_matches_inbox_vision_http_request(
                     for message in scene["messages"]
                 )
         finally:
+            worker.cancel()
+            await worker.wait()
             ledger.close()
             litellm.in_memory_llm_clients_cache.flush_cache()
 
