@@ -21,7 +21,7 @@ _REPLY = ToolCall(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("other_person", [False, True])
-async def test_robot_tool_accepts_only_current_sender_and_summarizes_reason(
+async def test_robot_tool_defaults_to_current_sender_and_summarizes_reason(
     other_person: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
     options = PlannerToolOptions(inbox=True, robot_marks=True)
@@ -56,8 +56,53 @@ async def test_robot_tool_accepts_only_current_sender_and_summarizes_reason(
         assert "person_id" in caplog.text
         assert "第三方" not in caplog.text
     else:
-        assert plan and plan.robot is True and not plan.should_reply
+        assert plan and plan.robot is True and plan.robot_target is None and not plan.should_reply
         assert plan.reason == "对方自称机器人"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        ({"platform": " QQ ", "account_id": 12345}, ("QQ", "12345")),
+        ({"platform": "matrix", "account_id": " bot.001 "}, ("matrix", "bot.001")),
+        ({"platform": "qq"}, None),
+        ({"account_id": "12345"}, None),
+        ({"platform": None, "account_id": None}, None),
+        ({"platform": " ", "account_id": "12345"}, None),
+        ({"platform": "qq", "account_id": True}, None),
+        ({"platform": "qq", "account_id": "123 OR 1=1"}, None),
+        ({"platform": "qq", "account_id": "../123"}, None),
+        ({"platform": "qq", "nickname": "某人"}, None),
+    ],
+)
+async def test_robot_tool_uses_exact_account_or_rejects_invalid_target(
+    target: dict[str, object], expected: tuple[str, str] | None
+) -> None:
+    options = PlannerToolOptions(inbox=True, robot_marks=True)
+    tool = next(tool for tool in planner_tools(options) if tool.name == "robot_mark")
+    assert "不要按昵称猜测" in tool.description
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        args = {"is_robot": False, "reason": "收到身份说明", **target}
+        return OrganResponse(
+            request.organ_id, "", tool_calls=(ToolCall("robot_mark", "one", args),)
+        )
+
+    async def retrieve(words: tuple[str, ...], limit: int | None) -> None:
+        pytest.fail("标记不应召回")
+
+    actions: list[PlannerAction] = []
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"), planner_tools(options), call, retrieve, actions=actions
+    )
+    if expected is None:
+        assert plan is None
+        assert actions[-1].status == "rejected"
+    else:
+        assert plan and not plan.should_reply and plan.robot is False
+        assert plan.robot_target == expected
+        assert "robot_target" not in plan.to_metadata()
 
 
 @pytest.mark.asyncio

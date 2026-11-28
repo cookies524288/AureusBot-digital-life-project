@@ -174,6 +174,7 @@ class Plan:
     reply_mode: Literal["text", "sticker", "sticker_duel", "repeat"] = "text"
     qq_action: QQActionIntent | None = None
     robot: bool | None = None
+    robot_target: tuple[str, str] | None = None
 
     @property
     def quote_source(self) -> bool:

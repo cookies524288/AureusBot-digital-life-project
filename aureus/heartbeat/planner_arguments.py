@@ -85,7 +85,7 @@ _KNOWN_FIELDS: dict[str, frozenset[str]] = {
     "read_platform_history": frozenset({"limit", "keyword", "before"}),
     "propose_platform_history_cleanup": frozenset({"before_date"}),
     "inbox_attention": frozenset({"read_inbox", "special_contact", "stay_in_conversation"}),
-    "robot_mark": frozenset({"is_robot", "reason"}),
+    "robot_mark": frozenset({"is_robot", "reason", "platform", "account_id"}),
 }
 
 
@@ -122,6 +122,13 @@ def normalize_tool_arguments(name: str, arguments: dict[str, Any]) -> dict[str, 
         return normalized
     if name == "read_platform_history":
         return _normalize_before(normalized)
+    if name == "robot_mark":
+        for field in ("platform", "account_id"):
+            value = normalized.get(field)
+            if isinstance(value, str):
+                normalized[field] = value.strip()
+            elif field == "account_id" and type(value) is int:
+                normalized[field] = str(value)
     return normalized
 
 

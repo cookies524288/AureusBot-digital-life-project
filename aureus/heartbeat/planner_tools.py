@@ -7,9 +7,17 @@ from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import date
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, create_model
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    ValidationError,
+    create_model,
+    model_validator,
+)
 
 from aureus.common.limits import MAX_INTEREST_CHARS
 from aureus.heartbeat.chat_plugins import ChatRequest
@@ -99,6 +107,20 @@ class _ReplyArguments(_Arguments):
 class _RobotArguments(_Arguments):
     is_robot: bool
     reason: str = Field(min_length=1, max_length=200)
+    platform: str | None = Field(
+        default=None, max_length=64, pattern=r"^[A-Za-z0-9_][A-Za-z0-9_-]*$"
+    )
+    account_id: str | None = Field(
+        default=None, max_length=200, pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.@-]*$"
+    )
+
+    @model_validator(mode="after")
+    def _validate_target(self) -> Self:
+        if {"platform", "account_id"} & self.model_fields_set and (
+            self.platform is None or self.account_id is None
+        ):
+            raise ValueError("平台与账号 ID 必须同时填写")
+        return self
 
 
 class _Commit(_Arguments):
@@ -326,7 +348,12 @@ def _inbox(arguments: _Arguments) -> Plan | None:
 def _robot(arguments: _Arguments) -> Plan:
     assert isinstance(arguments, _RobotArguments)
     reason = robot_reason(arguments.reason)
-    return Plan(False, "", None, reason, robot=arguments.is_robot)
+    target = (
+        (arguments.platform, arguments.account_id)
+        if arguments.platform is not None and arguments.account_id is not None
+        else None
+    )
+    return Plan(False, "", None, reason, robot=arguments.is_robot, robot_target=target)
 
 
 def _query(arguments: _Arguments) -> _MemoryQuery:
@@ -577,7 +604,8 @@ def planner_tools(options: PlannerToolOptions = PlannerToolOptions()) -> tuple[P
         tools.append(
             PlannerTool(
                 "robot_mark",
-                "仅建议标记或取消当前发送者的机器人身份，不发言。对方否认或第三方说明可撤销未验证标记。",
+                "按明确的平台和账号 ID 建议加入或移出机器人名单；两项都不填时操作当前发送者。"
+                "只有人类明确说明身份时才调用；不要按昵称猜测，不要把普通群友标成机器人。不发言。",
                 _RobotArguments,
                 _robot,
             )
@@ -753,7 +781,7 @@ async def dispatch_planner_tools[Recall](
                         "stop": "选择结束规划，不发言",
                         "wait": "在当前会话等一次，不发言",
                         "inbox_attention": "提交收件箱关注建议，不发言",
-                        "robot_mark": "提交当前发送者机器人身份建议，不发言",
+                        "robot_mark": "提交机器人身份建议，不发言",
                     }[name]
                 )
                 if name == "reply" and not summarize_reply:
