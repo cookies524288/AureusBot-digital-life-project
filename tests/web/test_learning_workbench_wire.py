@@ -125,8 +125,12 @@ def test_json_classification_uses_global_corpus_and_rechecks_session(
             assert candidate.detail == "表示完成" and candidate.can_reference_jargon()
 
 
-def test_single_emoji_delete_is_same_store_reversible_removal(tmp_path: Path) -> None:
+@pytest.mark.parametrize("registered", [False, True], ids=["unregistered", "registered"])
+def test_single_emoji_delete_is_same_store_reversible_removal(
+    tmp_path: Path, registered: bool
+) -> None:
     client, service, _scopes = _client(tmp_path)
+    assert service.emojis is not None
     with Image.new("RGB", (8, 8), "orange") as image, BytesIO() as buffer:
         image.save(buffer, "PNG")
         original = buffer.getvalue()
@@ -139,13 +143,27 @@ def test_single_emoji_delete_is_same_store_reversible_removal(tmp_path: Path) ->
             data={"description": "庆祝"},
         )
         uploaded.raise_for_status()
-        row = client.get("/api/webui/emoji/list").json()["data"][0]
-        assert client.delete(f"/api/webui/emoji/{row['id']}").status_code == 200
-        assert service.emojis is not None
-        assert service.emojis.read_sendable(uploaded.json()["digest"]) is None
-        assert service.emojis.read_media(uploaded.json()["digest"]) == original
+        digest = uploaded.json()["digest"]
+        assert uploaded.json()["registered"] is False
+        listing = "/api/webui/emoji/list"
+        [row] = client.get(listing).raise_for_status().json()["data"]
+        detail = f"/api/webui/emoji/{row['id']}"
+        assert row["emoji_hash"] == digest and row["is_registered"] is False
+        if registered:
+            client.post(f"{detail}/register").raise_for_status()
+        expected_sendable = original if registered else None
+        assert service.emojis.read_sendable(digest) == expected_sendable
+
+        assert client.delete(detail).status_code == 200
+        assert service.emojis.read_sendable(digest) is None
+        assert service.emojis.read_media(digest) == original
+
         assert service.emojis.set_removed([row["entry_key"]], False)
-        assert service.emojis.read_sendable(uploaded.json()["digest"]) == original
+        assert service.emojis.read_media(digest) == original
+        assert service.emojis.read_sendable(digest) == expected_sendable
+        if not registered:
+            client.post(f"{detail}/register").raise_for_status()
+            assert service.emojis.read_sendable(digest) == original
 
 
 @pytest.mark.parametrize(
