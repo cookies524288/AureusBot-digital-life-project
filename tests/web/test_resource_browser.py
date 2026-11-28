@@ -915,7 +915,7 @@ def test_narrow_inbox_captions_are_independent_and_ignore_stale_requests(browser
     browser.open("inbox", 390, 740)
     _run(
         browser,
-        """
+        r"""
       await waitFor(() => typeof renderInboxImage === 'function' && state.loggedIn, '页面未就绪');
       const key = {platform:'qq',account_id:'bot',kind:'group',recipient_id:'A'};
       const requests = [];
@@ -947,8 +947,12 @@ def test_narrow_inbox_captions_are_independent_and_ignore_stale_requests(browser
       check(images[1].textContent.includes('视觉模型') && !list.textContent.includes('过期图注'),
         '不串附件');
       first.click();
-      requests[2].resolve({ok:true,data:{description:null,source:null}});
-      await waitFor(() => images[0].textContent.includes('没有可核验'), '缺图注如实显示');
+      requests[2].resolve({ok:true,data:{description:null,source:null,reason:'missing',vlm_available:false}});
+      const description = images[0].querySelector(':scope > p.muted:not(.hidden)');
+      await waitFor(() => description?.textContent.includes('未取得说明'), '缺图注如实显示');
+      check(description.textContent.split('\n').join('|') ===
+        '这张图片未取得说明。|当前看图器官：不可用。不会对旧图自动识别。',
+        '只展示当前器官状态，不把它归为历史缺图注的原因');
       first.click();
       check(!images[0].firstElementChild.classList.contains('hidden'), '缺图注仍能返回原图');
       second.click();
@@ -956,7 +960,9 @@ def test_narrow_inbox_captions_are_independent_and_ignore_stale_requests(browser
       await selectInboxConversation(inbox.conversations[1]);
       requests[3].resolve({ok:true,data:{description:'旧会话图注',source:'vlm'}});
       await new Promise(resolve => setTimeout(resolve, 50));
-      check(!list.textContent.includes('旧会话图注'), '切会话丢弃迟到结果');
+      check(!list.textContent.includes('旧会话图注')
+        && !images[1].textContent.includes('旧会话图注'),
+        '切会话丢弃迟到结果，不写回旧图节点');
       check(root().scrollWidth <= root().clientWidth, '窄屏没有横向溢出');
     """,
     )
@@ -1019,16 +1025,22 @@ def test_inbox_activity_panel_shows_latest_round_and_stops_after_leaving(browser
         && !document.querySelector('#inbox-file'), '人工输入区已移除');
       const panel = document.querySelector('#inbox-activity');
       await waitFor(() => panel.textContent.includes('回复参考：你好'), '活动面板显示回复参考');
-      check(panel.textContent.includes('轮次 #10') && panel.textContent.includes('合成好友')
-        && panel.textContent.includes('判断了刚收到的消息')
-        && panel.textContent.includes('选择回复')
-        && panel.textContent.includes('对方在打招呼') && panel.textContent.includes('你好呀'),
-        '收到、判断、规划、回复参考、投递都在');
+      const steps = [...panel.querySelectorAll('.inbox-activity-step')];
+      check(steps.map(node => node.querySelector('.inbox-activity-step-name').textContent).join('|')
+        === '收到消息|判断|规划|回复建议|投递', '按现行调用详情合同显示五步');
+      check(panel.textContent.includes('轮次 #10') && steps[0].textContent.includes('合成好友')
+        && steps[1].textContent.includes('判断了刚收到的消息')
+        && steps[2].textContent.includes('选择回复')
+        && steps[2].textContent.includes('对方在打招呼')
+        && steps[3].textContent.includes('回复参考：你好')
+        && steps[4].querySelector('.inbox-activity-step-body').textContent === '已送达'
+        && !panel.textContent.includes('你好呀'), '各步保留证据，投递状态不重复正文');
       check(panel.querySelectorAll('button').length === 0, '面板只读');
       check(timelineRequests[0].includes('conversation='), '请求带会话过滤');
       await selectInboxConversation(otherConversation);
       await waitFor(() => panel.textContent.includes('另一群的来信'), '切换会话后显示新会话');
-      check(!panel.textContent.includes('合成来信') && !panel.textContent.includes('你好呀'),
+      check(!panel.textContent.includes('合成来信') && !panel.textContent.includes('回复参考：你好')
+        && !panel.textContent.includes('已送达'),
         '切换会话清空旧内容');
       const before = timelineRequests.length;
       PAGES.inbox.leave();
