@@ -141,3 +141,26 @@ def test_inbox_activity_truncates_messages_and_uses_call_detail_label() -> None:
         assert.equal(actionList.children[0].children[1].textContent, '回复建议：只是建议');
         """,
     )
+
+
+def test_inbox_background_only_poll_has_no_main_round_time() -> None:
+    run_page_script(
+        """
+        state.loggedIn = true; state.page = 'inbox';
+        const key = {platform:'qq', account_id:'fixture', kind:'group', recipient_id:'synthetic'};
+        inbox.selected = {key}; inboxActivitySession = {key};
+        fetch = async path => {
+          assert.ok(path.startsWith('/api/live-round?'));
+          return reply(200, {active:true, round:{id:7, conversation:key,
+            calls:[], tools:[], background_only:true,
+            background_images:{round_id:7, image_count:1, status:'running', duration_ms:800}}});
+        };
+        followLiveCalls('inbox', true, key); await advance(0);
+        const descendants = node => [node, ...node.children.flatMap(descendants)];
+        const texts = descendants($('inbox-live-calls')).map(node => node.textContent);
+        assert.ok(texts.includes('后台图片描述（并行）'));
+        assert.ok(texts.includes('1 张 · 进行中 · 0.8 秒'));
+        assert.ok(!texts.some(text => text.includes('本轮总用时')));
+        """,
+        include_resource_pages=False,
+    )

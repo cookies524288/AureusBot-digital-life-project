@@ -143,7 +143,8 @@ function refreshOverviewLive(skipRecent = false) {
           if (JSON.stringify(live.snapshot) !== JSON.stringify(res.data)) renderOverview(res.data);
           live.snapshot = res.data;
           cacheWrite('overview', res.data, OVERVIEW_CACHE_MS);
-          followLiveCalls('overview', res.data.thinking === true && !res.data.maintenance_paused);
+          followLiveCalls('overview', (res.data.thinking === true
+            || res.data.background_images_running === true) && !res.data.maintenance_paused);
         } else {
           if (!live.snapshot) showOverviewSignal(null);
           fail(res);
@@ -208,6 +209,7 @@ function refreshInboxActivity() {
     activity.records = activity.records.concat(data.records.filter(row => row.id > previous)).slice(-INBOX_ACTIVITY_LIMIT);
     activity.cursor = data.since_id ?? activity.records.at(-1)?.id ?? 0;
     inboxActivityStatus('实时');
+    if (data.background_images_running === true) followLiveCalls('inbox', true, activity.key);
     renderInboxActivity(activity.records, activity);
   }
   function onError(res) {

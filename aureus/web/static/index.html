@@ -773,6 +773,8 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 .inbox-activity-actions{display:grid;gap:2px;margin:4px 0 0;padding:0;list-style:none}
 .inbox-activity-actions li{display:flex;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--text-2)}
 .inbox-activity-live-call{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline}.inbox-activity-live-call>span:last-child{color:var(--text-2)}.inbox-activity-live-reason{color:var(--danger)}.inbox-activity-total{margin-top:4px;color:var(--text-2);font-size:12px;font-variant-numeric:tabular-nums}
+.inbox-activity-background-images{display:grid;gap:3px;margin-top:8px;padding-top:7px;border-top:1px dashed var(--border);font-variant-numeric:tabular-nums}
+.ov-call-body .inbox-activity-background-images{border-color:var(--tile-rule)}
 .inbox-activity-tool{color:var(--accent-strong);font-family:var(--mono)}
 .inbox-activity-idle{display:flex;align-items:center;gap:8px;min-height:44px;color:var(--text-2)}
 .inbox-activity-idle-pixels{display:inline-flex;gap:3px}
@@ -2200,7 +2202,8 @@ function showOverviewSignal(snapshot) {
   const task = snapshot ? snapshot.current_task || '待机' : '—';
   setLiveText($('ov-thinking'), label);
   setLiveText($('ov-task'), paused ? '—' : task);
-  if (state.page === 'overview') followLiveCalls('overview', signal === 'thinking');
+  if (state.page === 'overview') followLiveCalls('overview', !paused &&
+    (signal === 'thinking' || snapshot?.background_images_running === true));
 }
 
 // 3.45：调用详情卡片显示最新一轮的活动步骤，复用平台会话的轮次渲染函数，样式由总览卡片接管。
@@ -3089,7 +3092,8 @@ const TL_FILTERS = [
 const EVENT_NAMES = {
   message: '对话', woke_up: '醒来', shut_down: '关机', cognitive_state: '状态变化', organ_call_abandoned: '调用放弃',
   emergency_stop: '急停', emergency_resume: '恢复', self_check: '自检', reply_declined: '没有回复', reply_reference: '规划',
-  planning_interrupted: '规划中断', reply_delivered: '回复 · 已投递', reply_delivery_failed: '回复 · 未确认投递',
+  planning_interrupted: '规划中断', background_images: '后台图片描述（并行）',
+  reply_delivered: '回复 · 已投递', reply_delivery_failed: '回复 · 未确认投递',
   identity_changed: '设定被改', judgment: '判断', hormone_triggered: '激素', agenda_added: '新增承诺',
   agenda_due: '承诺到期', agenda_closed: '承诺了结', initiative_considered: '考虑主动联系', initiative_result: '主动联系结果',
   interest_changed: '兴趣变化', exploration_started: '开始探索', exploration_result: '探索结果',
@@ -3153,6 +3157,7 @@ const TL_FIELDS = {
   elapsed_ms: {label:'耗时', format:tlMilliseconds},
   total_first_token_ms: {label:'本轮总用时', format:tlMilliseconds},
   organ_calls: {label:'器官调用', format:tlOrganCalls},
+  background_images: {label:'并行描述', format:backgroundImageSummary},
   planner_tools: {label:'规划工具', format:tlPlannerTools},
   stage_timings: {label:'本轮阶段计时', format:tlRoundTiming},
   probability: {label:'概率', format: tlPercent},
@@ -3493,6 +3498,9 @@ function tlGenericValue(value, context) {
 
 // 每种事件先按固定顺序展示最有用的字段；没列到的字段交给「其它」兜底。
 const TL_EVENT_DETAILS = {
+  background_images(metadata, add) {
+    add('background_images');
+  },
   cognitive_state(metadata, add, addRow, skip) {
     for (const key of ['current_task', 'planning_depth', 'planning_confidence', 'confidence_note', 'active_hormones']) add(key);
     skip('energy_state', 'energy_level');
@@ -4280,7 +4288,7 @@ function sameInboxKey(first, second) {
 }
 
 function showTypingState(current, active, needsMessageRead) {
-  if (!current.chat && active !== null) followLiveCalls('inbox', active, current.key);
+  if (!current.chat && active === true) followLiveCalls('inbox', true, current.key);
   if (current.chat) {
     if (!active) current.status.replaceChildren();
     else if (!current.status.firstChild) current.status.append(typingIndicator(true));
@@ -4463,6 +4471,7 @@ function startInboxActivity(conversation) {
     clearTimeout(current.timer);
     if (res.ok && Array.isArray(res.data?.records)) {
       inboxActivityStatus('实时');
+      if (res.data.background_images_running === true) followLiveCalls('inbox', true, current.key);
       renderInboxActivity(res.data.records, current);
     } else {
       inboxActivityStatus('重试中');
@@ -4477,7 +4486,8 @@ function startInboxActivity(conversation) {
 function inboxActivityLatestRound(records) {
   const incoming = records.filter(record => record.event_type === 'message' && record.actor !== 'me');
   const rounds = records.filter(record => Number.isInteger(record.round_id) && record.round_id > 0);
-  const latestRound = rounds.reduce((latest, record) => Math.max(latest, record.round_id), 0);
+  const latestRound = rounds.reduce((latest, record) => record.event_type === 'background_images'
+    ? latest : Math.max(latest, record.round_id), 0);
   if (!latestRound) return incoming.length ? {id:null, messages:incoming, events:[]} : null;
   const pending = incoming.filter(record => record.id > latestRound);
   if (pending.length) return {id:pending[0].id, messages:pending, events:[]};
@@ -4576,11 +4586,15 @@ function inboxActivityRound(round) {
   ];
   const measured = events.map(event => event.metadata).reverse().find(meta =>
     meta && (meta.organ_calls || meta.planner_tools || meta.total_first_token_ms != null));
+  const backgroundImages = round.events.slice().reverse().find(event =>
+    event.event_type === 'background_images' && event.metadata?.background_images)?.metadata.background_images;
   const history = measured ? callDetailNodes({id:round.id, calls:measured.organ_calls || [],
     tools:measured.planner_tools || [], total_first_token_ms:measured.total_first_token_ms}, false,
     deliveryFailed ? '未送达' : terminal ? '—' : '等待首字') : [];
+  if (events.length) history.push(...backgroundImageNodes(backgroundImages));
   if (deliveryFailed) steps[4].className = 'inbox-activity-step failed';
-  const times = [...round.messages, ...events].map(record => record.time).sort();
+  const times = [...round.messages, ...events.filter(record => record.event_type !== 'background_images')]
+    .map(record => record.time).sort();
   return el('section', {class:'inbox-activity-round'},
     el('div', {class:'inbox-activity-round-head'},
       el('span', {text:round.id ? `轮次 #${round.id}` : '当前来信'}),
@@ -4605,14 +4619,33 @@ function callDetailNodes(round, failed, pending = '等待首字') {
   const nodes = [];
   if (round) {
     nodes.push(el('strong', {text:`轮次 #${round.id} 调用详情`}));
-    if (round.calls.length) nodes.push(tlOrganCalls(round.calls));
-    if (round.tools.length) nodes.push(tlPlannerTools(round.tools));
-    if (!round.calls.length && !round.tools.length) nodes.push(el('span', {text:'没有调用记录'}));
-    nodes.push(el('p', {class:'inbox-activity-total', text:'本轮总用时 · ' +
-      (round.total_first_token_ms == null ? pending : tlMilliseconds(round.total_first_token_ms))}));
+    if (!round.background_only) {
+      if (round.calls.length) nodes.push(tlOrganCalls(round.calls));
+      if (round.tools.length) nodes.push(tlPlannerTools(round.tools));
+      if (!round.calls.length && !round.tools.length) nodes.push(el('span', {text:'没有调用记录'}));
+      nodes.push(el('p', {class:'inbox-activity-total', text:'本轮总用时 · ' +
+        (round.total_first_token_ms == null ? pending : tlMilliseconds(round.total_first_token_ms))}));
+    }
+    if (round.background_images) nodes.push(...backgroundImageNodes(round.background_images));
   }
   if (failed) nodes.push(el('p', {class:'inbox-activity-live-reason', text:'实时读取失败'}));
   return nodes;
+}
+
+function backgroundImageNodes(trace) {
+  return [el('section', {class:'inbox-activity-background-images'},
+    el('strong', {text:'后台图片描述（并行）'}), backgroundImageSummary(trace))];
+}
+
+function backgroundImageSummary(trace) {
+  if (!trace || !Number.isInteger(trace.image_count) || trace.image_count <= 0) {
+    return el('span', {text:'没有后台描述'});
+  }
+  const states = {running:'进行中', completed:'已完成', failed:'失败', cancelled:'已取消'};
+  const status = Object.hasOwn(states, trace.status) ? states[trace.status] : '状态未知';
+  const duration = tlMilliseconds(trace.duration_ms);
+  return el('div', {}, el('div', {text:`${trace.image_count} 张 · ${status}${duration ? ' · ' + duration : ''}`}),
+    trace.reason ? el('div', {class:'inbox-activity-live-reason', text:trace.reason}) : null);
 }
 
 function followInboxActivity(event) {
