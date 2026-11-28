@@ -39,6 +39,7 @@ from aureus.heartbeat.context import (
     build_plan_prompt,
     build_reply_request,
     build_system_context,
+    prompt_speakers,
 )
 from aureus.heartbeat.diary_runner import DiaryOutcome
 from aureus.heartbeat.downtime import Downtime
@@ -585,7 +586,10 @@ class ConversationFlow:
         self.qq_actions_enabled = False
         self._call, self._timezone = call, timezone
         self.inbox_media = InboxMedia(
-            call, emoji_store if config.qq_emoji_collection_enabled else None, inbox_store
+            call,
+            emoji_store if config.qq_emoji_collection_enabled else None,
+            inbox_store,
+            robot_sender=people.is_robot_account if people else None,
         )
         self._judge, self._hormones, self._affinity = judge, hormones, affinity
         self._empathy, self._empathy_focus, self._agenda = empathy, empathy_focus, agenda
@@ -796,6 +800,9 @@ class ConversationFlow:
                 ),
             )
 
+        if self._people is not None:
+            history = prompt_speakers(history, self._people.is_robot_account)
+            messages = prompt_speakers(messages, self._people.is_robot_account)
         judge_count = self._judge.context_messages if self._judge is not None else 0
         judge_history = (
             [record for record in history if _same_judge_source(record, target)][-judge_count:]

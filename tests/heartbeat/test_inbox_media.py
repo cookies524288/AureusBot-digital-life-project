@@ -2,16 +2,22 @@
 
 from contextlib import closing
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from aureus.common import ManualClock
 from aureus.common.sqlite import open_connection
+from aureus.heartbeat.context import _dialogue_line, prompt_speakers
 from aureus.heartbeat.inbox_media import InboxMedia
 from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxStore
+from aureus.heartbeat.language_runner import trimmed_learning_sample
 from aureus.heartbeat.perception import MediaReference, MessageRoute, Perception, TrustLevel
+from aureus.memory.emoji import EmojiStore
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
+from aureus.people import PeopleDirectory
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 
 NOW = datetime(2026, 11, 28, tzinfo=UTC)
@@ -40,6 +46,56 @@ def _record(identifier: int) -> TimelineRecord:
         visibility=VisibilityScope.GROUP,
         metadata={"inbox_message_id": identifier},
     )
+
+
+@pytest.mark.asyncio
+async def test_robot_mark_filters_learning_and_collection_until_removed(tmp_path: Path) -> None:
+    clock = ManualClock(NOW)
+    path = tmp_path / "test.db"
+    people = PeopleDirectory(path, clock)
+    people.open()
+    try:
+        sender = people.meet("qq", "sender")
+        store = EmojiStore(path, tmp_path / "memory", clock)
+        store.open()
+        source = _source(emoji=True)
+        record = _record(1).model_copy(
+            update={
+                "actor_id": "sender",
+                "metadata": {
+                    "channel": "qq",
+                    "account_id": "1",
+                    "message_type": "group",
+                    "recipient_id": "2",
+                    "inbox_message_id": 1,
+                    "source_message_id": "platform-image",
+                },
+            }
+        )
+        buffer = BytesIO()
+        Image.new("RGB", (4, 4), "blue").save(buffer, format="PNG")
+
+        async def read(_source: Perception, _attachment: MediaReference) -> tuple[bytes, str]:
+            return buffer.getvalue(), "image/png"
+
+        async def no_model(_request: OrganRequest) -> OrganResponse:
+            pytest.fail("没有启用器官")
+
+        flow = InboxMedia(no_model, store, robot_sender=people.is_robot_account)
+        flow.read = read
+        assert people.mark_robot(sender.id, by="planner", verified=False, reason="自称机器人")
+        for marked in (True, False):
+            if not marked:
+                assert people.unmark_robot(sender.id, by="planner")
+            [prompt] = prompt_speakers([record], people.is_robot_account)
+            rendered = _dialogue_line(prompt, "主人", None)
+            assert rendered.count("该用户为机器人，无需回复该消息") == int(marked)
+            assert (trimmed_learning_sample(record, people.is_robot_account) is None) == marked
+            await flow.enrich([record], [source], ModelPreference.PREFERRED)
+            assert len(store.browse("", 0, 10)) == int(not marked)
+            assert record.content == "请看图" and "robot_sender" not in record.metadata
+    finally:
+        people.close()
 
 
 @pytest.mark.asyncio

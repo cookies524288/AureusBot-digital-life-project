@@ -55,10 +55,13 @@ class InboxMedia:
         call: OrganCall,
         emoji_store: EmojiStore | None = None,
         inbox_store: InboxStore | None = None,
+        *,
+        robot_sender: Callable[[str, str], bool] | None = None,
     ) -> None:
         self._call = call
         self._emoji_store = emoji_store
         self._inbox_store = inbox_store
+        self._robot_sender = robot_sender
         self.read: AttachmentReader | None = None
         self.index_image: ImageIndexer | None = None
         self.available: frozenset[str] = frozenset()
@@ -159,6 +162,8 @@ class InboxMedia:
                         identifier, source, position, InboxImageNote("document", excerpt)
                     )
             elif is_emoji:
+                if self._robot_sender and self._robot_sender(source.channel, source.sender_id):
+                    collect = None
                 if collect is not None:
                     await self._save_image_note(
                         identifier,

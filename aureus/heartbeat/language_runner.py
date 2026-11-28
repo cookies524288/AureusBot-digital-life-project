@@ -153,11 +153,20 @@ def local_language_scope(perception: Perception) -> str | None:
     return None
 
 
-def trimmed_learning_sample(record: TimelineRecord) -> QueuedLanguageSample | None:
+def trimmed_learning_sample(
+    record: TimelineRecord, robot_sender: Callable[[str, str], bool] | None = None
+) -> QueuedLanguageSample | None:
     """只把实际裁切的真实会话原件交给学习器。"""
     if record.event_type != EVENT_MESSAGE:
         return None
     metadata = record.metadata
+    if (
+        robot_sender
+        and record.actor_id
+        and isinstance(channel := metadata.get("channel"), str)
+        and robot_sender(channel, record.actor_id)
+    ):
+        return None
     source = metadata.get("source_message_id")
     if metadata.get("channel") in ("web", "terminal") and record.actor_type is ActorType.USER:
         scope = json.dumps((metadata["channel"], record.actor_id), separators=(",", ":"))

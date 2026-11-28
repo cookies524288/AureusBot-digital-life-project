@@ -2999,7 +2999,9 @@ class Heartbeat:
         if store is None:
             return
         for record in records:
-            item = language_runner.trimmed_learning_sample(record)
+            item = language_runner.trimmed_learning_sample(
+                record, self._people.is_robot_account if self._people is not None else None
+            )
             if item is None or item.conversation is None:
                 continue
             scope = item.conversation

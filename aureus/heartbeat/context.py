@@ -6,7 +6,7 @@
 规划和回复的部分指令取自 MaiBot 1.3.15（GPL-3.0），原文和本地差异见 THIRD_PARTY.md。
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date, datetime, tzinfo
 from string import Template
 from typing import Literal
@@ -443,19 +443,38 @@ def build_judge_context(identity: Identity, state: Sequence[str] = ()) -> str:
     return join_prompt(sections)
 
 
+def prompt_speakers(
+    records: Sequence[TimelineRecord], robot_sender: Callable[[str, str], bool]
+) -> list[TimelineRecord]:
+    """只标注本轮提示词用的副本，原件不携带可变的机器人身份。"""
+    return [
+        record.model_copy(update={"metadata": {**record.metadata, "robot_sender": True}})
+        if record.actor_type is ActorType.PERSON
+        and record.event_type == "message"
+        and isinstance(channel := record.metadata.get("channel"), str)
+        and record.actor_id
+        and robot_sender(channel, record.actor_id)
+        else record
+        for record in records
+    ]
+
+
 def _speaker(record: TimelineRecord, user_name: str) -> str:
     if record.actor_type == ActorType.ME:
         return "你"
+    prefix = (
+        "该用户为机器人，无需回复该消息：" if record.metadata.get("robot_sender") is True else ""
+    )
     if "inbox_message_id" in record.metadata:
         sender = record.metadata.get("sender_name") or record.actor_id
         person = record.metadata.get("person_name")
         identity = f"发言者 {_one_line(str(sender))}（账号 {_one_line(record.actor_id or '')}）"
         if isinstance(person, str) and person:
             identity += f"，关联人物 {_one_line(person)}"
-        return identity
+        return prefix + identity
     if record.actor_type == ActorType.USER:
         return user_name
-    return record.actor_id or str(record.actor_type)
+    return prefix + (record.actor_id or str(record.actor_type))
 
 
 def _dialogue_line(record: TimelineRecord, user_name: str, timezone: tzinfo | None) -> str:
