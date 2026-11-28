@@ -65,7 +65,9 @@ class ReplayOrgan:
         self.calls: list[tuple[datetime, OrganRequest, str]] = []
 
     async def process(self, request: OrganRequest) -> OrganResponse:
-        if self.organ_id == "judge":
+        if request.context["task"] == "expression_quality":
+            text = '{"suitable":true,"reason":"matched"}'
+        elif self.organ_id == "judge":
             text = self.judgment
         elif self.organ_id == "planner":
             plan = self.plan
@@ -157,6 +159,7 @@ async def open_replay(
     bus.register(replyer)
     if learn:
         bus.register(LanguageOrgan("summarizer", learning_requests))
+        bus.register(LanguageOrgan("utils", learning_requests))
     if emoji_vlm is not None:
         bus.register(emoji_vlm)
 
@@ -175,6 +178,7 @@ async def open_replay(
                 "[initiative]\nenabled = true\n[time]\ntimezone = 'UTC'\n"
                 f"[cortisol]\nenabled = {str(cortisol).lower()}\n"
             )
+        learning_window = "working_memory_capacity = 12\nworking_memory_retain = 2" if learn else ""
         paths.runtime_config_file.write_text(
             f"""[heartbeat]
 planning_enabled = true
@@ -186,6 +190,7 @@ quote_max_age_seconds = {quote_max_age_seconds}
 split_reply_enabled = {str(split_reply).lower()}
 qq_emoji_visual_enabled = {str(emoji_vlm is not None).lower()}
 recent_message_limit = {history_limit}
+{learning_window}
 [body]
 sleep_enabled = false
 stress_enabled = false
@@ -557,38 +562,45 @@ async def test_group_replay_language_learned_in_private_survives_restart(
 ) -> None:
     clock = ManualClock(START)
     samples = [
-        event(number, 2100, f"跑步第 {number} 场：GG，月兔冲线。") for number in range(401, 405)
+        event(number, 2100, f"跑步第 {number} 场：GG，月兔冲线。") for number in range(401, 417)
     ] + [
         event(number, 2200, f"集合第 {number} 场：gg，等开局。", group=GROUP)
-        for number in range(405, 409)
+        for number in range(417, 433)
     ]
     async with open_replay(tmp_path, monkeypatch, clock, learn=True) as replay:
-        await replay.receive(*samples)
-        await replay.step()
-        await replay.step()
-        await replay.step()
-        await replay.step()
+        for sample in samples:
+            await replay.receive(sample)
+            await replay.step()
+        for _ in range(8):
+            await replay.step()
         inbound = [row for row in replay.records() if row.actor_type is ActorType.PERSON]
-        assert [row.visibility for row in inbound] == [VisibilityScope.PRIVATE] * 4 + [
+        assert [row.visibility for row in inbound] == [VisibilityScope.PRIVATE] * 16 + [
             VisibilityScope.GROUP
-        ] * 4
-        ids = [row.id for row in inbound]
-        assert [
+        ] * 16
+        batches = [
             learning_samples(request)
             for request in replay.learning_requests
             if request.context["task"] == "learn_style"
-        ] == [
-            [{"id": number, "text": row.content} for number, row in enumerate(batch, 1)]
-            for batch in (inbound[:4], inbound[4:])
         ]
+        evidence: list[tuple[int, ...]] = []
+        for batch, route in zip(batches, (inbound[:16], inbound[16:]), strict=True):
+            assert len(batch) >= 10
+            rows = route[: len(batch)]
+            assert batch == [
+                {"id": number, "text": row.content} for number, row in enumerate(rows, 1)
+            ]
+            evidence.append(tuple(row.id for row in rows))
         store = LanguageStore(replay.core.paths.database_file)
         [expression] = store.entries(LanguageKind.EXPRESSION)
-        assert (expression.text, expression.evidence_ids) == ("月兔冲线", tuple(ids[:4]))
+        assert (expression.text, expression.evidence_ids) == ("月兔冲线", evidence[0][:10])
+        assert any(
+            request.context["task"] == "expression_quality" for _, request, _ in replay.judge.calls
+        )
         assert [
             (item.detail, item.evidence_ids) for item in store.entries(LanguageKind.JARGON)
         ] == [
-            ("抵达终点", tuple(ids[:4])),
-            ("等候开局", tuple(ids[4:])),
+            ("抵达终点", evidence[0]),
+            ("等候开局", evidence[1]),
         ]
 
     async with open_replay(tmp_path, monkeypatch, clock, history_limit=1) as replay:
@@ -597,7 +609,7 @@ async def test_group_replay_language_learned_in_private_survives_restart(
             "intent": "祝贺跑步成绩",
             "expression_intent": {"scene": "庆祝跑步成绩"},
         }
-        await replay.receive(event(409, 2300, "gg，来聊跑步。", group=GROUP))
+        await replay.receive(event(433, 2300, "gg，来聊跑步。", group=GROUP))
         await replay.step()
         await replay.assert_sent()
         plan, reply = replay.planner.calls[-1][1], replay.replyer.calls[-1][1]
@@ -608,7 +620,7 @@ async def test_group_replay_language_learned_in_private_survives_restart(
         assert inbound[0].content not in text and inbound[0].content not in plan.prompt
         assert "不泄露来源消息" in text
         replay.planner.plan = {"reply": True, "intent": "问好"}
-        await replay.receive(event(410, 2300, "陌生主题。", group=GROUP))
+        await replay.receive(event(434, 2300, "陌生主题。", group=GROUP))
         await replay.step()
         await replay.assert_sent()
         assert "习得表达（" not in dialogue_text(replay.replyer.calls[-1][1])
