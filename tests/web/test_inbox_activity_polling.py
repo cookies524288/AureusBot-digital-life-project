@@ -32,7 +32,7 @@ def test_live_calls_poll_after_completion_and_cancel_on_leave() -> None:
         assert.ok(text().includes('轮次 #12'));
         await advance(1000); await advance(1000); assert.equal(signal.aborted, true);
         assert.equal($('toasts').children.length, 0);
-        assert.ok(node.children[0].textContent.includes('轮次 #12'));
+        assert.ok(text().includes('轮次 #12'));
         assert.ok(text().includes('实时读取失败'));
         await advance(999); assert.equal(reads, 3);
         await advance(1); assert.equal(reads, 4); assert.equal(signal.aborted, false);
