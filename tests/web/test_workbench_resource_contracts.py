@@ -10,6 +10,86 @@ from tests.web.workbench_contracts import run_contract
 pytestmark = pytest.mark.browser
 
 
+def _many_emoji_fixture() -> str:
+    return """(() => {
+      const native=window.fetch;
+      const items=Array.from({length:36},(_,index)=>({
+        id:index+1, emoji_hash:`synthetic-${index+1}`, full_path:'', format:'png',
+        description:`合成表情 ${index+1}`, usage_count:0, query_count:0, record_time:1,
+        register_time:null, last_used_time:null, emotion:null, is_registered:false,
+        is_banned:false, status:'unknown', review:'unreviewed'}));
+      window.fetch=async (resource,options={})=>{
+        const url=new URL(resource,location.href);
+        if(url.pathname!=='/api/webui/emoji/list') return native(resource,options);
+        const page=Number(url.searchParams.get('page')||1);
+        const pageSize=Number(url.searchParams.get('page_size')||24);
+        const start=(page-1)*pageSize;
+        return Response.json({success:true,total:items.length,page,page_size:pageSize,
+          data:items.slice(start,start+pageSize)});
+      };
+    })()"""
+
+
+def test_desktop_emoji_card_density_changes_geometry(tmp_path: Path) -> None:
+    with _open_browser(tmp_path) as browser:
+        run_contract(
+            browser,
+            """
+          const emoji=nodes('[role=tab]').find(tab=>tab.textContent.includes('表情'));
+          emoji.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true}));
+          const card=()=>find('article button[aria-label^="查看表情包"]');
+          const width=()=>card().getBoundingClientRect().width;
+          await wait(()=>card(),'桌面表情卡片');
+          const middle=width();
+          const small=await wait(()=>find('[aria-label="小卡片"]'),'小卡片按钮');
+          small.click();
+          await wait(()=>width()<middle,'小卡片缩小');
+          const smallWidth=width();
+          const large=await wait(()=>find('[aria-label="大卡片"]'),'大卡片按钮');
+          large.click();
+          await wait(()=>width()>middle,'大卡片放大');
+          check(smallWidth<middle && middle<width(),'桌面密度改变实际卡片宽度');
+          check(find('[aria-label="大卡片"]').getAttribute('aria-pressed')==='true',
+            '大卡片保持选中');
+        """,
+            width=1280,
+        )
+
+
+def test_mobile_emoji_resize_keeps_page_and_does_not_requery(tmp_path: Path) -> None:
+    with _open_browser(tmp_path) as browser:
+        run_contract(
+            browser,
+            """
+          const emoji=nodes('[role=tab]').find(tab=>tab.textContent.includes('表情'));
+          emoji.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true}));
+          const pageTwo=await wait(()=>find('[aria-label="第 2 页"]'),'第二页按钮');
+          pageTwo.click();
+          await wait(()=>find('[aria-label="第 2 页"][aria-current="page"]') &&
+            find('[aria-label="合成表情 25"]'),'第二页表情');
+          window.pageBeforeResize=fixture.requests.filter(row=>row.path==='/emoji/list').length;
+        """,
+            _many_emoji_fixture(),
+        )
+        browser.resize(390, 630)
+        assert (
+            browser.evaluate(
+                """(() => {
+          const root=document.getElementById('learning-workbench-host')?.shadowRoot;
+          const visible=node=>node?.getClientRects().length>0;
+          const page=root?.querySelector('[aria-label="第 2 页"][aria-current="page"]');
+          const item=[...(root?.querySelectorAll('button')||[])].find(node=>
+            visible(node) && node.getAttribute('aria-label')==='合成表情 25');
+          const reads=window.fixture.requests.filter(row=>row.path==='/emoji/list').length;
+          if(!page || !item) throw Error('缩高后没有保留第二页');
+          if(reads!==window.pageBeforeResize) throw Error('缩高后重新请求了列表');
+          return true;
+        })()"""
+            )
+            is True
+        )
+
+
 def test_desktop_batch_upload_validates_labels_and_retries_only_failed_file(tmp_path: Path) -> None:
     with _open_browser(tmp_path) as browser:
         run_contract(
