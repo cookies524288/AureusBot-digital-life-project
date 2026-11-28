@@ -1157,25 +1157,30 @@ def test_learning_scope_reload_disables_unconfirmed_choices(browser: Browser, ou
 
 
 def test_language_pages_have_no_manual_approval_controls(browser: Browser) -> None:
-    browser.open("learning", 1280, 900)
-    _run(
+    from tests.web.workbench_contracts import run_contract
+
+    run_contract(
         browser,
         """
-      await waitFor(() => find('[data-learning-tab="jargon"]'), '学习页就绪');
-      click('[data-learning-tab="jargon"]');
-      await waitFor(() => text('合成黑话000'), '黑话页已加载');
-      check(button('定性所选')?.disabled, '黑话保留定性，未选中时不可批量提交');
-      click('[data-learning-tab="expression"]');
-      await waitFor(() => button('合成表达000'), '表达列表就绪');
-      check(!button('快速审核') && !button('审核所选'), '表达没有批量审核');
-      check(!find('#learning-expression-list select[name="review"]'), '没有审核筛选');
-      press('合成表达000');
-      const dialog = document.querySelector('#editor-dialog');
-      const controls = [...dialog.querySelectorAll('button')].map(node => node.textContent.trim());
-      check(dialog.open && !controls.includes('保存审核'), '详情无审核表单');
-      check(controls.includes('编辑') && controls.includes('停用'), '详情仍可编辑和停用');
-      document.querySelector('#editor-close').click();
+      const tab = name => nodes('[role=tab]').find(item=>item.textContent.includes(name))
+        .dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true}));
+      tab('黑话');
+      const select=await wait(()=>find('[aria-label="选择黑话：合成黑话"]'),'黑话可选');
+      check(!button('标记为黑话') && !button('标记为无黑话'),'未选时不能提交批量定性');
+      select.click();
+      await wait(()=>button('标记为黑话') && button('标记为无黑话'),'选中后可批量定性');
+      tab('表达方式');
+      (await wait(()=>find('[aria-label="选择表达方式：合成情境 1"]'),'表达列表')).click();
+      check(!button('快速审核') && !button('审核所选') &&
+        !find('select[name="review"]'),'没有审核操作或审核筛选');
+      check(find('button[aria-label="停用"]') && find('button[aria-label="编辑"]'),
+        '仍可直接维护表达');
+      find('button[aria-label="编辑"]').click();
+      const dialog=await wait(()=>find('[role=dialog]'),'编辑器打开');
+      check(dialog.textContent.includes('编辑表达方式') && !dialog.textContent.includes('保存审核'),
+        '表达编辑不是审核');
     """,
+        width=1280,
     )
 
 
