@@ -44,7 +44,7 @@ WORKBENCH_RESPONSES = """(() => {
     if (url.origin !== location.origin) throw Error('Unexpected external request');
     if (url.pathname === '/api/resources/learning/quality') {
       const offset = Number(url.searchParams.get('offset') || 0);
-      const items = Array.from({length:25}, (_, index) => ({
+      const items = Array.from({length:55}, (_, index) => ({
         id:index + 1, status:'rejected', reason:'mismatch', recorded_at:'2026-11-24T10:00:00+00:00',
         source_label:'合成会话', text:`合成质检说法 ${index + 1}`, detail:'合成情境',
         actions:qualityHistory.filter(item => item.id === index + 1)
