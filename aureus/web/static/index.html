@@ -16,6 +16,7 @@
 --shadow:0 1px 2px rgba(88,110,117,.06),0 2px 10px rgba(88,110,117,.06);
 --radius:16px;--radius-sm:11px;--nav-w:56px;--nav-open:224px;--bar-h:56px;
 --ease:cubic-bezier(.22,.72,.24,1);--dur:.40s;--dur-fast:.23s;--dur-reveal:.53s;--dur-out:.35s;
+--brand-ease:cubic-bezier(.3,.72,.2,1);--brand-dur:.46s;
 --font:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;
 --mono:ui-monospace,'Cascadia Mono',Consolas,monospace;
 --thread-warp:rgb(116 89 53 / 6%);--thread-weft:rgb(116 89 53 / 4%);--thread-glint:rgb(255 255 255 / 42%);
@@ -73,12 +74,11 @@ h1,h2,h3,h4,p{margin:0}
 /* ---------- 布局：窄图标栏（鼠标放上去整条展开，叠在页面上方，不挤内容）+ 圆角主面板；参考 VS Code 浅色 ---------- */
 body{background:var(--frame)}
 #app{position:relative;display:grid;grid-template-columns:var(--nav-w) 1fr;height:100%;min-height:0}
-nav.side{position:absolute;z-index:30;top:0;bottom:0;left:0;width:var(--nav-w);display:flex;flex-direction:column;gap:2px;padding:10px 8px;background:var(--frame);border-right:1px solid transparent;overflow:hidden;transition:width var(--dur) var(--ease),border-color var(--dur) var(--ease),box-shadow var(--dur) var(--ease)}
+nav.side{position:absolute;z-index:30;top:0;bottom:0;left:0;width:var(--nav-w);display:flex;flex-direction:column;gap:2px;padding:10px 8px;background:var(--frame);border-right:1px solid transparent;overflow:hidden;transition:width var(--brand-dur) var(--brand-ease),border-color var(--dur) var(--ease),box-shadow var(--dur) var(--ease)}
 /* 用 :has(:focus-visible) 而不是 :focus-within：鼠标点过按钮后按钮一直有焦点，用后者栏会卡在展开状态 */
 nav.side:hover,nav.side:has(:focus-visible){width:var(--nav-open);border-right-color:var(--border);box-shadow:8px 0 28px rgba(88,110,117,.14)}
 .brand{position:relative;flex:none;height:40px;margin-bottom:8px;font-weight:700;font-size:16px;letter-spacing:.3px;white-space:nowrap}
-.brand-content{position:absolute;inset-block:0;left:50%;display:flex;align-items:center;gap:10px;width:max-content;transform:translateX(-18px);transition:transform var(--dur) cubic-bezier(.2,.85,.25,1.1);border:0;padding:0;background:transparent;color:inherit;font:inherit;cursor:pointer}
-nav.side{transition-timing-function:cubic-bezier(.2,.85,.25,1.1)}
+.brand-content{position:absolute;inset-block:0;left:50%;display:flex;align-items:center;gap:10px;width:max-content;transform:translateX(-18px);transition:transform var(--brand-dur) var(--brand-ease);border:0;padding:0;background:transparent;color:inherit;font:inherit;cursor:pointer}
 .brand-content:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .brand-content .brand-mark{width:36px;height:36px}
 @media(prefers-reduced-motion:reduce){nav.side,.brand-content{transition:none}}
