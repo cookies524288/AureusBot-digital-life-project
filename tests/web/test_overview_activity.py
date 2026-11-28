@@ -116,7 +116,7 @@ def test_overview_background_result_does_not_move_to_the_latest_round() -> None:
         assert.ok(texts().includes('本轮总用时 · 0.5 秒'));
         renderOverviewRound([plan(10), plan(20), latestResult]);
         assert.ok(texts().includes('轮次 #20'));
-        assert.ok(texts().includes('没有后台描述'));
+        assert.ok(!texts().includes('后台图片描述（并行）'));
         assert.ok(!texts().includes('描述未保存'));
         """,
         include_resource_pages=False,

@@ -20,8 +20,28 @@ function stopLiveRoundPolling(session = liveRoundPolling) {
   liveRoundPolling = null;
   session.controller?.abort();
   clearTimeout(session.timer);
-  pendingLiveUpdates.delete(session.node);
-  session.node.replaceChildren();
+  if (session.signature !== null) renderLiveRoundPage(session.page, true);
+}
+
+function liveRoundSnapshot(page) {
+  return liveRoundPolling?.page === page ? liveRoundPolling.round : null;
+}
+
+function liveRoundReadFailed(page) {
+  return liveRoundPolling?.page === page && liveRoundPolling.failed;
+}
+
+function renderLiveRoundPage(page, clear = false) {
+  if (!state.loggedIn) return;
+  if (state.page !== page) {
+    if (page === 'overview') $('ov-activity-flow')?.replaceChildren();
+    else $('inbox-activity-log')?.replaceChildren();
+    return;
+  }
+  if (page === 'overview') renderOverviewRound(overviewRoundView.records, overviewRoundView.ok, clear);
+  else if (inboxActivitySession && sameInboxKey(inboxActivitySession.key, inbox.selected?.key)) {
+    renderInboxActivity(inboxActivitySession.records || [], inboxActivitySession, clear);
+  }
 }
 
 function liveRoundConversationQuery(conversation) {
@@ -50,9 +70,9 @@ function followLiveCalls(page, active, conversation = null) {
     page,
     conversation,
     conversationKey,
-    node:$(page + '-live-calls'),
     signature:null,
-    round: null,
+    round:null,
+    failed:false,
     controller: null,
     timer: null,
   };
@@ -75,11 +95,11 @@ function followLiveCalls(page, active, conversation = null) {
       Array.isArray(round.tools) && round.tools.every(tool => tool && typeof tool.action === 'string') &&
       (!conversation || sameInboxKey(round.conversation, conversation));
     if (valid) session.round = round;
-    const signature = JSON.stringify([session.round, valid]);
+    session.failed = !valid;
+    const signature = JSON.stringify([session.round, session.failed]);
     if (signature !== session.signature) {
       session.signature = signature;
-      updateLiveRegion(session.node, () => session.node.replaceChildren(
-        ...callDetailNodes(session.round, !valid)));
+      renderLiveRoundPage(page);
     }
     session.timer = setTimeout(poll, LIVE_ROUND_REFRESH_MS);
   }
