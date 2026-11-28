@@ -77,7 +77,11 @@ nav.side{position:absolute;z-index:30;top:0;bottom:0;left:0;width:var(--nav-w);d
 /* 用 :has(:focus-visible) 而不是 :focus-within：鼠标点过按钮后按钮一直有焦点，用后者栏会卡在展开状态 */
 nav.side:hover,nav.side:has(:focus-visible){width:var(--nav-open);border-right-color:var(--border);box-shadow:8px 0 28px rgba(88,110,117,.14)}
 .brand{position:relative;flex:none;height:40px;margin-bottom:8px;font-weight:700;font-size:16px;letter-spacing:.3px;white-space:nowrap}
-.brand-content{position:absolute;inset-block:0;left:50%;display:flex;align-items:center;gap:10px;width:max-content;transform:translateX(-16px);transition:transform var(--dur) var(--ease)}
+.brand-content{position:absolute;inset-block:0;left:50%;display:flex;align-items:center;gap:10px;width:max-content;transform:translateX(-18px);transition:transform var(--dur) cubic-bezier(.2,.85,.25,1.1);border:0;padding:0;background:transparent;color:inherit;font:inherit;cursor:pointer}
+nav.side{transition-timing-function:cubic-bezier(.2,.85,.25,1.1)}
+.brand-content:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.brand-content .brand-mark{width:36px;height:36px}
+@media(prefers-reduced-motion:reduce){nav.side,.brand-content{transition:none}}
 .brand .nav-label{flex:none;transform:none}
 nav.side:is(:hover,:has(:focus-visible)) .brand-content,#app:has(.nav-trigger:hover) .brand-content{transform:translateX(calc(-50% - 4px))}
 .catalog-row select{flex:1;min-width:0}
@@ -1059,7 +1063,7 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 <div id="app" class="hidden">
 <div class="nav-trigger" aria-hidden="true"></div>
 <nav class="side" aria-label="主导航">
-<div class="brand"><div class="brand-content"><svg class="brand-mark" aria-hidden="true"><use href="#aureus-logo"/></svg><span class="nav-label" style="--i:0">AureusBot</span></div></div>
+<div class="brand"><button type="button" id="brand-home" class="brand-content" aria-label="返回总览"><svg class="brand-mark" aria-hidden="true"><use href="#aureus-logo"/></svg><span class="nav-label" style="--i:0">AureusBot</span></button></div>
 <div class="nav-scroll">
 <button class="nav-item" data-page="overview" aria-label="总览"><svg class="ico nav-icon" aria-hidden="true"><use href="#i-home"/></svg><span class="nav-label" style="--i:1">总览</span></button>
 <button class="nav-item" data-page="chat" aria-label="私聊"><svg class="ico nav-icon" aria-hidden="true"><use href="#i-chat"/></svg><span class="nav-label" style="--i:2">私聊</span></button>
@@ -1085,7 +1089,7 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 </div>
 </nav>
 <main id="pages">
-<section id="page-overview" class="page">
+<section id="page-overview" class="page" tabindex="-1" aria-label="总览">
 <div class="page-head ov-head"><div><h2>总览</h2><div class="ov-meta"><b>AUREUS <span id="ov-version" class="mono"></span></b><time id="ov-date"></time></div></div><div class="row"><button id="ov-power" type="button" class="btn small hidden" aria-label="关机" title="关机"><svg class="ico" aria-hidden="true"><use href="#i-power"/></svg></button><button id="theme-btn" type="button" class="btn small" aria-label="切换主题" title="切换主题"><svg class="ico" aria-hidden="true"><use href="#i-theme"/></svg></button></div></div>
 <div class="page-body stack"><div id="ov-restart" class="banner hidden">配置已修改，重启后生效。</div><div id="ov-missing" class="empty hidden"></div>
 <div id="ov-content" class="ov-grid hidden">
@@ -1901,6 +1905,7 @@ for (const btn of document.querySelectorAll('.nav-item[data-page]')) btn.addEven
   if (btn.getAttribute('aria-disabled') !== 'true') showPage(btn.dataset.page);
 });
 window.addEventListener('hashchange', () => { if (state.loggedIn) showPage(location.hash.slice(1)); });
+$('brand-home').addEventListener('click', () => showPage('overview', () => $('page-overview').focus()));
 
 // ---------- 主题：默认亮色（不看系统设置），点一下在亮色和深色之间切；只记在这台浏览器里 ----------
 function applyTheme(theme) {

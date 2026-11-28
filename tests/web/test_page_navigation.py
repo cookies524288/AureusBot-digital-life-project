@@ -5,6 +5,24 @@ import re
 from tests.web.test_page_script import ROOT, run_page_script
 
 
+def test_brand_home_is_a_button_and_refocuses_overview_without_reloading() -> None:
+    html = (ROOT / "aureus/web/static/index.html").read_text(encoding="utf-8")
+    assert re.search(r'<button type="button" id="brand-home"[^>]*aria-label="返回总览"', html)
+    run_page_script(
+        r"""
+        let loads = 0;
+        PAGES.overview.load = async () => { loads++; };
+        document.querySelectorAll = query => query === 'section.page' ? [$('page-overview')] : [];
+        state.page = 'monitor';
+        await $('brand-home').listeners.click[0]();
+        assert.equal(state.page,'overview');
+        assert.equal(document.activeElement,$('page-overview'));
+        await $('brand-home').listeners.click[0]();
+        assert.equal(loads,1);
+        """
+    )
+
+
 def test_controls_start_disabled_before_javascript() -> None:
     html = (ROOT / "aureus/web/static/index.html").read_text(encoding="utf-8")
     for control in ("chat-send", "ky-add", "md-add-model", "tl-more"):
