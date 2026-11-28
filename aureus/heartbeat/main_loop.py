@@ -1953,7 +1953,13 @@ class Heartbeat:
         inbox = self._platform_inbox
         bound_arrivals = self._bound_arrivals
         residence = thought.replying_to[-1].residence if thought.replying_to else None
-        lost_permission = residence is not None and (inbox is None or not inbox.permits(residence))
+        target_key = self._thought_conversation(thought)
+        route_allowed = inbox is not None and target_key is not None and inbox.allows(target_key)
+        lost_permission = residence is not None and (
+            inbox is None
+            or not route_allowed
+            or (not thought.preserve_inbox_batch and not inbox.permits(residence))
+        )
         if thought.inbox_discard_reason is not None or lost_permission:
             if lost_permission:
                 self._clear_planner_restarts(self._thought_conversation(thought))
@@ -1961,6 +1967,12 @@ class Heartbeat:
             self._record_interrupted_round(thought, reason)
             if thought.initiative is not None:
                 self._collect_initiative(thought, _ThoughtOutcome(notice=reason))
+            if (
+                thought.preserve_inbox_batch
+                and not lost_permission
+                and not self._halt_status.halted
+            ):
+                self._requeue_reply(thought)
             if not thought.task.cancelled():
                 thought.task.exception()
             return
@@ -3133,7 +3145,7 @@ class Heartbeat:
                 or thought.initiative is not None
                 or thought.task.get_name() == SELECTION_TASK
             ):
-                self._discard_inbox_thought(thought, reason)
+                self._discard_inbox_thought(thought, reason, preserve_batch=True)
             elif not thought.task.done():
                 thought.task.cancel()
 
@@ -3162,7 +3174,7 @@ class Heartbeat:
             and thought.replying_to
             and thought.replying_to[-1].residence is residence
         ):
-            self._discard_inbox_thought(thought, reason)
+            self._discard_inbox_thought(thought, reason, preserve_batch=preserve_queued)
 
     def _release_residence_batches(self, residence: InboxResidence) -> None:
         self._unanswered.replace_items(
@@ -3190,10 +3202,16 @@ class Heartbeat:
             )
             self._unanswered.remove(queued)
 
-    def _discard_inbox_thought(self, thought: _Thought, reason: str) -> None:
+    def _discard_inbox_thought(
+        self, thought: _Thought, reason: str, *, preserve_batch: bool = False
+    ) -> None:
         if thought.inbox_discard_reason is None:
             self._invalidate_judgments(round_trace=thought.round_trace)
-            self._thought = replace(thought, inbox_discard_reason=reason)
+            self._thought = replace(
+                thought,
+                inbox_discard_reason=reason,
+                preserve_inbox_batch=preserve_batch,
+            )
             thought.task.cancel()
 
     async def _take_inbox_followups(self, inbox: InboxAttention) -> None:
@@ -3254,6 +3272,8 @@ class Heartbeat:
 
     def _requeue_reply(self, thought: _Thought) -> None:
         for heard in thought.replying_to:
+            if thought.preserve_inbox_batch:
+                heard = replace(heard, residence=None)
             person = (
                 self._people.find(heard.perception.channel, heard.perception.sender_id)
                 if self._people is not None

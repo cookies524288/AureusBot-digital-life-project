@@ -1150,6 +1150,8 @@ async def test_priority_preemption_discards_stale_selection_reply_or_segments(
         assert heart.is_replying_to(conversation=old_scope) is (phase == "plan")
         receive("优先会话消息", "owner", "urgent")
         assert not heart.is_replying_to(conversation=old_scope)
+        if phase == "plan":
+            heart.set_inbox_route_filter(lambda key: key != old_scope)
         if phase == "delivery":
             assert sent[0].can_deliver is not None and not sent[0].can_deliver()
         else:
@@ -1188,6 +1190,11 @@ async def test_priority_preemption_discards_stale_selection_reply_or_segments(
             assert interruptions == [] and failures == []
         unread = store.list_unread_conversations()
         assert [row.key.recipient_id for row in unread] == (["old"] if phase == "selection" else [])
+        if phase == "plan":
+            assert not any(
+                heard.perception.route == MessageRoute("bot", "group", "old", "原会话消息")
+                for heard in heart._unanswered
+            )
     finally:
         await heart.shut_down()
         timeline.close()

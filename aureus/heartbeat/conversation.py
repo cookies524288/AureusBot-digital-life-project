@@ -475,6 +475,7 @@ class _Thought:
     planner_run: "_PlannerRun | None" = None
     round_trace: _RoundTrace | None = None
     inbox_discard_reason: str | None = None
+    preserve_inbox_batch: bool = False
 
 
 @dataclass
