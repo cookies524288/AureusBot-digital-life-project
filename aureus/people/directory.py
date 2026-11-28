@@ -1,6 +1,6 @@
 """人际 people：人物档案，按账号建（路线图 1.8，05 号文档第 3 节、第 8 节）。
 
-只认平台账号 ID，不认昵称：没见过的账号就是新的人，不靠名字合并（跨平台关联留到 Phase 3）。
+只认平台账号 ID，不认昵称：没见过的账号就是新的人，维护者确认的跨平台关联不替换账号归属。
 显示名只用来称呼，不参与认人；没有显示名时用「平台 + 账号」作临时称呼（D130）。
 用户的账号来自 identity.toml，由 ensure_user 登记。表 people 和 accounts 只属于这个子系统，
 放在 aureus.db 里。
@@ -29,6 +29,8 @@ from aureus.people.profile_aliases import ProfileAliases
 from aureus.people.profile_maintenance import ProfileEdit, ProfileSource
 
 _TIMESTAMP_PRECISION = "microseconds"
+_LINK_PLATFORM_MAX_CHARS = 64
+_LINK_ACCOUNT_MAX_CHARS = 200
 
 
 def _temporary_name(platform: str, account_id: str) -> str:
@@ -123,6 +125,18 @@ class PeopleDirectory:
             )
             """
         )
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS person_account_links (
+                target_person_id INTEGER NOT NULL REFERENCES people(id),
+                platform TEXT NOT NULL,
+                account_id TEXT NOT NULL,
+                linked_at TEXT NOT NULL,
+                linked_by TEXT NOT NULL CHECK (linked_by = 'maintainer'),
+                reason TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (target_person_id, platform, account_id),
+                FOREIGN KEY (platform, account_id) REFERENCES accounts(platform, account_id)
+            )
+            """)
         conn.execute(
             "CREATE TABLE IF NOT EXISTS robot_marks ("
             "person_id INTEGER PRIMARY KEY REFERENCES people(id), marked_at TEXT NOT NULL, "
@@ -205,6 +219,101 @@ class PeopleDirectory:
             (person_id,),
         )
         return (f"aureus:{person_id}", *(f"maibot:{instance}:{key}" for instance, key in rows))
+
+    def linked_person_ids(self, person_id: int) -> tuple[int, ...]:
+        """取双方均为联系人的关联组，双向展开、去重并按编号排序（D192）。"""
+        rows = self._require_open().execute(
+            """
+            WITH RECURSIVE edges(target, owner) AS (
+                SELECT link.target_person_id, account.person_id
+                FROM person_account_links link
+                JOIN accounts account USING (platform, account_id)
+                JOIN people target ON target.id = link.target_person_id AND target.kind = 'contact'
+                JOIN people owner ON owner.id = account.person_id AND owner.kind = 'contact'
+            ), linked(person_id) AS (
+                SELECT ?
+                UNION
+                SELECT edge.owner FROM edges edge JOIN linked ON edge.target = linked.person_id
+                UNION
+                SELECT edge.target FROM edges edge JOIN linked ON edge.owner = linked.person_id
+            )
+            SELECT person_id FROM linked ORDER BY person_id
+            """,
+            (person_id,),
+        )
+        return tuple(int(row[0]) for row in rows)
+
+    @staticmethod
+    def _link_account_key(platform: str, account_id: str) -> tuple[str, str]:
+        platform, account_id = platform.strip(), account_id.strip()
+        if not (0 < len(platform) <= _LINK_PLATFORM_MAX_CHARS):
+            raise PeopleError("平台不能为空或超过 64 个字符。")
+        if not (0 < len(account_id) <= _LINK_ACCOUNT_MAX_CHARS):
+            raise PeopleError("账号不能为空或超过 200 个字符。")
+        return platform, account_id
+
+    def _link_owner(
+        self, conn: sqlite3.Connection, target_person_id: int, platform: str, account_id: str
+    ) -> Person | None:
+        target = self.get(target_person_id, connection=conn)
+        if target is None:
+            raise PeopleError("未找到目标人物。")
+        owner = self.find(platform, account_id, connection=conn)
+        if target.is_user or (owner is not None and owner.is_user):
+            raise PeopleError("主人账号只能通过验证码绑定。")
+        return owner
+
+    def _audit_person_link(
+        self, conn: sqlite3.Connection, action: str, target_person_id: int, owner_person_id: int
+    ) -> None:
+        conn.execute(
+            "INSERT INTO people_account_merges (happened, summary) VALUES (?, ?)",
+            (
+                self._clock.now().timestamp(),
+                f"维护者{action}人物关联：#{target_person_id} 与 #{owner_person_id}",
+            ),
+        )
+
+    def link_person_account(self, target_person_id: int, platform: str, account_id: str) -> bool:
+        """为维护者建立一条关联，不转移账号或历史资料。"""
+        self._require_open()
+        platform, account_id = self._link_account_key(platform, account_id)
+        with write_transaction(self._db_path, operation="people.link_person_account") as conn:
+            owner = self._link_owner(conn, target_person_id, platform, account_id)
+            owner_id = owner.id if owner is not None else self._meet_id(conn, platform, account_id)
+            if owner_id == target_person_id:
+                return False
+            inserted = conn.execute(
+                """
+                INSERT INTO person_account_links
+                    (target_person_id, platform, account_id, linked_at, linked_by)
+                VALUES (?, ?, ?, ?, 'maintainer')
+                ON CONFLICT (target_person_id, platform, account_id) DO NOTHING
+                """,
+                (target_person_id, platform, account_id, self._now()),
+            )
+            if not inserted.rowcount:
+                return False
+            self._audit_person_link(conn, "建立", target_person_id, owner_id)
+            return True
+
+    def unlink_person_account(self, target_person_id: int, platform: str, account_id: str) -> bool:
+        """按关联主键拆分一条边，保留双方档案和账号。"""
+        self._require_open()
+        platform, account_id = self._link_account_key(platform, account_id)
+        with write_transaction(self._db_path, operation="people.unlink_person_account") as conn:
+            owner = self._link_owner(conn, target_person_id, platform, account_id)
+            if owner is None:
+                return False
+            removed = conn.execute(
+                "DELETE FROM person_account_links "
+                "WHERE target_person_id = ? AND platform = ? AND account_id = ?",
+                (target_person_id, platform, account_id),
+            )
+            if not removed.rowcount:
+                return False
+            self._audit_person_link(conn, "拆分", target_person_id, owner.id)
+            return True
 
     def imported_contact(self, platform: str, account_id: str) -> int | None:
         """只有来源人物键和唯一平台账号同时明确时，允许验证已有联系人。"""

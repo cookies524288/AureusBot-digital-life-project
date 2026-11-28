@@ -2,6 +2,7 @@
 
 import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -207,3 +208,135 @@ def test_using_it_before_opening_is_an_error(tmp_path: Path) -> None:
 
     with pytest.raises(RuntimeError, match="还没有打开"):
         closed.find("qq", "1")
+
+
+def test_person_links_are_bidirectional_transitive_and_reversible(
+    directory: PeopleDirectory,
+) -> None:
+    first = directory.meet("qq", "101", "同名")
+    second = directory.meet("wechat", "102")
+    third = directory.meet("forum", "103")
+    unrelated = directory.meet("qq", "104", "同名")
+
+    assert directory.linked_person_ids(first.id) == (first.id,)
+    assert directory.link_person_account(first.id, "wechat", "102")
+    assert directory.link_person_account(third.id, "wechat", "102")
+    assert directory.link_person_account(second.id, "qq", "101")
+    assert not directory.link_person_account(first.id, "wechat", "102")
+    assert not directory.link_person_account(first.id, "qq", "101")
+
+    directory.close()
+    directory.open()
+    for contact in (first, second, third):
+        assert directory.linked_person_ids(contact.id) == (first.id, second.id, third.id)
+    assert directory.linked_person_ids(unrelated.id) == (unrelated.id,)
+
+    assert directory.unlink_person_account(third.id, "wechat", "102")
+    assert not directory.unlink_person_account(third.id, "wechat", "102")
+    assert directory.linked_person_ids(third.id) == (third.id,)
+    assert directory.linked_person_ids(first.id) == (first.id, second.id)
+    assert directory.find("wechat", "102") == second
+    assert directory.find("forum", "103") == third
+
+
+def test_person_link_creates_contact_and_audits_only_changes(tmp_path: Path) -> None:
+    path = tmp_path / "aureus.db"
+    directory = PeopleDirectory(path, ManualClock(NOW))
+    directory.open()
+    with closing(directory):
+        contact = directory.meet("qq", "101")
+        assert directory.link_person_account(contact.id, " wechat ", " 102 ")
+        owner = directory.find("wechat", "102")
+        assert owner is not None and owner.kind is PersonKind.CONTACT
+        assert owner.name == "WECHAT 102"
+        assert directory.accounts_of(contact.id) == [("qq", "101")]
+        assert directory.accounts_of(owner.id) == [("wechat", "102")]
+        assert not directory.link_person_account(contact.id, "wechat", "102")
+        with closing(sqlite3.connect(path)) as conn:
+            assert conn.execute(
+                "SELECT target_person_id, platform, account_id, linked_at, linked_by "
+                "FROM person_account_links"
+            ).fetchall() == [
+                (contact.id, "wechat", "102", NOW.isoformat(timespec="microseconds"), "maintainer")
+            ]
+        assert directory.unlink_person_account(contact.id, "wechat", "102")
+        assert not directory.unlink_person_account(contact.id, "wechat", "102")
+        assert directory.find("wechat", "102") == owner
+
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("SELECT count(*) FROM person_account_links").fetchone() == (0,)
+        assert conn.execute(
+            "SELECT happened, summary FROM people_account_merges ORDER BY id"
+        ).fetchall() == [
+            (NOW.timestamp(), f"维护者建立人物关联：#{contact.id} 与 #{owner.id}"),
+            (NOW.timestamp(), f"维护者拆分人物关联：#{contact.id} 与 #{owner.id}"),
+        ]
+
+
+def test_person_link_rejects_user_and_invalid_target_without_creating_account(
+    directory: PeopleDirectory,
+) -> None:
+    user = directory.ensure_user("主人", USER_ACCOUNTS)
+    contact = directory.meet("qq", "101")
+    for operation in (directory.link_person_account, directory.unlink_person_account):
+        with pytest.raises(PeopleError, match="主人账号只能通过验证码绑定"):
+            operation(user.id, "wechat", "102")
+        with pytest.raises(PeopleError, match="主人账号只能通过验证码绑定"):
+            operation(contact.id, "qq", "10000")
+        with pytest.raises(PeopleError, match="未找到目标人物"):
+            operation(contact.id + 1, "wechat", "102")
+        with pytest.raises(PeopleError, match="账号不能为空"):
+            operation(contact.id, "wechat", " ")
+        with pytest.raises(PeopleError, match="平台不能为空"):
+            operation(contact.id, " ", "102")
+
+    assert directory.find("wechat", "102") is None
+    assert directory.linked_person_ids(user.id) == (user.id,)
+    assert directory.linked_person_ids(contact.id) == (contact.id,)
+
+
+def test_person_link_does_not_connect_an_account_rebound_to_user(tmp_path: Path) -> None:
+    path = tmp_path / "aureus.db"
+    directory = PeopleDirectory(path, ManualClock(NOW))
+    directory.open()
+    with closing(directory):
+        user = directory.ensure_user("主人", USER_ACCOUNTS)
+        contact = directory.meet("qq", "101")
+        original = directory.meet("wechat", "102")
+        assert directory.link_person_account(contact.id, "wechat", "102")
+        assert directory.linked_person_ids(contact.id) == (contact.id, original.id)
+        with closing(sqlite3.connect(path)) as conn, conn:
+            conn.execute(
+                "INSERT INTO historical_person_keys (instance, person_key, person_id) "
+                "VALUES (?, ?, ?)",
+                ("fixture", "imported", original.id),
+            )
+
+        directory.bind_verified_account(user, "wechat", "102", original.id)
+
+        assert directory.find("wechat", "102") == user
+        assert directory.linked_person_ids(contact.id) == (contact.id,)
+        assert directory.linked_person_ids(user.id) == (user.id,)
+
+
+def test_person_link_and_split_roll_back_if_audit_cannot_be_written(tmp_path: Path) -> None:
+    path = tmp_path / "aureus.db"
+    directory = PeopleDirectory(path, ManualClock(NOW))
+    directory.open()
+    with closing(directory):
+        contact = directory.meet("qq", "101")
+        assert directory.link_person_account(contact.id, "wechat", "102")
+        owner = directory.find("wechat", "102")
+        assert owner is not None
+        with closing(sqlite3.connect(path)) as conn, conn:
+            conn.execute("""
+                CREATE TRIGGER reject_link_audit BEFORE INSERT ON people_account_merges
+                BEGIN SELECT RAISE(ABORT, 'synthetic audit failure'); END
+                """)
+
+        with pytest.raises(sqlite3.IntegrityError, match="synthetic audit failure"):
+            directory.link_person_account(contact.id, "forum", "103")
+        assert directory.find("forum", "103") is None
+        with pytest.raises(sqlite3.IntegrityError, match="synthetic audit failure"):
+            directory.unlink_person_account(contact.id, "wechat", "102")
+        assert directory.linked_person_ids(contact.id) == (contact.id, owner.id)
