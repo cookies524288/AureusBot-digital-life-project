@@ -40,13 +40,20 @@ import {
 import { backendApi } from '@/lib/http'
 import type { Emoji, EmojiStatus } from '@/types/emoji'
 
-import type { UploadedFileInfo, UploadStep } from './types'
+import type { UploadedFileInfo, UploadReceipt, UploadStep } from './types'
 
 const emojiStatusLabel: Record<EmojiStatus, string> = {
   known: '认识',
   unknown: '不认识',
   adopted: '据为己用',
   discarded: '丢弃',
+}
+
+const uploadStatusLabel: Record<UploadReceipt['status'], string> = {
+  uploading: '上传中',
+  created: '上传成功',
+  duplicate: '重复文件',
+  failed: '上传失败',
 }
 
 function getEmojiStatusVariant(status: EmojiStatus) {
@@ -337,8 +344,6 @@ export function EmojiUploadDialog({
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const createdPreviewUrlsRef = useRef<Set<string>>(new Set())
-  const { toast } = useToast()
-
   const releaseCreatedPreviewUrls = useCallback(() => {
     createdPreviewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url))
     createdPreviewUrlsRef.current.clear()
@@ -581,10 +586,9 @@ export function EmojiUploadDialog({
     return getFileEmotion(file).length > 0
   }, [getFileEmotion])
 
-  // 检查所有文件是否都填写完成
-  const allFilesComplete = useMemo(() => {
-    return uploadedFiles.length > 0 && uploadedFiles.every(isFileComplete)
-  }, [uploadedFiles, isFileComplete])
+  const hasReceipts = uploadedFiles.some(file => file.receipt !== undefined)
+  const pendingFiles = uploadedFiles.filter(file => !file.receipt || file.receipt.status === 'failed')
+  const canSubmit = pendingFiles.length > 0 && pendingFiles.every(isFileComplete)
 
   // 获取当前选中的文件
   const selectedFile = useMemo(() => {
@@ -601,61 +605,68 @@ export function EmojiUploadDialog({
     }
   }, [releaseCreatedPreviewUrls, step])
 
-  // 执行实际上传
-  const handleSubmit = useCallback(async () => {
-    if (!allFilesComplete) {
-      toast({
-        title: '请填写必填项',
-        description: '每个表情包的情感标签都是必填的',
-        variant: 'destructive',
-      })
-      return
-    }
+  const updateReceipt = (fileId: string, receipt: UploadReceipt) => {
+    setUploadedFiles(files => files.map(file => file.id === fileId ? { ...file, receipt } : file))
+  }
+
+  const handleSubmit = async () => {
+    if (uploading || !canSubmit) return
 
     setUploading(true)
-    let successCount = 0
-    let failedCount = 0
+    let created = false
 
     try {
-      for (const fileInfo of uploadedFiles) {
+      for (const fileInfo of pendingFiles) {
+        updateReceipt(fileInfo.id, { status: 'uploading' })
         const formData = new FormData()
         formData.append('file', fileInfo.file)
         formData.append('description', getFileEmotion(fileInfo))
 
         try {
-          // 仅以 HTTP 成功与否计数，无需解析响应体
-          await backendApi.post(getEmojiUploadUrl(), {
-            body: formData,
-            parse: 'response',
-            errorMessage: '上传表情包失败',
+          const receipt = await backendApi.post<{ success: boolean; created: boolean }>(
+            getEmojiUploadUrl(), { body: formData, errorMessage: '上传表情包失败' },
+          )
+          if (receipt?.success !== true || typeof receipt.created !== 'boolean') {
+            throw new Error('未收到有效的上传回执')
+          }
+          updateReceipt(fileInfo.id, { status: receipt.created ? 'created' : 'duplicate' })
+          created ||= receipt.created
+        } catch (error) {
+          updateReceipt(fileInfo.id, {
+            status: 'failed',
+            message: error instanceof Error ? error.message : String(error),
           })
-          successCount++
-        } catch {
-          failedCount++
         }
       }
-
-      if (failedCount === 0) {
-        toast({
-          title: '上传成功',
-          description: `成功上传 ${successCount} 个表情包`,
-        })
-        onOpenChange(false)
-        onSuccess()
-      } else {
-        toast({
-          title: '部分上传失败',
-          description: `成功 ${successCount} 个,失败 ${failedCount} 个`,
-          variant: 'destructive',
-        })
-        onSuccess()
-      }
+      if (created) onSuccess()
     } finally {
       setUploading(false)
     }
-  }, [allFilesComplete, uploadedFiles, getFileEmotion, toast, onOpenChange, onSuccess])
+  }
+
+  const renderReceipt = (file: UploadedFileInfo) => file.receipt && (
+    <p role="status" className="text-sm break-words">
+      {uploadStatusLabel[file.receipt.status]}
+      {file.receipt.status === 'failed' && `：${file.receipt.message}`}
+    </p>
+  )
+
+  const renderUploadAction = (initialLabel: string) => {
+    if (!uploading && hasReceipts && pendingFiles.length === 0) {
+      return <Button onClick={() => onOpenChange(false)}>完成</Button>
+    }
+    return (
+      <Button onClick={handleSubmit} disabled={!canSubmit || uploading}>
+        {uploading ? '上传中...' : hasReceipts ? `重试失败文件 (${pendingFiles.length})` : initialLabel}
+      </Button>
+    )
+  }
+
   const renderTagEditor = (file: UploadedFileInfo, inputPrefix: string) => (
-    <div className="space-y-2">
+    <fieldset
+      className="space-y-2"
+      disabled={uploading || file.receipt?.status === 'created' || file.receipt?.status === 'duplicate'}
+    >
       <Label>
         情感标签 <span className="text-destructive">*</span>
       </Label>
@@ -693,7 +704,7 @@ export function EmojiUploadDialog({
         <Plus className="h-4 w-4" />
         添加标签
       </Button>
-    </div>
+    </fieldset>
   )
 
 
@@ -722,7 +733,7 @@ export function EmojiUploadDialog({
     return (
       <div className="space-y-4">
         <div className="flex items-center gap-4">
-          <Button variant="ghost" size="sm" onClick={handleBack}>
+          <Button variant="ghost" size="sm" onClick={handleBack} disabled={uploading || hasReceipts}>
             <ArrowLeft className="h-4 w-4 mr-1" />
             返回
           </Button>
@@ -749,16 +760,12 @@ export function EmojiUploadDialog({
           {/* 表单 */}
           <div className="flex-1 space-y-4">
             {renderTagEditor(file, 'single')}
+            {renderReceipt(file)}
           </div>
         </div>
 
         <DialogFooter>
-          <Button
-            onClick={handleSubmit}
-            disabled={!allFilesComplete || uploading}
-          >
-            {uploading ? '上传中...' : '上传'}
-          </Button>
+          {renderUploadAction('上传')}
         </DialogFooter>
       </div>
     )
@@ -768,12 +775,13 @@ export function EmojiUploadDialog({
   const renderEditMultipleStep = () => {
     const completedCount = uploadedFiles.filter(isFileComplete).length
     const totalCount = uploadedFiles.length
+    const allFilesComplete = completedCount === totalCount
 
     return (
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <Button variant="ghost" size="sm" onClick={handleBack}>
+            <Button variant="ghost" size="sm" onClick={handleBack} disabled={uploading || hasReceipts}>
               <ArrowLeft className="h-4 w-4 mr-1" />
               返回
             </Button>
@@ -828,6 +836,7 @@ export function EmojiUploadDialog({
                       <p className="text-xs text-muted-foreground truncate">
                         {getFileEmotion(file) || '未填写情感标签'}
                       </p>
+                      {renderReceipt(file)}
                     </div>
                     {complete ? (
                       <CheckCircle2 className="h-5 w-5 shrink-0 text-green-500" />
@@ -880,20 +889,15 @@ export function EmojiUploadDialog({
         </div>
 
         <DialogFooter>
-          <Button
-            onClick={handleSubmit}
-            disabled={!allFilesComplete || uploading}
-          >
-            {uploading ? '上传中...' : `上传全部 (${totalCount})`}
-          </Button>
+          {renderUploadAction(`上传全部 (${totalCount})`)}
         </DialogFooter>
       </div>
     )
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-hidden" confirmOnEnter
+    <Dialog open={open} onOpenChange={nextOpen => { if (!uploading) onOpenChange(nextOpen) }}>
+      <DialogContent className="max-w-3xl max-h-[90vh] overflow-hidden" confirmOnEnter hideCloseButton={uploading}
         onCloseAutoFocus={event => { event.preventDefault(); restoreFocus() }}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -905,7 +909,7 @@ export function EmojiUploadDialog({
           <DialogDescription>
             {step === 'select' &&
               '支持 JPG、PNG、GIF、WebP 格式,单个文件最大 10MB,可同时上传多个文件'}
-            {step === 'edit-single' && '请填写表情包的情感标签'}
+            {step === 'edit-single' && '请填写表情包的情感标签；上传不会自动登记'}
             {step === 'edit-multiple' &&
               '点击左侧卡片编辑每个表情包的情感标签'}
           </DialogDescription>

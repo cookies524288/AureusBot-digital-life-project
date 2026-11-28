@@ -1,3 +1,7 @@
+export type UploadReceipt =
+  | { status: 'uploading' | 'created' | 'duplicate' }
+  | { status: 'failed'; message: string }
+
 // 上传文件的元数据类型
 export interface UploadedFileInfo {
   id: string
@@ -5,6 +9,7 @@ export interface UploadedFileInfo {
   previewUrl: string
   tags: string[]
   file: File
+  receipt?: UploadReceipt
 }
 
 // 上传步骤类型

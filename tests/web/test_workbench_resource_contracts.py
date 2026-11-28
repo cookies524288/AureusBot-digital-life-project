@@ -10,7 +10,7 @@ from tests.web.workbench_contracts import run_contract
 pytestmark = pytest.mark.browser
 
 
-def test_desktop_batch_upload_validates_labels_and_exposes_partial_failure(tmp_path: Path) -> None:
+def test_desktop_batch_upload_validates_labels_and_retries_only_failed_file(tmp_path: Path) -> None:
     with _open_browser(tmp_path) as browser:
         run_contract(
             browser,
@@ -23,7 +23,7 @@ def test_desktop_batch_upload_validates_labels_and_exposes_partial_failure(tmp_p
           const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ'+
             'AAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=='),ch=>ch.charCodeAt(0));
           const selection=new DataTransfer();
-          for(const name of ['first.png','second.png'])
+          for(const name of ['first.png','copy.png','second.png'])
             selection.items.add(new File([bytes],name,{type:'image/png'}));
           fileInput.files=selection.files;
           fileInput.dispatchEvent(new Event('change',{bubbles:true}));
@@ -34,7 +34,9 @@ def test_desktop_batch_upload_validates_labels_and_exposes_partial_failure(tmp_p
             .find(node=>node.textContent.includes('上传全部'));
           await wait(()=>choose('first.png') && submit(),'批次编辑');
           check(submit().disabled && fixtureUploads.length===0,'预览不写且缺少标签不提交');
-          for(const [name,tag] of [['first.png','开心'],['second.png','吃惊']]) {
+          const labels=[['first.png','开心'],['copy.png','轻松'],['second.png','吃惊']];
+          for(const [name,tag] of labels) {
+            check(submit().disabled,'其余任一张缺标签时不可上传');
             choose(name).click();
             await wait(()=>nodes('[role=dialog] img').some(image=>image.alt===name &&
               !image.closest('[role=button]')),'切换文件编辑器');
@@ -44,14 +46,24 @@ def test_desktop_batch_upload_validates_labels_and_exposes_partial_failure(tmp_p
           }
           (await wait(()=>!submit().disabled && submit(),'允许提交')).click();
           await wait(()=>window.releaseUpload,'第一张等待回执');
-          check(fixtureUploads.length===1 && !!find('[role=dialog] button:disabled'),
+          const receipt=name=>choose(name)?.querySelector('[role=status]')?.textContent;
+          check(fixtureUploads.length===1 && receipt('first.png')==='上传中',
             '回执前不发送下一张'); releaseUpload();
-          await wait(()=>fixtureUploads.length===2,'第二张按顺序上传');
-          await wait(()=>root().textContent.includes('成功 1 个,失败 1 个'),'部分失败未伪报全成功');
+          const retry=await wait(()=>button('重试失败文件 (1)'),'只允许重试一张失败文件');
+          check(receipt('first.png')==='上传成功' && receipt('copy.png')==='重复文件' &&
+            receipt('second.png')==='上传失败：合成上传失败','逐文件回执');
           check(fixtureUploads.map(row=>row.slice(0,2).join(':')).join(',')===
-            'first.png:开心,second.png:吃惊','标签与文件配对');
+            'first.png:开心,copy.png:轻松,second.png:吃惊','逐文件按序上传、标签与文件配对');
           check(fixtureUploads.every(row=>row[2]===bytes.length && row[3]===137 &&
             row[4]==='same-origin'),'回传原图和同源凭据');
+          retry.click();
+          const finished=await wait(()=>button('完成'),'重试后可关闭');
+          check(fixtureUploads.map(row=>row[0]).join(',')==='first.png,copy.png,second.png,second.png',
+            '已成功和重复的文件均不重发');
+          check(receipt('second.png')==='上传成功' && receipt('copy.png')==='重复文件',
+            '失败文件更新结果，其他回执不变');
+          finished.click();
+          await wait(()=>!find('[role=dialog]'),'关闭上传回执');
         """,
             """(() => {
           const native=window.fetch;window.fixtureUploads=[];
@@ -61,12 +73,58 @@ def test_desktop_batch_upload_validates_labels_and_exposes_partial_failure(tmp_p
             const file=options.body.get('file');
             fixtureUploads.push([file.name,options.body.get('description'),file.size,
               new Uint8Array(await file.arrayBuffer())[0],options.credentials]);
+            const receipt=()=>Response.json({success:true,digest:'synthetic',
+              created:file.name!=='copy.png',registered:false});
             if(fixtureUploads.length===1)return new Promise(done=>{window.releaseUpload=
-              ()=>done(Response.json({success:true}));});
-            return Response.json({detail:'合成上传失败'},{status:503});
+              ()=>done(receipt());});
+            if(fixtureUploads.length===3)return Response.json({detail:'合成上传失败'},{status:503});
+            return receipt();
           };
         })()""",
             width=1280,
+        )
+
+
+def test_mobile_single_upload_keeps_registration_separate(tmp_path: Path) -> None:
+    with _open_browser(tmp_path) as browser:
+        run_contract(
+            browser,
+            """
+          const emoji=nodes('[role=tab]').find(tab=>tab.textContent.includes('表情'));
+          emoji.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true}));
+          (await wait(()=>find('button[aria-label="新增表情包"]'),'手机新增表情入口')).click();
+          const fileInput=await wait(()=>root().querySelector('[role=dialog] input[type=file]'),
+            '文件选择器');
+          const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ'+
+            'AAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=='),ch=>ch.charCodeAt(0));
+          const selection=new DataTransfer();
+          selection.items.add(new File([bytes],'mobile.png',{type:'image/png'}));
+          fileInput.files=selection.files;
+          fileInput.dispatchEvent(new Event('change',{bubbles:true}));
+          (await wait(()=>find('.uppy-StatusBar-actionBtn--upload'),'进入编辑')).click();
+          const field=await wait(()=>find('input[placeholder="输入一个标签"]'),'单图标签');
+          const upload=await wait(()=>nodes('[role=dialog] button').find(node=>
+            node.textContent.trim()==='上传'),'单图上传');
+          check(upload.disabled && fixtureUploads.length===0,'未填标签不写入');
+          check(find('[role=dialog]').textContent.includes('上传不会自动登记'),'解释登记边界');
+          input(field,'开心');
+          await wait(()=>!upload.disabled,'可提交'); upload.click();
+          await wait(()=>find('[role=dialog] [role=status]')?.textContent==='上传成功','单图回执');
+          check(JSON.stringify(fixtureUploads)==='[["file","description"]]',
+            '只发上传表单，不附带登记指令');
+          check(fixture.requests.every(row=>/^(GET|HEAD)$/.test(row.method)),
+            '不会接着请求登记或审核');
+        """,
+            """(() => {
+          const native=window.fetch;window.fixtureUploads=[];
+          window.fetch=(resource,options={})=>{
+            if(new URL(resource,location.href).pathname!=='/api/webui/emoji/upload')
+              return native(resource,options);
+            fixtureUploads.push([...options.body.keys()]);
+            return Promise.resolve(Response.json({success:true,digest:'synthetic',
+              created:true,registered:false}));
+          };
+        })()""",
         )
 
 
