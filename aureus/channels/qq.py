@@ -1,9 +1,10 @@
 """通道 channels：把通过账号核对的 QQ 消息送入心跳"""
 
 import asyncio
+import inspect
 import logging
 from collections import OrderedDict
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 from hashlib import sha256
@@ -17,6 +18,7 @@ from websockets.exceptions import WebSocketException
 
 from aureus.common import Clock, QQConfig, SystemClock
 from aureus.common.async_cleanup import finish_after, wait_for_cleanup
+from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.heartbeat import (
     MediaReference,
     MessageKind,
@@ -87,8 +89,8 @@ class QQChannel:
         *,
         test_group: str | None = None,
         inbox_store: InboxStore | None = None,
-        on_inbox_message: Callable[[InboxMessage], None] | None = None,
-        on_social_notice: Callable[[Perception], None] | None = None,
+        on_inbox_message: Callable[[InboxMessage], Awaitable[None] | None] | None = None,
+        on_social_notice: Callable[[Perception], Awaitable[None] | None] | None = None,
         clock: Clock | None = None,
         read_emoji: Callable[[str], bytes | None] | None = None,
         allows_emoji_asset: Callable[[str], bool] | None = None,
@@ -126,6 +128,7 @@ class QQChannel:
         self._sent_pokes: _PokeTimes = OrderedDict()
         self._fetching: dict[tuple[ConversationKey, str], asyncio.Task[None]] = {}
         self._sending: set[asyncio.Task[None]] = set()
+        self._social_notifications: set[asyncio.Task[None]] = set()
         self._in_flight: set[asyncio.Task[None]] = set()
         self._last_send: dict[ConversationKey, asyncio.Task[None]] = {}
         self._connection: asyncio.Task[None] | None = None
@@ -153,7 +156,7 @@ class QQChannel:
             raise
 
     async def _drain_sends(self) -> None:
-        async with finish_after(self._disconnect):
+        async with finish_after(self._drain_social_notifications), finish_after(self._disconnect):
             sending = set(self._sending)
             tasks = [
                 *self._fetching.values(),
@@ -163,6 +166,9 @@ class QQChannel:
             for task in tasks:
                 task.cancel()
             await self._settle(set(tasks) | sending)
+
+    async def _drain_social_notifications(self) -> None:
+        await self._settle(self._social_notifications)
 
     async def _disconnect(self) -> None:
         connection, self._connection = self._connection, None
@@ -207,7 +213,7 @@ class QQChannel:
             **self._transport.status(),
         }
 
-    def _receive(self, payload: dict[str, Any]) -> None:
+    async def _receive(self, payload: dict[str, Any]) -> None:
         notice = payload.get("post_type") == "notice"
         account = self._config.account_id
         perception = (
@@ -240,8 +246,8 @@ class QQChannel:
             return
         if notice:
             try:
-                self._receive_notice(perception, route, payload)
-            except SQLiteError:
+                await self._receive_notice(perception, route, payload)
+            except (SQLiteError, WriteGateTimeoutError):
                 logger.exception("QQ %s 通知处理失败", perception.components[0].kind)
             return
         archived = not perception.attachments and not any(
@@ -254,9 +260,7 @@ class QQChannel:
             if self._inbox_store is not None:
                 if route.kind == "private" and self._is_owner(route.recipient_id):
                     perception = replace(perception, visibility=VisibilityScope.USER_ONLY)
-                self._save_inbox(
-                    perception, route, payload, archive="notice" if notice else "message"
-                )
+                await self._save_inbox(perception, route, payload, archive="message")
             return
         key = ConversationKey.from_perception(perception), route.message_id
         if key in self._seen or key in self._fetching:
@@ -276,9 +280,9 @@ class QQChannel:
             self._fetching[key] = task
             task.add_done_callback(lambda _: self._fetching.pop(key))
             return
-        self._receive_message(perception, route, payload)
+        await self._receive_message(perception, route, payload)
 
-    def _receive_message(
+    async def _receive_message(
         self, perception: Perception, route: MessageRoute, payload: dict[str, Any]
     ) -> None:
         if not (self._consume_command and self._consume_command(perception)):
@@ -291,7 +295,7 @@ class QQChannel:
                     perception, trust=TrustLevel.VERIFIED_USER, visibility=VisibilityScope.USER_ONLY
                 )
             if self._inbox_store is not None:
-                if not self._save_inbox(perception, route, payload):
+                if not await self._save_inbox(perception, route, payload):
                     return
             elif not self._heartbeat.submit(perception):
                 return
@@ -331,7 +335,7 @@ class QQChannel:
                     pass
         if self._transport.socket is socket and self._allows_route(route):
             content, _, _, _, components = read_message_segments(segments, route.account_id)
-            self._receive_message(
+            await self._receive_message(
                 replace(perception, components=components, content=content), route, payload
             )
 
@@ -346,7 +350,7 @@ class QQChannel:
         if len(times) > _RECENT_MESSAGE_LIMIT:
             times.popitem(last=False)
 
-    def _receive_notice(
+    async def _receive_notice(
         self, perception: Perception, route: MessageRoute, payload: dict[str, Any]
     ) -> None:
         key = ConversationKey.from_perception(perception)
@@ -359,7 +363,9 @@ class QQChannel:
         store = self._inbox_store
         target = component.target_message_id
         original = (
-            store.find_platform_message(key, target) if store is not None and target else None
+            await asyncio.to_thread(store.find_platform_message, key, target)
+            if store is not None and target
+            else None
         )
         if component.kind == "recall" and target and store is not None:
             if original is not None and component.target_account_id not in (
@@ -370,8 +376,10 @@ class QQChannel:
             if original is not None and component.target_account_id is None:
                 component = replace(component, target_account_id=original.perception.sender_id)
                 perception = replace(perception, components=(component,))
-            store.mark_recalled(key, target)
-        if store is not None and not self._save_inbox(perception, route, payload, archive="notice"):
+            await asyncio.to_thread(store.mark_recalled, key, target)
+        if store is not None and not await self._save_inbox(
+            perception, route, payload, archive="notice"
+        ):
             return
         self._recent_notices[notice_key] = perception
         if len(self._recent_notices) > _RECENT_MESSAGE_LIMIT:
@@ -386,9 +394,9 @@ class QQChannel:
             ):
                 sending = self._last_send.get(key)
                 if sending is not None and not sending.done():
-                    sending.add_done_callback(lambda _: self._notify_social(perception))
+                    sending.add_done_callback(lambda _: self._schedule_social(perception))
                 else:
-                    self._notify_social(perception)
+                    await self._notify_social(perception)
         elif (
             component.kind == "poke"
             and self._config.poke_response_enabled
@@ -398,7 +406,7 @@ class QQChannel:
             if self._poke_cooling_down(self._received_pokes.get(slot)):
                 return
             self._record_poke(self._received_pokes, slot)
-            self._notify_social(
+            await self._notify_social(
                 replace(
                     perception,
                     content="对方戳了你一下。",
@@ -417,7 +425,7 @@ class QQChannel:
                 if item.emoji_id is not None
             )
             verb = "取消了" if component.action == "remove" else "贴了"
-            self._notify_social(
+            await self._notify_social(
                 replace(
                     perception,
                     content=f"对方{verb}你那条消息下的表情：{detail}",
@@ -426,12 +434,19 @@ class QQChannel:
                 )
             )
 
-    def _notify_social(self, perception: Perception) -> None:
+    def _schedule_social(self, perception: Perception) -> None:
+        task = asyncio.create_task(self._notify_social(perception), name="aureus-qq-social-notice")
+        self._social_notifications.add(task)
+        task.add_done_callback(self._social_notifications.discard)
+
+    async def _notify_social(self, perception: Perception) -> None:
         """延后到发送结束的通知也只隔离本条的数据库异常。"""
         assert self._on_social_notice is not None
         try:
-            self._on_social_notice(perception)
-        except SQLiteError:
+            result = self._on_social_notice(perception)
+            if inspect.isawaitable(result):
+                await result
+        except (SQLiteError, WriteGateTimeoutError):
             logger.exception("QQ %s 通知回调失败", perception.components[0].kind)
 
     def allows_inbox_perception(self, perception: Perception) -> bool:
@@ -561,7 +576,7 @@ class QQChannel:
             logger.debug("QQ 附件暂不可用（%s）", type(error).__name__)
         return None
 
-    def _save_inbox(
+    async def _save_inbox(
         self,
         perception: Perception,
         route: MessageRoute,
@@ -582,24 +597,28 @@ class QQChannel:
         conversation_name = (name or self._group_names.get(group_id, "")) if group else name
         try:
             if archive is not None:
-                self._inbox_store.archive(
+                await asyncio.to_thread(
+                    self._inbox_store.archive,
                     perception,
                     sender_name=sender_name,
                     conversation_name=conversation_name,
                     notice=archive == "notice",
                 )
                 return True
-            message = self._inbox_store.add(
+            message = await asyncio.to_thread(
+                self._inbox_store.add,
                 perception,
                 sender_name=sender_name,
                 conversation_name=conversation_name,
             )
-        except SQLiteError:
+        except (SQLiteError, WriteGateTimeoutError):
             logger.exception("QQ 收件箱写入失败")
             return False
         if message is not None:
             if self._on_inbox_message is not None:
-                self._on_inbox_message(message)
+                result = self._on_inbox_message(message)
+                if inspect.isawaitable(result):
+                    await result
             socket = self._transport.socket
             if (
                 group
@@ -620,9 +639,16 @@ class QQChannel:
             name = _display_name(data.get("group_name"))
             if name and group_id not in self._group_names:
                 assert self._inbox_store is not None
-                self._inbox_store.rename(key, name)
+                await asyncio.to_thread(self._inbox_store.rename, key, name)
                 self._group_names[group_id] = name
-        except (OSError, TimeoutError, WebSocketException, OneBotError, SQLiteError):
+        except (
+            OSError,
+            TimeoutError,
+            WebSocketException,
+            OneBotError,
+            SQLiteError,
+            WriteGateTimeoutError,
+        ):
             logger.debug("QQ 群名暂不可用")
         finally:
             self._group_lookups.pop(group_id, None)
@@ -1016,7 +1042,9 @@ class QQChannel:
                 conversation_name="",
             )
             if saved is not None and self._on_inbox_message is not None:
-                self._on_inbox_message(saved)
+                result = self._on_inbox_message(saved)
+                if inspect.isawaitable(result):
+                    await result
         else:
             result = await asyncio.to_thread(
                 self._inbox_store._add,
@@ -1026,4 +1054,6 @@ class QQChannel:
                 "outgoing",
             )
             if result is not None and message.timeline_id is not None and self._on_inbox_message:
-                self._on_inbox_message(result)
+                notification = self._on_inbox_message(result)
+                if inspect.isawaitable(notification):
+                    await notification

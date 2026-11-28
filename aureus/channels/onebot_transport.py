@@ -4,10 +4,11 @@
 """
 
 import asyncio
+import inspect
 import json
 import logging
 from base64 import b64decode
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from sqlite3 import Error as SQLiteError
 from typing import Any
@@ -18,6 +19,8 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import WebSocketException
 
 from aureus.common import QQConfig
+from aureus.common.async_cleanup import wait_for_cleanup
+from aureus.common.sqlite import WriteGateTimeoutError
 
 from .onebot import account_id
 
@@ -112,7 +115,10 @@ class OneBotTransport:
     """管理单个收发账号的 WebSocket 和在途动作"""
 
     def __init__(
-        self, config: QQConfig, token: str | None, receive: Callable[[dict[str, Any]], None]
+        self,
+        config: QQConfig,
+        token: str | None,
+        receive: Callable[[dict[str, Any]], Awaitable[None] | None],
     ) -> None:
         self._config = config
         self._token = token
@@ -174,7 +180,9 @@ class OneBotTransport:
 
     async def _serve(self, socket: ClientConnection) -> bool:
         ready = asyncio.Event()
-        reader = asyncio.create_task(self._read(socket, ready), name="aureus-onebot-reader")
+        events = asyncio.Queue[dict[str, Any] | None]()
+        reader = asyncio.create_task(self._read(socket, ready, events), name="aureus-onebot-reader")
+        receiver = asyncio.create_task(self._dispatch_events(events), name="aureus-onebot-events")
         verified = False
         try:
             login = await self.call(socket, "get_login_info", {})
@@ -184,16 +192,25 @@ class OneBotTransport:
             verified = True
             self._last_error = None
             ready.set()
-            await reader
+            done, _ = await asyncio.wait({reader, receiver}, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
         finally:
             self.socket = None
             if verified:
                 self._record_error("disconnected")
             reader.cancel()
             await asyncio.gather(reader, return_exceptions=True)
+            events.put_nowait(None)
+            await wait_for_cleanup(receiver)
         return verified
 
-    async def _read(self, socket: ClientConnection, ready: asyncio.Event) -> None:
+    async def _read(
+        self,
+        socket: ClientConnection,
+        ready: asyncio.Event,
+        events: asyncio.Queue[dict[str, Any] | None],
+    ) -> None:
         try:
             async for raw in socket:
                 if not isinstance(raw, str):
@@ -218,10 +235,7 @@ class OneBotTransport:
                         # 首个 echo 后可能紧接消息，等账号核对完再继续读。
                         await ready.wait()
                 elif self.socket is socket:
-                    try:
-                        self._receive(payload)
-                    except SQLiteError:
-                        logger.exception("QQ 入站事件数据库处理失败")
+                    events.put_nowait(payload)
         finally:
             self.socket = None
             for future in self._pending.values():
@@ -231,6 +245,16 @@ class OneBotTransport:
             for stream in self._image_streams.values():
                 if not stream.result.done():
                     stream.result.set_result(None)
+
+    async def _dispatch_events(self, events: asyncio.Queue[dict[str, Any] | None]) -> None:
+        """按收到顺序处理事件；慢写在工作线程里等待，不挡 echo 读取。"""
+        while (payload := await events.get()) is not None:
+            try:
+                result = self._receive(payload)
+                if inspect.isawaitable(result):
+                    await result
+            except (SQLiteError, WriteGateTimeoutError):
+                logger.exception("QQ 入站事件数据库处理失败")
 
     async def download_image(self, socket: ClientConnection, file_id: str) -> bytes:
         """从已核对的连接取 SnowLuma 缓存中的图片，限制等待时间与字节数。"""

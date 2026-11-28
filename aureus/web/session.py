@@ -13,6 +13,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Lock
 
 from aureus.common import Clock
 from aureus.common.clock import ensure_aware
@@ -46,16 +47,19 @@ class SessionStore:
         self._db_path = db_path
         self._clock = clock
         self._lifetime = timedelta(days=session_days)
-        self._conn: sqlite3.Connection | None = None
+        self._opened = False
         self._touches: dict[str, _SessionTouch] = {}
+        self._cache_lock = Lock()
+        self._revoked_tokens: set[str] = set()
+        self._revoking_all = False
+        self._revocation_generation = 0
 
     def open(self) -> None:
         """打开数据库连接并建表。已经打开时什么也不做。"""
-        if self._conn is not None:
+        if self._opened:
             return
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = open_connection(self._db_path)
-        try:
+        with write_transaction(self._db_path, operation="session.schema") as conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS web_sessions (
@@ -66,23 +70,19 @@ class SessionStore:
                 )
                 """
             )
-            conn.commit()
-        except BaseException:
-            conn.close()
-            raise
-        self._conn = conn
+        self._opened = True
 
     def close(self) -> None:
         """关闭数据库连接。"""
         self._touches.clear()
-        if self._conn is not None:
-            self._conn.close()
-            self._conn = None
+        self._revoked_tokens.clear()
+        self._revoking_all = False
+        self._revocation_generation = 0
+        self._opened = False
 
-    def _require_open(self) -> sqlite3.Connection:
-        if self._conn is None:
+    def _require_open(self) -> None:
+        if not self._opened:
             raise RuntimeError("登录状态的存储还没有打开")
-        return self._conn
 
     def _now(self) -> datetime:
         # 统一存 UTC：同样的格式，字符串的先后就是时间的先后（purge_expired 靠这个）。
@@ -90,34 +90,49 @@ class SessionStore:
 
     def create(self) -> str:
         """新建一个登录状态，返回给浏览器的 token（只此一次，库里没有明文）。"""
-        conn = self._require_open()
+        self._require_open()
         self.purge_expired()  # 顺手清理，让这张表不会无限增长
         token = secrets.token_urlsafe(TOKEN_BYTES)
         digest = _hash_token(token)
         now = self._now()
         moment = now.isoformat(timespec="microseconds")
-        with conn:
+        with self._cache_lock:
+            generation = self._revocation_generation
+        with write_transaction(self._db_path, operation="session.create") as conn:
             cursor = conn.execute(
                 "INSERT INTO web_sessions (token_hash, created_at, last_active_at) "
                 "VALUES (?, ?, ?)",
                 (digest, moment, moment),
             )
         # 这次 INSERT 就是最近一次写入，刚登录的 30 秒内不必再写。
-        self._touches[digest] = _SessionTouch(int(cursor.lastrowid or 0), now, now)
+        with self._cache_lock:
+            if generation == self._revocation_generation:
+                self._touches[digest] = _SessionTouch(int(cursor.lastrowid or 0), now, now)
         return token
 
     def _session_row(self, token: str) -> sqlite3.Row | None:
         if not token or len(token) > MAX_TOKEN_LENGTH:
             return None
-        connection = self._require_open()
-        return connection.execute(
-            "SELECT id, last_active_at FROM web_sessions WHERE token_hash = ?",
-            (_hash_token(token),),
-        ).fetchone()
+        self._require_open()
+        with closing(open_connection(self._db_path, read_only=True)) as connection:
+            return connection.execute(
+                "SELECT id, last_active_at FROM web_sessions WHERE token_hash = ?",
+                (_hash_token(token),),
+            ).fetchone()
 
     def is_active(self, token: str) -> bool:
         """只核对登录有效期，不续期、不清理过期状态。"""
+        if not token or len(token) > MAX_TOKEN_LENGTH:
+            return False
+        self._require_open()
+        digest = _hash_token(token)
+        with self._cache_lock:
+            if self._revoking_all or digest in self._revoked_tokens:
+                return False
         row = self._session_row(token)
+        with self._cache_lock:
+            if self._revoking_all or digest in self._revoked_tokens:
+                return False
         return (
             row is not None
             and self._now() - datetime.fromisoformat(row["last_active_at"]) < self._lifetime
@@ -156,45 +171,86 @@ class SessionStore:
         self._require_open()
         digest = _hash_token(token)
         now = self._now()
-        state = self._touches.get(digest)
+        with self._cache_lock:
+            if self._revoking_all or digest in self._revoked_tokens:
+                return False
+            generation = self._revocation_generation
+            state = self._touches.get(digest)
         if state is None:
             found = await asyncio.to_thread(self._read_session, digest)
             if found is None:
                 return False
             identifier, last_active = found
-            state = self._touches[digest] = _SessionTouch(identifier, last_active, last_active)
-        if now - state.last_active >= self._lifetime:
-            self._touches.pop(digest, None)
+            with self._cache_lock:
+                if (
+                    self._revoking_all
+                    or digest in self._revoked_tokens
+                    or generation != self._revocation_generation
+                ):
+                    return False
+                state = self._touches.setdefault(
+                    digest, _SessionTouch(identifier, last_active, last_active)
+                )
+        with self._cache_lock:
+            if (
+                self._revoking_all
+                or digest in self._revoked_tokens
+                or generation != self._revocation_generation
+            ):
+                return False
+            if now - state.last_active >= self._lifetime:
+                self._touches.pop(digest, None)
+                expired = True
+                write_moment = None
+            else:
+                expired = False
+                state.last_active = now
+                write_moment = now if now - state.last_written >= TOUCH_WRITE_INTERVAL else None
+                if write_moment is not None:
+                    state.last_written = now
+        if expired:
             await asyncio.to_thread(self._delete_session, state.session_id)
             return False
-        state.last_active = now
-        if now - state.last_written >= TOUCH_WRITE_INTERVAL:
-            # 先记下写入时间再进线程：并发请求不会在同一窗口里重复写。
-            state.last_written = now
-            await asyncio.to_thread(self._write_last_active, state.session_id, now)
+        if write_moment is not None:
+            await asyncio.to_thread(self._write_last_active, state.session_id, write_moment)
+        with self._cache_lock:
+            if (
+                self._revoking_all
+                or digest in self._revoked_tokens
+                or generation != self._revocation_generation
+            ):
+                return False
         return True
 
     def revoke(self, token: str) -> None:
         """让这个 token 失效（退出这一台设备）。"""
         digest = _hash_token(token)
-        conn = self._require_open()
-        with conn:
+        self._require_open()
+        with self._cache_lock:
+            self._revoked_tokens.add(digest)
+            self._touches.pop(digest, None)
+        with write_transaction(self._db_path, operation="session.revoke") as conn:
             conn.execute("DELETE FROM web_sessions WHERE token_hash = ?", (digest,))
-        self._touches.pop(digest, None)
 
     def revoke_all(self) -> int:
         """让所有设备的登录失效（退出所有设备、改密码），返回删掉了几条。"""
-        conn = self._require_open()
-        with conn:
+        self._require_open()
+        with self._cache_lock:
+            self._revoking_all = True
+            self._revocation_generation += 1
+            self._touches.clear()
+        with write_transaction(self._db_path, operation="session.revoke_all") as conn:
             removed = conn.execute("DELETE FROM web_sessions").rowcount
-        self._touches.clear()
+        with self._cache_lock:
+            self._revoked_tokens.clear()
+            self._revoking_all = False
         return removed
 
     def purge_expired(self) -> int:
         """删掉已经过期的登录状态，返回删掉了几条。"""
-        conn = self._require_open()
+        self._require_open()
         cutoff = (self._now() - self._lifetime).isoformat(timespec="microseconds")
-        with conn:
+        with write_transaction(self._db_path, operation="session.purge_expired") as conn:
             return conn.execute(
                 "DELETE FROM web_sessions WHERE last_active_at <= ?", (cutoff,)
             ).rowcount

@@ -850,7 +850,7 @@ class Heartbeat:
         """只有已装配、允许动作的通道才向规划器开放原生动作。"""
         self._conversation.qq_actions_enabled = enabled
 
-    def on_social_notice(self, notice: Perception) -> None:
+    async def on_social_notice(self, notice: Perception) -> None:
         """已核定的戳/贴表情可以不理；跟撤只对同会话有直接来源的己方回执。"""
         inbox = self._platform_inbox
         if (
@@ -868,11 +868,14 @@ class Heartbeat:
             if component.kind in {"poke", "reaction"}:
                 self.submit(notice)
             return
-        for row in inbox.store.delivered_replies(key, component.target_message_id or ""):
+        rows = await asyncio.to_thread(
+            inbox.store.delivered_replies, key, component.target_message_id or ""
+        )
+        for row in rows:
             if row.perception.route is None:
                 continue
             action = QQChatAction("recall", row.perception.route.message_id)
-            record = self._timeline.append(
+            record = await self._timeline.async_append(
                 EVENT_MESSAGE,
                 "",
                 ActorType.ME,

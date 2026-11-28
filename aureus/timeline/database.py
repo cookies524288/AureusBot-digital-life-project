@@ -22,7 +22,7 @@ from typing import Any
 
 from aureus.common import Clock, SystemClock
 from aureus.common.clock import ensure_aware
-from aureus.common.sqlite import enable_wal, open_connection, write_transaction
+from aureus.common.sqlite import enable_wal, open_connection, write_connection, write_transaction
 from aureus.timeline.models import ActorType, TimelineQuery, TimelineRecord, VisibilityScope
 from aureus.timeline.platform_history import LegacyPlatformHistory
 
@@ -108,14 +108,11 @@ class TimelineDatabase:
             return
 
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        connection = open_connection(self._db_path)
-        try:
+        with write_connection(self._db_path, operation="timeline.schema") as connection:
             # 主库启动时最先由这里打开；WAL 让网页读和心跳写不再互相等锁（D121）。
             enable_wal(connection)
+            connection.execute("BEGIN IMMEDIATE")
             self._init_schema(connection)
-        except BaseException:
-            connection.close()
-            raise
         self._local.connection = connection
         self._connections.append(connection)
         self._writer = ThreadPoolExecutor(1, thread_name_prefix="aureus-timeline-write")
@@ -210,8 +207,6 @@ class TimelineDatabase:
                 SELECT RAISE(ABORT, 'Timeline records are immutable: REPLACE is not allowed');
             END
         """)
-
-        connection.commit()
 
     def add_append_listener(self, listener: Callable[[TimelineRecord], None]) -> Callable[[], None]:
         """登记追加钩子：每次成功追加后收到刚写入的那条记录。

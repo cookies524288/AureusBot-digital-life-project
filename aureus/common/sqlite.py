@@ -107,6 +107,65 @@ def write_transaction(
             )
 
 
+@contextmanager
+def write_connection(db_path: Path, *, operation: str) -> Iterator[sqlite3.Connection]:
+    """为数据库初始化等写操作持有门闩，不隐式开启事务。"""
+    database = db_path.resolve()
+    key = os.path.normcase(str(database))
+    active_paths: set[str] = getattr(_active_write_paths, "paths", set())
+    if key in active_paths:
+        raise RuntimeError(f"SQLite 写事务不可嵌套：操作={operation}，数据库={database}")
+
+    gate = _write_gate(key)
+    wait_started = time.monotonic()
+    if not gate.acquire(timeout=WRITE_GATE_TIMEOUT_SECONDS):
+        waited = time.monotonic() - wait_started
+        error = WriteGateTimeoutError(operation, database, waited)
+        logger.error(
+            "SQLite 写门闩等待超时 operation=%s thread=%s database=%s "
+            "waited_ms=%.1f held_ms=0 result=gate_timeout",
+            operation,
+            current_thread().name,
+            database,
+            waited * 1000,
+        )
+        raise error
+
+    waited = time.monotonic() - wait_started
+    active_paths.add(key)
+    _active_write_paths.paths = active_paths
+    started = time.monotonic()
+    outcome = "error"
+    try:
+        with closing(open_connection(database)) as connection:
+            try:
+                yield connection
+                if connection.in_transaction:
+                    connection.commit()
+                outcome = "committed"
+            except BaseException:
+                if connection.in_transaction:
+                    connection.rollback()
+                raise
+    finally:
+        held = time.monotonic() - started
+        active_paths.remove(key)
+        gate.release()
+        elapsed = max(waited, held)
+        if elapsed >= SLOW_WRITE_WARNING_SECONDS:
+            log = logger.error if elapsed >= SLOW_WRITE_ERROR_SECONDS else logger.warning
+            log(
+                "SQLite 写操作耗时 operation=%s thread=%s database=%s "
+                "waited_ms=%.1f held_ms=%.1f result=%s",
+                operation,
+                current_thread().name,
+                database,
+                waited * 1000,
+                held * 1000,
+                outcome,
+            )
+
+
 def open_connection(
     db_path: Path,
     *,

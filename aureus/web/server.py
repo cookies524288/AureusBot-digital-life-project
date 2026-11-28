@@ -453,7 +453,7 @@ def create_app(
 
     async def require_inspection_access(request: Request) -> str:
         token = request.cookies.get(SESSION_COOKIE, "")
-        if not sessions.is_active(token):
+        if not await asyncio.to_thread(sessions.is_active, token):
             raise HTTPException(401, detail="请先登录。")
         if auth.password_is_default:
             raise HTTPException(403, detail="请先修改默认密码。")
@@ -472,7 +472,7 @@ def create_app(
         except (sqlite3.Error, OSError, ValueError) as error:
             logger.warning("嵌入统计读取失败（%s）", type(error).__name__)
             raise HTTPException(503, "暂时无法读取嵌入统计。") from None
-        if not sessions.is_active(token):
+        if not await asyncio.to_thread(sessions.is_active, token):
             raise HTTPException(401, "请先登录。")
         if progress is None:
             raise HTTPException(409, "模型路线已切换，请重新打开配置。")
@@ -486,7 +486,7 @@ def create_app(
     @app.post("/api/login")
     async def login(body: LoginRequest, request: Request, response: Response) -> dict[str, bool]:
         try:
-            result = auth.login(body.password, _remote_address(request))
+            result = await asyncio.to_thread(auth.login, body.password, _remote_address(request))
         except (LoginLockedError, LoginRejectedError) as error:
             raise _http_error(error) from None
         response.set_cookie(
@@ -503,7 +503,7 @@ def create_app(
     async def logout(
         token: Annotated[str, Depends(require_session)], response: Response
     ) -> dict[str, bool]:
-        sessions.revoke(token)
+        await asyncio.to_thread(sessions.revoke, token)
         if qq_link is not None:
             qq_link.revoke(token)
         response.delete_cookie(SESSION_COOKIE, path="/")
@@ -633,7 +633,12 @@ def create_app(
         _token: Annotated[str, Depends(require_session)],
     ) -> dict[str, bool]:
         try:
-            auth.change_password(body.old_password, body.new_password, _remote_address(request))
+            await asyncio.to_thread(
+                auth.change_password,
+                body.old_password,
+                body.new_password,
+                _remote_address(request),
+            )
         except (LoginLockedError, LoginRejectedError, PasswordPolicyError) as error:
             raise _http_error(error) from None
         # 改密码会让所有设备的登录失效，包括这一台：清掉 cookie，让页面回到登录。

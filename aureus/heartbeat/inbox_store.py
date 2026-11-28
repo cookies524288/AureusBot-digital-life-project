@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import sqlite3
 from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import asdict, dataclass, replace
@@ -278,6 +279,17 @@ def _migrate_read_range(database: Connection) -> None:
     database.execute("ALTER TABLE inbox_messages DROP COLUMN is_read")
 
 
+def _execute_script(database: Connection, script: str) -> None:
+    statement = ""
+    for line in script.splitlines():
+        statement += line + "\n"
+        if sqlite3.complete_statement(statement):
+            database.execute(statement)
+            statement = ""
+    if statement.strip():
+        raise sqlite3.OperationalError("收件箱数据库脚本语句不完整")
+
+
 def _resolve_components(
     database: Connection, conversation_id: int, perception: Perception
 ) -> list[dict[str, object]]:
@@ -323,45 +335,35 @@ class InboxStore:
     def __init__(self, path: Path, clock: Clock) -> None:
         self._path = path
         self._clock = clock
-        with closing(open_connection(path)) as database:
-            database.executescript(_SCHEMA)
-            with database:
-                database.execute("BEGIN IMMEDIATE")
-                columns = {
-                    column["name"]
-                    for column in database.execute("PRAGMA table_info(inbox_messages)")
-                }
-                if "attachments" not in columns:
-                    database.execute(
-                        "ALTER TABLE inbox_messages ADD COLUMN attachments "
-                        "TEXT NOT NULL DEFAULT '[]'"
-                    )
-                if "direction" not in columns:
-                    database.execute(
-                        "ALTER TABLE inbox_messages ADD COLUMN direction "
-                        "TEXT NOT NULL DEFAULT 'incoming'"
-                    )
-                if "components" not in columns:
-                    database.execute(
-                        "ALTER TABLE inbox_messages ADD COLUMN components "
-                        "TEXT NOT NULL DEFAULT '[]'"
-                    )
-                if "received_at" not in columns:
-                    database.execute("ALTER TABLE inbox_messages ADD COLUMN received_at TEXT")
-                if "image_notes" not in columns:
-                    database.execute(
-                        "ALTER TABLE inbox_messages ADD COLUMN image_notes "
-                        "TEXT NOT NULL DEFAULT '{}'"
-                    )
-                database.execute(_INVALIDATE_IMAGE_NOTES)
-                if "is_read" in columns:
-                    database.execute(
-                        "ALTER TABLE inbox_conversations ADD COLUMN first_read_id INTEGER"
-                    )
-                    database.execute(
-                        "ALTER TABLE inbox_conversations ADD COLUMN last_read_id INTEGER"
-                    )
-                    _migrate_read_range(database)
+        with write_transaction(path, operation="inbox.schema") as database:
+            _execute_script(database, _SCHEMA)
+            columns = {
+                column["name"] for column in database.execute("PRAGMA table_info(inbox_messages)")
+            }
+            if "attachments" not in columns:
+                database.execute(
+                    "ALTER TABLE inbox_messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'"
+                )
+            if "direction" not in columns:
+                database.execute(
+                    "ALTER TABLE inbox_messages ADD COLUMN direction "
+                    "TEXT NOT NULL DEFAULT 'incoming'"
+                )
+            if "components" not in columns:
+                database.execute(
+                    "ALTER TABLE inbox_messages ADD COLUMN components TEXT NOT NULL DEFAULT '[]'"
+                )
+            if "received_at" not in columns:
+                database.execute("ALTER TABLE inbox_messages ADD COLUMN received_at TEXT")
+            if "image_notes" not in columns:
+                database.execute(
+                    "ALTER TABLE inbox_messages ADD COLUMN image_notes TEXT NOT NULL DEFAULT '{}'"
+                )
+            database.execute(_INVALIDATE_IMAGE_NOTES)
+            if "is_read" in columns:
+                database.execute("ALTER TABLE inbox_conversations ADD COLUMN first_read_id INTEGER")
+                database.execute("ALTER TABLE inbox_conversations ADD COLUMN last_read_id INTEGER")
+                _migrate_read_range(database)
 
     def add(
         self, perception: Perception, *, sender_name: str = "", conversation_name: str = ""

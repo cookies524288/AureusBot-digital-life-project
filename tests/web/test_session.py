@@ -5,6 +5,7 @@ import sqlite3
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -179,6 +180,35 @@ async def test_touch_does_not_block_event_loop(tmp_path: Path, clock: ManualCloc
     finally:
         store.close()
         blocker.close()
+
+
+@pytest.mark.asyncio
+async def test_revoke_wins_against_touch_already_waiting_to_write(
+    store: SessionStore, clock: ManualClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = store.create()
+    clock.advance(timedelta(seconds=31))
+    write_started = Event()
+    release_write = Event()
+    original_write = store._write_last_active
+
+    def delayed_write(session_id: int, moment: datetime) -> None:
+        write_started.set()
+        assert release_write.wait(timeout=3)
+        original_write(session_id, moment)
+
+    monkeypatch.setattr(store, "_write_last_active", delayed_write)
+    touching = asyncio.create_task(store.touch(token))
+    try:
+        assert await asyncio.to_thread(write_started.wait, 3)
+        await asyncio.to_thread(store.revoke, token)
+        release_write.set()
+        assert await touching is False
+        assert await store.touch(token) is False
+    finally:
+        release_write.set()
+        if not touching.done():
+            await touching
 
 
 @pytest.mark.asyncio

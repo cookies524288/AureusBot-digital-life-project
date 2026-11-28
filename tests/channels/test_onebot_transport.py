@@ -94,6 +94,77 @@ async def test_onebot_echo_failure_timeout_disconnect_and_shutdown() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
+async def test_slow_queued_event_does_not_block_echo_and_preserves_event_order() -> None:
+    events: list[str] = []
+    remotes = asyncio.Queue[ServerConnection]()
+    first_started = asyncio.Event()
+    release_first = asyncio.Event()
+    second_finished = asyncio.Event()
+
+    async def receive(payload: dict[str, Any]) -> None:
+        events.append(str(payload["message_id"]))
+        if payload["message_id"] == 1:
+            first_started.set()
+            await release_first.wait()
+        else:
+            second_finished.set()
+
+    async def handle(remote: ServerConnection) -> None:
+        async for frame in remote:
+            request = json.loads(frame)
+            await remote.send(
+                json.dumps(
+                    {
+                        "echo": request["echo"],
+                        "status": "ok",
+                        "retcode": 0,
+                        "data": (
+                            {"user_id": "9000"} if request["action"] == "get_login_info" else {}
+                        ),
+                    }
+                )
+            )
+            if request["action"] == "get_login_info":
+                remotes.put_nowait(remote)
+
+    async with asyncio.timeout(10), serve(handle, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        transport = OneBotTransport(
+            QQConfig(
+                enabled=True,
+                endpoint=f"ws://127.0.0.1:{port}",
+                account_id="9000",
+                action_timeout_seconds=1,
+            ),
+            None,
+            receive,
+        )
+        connection = asyncio.create_task(transport.run())
+        try:
+            async with asyncio.timeout(3):
+                while transport.socket is None:
+                    await asyncio.sleep(0.01)
+            remote = await remotes.get()
+            socket = transport.socket
+            assert socket is not None
+            await remote.send(json.dumps({"post_type": "message", "message_id": 1}))
+            await first_started.wait()
+            await remote.send(json.dumps({"post_type": "message", "message_id": 2}))
+            receipt = await transport.call(socket, "during_slow_write", {})
+            assert receipt == {}
+            assert events == ["1"] and not second_finished.is_set()
+            release_first.set()
+            await second_finished.wait()
+            assert events == ["1", "2"]
+        finally:
+            release_first.set()
+            connection.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await connection
+
+
+@pytest.mark.asyncio
 async def test_connection_status_tracks_account_verification_errors_and_reconnect() -> None:
     connections = asyncio.Queue[tuple[int, ServerConnection]]()
     count = 0
