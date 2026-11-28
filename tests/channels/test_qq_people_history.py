@@ -148,7 +148,9 @@ async def test_verified_qq_recalls_imported_person_after_restart(tmp_path: Path)
                     await asyncio.sleep(0.02)
             assert confirmed.json() == {"account_id": "2100"}
             await fake.send(remote, **event(11, 2100, "我说过 信物？"))
-            assert (await fake.messages.get())["message"][0]["data"]["id"] == "11"
+            first_reply = await fake.messages.get()
+            assert first_reply["user_id"] == "2100"
+            assert first_reply["message"] == [{"type": "text", "data": {"text": "收到。"}}]
         assert _publish(staging, paths.home) == 0
         async with run_chat(paths, request_log=log, browse_inbox=True):
             remote = await fake.connections.get()
@@ -156,15 +158,16 @@ async def test_verified_qq_recalls_imported_person_after_restart(tmp_path: Path)
                 message = event(number, sender, "我说过 信物？")
                 message["sender"] = {"nickname": "同名"}
                 await fake.send(remote, **message)
-            for number, sender in [(12, 2100), (13, 2200)]:
+            for sender in (2100, 2200):
                 reply = await fake.messages.get()
                 assert reply["user_id"] == str(sender)
-                assert reply["message"][0]["data"]["id"] == str(number)
+                assert reply["message"] == [{"type": "text", "data": {"text": "收到。"}}]
     requests = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
     turns = [item for item in requests if item["task"] in ("plan", "reply")]
     assert [item["task"] for item in turns] == ["plan", "reply"] * 3
     for turn, (plan, reply) in enumerate(zip(turns[::2], turns[1::2], strict=True)):
         assert plan["in_reply_to"] == reply["in_reply_to"]
+        assert f"消息 {(11, 12, 13)[turn]}]" in reply["prompt"]
         prompt = reply["prompt"]
         assert ("善于辨音" in prompt) == (turn < 2)
         assert ("一起修过铜钟" in prompt) == (turn < 2)
