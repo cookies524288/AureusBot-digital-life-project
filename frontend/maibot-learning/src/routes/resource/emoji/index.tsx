@@ -358,13 +358,13 @@ export function EmojiManagementPage({ browserHeader }: { browserHeader?: ReactNo
           <div data-mobile-emoji-toolbar="true" className="space-y-3">
             <div className="flex items-center gap-2">
               <div className="relative min-w-0 flex-1">
-                <Search className="text-muted-foreground absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2" />
+                <Search aria-hidden="true" className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2" />
                 <Input
                   value={list.searchInput}
                   onChange={(event) => list.setSearchInput(event.target.value)}
                   placeholder="搜索 tag、描述或哈希..."
                   aria-label="搜索表情包"
-                  className="h-10 rounded-xl pl-9"
+                  className="h-10 pl-[34px]"
                 />
               </div>
               <Button variant="outline" size="sm" onClick={refreshData}>

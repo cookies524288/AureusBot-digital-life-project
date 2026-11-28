@@ -2,6 +2,7 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
+import { buildAureusLucideCss } from './src/components/ui/millennium-icon-set'
 
 /** 工作台样式注入 Shadow DOM 后，:root 不再匹配任何元素；同时生成 :host 版本。 */
 function expandShadowRootSelectors(css: string): string {
@@ -18,6 +19,7 @@ export default defineConfig({
     name: 'aureus-shadow-dom-selectors',
     enforce: 'pre',
     transform(source, id) {
+      if (id.endsWith('/host.css')) return source + buildAureusLucideCss()
       if (id.endsWith('.css')) return expandShadowRootSelectors(source)
     },
   }, tailwindcss(), react(), {

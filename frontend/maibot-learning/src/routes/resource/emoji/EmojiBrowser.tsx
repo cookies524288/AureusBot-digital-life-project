@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react'
-import { ArrowUpDown, MoreHorizontal, Plus } from 'lucide-react'
+import { ArrowUpDown, MoreHorizontal, Upload } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -258,19 +258,19 @@ export function EmojiBrowser({
                 <Button variant="outline" size="sm" onClick={onRefresh}>
                   刷新
                 </Button>
-                <Button size="sm" onClick={onUpload}>
-                  <Plus />
-                  上传
-                </Button>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="outline" size="icon-sm" aria-label="更多操作">
+                    <Button variant="outline" size="icon-sm" aria-label="更多操作" title="更多操作">
                       <MoreHorizontal />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                   </DropdownMenuContent>
                 </DropdownMenu>
+                <Button size="sm" onClick={onUpload}>
+                  <Upload />
+                  上传
+                </Button>
               </>
             }
           >

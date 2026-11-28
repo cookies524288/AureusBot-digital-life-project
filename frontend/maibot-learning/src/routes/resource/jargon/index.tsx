@@ -467,10 +467,6 @@ export function JargonManagementPage({ browserHeader }: { browserHeader?: ReactN
           >
             <Download className="h-4 w-4" />
           </Button>
-          <Button size="sm" onClick={() => setIsCreateChoiceOpen(true)} aria-label="新增黑话">
-            <Plus className="h-4 w-4" />
-            新增
-          </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="icon-sm" aria-label="更多操作" title="更多操作">
@@ -484,6 +480,10 @@ export function JargonManagementPage({ browserHeader }: { browserHeader?: ReactN
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          <Button size="sm" onClick={() => setIsCreateChoiceOpen(true)} aria-label="新增黑话">
+            <Plus className="h-4 w-4" />
+            新增
+          </Button>
         </>
       }
     >

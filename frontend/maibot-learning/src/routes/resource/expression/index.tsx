@@ -490,13 +490,6 @@ export function ExpressionManagementPage({ browserHeader }: { browserHeader?: Re
                     >
                       <Download className="h-4 w-4" />
                     </Button>
-                    <Button
-                      size="sm"
-                      onClick={() => setIsCreateChoiceOpen(true)}
-                    >
-                      <Plus className="h-4 w-4" />
-                      新增
-                    </Button>
                     <DropdownMenu open={isMoreActionsOpen} onOpenChange={setIsMoreActionsOpen}>
                       <DropdownMenuTrigger asChild>
                         <Button
@@ -553,6 +546,10 @@ export function ExpressionManagementPage({ browserHeader }: { browserHeader?: Re
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
+                    <Button size="sm" onClick={() => setIsCreateChoiceOpen(true)} aria-label="新增表达">
+                      <Plus className="h-4 w-4" />
+                      新增
+                    </Button>
                     <input
                       ref={importInputRef}
                       type="file"

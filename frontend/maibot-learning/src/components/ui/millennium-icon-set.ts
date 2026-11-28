@@ -260,13 +260,35 @@ export function getMillenniumIcon(name: string): MillenniumIconDef | undefined {
   return STREAMLINE_INDEX.get(name)
 }
 
-function toMaskUrl(icon: MillenniumIconDef): string {
+function toMaskUrl(icon: MillenniumIconDef, pixel = false): string {
   const paint = icon.filled
     ? "fill='black'"
     : `fill='none' stroke='black' stroke-width='${icon.strokeWidth ?? MILLENNIUM_ICON_STROKE_WIDTH}' stroke-linecap='square' stroke-linejoin='miter'`
   const rule = icon.evenOdd ? " fill-rule='evenodd'" : ''
-  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' ${paint}><path${rule} d='${icon.path}'/></svg>`
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' ${pixel ? "shape-rendering='crispEdges'" : ''} ${paint}><path${rule} d='${icon.path}'/></svg>`
   return `url("data:image/svg+xml,${svg.replace(/</g, '%3C').replace(/>/g, '%3E').replace(/#/g, '%23')}")`
+}
+
+export function buildAureusLucideCss(): string {
+  const scope = ":host([data-dashboard-style='aureus']) svg.lucide"
+  const extra: Record<string, string> = {
+    plus: 'M12 4v16M4 12h16', upload: 'M4 15v5h16v-5M12 16V4M7 9l5-5 5 5',
+    download: 'M4 15v5h16v-5M12 4v12M7 11l5 5 5-5',
+    'trash-2': 'M4 7h16M9 7V4h6v3M6 7v13h12V7M10 11v6M14 11v6',
+    filter: 'M3 4h18v3l-7 7v6h-4v-6L3 7z',
+    'sliders-horizontal': 'M3 6h18M8 3v6M3 17h18M16 14v6',
+    'arrow-up-down': 'M7 3v17M3 7l4-4 4 4M17 21V4M13 17l4 4 4-4',
+    x: 'M5 5l14 14M19 5L5 19',
+    'chevron-down': 'M5 9l7 7 7-7', 'chevron-up': 'M5 15l7-7 7 7',
+    'chevron-left': 'M15 5l-7 7 7 7', 'chevron-right': 'M9 5l7 7-7 7',
+  }
+  const names = ['search', 'pencil', 'refresh-cw', 'ellipsis', ...Object.keys(extra)]
+  const selector = names.map(name => `.lucide-${name}`).join(',')
+  const rules = names.map(name => {
+    const path = extra[name] ?? MILLENNIUM_ICON_SET.find(icon => icon.lucide?.includes(name))!.path
+    return `${scope}.lucide-${name}{--action-icon:${toMaskUrl({ path, strokeWidth: 2 }, true)}}`
+  })
+  return `${scope}:is(${selector}){width:16px;height:16px;shape-rendering:crispEdges;background-color:currentColor;mask:var(--action-icon) center/contain no-repeat}${scope}:is(${selector})>*{display:none}${rules.join('')}`
 }
 
 /**

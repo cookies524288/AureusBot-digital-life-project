@@ -93,7 +93,7 @@ export function DataToolbar({
         <div className="relative min-w-40 flex-1">
           <Search
             aria-hidden="true"
-            className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 z-10 h-4 w-4 -translate-y-1/2"
+            className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 z-10 h-4 w-4 -translate-y-1/2"
           />
           <Input
             controlSize="sm"
@@ -101,7 +101,7 @@ export function DataToolbar({
             placeholder={placeholder}
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
-            className="pl-9"
+            className="pl-[34px]"
           />
         </div>
         <div className="flex flex-wrap items-center gap-2">{actions}</div>

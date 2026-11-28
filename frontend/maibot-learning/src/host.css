@@ -83,6 +83,48 @@
   overflow: hidden;
 }
 
+:host([data-dashboard-style='aureus']) #root {
+  background: var(--surface);
+  --surface-data-bg: var(--surface);
+  --surface-line: var(--workbench-border);
+}
+
+:host([data-dashboard-style='aureus']) :is([data-dashboard-table-wrapper], [data-dashboard-data-pagination], [data-dashboard-page-frame], [role='dialog']) {
+  border-radius: var(--workbench-radius, var(--radius-sm));
+}
+
+:host([data-dashboard-style='aureus']) :is(input:not([type='checkbox']), button, [role='combobox'], [data-dashboard-list-item], [data-dashboard-badge]) {
+  border-radius: var(--workbench-radius-sm, var(--radius-sm));
+}
+
+:host([data-dashboard-style='aureus']) [data-browser-toolbar] + * {
+  border-top-width: 0;
+}
+
+:host([data-dashboard-style='aureus']) :is([data-browser-toolbar], [data-mobile-emoji-toolbar]) .lucide-search {
+  top: calc(50% - 8px);
+  translate: none;
+}
+
+:host([data-dashboard-style='aureus']) [data-dashboard-input] {
+  border: 1px solid var(--surface-line);
+  background-color: var(--surface);
+}
+
+:host([data-dashboard-style='aureus']) [data-mobile-header-button][aria-label^='新增'] {
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host([data-dashboard-style='aureus']) *,
+  :host([data-dashboard-style='aureus']) *::before,
+  :host([data-dashboard-style='aureus']) *::after {
+    animation-duration: 0s !important;
+    transition-duration: 0s !important;
+  }
+}
+
 /* 与主页面相同的细胶囊滚动条：8px、透明轨道、纯色滑块，不做渐变。 */
 :host,
 :host * {
