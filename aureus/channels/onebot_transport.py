@@ -139,34 +139,38 @@ class OneBotTransport:
         if self._token:
             url += "?" + urlencode({"access_token": self._token})
             headers = {"Authorization": f"Bearer {self._token}"}
-        while True:
-            try:
-                async with _Connect(
-                    url,
-                    additional_headers=headers,
-                    logger=_wire_logger,
-                    proxy=None,
-                    close_timeout=self._config.action_timeout_seconds,
-                ) as socket:
-                    verified = await self._serve(socket)
-                    if verified:
-                        self._record_error("disconnected")
-            except SQLiteError:
-                self._record_error("database")
-                logger.exception("QQ 连接处理数据库失败，等待重连")
-            except TimeoutError:
-                self._record_error("timeout")
-                logger.warning("QQ 连接结束（timeout），等待重连")
-            except OneBotAccountMismatchError:
-                self._record_error("account_mismatch")
-                logger.warning("QQ 登录账号核验失败，等待重连")
-            except OneBotError:
-                self._record_error("protocol")
-                logger.warning("QQ 连接结束（protocol），等待重连")
-            except (OSError, WebSocketException):
-                self._record_error("connection")
-                logger.warning("QQ 连接结束（connection），等待重连")
-            await asyncio.sleep(self._config.reconnect_seconds)
+        try:
+            while True:
+                try:
+                    async with _Connect(
+                        url,
+                        additional_headers=headers,
+                        logger=_wire_logger,
+                        proxy=None,
+                        close_timeout=self._config.action_timeout_seconds,
+                    ) as socket:
+                        verified = await self._serve(socket)
+                        if verified:
+                            self._record_error("disconnected")
+                except SQLiteError:
+                    self._record_error("database")
+                    logger.exception("QQ 连接处理数据库失败，等待重连")
+                except TimeoutError:
+                    self._record_error("timeout")
+                    logger.warning("QQ 连接结束（timeout），等待重连")
+                except OneBotAccountMismatchError:
+                    self._record_error("account_mismatch")
+                    logger.warning("QQ 登录账号核验失败，等待重连")
+                except OneBotError:
+                    self._record_error("protocol")
+                    logger.warning("QQ 连接结束（protocol），等待重连")
+                except (OSError, WebSocketException):
+                    self._record_error("connection")
+                    logger.warning("QQ 连接结束（connection），等待重连")
+                await asyncio.sleep(self._config.reconnect_seconds)
+        finally:
+            self.socket = None
+            self._last_error = None
 
     async def _serve(self, socket: ClientConnection) -> bool:
         ready = asyncio.Event()
@@ -183,6 +187,8 @@ class OneBotTransport:
             await reader
         finally:
             self.socket = None
+            if verified:
+                self._record_error("disconnected")
             reader.cancel()
             await asyncio.gather(reader, return_exceptions=True)
         return verified
