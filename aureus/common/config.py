@@ -847,8 +847,8 @@ class LanguageConfig(BaseModel):
     expression_quality_enabled: bool = True
     # 质检固定走 judge：原默认为空时，开启质检会拒收全部新表达。
     expression_quality_organ: ClassVar[str] = "judge"
-    # 表达向量召回最多取多少条候选，范围 1–50（D119）。
-    expression_vector_candidates: int = Field(default=50, ge=1, le=50)
+    # 表达向量召回最多取多少条候选，范围 1–50，默认 20（D119、D184）。
+    expression_vector_candidates: int = Field(default=20, ge=1, le=50)
     # 表达选择固定走 fast_model（D119）；没有配置时退回向量前 5，不整池注入。
     expression_selector_organ: ClassVar[str] = "fast_model"
 
