@@ -8149,10 +8149,69 @@ async function loadMonitor(force = false) {
 }
 PAGES.monitor = { load: loadMonitor };
 let peopleRequest = 0, personRequest = 0;
-async function viewPerson(personId) {
+function personLinks(person, canChange) {
+  const section = el('section',{class:'stack'},el('h3',{text:'跨平台关联'}));
+  if (person.is_user) {
+    section.append(el('p',{text:'主人账号只能通过验证码绑定。'}));
+    return section;
+  }
+  const links = person.links || [], path = '/api/people/' + person.person_id + '/links';
+  const controls = [];
+  async function change(method, account) {
+    const editor = editorGeneration;
+    controls.forEach(control => { control.disabled = true; });
+    try {
+      const result = method === 'POST'
+        ? await api(path,'POST',account)
+        : await api(path + '?' + new URLSearchParams(account),'DELETE');
+      if (!result.ok) { fail(result); return; }
+      clearPageCache('people');
+      if (state.page !== 'people' || !state.loggedIn) return;
+      if (result.data.reason) toast(result.data.reason);
+      await loadPeople(true);
+      if (state.page === 'people' && state.loggedIn &&
+          editor === editorGeneration && $('editor-dialog').open) {
+        await viewPerson(person.person_id, editor);
+      }
+    } finally {
+      controls.forEach(control => { control.disabled = false; });
+    }
+  }
+  if (!links.length) section.append(el('p',{text:'暂无关联账号。'}));
+  const counts = new Map();
+  const linkKey = link => JSON.stringify([link.platform,link.account_id]);
+  for (const link of links) counts.set(linkKey(link),(counts.get(linkKey(link)) || 0) + 1);
+  for (const link of links) {
+    const direction = link.direction === 'incoming' ? '由其他人物关联' : '本人物关联';
+    const row = el('div',{class:'memory-card'},el('p',{text:`${link.platform}:${link.account_id} · 原主人：${link.owner_name} · ${direction}`}));
+    if (canChange && counts.get(linkKey(link)) === 1) {
+      const split = el('button',{type:'button',class:'btn',text:'拆分',
+        onclick:() => change('DELETE',{platform:link.platform,account_id:link.account_id})});
+      controls.push(split); row.append(split);
+    } else if (counts.get(linkKey(link)) > 1) {
+      row.append(el('p',{class:'sub',text:'此账号有多条关联，暂不能在此拆分。'}));
+    }
+    section.append(row);
+  }
+  if (canChange) {
+    const platform = el('input',{type:'text',maxlength:64,required:true,'aria-label':'关联平台'});
+    const account = el('input',{type:'text',maxlength:200,required:true,'aria-label':'关联账号'});
+    const submit = el('button',{type:'submit',class:'btn',text:'关联账号'});
+    controls.push(platform,account,submit);
+    section.append(el('form',{class:'stack',onsubmit:event => {
+      event.preventDefault();
+      const values = {platform:platform.value.trim(),account_id:account.value.trim()};
+      if (!values.platform || !values.account_id) { toast('请填写平台和账号。'); return; }
+      return change('POST',values);
+    }},el('label',{},'平台',platform),el('label',{},'账号',account),submit));
+  }
+  return section;
+}
+async function viewPerson(personId, refreshEditor = null) {
   const request = ++personRequest;
   const response = await api('/api/people/' + personId);
   if (request !== personRequest || state.page !== 'people' || !state.loggedIn) return;
+  if (refreshEditor !== null && (refreshEditor !== editorGeneration || !$('editor-dialog').open)) return;
   if (!response.ok) { fail(response); return; }
   const person = response.data, body = el('div',{class:'stack resource-detail'});
   const lines = (title, values) => body.append(el('h3',{text:title}), ...values.map(value => el('p',{text:value})));
@@ -8161,6 +8220,7 @@ async function viewPerson(personId) {
   lines('好感', [person.affinity_text]);
   const profiles = person.profile_platforms?.map(profile => `${profile.platform || '未知平台'}：${profile.summary}`) ?? person.profile_sections;
   lines('画像', profiles.length ? profiles : ['暂无画像']);
+  body.append(personLinks(person,cacheRead('people')?.data?.can_change_special));
   lines('人物线索', person.clues.length ? person.clues : ['本页尚未接入已授权的人物线索，可前往长期记忆查看。']);
   const actions = [el('button',{class:'btn',type:'button',text:'查看长期记忆',onclick:() => {
     $('editor-dialog').close(); showPage('memory', () => $('memory-inspect-profiles').click());
