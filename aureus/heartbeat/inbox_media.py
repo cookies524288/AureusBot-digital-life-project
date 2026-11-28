@@ -15,6 +15,7 @@ from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganReq
 from aureus.safety import CallRejectedError
 from aureus.timeline import TimelineRecord
 
+from .chat_history import record_route
 from .emoji_match import EmojiMatch
 from .emoji_recognition import build_emoji_analysis_request, parse_grouped_tags, prepare_emoji_image
 from .inbox_store import ConversationKey, InboxImageNote, InboxStore
@@ -61,6 +62,21 @@ def build_image_description_request(
     )
 
 
+async def describe_ordinary_image(call: OrganCall, data: bytes, mime: str) -> str:
+    """经现有可选器官路径识别普通图片；动图保留按帧描述方式。"""
+    request = build_image_description_request(data=data, mime=mime)
+    if mime == "image/gif":
+        _, payload, payload_mime = await asyncio.to_thread(prepare_emoji_image, data, mime)
+        request = OrganRequest(
+            "vlm",
+            "这是普通动图，拼图从左到右按时间顺序。描述前后动作或画面变化，不猜测未呈现的情节。",
+            purpose=CallPurpose.OPTIONAL,
+            media_bytes=payload,
+            media_type=payload_mime,
+        )
+    return (await call(request)).suggestion
+
+
 class InboxMedia:
     """接收部署时绑定的媒体读取器及热更新的模型可用状态。"""
 
@@ -86,6 +102,67 @@ class InboxMedia:
         self.read: AttachmentReader | None = None
         self.index_image: ImageIndexer | None = None
         self.available: frozenset[str] = frozenset()
+
+    async def cached_descriptions(
+        self, records: Sequence[TimelineRecord], conversation: ConversationKey
+    ) -> Sequence[TimelineRecord]:
+        """只读同会话原件的已有图注，不读取附件内容。"""
+        store = self._inbox_store
+        if store is None:
+            return records
+        return await asyncio.to_thread(self._cached_descriptions, store, records, conversation)
+
+    @staticmethod
+    def _cached_descriptions(
+        store: InboxStore, records: Sequence[TimelineRecord], conversation: ConversationKey
+    ) -> Sequence[TimelineRecord]:
+        result = []
+        labels = {"image": "[图片]", "record": "[语音]", "file": "[文件]", "video": "[视频]"}
+        for record in records:
+            identifier = record.metadata.get("inbox_message_id")
+            if type(identifier) is not int or record_route(record) != conversation:
+                result.append(record)
+                continue
+            source = store.get_visible_message(conversation, identifier)
+            if (
+                source is None
+                or source.direction != "incoming"
+                or source.perception.visibility is not record.visibility
+                or source.perception.route is None
+                or source.perception.route.message_id != record.metadata.get("message_id")
+            ):
+                result.append(record)
+                continue
+            attachments = source.perception.attachments
+            placeholders = [labels[item.kind] + item.name for item in attachments]
+            rendered = list(placeholders)
+            additions: list[str] = []
+            for position, item in enumerate(attachments):
+                if item.kind != "image" or item.is_emoji:
+                    continue
+                snapshot = store.get_visible_image(conversation, identifier, position)
+                if snapshot is not None and snapshot[:2] == (source.perception, item):
+                    note = snapshot[2]
+                else:
+                    note = None
+                text = (
+                    f"[图片识别] {note.value}"
+                    if note and note.source == "vlm" and note.value
+                    else "[图片]"
+                )
+                rendered[position] = text
+                if text != "[图片]":
+                    additions.append(text)
+            if not additions:
+                result.append(record)
+                continue
+            content = (
+                " ".join(rendered)
+                if record.content == " ".join(placeholders)
+                else "\n".join((record.content, *additions))
+            )
+            result.append(record.model_copy(update={"content": content}))
+        return result
 
     async def enrich(
         self,
@@ -151,6 +228,8 @@ class InboxMedia:
         for position, attachment in enumerate(source.attachments):
             image = attachment.kind == "image"
             is_emoji = image and source.channel == "qq" and attachment.is_emoji
+            if image and not is_emoji:
+                continue
             matching_enabled = self.image_match_enabled and self.image_matcher is not None
             catalog = self._emoji_store if is_emoji else None
             collect = catalog if self._collect_emojis else None

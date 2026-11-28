@@ -100,58 +100,63 @@ async def test_robot_mark_filters_learning_and_collection_until_removed(tmp_path
 
 
 @pytest.mark.asyncio
-async def test_ordinary_image_description_is_sent_with_bytes_and_saved(tmp_path: Path) -> None:
+async def test_cached_ordinary_image_description_replaces_placeholder(tmp_path: Path) -> None:
     clock = ManualClock(NOW)
     store = InboxStore(tmp_path / "inbox.db", clock)
     source = _source()
     message = store.add(source)
     assert message is not None
-    requests: list[OrganRequest] = []
+    key = message.conversation
+    record = _record(message.id).model_copy(
+        update={
+            "content": "[图片]",
+            "metadata": {
+                "inbox_message_id": message.id,
+                "channel": key.platform,
+                "account_id": key.account_id,
+                "message_type": key.kind,
+                "recipient_id": key.recipient_id,
+                "message_id": ROUTE.message_id,
+            },
+        }
+    )
 
     async def call(request: OrganRequest) -> OrganResponse:
-        requests.append(request)
-        return OrganResponse("vlm", "一张合成的蓝色图片")
+        pytest.fail("缓存图注不调用器官")
 
     async def read(_source: Perception, _attachment: MediaReference) -> tuple[bytes, str]:
-        return b"synthetic-image", "image/png"
+        pytest.fail("缓存图注不读附件字节")
 
     flow = InboxMedia(call, inbox_store=store)
     flow.read = read
-    flow.available = frozenset({"vlm"})
-    [enriched] = await flow.enrich([_record(message.id)], [source], ModelPreference.PREFERRED)
-
-    assert enriched.content.endswith("[图片识别] 一张合成的蓝色图片")
-    assert len(requests) == 1
-    assert requests[0].media_bytes == b"synthetic-image"
-    assert requests[0].media_type == "image/png"
-    saved = store.get_visible_image(ConversationKey("qq", "1", "group", "2"), message.id, 0)
-    assert saved is not None and saved[2] == InboxImageNote("vlm", "一张合成的蓝色图片")
+    [unchanged] = await flow.cached_descriptions([record], key)
+    assert unchanged.content == "[图片]"
+    assert store.save_image_note(message.id, source, 0, InboxImageNote("vlm", "一张合成蓝图"))
+    [enriched] = await flow.cached_descriptions([record], key)
+    assert enriched.content == "[图片识别] 一张合成蓝图"
 
 
 @pytest.mark.asyncio
-async def test_unavailable_or_empty_vlm_does_not_write_a_note(tmp_path: Path) -> None:
+async def test_ordinary_image_enrichment_never_reads_or_calls_vlm(tmp_path: Path) -> None:
     clock = ManualClock(NOW)
     store = InboxStore(tmp_path / "inbox.db", clock)
     source = _source()
     message = store.add(source)
     assert message is not None
-    calls = 0
 
     async def call(_request: OrganRequest) -> OrganResponse:
-        nonlocal calls
-        calls += 1
-        return OrganResponse("vlm", "")
+        pytest.fail("普通图片不在前台调用器官")
 
     async def read(_source: Perception, _attachment: MediaReference) -> tuple[bytes, str]:
-        return b"synthetic-image", "image/png"
+        pytest.fail("普通图片不在前台读取原件")
 
     flow = InboxMedia(call, inbox_store=store)
     flow.read = read
     [unchanged] = await flow.enrich([_record(message.id)], [source], ModelPreference.PREFERRED)
-    assert calls == 0 and unchanged.content == "请看图"
+    assert unchanged.content == "请看图"
     flow.available = frozenset({"vlm"})
-    [empty] = await flow.enrich([_record(message.id)], [source], ModelPreference.PREFERRED)
-    assert calls == 1 and empty.content == "请看图"
+    [unchanged] = await flow.enrich([_record(message.id)], [source], ModelPreference.PREFERRED)
+    assert unchanged.content == "请看图"
     saved = store.get_visible_image(ConversationKey("qq", "1", "group", "2"), message.id, 0)
     assert saved is not None and saved[2] is None
 
@@ -320,8 +325,8 @@ async def test_ordinary_image_never_calls_emoji_matcher(tmp_path: Path) -> None:
     flow.read = read
     [enriched] = await flow.enrich([_record(message.id)], [source], ModelPreference.PREFERRED)
 
-    assert enriched.content.endswith("[图片识别] 普通图片说明")
-    assert organs == ["vlm"]
+    assert enriched.content == "请看图"
+    assert organs == []
 
 
 def test_save_image_note_reports_mismatch_and_bad_note_json_is_missing(tmp_path: Path) -> None:

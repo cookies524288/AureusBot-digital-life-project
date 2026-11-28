@@ -109,6 +109,7 @@ from aureus.heartbeat.events import (
 )
 from aureus.heartbeat.expression_recall import ExpressionRecall
 from aureus.heartbeat.history_retention import HistoryRetention
+from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
 from aureus.heartbeat.inbox_attention import (
     SELECTION_TASK,
     InboxAttention,
@@ -117,7 +118,7 @@ from aureus.heartbeat.inbox_attention import (
     select_conversations,
 )
 from aureus.heartbeat.inbox_images import InboxImageIndex
-from aureus.heartbeat.inbox_media import AttachmentReader
+from aureus.heartbeat.inbox_media import AttachmentReader, describe_ordinary_image
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.initiative import InitiativeDecision, decide
 from aureus.heartbeat.initiative_runner import InitiativeTracker, read_last_conversation
@@ -143,6 +144,7 @@ from aureus.heartbeat.memory_summary_source import PlatformSummarySource
 from aureus.heartbeat.pending_learning_buffer import PendingLearningBuffer
 from aureus.heartbeat.perception import (
     InboundQueueFullError,
+    MediaReference,
     MessageKind,
     MessageRoute,
     MessageSink,
@@ -505,6 +507,21 @@ class Heartbeat:
             ),
             inbox_store=inbox_store,
         )
+        vision_config = self._conversation.vision
+        self._background_image_worker = (
+            ImageDescriptionWorker(
+                inbox_store,
+                self._read_background_image,
+                describe=self._describe_background_image,
+                index_image=self._index_background_image,
+                on_update=self._record_background_images,
+                max_images=vision_config.background_description_limit,
+                history_limit=vision_config.history_scan_limit,
+            )
+            if inbox_store is not None
+            else None
+        )
+        self._background_image_scope: tuple[ConversationKey, VisibilityScope] | None = None
         if self._conversation.expression_recall is not None:
             self._conversation.expression_recall.set_scope_provider(self._expression_scopes)
         self._memory = MemoryTracker(memory, memory_config or MemoryConfig(), people, findings)
@@ -644,6 +661,8 @@ class Heartbeat:
         self._indexing_retry_at = None
         self._text_spaces = text_spaces
         self._image_spaces = image_spaces
+        if (self._available_organs ^ available) & {"vlm", "image_embedding"}:
+            self._cancel_background_images()
         self._available_organs = available
         if selector := self._conversation.emoji_selector:
             selector.update_spaces(text_spaces, image_spaces)
@@ -788,6 +807,8 @@ class Heartbeat:
 
     def set_inbox_route_filter(self, allows: Callable[[ConversationKey], bool]) -> None:
         """让已保存的未读也继续遵守当前通道允许的会话范围。"""
+        if self._background_image_scope and not allows(self._background_image_scope[0]):
+            self._cancel_background_images()
         if chat := self._conversation.chat_plugins:
             chat.allows = allows
         if self._platform_inbox is not None:
@@ -873,6 +894,68 @@ class Heartbeat:
         """把已经取回的图片交给同一收件箱的图像索引，并保留后台回填入口。"""
         self._inbox_image_index = indexer
         self._conversation.inbox_media.index_image = indexer.index
+
+    async def _read_background_image(
+        self, source: Perception, attachment: MediaReference
+    ) -> tuple[bytes, str] | None:
+        read = self._conversation.inbox_media.read
+        history = self._conversation.platform_history
+        if (
+            read is None
+            or history is None
+            or not history.permits(ConversationKey.from_perception(source))
+        ):
+            return None
+        return await read(source, attachment)
+
+    async def _describe_background_image(
+        self, source: Perception, attachment: MediaReference, data: bytes, mime: str
+    ) -> str:
+        return await describe_ordinary_image(self._call_organ, data, mime)
+
+    async def _index_background_image(
+        self, source: Perception, attachment: MediaReference, data: bytes
+    ) -> None:
+        index = self._conversation.inbox_media.index_image
+        if index is not None and "image_embedding" in self._available_organs:
+            await index(source, attachment, data)
+
+    def _cancel_background_images(self) -> None:
+        if self._background_image_worker is not None:
+            self._background_image_worker.cancel()
+        self._background_image_scope = None
+
+    async def _wait_for_background_images(self) -> None:
+        if self._background_image_worker is not None:
+            await self._background_image_worker.wait()
+
+    def _start_background_images(self, job: _ReplyJob, round_id: int) -> None:
+        worker = self._background_image_worker
+        key = job.residence.conversation if job.residence is not None else job.history_route
+        scope = (key, job.history_visibility) if key is not None else None
+        if self._background_image_scope != scope:
+            self._cancel_background_images()
+        history = self._conversation.platform_history
+        media = self._conversation.inbox_media
+        if worker is None or key is None or history is None or media.read is None:
+            return
+        if not history.permits(key):
+            return
+        describe = (
+            self._conversation.vision.background_descriptions and "vlm" in self._available_organs
+        )
+        index = media.index_image is not None and "image_embedding" in self._available_organs
+        if describe or index:
+            self._background_image_scope = key, job.history_visibility
+            worker.start(
+                key,
+                job.history_visibility,
+                round_id,
+                job.history,
+                job.messages,
+                job.media_sources,
+                vlm_enabled=describe,
+            )
 
     def on_inbox_message(self, message: InboxMessage) -> None:
         """来信已保存，重要来信立即叫醒心跳；提及只唤醒，不抢占（D94、D137）。
@@ -1483,6 +1566,7 @@ class Heartbeat:
         if self._stop_requested:
             return
         self._stop_requested = True
+        self._cancel_background_images()
         self._cancel_language_maintenance()
         self._cancel_emoji_label()
         self.live_events.pause()
@@ -1509,6 +1593,7 @@ class Heartbeat:
         # 先停推送，再取消进行中的回复：取消时写的记录也不该推给网页。
         self._update_live_pause()
         if paused:
+            self._cancel_background_images()
             self._cancel_language_maintenance()
             self._cancel_emoji_label()
             self._cancel_indexing()
@@ -1761,11 +1846,14 @@ class Heartbeat:
         if self._phase is not _Phase.RUNNING:
             return
         self._phase = _Phase.STOPPING
+        self._cancel_background_images()
+        image_worker = self._background_image_worker
         recall = self._conversation.expression_recall
         maintenance = self._emoji_maintenance
         language_maintenance = self._language_maintenance
         async with (
             finish_after(recall.close if recall is not None else None),
+            finish_after(image_worker.wait if image_worker is not None else None),
             finish_after(self._wait_for_indexing),
             finish_after(maintenance.wait if maintenance is not None else None),
             finish_after(language_maintenance.wait if language_maintenance is not None else None),
@@ -1809,6 +1897,7 @@ class Heartbeat:
         self._halt_status = status
         self._update_live_pause()
         if status.halted:
+            self._cancel_background_images()
             self._cancel_language_maintenance()
             self._cancel_emoji_label()
             self._sticker_followups.clear()
@@ -3005,6 +3094,8 @@ class Heartbeat:
 
     def _preempt_inbox(self, inbox: InboxAttention, conversation: ConversationKey) -> None:
         reason = "绑定用户的来信抢占了注意力，未投递。"
+        if self._background_image_scope and self._background_image_scope[0] != conversation:
+            self._cancel_background_images()
         if inbox.residence is not None and conversation != inbox.residence.conversation:
             self._interrupt_inbox(inbox, reason)
         thought = self._thought
@@ -3024,6 +3115,11 @@ class Heartbeat:
         residence = inbox.residence
         if residence is None:
             return
+        if (
+            self._background_image_scope
+            and self._background_image_scope[0] == residence.conversation
+        ):
+            self._cancel_background_images()
         inbox.interrupt()
         self._invalidate_judgments(residence=residence)
         self._discard_residence_batches(residence, reason)
@@ -3489,6 +3585,7 @@ class Heartbeat:
         if self._config.planner_message_steering and key is not None:
             run = _PlannerRun()
             job = replace(job, planner_run=run)
+        self._start_background_images(job, trace.id)
         task = asyncio.create_task(
             self._conversation._think(job, self._register_judgment), name="aureus-thought"
         )

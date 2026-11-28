@@ -1046,6 +1046,20 @@ class ConversationFlow:
                         self.chat_history.references(row, known) for row in job.messages
                     ),
                 )
+            if (
+                job.history_route
+                and self.platform_history
+                and self.platform_history.permits(job.history_route)
+            ):
+                records = await self.inbox_media.cached_descriptions(
+                    (*job.history, *job.messages), job.history_route
+                )
+                if self.platform_history.permits(job.history_route):
+                    job = replace(
+                        job,
+                        history=records[: len(job.history)],
+                        messages=records[len(job.history) :],
+                    )
             if job.media_sources:
                 messages = await self.inbox_media.enrich(
                     job.messages, job.media_sources, job.strategy.model_preference
