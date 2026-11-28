@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from threading import Barrier, Thread, current_thread
+from threading import Barrier, Event, Thread, current_thread
 from typing import Any
 
 import pytest
@@ -52,6 +52,136 @@ def test_open_connection_returns_rows_addressable_by_name(tmp_path: Path) -> Non
     with closing(sqlite_support.open_connection(tmp_path / "x.db")) as conn:
         row = conn.execute("SELECT 7 AS seven").fetchone()
     assert row["seven"] == 7
+
+
+def test_write_transaction_serializes_threads_for_normalized_database_path(tmp_path: Path) -> None:
+    db_path = tmp_path / "aureus.db"
+    with closing(sqlite_support.open_connection(db_path)) as connection:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("CREATE TABLE values_seen (value INTEGER NOT NULL)")
+    first_inside = Event()
+    release_first = Event()
+    second_started = Event()
+    errors: list[BaseException] = []
+
+    def first_writer() -> None:
+        try:
+            with sqlite_support.write_transaction(db_path, operation="test.first") as connection:
+                connection.execute("INSERT INTO values_seen VALUES (1)")
+                first_inside.set()
+                assert release_first.wait(timeout=3)
+        except BaseException as error:
+            errors.append(error)
+
+    def second_writer() -> None:
+        try:
+            second_started.set()
+            with sqlite_support.write_transaction(
+                db_path.parent / "." / db_path.name, operation="test.second"
+            ) as connection:
+                connection.execute("INSERT INTO values_seen VALUES (2)")
+        except BaseException as error:
+            errors.append(error)
+
+    first = Thread(target=first_writer, name="first-writer")
+    second = Thread(target=second_writer, name="second-writer")
+    first.start()
+    assert first_inside.wait(timeout=3)
+    second.start()
+    assert second_started.wait(timeout=3)
+    second.join(timeout=0.05)
+    assert second.is_alive()
+    release_first.set()
+    first.join(timeout=3)
+    second.join(timeout=3)
+
+    assert not first.is_alive() and not second.is_alive()
+    assert errors == []
+    with closing(sqlite_support.open_connection(db_path, read_only=True)) as connection:
+        assert [row["value"] for row in connection.execute("SELECT value FROM values_seen")] == [
+            1,
+            2,
+        ]
+
+
+def test_write_transaction_rolls_back_and_releases_gate(tmp_path: Path) -> None:
+    db_path = tmp_path / "aureus.db"
+    with closing(sqlite_support.open_connection(db_path)) as connection:
+        connection.execute("CREATE TABLE values_seen (value INTEGER NOT NULL)")
+    with (
+        pytest.raises(ValueError, match="synthetic failure"),
+        sqlite_support.write_transaction(db_path, operation="test.rollback") as connection,
+    ):
+        connection.execute("INSERT INTO values_seen VALUES (1)")
+        raise ValueError("synthetic failure")
+    with sqlite_support.write_transaction(db_path, operation="test.after_rollback") as connection:
+        connection.execute("INSERT INTO values_seen VALUES (2)")
+    with closing(sqlite_support.open_connection(db_path, read_only=True)) as connection:
+        assert [row["value"] for row in connection.execute("SELECT value FROM values_seen")] == [2]
+
+
+def test_write_transaction_timeout_is_explicit_and_reads_do_not_take_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "aureus.db"
+    with closing(sqlite_support.open_connection(db_path)) as connection:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("CREATE TABLE values_seen (value INTEGER NOT NULL)")
+    monkeypatch.setattr(sqlite_support, "WRITE_GATE_TIMEOUT_SECONDS", SHORT_TIMEOUT_SECONDS)
+    entered = Event()
+    release = Event()
+
+    def hold_writer() -> None:
+        with sqlite_support.write_transaction(db_path, operation="test.holder") as connection:
+            connection.execute("INSERT INTO values_seen VALUES (1)")
+            entered.set()
+            assert release.wait(timeout=3)
+
+    worker = Thread(target=hold_writer, name="gate-holder")
+    worker.start()
+    assert entered.wait(timeout=3)
+    with closing(sqlite_support.open_connection(db_path, read_only=True)) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM values_seen").fetchone()[0] == 0
+    with (
+        pytest.raises(sqlite_support.WriteGateTimeoutError) as raised,
+        sqlite_support.write_transaction(db_path, operation="test.waiter"),
+    ):
+        pytest.fail("门闩超时不应进入写事务")
+    assert raised.value.operation == "test.waiter"
+    assert raised.value.database == db_path.resolve()
+    assert raised.value.waited_seconds >= SHORT_TIMEOUT_SECONDS
+    assert "test.waiter" in str(raised.value) and str(db_path.resolve()) in str(raised.value)
+    release.set()
+    worker.join(timeout=3)
+    assert not worker.is_alive()
+
+
+def test_write_transaction_rejects_same_thread_nesting(tmp_path: Path) -> None:
+    db_path = tmp_path / "aureus.db"
+    with closing(sqlite_support.open_connection(db_path)) as connection:
+        connection.execute("CREATE TABLE values_seen (value INTEGER NOT NULL)")
+    with (
+        sqlite_support.write_transaction(db_path, operation="test.outer"),
+        pytest.raises(RuntimeError, match="不可嵌套"),
+        sqlite_support.write_transaction(db_path, operation="test.inner"),
+    ):
+        pytest.fail("嵌套写事务不应进入")
+
+
+def test_write_transaction_logs_slow_operation_without_sql_values(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    db_path = tmp_path / "aureus.db"
+    with closing(sqlite_support.open_connection(db_path)) as connection:
+        connection.execute("CREATE TABLE values_seen (value TEXT NOT NULL)")
+    with (
+        caplog.at_level("WARNING", logger="aureus.common.sqlite"),
+        sqlite_support.write_transaction(db_path, operation="test.slow") as connection,
+    ):
+        connection.execute("INSERT INTO values_seen VALUES (?)", ("private synthetic value",))
+        time.sleep(sqlite_support.SLOW_WRITE_WARNING_SECONDS + 0.05)
+    assert "test.slow" in caplog.text and "held_ms=" in caplog.text
+    assert "private synthetic value" not in caplog.text
 
 
 @pytest.fixture

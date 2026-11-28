@@ -1,13 +1,110 @@
 """SQLite 连接的统一打开方式：时间线和账本都从这里拿连接。"""
 
+import logging
+import os
 import sqlite3
+import threading
+import time
+from _thread import LockType
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
+from threading import Lock, current_thread
+
+logger = logging.getLogger(__name__)
 
 # 被别的进程占着写锁时，最多等这么久就放弃（抛 sqlite3.OperationalError）。
-# 心跳和器官调用都在事件循环里同步写库，等锁时整个循环停着；Python 默认等 5 秒，
-# 会顶掉一整拍。1 秒够正常的短暂争用，等不到就当出错：心跳遇到写入失败会停下来，
-# 而不是带着没记全的经历继续跑（审查 M2；写库挪出事件循环留到 Phase 1 接通道时一起做）。
+# 进程内写者由 D187 的门闩排队；SQLite 等待外部写锁的上限不因此变化。
 SQLITE_BUSY_TIMEOUT_SECONDS = 1.0
+WRITE_GATE_TIMEOUT_SECONDS = 30.0
+SLOW_WRITE_WARNING_SECONDS = 0.25
+SLOW_WRITE_ERROR_SECONDS = 1.0
+
+_write_gates: dict[str, LockType] = {}
+_write_gates_lock = Lock()
+_active_write_paths = threading.local()
+
+
+class WriteGateTimeoutError(TimeoutError):
+    """等待同库写事务门闩超时。"""
+
+    def __init__(self, operation: str, database: Path, waited_seconds: float) -> None:
+        self.operation = operation
+        self.database = database
+        self.waited_seconds = waited_seconds
+        super().__init__(
+            "SQLite 写门闩等待超时："
+            f"操作={operation}，数据库={database}，等待={waited_seconds:.3f}s"
+        )
+
+
+def _write_gate(key: str) -> LockType:
+    with _write_gates_lock:
+        gate = _write_gates.get(key)
+        if gate is None:
+            gate = _write_gates[key] = Lock()
+        return gate
+
+
+@contextmanager
+def write_transaction(
+    db_path: Path,
+    *,
+    operation: str,
+    busy_timeout: float | None = None,
+) -> Iterator[sqlite3.Connection]:
+    """按规范化数据库路径串行执行一次原子写事务。"""
+    database = db_path.resolve()
+    key = os.path.normcase(str(database))
+    active_paths: set[str] = getattr(_active_write_paths, "paths", set())
+    if key in active_paths:
+        raise RuntimeError(f"SQLite 写事务不可嵌套：操作={operation}，数据库={database}")
+
+    gate = _write_gate(key)
+    wait_started = time.monotonic()
+    if not gate.acquire(timeout=WRITE_GATE_TIMEOUT_SECONDS):
+        waited = time.monotonic() - wait_started
+        error = WriteGateTimeoutError(operation, database, waited)
+        logger.error(
+            "SQLite 写门闩等待超时 operation=%s thread=%s database=%s "
+            "waited_ms=%.1f held_ms=0 result=gate_timeout",
+            operation,
+            current_thread().name,
+            database,
+            waited * 1000,
+        )
+        raise error
+
+    waited = time.monotonic() - wait_started
+    active_paths.add(key)
+    _active_write_paths.paths = active_paths
+    started = time.monotonic()
+    outcome = "error"
+    try:
+        with (
+            closing(open_connection(database, busy_timeout=busy_timeout)) as connection,
+            connection,
+        ):
+            connection.execute("BEGIN IMMEDIATE")
+            yield connection
+        outcome = "committed"
+    finally:
+        held = time.monotonic() - started
+        active_paths.remove(key)
+        gate.release()
+        elapsed = max(waited, held)
+        if elapsed >= SLOW_WRITE_WARNING_SECONDS:
+            log = logger.error if elapsed >= SLOW_WRITE_ERROR_SECONDS else logger.warning
+            log(
+                "SQLite 写事务耗时 operation=%s thread=%s database=%s "
+                "waited_ms=%.1f held_ms=%.1f result=%s",
+                operation,
+                current_thread().name,
+                database,
+                waited * 1000,
+                held * 1000,
+                outcome,
+            )
 
 
 def open_connection(
