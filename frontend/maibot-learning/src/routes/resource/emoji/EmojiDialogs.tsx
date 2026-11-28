@@ -323,10 +323,12 @@ export function EmojiEditDialog({
 // ============================
 export function EmojiUploadDialog({
   open,
+  restoreFocus,
   onOpenChange,
   onSuccess,
 }: {
   open: boolean
+  restoreFocus: () => void
   onOpenChange: (open: boolean) => void
   onSuccess: () => void
 }) {
@@ -891,7 +893,8 @@ export function EmojiUploadDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-hidden" confirmOnEnter>
+      <DialogContent className="max-w-3xl max-h-[90vh] overflow-hidden" confirmOnEnter
+        onCloseAutoFocus={event => { event.preventDefault(); restoreFocus() }}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Upload className="h-5 w-5" />

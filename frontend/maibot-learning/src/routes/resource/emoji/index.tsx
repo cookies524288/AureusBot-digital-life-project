@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -79,6 +79,11 @@ export function EmojiManagementPage({ browserHeader }: { browserHeader?: ReactNo
   const [batchDeleteDialogOpen, setBatchDeleteDialogOpen] = useState(false)
   const [cardSize, setCardSize] = useState<'small' | 'medium' | 'large'>('medium')
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false)
+  const uploadTrigger = useRef<HTMLButtonElement | null>(null)
+  const openUpload = (trigger: HTMLButtonElement) => {
+    uploadTrigger.current = trigger
+    setUploadDialogOpen(true)
+  }
   // 手机端：长按进入多选，筛选收进底部弹层
   const isMobile = useMediaQuery('(max-width: 1023.98px)')
   const isWideGrid = useMediaQuery('(min-width: 1280px)')
@@ -325,7 +330,7 @@ export function EmojiManagementPage({ browserHeader }: { browserHeader?: ReactNo
           onRegister={handleRegister}
           onBan={handleBan}
           onDelete={handleDelete}
-          onUpload={() => setUploadDialogOpen(true)}
+          onUpload={openUpload}
           onRefresh={refreshData}
           error={list.isError ? list.error?.message : undefined}
           onRetry={() => list.refetch()}
@@ -496,6 +501,7 @@ export function EmojiManagementPage({ browserHeader }: { browserHeader?: ReactNo
       {/* 上传对话框 */}
       <EmojiUploadDialog
         open={uploadDialogOpen}
+        restoreFocus={() => uploadTrigger.current?.focus()}
         onOpenChange={setUploadDialogOpen}
         onSuccess={refreshData}
       />
@@ -538,7 +544,7 @@ export function EmojiManagementPage({ browserHeader }: { browserHeader?: ReactNo
             <button
               type="button"
               aria-label="新增表情包"
-              onClick={() => setUploadDialogOpen(true)}
+              onClick={event => openUpload(event.currentTarget)}
               data-mobile-header-button="true"
               className={cn(
                 'flex h-11 w-11 items-center justify-center rounded-full',

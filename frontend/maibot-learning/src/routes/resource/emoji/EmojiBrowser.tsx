@@ -52,7 +52,7 @@ interface EmojiBrowserProps extends ComponentProps<typeof EmojiList> {
   onPageChange: (page: number) => void
   onPrefetchPage: (page: number) => void
   onPageSizeChange: (size: number) => void
-  onUpload: () => void
+  onUpload: (trigger: HTMLButtonElement) => void
   onRefresh: () => void
   batchActions?: ReactNode
   error?: string
@@ -269,7 +269,7 @@ export function EmojiBrowser({
                   <DropdownMenuContent align="end">
                   </DropdownMenuContent>
                 </DropdownMenu>
-                <Button size="sm" onClick={onUpload}>
+                <Button size="sm" onClick={event => onUpload(event.currentTarget)}>
                   <Upload />
                   上传
                 </Button>

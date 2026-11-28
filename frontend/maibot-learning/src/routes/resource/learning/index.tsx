@@ -1,5 +1,6 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
+import { type KeyboardEvent } from 'react'
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useMediaQuery } from '@/hooks/use-media-query'
@@ -13,8 +14,27 @@ export function LearningPage() {
   const { tab } = useSearch({ from: '/protected/' })
   const navigate = useNavigate({ from: '/' })
   const isMobile = useMediaQuery('(max-width: 1023.98px)')
+  function moveTab(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+    const current = tabs.indexOf(event.target as HTMLButtonElement)
+    if (current < 0) return
+    const next = { ArrowRight: (current + 1) % tabs.length,
+      ArrowLeft: (current + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key]
+    if (next === undefined) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (current !== next) {
+      const root = event.currentTarget.getRootNode() as Document | ShadowRoot
+      const destination = (['expression', 'jargon', 'emoji'] as const)[next]
+      const targetId = tabs[next].id
+      void navigate({ to: '/', search: () => ({ tab: destination }) }).then(() => {
+        requestAnimationFrame(() => root.getElementById(targetId)?.focus())
+      })
+    }
+  }
   const browserHeader = (
-    <TabsList aria-label={t('sidebar.menu.learning')} className="w-auto shrink-0">
+    <TabsList onKeyDownCapture={moveTab} aria-label={t('sidebar.menu.learning')} className="w-auto shrink-0">
       <TabsTrigger value="expression" size="sm" className="min-w-0 px-3 text-xs">
         {t('sidebar.menu.expressionManagement')}
       </TabsTrigger>
