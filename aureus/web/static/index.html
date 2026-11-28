@@ -5476,7 +5476,6 @@ function saveModelsConfig(nextConfig, rename) {
 function normalizeModel(model) {
   if (model.enabled === undefined) model.enabled = true;
   if (!Array.isArray(model.price_periods)) model.price_periods = [];
-  if (model.thinking === undefined) model.thinking = false;
   if (model.web_search === undefined) model.web_search = false;
   if (!model.extra_params || typeof model.extra_params !== 'object' || Array.isArray(model.extra_params)) model.extra_params = {};
   return model;
@@ -6102,6 +6101,30 @@ function extraParamsError(value) {
   if (new TextEncoder().encode(encoded).length > 8192) return '额外参数最多 8192 字节。';
   return '';
 }
+const REASONING_LABELS = { none: '关闭', minimal: '最低（minimal）', low: '低（low）',
+  medium: '中（medium）', high: '高（high）', xhigh: '更高（xhigh）', max: '最高（max）' };
+function reasoningOffAvailable(provider, identifier) {
+  const verified = mdl.choices.reasoning_off?.[provider?.protocol];
+  if (!verified?.identifiers.includes(identifier)) return false;
+  if (!provider.base_url) return true;
+  try { return new URL(provider.base_url).origin === 'https://' + verified.hostname; }
+  catch { return false; }
+}
+function withoutReasoningParams(value) {
+  const next = {...value};
+  const keys = ['reasoning_effort', 'reasoning', 'thinking', 'thinking_config', 'thinkingConfig'];
+  for (const key of keys) delete next[key];
+  for (const [container, fields] of Object.entries({output_config: ['effort'],
+    generationConfig: ['thinkingConfig'], extra_body: keys})) {
+    const entry = next[container];
+    if (!entry || Array.isArray(entry) || typeof entry !== 'object' || !fields.some(key => Object.hasOwn(entry, key))) continue;
+    const kept = {...entry};
+    for (const key of fields) delete kept[key];
+    if (Object.keys(kept).length) next[container] = kept;
+    else delete next[container];
+  }
+  return next;
+}
 function uniqueExtraKey(object, base) {
   let index = 1, key = base;
   while (Object.prototype.hasOwnProperty.call(object, key)) key = base + (++index);
@@ -6356,42 +6379,26 @@ function openModelEditor(model, identifier = '') {
   const levelInputs = new Map();
   const effortError = el('div', { class: 'model-editor-error', role: 'alert' });
   const effortPreview = el('code', { class: 'model-effort-preview' });
-  const levelLabels = { low: '低', medium: '中', high: '高' };
-  const levelChoice = (level, label) => {
+  const effort = editorField('思考等级', '', { values: [] });
+  const provider = () => mdl.cfg.providers.find(item => item.name === fields.provider.input.value);
+  const canTurnOff = () => reasoningOffAvailable(provider(), fields.identifier.input.value.trim());
+  const modelLevels = (mdl.choices.reasoning_levels || []).filter(level => level !== 'default');
+  const levelChoice = level => {
     const checkbox = el('input', { type: 'checkbox', checked: levelSet.has(level) });
     levelInputs.set(level, checkbox);
     checkbox.addEventListener('change', () => {
-      if (checkbox.checked) {
-        levelSet.add(level);
-        draft.extra_params.reasoning_effort = level;
-      } else {
-        levelSet.delete(level);
-        if (draft.extra_params.reasoning_effort === level) {
-          if (levelSet.size) draft.extra_params.reasoning_effort = [...levelSet][0];
-          else delete draft.extra_params.reasoning_effort;
-        }
-      }
+      if (checkbox.checked) levelSet.add(level);
+      else levelSet.delete(level);
       updateExtra();
     });
-    return el('label', { class: 'model-level-choice' }, checkbox, label);
+    return el('label', { class: 'model-level-choice' }, checkbox, REASONING_LABELS[level] || level);
   };
-  const levelChoices = el('div', { class: 'model-level-choices' },
-    ...['low', 'medium', 'high'].map(level => levelChoice(level, levelLabels[level] + '（' + level + '）')));
-  const otherLevels = (mdl.choices.reasoning_levels || []).filter(level => !['low', 'medium', 'high'].includes(level));
-  const levelMore = el('details', { class: 'model-level-more' }, el('summary', { text: '更多等级' }),
-    el('div', { class: 'model-level-choices' }, ...otherLevels.map(level => levelChoice(level, level))));
-  const thinkingSwitch = modelEditorSwitch('启用思考', '为 true 时请求写入 thinking.type = enabled。',
-    !!draft.thinking, checked => { draft.thinking = checked; });
-  const providerProtocol = () => mdl.cfg.providers.find(provider => provider.name === fields.provider.input.value)?.protocol || '';
+  const levelMore = el('details', { class: 'model-level-more' }, el('summary', { text: '声明此模型支持的等级' }),
+    el('div', { class: 'model-level-choices' }, ...modelLevels.map(levelChoice)));
   const webSearchSwitch = modelEditorSwitch('启用联网搜索', '给支持的协议添加原生 web_search 工具。',
     !!draft.web_search, checked => { draft.web_search = checked; });
   const updateWebSearch = () => {
-    const thinkingHint = thinkingSwitch.node.querySelector('small');
-    const protocol = providerProtocol();
-    if (thinkingHint) thinkingHint.textContent = protocol === 'anthropic' || protocol === 'gemini'
-      ? '等级由 LiteLLM 映射为思考预算；另开此开关会发送原始 thinking，可能覆盖预算。'
-      : '等级使用 reasoning_effort；此开关另发原始 thinking，OpenAI 原生协议可能拒绝。';
-    const supported = providerProtocol() === 'openai_responses';
+    const supported = provider()?.protocol === 'openai_responses';
     webSearchSwitch.input.disabled = !supported;
     webSearchSwitch.node.classList.toggle('model-switch-disabled', !supported);
     const hint = webSearchSwitch.node.querySelector('small');
@@ -6432,33 +6439,61 @@ function openModelEditor(model, identifier = '') {
   const extraButton = el('button', { type: 'button', class: 'btn model-extra-button' });
   const extraKeys = el('div', { class: 'model-extra-keys' });
   const updateExtra = () => {
-    const effort = draft.extra_params.reasoning_effort;
+    const level = draft.extra_params.reasoning_effort;
+    const off = canTurnOff();
+    const isLlm = fields.kind.input.value === 'llm';
+    const levels = modelLevels.filter(item => item === 'none' ? off : levelSet.has(item) || item === level);
+    const hasRaw = level === undefined && JSON.stringify(draft.extra_params) !== JSON.stringify(withoutReasoningParams(draft.extra_params));
+    effort.input.replaceChildren(el('option', { value: '', text: '模型默认（不发送思考参数）' }),
+      ...levels.map(item => el('option', { value: item, text: REASONING_LABELS[item] || item })));
+    if (level === 'none' && !off) effort.input.append(el('option', {
+      value: level, disabled: true, text: '旧配置：关闭（此模型未验证）',
+    }));
+    if (hasRaw) effort.input.append(el('option', { value: 'raw', disabled: true, text: '沿用厂商原始参数' }));
+    effort.input.value = hasRaw ? 'raw' : level === 'default' || level == null ? '' : level;
+    effort.input.disabled = !isLlm;
+    levelMore.classList.toggle('hidden', !isLlm);
+    for (const [item, input] of levelInputs) {
+      input.checked = levelSet.has(item);
+      input.disabled = item === 'none' && !off;
+      input.parentElement.classList.toggle('hidden', input.disabled);
+    }
     effortError.textContent = extraParamsError(draft.extra_params);
-    effortPreview.textContent = 'reasoning_effort: ' + (effort ?? '未设置');
+    effortPreview.textContent = level && level !== 'default' ? 'reasoning_effort: ' + level
+      : hasRaw ? '沿用额外参数中的厂商思考配置' : '不发送思考参数';
     const keys = Object.keys(draft.extra_params || {});
     extraButton.textContent = keys.length ? '已配置 ' + keys.length + ' 个参数' : '未配置额外参数';
     extraKeys.replaceChildren(...keys.slice(0, 5).map(key => el('code', { text: key })));
     if (keys.length > 5) extraKeys.append(el('span', { class: 'muted', text: '…' }));
   };
-  function syncLevelsFromExtra(value) {
+  function syncEffortFromExtra(value) {
     if (Object.hasOwn(value, 'reasoning_effort') && (value.reasoning_effort === null || value.reasoning_effort === '')) {
       delete value.reasoning_effort;
-      levelSet.clear();
-    } else if (levelInputs.has(value.reasoning_effort)) levelSet.add(value.reasoning_effort);
-    for (const [level, input] of levelInputs) input.checked = levelSet.has(level);
+    } else if (levelInputs.has(value.reasoning_effort) && (value.reasoning_effort !== 'none' || canTurnOff())) {
+      levelSet.add(value.reasoning_effort);
+    }
     draft.extra_params = value;
     updateExtra();
   }
-  extraButton.addEventListener('click', () => openExtraParamsEditor(draft.extra_params, syncLevelsFromExtra));
-  syncLevelsFromExtra(draft.extra_params);
+  effort.input.addEventListener('change', () => {
+    const level = effort.input.value;
+    const value = withoutReasoningParams(draft.extra_params);
+    if (level) value.reasoning_effort = level;
+    syncEffortFromExtra(value);
+  });
+  extraButton.addEventListener('click', () => openExtraParamsEditor(draft.extra_params, syncEffortFromExtra));
+  fields.identifier.input.addEventListener('input', updateExtra);
+  fields.kind.input.addEventListener('change', updateExtra);
+  updateExtra();
   const catalogHost = el('div', { class: 'model-catalog-host' });
   fields.identifier.node.append(catalogHost);
   const loadCatalog = () => mountCatalog(catalogHost, fields.provider.input.value, id => {
     fields.identifier.input.value = id;
     if (!fields.name.input.value.trim()) fields.name.input.value = id;
     updateNameHint();
+    updateExtra();
   }, () => fields.identifier.input.value);
-  fields.provider.input.addEventListener('change', () => { updateNameHint(); loadCatalog(); });
+  fields.provider.input.addEventListener('change', () => { updateNameHint(); loadCatalog(); updateExtra(); });
   loadCatalog();
   const body = el('div', { class: 'model-form' }, error,
     el('section', { class: 'model-form-section' },
@@ -6479,9 +6514,8 @@ function openModelEditor(model, identifier = '') {
       periodsHost),
     el('section', { class: 'model-form-section' },
       el('div', { class: 'model-form-section-head' }, el('h3', { text: '思考与参数' })),
-      thinkingSwitch.node,
-      el('div', { class: 'field' }, el('label', { text: '思考力度（模型支持的等级）' }),
-        el('span', { class: 'hint', text: '器官页选择的等级优先于模型默认值。' }), levelChoices, levelMore),
+      effort.node, el('span', { class: 'hint', text: '器官选择的等级优先。要配置更多等级，请先声明模型支持的等级。' }),
+      levelMore,
       effortPreview, extraButton, extraKeys, effortError),
     el('section', { class: 'model-form-section' },
       el('div', { class: 'model-form-section-head' }, el('h3', { text: '生成参数' })),
@@ -6514,7 +6548,7 @@ function openModelEditor(model, identifier = '') {
         price_in: period.price_in, price_out: period.price_out, price_cache_in: period.price_cache_in })),
       temperature: temperatureSwitch.input.checked ? fieldNumber(fields.temperature) : null,
       max_tokens: maxTokensSwitch.input.checked ? fieldNumber(fields.max_tokens) : null,
-      thinking: !!draft.thinking, web_search: !!draft.web_search,
+      web_search: !!draft.web_search,
       reasoning_levels: [...levelSet], extra_params: clone(draft.extra_params || {}) };
     const nextConfig = clone(mdl.cfg);
     const rename = original && original.name !== name ? ['models', original.name, name] : undefined;
@@ -6694,9 +6728,11 @@ function renderOrgans() {
   organGraph.update(cards, mdl.connections);
 }
 function allowedEfforts(organ) {
-  const rows = organ.models.map(name => mdl.cfg.models.find(model => model.name === name)).filter(Boolean);
+  const rows = organ.models.map(name => mdl.cfg.models.find(model => model.name === name)).filter(model => model && model.enabled !== false);
   if (!rows.length) return [];
-  return (mdl.choices.reasoning_levels || []).filter(level => rows.every(model => (model.reasoning_levels || []).includes(level)));
+  return (mdl.choices.reasoning_levels || []).filter(level => level !== 'default' && rows.every(model =>
+    (model.reasoning_levels || []).includes(level) && (level !== 'none' || reasoningOffAvailable(
+      mdl.cfg.providers.find(provider => provider.name === model.provider), model.identifier))));
 }
 const INDEX_PROGRESS_SEGMENTS = 12;
 const INDEX_PROGRESS_LABELS = {
@@ -6809,8 +6845,12 @@ function openOrganEditor(name) {
       for (const model of mdl.cfg.models) if (model.provider === provider.name && supportsOrganModel(name, model, provider) && !organ.models.includes(model.name)) group.append(el('option', { value: model.name, text: model.name }));
       if (group.children.length) picker.append(group);
     }
-    const allowed = allowedEfforts(organ); effort.textContent = ''; effort.append(el('option', { value: '', text: '不用' }));
-    for (const level of new Set([...allowed, ...(organ.reasoning_effort ? [organ.reasoning_effort] : [])])) effort.append(el('option', { value: level, text: level + (allowed.includes(level) ? '' : '（模型不支持）') }));
+    const allowed = allowedEfforts(organ);
+    effort.replaceChildren(el('option', { value: '', text: '继承模型配置' }),
+      el('option', { value: 'default', text: '模型默认（不发送思考参数）' }));
+    for (const level of allowed) effort.append(el('option', { value: level, text: REASONING_LABELS[level] || level }));
+    if (organ.reasoning_effort && organ.reasoning_effort !== 'default' && !allowed.includes(organ.reasoning_effort)) effort.append(
+      el('option', { value: organ.reasoning_effort, disabled: true, text: '旧配置：' + (REASONING_LABELS[organ.reasoning_effort] || organ.reasoning_effort) + '（模型不支持）' }));
     effort.value = organ.reasoning_effort || '';
   }
   picker.addEventListener('change', () => { if (picker.value) { organ.models.push(picker.value); changed(); } });

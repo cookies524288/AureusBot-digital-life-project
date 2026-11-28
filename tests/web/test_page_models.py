@@ -78,7 +78,7 @@ def test_organ_search_keyboard_selection_through_existing_change_handler() -> No
     )
 
 
-def test_effort_editor_keeps_supported_levels_and_default_in_the_draft() -> None:
+def test_effort_editor_keeps_capabilities_separate_from_the_selected_level() -> None:
     run_page_script(
         r"""
         const walk = node => [node, ...node.children.flatMap(walk)];
@@ -89,6 +89,9 @@ def test_effort_editor_keeps_supported_levels_and_default_in_the_draft() -> None
         openModelEditor(model);
         const nodes = walk($('model-editor-body'));
         const choices = nodes.filter(node => node.classList.contains('model-level-choice'));
+        const effort = nodes.find(node => node.getAttribute('aria-label') === '思考等级');
+        assert.equal(effort.children.length,1);
+        assert.ok(!nodes.some(n => n.textContent === '启用思考'));
         const check = (level, checked) => {
           const input = choices.find(n => n.lastChild.textContent.includes(level)).children[0];
           input.checked = checked;
@@ -96,9 +99,13 @@ def test_effort_editor_keeps_supported_levels_and_default_in_the_draft() -> None
         };
         const preview = nodes.find(node => node.classList.contains('model-effort-preview'));
         check('low',true); check('high',true);
+        assert.equal(effort.value,'');
+        assert.equal(preview.textContent,'不发送思考参数');
+        assert.equal(effort.children.map(n => n.getAttribute('value')).join(','),',low,high');
+        effort.value='high'; effort.listeners.change[0]();
         assert.equal(preview.textContent,'reasoning_effort: high');
-        check('high',false); assert.equal(preview.textContent,'reasoning_effort: low');
-        check('low',false); assert.equal(preview.textContent,'reasoning_effort: 未设置');
+        check('low',false);
+        assert.equal(effort.value,'high');
         const open = () => {
           nodes.find(node => node.classList.contains('model-extra-button')).click();
           walk($('extra-params-body')).find(node => node.textContent === 'JSON 编辑').click();
@@ -113,22 +120,72 @@ def test_effort_editor_keeps_supported_levels_and_default_in_the_draft() -> None
           edit(input,value);
           assert.equal($('extra-params-dialog').open,true);
           assert.ok(walk($('extra-params-body')).some(n=>n.textContent.startsWith('思考力度必须是')));
-          assert.equal(preview.textContent,'reasoning_effort: 未设置');
+          assert.equal(preview.textContent,'reasoning_effort: high');
         }
         edit(input,'max'); assert.equal($('extra-params-dialog').open,false);
         assert.equal(preview.textContent,'reasoning_effort: max');
-        assert.ok(choices.find(node => node.lastChild.textContent==='max').children[0].checked);
+        assert.equal(effort.value,'max');
         edit(open(),null);
-        assert.ok(choices.every(node => !node.children[0].checked));
+        assert.equal(effort.value,'');
+        assert.equal(preview.textContent,'不发送思考参数');
         edit(open(),'high');
         let submitted;
         validFields = () => true;
         saveModelsConfig = async cfg => { submitted = cfg.models[0]; return false; };
         await $('model-editor-footer').lastChild.listeners.click[0]();
-        assert.equal(JSON.stringify(submitted.reasoning_levels),'["high"]');
+        assert.equal(JSON.stringify(submitted.reasoning_levels),'["high","max"]');
         assert.equal(submitted.extra_params.reasoning_effort,'high');
         assert.equal(submitted.extra_params.top_p,0.8);
         assert.equal(model.extra_params.reasoning_effort,undefined);
+        """
+    )
+
+
+def test_off_options_follow_verified_model_and_endpoint_and_keep_raw_on_noop() -> None:
+    run_page_script(
+        r"""
+        const walk = node => [node, ...node.children.flatMap(walk)];
+        const options = node => Array.from(node.children,item => item.getAttribute('value'));
+        const native = {thinking:{type:'enabled',budget_tokens:2200},top_p:0.8};
+        const model = normalizeModel({name:'test', identifier:'gpt-5.1', provider:'p', kind:'llm',
+          reasoning_levels:['none','high'], extra_params:native});
+        mdl.cfg = {providers:[{name:'p',protocol:'openai'}, {name:'proxy',protocol:'openai',
+          base_url:'http://localhost:8080'}], models:[model], organs:{replyer:{models:['test']}}};
+        mdl.choices.reasoning_levels = ['none','low','high','default'];
+        mdl.choices.reasoning_off = {openai:{hostname:'api.openai.com',identifiers:['gpt-5.1']}};
+        openModelEditor(model);
+        const nodes = walk($('model-editor-body'));
+        const field = label => nodes.find(n => n.getAttribute('aria-label') === label);
+        const effort = field('思考等级'), provider = field('API 提供商');
+        const identifier = field('模型标识符');
+        assert.deepEqual(options(effort),['','none','high','raw']);
+        assert.equal(effort.value,'raw');
+        let submitted;
+        validFields = () => true;
+        saveModelsConfig = async cfg => {submitted = cfg.models[0]; return false;};
+        const save = () => $('model-editor-footer').lastChild.listeners.click[0]();
+        await save(); assert.equal(JSON.stringify(submitted.extra_params),JSON.stringify(native));
+        provider.value='proxy'; for (const change of provider.listeners.change) change();
+        assert.ok(!options(effort).includes('none'));
+        provider.value='p'; for (const change of provider.listeners.change) change();
+        identifier.value='o3'; for (const input of identifier.listeners.input) input();
+        assert.ok(!options(effort).includes('none'));
+        identifier.value='gpt-5.1'; for (const input of identifier.listeners.input) input();
+        effort.value='none'; effort.listeners.change[0]();
+        await save();
+        assert.equal(JSON.stringify(submitted.extra_params),'{"top_p":0.8,"reasoning_effort":"none"}');
+        effort.value=''; effort.listeners.change[0]();
+        await save(); assert.equal(JSON.stringify(submitted.extra_params),'{"top_p":0.8}');
+        markDirty = () => {}; renderModels = () => {}; notifyModelWarnings = () => {};
+        openOrganEditor('replyer');
+        const findOrganEffort = () => walk($('editor-body')).find(n =>
+          n.getAttribute('aria-label') === '思考等级');
+        const organEffort = findOrganEffort();
+        assert.deepEqual(options(organEffort),['','default','none','high']);
+        organEffort.value='default'; organEffort.listeners.change[0]();
+        assert.equal(mdl.cfg.organs.replyer.reasoning_effort,'default');
+        model.identifier='o3'; openOrganEditor('replyer');
+        assert.deepEqual(options(findOrganEffort()),['','default','high']);
         """
     )
 
