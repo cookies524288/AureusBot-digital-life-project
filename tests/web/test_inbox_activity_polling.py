@@ -29,7 +29,7 @@ def test_live_calls_poll_after_completion_and_cancel_on_leave() -> None:
         assert.ok(text().includes('规划 · 合成 · 进行中 · 0.8 秒'));
         await advance(999); assert.equal(reads, 1);
         await advance(1); assert.equal(reads, 2); resolveRead(frame()); await advance(0);
-        assert.ok(node.children[0].textContent.includes('轮次 #12'));
+        assert.ok(text().includes('轮次 #12'));
         await advance(1000); await advance(1000); assert.equal(signal.aborted, true);
         assert.equal($('toasts').children.length, 0);
         assert.ok(node.children[0].textContent.includes('轮次 #12'));
