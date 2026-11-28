@@ -360,6 +360,7 @@ def open_core(
             identity=identity,
             config=heartbeat_config,
             indexing=runtime.indexing,
+            vision=runtime.vision,
             timezone=calendar.timezone,
             permissions=permissions,
             emergency_stop=emergency_stop,
@@ -409,6 +410,7 @@ def open_core(
                 expression_space=models.local_expression_space,
                 text_spaces=models.embedding_spaces.text,
                 image_spaces=models.embedding_spaces.image,
+                vision_organs=models.vision_organs,
             )
 
         models.on_reload = update_organs

@@ -34,6 +34,18 @@ def config_for(identifier: str, references: list[str] | None = None) -> ModelsCo
     )
 
 
+def test_visual_candidates_follow_applied_model_snapshot(tmp_path: Path) -> None:
+    runtime = ModelRuntime(OrganBus(), KeyResolver(tmp_path / "unused", {}), fake_organs=True)
+    raw = config_for("synthetic").model_dump()
+    raw["models"][0]["vision"] = True
+    prepared = runtime.prepare(ModelsConfig.model_validate(raw))
+    assert not runtime.vision_organs
+    runtime.apply(prepared)
+    assert runtime.vision_organs == {"replyer"}
+    runtime.apply(runtime.prepare(config_for("synthetic")))
+    assert not runtime.vision_organs
+
+
 @pytest.mark.parametrize(
     ("thought", "first", "total", "valid"),
     [(30, "", 21, True), (30, "", 120, False), (30, "0", 120, True), (0, "45", 120, True)],

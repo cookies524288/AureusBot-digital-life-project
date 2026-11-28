@@ -45,6 +45,7 @@ from aureus.common import (
     MemoryConfig,
     PeopleConfig,
     PersonaGrowthConfig,
+    VisionConfig,
 )
 from aureus.common.async_cleanup import finish_after
 from aureus.common.config import DEFAULT_WEB_INBOUND_QUEUE_LIMIT, CortisolConfig
@@ -289,6 +290,7 @@ class Heartbeat:
         identity: Identity,
         config: HeartbeatConfig,
         indexing: IndexingConfig | None = None,
+        vision: VisionConfig | None = None,
         permissions: PermissionChecker,
         emergency_stop: EmergencyStop,
         timezone: tzinfo | None = None,
@@ -338,6 +340,7 @@ class Heartbeat:
             identity: 身份事实和四层人设。
             config: 心跳配置。
             indexing: 自动建索引的批大小、批间隔和总开关（D125）。
+            vision: 普通聊天图片的选图窗口、数量和缩放上限（D185）。
             permissions: 权限检查器，要和安全网关用同一个。
             emergency_stop: 急停开关，每拍读一次状态；要和权限检查器里的是同一个。
             timezone: 给人看的时间用哪个时区；不给就用这台电脑设置的时区。
@@ -470,6 +473,7 @@ class Heartbeat:
             else None
         )
         self._conversation = ConversationFlow(
+            vision=vision,
             clock=clock,
             timeline=timeline,
             config=config,
@@ -628,6 +632,7 @@ class Heartbeat:
         expression_space: str | None = None,
         text_spaces: tuple[tuple[int, str], ...] = (),
         image_spaces: tuple[tuple[int, str], ...] = (),
+        vision_organs: frozenset[str] = frozenset(),
     ) -> None:
         """模型热重载后同步可选总结任务的可用性，不改当天执行记录（D86）。
 
@@ -653,6 +658,7 @@ class Heartbeat:
             self._conversation.expression_recall.space = expression_space
         self._conversation.has_fast_model = "fast_model" in available
         self._conversation.inbox_media.available = available
+        self._conversation.vision_organs = vision_organs
         self._conversation.inbox_media.image_spaces = image_spaces
         for task, tracker in (
             ("diary", self._diary),

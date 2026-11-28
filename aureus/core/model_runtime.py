@@ -32,6 +32,7 @@ class PreparedModels:
 
     organs: tuple[Organ, ...]
     available: frozenset[str]
+    vision_organs: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -71,6 +72,7 @@ class ModelRuntime:
         self._fake_plan_organ = fake_plan_organ if fake_organs else None
         # 来源是实际应用的模型路线，只影响可选总结任务是否可以启动。空模型就是关闭。
         self.available_organs: frozenset[str] = frozenset(bus.list_organs())
+        self.vision_organs: frozenset[str] = frozenset()
         self.on_reload: Callable[[frozenset[str]], None] | None = None
 
     @property
@@ -105,6 +107,7 @@ class ModelRuntime:
                     )
         organs: list[Organ] = []
         available: set[str] = set()
+        vision_organs: set[str] = set()
         circuit_breaker = ProviderCircuitBreaker(config.circuit_breaker, self._clock)
         for name in config.organs:
             if name == LOCAL_EXPRESSION_EMBEDDING:
@@ -145,6 +148,8 @@ class ModelRuntime:
                             )
                 continue
             supported = conversational_routes(name, routes)
+            if name in ("planner", "replyer") and any(route.model.vision for route in supported):
+                vision_organs.add(name)
             if supported:
                 available.add(name)
             if name in ("vlm", "voice") and not supported:
@@ -173,7 +178,7 @@ class ModelRuntime:
             organs.append(FakeReplyer(organ_id=self._fake_reply_organ))
         if self._fake_plan_organ is not None and self._fake_plan_organ not in config.organs:
             organs.append(FakePlanner(organ_id=self._fake_plan_organ))
-        return PreparedModels(tuple(organs), frozenset(available))
+        return PreparedModels(tuple(organs), frozenset(available), frozenset(vision_organs))
 
     def apply(self, prepared: PreparedModels) -> None:
         """在事件循环中切换；进行中的旧调用继续完成，不重建网关或账本。"""
@@ -190,5 +195,6 @@ class ModelRuntime:
             image.spaces() if image else (),
         )
         self.available_organs = prepared.available
+        self.vision_organs = prepared.vision_organs
         if self.on_reload is not None:
             self.on_reload(prepared.available)

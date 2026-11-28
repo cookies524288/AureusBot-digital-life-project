@@ -27,6 +27,7 @@ from aureus.common import (
     LanguageConfig,
     MemoryConfig,
     PeopleConfig,
+    VisionConfig,
 )
 from aureus.heartbeat import exploration_runner, interest_changes
 from aureus.heartbeat.body_summary import ROLEPLAY_NOTE, describe_body_state, describe_judge_body
@@ -99,6 +100,7 @@ from aureus.heartbeat.reply_segments import ReplyDraft, prepare_reply
 from aureus.heartbeat.reply_strategy import ReplyStrategy, judge_allowed
 from aureus.heartbeat.round_timing import Phase, RoundTiming, timing_now
 from aureus.heartbeat.round_trace import CURRENT_TRACE
+from aureus.heartbeat.vision_selection import SelectedImage, select_vision_images, visible_images
 from aureus.hormones import (
     HormoneEffects,
     Hormones,
@@ -242,6 +244,7 @@ class _ReplyJob:
     people_history: tuple[HistoricalEntry, ...] = ()
     inbox_attention: bool = False
     media_sources: tuple[Perception, ...] = ()
+    selected_images: tuple[SelectedImage, ...] = ()
     planner_run: "_PlannerRun | None" = None
     emoji_history: Sequence[TimelineRecord] | None = None
     language_scope_key: str | None = None
@@ -578,9 +581,12 @@ class ConversationFlow:
         platform_history: PlatformHistory | None = None,
         history_retention: HistoryRetention | None = None,
         inbox_store: InboxStore | None = None,
+        vision: VisionConfig | None = None,
     ) -> None:
         self._clock, self._timeline, self._config = clock, timeline, config
         self.inbox_store = inbox_store
+        self.vision = vision or VisionConfig()
+        self.vision_organs: frozenset[str] = frozenset()
         self.chat_plugins = (
             ChatPluginTools(inbox_store, clock, config)
             if inbox_store and not config.roleplay_mode
@@ -1045,6 +1051,25 @@ class ConversationFlow:
                     job.messages, job.media_sources, job.strategy.model_preference
                 )
                 job = replace(job, messages=messages)
+            if (
+                self.vision_organs
+                and job.history_route
+                and self.platform_history
+                and self.inbox_store
+                and self.inbox_media.read
+            ):
+                selected = await select_vision_images(
+                    self.vision,
+                    self.inbox_store,
+                    self.inbox_media.read,
+                    self.platform_history.permits,
+                    job.history_route,
+                    job.history_visibility,
+                    job.messages,
+                    job.media_sources,
+                    job.history,
+                )
+                job = replace(job, selected_images=selected)
             recall = _RoundRecall()
             if job.target_builder is None:
                 self._start_judgment(job, register_judgment)
@@ -1096,6 +1121,20 @@ class ConversationFlow:
             effects=outcome.effects or job.effects,
         )
 
+    async def _with_vision(self, job: _ReplyJob, request: OrganRequest) -> OrganRequest:
+        key, history = job.history_route, self.platform_history
+        if not (
+            request.organ_id in self.vision_organs
+            and job.selected_images
+            and key
+            and history
+            and self.inbox_store
+            and history.permits(key)
+        ):
+            return request
+        images = await asyncio.to_thread(visible_images, self.inbox_store, key, job.selected_images)
+        return replace(request, vision_images=images) if history.permits(key) else request
+
     async def _targeted_job(self, job: _ReplyJob, plan: Plan) -> _ReplyJob | None:
         """核对原件、发言者和权限，用其自己的身份构造回复上下文。"""
         if not job.target_candidates:
@@ -1139,6 +1178,7 @@ class ConversationFlow:
         rebuilt = await job.target_builder(target, job.messages)
         return replace(
             rebuilt,
+            selected_images=job.selected_images,
             history=(
                 *rebuilt.history,
                 *(row for row in job.messages if row.id != target.record.id),
@@ -2008,7 +2048,7 @@ class ConversationFlow:
             recall.seen.extend(hit for hit in pending_hits if hit.is_summary_fact)
             pending_hits = ()
             await self._require_current_recall(job, recall)
-            response = await self._call(request)
+            response = await self._call(await self._with_vision(job, request))
             await self._require_current_recall(job, recall)
             return response
 
@@ -2318,7 +2358,7 @@ class ConversationFlow:
         handed_off = False
         try:
             try:
-                response = await self._call(request)
+                response = await self._call(await self._with_vision(job, request))
             except CallRejectedError as rejection:
                 _trace_action(job, PlannerAction("replyer", "rejected", "安全网关拒绝生成回复"))
                 return _ThoughtOutcome(notice=f"没能调用模型，这次没有回复：{rejection.reason}")
