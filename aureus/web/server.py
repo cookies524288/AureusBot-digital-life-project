@@ -748,6 +748,7 @@ def create_app(
         qq_avatars,
         sessions.is_active,
         is_replying=(lambda key: heartbeat.is_replying_to(conversation=key)) if heartbeat else None,
+        vlm_configured=(lambda: "vlm" in model_runtime.available_organs) if model_runtime else None,
         clock=clock,
     )
     register_inbox_operations(

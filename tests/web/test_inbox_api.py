@@ -635,6 +635,16 @@ def test_inbox_image_requires_visible_message_exact_scope_and_component(tmp_path
             "description": None,
             "source": None,
             "reason": "missing",
+            "vlm_available": False,
+        }
+        assert not reads
+        rig.models.available_organs = frozenset({"vlm"})
+        configured_now = rig.client.get(f"{endpoint}/1", params={**GROUP, "view": "description"})
+        assert configured_now.json() == {
+            "description": None,
+            "source": None,
+            "reason": "missing",
+            "vlm_available": True,
         }
         assert not reads
         result = rig.client.get(f"{endpoint}/1", params=GROUP)
@@ -674,7 +684,12 @@ def test_inbox_image_requires_visible_message_exact_scope_and_component(tmp_path
             visible.id, visible.perception, 2, InboxImageNote("emoji_catalog", digest)
         )
         removed = rig.client.get(f"{endpoint}/2", params={**GROUP, "view": "description"})
-        assert removed.json() == {"description": None, "source": None, "reason": "failed"}
+        assert removed.json() == {
+            "description": None,
+            "source": None,
+            "reason": "failed",
+            "vlm_available": True,
+        }
         assert rig.client.get(f"{endpoint}/3", params=GROUP).status_code == 404
         assert rig.client.get(f"{endpoint}/4", params=GROUP).status_code == 404
         assert reads == ["photo", "bad-type", "revoked"]

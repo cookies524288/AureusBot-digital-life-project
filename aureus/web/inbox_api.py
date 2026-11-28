@@ -63,6 +63,7 @@ def register_inbox_routes(
     is_active: Callable[[str], bool] | None = None,
     *,
     is_replying: Callable[[ConversationKey], bool] | None = None,
+    vlm_configured: Callable[[], bool] | None = None,
     clock: Clock | None = None,
 ) -> None:
     """注册只读查询；收件箱存储每次查询打开独立的数据库连接。"""
@@ -217,14 +218,14 @@ def register_inbox_routes(
             current = await asyncio.to_thread(store.get_visible_image, key, identifier, position)
             if current != image or not authorized():
                 raise unavailable
-            return JSONResponse(
-                {
-                    "description": description,
-                    "source": note.source if description and note else None,
-                    "reason": reason,
-                },
-                headers={"Cache-Control": "no-store"},
-            )
+            result: dict[str, str | bool | None] = {
+                "description": description,
+                "source": note.source if description and note else None,
+                "reason": reason,
+            }
+            if description is None and vlm_configured is not None:
+                result["vlm_available"] = vlm_configured()
+            return JSONResponse(result, headers={"Cache-Control": "no-store"})
         if read_attachment is None:
             raise unavailable
         media = await read_attachment(perception, attachment)

@@ -4791,12 +4791,6 @@ function renderInboxImage(message, position) {
     loading.classList.add('hidden');
     failure.classList.remove('hidden');
   }
-  const noDescription = '这张图片没有可核验的已有描述；不会再次识别。';
-  const descriptionReasons = {
-    missing:'这张图片还没有已取得的描述。',
-    failed:'描述生成失败，暂时没有可核验的说明。',
-    vlm_unavailable:'未配置看图器官，无法生成描述。',
-  };
   const description = el('p', {class:'muted hidden'});
   const toggle = el('button', {type:'button', class:'btn small', hidden:!sourceURL,
     'aria-label':`查看${label}描述`, 'aria-pressed':'false', text:'查看描述'});
@@ -4816,11 +4810,18 @@ function renderInboxImage(message, position) {
     const request = inbox.messageRequest, session = state.loaded;
     const res = await api(sourceURL + '&view=description', undefined, undefined, {}, current.signal);
     if (current.signal.aborted || request !== inbox.messageRequest || session !== state.loaded) return;
-    const sources = {vlm:'视觉模型（VLM）', emoji_catalog:'表情资料库（相同图片）'};
+    if (!res.ok) { description.textContent = '无法读取图片说明。'; return; }
+    const sources = {vlm:'视觉模型（VLM）', emoji_catalog:'表情资料库'};
     const source = res.ok && Object.hasOwn(sources, res.data?.source) && sources[res.data.source];
-    description.textContent = source && res.data.description
-      ? `来源：${source}\n${res.data.description}`
-      : descriptionReasons[res.data?.reason] || noDescription;
+    if (source && res.data.description) {
+      description.textContent = `来源：${source}\n${res.data.description}`;
+      return;
+    }
+    const status = res.ok && typeof res.data?.vlm_available === 'boolean'
+      ? `当前看图器官：${res.data.vlm_available ? '可用' : '不可用'}。不会对旧图自动识别。`
+      : '';
+    description.textContent = ['这张图片未取得说明。', status]
+      .filter(Boolean).join('\n');
   });
   return el('figure', {class:'inbox-image', 'aria-label':label}, preview, description, toggle);
 }

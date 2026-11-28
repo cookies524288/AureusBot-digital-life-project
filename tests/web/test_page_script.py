@@ -229,6 +229,7 @@ def test_platform_desktop_prefetches_by_cursor_and_loads_older_on_scroll() -> No
           event_type:'message', attachments:[], ...extra,
         });
         const requests = [], fetched = [], imageRequests = [];
+        let vlmConfigured = false;
         const imagePaths = [0, 1].map(position => `/api/inbox/messages/13/images/${position}?`
           + 'platform=qq&account_id=14&kind=group&recipient_id=62');
         URL.createObjectURL = blob => `blob:test-image-${blob.position}`;
@@ -245,8 +246,8 @@ def test_platform_desktop_prefetches_by_cursor_and_loads_older_on_scroll() -> No
           }
           if (path.includes('view=description')) {
             return reply(200, path.includes('/images/1?')
-              ? {source:'emoji_catalog', description:'合成描述'}
-              : {source:null, description:null});
+              ? {source:'emoji_catalog', description:'合成描述', reason:null}
+              : {source:null, description:null, reason:'missing', vlm_available:vlmConfigured});
           }
           const position = imagePaths.indexOf(path);
           if (position !== -1) {
@@ -311,14 +312,19 @@ def test_platform_desktop_prefetches_by_cursor_and_loads_older_on_scroll() -> No
         assert.equal(first.children[0].children[0].attributes.src, 'blob:test-image-0');
         assert.equal(second.children[0].children[0].attributes.src, 'blob:test-image-1');
         await first.children[2].listeners.click[0]();
-        assert.match(first.children[1].textContent, /没有可核验的已有描述/);
+        assert.equal(first.children[1].textContent,
+          '这张图片未取得说明。\n' + '当前看图器官：不可用。不会对旧图自动识别。');
         assert.equal(second.children[1].classList.contains('hidden'), true);
         await second.children[2].listeners.click[0]();
         assert.match(second.children[1].textContent, /来源：表情资料库.*\n合成描述/);
         await first.children[2].listeners.click[0]();
         assert.equal(second.children[1].classList.contains('hidden'), false);
+        vlmConfigured = true;
+        await first.children[2].listeners.click[0]();
+        assert.equal(first.children[1].textContent,
+          '这张图片未取得说明。\n' + '当前看图器官：可用。不会对旧图自动识别。');
         assert.deepEqual(fetched.filter(path => path.includes('view=description')),
-          imagePaths.map(path => path + '&view=description'));
+          [imagePaths[0], imagePaths[1], imagePaths[0]].map(path => path + '&view=description'));
         assert.ok(fetched.every(path => !/invalid\.test|private\.png/.test(path)));
 
         list.scrollTop = 0;
