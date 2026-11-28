@@ -141,7 +141,7 @@ const reply = (status, data) => ({
 });
 const context = vm.createContext({
   assert, timers, sockets, reply, URLSearchParams, AbortController, Event, TextEncoder,
-  setImmediate,
+  setImmediate, requestAnimationFrame: callback => setImmediate(callback),
   performance: {now: () => Date.now()},
   URL: {
     count: 0,

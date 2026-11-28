@@ -96,3 +96,36 @@ def test_call_detail_card_and_state_summary_align_from_the_top() -> None:
     assert ".ov-call-body{max-height:min(42dvh,360px);overflow:auto;" in html
     assert ".ov-grid>.ov-slot:has(#ov-state){align-self:start}" in html
     assert ".ov-grid>.ov-slot:has(#ov-state)>.ov-face{height:auto}" in html
+
+
+def test_overview_masonry_measures_cards_and_tracks_layout_changes() -> None:
+    run_page_script(r"""
+        state.page = 'overview';
+        const content = $('ov-content');
+        content.classList.remove('hidden');
+        const cards = [120, 180, 10].map(offsetHeight => ({
+          getBoundingClientRect:() => ({height:offsetHeight}),
+          style: {
+            value: '', removeProperty(name) { if (name === '--ov-span') this.value = ''; },
+            getPropertyValue(name) { return name === '--ov-span' ? this.value : ''; },
+            setProperty(name, value) { if (name === '--ov-span') this.value = String(value); },
+          },
+        }));
+        content.querySelectorAll = () => cards;
+        let nextFrame, count = 0;
+        globalThis.ResizeObserver = class { observe() {} };
+        observeOverviewMasonry();
+        requestAnimationFrame = callback => { nextFrame = callback; return ++count; };
+        matchMedia = () => ({matches:false});
+        scheduleOverviewMasonry(); scheduleOverviewMasonry(); assert.equal(count, 1); nextFrame();
+        assert.deepEqual(cards.map(card => card.style.value), ['6', '8', '2']);
+        matchMedia = () => ({matches:true});
+        layoutOverviewMasonry();
+        assert.deepEqual(cards.map(card => card.style.value), ['', '', '']);
+        assert.equal(content.classList.contains('ov-masonry'), false);
+        state.page = 'timeline';
+        matchMedia = () => ({matches:false});
+        content.classList.remove('ov-masonry');
+        layoutOverviewMasonry();
+        assert.equal(content.classList.contains('ov-masonry'), false);
+    """)
