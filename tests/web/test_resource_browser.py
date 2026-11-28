@@ -1247,7 +1247,8 @@ def test_expression_quality_jumps_pages_and_cancels_rescue(browser: Browser) -> 
         '说明可影响的具体来源');
       button('取消').click();
       await wait(()=>!find('[aria-label="确认质检记录维护"]'),'关闭预览');
-      const posts=fixture.requests.filter(row=>row.method==='POST' && row.path.includes('/quality/'));
+      const posts=fixture.requests.filter(row=>row.method==='POST' &&
+        row.path.includes('/quality/'));
       check(posts.length===1 && posts[0].path.endsWith('/quality/41') &&
         posts[0].body.action==='rescued' && !('version' in posts[0].body),'只发预览不发送确认');
     """,
