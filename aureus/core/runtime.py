@@ -94,6 +94,7 @@ class Core:
     inbox_images: InboxImageIndex | None = None
     emoji_store: EmojiStore | None = None
     embedding_progress: EmbeddingProgress | None = None
+    affinity: AffinityBook | None = None
 
 
 def open_people(
@@ -512,4 +513,5 @@ def open_core(
             inbox_images,
             emoji_store,
             embedding_progress,
+            affinity,
         )

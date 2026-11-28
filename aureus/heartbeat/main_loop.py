@@ -661,6 +661,11 @@ class Heartbeat:
         return tuple(tool.definition() for tool in planner_tools(options))
 
     @property
+    def people_attention(self) -> InboxAttention | None:
+        """网页使用运行中的同一份关注名单。"""
+        return self._platform_inbox if self._inbox_attention_enabled() else None
+
+    @property
     def history_retention(self) -> HistoryRetention | None:
         """网页只读待确认范围，并在额外认证后执行确定性清理。"""
         return self._conversation.history_retention

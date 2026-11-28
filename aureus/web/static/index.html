@@ -988,6 +988,7 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 <symbol id="i-inbox" viewBox="0 0 16 16"><path d="M3 1h10v1h1v6h-2V5h-1v1h-2v1H7V6H5V5H4v3H2V2h1zm1 2v1h2v1h4V4h2V3zM1 8h5v2h4V8h5v6h-1v1H2v-1H1zm2 2v3h10v-3h-1v2H4v-2z"/></symbol>
 <symbol id="i-qq-platform" viewBox="0 0 16 16"><path d="M5 1h6v1h2v2h1v5h1v3h-2v2h1v1H9v-1H7v1H2v-1h1v-2H1V9h1V4h1V2h2z"/><path fill="var(--surface,#fff)" d="M5 5h2v2H5zm4 0h2v2H9zm-4 5h6v3H5z"/><path fill="#d17b33" d="M6 8h4v1H6z"/></symbol>
 <symbol id="i-inbox-person" viewBox="0 0 16 16"><path d="M5 2h6v1h1v5h-1v1H5V8H4V3h1zM4 10h8v1h2v3H2v-3h2z"/></symbol>
+<symbol id="i-people" viewBox="0 0 16 16"><path d="M2 2h4v4H2zm7 1h4v4H9zM1 8h6v6H1zm7 1h6v5H8z"/></symbol>
 <symbol id="i-learning" viewBox="0 0 16 16"><path d="M1 2h5v1h2v1h1V3h2V2h4v11h-4v1H9v1H7v-1H5v-1H1zm2 2v7h3v1h1V6H6V5H4V4zm10 0h-1v1h-2v1H9v6h1v-1h3z"/></symbol>
 <symbol id="i-memory" viewBox="0 0 16 16"><path d="M3 1h10v1h1v12h-1v1H3v-1H2V2h1zm1 2v4h8V3zm0 6v4h8V9zm2-5h4v2H6zm0 6h4v2H6z"/></symbol>
 <symbol id="i-prompt" viewBox="0 0 16 16"><path d="M3 1h7v1h1v1h1v1h1v1h1v9h-1v1H3v-1H2V2h1zm1 2v10h8V6H9V3zm7 0v1h1v1h-1zM5 6h2v1h1v1h1v1H8v1H7v1H5V9h1V8H5zm4 4h2v1H9z"/></symbol>
@@ -1075,6 +1076,7 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 <button class="nav-item" data-page="monitor" aria-label="观察"><svg class="ico nav-icon" aria-hidden="true"><use href="#i-pulse"/></svg><span class="nav-label" style="--i:3">观察</span></button>
 <button class="nav-item" data-page="timeline" aria-label="时间线"><svg class="ico nav-icon" aria-hidden="true"><use href="#i-timeline"/></svg><span class="nav-label" style="--i:4">时间线</span></button>
 <button class="nav-item" data-page="inbox" aria-label="平台"><svg class="ico nav-icon" aria-hidden="true"><use href="#i-inbox"/></svg><span class="nav-label" style="--i:5">平台</span></button>
+<button class="nav-item" data-page="people" aria-label="人际"><svg class="ico nav-icon" aria-hidden="true"><use href="#i-people"/></svg><span class="nav-label" style="--i:6">人际</span></button>
 <div class="nav-group"><span class="nav-label" style="--i:4">资源管理</span></div>
 <button class="nav-item" data-page="learning" aria-label="学习"><svg class="ico nav-icon" aria-hidden="true"><use href="#i-learning"/></svg><span class="nav-label" style="--i:5">学习</span></button>
 <button class="nav-item" data-page="memory" aria-label="长期记忆"><svg class="ico nav-icon" aria-hidden="true"><use href="#i-memory"/></svg><span class="nav-label" style="--i:6">长期记忆</span></button>
@@ -1169,6 +1171,11 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
     <button id="learning-workbench-retry" class="btn small" type="button">重试</button>
   </div>
   </div>
+</section>
+<section id="page-people" class="page wide resource-page">
+  <div class="page-head"><div><h2>人际</h2></div></div>
+  <div class="row"><label for="people-search">查找联系人</label><input id="people-search" type="search" placeholder="称呼或账号"><button type="button" class="btn small" id="people-refresh">刷新</button></div>
+  <div class="stack" id="people-sections" aria-live="polite"></div>
 </section>
 <section id="page-memory" class="page wide resource-page">
   <div class="page-head"><div><h2>长期记忆</h2></div></div>
@@ -7931,6 +7938,65 @@ async function loadMonitor(force = false) {
   renderMonitorResponses(data);
 }
 PAGES.monitor = { load: loadMonitor };
+let peopleRequest = 0, personRequest = 0;
+async function viewPerson(personId) {
+  const request = ++personRequest;
+  const response = await api('/api/people/' + personId);
+  if (request !== personRequest || state.page !== 'people' || !state.loggedIn) return;
+  if (!response.ok) { fail(response); return; }
+  const person = response.data, body = el('div',{class:'stack resource-detail'});
+  const lines = (title, values) => body.append(el('h3',{text:title}), ...values.map(value => el('p',{text:value})));
+  lines('账号', person.accounts.map(pair => pair.join(':')));
+  lines('首次记录', [fmtTime(person.first_seen,true)]);
+  lines('好感', [person.affinity_text]);
+  lines('画像', person.profile_sections.length ? person.profile_sections : ['暂无画像']);
+  lines('人物线索', person.clues.length ? person.clues : ['暂无人物线索']);
+  const actions = [el('button',{class:'btn',type:'button',text:'查看长期记忆',onclick:() => {
+    $('editor-dialog').close(); showPage('memory', () => $('memory-inspect-profiles').click());
+  }})];
+  if (!person.is_user && !person.is_robot && cacheRead('people')?.data?.can_change_special) {
+    actions.push(el('button',{class:'btn',type:'button',text:person.special ? '移出特别关心' : '加入特别关心',onclick:async event => {
+      const button = event.currentTarget; button.disabled = true;
+      const changed = await api('/api/people/' + personId + '/special','POST',{special:!person.special});
+      button.disabled = false;
+      if (!changed.ok) { fail(changed); return; }
+      clearPageCache('people');
+      if (state.page !== 'people' || request !== personRequest) return;
+      $('editor-dialog').close(); toast(changed.data.reason); await loadPeople(true);
+    }}));
+  }
+  openEditor(person.name, body, true, actions);
+}
+function renderPeople(data) {
+  const host = $('people-sections');
+  if (!data.enabled) { host.replaceChildren(el('p',{text:'人物资料当前关闭。'})); return; }
+  const query = $('people-search').value.trim().toLocaleLowerCase();
+  host.replaceChildren(...[['special','特别关心'],['robots','机器人'],['others','其他用户']].map(([key,title]) => {
+    const rows = data[key].filter(person => [person.name,...person.accounts.flat()].join(' ').toLocaleLowerCase().includes(query));
+    const section = el('section',{class:'panel stack'},el('h3',{text:title}));
+    if (!rows.length) section.append(el('p',{class:'sub',text:'没有符合条件的人物。'}));
+    for (const person of rows) section.append(el('div',{class:'memory-card'},
+      el('button',{class:'memory-card-title',type:'button',text:person.name,onclick:() => viewPerson(person.person_id)}),
+      el('span',{text:person.accounts.map(pair => pair.join(':')).join(' · ')}),
+      el('span',{text:person.affinity == null ? '好感未启用' : '好感 ' + person.affinity.toFixed(1)}),
+      person.is_robot && el('span',{text:(person.robot_source === 'planner' ? '规划器' : '维护者') + '标记 · ' + (person.robot_verified ? '已验证' : '未验证')}),
+      el('span',{text:person.profile_summary || '暂无画像'})));
+    return section;
+  }));
+}
+async function loadPeople(force = false) {
+  const cached = cacheRead('people',15000);
+  if (!force && cached && cached.fresh) { renderPeople(cached.data); return; }
+  const request = ++peopleRequest;
+  const response = await api('/api/people/overview');
+  if (request !== peopleRequest || state.page !== 'people' || !state.loggedIn) return;
+  if (!response.ok) { if ([401,403].includes(response.status)) { clearPageCache('people'); $('people-sections').replaceChildren(); } fail(response); return; }
+  cacheWrite('people',response.data,15000); renderPeople(response.data);
+}
+PAGES.people = {load:loadPeople, leave:() => { peopleRequest++; personRequest++; $('people-sections').replaceChildren(); $('people-search').value=''; }};
+$('people-refresh').addEventListener('click',() => loadPeople(true));
+$('people-search').addEventListener('input',() => { const cached = cacheRead('people'); if (cached) renderPeople(cached.data); });
+setInterval(() => { if (state.loggedIn && state.page === 'people' && !document.hidden) loadPeople(true); },15000);
 setInterval(() => {
   if (!state.loggedIn || state.page !== 'monitor') return;
   if (document.hidden) liveRefreshPending = true;

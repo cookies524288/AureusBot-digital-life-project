@@ -121,6 +121,8 @@ def open_web(
             memory_graph_display=core.memory.graph_display if core.memory is not None else None,
             resource_images=core.inbox_images,
             resource_people=core.people,
+            people_affinity=core.affinity,
+            people_attention=core.heartbeat.people_attention,
             resource_memory_dir=core.paths.memory_dir,
             resource_emojis=core.emoji_store,
             suggest_emoji_replacement=(
