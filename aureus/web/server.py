@@ -511,7 +511,7 @@ def create_app(
 
     @app.get("/api/qq/status")
     async def read_qq_status(
-        response: Response, _token: Annotated[str, Depends(require_ready)]
+        response: Response, _token: Annotated[str, Depends(require_session)]
     ) -> dict[str, bool | str | None]:
         response.headers["Cache-Control"] = "no-store"
         return (
