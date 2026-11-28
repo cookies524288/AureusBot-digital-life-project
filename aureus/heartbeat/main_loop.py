@@ -1828,7 +1828,7 @@ class Heartbeat:
             )
         self._publish_round_state()
         await self._broadcast_cognitive_state()
-        self._record_body_sample()
+        await self._record_body_sample()
 
     async def wait_for_thought(self) -> None:
         """等进行中的想法有结果（结果由下一拍处理）。没有在想就立即返回。"""
@@ -4387,7 +4387,7 @@ class Heartbeat:
             # 为什么不抛：这里只是观察自己，读不到不该让心跳停下；真正的安全检查在网关里。
             logger.exception("读不了身体信号，沿用上一次的读数")
 
-    def _record_body_sample(self) -> None:
+    async def _record_body_sample(self) -> None:
         """按间隔把此刻的身体读数、焦点和收件箱条数记成一行样本（D64）。
 
         写失败只记日志、跳过这一行：样本丢一行只是曲线断一小段，不值得让心跳停下
@@ -4409,8 +4409,9 @@ class Heartbeat:
         focus = self._cognitive_state.attention_focus if self._cognitive_state else ""
         inbox_count = len(self._unanswered) + len(self._pending)
         try:
-            self._samples.append(
-                sample_from_reading(now, reading, focus=focus, inbox_count=inbox_count)
+            await asyncio.to_thread(
+                self._samples.append,
+                sample_from_reading(now, reading, focus=focus, inbox_count=inbox_count),
             )
         except Exception:
             logger.exception("身体信号样本没写进去，跳过这一行")

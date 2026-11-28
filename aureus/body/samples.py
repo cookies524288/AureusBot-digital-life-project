@@ -15,7 +15,7 @@ from pathlib import Path
 from aureus.body.body import BodyReading
 from aureus.common import Clock, SystemClock
 from aureus.common.clock import ensure_aware
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 
 # 时间固定写成带微秒的 UTC，格式等宽，SQLite 里按字符串比较大小就等于按时间比较（同账本）。
 _TIMESTAMP_PRECISION = "microseconds"
@@ -78,13 +78,9 @@ class BodySampleStore:
         if self._conn is not None:
             return
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = open_connection(self._db_path)
-        try:
+        with write_transaction(self._db_path, operation="body_samples.open") as conn:
             self._init_schema(conn)
-        except BaseException:
-            conn.close()
-            raise
-        self._conn = conn
+        self._conn = open_connection(self._db_path, read_only=True)
 
     def close(self) -> None:
         """关闭数据库连接。"""
@@ -113,7 +109,6 @@ class BodySampleStore:
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_body_samples_timestamp ON body_samples(timestamp)"
         )
-        conn.commit()
 
     def _require_open(self) -> sqlite3.Connection:
         if self._conn is None:
@@ -122,36 +117,36 @@ class BodySampleStore:
 
     def append(self, sample: BodySample) -> None:
         """追加一行样本。"""
-        conn = self._require_open()
+        self._require_open()
         night = None if sample.night is None else int(sample.night)
-        conn.execute(
-            "INSERT INTO body_samples (timestamp, energy_tier, energy_fraction, used_today,"
-            " daily_quota, fatigue_level, stress_level, night, focus, inbox_count)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                _format_timestamp(sample.timestamp),
-                sample.energy_tier,
-                sample.energy_fraction,
-                sample.used_today,
-                sample.daily_quota,
-                sample.fatigue_level,
-                sample.stress_level,
-                night,
-                sample.focus,
-                sample.inbox_count,
-            ),
-        )
-        conn.commit()
+        with write_transaction(self._db_path, operation="body_samples.append") as conn:
+            conn.execute(
+                "INSERT INTO body_samples (timestamp, energy_tier, energy_fraction, used_today,"
+                " daily_quota, fatigue_level, stress_level, night, focus, inbox_count)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    _format_timestamp(sample.timestamp),
+                    sample.energy_tier,
+                    sample.energy_fraction,
+                    sample.used_today,
+                    sample.daily_quota,
+                    sample.fatigue_level,
+                    sample.stress_level,
+                    night,
+                    sample.focus,
+                    sample.inbox_count,
+                ),
+            )
 
     def prune(self, retention_days: int) -> int:
         """删掉早于保留期限的样本，返回删了多少行。"""
-        conn = self._require_open()
+        self._require_open()
         cutoff = self._clock.now() - timedelta(days=retention_days)
-        cursor = conn.execute(
-            "DELETE FROM body_samples WHERE timestamp < ?", (_format_timestamp(cutoff),)
-        )
-        conn.commit()
-        return cursor.rowcount
+        with write_transaction(self._db_path, operation="body_samples.prune") as conn:
+            cursor = conn.execute(
+                "DELETE FROM body_samples WHERE timestamp < ?", (_format_timestamp(cutoff),)
+            )
+            return cursor.rowcount
 
     def latest(self) -> BodySample | None:
         """最新的一行；还没有样本时返回 None。"""
