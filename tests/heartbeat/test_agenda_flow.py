@@ -4,10 +4,12 @@
 做完 → 成功；做不了且有原因 → 失败；过了宽限 → 过期失败；不回复就不记；开关关掉不记。
 """
 
+import asyncio
 import json
 from collections.abc import Iterator
 from datetime import UTC, timedelta
 from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -20,6 +22,7 @@ from aureus.common import (
     HeartbeatConfig,
     ManualClock,
 )
+from aureus.common.sqlite import write_transaction
 from aureus.feedback import COMMITMENT_KEPT, FeedbackStore, Outcome
 from aureus.heartbeat import Heartbeat
 from aureus.identity import Identity
@@ -162,6 +165,60 @@ async def test_due_item_is_noticed_once_and_shows_up_next_time(env: Env) -> None
     await rig.exchange("在吗")
     context = _replyer_context(rig)
     assert "【日程】" in context and "已经到期" in context
+
+
+async def test_due_check_keeps_event_loop_responsive_during_slow_write(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig, agenda, _ = env.build([])
+    assert agenda is not None
+    item = agenda.add(
+        1,
+        "提醒开会",
+        due_at=env.clock.now() + timedelta(hours=1),
+        source_record_id=None,
+        feedback_id=None,
+    )
+    assert item is not None
+    env.clock.advance(timedelta(hours=2))
+
+    loop = asyncio.get_running_loop()
+    acquired = asyncio.Event()
+    checking = asyncio.Event()
+    holding = Event()
+    release = Event()
+    mark_due = agenda.mark_due_noticed
+
+    def hold_write_gate() -> None:
+        with write_transaction(env.tmp_path / "aureus.db", operation="test.agenda_gate"):
+            holding.set()
+            loop.call_soon_threadsafe(acquired.set)
+            release.wait(timeout=5)
+            holding.clear()
+
+    def mark_due_noticed(item_id: int) -> None:
+        loop.call_soon_threadsafe(checking.set)
+        mark_due(item_id)
+
+    monkeypatch.setattr(agenda, "mark_due_noticed", mark_due_noticed)
+    holder = asyncio.create_task(asyncio.to_thread(hold_write_gate))
+    try:
+        await asyncio.wait_for(acquired.wait(), timeout=5)
+        beat = asyncio.create_task(rig.heartbeat.beat())
+        try:
+            await asyncio.wait_for(checking.wait(), timeout=5)
+            assert holding.is_set()
+            assert not beat.done()
+        finally:
+            release.set()
+            await beat
+    finally:
+        release.set()
+        await holder
+
+    await rig.heartbeat.beat()
+    [due] = rig.records("agenda_due")
+    assert due.metadata["item_id"] == item.id
 
 
 async def test_done_counts_as_success(env: Env) -> None:

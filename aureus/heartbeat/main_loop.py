@@ -1799,7 +1799,7 @@ class Heartbeat:
         self._maybe_start_indexing()
         self._read_body()
         await self._check_stress()
-        self._agenda_hooks._check_agenda()
+        await asyncio.to_thread(self._agenda_hooks._check_agenda)
         expired = inbox is not None and self._expire_inbox_residence(inbox)
         await self._maybe_recheck_chat()
         if inbox is not None:
