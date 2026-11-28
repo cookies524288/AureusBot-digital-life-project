@@ -199,6 +199,8 @@ class _Projection:
         label, person = "", None
         evidence = list(self.links.get((table, str(row.source.key[0])), ()))
         evidence.extend(self.link_rows.get(row.source.encode(), ()))
+        field_position = len(evidence)
+        archived_fields = None
         text_field, time_field = {
             "mai_messages": ("processed_plain_text", "timestamp"),
             "paragraphs": ("content", "event_time"),
@@ -226,8 +228,8 @@ class _Projection:
         elif table == "episodes":
             fields = {field: _text(raw, field) for field in ("title", "summary")}
             if all(fields.values()):
-                evidence.append(
-                    MemoryEvidence("bundle_episode_fields", json.dumps(fields, ensure_ascii=False))
+                archived_fields = MemoryEvidence(
+                    "bundle_episode_fields", json.dumps(fields, ensure_ascii=False)
                 )
             text = " ".join(dict.fromkeys(filter(None, (_text(raw, "title"), text))))
             evidence.extend(
@@ -251,8 +253,8 @@ class _Projection:
                 )
             }
             if all(fields.values()):
-                evidence.append(
-                    MemoryEvidence("bundle_fact_fields", json.dumps(fields, ensure_ascii=False))
+                archived_fields = MemoryEvidence(
+                    "bundle_fact_fields", json.dumps(fields, ensure_ascii=False)
                 )
             status = _FACT_STATES.get(_text(raw, "status"), "inactive")
             if _text(raw, "scope_type") == "person":
@@ -286,7 +288,7 @@ class _Projection:
                 source = self.chat_messages.get((_text(raw, "chat_id"), message))
                 evidence.append(MemoryEvidence("message", message, source))
         elif table == "images" and (media_kind := _text(raw, "image_type").lower()):
-            evidence.append(MemoryEvidence("media_type", media_kind))
+            archived_fields = MemoryEvidence("media_type", media_kind)
         if attachment := self._record_attachment(row):
             evidence.append(attachment)
         if (source_status := _source_status(row)) != "active":
@@ -299,10 +301,20 @@ class _Projection:
         received_at, _ = (
             _time(raw.get("received_at"), self.zone) if table == "mai_messages" else (None, None)
         )
+        if archived_fields is not None:
+            evidence.insert(field_position, archived_fields)
         unique = {
             (item.kind, item.reference, item.source.encode() if item.source else None): item
             for item in evidence
         }
+        counts = self.counts[row.source.role, table]
+        for link in unique.values():
+            if link is archived_fields:
+                continue
+            if link.kind.startswith("attachment_"):
+                counts[link.kind] += 1
+            elif link.source is None:
+                counts["unresolved_links"] += 1
         return HistoricalMemory(
             row.source,
             text,
@@ -337,11 +349,6 @@ class _Projection:
                 counts["published"] += 1
                 if record.status != "active":
                     counts["archive"] += 1
-                for link in record.evidence:
-                    if link.kind.startswith("attachment_"):
-                        counts[link.kind] += 1
-                    elif link.source is None:
-                        counts["unresolved_links"] += 1
                 yield record
 
     def graph_sources(self) -> Iterator[MemoryGraphSource]:

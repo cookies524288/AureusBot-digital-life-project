@@ -14,6 +14,7 @@ import pytest
 from aureus.cli.main import main
 from aureus.common import ManualClock
 from aureus.memory import MemoryIndex, MemorySource
+from aureus.memory.history import decode_history_row
 from aureus.timeline import TimelineDatabase, TimelineQuery
 
 NOW = datetime(2026, 11, 22, tzinfo=UTC)
@@ -80,6 +81,7 @@ def _make_main(path: Path) -> None:
             ],
         )
         database.execute("INSERT INTO binary_data VALUES (1, ?, 'missing.bin')", (digest,))
+        database.execute("ALTER TABLE images ADD COLUMN image_type TEXT DEFAULT 'png'")
         database.executemany(
             "INSERT INTO mai_messages VALUES (?, ?, '2026-10-22', NULL, 'qq', 'c', "
             "'合成人物', 'group', NULL, ?, ?)",
@@ -169,6 +171,12 @@ def _make_memory(path: Path) -> None:
                 ('f1', 'paragraph', 'p2', 'support', 1, 1792627820.5, '{}'),
                 ('f1', 'paragraph', 'missing', 'support', 1, 1792627820.5, '{}'),
                 ('unknown', 'paragraph', 'p1', 'support', 1, 1792627820.5, '{}');
+            ALTER TABLE fact_claims ADD COLUMN value_normalized TEXT DEFAULT '规范值';
+            ALTER TABLE fact_claims ADD COLUMN cardinality TEXT DEFAULT 'one';
+            ALTER TABLE fact_claims ADD COLUMN conflict_group TEXT DEFAULT '合成分组';
+            ALTER TABLE fact_claims ADD COLUMN stability TEXT DEFAULT 'stable';
+            ALTER TABLE fact_claims ADD COLUMN profile_section TEXT DEFAULT 'preferences';
+            ALTER TABLE fact_claims ADD COLUMN authority TEXT DEFAULT 'observed';
             CREATE TABLE image_assets (
                 asset_id TEXT PRIMARY KEY, content_hash TEXT NOT NULL UNIQUE,
                 storage_key TEXT NOT NULL, status TEXT NOT NULL
@@ -275,6 +283,8 @@ def test_cli_import_publish_restart_and_rebuild(
     assert tables["main", "binary_data"]["attachment_missing"] == 1
     assert tables["memory", "episodes"]["unresolved_links"] == 2
     assert tables["memory", "fact_claims"]["archive"] == 2
+    assert tables["memory", "fact_claims"]["unresolved_links"] == 1
+    assert "unresolved_links" not in tables["main", "images"]
     assert tables["main", "images"]["attachment_archived"] == 1
     assert tables["main", "images"]["attachment_marked_missing"] == 2
     assert tables["memory", "image_assets"]["attachment_archived"] == 1
@@ -321,19 +331,27 @@ def test_cli_import_publish_restart_and_rebuild(
     assert [event.recorded_at for event in events] == [
         datetime.fromtimestamp(stamp, UTC) for stamp in (1792627840, 1792627830, 1792627825)
     ]
+    with closing(sqlite3.connect(runtime)) as database:
+        database.row_factory = sqlite3.Row
+        rows = database.execute(
+            "SELECT * FROM memory_history WHERE json_extract(source_key, '$[2]')='mai_messages'"
+        )
+        archive = {record.source: record for record in map(decode_history_row, rows)}
+    assert len(archive) == 9
     for number, expected in (
         (5, "legacy raw text"),
         (6, "broken JSON fallback"),
         (7, "media fallback"),
         (8, "nested original"),
     ):
-        message = index.get_history(_source("main", "mai_messages", number))
-        assert message is not None and message.text == expected
-        assert [hit.source for hit in index.search([expected], (), 1)] == [message.source]
+        message = archive[_source("main", "mai_messages", number)]
+        assert message.text == expected
+        assert index.get_history(message.source) is None
+        assert not index.search([expected], (), 1)
         kinds = {link.kind for link in message.evidence}
         assert ("attachment_invalid_message_components" in kinds) == (number == 6)
-    empty = index.get_history(_source("main", "mai_messages", 9))
-    assert empty is not None and empty.text == "" and empty.status == "missing"
+    empty = archive[_source("main", "mai_messages", 9)]
+    assert empty.text == "" and empty.status == "missing"
     assert all(link.kind != "attachment_invalid_message_components" for link in empty.evidence)
     with closing(sqlite3.connect(stage)) as database:
         damaged = database.execute(
@@ -345,20 +363,24 @@ def test_cli_import_publish_restart_and_rebuild(
     person_id = md5(b"qq_a", usedforsecurity=False).hexdigest()
     expected_time = datetime(2026, 10, 22, 0, 10, 20, 234567, tzinfo=UTC)
     filters = {"person_key": f"maibot:fixture:{person_id}", "since": expected_time}
-    matches = index.search(["木卫二"], (), 10, **filters)
-    assert [hit.source for hit in matches] == [
-        _source("main", "mai_messages", i) for i in (1, 2, 3)
-    ]
-    assert matches[0].recorded_at == expected_time and matches[0].time_precision == "亚秒"
-    assert matches[1].text == "木卫二 合成原文 2"
-    assert any(link.source == _source("main", "images", 1) for link in matches[1].evidence)
-    assert any(link.source == _source("main", "mai_messages", 1) for link in matches[1].evidence)
-    message = index.get_history(_source("main", "mai_messages", 1))
-    legacy_message = index.get_history(_source("main", "mai_messages", 2))
-    assert message is not None and message.recorded_at == expected_time
+    assert not index.search(["木卫二"], (), 10, **filters)
+    assert {
+        source
+        for source, row in archive.items()
+        if row.person_key == filters["person_key"]
+        and row.recorded_at is not None
+        and row.recorded_at >= expected_time
+    } == {_source("main", "mai_messages", i) for i in (1, 2, 3)}
+    message = archive[_source("main", "mai_messages", 1)]
+    legacy_message = archive[_source("main", "mai_messages", 2)]
+    assert message.recorded_at == expected_time and message.time_precision == "亚秒"
+    assert legacy_message.text == "木卫二 合成原文 2"
+    assert any(link.source == _source("main", "images", 1) for link in legacy_message.evidence)
+    assert any(link.source == message.source for link in legacy_message.evidence)
     assert message.received_at == datetime(2026, 10, 22, 0, 10, 22, 123456, tzinfo=UTC)
-    assert legacy_message is not None and legacy_message.received_at is None
-    all_hits = {hit.text for hit in index.search(["木卫二"], (), 30)}
+    assert legacy_message.received_at is None
+    matches = index.search(["木卫二"], (), 30)
+    all_hits = {hit.text for hit in matches}
     assert {
         "木卫二可用图片观察",
         "木卫二孤立图片观察",
@@ -377,14 +399,25 @@ def test_cli_import_publish_restart_and_rebuild(
     assert tables["memory", "image_observations"]["archive"] == 3
     episode = index.get_history(_source("memory", "episodes", "e1"))
     assert episode is not None
-    assert {(link.source, link.status) for link in episode.evidence} == {
-        (_source("memory", "paragraphs", "p1"), None),
-        (_source("memory", "paragraphs", "p2"), "deleted"),
-        (None, None),
+    episode_links = [link for link in episode.evidence if link.kind == "paragraph"]
+    assert {(link.reference, link.source, link.status) for link in episode_links} == {
+        ("p1", _source("memory", "paragraphs", "p1"), None),
+        ("p2", _source("memory", "paragraphs", "p2"), "deleted"),
+        ("missing", None, None),
     }
+    [episode_fields] = [link for link in episode.evidence if link.kind != "paragraph"]
+    assert episode_fields.kind == "bundle_episode_fields"
+    assert json.loads(episode_fields.reference) == {"title": "木卫二", "summary": "观测经历"}
     fact = index.get_history(_source("memory", "fact_claims", "f1"))
     assert fact is not None and fact.person_key == "maibot:fixture:fake"
-    assert fact.evidence == episode.evidence
+    assert [link for link in fact.evidence if link.kind == "paragraph"] == episode_links
+    [fact_fields] = [link for link in fact.evidence if link.kind != "paragraph"]
+    assert fact_fields.kind == "bundle_fact_fields"
+    assert json.loads(fact_fields.reference)["value_normalized"] == "规范值"
+    image = index.get_history(_source("main", "images", 1))
+    assert image and any(
+        link.kind == "media_type" and link.reference == "png" for link in image.evidence
+    )
     paragraph = index.get_history(_source("memory", "paragraphs", "p1"))
     assert paragraph is not None and paragraph.recorded_at == episode.recorded_at
     assert {(link.reference, link.status) for link in paragraph.evidence} == {
@@ -417,6 +450,7 @@ def test_cli_import_publish_restart_and_rebuild(
     with closing(sqlite3.connect(runtime)) as database:
         database.execute("DROP TABLE memory_history_fts")
     index.open()
-    assert index.search(["木卫二"], (), 10, **filters) == matches
+    assert not index.search(["木卫二"], (), 10, **filters)
+    assert index.search(["木卫二"], (), 30) == matches
     index.close()
     timeline.close()
