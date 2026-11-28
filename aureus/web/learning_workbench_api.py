@@ -763,7 +763,7 @@ def register_learning_workbench_routes(
             bytes(data),
             registration_description=description,
             tags=tags,
-            is_registered=True,
+            is_registered=False,
             allowed=lambda: session_is_active(token),
         )
         return {

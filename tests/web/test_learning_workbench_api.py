@@ -730,7 +730,11 @@ def test_emoji_upload_register_ban_remove_stats_and_cache_contract(tmp_path: Pat
         rows = client.get("/api/webui/emoji/list").json()["data"]
         [row] = [item for item in rows if item["emoji_hash"] == digest]
         identifier = row["id"]
-        assert row["is_registered"] is True
+        assert row["is_registered"] is False
+        assert service.emojis is not None and service.emojis.read_sendable(digest) is None
+        registered = client.post(f"/api/webui/emoji/{identifier}/register")
+        assert registered.is_success, registered.text
+        assert client.get(f"/api/webui/emoji/{identifier}").json()["data"]["is_registered"] is True
         assert client.patch(
             f"/api/webui/emoji/{identifier}/review",
             json={
@@ -770,7 +774,14 @@ def test_emoji_upload_accepts_exact_dashboard_form_data_contract(tmp_path: Path)
         )
         assert uploaded.status_code == 200, uploaded.text
         body = uploaded.json()
-        assert body["created"] and body["registered"]
+        assert body["created"] is True and body["registered"] is False
+        duplicate = client.post(
+            "/api/webui/emoji/upload",
+            files={"file": ("copy.png", data, "image/png")},
+            data={"description": "重复上传不改标签"},
+        )
+        assert duplicate.is_success, duplicate.text
+        assert duplicate.json() == {**body, "created": False}
         assert service.emojis is not None
         [entry] = [
             entry
