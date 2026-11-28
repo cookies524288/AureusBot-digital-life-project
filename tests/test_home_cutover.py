@@ -33,6 +33,7 @@ def homes(tmp_path: Path) -> tuple[Path, Path]:
     return source, target
 
 
+@pytest.mark.cli_integration
 def test_copy_checks_latest_stopped_home_and_launcher_fallback(
     homes: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -110,7 +111,10 @@ def test_refuses_without_explicit_shutdown_confirmation(homes: tuple[Path, Path]
     assert not (source / cutover.LOCK_NAME).exists()
 
 
-@pytest.mark.parametrize("existing", ["empty child", "hidden file"])
+@pytest.mark.parametrize(
+    "existing",
+    ["empty child", pytest.param("hidden file", marks=pytest.mark.cli_integration)],
+)
 def test_refuses_nonempty_target(homes: tuple[Path, Path], existing: str) -> None:
     source, target = homes
     entry = target / existing
@@ -143,7 +147,13 @@ def test_refuses_overlapping_roots(homes: tuple[Path, Path], overlap: str) -> No
 
 
 @pytest.mark.parametrize(
-    "placement", ["source_child", "source_parent", "source_lock", "target_root"]
+    "placement",
+    [
+        "source_child",
+        "source_parent",
+        "source_lock",
+        "target_root",
+    ],
 )
 def test_refuses_junctions(homes: tuple[Path, Path], placement: str) -> None:
     source, target = homes

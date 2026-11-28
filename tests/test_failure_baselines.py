@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from scripts.test_failures import compare, parse
 
 SHORT = r"""=================================== FAILURES ===================================
@@ -79,6 +81,7 @@ def test_equal_function_names_use_trace_file_not_summary_order():
     assert baseline.failures["tests/test_second.py::test_same"][1] == "tests/test_second.py:4"
 
 
+@pytest.mark.cli_integration
 def test_cli_reads_only_named_files_and_reports_text_or_json(tmp_path):
     old, new = tmp_path / "ids.txt", tmp_path / "log.txt"
     old.write_text(NODE, encoding="utf-16")

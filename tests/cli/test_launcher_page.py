@@ -8,7 +8,10 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="启动器使用 Windows .NET Framework")
+pytestmark = [
+    pytest.mark.skipif(sys.platform != "win32", reason="启动器使用 Windows .NET Framework"),
+    pytest.mark.cli_integration,
+]
 
 
 class Page(HTMLParser):

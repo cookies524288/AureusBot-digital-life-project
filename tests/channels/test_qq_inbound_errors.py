@@ -49,6 +49,7 @@ def inbox(tmp_path: Path) -> InboxStore:
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
 async def test_inbox_write_failure_does_not_mark_seen(
     inbox: InboxStore, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -78,6 +79,7 @@ async def test_inbox_write_failure_does_not_mark_seen(
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
 async def test_recall_notice_sqlite_error_keeps_reader_alive(
     inbox: InboxStore, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -101,6 +103,7 @@ async def test_recall_notice_sqlite_error_keeps_reader_alive(
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
 @pytest.mark.parametrize("kind", ["reaction", "poke"])
 async def test_reaction_notice_timeline_error_does_not_close_transport(
     inbox: InboxStore, caplog: pytest.LogCaptureFixture, kind: str

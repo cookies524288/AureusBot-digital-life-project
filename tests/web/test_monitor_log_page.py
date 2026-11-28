@@ -2,7 +2,11 @@
 
 from pathlib import Path
 
+import pytest
+
 from tests.web.test_learning_workbench_browser import _open_browser
+
+pytestmark = pytest.mark.browser
 
 _FIXTURE = """(() => {
  const original = window.fetch;

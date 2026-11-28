@@ -10,6 +10,8 @@ from tests.web import test_resource_browser as harness
 from tests.web.test_resource_browser import Browser
 from tests.web.test_resource_browser import browser as browser_fixture  # noqa: F401
 
+pytestmark = pytest.mark.browser
+
 STAMP = harness.STAMP
 PREFIX = "statement:" + "a" * 32 + ":"
 ORIGINAL_PREFIX = "paragraph:" + "b" * 32 + ":"

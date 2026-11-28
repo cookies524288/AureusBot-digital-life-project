@@ -46,7 +46,7 @@ from tests.planner_fixtures import plan_response
 from tests.prompt_assertions import dialogue_text
 from tests.test_language_runtime import LanguageOrgan, learning_samples
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.qq_integration]
 START = datetime(2026, 11, 22, 12, tzinfo=UTC)
 SILENCE = {"reply": False, "reason": "群友彼此交谈"}
 

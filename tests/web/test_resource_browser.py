@@ -30,6 +30,8 @@ from aureus.web import create_app
 from aureus.web.server import SESSION_COOKIE
 from tests.web.test_server import FakeHeartbeat, Rig, set_password
 
+pytestmark = pytest.mark.browser
+
 STATIC = Path(__file__).resolve().parents[2] / "aureus" / "web" / "static"
 STAMP = "2026-11-23T00:00:00Z"
 TOTAL = 320
@@ -2504,6 +2506,7 @@ def test_memory_package_preview_requires_current_file_confirmation_at_390px(
     )
 
 
+@pytest.mark.browser
 def test_memory_package_browser_confirm_uses_real_transfer(tmp_path: Path) -> None:
     rig = Rig(tmp_path)
     source = MemoryIndex(tmp_path / "source.db", rig.timeline, rig.clock)

@@ -22,7 +22,7 @@ from tests.channels.test_qq_behavior_replay import START, ReplayOrgan, open_repl
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, FakeOneBot, event
 from tests.prompt_assertions import dialogue_text
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.qq_integration]
 
 
 def ffmpeg(args: list[str], data: bytes = b"") -> bytes:
@@ -147,6 +147,7 @@ def install_media_server(
         ("file", "声音.wav"),
     ],
 )
+@pytest.mark.cli_integration
 async def test_scoped_media_reaches_real_decoder_and_planner(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -3,6 +3,10 @@
 import importlib.util
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.browser
+
 _BROWSER_SPEC = importlib.util.spec_from_file_location(
     "aureus_d111_resource_browser", Path(__file__).with_name("test_resource_browser.py")
 )

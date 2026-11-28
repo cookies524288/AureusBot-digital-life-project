@@ -132,6 +132,7 @@ def test_end_of_input_shuts_down_cleanly(paths: AureusPaths) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
 @pytest.mark.parametrize("confirm", [True, False], ids=["receipt", "timeout"])
 async def test_chat_drains_only_in_flight_qq_receipts_before_closing_database(
     paths: AureusPaths, confirm: bool

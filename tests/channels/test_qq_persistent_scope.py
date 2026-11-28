@@ -26,6 +26,7 @@ from tests.channels.test_qq_runtime import (
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
 @pytest.mark.parametrize("test_group", [None, str(GROUP), str(GROUP + 1)])
 async def test_scope_intersection_and_current_owner(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, test_group: str | None
@@ -81,6 +82,8 @@ async def test_scope_intersection_and_current_owner(
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
+@pytest.mark.cli_integration
 async def test_deployment_scope_cli_then_windows_launcher(tmp_path: Path) -> None:
     paths = AureusPaths(tmp_path / "home")
     paths.ensure_directories()

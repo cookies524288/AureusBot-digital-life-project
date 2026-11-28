@@ -13,7 +13,7 @@ from tests.channels.test_qq_behavior_replay import START, Replay, ReplayOrgan, o
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event
 from tests.heartbeat.test_emoji_selection import synthetic_emoji
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.qq_integration]
 
 
 async def receive_mention(

@@ -7,6 +7,8 @@ import pytest
 
 from tests.web.test_resource_browser import _open_browser
 
+pytestmark = pytest.mark.browser
+
 
 @pytest.mark.parametrize("width", [1280, 375])
 def test_people_search_detail_and_failed_write_preserve_state(tmp_path: Path, width: int) -> None:

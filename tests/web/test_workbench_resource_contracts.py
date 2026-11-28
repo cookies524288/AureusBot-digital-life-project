@@ -2,8 +2,12 @@
 
 from pathlib import Path
 
+import pytest
+
 from tests.web.test_learning_workbench_browser import _open_browser
 from tests.web.workbench_contracts import run_contract
+
+pytestmark = pytest.mark.browser
 
 
 def test_desktop_batch_upload_validates_labels_and_exposes_partial_failure(tmp_path: Path) -> None:

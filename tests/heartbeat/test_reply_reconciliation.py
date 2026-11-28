@@ -199,6 +199,7 @@ async def test_startup_checks_only_originally_recorded_parts(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("planned", [True, False])
+@pytest.mark.qq_integration
 async def test_only_a_preselected_emoji_is_written_to_the_draft(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, planned: bool
 ) -> None:

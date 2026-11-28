@@ -226,7 +226,15 @@ DAILY_RESET_HOUR = 4
 | import-linter | 架构规则 |
 | pytest | 测试 |
 
-这些工具保留供定向排障使用；依 D102，不再例行运行，也不作为提交或发布门槛。
+格式、代码规范、类型与架构检查使用 `uv run python scripts/check.py`，测试采用快速/完整分流（D174）：
+
+| 命令 | 范围 |
+|---|---|
+| `uv run python scripts/check.py` / `--daily` | 日常入口：静态检查 + 不依赖真实浏览器/本机回环服务/独立系统子进程的确定性测试 |
+| `uv run python scripts/check.py --all` | 完整门禁：相同静态检查 + 每条 pytest 测试；发布前运行，包含浏览器、合成回环 OneBot 和 CLI/系统工具子进程 |
+| `uv run python scripts/check.py --integration` | 相同静态检查 + 只运行标记的补充测试 |
+
+`browser`、`qq_integration`、`cli_integration` 只标记实际需要浏览器、回环服务或独立进程的测试。pytest 模拟 DOM、FastAPI `TestClient`、`httpx.MockTransport` 等不跨这些边界的测试仍留在日常套件。集成测试使用本地浏览器和合成回环 OneBot，不需要真实 QQ、外网或凭据。完整套件不受 pytest 标记过滤。三个入口均可加 `--collect-only`，此时只列出测试 ID，不执行静态检查或测试。
 
 ---
 

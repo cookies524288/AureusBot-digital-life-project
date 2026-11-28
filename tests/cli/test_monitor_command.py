@@ -109,6 +109,7 @@ def test_parser_knows_the_monitor_command() -> None:
     assert build_parser().parse_args(["monitor", "--port", "9000"]).port == 9000
 
 
+@pytest.mark.cli_integration
 def test_monitor_package_does_not_import_streamlit() -> None:
     code = "import sys, aureus.monitor; sys.exit(1 if 'streamlit' in sys.modules else 0)"
     assert subprocess.call([sys.executable, "-c", code]) == 0

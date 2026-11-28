@@ -1,12 +1,6 @@
-"""一条命令跑完所有检查：格式、代码规范、类型、架构规则、测试。
+"""执行格式、规范、类型、架构规则与指定的测试门禁（D174）。"""
 
-用法（在项目根目录）：
-    uv run python scripts/check.py          只检查，不改文件
-    uv run python scripts/check.py --fix    先自动修正格式和能自动修的问题，再检查
-
-见 docs/11-dev-guide.md 第 3.8 节。
-"""
-
+import argparse
 import subprocess
 import sys
 import tomllib
@@ -28,6 +22,37 @@ FIXES: list[tuple[str, list[str]]] = [
     ("自动修正格式", ["ruff", "format", "."]),
     ("自动修正可修的问题", ["ruff", "check", "--fix", "."]),
 ]
+INTEGRATION_MARKS = "browser or qq_integration or cli_integration"
+
+
+def parse_args(arguments: list[str] | None = None) -> argparse.Namespace:
+    """解析检查模式，不允许同时指定完整和仅集成。"""
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--daily", dest="suite", action="store_const", const="daily", help="日常确定性套件"
+    )
+    modes.add_argument("--all", dest="suite", action="store_const", const="all", help="完整套件")
+    modes.add_argument(
+        "--integration", dest="suite", action="store_const", const="integration", help="只跑集成"
+    )
+    parser.set_defaults(suite="daily")
+    parser.add_argument("--fix", action="store_true", help="检查前自动修正代码规范和格式")
+    parser.add_argument("--collect-only", action="store_true", help="只收集所选套件，不执行检查")
+    return parser.parse_args(arguments)
+
+
+def build_test_command(suite: str, collect_only: bool = False) -> tuple[str, list[str]]:
+    """生成测试命令；完整套件不使用任何标记过滤。"""
+    name = {"daily": "日常确定性", "integration": "仅集成", "all": "完整"}[suite]
+    command = [sys.executable, "-m", "pytest", "-q"]
+    if suite == "daily":
+        command.extend(["-m", f"not ({INTEGRATION_MARKS})"])
+    elif suite == "integration":
+        command.extend(["-m", INTEGRATION_MARKS])
+    if collect_only:
+        command.append("--collect-only")
+    return f"测试（pytest，{name}）", command
 
 
 def has_import_contracts() -> bool:
@@ -42,7 +67,7 @@ def has_import_contracts() -> bool:
     return len(contracts) > 0
 
 
-def build_checks() -> list[tuple[str, list[str]]]:
+def build_checks(suite: str) -> list[tuple[str, list[str]]]:
     """列出本次要跑的检查，每一项是（显示名称，命令），按从快到慢排列。"""
     checks = [
         ("格式（ruff format）", ["ruff", "format", "--check", "."]),
@@ -53,7 +78,7 @@ def build_checks() -> list[tuple[str, list[str]]]:
         checks.append(("架构规则（import-linter）", [sys.executable, "-c", LINT_IMPORTS_SNIPPET]))
     else:
         print("提示：还没有架构规则，本次跳过 import-linter。")
-    checks.append(("测试（pytest）", [sys.executable, "-m", "pytest", "-q"]))
+    checks.append(build_test_command(suite))
     return checks
 
 
@@ -64,14 +89,20 @@ def run(name: str, command: list[str]) -> bool:
     return result.returncode == 0
 
 
-def main() -> int:
+def main(arguments: list[str] | None = None) -> int:
     """执行修正（可选）和全部检查，返回进程退出码：0 表示全部通过。"""
-    if "--fix" in sys.argv[1:]:
+    options = parse_args(arguments)
+    if options.collect_only and options.fix:
+        raise SystemExit("--collect-only 不可与 --fix 同时使用。")
+    if options.fix:
         for name, command in FIXES:
             run(name, command)
 
+    if options.collect_only:
+        return 0 if run(*build_test_command(options.suite, collect_only=True)) else 1
+
     # 前面的检查失败了也继续跑后面的，最后统一汇总——这样一次就能看到所有问题。
-    failed = [name for name, command in build_checks() if not run(name, command)]
+    failed = [name for name, command in build_checks(options.suite) if not run(name, command)]
 
     print("\n" + "=" * 40)
     if failed:

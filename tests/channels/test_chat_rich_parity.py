@@ -11,7 +11,7 @@ from tests.channels.test_qq_behavior_replay import START, open_replay
 from tests.channels.test_qq_runtime import GROUP, event
 from tests.prompt_assertions import dialogue_text
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.qq_integration]
 
 
 def node(speaker: str, body: str | list[dict[str, Any]]) -> dict[str, Any]:

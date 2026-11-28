@@ -84,6 +84,7 @@ def test_qq_route_for_another_account_is_rejected_without_a_group_limit() -> Non
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
 async def test_snowluma_components_are_scoped_archived_and_replayed(tmp_path: Path) -> None:
     clock = ManualClock(NOW)
     path = tmp_path / "inbox.db"

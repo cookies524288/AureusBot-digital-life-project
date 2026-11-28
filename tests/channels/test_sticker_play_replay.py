@@ -13,7 +13,7 @@ from aureus.organs import OrganRequest, OrganResponse
 from tests.channels.test_qq_behavior_replay import START, Replay, open_replay
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.qq_integration]
 MEDIA = b"GIF89a approved synthetic sticker"
 IMAGE = {"type": "image", "data": {"file": "base64://" + b64encode(MEDIA).decode(), "sub_type": 1}}
 HERE = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))

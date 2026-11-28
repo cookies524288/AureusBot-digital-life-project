@@ -118,6 +118,11 @@ typeCheckingMode = "standard"
 # ---------------------------------------------------------------------
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "browser: 启动真实浏览器并通过本机 CDP 执行",
+    "qq_integration: 通过本机回环网络连接合成 OneBot 服务",
+    "cli_integration: 执行独立 CLI、系统工具或启动器子进程",
+]
 
 # ---------------------------------------------------------------------
 # import-linter：架构规则（谁不能 import 谁），见 docs/11-dev-guide.md 第 2.2 节。

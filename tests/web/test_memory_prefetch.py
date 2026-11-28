@@ -2,7 +2,11 @@
 
 from pathlib import Path
 
+import pytest
+
 from tests.web.test_learning_workbench_browser import _open_browser
+
+pytestmark = pytest.mark.browser
 
 
 def test_memory_pager_prefetch_cache_bounds_and_revocation(tmp_path: Path) -> None:

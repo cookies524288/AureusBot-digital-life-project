@@ -141,6 +141,7 @@ def pdf(text: str) -> bytes:
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
 @pytest.mark.parametrize("kind", ["docx", "xlsx", "pptx", "pdf"])
 async def test_only_the_scoped_document_body_reaches_chat(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str

@@ -243,6 +243,7 @@ async def test_invalid_emoji_recognition_keeps_original_unregistered(
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
 async def test_qq_reads_saved_media_on_demand(tmp_path: Path) -> None:
     requests: list[dict[str, Any]] = []
     connected: asyncio.Queue[ServerConnection] = asyncio.Queue()

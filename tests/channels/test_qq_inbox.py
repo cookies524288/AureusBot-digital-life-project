@@ -20,6 +20,8 @@ from aureus.heartbeat import (
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, FakeOneBot, event
 
+pytestmark = pytest.mark.qq_integration
+
 
 class Receiver:
     def submit(self, perception: Perception) -> bool:
@@ -27,6 +29,7 @@ class Receiver:
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
 async def test_qq_persists_allowed_conversations_before_notifying(tmp_path: Path) -> None:
     clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
     path = tmp_path / "aureus.db"
@@ -80,6 +83,7 @@ async def test_qq_persists_allowed_conversations_before_notifying(tmp_path: Path
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
 async def test_qq_marks_name_mentions_before_saving(tmp_path: Path) -> None:
     clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
     path = tmp_path / "aureus.db"
@@ -135,6 +139,7 @@ async def test_qq_marks_name_mentions_before_saving(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
 async def test_qq_history_only_accepts_platform_deliveries(tmp_path: Path) -> None:
     clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
     path = tmp_path / "aureus.db"

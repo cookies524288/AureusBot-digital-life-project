@@ -21,7 +21,7 @@ from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event
 from tests.planner_fixtures import plan_response
 from tests.prompt_assertions import dialogue_text
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.qq_integration]
 
 
 async def query_from_chat(

@@ -22,7 +22,7 @@ from tests.channels.test_qq_runtime import ACCOUNT, GROUP, FakeOneBot, event
 from tests.planner_fixtures import plan_response
 from tests.prompt_assertions import dialogue_text
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.qq_integration]
 KEY = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
 SENDER = 3100
 PLATFORM_URL = "https://multimedia.nt.qq.com.cn/download?fileid=scope"

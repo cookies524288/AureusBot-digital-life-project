@@ -12,6 +12,7 @@ from aureus.common import QQConfig
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
 async def test_onebot_echo_failure_timeout_disconnect_and_shutdown() -> None:
     requests = asyncio.Queue[tuple[ServerConnection, dict[str, Any]]]()
     login_seen = asyncio.Event()

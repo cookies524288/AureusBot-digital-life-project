@@ -7,6 +7,8 @@ import pytest
 
 from tests.web.test_learning_workbench_browser import WORKBENCH_RESPONSES, Browser, _open_browser
 
+pytestmark = pytest.mark.browser
+
 
 @pytest.fixture
 def workbench(tmp_path: Path) -> Iterator[Browser]:

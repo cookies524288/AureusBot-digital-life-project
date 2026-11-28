@@ -28,6 +28,7 @@ ORIGIN = {"Origin": "http://testserver"}
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
 async def test_desktop_checks_confirmation_scope_and_echo_before_receipt(tmp_path: Path) -> None:
     clock = ManualClock(NOW)
     store = InboxStore(tmp_path / "inbox.db", clock)

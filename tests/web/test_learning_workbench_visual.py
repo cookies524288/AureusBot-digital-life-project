@@ -4,7 +4,11 @@ import base64
 import json
 from pathlib import Path
 
+import pytest
+
 from tests.web.test_learning_workbench_browser import WORKBENCH_RESPONSES, _open_browser
+
+pytestmark = pytest.mark.browser
 
 
 def test_workbench_visual_geometry_and_theme(tmp_path: Path) -> None:

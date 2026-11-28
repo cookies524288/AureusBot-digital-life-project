@@ -2,7 +2,11 @@
 
 from pathlib import Path
 
+import pytest
+
 from tests.web.test_learning_workbench_browser import WORKBENCH_RESPONSES, _open_browser
+
+pytestmark = pytest.mark.browser
 
 
 def test_neighbor_and_focus_prefetch_share_queries_and_abort(tmp_path: Path) -> None:

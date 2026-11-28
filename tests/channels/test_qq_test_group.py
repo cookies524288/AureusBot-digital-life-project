@@ -24,6 +24,7 @@ from tests.channels.test_qq_runtime import ACCOUNT, GROUP, IDENTITY, FakeOneBot,
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
 async def test_only_test_group_reaches_heartbeat_and_wire_after_reconnect(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -81,6 +82,7 @@ async def test_only_test_group_reaches_heartbeat_and_wire_after_reconnect(
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
 @pytest.mark.parametrize(
     ("test_only", "persistent", "bound", "sent"),
     [
@@ -136,6 +138,7 @@ async def test_old_conversation_drives_initiative_but_private_send_obeys_scope(
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
 async def test_cli_scope_lasts_one_process(tmp_path: Path) -> None:
     paths = AureusPaths(tmp_path / "home")
     paths.ensure_directories()

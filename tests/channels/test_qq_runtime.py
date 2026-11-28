@@ -246,6 +246,8 @@ async def login(client: httpx.AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
+@pytest.mark.cli_integration
 async def test_qq_chat_entry_reconnect_routing_and_account_link(tmp_path: Path) -> None:
     fake = FakeOneBot()
     paths = AureusPaths(tmp_path / "home")
@@ -376,6 +378,8 @@ action_timeout_seconds = 0.4
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
+@pytest.mark.cli_integration
 async def test_qq_chat_entry_learns_once_and_recalls_across_group_and_private(
     tmp_path: Path,
 ) -> None:
@@ -487,6 +491,8 @@ token_key = "{TOKEN_ENV}"
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
+@pytest.mark.cli_integration
 async def test_qq_chat_entry_debounces_two_rapid_messages_into_one_reply(
     tmp_path: Path,
 ) -> None:
@@ -551,6 +557,7 @@ token_key = "{TOKEN_ENV}"
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
 async def test_qq_emoji_order_scope_and_successful_use(tmp_path: Path) -> None:
     paths = AureusPaths(tmp_path / "home")
     paths.ensure_directories()
@@ -630,6 +637,8 @@ async def test_qq_emoji_order_scope_and_successful_use(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.qq_integration
+@pytest.mark.cli_integration
 async def test_qq_disabled_in_the_normal_entry(tmp_path: Path) -> None:
     paths = AureusPaths(tmp_path / "home")
     paths.ensure_directories()

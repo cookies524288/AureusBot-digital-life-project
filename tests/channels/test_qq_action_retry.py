@@ -23,7 +23,7 @@ from tests.channels.test_native_chat_actions import SENDER, ActionPeer, settle, 
 from tests.channels.test_qq_behavior_replay import START, open_replay
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.qq_integration]
 REACTION = ("set_msg_emoji_like", {"message_id": "7101", "emoji_id": "0", "set": True})
 POKE = ("send_poke", {"user_id": str(SENDER), "group_id": str(GROUP)})
 
