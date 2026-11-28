@@ -15,11 +15,26 @@ _LABELS = {
     "judge": "判断",
     "planner": "规划",
     "replyer": "回复器",
-    "fast_model": "分段",
     "text_embedding": "文本向量",
     "image_embedding": "图片向量",
     "vlm": "视觉识别",
 }
+
+# fast_model 同时承担表达选择和回复分段两个任务，只能按请求里的任务区分（D181）。
+_TASK_LABELS = {
+    "expression_selection": "表达选择",
+    "reply_segments": "分段",
+}
+
+
+def _label_for(request: OrganRequest) -> str:
+    """返回调用详情使用的中文标签，不把请求内容写进标签。"""
+    if request.organ_id == "fast_model":
+        task = request.context.get("task")
+        if isinstance(task, str) and (task_label := _TASK_LABELS.get(task)) is not None:
+            return task_label
+        return "快速模型"
+    return _LABELS.get(request.organ_id, request.organ_id)
 
 
 def _model_name(response: object) -> str:
@@ -54,7 +69,7 @@ async def observed_organ_call(caller: OrganCaller, request: OrganRequest) -> Org
     timing: RoundTiming | None = getattr(CURRENT_TRACE.get(), "timing", None)
     if timing is None:
         return await caller.call(request)
-    label = _LABELS.get(request.organ_id, request.organ_id)
+    label = _label_for(request)
     entry: RoundCall | None = None
 
     @contextmanager
