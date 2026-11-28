@@ -68,3 +68,20 @@ def test_timeline_shows_read_only_residence_trace() -> None:
         assert.deepEqual(timelineDetailRows({}, 'reply_reference', time),
           [{label:'调用详情', node:'没有调用记录'}]);
     """)
+
+
+def test_context_trimmed_uses_general_timeline_display_without_filter_or_call_details() -> None:
+    run_page_script(r"""
+        assert.ok(!TL_FILTERS.some(([, types]) => types.split(',').includes('context_trimmed')));
+        const time = '2026-11-27T12:00:00Z';
+        const metadata = {trimmed_record_ids:[10, 11]};
+        assert.deepEqual(timelineDetailRows(metadata, 'context_trimmed', time), []);
+        const item = timelineItem({id:15, round_id:12, time, actor:'system',
+          event_type:'context_trimmed', content:'超出工作记忆容量，未进入本轮', metadata}, false);
+        const top = item.children.find(node => node.classList.contains('tl-top'));
+        assert.notEqual(top.children.find(node => node.classList.contains('tl-event')).textContent,
+          '对话');
+        assert.equal(item.children.find(node => node.classList.contains('tl-content')).textContent,
+          '超出工作记忆容量，未进入本轮');
+        assert.ok(!item.children.some(node => node.tagName === 'DETAILS'));
+    """)

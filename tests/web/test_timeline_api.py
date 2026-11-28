@@ -19,6 +19,7 @@ from aureus.core import CognitiveState
 from aureus.heartbeat import EVENT_REPLY_REFERENCE, Perception, recent_dialogue
 from aureus.heartbeat.events import (
     EVENT_BACKGROUND_IMAGES,
+    EVENT_CONTEXT_TRIMMED,
     EVENT_JUDGMENT,
     EVENT_RECALL_FEEDBACK,
     EVENT_RECALL_REPLY_DELIVERED,
@@ -502,6 +503,44 @@ def test_types_filter_and_private_metadata_are_returned_without_mutation(rig: Ri
     assert data["records"][1]["channel"] == ""
     assert data["summary"] == {}
     assert rig.timeline.count_records() == 3
+
+
+def test_context_trimmed_is_timeline_only_and_keeps_batch_visibility(rig: Rig) -> None:
+    rig.log_in()
+    visibility = VisibilityScope.USER_ONLY
+    messages = [
+        rig.timeline.append("message", content, ActorType.USER, visibility=visibility)
+        for content in ("较早来信", "本轮来信一", "本轮来信二")
+    ]
+    oldest, first_kept, _last_kept = messages
+    trimmed = rig.timeline.append(
+        EVENT_CONTEXT_TRIMMED,
+        "超出工作记忆容量，未进入本轮",
+        ActorType.SYSTEM,
+        visibility=visibility,
+        metadata={"round_id": first_kept.id, "trimmed_record_ids": [oldest.id]},
+    )
+
+    timeline = rig.client.get("/api/timeline").json()
+    [listed] = [record for record in timeline["records"] if record["id"] == trimmed.id]
+    assert listed == {
+        "id": trimmed.id,
+        "time": trimmed.timestamp.isoformat(),
+        "actor": "system",
+        "actor_id": "",
+        "event_type": EVENT_CONTEXT_TRIMMED,
+        "content": "超出工作记忆容量，未进入本轮",
+        "visibility": "user_only",
+        "channel": "",
+        "metadata": {"trimmed_record_ids": [oldest.id]},
+        "round_id": first_kept.id,
+    }
+    message_ids = [message.id for message in messages]
+    messages_only = rig.client.get("/api/timeline?types=message").json()["records"]
+    assert [record["id"] for record in messages_only] == message_ids
+    history = rig.client.get("/api/history").json()
+    assert [record["id"] for record in history] == message_ids
+    assert timeline["context"] == {"message_limit": 2, "boundary_id": first_kept.id}
 
 
 def test_context_boundary_uses_the_actual_reply_query_and_ignores_page_filters(rig: Rig) -> None:
