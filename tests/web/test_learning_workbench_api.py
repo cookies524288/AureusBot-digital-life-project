@@ -91,7 +91,7 @@ def _trace_language_sql(monkeypatch: pytest.MonkeyPatch, trace: Callable[[str], 
     monkeypatch.setattr(language_module, "open_connection", traced_connection)
 
 
-def test_expression_crud_ids_paging_restart_and_source_revocation(tmp_path: Path) -> None:
+def test_expression_crud_ids_paging_restart_and_source_filter_only(tmp_path: Path) -> None:
     client, service, scopes = _client(tmp_path)
     prefix = "/api/webui/expression"
     with client:
@@ -125,8 +125,11 @@ def test_expression_crud_ids_paging_restart_and_source_revocation(tmp_path: Path
             identifier: entry["entry_key"]
         }
         del scopes["source-a"]
-        assert client.get(prefix + f"/{identifier}").status_code == 403
-        assert client.patch(prefix + f"/{identifier}", json={"style": "不可改"}).status_code == 403
+        assert client.get(prefix + f"/{identifier}").status_code == 200
+        assert (
+            client.patch(prefix + f"/{identifier}", json={"style": "跨群维护"}).status_code == 200
+        )
+        assert client.get(prefix + "/list", params={"chat_id": "source-a"}).json()["total"] == 1
         scopes["source-a"] = "重新授权"
         assert client.delete(prefix + f"/{identifier}").is_success
         assert client.get(prefix + f"/{identifier}").status_code == 404
@@ -410,13 +413,14 @@ def test_workbench_import_export_skip_conflicts_and_preserve_selected_scope(tmp_
         package = json.loads(exported.content)
         assert package["count"] == 1 and package["expressions"][0]["style"] == "月兔冲线"
         assert exported.headers["content-disposition"].endswith('filename="aureus-expression.json"')
-        assert client.post(prefix + "/export", json={"chat_id": "not-known"}).status_code == 422
+        empty_export = client.post(prefix + "/export", json={"chat_id": "not-known"})
+        assert empty_export.is_success and json.loads(empty_export.content)["count"] == 0
         scopes.pop("source-a")
-        assert client.post(prefix + "/export", json={"chat_id": "source-a"}).status_code == 422
+        assert client.post(prefix + "/export", json={"chat_id": "source-a"}).status_code == 200
         assert client.post(prefix + "/import", json=request).status_code == 422
 
 
-def test_batch_removal_is_atomic_and_rechecks_current_scope(tmp_path: Path) -> None:
+def test_batch_removal_is_atomic_and_rechecks_global_entries(tmp_path: Path) -> None:
     client, _service, scopes = _client(tmp_path)
     prefix = "/api/webui/expression"
     with client:
@@ -432,11 +436,8 @@ def test_batch_removal_is_atomic_and_rechecks_current_scope(tmp_path: Path) -> N
             )
             identifiers.append(response.json()["data"]["id"])
         scopes.pop("source-a")
-        denied = client.post(prefix + "/batch/delete", json={"ids": identifiers})
-        assert denied.status_code == 403
-        scopes["source-a"] = "恢复授权"
-        assert client.get(prefix + "/list").json()["total"] == 2
-        assert client.post(prefix + "/batch/delete", json={"ids": identifiers}).is_success
+        removed = client.post(prefix + "/batch/delete", json={"ids": identifiers})
+        assert removed.is_success
         assert client.get(prefix + "/list").json()["total"] == 0
         assert client.get(prefix + "/list", params={"removed": True}).json()["total"] == 2
 
@@ -520,7 +521,7 @@ def test_jargon_import_reaches_reference_and_export_survives_reopen(tmp_path: Pa
         assert "合成梗" in reopened.jargon_reference(["合成梗"], conversation_key="source-b")
 
 
-def test_revoked_scope_blocks_import_export_clear_and_delete_without_changes(
+def test_revoked_source_does_not_gate_global_maintenance_or_clear_metadata(
     tmp_path: Path,
 ) -> None:
     client, service, scopes = _client(tmp_path)
@@ -548,10 +549,21 @@ def test_revoked_scope_blocks_import_export_clear_and_delete_without_changes(
             ).status_code
             == 422
         )
-        assert client.post(prefix + "/export", json={"chat_id": "source-a"}).status_code == 422
-        assert client.post(prefix + "/clear", json={"chat_id": "source-a"}).status_code == 422
-        assert client.delete(prefix + f"/{row['id']}").status_code == 403
+        assert client.post(prefix + "/export", json={"chat_id": "source-a"}).status_code == 200
+        assert client.post(prefix + "/clear", json={"chat_id": "source-a"}).status_code == 409
         assert service.language.entries(LanguageKind.EXPRESSION, include_disabled=True) == before
+        assert client.get(prefix + "/list").json()["total"] == 1
+        metadata_before_clear = service.language.entries(
+            LanguageKind.EXPRESSION, include_disabled=True
+        )
+        assert all(entry.is_removed is False for entry in metadata_before_clear)
+        assert client.delete(prefix + f"/{row['id']}").is_success
+        [removed] = service.language.entries(LanguageKind.EXPRESSION, include_disabled=True)
+        assert removed.is_removed
+        assert (
+            client.get(prefix + "/list", params={"removed": True}).json()["data"][0]["style"]
+            == "保留说法"
+        )
         scopes["source-a"] = "重新授权"
         assert client.post(prefix + "/export", json={"ids": []}).status_code == 422
         result = (
@@ -568,13 +580,13 @@ def test_revoked_scope_blocks_import_export_clear_and_delete_without_changes(
             .raise_for_status()
             .json()
         )
-        assert result["imported_count"] == 1
+        assert result["imported_count"] == 0
         updated = next(
             entry
-            for entry in service.language.entries(LanguageKind.EXPRESSION)
+            for entry in service.language.entries(LanguageKind.EXPRESSION, include_disabled=True)
             if entry.entry_key == row["entry_key"]
         )
-        assert updated.example == "新例句"
+        assert updated.example == "" and updated.is_removed
 
 
 def test_emoji_review_is_independent_and_persistent(tmp_path: Path) -> None:

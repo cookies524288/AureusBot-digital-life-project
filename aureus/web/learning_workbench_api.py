@@ -324,7 +324,7 @@ def register_learning_workbench_routes(
                     kind, [entry.entry_key for entry in targets]
                 ),
             ):
-                raise HTTPException(409, "条目或来源授权已变化，没有修改。")
+                raise HTTPException(409, "条目状态已变化，没有修改。")
             return {"success": True, "message": "已可逆移除。", "deleted_count": len(targets)}
 
         @router.post(path + "/export")
@@ -333,8 +333,6 @@ def register_learning_workbench_routes(
             if body.ids == []:
                 raise HTTPException(422, "请至少选择一条要导出的记录。")
             visible = await run(service.language_payloads, kind)
-            if scope is not None and scope not in await run(service.scopes):
-                raise HTTPException(422, "所选来源已撤权或不存在。")
             selected = [
                 row
                 for row in visible
@@ -460,28 +458,7 @@ def register_learning_workbench_routes(
 
         @router.post(path + "/clear")
         async def clear(body: dict[str, str]) -> dict[str, Any]:
-            scope = body.get("chat_id") or body.get("session_id")
-            if not scope or scope not in await run(service.scopes):
-                raise HTTPException(422, "请选择当前获准的会话。")
-            rows = await run(service.language_payloads, kind)
-            identifiers = [
-                row["id"]
-                for row in rows
-                if row.get("chat_id") == scope or scope in row.get("session_ids", [])
-            ]
-            targets = [
-                await run(service.language_target, kind, identifier) for identifier in identifiers
-            ]
-            assert service.language is not None
-            if not await run(
-                service.language.set_removed,
-                kind,
-                [entry.entry_key for entry in targets],
-                True,
-                allowed=lambda: scope in service.scopes(),
-            ):
-                raise HTTPException(409, "来源授权已变更；没有修改。")
-            return {"success": True, "deleted_count": len(targets), "message": "已可逆移除。"}
+            raise HTTPException(409, "按群清除已停用；请在全局目录中选择具体条目后移除。")
 
         @router.get(path + "/{identifier}")
         async def detail(identifier: int) -> dict[str, Any]:

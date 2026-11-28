@@ -685,17 +685,6 @@ def register_resource_routes(
         def query() -> tuple[list[dict[str, Any]], int]:
             if language is None:
                 return [], 0
-            if conversation_key or authorized_conversation_key:
-                targets = known_conversations()
-                if any(
-                    key and key not in targets
-                    for key in (conversation_key, authorized_conversation_key)
-                ):
-                    return [], 0
-            if origin_conversation_key and origin_conversation_key not in known_conversations(
-                include_temporary=True
-            ):
-                return [], 0
             rows, total = language.browse_page(
                 kind,
                 offset,

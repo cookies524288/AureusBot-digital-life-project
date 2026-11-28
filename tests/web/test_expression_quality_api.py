@@ -24,6 +24,7 @@ from aureus.memory.language_matching import ExpressionReviewStatus
 from aureus.memory.language_package import make_package
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from aureus.web.expression_quality_api import register_expression_quality_routes
+from aureus.web.learning_workbench_service import LearningWorkbench
 
 NOW = datetime(2026, 11, 24, tzinfo=UTC)
 ENDPOINT = "/api/resources/learning/quality"
@@ -38,6 +39,7 @@ def test_rescue_preserves_rejection_and_cannot_expand_scope(tmp_path: Path) -> N
     store = LanguageStore(path)
     store.open()
     allowed = {"10", "20"}
+    service = LearningWorkbench(store, None, clock, lambda: {scope: scope for scope in allowed})
 
     def seed(recipient: str, phrase: str, *, valid: bool = True) -> str:
         perception = Perception(
@@ -161,6 +163,13 @@ def test_rescue_preserves_rejection_and_cannot_expand_scope(tmp_path: Path) -> N
             assert response.status_code == 200
             assert client.post(target, headers=headers, json=confirmation).status_code == 409
             entry_key = response.json()["entry_key"]
+            allowed.remove("10")
+            assert service.language_targets_for_maintenance(
+                LanguageKind.EXPRESSION,
+                [store.workbench_ids(LanguageKind.EXPRESSION, [entry_key])[entry_key]],
+            )
+            assert client.get(ENDPOINT, params={"scope": scope}).json()["total"] == 0
+            allowed.add("10")
             assert [entry.entry_key for entry in store.expression_candidates(scope)] == [entry_key]
             assert store.expression_candidates(other_scope) == store.expression_candidates(scope)
             index = ExpressionVectorIndex(path)
