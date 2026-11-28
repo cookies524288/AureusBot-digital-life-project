@@ -406,7 +406,7 @@ async def test_reply_context_carries_the_body_state_matching_the_ledger(
 
     context = rig.organs.requests[0].system_context
     assert "【身体状态】" in context
-    assert "最近 30 分钟调用了 123 次" in context
+    assert "最近 30 分钟调用 123 次" in context
     assert "疲劳 100%（偏高）" in context
     assert "失败了 3 次" in context
     assert "模型服务 503" in context

@@ -40,7 +40,8 @@ def describe_body_state(reading: BodyReading, config: BodyConfig, reply_approach
         level = "偏高" if fatigue.high else "不高"
         lines.append(
             f"疲劳 {fatigue.level:.0%}（{level}）：最近 {config.fatigue_window_minutes} 分钟"
-            f"调用了 {fatigue.calls_in_window} 次，满额按 {config.fatigue_full_calls} 次算"
+            f"调用 {fatigue.calls_in_window} 次，折算负荷 {fatigue.effective_calls:.1f} 次；"
+            f"前 {config.fatigue_free_calls} 次不计入疲劳"
         )
     if stress.enabled:
         level = "偏高" if stress.high else "不高"
