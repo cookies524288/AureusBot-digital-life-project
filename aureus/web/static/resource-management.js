@@ -46,9 +46,10 @@ function createResourcePageControls({el, label, select}) {
 }
 
 function createPagedResource({el, list, label = '分页', request, render, measure, prepare, cleared, loaded, empty, error,
-  clearOnError = false, isVisible = () => true, cacheKey, cachePrefix, cacheTtl = 15000}) {
+  clearOnError = false, isVisible = () => true, cacheKey, cachePrefix, cacheTtl = 60000}) {
   let page = 0, pages = null, limit = 0, active = false, pending;
   let hasData = false, failure;
+  let warm = null;
   const controls = createResourcePageControls({el, label, select:read});
 
   function sync() {
@@ -59,7 +60,40 @@ function createPagedResource({el, list, label = '分页', request, render, measu
   function message(text) {
     list.replaceChildren(el('p', {class:'muted resource-empty', text}));
   }
-  // 第一页缓存先渲染，过期再后台刷新；翻页和筛选变化不走缓存（D129）。
+  function stopWarm() {
+    warm?.controller.abort();
+    warm = null;
+  }
+  function canWarm() {
+    return active && isVisible() && !document.hidden && !globalThis.navigator?.connection?.saveData;
+  }
+  function warmAround(data) {
+    stopWarm();
+    const origin = cacheKey?.({offset:page * limit,limit});
+    if (!origin || pages < 2 || !canWarm()) return;
+    const job = warm = {controller:new AbortController(), key:null, request:null, origin, data};
+    const targets = [page+1,page-1,page+2,page-2].filter(target => target>=0 && target<pages);
+    setTimeout(async () => {
+      for (const target of targets) {
+        if (warm !== job || !canWarm() || cacheRead(origin)?.data !== data) break;
+        const offset = target * limit, key = cacheKey({offset,limit});
+        if (!key || cacheRead(key,cacheTtl)?.fresh) continue;
+        job.key = key;
+        job.request = request({offset,limit,signal:job.controller.signal,quiet:true});
+        const response = await job.request;
+        if (warm !== job || cacheRead(origin)?.data !== data) break;
+        if (!response.ok) {
+          if ([401,403].includes(response.status)) {
+            clearPageCache(cachePrefix + ':'); hasData = false; pages = null; cleared?.();
+            list.replaceChildren(); sync();
+          }
+          break;
+        }
+        if (Array.isArray(response.data?.items)) cacheWrite(key,response.data,cacheTtl);
+      }
+      if (warm === job) warm = null;
+    },0);
+  }
   function renderData(data) {
     const total = data.total;
     pages = Number.isInteger(total) && total >= 0 ? Math.ceil(total / limit) : null;
@@ -75,6 +109,7 @@ function createPagedResource({el, list, label = '分页', request, render, measu
     list.scrollTop = 0;
     loaded?.(data);
     if (outer && outer.scrollTop !== outerTop) outer.scrollTop = outerTop;
+    warmAround(data);
   }
   async function read(target = page) {
     if (!active || !isVisible()) return;
@@ -87,11 +122,13 @@ function createPagedResource({el, list, label = '分页', request, render, measu
     sync();
     prepare?.();
     const key = cacheKey?.({offset: target * limit, limit});
+    const shared = key && warm?.key === key && cacheRead(warm.origin)?.data === warm.data ? warm.request : null;
+    if (!shared) stopWarm();
     const cached = key ? cacheRead(key, cacheTtl) : null;
     if (cached?.fresh) { pending = null; renderData(cached.data); return; }
     if (cached) renderData(cached.data);
     else if (!hasData || clearOnError) message('读取中…');
-    const response = await request({offset:target * limit, limit, signal:controller.signal});
+    const response = await (shared || request({offset:target * limit, limit, signal:controller.signal}));
     if (pending !== controller || !isVisible()) return;
     pending = null;
     if (!response.ok) {
@@ -117,6 +154,7 @@ function createPagedResource({el, list, label = '分页', request, render, measu
     renderData(response.data);
   }
   function reset(newLimit = measure(), newSource = false) {
+    stopWarm();
     if (newSource) { hasData = false; cleared?.(); }
     limit = newLimit;
     page = 0;
@@ -140,6 +178,7 @@ function createPagedResource({el, list, label = '分页', request, render, measu
       return pending;
     },
     hide() {
+      stopWarm();
       active = false; pending?.abort(); pending = null; pages = null; hasData = false;
       list.replaceChildren(); sync(); cleared?.(); prepare?.();
     },
@@ -318,11 +357,11 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
       return pager.reset(undefined, changed);
     }
     const pager = createResourcePager({...options, el, error:fail,
-      cacheKey: options.cachePrefix && (({offset, limit}) => offset === 0 && params
-        ? options.cachePrefix + ':' + new URLSearchParams({...params, limit}) : null),
-      request:({offset, limit, signal}) => {
+      cacheKey: options.cachePrefix && (({offset, limit}) => params
+        ? options.cachePrefix + ':' + new URLSearchParams({...params, offset, limit}) : null),
+      request:({offset, limit, signal, quiet}) => {
         params ??= getParams(form.elements);
-        return api(endpoint + '?' + new URLSearchParams({...params, offset, limit}), 'GET', undefined, {}, signal);
+        return api(endpoint + '?' + new URLSearchParams({...params, offset, limit}), 'GET', undefined, {}, signal, quiet);
       }});
     form.addEventListener('submit', event => { event.preventDefault(); apply(); });
     form.addEventListener('change', event => { if (event.target.name !== 'q') apply(); });
@@ -924,11 +963,11 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
   picturePanel.append(resetImages);
   let pictureParams = {q:'', availability:''};
   const pictures = createResourcePager({el, panel:picturePanel, id:'pictures', grid:true, error:fail,
-    cacheKey: ({offset, limit}) => offset === 0
-      ? 'pictures:' + new URLSearchParams({...pictureParams, similar: similarTo ?? '', limit}) : null,
-    request:({offset, limit, signal}) => api(similarTo == null
+    cachePrefix:'pictures', cacheKey: ({offset, limit}) => similarTo == null || !offset
+      ? 'pictures:' + new URLSearchParams({...pictureParams, similar: similarTo ?? '', offset, limit}) : null,
+    request:({offset, limit, signal, quiet}) => api(similarTo == null
       ? '/api/resources/pictures?' + new URLSearchParams({...pictureParams, offset, limit})
-      : '/api/resources/images?' + new URLSearchParams({similar_to:similarTo, limit}), 'GET', undefined, {}, signal),
+      : '/api/resources/images?' + new URLSearchParams({similar_to:similarTo, limit}), 'GET', undefined, {}, signal, quiet),
     empty:() => similarTo != null
       ? '没有找到相似图片，试试换一张图片或放宽条件。'
       : pictureForm.elements.q.value.trim() || pictureForm.elements.availability.value
@@ -957,9 +996,9 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
   pictureForm.addEventListener('submit', event => { event.preventDefault(); searchPictures(); });
   pictureForm.elements.availability.addEventListener('change', searchPictures);
   const operations = createResourcePager({el, panel:$('memory-panel-operations'), id:'memory-operations', error:fail,
-    cacheKey: ({offset, limit}) => offset === 0 ? 'memory-operations:' + limit : null,
-    request:({offset, limit, signal}) => api('/api/resources/memory/operations?' + new URLSearchParams({offset, limit}),
-      'GET', undefined, {}, signal),
+    cachePrefix:'memory-operations', cacheKey: ({offset, limit}) => 'memory-operations:' + offset + ':' + limit,
+    request:({offset, limit, signal, quiet}) => api('/api/resources/memory/operations?' + new URLSearchParams({offset, limit}),
+      'GET', undefined, {}, signal, quiet),
     empty:() => '没有可见的移除或恢复记录。在文字查询中选中记录并移除后，操作会记录在这里。',
     render:item => el('div', {class:'resource-record'},
       el('span', {text:`${item.kind === 'remove' ? '移除' : '恢复'} ${item.changed} 条`}),
@@ -1354,6 +1393,7 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
     refresh() {
       clearPageCache('memory');
       clearPageCache('memory-operations');
+      clearPageCache('pictures');
       clearPageCache('profiles');
       return showMemoryTab(memoryTab);
     },

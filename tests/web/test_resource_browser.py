@@ -1962,8 +1962,22 @@ def test_memory_pagination_details_and_button_states(browser: Browser) -> None:
     )
 
 
+def _open_uncached_memory(browser: Browser, width: int, height: int) -> None:
+    script = browser.command(
+        "Page.addScriptToEvaluateOnNewDocument",
+        source="""
+      Object.defineProperty(navigator, 'connection', {value:{saveData:true},configurable:true});
+    """,
+    )
+    try:
+        browser.open("memory", width, height)
+        browser.evaluate("navigator.connection.saveData")
+    finally:
+        browser.command("Page.removeScriptToEvaluateOnNewDocument", identifier=script["identifier"])
+
+
 def test_resource_pagination_applies_latest_navigation_intent(browser: Browser) -> None:
-    browser.open("memory", 390, 740)
+    _open_uncached_memory(browser, 390, 740)
     _run(
         browser,
         r"""
@@ -2216,7 +2230,7 @@ def test_memory_fact_identifiers_only_in_detail(browser: Browser) -> None:
 def test_memory_paging_preserves_visible_records_and_geometry(
     browser: Browser, width: int, height: int, theme: str, motion: str
 ) -> None:
-    browser.open("memory", width, height)
+    _open_uncached_memory(browser, width, height)
     browser.command(
         "Emulation.setEmulatedMedia", features=[{"name": "prefers-reduced-motion", "value": motion}]
     )
