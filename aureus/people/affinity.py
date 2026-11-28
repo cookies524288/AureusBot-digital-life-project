@@ -161,6 +161,15 @@ class AffinityBook:
         conn = self._require_open()
         return self._current(conn, person_id)
 
+    def known_person_ids(self) -> set[int]:
+        """只返回有真实好感变化记录的人物，不把默认值当作互动。"""
+        return {
+            row[0]
+            for row in self._require_open().execute(
+                "SELECT DISTINCT person_id FROM affinity_changes"
+            )
+        }
+
     def _current(self, conn: sqlite3.Connection, person_id: int) -> float:
         row = conn.execute(
             "SELECT value FROM affinity_changes WHERE person_id = ? ORDER BY id DESC LIMIT 1",

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
+from typing import Literal
 
 from aureus.common import Clock
 from aureus.common.sqlite import open_connection
@@ -41,6 +42,20 @@ class PersonKind(StrEnum):
 
     USER = "user"  # 用户本人，只有一个
     CONTACT = "contact"  # 其他人
+
+
+MarkSource = Literal["planner", "maintainer"]
+
+
+@dataclass(frozen=True)
+class RobotMark:
+    """当前人物级机器人标记（D167）。"""
+
+    person_id: int
+    marked_at: datetime
+    marked_by: str
+    verified: bool
+    reason: str
 
 
 @dataclass(frozen=True)
@@ -111,6 +126,12 @@ class PeopleDirectory:
                 PRIMARY KEY (platform, account_id)
             )
             """
+        )
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS robot_marks ("
+            "person_id INTEGER PRIMARY KEY REFERENCES people(id), marked_at TEXT NOT NULL, "
+            "marked_by TEXT NOT NULL CHECK(marked_by IN ('planner','maintainer')), "
+            "verified INTEGER NOT NULL CHECK(verified IN (0,1)), reason TEXT NOT NULL)"
         )
         history.init_schema(conn)
         history.open_flow(conn)
@@ -440,3 +461,85 @@ class PeopleDirectory:
         conn = self._require_open()
         row = conn.execute("SELECT id FROM people WHERE kind = 'user'").fetchone()
         return [] if row is None else self.accounts_of(int(row["id"]))
+
+    def is_robot(self, person_id: int) -> bool:
+        """人物是否已有机器人标记。"""
+        return (
+            self._require_open()
+            .execute("SELECT 1 FROM robot_marks WHERE person_id = ?", (person_id,))
+            .fetchone()
+            is not None
+        )
+
+    def is_robot_account(self, platform: str, account_id: str) -> bool:
+        """仅按平台账号识别，不按昵称归类。"""
+        return (
+            self._require_open()
+            .execute(
+                "SELECT 1 FROM accounts JOIN robot_marks USING(person_id) "
+                "WHERE platform = ? AND account_id = ?",
+                (platform, account_id),
+            )
+            .fetchone()
+            is not None
+        )
+
+    def robot_marks(self) -> dict[int, RobotMark]:
+        """读取标记来源与验证状态。"""
+        return {
+            row[0]: RobotMark(row[0], datetime.fromisoformat(row[1]), row[2], bool(row[3]), row[4])
+            for row in self._require_open().execute(
+                "SELECT person_id, marked_at, marked_by, verified, reason FROM robot_marks"
+            )
+        }
+
+    def mark_robot(self, person_id: int, *, by: MarkSource, verified: bool, reason: str) -> bool:
+        """只有维护者可验证；规划器不得覆盖维护者的验证。"""
+        if verified and by != "maintainer":
+            return False
+        conn = self._require_open()
+        with conn:
+            changed = conn.execute(
+                "INSERT INTO robot_marks(person_id, marked_at, marked_by, verified, reason) "
+                "SELECT id, ?, ?, ?, ? FROM people WHERE id = ? AND kind = 'contact' "
+                "ON CONFLICT(person_id) DO UPDATE SET marked_at=excluded.marked_at, "
+                "marked_by=excluded.marked_by, verified=excluded.verified, reason=excluded.reason "
+                "WHERE excluded.marked_by='maintainer' AND "
+                "(marked_by != excluded.marked_by OR verified != excluded.verified)",
+                (self._now(), by, int(verified), reason, person_id),
+            )
+            return changed.rowcount == 1
+
+    def unmark_robot(self, person_id: int, *, by: MarkSource) -> bool:
+        """规划器只可撤销未验证标记。"""
+        conn = self._require_open()
+        with conn:
+            return (
+                conn.execute(
+                    "DELETE FROM robot_marks WHERE person_id = ? "
+                    "AND (verified = 0 OR ? = 'maintainer')",
+                    (person_id, by),
+                ).rowcount
+                == 1
+            )
+
+    def browse_people(self, *, limit: int = 500) -> list[tuple[Person, list[tuple[str, str]]]]:
+        """查询人物与账号，主人优先，然后按首次记录倒序。"""
+        conn = self._require_open()
+        rows = conn.execute(
+            "SELECT id FROM people ORDER BY kind='user' DESC, first_seen DESC, id DESC LIMIT ?",
+            (limit,),
+        )
+        return [(self._load(conn, row[0]), self.accounts_of(row[0])) for row in rows]
+
+    def has_profile_or_history(self, person_id: int) -> bool:
+        """是否有发布到该人物的历史资料。"""
+        return (
+            self._require_open()
+            .execute(
+                "SELECT 1 FROM people_history WHERE person_id = ? OR other_person_id = ? LIMIT 1",
+                (person_id, person_id),
+            )
+            .fetchone()
+            is not None
+        )

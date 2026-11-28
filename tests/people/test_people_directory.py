@@ -57,6 +57,29 @@ def test_an_unknown_account_is_not_found(directory: PeopleDirectory) -> None:
     assert directory.find("qq", "20000") is None
 
 
+def test_robot_marks_follow_verified_people_not_display_names(directory: PeopleDirectory) -> None:
+    user = directory.ensure_user("同名", USER_ACCOUNTS)
+    contact = directory.meet("qq", "bot", "同名")
+    human = directory.meet("qq", "human", "同名")
+    assert not directory.mark_robot(user.id, by="maintainer", verified=True, reason="主人")
+    assert not directory.mark_robot(contact.id, by="planner", verified=True, reason="越权")
+    assert directory.mark_robot(contact.id, by="planner", verified=False, reason="自称机器人")
+    assert directory.is_robot_account("qq", "bot")
+    assert not directory.is_robot(human.id)
+    assert not directory.is_robot_account("other", "bot")
+    assert directory.unmark_robot(contact.id, by="planner")
+    assert directory.mark_robot(contact.id, by="maintainer", verified=True, reason="验证")
+    directory.close()
+    directory.open()
+    mark = directory.robot_marks()[contact.id]
+    assert mark.verified and mark.marked_by == "maintainer" and mark.marked_at == NOW
+    assert not directory.unmark_robot(contact.id, by="planner")
+    assert not directory.mark_robot(contact.id, by="planner", verified=False, reason="覆盖")
+    assert directory.unmark_robot(contact.id, by="maintainer")
+    assert directory.browse_people(limit=1) == [(user, directory.accounts_of(user.id))]
+    assert not directory.has_profile_or_history(contact.id)
+
+
 def test_meeting_a_new_account_creates_a_contact(directory: PeopleDirectory) -> None:
     directory.ensure_user("阿明", USER_ACCOUNTS)
     stranger = directory.meet("qq", "20000")
