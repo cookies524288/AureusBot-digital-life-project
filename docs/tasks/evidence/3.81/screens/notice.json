@@ -1,0 +1,46 @@
+[
+  {
+    "w": 1280,
+    "theme": "light",
+    "count": 1,
+    "bg": "rgb(255, 250, 235)",
+    "image": "none",
+    "border": "11px",
+    "dangerous": "alert",
+    "actions": 2,
+    "overflow": false
+  },
+  {
+    "w": 1280,
+    "theme": "dark",
+    "count": 1,
+    "bg": "rgb(55, 61, 63)",
+    "image": "none",
+    "border": "11px",
+    "dangerous": "alert",
+    "actions": 2,
+    "overflow": false
+  },
+  {
+    "w": 375,
+    "theme": "light",
+    "count": 1,
+    "bg": "rgb(255, 250, 235)",
+    "image": "none",
+    "border": "11px",
+    "dangerous": "alert",
+    "actions": 2,
+    "overflow": false
+  },
+  {
+    "w": 375,
+    "theme": "dark",
+    "count": 1,
+    "bg": "rgb(55, 61, 63)",
+    "image": "none",
+    "border": "11px",
+    "dangerous": "alert",
+    "actions": 2,
+    "overflow": false
+  }
+]
