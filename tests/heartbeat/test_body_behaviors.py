@@ -165,7 +165,7 @@ async def test_high_fatigue_holds_the_reply_then_answers_all_messages_together(
     made: list[Rig], tmp_path: Path
 ) -> None:
     rig = make_rig(made, tmp_path)
-    rig.record_calls(60)  # 窗口里满额，疲劳 100%
+    rig.record_calls(90)  # 扣掉 30 次免费额度后满额，20 秒的衰减也仍偏高
     rig.say("在吗")
     await rig.beat()
     assert rig.organs.requests == []  # 先等着
@@ -397,7 +397,7 @@ async def test_reply_context_carries_the_body_state_matching_the_ledger(
     made: list[Rig], tmp_path: Path
 ) -> None:
     rig = make_rig(made, tmp_path, monthly_token_limit=3_000_000)
-    rig.record_calls(60)  # 疲劳满额；每次 15 个 token，共 900
+    rig.record_calls(120)  # 扣掉免费额度后满额，20 秒的衰减也仍是 100%
     rig.record_calls(3, succeeded=False)
     rig.say("你现在怎么样？")
     await rig.beat()
@@ -406,11 +406,11 @@ async def test_reply_context_carries_the_body_state_matching_the_ledger(
 
     context = rig.organs.requests[0].system_context
     assert "【身体状态】" in context
-    assert "最近 30 分钟调用了 63 次" in context
+    assert "最近 30 分钟调用了 123 次" in context
     assert "疲劳 100%（偏高）" in context
     assert "失败了 3 次" in context
     assert "模型服务 503" in context
-    assert "已用 945" in context  # 63 次 × 15 个 token，和账本一致
+    assert "已用 1,845" in context  # 123 次 × 15 个 token，和账本一致
     assert "不要夸大" in context
 
 

@@ -22,21 +22,84 @@ DEFAULTS = BodyConfig()
 # ---------- 疲劳 ----------
 
 
-def test_fatigue_scales_with_calls_and_caps_at_one() -> None:
-    assert compute_fatigue(0, DEFAULTS).level == 0.0
-    assert compute_fatigue(30, DEFAULTS).level == 0.5
-    assert compute_fatigue(600, DEFAULTS).level == 1.0
+def fresh_calls(count: int, at: datetime = START) -> list[datetime]:
+    """同一时刻的若干次调用：年龄都是 0，权重都是 1。"""
+    return [at] * count
+
+
+def test_fatigue_stays_at_zero_within_the_free_warmup_quota() -> None:
+    for count in (0, 30):
+        reading = compute_fatigue(fresh_calls(count), START, DEFAULTS)
+        assert (reading.level, reading.effective_calls, reading.high) == (0.0, count, False)
+
+
+def test_fatigue_starts_rising_after_the_free_quota() -> None:
+    reading = compute_fatigue(fresh_calls(31), START, DEFAULTS)
+    assert reading.effective_calls == pytest.approx(31)
+    assert reading.level == pytest.approx(1 / 60)
+    assert not reading.high
+
+
+def test_fatigue_scales_with_effective_load_and_caps_at_one() -> None:
+    assert compute_fatigue(fresh_calls(60), START, DEFAULTS).level == pytest.approx(0.5)
+    assert compute_fatigue(fresh_calls(90), START, DEFAULTS).level == pytest.approx(1.0)
+    assert compute_fatigue(fresh_calls(600), START, DEFAULTS).level == 1.0
 
 
 def test_fatigue_is_high_exactly_at_the_threshold() -> None:
-    just_below = compute_fatigue(41, DEFAULTS)  # 41/60 < 0.7
-    at_threshold = compute_fatigue(42, DEFAULTS)  # 42/60 = 0.7
+    just_below = compute_fatigue(fresh_calls(71), START, DEFAULTS)  # (71-30)/60 < 0.7
+    at_threshold = compute_fatigue(fresh_calls(72), START, DEFAULTS)  # (72-30)/60 = 0.7
     assert (just_below.high, at_threshold.high) == (False, True)
 
 
+def test_call_weight_halves_every_half_life() -> None:
+    # 90 次新鲜调用是 90 的负荷；5 分钟后每 1 次剩一半，10 分钟后剩四分之一。
+    at_five = compute_fatigue(fresh_calls(90), START + timedelta(minutes=5), DEFAULTS)
+    assert at_five.effective_calls == pytest.approx(45)
+    assert at_five.level == pytest.approx((45 - 30) / 60)
+
+    at_ten = compute_fatigue(fresh_calls(90), START + timedelta(minutes=10), DEFAULTS)
+    assert at_ten.effective_calls == pytest.approx(22.5)
+    assert (at_ten.level, at_ten.high) == (0.0, False)
+
+
+def test_fatigue_uses_each_call_time_and_ignores_calls_outside_the_window() -> None:
+    call_times = [
+        START,
+        START - timedelta(minutes=5),
+        START - timedelta(minutes=10),
+        START - timedelta(minutes=31),  # 窗口外
+    ]
+    reading = compute_fatigue(call_times, START, DEFAULTS)
+    assert reading.calls_in_window == 3
+    assert reading.effective_calls == pytest.approx(1 + 0.5 + 0.25)
+    assert reading.level == 0.0
+
+
+def test_calls_just_at_the_window_boundary_still_count() -> None:
+    reading = compute_fatigue([START - timedelta(minutes=30)], START, DEFAULTS)  # 权重 0.5 ** 6
+    assert reading.calls_in_window == 1
+    assert reading.effective_calls == pytest.approx(0.5**6)
+
+
+def test_future_calls_are_treated_as_fresh_and_never_negative_or_nan() -> None:
+    reading = compute_fatigue(fresh_calls(2, at=START + timedelta(minutes=10)), START, DEFAULTS)
+    assert reading.calls_in_window == 2
+    assert reading.effective_calls == pytest.approx(2)
+    assert reading.level == 0.0
+
+
+def test_free_quota_can_exceed_the_full_scale() -> None:
+    # 允许配置，行为是「更晚才开始疲劳」，不会偷偷夹到 full。
+    config = BodyConfig(fatigue_free_calls=60, fatigue_full_calls=60)
+    assert compute_fatigue(fresh_calls(60), START, config).level == 0.0
+    assert compute_fatigue(fresh_calls(61), START, config).level == pytest.approx(1 / 60)
+
+
 def test_disabled_fatigue_reads_zero_and_never_high() -> None:
-    reading = compute_fatigue(1000, BodyConfig(fatigue_enabled=False))
-    assert (reading.enabled, reading.level, reading.high) == (False, 0.0, False)
+    reading = compute_fatigue(fresh_calls(1000), START, BodyConfig(fatigue_enabled=False))
+    assert (reading.enabled, reading.level, reading.calls_in_window) == (False, 0.0, 0)
+    assert reading.high is False
 
 
 # ---------- 压力 ----------
@@ -144,9 +207,25 @@ def test_fatigue_counts_only_calls_inside_the_window(ledger: Ledger, clock: Manu
     body = make_body(ledger, clock)
 
     clock.advance(timedelta(minutes=15))  # 12:35：窗口是 12:05 之后
-    assert body.read_fatigue().calls_in_window == 1
+    reading = body.read_fatigue()
+    assert reading.calls_in_window == 1
+    assert reading.effective_calls == pytest.approx(0.5**3)  # 12:20 的调用过了 15 分钟
     clock.advance(timedelta(minutes=30))  # 13:05：全都出窗口了
-    assert body.read_fatigue().calls_in_window == 0
+    reading = body.read_fatigue()
+    assert (reading.calls_in_window, reading.effective_calls) == (0, 0.0)
+
+
+def test_fatigue_uses_the_ledger_call_times_for_decay(ledger: Ledger, clock: ManualClock) -> None:
+    for _ in range(60):
+        record_call(ledger)  # 12:00
+    body = make_body(ledger, clock)
+
+    clock.advance(timedelta(minutes=10))
+    reading = body.read_fatigue()
+
+    assert reading.calls_in_window == 60
+    assert reading.effective_calls == pytest.approx(60 * 0.25)
+    assert (reading.level, reading.high) == (0.0, False)
 
 
 def test_stress_reads_recent_outcomes_from_the_ledger(ledger: Ledger, clock: ManualClock) -> None:

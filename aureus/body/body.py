@@ -87,12 +87,13 @@ class Body:
         )
 
     def read_fatigue(self) -> FatigueReading:
-        """读疲劳：最近一个窗口里调用了多少次（账本）。"""
+        """读疲劳：最近一个窗口里每次调用的时间，按半衰期折算成有效负荷（账本，D190）。"""
+        now = self._clock.now()
         if not self._config.fatigue_enabled:
-            return compute_fatigue(0, self._config)
+            return compute_fatigue((), now, self._config)
         window = timedelta(minutes=self._config.fatigue_window_minutes)
-        calls = self._ledger.calls_since(self._clock.now() - window)
-        return compute_fatigue(calls, self._config)
+        call_times = self._ledger.call_times_since(now - window)
+        return compute_fatigue(call_times, now, self._config)
 
     def read_stress(self) -> StressReading:
         """读压力：最近的调用成败（账本，D153）。"""

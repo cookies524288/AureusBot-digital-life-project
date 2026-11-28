@@ -18,12 +18,15 @@ MAX_FAILURE_REASONS = 3
 
 @dataclass(frozen=True)
 class FatigueReading:
-    """疲劳：最近一段时间调用得有多密。"""
+    """疲劳：最近一段时间调用得有多密（D57，D190）。"""
 
     enabled: bool
-    # [0, 1]；窗口里的调用次数 ÷ 满额次数，超过 1 按 1 算。
+    # [0, 1]；有效负荷超过免费额度后，按满额次数换算，超过 1 按 1 算。
     level: float = 0.0
+    # 窗口里的原始调用次数（成功失败都算）。
     calls_in_window: int = 0
+    # 按调用时间衰减后的有效负荷；前 fatigue_free_calls 次不增加疲劳。
+    effective_calls: float = 0.0
     high: bool = False
 
 
@@ -77,16 +80,39 @@ def compute_social_need(
     )
 
 
-def compute_fatigue(calls_in_window: int, config: BodyConfig) -> FatigueReading:
-    """按窗口里的调用次数算疲劳。关了开关时返回 enabled=False 的读数。"""
+def compute_fatigue(
+    call_times: Sequence[datetime], now: datetime, config: BodyConfig
+) -> FatigueReading:
+    """按窗口里每次调用的时间衰减算疲劳（D190）。
+
+    最近 fatigue_window_minutes 分钟内每次调用的权重是
+    `0.5 ** (距今分钟 / fatigue_decay_half_life_minutes)`；窗口外的调用不进入计算。
+    时钟倒退时未来时间按 0 分钟处理，权重最多是 1，不会出现负年龄或 NaN。
+
+    关了开关时返回 enabled=False 的读数，不读调用时间。
+    """
     if not config.fatigue_enabled:
         return FatigueReading(enabled=False)
-    calls = max(calls_in_window, 0)
-    level = min(calls / config.fatigue_full_calls, 1.0)
+    effective_calls = 0.0
+    calls_in_window = 0
+    for call_time in call_times:
+        age_minutes = max((now - call_time).total_seconds() / 60.0, 0.0)
+        if age_minutes > config.fatigue_window_minutes:
+            continue
+        calls_in_window += 1
+        effective_calls += 0.5 ** (age_minutes / config.fatigue_decay_half_life_minutes)
+    level = min(
+        max(
+            (effective_calls - config.fatigue_free_calls) / config.fatigue_full_calls,
+            0.0,
+        ),
+        1.0,
+    )
     return FatigueReading(
         enabled=True,
         level=level,
-        calls_in_window=calls,
+        calls_in_window=calls_in_window,
+        effective_calls=effective_calls,
         high=level >= config.fatigue_high_at,
     )
 
