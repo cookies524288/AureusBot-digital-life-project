@@ -711,6 +711,9 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
 
   const profilePanel = $('memory-query-profiles');
   const profileForm = searchForm('搜索人物画像', '搜索名称、群名片或人物 ID');
+  const profileVersions = el('label', {class:'row muted'},
+    el('input', {type:'checkbox', name:'include_versions'}), '显示历史版本');
+  profileForm.insertBefore(profileVersions, profileForm.lastElementChild);
   profilePanel.append(profileForm);
   const profileMaintenance = '/api/resources/profiles/maintenance';
   async function openProfileMaintenance(item) {
@@ -933,7 +936,10 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
     empty:() => profileForm.elements.q.value.trim()
       ? '没有符合条件的人物画像，试试清空搜索。'
       : '还没有人物画像。人物在聊天中出现并被整理后会显示在这里。'},
-  profileForm, '/api/resources/profiles', fields => ({q:fields.q.value}));
+  profileForm, '/api/resources/profiles', fields => ({
+    q:fields.q.value,
+    ...(fields.include_versions.checked ? {include_versions:'true'} : {}),
+  }));
   // 写操作后先让对应缓存失效，再重新读取，避免第一页缓存把旧内容顶回来（D129）。
   function refreshMemory() {
     clearPageCache('memory');

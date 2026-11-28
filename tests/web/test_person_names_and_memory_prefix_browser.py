@@ -124,6 +124,36 @@ def test_an_old_person_without_a_name_shows_the_account(
     )
 
 
+def test_profile_list_can_include_history_versions(browser: Browser, prefixed_items: None) -> None:
+    browser.open("memory", 390, 740)
+    harness._run(
+        browser,
+        r"""
+      await waitFor(() => find('[data-memory-query="profiles"]'), '长期记忆页已打开');
+      click('[data-memory-query="profiles"]');
+      const list = find('#profiles-result');
+      const requests = [];
+      const original = window.fetch;
+      window.fetch = (url, options) => {
+        const path = new URL(url, location.origin);
+        if (path.pathname === '/api/resources/profiles') requests.push(path.searchParams);
+        return original(url, options);
+      };
+      try {
+        await waitFor(() => requests.length > 0 && list.children.length, '默认画像列表');
+        check(!requests.at(-1).has('include_versions') ||
+          requests.at(-1).get('include_versions') === '', '默认不请求历史版本');
+        const toggle = find('#memory-query-profiles input[name="include_versions"]');
+        check(toggle && !toggle.checked, '历史版本开关默认关闭');
+        toggle.click();
+        await waitFor(() => requests.some(params => params.get('include_versions') === 'true'),
+          '请求历史版本');
+          check(list.children.length, '历史版本返回结果已渲染');
+      } finally { window.fetch = original; }
+    """,
+    )
+
+
 def test_memory_prefix_is_hidden_and_batch_correction_submits_visible_text(
     browser: Browser, prefixed_items: None, memory_patches: list[dict[str, Any]]
 ) -> None:
