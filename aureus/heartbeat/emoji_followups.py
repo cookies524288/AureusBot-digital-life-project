@@ -55,12 +55,22 @@ class FollowupContext:
 class StickerRound:
     """一次补图需要等齐的正文回执、合适期限和选图结果。"""
 
-    deadline: datetime
+    record_id: int
+    window_seconds: float
     permitted: Callable[[], bool]
     deliver: Callable[[EmojiReplyPart], None]
     start: StartSelection | None
     selection: Selection | None
     remaining: int
+    quiet_remaining: Callable[[], float] | None = None
+    started_at: datetime | None = None
+
+    @property
+    def deadline(self) -> datetime | None:
+        """第一段交给通道时才开始计轮次时限。"""
+        if self.started_at is None:
+            return None
+        return self.started_at + timedelta(seconds=self.window_seconds)
 
 
 class StickerFollowups:
@@ -90,15 +100,25 @@ class StickerFollowups:
 
     def _watch(self, key: ConversationKey, item: StickerRound) -> None:
         assert item.selection is not None
-        item.selection.add_done_callback(lambda _: self._check(key, item))
+
+        def settled(selection: Selection) -> None:
+            if not selection.cancelled():
+                selection.exception()
+            self._check(key, item)
+
+        item.selection.add_done_callback(settled)
 
     def _check(self, key: ConversationKey, item: StickerRound) -> None:
         if self.active.get(key) is not item:
             return
-        if self.clock.now() >= item.deadline or not item.permitted():
+        if (
+            item.deadline is not None and self.clock.now() >= item.deadline
+        ) or not item.permitted():
             self.cancel(key)
             return
         if item.remaining:
+            return
+        if item.quiet_remaining is not None and item.quiet_remaining() > 0:
             return
         if item.selection is None and item.start is not None:
             item.selection, item.start = item.start(), None
@@ -114,6 +134,27 @@ class StickerFollowups:
             and (emoji := item.selection.result()) is not None
         ):
             item.deliver(emoji)
+
+    def seconds_until_due(self) -> float:
+        """计入安静窗口和轮次期限，让心跳不必等下一次常规拍。"""
+        now = self.clock.now()
+        times = [
+            max(0.0, (deadline - now).total_seconds())
+            for item in self.active.values()
+            if (deadline := item.deadline) is not None
+        ]
+        for item in self.active.values():
+            if not item.remaining and item.quiet_remaining is not None:
+                remaining = item.quiet_remaining()
+                if remaining > 0:
+                    times.append(remaining)
+        return min(times, default=float("inf"))
+
+    def note_started(self, key: ConversationKey, record_id: int) -> None:
+        """只启动与待补图同一草稿的第一段；前一轮不启动后一轮的时钟。"""
+        item = self.active.get(key)
+        if item is not None and item.record_id == record_id and item.started_at is None:
+            item.started_at = self.clock.now()
 
     def tick(self) -> None:
         """依项目时钟复查回执、选图和会话权限。"""

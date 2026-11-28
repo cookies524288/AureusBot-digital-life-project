@@ -443,6 +443,21 @@ class InboxStore:
                 is not None
             )
 
+    def recent_before_for_duel(self, message: InboxMessage, limit: int) -> list[InboxMessage]:
+        """返回相邻同范围消息；自己的发言、撤回原件与普通来信都会中断斗图。"""
+        with closing(open_connection(self._path, read_only=True)) as database:
+            rows = database.execute(
+                f"""{_MESSAGES} WHERE {_KEY} AND m.visibility = ? AND m.id < ?
+                    AND m.direction != 'notice' ORDER BY m.id DESC LIMIT ?""",
+                (
+                    *message.conversation.parameters(),
+                    message.perception.visibility,
+                    message.id,
+                    limit,
+                ),
+            ).fetchall()
+        return [_message(row) for row in rows]
+
     def mark_recalled(self, conversation: ConversationKey, platform_message_id: str) -> None:
         """记录平台消息撤回，支持通知先到且重复调用不改变收件箱水位。"""
         if not platform_message_id:

@@ -143,6 +143,7 @@ async def open_replay(
     quote_auto_enabled: bool = True,
     quote_distance_threshold: int = 8,
     quote_max_age_seconds: float = 120.0,
+    random_actions: str = "",
 ) -> AsyncIterator[Replay]:
     paths = AureusPaths(home)
     paths.ensure_directories()
@@ -190,6 +191,10 @@ quote_max_age_seconds = {quote_max_age_seconds}
 split_reply_enabled = {str(split_reply).lower()}
 qq_emoji_visual_enabled = {str(emoji_vlm is not None).lower()}
 recent_message_limit = {history_limit}
+qq_reaction_probability = 0.0
+qq_reaction_keyword_probability = 0.0
+qq_emoji_duel_probability = 0.0
+qq_emoji_followup_probability = 0.0
 {learning_window}
 [body]
 sleep_enabled = false
@@ -216,6 +221,15 @@ endpoint = "ws://127.0.0.1:{port}/onebot"
 {regulation}""",
             encoding="utf-8",
         )
+        if random_actions:
+            config = paths.runtime_config_file.read_text(encoding="utf-8")
+            for name, value in (
+                line.split("=", maxsplit=1) for line in random_actions.splitlines()
+            ):
+                before = f"{name.strip()} = 0.0"
+                assert before in config
+                config = config.replace(before, f"{name.strip()} = {value.strip()}")
+            paths.runtime_config_file.write_text(config, encoding="utf-8")
         with monkeypatch.context() as patch:
             patch.setattr(runtime, "_build_organ_bus", build_bus)
             with runtime.open_core(

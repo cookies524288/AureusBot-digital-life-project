@@ -32,6 +32,8 @@ def _delivery_metadata(reply: TimelineRecord) -> dict[str, Any]:
         "temporary_group_id",
         "to_user",
         "chat_play",
+        "social_action",
+        "source_inbox_message_id",
     ):
         if key in reply.metadata:
             fields[key] = reply.metadata[key]

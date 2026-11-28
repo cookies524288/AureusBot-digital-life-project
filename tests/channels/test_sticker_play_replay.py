@@ -71,7 +71,14 @@ async def test_followup_waits_for_all_text_receipts_and_valid_original(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, explicit: bool, stop: str
 ) -> None:
     clock = ManualClock(START)
-    async with open_replay(tmp_path, monkeypatch, clock, split_reply=True) as replay:
+    probability = 0.0 if explicit or stop == "neutral" else 1.0
+    async with open_replay(
+        tmp_path,
+        monkeypatch,
+        clock,
+        split_reply=True,
+        random_actions=f"qq_emoji_followup_probability = {probability}",
+    ) as replay:
         store, inbox, channel = replay.core.emoji_store, replay.core.inbox_store, replay.core.qq
         assert store is not None and inbox is not None and channel is not None
         store.collect(MEDIA, description="欢呼", register=True)
@@ -104,6 +111,14 @@ async def test_followup_waits_for_all_text_receipts_and_valid_original(
         clock.advance(timedelta(seconds=9))
         await replay.core.heartbeat.beat()
         assert await frame(replay) == [{"type": "text", "data": {"text": "第二段。"}}]
+        assert replay.fake.messages.empty()
+        if not explicit:
+            assert not select.is_set()
+            clock.advance(timedelta(seconds=3))
+            await replay.core.heartbeat.beat()
+            assert not select.is_set()
+            clock.advance(timedelta(seconds=1))
+            await replay.core.heartbeat.beat()
         if explicit or not stop:
             await asyncio.wait_for(select.wait(), 2)
         if stop == "expired":

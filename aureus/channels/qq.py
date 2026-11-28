@@ -865,6 +865,10 @@ class QQChannel:
                         key.kind != "group" or emoji_id(action.emoji_id) is None
                     ):
                         raise OneBotError("贴表情的会话或表情无效")
+                    if action.kind == "react" and action.proactive:
+                        if action.target_id != route.message_id or row.direction != "incoming":
+                            raise OneBotError("随机贴表情只能针对触发它的原消息")
+                        await self.desktop.verify_member(socket, key, row.perception.sender_id)
                     verified = await self.desktop.verified_message_data(socket, key, row)
                     if action.kind == "recall":
                         method, params = "delete_msg", {"message_id": action.target_id}

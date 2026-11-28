@@ -1273,17 +1273,20 @@ class ConversationFlow:
                 result.response is not None
                 and decision.emoji is None
                 and action is None
+                and self._config.qq_emoji_selection_enabled
                 and self._config.qq_emoji_followup_enabled
+                and self._config.qq_emoji_followup_probability > 0
                 and selected.emoji_history is not None
                 and "inbox_message_id" in selected.messages[-1].metadata
             ):
-                mood = followup_emotion(result.response.suggestion)
-                if mood:
-                    choose_after = partial(
-                        self._start_emoji_selection,
-                        selected,
-                        replace(decision, emoji=EmojiIntent(mood)),
-                    )
+                text = result.response.suggestion
+                mood = followup_emotion(text) or "与正文语气自然衔接"
+                choose_after = partial(
+                    self._start_emoji_selection,
+                    selected,
+                    replace(decision, emoji=EmojiIntent(mood)),
+                    reply_text=text,
+                )
             return replace(
                 result,
                 effects=selected.effects,
@@ -1551,14 +1554,22 @@ class ConversationFlow:
         plan: Plan,
         *,
         image_query: tuple[bytes, str] | None = None,
+        reply_text: str = "",
     ) -> asyncio.Task[EmojiReplyPart | None] | None:
         """在回复器出发前启动表情选择，和回复器同时跑（D117，修订 D48 第 2 条）。"""
         if self.emoji_selector is None or job.emoji_history is None or plan.emoji is None:
             return None
+        history = [*job.emoji_history, *job.messages]
+        if reply_text:
+            history.append(
+                job.messages[-1].model_copy(
+                    update={"content": reply_text, "actor_type": ActorType.ME}
+                )
+            )
         return asyncio.create_task(
             self.emoji_selector.select(
                 plan.emoji,
-                [*job.emoji_history, *job.messages][-EMOJI_CONTEXT_LIMIT:],
+                history[-EMOJI_CONTEXT_LIMIT:],
                 job.user_name,
                 job.strategy.model_preference,
                 has_embedding=self.has_text_embedding,

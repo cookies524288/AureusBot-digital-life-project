@@ -7,7 +7,7 @@
 
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal
@@ -175,6 +175,7 @@ class QQChatAction:
     emoji_id: str = ""
     attachment_index: int = 0
     source_message_id: str = ""
+    proactive: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True)
