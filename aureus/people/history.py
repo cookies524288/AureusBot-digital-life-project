@@ -488,7 +488,6 @@ def preview_profile(
 ) -> dict[str, object] | None:
     """只为当前有效来源生成计划，位置不得跨同名人物或版本。"""
     with conn:
-        conn.execute("BEGIN IMMEDIATE")
         target = _profile_target(conn, source, now)
         if target is None or not active():
             return None
@@ -554,7 +553,6 @@ def change_profile(
 ) -> bool:
     """应用或撤销在同一写事务中复核账号关联、来源和版本。"""
     with conn:
-        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT * FROM people_profile_plans WHERE id=?", (identifier,)
         ).fetchone()
@@ -883,8 +881,16 @@ def publish(
     """原子发布一个批次。先绑定明确账号，再解析引用，结果顺序与输入一致。"""
     with conn:
         conn.execute("BEGIN IMMEDIATE")
-        owners = [_bind_account(conn, record, meet) for record in records]
-        return [
-            _publish_record(conn, record, owner)
-            for record, owner in zip(records, owners, strict=True)
-        ]
+        return publish_in_transaction(conn, records, meet)
+
+
+def publish_in_transaction(
+    conn: sqlite3.Connection,
+    records: Sequence[HistoricalRecord],
+    meet: Callable[[str, str], int],
+) -> list[HistoricalPublication]:
+    """在调用方持有的门闩事务中发布人物历史，不开启嵌套事务。"""
+    owners = [_bind_account(conn, record, meet) for record in records]
+    return [
+        _publish_record(conn, record, owner) for record, owner in zip(records, owners, strict=True)
+    ]

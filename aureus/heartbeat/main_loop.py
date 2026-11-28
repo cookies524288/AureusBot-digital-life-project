@@ -2677,7 +2677,7 @@ class Heartbeat:
         if pending.invalidated or not self._judgment_source_allowed(pending):
             return
         await self._record_triggers(triggers)
-        self._record_affinity(pending.person_id, attempt.judgment, record)
+        await self._record_affinity(pending.person_id, attempt.judgment, record)
 
     async def _record_adopted_judgment(
         self, pending: _PendingJudgment, attempt: _JudgeAttempt
@@ -2746,7 +2746,7 @@ class Heartbeat:
             if not pending.task.done():
                 pending.task.cancel()
 
-    def _record_affinity(
+    async def _record_affinity(
         self, person_id: int | None, judgment: Judgment | None, source: TimelineRecord
     ) -> None:
         """按读懂了的判断记好感变化（D71 第 1、2 条）。判断失败、认不出是谁时不变。"""
@@ -2756,7 +2756,7 @@ class Heartbeat:
             AffinityEvent(_AFFINITY_REASONS[item.kind], item.intensity, item.confidence)
             for item in judgment.toward_me
         ]
-        self._affinity.record_judgment(person_id, events, source.id)
+        await asyncio.to_thread(self._affinity.record_judgment, person_id, events, source.id)
 
     def _affinity_for_context(self, person_id: int | None, *, is_user: bool) -> str:
         """对眼前这个人的好感，放进系统上下文；没有好感账或认不出是谁时不放。"""
@@ -3372,7 +3372,7 @@ class Heartbeat:
                         await inbox.store.async_mark_read([inbox_message.id])
                     self._pending.popleft()
                     continue
-            person = self._identify(
+            person = await self._identify(
                 perception, "" if inbox_message is None else inbox_message.sender_name
             )
             metadata: dict[str, Any] = {
@@ -3485,7 +3485,7 @@ class Heartbeat:
             )
         ]
 
-    def _identify(self, perception: Perception, sender_name: str = "") -> Person | None:
+    async def _identify(self, perception: Perception, sender_name: str = "") -> Person | None:
         """按（通道, 账号）认人；没有人物档案时返回 None。
 
         sender_name 是来信显示的名字，只用来称呼，不参与认人（D130）。
@@ -3495,7 +3495,9 @@ class Heartbeat:
             return None
         if perception.trust is TrustLevel.VERIFIED_USER:
             return self._people.find(perception.channel, perception.sender_id)
-        return self._people.meet(perception.channel, perception.sender_id, sender_name)
+        return await asyncio.to_thread(
+            self._people.meet, perception.channel, perception.sender_id, sender_name
+        )
 
     def _chat_round_current(
         self, trace: _RoundTrace, selected: _Heard, confirmed: bool = False

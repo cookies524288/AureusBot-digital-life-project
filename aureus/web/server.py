@@ -562,7 +562,7 @@ def create_app(
             token: Annotated[str, Depends(require_link_session)],
         ) -> dict[str, str]:
             try:
-                account_id = links.confirm(token)
+                account_id = await links.confirm(token)
             except PeopleError as error:
                 raise HTTPException(409, detail=str(error)) from None
             timeline.append(

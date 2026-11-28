@@ -1,5 +1,6 @@
 """人际 people：用已登录网页和 QQ 私聊验证账号控制权"""
 
+import asyncio
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -72,7 +73,7 @@ class AccountLink:
             pending.verified = True
         return True
 
-    def confirm(self, session: str) -> str:
+    async def confirm(self, session: str) -> str:
         """由发起绑定的有效会话确认后写入账号映射，返回已绑定账号"""
         pending = self._active()
         if pending is None or pending.session != session or not pending.verified:
@@ -80,8 +81,12 @@ class AccountLink:
         user = self._directory.find(*self._web_account)
         if user is None or not user.is_user:
             raise PeopleError("当前网页登录账号无法确认用户身份。")
-        self._directory.bind_verified_account(
-            user, self._platform, pending.account_id, pending.original_contact
+        await asyncio.to_thread(
+            self._directory.bind_verified_account,
+            user,
+            self._platform,
+            pending.account_id,
+            pending.original_contact,
         )
         self._pending = None
         return pending.account_id

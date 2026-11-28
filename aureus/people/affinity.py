@@ -14,7 +14,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from aureus.common import BudgetCalendar, Clock, PeopleConfig
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 
 _TIMESTAMP_PRECISION = "microseconds"
 FULL_AFFINITY = 100.0
@@ -106,13 +106,9 @@ class AffinityBook:
         if self._conn is not None:
             return
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = open_connection(self._db_path)
-        try:
+        with write_transaction(self._db_path, operation="affinity.open") as conn:
             self._init_schema(conn)
-        except BaseException:
-            conn.close()
-            raise
-        self._conn = conn
+        self._conn = open_connection(self._db_path, read_only=True)
 
     def close(self) -> None:
         """关闭数据库连接。"""
@@ -149,7 +145,6 @@ class AffinityBook:
                 BEGIN SELECT RAISE(ABORT, '好感变化只能追加，不能修改或删除'); END
                 """
             )
-        conn.commit()
 
     def _require_open(self) -> sqlite3.Connection:
         if self._conn is None:
@@ -208,11 +203,10 @@ class AffinityBook:
             events: 判断器官报出的冲着它来的事；可以为空（只算互动量）。
             source_record_id: 判断记录在时间线里的序号。
         """
-        conn = self._require_open()
         now = self._clock.now().astimezone(UTC)
         start, end = self._calendar.day_bounds(now)
         changes: list[AffinityChange] = []
-        with conn:
+        with write_transaction(self._db_path, operation="affinity.record_judgment") as conn:
             value = self._current(conn, person_id)
             rose, fell, interacted = self._today(conn, person_id, start, end)
             planned: list[tuple[AffinityReason, float]] = []

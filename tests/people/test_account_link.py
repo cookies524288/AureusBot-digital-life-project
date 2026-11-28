@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -27,16 +28,16 @@ def test_account_link_requires_both_sides_and_persists(tmp_path: Path) -> None:
     ]:
         assert link.receive(sender, text, is_direct=direct)
         with pytest.raises(PeopleError):
-            link.confirm("session")
+            asyncio.run(link.confirm("session"))
         assert directory.find("qq", "2000") is None
 
     assert link.receive("2000", command, is_direct=True)
     with pytest.raises(PeopleError):
-        link.confirm("another-session")
-    assert link.confirm("session") == "2000"
+        asyncio.run(link.confirm("another-session"))
+    assert asyncio.run(link.confirm("session")) == "2000"
     assert link.receive("2000", command, is_direct=True)
     with pytest.raises(PeopleError):
-        link.confirm("session")
+        asyncio.run(link.confirm("session"))
     directory.close()
 
     directory.open()
@@ -59,18 +60,18 @@ def test_account_link_expiry_revocation_and_conflict(tmp_path: Path) -> None:
         link.receive("2000", f"{LINK_COMMAND} {code}", is_direct=True)
         clock.advance(LINK_LIFETIME)
         with pytest.raises(PeopleError):
-            link.confirm("session")
+            asyncio.run(link.confirm("session"))
         code = link.issue("session", "2000")
         link.revoke("session")
         link.receive("2000", f"{LINK_COMMAND} {code}", is_direct=True)
         with pytest.raises(PeopleError):
-            link.confirm("session")
+            asyncio.run(link.confirm("session"))
 
         code = link.issue("session", "2000")
         contact = directory.meet("qq", "2000")
         link.receive("2000", f"{LINK_COMMAND} {code}", is_direct=True)
         with pytest.raises(PeopleError):
-            link.confirm("session")
+            asyncio.run(link.confirm("session"))
         with pytest.raises(PeopleError):
             link.issue("session", "2000")
         assert directory.find("qq", "2000") == contact

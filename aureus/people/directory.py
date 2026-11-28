@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Literal
 
 from aureus.common import Clock
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 from aureus.people import bundle_profiles, history, profile_aliases
 from aureus.people.history import (
     HistoricalEntry,
@@ -87,13 +87,9 @@ class PeopleDirectory:
         if self._conn is not None:
             return
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = open_connection(self._db_path)
-        try:
+        with write_transaction(self._db_path, operation="people.open") as conn:
             self._init_schema(conn)
-        except BaseException:
-            conn.close()
-            raise
-        self._conn = conn
+        self._conn = open_connection(self._db_path, read_only=True)
 
     def close(self) -> None:
         """关闭数据库连接。"""
@@ -136,7 +132,6 @@ class PeopleDirectory:
         history.init_schema(conn)
         history.open_flow(conn)
         profile_aliases.init_schema(conn)
-        conn.commit()
 
     def _require_open(self) -> sqlite3.Connection:
         if self._conn is None:
@@ -177,9 +172,8 @@ class PeopleDirectory:
             PeopleError: 某个账号已经登记在别人名下。不自动改过去：账号是认人的唯一依据，
                 悄悄换主人，别人就可能被当成用户。
         """
-        conn = self._require_open()
-        # `with conn` 成功时提交、出错时回滚：账号冲突时，这次登记一条都不留。
-        with conn:
+        self._require_open()
+        with write_transaction(self._db_path, operation="people.ensure_user") as conn:
             row = conn.execute("SELECT id FROM people WHERE kind = 'user'").fetchone()
             if row is None:
                 user_id = self._new_person(conn, PersonKind.USER, name)
@@ -228,9 +222,8 @@ class PeopleDirectory:
         self, user: Person, platform: str, account_id: str, original_contact: int | None
     ) -> None:
         """验证完成后原子关联账号与迁入资料，原联系人编号留给既有时间线。"""
-        conn = self._require_open()
-        with conn:
-            conn.execute("BEGIN IMMEDIATE")
+        self._require_open()
+        with write_transaction(self._db_path, operation="people.bind_account") as conn:
             if not user.is_user:
                 raise PeopleError("绑定目标须为本机用户。")
             if original_contact is None:
@@ -283,8 +276,8 @@ class PeopleDirectory:
             account_id: 账号在这个平台上的 ID。
             display_name: 来信显示的名字；没有时用「平台 + 账号」作临时称呼（D130）。
         """
-        conn = self._require_open()
-        with conn:
+        self._require_open()
+        with write_transaction(self._db_path, operation="people.meet") as conn:
             return self._load(conn, self._meet_id(conn, platform, account_id, display_name))
 
     def _meet_id(
@@ -335,10 +328,11 @@ class PeopleDirectory:
 
     def publish_history(self, records: Sequence[HistoricalRecord]) -> list[HistoricalPublication]:
         """发布历史资料，按来源键对账，已有账号保持原有身份。"""
-        conn = self._require_open()
-        return history.publish(
-            conn, records, lambda platform, account: self._meet_id(conn, platform, account)
-        )
+        self._require_open()
+        with write_transaction(self._db_path, operation="people.publish_history") as conn:
+            return history.publish_in_transaction(
+                conn, records, lambda platform, account: self._meet_id(conn, platform, account)
+            )
 
     prepare_bundle_profiles = staticmethod(bundle_profiles.prepare)
     bundle_profiles_occupied = staticmethod(bundle_profiles.occupied)
@@ -383,7 +377,7 @@ class PeopleDirectory:
         self, query: str, offset: int, limit: int
     ) -> tuple[list[HistoricalEntry], int]:
         """使用独立连接分页浏览迁入人物画像，并返回筛选总数。"""
-        with closing(open_connection(self._db_path)) as conn:
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
             return history.browse_profiles(conn, query, offset, limit)
 
     def browse_profile_resources(
@@ -393,7 +387,7 @@ class PeopleDirectory:
 
         人物条目附带账号，网页在旧档案没有名字时按账号显示（D130）。
         """
-        with closing(open_connection(self._db_path)) as conn:
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
             items, total = history.browse_profile_resources(conn, query, offset, limit)
             for item in items:
                 if item.get("entry_type") == "person":
@@ -409,7 +403,7 @@ class PeopleDirectory:
 
     def profile_alias_details(self, profile_id: int) -> ProfileAliases | None:
         """按画像原件读取别名；未经账号关联的原件没有维护入口。"""
-        with closing(open_connection(self._db_path)) as conn, conn:
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
             conn.execute("BEGIN")
             return history.profile_alias_details(conn, profile_id, self._clock.now().timestamp())
 
@@ -417,7 +411,7 @@ class PeopleDirectory:
         self, source: ProfileSource, active: Callable[[], bool]
     ) -> dict[str, object] | None:
         """查询已绑定来源组的有效画像。"""
-        with closing(open_connection(self._db_path)) as conn:
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
             return history.profile_details(conn, source, self._clock.now(), active)
 
     def preview_profile(
@@ -427,12 +421,12 @@ class PeopleDirectory:
         active: Callable[[], bool],
     ) -> dict[str, object] | None:
         """为可信画像生成带版本的本机覆盖计划。"""
-        with closing(open_connection(self._db_path)) as conn:
+        with write_transaction(self._db_path, operation="people.profile_preview") as conn:
             return history.preview_profile(conn, source, edit, self._clock.now(), active)
 
     def change_profile(self, plan: str, active: Callable[[], bool], *, undo: bool) -> bool:
         """确认或撤销画像覆盖。"""
-        with closing(open_connection(self._db_path)) as conn:
+        with write_transaction(self._db_path, operation="people.profile_change") as conn:
             return history.change_profile(conn, plan, self._clock.now(), active, undo=undo)
 
     def set_profile_aliases(
@@ -440,8 +434,7 @@ class PeopleDirectory:
     ) -> ProfileAliases | None:
         """保存校验后的完整本机覆盖，或用 None 只撤销本机覆盖。"""
         normalized = None if aliases is None else profile_aliases.normalize_aliases(aliases)
-        with closing(open_connection(self._db_path)) as conn, conn:
-            conn.execute("BEGIN IMMEDIATE")
+        with write_transaction(self._db_path, operation="people.profile_aliases") as conn:
             return history.profile_alias_details(
                 conn, profile_id, self._clock.now().timestamp(), write=True, aliases=normalized
             )
@@ -495,8 +488,8 @@ class PeopleDirectory:
 
     def mark_robot(self, person_id: int, *, by: MarkSource, verified: bool, reason: str) -> bool:
         """只有维护者可验证；规划器不得覆盖维护者的验证。"""
-        conn = self._require_open()
-        with conn:
+        self._require_open()
+        with write_transaction(self._db_path, operation="people.mark_robot") as conn:
             return self.change_robot(
                 conn, person_id, robot=True, by=by, verified=verified, reason=reason
             )
@@ -536,8 +529,8 @@ class PeopleDirectory:
 
     def unmark_robot(self, person_id: int, *, by: MarkSource) -> bool:
         """规划器只可撤销未验证标记。"""
-        conn = self._require_open()
-        with conn:
+        self._require_open()
+        with write_transaction(self._db_path, operation="people.unmark_robot") as conn:
             return self.change_robot(conn, person_id, robot=False, by=by, verified=False, reason="")
 
     def meet_robot_account(self, conn: sqlite3.Connection, platform: str, account_id: str) -> int:
