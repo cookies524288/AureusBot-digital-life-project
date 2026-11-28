@@ -240,6 +240,73 @@ async def test_only_explicit_terminal_choice_after_real_tool_result(finish: Tool
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("summarize_reply", [False, True], ids=["after_history", "default"])
+async def test_successful_reply_action_always_keeps_reference(summarize_reply: bool) -> None:
+    reference = "接着刚才的话题回应木卫二"
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        reply = ToolCall(
+            "reply",
+            "reply-reference",
+            {"addressed_to_me": "yes", "reply_reference": reference},
+        )
+        return OrganResponse(request.organ_id, "", tool_calls=(reply,))
+
+    async def retrieve(words: tuple[str, ...], limit: int | None) -> None:
+        pytest.fail(f"不应读取记忆：{words}，limit={limit}")
+
+    actions: list[PlannerAction] = []
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(),
+        call,
+        retrieve,
+        actions=actions,
+        summarize_reply=summarize_reply,
+    )
+    assert plan is not None and plan.should_reply
+    assert actions[-1].status == "completed"
+    assert actions[-1].reference == reference
+    if not summarize_reply:
+        assert actions[-1].reason == "已选择回复"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("options", "terminal"),
+    [
+        (PlannerToolOptions(), ToolCall("stop", "stop-reference", {})),
+        (
+            PlannerToolOptions(chat_rechecks=True),
+            ToolCall("wait", "wait-reference", {"seconds": 5}),
+        ),
+    ],
+    ids=["stop", "wait"],
+)
+async def test_non_reply_terminal_action_keeps_reference_empty(
+    options: PlannerToolOptions, terminal: ToolCall
+) -> None:
+    async def call(request: OrganRequest) -> OrganResponse:
+        return OrganResponse(request.organ_id, "", tool_calls=(terminal,))
+
+    async def retrieve(words: tuple[str, ...], limit: int | None) -> None:
+        pytest.fail(f"不应读取记忆：{words}，limit={limit}")
+
+    actions: list[PlannerAction] = []
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(options),
+        call,
+        retrieve,
+        actions=actions,
+    )
+    assert plan is not None and not plan.should_reply
+    assert actions[-1].status == "completed"
+    assert actions[-1].reference == ""
+    assert "reference" not in actions[-1].to_metadata()
+
+
+@pytest.mark.asyncio
 async def test_common_model_argument_shapes_are_normalized_before_validation() -> None:
     options = PlannerToolOptions(
         chat_rechecks=True,

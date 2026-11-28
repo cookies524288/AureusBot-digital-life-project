@@ -7,11 +7,13 @@ import pytest
 from aureus.heartbeat import round_timing
 from aureus.heartbeat.chat_plugins import ChatRequest
 from aureus.heartbeat.planner_tools import (
+    PlannerAction,
     PlannerToolLoopConfig,
     PlannerToolOptions,
     dispatch_planner_tools,
     planner_tools,
 )
+from aureus.heartbeat.platform_history import HistoryQuery
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 
 
@@ -367,3 +369,46 @@ async def test_duplicate_detection_uses_normalized_arguments() -> None:
 
     assert plan is None and calls == 2 and retrieved == 1
     assert actions[-1].reason == "重复工具调用超过上限"
+
+
+@pytest.mark.asyncio
+async def test_reply_after_platform_history_keeps_reference_in_action() -> None:
+    responses = iter(
+        (
+            (ToolCall("read_platform_history", "history", {"limit": 2}),),
+            (_REPLY,),
+        )
+    )
+    history_queries: list[HistoryQuery] = []
+
+    async def call(_request: OrganRequest) -> OrganResponse:
+        return OrganResponse("planner", "", tool_calls=next(responses))
+
+    async def retrieve(_words: tuple[str, ...], _limit: int | None) -> None:
+        pytest.fail("读取平台历史时不应查询记忆")
+
+    async def read_history(query: HistoryQuery) -> str:
+        history_queries.append(query)
+        return "合成历史材料"
+
+    actions: list[PlannerAction] = []
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "合成来信"),
+        planner_tools(PlannerToolOptions(platform_history=True)),
+        call,
+        retrieve,
+        read_history=read_history,
+        actions=actions,
+        loop_config=PlannerToolLoopConfig(2, 1, 2, 2),
+    )
+
+    assert len(history_queries) == 1
+    assert plan is not None and plan.should_reply
+    assert [(item.action, item.status) for item in actions] == [
+        ("read_platform_history", "requested"),
+        ("read_platform_history", "completed"),
+        ("reply", "requested"),
+        ("reply", "completed"),
+    ]
+    assert actions[-1].reason == "已选择回复"
+    assert actions[-1].reference == "回应"
