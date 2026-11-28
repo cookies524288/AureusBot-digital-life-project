@@ -316,7 +316,25 @@ async def test_idle_mention_uses_nearby_context_without_answering_the_bystander(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async with open_replay(tmp_path, monkeypatch, ManualClock(START)) as replay:
-        replay.planner.plan = {"reply": True, "intent": "回答刚才的集合提问", "quote_source": True}
+        choices: list[tuple[OrganRequest, int]] = []
+
+        async def choose(request: OrganRequest) -> OrganResponse:
+            target = next(
+                row.id for row in replay.records() if row.metadata.get("message_id") == "4502"
+            )
+            assert target in request.context["in_reply_to"]
+            choices.append((request, target))
+            return plan_response(
+                request,
+                {
+                    "reply": True,
+                    "intent": "回答刚才的集合提问",
+                    "quote_source": True,
+                    "target_record_id": target,
+                },
+            )
+
+        monkeypatch.setattr(replay.planner, "process", choose)
         for payload in (
             event(4501, 2151, "七点在南门集合", group=GROUP),
             event(
@@ -334,12 +352,17 @@ async def test_idle_mention_uses_nearby_context_without_answering_the_bystander(
             await asyncio.wait_for(replay.accepted.get(), 2)
         await replay.step()
         await asyncio.wait_for(replay.assert_sent(4502), 2)
-        for organ in (replay.planner, replay.replyer):
-            request = organ.calls[-1][1]
-            assert "七点在南门集合" in dialogue_text(request)
-            [identifier] = request.context["in_reply_to"]
-            assert any(
-                row.id == identifier and row.metadata.get("message_id") == "4502"
-                for row in replay.records()
-            )
+        archived = await replay.wait_for_archived()
+        assert archived.conversation == ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
+        assert archived.perception.source_message_id == "4502"
+        assert archived.perception.quoted_message_id == "4502"
+        [(planning, target)] = choices
+        [(_, replying, _)] = replay.replyer.calls
+        assert "七点在南门集合" in dialogue_text(planning)
+        assert "七点在南门集合" in dialogue_text(replying)
+        assert replying.context["in_reply_to"] == [target]
+        await replay.core.heartbeat.flush_channel_records()
+        [receipt] = replay.records("reply_delivered")
+        assert archived.perception.route is not None
+        assert receipt.metadata["message_id"] == archived.perception.route.message_id
         assert replay.fake.messages.empty()
