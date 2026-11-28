@@ -7960,7 +7960,7 @@ async function viewPerson(personId) {
   lines('首次记录', [fmtTime(person.first_seen,true)]);
   lines('好感', [person.affinity_text]);
   lines('画像', person.profile_sections.length ? person.profile_sections : ['暂无画像']);
-  lines('人物线索', person.clues.length ? person.clues : ['暂无人物线索']);
+  lines('人物线索', person.clues.length ? person.clues : ['本页尚未接入已授权的人物线索，可前往长期记忆查看。']);
   const actions = [el('button',{class:'btn',type:'button',text:'查看长期记忆',onclick:() => {
     $('editor-dialog').close(); showPage('memory', () => $('memory-inspect-profiles').click());
   }})];
