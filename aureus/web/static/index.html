@@ -154,8 +154,12 @@ section.page{padding:18px 16px 24px}
 /* ---------- 组件 ---------- */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 16px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);cursor:pointer;white-space:nowrap;transition:background var(--dur-fast),border-color var(--dur-fast),opacity var(--dur-fast),transform var(--dur-fast) var(--ease),box-shadow var(--dur)}
 .btn:where(:not(:disabled,[aria-disabled=true])):hover{background:var(--surface-2)}
-.btn:not(:disabled,[aria-disabled=true]):active{transform:scale(.97)}
-.btn.primary:not(:disabled,[aria-disabled=true]):hover{box-shadow:0 4px 12px rgba(181,137,0,.28)}
+.btn:not([role=tab],[data-memory-tab],[data-memory-query]){--btn-edge:var(--border);--btn-press:rgba(0,0,0,.22);box-shadow:0 2px 0 var(--btn-edge),inset 0 1px 0 rgba(255,255,255,.35)}
+.btn:is([role=tab],[data-memory-tab],[data-memory-query]):not(:disabled,[aria-disabled=true]):active{transform:scale(.97)}
+.btn.primary:is([role=tab],[data-memory-tab],[data-memory-query]):not(:disabled,[aria-disabled=true]):hover{box-shadow:0 4px 12px rgba(181,137,0,.28)}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){.btn:not([role=tab],[data-memory-tab],[data-memory-query],:disabled,[aria-disabled=true]):hover{transform:translateY(-1px)}}
+@media(prefers-reduced-motion:no-preference){.btn:not([role=tab],[data-memory-tab],[data-memory-query],:disabled,[aria-disabled=true]):active{transform:translateY(1px)}}
+.btn:not([role=tab],[data-memory-tab],[data-memory-query],:disabled,[aria-disabled=true]):active{box-shadow:inset 0 2px 3px var(--btn-press)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
 .btn.primary:where(:not(:disabled,[aria-disabled=true])):hover{background:var(--accent-strong);border-color:var(--accent-strong)}
@@ -164,6 +168,9 @@ section.page{padding:18px 16px 24px}
 .btn.danger:where(:not(:disabled,[aria-disabled=true])):hover{background:var(--danger-soft)}
 .btn.small{padding:4px 10px;font-size:13px}
 .btn.ghost{border-color:transparent;background:none}
+.btn.primary{--btn-edge:var(--accent-strong)}
+.btn.danger,.btn.model-action.delete{--btn-edge:color-mix(in srgb,var(--danger) 65%,black)}
+.btn.ghost{--btn-edge:transparent}
 .btn.ghost:where(:not(:disabled,[aria-disabled=true])):hover{background:var(--surface-2)}
 .nav-item[aria-disabled=true],.provider-row[aria-disabled=true],.btn[aria-disabled=true],.btn:disabled{transition:none}
 .nav-item[aria-disabled=true],.provider-row[aria-disabled=true],.btn[aria-disabled=true]{cursor:default}
@@ -181,6 +188,8 @@ input::file-selector-button{font:inherit;color:inherit;background:var(--surface-
 input:hover,select:hover,textarea:hover{border-color:var(--text-2)}
 input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 input[readonly],textarea[readonly]{background:var(--surface-2);color:var(--ink-secondary,var(--text-2))}
+:is(input,textarea,select):autofill{-webkit-text-fill-color:var(--text);box-shadow:inset 0 0 0 1000px var(--surface)}
+:is(input,textarea):autofill:focus{box-shadow:inset 0 0 0 1000px var(--surface),0 0 0 3px var(--accent-soft)}
 textarea{resize:vertical;min-height:96px;line-height:1.6}
 /* 非登录页的秘密输入框不用 password 类型，避免密码管理器识别；仍以圆点遮挡（3.40） */
 .secret-input{-webkit-text-security:disc}
@@ -570,11 +579,8 @@ nav.side .nav-label{text-align:center}
 .model-compact-meta{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px}
 .model-compact-meta,.model-compact .model-id,.model-use-toggle>span,.model-vision-status>span[aria-hidden]{color:var(--ink-secondary,var(--text-2))}
 .model-compact-prices{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;font-variant-numeric:tabular-nums}
-.model-actions{display:flex;gap:5px;flex:none;justify-content:flex-end}
-.model-action.btn{width:30px;height:30px;flex:none;padding:0;border-radius:var(--radius-sm);box-shadow:0 2px 0 var(--border),inset 0 1px 0 rgba(255,255,255,.35)}
-.model-action.btn:not(:disabled,[aria-disabled=true]):hover{transform:translateY(-1px)}
-.model-action.btn:not(:disabled,[aria-disabled=true]):active{transform:translateY(1px);border-color:currentColor;box-shadow:inset 0 2px 3px rgba(0,0,0,.25)}
-@media(prefers-reduced-motion:reduce){.model-action.btn:not(:disabled,[aria-disabled=true]):is(:hover,:active){transform:none;box-shadow:0 2px 0 var(--border),inset 0 1px 0 rgba(255,255,255,.35)}}
+.model-action-group{display:flex;gap:5px;flex:none;justify-content:flex-end}
+.model-action.btn{width:30px;height:30px;flex:none;padding:0;border-radius:var(--radius-sm)}
 .model-action .ico{width:16px;height:16px}
 .model-effort-preview{font-family:monospace;overflow-wrap:anywhere}
 .searchable-select{flex:1;min-width:0}
@@ -584,7 +590,8 @@ nav.side .nav-label{text-align:center}
 .searchable-select-option{display:block;width:100%;padding:6px 8px;text-align:left;border:0;background:transparent;color:inherit;overflow-wrap:anywhere}
 .searchable-select-option.active{background:var(--accent-soft);color:var(--text)}
 select,.searchable-select>.btn{appearance:none;min-height:36px;border:1px solid var(--border);border-radius:var(--radius-sm);padding-right:30px;background-color:var(--surface);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%23677980' d='M0 0h2v2H0zm8 0h2v2H8zM2 2h2v2H2zm4 0h2v2H6zM4 4h2v2H4z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center}
-select:focus,.searchable-select>.btn:focus-visible{border-color:var(--border);box-shadow:none;outline:2px solid var(--accent);outline-offset:1px}
+select:focus,.searchable-select>.btn:focus-visible{border-color:var(--border);outline:2px solid var(--accent);outline-offset:1px}
+select:focus:not(:autofill){box-shadow:none}
 select:disabled,.searchable-select>.btn:disabled{opacity:.55}
 select option,.searchable-select-option{padding:6px 8px}
 .searchable-select-panel{box-shadow:4px 4px 0 var(--border)}
@@ -657,7 +664,7 @@ animation:focus-in var(--dur-reveal) var(--ease)}
 .model-test-notice{display:flex;align-items:center;gap:10px;padding-right:14px}
 .probe-copy{flex:1;min-width:0}
 .probe-actions{display:flex;align-items:center;gap:4px;flex:none;margin-left:auto}
-.btn[data-probe][aria-pressed="true"]{opacity:1;cursor:wait;translate:0 2px;box-shadow:inset 0 2px 3px #0004;background:var(--border)}
+.btn[data-probe][aria-pressed="true"]{opacity:1;cursor:wait;box-shadow:inset 0 2px 3px var(--btn-press);background:var(--border)}
 dialog{color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:20px;box-shadow:0 16px 64px rgba(0,0,0,.16);padding:0;max-height:calc(100dvh - 32px)}
 dialog::backdrop{background:rgba(0,20,25,.28);backdrop-filter:blur(2px)}
 dialog[open]{animation:focus-in var(--dur-reveal) var(--ease)}
@@ -1298,7 +1305,7 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 <div class="field"><label for="ps-aliases">昵称</label><input id="ps-aliases" type="text"></div>
 <div class="field"><label for="ps-gender">性别</label><select id="ps-gender"><option value="" hidden disabled>旧设定（保持不变）</option><option>男</option><option>女</option><option>其它</option></select></div>
 <div class="field"><label for="ps-birthday">生日</label><input id="ps-birthday" type="text" placeholder="YYYY-MM-DD"></div>
-<div class="field"><label for="ps-user-name"><span data-bot-pronoun="">Ta</span>怎么称呼你</label><input id="ps-user-name" type="text"></div>
+<div class="field"><label for="ps-user-name"><span data-bot-pronoun="">Ta</span>怎么称呼你</label><input id="ps-user-name" type="text" autocomplete="off"></div>
 </div>
 <div class="field" style="margin-top:14px">
 <div class="field-label"><label for="ps-accounts">你的账号</label><span class="hint" id="ps-accounts-hint">每行一个，格式为 平台:账号（如 qq:10000）</span></div>
@@ -5770,7 +5777,7 @@ function renderModelRows(matching) {
   const table = $('md-models'); table.textContent = '';
   const mobile = $('md-cards'); mobile.textContent = '';
   for (const model of models) {
-    const actions = () => el('div', { class: 'model-actions' },
+    const actions = () => el('div', { class: 'model-action-group' },
       modelAction('zap', '测速', model, () => testModel(model)),
       modelAction('pencil', '编辑', model, () => openModelEditor(model)),
       modelAction('trash', '删除', model, () => removeModel(model)));

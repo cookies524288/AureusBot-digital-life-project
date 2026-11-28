@@ -624,6 +624,179 @@ def _run(browser: Browser, script: str) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("width", "theme"),
+    [(1280, "light"), (1440, "light"), (1280, "dark"), (375, "light"), (375, "dark")],
+)
+def test_model_actions_and_persona_autofill_keep_their_layout_and_theme(
+    browser: Browser, width: int, theme: str
+) -> None:
+    browser.open("models", width, 900)
+    _run(
+        browser,
+        f"""
+        await waitFor(
+          () => typeof state !== 'undefined' && state.loggedIn && state.page === 'models',
+          '模型页尚未就绪');
+        document.documentElement.dataset.theme = {json.dumps(theme)};
+        const model = normalizeModel({{name:'合成模型', identifier:'fake', provider:'demo'}});
+        mdl.cfg = {{providers:[{{name:'demo'}}], models:[model], organs:{{}}}};
+        mdl.provider = '';
+        document.querySelectorAll('.page').forEach(page =>
+          page.classList.toggle('active', page.id === 'page-models'));
+        $('md-content').classList.remove('hidden');
+        renderModelRows([model]);
+        const wrap = document.querySelector('.model-table-wrap');
+        const card = document.querySelector('.model-compact');
+        const bounds = node => node.getBoundingClientRect();
+        if (innerWidth > 820) {{
+          const head = wrap.querySelector('th.model-actions');
+          const cell = wrap.querySelector('td.model-actions');
+          check(getComputedStyle(head).display === 'table-cell', '表头必须是表格单元格');
+          check(getComputedStyle(cell).display === 'table-cell', '表体必须是表格单元格');
+          check(bounds(head).left === bounds(cell).left &&
+            bounds(head).right === bounds(cell).right, '表头和表体未对齐');
+          const adjacent = getComputedStyle(head.previousElementSibling);
+          check(getComputedStyle(head).backgroundColor === adjacent.backgroundColor,
+            '操作栏与相邻表头底色不一致');
+          check(Math.abs(bounds(wrap).right - bounds(head).right - 1) < 0.6,
+            '操作栏未铺满边框内缘');
+          check(bounds(cell.querySelector('.model-action:last-child')).right < bounds(cell).right,
+            '操作按钮超出单元格');
+        }} else {{
+          check(!visible(wrap) && visible(card), '移动端应显示模型卡片');
+          check(bounds(card.querySelector('.model-action:last-child')).right < bounds(card).right,
+            '移动端操作按钮超出卡片');
+        }}
+        check(document.documentElement.scrollWidth === innerWidth, '模型页有横向溢出');
+        const action = (innerWidth > 820 ? wrap : card).querySelector('.model-action');
+        check(getComputedStyle(action).boxShadow.includes('0px 2px 0px'), '操作按钮缺少底边');
+        check(action.getAttribute('aria-label') === '测速模型 合成模型', '操作按钮可访问名称改变');
+        await showPage('persona');
+        const control = $('ps-user-name');
+        control.value = '合成称呼';
+        check(visible(control) && control.autocomplete === 'off',
+          '称呼输入不可见或缺少自动填充属性');
+        check(document.documentElement.scrollWidth === innerWidth, '设定页有横向溢出');
+        """,
+    )
+    expected = browser.evaluate(
+        "({surface:getComputedStyle($('ps-user-name')).backgroundColor,"
+        "text:getComputedStyle($('ps-user-name')).color})"
+    )
+    browser.command("DOM.enable")
+    browser.command("CSS.enable")
+    root = browser.command("DOM.getDocument")["root"]["nodeId"]
+    control = browser.command("DOM.querySelector", nodeId=root, selector="#ps-user-name")["nodeId"]
+    browser.command("CSS.forcePseudoState", nodeId=control, forcedPseudoClasses=["autofill"])
+    _run(
+        browser,
+        f"""
+        const control = $('ps-user-name');
+        const expected = {json.dumps(expected)};
+        check(control.matches(':autofill'), 'CDP 未启用自动填充伪状态');
+        for (const focus of [false, true]) {{
+          if (focus) control.focus();
+          const style = getComputedStyle(control);
+          check(style.boxShadow.includes(`${{expected.surface}} 0px 0px 0px 1000px inset`),
+            `自动填充底色未匹配主题 ${{style.boxShadow}}`);
+          check(style.webkitTextFillColor === expected.text && control.value === '合成称呼',
+            '自动填充文字色或输入值异常');
+          if (focus) check(style.boxShadow.includes('0px 0px 0px 3px'), '自动填充覆盖焦点标记');
+        }}
+        """,
+    )
+
+
+@pytest.mark.parametrize("motion", ["no-preference", "reduce"])
+def test_button_depth_keeps_focus_and_respects_disabled_and_motion(
+    browser: Browser, motion: str
+) -> None:
+    browser.open("models", 1280, 900)
+    _run(
+        browser,
+        """
+        await waitFor(
+          () => typeof state !== 'undefined' && state.loggedIn && state.page === 'models',
+          '模型页尚未就绪');
+        const fixture = document.createElement('div');
+        fixture.id = 'button-fixture';
+        for (const [variant, attributes] of [
+          ['primary', {}], ['small', {}], ['danger', {}], ['ghost', {}],
+          ['', {disabled:true}], ['', {'aria-disabled':'true'}], ['small', {role:'tab'}],
+        ]) {
+          const props = {class:`btn ${variant}`, type:'button', ...attributes};
+          fixture.append(el('button', props, '合成按钮'));
+        }
+        $('page-models').prepend(fixture);
+        const buttons = [...fixture.children];
+        for (const button of buttons.slice(0,-1)) {
+          const style = getComputedStyle(button);
+          check(style.boxShadow.includes('0px 2px 0px') && style.boxShadow.includes('0px 1px 0px'),
+            `按钮缺少底边或顶部内高光：${button.className} ${style.boxShadow}`);
+        }
+        check(getComputedStyle(buttons[3]).boxShadow.startsWith('rgba(0, 0, 0, 0)'),
+          '幽灵按钮底边不透明');
+        check(getComputedStyle(buttons.at(-1)).boxShadow === 'none', '页签误加立体底边');
+        fixture.style.setProperty('--dur-fast', '0ms');
+        fixture.style.setProperty('--dur', '0ms');
+        """,
+    )
+    browser.command(
+        "Emulation.setEmulatedMedia", features=[{"name": "prefers-reduced-motion", "value": motion}]
+    )
+    browser.command("DOM.enable")
+    browser.command("CSS.enable")
+    root = browser.command("DOM.getDocument")["root"]["nodeId"]
+    buttons = browser.command("DOM.querySelectorAll", nodeId=root, selector="#button-fixture .btn")[
+        "nodeIds"
+    ]
+    for button in buttons[:6]:
+        browser.command("CSS.forcePseudoState", nodeId=button, forcedPseudoClasses=["hover"])
+    _run(
+        browser,
+        """
+        const buttons = [...$('button-fixture').children];
+        const canRaise = matchMedia(
+          '(hover:hover) and (prefers-reduced-motion:no-preference)').matches;
+        for (const [index, button] of buttons.slice(0,-1).entries()) {
+          const transform = getComputedStyle(button).transform;
+          check(transform === (canRaise && index < 4 ? 'matrix(1, 0, 0, 1, 0, -1)' : 'none'),
+            `悬停位移错误 ${index} ${transform}`);
+        }
+        """,
+    )
+    for button in buttons[:6]:
+        browser.command(
+            "CSS.forcePseudoState", nodeId=button, forcedPseudoClasses=["hover", "active"]
+        )
+    _run(
+        browser,
+        """
+        const buttons = [...$('button-fixture').children];
+        const moves = matchMedia('(prefers-reduced-motion:no-preference)').matches;
+        for (const [index, button] of buttons.slice(0,-1).entries()) {
+          const style = getComputedStyle(button);
+          const enabled = index < 4;
+          check(style.transform === (moves && enabled ? 'matrix(1, 0, 0, 1, 0, 1)' : 'none'),
+            `按下位移错误 ${index} ${style.transform}`);
+          check(style.boxShadow.includes('0px 2px 3px') === enabled,
+            `按下内阴影错误 ${index} ${style.boxShadow}`);
+        }
+        """,
+    )
+    browser.command(
+        "CSS.forcePseudoState", nodeId=buttons[0], forcedPseudoClasses=["focus", "focus-visible"]
+    )
+    _run(
+        browser,
+        """
+        const style = getComputedStyle($('button-fixture').firstElementChild);
+        check(style.outlineStyle === 'solid' && style.outlineWidth === '2px', '键盘焦点轮廓消失');
+        """,
+    )
+
+
 def test_inbox_components_render_in_order_and_treat_poke_hints_as_text(browser: Browser) -> None:
     browser.open("timeline", 390, 740)
     _run(

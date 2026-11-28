@@ -83,7 +83,6 @@ def test_solid_reading_paths(dark: bool) -> None:
 
     check("提示卡正文", prop("color", ".notice-card"), background(".notice-card"))
     if dark:
-        check("Tango 主按钮", prop("color", ".btn.primary"), background(".btn.primary"))
         check("Tango 导航", prop("color", ".nav-item.active"), background(".nav-item.active"))
 
     bubble = ".msg.user .bubble"
@@ -149,12 +148,25 @@ def test_solid_reading_paths(dark: bool) -> None:
                 )
 
     for hover in (False, True):
+        primary = [".btn", ".btn.primary"]
         danger = [".btn", ".btn.danger"]
+        ghost_background = "var(--surface)"
         icon = [".btn", ".model-action.delete"]
+        if not dark:
+            primary.append(":root:not([data-theme='dark']) .btn.primary")
         if hover:
+            primary_hover = ".btn.primary:where(:not(:disabled,[aria-disabled=true])):hover"
+            primary.append(primary_hover)
+            if not dark:
+                primary.append(":root:not([data-theme='dark']) " + primary_hover)
             danger.append(".btn.danger:where(:not(:disabled,[aria-disabled=true])):hover")
+            ghost_background = background(
+                ".btn.ghost:where(:not(:disabled,[aria-disabled=true])):hover"
+            )
             icon.append(".model-action.delete:hover")
+        check(f"主按钮 {hover=}", prop("color", *primary), prop("background", *primary))
         check(f"危险按钮 {hover=}", prop("color", *danger), prop("background", *danger))
+        check(f"幽灵按钮 {hover=}", prop("color", ".btn", ".btn.ghost"), ghost_background)
         filter_value = prop("filter", *icon, default="brightness(1)")
         factor = float(filter_value.removeprefix("brightness(").removesuffix(")"))
         assert RULES[".ico"]["fill"] == "currentColor"
