@@ -121,9 +121,10 @@ config_version = 1
 # 首段无需等待打字。开启后，同一回复的后续段按打字时长和随机延迟依次发出。
 # 关掉后跳过打字等待，仍按会话顺序发送。
 # typing_delay_enabled = true
-quote_auto_enabled = true
-quote_distance_threshold = 8
-quote_max_age_seconds = 120.0
+# 自动引用只作用于 auto；相隔条数、秒数任一达到阈值即可。秒数设 0 只关闭时间判断。
+# quote_auto_enabled = true
+# quote_distance_threshold = 8
+# quote_max_age_seconds = 120.0
 # 对后续分段应用打字速度倍率（范围 0.1～10，1.0 保持原速度）。
 # typing_speed_multiplier = 1.0
 # 后续段按其中的汉字与其他字符分别累加打字秒数。
