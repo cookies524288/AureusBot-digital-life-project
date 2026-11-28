@@ -393,13 +393,8 @@ async def test_pending_replies_above_working_memory_capacity_drop_the_oldest(
         assert trimmed.content == "超出工作记忆容量，未进入本轮"
         assert trimmed.visibility is VisibilityScope.GROUP
         assert trimmed.metadata == {
-            "round_id": message_ids[0],
+            "round_id": message_ids[-2],
             "trimmed_record_ids": message_ids[:-2],
-            "channel": "qq",
-            "account_id": "bot",
-            "message_type": "group",
-            "recipient_id": "synthetic-group",
-            "temporary_group_id": None,
         }
         assert not any(message in trimmed.content for message in messages)
         expected = [message_ids[-2:]]
@@ -411,6 +406,7 @@ async def test_pending_replies_above_working_memory_capacity_drop_the_oldest(
                 assert all(record.content in text for record in records if record.id in batch)
                 assert sum(message in text for message in messages) == 2
                 assert all(message not in text for message in messages[:-2])
+                assert "超出工作记忆容量，未进入本轮" not in text
         # 更早的 3 条已经丢弃出上下文，下一拍不会重新开始一轮。
         await heart.beat()
         await heart.wait_for_thought()

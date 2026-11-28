@@ -3626,6 +3626,7 @@ class Heartbeat:
             return
         residence = batch[-1].residence
         key = _platform_key(batch[-1])
+        trimmed: list[_Heard] = []
         if inbox is not None and key is not None and not inbox.allows(key):
             self._clear_planner_restarts(key)
             self._unanswered.remove(queued)
@@ -3647,23 +3648,6 @@ class Heartbeat:
             capacity = self._config.working_memory_capacity
             if len(batch) > capacity:
                 trimmed = batch[:-capacity]
-                if key is not None and trimmed:
-                    await self._timeline.async_append(
-                        EVENT_CONTEXT_TRIMMED,
-                        "超出工作记忆容量，未进入本轮",
-                        ActorType.SYSTEM,
-                        visibility=batch[-1].perception.visibility,
-                        metadata={
-                            "round_id": batch[0].record.id,
-                            "trimmed_record_ids": [heard.record.id for heard in trimmed],
-                            "channel": key.platform,
-                            "account_id": key.account_id,
-                            "message_type": key.kind,
-                            "recipient_id": key.recipient_id,
-                            "temporary_group_id": key.temporary_group_id,
-                        },
-                    )
-                self._unanswered.remove(batch[:-capacity])
                 batch = batch[-capacity:]
         # 先组装材料再出队：组装出错时（比如读不了时间线），这些消息还留在队里。
         debouncer = self._debouncers.get(key) if key is not None else None
@@ -3695,6 +3679,17 @@ class Heartbeat:
             return
         if residence is not None and (inbox is None or not inbox.permits(residence)):
             return
+        if key is not None and trimmed:
+            await self._timeline.async_append(
+                EVENT_CONTEXT_TRIMMED,
+                "超出工作记忆容量，未进入本轮",
+                ActorType.SYSTEM,
+                visibility=batch[-1].perception.visibility,
+                metadata={
+                    "round_id": trace.id,
+                    "trimmed_record_ids": [heard.record.id for heard in trimmed],
+                },
+            )
         self._unanswered.remove(queued)
         if debouncer is not None:
             # 批次已经取走：清掉这一批的起点和截止时间，保留上一条供下一批判断（D142）。
