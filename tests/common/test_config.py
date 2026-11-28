@@ -342,6 +342,9 @@ HEARTBEAT_FIELDS = tuple(
 def test_heartbeat_defaults_when_section_is_missing(tmp_path: Path) -> None:
     heartbeat = load_runtime_config(AureusPaths(tmp_path)).heartbeat
     assert heartbeat == HeartbeatConfig()
+    assert heartbeat.qq_emoji_inbound_match_enabled is True
+    assert heartbeat.qq_emoji_inbound_match_threshold == 0.90
+    assert heartbeat.qq_emoji_inbound_match_margin == 0.03
     assert heartbeat.tick_interval_seconds == 60
     assert heartbeat.advance_biomodel is None  # 已废弃，没写就是 None（D69 第 7 条）
     assert heartbeat.broadcast_cognitive_state is True
@@ -559,6 +562,13 @@ def test_heartbeat_integer_seconds_are_accepted(tmp_path: Path) -> None:
         ("inbox_read_limit", "201"),
         ("inbox_read_limit", "35.5"),
         ("inbox_read_limit", '"15"'),
+        ("qq_emoji_inbound_match_enabled", "1"),
+        ("qq_emoji_inbound_match_threshold", "0.49"),
+        ("qq_emoji_inbound_match_threshold", "1.0"),
+        ("qq_emoji_inbound_match_threshold", "nan"),
+        ("qq_emoji_inbound_match_margin", "-0.01"),
+        ("qq_emoji_inbound_match_margin", "0.21"),
+        ("qq_emoji_inbound_match_margin", "inf"),
         ("inbox_residence_seconds", "-1"),
         ("inbox_residence_seconds", "29.9"),
         ("inbox_residence_seconds", "3600.1"),

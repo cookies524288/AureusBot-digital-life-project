@@ -75,6 +75,42 @@ def test_settings_catalog_covers_the_received_schema(config_response: dict[str, 
     )
 
 
+def test_inbound_emoji_match_settings_are_in_qq_emoji_group(
+    config_response: dict[str, Any],
+) -> None:
+    run_page_script(
+        "cf.schema = " + json.dumps(config_response["schema"]) + ";"
+        "cf.data = " + json.dumps(config_response["config"]) + ";"
+        "cf.readonly = new Set(" + json.dumps(config_response["readonly"]) + ");"
+        r"""
+        const fields = [
+          ['heartbeat.qq_emoji_inbound_match_enabled', '入站表情库匹配'],
+          ['heartbeat.qq_emoji_inbound_match_threshold', '入站表情匹配阈值'],
+          ['heartbeat.qq_emoji_inbound_match_margin', '入站表情匹配领先差距'],
+        ];
+        for (const [key, expectedName] of fields) {
+          assert.equal(CFG_FIELDS[key][0], expectedName);
+          const group = QQ_SETTINGS_GROUPS.find(([name]) => name === qqSettingsGroup(key));
+          assert.equal(group?.[0], 'emoji');
+        }
+        const section = buildConfigSection('qq', 'QQ 设置', 'QQ 设置说明');
+        const emojiGroup = section.children.find(node => node.attributes['data-group'] === 'emoji');
+        assert.ok(emojiGroup);
+        const rows = emojiGroup.children.at(-1);
+        for (const [key, expectedName] of fields) {
+          const control = $('cf-field-' + key);
+          const label = control.closest('.cfg-field').children[0].children[0];
+          assert.equal(label.attributes['aria-label'], expectedName);
+          assert.equal(control.attributes['aria-describedby'], 'cf-help-' + key);
+        }
+        assert.ok(rows.children.length >= fields.length);
+        assert.match(CFG_FIELDS[fields[0][0]][1], /唯一主图片向量空间/);
+        assert.match(CFG_FIELDS[fields[1][0]][1], /0\.50–0\.99/);
+        assert.match(CFG_FIELDS[fields[2][0]][1], /0–0\.20/);
+        """,
+    )
+
+
 def test_biochemical_rows_show_values_defaults_sources_and_toml_recovery(
     config_response: dict[str, Any],
 ) -> None:
