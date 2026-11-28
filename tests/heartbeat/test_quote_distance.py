@@ -3,7 +3,9 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from pydantic import ValidationError
 
+from aureus.common import HeartbeatConfig
 from aureus.heartbeat.quote_distance import (
     QuoteDistance,
     QuoteMode,
@@ -12,6 +14,16 @@ from aureus.heartbeat.quote_distance import (
 )
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("quote_auto_enabled", 1), ("quote_distance_threshold", 0),
+    ("quote_distance_threshold", 101), ("quote_distance_threshold", True),
+    ("quote_max_age_seconds", -1), ("quote_max_age_seconds", 86401),
+])
+def test_quote_config_rejects_out_of_range_or_non_strict_values(field, value):
+    with pytest.raises(ValidationError):
+        HeartbeatConfig.model_validate({field: value})
 
 
 def test_distance_counts_distinct_later_messages_not_global_id_gap() -> None:
