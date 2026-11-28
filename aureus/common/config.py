@@ -371,12 +371,17 @@ class BodyConfig(BaseModel):
     low_below: float = Field(default=0.2, gt=0, le=1)
     overdraft_below: float = Field(default=0.05, ge=0, le=1)
 
-    # 疲劳（04 号文档第 5 节，D57）：来自最近一段时间的器官调用次数。
+    # 疲劳（04 号文档第 5 节，D57、D190）：来自最近一段时间的器官调用时间，
+    # 按半衰期折算成有效负荷；前 fatigue_free_calls 次有效调用不增加疲劳。
     fatigue_enabled: bool = True
     # 看最近多少分钟的调用。
     fatigue_window_minutes: int = Field(default=30, ge=1)
-    # 窗口里调用满这么多次，疲劳就是 100%。
+    # 有效负荷超过免费额度后，再满这么多次，疲劳就是 100%。
     fatigue_full_calls: int = Field(default=60, ge=1)
+    # 免费额度按有效调用计：前这么多次有效调用不增加疲劳（D190）。
+    fatigue_free_calls: int = Field(default=30, ge=0, le=1000)
+    # 每次调用的权重按 0.5 ** (距今分钟 / 这个半衰期) 衰减；越短恢复越快（D190）。
+    fatigue_decay_half_life_minutes: float = Field(default=5.0, gt=0, le=1440)
     # 疲劳达到这个比例算「偏高」。
     fatigue_high_at: float = Field(default=0.7, gt=0, le=1)
     # 偏高时，收到消息后先等这么多秒再开始回，攒几条一起回。

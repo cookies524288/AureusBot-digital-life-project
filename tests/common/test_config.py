@@ -682,6 +682,7 @@ def test_body_defaults_when_section_is_missing(tmp_path: Path) -> None:
     assert body.energy_enabled is True
     assert (body.user_reserve_fraction, body.saving_below, body.low_below) == (0.15, 0.5, 0.2)
     assert body.overdraft_below == 0.05
+    assert (body.fatigue_free_calls, body.fatigue_decay_half_life_minutes) == (30, 5.0)
 
 
 def test_body_example_values_equal_the_defaults(tmp_path: Path) -> None:
@@ -771,6 +772,16 @@ def test_body_sample_rejects_bad_values(tmp_path: Path, field: str, text: str) -
         ("overdraft_below", "-0.01"),
         ("energy_enabled", "1"),  # 数字 1 不是 true
         ("low_below", '"0.2"'),
+        ("fatigue_free_calls", "-1"),
+        ("fatigue_free_calls", "1001"),
+        ("fatigue_free_calls", "30.5"),  # 次数必须是整数
+        ("fatigue_free_calls", '"30"'),
+        ("fatigue_decay_half_life_minutes", "0"),
+        ("fatigue_decay_half_life_minutes", "-1"),
+        ("fatigue_decay_half_life_minutes", "1441"),
+        ("fatigue_decay_half_life_minutes", "nan"),
+        ("fatigue_decay_half_life_minutes", "inf"),
+        ("fatigue_decay_half_life_minutes", '"5"'),
     ],
 )
 def test_body_rejects_bad_values(tmp_path: Path, field: str, text: str) -> None:
