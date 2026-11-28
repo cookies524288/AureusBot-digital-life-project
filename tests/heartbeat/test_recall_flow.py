@@ -73,6 +73,7 @@ class CountingIndex(MemoryIndex):
         before: datetime | None = None,
         include_user_extractions: bool = True,
         summary_scope: tuple[str, str] | None = None,
+        fact_only: bool | None = None,
     ) -> list[MemoryHit]:
         self.searches.append((tuple(keywords), tuple(exclude_ids), limit))
         return super().search(
@@ -84,6 +85,7 @@ class CountingIndex(MemoryIndex):
             before=before,
             include_user_extractions=include_user_extractions,
             summary_scope=summary_scope,
+            fact_only=fact_only,
         )
 
 
@@ -158,7 +160,7 @@ class MemoryEnv:
             people=self.people,
             findings=self.findings,
             memory=self.index,
-            memory_config=config or MemoryConfig(),
+            memory_config=config or MemoryConfig(heuristic_recall_enabled=False),
         )
         rig.attach_channel("terminal", self.sent.append)
         rig.wake_up()

@@ -31,6 +31,10 @@ def _conversation(recipient_id: str) -> ConversationKey:
     return ConversationKey("qq", "bot", "private", recipient_id)
 
 
+def _prefetch_key(recipient_id: str):
+    return _conversation(recipient_id), VisibilityScope.USER_ONLY
+
+
 @pytest.mark.asyncio
 async def test_start_runs_before_debounce_and_reuses_identical_message_batch() -> None:
     clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
@@ -46,7 +50,7 @@ async def test_start_runs_before_debounce_and_reuses_identical_message_batch() -
         return HeuristicRecallPayload()
 
     batch = [_record(2, "还记得木卫二吗？"), _record(1, "昨天说过木卫二")]
-    conversation = _conversation("friend")
+    conversation = _prefetch_key("friend")
     prefetch.start(conversation, batch, loader)
     prefetch.start(conversation, list(reversed(batch)), loader)
     await started.wait()
@@ -85,7 +89,7 @@ async def test_new_batch_replaces_stale_result_and_old_ids_cannot_take_it() -> N
         latest_started.set()
         return HeuristicRecallPayload()
 
-    conversation = _conversation("friend")
+    conversation = _prefetch_key("friend")
     prefetch.start(conversation, [_record(1, "还记得木卫二吗？")], loader)
     await asyncio.sleep(0)
     prefetch.start(
@@ -125,15 +129,15 @@ async def test_conversations_are_isolated_and_cache_has_a_fixed_bound() -> None:
     for recipient in ("first", "second", "third"):
         started[recipient] = asyncio.Event()
         prefetch.start(
-            _conversation(recipient),
+            _prefetch_key(recipient),
             [_record(1, "还记得木卫二吗？").model_copy(update={"actor_id": recipient})],
             loader,
         )
     await asyncio.gather(started["second"].wait(), started["third"].wait())
 
-    assert prefetch.take_ready(_conversation("first"), (1,)) is None
-    assert (await _wait_ready_ids(prefetch, _conversation("second"), (1,))) is not None
-    assert (await _wait_ready_ids(prefetch, _conversation("third"), (1,))) is not None
+    assert prefetch.take_ready(_prefetch_key("first"), (1,)) is None
+    assert (await _wait_ready_ids(prefetch, _prefetch_key("second"), (1,))) is not None
+    assert (await _wait_ready_ids(prefetch, _prefetch_key("third"), (1,))) is not None
 
 
 @pytest.mark.asyncio
@@ -146,7 +150,7 @@ async def test_no_cue_and_failed_loader_do_not_fabricate_results(caplog) -> None
         calls += 1
         raise OSError("合成检索失败")
 
-    conversation = _conversation("friend")
+    conversation = _prefetch_key("friend")
     prefetch.start(conversation, [_record(1, "你好。")], loader)
     await asyncio.sleep(0)
     assert calls == 0
@@ -173,7 +177,7 @@ async def test_cancel_all_invalidates_in_flight_results() -> None:
             raise
         return HeuristicRecallPayload()
 
-    conversation = _conversation("friend")
+    conversation = _prefetch_key("friend")
     prefetch.start(conversation, [_record(1, "还记得木卫二吗？")], loader)
     await asyncio.sleep(0)
     prefetch.cancel_all()
