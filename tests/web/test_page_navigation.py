@@ -5,6 +5,22 @@ import re
 from tests.web.test_page_script import ROOT, run_page_script
 
 
+def test_brand_and_navigation_width_share_non_overshooting_motion() -> None:
+    html = (ROOT / "aureus/web/static/index.html").read_text(encoding="utf-8")
+    assert "--brand-ease:cubic-bezier(.3,.72,.2,1);--brand-dur:.46s;" in html
+    assert "cubic-bezier(.2,.85,.25,1.1)" not in html
+    assert re.search(
+        r"\.brand-content\{[^}]*transition:transform var\(--brand-dur\) var\(--brand-ease\);",
+        html,
+    )
+    assert re.search(
+        r"nav\.side\{[^}]*transition:width var\(--brand-dur\) var\(--brand-ease\),"
+        r"border-color var\(--dur\) var\(--ease\),box-shadow var\(--dur\) var\(--ease\)\}",
+        html,
+    )
+    assert "@media(prefers-reduced-motion:reduce){nav.side,.brand-content{transition:none}}" in html
+
+
 def test_brand_home_is_a_button_and_refocuses_overview_without_reloading() -> None:
     html = (ROOT / "aureus/web/static/index.html").read_text(encoding="utf-8")
     assert re.search(r'<button type="button" id="brand-home"[^>]*aria-label="返回总览"', html)
