@@ -55,6 +55,7 @@ from .perception import (
 from .planning import Plan, ReplyLength, parse_plan
 from .prompt_preview import build_prompt_scenes, catalog_template_keys, registered_templates
 from .reply_strategy import ReplyStrategy, choose_strategy, judge_allowed
+from .round_trace import BackgroundImageTrace
 
 __all__ = [
     "EVENT_AGENDA_ADDED",
@@ -79,6 +80,7 @@ __all__ = [
     "EVENT_SELF_CHECK",
     "EVENT_SHUT_DOWN",
     "EVENT_WOKE_UP",
+    "BackgroundImageTrace",
     "Downtime",
     "Heartbeat",
     "InboundQueueFullError",

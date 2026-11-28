@@ -3,13 +3,77 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Protocol
+from dataclasses import dataclass
+from typing import Any, Literal, Protocol
 
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.round_timing import RoundCall, RoundTiming
 from aureus.organs import OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError, SafetyGateway
+from aureus.timeline import VisibilityScope
 
 CURRENT_TRACE: ContextVar[Any | None] = ContextVar("aureus_current_round_trace", default=None)
+
+BackgroundImageStatus = Literal["running", "completed", "failed", "cancelled"]
+
+
+@dataclass(frozen=True)
+class BackgroundImageTrace:
+    """当前会话后台图片描述的一次独立、可关联轨迹。
+
+    ``round_id`` 是启动后台任务的原始轮次编号；它和 ``conversation``
+    一起构成归属键，避免旧会话或旧轮次的晚到更新覆盖新轨迹。
+    """
+
+    conversation: ConversationKey
+    round_id: int
+    visibility: VisibilityScope
+    image_count: int
+    status: BackgroundImageStatus
+    duration_ms: int | None = None
+    reason: str = ""
+
+    @property
+    def origin_round_id(self) -> int:
+        """返回语义更明确的原始轮次编号别名。"""
+        return self.round_id
+
+    def __post_init__(self) -> None:
+        """拒绝不能安全归属或展示的后台轨迹值。"""
+        if not isinstance(self.conversation, ConversationKey):
+            raise TypeError("conversation must be a ConversationKey")
+        if type(self.round_id) is not int or self.round_id <= 0:
+            raise ValueError("round_id must be a positive integer")
+        if not isinstance(self.visibility, VisibilityScope):
+            raise TypeError("visibility must be a VisibilityScope")
+        if type(self.image_count) is not int or self.image_count < 0:
+            raise ValueError("image_count must be a non-negative integer")
+        if self.status not in {"running", "completed", "failed", "cancelled"}:
+            raise ValueError("status is not a supported background image state")
+        if self.duration_ms is not None and (
+            type(self.duration_ms) is not int or self.duration_ms < 0
+        ):
+            raise ValueError("duration_ms must be a non-negative integer or None")
+        if not isinstance(self.reason, str):
+            raise TypeError("reason must be a string")
+
+    def snapshot(self) -> dict[str, object]:
+        """返回不含图片内容、可交给网页或持久化层的安全快照。"""
+        return {
+            "conversation": {
+                "platform": self.conversation.platform,
+                "account_id": self.conversation.account_id,
+                "kind": self.conversation.kind,
+                "recipient_id": self.conversation.recipient_id,
+                "temporary_group_id": self.conversation.temporary_group_id,
+            },
+            "round_id": self.round_id,
+            "visibility": self.visibility.value,
+            "image_count": self.image_count,
+            "status": self.status,
+            "duration_ms": self.duration_ms,
+            "reason": self.reason,
+        }
 
 _LABELS = {
     "judge": "判断",
