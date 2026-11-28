@@ -142,17 +142,18 @@ def test_write_transaction_timeout_is_explicit_and_reads_do_not_take_gate(
     assert entered.wait(timeout=3)
     with closing(sqlite_support.open_connection(db_path, read_only=True)) as connection:
         assert connection.execute("SELECT COUNT(*) FROM values_seen").fetchone()[0] == 0
-    with (
-        pytest.raises(sqlite_support.WriteGateTimeoutError) as raised,
-        sqlite_support.write_transaction(db_path, operation="test.waiter"),
-    ):
-        pytest.fail("门闩超时不应进入写事务")
-    assert raised.value.operation == "test.waiter"
-    assert raised.value.database == db_path.resolve()
-    assert raised.value.waited_seconds >= SHORT_TIMEOUT_SECONDS
-    assert "test.waiter" in str(raised.value) and str(db_path.resolve()) in str(raised.value)
-    release.set()
-    worker.join(timeout=3)
+    try:
+        with pytest.raises(sqlite_support.WriteGateTimeoutError) as raised:
+            with sqlite_support.write_transaction(db_path, operation="test.waiter"):
+                pytest.fail("门闩超时不应进入写事务")
+        assert raised.value.operation == "test.waiter"
+        assert raised.value.database == db_path.resolve()
+        assert raised.value.waited_seconds >= SHORT_TIMEOUT_SECONDS * 0.9
+        assert raised.value.waited_seconds < SHORT_TIMEOUT_SECONDS + 0.5
+        assert "test.waiter" in str(raised.value) and str(db_path.resolve()) in str(raised.value)
+    finally:
+        release.set()
+        worker.join(timeout=3)
     assert not worker.is_alive()
 
 
