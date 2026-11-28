@@ -19,7 +19,7 @@ from pathlib import Path
 
 from aureus.common import Clock
 from aureus.common.clock import ensure_aware
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 
 from .models import Identity, PersonaLocks
 
@@ -130,13 +130,9 @@ class IdentityHistory:
         if self._conn is not None:
             return
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = open_connection(self._db_path)
-        try:
+        with write_transaction(self._db_path, operation="identity_history.open") as conn:
             self._init_schema(conn)
-        except BaseException:
-            conn.close()
-            raise
-        self._conn = conn
+        self._conn = open_connection(self._db_path, read_only=True)
 
     def close(self) -> None:
         """关闭数据库连接。"""
@@ -189,7 +185,6 @@ class IdentityHistory:
             END
             """
         )
-        conn.commit()
 
     def _insert(
         self, conn: sqlite3.Connection, layer: IdentityLayer, content: str, source: VersionSource
@@ -236,10 +231,10 @@ class IdentityHistory:
             RuntimeError: 还没有打开。
             sqlite3.Error: 读写失败，这次一条都没有写进去。
         """
-        conn = self._require_open()
+        self._require_open()
         contents = file_contents(from_file)
-        # `with conn` 成功时提交、出错时回滚：要么每一层都对完，要么一条都不记。
-        with conn:
+        current: dict[str, str] = {}
+        with write_transaction(self._db_path, operation="identity_history.sync_file") as conn:
             for layer, content in contents.items():
                 previous = self._latest_content(conn, layer, from_file=True)
                 if previous is None:
@@ -250,7 +245,6 @@ class IdentityHistory:
                     and self._latest_content(conn, layer, from_file=False) != content
                 ):
                     self._insert(conn, layer, content, VersionSource.USER_FILE)
-            current: dict[str, str] = {}
             for layer in PERSONA_LAYERS:
                 latest = self._latest_content(conn, layer, from_file=False)
                 if latest is not None:
@@ -267,14 +261,14 @@ class IdentityHistory:
                 或者还没和 identity.toml 对过，不知道锁定状态（朝安全方向倒：不改）。
             RuntimeError: 还没有打开。
         """
-        conn = self._require_open()
+        self._require_open()
         if layer not in PERSONA_LAYERS:
             raise IdentityHistoryError(f"{layer.describe()}只有用户能改。")
         if self._locks is None:
             raise IdentityHistoryError("还不知道哪些层被锁定了，先不改。")
         if getattr(self._locks, layer.value):
             raise IdentityHistoryError(f"{layer.describe()}被用户锁定了，不能改。")
-        with conn:
+        with write_transaction(self._db_path, operation="identity_history.self_change") as conn:
             self._insert(conn, layer, content.strip(), VersionSource.SELF)
 
     def get(self, version_id: int) -> IdentityVersion | None:
