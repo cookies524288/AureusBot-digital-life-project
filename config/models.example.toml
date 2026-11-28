@@ -60,11 +60,11 @@ price_cache_in = 0.1             # 命中缓存的输入价格；不写就按 pr
 # ---------------------------------------------------------------------
 [organs.planner]
 models = ["example-chat"]
-# reasoning_effort = "high"    # 所有引用的模型都要在 reasoning_levels 中列出该等级
+# reasoning_effort = "high"    # 所有启用的引用模型都需要支持该等级；不填则继承模型
 
 [organs.replyer]
 models = ["example-chat"]
-# reasoning_effort = "high"    # 所有引用的模型都要在 reasoning_levels 中列出该等级
+# reasoning_effort = "default" # 显式使用模型默认：不发送思考参数
 
 # 快速模型为通过再审的回复建议切点。给它配置一个擅长短任务的模型。
 # [organs.fast_model]

@@ -244,6 +244,38 @@ async def test_unverified_off_is_rejected_before_sending(
 
 
 @pytest.mark.parametrize(
+    ("protocol", "raw", "expected"),
+    [
+        ("openai", {"extra_body": {"reasoning_effort": "high"}}, {"reasoning_effort": "high"}),
+        ("openai_responses", {"reasoning": {"effort": "high"}}, {"reasoning": {"effort": "high"}}),
+        (
+            "anthropic",
+            {"thinking": {"type": "enabled", "budget_tokens": 3072}},
+            {"thinking": {"type": "enabled", "budget_tokens": 3072}},
+        ),
+        (
+            "gemini",
+            {"thinking": {"type": "enabled", "budget_tokens": 1234}},
+            {"thinkingConfig": {"includeThoughts": True, "thinkingBudget": 1234}},
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_legacy_true_does_not_replace_native_reasoning_on_the_wire(
+    protocol: ProviderProtocol,
+    raw: dict[str, Any],
+    expected: dict[str, Any],
+    tmp_path: Path,
+    captured_requests: list[httpx.Request],
+) -> None:
+    _, identifiers = VERIFIED_REASONING_OFF[protocol]
+    (identifier,) = identifiers
+    await _invoke_organ(protocol, identifier, tmp_path, legacy=True, extra=raw)
+    (request,) = captured_requests
+    assert _wire_reasoning(json.loads(request.content)) == expected
+
+
+@pytest.mark.parametrize(
     ("raw", "expected"),
     [
         ({}, {"reasoning_effort": "medium"}),

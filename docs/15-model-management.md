@@ -30,7 +30,9 @@
 
 换模型：只改 `organs` 里引用的名字。加新服务商：在 `providers` 加一项，并用 `aureus keys set` 录入密钥（D36）。
 
-思考等级来自 litellm 1.109.1 支持的 `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`、`default`。模型用 `reasoning_levels` 声明支持项；器官的 `reasoning_effort` 必须被它引用的每个模型支持。未设置时不向 litellm 传这个参数。
+思考等级（D173）：模型通过 `reasoning_levels` 声明支持的等级，并用 `extra_params.reasoning_effort` 选择常用等级。器官未选择时沿用模型配置；选择具体等级时，须在所有启用的引用模型上可用，并覆盖模型的思考设置。「模型默认」不发送思考参数；器官用 `reasoning_effort = "default"` 明确选择此行为。「关闭」（`none`）会发送厂商的关闭参数，只在已核对的厂商端点与具体型号上提供，并不等于省略参数。各协议的离线请求体见 [3.80](tasks/3.80-model-config.md#d173-协议与迁移复验)。
+
+旧配置的显式等级和原生思考参数保留。旧 `thinking = true` 且没有指定思考参数，读取时视为 `medium`；只有 `thinking = false` 则使用模型默认。读取不改文件；下次有实际模型配置变更并保存时去除旧开关，仍使用原有 TOML 结构。
 
 ## 3. 存放位置
 

@@ -134,6 +134,46 @@ def test_model_reasoning_default_roundtrip_and_invalid_put(rig: ConfigRig) -> No
     assert saved["extra_params"] == {"reasoning_effort": "high"}
 
 
+@pytest.mark.parametrize(
+    ("legacy", "explicit", "migrated"),
+    [
+        ("true", "", {"reasoning_effort": "medium"}),
+        ("false", "", {}),
+        ("true", 'extra_params.reasoning_effort = "high"\n', {"reasoning_effort": "high"}),
+        ("true", 'extra_params.reasoning_effort = "default"\n', {"reasoning_effort": "default"}),
+        (
+            "true",
+            'extra_params.thinking = {type = "enabled", budget_tokens = 2048}\n',
+            {"thinking": {"type": "enabled", "budget_tokens": 2048}},
+        ),
+    ],
+)
+def test_model_toml_migrates_legacy_reasoning_without_changing_explicit_values(
+    rig: ConfigRig, legacy: str, explicit: str, migrated: dict[str, Any]
+) -> None:
+    legacy_toml = ORIGINAL.replace(
+        'identifier = "first-id"\n',
+        f'identifier = "first-id"\nthinking = {legacy}\nreasoning_levels = ["high"]\n{explicit}',
+    )
+    rig.paths.models_config_file.write_text(legacy_toml, encoding="utf-8")
+    rig.log_in()
+    config = rig.client.get("/api/models").json()["config"]
+    assert config["models"][0]["extra_params"] == migrated
+    assert rig.paths.models_config_file.read_text(encoding="utf-8") == legacy_toml
+    assert rig.client.put("/api/models", json={"config": config}).status_code == 200
+    assert rig.paths.models_config_file.read_text(encoding="utf-8") == legacy_toml
+    config["models"][0]["max_tokens"] = 4321
+    assert rig.client.put("/api/models", json={"config": config}).status_code == 200
+    updated_toml = rig.paths.models_config_file.read_text(encoding="utf-8")
+    models = tomllib.loads(updated_toml)["models"]
+    assert "thinking" not in models[0]
+    assert models[0].get("extra_params", {}) == migrated
+    assert models[0]["reasoning_levels"] == ["high"]
+    assert "# 第一个模型" in updated_toml
+    assert "# 第二个模型保持原样" in updated_toml
+    assert rig.client.get("/api/models").json()["config"] == config
+
+
 def test_legacy_vision_model_can_be_edited_as_llm(rig: ConfigRig) -> None:
     rig.paths.models_config_file.write_text(
         ORIGINAL.replace('identifier = "first-id"', 'identifier = "first-id"\nkind = "vision"'),
