@@ -16,7 +16,7 @@ from pathlib import Path
 
 from aureus.common import BudgetCalendar, Clock, SystemClock
 from aureus.common.clock import ensure_aware
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 from aureus.organs import LOCAL_EXPRESSION_EMBEDDING, CallAttempt
 
 logger = logging.getLogger(__name__)
@@ -100,13 +100,9 @@ class Ledger:
         if self._conn is not None:
             return
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = open_connection(self._db_path)
-        try:
-            self._init_schema(conn)
-        except BaseException:
-            conn.close()
-            raise
-        self._conn = conn
+        with write_transaction(self._db_path, operation="ledger.open") as connection:
+            self._init_schema(connection)
+        self._conn = open_connection(self._db_path, read_only=True)
 
     def close(self) -> None:
         """关闭数据库连接。"""
@@ -158,7 +154,6 @@ class Ledger:
                 SELECT RAISE(ABORT, 'Ledger records are immutable: REPLACE is not allowed');
             END
         """)
-        conn.commit()
 
     def _require_open(self) -> sqlite3.Connection:
         if self._conn is None:
@@ -179,12 +174,11 @@ class Ledger:
             RuntimeError: 账本没有打开。
             sqlite3.Error: 写入失败，这次的记录一条都没有写进去。
         """
-        conn = self._require_open()
+        self._require_open()
         if not attempts:
             return
         rows = self._rows(organ_id, attempts)
-        # `with conn` 在成功时提交、出错时回滚。
-        with conn:
+        with write_transaction(self._db_path, operation="ledger.record") as conn:
             conn.executemany(_INSERT_LEDGER_SQL, rows)
 
     async def record_with_retry(self, organ_id: str, attempts: Sequence[CallAttempt]) -> None:
@@ -245,13 +239,12 @@ class Ledger:
 
     def _write_rows(self, rows: Sequence[_LedgerRow]) -> None:
         """用独立连接在一个事务里写入；在调用方的工作线程中执行。"""
-        connection = open_connection(self._db_path, busy_timeout=LEDGER_WRITE_BUSY_TIMEOUT_SECONDS)
-        try:
-            # `with connection` 在成功时提交、出错时回滚。
-            with connection:
-                connection.executemany(_INSERT_LEDGER_SQL, rows)
-        finally:
-            connection.close()
+        with write_transaction(
+            self._db_path,
+            operation="ledger.record_with_retry",
+            busy_timeout=LEDGER_WRITE_BUSY_TIMEOUT_SECONDS,
+        ) as connection:
+            connection.executemany(_INSERT_LEDGER_SQL, rows)
 
     def tokens_used_in_month(self, moment: datetime) -> int:
         """查某个时刻所在的月份已经用了多少预算 token（输入加输出）。
