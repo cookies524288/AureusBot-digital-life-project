@@ -34,6 +34,9 @@ def test_learning_defaults_preserve_explicit_values_until_restored(rig: ConfigRi
         "heartbeat.qq_emoji_visual_enabled": (False, True),
         "heartbeat.qq_emoji_collection_enabled": (True, False),
         "heartbeat.qq_emoji_registration_limit": (64, 500),
+        "heartbeat.quote_auto_enabled": (False, True),
+        "heartbeat.quote_distance_threshold": (17, 8),
+        "heartbeat.quote_max_age_seconds": (0, 120),
     }
     overrides: dict[str, dict[str, bool | int]] = {}
     fresh = rig.client.get("/api/config").json()["config"]

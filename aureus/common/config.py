@@ -146,6 +146,9 @@ class HeartbeatConfig(BaseModel):
     incomplete_reply_grace_minutes: int = Field(default=10, ge=1, le=1440)
     stop_segments_on_failure: bool = True
     typing_delay_enabled: bool = True
+    quote_auto_enabled: bool = True
+    quote_distance_threshold: int = Field(default=8, ge=1, le=100)
+    quote_max_age_seconds: float = Field(default=120.0, ge=0, le=86400)
     typing_speed_multiplier: float = Field(default=1.0, ge=0.1, le=10, allow_inf_nan=False)
     typing_han_seconds: float = Field(default=0.9, ge=0, allow_inf_nan=False)
     typing_other_seconds: float = Field(default=0.38, ge=0, allow_inf_nan=False)

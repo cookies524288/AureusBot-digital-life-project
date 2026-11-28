@@ -1307,6 +1307,9 @@ class ConversationFlow:
             plan.quote_mode,
             job.quote_distance(job.messages[-1], now=self._clock.now()),
             can_quote=job.can_quote,
+            enabled=self._config.quote_auto_enabled,
+            threshold=self._config.quote_distance_threshold,
+            max_age=self._config.quote_max_age_seconds,
         )
 
     def _qq_action(self, job: _ReplyJob, plan: Plan, heard: _Heard | None) -> QQChatAction | None:

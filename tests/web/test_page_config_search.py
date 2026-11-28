@@ -182,6 +182,14 @@ def test_qq_virtual_tab_routes_search_and_saves_each_real_section(config_respons
           expected[sec] = {[field]:input.checked};
         }
         assert.equal(cf.tabs.get('qq').count.textContent, ' · 改了 3 项');
+        assert.equal($('cf-qq-drafts').textContent, '未保存 3 项');
+        assert.equal($('cf-qq-save').disabled, false);
+        const quoteKeys = ['quote_auto_enabled','quote_distance_threshold','quote_max_age_seconds'];
+        for (const key of quoteKeys) {
+          const entry = cf.searchEntries.find(item => item.key === 'heartbeat.' + key);
+          assert.equal(entry.tab, 'qq');
+          assert.ok(entry.title.includes('聊天动作'));
+        }
         assert.equal(cf.tabs.get('heartbeat').count.textContent, '');
         assert.equal(cf.tabs.get('web').count.textContent, '');
         assert.equal($('cf-password-box').classList.contains('hidden'), false);

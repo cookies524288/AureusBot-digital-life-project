@@ -20,6 +20,42 @@ from tests.prompt_assertions import dialogue_text
 pytestmark = pytest.mark.asyncio
 
 
+@pytest.mark.parametrize(
+    ("enabled", "threshold", "max_age", "age", "mode", "expected"),
+    [(True, 1, 0, 0, "auto", True), (True, 2, 0, 0, "auto", False),
+     (False, 1, 0, 0, "auto", False), (False, 2, 0, 0, "always", True),
+     (True, 1, 1, 2, "never", False), (True, 100, 1, 2, "auto", True),
+     (True, 100, 0, 2, "auto", False)],
+)
+async def test_quote_runtime_uses_configured_thresholds(
+    tmp_path, monkeypatch, enabled, threshold, max_age, age, mode, expected
+):
+    clock = ManualClock(START)
+    async with open_replay(
+        tmp_path, monkeypatch, clock, quote_auto_enabled=enabled,
+        quote_distance_threshold=threshold, quote_max_age_seconds=float(max_age),
+    ) as replay:
+        replay.planner.plan = {"reply": False, "stay_in_conversation": True}
+        await replay.receive(event(4100, 2110, "进入这一轮", group=GROUP))
+        await replay.step()
+
+        async def choose(request):
+            target = next(
+                row for row in replay.records() if row.metadata.get("message_id") == "4101"
+            )
+            clock.advance(timedelta(seconds=age))
+            return plan_response(request, {"reply": True, "intent": "回答集合问题",
+                                         "target_record_id": target.id, "quote_source": mode})
+
+        monkeypatch.setattr(replay.planner, "process", choose)
+        await replay.receive(event(4101, 2110, "几点集合？", group=GROUP),
+                             event(4102, 2120, "我先准备好。", group=GROUP))
+        await replay.step()
+        sent = await asyncio.wait_for(replay.fake.messages.get(), 2)
+        quotes = [segment for segment in sent["message"] if segment["type"] == "reply"]
+        assert quotes == ([{"type": "reply", "data": {"id": "4101"}}] if expected else [])
+
+
 @pytest.mark.parametrize("valid_target", [True, False])
 async def test_two_speakers_quote_only_the_selected_real_message(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, valid_target: bool

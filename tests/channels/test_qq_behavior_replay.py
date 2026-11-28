@@ -138,6 +138,9 @@ async def open_replay(
     initiative: bool = False,
     split_reply: bool = False,
     emoji_vlm: ReplayOrgan | None = None,
+    quote_auto_enabled: bool = True,
+    quote_distance_threshold: int = 8,
+    quote_max_age_seconds: float = 120.0,
 ) -> AsyncIterator[Replay]:
     paths = AureusPaths(home)
     paths.ensure_directories()
@@ -177,6 +180,9 @@ async def open_replay(
 planning_enabled = true
 message_debounce_mode = "off"
 planner_message_steering = false
+quote_auto_enabled = {str(quote_auto_enabled).lower()}
+quote_distance_threshold = {quote_distance_threshold}
+quote_max_age_seconds = {quote_max_age_seconds}
 split_reply_enabled = {str(split_reply).lower()}
 qq_emoji_visual_enabled = {str(emoji_vlm is not None).lower()}
 recent_message_limit = {history_limit}

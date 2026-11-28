@@ -6916,6 +6916,9 @@ const CFG_FIELDS = {
   'heartbeat.planner_message_steering': ['快速反应模式', '开启时规划器使用流式请求，思考期间的新消息可以打断并带上新消息重来；关闭后规划器不被打断，只按防抖等待。保存后重启生效。'],
   'heartbeat.planner_steering_max_interrupts': ['打断重来上限', '一轮规划最多因新消息打断重来几次，范围 0–20；0 表示从不打断。用尽后本轮不再打断，保证最终回复。保存后重启生效。'],
   'heartbeat.qq_emoji_collection_enabled': ['QQ 表情收集', '允许从收到的 QQ 消息收集表情，并识别表情内容。'],
+  'heartbeat.quote_auto_enabled': ['自动引用较远的回复目标', '只影响 auto；规划器显式 always/never 优先。不支持引用的通道和非文字动作不会引用。'],
+  'heartbeat.quote_distance_threshold': ['自动引用消息距离', '目标之后同会话普通消息达到此数量时引用，范围 1–100；默认 8。'],
+  'heartbeat.quote_max_age_seconds': ['自动引用时间阈值（秒）', '目标达到此年龄时引用，范围 0–86400；默认 120，0 仅关闭时间条件。'],
   'heartbeat.qq_emoji_selection_enabled': ['QQ 回复表情选择', '回复计划需要表情时，允许从可发送的候选中选取。'],
   'heartbeat.qq_emoji_followup_enabled': ['正文后补发表情', '选图较慢时先发正文。只有正文全部送达、原会话仍有效，才补发这一次表情。'],
   'heartbeat.qq_emoji_followup_seconds': ['表情补发时限（秒）', '补发表情最多等多久。超过时限就不再补发。'],
@@ -7290,6 +7293,7 @@ const QQ_SETTINGS_GROUPS = [
   ['advanced', '高级与排障', '部署参数在数据根目录的 config/aureus.toml 修改；真实令牌在本机密钥库维护。'],
 ];
 function qqSettingsGroup(key) {
+  if (['heartbeat.quote_auto_enabled', 'heartbeat.quote_distance_threshold', 'heartbeat.quote_max_age_seconds'].includes(key)) return 'actions';
   if (key === 'qq.allowed_group_id' || key === 'web.qq_avatars_enabled') return 'scope';
   if (key.startsWith('heartbeat.qq_emoji_')) return 'emoji';
   if (key.startsWith('heartbeat.chat_')) return 'tools';
