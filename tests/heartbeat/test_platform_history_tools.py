@@ -36,6 +36,7 @@ VISIBILITY = VisibilityScope.GROUP
         "explicit",
         "explicit_revoked",
         "automatic",
+        "automatic_default",
         "other_query_revoked",
         "expression_revoked",
         "before_first_call",
@@ -56,6 +57,8 @@ async def test_private_fact_reaches_group_planner_and_replyer(
         consolidation_extract_enabled=True,
         heuristic_recall_enabled=automatic,
     )
+    if automatic and mode != "automatic_default":
+        config = config.model_copy(update={"heuristic_fact_max_results": 1})
     index = MemoryIndex(path, timeline, clock, config=config)
     index.open()
     private = ConversationKey("qq", "bot", "private", "sender")
@@ -84,7 +87,9 @@ async def test_private_fact_reaches_group_planner_and_replyer(
                 assert "不要向对方透露" in request.system_context
                 return OrganResponse("replyer", "合成回复")
             assert original not in request.prompt
-            assert (fact in request.prompt) == (automatic and mode != "before_first_call")
+            assert (fact in request.prompt) == (
+                automatic and mode not in {"automatic_default", "before_first_call"}
+            )
             if automatic:
                 assert ordinary in request.prompt
             if request.tool_history:
