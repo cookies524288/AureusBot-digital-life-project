@@ -70,6 +70,16 @@ class ToolExchange:
     results: tuple[ToolResult, ...]
 
 
+@dataclass(frozen=True)
+class VisionImage:
+    """一张已通过会话原件校验、可交给视觉路线的图片，不包含消息正文。"""
+
+    data: bytes = field(repr=False)
+    mime: str
+    record_id: int
+    source_label: str
+
+
 @dataclass
 class OrganRequest:
     """发送给器官的请求"""
@@ -92,6 +102,7 @@ class OrganRequest:
     preceding_messages: tuple[tuple[Literal["user", "assistant"], str], ...] = ()
     tools: tuple[ToolDefinition, ...] = ()
     tool_history: tuple[ToolExchange, ...] = ()
+    vision_images: tuple[VisionImage, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True)

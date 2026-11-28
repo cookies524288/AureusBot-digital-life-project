@@ -1672,14 +1672,14 @@ def assemble_messages(
 
 
 def assemble_image_messages(
-    messages: list[dict[str, str]], image_part: dict[str, Any]
+    messages: list[dict[str, str]], *image_parts: dict[str, Any]
 ) -> list[dict[str, Any]]:
     """在最后一条用户消息中依次放置文字与图片部分；预览传入占位而非图片载荷。"""
     return [
         *messages[:-1],
         {
             "role": messages[-1]["role"],
-            "content": [{"type": "text", "text": messages[-1]["content"]}, image_part],
+            "content": [{"type": "text", "text": messages[-1]["content"]}, *image_parts],
         },
     ]
 
@@ -1838,7 +1838,9 @@ class LLMOrgan:
         for route in order_routes(self._routes, request.model_preference):
             attempts_before_route = len(attempts)
             try:
-                text, tool_calls, attempt = await self._call(route, messages, attempts, request)
+                text, tool_calls, attempt, images_sent = await self._call(
+                    route, messages, attempts, request
+                )
             except asyncio.CancelledError:
                 if attempts:
                     raise OrganCallCancelled(attempts) from None
@@ -1855,7 +1857,9 @@ class LLMOrgan:
                     "器官 {} 的模型 {} 没能用：{}", self.organ_id, route.model.name, failure.reason
                 )
                 continue
-            return self._build_response(route, text, tool_calls, attempt, failures, attempts)
+            response = self._build_response(route, text, tool_calls, attempt, failures, attempts)
+            response.metadata["vision_images_sent"] = images_sent
+            return response
         raise OrganCallError(
             self.organ_id,
             failures,
@@ -1923,7 +1927,7 @@ class LLMOrgan:
         messages: list[dict[str, str]],
         attempts: list[CallAttempt],
         request: OrganRequest,
-    ) -> tuple[str, tuple[ToolCall, ...] | None, CallAttempt]:
+    ) -> tuple[str, tuple[ToolCall, ...] | None, CallAttempt, int]:
         """对一条路线发请求；瞬时失败只重试一次（D132）。
 
         重试由这里自己做，不交给 litellm（num_retries 固定为 0）：litellm 内部重试了
@@ -1950,6 +1954,7 @@ class LLMOrgan:
         tools: list[dict[str, Any]] | None = None
         tool_names: set[str] = set()
         extra_bytes = len(media or b"")
+        images_sent = 0
         kwargs: dict[str, Any]
         if self.organ_id == "voice":
             assert media is not None
@@ -1961,6 +1966,27 @@ class LLMOrgan:
                 messages_for_call = assemble_image_messages(
                     messages, {"type": "image_url", "image_url": {"url": data_url}}
                 )
+            elif (
+                self.organ_id in ("planner", "replyer")
+                and route.model.vision
+                and request.vision_images
+            ):
+                images_sent = len(request.vision_images)
+                parts: list[dict[str, Any]] = []
+                for number, image in enumerate(request.vision_images, 1):
+                    label = f"[图片 {number}/{images_sent} · {image.source_label}]"
+                    encoded = base64.b64encode(image.data).decode("ascii")
+                    parts.extend(
+                        (
+                            {"type": "text", "text": label},
+                            {
+                                "type": "image_url",
+                                "image_url": {"url": f"data:{image.mime};base64,{encoded}"},
+                            },
+                        )
+                    )
+                    extra_bytes += len(image.data) + len(label.encode("utf-8"))
+                messages_for_call = assemble_image_messages(messages, *parts)
             if request.tools:
                 tools = encode_tools(request.tools)
                 history = encode_tool_history(request.tool_history)
@@ -1984,9 +2010,10 @@ class LLMOrgan:
                 if self.organ_id == "voice":
                     assert media is not None
                     kwargs["file"] = _SpeechFile(media)
-                return await self._request(
+                result = await self._request(
                     route, kwargs, messages, attempts, extra_bytes, tool_names
                 )
+                return *result, images_sent
             except _RouteFailureError as failure:
                 if not failure.retryable or number == requests:
                     raise

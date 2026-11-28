@@ -23,6 +23,7 @@ from .interface import (
     ToolDefinition,
     ToolExchange,
     ToolResult,
+    VisionImage,
 )
 from .llm_adapter import (
     EMPTY_SYSTEM_MESSAGE,
@@ -78,6 +79,7 @@ __all__ = [
     "ToolDefinition",
     "ToolExchange",
     "ToolResult",
+    "VisionImage",
     "assemble_image_messages",
     "assemble_messages",
     "count_prompt_tokens",
