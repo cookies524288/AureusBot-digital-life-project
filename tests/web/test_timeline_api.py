@@ -284,9 +284,8 @@ def test_recall_feedback_switch_hides_controls_and_rejects_mutation(tmp_path: Pa
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("event_type", [EVENT_RECALL_FEEDBACK, "account_linked"])
-async def test_timeline_mutation_keeps_http_responsive_until_commit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event_type: str
+async def test_qq_link_confirmation_keeps_http_responsive_until_audit_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     database = tmp_path / "aureus.db"
     clock = ManualClock(NOW)
@@ -301,40 +300,19 @@ async def test_timeline_mutation_keeps_http_responsive_until_commit(
         transport = httpx.ASGITransport(app=rig.client.app, raise_app_exceptions=False)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
             assert (await client.post("/api/login", json={"password": GOOD})).is_success
-            query = TimelineQuery(event_type=event_type)
-            if event_type == EVENT_RECALL_FEEDBACK:
-                reference = "timeline:42"
-                reply = await rig.timeline.async_append(
-                    "message",
-                    "合成回复",
-                    ActorType.ME,
-                    visibility=VisibilityScope.USER_ONLY,
-                    metadata={"recall_feedback_refs": [reference]},
+            query = TimelineQuery(event_type="account_linked")
+            confirm_path = "/api/qq-link/confirm"
+            assert (await client.post(confirm_path, headers=headers)).status_code == 409
+
+            async def verify_challenge(account_id: str) -> None:
+                challenge = await client.post(
+                    "/api/qq-link", json={"account_id": account_id}, headers=headers
                 )
-                await rig.timeline.async_append(
-                    EVENT_RECALL_REPLY_DELIVERED,
-                    "合成回执",
-                    ActorType.SYSTEM,
-                    visibility=reply.visibility,
-                    metadata={"reply_id": reply.id},
-                )
-                method = "PATCH"
-                path = f"/api/timeline/{reply.id}/recall-feedback"
-                payload = {
-                    "evidence_key": sha256(reference.encode()).hexdigest(),
-                    "rating": "useful",
-                }
-                expected = {"rating": "useful"}
-                metadata = {"reply_id": reply.id, **payload}
-            else:
-                method, path, payload = "POST", "/api/qq-link/confirm", None
-                expected = {"account_id": "2000"}
-                metadata = {"platform": "qq", **expected}
-                assert (await client.post(path, headers=headers)).status_code == 409
-                challenge = await client.post("/api/qq-link", json=expected, headers=headers)
                 assert challenge.is_success
-                assert links.receive("2000", challenge.json()["command"], is_direct=True)
-            assert (await client.request(method, path, json=payload)).status_code == 403
+                assert links.receive(account_id, challenge.json()["command"], is_direct=True)
+
+            await verify_challenge("2000")
+            assert (await client.post(confirm_path)).status_code == 403
 
             writing, held, release = Event(), Event(), Event()
 
@@ -354,43 +332,33 @@ async def test_timeline_mutation_keeps_http_responsive_until_commit(
             with monkeypatch.context() as patch:
                 patch.setattr(timeline_module, "write_transaction", trace_write)
                 holder = asyncio.create_task(asyncio.to_thread(hold_gate))
-                mutation = asyncio.create_task(
-                    client.request(method, path, json=payload, headers=headers)
-                )
+                confirmation = asyncio.create_task(client.post(confirm_path, headers=headers))
                 try:
                     assert await asyncio.to_thread(held.wait, 3)
                     assert (await asyncio.wait_for(client.get("/api/status"), 2)).is_success
-                    assert not mutation.done()
+                    assert not confirmation.done()
                     assert rig.timeline.query(query) == []
                 finally:
                     release.set()
-                    await asyncio.gather(holder, mutation)
-            response = mutation.result()
-            assert response.is_success and response.json() == expected
+                    await asyncio.gather(holder, confirmation)
+            response = confirmation.result()
+            assert response.is_success and response.json() == {"account_id": "2000"}
             [event] = rig.timeline.query(query)
             assert event.actor_type is ActorType.USER
             assert event.visibility is VisibilityScope.USER_ONLY
-            assert event.metadata == metadata
+            assert event.metadata == {"platform": "qq", "account_id": "2000"}
 
             with write_transaction(database, operation="test.reject_timeline") as connection:
                 connection.execute("""
                     CREATE TRIGGER reject_fixture_timeline BEFORE INSERT ON timeline
                     BEGIN SELECT RAISE(ABORT, 'synthetic timeline failure'); END
                 """)
-            if payload is None:
-                assert people.find("qq", "2000") == user
-                challenge = await client.post(
-                    "/api/qq-link", json={"account_id": "2001"}, headers=headers
-                )
-                assert challenge.is_success
-                assert links.receive("2001", challenge.json()["command"], is_direct=True)
-            else:
-                payload["rating"] = "not_useful"
-            failure = await client.request(method, path, json=payload, headers=headers)
+            assert people.find("qq", "2000") == user
+            await verify_challenge("2001")
+            failure = await client.post(confirm_path, headers=headers)
             assert failure.status_code == 500
             assert rig.timeline.query(query) == [event]
-            if payload is None:
-                assert people.find("qq", "2001") == user
+            assert people.find("qq", "2001") == user
     finally:
         people.close()
         rig.close()

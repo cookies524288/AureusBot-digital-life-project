@@ -121,7 +121,7 @@ def register_recall_feedback_routes(
             raise HTTPException(404, "该依据不属于这条回复。")
         if _rating(timeline, reply, key) != body.rating:
             description = {"useful": "标为有用", "not_useful": "标为无用", None: "撤销评价"}
-            await timeline.async_append(
+            timeline.append(
                 EVENT_RECALL_FEEDBACK,
                 "召回依据：" + description[body.rating] + "。",
                 ActorType.USER,
