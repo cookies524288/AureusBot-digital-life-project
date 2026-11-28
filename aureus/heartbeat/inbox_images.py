@@ -13,7 +13,7 @@ from sqlite3 import Error as SQLiteError
 from typing import Any
 
 from aureus.common import Clock, SystemClock
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 from aureus.heartbeat.inbox_media import AttachmentReader
 from aureus.heartbeat.inbox_store import (
     USER_VISIBLE_INBOX_MESSAGE,
@@ -34,7 +34,8 @@ _SCAN_MULTIPLIER = 4
 _SCAN_MIN_CANDIDATES = 64
 _SCAN_MAX_CANDIDATES = 256
 
-_SCHEMA = """
+_SCHEMA = (
+    """
 CREATE TABLE IF NOT EXISTS inbox_image_vectors (
     id INTEGER PRIMARY KEY,
     message_id INTEGER NOT NULL REFERENCES inbox_messages(id),
@@ -42,7 +43,9 @@ CREATE TABLE IF NOT EXISTS inbox_image_vectors (
     space TEXT NOT NULL,
     vector TEXT NOT NULL,
     UNIQUE (message_id, attachment)
-);
+)
+""",
+    """
 CREATE TABLE IF NOT EXISTS inbox_image_retries (
     message_id INTEGER NOT NULL REFERENCES inbox_messages(id),
     attachment TEXT NOT NULL,
@@ -50,8 +53,9 @@ CREATE TABLE IF NOT EXISTS inbox_image_retries (
     retry_after TEXT NOT NULL,
     reason TEXT NOT NULL,
     PRIMARY KEY (message_id, attachment)
-);
-"""
+)
+""",
+)
 _SOURCE = """
     FROM inbox_image_vectors v
     JOIN inbox_messages m ON m.id = v.message_id
@@ -99,8 +103,9 @@ class InboxImageIndex:
         self._clock = clock or SystemClock()
         # 后台回填持有这一批的写权；此时按需索引跳过，等下一轮回填统一处理。
         self._backfilling = False
-        with closing(open_connection(path)) as connection:
-            connection.executescript(_SCHEMA)
+        with write_transaction(path, operation="inbox_images.open") as connection:
+            for statement in _SCHEMA:
+                connection.execute(statement)
 
     @property
     def enabled(self) -> bool:
@@ -277,7 +282,7 @@ class InboxImageIndex:
 
     def _mark_retry(self, message_id: int, attachment: str, reason: str, now: datetime) -> None:
         """记录一次读不到或没保存，并按次数延长退避（D151）。"""
-        with closing(open_connection(self._path)) as connection, connection:
+        with write_transaction(self._path, operation="inbox_images.retry") as connection:
             row = connection.execute(
                 "SELECT attempts FROM inbox_image_retries WHERE message_id=? AND attachment=?",
                 (message_id, attachment),
@@ -297,7 +302,7 @@ class InboxImageIndex:
     def _save(
         self, message_id: int, attachment: str, space: str, vector: tuple[float, ...]
     ) -> None:
-        with closing(open_connection(self._path)) as connection, connection:
+        with write_transaction(self._path, operation="inbox_images.save") as connection:
             connection.execute(
                 "INSERT OR IGNORE INTO inbox_image_vectors(message_id, attachment, space, vector)"
                 " SELECT id, ?, ?, ? FROM inbox_messages WHERE id=?",

@@ -12,7 +12,7 @@ from typing import Literal
 from uuid import uuid4
 
 from aureus.common import Clock
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 from aureus.timeline import VisibilityScope
 from aureus.timeline.platform_history import LegacyPlatformHistory
 
@@ -158,8 +158,9 @@ class HistoryRetention:
     ) -> Literal["completed", "changed", "denied"]:
         """独占事务复核候选、当前读水位及授权；不接受客户端自定义水位。"""
         scope = preview.scope
-        with closing(open_connection(self._store.database_path)) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with write_transaction(
+            self._store.database_path, operation="inbox_history.confirm_cleanup"
+        ) as connection:
             if not permits():
                 return "denied"
             if (
