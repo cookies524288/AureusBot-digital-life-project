@@ -16,7 +16,7 @@ from pathlib import Path
 
 from aureus.common import Clock, FeedbackConfig, SystemClock
 from aureus.common.clock import ensure_aware
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 
 # 时间固定写成带微秒的 UTC，格式等宽，SQLite 里按字符串比较大小就等于按时间比较（同账本）。
 _TIMESTAMP_PRECISION = "microseconds"
@@ -124,13 +124,9 @@ class FeedbackStore:
         if self._conn is not None:
             return
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = open_connection(self._db_path)
-        try:
+        with write_transaction(self._db_path, operation="feedback.open") as conn:
             self._init_schema(conn)
-        except BaseException:
-            conn.close()
-            raise
-        self._conn = conn
+        self._conn = open_connection(self._db_path, read_only=True)
 
     def close(self) -> None:
         """关闭数据库连接。"""
@@ -208,7 +204,6 @@ class FeedbackStore:
             END
             """
         )
-        conn.commit()
 
     def record_expectation(
         self,
@@ -229,19 +224,19 @@ class FeedbackStore:
         check_category(category)
         if expected is not None and not 0.0 <= expected <= 1.0:
             raise FeedbackError(f"预期把握要在 0 到 1 之间，收到 {expected}")
-        conn = self._require_open()
-        cursor = conn.execute(
-            "INSERT INTO feedback_records (category, expected, outcome, expected_at, source_id)"
-            " VALUES (?, ?, ?, ?, ?)",
-            (
-                category,
-                expected,
-                Outcome.UNKNOWN.value,
-                _format_timestamp(self._clock.now()),
-                source_id,
-            ),
-        )
-        conn.commit()
+        self._require_open()
+        with write_transaction(self._db_path, operation="feedback.expectation") as conn:
+            cursor = conn.execute(
+                "INSERT INTO feedback_records (category, expected, outcome, expected_at, source_id)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (
+                    category,
+                    expected,
+                    Outcome.UNKNOWN.value,
+                    _format_timestamp(self._clock.now()),
+                    source_id,
+                ),
+            )
         assert cursor.lastrowid is not None
         return cursor.lastrowid
 
@@ -253,17 +248,17 @@ class FeedbackStore:
         """
         if outcome is Outcome.UNKNOWN:
             raise FeedbackError("结果不明就不要补写：它本来就是未知，不臆测成功")
-        conn = self._require_open()
+        self._require_open()
         try:
-            cursor = conn.execute(
-                "UPDATE feedback_records SET outcome = ?, outcome_at = ? WHERE id = ?",
-                (outcome.value, _format_timestamp(self._clock.now()), record_id),
-            )
+            with write_transaction(self._db_path, operation="feedback.outcome") as conn:
+                cursor = conn.execute(
+                    "UPDATE feedback_records SET outcome = ?, outcome_at = ? WHERE id = ?",
+                    (outcome.value, _format_timestamp(self._clock.now()), record_id),
+                )
         except sqlite3.IntegrityError:
             raise FeedbackError(f"第 {record_id} 条反馈已经有结果了，结果只能补写一次") from None
         if cursor.rowcount == 0:
             raise FeedbackError(f"没有第 {record_id} 条反馈记录")
-        conn.commit()
 
     def get(self, record_id: int) -> FeedbackRecord | None:
         """按编号取一行；没有就是 None。"""
