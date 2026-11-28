@@ -137,6 +137,7 @@ def test_chat_settings_render_typed_controls_and_a_glossary_count(
         assert.equal(value.children[0].tagName, 'DIV');
         assert.match(value.children[0].textContent, /自定义 7 条.*config\/aureus\.toml/);
         const flags = {heartbeat:['qq_emoji_followup_enabled', 'qq_emoji_play_enabled',
+          'qq_reaction_enabled',
           'chat_reminders_enabled', 'chat_nudges_enabled', 'chat_rechecks_enabled',
           'chat_group_lookup_enabled', 'chat_meme_lookup_enabled', 'chat_assets_enabled'],
           qq:['chat_actions_enabled', 'poke_response_enabled', 'follow_recall_enabled']};
@@ -156,7 +157,7 @@ def test_chat_settings_render_typed_controls_and_a_glossary_count(
           seconds.value = '4.5'; seconds.listeners.input[0]();
           assert.equal(cf.changes[key], 4.5);
         }
-        assert.equal(Object.keys(cf.changes).length, 14);
+        assert.equal(Object.keys(cf.changes).length, 15);
         assert.equal($('cf-field-qq.endpoint').className, 'setting-term');
         """,
         include_resource_pages=False,
@@ -211,6 +212,27 @@ def test_qq_virtual_tab_routes_search_and_saves_each_real_section(config_respons
         const restored = $('cf-field-' + section + '.' + field);
         assert.equal(restored.checked, response.config[section][field]);
         assert.equal(sent.length, 1);
+        """,
+        include_resource_pages=False,
+    )
+
+
+def test_qq_reaction_id_editor_saves_a_real_array(config_response) -> None:
+    run_page_script(
+        "const response = " + json.dumps(config_response) + ";"
+        r"""
+        applyConfigData(state.loaded, response);
+        const key = 'heartbeat.qq_reaction_allowed_ids';
+        const entry = cf.searchEntries.find(item => item.key === key);
+        assert.equal(entry.tab, 'qq');
+        assert.ok(entry.title.includes('聊天动作'));
+        locateConfigField(entry);
+        const input = document.activeElement;
+        assert.equal(input.type, 'text');
+        input.value = '0，76 462'; input.listeners.input[0]();
+        assert.deepEqual(cf.changes['heartbeat.qq_reaction_allowed_ids'], ['0', '76', '462']);
+        input.value = '076'; input.listeners.input[0]();
+        assert.ok(cf.invalid.has('heartbeat.qq_reaction_allowed_ids'));
         """,
         include_resource_pages=False,
     )

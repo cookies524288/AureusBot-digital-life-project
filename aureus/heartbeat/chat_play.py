@@ -1,4 +1,4 @@
-"""群聊复读只认不同群友确实重复的短消息，不把任意附件或 CQ 文本作为动作。"""
+"""群聊复读只认不同群友确实重复的短消息；关键词行为参照公开插件，见 THIRD_PARTY.md。"""
 
 from datetime import timedelta
 

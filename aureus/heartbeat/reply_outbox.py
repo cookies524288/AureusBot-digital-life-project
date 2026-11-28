@@ -1,8 +1,8 @@
 """心跳的回复外发队列，接收已确定的分段并按会话依次投递。"""
 
 from collections import deque
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from random import uniform
 from unicodedata import name
@@ -38,6 +38,7 @@ class EmojiReplyPart:
 
     digest: str
     before_text: bool = False
+    check_qq_source: Callable[[], Awaitable[bool]] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)

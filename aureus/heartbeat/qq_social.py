@@ -15,6 +15,8 @@ class SocialReceipts:
     emoji_at: datetime | None = None
     image_cooldown_at: datetime | None = None
     reaction_cooldown_at: datetime | None = None
+    incoming_at: datetime | None = None
+    latest_incoming: int = 0
 
     def image_ready(self, now: datetime, seconds: float) -> bool:
         """随机补图与斗图共用一次成功时间。"""
@@ -41,6 +43,7 @@ class QQSocialReceipts:
                 config.qq_emoji_followup_quiet_seconds,
                 config.qq_emoji_had_emoji_window_seconds,
                 config.qq_emoji_followup_cooldown_seconds,
+                config.qq_emoji_duel_window_seconds,
                 config.qq_reaction_cooldown_seconds,
             )
         )
@@ -60,9 +63,36 @@ class QQSocialReceipts:
         elif action == "reaction":
             state.reaction_cooldown_at = now
 
+    def note_incoming(self, key: ConversationKey, identifier: int, now: datetime) -> None:
+        """送前护栏用已经入库的消息编号复核这一轮是否被新来信打断。"""
+        state = self._items.setdefault(key, SocialReceipts())
+        state.incoming_at = now
+        state.latest_incoming = max(identifier, state.latest_incoming)
+
     def prune(self, now: datetime) -> None:
         """清掉所有时间窗口均已过期的会话。"""
         cutoff = now - self._max_age
         for key, state in tuple(self._items.items()):
-            if state.outbound_at is not None and state.outbound_at < cutoff:
+            last_activity = max(
+                timestamp
+                for timestamp in (state.outbound_at, state.incoming_at)
+                if timestamp is not None
+            )
+            if last_activity < cutoff:
                 del self._items[key]
+
+    def prune_unreferenced(
+        self, now: datetime, active: set[ConversationKey], known: set[ConversationKey]
+    ) -> None:
+        """心跳登记活跃路由并移除已不需要保留的近期时间状态。"""
+        cutoff = now - self._max_age
+        self._items = {
+            key: state
+            for key, state in self._items.items()
+            if key in active
+            or key in known
+            or any(
+                timestamp is not None and timestamp >= cutoff
+                for timestamp in (state.outbound_at, state.incoming_at)
+            )
+        }

@@ -79,6 +79,7 @@ class StickerFollowups:
     def __init__(self, clock: Clock) -> None:
         self.clock = clock
         self.active: dict[ConversationKey, StickerRound] = {}
+        self._selection_tasks: set[Selection] = set()
 
     def add(self, key: ConversationKey, item: StickerRound) -> Callable[[int | None, bool], None]:
         """登记新一轮并返回逐段回执处理器；任何一段失败都不补图。"""
@@ -100,8 +101,10 @@ class StickerFollowups:
 
     def _watch(self, key: ConversationKey, item: StickerRound) -> None:
         assert item.selection is not None
+        self._selection_tasks.add(item.selection)
 
         def settled(selection: Selection) -> None:
+            self._selection_tasks.discard(selection)
             if not selection.cancelled():
                 selection.exception()
             self._check(key, item)
@@ -171,3 +174,8 @@ class StickerFollowups:
         """停机或急停时取消所有会话尚未送出的表情。"""
         for key in tuple(self.active):
             self.cancel(key)
+
+    async def wait(self) -> None:
+        """关停时等待已取消的选图退出，随后才能释放数据库和器官。"""
+        if self._selection_tasks:
+            await asyncio.gather(*self._selection_tasks, return_exceptions=True)

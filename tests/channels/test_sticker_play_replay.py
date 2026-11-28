@@ -61,6 +61,7 @@ async def frame(replay: Replay) -> list[dict]:
         (False, "neutral"),
         (True, "failure"),
         (False, "failure"),
+        (False, "before_quiet"),
         (True, "expired"),
         (True, "arrival"),
         (True, "recall"),
@@ -77,7 +78,7 @@ async def test_followup_waits_for_all_text_receipts_and_valid_original(
         monkeypatch,
         clock,
         split_reply=True,
-        random_actions=f"qq_emoji_followup_probability = {probability}",
+        random_actions={"qq_emoji_followup_probability": probability},
     ) as replay:
         store, inbox, channel = replay.core.emoji_store, replay.core.inbox_store, replay.core.qq
         assert store is not None and inbox is not None and channel is not None
@@ -90,7 +91,7 @@ async def test_followup_waits_for_all_text_receipts_and_valid_original(
             replay.planner.plan["select_emoji"] = {"emotion": "欢呼", "before_text": True}
         select, release = asyncio.Event(), asyncio.Event()
         choices: list[str] = []
-        opening = "计划已经记下。" if stop == "neutral" else "太好了！"
+        opening = "计划已经记下。" if not stop or stop == "neutral" else "太好了！"
 
         async def respond(request: OrganRequest) -> OrganResponse:
             if request.context["task"] == "emoji":
@@ -112,7 +113,11 @@ async def test_followup_waits_for_all_text_receipts_and_valid_original(
         await replay.core.heartbeat.beat()
         assert await frame(replay) == [{"type": "text", "data": {"text": "第二段。"}}]
         assert replay.fake.messages.empty()
-        if not explicit:
+        if not explicit and stop == "before_quiet":
+            clock.advance(timedelta(seconds=3))
+            await replay.core.heartbeat.beat()
+            assert not select.is_set()
+        elif not explicit:
             assert not select.is_set()
             clock.advance(timedelta(seconds=3))
             await replay.core.heartbeat.beat()
@@ -123,7 +128,7 @@ async def test_followup_waits_for_all_text_receipts_and_valid_original(
             await asyncio.wait_for(select.wait(), 2)
         if stop == "expired":
             clock.advance(timedelta(minutes=1))
-        elif stop == "arrival":
+        elif stop in {"before_quiet", "arrival"}:
             await notify(replay, 6101, 2292, [{"type": "text", "data": {"text": "换个话题"}}])
         elif stop == "recall":
             await replay.fake.send(
@@ -145,13 +150,10 @@ async def test_followup_waits_for_all_text_receipts_and_valid_original(
         heart = replay.core.heartbeat
         if stop:
             await heart.beat()
-            async with asyncio.timeout(2):
-                while heart._sticker_followups.active:
-                    await asyncio.sleep(0.005)
             await settle(replay)
         else:
             assert await frame(replay) == [IMAGE]
-        assert len(choices) == int(explicit or stop not in ("neutral", "failure"))
+        assert len(choices) == int(explicit or stop not in ("neutral", "failure", "before_quiet"))
         assert store.browse("", 0, 10)[0].use_count == int(not stop)
         assert replay.fake.messages.empty()
         assert [row.metadata["message_id"] for row in replay.records("reply_delivered")] == (

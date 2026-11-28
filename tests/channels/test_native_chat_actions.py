@@ -64,7 +64,11 @@ class ActionPeer(FakeOneBot):
             elif method == "get_group_member_info":
                 if self.on_member:
                     self.on_member()
-                data = {**params, "nickname": "" if self.bad_member else "群友"}
+                data = {
+                    "group_id": params["group_id"],
+                    "user_id": params["user_id"],
+                    "nickname": "" if self.bad_member else "群友",
+                }
             elif method == "get_msg":
                 data = self.originals.get(params["message_id"], {})
             elif method in ("get_group_file_url", "get_private_file_url"):

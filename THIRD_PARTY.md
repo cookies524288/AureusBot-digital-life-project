@@ -37,6 +37,8 @@
 
 `aureus/heartbeat/emoji_maintenance.py` 与 `aureus/memory/emoji.py` 参考 MaiBot 1.3.15 的 [`periodic_emoji_maintenance` 和 `check_emoji_file_integrity`](https://github.com/Mai-with-u/MaiBot/blob/062d45cf8bd4272ac57d7ec03fcf405e5a458211/src/emoji_system/emoji_manager.py#L1106)（GPL-3.0）。沿用等待 10 分钟后重查发送候选的机制；本地重新实现，不删除条目或原件，不扫描并登记陌生文件。
 
+`aureus/heartbeat/chat_play.py` 的关键词集合与匹配行为参照 [MaiBot message-react 的公开 `_looks_reactable`](https://github.com/davidblackcn/maibot-message-react-plugin/blob/999c17e2bcc854649615c62df8a3f2a0404defeb/plugin.py)（MIT）。不复制其模型、配置、网络或投递实现；D171 的概率和名单由维护者单独批准。
+
 ## 许可证核对记录
 
 - MaiBot：2026-11-18 读了仓库根目录的 `LICENSE`，是 GNU GPL 第 3 版。GPL-3.0 第 13 条允许把它覆盖的作品和 AGPL-3.0 的作品合并成一个整体，本项目整体采用 AGPL-3.0（D12），所以可以移植。

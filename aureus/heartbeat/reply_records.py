@@ -45,6 +45,8 @@ def unsettled_reply_parts(
 ) -> set[int | None]:
     """找出原定但没有终态的段；None 指一份独立表情或动作。"""
     meta = reply.metadata
+    if meta.get("optional_action") is True:
+        return set()
     if meta.get("nontext_reply"):
         missing: set[int | None] = {None}
     else:

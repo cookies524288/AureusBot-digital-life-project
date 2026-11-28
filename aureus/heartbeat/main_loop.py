@@ -886,6 +886,11 @@ class Heartbeat:
             if allowed and message.direction == "incoming":
                 self._cancel_language_maintenance()
                 self._cancel_emoji_label()
+                if message.conversation.platform == "qq":
+                    self._social_receipts.note_incoming(
+                        message.conversation, message.id, self._clock.now()
+                    )
+                    self._cancel_social_conversation(message.conversation, action="duel")
                 self._sticker_followups.cancel(message.conversation)
                 self._observe_qq_social(message, inbox.store)
                 if chat := self._conversation.chat_plugins:
@@ -921,6 +926,7 @@ class Heartbeat:
             and config.qq_reaction_allowed_ids
             and self._conversation.qq_actions_enabled
             and key not in self._random_reactions_in_flight
+            and key not in self._random_images_in_flight
             and (key, "reaction") not in self._pending_social
             and self._social_receipts.get(key).reaction_ready(
                 self._clock.now(), config.qq_reaction_cooldown_seconds
@@ -939,6 +945,7 @@ class Heartbeat:
             and config.qq_emoji_duel_probability > 0
             and config.qq_emoji_selection_enabled
             and key not in self._random_images_in_flight
+            and key not in self._random_reactions_in_flight
             and (key, "duel") not in self._pending_social
             and self._social_receipts.get(key).image_ready(
                 self._clock.now(), config.qq_emoji_followup_cooldown_seconds
@@ -957,7 +964,8 @@ class Heartbeat:
         )
 
         def finished(completed: asyncio.Task[None]) -> None:
-            self._pending_social.pop(identity)
+            if self._pending_social.get(identity) is completed:
+                self._pending_social.pop(identity)
             if not completed.cancelled() and (error := completed.exception()) is not None:
                 logger.error("QQ 随机动作未完成", exc_info=error)
 
@@ -967,14 +975,29 @@ class Heartbeat:
         for task in self._pending_social.values():
             task.cancel()
 
-    def _social_source_current(self, source: InboxMessage, store: InboxStore) -> bool:
-        key, perception, inbox = source.conversation, source.perception, self._platform_inbox
+    def _cancel_social_conversation(self, key: ConversationKey, *, action: str) -> None:
+        for identity, task in tuple(self._pending_social.items()):
+            if identity == (key, action):
+                del self._pending_social[identity]
+                task.cancel()
+
+    def _cancel_random_actions(self) -> None:
+        self._random_images_in_flight.clear()
+        self._random_reactions_in_flight.clear()
+        self._social_receipts = QQSocialReceipts(self._config)
+
+    def _social_route_current(self, source: InboxMessage) -> bool:
+        inbox = self._platform_inbox
+        return (
+            inbox is not None and inbox.allows(source.conversation) and self.allows_emoji_delivery()
+        )
+
+    @staticmethod
+    def _social_original_current(source: InboxMessage, store: InboxStore) -> bool:
+        key, perception = source.conversation, source.perception
         route = perception.route
         return (
-            inbox is not None
-            and inbox.allows(key)
-            and self.allows_emoji_delivery()
-            and route is not None
+            route is not None
             and (row := store.find_platform_message(key, route.message_id)) is not None
             and row.direction == "incoming"
             and row.id == source.id
@@ -991,13 +1014,15 @@ class Heartbeat:
         def permitted() -> bool:
             return (
                 self._conversation.qq_actions_enabled
-                and self._social_source_current(source, store)
+                and self._social_route_current(source)
                 and self._social_receipts.get(key).reaction_ready(
                     self._clock.now(), config.qq_reaction_cooldown_seconds
                 )
             )
 
-        if not permitted():
+        if not permitted() or not await asyncio.to_thread(
+            self._social_original_current, source, store
+        ):
             return
         organ = next(
             (name for name in ("emoji", "fast_model") if name in self._available_organs),
@@ -1037,18 +1062,32 @@ class Heartbeat:
 
         def permitted() -> bool:
             return (
-                self._social_source_current(source, store)
-                and not store.has_newer_incoming(key, source.id)
+                self._social_route_current(source)
+                and self._social_receipts.get(key).latest_incoming <= source.id
                 and self._social_receipts.get(key).image_ready(
                     self._clock.now(), config.qq_emoji_followup_cooldown_seconds
                 )
             )
 
+        def current_streak() -> bool:
+            return (
+                self._social_original_current(source, store)
+                and not store.has_newer_incoming(key, source.id)
+                and duel_streak(
+                    store,
+                    source,
+                    config.qq_emoji_duel_threshold,
+                    config.qq_emoji_duel_window_seconds,
+                )
+            )
+
+        async def check_source() -> bool:
+            return await asyncio.to_thread(current_streak)
+
         if (
             not permitted()
-            or not duel_streak(
-                store, source, config.qq_emoji_duel_threshold, config.qq_emoji_duel_window_seconds
-            )
+            or not await check_source()
+            or not permitted()
             or self._social_random() >= config.qq_emoji_duel_probability
         ):
             return
@@ -1069,7 +1108,9 @@ class Heartbeat:
             image_query=media,
         )
         if emoji is not None:
-            await self._deliver_random_social(source, "duel", permitted, emoji=emoji)
+            await self._deliver_random_social(
+                source, "duel", permitted, emoji=replace(emoji, check_qq_source=check_source)
+            )
 
     async def _deliver_random_social(
         self,
@@ -1101,6 +1142,7 @@ class Heartbeat:
                 "temporary_group_id": key.temporary_group_id,
                 "social_action": action,
                 "source_inbox_message_id": source.id,
+                "optional_action": True,
                 "nontext_reply": True,
                 INTERNAL_REPLY_RECORD: True,
             },
@@ -1118,7 +1160,7 @@ class Heartbeat:
             self._record_discarded_reply(record, None)
             return
         in_flight.add(key)
-        self._deliver_reply(
+        delivered = self._deliver_reply(
             source.perception,
             record,
             (),
@@ -1127,6 +1169,8 @@ class Heartbeat:
             can_deliver=permitted,
             on_receipt=settled,
         )
+        if not delivered:
+            in_flight.discard(key)
 
     def apply_identity_edit(
         self,
@@ -1183,6 +1227,7 @@ class Heartbeat:
             self.live_events.pause()
             self._sticker_followups.clear()
             self._cancel_social_tasks()
+            self._cancel_random_actions()
             self._reply_outbox.clear()
             self._cancel_indexing()
         self._wake.set()
@@ -1425,6 +1470,7 @@ class Heartbeat:
             self._interrupt_inbox(self._platform_inbox, "关闭时取消本批回复，未投递。")
         self._sticker_followups.clear()
         self._cancel_social_tasks()
+        self._cancel_random_actions()
         self._reply_outbox.clear()
         self._wake.set()
 
@@ -1447,6 +1493,7 @@ class Heartbeat:
             self._inbox_followups.clear()
             self._sticker_followups.clear()
             self._cancel_social_tasks()
+            self._cancel_random_actions()
             self._reply_outbox.clear()
             if self._platform_inbox is not None:
                 self._interrupt_inbox(self._platform_inbox, "维护暂停时取消本批回复，未投递。")
@@ -1705,6 +1752,7 @@ class Heartbeat:
             await self._settle_thought_before_shutdown()
         if self._pending_social:
             await asyncio.gather(*self._pending_social.values(), return_exceptions=True)
+        await self._sticker_followups.wait()
         await self._take_in_perceptions()
         self._shutdown_reason = reason
 
@@ -2037,15 +2085,22 @@ class Heartbeat:
             self._phase is _Phase.STOPPING and target_key is None and residence is None
         )
 
-        def can_deliver() -> bool:
+        def route_permitted() -> bool:
             return (
                 (residence is None or (inbox is not None and inbox.permits(residence)))
                 and (target_key is None or inbox is None or inbox.allows(target_key))
-                and self._conversation.source_available(selected)
-                and self._conversation.history_current(thought.round_trace)
-                and (trace is None or self._chat_round_current(trace, selected, acknowledged))
                 and self.allows_emoji_delivery()
             )
+
+        def check_original() -> bool:
+            return (
+                self._conversation.source_available(selected)
+                and self._conversation.history_current(thought.round_trace)
+                and (trace is None or self._chat_round_current(trace, selected, acknowledged))
+            )
+
+        def can_deliver() -> bool:
+            return route_permitted() and check_original()
 
         receipt: PartReceipt | None = None
         source_ids = [
@@ -2071,7 +2126,8 @@ class Heartbeat:
                 reply_record,
                 outcome,
                 len(segments),
-                can_deliver,
+                route_permitted,
+                check_original,
             )
             if trace is not None:
                 trace.sticker_selection = None
@@ -2132,7 +2188,8 @@ class Heartbeat:
         record: TimelineRecord,
         outcome: _ThoughtOutcome,
         text_count: int,
-        can_deliver: Callable[[], bool],
+        route_permitted: Callable[[], bool],
+        check_original: Callable[[], bool],
     ) -> PartReceipt:
         policy = self._followup_policy
         random_followup = outcome.emoji_task is None
@@ -2143,7 +2200,13 @@ class Heartbeat:
         recent = timedelta(seconds=policy.had_emoji_window_seconds)
 
         def permitted() -> bool:
-            return can_deliver() and not store.has_newer_incoming(key, through)
+            return route_permitted() and self._social_receipts.get(key).latest_incoming <= through
+
+        def original_current() -> bool:
+            return check_original() and not store.has_newer_incoming(key, through)
+
+        async def check_source() -> bool:
+            return await asyncio.to_thread(original_current)
 
         def quiet_remaining() -> float:
             last = self._social_receipts.get(key).outbound_at
@@ -2178,7 +2241,14 @@ class Heartbeat:
                 or self._social_random() >= policy.probability
             ):
                 return None
-            return choose()
+
+            async def select_if_current() -> EmojiReplyPart | None:
+                if not await check_source() or not permitted():
+                    return None
+                task = choose()
+                return await task if task is not None else None
+
+            return asyncio.create_task(select_if_current(), name="aureus-qq-followup-selection")
 
         def send(emoji: EmojiReplyPart) -> None:
             def current() -> bool:
@@ -2193,16 +2263,18 @@ class Heartbeat:
                 return
             if random_followup:
                 self._random_images_in_flight.add(key)
-            self._deliver_reply(
+            delivered = self._deliver_reply(
                 target.perception,
                 record,
                 (),
-                emoji=emoji,
+                emoji=replace(emoji, check_qq_source=check_source),
                 can_deliver=current,
                 on_receipt=lambda _, accepted: self._after_sticker_receipt(
                     key, target.perception, emoji, accepted, "followup" if random_followup else ""
                 ),
             )
+            if not delivered and random_followup:
+                self._random_images_in_flight.discard(key)
 
         item = StickerRound(
             record.id,
@@ -2231,8 +2303,6 @@ class Heartbeat:
         now = self._clock.now()
         if action:
             self._social_receipts.note(key, now, emoji=True, action=action)
-        if self._conversation.emoji_selector is not None:
-            self._conversation.emoji_selector.record_sent(emoji.digest)
         if target.trust is TrustLevel.VERIFIED_USER:
             self._last_conversation_at = now
 
@@ -2332,6 +2402,7 @@ class Heartbeat:
             report_delivery_failure=fail,
             reply_segment=segment,
             can_deliver=can_deliver,
+            check_qq_source=part.check_qq_source if isinstance(part, EmojiReplyPart) else None,
         )
         if not delivered:
             fail("通道没有接收这段回复，未投递。")
@@ -4467,6 +4538,7 @@ class Heartbeat:
         report_delivery_failure: Callable[[str], None] | None = None,
         reply_segment: int | None = None,
         can_deliver: Callable[[], bool] | None = None,
+        check_qq_source: Callable[[], Awaitable[bool]] | None = None,
     ) -> bool:
         """把消息交给通道。通道出错只记日志：任何通道出问题都不影响核心（03 号文档）。"""
         sender = self._identity.facts.name if kind is MessageKind.REPLY else NOTICE_SENDER
@@ -4488,6 +4560,7 @@ class Heartbeat:
             visibility=target.visibility,
             report_delivery_failure=report_delivery_failure,
             reply_segment=reply_segment,
+            check_qq_source=check_qq_source,
         )
         sink = self._sinks.get(message.channel)
         if sink is None:

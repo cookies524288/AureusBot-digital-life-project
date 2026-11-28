@@ -6,7 +6,7 @@
 """
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -199,6 +199,7 @@ class OutgoingMessage:
     can_deliver: Callable[[], bool] | None = None
     qq_action: QQChatAction | None = None
     confirm_platform_delivery: Callable[[str], None] | None = None
+    check_qq_source: Callable[[], Awaitable[bool]] | None = None
 
 
 # 通道收消息的函数。必须很快返回、不能阻塞（心跳会直接调用它），出错只影响这个通道。

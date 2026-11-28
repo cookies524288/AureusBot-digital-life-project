@@ -856,7 +856,7 @@ class QQChannel:
                         if key.kind == "group":
                             params["group_id"] = key.recipient_id
                 elif action.kind in {"react", "recall", "resend_image"}:
-                    row = original(action.target_id)
+                    row = await asyncio.to_thread(original, action.target_id)
                     if action.kind == "recall" and (
                         row.direction != "outgoing" or row.perception.sender_id != key.account_id
                     ):
@@ -909,7 +909,7 @@ class QQChannel:
                             if image is None:
                                 raise OneBotError("表情原图没有已获准的素材原件")
                             message = replace(message, emoji_digest=digest)
-                    original(action.target_id)
+                    await asyncio.to_thread(original, action.target_id)
                 elif action.kind == "send_asset":
                     if self._read_asset is None:
                         raise OneBotError("没有已授权素材库")
@@ -925,6 +925,8 @@ class QQChannel:
             if method == "send_msg":
                 params = encode_message(message, route, image=image)
             if method != "uploaded":
+                if message.check_qq_source is not None and not await message.check_qq_source():
+                    raise OneBotError("投递前原件或会话已失效")
                 authorize_send()
                 receipt = await self._transport.call(socket, method, params)
                 if method == "send_msg":
@@ -969,7 +971,13 @@ class QQChannel:
             logger.exception("QQ 消息已发送，但外发附属记录写入失败")
 
     async def _save_delivered(
-        self, message: OutgoingMessage, route: MessageRoute, receipt_id: object, segments: object
+        self,
+        message: OutgoingMessage,
+        route: MessageRoute,
+        receipt_id: object,
+        segments: object,
+        *,
+        direction: str = "outgoing",
     ) -> None:
         if self._inbox_store is None:
             return
@@ -991,6 +999,22 @@ class QQChannel:
             else None,
             components=components,
         )
-        await asyncio.to_thread(
-            self._inbox_store.add_delivered, perception, sender_name=message.sender_name
-        )
+        if direction == "incoming":
+            saved = await asyncio.to_thread(
+                self._inbox_store.add,
+                perception,
+                sender_name=message.sender_name,
+                conversation_name="",
+            )
+            if saved is not None and self._on_inbox_message is not None:
+                self._on_inbox_message(saved)
+        else:
+            result = await asyncio.to_thread(
+                self._inbox_store._add,
+                perception,
+                message.sender_name,
+                "",
+                "outgoing",
+            )
+            if result is not None and message.timeline_id is not None and self._on_inbox_message:
+                self._on_inbox_message(result)

@@ -1271,7 +1271,6 @@ class ConversationFlow:
             choose_after = None
             if (
                 result.response is not None
-                and decision.emoji is None
                 and action is None
                 and self._config.qq_emoji_selection_enabled
                 and self._config.qq_emoji_followup_enabled
