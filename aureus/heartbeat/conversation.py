@@ -44,6 +44,7 @@ from aureus.heartbeat.context import (
 from aureus.heartbeat.diary_runner import DiaryOutcome
 from aureus.heartbeat.downtime import Downtime
 from aureus.heartbeat.emoji_followups import StartSelection
+from aureus.heartbeat.emoji_match import EmojiImageMatcher
 from aureus.heartbeat.emoji_selection import EMOJI_CONTEXT_LIMIT, EmojiSelector
 from aureus.heartbeat.empathy import EmpathyFocus
 from aureus.heartbeat.events import (
@@ -587,9 +588,16 @@ class ConversationFlow:
         self._call, self._timezone = call, timezone
         self.inbox_media = InboxMedia(
             call,
-            emoji_store if config.qq_emoji_collection_enabled else None,
+            emoji_store,
             inbox_store,
             robot_sender=people.is_robot_account if people else None,
+            image_matcher=(
+                EmojiImageMatcher(emoji_store, call, config, lambda: ())
+                if emoji_store is not None and config.qq_emoji_inbound_match_enabled
+                else None
+            ),
+            image_match_enabled=config.qq_emoji_inbound_match_enabled,
+            collect_emojis=config.qq_emoji_collection_enabled,
         )
         self._judge, self._hormones, self._affinity = judge, hormones, affinity
         self._empathy, self._empathy_focus, self._agenda = empathy, empathy_focus, agenda

@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 
 from aureus.common import HeartbeatConfig
-from aureus.heartbeat.emoji_match import EmojiImageMatcher
+from aureus.heartbeat.emoji_match import EmojiImageMatcher, primary_image_space
 from aureus.memory import EmojiStore
 from aureus.organs import OrganResponse
 
@@ -110,3 +110,56 @@ async def test_image_match_never_compares_vectors_across_spaces() -> None:
     matcher = make_matcher(store, ((1, "new-space"),), (1.0, 0.0))
 
     assert await matcher.match(synthetic_image(), "image/png") is None
+
+
+@pytest.mark.asyncio
+async def test_primary_image_space_uses_first_route_and_ignores_other_spaces() -> None:
+    store = FakeStore()
+    store.vectors[("image", "", "space-a")] = {"a" * 64: (1.0, 0.0)}
+    store.vectors[("image", "", "space-b")] = {"b" * 64: (1.0, 0.0)}
+    calls = 0
+
+    async def call(request):
+        nonlocal calls
+        calls += 1
+        return OrganResponse(
+            request.organ_id,
+            "",
+            metadata={"embedding_space": request.embedding_space},
+            embeddings=((1.0, 0.0),),
+        )
+
+    matcher = EmojiImageMatcher(
+        cast(EmojiStore, store),
+        call,
+        HeartbeatConfig(),
+        lambda: ((1, "space-a"), (2, "space-b")),
+    )
+
+    match = await matcher.match(synthetic_image(), "image/png")
+    assert match is not None and match.digest == "a" * 64
+    assert calls == 1
+    assert primary_image_space(((3, "first"), (4, "second"))) == "first"
+    assert primary_image_space(()) is None
+
+
+@pytest.mark.asyncio
+async def test_disabled_matcher_does_not_embed() -> None:
+    store = FakeStore()
+    store.vectors[("image", "", "space-a")] = {"a" * 64: (1.0, 0.0)}
+    calls = 0
+
+    async def call(request):
+        nonlocal calls
+        calls += 1
+        return OrganResponse(request.organ_id, "", embeddings=((1.0, 0.0),))
+
+    matcher = EmojiImageMatcher(
+        cast(EmojiStore, store),
+        call,
+        HeartbeatConfig(qq_emoji_inbound_match_enabled=False),
+        lambda: ((1, "space-a"),),
+    )
+
+    assert await matcher.match(synthetic_image(), "image/png") is None
+    assert calls == 0

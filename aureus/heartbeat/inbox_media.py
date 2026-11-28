@@ -8,12 +8,14 @@ import logging
 import sqlite3
 from collections.abc import Awaitable, Callable, Sequence
 from hashlib import sha256
+from typing import Protocol
 
 from aureus.memory import EmojiStore
 from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError
 from aureus.timeline import TimelineRecord
 
+from .emoji_match import EmojiMatch
 from .emoji_recognition import build_emoji_analysis_request, parse_grouped_tags, prepare_emoji_image
 from .inbox_store import ConversationKey, InboxImageNote, InboxStore
 from .media_extract import document_excerpt, requested_second, sample_clip
@@ -28,6 +30,20 @@ _IMAGE_DESCRIPTION = (
 AttachmentReader = Callable[[Perception, MediaReference], Awaitable[tuple[bytes, str] | None]]
 ImageIndexer = Callable[[Perception, MediaReference, bytes], Awaitable[None]]
 OrganCall = Callable[[OrganRequest], Awaitable[OrganResponse]]
+
+
+class EmojiMatcher(Protocol):
+    """收件表情匹配器的最小运行时接口。"""
+
+    def update_spaces(self, spaces: tuple[tuple[int, str], ...]) -> None:
+        """更新当前可用图片向量空间。"""
+        ...
+
+    async def match(
+        self, data: bytes, mime: str, preference: ModelPreference
+    ) -> EmojiMatch | None:
+        """尝试匹配一张表情图片。"""
+        ...
 
 
 def build_image_description_request(
@@ -57,11 +73,18 @@ class InboxMedia:
         inbox_store: InboxStore | None = None,
         *,
         robot_sender: Callable[[str, str], bool] | None = None,
+        image_matcher: EmojiMatcher | None = None,
+        image_match_enabled: bool = True,
+        collect_emojis: bool = True,
     ) -> None:
         self._call = call
         self._emoji_store = emoji_store
         self._inbox_store = inbox_store
         self._robot_sender = robot_sender
+        self.image_matcher = image_matcher
+        self.image_match_enabled = image_match_enabled
+        self._collect_emojis = collect_emojis
+        self.image_spaces: tuple[tuple[int, str], ...] = ()
         self.read: AttachmentReader | None = None
         self.index_image: ImageIndexer | None = None
         self.available: frozenset[str] = frozenset()
@@ -130,14 +153,31 @@ class InboxMedia:
         for position, attachment in enumerate(source.attachments):
             image = attachment.kind == "image"
             is_emoji = image and source.channel == "qq" and attachment.is_emoji
+            matching_enabled = self.image_match_enabled and self.image_matcher is not None
+            catalog = self._emoji_store if is_emoji else None
+            collect = catalog if self._collect_emojis else None
             organ = "vlm" if attachment.kind in ("image", "video") else "voice"
-            index = self.index_image if image and "image_embedding" in self.available else None
+            index = (
+                self.index_image
+                if image
+                and "image_embedding" in self.available
+                and not (
+                    is_emoji
+                    and matching_enabled
+                    and self._emoji_store is not None
+                    and not (
+                        self._robot_sender
+                        and self._robot_sender(source.channel, source.sender_id)
+                    )
+                )
+                else None
+            )
             collect = self._emoji_store if is_emoji else None
             if (
                 attachment.kind != "file"
                 and organ not in self.available
                 and index is None
-                and collect is None
+                and not (collect is not None or (catalog is not None and matching_enabled))
             ):
                 continue
             media = await read(source, attachment)
@@ -163,13 +203,49 @@ class InboxMedia:
                     )
             elif is_emoji:
                 if self._robot_sender and self._robot_sender(source.channel, source.sender_id):
+                    catalog = None
                     collect = None
+                    if "image_embedding" in self.available:
+                        index = self.index_image
+                match = None
+                digest = sha256(data).hexdigest()
+                if catalog is not None and matching_enabled:
+                    exact = await asyncio.to_thread(catalog.read_sendable_catalog_match, digest)
+                    if exact is not None:
+                        description, tags = exact
+                        match = EmojiMatch(
+                            digest,
+                            description,
+                            (*tags.emotion, *tags.content),
+                            1.0,
+                            "exact",
+                            None,
+                        )
+                if (
+                    match is None
+                    and catalog is not None
+                    and "image_embedding" in self.available
+                    and matching_enabled
+                ):
+                    matcher = self.image_matcher
+                    assert matcher is not None
+                    matcher.update_spaces(self.image_spaces)
+                    match = await matcher.match(data, mime, preference)
+                if match is not None:
+                    await self._save_image_note(
+                        identifier,
+                        source,
+                        position,
+                        InboxImageNote("emoji_catalog", match.digest),
+                    )
+                    notes.append(f"[表情识别] {match.text}")
+                    continue
                 if collect is not None:
                     await self._save_image_note(
                         identifier,
                         source,
                         position,
-                        InboxImageNote("emoji_catalog", sha256(data).hexdigest()),
+                        InboxImageNote("emoji_catalog", digest),
                     )
                 if description := await self._recognize_emoji(collect, preference, data, mime):
                     notes.append(f"[表情识别] {description}")

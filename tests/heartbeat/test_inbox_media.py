@@ -8,9 +8,10 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from aureus.common import ManualClock
+from aureus.common import HeartbeatConfig, ManualClock
 from aureus.common.sqlite import open_connection
 from aureus.heartbeat.context import _dialogue_line, prompt_speakers
+from aureus.heartbeat.emoji_match import EmojiImageMatcher
 from aureus.heartbeat.inbox_media import InboxMedia
 from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxStore
 from aureus.heartbeat.language_runner import trimmed_learning_sample
@@ -153,6 +154,174 @@ async def test_unavailable_or_empty_vlm_does_not_write_a_note(tmp_path: Path) ->
     assert calls == 1 and empty.content == "请看图"
     saved = store.get_visible_image(ConversationKey("qq", "1", "group", "2"), message.id, 0)
     assert saved is not None and saved[2] is None
+
+
+@pytest.mark.asyncio
+async def test_exact_sendable_digest_reuses_catalog_without_embedding_or_collection(
+    tmp_path: Path,
+) -> None:
+    clock = ManualClock(NOW)
+    emoji_store = EmojiStore(tmp_path / "emoji.db", tmp_path / "memory", clock)
+    emoji_store.open()
+    inbox = InboxStore(tmp_path / "inbox.db", clock)
+    photo = BytesIO()
+    Image.new("RGB", (4, 4), "red").save(photo, "PNG")
+    image = photo.getvalue()
+    digest, _ = emoji_store.upload(image, registration_description="精确摘要描述")
+    source = _source(emoji=True)
+    message = inbox.add(source)
+    assert message is not None
+    requests: list[OrganRequest] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        pytest.fail("精确摘要命中不得调用模型")
+
+    async def read(_source: Perception, _attachment: MediaReference) -> tuple[bytes, str]:
+        return image, "image/png"
+
+    matcher = EmojiImageMatcher(emoji_store, call, HeartbeatConfig(), lambda: ((1, "space"),))
+    flow = InboxMedia(call, emoji_store, inbox, image_matcher=matcher)
+    flow.available = frozenset({"image_embedding", "vlm"})
+    flow.read = read
+    indexed: list[bytes] = []
+
+    async def index(_source: Perception, _attachment: MediaReference, data: bytes) -> None:
+        indexed.append(data)
+
+    flow.index_image = index
+    before = emoji_store.candidates()[0].collection_count
+    [enriched] = await flow.enrich([_record(message.id)], [source], ModelPreference.PREFERRED)
+
+    saved = inbox.get_visible_image(ConversationKey("qq", "1", "group", "2"), message.id, 0)
+    assert enriched.content.endswith("[表情识别] 精确摘要描述")
+    assert requests == [] and indexed == []
+    assert saved is not None and saved[2] == InboxImageNote("emoji_catalog", digest)
+    assert emoji_store.candidates()[0].collection_count == before
+
+
+@pytest.mark.asyncio
+async def test_single_space_vector_hit_embeds_once_and_skips_vlm(tmp_path: Path) -> None:
+    clock = ManualClock(NOW)
+    emoji_store = EmojiStore(tmp_path / "emoji.db", tmp_path / "memory", clock)
+    emoji_store.open()
+    image_buffer = BytesIO()
+    Image.new("RGB", (4, 4), "red").save(image_buffer, "PNG")
+    catalog_image = image_buffer.getvalue()
+    digest, _ = emoji_store.upload(catalog_image, registration_description="向量命中描述")
+    assert emoji_store.write_vector(digest, "image", "", "space", (1.0, 0.0))
+    inbox = InboxStore(tmp_path / "inbox.db", clock)
+    source = _source(emoji=True)
+    message = inbox.add(source)
+    assert message is not None
+    request_organs: list[str] = []
+    synthetic = BytesIO()
+    Image.new("RGB", (4, 4), "blue").save(synthetic, "PNG")
+    incoming = synthetic.getvalue()
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        request_organs.append(request.organ_id)
+        assert request.organ_id == "image_embedding"
+        return OrganResponse(
+            request.organ_id,
+            "",
+            metadata={"embedding_space": request.embedding_space},
+            embeddings=((1.0, 0.0),),
+        )
+
+    async def read(_source: Perception, _attachment: MediaReference) -> tuple[bytes, str]:
+        return incoming, "image/png"
+
+    matcher = EmojiImageMatcher(
+        emoji_store, call, HeartbeatConfig(), lambda: ((1, "space"),)
+    )
+    flow = InboxMedia(call, emoji_store, inbox, image_matcher=matcher)
+    flow.available = frozenset({"image_embedding", "vlm"})
+    flow.image_spaces = ((1, "space"),)
+    flow.read = read
+    indexed: list[bytes] = []
+
+    async def index(_source: Perception, _attachment: MediaReference, data: bytes) -> None:
+        indexed.append(data)
+
+    flow.index_image = index
+    [enriched] = await flow.enrich([_record(message.id)], [source], ModelPreference.PREFERRED)
+
+    saved = inbox.get_visible_image(ConversationKey("qq", "1", "group", "2"), message.id, 0)
+    assert enriched.content.endswith("[表情识别] 向量命中描述")
+    assert request_organs == ["image_embedding"] and indexed == []
+    assert saved is not None and saved[2] == InboxImageNote("emoji_catalog", digest)
+
+
+@pytest.mark.asyncio
+async def test_low_match_falls_back_to_existing_emoji_vlm_flow(tmp_path: Path) -> None:
+    clock = ManualClock(NOW)
+    emoji_store = EmojiStore(tmp_path / "emoji.db", tmp_path / "memory", clock)
+    emoji_store.open()
+    inbox = InboxStore(tmp_path / "inbox.db", clock)
+    source = _source(emoji=True)
+    message = inbox.add(source)
+    assert message is not None
+    image = BytesIO()
+    Image.new("RGB", (4, 4), "blue").save(image, "PNG")
+    incoming = image.getvalue()
+    organs: list[str] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        organs.append(request.organ_id)
+        return OrganResponse(
+            request.organ_id,
+            '{"emotion_tags":["开心"],"content_tags":["挥手"]}',
+        )
+
+    async def read(_source: Perception, _attachment: MediaReference) -> tuple[bytes, str]:
+        return incoming, "image/png"
+
+    matcher = EmojiImageMatcher(
+        emoji_store, call, HeartbeatConfig(), lambda: ((1, "space-without-vectors"),)
+    )
+    flow = InboxMedia(call, emoji_store, inbox, image_matcher=matcher)
+    flow.available = frozenset({"image_embedding", "vlm"})
+    flow.image_spaces = ((1, "space-without-vectors"),)
+    flow.read = read
+    [enriched] = await flow.enrich([_record(message.id)], [source], ModelPreference.PREFERRED)
+
+    [registered] = emoji_store.browse("", 0, 1)
+    assert enriched.content.endswith("[表情识别] 开心，挥手")
+    assert organs == ["vlm"]
+    assert registered.digest is not None and registered.description == "开心，挥手"
+
+
+@pytest.mark.asyncio
+async def test_ordinary_image_never_calls_emoji_matcher(tmp_path: Path) -> None:
+    clock = ManualClock(NOW)
+    inbox = InboxStore(tmp_path / "inbox.db", clock)
+    source = _source()
+    message = inbox.add(source)
+    assert message is not None
+    organs: list[str] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        organs.append(request.organ_id)
+        return OrganResponse("vlm", "普通图片说明")
+
+    async def read(_source: Perception, _attachment: MediaReference) -> tuple[bytes, str]:
+        return b"synthetic-image", "image/png"
+
+    class FailingMatcher:
+        async def match(self, *_args, **_kwargs):
+            pytest.fail("普通图片不应参与表情匹配")
+
+        def update_spaces(self, _spaces) -> None:
+            pytest.fail("普通图片不应更新表情匹配空间")
+
+    flow = InboxMedia(call, image_matcher=FailingMatcher())
+    flow.available = frozenset({"vlm", "image_embedding"})
+    flow.read = read
+    [enriched] = await flow.enrich([_record(message.id)], [source], ModelPreference.PREFERRED)
+
+    assert enriched.content.endswith("[图片识别] 普通图片说明")
+    assert organs == ["vlm"]
 
 
 def test_save_image_note_reports_mismatch_and_bad_note_json_is_missing(tmp_path: Path) -> None:

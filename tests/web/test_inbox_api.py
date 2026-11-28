@@ -651,7 +651,30 @@ def test_inbox_image_requires_visible_message_exact_scope_and_component(tmp_path
             "description": "编造描述",
             "reason": None,
         }
+        tagged_photo = BytesIO()
+        Image.new("RGB", (2, 2), "green").save(tagged_photo, "PNG")
+        tags_digest, _ = emojis.upload(
+            tagged_photo.getvalue(), registration_description="暂时说明", tags=("庆祝",)
+        )
+        with closing(open_connection(emojis._database_file)) as database, database:
+            database.execute(
+                "UPDATE emoji_assets SET description = '' WHERE digest = ?", (tags_digest,)
+            )
+        assert store.save_image_note(
+            visible.id, visible.perception, 2, InboxImageNote("emoji_catalog", tags_digest)
+        )
+        tag_description = rig.client.get(
+            f"{endpoint}/2", params={**GROUP, "view": "description"}
+        )
+        assert tag_description.json() == {
+            "source": "emoji_catalog",
+            "description": "庆祝",
+            "reason": None,
+        }
         emojis.set_removed([f"asset:{digest}"], True)
+        assert store.save_image_note(
+            visible.id, visible.perception, 2, InboxImageNote("emoji_catalog", digest)
+        )
         removed = rig.client.get(f"{endpoint}/2", params={**GROUP, "view": "description"})
         assert removed.json() == {"description": None, "source": None, "reason": "failed"}
         assert rig.client.get(f"{endpoint}/3", params=GROUP).status_code == 404

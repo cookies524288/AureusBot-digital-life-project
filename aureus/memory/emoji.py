@@ -1359,6 +1359,42 @@ class EmojiStore:
             ).fetchone()
         return (entry["description"].strip() or None) if entry is not None else None
 
+    def read_catalog_tags(self, digest: str) -> EmojiTags:
+        """读取未移除表情的分组标签，不改变登记或审核状态。"""
+        with closing(open_connection(self._database_file, read_only=True)) as connection:
+            entry = connection.execute(
+                """SELECT tags, emotion_tags, content_tags FROM emoji_assets
+                   WHERE digest = ? AND NOT EXISTS (
+                       SELECT 1 FROM emoji_removed WHERE entry_key = 'asset:' || digest)""",
+                (digest,),
+            ).fetchone()
+        if entry is None:
+            return EmojiTags()
+        emotion = tuple(json.loads(entry["emotion_tags"]))
+        content = tuple(json.loads(entry["content_tags"]))
+        if not emotion and not content:
+            content = tuple(json.loads(entry["tags"]))
+        return EmojiTags(emotion, content)
+
+    def read_sendable_catalog_match(self, digest: str) -> tuple[str, EmojiTags] | None:
+        """只读返回仍可发送的精确摘要描述和标签。"""
+        with closing(open_connection(self._database_file, read_only=True)) as connection:
+            entry = connection.execute(
+                f"""SELECT description, tags, emotion_tags, content_tags
+                    FROM emoji_assets WHERE digest = ? AND {_SENDABLE}""",
+                (digest,),
+            ).fetchone()
+        if entry is None:
+            return None
+        emotion = tuple(json.loads(entry["emotion_tags"]))
+        content = tuple(json.loads(entry["content_tags"]))
+        if not emotion and not content:
+            content = tuple(json.loads(entry["tags"]))
+        description = entry["description"].strip()
+        if not description and not emotion and not content:
+            return None
+        return description, EmojiTags(emotion, content)
+
     def _record(self, row: Row) -> EmojiRecord:
         path = self._attachment(row["digest"])
         return EmojiRecord(

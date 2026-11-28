@@ -8,7 +8,7 @@ import sqlite3
 from collections import deque
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from datetime import datetime, tzinfo
-from math import exp, hypot, isfinite, sumprod
+from math import exp, sumprod
 
 from aureus.common import Clock, HeartbeatConfig
 from aureus.memory import EmojiRecord, EmojiStore
@@ -19,6 +19,7 @@ from aureus.timeline import TimelineRecord
 
 from .context import _dialogue_lines
 from .emoji_recognition import prepare_emoji_image
+from .emoji_vectors import normalized as _normalized
 from .emoji_visual_selection import (
     VISUAL_CANDIDATE_LIMIT,
     build_visual_selection_request,
@@ -32,7 +33,6 @@ logger = logging.getLogger(__name__)
 EMOJI_CONTEXT_LIMIT = 30
 _EMBED_BATCH_SIZE = 64
 _QUERY_CONTEXT_CHARS = 500
-_MIN_VECTOR_NORM = 1e-12
 _MATCH_CANDIDATE_LIMIT = 10
 _MATCH_SCORE_WINDOW = 0.1
 _MATCH_TEMPERATURE = 0.05
@@ -64,13 +64,6 @@ def build_text_selection_request(
         ),
         model_preference=preference,
     )
-
-
-def _normalized(vector: tuple[float, ...]) -> tuple[float, ...]:
-    norm = hypot(*vector)
-    if not isfinite(norm) or norm < _MIN_VECTOR_NORM:
-        return ()
-    return tuple(value / norm for value in vector)
 
 
 class EmojiSelector:

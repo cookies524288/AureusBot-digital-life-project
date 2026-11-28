@@ -107,6 +107,7 @@ config_version = 1
 # qq_emoji_inbound_match_threshold = 0.90
 # 入站匹配第一名领先第二名的最小差距 0～0.20。
 # qq_emoji_inbound_match_margin = 0.03
+# 入站匹配只使用当前模型 image_spaces 的首个有效路线；后续空间不参与匹配。
 # 同一会话自动或补发表情间隔；0 表示关闭冷却，范围 0–86400 秒。
 # qq_emoji_cooldown_seconds = 180.0
 # 手动请求替换建议才调用表情器官，该调用可能收费；默认关闭。
