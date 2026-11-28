@@ -1,5 +1,6 @@
 export type EmojiStatus = 'known' | 'unknown' | 'adopted' | 'discarded'
 export type EmojiVerdict = 'approved' | 'rejected'
+export type EmojiReviewStatus = EmojiVerdict | 'unreviewed'
 
 /**
  * 表情包相关类型定义
@@ -18,7 +19,7 @@ export interface Emoji {
   is_registered: boolean
   is_banned: boolean
   status: EmojiStatus
-  review: 'unreviewed' | EmojiVerdict
+  review: EmojiReviewStatus
   waiting_registration?: boolean
   registration_block_reason?: 'missing_description' | null
   emotion: string | null

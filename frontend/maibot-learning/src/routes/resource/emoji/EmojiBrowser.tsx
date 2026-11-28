@@ -26,11 +26,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import type { EmojiStats, EmojiStatus } from '@/types/emoji'
+import type { EmojiReviewStatus, EmojiStats, EmojiStatus } from '@/types/emoji'
 import { EmojiList } from './EmojiList'
 
 export interface EmojiFilters {
   status: EmojiStatus | 'all'
+  review: EmojiReviewStatus | 'all'
   format: string
   sortBy: string
   sortOrder: 'desc' | 'asc'
@@ -179,6 +180,26 @@ export function EmojiBrowser({
                         {item.count?.toLocaleString() ?? '—'}
                       </span>
                     </span>
+                  </SelectionListItem>
+                ))}
+              </DataPanel>
+            </section>
+            <section className="space-y-2" aria-label="审批状态">
+              <h3 className="text-muted-foreground text-xs">审批状态</h3>
+              <DataPanel padding="list">
+                {[
+                  { value: 'unreviewed' as const, label: '待审核' },
+                  { value: 'approved' as const, label: '已通过' },
+                  { value: 'rejected' as const, label: '已拒绝' },
+                  { value: 'all' as const, label: '全部' },
+                ].map((item) => (
+                  <SelectionListItem
+                    key={item.value}
+                    density="compact"
+                    selected={filters.review === item.value}
+                    onClick={() => onFilterChange('review', item.value)}
+                  >
+                    <span className="py-1">{item.label}</span>
                   </SelectionListItem>
                 ))}
               </DataPanel>

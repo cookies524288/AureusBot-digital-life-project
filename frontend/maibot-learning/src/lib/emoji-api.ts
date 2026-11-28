@@ -11,6 +11,7 @@ import type {
   EmojiListResponse,
   EmojiStatsResponse,
   EmojiStatus,
+  EmojiReviewStatus,
   EmojiUpdateRequest,
   EmojiUpdateResponse,
 } from '@/types/emoji'
@@ -33,6 +34,7 @@ export async function getEmojiList(params: {
   is_registered?: boolean
   is_banned?: boolean
   status?: EmojiStatus
+  review?: EmojiReviewStatus
   format?: string
   sort_by?: string
   sort_order?: 'asc' | 'desc'
@@ -46,6 +48,7 @@ export async function getEmojiList(params: {
       is_registered: params.is_registered,
       is_banned: params.is_banned,
       status: params.status || undefined,
+      review: params.review,
       format: params.format || undefined,
       sort_by: params.sort_by || undefined,
       sort_order: params.sort_order || undefined,

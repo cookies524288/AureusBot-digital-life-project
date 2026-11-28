@@ -49,7 +49,7 @@ import {
 } from '@/lib/emoji-api'
 import { usePortalContainer } from '@/lib/portal-container'
 import { cn } from '@/lib/utils'
-import type { Emoji, EmojiStats } from '@/types/emoji'
+import type { Emoji, EmojiReviewStatus, EmojiStats } from '@/types/emoji'
 
 import { EmojiDetailDialog, EmojiEditDialog, EmojiUploadDialog } from './EmojiDialogs'
 import { EmojiBrowser, type EmojiFilters } from './EmojiBrowser'
@@ -115,6 +115,7 @@ export function EmojiManagementPage({ browserHeader }: { browserHeader?: ReactNo
     getId: (emoji) => emoji.id,
     initialFilters: {
       status: 'adopted',
+      review: 'all',
       format: 'all',
       sortBy: 'register_time',
       sortOrder: 'desc',
@@ -125,6 +126,7 @@ export function EmojiManagementPage({ browserHeader }: { browserHeader?: ReactNo
         page,
         page_size: pageSize,
         status: filters.status === 'all' ? undefined : filters.status,
+        review: filters.review === 'all' ? undefined : filters.review,
         format: filters.format === 'all' ? undefined : filters.format,
         search: search.trim() || undefined,
         sort_by: filters.sortBy,
@@ -656,6 +658,23 @@ export function EmojiManagementPage({ browserHeader }: { browserHeader?: ReactNo
                       {format.toUpperCase()} ({stats?.formats[format]})
                     </SelectItem>
                   ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>审批状态</Label>
+              <Select
+                value={list.filters.review}
+                onValueChange={(value) => list.setFilter('review', value as EmojiReviewStatus | 'all')}
+              >
+                <SelectTrigger aria-label="审批状态">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">全部</SelectItem>
+                  <SelectItem value="unreviewed">待审核</SelectItem>
+                  <SelectItem value="approved">已通过</SelectItem>
+                  <SelectItem value="rejected">已拒绝</SelectItem>
                 </SelectContent>
               </Select>
             </div>

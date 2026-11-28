@@ -793,6 +793,30 @@ def test_emoji_upload_accepts_exact_dashboard_form_data_contract(tmp_path: Path)
         assert service.emojis.read_catalog_media(body["digest"]) == data
 
 
+def test_emoji_review_filter_is_independent_from_sendable_status(tmp_path: Path) -> None:
+    client, _service, _scopes = _client(tmp_path)
+    with Image.new("RGB", (8, 8), "purple") as image, BytesIO() as buffer:
+        image.save(buffer, format="PNG")
+        data = buffer.getvalue()
+    with client:
+        uploaded = client.post(
+            "/api/webui/emoji/upload",
+            files={"file": ("review.png", data, "image/png")},
+            data={"description": "审批筛选"},
+        )
+        assert uploaded.is_success, uploaded.text
+        identifier = client.get("/api/webui/emoji/list").json()["data"][0]["id"]
+        unreviewed = client.get("/api/webui/emoji/list", params={"review": "unreviewed"})
+        assert [row["id"] for row in unreviewed.json()["data"]] == [identifier]
+        assert client.patch(
+            f"/api/webui/emoji/{identifier}/review", json={"verdict": "approved"}
+        ).is_success
+        approved = client.get("/api/webui/emoji/list", params={"review": "approved"})
+        assert [row["id"] for row in approved.json()["data"]] == [identifier]
+        rejected = client.get("/api/webui/emoji/list", params={"review": "rejected"})
+        assert rejected.json()["data"] == []
+
+
 def test_auth_cross_origin_and_text_extraction_have_no_implicit_write(tmp_path: Path) -> None:
     client, service, _scopes = _client(tmp_path)
     with client:
