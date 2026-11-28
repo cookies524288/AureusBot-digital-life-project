@@ -319,6 +319,65 @@ def test_person_link_does_not_connect_an_account_rebound_to_user(tmp_path: Path)
         assert directory.linked_person_ids(user.id) == (user.id,)
 
 
+def test_ensure_user_rejects_linked_contact_account_without_changing_ownership(
+    directory: PeopleDirectory,
+) -> None:
+    contact = directory.meet("qq", "10000")
+    related = directory.meet("wechat", "102")
+    assert directory.link_person_account(related.id, "qq", "10000")
+    with pytest.raises(PeopleError, match="已经登记在别人名下"):
+        directory.ensure_user("主人", USER_ACCOUNTS)
+
+    owner = directory.find("qq", "10000")
+    assert owner == contact
+    assert directory.linked_person_ids(contact.id) == (contact.id, related.id)
+    assert directory.find("terminal", "local") is None
+
+
+def test_unlink_rejects_account_rebound_to_user_without_deleting_link(tmp_path: Path) -> None:
+    path = tmp_path / "aureus.db"
+    directory = PeopleDirectory(path, ManualClock(NOW))
+    directory.open()
+    with closing(directory):
+        user = directory.ensure_user("主人", USER_ACCOUNTS)
+        contact = directory.meet("qq", "101")
+        original = directory.meet("wechat", "102")
+        assert directory.link_person_account(contact.id, "wechat", "102")
+        with closing(sqlite3.connect(path)) as conn, conn:
+            conn.execute(
+                "INSERT INTO historical_person_keys (instance, person_key, person_id) "
+                "VALUES (?, ?, ?)",
+                ("fixture", "imported", original.id),
+            )
+        directory.bind_verified_account(user, "wechat", "102", original.id)
+
+        with pytest.raises(PeopleError, match="主人账号只能通过验证码绑定"):
+            directory.unlink_person_account(contact.id, "wechat", "102")
+        assert directory.linked_person_ids(contact.id) == (contact.id,)
+        with closing(sqlite3.connect(path)) as conn:
+            assert conn.execute(
+                "SELECT count(*) FROM person_account_links "
+                "WHERE target_person_id = ? AND platform = ? AND account_id = ?",
+                (contact.id, "wechat", "102"),
+            ).fetchone() == (1,)
+
+
+def test_one_of_multiple_incoming_links_can_be_unlinked_independently(
+    directory: PeopleDirectory,
+) -> None:
+    first_target = directory.meet("qq", "101")
+    second_target = directory.meet("forum", "103")
+    owner = directory.meet("wechat", "102")
+    assert directory.link_person_account(first_target.id, "wechat", "102")
+    assert directory.link_person_account(second_target.id, "wechat", "102")
+    assert directory.linked_person_ids(owner.id) == (first_target.id, second_target.id, owner.id)
+
+    assert directory.unlink_person_account(first_target.id, "wechat", "102")
+    assert directory.linked_person_ids(first_target.id) == (first_target.id,)
+    assert directory.linked_person_ids(owner.id) == (second_target.id, owner.id)
+    assert directory.find("wechat", "102") == owner
+
+
 def test_person_link_and_split_roll_back_if_audit_cannot_be_written(tmp_path: Path) -> None:
     path = tmp_path / "aureus.db"
     directory = PeopleDirectory(path, ManualClock(NOW))
