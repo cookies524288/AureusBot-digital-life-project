@@ -16,6 +16,7 @@ from tests.channels.test_qq_behavior_replay import START, Replay, open_replay
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event
 from tests.channels.test_sticker_play_replay import ask, notify
 from tests.heartbeat.test_emoji_embeddings import synthetic_gif, synthetic_image
+from tests.planner_fixtures import plan_response
 
 pytestmark = pytest.mark.asyncio
 KEY = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
@@ -221,8 +222,10 @@ async def test_duel_uses_image_vectors_and_shares_only_image_cooldown(
         state = heart._social_receipts.get(KEY)
         assert state.image_cooldown_at == clock.now() and state.reaction_cooldown_at is None
         assert not state.image_ready(clock.now(), 180.0)
-        outgoing = replay.accepted.get_nowait()
-        assert outgoing.direction == "outgoing"
+        outgoing = await replay.wait_for_archived()
+        assert outgoing.direction == "outgoing" and outgoing.conversation == KEY
+        assert outgoing.perception.route is not None
+        assert outgoing.perception.route.message_id == "-6001"
         await receive_text(replay, 124, "天气适合散步")
         await settle_social(replay)
         assert [kind for kind, _ in peer.writes] == ["send_msg", "set_msg_emoji_like"], (
@@ -239,7 +242,17 @@ async def test_duel_uses_image_vectors_and_shares_only_image_cooldown(
         assert len(reaction_delivered) == 1
         assert heart._social_receipts.get(KEY).reaction_cooldown_at == clock.now()
         clock.advance(timedelta(seconds=20))
-        replay.planner.plan = {"reply": True, "intent": "回复群友"}
+
+        async def plan(request: OrganRequest) -> OrganResponse:
+            target = next(
+                row.id for row in replay.records() if row.metadata.get("message_id") == "125"
+            )
+            assert target in request.context["in_reply_to"]
+            return plan_response(
+                request, {"reply": True, "intent": "回复群友", "target_record_id": target}
+            )
+
+        monkeypatch.setattr(replay.planner, "process", plan)
         await ask(replay, 125)
         await replay.step()
         await settle(replay)

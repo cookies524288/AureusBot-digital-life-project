@@ -91,6 +91,7 @@ class Replay:
     fake: FakeOneBot
     remote: ServerConnection
     accepted: asyncio.Queue[InboxMessage]
+    archived: asyncio.Queue[InboxMessage]
     judge: ReplayOrgan
     planner: ReplayOrgan
     replyer: ReplayOrgan
@@ -120,6 +121,11 @@ class Replay:
         )
         text = {"type": "text", "data": {"text": self.replyer.calls[-1][2]}}
         assert sent["message"] == [*quote, text]
+
+    async def wait_for_archived(self) -> InboxMessage:
+        """等待通道收到平台回执并成功归档外发消息后的通知。"""
+        async with asyncio.timeout(2):
+            return await self.archived.get()
 
 
 @asynccontextmanager
@@ -233,12 +239,15 @@ endpoint = "ws://127.0.0.1:{port}/onebot"
             ) as core:
                 assert core.qq is not None
                 accepted: asyncio.Queue[InboxMessage] = asyncio.Queue()
+                archived: asyncio.Queue[InboxMessage] = asyncio.Queue()
 
                 async def observe(message: InboxMessage) -> None:
                     if pending := core.heartbeat.on_inbox_message(message):
                         await pending
                     if message.direction == "incoming":
                         accepted.put_nowait(message)
+                    elif message.direction == "outgoing":
+                        archived.put_nowait(message)
 
                 patch.setattr(core.qq, "_on_inbox_message", observe)
                 core.heartbeat.wake_up()
@@ -270,6 +279,7 @@ endpoint = "ws://127.0.0.1:{port}/onebot"
                                 fake,
                                 remote,
                                 accepted,
+                                archived,
                                 judge,
                                 planner,
                                 replyer,

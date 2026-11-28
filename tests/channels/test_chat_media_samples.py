@@ -226,7 +226,7 @@ async def test_scoped_media_reaches_real_decoder_and_planner(
             async with asyncio.timeout(2):
                 await description_started.wait()
                 await replay.assert_sent()
-                echoed = await replay.accepted.get()
+                echoed = await replay.wait_for_archived()
             assert echoed.direction == "outgoing" and echoed.conversation == key
             assert (
                 echoed.perception.route is not None and echoed.perception.route.message_id == "6000"
