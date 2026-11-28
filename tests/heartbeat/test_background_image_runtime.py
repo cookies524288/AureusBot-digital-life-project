@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from aureus.common import HeartbeatConfig, IndexingConfig, ManualClock, VisionConfig
+from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.heartbeat import (
     Heartbeat,
     MediaReference,
@@ -26,7 +27,13 @@ from aureus.heartbeat.perception import MessageRoute
 from aureus.identity import Identity
 from aureus.organs import CallPurpose, OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, PermissionChecker
-from aureus.timeline import TimelineDatabase, TimelineQuery, VisibilityScope
+from aureus.timeline import (
+    ActorType,
+    TimelineDatabase,
+    TimelineQuery,
+    TimelineRecord,
+    VisibilityScope,
+)
 from tests.heartbeat.test_busy_group_debounce import _IDENTITY
 from tests.heartbeat.test_inbox_attention import Organs
 from tests.heartbeat.test_vision_selection import image_bytes
@@ -34,8 +41,12 @@ from tests.prompt_assertions import dialogue_text
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("gate_timeout", [False, True], ids=["sqlite-error", "write-gate-timeout"])
 async def test_background_trace_write_failure_does_not_stop_live_group_reply(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    gate_timeout: bool,
 ) -> None:
     clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
     path = tmp_path / "synthetic.db"
@@ -85,12 +96,40 @@ async def test_background_trace_write_failure_does_not_stop_live_group_reply(
     heart.set_inbox_route_filter(lambda candidate: candidate == key)
     heart.set_inbox_attachment_reader(read)
     heart.update_available_organs(frozenset({"planner", "replyer", "vlm"}))
-    with closing(sqlite3.connect(path, autocommit=True)) as connection:
-        connection.execute("""
-            CREATE TRIGGER reject_background_trace BEFORE INSERT ON timeline
-            WHEN NEW.event_type = 'background_images'
-            BEGIN SELECT RAISE(ABORT, 'synthetic background trace write failure'); END
-            """)
+    if gate_timeout:
+        write_record = timeline._write_record
+
+        def write_with_timeout(
+            listener_loop: asyncio.AbstractEventLoop | None,
+            timestamp: datetime,
+            event_type: str,
+            content: str,
+            actor_type: ActorType,
+            actor_id: str,
+            visibility: VisibilityScope,
+            metadata: dict | None,
+        ) -> TimelineRecord:
+            if event_type == EVENT_BACKGROUND_IMAGES:
+                raise WriteGateTimeoutError("timeline.write", path, 30.0)
+            return write_record(
+                listener_loop,
+                timestamp,
+                event_type,
+                content,
+                actor_type,
+                actor_id,
+                visibility,
+                metadata,
+            )
+
+        monkeypatch.setattr(timeline, "_write_record", write_with_timeout)
+    else:
+        with closing(sqlite3.connect(path, autocommit=True)) as connection:
+            connection.execute("""
+                CREATE TRIGGER reject_background_trace BEFORE INSERT ON timeline
+                WHEN NEW.event_type = 'background_images'
+                BEGIN SELECT RAISE(ABORT, 'synthetic background trace write failure'); END
+                """)
 
     message = store.add(
         Perception(
@@ -129,12 +168,11 @@ async def test_background_trace_write_failure_does_not_stop_live_group_reply(
         assert shutdown.metadata["reason"] == SHUTDOWN_REQUESTED
         image = store.get_visible_image(key, message.id, 0)
         assert image and image[2] == InboxImageNote("vlm", description)
-        assert any(
-            "后台图片轨迹写入失败" in record.message
-            and record.exc_info
-            and isinstance(record.exc_info[1], sqlite3.IntegrityError)
-            for record in caplog.records
+        expected_error = WriteGateTimeoutError if gate_timeout else sqlite3.IntegrityError
+        (diagnostic,) = (
+            record for record in caplog.records if "后台图片轨迹写入失败" in record.message
         )
+        assert diagnostic.exc_info and isinstance(diagnostic.exc_info[1], expected_error)
 
 
 @pytest.mark.asyncio

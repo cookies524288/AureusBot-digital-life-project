@@ -2985,7 +2985,7 @@ class Heartbeat:
                     "background_images": trace.snapshot(),
                 },
             )
-        except sqlite3.Error:
+        except (sqlite3.Error, WriteGateTimeoutError):
             logger.exception("后台图片轨迹写入失败（轮次 %s）", trace.origin_round_id)
 
     def live_background_image_snapshot(
