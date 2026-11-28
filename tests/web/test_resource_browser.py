@@ -2111,11 +2111,16 @@ def test_resource_pagination_clears_failed_reload_and_retries_same_page(
       window.fetch = (url, options) => {
         const parsed = new URL(url, location.href);
         if (parsed.pathname !== endpoint) return original(url, options);
+        if (route === 'memory' && parsed.searchParams.get('q') === applied &&
+          parsed.searchParams.get('offset') !== parsed.searchParams.get('limit')) {
+          return original(url, options);
+        }
         return new Promise(resolve => pending.push({params:parsed.searchParams,
           respond:response => resolve(response ?? original(url, options))}));
       };
       const reload = async index => {
         go(route === 'memory' ? 'learning' : 'memory');
+        if (route === 'memory') clearPageCache('memory:');
         go(route);
         await waitFor(() => pending[index], '返回后重新查询');
         check(page() === '读取中…' && next().disabled && button('上一页').disabled,
@@ -2123,7 +2128,8 @@ def test_resource_pagination_clears_failed_reload_and_retries_same_page(
         const request = pending[index];
         check(request.params.get('q') === applied && Number(request.params.get('offset')) > 0,
           '返回读取已提交筛选的第二页');
-        request.respond(Response.json({detail:'合成列表错误'}, {status:503}));
+        const status = route === 'memory' && index > 0 ? 403 : 503;
+        request.respond(Response.json({detail:'合成列表错误'}, {status}));
         await waitFor(() => button('重试') && text('读取失败'), '明确显示读取失败和重试');
         const pager = root().querySelector('.resource-pagination');
         check(!page() && [...pager.querySelectorAll('button')].every(control => control.disabled),
