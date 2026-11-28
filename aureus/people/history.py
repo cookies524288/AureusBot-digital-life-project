@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from enum import StrEnum
@@ -326,12 +326,55 @@ def _latest_profiles(
         """,
         (person_id,),
     )
+    return _profile_source_groups(map(_entry, rows))
+
+
+def _profile_source_groups(
+    entries: Iterable[HistoricalEntry],
+) -> dict[tuple[str, str | None], dict[HistoricalKind, HistoricalEntry]]:
     profiles: dict[tuple[str, str | None], dict[HistoricalKind, HistoricalEntry]] = {}
-    for row in rows:
-        entry = _entry(row)
+    for entry in entries:
         record = entry.record
-        profiles.setdefault((record.instance, record.subject_key), {})[record.kind] = entry
+        profiles.setdefault((record.instance, record.subject_key), {}).setdefault(
+            record.kind, entry
+        )
     return profiles
+
+
+def _profile_revision(entry: HistoricalEntry) -> tuple[int | float, int | float, int]:
+    record = entry.record
+    occurred = record.occurred_at
+    return (
+        record.profile_version if record.profile_version is not None else float("-inf"),
+        occurred
+        if isinstance(occurred, (int, float)) and not isinstance(occurred, bool)
+        else float("-inf"),
+        entry.id,
+    )
+
+
+def _latest_effective_sources(
+    conn: sqlite3.Connection, person_id: int, now: float
+) -> dict[tuple[str, str | None], dict[HistoricalKind, HistoricalEntry]]:
+    rows = conn.execute(
+        f"""SELECT history.* FROM people_history history
+            WHERE history.person_id = ? AND {_EDITABLE_PROFILE}
+            AND history.kind IN ('person_profile_snapshots', 'person_profile_overrides',
+                                 'person_profile_alias_overrides')""",
+        (person_id,),
+    )
+    return _profile_source_groups(
+        sorted(
+            (
+                entry
+                for entry in map(_entry, rows)
+                if entry.record.kind is not HistoricalKind.PROFILE_SNAPSHOT
+                or _snapshot_is_current(entry.record, now)
+            ),
+            key=_profile_revision,
+            reverse=True,
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -360,6 +403,135 @@ def _base_profile(
     aliases = explicit_alias.record.aliases if explicit_alias is not None else None
     original_aliases = snapshot.record.aliases or [] if snapshot is not None else []
     return primary, snapshot, aliases if aliases is not None else original_aliases
+
+
+@dataclass(frozen=True)
+class PersonPlatformProfile:
+    """某平台的生效画像；原件编号仍用于定位原始资料。"""
+
+    platform: str | None
+    summary: str | None
+    aliases: tuple[str, ...]
+    entry_id: int
+    owner_person_id: int
+    profile_version: int | None
+    occurred_at: int | float | None
+
+
+@dataclass(frozen=True)
+class _ProfileCandidate:
+    view: PersonPlatformProfile
+    revision: HistoricalEntry
+    manual_summary: bool
+    manual_aliases: bool
+
+
+def profile_platform(entry: HistoricalEntry, owner_platform: str | None) -> str | None:
+    """依次用记录账号、迁移原值和所属人物唯一账号平台（D192）。"""
+    account = entry.record.account
+    if account is not None and account[0].strip():
+        return account[0].strip()
+    platform = (entry.record.original or {}).get("platform")
+    return platform.strip() if isinstance(platform, str) and platform.strip() else owner_platform
+
+
+def _profile_candidates(
+    conn: sqlite3.Connection,
+    person_id: int,
+    now: float,
+    *,
+    use_local_aliases: bool,
+    use_local_content: bool,
+) -> Iterable[_ProfileCandidate]:
+    platforms = conn.execute(
+        "SELECT DISTINCT platform FROM accounts WHERE person_id = ? LIMIT 2", (person_id,)
+    ).fetchall()
+    owner_platform = str(platforms[0][0]) if len(platforms) == 1 else None
+    local_aliases = profile_aliases.for_person(conn, person_id) if use_local_aliases else {}
+    original_groups = _latest_profiles(conn, person_id) if use_local_content else {}
+    for source, group in _latest_effective_sources(conn, person_id, now).items():
+        primary, snapshot, aliases = _base_profile(group, now)
+        alias_entry = group.get(HistoricalKind.ALIAS_OVERRIDE)
+        manual_aliases = alias_entry is not None and alias_entry.record.aliases is not None
+        anchor = primary or alias_entry
+        if anchor is None:
+            continue
+        summary = primary.record.summary if primary is not None else None
+        manual_summary = (
+            primary is not None and primary.record.kind is HistoricalKind.PROFILE_OVERRIDE
+        )
+        instance, subject = source
+        if subject is not None:
+            local = local_aliases.get((instance, subject))
+            if local is not None:
+                aliases, manual_aliases = local, True
+            if primary is not None and use_local_content:
+                original, _, _ = _base_profile(original_groups[source], now)
+                if original is not None and original.id == primary.id:
+                    local_summary, _, local_anchor = profile_maintenance.content(
+                        conn, (instance, subject)
+                    )
+                    if local_anchor == primary.id and local_summary is not None:
+                        summary, manual_summary = local_summary, True
+        revision = snapshot or anchor
+        occurred = revision.record.occurred_at
+        yield _ProfileCandidate(
+            PersonPlatformProfile(
+                profile_platform(revision, owner_platform),
+                summary,
+                tuple(aliases),
+                anchor.id,
+                person_id,
+                revision.record.profile_version,
+                occurred
+                if isinstance(occurred, (int, float)) and not isinstance(occurred, bool)
+                else None,
+            ),
+            revision,
+            manual_summary,
+            manual_aliases,
+        )
+
+
+def platform_profiles(
+    conn: sqlite3.Connection,
+    person_ids: Sequence[int],
+    now: float,
+    *,
+    use_local_aliases: bool,
+    use_local_content: bool,
+) -> tuple[PersonPlatformProfile, ...]:
+    """只读已授权来源的分平台画像，不返回证据或改写原件。"""
+    groups: dict[str, list[_ProfileCandidate]] = {}
+    result: list[_ProfileCandidate] = []
+    for person_id in person_ids:
+        for candidate in _profile_candidates(
+            conn,
+            person_id,
+            now,
+            use_local_aliases=use_local_aliases,
+            use_local_content=use_local_content,
+        ):
+            platform = candidate.view.platform
+            if platform is None:
+                result.append(candidate)
+            else:
+                groups.setdefault(platform, []).append(candidate)
+    for candidates in groups.values():
+        body = max(
+            candidates,
+            key=lambda item: (
+                item.view.summary is not None,
+                item.manual_summary,
+                _profile_revision(item.revision),
+            ),
+        )
+        names = max(
+            candidates, key=lambda item: (item.manual_aliases, _profile_revision(item.revision))
+        )
+        result.append(replace(body, view=replace(body.view, aliases=names.view.aliases)))
+    result.sort(key=lambda item: _profile_revision(item.revision), reverse=True)
+    return tuple(item.view for item in result if item.view.summary or item.view.aliases)
 
 
 def _evidence_choices(evidence: JsonValue) -> list[JsonValue]:

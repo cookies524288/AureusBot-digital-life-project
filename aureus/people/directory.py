@@ -231,9 +231,12 @@ class PeopleDirectory:
         )
         return (f"aureus:{person_id}", *(f"maibot:{instance}:{key}" for instance, key in rows))
 
-    def linked_person_ids(self, person_id: int) -> tuple[int, ...]:
+    def linked_person_ids(
+        self, person_id: int, *, connection: sqlite3.Connection | None = None
+    ) -> tuple[int, ...]:
         """取双方均为联系人的关联组，双向展开、去重并按编号排序（D192）。"""
-        rows = self._require_open().execute(
+        conn = self._require_open() if connection is None else connection
+        rows = conn.execute(
             """
             WITH RECURSIVE edges(target, owner) AS (
                 SELECT link.target_person_id, account.person_id
@@ -784,3 +787,22 @@ class PeopleDirectory:
         """按长期记忆人物维护的同一读模型取生效摘要，绝不回传原件或证据。"""
         with closing(open_connection(self._db_path, read_only=True)) as conn:
             return history.visible_profile_sections(conn, person_id, self._clock.now())
+
+    def platform_profiles(
+        self,
+        person_id: int,
+        *,
+        use_local_aliases: bool = True,
+        use_local_content: bool = True,
+    ) -> tuple[history.PersonPlatformProfile, ...]:
+        """在同一只读快照中解析关联组和已授权的最新画像。"""
+        self._require_open()
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            conn.execute("BEGIN")
+            return history.platform_profiles(
+                conn,
+                self.linked_person_ids(person_id, connection=conn),
+                self._clock.now().timestamp(),
+                use_local_aliases=use_local_aliases,
+                use_local_content=use_local_content,
+            )
