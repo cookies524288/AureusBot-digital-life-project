@@ -571,9 +571,16 @@ def register_resource_routes(
         q: Annotated[str, Query(max_length=200)] = "",
         offset: Annotated[int, Query(ge=0)] = 0,
         limit: Annotated[int, Query(ge=1, le=MAX_SIZE)] = DEFAULT_SIZE,
+        include_versions: bool = False,
     ) -> dict[str, Any]:
         rows, total = (
-            await asyncio.to_thread(people.browse_profile_resources, q.strip(), offset, limit)
+            await asyncio.to_thread(
+                people.browse_profile_resources,
+                q.strip(),
+                offset,
+                limit,
+                include_versions=include_versions,
+            )
             if people
             else ([], 0)
         )

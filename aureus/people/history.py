@@ -241,23 +241,52 @@ def browse_profiles(
 
 
 def browse_profile_resources(
-    conn: sqlite3.Connection, query: str, offset: int, limit: int
+    conn: sqlite3.Connection,
+    query: str,
+    offset: int,
+    limit: int,
+    *,
+    include_versions: bool = False,
 ) -> tuple[list[dict[str, object]], int]:
-    """浏览人物档案索引及画像原件，区分未关联画像和没有画像正文的人物。"""
+    """浏览人物档案；默认每个人物和平台只展示最新画像版本。"""
     conn.execute("BEGIN")
     catalog = f"""
         WITH entries AS (
             SELECT 'person' AS entry_type, person.id, person.name,
                    person.id AS person_id, NULL AS other_person_id, NULL AS pending_reason,
                    person.first_seen, NULL AS record,
-                   unixepoch(person.first_seen, 'subsec') AS happened, 0 AS can_edit_aliases
+                   unixepoch(person.first_seen, 'subsec') AS happened, 0 AS can_edit_aliases,
+                   NULL AS row_number
             FROM people person
             UNION ALL
             SELECT 'profile', history.id, person.name, history.person_id, history.other_person_id,
                    history.pending_reason, NULL, history.record,
                    CASE WHEN json_type(history.record, '$.occurred_at') IN ('real', 'integer')
                         THEN json_extract(history.record, '$.occurred_at') END,
-                   ({_EDITABLE_PROFILE})
+                   ({_EDITABLE_PROFILE}),
+                   row_number() OVER (
+                     PARTITION BY history.person_id,
+                       CASE
+                         WHEN history.person_id IS NULL THEN 'unknown:' || history.id
+                         ELSE coalesce(
+                           json_extract(history.record, '$.account[0]'),
+                           json_extract(history.record, '$.original.platform'),
+                           (SELECT CASE WHEN count(DISTINCT owner.platform) = 1
+                                        THEN max(owner.platform) END
+                              FROM accounts owner WHERE owner.person_id = history.person_id),
+                           'unknown:' || history.id
+                         )
+                       END
+                     ORDER BY
+                       CASE history.kind
+                         WHEN 'person_profile_overrides' THEN 2
+                         WHEN 'person_profile_snapshots' THEN 1
+                         ELSE 0
+                       END DESC,
+                       coalesce(json_extract(history.record, '$.profile_version'), -1) DESC,
+                       coalesce(json_extract(history.record, '$.occurred_at'), -1) DESC,
+                       history.id DESC
+                   ) AS row_number
             FROM people_history history LEFT JOIN people person ON person.id = history.person_id
             WHERE history.kind IN ('person_profile_snapshots', 'person_profile_overrides',
                                    'person_profile_alias_overrides')
@@ -266,12 +295,21 @@ def browse_profile_resources(
             SELECT * FROM entries
             WHERE :query = '' OR instr(lower(name), lower(:query)) > 0
                 OR instr(lower(record), lower(:query)) > 0 OR CAST(person_id AS TEXT) = :query
+        ), visible AS (
+            SELECT * FROM matching
+            WHERE :include_versions = 1 OR entry_type = 'person'
+                OR person_id IS NULL OR row_number = 1
         )
     """
-    params = {"query": query, "limit": limit, "offset": offset}
-    total = conn.execute(catalog + "SELECT count(*) FROM matching", params).fetchone()[0]
+    params = {
+        "query": query,
+        "include_versions": int(include_versions),
+        "limit": limit,
+        "offset": offset,
+    }
+    total = conn.execute(catalog + "SELECT count(*) FROM visible", params).fetchone()[0]
     rows = conn.execute(
-        catalog + "SELECT * FROM matching ORDER BY happened DESC NULLS LAST, entry_type, id DESC"
+        catalog + "SELECT * FROM visible ORDER BY happened DESC NULLS LAST, entry_type, id DESC"
         " LIMIT :limit OFFSET :offset",
         params,
     )

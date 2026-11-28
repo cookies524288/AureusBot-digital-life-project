@@ -214,6 +214,15 @@ def test_people_catalog_preserves_exact_accounts_and_pending_profiles(tmp_path: 
                 ),
                 HistoricalRecord(
                     instance="demo",
+                    kind=HistoricalKind.PROFILE_SNAPSHOT,
+                    source_key="[5]",
+                    subject_key="[1]",
+                    profile_version=2,
+                    summary="第二份画像",
+                    evidence=[72],
+                ),
+                HistoricalRecord(
+                    instance="demo",
                     kind=HistoricalKind.PROFILE_OVERRIDE,
                     source_key="[4]",
                     subject_key="[missing]",
@@ -251,9 +260,17 @@ def test_people_catalog_preserves_exact_accounts_and_pending_profiles(tmp_path: 
             assert accounts[first_person.id] == [["qq", "synthetic-a"]]
             assert accounts[second_person.id] == [["qq", "synthetic-b"]]
             profiles = {item["record"]["source_key"]: item for item in second["items"]}
-            assert profiles["[3]"]["person_id"] == first_person.id
-            assert profiles["[3]"]["record"]["evidence"] == [71]
-            assert profiles["[4]"]["person_id"] is None and profiles["[4]"]["pending_reason"]
-            assert client.get(endpoint, params={"q": "第一份画像"}).json()["total"] == 1
+            assert profiles["[5]"]["person_id"] == first_person.id
+            assert profiles["[5]"]["record"]["evidence"] == [72]
+            assert client.get(endpoint, params={"include_versions": True}).json()["total"] == 5
+            all_rows = client.get(endpoint, params={"include_versions": True}).json()["items"]
+            assert any(item.get("record", {}).get("source_key") == "[4]" for item in all_rows)
+            assert client.get(endpoint, params={"q": "第一份画像"}).json()["total"] == 0
+            assert (
+                client.get(endpoint, params={"q": "第一份画像", "include_versions": True}).json()[
+                    "total"
+                ]
+                == 1
+            )
     finally:
         people.close()

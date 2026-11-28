@@ -597,14 +597,16 @@ class PeopleDirectory:
             return history.browse_profiles(conn, query, offset, limit)
 
     def browse_profile_resources(
-        self, query: str, offset: int, limit: int
+        self, query: str, offset: int, limit: int, *, include_versions: bool = False
     ) -> tuple[list[dict[str, object]], int]:
         """在同一个目录中浏览人物和画像，不合并同名档案。
 
         人物条目附带账号，网页在旧档案没有名字时按账号显示（D130）。
         """
         with closing(open_connection(self._db_path, read_only=True)) as conn:
-            items, total = history.browse_profile_resources(conn, query, offset, limit)
+            items, total = history.browse_profile_resources(
+                conn, query, offset, limit, include_versions=include_versions
+            )
             for item in items:
                 if item.get("entry_type") == "person":
                     item["accounts"] = [
