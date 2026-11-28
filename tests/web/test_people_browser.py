@@ -30,7 +30,8 @@ def test_people_search_detail_and_failed_write_preserve_state(tmp_path: Path) ->
         for width in (1280, 375):
             browser.open("people", width, 800)
             assert browser.evaluate("""(async () => {
-              for(let n=0;n<100;n++){ if(document.querySelectorAll('#people-sections button').length===3) return true;
+              for(let n=0;n<100;n++){
+                if(document.querySelectorAll('#people-sections button').length===3) return true;
                 await new Promise(resolve=>setTimeout(resolve,40)); } return false;})()""")
             for theme in ("light", "dark"):
                 browser.evaluate(f"document.documentElement.dataset.theme='{theme}'")
@@ -41,11 +42,14 @@ def test_people_search_detail_and_failed_write_preserve_state(tmp_path: Path) ->
                 })()""")
             assert browser.evaluate("""(async () => {
               const search=document.querySelector('#people-search'); search.value='访客';
-              search.dispatchEvent(new Event('input')); const buttons=document.querySelectorAll('#people-sections button');
+              search.dispatchEvent(new Event('input'));
+              const buttons=document.querySelectorAll('#people-sections button');
               if(buttons.length!==1)return false; buttons[0].click();
-              await new Promise(resolve=>setTimeout(resolve,60)); const dialog=document.querySelector('#editor-dialog');
+              await new Promise(resolve=>setTimeout(resolve,60));
+              const dialog=document.querySelector('#editor-dialog');
               const close=document.querySelector('#editor-close').getBoundingClientRect();
-              const add=[...dialog.querySelectorAll('button')].find(node=>node.textContent==='加入特别关心');
+              const add=[...dialog.querySelectorAll('button')]
+                    .find(node=>node.textContent==='加入特别关心');
               if(!add||close.top<0||close.right>innerWidth)return false; add.click();
               await new Promise(resolve=>setTimeout(resolve,60));
               return dialog.open && !add.disabled && add.textContent==='加入特别关心' &&
