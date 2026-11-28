@@ -458,6 +458,8 @@ textarea{resize:vertical;min-height:96px;line-height:1.6}
 .cfg-detail-column>.cfg-details{flex:1}
 .cfg-qq-footer{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:8px;background:var(--surface);border-top:1px solid var(--border)}
 .cfg-qq-footer [role=status]{margin-inline-end:auto;color:var(--text-2)}
+body:has(#page-config.active #cf-qq-footer:not(.hidden)) #toasts{bottom:calc(104px + env(safe-area-inset-bottom));pointer-events:none}
+body:has(#page-config.active #cf-qq-footer:not(.hidden)) .toast{pointer-events:none}
 .cfg-qq-group{padding-block:14px;border-top:1px solid var(--border);min-width:0}
 .cfg-qq-fields{display:grid;gap:0 20px;grid-template-columns:minmax(0,1fr)}
 .cfg-qq-group .cfg-field{min-width:0;overflow-wrap:anywhere}
