@@ -2119,7 +2119,11 @@ def test_memory_pagination_details_and_button_states(browser: Browser) -> None:
       await waitFor(() => text('合成记忆000') && button('下一页'), '文字记忆有查询结果');
       const expected = Math.ceil(320 / find('#memory-result').childElementCount);
       check(button('上一页').disabled && !button('下一页').disabled, '记忆首页的按钮状态');
-      press('合成记忆000');
+      const card = [...find('#memory-result').querySelectorAll('.memory-card')]
+        .find(node => node.querySelector('.memory-card-summary')?.textContent === '合成记忆000');
+      const title = card?.querySelector('button.memory-card-title');
+      check(visible(title), '从匹配正文的卡片标题打开详情');
+      title.click();
       const dialog = document.querySelector('#editor-dialog');
       check(dialog.open && dialog.innerText.includes('合成原件'), '文字记录细节显示原件');
       document.querySelector('#editor-close').click();
@@ -2135,7 +2139,18 @@ def test_memory_pagination_details_and_button_states(browser: Browser) -> None:
       check(button('上一页').disabled && !visible(find('#memory-correct')), '画像无文字维护按钮');
       click('[data-memory-tab="images"]');
       await waitFor(() => text('合成图片000') && !text('合成人物000'), '图片记忆切换迁入素材');
-      check(button('下一页').getBoundingClientRect().bottom <= innerHeight, '图片页窄屏可分页');
+      const next = button('下一页');
+      next.scrollIntoView({block:'end',behavior:'instant'});
+      next.focus();
+      const footer = next.getBoundingClientRect();
+      check(footer.top >= 0 && footer.bottom <= innerHeight && document.activeElement === next,
+        '图片分页器可滚入视口并获键盘焦点');
+      const scroll = root().scrollTop;
+      next.click();
+      await waitFor(() => page().startsWith('第 2 /') && !text('合成图片000'), '图片换到第二页');
+      check(Math.abs(root().scrollTop - scroll) <= 1
+        && next.getBoundingClientRect().bottom <= innerHeight,
+        '图片翻页保留滚动位置');
     """,
     )
 
@@ -2560,16 +2575,18 @@ def test_memory_inspection_shows_counts_and_limits(browser: Browser) -> None:
 def test_memory_workbench_preserves_query_page_and_drafts_on_narrow_screen(
     browser: Browser,
 ) -> None:
-    browser.open("memory", 390, 740)
+    _open_uncached_memory(browser, 390, 740)
     _run(
         browser,
         r"""
       await waitFor(() => text('合成记忆000'), '记忆查询就绪');
-      const names = label => [...find(`[aria-label="${label}"]`).querySelectorAll('button')]
-        .map(node => node.textContent).join('|');
-      check(names('记忆浏览') === '记忆查询|图片记忆|记忆流', '浏览导航顺序');
-      check(names('记忆管理') === '导入导出|记忆检修|记忆移除', '管理导航顺序');
-      check(find('[data-memory-query="graph"]').closest('[aria-label="查询内容"]'),
+      const tabs = find('[aria-label="长期记忆工作台"]');
+      const names = nodes => [...nodes].map(node => node.textContent).join('|');
+      check(names(tabs.querySelectorAll(':scope > button')) === '记忆查询|图片记忆|记忆流|导入导出',
+        '工作台导航顺序');
+      check(names(tabs.querySelectorAll('[aria-label="记忆维护"] button')) === '记忆检修|记忆移除',
+        '维护操作独立分组');
+      check(find('#memory-open-graph').closest('.memory-query-head'),
         '关系图只在查询中');
       check(!find('#memory-search select').querySelector('[value="messages"]'),
         '查询不提供原始消息类别');
@@ -2585,7 +2602,8 @@ def test_memory_workbench_preserves_query_page_and_drafts_on_narrow_screen(
         return fetchOriginal(url, options);
       };
       press('下一页');
-      await waitFor(() => page().startsWith('第 2 /') && text('合成记忆'), '查询第二页就绪');
+      await waitFor(() => page().startsWith('第 2 /') && text('合成记忆') && !text('合成记忆000'),
+        '查询第二页就绪');
       const offset = requests.at(-1).get('offset');
       search.value = '未提交的查询草稿';
       press('记忆移除');
