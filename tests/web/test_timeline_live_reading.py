@@ -71,9 +71,34 @@ def test_live_reading(focus: str) -> None:
         assert.equal(scroll.scrollTop, 70);
         assert.equal(button(rows()[1]).getAttribute('aria-expanded'), 'false');
         ids = [2,3]; await push();
-        assert.equal(scroll.scrollTop, 1000);
+        assert.equal(scroll.scrollTop, 70);
         ids = [1,2,3]; await push();
+        assert.equal(scroll.scrollTop, 70);
         assert.equal(button(rows()[0]).getAttribute('aria-expanded'), 'false');
         assert.ok(!details(rows()[0]).open);
     """.replace("FOCUS", focus)
+    )
+
+
+def test_live_timeline_follows_only_when_already_near_bottom() -> None:
+    run_page_script(
+        r"""
+        state.loggedIn = true; state.page = 'timeline'; state.incrementalUpdates = false;
+        const list = $('tl-list'), scroll = $('tl-scroll');
+        Object.defineProperty(list, 'textContent', {set() { this.replaceChildren(); }});
+        Object.defineProperty(scroll, 'scrollHeight', {value:1000, writable:true});
+        Object.defineProperty(scroll, 'clientHeight', {value:300});
+        const record = id => ({id, round_id:null, time:'2026-11-27T01:02:03Z', actor:'me',
+          event_type:'message', content:'合成记录 ' + id, metadata:{}});
+        let ids = [1, 2];
+        fetch = async () => reply(200, {records:ids.map(record), summary:{}, next_before_id:null});
+        const push = async () => { handleLiveEvent({topic:'timeline'}); await advance(250); };
+        await loadTimeline(false);
+        scroll.scrollTop = 100;
+        ids = [1, 2, 3]; await push();
+        assert.equal(scroll.scrollTop, 100);
+        scroll.scrollTop = 700;
+        ids = [1, 2, 3, 4]; await push();
+        assert.equal(scroll.scrollTop, 1000);
+        """
     )

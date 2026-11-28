@@ -131,3 +131,36 @@ def test_late_failure_does_not_change_new_thread() -> None:
         assert.equal(pageCache.get(key).at, 0);
     """
     )
+
+
+@pytest.mark.parametrize("top", [100, 620])
+def test_inbox_refresh_follows_only_when_already_near_bottom(top: int) -> None:
+    run_page_script(
+        SETUP
+        + """
+        const list = $('inbox-messages');
+        Object.defineProperty(list, 'childElementCount', {get:() => list.children.length});
+        Object.defineProperty(list, 'scrollHeight', {get:() => list.children.length * 200});
+        Object.defineProperty(list, 'clientHeight', {value:200});
+        let position = 0;
+        Object.defineProperty(list, 'scrollTop', {get:() => position, set:value => {
+          position = Math.min(value, Math.max(0,list.scrollHeight - list.clientHeight));
+        }});
+        const replace = list.replaceChildren;
+        list.replaceChildren = function(...children) {
+          position = 0;
+          replace.call(this, ...children);
+        };
+        await seed();
+        assert.equal(list.scrollTop, 600);
+        let finish;
+        answers.push(new Promise(resolve => { finish = resolve; }));
+        const refresh = loadInboxMessages();
+        assert.equal(rows(), '1,2,3,4');
+        list.scrollTop = TOP;
+        finish(page([5,4,3,2,1]));
+        await refresh;
+        assert.equal(rows(), '1,2,3,4,5');
+        assert.equal(list.scrollTop, TOP === 100 ? 100 : 800);
+    """.replace("TOP", str(top))
+    )

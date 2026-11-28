@@ -1771,6 +1771,10 @@ reducedMotion.addEventListener('change', event => { if (event.matches) stopPageE
 
 // 正在选取的文字保留原节点。只有与选区相交的区域延后，取消选中后应用最新读数。
 const pendingLiveUpdates = new Map();
+const LIVE_FOLLOW_THRESHOLD_PX = 80;
+function isNearBottom(node, threshold = LIVE_FOLLOW_THRESHOLD_PX) {
+  return !!node && node.scrollHeight - node.scrollTop - node.clientHeight < threshold;
+}
 function selectionTouches(node) {
   const selection = window.getSelection?.();
   return selection && !selection.isCollapsed && selection.rangeCount && selection.getRangeAt(0).intersectsNode(node);
@@ -2452,7 +2456,7 @@ function scrollChatToLatest() {
 }
 function markChatUserScroll() {
   const log = $('chat-log');
-  chatKeepBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  chatKeepBottom = isNearBottom(log);
 }
 
 function setConn(text, kind) {
@@ -2572,7 +2576,7 @@ function addMessage(message) {
   const entry = registerChatMessage(message);
   if (!entry) return;
   const log = $('chat-log');
-  const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  const stick = isNearBottom(log);
   if (state.incrementalUpdates) {
     let restore = () => {};
     if (!stick && chatEntries.length >= CHAT_MAX_ENTRIES) restore = chatScrollAnchor();
@@ -2636,7 +2640,7 @@ function appendChatHistory(items, {initial = false, older = false} = {}) {
   const log = $('chat-log');
   const loaded = state.loaded;
   if (loaded.chatReadingOlder && !older) return;
-  const stick = initial || log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  const stick = initial || isNearBottom(log);
   const restore = older || (!stick && chatEntries.length + items.length > CHAT_MAX_ENTRIES)
     ? chatScrollAnchor() : () => {};
   for (const item of items) {
@@ -3852,7 +3856,8 @@ function renderTimeline(added = null) {
 }
 // 只在实际替换时读取开关，选中文本延后刷新期间用户仍可改变展开状态。
 function renderLiveTimeline(list) {
-  const reading = new Map(), scroll = $('tl-scroll'), top = scroll.scrollTop;
+  const reading = new Map(), scroll = $('tl-scroll'), top = scroll?.scrollTop;
+  const stick = isNearBottom(scroll);
   for (const row of list.querySelectorAll('.tl-item')) {
     const body = row.querySelector('.tl-body-toggle'), details = row.querySelector('.tl-details');
     const expanded = body?.getAttribute('aria-expanded') === 'true';
@@ -3872,8 +3877,9 @@ function renderLiveTimeline(list) {
     const control = saved.focus === 'body' ? body : saved.focus === 'details' ? details?.firstElementChild : null;
     if (control) { control.focus({preventScroll:true}); retained = true; }
   }
-  if (retained) scroll.scrollTop = top;
-  else scrollTimelineToLatest();
+  if (!scroll) return;
+  if (!retained && stick && !selectionTouches(list)) scrollTimelineToLatest();
+  else scroll.scrollTop = top;
 }
 function tlDivider() {
   const limit = tl.context ? tl.context.message_limit : '';
@@ -3961,7 +3967,7 @@ function applyTimelineData(data, {more = false, scroll = 'latest', added = null}
   } else if (added && JSON.stringify(previousContext) === JSON.stringify(tl.context) && !pendingLiveUpdates.has(list)) {
     if (added.length) {
       const scroll = $('tl-scroll');
-      const stick = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80 &&
+      const stick = isNearBottom(scroll) &&
         !list.contains(document.activeElement) && !selectionTouches(list);
       renderTimeline(added);
       if (stick) scrollTimelineToLatest();
@@ -4287,7 +4293,7 @@ function typingIndicator(chat) {
 function showInboxTypingBubble() {
   const list = $('inbox-messages');
   if (!list || list.querySelector(':scope > .inbox-typing')) return;
-  const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+  const stick = isNearBottom(list) && !selectionTouches(list);
   list.append(typingIndicator(false));
   if (stick) list.scrollTop = list.scrollHeight;
 }
@@ -4620,7 +4626,7 @@ function renderInboxActivity(records, session) {
   if (session.signature === signature) return;
   session.signature = signature;
   const log = $('inbox-activity-log');
-  const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  const nearBottom = isNearBottom(log, 40);
   log.replaceChildren(round ? inboxActivityRound(round) : inboxActivityIdle());
   if (nearBottom) log.scrollTop = log.scrollHeight;
 }
@@ -4796,7 +4802,7 @@ async function refreshInboxMessages() {
 // 只追加没见过的消息；第一条 Bot 回复原地替换输入中气泡，多段回复依次接在后面（3.47）。
 function appendInboxMessages(messages) {
   const list = $('inbox-messages');
-  const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+  const stick = isNearBottom(list);
   let typing = list.querySelector(':scope > .inbox-typing');
   let replaced = false, added = 0;
   for (const message of messages.slice().reverse()) {
@@ -4818,7 +4824,7 @@ function appendInboxMessages(messages) {
   if (typingSession && replaced) typingSession.bubbleReplaced = true;
   inboxStatus('inbox-message-status', '');
   pageCache.delete('inbox-messages:' + inboxKey(inbox.selected));
-  if (stick) scrollInboxToLatest();
+  if (stick && !selectionTouches(list)) scrollInboxToLatest();
 }
 
 function openInboxView(view) {
@@ -5041,6 +5047,8 @@ function inboxHistoryStatus(text, retry = false) {
 
 function renderInboxMessages(pages, before, source, failure) {
   const list = $('inbox-messages');
+  const stick = (!list.childElementCount || isNearBottom(list)) && !selectionTouches(list);
+  const top = list.scrollTop;
   const rendered = [];
   inbox.messageKeys.clear();
   for (const page of pages.slice().reverse()) {
@@ -5053,8 +5061,9 @@ function renderInboxMessages(pages, before, source, failure) {
   }
   inbox.nextBefore = before;
   inbox.nextBeforeSource = source;
-  list.append(...rendered);
-  scrollInboxToLatest();
+  list.replaceChildren(...rendered);
+  if (stick) scrollInboxToLatest();
+  else list.scrollTop = top;
   inboxStatus('inbox-message-status', rendered.length ? '' : '没有可查看的消息。');
   if (failure) {
     inbox.historyError = true;
@@ -5113,7 +5122,6 @@ async function loadInboxMessages() {
     return;
   }
   cacheWrite(cacheKey, {pages, nextBefore: before, nextBeforeSource: source}, INBOX_MESSAGE_CACHE_MS);
-  list.replaceChildren();
   renderInboxMessages(pages, before, source, failure);
 }
 
