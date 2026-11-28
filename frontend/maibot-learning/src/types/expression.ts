@@ -86,6 +86,10 @@ export interface ExpressionClusterListResponse {
   embedding_model: string | null
   embedding_dimension: number | null
   sample_count: number
+  total_clusters: number
+  offset: number
+  limit: number
+  next_offset: number | null
   clusters: ExpressionClusterSummary[]
 }
 
@@ -93,6 +97,10 @@ export interface ExpressionClusterMemberListResponse {
   success: boolean
   cluster: ExpressionClusterSummary | null
   data: ExpressionClusterMember[]
+  total_members?: number
+  offset?: number
+  limit?: number
+  next_offset?: number | null
 }
 
 export interface ExpressionExportItem {

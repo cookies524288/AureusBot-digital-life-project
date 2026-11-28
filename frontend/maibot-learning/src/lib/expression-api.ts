@@ -307,8 +307,13 @@ export async function getExpressionStats(
 /**
  * 获取表达向量聚类摘要。
  */
-export async function getExpressionClusters(): Promise<ExpressionClusterListResponse> {
+export async function getExpressionClusters(params: {
+  offset?: number
+  limit?: number
+  search?: string
+} = {}): Promise<ExpressionClusterListResponse> {
   const data = await backendApi.get<ExpressionClusterListResponse>(`${API_BASE}/clusters`, {
+    query: { offset: params.offset, limit: params.limit, search: params.search },
     errorMessage: '获取表达聚类失败',
   })
   return requireSuccess(data, '获取表达聚类失败')

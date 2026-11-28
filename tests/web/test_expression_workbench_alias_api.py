@@ -115,12 +115,19 @@ def test_workbench_clusters_map_granted_original_not_matching_text(
     assert result.headers["cache-control"] == "no-store"
     [cluster] = result.json()["clusters"]
     assert cluster["size"] == result.json()["sample_count"] == 1
+    assert result.json()["total_clusters"] == 1
+    assert result.json()["offset"] == 0 and result.json()["limit"] == 50
+    assert result.json()["next_offset"] is None
     assert cluster["members"] == []
     path = f"{CLUSTERS}/{cluster['cluster_id']}/members"
     params = {"profile_marker": cluster["embedding_profile_marker"]}
     response = client.get(path, params=params).raise_for_status()
     [member] = response.json()["data"]
     assert response.json()["cluster"]["members"] == [member]
+    assert response.json()["total_members"] == 1 and response.json()["limit"] == 100
+    assert response.json()["offset"] == 0 and response.json()["next_offset"] is None
+    assert client.get(CLUSTERS, params={"limit": 51}).status_code == 422
+    assert client.get(path, params={**params, "limit": 101}).status_code == 422
     assert member == {
         "id": member["id"],
         "situation": "同一情景",

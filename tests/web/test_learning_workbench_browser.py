@@ -97,7 +97,8 @@ WORKBENCH_RESPONSES = """(() => {
       case '/expression/stats/summary':
         return result({total:160,recent_7days:1,chat_count:1,top_chats:{}});
       case '/expression/clusters':
-        return Response.json({success:true, index_exists:false, clusters:[], sample_count:0});
+        return Response.json({success:true, index_exists:false, clusters:[], sample_count:0,
+          total_clusters:0, offset:0, limit:50, next_offset:null});
       case '/expression/runtime/vectors/spaces':
         return Response.json({success:true, items:[], state:'empty'});
       case '/expression/vector-build-progress':

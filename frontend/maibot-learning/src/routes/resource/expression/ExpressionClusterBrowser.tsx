@@ -1,5 +1,5 @@
 import { Eye, Hash, RefreshCw, Search } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { skipToken, useQuery } from '@tanstack/react-query'
 
@@ -21,6 +21,7 @@ interface ExpressionClusterBrowserProps {
 }
 
 const MEMBER_PAGE_SIZE = 100
+const CLUSTER_PAGE_SIZE = 50
 
 function getClusterKey(cluster: ExpressionClusterSummary): string {
   return `${cluster.embedding_profile_marker}:${cluster.cluster_id}`
@@ -28,21 +29,6 @@ function getClusterKey(cluster: ExpressionClusterSummary): string {
 
 function getProfileLabel(marker: string): string {
   return marker ? marker.slice(0, 12) : 'unknown'
-}
-
-function matchesClusterSearch(cluster: ExpressionClusterSummary, search: string): boolean {
-  const normalizedSearch = search.trim().toLowerCase()
-  if (!normalizedSearch) {
-    return true
-  }
-  const haystack = [
-    String(cluster.cluster_id),
-    getProfileLabel(cluster.embedding_profile_marker),
-    ...cluster.members.flatMap((member) => [member.situation, member.style]),
-  ]
-    .join('\n')
-    .toLowerCase()
-  return haystack.includes(normalizedSearch)
 }
 
 function ClusterSkeleton() {
@@ -103,19 +89,23 @@ function ClusterMemberRow({
 
 export function ExpressionClusterBrowser({ onOpenExpression }: ExpressionClusterBrowserProps) {
   const [search, setSearch] = useState('')
+  const [clusterPage, setClusterPage] = useState(1)
   const [selectedClusterKey, setSelectedClusterKey] = useState('')
   const [memberPage, setMemberPage] = useState({ key: '', page: 1 })
 
   const clusterQuery = useQuery({
-    queryKey: ['expression', 'clusters'],
-    queryFn: getExpressionClusters,
+    queryKey: ['expression', 'clusters', search, clusterPage],
+    queryFn: () => getExpressionClusters({
+      search,
+      offset: (clusterPage - 1) * CLUSTER_PAGE_SIZE,
+      limit: CLUSTER_PAGE_SIZE,
+    }),
   })
 
+  useEffect(() => setClusterPage(1), [search])
+
   const clusters = clusterQuery.data?.clusters
-  const filteredClusters = useMemo(
-    () => (clusters ?? []).filter((cluster) => matchesClusterSearch(cluster, search)),
-    [clusters, search]
-  )
+  const filteredClusters = clusters ?? []
   const activeCluster =
     filteredClusters.find((cluster) => getClusterKey(cluster) === selectedClusterKey) ??
     filteredClusters[0] ??
@@ -157,7 +147,9 @@ export function ExpressionClusterBrowser({ onOpenExpression }: ExpressionCluster
           </div>
           <div>
             <div className="text-xs text-muted-foreground">聚类数量</div>
-            <div className="mt-1 text-lg font-semibold tabular-nums">{clusters?.length ?? 0}</div>
+            <div className="mt-1 text-lg font-semibold tabular-nums">
+              {clusterQuery.data?.total_clusters ?? clusters?.length ?? 0}
+            </div>
           </div>
           <div className="min-w-0">
             <div className="text-xs text-muted-foreground">Embedding</div>
@@ -194,7 +186,7 @@ export function ExpressionClusterBrowser({ onOpenExpression }: ExpressionCluster
               <Input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="搜索簇"
+                placeholder="搜索表达簇"
                 className="h-8 pl-9"
               />
             </div>
@@ -244,6 +236,14 @@ export function ExpressionClusterBrowser({ onOpenExpression }: ExpressionCluster
               )}
             </div>
           </ScrollArea>
+          <DataPagination
+            total={clusterQuery.data?.total_clusters ?? 0}
+            page={clusterPage}
+            pageSize={CLUSTER_PAGE_SIZE}
+            pageSizeOptions={[CLUSTER_PAGE_SIZE]}
+            onPageChange={setClusterPage}
+            disabled={clusterQuery.isFetching}
+          />
         </div>
 
         <div className="flex min-h-[24rem] flex-col border bg-background lg:min-h-0">

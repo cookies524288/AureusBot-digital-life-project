@@ -33,6 +33,8 @@ _WORKBENCH = "/api/webui/expression/clusters"
 _LOCATION = re.compile(r"[0-9a-f]{64}")
 _NO_STORE = {"Cache-Control": "no-store"}
 _MISSING = "找不到这个表达簇。"
+WORKBENCH_CLUSTER_PAGE_SIZE = 50
+WORKBENCH_MEMBER_PAGE_SIZE = 100
 type DisplayScopes = Callable[[], Awaitable[frozenset[str]]]
 
 
@@ -239,8 +241,32 @@ def register_expression_cluster_routes(
     async def workbench_list(
         request: Request,
         token: Annotated[str, Depends(require_ready)],
+        offset: Annotated[int, Query(ge=0)] = 0,
+        limit: Annotated[int, Query(ge=1, le=WORKBENCH_CLUSTER_PAGE_SIZE)] = (
+            WORKBENCH_CLUSTER_PAGE_SIZE
+        ),
+        search: Annotated[str, Query(max_length=200)] = "",
     ) -> JSONResponse:
         clusters = await workbench_clusters(request, token)
+        normalized_search = search.strip().casefold()
+        filtered = [
+            cluster
+            for cluster in clusters
+            if not normalized_search
+            or any(
+                normalized_search in value.casefold()
+                for value in (
+                    str(cluster["cluster_id"]),
+                    cluster["embedding_profile_marker"][:12] or "unknown",
+                    *(
+                        member[field]
+                        for member in cluster["members"]
+                        for field in ("situation", "style")
+                    ),
+                )
+            )
+        ]
+        page = filtered[offset : offset + limit]
         return JSONResponse(
             {
                 "success": True,
@@ -250,8 +276,12 @@ def register_expression_cluster_routes(
                 "updated_at": None,
                 "embedding_model": None,
                 "embedding_dimension": None,
-                "sample_count": sum(item["size"] for item in clusters),
-                "clusters": [{**item, "members": []} for item in clusters],
+                "sample_count": sum(item["size"] for item in filtered),
+                "total_clusters": len(filtered),
+                "offset": offset,
+                "limit": limit,
+                "next_offset": offset + limit if offset + limit < len(filtered) else None,
+                "clusters": [{**item, "members": []} for item in page],
             },
             headers=_NO_STORE,
         )
@@ -263,7 +293,9 @@ def register_expression_cluster_routes(
         cluster_id: int,
         profile_marker: Annotated[str, Query(pattern=r"^[a-f0-9]{64}$")],
         offset: Annotated[int, Query(ge=0)] = 0,
-        limit: Annotated[int | None, Query(ge=1, le=MAX_SIZE)] = None,
+        limit: Annotated[int, Query(ge=1, le=WORKBENCH_MEMBER_PAGE_SIZE)] = (
+            WORKBENCH_MEMBER_PAGE_SIZE
+        ),
     ) -> JSONResponse:
         for cluster in await workbench_clusters(request, token, detail=True):
             matched = (
@@ -271,12 +303,18 @@ def register_expression_cluster_routes(
                 and cluster["embedding_profile_marker"] == profile_marker
             )
             if matched:
-                members = cluster["members"][offset : None if limit is None else offset + limit]
+                members = cluster["members"][offset : offset + limit]
                 return JSONResponse(
                     {
                         "success": True,
                         "cluster": {**cluster, "members": members},
                         "data": members,
+                        "total_members": len(cluster["members"]),
+                        "offset": offset,
+                        "limit": limit,
+                        "next_offset": offset + limit
+                        if offset + limit < len(cluster["members"])
+                        else None,
                     },
                     headers=_NO_STORE,
                 )
