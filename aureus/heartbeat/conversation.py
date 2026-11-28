@@ -2277,10 +2277,21 @@ class ConversationFlow:
 
         async def retrieve(words: tuple[str, ...], limit: int | None) -> tuple[str, _Recall] | None:
             nonlocal pending_hits
+            requested = self._memory_config.query_default_limit if limit is None else limit
+            heuristic = recall.heuristic
+            if (
+                heuristic is not None
+                and tuple(words) == heuristic.words
+                and requested <= len(heuristic.memories)
+            ):
+                current_hits = await self._verified_memory(job, heuristic.memories[:requested])
+                content = format_recall_hits(words, current_hits, self._timezone)
+                pending_hits = (*pending_hits, *current_hits)
+                return content, (words, current_hits)
             hits = await self._retrieve(
                 job,
                 words,
-                self._memory_config.query_default_limit if limit is None else limit,
+                requested,
             )
             if hits is None:
                 return None
@@ -2461,9 +2472,12 @@ class ConversationFlow:
                 self.heuristic_prefetch.cancel(key)
                 return None
             started = self.heuristic_prefetch.has(key, ids)
-            result = await self.heuristic_prefetch.take(key, ids) if started else None
+            result = self.heuristic_prefetch.take_ready(key, ids) if started else None
             if result is None and started:
-                return HeuristicRecallResult(words, (), (), ids, self._clock.now(), ())
+                if self.heuristic_prefetch.has(key, ids):
+                    self.heuristic_prefetch.cancel(key)
+                else:
+                    return HeuristicRecallResult(words, (), (), ids, self._clock.now(), ())
             if result is None:
                 self.heuristic_prefetch.cancel(key)
             if not self._route_allowed_for_recall(key):
