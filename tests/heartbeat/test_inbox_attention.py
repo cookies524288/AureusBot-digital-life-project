@@ -1519,7 +1519,7 @@ async def test_pending_segments_survive_a_mention_from_another_group(tmp_path: P
                 sender,
                 text,
                 VisibilityScope.GROUP,
-                TrustLevel.VERIFIED_USER if sender == "owner" else TrustLevel.VERIFIED_CONTACT,
+                TrustLevel.VERIFIED_CONTACT,
                 route=MessageRoute("bot", "group", group, text),
                 mentioned=mentioned,
             )
@@ -1528,7 +1528,7 @@ async def test_pending_segments_survive_a_mention_from_another_group(tmp_path: P
         heart.on_inbox_message(message)
 
     try:
-        receive("暖场", sender="owner", group="one")
+        receive("暖场", sender="owner", group="one", mentioned=True)
         await heart.beat()
         await heart.wait_for_thought()
         await heart.beat()
@@ -1545,7 +1545,14 @@ async def test_pending_segments_survive_a_mention_from_another_group(tmp_path: P
 
         clock.advance(timedelta(seconds=30))
         await heart.beat()
+        assert [item.content for item in sent] == ["第一段"]
+        assert sent[0].confirm_delivery is not None
+        sent[0].confirm_delivery()
+        await heart.beat()
         assert [item.content for item in sent] == ["第一段", "第二段"]
+        assert all(item.route is not None and item.route.recipient_id == "one" for item in sent)
+        assert sent[1].confirm_delivery is not None
+        sent[1].confirm_delivery()
         await heart.wait_for_thought()
         await heart.beat()
         assert sent[-1].route is not None and sent[-1].route.recipient_id == "two"
