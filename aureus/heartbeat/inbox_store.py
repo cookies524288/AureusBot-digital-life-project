@@ -12,7 +12,7 @@ from sqlite3 import Connection, Row
 from typing import Literal
 
 from aureus.common import Clock
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 
 from .perception import (
     MediaReference,
@@ -318,7 +318,7 @@ def _advance_read_range(database: Connection, conversation_id: int, confirmed: s
 
 
 class InboxStore:
-    """每次操作在调用线程独立开关连接；写事务以 BEGIN IMMEDIATE 串行。"""
+    """每次操作在调用线程独立开关连接；写入经过同库写门闩。"""
 
     def __init__(self, path: Path, clock: Clock) -> None:
         self._path = path
@@ -463,8 +463,7 @@ class InboxStore:
         if not platform_message_id:
             return
         scope = conversation.language_scope_key()
-        with closing(open_connection(self._path)) as database, database:
-            database.execute("BEGIN IMMEDIATE")
+        with write_transaction(self._path, operation="inbox.recalled") as database:
             database.execute(
                 "INSERT OR IGNORE INTO inbox_history_exclusions VALUES (?, 'recalled', ?)",
                 (scope, platform_message_id),
@@ -496,8 +495,7 @@ class InboxStore:
             except (OSError, OverflowError, ValueError):
                 source_timestamp = None
         fallback = f"群 {key.recipient_id}" if key.kind == "group" else key.recipient_id
-        with closing(open_connection(self._path)) as database, database:
-            database.execute("BEGIN IMMEDIATE")
+        with write_transaction(self._path, operation="inbox.add") as database:
             if (
                 database.execute(
                     "SELECT 1 FROM inbox_history_exclusions "
@@ -551,7 +549,7 @@ class InboxStore:
 
     def rename(self, conversation: ConversationKey, name: str) -> None:
         """更新已经列入收件箱的会话名。"""
-        with closing(open_connection(self._path)) as database, database:
+        with write_transaction(self._path, operation="inbox.rename") as database:
             database.execute(
                 f"UPDATE inbox_conversations SET name = ? WHERE {_KEY}",
                 (name, *conversation.parameters()),
@@ -766,7 +764,7 @@ class InboxStore:
         attachment = source.attachments[position]
         if not _note_matches(attachment, note.source):
             return False
-        with closing(open_connection(self._path)) as database, database:
+        with write_transaction(self._path, operation="inbox.image_note") as database:
             result = database.execute(
                 f"""UPDATE inbox_messages AS m
                     SET image_notes = json_set(image_notes, ?, json(?))
@@ -797,8 +795,7 @@ class InboxStore:
 
     def read_window(self, conversation: ConversationKey, *, limit: int) -> list[InboxMessage]:
         """从最早的未读开始读取一批，并在同一事务内推进到本批最后一条。"""
-        with closing(open_connection(self._path)) as database, database:
-            database.execute("BEGIN IMMEDIATE")
+        with write_transaction(self._path, operation="inbox.read_window") as database:
             rows = database.execute(
                 f"{_MESSAGES} WHERE {_KEY} AND {_UNREAD} ORDER BY m.id LIMIT ?",
                 (*conversation.parameters(), limit),
@@ -843,8 +840,7 @@ class InboxStore:
                 arguments,
             ).fetchall():
                 return []
-        with closing(open_connection(self._path)) as database, database:
-            database.execute("BEGIN IMMEDIATE")
+        with write_transaction(self._path, operation="inbox.read_latest_and_clear") as database:
             rows = database.execute(
                 f"{_MESSAGES} WHERE {eligibility} ORDER BY m.id DESC LIMIT ?",
                 (*arguments, limit),
@@ -1088,8 +1084,7 @@ class InboxStore:
         with closing(open_connection(self._path, read_only=True)) as database:
             if not database.execute(selection + " LIMIT 1", arguments).fetchall():
                 return
-        with closing(open_connection(self._path)) as database, database:
-            database.execute("BEGIN IMMEDIATE")
+        with write_transaction(self._path, operation="inbox.mark_read") as database:
             conversations = database.execute(selection, arguments).fetchall()
             for conversation in conversations:
                 _advance_read_range(database, conversation["conversation_id"], confirmed)

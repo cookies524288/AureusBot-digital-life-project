@@ -22,7 +22,7 @@ from typing import Any
 
 from aureus.common import Clock, SystemClock
 from aureus.common.clock import ensure_aware
-from aureus.common.sqlite import enable_wal, open_connection
+from aureus.common.sqlite import enable_wal, open_connection, write_transaction
 from aureus.timeline.models import ActorType, TimelineQuery, TimelineRecord, VisibilityScope
 from aureus.timeline.platform_history import LegacyPlatformHistory
 
@@ -307,8 +307,7 @@ class TimelineDatabase:
         visibility: VisibilityScope,
         metadata: dict | None,
     ) -> TimelineRecord:
-        connection = self._connection(read_only=False)
-        with connection:
+        with write_transaction(self._db_path, operation="timeline.write") as connection:
             record = self._insert_record(
                 connection,
                 timestamp,
@@ -383,9 +382,7 @@ class TimelineDatabase:
         timestamp = ensure_aware(self._clock.now())
 
         def commit() -> T:
-            connection = self._connection(read_only=False)
-            with connection:
-                connection.execute("BEGIN IMMEDIATE")
+            with write_transaction(self._db_path, operation="timeline.audited_change") as connection:
                 result, events = change(connection)
                 records = [
                     self._insert_record(

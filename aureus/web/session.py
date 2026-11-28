@@ -16,7 +16,7 @@ from pathlib import Path
 
 from aureus.common import Clock
 from aureus.common.clock import ensure_aware
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
 
 # token 的随机字节数：256 位，猜不出来。
 TOKEN_BYTES = 32
@@ -134,8 +134,8 @@ class SessionStore:
         return int(row["id"]), datetime.fromisoformat(row["last_active_at"])
 
     def _write_last_active(self, session_id: int, moment: datetime) -> None:
-        """在工作线程里用独立连接续期；等锁最多 1 秒，不会卡住事件循环。"""
-        with closing(open_connection(self._db_path)) as connection, connection:
+        """在工作线程等待同库写门闩并用独立连接续期。"""
+        with write_transaction(self._db_path, operation="session.touch") as connection:
             connection.execute(
                 "UPDATE web_sessions SET last_active_at = ? WHERE id = ?",
                 (moment.isoformat(timespec="microseconds"), session_id),
@@ -143,7 +143,7 @@ class SessionStore:
 
     def _delete_session(self, session_id: int) -> None:
         """过期时在工作线程里删掉记录。"""
-        with closing(open_connection(self._db_path)) as connection, connection:
+        with write_transaction(self._db_path, operation="session.delete_expired") as connection:
             connection.execute("DELETE FROM web_sessions WHERE id = ?", (session_id,))
 
     async def touch(self, token: str) -> bool:
