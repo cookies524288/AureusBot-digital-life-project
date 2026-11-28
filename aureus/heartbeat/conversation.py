@@ -2470,8 +2470,9 @@ class ConversationFlow:
                 return None
             if result is not None:
                 excluded = set(job.history_ids)
-                if not any(hit.record_id in excluded for hit in result.memories):
-                    return result
+                memories = tuple(hit for hit in result.memories if hit.record_id not in excluded)
+                facts = tuple(hit for hit in result.facts if hit.record_id not in excluded)
+                return replace(result, memories=memories, facts=facts)
         if not words and not (key is not None and self._can_recall_profiles()):
             return None
         if key is None:
