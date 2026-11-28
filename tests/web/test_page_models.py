@@ -3,6 +3,37 @@
 from tests.web.test_page_script import ROOT, run_page_script
 
 
+def test_catalog_load_error_and_selection_keeps_manual_identifier_editable() -> None:
+    run_page_script(
+        r"""
+        const provider = {name:'p',protocol:'openai'};
+        mdl.cfg = {providers:[provider],models:[],organs:{}}; mdl.baseline = clone(mdl.cfg);
+        let finish;
+        api = async () => new Promise(resolve => { finish = resolve; });
+        const walk = node => [node,...node.children.flatMap(walk)];
+        openModelEditor(null,'first');
+        const nodes = walk($('model-editor-body'));
+        const trigger = nodes.find(n=>n.getAttribute('aria-haspopup')==='listbox');
+        const search = nodes.find(n=>n.getAttribute('role')==='searchbox');
+        const id = nodes.find(n=>n.getAttribute('aria-label')==='模型标识符');
+        const row = nodes.find(n=>n.classList.contains('catalog-row'));
+        const status = row.parentElement.lastChild;
+        assert.ok(trigger.disabled && search.disabled); assert.equal(id.value,'first');
+        finish({ok:false,status:404,data:{detail:'Not Found'}});
+        await new Promise(setImmediate);
+        assert.ok(status.textContent.includes('未加载模型目录接口'));
+        assert.ok(trigger.disabled && search.disabled); assert.equal(id.disabled,false);
+        catalogs.set(catalogKey(provider),Promise.resolve({ok:true,data:{models:['first','BLUE']}}));
+        await row.listeners.catalogupdate[0]();
+        trigger.click(); search.value='bl'; search.listeners.input[0]();
+        const option = walk(row).find(n=>n.getAttribute('role')==='option');
+        assert.equal(option.textContent,'BLUE'); option.click();
+        assert.equal(id.value,'BLUE'); assert.equal(document.activeElement,trigger);
+        assert.equal(trigger.getAttribute('aria-expanded'),'false');
+        """
+    )
+
+
 def test_organ_search_keyboard_selection_through_existing_change_handler() -> None:
     run_page_script(
         r"""

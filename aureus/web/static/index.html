@@ -81,7 +81,6 @@ nav.side:hover,nav.side:has(:focus-visible){width:var(--nav-open);border-right-c
 .brand .nav-label{flex:none;transform:none}
 nav.side:is(:hover,:has(:focus-visible)) .brand-content,#app:has(.nav-trigger:hover) .brand-content{transform:translateX(calc(-50% - 4px))}
 .catalog-row select{flex:1;min-width:0}
-.catalog-search{width:100%;margin-bottom:6px}
 .brand-mark{flex:none;width:32px;height:32px;object-fit:contain;display:block}
 .brand-mark-bg{fill:var(--brand-mark-bg,var(--bg))}
 :root[data-theme='dark'] .brand-mark{--brand-mark-bg:transparent;filter:invert(1)}
@@ -599,7 +598,6 @@ nav.side .nav-label{text-align:center}
 .model-editor-error:empty{display:none}
 .model-editor-note{font-size:12px;color:var(--text-2)}
 .model-catalog-host{display:grid;gap:6px;margin-top:6px}
-.model-catalog-host .catalog-search{width:100%}
 .model-catalog{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .model-catalog select{flex:1;min-width:140px}
 .model-level-choices{display:flex;flex-wrap:wrap;gap:6px 14px}
@@ -5455,7 +5453,7 @@ let searchableSelectId = 0, openModelSelect = null;
 document.addEventListener('pointerdown', event => {
   if (openModelSelect && !openModelSelect.node.contains(event.target)) openModelSelect.close();
 });
-function searchableSelect(select, label, placeholder) {
+function searchableSelect(select, label, placeholder, currentValue) {
   const id = 'model-options-' + (++searchableSelectId);
   const trigger = el('button', {type:'button', class:'btn', 'aria-label':label,
     'aria-haspopup':'listbox', 'aria-controls':id, 'aria-expanded':'false', text:label});
@@ -5505,6 +5503,7 @@ function searchableSelect(select, label, placeholder) {
   }
   function open() {
     if (trigger.disabled) return;
+    if (currentValue) select.value = currentValue();
     openModelSelect?.close(); openModelSelect = {node, close};
     panel.classList.remove('hidden'); trigger.setAttribute('aria-expanded','true');
     search.value = ''; search.focus(); render();
@@ -5526,7 +5525,7 @@ function searchableSelect(select, label, placeholder) {
     if (disabled) close();
   }};
 }
-function mountCatalog(host, name, choose, searchable = false) {
+function mountCatalog(host, name, choose, currentId) {
   host.replaceChildren();
   const saved = mdl.baseline?.providers.find(p => p.name === name);
   const draft = mdl.cfg.providers.find(p => p.name === name);
@@ -5537,47 +5536,33 @@ function mountCatalog(host, name, choose, searchable = false) {
   const key = catalogKey(saved);
   if (!catalogs.has(key)) refreshCatalog(saved);
   const select = el('select', { 'aria-label': '厂商可选模型' });
-  const search = searchable ? el('input', { type: 'search', class: 'catalog-search',
-    'aria-label': '搜索厂商模型', placeholder: '搜索厂商模型' }) : null;
+  const modelSelect = searchableSelect(select, '选择厂商模型', '搜索厂商模型', currentId);
   const refresh = el('button', { type:'button', class: 'btn small', 'aria-label': '刷新可选模型' }, pixelIcon('refresh'), '刷新');
   const status = el('div', { class: 'muted', role: 'status' });
-  const row = el('div', { class: 'row catalog-row model-catalog' }, select, refresh);
+  const row = el('div', { class: 'row catalog-row model-catalog' }, modelSelect.node, refresh);
   row.dataset.catalog = key;
-  if (search) host.append(search);
   host.append(row, status);
-  let ids = [];
-  function renderOptions() {
-    const query = search?.value.trim().toLowerCase() || '';
-    const matches = ids.filter(id => id.toLowerCase().includes(query));
-    const options = matches.map(id => el('option', { value: id, text: id }));
-    select.replaceChildren(el('option', { value: '', text: '选择厂商模型' }), ...options);
-    select.disabled = !matches.length;
-    status.textContent = !ids.length ? '厂商没有返回可选模型。' :
-      !matches.length ? '没有匹配的模型。' : '';
-  }
   async function load() {
     const request = catalogs.get(key);
-    refresh.disabled = true; select.disabled = true;
-    if (search) search.disabled = true;
-    status.textContent = '';
-    select.replaceChildren(el('option', { text: '正在读取可选模型…' }));
+    refresh.disabled = true; modelSelect.setDisabled(true);
+    status.textContent = '正在读取可选模型…';
     const res = await request;
     if (catalogs.get(key) !== request || !host.contains(row)) return;
     refresh.disabled = false;
-    ids = res.ok ? res.data?.models || [] : [];
-    if (search) search.disabled = !ids.length;
-    renderOptions();
+    const ids = res.ok ? res.data?.models || [] : [];
+    select.replaceChildren(el('option', {value:'',text:'选择厂商模型'}),
+      ...ids.map(id => el('option',{value:id,text:id})));
+    modelSelect.setDisabled(!ids.length);
+    status.textContent = ids.length ? '' : '厂商没有返回可选模型。';
     if (res.ok) return;
     if (notBuilt(res) && (!res.data?.detail || res.data.detail === 'Not Found' || res.data.detail === 'Method Not Allowed')) {
       status.textContent = '当前 Aureus 进程未加载模型目录接口，请重启 Aureus 后再试。';
     } else status.textContent = errorText(res);
   }
   row.addEventListener('catalogupdate', load);
-  search?.addEventListener('input', renderOptions);
   refresh.addEventListener('click', () => refreshCatalog(saved));
   select.addEventListener('change', () => {
     if (select.value) choose(select.value);
-    select.value = '';
   });
   load();
 }
@@ -6367,7 +6352,7 @@ function openModelEditor(model, identifier = '') {
     fields.identifier.input.value = id;
     if (!fields.name.input.value.trim()) fields.name.input.value = id;
     updateNameHint();
-  }, true);
+  }, () => fields.identifier.input.value);
   fields.provider.input.addEventListener('change', () => { updateNameHint(); loadCatalog(); });
   loadCatalog();
   const body = el('div', { class: 'model-form' }, error,
