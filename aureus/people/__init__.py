@@ -16,6 +16,7 @@ from aureus.people.history import (
     HistoricalRecord,
     PeopleError,
     PersonPlatformProfile,
+    PersonRecallGroup,
 )
 
 __all__ = [
@@ -35,5 +36,6 @@ __all__ = [
     "Person",
     "PersonKind",
     "PersonPlatformProfile",
+    "PersonRecallGroup",
     "describe_affinity",
 ]

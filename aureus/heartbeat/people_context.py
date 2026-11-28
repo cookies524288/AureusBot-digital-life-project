@@ -7,7 +7,7 @@ from pydantic import JsonValue
 
 from aureus.common.prompt_text import PromptTemplate
 from aureus.memory import MAX_HIT_CHARS
-from aureus.people import HistoricalEntry, HistoricalKind
+from aureus.people import HistoricalEntry, HistoricalKind, PersonPlatformProfile, PersonRecallGroup
 
 # 3.6a 模板登记见 docs/tasks/3.3.md。
 PEOPLE_CONTEXT_TEMPLATE = PromptTemplate(
@@ -75,4 +75,51 @@ def format_people_context(
         if line and size + len(line) + separator <= max_chars:
             lines.append(line)
             size += len(line) + separator
+    return PEOPLE_CONTEXT_TEMPLATE.fill(people_records="\n".join(lines)) if lines else ""
+
+
+def _platform_line(profile: PersonPlatformProfile) -> str:
+    fields = (
+        ("画像", profile.summary),
+        ("印象", profile.impression),
+        ("记忆点", profile.memory_points),
+    )
+    text = "；".join(f"{label}：{_quote(value)}" for label, value in fields if value)
+    return f"[平台 {_quote(profile.platform or '未知平台')} · 画像 #{profile.entry_id}] {text}"
+
+
+def format_people_context_group(group: PersonRecallGroup, person_id: int, max_chars: int) -> str:
+    """格式化关联组；无关联时完全回退旧逐条格式。"""
+    if len(group.person_ids) == 1:
+        return format_people_context(group.others, person_id, max_chars)
+    lines: list[str] = []
+    size = len(PEOPLE_CONTEXT_TEMPLATE.fill(people_records=""))
+
+    def append(line: str) -> None:
+        nonlocal size
+        if not line:
+            return
+        extra = len(line) + int(bool(lines))
+        if size + extra <= max_chars:
+            lines.append(line)
+            size += extra
+
+    common_labels = (
+        ("称呼", "name"),
+        ("昵称", "nickname"),
+        ("别名", "aliases"),
+        ("认识时间", "known_since"),
+        ("关系状态", "relationship_state"),
+    )
+    common = "；".join(
+        f"{label}：{_quote(group.common[key])}"
+        for label, key in common_labels
+        if group.common.get(key)
+    )
+    if common:
+        append(f"[人物公共资料] {common}")
+    for profile in group.platforms:
+        append(_platform_line(profile))
+    for entry in group.others:
+        append(_line(entry, person_id))
     return PEOPLE_CONTEXT_TEMPLATE.fill(people_records="\n".join(lines)) if lines else ""

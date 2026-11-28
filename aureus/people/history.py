@@ -416,6 +416,18 @@ class PersonPlatformProfile:
     owner_person_id: int
     profile_version: int | None
     occurred_at: int | float | None
+    impression: str = ""
+    memory_points: str = ""
+
+
+@dataclass(frozen=True)
+class PersonRecallGroup:
+    """供上下文格式化使用的只读关联组资料。"""
+
+    person_ids: tuple[int, ...]
+    common: dict[str, str]
+    platforms: tuple[PersonPlatformProfile, ...]
+    others: tuple[HistoricalEntry, ...]
 
 
 @dataclass(frozen=True)
