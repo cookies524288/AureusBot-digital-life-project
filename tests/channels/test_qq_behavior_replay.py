@@ -488,24 +488,32 @@ async def test_group_replay_hormone_state_changes_silence_and_delivery(
             replay.planner.decline_when_cold_shouldered = True
             await replay.receive(event(201, 2400, "你这个破 AI，不值得回复。", group=GROUP))
             await replay.step()
+            await replay.assert_sent()
+            pending = replay.core.heartbeat._pending_judgments
+            if pending:
+                await asyncio.gather(*(item.task for item in pending))
+            await replay.core.heartbeat.beat()
             assert len(replay.judge.calls) == 1
             assert len(replay.planner.calls) == 1
+            assert "可以选择这次不回复这个人" not in replay.planner.calls[0][1].system_context
+            await replay.receive(event(202, 2400, "又来一句冒犯。", group=GROUP))
+            await replay.step()
             if enabled:
-                assert "可以选择这次不回复这个人" in replay.planner.calls[0][1].system_context
-                assert replay.replyer.calls == []
+                assert "可以选择这次不回复这个人" in replay.planner.calls[-1][1].system_context
+                assert len(replay.replyer.calls) == 1
                 assert replay.fake.messages.empty()
                 [declined] = replay.records("reply_declined")
                 assert declined.metadata["hormones"]["cold_shoulder_allowed"] is True
                 assert declined.metadata["hormones"]["must_reply"] is False
                 outcomes[enabled] = (replay.records(), [declined])
             else:
-                assert "可以选择这次不回复这个人" not in replay.planner.calls[0][1].system_context
+                assert "可以选择这次不回复这个人" not in replay.planner.calls[-1][1].system_context
                 assert replay.records("reply_declined") == []
-                assert len(replay.replyer.calls) == 1
+                assert len(replay.replyer.calls) == 2
                 await replay.assert_sent()
                 outcomes[enabled] = (replay.records(), [])
-    assert len(outcomes[False][0]) == 2
-    [incoming] = outcomes[True][0]
+    assert len(outcomes[False][0]) == 4
+    _, _, incoming = outcomes[True][0]
     assert [record.metadata["in_reply_to"] for record in outcomes[True][1]] == [[incoming.id]]
 
 
