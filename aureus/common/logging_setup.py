@@ -121,6 +121,11 @@ def hide_secrets(secrets: Iterable[str]) -> None:
         _redact = _build_redactor(_hidden_secrets)
 
 
+def redact_text(text: str) -> str:
+    """复用当前进程的密钥过滤规则，不公开已登记的密钥。"""
+    return _redact(text)
+
+
 def _build_patcher(redact: Callable[[str], str]) -> Callable[["Record"], None]:
     def patch(record: "Record") -> None:
         message = record["message"]
