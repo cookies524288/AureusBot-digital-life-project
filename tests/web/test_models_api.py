@@ -5,9 +5,11 @@ import threading
 import tomllib
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC
+from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, get_args
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
@@ -246,11 +248,29 @@ def test_model_probe_distinguishes_ledger_write_failure_from_rejection(
 
 
 def test_tab_icon_is_served_before_login(rig: ConfigRig) -> None:
-    assert 'rel="icon" href="/favicon.ico?v=rounded"' in rig.client.get("/").text
-    result = rig.client.get("/favicon.ico?v=rounded")
+    links: list[str] = []
+
+    class Icons(HTMLParser):
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            values = dict(attrs)
+            if tag == "link" and values.get("rel") == "icon" and (href := values.get("href")):
+                links.append(href)
+
+    assert rig.client.get("/api/models").status_code == 401
+    page = rig.client.get("/")
+    assert page.status_code == 200
+    Icons().feed(page.text)
+    [href] = links
+    url = urlsplit(href)
+    assert not url.scheme and not url.netloc and url.path == "/favicon.ico"
+    assert parse_qs(url.query).get("v")
+    result = rig.client.get(href)
     assert result.status_code == 200
     assert result.headers["content-type"] == "image/x-icon"
     assert result.content[:4] == b"\x00\x00\x01\x00"
+    assert (
+        result.content == (Path(__file__).parents[2] / "aureus/web/static/aureus.ico").read_bytes()
+    )
 
 
 @pytest.mark.parametrize("models", [[], ["missing"]])
