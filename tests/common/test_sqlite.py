@@ -20,6 +20,7 @@ from aureus.heartbeat.inbox_store import InboxStore
 from aureus.organs import CallAttempt
 from aureus.safety import Ledger
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
+from aureus.timeline import database as timeline_module
 
 START = datetime(2026, 11, 18, 12, 0, tzinfo=UTC)
 # 测试里把等锁时间缩到很短，省得每个用例白等一秒。
@@ -143,9 +144,11 @@ def test_write_transaction_timeout_is_explicit_and_reads_do_not_take_gate(
     with closing(sqlite_support.open_connection(db_path, read_only=True)) as connection:
         assert connection.execute("SELECT COUNT(*) FROM values_seen").fetchone()[0] == 0
     try:
-        with pytest.raises(sqlite_support.WriteGateTimeoutError) as raised:
-            with sqlite_support.write_transaction(db_path, operation="test.waiter"):
-                pytest.fail("门闩超时不应进入写事务")
+        with (
+            pytest.raises(sqlite_support.WriteGateTimeoutError) as raised,
+            sqlite_support.write_transaction(db_path, operation="test.waiter"),
+        ):
+            pytest.fail("门闩超时不应进入写事务")
         assert raised.value.operation == "test.waiter"
         assert raised.value.database == db_path.resolve()
         assert raised.value.waited_seconds >= SHORT_TIMEOUT_SECONDS * 0.9
@@ -315,23 +318,25 @@ async def test_timeline_uses_one_writer_and_separate_read_connections(
     timeline = TimelineDatabase(tmp_path / "timeline.db", ManualClock(START))
     timeline.open()
     writer_connections: list[tuple[Thread, sqlite3.Connection]] = []
-    original_connection = timeline._connection
+    read_connections: list[tuple[Thread, sqlite3.Connection]] = []
+    original_open = sqlite_support.open_connection
     readers_ready = Barrier(2)
 
-    def track_connection(*, read_only: bool = True) -> sqlite3.Connection:
-        connection = original_connection(read_only=read_only)
-        if not read_only:
-            writer_connections.append((current_thread(), connection))
+    def track_open_connection(
+        db_path: Path, *, read_only: bool = False, busy_timeout: float | None = None
+    ) -> sqlite3.Connection:
+        connection = original_open(db_path, read_only=read_only, busy_timeout=busy_timeout)
+        target = read_connections if read_only else writer_connections
+        target.append((current_thread(), connection))
         return connection
 
     def read() -> tuple[Thread, sqlite3.Connection]:
-        result = current_thread(), original_connection()
         readers_ready.wait(timeout=5)
         timeline.query(TimelineQuery())
-        assert original_connection() is result[1]
-        return result
+        return next(item for item in read_connections if item[0] is current_thread())
 
-    monkeypatch.setattr(timeline, "_connection", track_connection)
+    monkeypatch.setattr(sqlite_support, "open_connection", track_open_connection)
+    monkeypatch.setattr(timeline_module, "open_connection", track_open_connection)
     try:
         reader_tasks = [asyncio.create_task(timeline.async_read(read)) for _ in range(2)]
         records = await asyncio.gather(
@@ -340,11 +345,14 @@ async def test_timeline_uses_one_writer_and_separate_read_connections(
         reader_connections = await asyncio.gather(*reader_tasks)
         assert [record.id for record in records] == list(range(1, 9))
         assert len(writer_connections) == 8
-        assert len(set(writer_connections)) == 1
+        assert len({thread for thread, _ in writer_connections}) == 1
+        assert all(connection not in timeline._connections for _, connection in writer_connections)
         workers = {*writer_connections, *reader_connections}
         assert len({thread for thread, _ in workers}) == 3
-        assert len({connection for _, connection in workers}) == 3
+        assert len({connection for _, connection in workers}) == 10
         assert all(thread is not current_thread() and thread.is_alive() for thread, _ in workers)
+        assert len(read_connections) == 2
+        assert len({thread for thread, _ in read_connections}) == 2
     finally:
         timeline.close()
 
@@ -360,7 +368,6 @@ async def test_inbox_operations_open_and_close_each_connection_on_the_calling_th
 ) -> None:
     path = tmp_path / "inbox.db"
     store = InboxStore(path, ManualClock(START))
-    writers_ready = Barrier(2)
 
     class TrackedConnection(sqlite3.Connection):
         owner: Thread
@@ -370,7 +377,6 @@ async def test_inbox_operations_open_and_close_each_connection_on_the_calling_th
         def execute(self, sql: str, *args: Any) -> sqlite3.Cursor:
             if sql == "BEGIN IMMEDIATE":
                 self.immediate = True
-                writers_ready.wait(timeout=5)
             return super().execute(sql, *args)
 
         def close(self) -> None:
@@ -379,8 +385,17 @@ async def test_inbox_operations_open_and_close_each_connection_on_the_calling_th
 
     connections: list[TrackedConnection] = []
 
-    def connect(db_path: Path, *, read_only: bool = False) -> TrackedConnection:
-        connection = sqlite3.connect(db_path, factory=TrackedConnection)
+    def connect(
+        db_path: Path, *, read_only: bool = False, busy_timeout: float | None = None
+    ) -> TrackedConnection:
+        connection = sqlite3.connect(
+            db_path.resolve().as_uri() + "?mode=ro" if read_only else str(db_path),
+            factory=TrackedConnection,
+            timeout=(
+                sqlite_support.SQLITE_BUSY_TIMEOUT_SECONDS if busy_timeout is None else busy_timeout
+            ),
+            uri=read_only,
+        )
         connection.row_factory = sqlite3.Row
         connection.owner = current_thread()
         connections.append(connection)
@@ -396,6 +411,7 @@ async def test_inbox_operations_open_and_close_each_connection_on_the_calling_th
             route=MessageRoute("fixture-bot", "group", "fixture-group", identifier),
         )
 
+    monkeypatch.setattr(sqlite_support, "open_connection", connect)
     monkeypatch.setattr(inbox_module, "open_connection", connect)
     messages = await asyncio.gather(
         asyncio.to_thread(store.add, incoming("first")),
@@ -405,5 +421,6 @@ async def test_inbox_operations_open_and_close_each_connection_on_the_calling_th
     assert all(message is not None for message in messages)
     assert len(unread) == 1 and unread[0].unread_count == 2
     assert len(connections) == 3
-    assert len({connection.owner for connection in connections if connection.immediate}) == 2
+    assert sum(connection.immediate for connection in connections) == 2
+    assert all(connection.owner is connection.closed_on for connection in connections)
     assert all(connection.owner is connection.closed_on for connection in connections)

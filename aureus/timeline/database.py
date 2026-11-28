@@ -382,7 +382,9 @@ class TimelineDatabase:
         timestamp = ensure_aware(self._clock.now())
 
         def commit() -> T:
-            with write_transaction(self._db_path, operation="timeline.audited_change") as connection:
+            with write_transaction(
+                self._db_path, operation="timeline.audited_change"
+            ) as connection:
                 result, events = change(connection)
                 records = [
                     self._insert_record(
