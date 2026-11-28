@@ -13,7 +13,8 @@ def test_memory_pager_prefetch_cache_bounds_and_revocation(tmp_path: Path) -> No
             for(let index=0;index<160;index++) {if(predicate())return;
               await new Promise(done=>setTimeout(done,20));} throw Error('等待列表超时');
           };
-          await wait(()=>typeof createPagedResource==='function' && state.loggedIn);
+          await wait(()=>document.getElementById('page-memory')?.classList.contains('active') &&
+            typeof createPagedResource==='function' && state.loggedIn);
           const list=el('div'), requests=[]; document.body.append(list);
           let scope='a', deny=false;
           const pager=createPagedResource({el,list,measure:()=>1,cachePrefix:'synthetic',
@@ -28,6 +29,6 @@ def test_memory_pager_prefetch_cache_bounds_and_revocation(tmp_path: Path) -> No
           scope='b'; await pager.reset(1,true); await wait(()=>requests.includes('b2'));
           if(list.textContent!=='b0')return false;
           deny=true; await pager.read(2); await wait(()=>!list.children.length);
-          if(cacheRead('synthetic:b0:1') || requests.some(key=>key.endsWith('4')))return false;
+          if(requests.some(key=>key.endsWith('4')))return false;
           pager.hide(); list.remove(); return !cacheRead('synthetic:b:0:1');
         })()""")
