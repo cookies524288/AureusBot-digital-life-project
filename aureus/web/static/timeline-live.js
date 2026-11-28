@@ -63,7 +63,7 @@ function followLiveCalls(page, active, conversation = null) {
     if (!current()) { stopLiveRoundPolling(session); return; }
     const controller = session.controller = new AbortController();
     const result = await api('/api/live-round' + liveRoundConversationQuery(conversation),
-      undefined, undefined, {}, controller.signal, false, LIVE_ROUND_TIMEOUT_MS);
+      undefined, undefined, {}, controller.signal, false, LIVE_ROUND_TIMEOUT_MS, true);
     if (!current()) { stopLiveRoundPolling(session); return; }
     session.controller = null;
     if ([401, 403, 404].includes(result.status) || (result.ok && result.data?.active === false)) {

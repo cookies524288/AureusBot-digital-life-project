@@ -1544,14 +1544,16 @@ function resetPageCache() {
 
 // 同一 GET 在途时不重复发（D129）；预取传 detached=true，切页不取消它。
 const inFlightGets = new Map();
-function api(path, method, body, headers = {}, signal, detached = false, timeoutMs = API_TIMEOUT_MS) {
+function api(path, method, body, headers = {}, signal, detached = false, timeoutMs = API_TIMEOUT_MS,
+  suppressTimeoutToast = false) {
   const dedupe = (method || 'GET').toUpperCase() === 'GET' && !signal && body === undefined
     && !Object.keys(headers).length;
   if (dedupe) {
     const pending = inFlightGets.get(path);
     if (pending) return pending.request;
   }
-  const request = apiRequest(path, method, body, headers, signal, detached, timeoutMs);
+  const request = apiRequest(path, method, body, headers, signal, detached, timeoutMs,
+    suppressTimeoutToast);
   if (dedupe) {
     inFlightGets.set(path, {request, detached});
     const clear = () => { if (inFlightGets.get(path)?.request === request) inFlightGets.delete(path); };
@@ -1561,7 +1563,8 @@ function api(path, method, body, headers = {}, signal, detached = false, timeout
 }
 
 // 所有接口都走这里。返回 {ok, status, data, retryAfter, aborted, timeout}；网络断了 status 是 0。
-async function apiRequest(path, method, body, headers, signal, detached, timeoutMs = API_TIMEOUT_MS) {
+async function apiRequest(path, method, body, headers, signal, detached, timeoutMs = API_TIMEOUT_MS,
+  suppressTimeoutToast = false) {
   const session = state.loaded;
   const controller = new AbortController();
   let timedOut = false;
@@ -1595,7 +1598,7 @@ async function apiRequest(path, method, body, headers, signal, detached, timeout
   } catch (e) {
     settle();
     const aborted = !timedOut && controller.signal.aborted;
-    if (timedOut && !detached) toast(API_TIMEOUT_TEXT, 'error');   // 预取超时静默
+    if (timedOut && !detached && !suppressTimeoutToast) toast(API_TIMEOUT_TEXT, 'error');
     return { ok: false, status: 0, data: null, aborted, timeout: timedOut };
   }
   settle();

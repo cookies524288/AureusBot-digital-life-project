@@ -28,9 +28,12 @@ def test_live_calls_poll_after_completion_and_cancel_on_leave() -> None:
         await advance(1); assert.equal(reads, 2); resolveRead(frame()); await advance(0);
         assert.equal(node.children[0], first);
         await advance(1000); await advance(1000); assert.equal(signal.aborted, true);
+        assert.equal($('toasts').children.length, 0);
         assert.equal(node.children[0].textContent, first.textContent);
         assert.equal(node.children.at(-1).textContent, '实时读取失败');
-        await advance(1000); PAGES.persona.load = async () => {};
+        await advance(999); assert.equal(reads, 3);
+        await advance(1); assert.equal(reads, 4); assert.equal(signal.aborted, false);
+        PAGES.persona.load = async () => {};
         await showPage('persona'); assert.equal(signal.aborted, true);
         const stopped = reads; await advance(3000); assert.equal(reads, stopped);
         assert.equal(node.children.length, 0);
