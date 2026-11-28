@@ -8,6 +8,7 @@ import pytest
 
 from aureus.common import (
     AgendaConfig,
+    AttentionDriftConfig,
     AureusPaths,
     BodyConfig,
     ConfigError,
@@ -54,6 +55,46 @@ def test_missing_config_file_gives_defaults(tmp_path: Path) -> None:
     config = load_runtime_config(AureusPaths(tmp_path))
     assert config.log_level == "INFO"
     assert config.config_version == CONFIG_FORMAT_VERSION
+
+
+def test_attention_drift_defaults_and_example(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path)
+    write_runtime_config(paths, '[heartbeat]\nreply_split_mode = "explicit"\n')
+    expected = AttentionDriftConfig(
+        enabled=True, drift_level="scattered", anchor_policy="balanced", reaction_style="lively"
+    )
+    assert load_runtime_config(paths).attention_drift == expected
+    lines = Path("config/aureus.example.toml").read_text(encoding="utf-8").splitlines()
+    prefixes = tuple(f"# {name} =" for name in AttentionDriftConfig.model_fields)
+    overrides = [
+        line.removeprefix("# ")
+        for line in section_lines(lines, "attention_drift")
+        if line.startswith(prefixes)
+    ]
+    assert len(overrides) == len(AttentionDriftConfig.model_fields)
+    write_runtime_config(paths, "\n".join(["[attention_drift]", *overrides]))
+    assert load_runtime_config(paths).attention_drift == expected
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("enabled", '"true"'),
+        ("enabled", "1"),
+        ("drift_level", '"Scattered"'),
+        ("anchor_policy", '"unknown"'),
+        ("reaction_style", '"unknown"'),
+        ("unknown", "true"),
+    ],
+)
+def test_attention_drift_rejects_invalid_config(tmp_path: Path, field: str, value: str) -> None:
+    paths = AureusPaths(tmp_path)
+    write_runtime_config(paths, f"[attention_drift]\n{field} = {value}\n")
+    assert f"attention_drift.{field}" in error_message_of(paths)
+
+
+def test_attention_drift_defaults_match_schema() -> None:
+    assert AttentionDriftConfig() == AttentionDriftConfig.model_validate({})
 
 
 @pytest.mark.parametrize("text", ["[diary]\nwrite_after_hour = 99", "config_version = 99"])

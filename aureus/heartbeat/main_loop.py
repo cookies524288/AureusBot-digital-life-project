@@ -32,6 +32,7 @@ from aureus.attention.working_memory import ORGAN as WORKING_MEMORY_ORGAN
 from aureus.attention.working_memory import TASK as WORKING_MEMORY_TASK
 from aureus.body import Body, BodyReading, BodySampleStore, EnergyTier, sample_from_reading
 from aureus.common import (
+    AttentionDriftConfig,
     BudgetCalendar,
     Clock,
     DiaryConfig,
@@ -58,7 +59,11 @@ from aureus.heartbeat.agenda_hooks import AgendaHooks
 from aureus.heartbeat.background_tasks import IndexBatch, IndexKind, IndexSupervisor
 from aureus.heartbeat.chat_play import duel_image, duel_streak, has_reaction_keyword, reaction_text
 from aureus.heartbeat.chat_plugins import AssetNames, GroupReader
-from aureus.heartbeat.context import build_initiative_plan_prompt, build_initiative_reply_prompt
+from aureus.heartbeat.context import (
+    build_initiative_plan_prompt,
+    build_initiative_reply_prompt,
+    replyer_system_context,
+)
 from aureus.heartbeat.conversation import (
     ConversationFlow,
     _Heard,
@@ -332,6 +337,7 @@ class Heartbeat:
         inbox_store: InboxStore | None = None,
         working_memory: WorkingMemory | None = None,
         web_inbound_queue_limit: int = DEFAULT_WEB_INBOUND_QUEUE_LIMIT,
+        attention_drift: AttentionDriftConfig | None = None,
         social_random: Callable[[], float] = random,
     ) -> None:
         """创建心跳。时间线要由调用方先打开。
@@ -344,6 +350,7 @@ class Heartbeat:
             config: 心跳配置。
             indexing: 自动建索引的批大小、批间隔和总开关（D125）。
             vision: 普通聊天图片的选图窗口、数量和缩放上限（D185）。
+            attention_drift: 回复器的注意力漂移风格（D177）。
             permissions: 权限检查器，要和安全网关用同一个。
             emergency_stop: 急停开关，每拍读一次状态；要和权限检查器里的是同一个。
             timezone: 给人看的时间用哪个时区；不给就用这台电脑设置的时区。
@@ -397,6 +404,7 @@ class Heartbeat:
         self._organs = organs
         self._identity = identity
         self._config = config
+        self._attention_drift = attention_drift or AttentionDriftConfig()
         self._indexing = indexing or IndexingConfig()
         self._indexing_task: asyncio.Task[None] | None = None
         self._indexing_retry_at: datetime | None = None
@@ -480,6 +488,7 @@ class Heartbeat:
             clock=clock,
             timeline=timeline,
             config=config,
+            attention_drift=self._attention_drift,
             call=self._call_organ,
             timezone=timezone,
             judge=judge,
@@ -4207,7 +4216,9 @@ class Heartbeat:
                         length=conversation.strategy.length_limit,
                         with_splits=self._config.split_reply_enabled,
                     ),
-                    system_context=conversation.replyer_context,
+                    system_context=replyer_system_context(
+                        conversation.replyer_context, self._attention_drift
+                    ),
                     purpose=CallPurpose.OPTIONAL,
                 )
             )

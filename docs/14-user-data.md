@@ -32,7 +32,7 @@
 
 **聊天受托素材（D147）：** 若要允许小豆给某个 QQ 会话发指定文件，把愿意对该会话公开的副本放入 `data/chat_assets/<机器人账号>/<group 或 private>/<群号或好友号>/`。例如某群的 `集合说明.txt` 不会成为其他群的候选；模型只能按文件名选择，不接受任意本机路径、网址或目录链接。支持 UTF-8 文本与 PNG、JPEG、GIF、WebP 图片，每件不超过 700 KiB。移走文件即可撤销该素材授权；关闭 `[heartbeat] chat_assets_enabled` 可停用此功能。它与已登记表情库和读取来信附件是三套不同的授权。
 
-**聊天开关：** 在 `aureus.toml` 的 `[heartbeat]` 区可分别调整正文后补表情、斗图与复读、等待与续话、定时提醒、主人叮嘱、群名单及通用梗查询。`reply_split_mode = "explicit"` 表示只在正文明确写出 `<n>` 时分气泡；关闭 `split_reply_enabled` 则整条发送。`chat_meme_glossary` 是维护者自定的可公开词条，不是私聊记忆。`[qq] follow_recall_enabled` 默认关闭；打开后也只对平台已通知、与原件直接相关的己方已送达消息跟撤。不支持的平台动作不会改成发送一句「已完成」。完整键名与默认值见 `config/aureus.example.toml`。
+**聊天开关：** 在 `aureus.toml` 的 `[heartbeat]` 区可分别调整正文后补表情、斗图与复读、等待与续话、定时提醒、主人叮嘱、群名单及通用梗查询。`[attention_drift]` 单独控制回复器的纯提示词漂移风格，不改变规划、概率、工具或等待；完整键名与默认值见 `config/aureus.example.toml`。`reply_split_mode = "explicit"` 表示只在正文明确写出 `<n>` 时分气泡；关闭 `split_reply_enabled` 则整条发送。`chat_meme_glossary` 是维护者自定的可公开词条，不是私聊记忆。`[qq] follow_recall_enabled` 默认关闭；打开后也只对平台已通知、与原件直接相关的己方已送达消息跟撤。不支持的平台动作不会改成发送一句「已完成」。完整键名与默认值见 `config/aureus.example.toml`。
 
 **网页私聊等候上限：** `[web] inbound_queue_limit` 默认 `500`，可设 `10` 到 `5000`，或设 `0` 单独关闭。所有网页共享上限，正在写入时间线和已写入但尚未开始处理的来信都算在内；不限制终端或已持久化的 QQ 收件箱。网页收到入队确认才显示为已发送；满载时明确拒收，不写时间线，也不会自动重发。修改配置后正常重启生效。
 

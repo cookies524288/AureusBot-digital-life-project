@@ -7131,6 +7131,7 @@ $('qq-link-revoke').addEventListener('click', async () => {
 const CFG_SECTIONS = [
   ['', '通用', '查看配置格式版本、调整日志详细程度，或更改当前浏览器的字体。'],
   ['heartbeat', '心跳与回复', '控制检查待办的频率、收件箱处理、对话上下文和回复分段方式。'],
+  ['attention_drift', '注意力漂移', '只调整回复器的表达风格，不改变回不回复、工具或等待时间。保存后重启生效。'],
   ['vision', '聊天视觉', '设置规划器和回复器使用的图片，以及后台图片说明。'],
   ['body', '身体', '调整精力档位、疲劳、压力、社交需求与夜间作息，并设置观察台采样。'],
   ['hormones', '激素', '设置事件如何触发四类短期情绪反应，以及这些反应何时衰减或影响回复。'],
@@ -7156,6 +7157,10 @@ const CFG_SECTIONS = [
   ['qq', 'QQ 设置', '连接、会话范围、聊天动作、表情与聊天工具。'],
 ];
 const CFG_FIELDS = {
+  'attention_drift.enabled': ['启用注意力漂移', '仅在最近消息有触发点时，提示回复器可以短暂联想。'],
+  'attention_drift.drift_level': ['漂移档位', '控制回复中联想和拐弯的强度。'],
+  'attention_drift.anchor_policy': ['回钩策略', '控制联想后回到当前话题或回复对象的程度。'],
+  'attention_drift.reaction_style': ['短反应风格', '控制是否用短句、吐槽或语气词开头。'],
   'vision.enabled': ['视觉模型直接看图', '只给支持看图的规划或回复模型附图，不影响后台生成说明。'],
   'vision.max_images_per_request': ['单次附图上限', '每次请求最多附带几张普通图片；填零不附图。'],
   'vision.history_scan_limit': ['选图回看条数', '筛选普通图片时回看多少条历史记录，不改变规划器的文字上下文。'],
@@ -7417,6 +7422,9 @@ const CFG_FIELDS = {
 };
 // 少数 enum 字段的选项在页面上显示中文，值仍是配置里的英文；只影响标签，不改控件语义。
 const CFG_CHOICE_LABELS = {
+  'attention_drift.drift_level': {subtle:'轻微漂移', active:'活跃联想', scattered:'明显发散', wild:'强烈跳跃'},
+  'attention_drift.anchor_policy': {strict:'严格回钩', balanced:'自然回钩', loose:'宽松关联'},
+  'attention_drift.reaction_style': {reserved:'少量短反应', natural:'自然短反应', lively:'活泼短反应'},
   'heartbeat.message_debounce_mode': {off:'关闭', fast:'快速', natural:'自然', steady:'沉稳'},
   'heartbeat.reply_split_mode': {natural:'自然分段', explicit:'仅按显式标记分段'},
 };

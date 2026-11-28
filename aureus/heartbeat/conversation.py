@@ -20,6 +20,7 @@ from aureus.agenda.interests import InterestStore
 from aureus.attention import SummaryOutcome, WorkingMemory, route_scope
 from aureus.body import Body, BodyReading
 from aureus.common import (
+    AttentionDriftConfig,
     Clock,
     EmpathyConfig,
     HeartbeatConfig,
@@ -35,6 +36,7 @@ from aureus.heartbeat.chat_history import CHAT_EVENTS, ChatHistory, record_route
 from aureus.heartbeat.chat_play import followup_emotion, group_repeat
 from aureus.heartbeat.chat_plugins import ChatPluginTools, ChatRequest, PendingChat
 from aureus.heartbeat.context import (
+    build_attention_drift_block,
     build_judge_context,
     build_judge_prompt,
     build_plan_prompt,
@@ -583,8 +585,10 @@ class ConversationFlow:
         history_retention: HistoryRetention | None = None,
         inbox_store: InboxStore | None = None,
         vision: VisionConfig | None = None,
+        attention_drift: AttentionDriftConfig,
     ) -> None:
         self._clock, self._timeline, self._config = clock, timeline, config
+        self._attention_drift = attention_drift
         self.inbox_store = inbox_store
         self.vision = vision or VisionConfig()
         self.vision_organs: frozenset[str] = frozenset()
@@ -2381,6 +2385,7 @@ class ConversationFlow:
                 job.user_name,
                 self._timezone,
                 system_context=job.replyer_context,
+                attention_drift=build_attention_drift_block(self._attention_drift),
                 working_context=job.working_context,
                 intent=plan.intent,
                 plan_reason=plan.reason,

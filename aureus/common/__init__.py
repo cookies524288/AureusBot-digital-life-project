@@ -7,6 +7,7 @@ from aureus.common.budget_calendar import BudgetCalendar, load_timezone
 from aureus.common.clock import AcceleratedClock, Clock, ManualClock, SystemClock
 from aureus.common.config import (
     AgendaConfig,
+    AttentionDriftConfig,
     BodyConfig,
     ConfigError,
     DiaryConfig,
@@ -43,6 +44,7 @@ from aureus.common.toml_edit import apply_toml_edit
 __all__ = [
     "AcceleratedClock",
     "AgendaConfig",
+    "AttentionDriftConfig",
     "AureusPaths",
     "BodyConfig",
     "BudgetCalendar",

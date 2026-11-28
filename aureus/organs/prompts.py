@@ -10,6 +10,7 @@ from loguru import logger
 from tomlkit.exceptions import ParseError
 from tomlkit.toml_document import TOMLDocument
 
+from aureus.common.config import ConfigError
 from aureus.common.prompt_text import PromptTemplate, PromptTemplateError
 from aureus.common.toml_edit import apply_toml_edit
 
@@ -23,10 +24,25 @@ class PromptStore:
         self._lock = Lock()
         self._overrides: dict[str, Template] = {}
         try:
-            self._overrides = self._compile(tomllib.loads(path.read_text(encoding="utf-8")))
+            data = tomllib.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
-            pass
+            return
         except (OSError, ValueError) as error:
+            logger.warning("prompts.toml 无法加载，使用默认模板（{}）", type(error).__name__)
+            return
+        for key, source in data.items():
+            if (template := self.templates.get(key)) is not None and template.strict_on_load:
+                try:
+                    if not isinstance(source, str):
+                        raise PromptTemplateError("覆盖文件包含非文本值。")
+                    template.compile(source)
+                except PromptTemplateError as error:
+                    raise ConfigError(
+                        f"prompts.toml 的「{template.label}」模板无效：{error}"
+                    ) from error
+        try:
+            self._overrides = self._compile(data)
+        except PromptTemplateError as error:
             logger.warning("prompts.toml 无法加载，使用默认模板（{}）", type(error).__name__)
 
     def snapshot(self) -> Mapping[str, Template]:
@@ -34,16 +50,13 @@ class PromptStore:
         return self._overrides
 
     def _compile(self, data: Mapping[str, object]) -> dict[str, Template]:
-        compiled: dict[str, Template] = {}
-        for key, source in data.items():
-            if (
-                key not in self.templates
-                or not self.templates[key].editable
-                or not isinstance(source, str)
-            ):
-                raise PromptTemplateError("覆盖文件包含未登记的模板或非文本值。")
-            compiled[key] = self.templates[key].compile(source)
-        return compiled
+        return {key: self._compile_one(key, source) for key, source in data.items()}
+
+    def _compile_one(self, key: str, source: object) -> Template:
+        template = self.templates.get(key)
+        if template is None or not template.editable or not isinstance(source, str):
+            raise PromptTemplateError("覆盖文件包含未登记的模板或非文本值。")
+        return template.compile(source)
 
     def write(self, key: str, source: str | None) -> None:
         """校验并原子持久化，成功后发布新快照。传 None 恢复默认。"""

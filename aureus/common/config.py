@@ -304,6 +304,22 @@ class HeartbeatConfig(BaseModel):
         return self
 
 
+AttentionDriftLevel = Literal["subtle", "active", "scattered", "wild"]
+AttentionAnchorPolicy = Literal["strict", "balanced", "loose"]
+AttentionReactionStyle = Literal["reserved", "natural", "lively"]
+
+
+class AttentionDriftConfig(BaseModel):
+    """回复器的注意力漂移风格（D177）。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    enabled: bool = True
+    drift_level: AttentionDriftLevel = "scattered"
+    anchor_policy: AttentionAnchorPolicy = "balanced"
+    reaction_style: AttentionReactionStyle = "lively"
+
+
 class VisionConfig(BaseModel):
     """普通会话图片的直连预算与后台描述开关（D185）。"""
 
@@ -942,6 +958,7 @@ class RuntimeConfig(BaseModel):
     log_level: LogLevel = "INFO"
     safety: SafetyConfig = Field(default_factory=SafetyConfig)
     heartbeat: HeartbeatConfig = Field(default_factory=HeartbeatConfig)
+    attention_drift: AttentionDriftConfig = Field(default_factory=AttentionDriftConfig)
     indexing: IndexingConfig = Field(default_factory=IndexingConfig)
     vision: VisionConfig = Field(default_factory=VisionConfig)
     body: BodyConfig = Field(default_factory=BodyConfig)

@@ -9,10 +9,12 @@ from pathlib import Path
 import pytest
 
 from aureus.actions.web import WebPage
-from aureus.common import HeartbeatConfig, LanguageConfig, RuntimeConfig
+from aureus.common import AttentionDriftConfig, HeartbeatConfig, LanguageConfig, RuntimeConfig
+from aureus.common.config import ConfigError
 from aureus.common.time_format import format_local_time
 from aureus.heartbeat import ReplyLength, build_prompt_scenes, registered_templates
 from aureus.heartbeat.context import (
+    build_attention_drift_block,
     build_diary_prompt,
     build_exploration_prompt,
     build_initiative_plan_prompt,
@@ -144,6 +146,13 @@ def test_prompt_access_and_catalog(rig: ConfigRig, tmp_path: Path) -> None:
         locked.close()
 
 
+def test_invalid_attention_drift_prompt_override_fails_startup(tmp_path: Path) -> None:
+    path = tmp_path / "prompts.toml"
+    path.write_text('attention_drift = "无变量模板"\n', encoding="utf-8")
+    with pytest.raises(ConfigError, match="注意力漂移风格"):
+        PromptStore(path, registered_templates())
+
+
 def test_judge_preview_uses_only_synthetic_self_state(rig: ConfigRig) -> None:
     response = rig.client.get("/api/organs/judge/prompt-preview")
     assert response.status_code == 200
@@ -212,6 +221,15 @@ async def test_every_organ_and_call_role_matches_captured_messages(rig: ConfigRi
     reply = build_system_context(
         IDENTITY, NOW, None, UTC, include_behavior_style=False, initiative_note="主动触发样本"
     )
+    reply = build_reply_request(
+        "replyer",
+        [],
+        [_record(3, "当前说话人", "当前材料")],
+        user,
+        UTC,
+        system_context=reply,
+        attention_drift=build_attention_drift_block(AttentionDriftConfig()),
+    ).system_context
     exploration, exploration_system = build_exploration_prompt(
         "探索材料", WebPage("https://example.test/", "页面标题样本", "网页正文样本", False)
     )

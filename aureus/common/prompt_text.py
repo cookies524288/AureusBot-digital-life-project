@@ -14,12 +14,19 @@ class PromptTemplate:
     """用标准库的纯文字占位语法登记可编辑片段。"""
 
     def __init__(
-        self, key: str, label: str, default: str | Template, *, editable: bool = True
+        self,
+        key: str,
+        label: str,
+        default: str | Template,
+        *,
+        editable: bool = True,
+        strict_on_load: bool = False,
     ) -> None:
         self.key = key
         self.label = label
         self.default = Template(default) if isinstance(default, str) else default
         self.editable = editable
+        self.strict_on_load = strict_on_load
         self.variables = tuple(self.default.get_identifiers())
         self.compile(self.default.template)
 

@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 from aureus.actions.web import WebPage
 from aureus.attention import build_working_memory_summary_request
+from aureus.common import AttentionDriftConfig
 from aureus.common.language_prompts import (
     LANGUAGE_EXPRESSION_ITEM,
     LANGUAGE_JARGON_ITEM,
@@ -14,6 +15,7 @@ from aureus.common.language_prompts import (
 from aureus.heartbeat.body_summary import ROLEPLAY_NOTE
 from aureus.heartbeat.context import (
     CONTEXT_TEMPLATES,
+    build_attention_drift_block,
     build_diary_prompt,
     build_exploration_prompt,
     build_initiative_plan_prompt,
@@ -23,6 +25,7 @@ from aureus.heartbeat.context import (
     build_plan_prompt,
     build_reply_request,
     build_system_context,
+    replyer_system_context,
 )
 from aureus.heartbeat.downtime import Downtime
 from aureus.heartbeat.emoji_recognition import EMOJI_GROUPED_TAGS, build_emoji_analysis_request
@@ -140,10 +143,12 @@ def build_prompt_scenes(
     *,
     roleplay: bool = False,
     judge_state_enabled: bool = True,
+    attention_drift: AttentionDriftConfig | None = None,
 ) -> list[PromptScene]:
     """按启动时的器官职责及代表性输入组合预览，不查询运行记录。"""
     user = identity.user.name
     scenes: list[PromptScene] = []
+    drift_config = attention_drift or AttentionDriftConfig()
 
     def add(
         task: str, variant: str, label: str, prompt: str | OrganRequest, system: str = ""
@@ -241,11 +246,14 @@ def build_prompt_scenes(
             sample(1, ActorType.PERSON, _HISTORY),
             sample(2, ActorType.ME, "〔先前的回复〕"),
         ]
+        drift = build_attention_drift_block(drift_config)
         add(
             "reply",
             "reply",
             "回复 · 基础布局",
-            build_reply_request(organ, [], incoming, user, UTC, system_context=system()),
+            build_reply_request(
+                organ, [], incoming, user, UTC, system_context=system(), attention_drift=drift
+            ),
         )
         add(
             "reply",
@@ -258,6 +266,7 @@ def build_prompt_scenes(
                 user,
                 UTC,
                 system_context=system(rich=True),
+                attention_drift=drift,
                 working_context="〔工作记忆〕",
                 length=_LENGTH,
                 recall=automatic,
@@ -277,6 +286,7 @@ def build_prompt_scenes(
                 user,
                 UTC,
                 system_context=system(full=False, rich=True),
+                attention_drift=drift,
                 intent=_INTENT,
                 plan_reason=_PLAN_REASON,
                 review_sentinel=_REVIEW_SENTINEL,
@@ -298,6 +308,7 @@ def build_prompt_scenes(
                 user,
                 UTC,
                 system_context=system(full=False, rich=True, contact=True),
+                attention_drift=drift,
                 intent=_INTENT,
                 plan_reason=_PLAN_REASON,
                 review_sentinel=_REVIEW_SENTINEL,
@@ -330,6 +341,7 @@ def build_prompt_scenes(
                 user,
                 UTC,
                 system_context=system(full=False),
+                attention_drift=drift,
                 intent=_INTENT,
                 plan_reason=_PLAN_REASON,
                 review_sentinel=_REVIEW_SENTINEL,
@@ -361,14 +373,14 @@ def build_prompt_scenes(
             build_initiative_reply_prompt(
                 _HISTORY, user, intent=_INTENT, length=_LENGTH, with_splits=True
             ),
-            system(full=False, rich=True, initiative=True),
+            replyer_system_context(system(full=False, rich=True, initiative=True), drift_config),
         )
         add(
             "initiative_reply",
             "initiative_reply_first",
             "主动发言 · 无历史",
             build_initiative_reply_prompt([], user, intent=_INTENT, with_splits=True),
-            system(full=False, initiative=True),
+            replyer_system_context(system(full=False, initiative=True), drift_config),
         )
     add(
         "reply_segments",

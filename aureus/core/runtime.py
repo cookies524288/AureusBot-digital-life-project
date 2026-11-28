@@ -360,6 +360,7 @@ def open_core(
             identity=identity,
             config=heartbeat_config,
             indexing=runtime.indexing,
+            attention_drift=runtime.attention_drift,
             vision=runtime.vision,
             timezone=calendar.timezone,
             permissions=permissions,
