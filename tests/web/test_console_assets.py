@@ -88,7 +88,7 @@ def client(tmp_path: Path, static_root: Path, console_default: bool) -> Iterator
 def test_console_entry_revalidates_on_every_known_page(
     client: TestClient, static_root: Path, console_default: bool
 ) -> None:
-    pages = ["/auth", "/overview", "/timeline", "/chat"]
+    pages = ["/auth", "/overview", "/timeline", "/chat", "/people", "/memory/profiles"]
     if console_default:
         pages.append("/")
     for page in pages:
@@ -174,6 +174,10 @@ def test_console_does_not_replace_http_or_websocket_routes(client: TestClient) -
         "/missing-page",
         "/timeline/unknown",
         "/chat/unknown",
+        "/people/unknown",
+        "/memory",
+        "/memory/unknown",
+        "/memory/profiles/unknown",
         "/legacy/missing",
         "/assets/missing.js",
         "/console/assets/missing.js",

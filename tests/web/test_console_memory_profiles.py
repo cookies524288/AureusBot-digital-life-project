@@ -6,6 +6,7 @@ import socket
 import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from threading import Thread
 from time import monotonic, sleep
@@ -17,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 
 from aureus.channels import WebChannel
 from aureus.common import ManualClock, WebConfig
+from aureus.heartbeat.live import LiveEventHub
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
 from aureus.timeline import TimelineDatabase
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
@@ -27,6 +29,14 @@ from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
 pytestmark = pytest.mark.browser
 CONSOLE = Path(__file__).resolve().parents[2] / "frontend" / "aureus-console"
 FIXTURE = "/__profiles/src/routes/memory/profile-fixture.html"
+
+
+@dataclass
+class ProfileService:
+    origin: str
+    sessions: SessionStore
+    people: PeopleDirectory
+    live: LiveEventHub
 
 
 @pytest.fixture(scope="module")
@@ -84,7 +94,7 @@ def _publish(people: PeopleDirectory) -> None:
 
 
 @contextmanager
-def _profiles_service(tmp_path: Path, assets: Path) -> Iterator[tuple[str, SessionStore]]:
+def _profiles_service(tmp_path: Path, assets: Path | None) -> Iterator[ProfileService]:
     database = tmp_path / "profiles.sqlite"
     clock = ManualClock(NOW)
     config = WebConfig()
@@ -99,6 +109,7 @@ def _profiles_service(tmp_path: Path, assets: Path) -> Iterator[tuple[str, Sessi
     try:
         _publish(people)
         heartbeat = FakeHeartbeat()
+        live = LiveEventHub()
         app = create_app(
             config=config,
             auth=WebAuth(passwords, sessions, LoginLimiter(config, clock)),
@@ -108,9 +119,11 @@ def _profiles_service(tmp_path: Path, assets: Path) -> Iterator[tuple[str, Sessi
             heartbeat=heartbeat,
             resource_people=people,
             clock=clock,
+            live_events=live,
         )
-        app.mount("/__profiles", StaticFiles(directory=assets))
-        app.router.routes.insert(0, app.router.routes.pop())
+        if assets is not None:
+            app.mount("/__profiles", StaticFiles(directory=assets))
+            app.router.routes.insert(0, app.router.routes.pop())
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             listener.listen()
@@ -123,7 +136,7 @@ def _profiles_service(tmp_path: Path, assets: Path) -> Iterator[tuple[str, Sessi
                 while not server.started:
                     assert thread.is_alive() and monotonic() < deadline
                     sleep(0.01)
-                yield origin, sessions
+                yield ProfileService(origin, sessions, people, live)
             finally:
                 server.should_exit = True
                 thread.join(timeout=5)
@@ -150,15 +163,15 @@ def test_profile_candidate_search_versions_paging_and_permission(
     tmp_path: Path, profile_assets: Path, width: int
 ) -> None:
     with (
-        _profiles_service(tmp_path, profile_assets) as (origin, sessions),
-        _console_browser(tmp_path / "chrome", origin, width, 844) as browser,
-        httpx.Client(base_url=origin, trust_env=False) as client,
+        _profiles_service(tmp_path, profile_assets) as service,
+        _console_browser(tmp_path / "chrome", service.origin, width, 844) as browser,
+        httpx.Client(base_url=service.origin, trust_env=False) as client,
     ):
         assert client.get("/api/resources/profiles").status_code == 401
         assert client.post("/api/login", json={"password": GOOD}).status_code == 200
         browser.command(
             "Network.setCookie",
-            url=origin,
+            url=service.origin,
             name=SESSION_COOKIE,
             value=client.cookies[SESSION_COOKIE],
         )
@@ -182,7 +195,7 @@ await wait(() => text('合成画像版本 1'), '历史版本未返回');
 if (document.documentElement.scrollWidth > innerWidth + 1) throw Error('手机内容横向溢出');
 """,
         )
-        sessions.revoke_all()
+        service.sessions.revoke_all()
         _evaluate(
             browser,
             INPUT
@@ -198,14 +211,14 @@ def test_profile_candidate_alias_and_previews_use_real_operations(
     tmp_path: Path, profile_assets: Path
 ) -> None:
     with (
-        _profiles_service(tmp_path, profile_assets) as (origin, _sessions),
-        _console_browser(tmp_path / "chrome", origin, 390, 844) as browser,
-        httpx.Client(base_url=origin, trust_env=False) as client,
+        _profiles_service(tmp_path, profile_assets) as service,
+        _console_browser(tmp_path / "chrome", service.origin, 390, 844) as browser,
+        httpx.Client(base_url=service.origin, trust_env=False) as client,
     ):
         assert client.post("/api/login", json={"password": GOOD}).status_code == 200
         browser.command(
             "Network.setCookie",
-            url=origin,
+            url=service.origin,
             name=SESSION_COOKIE,
             value=client.cookies[SESSION_COOKIE],
         )

@@ -10,7 +10,7 @@ from starlette.responses import FileResponse, Response
 from starlette.staticfiles import NotModifiedResponse, StaticFiles
 from starlette.types import Scope
 
-_CONSOLE_PAGES = ("/auth", "/overview", "/timeline", "/chat")
+_CONSOLE_PAGES = ("/auth", "/overview", "/timeline", "/chat", "/people", "/memory/profiles")
 _HASHED_ASSET_NAME = re.compile(r"-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$")
 _MEDIA_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 

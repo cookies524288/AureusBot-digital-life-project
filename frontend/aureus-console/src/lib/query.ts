@@ -5,6 +5,7 @@ import { ApiError } from './api'
 export const queryKeys = {
   overview: ['overview'],
   timeline: ['timeline'],
+  profiles: ['memory', 'profiles'],
 } as const
 
 export function createConsoleQueryClient() {

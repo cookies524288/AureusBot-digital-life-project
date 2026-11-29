@@ -1,8 +1,9 @@
 import { apiData, jsonPost } from '../../lib/api'
+import { queryKeys } from '../../lib/query'
 
 const root = '/api/resources/profiles'
 const maintenance = `${root}/maintenance`
-export const profileQueryKey = ['memory', 'profiles'] as const
+export const profileQueryKey = queryKeys.profiles
 export const profilePageSize = 12
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json }

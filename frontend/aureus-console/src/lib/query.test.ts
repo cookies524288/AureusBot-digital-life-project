@@ -56,6 +56,33 @@ test('资源 403 只清对应查询数据，并保留明确错误', async () => 
   client.clear()
 })
 
+test.each(['resources', 'resync'])('画像 %s 仅后台刷新活动页，未显示变体保持数据并标过期', async topic => {
+  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] })
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }))
+  const client = createConsoleQueryClient()
+  const activeKey = ['memory', 'profiles', { page: 0 }]
+  const cachedKey = ['memory', 'profiles', { page: 1 }]
+  client.setQueryData(activeKey, { items: ['旧首页'] })
+  client.setQueryData(cachedKey, { items: ['缓存次页'] })
+  const queryFn = vi.fn().mockResolvedValue({ items: ['新首页'] })
+  const observer = new QueryObserver(client, { queryKey: activeKey, queryFn })
+  const unsubscribe = observer.subscribe(() => {})
+  const updates = createLiveQueryUpdates(client)
+  updates.onEvent({ type: 'event', topic })
+  await vi.advanceTimersByTimeAsync(250)
+  expect(queryFn).toHaveBeenCalledTimes(1)
+  expect(client.getQueryData(activeKey)).toEqual({ items: ['新首页'] })
+  expect(client.getQueryData(cachedKey)).toEqual({ items: ['缓存次页'] })
+  expect(client.getQueryState(cachedKey)?.isInvalidated).toBe(true)
+  expect(getWaitMessage()).toBe('')
+  unsubscribe()
+  updates.onEvent({ type: 'event', topic })
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(queryFn).toHaveBeenCalledTimes(1)
+  updates.stop()
+  client.clear()
+})
+
 test('持续事件不取消 500ms 读取；读取期间的变化完成后仍会同步', async () => {
   vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] })
   vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }))

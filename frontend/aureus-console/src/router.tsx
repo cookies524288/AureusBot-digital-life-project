@@ -97,6 +97,16 @@ const chatRoute = createRoute({
   path: '/chat',
   component: lazyRouteComponent(() => import('./routes/chat')),
 })
+const peopleRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: '/people',
+  component: lazyRouteComponent(() => import('./routes/people')),
+})
+const profilesRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: '/memory/profiles',
+  component: lazyRouteComponent(() => import('./routes/memory/profiles')),
+})
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
@@ -105,7 +115,7 @@ const indexRoute = createRoute({
 
 export function createConsoleRouter(history?: RouterHistory) {
   return createRouter({
-    routeTree: rootRoute.addChildren([indexRoute, authRoute.addChildren([authFormRoute]), protectedRoute.addChildren([overviewRoute, timelineRoute, chatRoute])]),
+    routeTree: rootRoute.addChildren([indexRoute, authRoute.addChildren([authFormRoute]), protectedRoute.addChildren([overviewRoute, timelineRoute, chatRoute, peopleRoute, profilesRoute])]),
     history,
     defaultPendingComponent: PendingPage,
     defaultPendingMinMs: 0,

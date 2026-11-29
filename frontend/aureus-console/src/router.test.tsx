@@ -10,6 +10,9 @@ afterEach(() => { vi.unstubAllGlobals() })
 test('旧总览/时间线进入新路由；未迁书签保留完整旧哈希', () => {
   expect(resolveRootBookmark('#timeline')).toBe('/timeline')
   expect(resolveRootBookmark('#chat')).toBe('/chat')
+  expect(resolveRootBookmark('#people')).toBe('/people')
+  expect(resolveRootBookmark('#memory/profiles')).toBe('/memory/profiles')
+  expect(resolveRootBookmark('#memory')).toBe('/legacy#memory')
   expect(resolveRootBookmark('#inbox')).toBe('/legacy#inbox')
   expect(resolveRootBookmark('#overview')).toBe('/overview')
   expect(resolveRootBookmark('#monitor/logs')).toBe('/legacy#monitor/logs')
@@ -31,12 +34,17 @@ test('401 在新页面挂载期间保留最新目的地，登录路由加载期�
   expect(resolveAuthNext('/auth', next)).toBe('/timeline')
   expect(resolveAuthNext('/chat')).toBe('/chat')
   expect(resolveAuthNext('/auth', '/chat')).toBe('/chat')
+  for (const destination of ['/people', '/memory/profiles']) {
+    expect(resolveAuthNext(destination)).toBe(destination)
+    expect(resolveAuthNext('/auth', destination)).toBe(destination)
+  }
+  expect(resolveAuthNext('/memory')).toBe('/overview')
   expect(resolveAuthNext('/auth', 'https://example.invalid')).toBe('/overview')
 })
 
 test('两页与认证使用按需组件，壳配置路由错误边界和未知路由', () => {
   const router = createConsoleRouter(createMemoryHistory({ initialEntries: ['/overview'] }))
-  for (const path of ['/overview', '/timeline', '/auth/']) {
+  for (const path of ['/overview', '/timeline', '/chat', '/people', '/memory/profiles', '/auth/']) {
     const route = Object.values(router.routesById).find(route => route.fullPath === path)
     expect(route?.options.component).toHaveProperty('preload')
   }

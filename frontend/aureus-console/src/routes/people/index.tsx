@@ -1,9 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 
 import { ApiError } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
 import { beginActiveRequest, getWaitMessage, runActiveRequest, subscribeWait, useInitialReadWait } from '../../lib/wait'
+import { PROFILE_MAINTENANCE_PATH } from '../memory/paths'
 import { AccountForm, PersonEditor, PeopleCard } from './people-view'
 import { canEditPeople, changePerson, filterPeople, peopleGroups, peopleKeys, readPeople, readPerson,
   type PeopleChange } from './people-data'
@@ -103,7 +105,10 @@ function PeopleEditor({ selection, editing, close, onReceipt }: {
       {detail.error && <div role="alert" className="people-error">{errorText(detail.error)}
         <button type="button" onClick={retry}>重试</button></div>}
       {detail.isPending && <p role="status">正在读取人物详情…</p>}
-      {person && <PersonEditor person={person} editing={editing && !detail.isError} pending={pending || detail.isFetching} save={save} />}
+      {person && <>
+        <PersonEditor person={person} editing={editing && !detail.isError} pending={pending || detail.isFetching} save={save} />
+        <Link to={PROFILE_MAINTENANCE_PATH}>查看长期记忆</Link>
+      </>}
     </>}
   </PeopleDialog>
 }

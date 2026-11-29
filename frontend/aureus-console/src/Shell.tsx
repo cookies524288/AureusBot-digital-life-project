@@ -82,6 +82,7 @@ export function ConsoleShell() {
           <Link to="/overview">总览</Link>
           <Link to="/timeline">时间线</Link>
           <Link to="/chat">私聊</Link>
+          <Link to="/people">人际</Link>
         </div>
         <details className="console-legacy-nav">
           <summary>更多页面</summary>
