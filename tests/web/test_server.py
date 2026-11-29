@@ -312,12 +312,14 @@ def test_emoji_catalog_filters_actual_format_before_paging_and_keeps_global_coun
             store.record_use(most_used)
             sorted_page = client.get(endpoint, params={**params, "sort": "most_used"}).json()
             assert sorted_page["items"][0]["digest"] == most_used
-            excluded = client.get(endpoint, params={"format": "png", "q": "损坏"}).json()
-            assert excluded["items"] == [] and excluded["total"] == 0
+            damaged_page = client.get(endpoint, params={"format": "png", "q": "损坏"}).json()
+            assert damaged_page["total"] == 1
+            assert damaged_page["items"][0]["digest"] == damaged
+            assert damaged_page["items"][0]["media_type"] == "image/png"
             removed_page = client.get(endpoint, params={"format": "png", "removed": True}).json()
             assert [item["digest"] for item in removed_page["items"]] == [removed]
             counts = {"total": 5, "registered": 2, "unregistered": 1, "banned": 1, "removed": 1}
-            for page in (page_one, page_two, sorted_page, excluded, removed_page):
+            for page in (page_one, page_two, sorted_page, damaged_page, removed_page):
                 assert page["counts"] == counts
             assert client.get(endpoint, params={"sort": "bad"}).status_code == 422
             assert client.get(endpoint, params={"format": "svg"}).status_code == 422

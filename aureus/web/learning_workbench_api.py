@@ -9,6 +9,7 @@ import json
 import sqlite3
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import datetime, timedelta
+from hashlib import sha256
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
@@ -39,6 +40,14 @@ from aureus.web.legacy_expression_import import MAX_LEGACY_BYTES, read_legacy_ex
 _MAX_BATCH_EMOJIS = 20
 _MAX_BATCH_EMOJI_BYTES = _MAX_BATCH_EMOJIS * MAX_EMOJI_BYTES + 64 * 1024
 _LEGACY_PREVIEW_TTL = timedelta(minutes=15)
+
+
+def _etag_matches(header: str | None, etag: str) -> bool:
+    """按 HTTP If-None-Match 的逗号列表比较强、弱 ETag。"""
+    if not header:
+        return False
+    values = {value.strip() for value in header.split(",")}
+    return "*" in values or etag in values or f"W/{etag}" in values
 
 
 class LegacyMapping(BaseModel):
@@ -661,36 +670,31 @@ def register_learning_workbench_routes(
         removed: bool = False,
     ) -> dict[str, Any]:
         sort: EmojiSort = sort_by
-        rows = await run(
-            service.emoji_payloads,
-            removed=removed,
+        rows, total = await run(
+            service.emoji_page,
+            search=search,
+            page=page,
+            page_size=page_size,
+            status=status,
+            review=review,
+            format=format,
             sort=sort,
             ascending=sort_order == "asc",
+            removed=removed,
+            is_registered=is_registered,
+            is_banned=is_banned,
         )
-        rows = [
-            row
-            for row in rows
-            if search.casefold() in f"{row['description']} {row['emotion']}".casefold()
-            and (is_registered is None or row["is_registered"] == is_registered)
-            and (is_banned is None or row["is_banned"] == is_banned)
-            and (status is None or row["status"] == status)
-            and (format is None or row["format"] == format.lower())
-            and (review is None or row["review"] == review)
-        ]
-        offset = (page - 1) * page_size
         return {
             "success": True,
-            "total": len(rows),
+            "total": total,
             "page": page,
             "page_size": page_size,
-            "data": rows[offset : offset + page_size],
+            "data": rows,
         }
 
     @router.get("/emoji/{identifier}")
     async def emoji(identifier: int) -> dict[str, Any]:
-        await run(service.emoji_target, identifier)
-        rows = await run(service.emoji_payloads)
-        return {"success": True, "data": next(row for row in rows if row["id"] == identifier)}
+        return {"success": True, "data": await run(service.emoji_payload, identifier)}
 
     @router.get("/emoji/stats/summary")
     async def emoji_stats() -> dict[str, Any]:
@@ -700,18 +704,21 @@ def register_learning_workbench_routes(
             "data": {
                 "total": counts["total"],
                 "registered": counts["registered"],
-                "candidate_count": counts["candidate_count"],
-                "vector_coverage": counts["vector_coverage"],
                 "banned": counts["banned"],
                 "unregistered": counts["unregistered"],
                 "known": counts["registered"] + counts["banned"],
                 "unknown": counts["unregistered"],
                 "adopted": counts["registered"],
                 "discarded": counts["removed"],
+                "candidate_count": counts["candidate_count"],
                 "formats": counts["formats"],
                 "top_used": [],
             },
         }
+
+    @router.get("/emoji/stats/vector-coverage")
+    async def emoji_vector_coverage() -> dict[str, Any]:
+        return {"success": True, "data": await service.emoji_vector_coverage()}
 
     @router.post("/emoji/{identifier}/register")
     async def register_emoji(identifier: int) -> dict[str, Any]:
@@ -902,6 +909,10 @@ def register_learning_workbench_routes(
             if not session_is_active(token):
                 raise HTTPException(401, "请先登录。")
             try:
+                cached = await run(service.emojis.thumbnails.cached, digest)
+                if cached is not None:
+                    skipped += 1
+                    continue
                 source = await run(service.emojis.read_catalog_media, digest)
                 if source is None:
                     failed += 1
@@ -980,22 +991,32 @@ def register_learning_workbench_routes(
     @router.get("/emoji/{identifier}/thumbnail")
     async def media(
         identifier: int,
+        request: Request,
         token: Annotated[str, Depends(authenticated)],
         original: bool = False,
     ) -> Response:
         entry = await run(service.emoji_target, identifier)
         assert service.emojis is not None
-        data = await run(service.emojis.read_catalog_media, entry.digest) if entry.digest else None
-        if data is None:
-            raise HTTPException(404, "原件不存在。")
-        media_type = entry.media_type
-        if not original:
-            assert entry.digest is not None
-            data, _ = await run(service.emojis.thumbnails.render, entry.digest, data)
-            media_type = "image/webp"
         if not session_is_active(token):
             raise HTTPException(401, "请先登录。")
-        await run(service.emoji_target, identifier)
-        return Response(data, media_type=media_type, headers={"Cache-Control": "no-store"})
+        if entry.digest is None or not entry.has_file:
+            raise HTTPException(404, "原件不存在。")
+        data = None
+        media_type = entry.media_type
+        if not original:
+            data = await run(service.emojis.thumbnails.cached, entry.digest)
+            media_type = "image/webp"
+        if data is None:
+            data = await run(service.emojis.read_catalog_media, entry.digest)
+            if data is None:
+                raise HTTPException(404, "原件不存在。")
+            if not original:
+                data, _ = await run(service.emojis.thumbnails.render, entry.digest, data)
+                media_type = "image/webp"
+        etag = f'"{sha256(data).hexdigest()}"'
+        headers = {"Cache-Control": "private, no-cache", "ETag": etag}
+        if _etag_matches(request.headers.get("if-none-match"), etag):
+            return Response(status_code=304, headers=headers)
+        return Response(data, media_type=media_type, headers=headers)
 
     app.include_router(router)

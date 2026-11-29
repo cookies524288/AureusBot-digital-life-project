@@ -43,6 +43,23 @@ class EmojiThumbnailCache:
             if _DIGEST.fullmatch(path.stem) and not path.is_symlink() and path.is_file()
         }
 
+    @staticmethod
+    def _cached_bytes(path: Path) -> bytes | None:
+        if path.is_symlink() or not path.is_file():
+            return None
+        with path.open("rb") as stream:
+            data = stream.read(_MAX_THUMBNAIL_BYTES + 1)
+        if 0 < len(data) <= _MAX_THUMBNAIL_BYTES and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+            return data
+        return None
+
+    def cached(self, digest: str) -> bytes | None:
+        """只读已持久化缩略图；不接收也不读取原图字节。"""
+        if not _DIGEST.fullmatch(digest):
+            raise ValueError("表情编号无效。")
+        with self._lock:
+            return self._cached_bytes(self._usable_directory() / f"{digest}.webp")
+
     def render(self, digest: str, source: bytes) -> tuple[bytes, bool]:
         """沿用原版首帧、模式转换、Lanczos 和 WebP 参数。"""
         if not _DIGEST.fullmatch(digest):
@@ -50,15 +67,9 @@ class EmojiThumbnailCache:
         with self._lock:
             directory = self._usable_directory()
             path = directory / f"{digest}.webp"
-            if not path.is_symlink() and path.is_file():
-                with path.open("rb") as stream:
-                    data = stream.read(_MAX_THUMBNAIL_BYTES + 1)
-                if (
-                    0 < len(data) <= _MAX_THUMBNAIL_BYTES
-                    and data[:4] == b"RIFF"
-                    and data[8:12] == b"WEBP"
-                ):
-                    return data, False
+            cached = self._cached_bytes(path)
+            if cached is not None:
+                return cached, False
             with Image.open(BytesIO(source)) as image, BytesIO() as output:
                 if image.width * image.height > _MAX_FRAME_PIXELS:
                     raise ValueError("表情尺寸过大，不能生成缩略图。")

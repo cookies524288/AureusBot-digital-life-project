@@ -8,12 +8,36 @@ import asyncio
 from collections import Counter
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from datetime import timedelta
-from typing import Any
+from typing import Any, Literal
 
 from aureus.common import Clock
 from aureus.memory import EmojiStore, LanguageContent, LanguageKind, LanguageStore
-from aureus.memory.emoji import EmojiRecord, EmojiSort
+from aureus.memory.emoji import (
+    EmojiFormat,
+    EmojiRecord,
+    EmojiReview,
+    EmojiSort,
+    EmojiStatus,
+)
 from aureus.memory.language_matching import JargonStatus, LanguageEntry
+
+_PAGE_STATUSES: dict[str, EmojiStatus] = {
+    "known": "known",
+    "unknown": "unknown",
+    "adopted": "registered",
+    "discarded": "banned",
+}
+_PAGE_FORMATS: dict[str, EmojiFormat] = {
+    "png": "png",
+    "jpeg": "jpeg",
+    "gif": "gif",
+    "webp": "webp",
+}
+_PAGE_REVIEWS: dict[str, EmojiReview] = {
+    "unreviewed": "unreviewed",
+    "approved": "approved",
+    "rejected": "rejected",
+}
 
 
 class LearningWorkbench:
@@ -350,68 +374,93 @@ class LearningWorkbench:
             raise LookupError("所选黑话已变化。")
         return changed
 
-    def emoji_rows(self, *, removed: bool = False) -> list[EmojiRecord]:
-        """管理目录复用 EmojiStore 的原件检查和移除状态。"""
-        if self.emojis is None:
-            raise ValueError("表情库当前关闭。")
-        return self.emojis.browse_page("", 0, 2**31 - 1, removed=removed)[0]
-
-    def emoji_payloads(
+    def emoji_page(
         self,
         *,
+        search: str,
+        page: int,
+        page_size: int,
+        status: str | None,
+        review: str | None,
+        format: str | None,
+        sort: EmojiSort,
+        ascending: bool,
         removed: bool = False,
-        sort: EmojiSort = "recent",
-        ascending: bool = False,
-    ) -> list[dict[str, Any]]:
-        """路径字段只给同源媒体 URL，避免公开本机实际路径。"""
-        entries = self.emoji_rows(removed=removed)
-        sort_value = {
-            "recent": lambda entry: entry.collected_at,
-            "most_used": lambda entry: entry.use_count,
-            "most_collected": lambda entry: entry.collection_count,
-            "last_used": lambda entry: entry.last_used_at,
-        }[sort]
-        entries.sort(key=lambda entry: entry.entry_key)
-        present = [entry for entry in entries if sort_value(entry) is not None]
-        missing = [entry for entry in entries if sort_value(entry) is None]
-        present.sort(key=sort_value, reverse=not ascending)
-        entries = [*present, *missing]
-        assert self.emojis is not None
+        is_registered: bool | None = None,
+        is_banned: bool | None = None,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """按数据库筛选与分页只映射当前页，文件格式来自固定长度文件头。"""
+        if self.emojis is None:
+            raise ValueError("表情库当前关闭。")
+        status_filter: EmojiStatus = ""
+        if status:
+            status_filter = _PAGE_STATUSES.get(status, "")
+            if not status_filter:
+                return [], 0
+        review_filter: EmojiReview | Literal[""] = ""
+        if review:
+            review_filter = _PAGE_REVIEWS.get(review, "")
+            if not review_filter:
+                return [], 0
+        format_filter: EmojiFormat = ""
+        if format:
+            format_filter = _PAGE_FORMATS.get(format.lower(), "")
+            if not format_filter:
+                return [], 0
+        entries, total = self.emojis.browse_page(
+            search,
+            (page - 1) * page_size,
+            page_size,
+            status_filter,
+            removed=removed,
+            image_format=format_filter,
+            sort=sort,
+            ascending=ascending,
+            review=review_filter,
+            is_registered=is_registered,
+            is_banned=is_banned,
+        )
         identifiers = self.emojis.workbench_ids(entry.entry_key for entry in entries)
         return [
-            {
-                "id": identifiers[entry.entry_key],
-                "entry_key": entry.entry_key,
-                "full_path": (
-                    f"/api/webui/emoji/{identifiers[entry.entry_key]}/thumbnail?original=true"
-                ),
-                "format": (entry.media_type or "").removeprefix("image/"),
-                "emoji_hash": entry.digest or "",
-                "description": entry.description,
-                "query_count": entry.collection_count,
-                "usage_count": entry.use_count,
-                "is_registered": entry.is_registered,
-                "is_banned": entry.is_banned,
-                "review": entry.review,
-                "waiting_registration": entry.review == "approved" and not entry.is_registered,
-                "registration_block_reason": "missing_description"
-                if entry.review == "approved" and not entry.is_registered and not entry.description
-                else None,
-                "is_removed": entry.is_removed,
-                "status": "discarded"
-                if entry.is_banned
-                else "adopted"
-                if entry.is_registered
-                else "known"
-                if entry.description
-                else "unknown",
-                "emotion": ",".join(entry.tags) or None,
-                "record_time": entry.collected_at or 0,
-                "register_time": entry.collected_at if entry.is_registered else None,
-                "last_used_time": entry.last_used_at,
-            }
-            for entry in entries
-        ]
+            self._emoji_payload(entry, identifiers[entry.entry_key]) for entry in entries
+        ], total
+
+    def emoji_payload(self, identifier: int) -> dict[str, Any]:
+        """按稳定编号读取并映射单条表情。"""
+        return self._emoji_payload(self.emoji_target(identifier), identifier)
+
+    @staticmethod
+    def _emoji_payload(entry: EmojiRecord, identifier: int) -> dict[str, Any]:
+        """路径字段只给同源媒体 URL，避免公开本机实际路径。"""
+        return {
+            "id": identifier,
+            "entry_key": entry.entry_key,
+            "full_path": f"/api/webui/emoji/{identifier}/thumbnail?original=true",
+            "format": (entry.media_type or "").removeprefix("image/"),
+            "emoji_hash": entry.digest or "",
+            "description": entry.description,
+            "query_count": entry.collection_count,
+            "usage_count": entry.use_count,
+            "is_registered": entry.is_registered,
+            "is_banned": entry.is_banned,
+            "review": entry.review,
+            "waiting_registration": entry.review == "approved" and not entry.is_registered,
+            "registration_block_reason": "missing_description"
+            if entry.review == "approved" and not entry.is_registered and not entry.description
+            else None,
+            "is_removed": entry.is_removed,
+            "status": "discarded"
+            if entry.is_banned
+            else "adopted"
+            if entry.is_registered
+            else "known"
+            if entry.description
+            else "unknown",
+            "emotion": ",".join(entry.tags) or None,
+            "record_time": entry.collected_at or 0,
+            "register_time": entry.collected_at if entry.is_registered else None,
+            "last_used_time": entry.last_used_at,
+        }
 
     def emoji_target(self, identifier: int) -> EmojiRecord:
         """反查并复验表情；已移除和不存在的目标不进入维护路径。"""
@@ -456,20 +505,23 @@ class LearningWorkbench:
 
     def emoji_format_counts(self) -> dict[str, int]:
         """只统计原件仍可读的格式；移除、禁用和审批状态不改变全库口径。"""
-        return dict(
-            sorted(
-                Counter(
-                    entry.media_type.removeprefix("image/")
-                    for entry in [*self.emoji_rows(), *self.emoji_rows(removed=True)]
-                    if entry.media_type is not None
-                ).items()
-            )
-        )
+        if self.emojis is None:
+            raise ValueError("表情库当前关闭。")
+        return self.emojis.catalog_format_counts()
 
     async def emoji_stats(self) -> dict[str, Any]:
-        """组合权威目录计数与当前运行模型下的实际向量覆盖。"""
+        """组合权威目录计数、格式与可发送候选数，不读取原图或向量。"""
         counts = await asyncio.to_thread(self.emoji_counts)
         formats = await asyncio.to_thread(self.emoji_format_counts)
+        candidate_count = (
+            await asyncio.to_thread(self.emojis.candidate_count)
+            if self.emojis is not None
+            else 0
+        )
+        return {**counts, "formats": formats, "candidate_count": candidate_count}
+
+    async def emoji_vector_coverage(self) -> dict[str, Any]:
+        """按需读取当前运行模型下的向量覆盖及可发送候选数。"""
         coverage = await self.emoji_coverage() if self.emoji_coverage else None
         candidate_count = (
             coverage["candidate_count"]
@@ -479,8 +531,6 @@ class LearningWorkbench:
             else 0
         )
         return {
-            **counts,
-            "formats": formats,
             "candidate_count": candidate_count,
             "vector_coverage": coverage,
         }

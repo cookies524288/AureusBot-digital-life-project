@@ -27,6 +27,7 @@ from aureus.memory import (
     LanguageProposal,
     LanguageStore,
 )
+from aureus.memory.emoji import EmojiVerdict
 from aureus.memory.language import LanguagePackageRow, LanguageSample
 from aureus.memory.language_import import EXPRESSION_TABLE, ImportedLanguageRow
 from aureus.memory.language_matching import ExpressionReviewStatus
@@ -705,13 +706,19 @@ def test_emoji_review_capacity_status_and_candidate_vector_coverage(tmp_path: Pa
         assert stats.status_code == 200
         data = stats.json()["data"]
         assert data["candidate_count"] == 1
-        assert data["vector_coverage"] == {
+        assert "vector_coverage" not in data
+        coverage = client.get("/api/webui/emoji/stats/vector-coverage")
+        assert coverage.status_code == 200
+        assert coverage.json()["data"] == {
             "candidate_count": 1,
-            "text_vectors": {
-                "emotion": {"established": 1, "eligible": 1},
-                "content": {"established": 1, "eligible": 1},
+            "vector_coverage": {
+                "candidate_count": 1,
+                "text_vectors": {
+                    "emotion": {"established": 1, "eligible": 1},
+                    "content": {"established": 1, "eligible": 1},
+                },
+                "image_vectors": {"established": 1, "eligible": 1},
             },
-            "image_vectors": {"established": 1, "eligible": 1},
         }
 
 
@@ -816,6 +823,344 @@ def test_emoji_review_filter_is_independent_from_sendable_status(tmp_path: Path)
         assert [row["id"] for row in approved.json()["data"]] == [identifier]
         rejected = client.get("/api/webui/emoji/list", params={"review": "rejected"})
         assert rejected.json()["data"] == []
+
+
+def test_emoji_stats_reads_no_media(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, service, _scopes = _client(tmp_path)
+    store = service.emojis
+    assert store is not None
+    for color in ("red", "green", "blue"):
+        with Image.new("RGB", (8, 8), color) as image, BytesIO() as buffer:
+            image.save(buffer, "PNG")
+            store.upload(buffer.getvalue(), registration_description=color)
+
+    def forbidden(digest: str) -> bytes | None:
+        raise AssertionError(f"统计不应读取原图：{digest}")
+
+    monkeypatch.setattr(store, "read_media", forbidden)
+    response = client.get("/api/webui/emoji/stats/summary")
+
+    assert response.status_code == 200
+    assert response.json()["data"]["formats"] == {"png": 3}
+    assert response.json()["data"]["candidate_count"] == 3
+
+
+def test_emoji_vector_coverage_endpoint(tmp_path: Path) -> None:
+    client, service, _scopes = _client(tmp_path)
+    coverage = {
+        "candidate_count": 4,
+        "text_vectors": {
+            "emotion": {"established": 3, "eligible": 4},
+            "content": {"established": 2, "eligible": 4},
+        },
+        "image_vectors": {"established": 1, "eligible": 4},
+    }
+
+    async def fake_coverage() -> dict[str, object]:
+        return coverage
+
+    service.emoji_coverage = fake_coverage
+    response = client.get("/api/webui/emoji/stats/vector-coverage")
+
+    assert response.status_code == 200
+    assert response.json()["data"] == {
+        "candidate_count": 4,
+        "vector_coverage": coverage,
+    }
+
+
+def test_emoji_list_filters_and_pages_in_database_before_reading_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, service, _scopes = _client(tmp_path)
+    store = service.emojis
+    assert store is not None
+
+    def uploaded(
+        color: str, description: str, *, is_registered: bool, is_banned: bool = False
+    ) -> tuple[str, int]:
+        with Image.new("RGB", (8, 8), color) as image, BytesIO() as buffer:
+            image.save(buffer, "PNG")
+            digest, _ = store.upload(
+                buffer.getvalue(),
+                registration_description=description,
+                is_registered=is_registered,
+            )
+        if is_banned:
+            store.set_status(digest, is_registered=is_registered, is_banned=True)
+        entry = store.catalog_entry(f"asset:{digest}")
+        assert entry is not None
+        return digest, store.workbench_ids((entry.entry_key,))[entry.entry_key]
+
+    _red, _red_id = uploaded("red", "alpha", is_registered=True)
+    _green, green_id = uploaded("green", "beta", is_registered=True, is_banned=True)
+    _blue, blue_id = uploaded("blue", "gamma", is_registered=False)
+    _yellow, yellow_id = uploaded("yellow", "", is_registered=False)
+    _purple, purple_id = uploaded("purple", "delta", is_registered=False, is_banned=True)
+    removed, removed_id = uploaded("cyan", "epsilon", is_registered=True)
+    assert store.set_removed([f"asset:{removed}"], True)
+
+    full_reads: list[str] = []
+
+    def forbidden_read(digest: str) -> bytes | None:
+        full_reads.append(digest)
+        raise AssertionError(f"列表不应读取原图：{digest}")
+
+    monkeypatch.setattr(store, "read_media", forbidden_read)
+
+    def ids(**params: str | int | bool | None) -> list[int]:
+        response = client.get("/api/webui/emoji/list", params=params)
+        assert response.status_code == 200, response.text
+        return [row["id"] for row in response.json()["data"]]
+
+    assert ids(status="adopted") == [_red_id]
+    assert ids(status="known") == [blue_id]
+    assert ids(status="unknown") == [yellow_id]
+    assert set(ids(status="discarded")) == {green_id, purple_id}
+    assert set(ids(is_registered=True)) == {_red_id, green_id}
+    assert set(ids(is_banned=True)) == {green_id, purple_id}
+    assert set(ids(is_banned=False, is_registered=False)) == {blue_id, yellow_id}
+    assert ids(search="gamma") == [blue_id]
+    assert set(ids(removed=True)) == {removed_id}
+    page = client.get("/api/webui/emoji/list", params={"page_size": 2, "page": 2})
+    assert page.json()["total"] == 5 and len(page.json()["data"]) == 2
+    assert full_reads == []
+
+
+def test_emoji_page_matches_legacy_filter_sort_and_slice(tmp_path: Path) -> None:
+    client, service, _scopes = _client(tmp_path)
+    store = service.emojis
+    assert store is not None
+    clock = cast(ManualClock, service.clock)
+
+    def add(
+        color: str,
+        image_format: str,
+        description: str,
+        *,
+        registered: bool = False,
+        banned: bool = False,
+        review: EmojiVerdict | None = None,
+    ) -> str:
+        with Image.new("RGB", (8, 8), color) as image, BytesIO() as buffer:
+            image.save(buffer, format=image_format)
+            digest, _ = store.upload(
+                buffer.getvalue(),
+                registration_description=description or None,
+                is_registered=registered,
+            )
+        if review is not None:
+            store.review_catalog(digest, review)
+        store.set_status(digest, is_registered=registered, is_banned=banned)
+        return digest
+
+    alpha = add("red", "PNG", "alpha 庆祝", registered=True, review="approved")
+    add("green", "GIF", "beta", registered=True, banned=True, review="rejected")
+    gamma = add("blue", "JPEG", "gamma")
+    unknown = add("yellow", "PNG", "", review="approved")
+    banned = add("purple", "WEBP", "banned", banned=True)
+    removed = add("cyan", "PNG", "removed", registered=True)
+    for digest in (gamma, unknown, banned):
+        store.record_use(digest)
+    clock.advance(timedelta(seconds=1))
+    store.record_use(alpha)
+    assert store.set_removed([f"asset:{removed}"], True)
+
+    entries = store.browse_page("", 0, 2**31 - 1, removed=False)[0]
+    entries += store.browse_page("", 0, 2**31 - 1, removed=True)[0]
+    identifiers = store.workbench_ids(entry.entry_key for entry in entries)
+
+    def legacy_rows(
+        *,
+        search: str = "",
+        page: int = 1,
+        page_size: int = 20,
+        status: str | None = None,
+        review: str | None = None,
+        image_format: str | None = None,
+        sort: str = "recent",
+        ascending: bool = False,
+        removed: bool = False,
+        is_registered: bool | None = None,
+        is_banned: bool | None = None,
+    ) -> list[tuple[int, str, str, str]]:
+        candidates = store.browse_page("", 0, 2**31 - 1, removed=removed)[0]
+        sort_value = {
+            "recent": lambda entry: entry.collected_at,
+            "most_used": lambda entry: entry.use_count,
+            "most_collected": lambda entry: entry.collection_count,
+            "last_used": lambda entry: entry.last_used_at,
+        }[sort]
+        candidates.sort(key=lambda entry: entry.entry_key)
+        present = [entry for entry in candidates if sort_value(entry) is not None]
+        missing = [entry for entry in candidates if sort_value(entry) is None]
+        present.sort(key=sort_value, reverse=not ascending)
+        rows = [*present, *missing]
+        filtered = [
+            entry
+            for entry in rows
+            if search.casefold() in f"{entry.description} {','.join(entry.tags) or None}".casefold()
+            and (is_registered is None or entry.is_registered == is_registered)
+            and (is_banned is None or entry.is_banned == is_banned)
+            and (
+                status is None
+                or status
+                == (
+                    "discarded"
+                    if entry.is_banned
+                    else "adopted"
+                    if entry.is_registered
+                    else "known"
+                    if entry.description
+                    else "unknown"
+                )
+            )
+            and (
+                image_format is None
+                or (entry.media_type or "").removeprefix("image/") == image_format
+            )
+            and (review is None or entry.review == review)
+        ]
+        offset = (page - 1) * page_size
+        return [
+            (
+                identifiers[entry.entry_key],
+                (entry.media_type or "").removeprefix("image/"),
+                "discarded"
+                if entry.is_banned
+                else "adopted"
+                if entry.is_registered
+                else "known"
+                if entry.description
+                else "unknown",
+                entry.review,
+            )
+            for entry in filtered[offset : offset + page_size]
+        ]
+
+    cases = [
+        {},
+        {"search": "alpha"},
+        {"review": "approved"},
+        {"is_registered": True},
+        {"is_banned": True},
+        {"status": "known"},
+        {"status": "unknown"},
+        {"status": "adopted"},
+        {"status": "discarded"},
+        {"image_format": "gif"},
+        {"sort": "most_used", "ascending": True},
+        {"page": 2, "page_size": 2},
+        {"removed": True},
+    ]
+    with client:
+        for case in cases:
+            expected = legacy_rows(**case)
+            params = {
+                "search": case.get("search", ""),
+                "page": case.get("page", 1),
+                "page_size": case.get("page_size", 20),
+                "status": case.get("status"),
+                "review": case.get("review"),
+                "format": case.get("image_format"),
+                "sort_by": case.get("sort", "recent"),
+                "sort_order": "asc" if case.get("ascending") else "desc",
+                "removed": case.get("removed", False),
+                "is_registered": case.get("is_registered"),
+                "is_banned": case.get("is_banned"),
+            }
+            response = client.get(
+                "/api/webui/emoji/list",
+                params={key: value for key, value in params.items() if value is not None},
+            )
+            assert response.status_code == 200, response.text
+            actual = [
+                (row["id"], row["format"], row["status"], row["review"])
+                for row in response.json()["data"]
+            ]
+            assert actual == expected, case
+
+
+def test_emoji_detail_reads_single_entry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, service, _scopes = _client(tmp_path)
+    store = service.emojis
+    assert store is not None
+    with Image.new("RGB", (8, 8), "navy") as image, BytesIO() as buffer:
+        image.save(buffer, "PNG")
+        digest, _ = store.upload(buffer.getvalue(), registration_description="单条详情")
+    entry = store.catalog_entry(f"asset:{digest}")
+    assert entry is not None
+    identifier = store.workbench_ids((entry.entry_key,))[entry.entry_key]
+    full_reads: list[str] = []
+
+    def counted(digest: str) -> bytes | None:
+        full_reads.append(digest)
+        return None
+
+    monkeypatch.setattr(store, "read_media", counted)
+    response = client.get(f"/api/webui/emoji/{identifier}")
+
+    assert response.status_code == 200
+    assert response.json()["data"]["emoji_hash"] == digest
+    assert full_reads == []
+
+
+def test_emoji_review_reads_single_entry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, service, _scopes = _client(tmp_path)
+    store = service.emojis
+    assert store is not None
+    with Image.new("RGB", (8, 8), "olive") as image, BytesIO() as buffer:
+        image.save(buffer, "PNG")
+        digest, _ = store.upload(buffer.getvalue(), registration_description="单条审批")
+    entry = store.catalog_entry(f"asset:{digest}")
+    assert entry is not None
+    identifier = store.workbench_ids((entry.entry_key,))[entry.entry_key]
+    full_reads: list[str] = []
+    original = EmojiStore.read_media
+
+    def counted(store: EmojiStore, digest: str) -> bytes | None:
+        full_reads.append(digest)
+        return original(store, digest)
+
+    monkeypatch.setattr(EmojiStore, "read_media", counted)
+    response = client.patch(f"/api/webui/emoji/{identifier}/review", json={"verdict": "approved"})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["emoji_hash"] == digest
+    assert full_reads == [digest]
+
+
+@pytest.mark.parametrize("action", ["register", "ban", "edit"])
+def test_emoji_register_ban_edit_read_only_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    client, service, _scopes = _client(tmp_path)
+    store = service.emojis
+    assert store is not None
+    with Image.new("RGB", (8, 8), "teal") as image, BytesIO() as buffer:
+        image.save(buffer, "PNG")
+        digest, _ = store.upload(buffer.getvalue(), registration_description="单条维护")
+    entry = store.catalog_entry(f"asset:{digest}")
+    assert entry is not None
+    identifier = store.workbench_ids((entry.entry_key,))[entry.entry_key]
+    full_reads: list[str] = []
+    original = EmojiStore.read_media
+
+    def counted(store: EmojiStore, digest: str) -> bytes | None:
+        full_reads.append(digest)
+        return original(store, digest)
+
+    monkeypatch.setattr(EmojiStore, "read_media", counted)
+    if action == "edit":
+        response = client.patch(
+            f"/api/webui/emoji/{identifier}", json={"description": "修改后的描述"}
+        )
+    else:
+        response = client.post(f"/api/webui/emoji/{identifier}/{action}")
+
+    assert response.status_code == 200, response.text
+    assert set(full_reads) <= {digest}
+    assert len(full_reads) <= 1
 
 
 def test_emoji_list_sorts_by_each_supported_catalog_field_and_counts_formats(

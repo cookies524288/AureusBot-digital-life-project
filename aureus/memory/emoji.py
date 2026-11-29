@@ -3,6 +3,7 @@
 import json
 import math
 import re
+from collections import Counter
 from collections.abc import Callable, Iterable
 from contextlib import closing, nullcontext
 from dataclasses import dataclass, replace
@@ -36,10 +37,12 @@ _MAX_FRAME_PIXELS = 4_000_000
 _MAX_TOTAL_PIXELS = 64_000_000
 _MAX_FRAMES = 200
 _UPLOAD_FORMATS = ("PNG", "JPEG", "GIF", "WEBP")
+# 文件头只需覆盖最长的 WebP 魔数；列表与统计不读取正文（D200）。
+_MEDIA_HEADER_BYTES = 12
 # 向量失败后的退避：首次 30 分钟，逐次翻倍，封顶 24 小时（D151）。
 _RETRY_BASE_SECONDS = 30 * 60
 _RETRY_MAX_SECONDS = 24 * 60 * 60
-type EmojiStatus = Literal["", "registered", "unregistered", "banned"]
+type EmojiStatus = Literal["", "registered", "unregistered", "known", "unknown", "banned"]
 type EmojiReview = Literal["unreviewed", "approved", "rejected"]
 type EmojiVerdict = Literal["approved", "rejected"]
 type EmojiVectorKind = Literal["tag", "image"]
@@ -281,6 +284,17 @@ def emoji_media_type(data: bytes) -> str | None:
     if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
         return "image/webp"
     return None
+
+
+def _file_media_type(path: Path | None) -> str | None:
+    """只读固定长度文件头识别格式，不读取正文或计算内容哈希。"""
+    if path is None:
+        return None
+    try:
+        with path.open("rb") as stream:
+            return emoji_media_type(stream.read(_MEDIA_HEADER_BYTES))
+    except (FileNotFoundError, IsADirectoryError, PermissionError):
+        return None
 
 
 def _validate_image(data: bytes) -> None:
@@ -980,18 +994,40 @@ class EmojiStore:
         removed: bool = False,
         image_format: EmojiFormat = "",
         sort: EmojiSort = "recent",
+        ascending: bool = False,
         review: EmojiReview | Literal[""] = "",
+        is_registered: bool | None = None,
+        is_banned: bool | None = None,
     ) -> tuple[list[EmojiRecord], int]:
-        """返回筛选后的一页；指定格式时先核对媒体内容，再计算页码。"""
+        """返回数据库筛选后的一页；指定格式时逐条只读文件头计算页码。"""
         filtered = f"""{_CATALOG}, filtered AS (SELECT * FROM catalog
             WHERE (instr(lower(description), lower(?)) > 0
                 OR instr(lower(tags), lower(?)) > 0)
                 AND is_removed = ? AND (? = '' OR review = ?)
+                AND (? IS NULL OR is_registered = ?)
+                AND (? IS NULL OR is_banned = ?)
                 AND CASE ? WHEN 'registered' THEN is_registered AND NOT is_banned
                     WHEN 'unregistered' THEN NOT is_registered AND NOT is_banned
+                    WHEN 'known' THEN NOT is_registered AND NOT is_banned
+                        AND description <> ''
+                    WHEN 'unknown' THEN NOT is_registered AND NOT is_banned
+                        AND description = ''
                     WHEN 'banned' THEN is_banned ELSE 1 END)"""
-        params = (query, query, removed, review, review, status)
-        order = f"ORDER BY {_SORT_COLUMNS[sort]} DESC, digest, source"
+        params = (
+            query,
+            query,
+            removed,
+            review,
+            review,
+            is_registered,
+            is_registered,
+            is_banned,
+            is_banned,
+            status,
+        )
+        column = _SORT_COLUMNS[sort]
+        direction = "ASC" if ascending else "DESC"
+        order = f"ORDER BY {column} IS NULL, {column} {direction}, digest, source"
         with closing(open_connection(self._database_file)) as connection:
             connection.execute("BEGIN")
             if image_format:
@@ -1045,14 +1081,23 @@ class EmojiStore:
         return dict(row)
 
     def _catalog_record(self, row: Row, removed: bool) -> EmojiRecord:
+        """映射目录行；文件状态与格式只看文件头，内容哈希仍由 read_media 核对（D200）。"""
         entry = self._record(row)
-        data = (
-            self.read_media(entry.digest) if entry.has_file and entry.digest is not None else None
-        )
-        media_type = emoji_media_type(data) if data is not None else None
+        media_type = _file_media_type(self._attachment(entry.digest)) if entry.has_file else None
         return replace(
             entry, has_file=media_type is not None, is_removed=removed, media_type=media_type
         )
+
+    def catalog_format_counts(self) -> dict[str, int]:
+        """按文件头统计格式，不读取原图全文；移除与审批状态不改变全库口径。"""
+        with closing(open_connection(self._database_file)) as connection:
+            rows = connection.execute(f"{_CATALOG} SELECT digest FROM catalog").fetchall()
+        counts = Counter(
+            media_type.removeprefix("image/")
+            for row in rows
+            if (media_type := _file_media_type(self._attachment(row["digest"]))) is not None
+        )
+        return dict(sorted(counts.items()))
 
     def preview_integrity(self, limit: int) -> EmojiIntegrityPreview:
         """核对活跃登记条目的原件，不改变登记状态或媒体。"""
