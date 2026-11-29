@@ -74,6 +74,23 @@ class EmojiWorkbenchIdSource:
         self._store.assign_workbench_ids(keys)
 
 
+class EmojiMediaTypeSource:
+    """表情格式列的启动整理入口（D211 第一条）。"""
+
+    kind = "emoji_media_type"
+
+    def __init__(self, store: EmojiStore) -> None:
+        self._store = store
+
+    def missing_workbench_keys(self) -> list[str]:
+        """只读列出还没有格式列的表情内容指纹。"""
+        return self._store.missing_media_type_digests()
+
+    def assign_workbench_ids(self, keys: Sequence[str]) -> None:
+        """用一个写事务写回这批表情的格式。"""
+        self._store.assign_media_types(keys)
+
+
 class WorkbenchIdBackfill:
     """启动后分批补齐升级前资料的工作台编号（D208 第三条）。"""
 

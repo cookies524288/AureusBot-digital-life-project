@@ -68,6 +68,7 @@ from aureus.memory import (
     MemoryIndex,
 )
 from aureus.memory.workbench_id_backfill import (
+    EmojiMediaTypeSource,
     EmojiWorkbenchIdSource,
     LanguageWorkbenchIdSource,
     WorkbenchIdBackfill,
@@ -372,6 +373,7 @@ def open_core(
                 else []
             ),
             EmojiWorkbenchIdSource(emoji_store),
+            EmojiMediaTypeSource(emoji_store),
         ]
         workbench_id_backfill = WorkbenchIdBackfill(backfill_sources)
         heartbeat = Heartbeat(

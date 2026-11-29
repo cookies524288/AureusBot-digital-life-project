@@ -1,6 +1,7 @@
 """按内容哈希维护学习页和回复流程使用的表情库。"""
 
 import json
+import logging
 import math
 import re
 from collections.abc import Callable, Iterable, Sequence
@@ -26,6 +27,8 @@ from aureus.memory.learning_workbench_ids import initialize as initialize_workbe
 from aureus.memory.learning_workbench_ids import lookup as lookup_workbench_ids
 from aureus.memory.learning_workbench_ids import resolve as resolve_workbench_ids
 from aureus.memory.sqlite import execute_script
+
+logger = logging.getLogger(__name__)
 
 _DIGEST = re.compile(r"[a-f0-9]{64}")
 MAX_EMOJI_BYTES = 6 * 1024 * 1024
@@ -400,6 +403,37 @@ class EmojiStore:
             self._database_file, operation="memory.emoji_workbench_backfill"
         ) as connection:
             identify_workbench_ids(connection, "emoji", keys)
+
+    def missing_media_type_digests(self) -> list[str]:
+        """只读列出还没有格式的记录，供启动整理任务分批补齐（D211 第一条）。"""
+        with closing(open_connection(self._database_file, read_only=True)) as connection:
+            rows = connection.execute(
+                "SELECT digest FROM emoji_assets WHERE media_type IS NULL ORDER BY digest"
+            ).fetchall()
+        return [row["digest"] for row in rows]
+
+    def assign_media_types(self, digests: Sequence[str]) -> None:
+        """用一个短写事务写回这批记录的格式；没有可读原件的保持 NULL 并计数。
+
+        文件头在写门闩外读取，门闩内只做 UPDATE（D210 第一条）。
+        """
+        if not digests:
+            return
+        updates: list[tuple[str | None, str]] = []
+        missing = 0
+        for digest in digests:
+            media_type = _file_media_type(self._attachment(digest))
+            if media_type is None:
+                missing += 1
+            updates.append((media_type, digest))
+        with write_transaction(
+            self._database_file, operation="memory.emoji_media_type_backfill"
+        ) as connection:
+            connection.executemany(
+                "UPDATE emoji_assets SET media_type = ? WHERE digest = ?", updates
+            )
+        if missing:
+            logger.info("表情格式整理：%d 条没有可读原件，格式保持未知", missing)
 
     def resolve_workbench_ids(self, identifiers: Iterable[int]) -> dict[int, str]:
         """解析已分配的表情工作台编号。"""
