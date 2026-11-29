@@ -1,0 +1,79 @@
+export interface ApiResponse<Data> {
+  ok: boolean
+  status: number
+  data: Data | null
+  retryAfter: string | null
+}
+
+interface ApiOptions extends RequestInit {
+  ignoreUnauthorized?: boolean
+}
+
+let sessionGeneration = 0
+let onUnauthorized: () => void = () => {}
+
+export function advanceApiSession() {
+  sessionGeneration += 1
+}
+
+export function setUnauthorizedHandler(handler: () => void) {
+  onUnauthorized = handler
+}
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string, readonly retryAfter: string | null = null, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'ApiError'
+  }
+}
+
+export async function api<Data>(path: string, options: ApiOptions = {}): Promise<ApiResponse<Data>> {
+  if (!path.startsWith('/api/')) throw new TypeError('仅允许同源 /api/ 请求。')
+  const { ignoreUnauthorized, ...init } = options
+  const generation = sessionGeneration
+  let response: Response
+  try {
+    response = await fetch(path, { ...init, credentials: 'same-origin', mode: 'same-origin', cache: 'no-store' })
+  } catch (error) {
+    if (init.signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error
+    return { ok: false, status: 0, data: null, retryAfter: null }
+  }
+  if (response.status === 401 && generation === sessionGeneration && !ignoreUnauthorized && !init.signal?.aborted) {
+    onUnauthorized()
+  }
+  const { ok, status } = response
+  const retryAfter = response.headers.get('Retry-After')
+  let data: Data | null = null
+  if (status !== 204 && init.method?.toUpperCase() !== 'HEAD') {
+    try {
+      data = await response.json() as Data
+    } catch (error) {
+      if (init.signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error
+      if (ok || !(error instanceof SyntaxError)) {
+        throw new ApiError(status, '服务返回的内容无法读取。', retryAfter, { cause: error })
+      }
+    }
+  }
+  return { ok, status, data, retryAfter }
+}
+
+export function apiFailure(response: ApiResponse<unknown>): ApiError {
+  const { data, status, retryAfter } = response
+  const detail = typeof data === 'object' && data !== null && 'detail' in data ? data.detail : null
+  let message = typeof detail === 'string' && detail ? detail : status === 0
+    ? '连不上 Aureus，请确认程序仍在运行。'
+    : `请求失败（HTTP ${status}）。`
+  if (status === 429 && retryAfter && /^\d+$/.test(retryAfter)) message += ` 请在 ${retryAfter} 秒后重试。`
+  return new ApiError(status, message, retryAfter)
+}
+
+export async function apiData<Data>(path: string, options?: ApiOptions): Promise<Data> {
+  const response = await api<Data>(path, options)
+  if (!response.ok) throw apiFailure(response)
+  if (response.data === null) throw new ApiError(response.status, '服务未返回预期的数据。')
+  return response.data
+}
+
+export function jsonPost(body: object): RequestInit {
+  return { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+}

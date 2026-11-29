@@ -1,0 +1,26 @@
+import { QueryCache, QueryClient } from '@tanstack/react-query'
+
+import { ApiError } from './api'
+
+export const queryKeys = {
+  overview: ['overview'],
+  timeline: ['timeline'],
+} as const
+
+export function createConsoleQueryClient() {
+  return new QueryClient({
+    queryCache: new QueryCache({
+      onError(error, query) {
+        if (error instanceof ApiError && error.status === 403) {
+          query.setState({ data: undefined, dataUpdatedAt: 0 })
+        }
+      },
+    }),
+    defaultOptions: {
+      queries: { staleTime: 30_000, retry: false, refetchOnWindowFocus: false },
+      mutations: { retry: false },
+    },
+  })
+}
+
+export const queryClient = createConsoleQueryClient()

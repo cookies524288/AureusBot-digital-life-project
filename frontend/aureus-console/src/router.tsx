@@ -1,0 +1,114 @@
+import {
+  createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Navigate, Outlet,
+  useRouter, type ErrorComponentProps, type RouterHistory,
+} from '@tanstack/react-router'
+import { ConsoleShell, WaitStatus } from './Shell'
+import { refreshAuth, useAuth } from './lib/auth'
+import { resolveAuthNext } from './lib/bookmarks'
+
+const destinations = ['/overview', '/timeline'] as const
+type Destination = typeof destinations[number]
+
+function PendingPage() {
+  return <p className="console-notice" role="status">正在打开页面…</p>
+}
+
+function RouteError({ error }: ErrorComponentProps) {
+  return <section className="console-auth-card" role="alert">
+    <h1>无法打开页面</h1>
+    <p>{error.message}</p>
+    <button type="button" onClick={() => location.reload()}>重新加载页面</button>
+    <Link to="/overview">返回总览</Link>
+  </section>
+}
+
+function NotFoundPage() {
+  return <main className="console-auth-card">
+    <h1>找不到这个页面</h1>
+    <Link to="/overview">返回总览</Link>
+  </main>
+}
+
+function RootLayout() {
+  const state = useAuth()
+  if (state.mode === 'shutdown') {
+    return <main className="console-auth-card"><h1>Aureus 已退出</h1><p>可以关闭这个标签页。</p></main>
+  }
+  return <Outlet />
+}
+
+function AuthProblem() {
+  const state = useAuth()
+  if (state.mode === 'error') return <div role="alert">
+    <h1>无法检查登录状态</h1>
+    <p>{state.error.message}</p>
+    <button type="button" onClick={() => void refreshAuth()}>重试</button>
+  </div>
+  return <PendingPage />
+}
+
+function ProtectedLayout() {
+  const state = useAuth()
+  const router = useRouter()
+  if (state.mode === 'ready') return <ConsoleShell />
+  if (state.mode === 'change' || state.mode === 'login') {
+    const next = resolveAuthNext(router.latestLocation.pathname, router.latestLocation.search.next)
+    return <Navigate to="/auth" search={{ next }} replace />
+  }
+  return <main className="console-auth-card"><AuthProblem /></main>
+}
+
+function AuthLayout() {
+  const state = useAuth()
+  const { next } = authRoute.useSearch()
+  if (state.mode === 'ready') return <Navigate to={next ?? '/overview'} replace />
+  return <main className="console-auth">
+    <WaitStatus />
+    {state.mode === 'login' || state.mode === 'change' ? <Outlet /> : <AuthProblem />}
+  </main>
+}
+
+const rootRoute = createRootRoute({ component: RootLayout, notFoundComponent: NotFoundPage })
+const authRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/auth',
+  validateSearch: (search: Record<string, unknown>): { next?: Destination } => ({
+    next: destinations.find(path => path === search.next),
+  }),
+  component: AuthLayout,
+})
+const authFormRoute = createRoute({
+  getParentRoute: () => authRoute,
+  path: '/',
+  component: lazyRouteComponent(() => import('./routes/auth')),
+})
+const protectedRoute = createRoute({ getParentRoute: () => rootRoute, id: 'console', component: ProtectedLayout })
+const overviewRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: '/overview',
+  component: lazyRouteComponent(() => import('./routes/overview')),
+})
+const timelineRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: '/timeline',
+  component: lazyRouteComponent(() => import('./routes/timeline')),
+})
+const indexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/',
+  component: () => <Navigate to="/overview" replace />,
+})
+
+export function createConsoleRouter(history?: RouterHistory) {
+  return createRouter({
+    routeTree: rootRoute.addChildren([indexRoute, authRoute.addChildren([authFormRoute]), protectedRoute.addChildren([overviewRoute, timelineRoute])]),
+    history,
+    defaultPendingComponent: PendingPage,
+    defaultPendingMinMs: 0,
+    defaultErrorComponent: RouteError,
+  })
+}
+
+declare module '@tanstack/react-router' {
+  interface Register { router: ReturnType<typeof createConsoleRouter> }
+}

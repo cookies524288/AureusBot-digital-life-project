@@ -1,0 +1,43 @@
+import { createMemoryHistory } from '@tanstack/react-router'
+import { afterEach, expect, test, vi } from 'vitest'
+
+import { resolveAuthNext, resolveRootBookmark } from './lib/bookmarks'
+import { launcherReceiptUrl } from './lib/launcher'
+import { createConsoleRouter } from './router'
+
+afterEach(() => { vi.unstubAllGlobals() })
+
+test('旧总览/时间线进入新路由；未迁书签保留完整旧哈希', () => {
+  expect(resolveRootBookmark('#timeline')).toBe('/timeline')
+  expect(resolveRootBookmark('#overview')).toBe('/overview')
+  expect(resolveRootBookmark('#monitor/logs')).toBe('/legacy#monitor/logs')
+  expect(resolveRootBookmark('#images')).toBe('/legacy#images')
+  expect(resolveRootBookmark('#models')).toBe('/legacy#models')
+  expect(resolveRootBookmark('#unknown')).toBe('/overview')
+  expect(resolveRootBookmark('#aureus-launcher=1234/' + 'a'.repeat(32))).toBe('/overview')
+})
+
+test('启动器回执只接受固定 127.0.0.1 地址，不能转成任意外站', () => {
+  expect(launcherReceiptUrl('aureus-launcher=1234/' + 'b'.repeat(32))).toBe('http://127.0.0.1:1234/' + 'b'.repeat(32))
+  expect(launcherReceiptUrl('aureus-launcher=65536/' + 'b'.repeat(32))).toBeNull()
+  expect(launcherReceiptUrl('aureus-launcher=example.invalid/' + 'b'.repeat(32))).toBeNull()
+})
+
+test('401 在新页面挂载期间保留最新目的地，登录路由加载期间不覆盖它', () => {
+  const next = resolveAuthNext('/timeline')
+  expect(next).toBe('/timeline')
+  expect(resolveAuthNext('/auth', next)).toBe('/timeline')
+  expect(resolveAuthNext('/auth', 'https://example.invalid')).toBe('/overview')
+})
+
+test('两页与认证使用按需组件，壳配置路由错误边界和未知路由', () => {
+  const router = createConsoleRouter(createMemoryHistory({ initialEntries: ['/overview'] }))
+  for (const path of ['/overview', '/timeline', '/auth/']) {
+    const route = Object.values(router.routesById).find(route => route.fullPath === path)
+    expect(route?.options.component).toHaveProperty('preload')
+  }
+  expect(router.options.defaultErrorComponent).toBeTypeOf('function')
+  expect(router.routeTree.options.notFoundComponent).toBeTypeOf('function')
+  const matched = router.matchRoutes('/unrecognized')
+  expect(matched.at(-1)?.globalNotFound).toBe(true)
+})

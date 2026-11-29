@@ -1,0 +1,129 @@
+import { useSyncExternalStore } from 'react'
+
+import { advanceApiSession, api, apiData, apiFailure, jsonPost, setUnauthorizedHandler } from './api'
+import { queryClient } from './query'
+import { clearActiveRequests } from './wait'
+
+export interface SessionStatus {
+  must_change_password: boolean
+  incremental_updates?: boolean
+}
+
+type AuthState =
+  | { mode: 'checking' }
+  | { mode: 'login'; message?: string }
+  | { mode: 'change'; mandatory: boolean }
+  | { mode: 'ready' }
+  | { mode: 'error'; error: Error }
+  | { mode: 'shutdown' }
+
+let state: AuthState = { mode: 'checking' }
+let pendingStatus: Promise<void> | undefined
+let generation = 0
+const listeners = new Set<() => void>()
+
+function setAuth(next: AuthState) {
+  state = next
+  for (const listener of listeners) listener()
+}
+
+export function getAuth() {
+  return state
+}
+
+function subscribeAuth(listener: () => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+export function useAuth() {
+  return useSyncExternalStore(subscribeAuth, getAuth)
+}
+
+function resetSession(next: AuthState) {
+  generation += 1
+  pendingStatus = undefined
+  advanceApiSession()
+  setAuth(next)
+  queryClient.clear()
+  clearActiveRequests()
+}
+
+setUnauthorizedHandler(() => {
+  if (state.mode === 'ready' || state.mode === 'change') {
+    resetSession({ mode: 'login', message: '登录已失效，请重新登录。' })
+  }
+})
+
+export function refreshAuth() {
+  if (pendingStatus) return pendingStatus
+  const current = generation
+  pendingStatus = api<SessionStatus>('/api/status', { ignoreUnauthorized: true }).then(response => {
+    if (current !== generation) return
+    if (response.status === 401) {
+      resetSession({ mode: 'login' })
+    } else if (!response.ok) {
+      setAuth({ mode: 'error', error: apiFailure(response) })
+    } else if (typeof response.data?.must_change_password !== 'boolean') {
+      setAuth({ mode: 'error', error: new Error('服务未返回登录状态。') })
+    } else if (response.data.must_change_password) {
+      setAuth({ mode: 'change', mandatory: true })
+    } else {
+      setAuth({ mode: 'ready' })
+    }
+  }).catch((error: Error) => {
+    if (current === generation) setAuth({ mode: 'error', error })
+  }).finally(() => {
+    if (current === generation) pendingStatus = undefined
+  })
+  return pendingStatus
+}
+
+export async function login(password: string) {
+  const current = generation
+  await apiData('/api/login', { ...jsonPost({ password }), ignoreUnauthorized: true })
+  if (current !== generation) return
+  resetSession({ mode: 'checking' })
+  await refreshAuth()
+}
+
+export function requestPasswordChange() {
+  if (state.mode === 'ready') setAuth({ mode: 'change', mandatory: false })
+}
+
+export function cancelPasswordChange() {
+  if (state.mode === 'change' && !state.mandatory) setAuth({ mode: 'ready' })
+}
+
+export async function changePassword(oldPassword: string, newPassword: string) {
+  const current = generation
+  const response = await api('/api/password', {
+    ...jsonPost({ old_password: oldPassword, new_password: newPassword }), ignoreUnauthorized: true,
+  })
+  if (response.status === 401) {
+    const check = await api('/api/status', { ignoreUnauthorized: true })
+    if (current === generation && check.status === 401) {
+      resetSession({ mode: 'login', message: '登录已失效，请重新登录。' })
+    }
+  }
+  if (!response.ok) throw apiFailure(response)
+  if (current === generation) {
+    resetSession({ mode: 'login', message: '密码已修改，所有设备都已退出，请用新密码重新登录。' })
+  }
+}
+
+export async function logout() {
+  const current = generation
+  const response = await api('/api/logout', { method: 'POST', ignoreUnauthorized: true })
+  if (!response.ok && response.status !== 401) throw apiFailure(response)
+  if (current === generation) resetSession({ mode: 'login', message: '已退出登录。' })
+}
+
+export function showShutdown() {
+  resetSession({ mode: 'shutdown' })
+}
+
+export async function shutdown() {
+  await apiData('/api/shutdown', { method: 'POST' })
+  showShutdown()
+}

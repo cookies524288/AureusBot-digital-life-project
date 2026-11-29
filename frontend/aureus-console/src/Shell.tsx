@@ -1,0 +1,99 @@
+import { Link, Outlet } from '@tanstack/react-router'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+
+import { logout, refreshAuth, requestPasswordChange, shutdown } from './lib/auth'
+import { legacyPages } from './lib/bookmarks'
+import { createLiveQueryUpdates } from './lib/live-query'
+import { queryClient } from './lib/query'
+import { getWaitMessage, runActiveRequest, subscribeWait } from './lib/wait'
+import { connectLive, type LiveStatus } from './lib/ws'
+
+const THEME_KEY = 'aureus-theme'
+
+export function initializeTheme() {
+  try {
+    document.documentElement.dataset.theme = localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'
+  } catch {
+    document.documentElement.dataset.theme = 'light'
+  }
+}
+
+function ThemeToggle() {
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark')
+  return <button type="button" aria-label="深色主题" aria-pressed={dark} onClick={() => {
+    const theme = dark ? 'light' : 'dark'
+    setDark(!dark)
+    document.documentElement.dataset.theme = theme
+    try { localStorage.setItem(THEME_KEY, theme) } catch {}
+  }}>{dark ? '浅色' : '深色'}</button>
+}
+
+export function WaitStatus() {
+  const message = useSyncExternalStore(subscribeWait, getWaitMessage)
+  return <div className="console-wait" id="console-wait-status" role="status" aria-live="polite" hidden={!message}>{message}</div>
+}
+
+export function ConsoleShell() {
+  const [live, setLive] = useState<LiveStatus>('connecting')
+  const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
+
+  useEffect(() => {
+    const updates = createLiveQueryUpdates(queryClient)
+    const stop = connectLive({
+      onStatus: setLive,
+      onEvent: updates.onEvent,
+      onPasswordRequired: () => { void refreshAuth() },
+    })
+    return () => { stop(); updates.stop() }
+  }, [])
+
+  async function perform(action: () => Promise<void>) {
+    setError('')
+    setPending(true)
+    try {
+      await runActiveRequest(action, 'save')
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <div className="console-layout">
+      <a href="#main-content" className="console-skip">跳到主要内容</a>
+      <header className="console-header">
+        <Link to="/overview" className="console-wordmark" aria-label="Aureus 首页">AUREUS</Link>
+        <div className="console-account">
+          <ThemeToggle />
+          <button type="button" disabled={pending} onClick={requestPasswordChange}>修改密码</button>
+          <button type="button" disabled={pending} onClick={() => void perform(logout)}>退出登录</button>
+          <button type="button" disabled={pending} onClick={() => {
+            if (window.confirm('确定要关闭程序吗？')) void perform(shutdown)
+          }}>退出程序</button>
+        </div>
+      </header>
+      <nav className="console-nav" aria-label="主导航">
+        <div className="console-native-nav">
+          <Link to="/overview">总览</Link>
+          <Link to="/timeline">时间线</Link>
+        </div>
+        <details className="console-legacy-nav">
+          <summary>更多页面</summary>
+          <div className="console-legacy-links">
+            {legacyPages.map(([page, title]) => <a key={page} href={`/legacy#${page}`}>{title}</a>)}
+            <a href="/legacy">旧版首页</a>
+          </div>
+        </details>
+      </nav>
+      <main className="console-main" id="main-content" tabIndex={-1}>
+        {error && <p className="console-error" role="alert">{error}</p>}
+        {live === 'reconnecting' && <p className="console-notice" role="status">连接中断，正在重连…</p>}
+        {live === 'unavailable' && <p className="console-notice" role="status">实时连接不可用，请刷新页面重试。</p>}
+        <WaitStatus />
+        <Outlet />
+      </main>
+    </div>
+  )
+}
