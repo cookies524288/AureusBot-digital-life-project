@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.heartbeat.inbox_attention import InboxAttention
+from aureus.memory import MemoryIndex
 from aureus.people import AffinityBook, PeopleDirectory, PeopleError, Person, describe_affinity
 from aureus.people.directory import RobotMark
 
@@ -57,6 +58,8 @@ def register_people_routes(
     affinity: AffinityBook | None,
     attention: InboxAttention | None,
     bridge: Bridge | None = None,
+    *,
+    memory: MemoryIndex | None = None,
 ) -> None:
     """复用已登录维护者和同源检查；不创建独立的名单。"""
     bridge = bridge if bridge is not None else SameLoopBridge()
@@ -203,9 +206,14 @@ def register_people_routes(
             }
             for link in people.person_account_links(person_id)
         ]
+        clues: list[str] = []
+        if memory is not None and (subjects := people.mapped_memory_subjects(person_id)):
+            selected = memory.migrated_person_clues(subjects)
+            if subjects == people.mapped_memory_subjects(person_id):
+                clues = selected
         if not active(_token):
             raise HTTPException(401, "请先登录。")
-        item["clues"] = []
+        item["clues"] = clues
         return item
 
     def change_link(

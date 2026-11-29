@@ -252,6 +252,25 @@ class PeopleDirectory:
         )
         return (f"aureus:{person_id}", *(f"maibot:{instance}:{key}" for instance, key in rows))
 
+    def mapped_memory_subjects(self, person_id: int) -> tuple[tuple[str, str], ...]:
+        """按当前账号及 D192 关联组读取明确归属的迁入实例与主体键。"""
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            conn.execute("BEGIN")
+            group = self.linked_person_ids(person_id, connection=conn)
+            if not group:
+                return ()
+            placeholders = ",".join("?" for _ in group)
+            return tuple(
+                (row["instance"], row["person_key"])
+                for row in conn.execute(
+                    f"""SELECT instance, person_key FROM historical_person_keys mapping
+                    WHERE person_id IN ({placeholders}) AND EXISTS (
+                        SELECT 1 FROM accounts WHERE accounts.person_id = mapping.person_id
+                    ) ORDER BY instance, person_key""",
+                    group,
+                )
+            )
+
     def linked_person_ids(
         self, person_id: int, *, connection: sqlite3.Connection | None = None
     ) -> tuple[int, ...]:

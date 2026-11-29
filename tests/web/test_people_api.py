@@ -1,8 +1,10 @@
 """临时人物库验证维护者人际接口与实际特别关心事件。"""
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import closing
+from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -11,6 +13,7 @@ from aureus.channels import WebChannel
 from aureus.common.sqlite import open_connection
 from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_store import InboxStore
+from aureus.memory import HistoricalMemory, MemoryIndex, MemorySource
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory, PersonPlatformProfile
 from aureus.timeline import TimelineQuery
 from aureus.web.server import create_app
@@ -19,7 +22,12 @@ from tests.web.test_server import GOOD, FakeHeartbeat, Rig, login, set_password
 ORIGIN = {"Origin": "http://testserver"}
 
 
-def people_app(rig: Rig, people: PeopleDirectory | None, attention: InboxAttention | None) -> None:
+def people_app(
+    rig: Rig,
+    people: PeopleDirectory | None,
+    attention: InboxAttention | None,
+    memory: MemoryIndex | None = None,
+) -> None:
     rig.app = create_app(
         config=rig.config,
         auth=rig.auth,
@@ -27,6 +35,7 @@ def people_app(rig: Rig, people: PeopleDirectory | None, attention: InboxAttenti
         channel=WebChannel(FakeHeartbeat()),
         timeline=rig.timeline,
         resource_people=people,
+        resource_memory=memory,
         people_attention=attention,
     )
 
@@ -272,6 +281,137 @@ def test_people_detail_uses_linked_platform_summaries_without_raw_material(
         assert "profile_platforms" not in card and "profile_sections" not in card
         assert people.unlink_person_account(target.id, "wechat", "103")
         assert client.get(endpoint).json()["profile_sections"] == ["摘要102"]
+
+
+def test_people_detail_clues_require_exact_current_migration_and_person_mapping(
+    tmp_path: Path, people_rig: tuple[Rig, PeopleDirectory], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig, people = people_rig
+    path = tmp_path / "aureus.db"
+    now = rig.clock.now()
+    people.publish_history(
+        [
+            HistoricalRecord(
+                instance=instance,
+                kind=HistoricalKind.PROFILE,
+                source_key="profile",
+                subject_key="same-key",
+                account=("qq", account),
+                name="同名联系人",
+            )
+            for instance, account in (("origin-a", "101"), ("origin-b", "102"))
+        ]
+    )
+    target = people.find("qq", "101")
+    other = people.find("qq", "102")
+    assert target is not None and other is not None
+    unmapped = people.meet("qq", "103", "同名联系人")
+
+    def fact(instance: str, label: str, days_ago: int = 0) -> HistoricalMemory:
+        return HistoricalMemory(
+            MemorySource(instance, "memory", "fact_claims", (label,)),
+            label,
+            person_key=f"maibot:{instance}:same-key",
+            recorded_at=now - timedelta(days=days_ago),
+        )
+
+    memory = MemoryIndex(path, rig.timeline, rig.clock)
+    memory.open()
+    try:
+        memory.publish(
+            [fact("origin-a", f"旅行偏好 {number}", number) for number in range(12)]
+            + [
+                replace(fact("origin-a", "无日期"), recorded_at=None),
+                fact("origin-a", "已归档"),
+                fact("origin-a", "已停用"),
+                fact("origin-a", "包停用"),
+                replace(fact("origin-a", "已过期"), valid_to=now),
+                replace(fact("origin-a", "未生效"), valid_from=now + timedelta(days=1)),
+                replace(fact("origin-a", "正有效"), valid_to=now + timedelta(days=1)),
+                replace(fact("origin-a", "已替代"), status="superseded"),
+            ],
+            snapshot=("origin-a", "origin-a-snapshot"),
+        )
+        memory.publish(
+            [fact("origin-b", "另一个实例同名同键")],
+            snapshot=("origin-b", "origin-b-snapshot"),
+        )
+        memory.publish([fact("origin-a", "无迁入登记")])
+        with closing(open_connection(path)) as conn, conn:
+            conn.execute("""INSERT INTO memory_edits(kind, entry_id, is_enabled, is_bundle_removed)
+                SELECT 'history', id, content != '已停用', content = '包停用'
+                FROM memory_history WHERE content IN ('已停用', '包停用')""")
+            [removed_id] = conn.execute(
+                "SELECT id FROM memory_history WHERE content = '已归档'"
+            ).fetchone()
+        assert memory.set_resources_removed([("history", removed_id)], True)
+
+        people_app(rig, people, None, memory)
+        set_password(rig)
+        endpoint = f"/api/people/{target.id}"
+        other_endpoint = f"/api/people/{other.id}"
+        with rig.client() as client:
+            assert client.get(endpoint).status_code == 401
+            login(client, GOOD)
+            response = client.get(endpoint)
+            assert response.status_code == 200
+            assert response.json()["clues"] == [
+                "正有效",
+                *(f"旅行偏好 {number}" for number in range(9)),
+            ]
+            assert client.get(other_endpoint).json()["clues"] == ["另一个实例同名同键"]
+            assert client.get(f"/api/people/{unmapped.id}").json()["clues"] == []
+            rig.clock.advance(timedelta(days=1))
+            assert client.get(endpoint).json()["clues"] == [
+                "未生效",
+                *(f"旅行偏好 {number}" for number in range(9)),
+            ]
+            assert people.link_person_account(other.id, "qq", "101")
+            assert client.get(other_endpoint).json()["clues"] == [
+                "另一个实例同名同键",
+                "未生效",
+                *(f"旅行偏好 {number}" for number in range(8)),
+            ]
+            assert people.unlink_person_account(other.id, "qq", "101")
+            assert client.get(other_endpoint).json()["clues"] == ["另一个实例同名同键"]
+
+            with closing(open_connection(path)) as conn:
+                [other_fact_id] = conn.execute(
+                    "SELECT id FROM memory_history WHERE content = '另一个实例同名同键'"
+                ).fetchone()
+            assert memory.set_resources_removed([("history", other_fact_id)], True)
+            assert client.get(other_endpoint).json()["clues"] == []
+
+            original_clues = MemoryIndex.migrated_person_clues
+
+            def revoked(self: MemoryIndex, subjects: Sequence[tuple[str, str]]) -> list[str]:
+                clues = original_clues(self, subjects)
+                assert "旅行偏好 0" in clues
+                assert people.unlink_person_account(other.id, "qq", "101")
+                return clues
+
+            assert people.link_person_account(other.id, "qq", "101")
+            with monkeypatch.context() as context:
+                context.setattr(MemoryIndex, "migrated_person_clues", revoked)
+                assert client.get(other_endpoint).json()["clues"] == []
+
+            def revoke_session(self: MemoryIndex, subjects: Sequence[tuple[str, str]]) -> list[str]:
+                clues = original_clues(self, subjects)
+                assert clues
+                rig.sessions.revoke_all()
+                return clues
+
+            with monkeypatch.context() as context:
+                context.setattr(MemoryIndex, "migrated_person_clues", revoke_session)
+                response = client.get(endpoint)
+                assert response.status_code == 401 and "旅行偏好" not in response.text
+
+            login(client, GOOD)
+            with closing(open_connection(path)) as conn, conn:
+                conn.execute("DELETE FROM historical_person_keys WHERE instance = 'origin-a'")
+            assert client.get(endpoint).json()["clues"] == []
+    finally:
+        memory.close()
 
 
 def test_people_account_links_require_ready_same_origin_session(

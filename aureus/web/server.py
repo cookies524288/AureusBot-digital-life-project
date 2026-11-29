@@ -1315,6 +1315,7 @@ def create_app(
         people_affinity,
         people_attention,
         bridge=bridge,
+        memory=resource_memory,
     )
     register_learning_assets(app, require_ready)
     index_html = INDEX_PAGE.read_bytes()

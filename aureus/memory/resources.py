@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from aureus.common.sqlite import write_transaction
+from aureus.memory.bundle_sources import MIGRATED_RECORD_SIGNATURE
 from aureus.memory.edits import MemoryKind
 from aureus.memory.history import MemorySource, decode_history_row
 from aureus.memory.message_boundary import is_message_event, is_message_source
@@ -39,25 +40,29 @@ PICTURE_ARCHIVE = """
       AND NOT coalesce(edit.is_bundle_removed, 0)
 """
 
+_HISTORY_CURRENT = """original.status = 'active'
+    AND (original.valid_from IS NULL OR original.valid_from <= :now)
+    AND (original.valid_to IS NULL OR original.valid_to > :now)
+    AND coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)"""
+_HISTORY_IN_CATALOG = f"""NOT coalesce(edit.is_bundle_removed, 0)
+    AND NOT ({is_message_source("original.source_key")})"""
+_PERSON_CLUE_LIMIT = 10
+
 _TEXT_CATALOG = f"""
 WITH catalog AS (
-    SELECT 'history' AS kind, history.id AS entry_id, history.content, history.actor_label,
-           history.recorded_at, history.source_key,
+    SELECT 'history' AS kind, original.id AS entry_id, original.content, original.actor_label,
+           original.recorded_at, original.source_key,
            CASE
-               WHEN json_extract(history.source_key, '$[2]') IN ('paragraphs', 'relations',
+               WHEN json_extract(original.source_key, '$[2]') IN ('paragraphs', 'relations',
                     'fact_claims', 'episodes')
-               THEN json_extract(history.source_key, '$[2]')
+               THEN json_extract(original.source_key, '$[2]')
            END AS category,
-           history.status, edit.edited_content, coalesce(edit.is_enabled, 1) AS is_enabled,
+           original.status, edit.edited_content, coalesce(edit.is_enabled, 1) AS is_enabled,
            coalesce(edit.is_removed, 0) AS is_removed, NULL AS original_id,
-           (history.status = 'active'
-            AND (history.valid_from IS NULL OR history.valid_from <= :now)
-            AND (history.valid_to IS NULL OR history.valid_to > :now)
-            AND coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)) AS is_recallable
-    FROM memory_history history
-    LEFT JOIN memory_edits edit ON edit.kind = 'history' AND edit.entry_id = history.id
-    WHERE NOT coalesce(edit.is_bundle_removed, 0)
-      AND NOT ({is_message_source("history.source_key")})
+           ({_HISTORY_CURRENT}) AS is_recallable
+    FROM memory_history original
+    LEFT JOIN memory_edits edit ON edit.kind = 'history' AND edit.entry_id = original.id
+    WHERE {_HISTORY_IN_CATALOG}
     UNION ALL
     SELECT 'live', live.rowid, live.content, live.actor_label,
            unixepoch(live.recorded_at, 'subsec'), NULL,
@@ -100,6 +105,31 @@ _MATCHING = (
 )
 """
 )
+
+
+def migrated_person_clues(
+    connection: sqlite3.Connection, subjects: Sequence[tuple[str, str]], now: datetime
+) -> list[str]:
+    """只投影文字目录内仍可用、已登记迁入的近期个人事实。"""
+    rows = connection.execute(
+        f"""SELECT coalesce(edit.edited_content, original.content) AS text
+            FROM json_each(:subjects) subject
+            JOIN memory_history original ON original.person_key = (
+                'maibot:' || (subject.value ->> '$[0]') || ':' || (subject.value ->> '$[1]')
+            ) AND json_extract(original.source_key, '$[0]') = subject.value ->> '$[0]'
+            JOIN memory_bundle_sources member ON member.source_key = original.source_key
+                AND member.instance = subject.value ->> '$[0]'
+            LEFT JOIN memory_edits edit ON edit.kind = 'history' AND edit.entry_id = original.id
+            WHERE json_extract(original.source_key, '$[1]') = 'memory'
+              AND json_extract(original.source_key, '$[2]') = 'fact_claims'
+              AND member.signature = {MIGRATED_RECORD_SIGNATURE}
+              AND {_HISTORY_IN_CATALOG} AND {_HISTORY_CURRENT}
+              AND original.recorded_at IS NOT NULL
+              AND trim(coalesce(edit.edited_content, original.content)) != ''
+            ORDER BY original.recorded_at DESC, original.id DESC LIMIT :limit""",
+        {"subjects": json.dumps(subjects), "now": now.timestamp(), "limit": _PERSON_CLUE_LIMIT},
+    )
+    return [row["text"] for row in rows]
 
 
 def browse_text_resources(

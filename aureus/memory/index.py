@@ -95,7 +95,11 @@ from aureus.memory.removal_operations import (
     browse_removal_operations,
     open_removal_operations,
 )
-from aureus.memory.resources import browse_text_resources, set_resources_removed
+from aureus.memory.resources import (
+    browse_text_resources,
+    migrated_person_clues,
+    set_resources_removed,
+)
 from aureus.memory.sparse import keyword_conditions, relevance_expression
 from aureus.memory.summary_protocol import PreviousFact, SummaryDelta, SummaryScope, SummaryWindow
 from aureus.memory.summary_store import (
@@ -536,6 +540,13 @@ class MemoryIndex:
                 removed=removed,
                 summary_access=self._summary_access(can_show_summary),
             )
+
+    def migrated_person_clues(self, subjects: Sequence[tuple[str, str]]) -> list[str]:
+        """取维护接口可展示的已绑定迁入事实；不走正文搜索或召回。"""
+        if not subjects:
+            return []
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            return migrated_person_clues(conn, subjects, self._clock.now())
 
     def _summary_access(
         self, permission: ScopeCheck | None

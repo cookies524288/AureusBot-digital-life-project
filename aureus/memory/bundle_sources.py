@@ -26,7 +26,7 @@ EXPORT_TABLES = frozenset(
         "image_memory_links",
     }
 )
-_SIGNATURE = """json_array(original.content, original.status, original.recorded_at,
+MIGRATED_RECORD_SIGNATURE = """json_array(original.content, original.status, original.recorded_at,
     original.valid_from, original.valid_to, original.time_precision, original.evidence)"""
 
 
@@ -65,7 +65,7 @@ def register_bundle_source(
     )
     connection.execute(
         f"""INSERT INTO memory_bundle_sources(instance, source_key, signature)
-            SELECT ?, original.source_key, {_SIGNATURE} FROM memory_history original
+            SELECT ?, original.source_key, {MIGRATED_RECORD_SIGNATURE} FROM memory_history original
             WHERE original.source_key IN (SELECT value FROM json_each(?))""",
         (instance, json.dumps(sorted(sources))),
     )
@@ -102,7 +102,7 @@ def select_bundle_records(
     rows = connection.execute(
         f"""
         SELECT original.*, edit.edited_content,
-               member.signature = {_SIGNATURE} AS unchanged,
+               member.signature = {MIGRATED_RECORD_SIGNATURE} AS unchanged,
                (original.status IN ('active', 'missing')
                 AND (original.valid_from IS NULL OR original.valid_from <= :stamp)
                 AND (original.valid_to IS NULL OR original.valid_to > :stamp)
