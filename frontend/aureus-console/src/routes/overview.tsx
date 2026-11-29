@@ -276,7 +276,7 @@ export default function Overview() {
     </div>
     <nav className="console-overview-links" aria-label="常用页面">
       <a className="console-page-card" href="/legacy#chat">私聊 <span aria-hidden="true">↗</span></a>
-      <a className="console-page-card" href="/legacy#monitor">内部状态 <span aria-hidden="true">↗</span></a>
+      <Link className="console-page-card" to="/monitor">内部状态 <span aria-hidden="true">→</span></Link>
       <Link className="console-page-card" to="/timeline">时间线 <span aria-hidden="true">→</span></Link>
       <a className="console-page-card" href="/legacy#persona">人设 <span aria-hidden="true">↗</span></a>
     </nav>

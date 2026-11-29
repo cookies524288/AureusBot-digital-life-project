@@ -107,6 +107,16 @@ const profilesRoute = createRoute({
   path: '/memory/profiles',
   component: lazyRouteComponent(() => import('./routes/memory/profiles')),
 })
+const monitorRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: '/monitor',
+  component: lazyRouteComponent(() => import('./routes/monitor')),
+})
+const monitorLogsRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: '/monitor/logs',
+  component: lazyRouteComponent(() => import('./routes/monitor')),
+})
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
@@ -115,7 +125,9 @@ const indexRoute = createRoute({
 
 export function createConsoleRouter(history?: RouterHistory) {
   return createRouter({
-    routeTree: rootRoute.addChildren([indexRoute, authRoute.addChildren([authFormRoute]), protectedRoute.addChildren([overviewRoute, timelineRoute, chatRoute, peopleRoute, profilesRoute])]),
+    routeTree: rootRoute.addChildren([indexRoute, authRoute.addChildren([authFormRoute]), protectedRoute.addChildren([
+      overviewRoute, timelineRoute, chatRoute, peopleRoute, profilesRoute, monitorRoute, monitorLogsRoute,
+    ])]),
     history,
     defaultPendingComponent: PendingPage,
     defaultPendingMinMs: 0,
