@@ -215,22 +215,38 @@ class ExpressionVectorIndex:
         if not (removed or changed or relabelled):
             return
 
-        # 向量按行数拆成多个短事务；删除、重新分簇和代号递增随最后一批提交，
-        # 这样小于等于一批的发布仍是一个原子事务（D210 第二条）。
-        batches = [
+        # 向量和簇标签都按行数拆成短事务；每批开头核对代号，删除与代号递增随
+        # 最后一批提交，这样小于等于一批的发布仍是一个原子事务（D210 第二、五条）。
+        changed_batches = [
             changed[start : start + EXPRESSION_PUBLISH_BATCH_SIZE]
             for start in range(0, len(changed), EXPRESSION_PUBLISH_BATCH_SIZE)
-        ] or [[]]
-        for batch in batches[:-1]:
-            self._write_publication_batch(space, generation, batch)
-        self._write_publication_batch(
-            space,
-            generation,
-            batches[-1],
-            removed=removed,
-            relabelled=relabelled,
-            bump=True,
-        )
+        ]
+        relabelled_batches = [
+            relabelled[start : start + EXPRESSION_PUBLISH_BATCH_SIZE]
+            for start in range(0, len(relabelled), EXPRESSION_PUBLISH_BATCH_SIZE)
+        ]
+        if not changed_batches and not relabelled_batches:
+            # 只有删除：仍需要一个事务同时写入删除和代号。
+            relabelled_batches = [[]]
+        for position, batch in enumerate(changed_batches):
+            final = position == len(changed_batches) - 1 and not relabelled_batches
+            self._write_publication_batch(
+                space,
+                generation,
+                batch,
+                removed=removed if final else (),
+                bump=final,
+            )
+        for position, batch in enumerate(relabelled_batches):
+            final = position == len(relabelled_batches) - 1
+            self._write_publication_batch(
+                space,
+                generation,
+                (),
+                relabelled=batch,
+                removed=removed if final else (),
+                bump=final,
+            )
 
     def _write_publication_batch(
         self,

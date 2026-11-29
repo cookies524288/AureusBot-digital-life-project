@@ -173,16 +173,16 @@ def test_publication_changes_only_different_rows_and_keeps_other_spaces(
 
     replaced = _entry(3)
     index.publish(SPACE, [entries[0], replaced], [(1.0, 0.0), (0.0, -1.0)])
-    assert len(transaction_changes) == 1
-    assert transaction_changes[0] >= 2
+    # 向量和簇标签各自分批，写入的行数不少于“新增一条、删除一条、代号加一”。
+    assert transaction_changes
+    assert sum(transaction_changes) >= 2
     publish_records = [
         record.getMessage()
         for record in caplog.records
         if "operation=memory.expression_index_publish" in record.getMessage()
     ]
-    assert len(publish_records) == 1
-    assert "held_ms=" in publish_records[0]
-    assert transaction_changes[0] >= 2
+    assert len(publish_records) == len(transaction_changes)
+    assert all("held_ms=" in record for record in publish_records)
     [first, second] = index.indexed(SPACE, [entries[0], replaced])
     assert first.vector == (1.0, 0.0)
     assert second.vector == (0.0, -1.0)
@@ -335,6 +335,37 @@ def test_publication_writes_in_batches(
     assert len(_snapshot(path)) == BATCH_ENTRY_COUNT
 
 
+def test_publication_writes_relabels_in_batches(
+    vector_index: tuple[Path, ExpressionVectorIndex], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """簇标签更新也按 200 行一个短事务写入，完成后全部生效。"""
+    path, index = vector_index
+    entries = [_numbered_entry(number) for number in range(BATCH_ENTRY_COUNT)]
+    vectors = [_numbered_vector(number) for number in range(BATCH_ENTRY_COUNT)]
+    index.publish(SPACE, entries, vectors)
+    stored = [cluster for *_, cluster in _snapshot(path)]
+    shifted = [(cluster + 1) % expression_index._MAX_CLUSTERS for cluster in stored]
+
+    def shifted_fit(_vectors: Sequence[Vector], _count: int) -> tuple[list[int], list[Vector]]:
+        return shifted, []
+
+    sizes: list[int] = []
+
+    @contextmanager
+    def trace(database: Path, *, operation: str) -> Iterator[Connection]:
+        with write_transaction(database, operation=operation) as connection:
+            yield connection
+            sizes.append(connection.total_changes)
+
+    monkeypatch.setattr(expression_index, "_fit_clusters", shifted_fit)
+    monkeypatch.setattr(expression_index, "write_transaction", trace)
+    index.publish(SPACE, entries, vectors)
+    # 前两个事务各 200 行簇标签；最后一个事务写入剩下的 50 行和 1 行发布代号。
+    assert sizes == [200, 200, 51]
+    assert [cluster for *_, cluster in _snapshot(path)] == shifted
+    assert _generation(path) == 2
+
+
 def test_indexed_during_partial_publication_matches_fingerprints(
     vector_index: tuple[Path, ExpressionVectorIndex], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -421,6 +452,47 @@ def test_conflict_midway_keeps_written_rows_consistent(
         key: marks[key] for key in written
     }
     assert {item.entry.entry_key for item in index.indexed(SPACE, new_entries)} == written
+    assert _generation(path) == 2
+
+
+def test_relabel_conflict_keeps_written_batches(
+    vector_index: tuple[Path, ExpressionVectorIndex], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """簇标签分批中途冲突时，先提交的标签保留，未写批次保持原值。"""
+    path, index = vector_index
+    entries = [_numbered_entry(number) for number in range(BATCH_ENTRY_COUNT)]
+    vectors = [_numbered_vector(number) for number in range(BATCH_ENTRY_COUNT)]
+    index.publish(SPACE, entries, vectors)
+    stored = [cluster for *_, cluster in _snapshot(path)]
+    shifted = [(cluster + 1) % expression_index._MAX_CLUSTERS for cluster in stored]
+
+    def shifted_fit(_vectors: Sequence[Vector], _count: int) -> tuple[list[int], list[Vector]]:
+        return shifted, []
+
+    calls = 0
+
+    @contextmanager
+    def trace(database: Path, *, operation: str) -> Iterator[Connection]:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            with write_transaction(database, operation="test.other_publisher") as connection:
+                index._bump_generation(connection, SPACE)
+        with write_transaction(database, operation=operation) as connection:
+            yield connection
+
+    monkeypatch.setattr(expression_index, "_fit_clusters", shifted_fit)
+    monkeypatch.setattr(expression_index, "write_transaction", trace)
+    with pytest.raises(ExpressionIndexConflictError):
+        index.publish(SPACE, entries, vectors)
+
+    assert [cluster for *_, cluster in _snapshot(path)] == [
+        *shifted[:EXPRESSION_PUBLISH_BATCH_SIZE],
+        *stored[EXPRESSION_PUBLISH_BATCH_SIZE:],
+    ]
+    assert {item.entry.entry_key for item in index.indexed(SPACE, entries)} == {
+        entry.entry_key for entry in entries
+    }
     assert _generation(path) == 2
 
 
