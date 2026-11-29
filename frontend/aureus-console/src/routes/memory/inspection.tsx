@@ -1,0 +1,57 @@
+import { Link } from '@tanstack/react-router'
+import { useEffect, useRef, useState } from 'react'
+
+import { apiData } from '../../lib/api'
+import { PROFILE_MAINTENANCE_PATH, TEXT_MEMORY_PATH } from './paths'
+import './audit.css'
+
+interface InspectionReport {
+  coverage: string
+  checked: number
+  checks: { key: string; label: string; count: number; detail: string }[]
+}
+
+type Inspection = { state: 'idle' | 'running' }
+  | { state: 'done'; report: InspectionReport }
+  | { state: 'failed'; error: string }
+
+export default function MemoryInspectionView() {
+  const [result, setResult] = useState<Inspection>({ state: 'idle' })
+  const pending = useRef<AbortController>(null)
+  useEffect(() => () => pending.current?.abort(), [])
+
+  async function inspect() {
+    if (pending.current) return
+    const request = new AbortController()
+    pending.current = request
+    setResult({ state: 'running' })
+    try {
+      const report = await apiData<InspectionReport>('/api/resources/memory/inspection', { signal: request.signal })
+      if (!request.signal.aborted) setResult({ state: 'done', report })
+    } catch (error) {
+      if (!request.signal.aborted) setResult({ state: 'failed', error: (error as Error).message })
+    } finally {
+      pending.current = null
+    }
+  }
+
+  return <section className="console-audit" aria-labelledby="inspection-title">
+    <h1 id="inspection-title">记忆检修</h1>
+    <p>核对本地文字索引；内容、召回状态和人物别名在对应记录上维护。</p>
+    <div className="console-audit-actions" role="group" aria-label="检修操作">
+      <button type="button" disabled={result.state === 'running'} onClick={() => { void inspect() }}>只读检修</button>
+      <Link to={TEXT_MEMORY_PATH}>维护文字记录</Link>
+      <Link to={PROFILE_MAINTENANCE_PATH}>维护人物画像</Link>
+    </div>
+    <p>如需查看原始聊天，请前往 <Link to="/inbox">平台会话</Link>。</p>
+    <div role="status">
+      {result.state === 'running' && <p>正在核对本地文字索引…</p>}
+      {result.state === 'done' && <>
+        <p>{result.report.coverage}</p>
+        <p>{result.report.checked ? `已检查 ${result.report.checked} 条。各项原因可能重叠。` : '没有符合范围的条目，未检查任何原件。'}</p>
+        <ul>{result.report.checks.map(check => <li key={check.key}>{check.label}：{check.count} 条。{check.detail}</li>)}</ul>
+      </>}
+    </div>
+    {result.state === 'failed' && <p role="alert">{result.error}</p>}
+  </section>
+}

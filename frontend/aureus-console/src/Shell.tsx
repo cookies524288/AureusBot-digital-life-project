@@ -9,7 +9,7 @@ import { queryClient } from './lib/query'
 import { getWaitMessage, runActiveRequest, subscribeWait } from './lib/wait'
 import type { LiveStatus } from './lib/ws'
 import { ChatProvider } from './routes/chat/chat-context'
-import { GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_OPERATIONS_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from './routes/memory/paths'
+import { GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_INSPECTION_PATH, MEMORY_OPERATIONS_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from './routes/memory/paths'
 
 const THEME_KEY = 'aureus-theme'
 
@@ -99,6 +99,7 @@ export function ConsoleShell() {
             <Link to={MEMORY_TRANSFER_PATH}>记忆导入导出</Link>
             <Link to={MEMORY_FLOW_PATH}>记忆流</Link>
             <Link to={MEMORY_OPERATIONS_PATH}>记忆移除</Link>
+            <Link to={MEMORY_INSPECTION_PATH}>记忆检修</Link>
             {legacyPages.map(([page, title]) => <a key={page} href={`/legacy#${page}`}>{title}</a>)}
             <Link to="/models">模型</Link>
             <Link to="/organs">器官</Link>
