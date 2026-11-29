@@ -215,6 +215,16 @@ export function EmojiManagementPage({
     void queryClient.invalidateQueries({ queryKey: ['emoji', 'list'] })
     void statsQuery.refetch()
   }
+  // 学习资料编号整理完成后刷新当前页；主页面只在学习页可见时通知（D208、D220）。
+  useEffect(() => {
+    const refresh = () => {
+      if (!isActive || document.hidden) return
+      void queryClient.invalidateQueries({ queryKey: ['emoji', 'list'] })
+      void statsQuery.refetch()
+    }
+    window.addEventListener('aureus-learning-refresh', refresh)
+    return () => window.removeEventListener('aureus-learning-refresh', refresh)
+  }, [isActive, queryClient, statsQuery])
 
   // 多选时页头标题换成已选数量，底部换成批量操作栏
   useMobileTitleOverride(selecting ? `已选择 ${list.selectedCount} 项` : null)

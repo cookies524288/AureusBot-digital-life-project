@@ -449,7 +449,7 @@ POLLING_INTERACTION = """(async () => {
 })()"""
 
 
-def test_preload_learning_workbench_mounts_hidden_and_reuses_assets(tmp_path: Path) -> None:
+def test_learning_workbench_loads_on_entry_and_reuses_assets(tmp_path: Path) -> None:
     with _open_browser(tmp_path) as browser:
         browser.command("Page.addScriptToEvaluateOnNewDocument", source=WORKBENCH_RESPONSES)
         browser.open("overview", width=1440, height=1000)
@@ -463,34 +463,27 @@ def test_preload_learning_workbench_mounts_hidden_and_reuses_assets(tmp_path: Pa
             }
             throw Error(message);
           };
-          await wait(() => typeof window.preloadLearningWorkbench === 'function'
-            && !document.getElementById('app').classList.contains('hidden'),
-            '登录后没有预载入口');
+          await wait(() => typeof state !== 'undefined' && state.loggedIn,
+            '登录后没有进入主界面');
           const learning = document.getElementById('page-learning');
-          if (learning.classList.contains('active')) throw Error('预热不应切换页面');
+          const host = document.getElementById('learning-workbench-host');
           const assets = () => performance.getEntriesByType('resource')
             .filter(entry => entry.name.includes('/learning-workbench/workbench.js')
               || entry.name.includes('/learning-workbench/workbench.css')).length;
-          await preloadLearningWorkbench();
-          const host = document.getElementById('learning-workbench-host');
-          if (!host.shadowRoot?.getElementById('root')) throw Error('工作台没有挂载');
-          if (learning.classList.contains('active')) throw Error('预载后不应切换页面');
-          if (host.getClientRects().length) throw Error('预载在其它页面留下可见元素');
-          if (document.activeElement === host) throw Error('预载抢了焦点');
-          const control = window.fixture;
-          const firstPage = path => control.requests
-            .some(item => item.path === path && item.page === 1);
-          await wait(() => firstPage('/expression/list'), '没有预取表达默认首页');
-          if (!firstPage('/jargon/list')) throw Error('没有预取黑话默认首页');
-          if (!firstPage('/emoji/list')) throw Error('没有预取表情默认首页');
-          if (!control.requests.some(item => item.path === '/emoji/stats/summary')) {
-            throw Error('没有预取表情统计');
-          }
-          const before = assets();
+          if (host.shadowRoot?.getElementById('root')) throw Error('进入学习页前不应挂载工作台');
+          if (assets() !== 0) throw Error('进入学习页前不应加载工作台资源');
           await showPage('learning');
           await wait(() => learning.classList.contains('active'), '没有进入学习页');
-          await new Promise(resolve => setTimeout(resolve, 150));
-          if (assets() !== before) throw Error('进入学习页重新加载了工作台资源');
+          await wait(() => host.shadowRoot?.getElementById('root'), '工作台没有挂载');
+          if (assets() === 0) throw Error('进入学习页没有加载工作台资源');
+          const control = window.fixture;
+          const pageOneCount = path => control.requests
+            .filter(item => item.path === path && item.page === 1).length;
+          await wait(() => pageOneCount('/expression/list') === 1, '没有加载表达默认首页');
+          if (pageOneCount('/jargon/list') !== 0 || pageOneCount('/emoji/list') !== 0) {
+            throw Error('未打开的页签不应提前加载');
+          }
+          const before = assets();
           const tab = label => [...host.shadowRoot.querySelectorAll('[role=tab]')]
             .find(node => node.textContent.includes(label));
           const activate = async label => {
@@ -499,27 +492,26 @@ def test_preload_learning_workbench_mounts_hidden_and_reuses_assets(tmp_path: Pa
             target.dispatchEvent(new MouseEvent('mousedown', {bubbles:true, button:0}));
             await wait(() => target.getAttribute('aria-selected') === 'true', label + '未激活');
           };
-          const pageOneCount = path => control.requests
-            .filter(item => item.path === path && item.page === 1).length;
-          const jargonPages = pageOneCount('/jargon/list');
           await activate('黑话');
-          await new Promise(resolve => setTimeout(resolve, 200));
-          if (pageOneCount('/jargon/list') !== jargonPages) {
-            throw Error('黑话默认首页没有复用预热缓存');
-          }
-          const emojiPages = pageOneCount('/emoji/list');
+          await wait(() => pageOneCount('/jargon/list') === 1, '进入黑话页签没有加载默认首页');
           await activate('表情');
-          await new Promise(resolve => setTimeout(resolve, 200));
-          if (pageOneCount('/emoji/list') !== emojiPages) {
-            throw Error('表情默认首页没有复用预热缓存');
+          await wait(() => pageOneCount('/emoji/list') === 1, '进入表情页签没有加载默认首页');
+          if (!control.requests.some(item => item.path === '/emoji/stats/summary')) {
+            throw Error('进入表情页签没有加载统计');
           }
+          await activate('表达');
+          await new Promise(resolve => setTimeout(resolve, 200));
+          if (pageOneCount('/expression/list') !== 1) {
+            throw Error('回到表达页签时重复读取了默认首页');
+          }
+          if (assets() !== before) throw Error('切换页签重新加载了工作台资源');
           return true;
         })()""")
             is True
         )
 
 
-def test_preload_learning_workbench_rejects_original_error(tmp_path: Path) -> None:
+def test_learning_workbench_load_error_shown_on_entry(tmp_path: Path) -> None:
     failing = """(() => {
       const native = window.fetch;
       window.fetch = (input, options) => {
@@ -544,22 +536,16 @@ def test_preload_learning_workbench_rejects_original_error(tmp_path: Path) -> No
             }
             throw Error(message);
           };
-          await wait(() => typeof window.preloadLearningWorkbench === 'function'
-            && !document.getElementById('app').classList.contains('hidden'),
-            '登录后没有预载入口');
-          let message = '';
-          try {
-            await preloadLearningWorkbench();
-          } catch (error) {
-            message = error.message;
-          }
-          const shown = document.getElementById('learning-workbench-error-text').textContent;
-          return {message, shown};
+          await wait(() => typeof state !== 'undefined' && state.loggedIn,
+            '登录后没有进入主界面');
+          const error = document.getElementById('learning-workbench-error');
+          if (!error.classList.contains('hidden')) throw Error('进入学习页前不应显示错误');
+          await showPage('learning');
+          await wait(() => !error.classList.contains('hidden'),
+            '进入学习页后没有显示加载错误');
+          return {shown: document.getElementById('learning-workbench-error-text').textContent};
         })()""")
-        ) == {
-            "message": "样式加载失败（500）。",
-            "shown": "学习工作台加载失败：样式加载失败（500）。",
-        }
+        ) == {"shown": "学习工作台加载失败：样式加载失败（500）。"}
 
 
 def test_learning_workbench_pauses_polling_when_hidden(tmp_path: Path) -> None:

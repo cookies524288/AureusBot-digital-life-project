@@ -10,7 +10,6 @@ import { MobileNavContext } from '@/components/layout/mobile-nav-context'
 import { Toaster } from '@/components/ui/toaster'
 import { toast } from '@/hooks/use-toast'
 import { PortalContainerContext } from '@/lib/portal-container'
-import { prefetchLearningDefaults } from '@/lib/prefetch-defaults'
 import { LearningPage } from '@/routes/resource/learning'
 
 import zh from './i18n/locales/zh.json'
@@ -29,8 +28,6 @@ declare global {
     __aureusWorkbenchHost?: HTMLElement
     /** 主页面要求工作台只使用全局范围。 */
     __aureusWorkbenchGlobalScope?: boolean
-    /** 启动预热（D206）：预取三个页签的默认首页和表情统计。 */
-    __aureusLearningPrefetchDefaults?: () => Promise<void>
   }
 }
 
@@ -92,7 +89,6 @@ const queryClient = new QueryClient({
   }),
 })
 const root = createRoot(host)
-window.__aureusLearningPrefetchDefaults = () => prefetchLearningDefaults(queryClient)
 window.addEventListener('aureus-learning-session-end', () => {
   root.unmount()
   queryClient.clear()

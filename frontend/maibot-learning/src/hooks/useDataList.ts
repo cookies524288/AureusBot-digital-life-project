@@ -191,13 +191,19 @@ export function useDataList<TItem, TFilters, TId = string>(
       queue.clear()
       if (fetching != null) void queryClient.cancelQueries({queryKey:optionsFor(fetching).queryKey, exact:true, type:'inactive'})
     }
+    // 学习资料编号整理完成后，主页面只读通知刷新当前列表（D208、D220）。
+    const refresh = () => {
+      if (canRead()) void queryClient.invalidateQueries({ queryKey: optionsFor(page).queryKey, exact: true })
+    }
     const timer = window.setTimeout(around, 0)
     window.addEventListener('aureus-learning-leave', stop)
     window.addEventListener('aureus-learning-enter', around)
+    window.addEventListener('aureus-learning-refresh', refresh)
     return () => {
       active = false; clearTimeout(timer); stop(); enqueue.current = () => {}
       window.removeEventListener('aureus-learning-leave', stop)
       window.removeEventListener('aureus-learning-enter', around)
+      window.removeEventListener('aureus-learning-refresh', refresh)
     }
   }, [page, total, totalPages, optionsFor, domain, queryClient, enabled, query.isSuccess, query.isPlaceholderData])
 

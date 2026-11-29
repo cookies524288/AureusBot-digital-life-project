@@ -232,7 +232,7 @@ function createResourcePager({el, panel, id, grid = false, ...options}) {
   return pager;
 }
 
-function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAGES}) {
+function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAGES, errorText}) {
   const labels = {paragraphs:'段落', relations:'关系', fact_claims:'事实',
     episodes:'情景记忆', experiences:'其他经历'};
   let memoryTab = 'query', queryKind = 'text';
@@ -709,7 +709,7 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
     toggleRemoved.textContent = removedView ? '恢复所选' : '移除所选';
     return memoryQueryParams(fields);
   });
-  // 预热长期记忆默认筛选的第一页；只读请求，失败时把原始状态交给启动遮罩（D206）。
+  // 预取长期记忆默认筛选的第一页；只读请求，失败默认静默（D129）。
   const MEMORY_PREFETCH_TTL_MS = 60000;   // 与 createPagedResource 的默认 cacheTtl 相同。
   async function prefetchMemoryFirstPage(warm = false) {
     const query = new URLSearchParams({...memoryQueryParams($('memory-search').elements),
@@ -1405,7 +1405,7 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
     status.classList.add('hidden');
   }
 
-  // 进入学习页和启动预热共用同一次挂载；失败时保留原始错误，由调用者决定呈现方式（D206）。
+  // 进入学习页才挂载；失败时保留原始错误，由调用者决定呈现方式（D220）。
   function ensureLearningWorkbench() {
     if (workbench.mounted) return Promise.resolve();
     if (!workbench.loading) {
@@ -1431,20 +1431,69 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
     return ensureLearningWorkbench().catch(() => {});
   }
 
-  // 启动预热（D206）：先挂载隐藏的工作台，再把三个页签的默认首页和表情统计放进缓存。
-  function preloadLearningWorkbench() {
-    return ensureLearningWorkbench().then(() => {
-      if (typeof window.__aureusLearningPrefetchDefaults !== 'function') {
-        throw new Error('学习工作台没有提供默认首页预取入口。');
-      }
-      return window.__aureusLearningPrefetchDefaults();
-    });
+  // 学习资料编号整理（D208）：入口不检查，进入学习页才轮询只读状态；状态条放在宿主页面。
+  // 整理完成后只通知工作台刷新当前列表；失败显示原因，不自动重启后台任务。
+  const BACKFILL_POLL_MS = 1000;
+  let backfillGeneration = 0;
+  let backfillTimer = null;
+
+  function setLearningBackfillStatus(text) {
+    const node = $('learning-backfill-status');
+    node.textContent = text;
+    node.hidden = !text;
+    node.classList.toggle('hidden', !text);
   }
-  window.preloadLearningWorkbench = preloadLearningWorkbench;
+
+  function stopLearningBackfillWatch() {
+    backfillGeneration += 1;
+    if (backfillTimer !== null) { clearTimeout(backfillTimer); backfillTimer = null; }
+    setLearningBackfillStatus('');
+  }
+
+  function startLearningBackfillWatch() {
+    const generation = ++backfillGeneration;
+    if (backfillTimer !== null) { clearTimeout(backfillTimer); backfillTimer = null; }
+    setLearningBackfillStatus('');
+    let sawPending = false;
+    const poll = async () => {
+      backfillTimer = null;
+      const response = await api('/api/webui/workbench-ids/status', undefined, undefined, {},
+        undefined, undefined, null, true);
+      if (generation !== backfillGeneration || !state.loggedIn || state.page !== 'learning') return;
+      if (!response.ok) {
+        setLearningBackfillStatus('整理学习资料失败：' + (errorText(response) || '请求没有成功。'));
+        return;
+      }
+      const data = response.data || {};
+      if (data.error) {
+        setLearningBackfillStatus(`整理学习资料失败：${data.error}（后台任务不会自动重试，请重启 Aureus 后再试）`);
+        return;
+      }
+      if (data.finished) {
+        setLearningBackfillStatus('');
+        // 进入时已经整理完的，当前列表本来就在读取；只有本页看着它完成才需要刷新。
+        if (sawPending) window.dispatchEvent(new Event('aureus-learning-refresh'));
+        return;
+      }
+      sawPending = true;
+      setLearningBackfillStatus(`正在整理学习资料 ${Number(data.done) || 0}/${Number(data.total) || 0}`);
+      backfillTimer = setTimeout(poll, BACKFILL_POLL_MS);
+    };
+    poll();
+  }
+
   $('learning-workbench-retry').addEventListener('click', loadLearningWorkbench);
-  PAGES.learning = {load:loadLearningWorkbench,
-    leave() { window.dispatchEvent(new Event('aureus-learning-leave')); },
+  PAGES.learning = {
+    load() {
+      startLearningBackfillWatch();
+      return loadLearningWorkbench();
+    },
+    leave() {
+      stopLearningBackfillWatch();
+      window.dispatchEvent(new Event('aureus-learning-leave'));
+    },
     endSession() {
+      stopLearningBackfillWatch();
       const dispose = () => {
         window.dispatchEvent(new Event('aureus-learning-session-end'));
         workbench.mounted = false;
