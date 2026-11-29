@@ -1,0 +1,139 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+
+import { ApiError } from '../../lib/api'
+import { getAuth } from '../../lib/auth'
+import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
+import { baselineFields, baselineWrite, editField, finishReceipt, growthKeys, growthLayers, personaDraftKey,
+  personaKey, personaWriteKey, readPersona, writePersona, type BaselineFields, type Drafts, type EditTarget } from './persona-data'
+import { BaselineEditor, LayerEditor, LockEditor } from './persona-editors'
+import '../console-pages.css'
+import './persona.css'
+
+interface Action {
+  confirmation?: string
+  success: string
+  target: EditTarget
+  write: () => Promise<void>
+}
+
+function Confirmation({ action, close, submit }: { action: Action; close: () => void; submit: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => { dialog.current?.showModal() }, [])
+  return <dialog className="persona-dialog" ref={dialog} aria-labelledby="persona-confirm-title" onCancel={close}>
+    <h2 id="persona-confirm-title">确认修改</h2>
+    <p>{action.confirmation}</p>
+    <form method="dialog" className="persona-actions">
+      <button type="submit" autoFocus onClick={close}>取消</button>
+      <button type="button" className="console-primary" onClick={submit}>确认</button>
+    </form>
+  </dialog>
+}
+
+function errorText(error: unknown) {
+  return error instanceof Error ? error.message : '请求失败。'
+}
+
+export default function PersonaPage() {
+  const client = useQueryClient()
+  const query = useQuery({ queryKey: personaKey, queryFn: ({ signal }) => readPersona(signal) })
+  const { data: drafts } = useQuery({ queryKey: personaDraftKey, queryFn: () => ({} as Drafts), enabled: false,
+    initialData: {} as Drafts, gcTime: Infinity })
+  const { data: busy } = useQuery({ queryKey: personaWriteKey, queryFn: () => false, enabled: false, initialData: false, gcTime: Infinity })
+  const [confirmation, confirm] = useState<Action>()
+  const [password, setPassword] = useState('')
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  const denied = query.error instanceof ApiError && (query.error.status === 403 || query.error.status === 401)
+  const settings = denied ? undefined : query.data
+  useInitialReadWait(query.isFetching, Boolean(settings))
+
+  const change = (update: (previous: Drafts) => Drafts) => client.setQueryData<Drafts>(personaDraftKey, previous => update(previous ?? {}))
+
+  async function reread(session: ReturnType<typeof getAuth>) {
+    await client.fetchQuery({ queryKey: personaKey, queryFn: ({ signal }) => readPersona(signal), staleTime: 0 })
+    if (getAuth() === session) change(finishReceipt)
+  }
+
+  async function run(action?: Action) {
+    const session = getAuth()
+    if (client.getQueryData(personaWriteKey) || session.mode !== 'ready') return
+    client.setQueryData(personaWriteKey, true)
+    confirm(undefined)
+    setError('')
+    setNotice('')
+    if (action?.target.section === 'baseline') setPassword('')
+    let acknowledged = false
+    try {
+      await runActiveRequest(async () => {
+        if (action) {
+          await client.cancelQueries({ queryKey: personaKey, exact: true })
+          if (getAuth() !== session) return
+          await action.write()
+          if (getAuth() !== session) return
+          acknowledged = true
+          change(previous => ({ ...previous, receipt: { target: action.target, message: action.success } }))
+          setNotice(action.success)
+          await client.cancelQueries({ queryKey: personaKey, exact: true })
+          if (getAuth() !== session) return
+        }
+        await reread(session)
+      }, action ? 'save' : 'read')
+      if (!action && drafts.receipt && getAuth() === session) setNotice(drafts.receipt.message)
+    } catch (failure) {
+      if (getAuth() === session) setError((acknowledged || drafts.receipt ? '已收到保存回执，但重新读取失败：' : '') + errorText(failure))
+    } finally {
+      if (getAuth() === session) client.setQueryData(personaWriteKey, false)
+    }
+  }
+
+  function request(action: Action) {
+    if (action.confirmation) confirm(action)
+    else void run(action)
+  }
+
+  const original = settings && baselineFields(settings)
+  const fields = original && { ...original, ...drafts.baseline }
+  const locks = settings && { ...settings.locks, ...drafts.locks }
+  const canEdit = !busy && !drafts.receipt
+  return <section className="persona-page" aria-labelledby="persona-heading">
+    <header className="console-page-header"><h1 id="persona-heading">人设</h1>
+      <button type="button" disabled={busy || query.isFetching} onClick={() => void run()}>{drafts.receipt || query.error ? '重新读取人设' : '刷新人设'}</button>
+    </header>
+    {notice && <p className="console-page-banner" role="status">{notice}</p>}
+    {drafts.receipt && !busy && !error && <p role="status">已收到保存回执，等待重新读取。</p>}
+    {(error || query.error) && <p className="console-page-error" role="alert">{error || errorText(query.error)}</p>}
+    {query.isPending && <p role="status">正在读取人设…</p>}
+    {settings && original && fields && locks && <fieldset className="persona-editors" disabled={!canEdit}>
+      {growthKeys.map(layer => {
+        const value = drafts.text?.[layer] ?? settings.layers[layer]
+        const title = growthLayers[layer]
+        return <LayerEditor key={layer} layer={layer} value={value} changed={value !== settings.layers[layer]} history={settings.history[layer]}
+          onChange={text => change(previous => ({ ...previous, text: editField(previous.text, layer, text, settings.layers) }))}
+          onSave={() => request({ confirmation: `确定要保存「${title}」的修改吗？`, success: `${title}已保存，下一次回复就会用新的。`,
+            target: { section: 'text', layer }, write: () => writePersona('', { text: { [layer]: value } }) })}
+          onRollback={version => request({ confirmation: `确定要使用「${title}」的这个历史版本吗？`,
+            success: `${title}已回退：所选内容存成了一个新版本。`, target: { section: 'text', layer },
+            write: () => writePersona('/rollback', { layer, version_id: version.id }) })} />
+      })}
+      <LockEditor values={locks} changed={growthKeys.some(layer => locks[layer] !== settings.locks[layer])}
+        onChange={(layer, checked) => change(previous => ({ ...previous, locks: editField(previous.locks, layer, checked, settings.locks) }))}
+        onRestore={layer => request({ success: '已恢复默认。', target: { section: 'locks', layer },
+          write: () => writePersona('/locks/restore-default', { layer }) })}
+        onSave={() => request({ confirmation: '确定要保存人设锁定的修改吗？', success: '锁定已保存。', target: { section: 'locks' },
+          write: () => writePersona('', { locks }) })} />
+      <BaselineEditor fields={fields} originalGender={original.gender} pronoun={settings.bot_pronoun} password={password}
+        changed={(Object.keys(fields) as (keyof BaselineFields)[]).some(key => fields[key] !== original[key])}
+        onChange={(key, value) => change(previous => ({ ...previous, baseline: editField(previous.baseline, key, value, original) }))}
+        onPassword={setPassword} onSave={event => {
+          event.preventDefault()
+          try {
+            const payload = baselineWrite(fields, original, password)
+            request({ confirmation: '确定要保存设定的修改吗？', success: '设定已保存。', target: { section: 'baseline' },
+              write: () => writePersona('', payload) })
+          } catch (failure) { setError(errorText(failure)) }
+        }} />
+    </fieldset>}
+    {confirmation && <Confirmation action={confirmation} close={() => confirm(undefined)} submit={() => void run(confirmation)} />}
+  </section>
+}

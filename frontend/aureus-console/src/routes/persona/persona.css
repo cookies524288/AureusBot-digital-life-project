@@ -1,0 +1,28 @@
+.persona-page { min-width: 0; }
+.persona-editors { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 16px; }
+.persona-page :is(input:not([type='checkbox']), select, textarea) { width: 100%; min-width: 0; }
+.persona-page label { display: grid; min-width: 0; gap: 4px; }
+.persona-page textarea { display: block; resize: vertical; padding: .65rem .75rem; border: 1px solid hsl(var(--border));
+  border-radius: var(--visual-radius-sm, 10px); font: inherit; color: inherit; background: hsl(var(--background)); }
+.persona-actions { display: flex; flex-wrap: wrap; gap: .65rem; justify-content: flex-end; align-items: end; margin-top: 12px; }
+.persona-version { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 15px; align-items: start;
+  padding: .65rem 0; border-top: 1px solid hsl(var(--border)); overflow-wrap: anywhere; }
+.persona-version time { text-align: end; }
+.persona-version p { white-space: pre-wrap; }
+.persona-version button { align-self: center; }
+.persona-lock-row { display: flex; flex-wrap: wrap; gap: 6px 16px; justify-content: space-between; align-items: center; padding: .45rem 0; }
+.persona-lock-row label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.persona-lock-row input { inline-size: 1.2rem; block-size: 1.2rem; accent-color: hsl(var(--primary)); }
+.persona-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.persona-baseline { display: grid; gap: 12px; }
+.persona-baseline #persona-accounts-hint { margin: -8px 0 0; }
+.persona-dialog { width: min(26rem, calc(100% - 2rem)); border: 1px solid hsl(var(--border)); border-radius: var(--radius);
+  padding: 1.25rem; color: inherit; background: hsl(var(--card)); }
+.persona-dialog h2 { margin: 0; font-size: 1.2rem; }
+.persona-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+@media(max-width: 600px) {
+  .persona-facts { grid-template-columns: minmax(0, 1fr); }
+  .persona-version { grid-template-columns: minmax(0, 1fr); }
+  .persona-version time { text-align: start; }
+  .persona-version button { justify-self: end; }
+}

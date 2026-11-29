@@ -1,0 +1,61 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+
+import { baselineFields, baselineWrite, editField, finishReceipt, type PersonaSettings } from './persona-data'
+import { LayerEditor } from './persona-editors'
+
+const settings: PersonaSettings = {
+  layers: { facts: { facts: { name: '合成名字', alias_names: ['甲', '乙'], gender: '旧自由文本', birthday: '2020-01-02' },
+    user: { name: '合成用户', accounts: [{ platform: '合成', id: '编号:1' }] } },
+    mutable: '', behavior_style: '', expression_style: '', immutable: '合成底线' },
+  locks: { mutable: false, behavior_style: true, expression_style: false },
+  history: { mutable: [], behavior_style: [], expression_style: [] }, bot_pronoun: 'Ta',
+}
+
+describe('人设数据契约', () => {
+  it('隐藏旧性别选择但不覆盖原值，账号按首个冒号拆分', () => {
+    const original = baselineFields(settings)
+    const fields = { ...original, aliases: ' 甲，乙 , 丙 ', name: ' 新名字 ', userName: ' 用户 ' }
+    expect(original.gender).toBe('')
+    const syntheticPassword = 'confirm fixture'
+    expect(baselineWrite(fields, original, syntheticPassword)).toEqual({
+      facts: { name: '新名字', alias_names: ['甲', '乙', '丙'], birthday: '2020-01-02' },
+      user: { name: '用户', accounts: [{ platform: '合成', id: '编号:1' }] },
+      text: { immutable: '合成底线' }, password: syntheticPassword,
+    })
+    expect(baselineWrite({ ...fields, gender: '女' }, original, 'pw').facts.gender).toBe('女')
+  })
+
+  it('拒绝空平台、空账号及缺密码', () => {
+    const original = baselineFields(settings)
+    for (const accounts of [':id', 'platform:', 'platform:   ', 'only-platform']) {
+      expect(() => baselineWrite({ ...original, accounts }, original, 'pw')).toThrow('账号要写成')
+    }
+    expect(() => baselineWrite(original, original, '')).toThrow('当前密码')
+  })
+
+  it('回执只清写入涉及的草稿，恢复单锁不清其他锁', () => {
+    const drafts = { text: { mutable: '甲', behavior_style: '乙' }, locks: { mutable: true, behavior_style: false }, baseline: { name: '丙' } }
+    expect(finishReceipt({ ...drafts, receipt: { target: { section: 'text', layer: 'mutable' }, message: '' } }))
+      .toEqual({ ...drafts, text: { behavior_style: '乙' } })
+    expect(finishReceipt({ ...drafts, receipt: { target: { section: 'locks', layer: 'mutable' }, message: '' } }))
+      .toEqual({ ...drafts, locks: { behavior_style: false } })
+    expect(editField(drafts.locks, 'mutable', false, settings.locks)).toEqual({ behavior_style: false })
+  })
+
+  it('历史折叠保留完整正文、不把相同预览当同一版本，空版仍有回退入口', () => {
+    const prefix = '共同'.repeat(30)
+    const history = [`${prefix}\n\n末尾甲`, `${prefix}\n\n末尾乙`, ''].map((content, index) => ({
+      id: index + 1, content, source: '合成来源', time: '2026-01-01T00:00:00Z',
+    }))
+    const noop = () => undefined
+    const html = renderToStaticMarkup(<LayerEditor layer="mutable" value="当前" changed={false} history={history}
+      onChange={noop} onSave={noop} onRollback={noop} />)
+    expect(html.match(/<details>/g)).toHaveLength(2)
+    expect(html.split(`读全文：${prefix}`)).toHaveLength(3)
+    expect(html).toContain('\n\n末尾甲')
+    expect(html).toContain('\n\n末尾乙')
+    expect(html.match(/用这个版本/g)).toHaveLength(3)
+    expect(html).toContain('（空）')
+  })
+})
