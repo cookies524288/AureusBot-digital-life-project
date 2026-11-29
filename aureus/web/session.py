@@ -8,7 +8,6 @@
 import asyncio
 import hashlib
 import secrets
-import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -110,16 +109,6 @@ class SessionStore:
                 self._touches[digest] = _SessionTouch(int(cursor.lastrowid or 0), now, now)
         return token
 
-    def _session_row(self, token: str) -> sqlite3.Row | None:
-        if not token or len(token) > MAX_TOKEN_LENGTH:
-            return None
-        self._require_open()
-        with closing(open_connection(self._db_path, read_only=True)) as connection:
-            return connection.execute(
-                "SELECT id, last_active_at FROM web_sessions WHERE token_hash = ?",
-                (_hash_token(token),),
-            ).fetchone()
-
     def is_revoked(self, token: str) -> bool:
         """只查内存里的退出标记，不读库（D203：事件循环里不做同步数据库读）。
 
@@ -133,22 +122,38 @@ class SessionStore:
             return self._revoking_all or digest in self._revoked_tokens
 
     def is_active(self, token: str) -> bool:
-        """只核对登录有效期，不续期、不清理过期状态。"""
+        """只核对登录有效期，不续期、不清理过期状态。
+
+        内存里已有这个令牌的活动记录时只按内存判断；没有时才读一次库并记入同一份
+        内存记录（D211 第四条）。退出和退出所有设备会先清掉或作废这些记录，所以
+        仍然立即生效。这个方法由工作线程调用，不在事件循环里做同步数据库读。
+        """
         if not token or len(token) > MAX_TOKEN_LENGTH:
             return False
         self._require_open()
         digest = _hash_token(token)
+        now = self._now()
         with self._cache_lock:
             if self._revoking_all or digest in self._revoked_tokens:
                 return False
-        row = self._session_row(token)
-        with self._cache_lock:
-            if self._revoking_all or digest in self._revoked_tokens:
+            generation = self._revocation_generation
+            state = self._touches.get(digest)
+        if state is None:
+            found = self._read_session(digest)
+            if found is None:
                 return False
-        return (
-            row is not None
-            and self._now() - datetime.fromisoformat(row["last_active_at"]) < self._lifetime
-        )
+            identifier, last_active = found
+            with self._cache_lock:
+                if (
+                    self._revoking_all
+                    or digest in self._revoked_tokens
+                    or generation != self._revocation_generation
+                ):
+                    return False
+                state = self._touches.setdefault(
+                    digest, _SessionTouch(identifier, last_active, last_active)
+                )
+        return now - state.last_active < self._lifetime
 
     def _read_session(self, digest: str) -> tuple[int, datetime] | None:
         """在工作线程里用独立连接读登录记录，不碰事件循环的数据库连接。"""

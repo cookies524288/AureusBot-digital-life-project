@@ -6,9 +6,11 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Event
+from typing import Any
 
 import pytest
 
+import aureus.web.session as session_module
 from aureus.common import ManualClock
 from aureus.web import SessionStore
 
@@ -234,6 +236,62 @@ async def test_touch_writes_at_most_once_per_throttle_window(
     clock.advance(timedelta(seconds=10))  # 距上次写入正好 30 秒
     assert await store.touch(token) is True
     assert len(writes) == 2
+
+
+def test_is_active_uses_memory_after_first_read(
+    tmp_path: Path, clock: ManualClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = SessionStore(tmp_path / "aureus.db", clock, SESSION_DAYS)
+    first.open()
+    token = first.create()
+    first.close()
+    second = SessionStore(tmp_path / "aureus.db", clock, SESSION_DAYS)
+    second.open()
+    original = session_module.open_connection
+    reads: list[str] = []
+
+    def counted(path: Path, **kwargs: Any) -> Any:
+        reads.append(str(path))
+        return original(path, **kwargs)
+
+    monkeypatch.setattr(session_module, "open_connection", counted)
+    try:
+        assert second.is_active(token) is True
+        assert len(reads) == 1
+        assert second.is_active(token) is True
+        assert len(reads) == 1
+    finally:
+        second.close()
+
+
+def test_is_active_respects_revoke(store: SessionStore) -> None:
+    token = store.create()
+    assert store.is_active(token) is True
+    store.revoke(token)
+    assert store.is_active(token) is False
+
+
+@pytest.mark.asyncio
+async def test_is_active_expires_by_memory_clock(
+    store: SessionStore, clock: ManualClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = store.create()
+
+    def no_write(_session_id: int, _moment: datetime) -> None:
+        pass  # 库里的时间停在创建时，只让内存里的最近活动前进
+
+    monkeypatch.setattr(store, "_write_last_active", no_write)
+
+    def unexpected_read(_digest: str) -> None:
+        raise AssertionError("内存已有活动记录，不应再读库")
+
+    clock.advance(timedelta(days=SESSION_DAYS - 1))
+    assert await store.touch(token) is True
+    monkeypatch.setattr(store, "_read_session", unexpected_read)
+    clock.advance(timedelta(days=SESSION_DAYS - 2))
+    assert store.is_active(token) is True
+    clock.advance(timedelta(days=2))
+    assert store.is_active(token) is False
 
 
 @pytest.mark.asyncio
