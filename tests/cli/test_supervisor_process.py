@@ -20,9 +20,11 @@ pytestmark = [
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def compile_fixture(root: Path) -> Path:
+def compile_fixture(
+    root: Path, *, fixture_source: Path | None = None, child_main: str = "SupervisorChild"
+) -> Path:
     compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-    fixture = Path(__file__).with_name("supervisor_process_fixture.cs")
+    fixture = fixture_source or Path(__file__).with_name("supervisor_process_fixture.cs")
     scripts = ROOT / "scripts"
     launcher = root / "AureusSupervisorFixture.exe"
     child = root / ".venv/Scripts/pythonw.exe"
@@ -50,7 +52,7 @@ def compile_fixture(root: Path) -> Path:
     ]
     icon = ROOT / "assets/logo/aureus-rounded.ico"
     for arguments in (
-        [f"/out:{child}", "/main:SupervisorChild", str(fixture)],
+        [f"/out:{child}", f"/main:{child_main}", str(fixture)],
         [
             f"/out:{launcher}",
             "/main:WindowsLauncher",
