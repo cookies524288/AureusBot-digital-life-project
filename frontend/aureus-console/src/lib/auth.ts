@@ -7,13 +7,16 @@ import { clearActiveRequests } from './wait'
 export interface SessionStatus {
   must_change_password: boolean
   incremental_updates?: boolean
+  bot_pronoun?: string
 }
+
+const DEFAULT_BOT_PRONOUN = 'Ta'
 
 type AuthState =
   | { mode: 'checking' }
   | { mode: 'login'; message?: string }
-  | { mode: 'change'; mandatory: boolean }
-  | { mode: 'ready' }
+  | { mode: 'change'; mandatory: boolean; botPronoun?: string }
+  | { mode: 'ready'; botPronoun: string }
   | { mode: 'error'; error: Error }
   | { mode: 'shutdown' }
 
@@ -38,6 +41,14 @@ function subscribeAuth(listener: () => void) {
 
 export function useAuth() {
   return useSyncExternalStore(subscribeAuth, getAuth)
+}
+
+export function useBotPronoun() {
+  return useSyncExternalStore(subscribeAuth, getBotPronoun, getBotPronoun)
+}
+
+function getBotPronoun() {
+  return state.mode === 'ready' ? state.botPronoun : DEFAULT_BOT_PRONOUN
 }
 
 function resetSession(next: AuthState) {
@@ -69,7 +80,7 @@ export function refreshAuth() {
     } else if (response.data.must_change_password) {
       setAuth({ mode: 'change', mandatory: true })
     } else {
-      setAuth({ mode: 'ready' })
+      setAuth({ mode: 'ready', botPronoun: response.data.bot_pronoun || DEFAULT_BOT_PRONOUN })
     }
   }).catch((error: Error) => {
     if (current === generation) setAuth({ mode: 'error', error })
@@ -88,11 +99,13 @@ export async function login(password: string) {
 }
 
 export function requestPasswordChange() {
-  if (state.mode === 'ready') setAuth({ mode: 'change', mandatory: false })
+  if (state.mode === 'ready') setAuth({ mode: 'change', mandatory: false, botPronoun: state.botPronoun })
 }
 
 export function cancelPasswordChange() {
-  if (state.mode === 'change' && !state.mandatory) setAuth({ mode: 'ready' })
+  if (state.mode === 'change' && !state.mandatory) {
+    setAuth({ mode: 'ready', botPronoun: state.botPronoun ?? DEFAULT_BOT_PRONOUN })
+  }
 }
 
 export async function changePassword(oldPassword: string, newPassword: string) {

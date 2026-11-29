@@ -3,10 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiData } from '../lib/api';
 import { queryKeys } from '../lib/query';
 import { runActiveRequest } from '../lib/wait';
+import { useBotPronoun } from '../lib/auth';
 import { accessRevoked, channelNames, displayError, eventName, formatRecordTime } from './timeline-data';
 import type { TimelineRecord } from './timeline-data';
 
-const actors: Record<string, string> = { me: 'Aureus', user: '你', person: '对方', system: '系统' };
+const actors: Record<string, string> = { user: '你', person: '对方', system: '系统' };
 const visibility: Record<string, string> = { private: '仅自己可见', user_only: '仅用户可见', group: '群聊', public: '公开' };
 const plannerActions: Record<string, string> = {
   reply: '选择回复', stop: '结束规划', query_memory: '查询记忆', read_platform_history: '读取平台历史',
@@ -121,6 +122,8 @@ export function TimelineItem({ record, inContext, feedbackId }: {
   record: TimelineRecord; inContext: boolean; feedbackId: number | null;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const botPronoun = useBotPronoun();
+  const actor = record.actor === 'me' ? botPronoun : actors[record.actor] ?? record.actor;
   const { actions: rawActions, ...metadata } = record.metadata;
   const actions = objectEntries(rawActions);
   const showPlan = record.event_type === 'reply_reference' && actions.length > 0;
@@ -137,7 +140,7 @@ export function TimelineItem({ record, inContext, feedbackId }: {
     </div>
     <div className="console-record-meta">
       <time dateTime={record.time}>{formatRecordTime(record.time)}</time>
-      <span>{actors[record.actor] ?? record.actor}{record.actor_id && `（${record.actor_id}）`}</span>
+      <span>{actor}{record.actor_id && `（${record.actor_id}）`}</span>
       {record.channel && <span>{channelNames[record.channel] ?? record.channel}</span>}
       <span>#{record.id}</span>
     </div>

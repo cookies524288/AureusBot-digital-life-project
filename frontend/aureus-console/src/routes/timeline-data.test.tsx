@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createConsoleQueryClient } from '../lib/query';
 import { ApiError } from '../lib/api';
+import { logout, refreshAuth } from '../lib/auth';
 import { accessRevoked, eventName, mergeTimelinePages, readTimeline, refreshTimeline, summarySource, timelineFilters } from './timeline-data';
 import type { TimelinePage, TimelineRecord } from './timeline-data';
 import { appendOlderTimeline, timelineOptions } from './timeline-query';
@@ -94,6 +95,26 @@ describe('时间线真实接口与显示合同', () => {
     expect(html).toContain('&lt;script&gt;');
     expect(html).toContain('data-in-context="true"');
     client.clear();
+  });
+
+  test('我方记录使用登录状态中的称呼；渲染不再请求状态接口', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ must_change_password: false, bot_pronoun: '她' }))
+      .mockResolvedValueOnce(Response.json({ ok: true }));
+    vi.stubGlobal('fetch', fetch);
+    await refreshAuth();
+    const client = createConsoleQueryClient();
+    try {
+      const html = renderToStaticMarkup(<QueryClientProvider client={client}><TimelineItem
+        record={record(99, 'message', { actor: 'me', actor_id: '' })} inContext feedbackId={null} />
+      </QueryClientProvider>);
+      expect(html).toContain('<span>她</span>');
+      expect(html).not.toContain('<span>Aureus</span>');
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      client.clear();
+      await logout();
+    }
   });
 
   test('总览最新轮次保留合并来信且不把并行描述误认为新轮次', () => {
