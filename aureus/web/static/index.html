@@ -1278,6 +1278,20 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
         <button id="memory-inspect-profiles" type="button" class="btn small">维护人物画像</button>
       </div>
       <p class="muted">如需查看原始聊天，请前往 <a href="#inbox">平台会话</a>。</p>
+      <section class="card stack" aria-labelledby="corpus-maintenance-title">
+        <h3 id="corpus-maintenance-title">学习语料</h3>
+        <p class="muted">导入表达、黑话或表情素材前先预览。预览和取消不会写入；原件检查只在点击后运行。</p>
+        <div class="row" role="group" aria-label="语言包">
+          <button class="btn small" type="button" data-corpus-package="expression">导入表达方式</button>
+          <a class="btn small" href="/api/resources/learning/package/expression" download>导出表达方式</a>
+          <button class="btn small" type="button" data-corpus-package="jargon">导入黑话</button>
+          <a class="btn small" href="/api/resources/learning/package/jargon" download>导出黑话</a>
+        </div>
+        <div class="row" role="group" aria-label="表情维护">
+          <button class="btn small" type="button" data-corpus-package="emoji">导入素材集</button>
+          <button class="btn small" type="button" id="corpus-emoji-integrity">完整性预览</button>
+        </div>
+      </section>
     </div>
     <div id="memory-panel-operations" class="stack resource-panel hidden">
       <p class="muted">在文字查询中选中本页记录后移除，或查看已移除记录并恢复。不永久删除原件。</p>

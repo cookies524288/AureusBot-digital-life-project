@@ -36,6 +36,126 @@
     );
   });
 
+  for (const button of document.querySelectorAll('[data-corpus-package]')) {
+    button.addEventListener('click', () => openCorpusPackage(button.dataset.corpusPackage,
+      button.textContent));
+  }
+
+  function openCorpusPackage(kind, title) {
+    const material = kind === 'emoji';
+    const path = material ? '/api/resources/emoji/materials/import' : '/api/resources/learning/package/' + kind;
+    const fileInput = el('input', {type:'file', accept:'.json,application/json', required:true});
+    const register = material ? el('input', {type:'checkbox'}) : null;
+    const report = el('div', {class:'stack', 'aria-live':'polite'});
+    const status = el('p', {role:'status'});
+    const preview = el('button', {class:'btn small', type:'submit', text:'预检', disabled:true});
+    const confirm = el('button', {class:'btn small primary', type:'button', text:'确认导入', disabled:true});
+    const dialog = $('editor-dialog');
+    const cancel = el('button', {class:'btn small', type:'button', text:'取消', onclick:() => dialog.close()});
+    const form = el('form', {class:'stack resource-detail'},
+      el('label', {class:'stack'}, '选择 JSON 文件', fileInput),
+      register && el('label', {}, register, ' 导入时同时登记满足条件的新素材'),
+      el('div', {class:'row'}, preview), report, status);
+    let currentPreview = null;
+    let request = null;
+    const active = () => dialog.open && form.isConnected;
+
+    function reset() {
+      request?.abort();
+      request = currentPreview = null;
+      report.replaceChildren();
+      status.textContent = '';
+      preview.disabled = !fileInput.files.length;
+      confirm.disabled = true;
+    }
+
+    function endpoint(shouldRegister, digest) {
+      const params = new URLSearchParams();
+      if (material) params.set('register', String(shouldRegister));
+      if (digest) params.set('confirmed', digest);
+      return params.size ? path + '?' + params : path;
+    }
+
+    fileInput.addEventListener('change', reset);
+    register?.addEventListener('change', reset);
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const file = fileInput.files[0];
+      if (!file || preview.disabled) return;
+      reset();
+      const shouldRegister = register?.checked ?? false;
+      const controller = request = new AbortController();
+      preview.disabled = true;
+      status.textContent = '正在预检…';
+      const response = await api(endpoint(shouldRegister), 'POST', file, {}, controller.signal);
+      if (!active() || request !== controller) return;
+      request = null;
+      preview.disabled = false;
+      if (!response.ok) {
+        status.textContent = '预检失败：' + errorText(response);
+        return;
+      }
+      const data = response.data;
+      if (material) {
+        report.replaceChildren(
+          el('p', {text:`预计新增 ${data.added} 张，登记 ${data.registered} 张，跳过 ${data.skipped} 张。`}),
+          shouldRegister && el('p', {text:`容量不足 ${data.capacity_blocked} 张，缺少描述 ${data.missing_description} 张。`}),
+          el('ul', {}, data.members.map(member => el('li', {text:
+            `${member.description || '未填写描述'} · ${member.bytes} 字节 · 许可：${member.source_license}` }))));
+      } else {
+        report.replaceChildren(el('p', {text:`可导入保存 ${data.can_save} 条，可参与召回 ${data.can_recall} 条。`}));
+      }
+      status.textContent = '预检通过，确认后才写入。';
+      currentPreview = {file, shouldRegister, digest:data.digest};
+      confirm.disabled = false;
+    });
+
+    confirm.addEventListener('click', async () => {
+      const approved = currentPreview;
+      if (!approved || approved.file !== fileInput.files[0] || confirm.disabled ||
+          approved.shouldRegister !== (register?.checked ?? false)) return;
+      currentPreview = null;
+      preview.disabled = confirm.disabled = fileInput.disabled = cancel.disabled = true;
+      if (register) register.disabled = true;
+      status.textContent = '正在导入…';
+      const response = await api(endpoint(approved.shouldRegister, approved.digest), 'POST', approved.file);
+      if (!active()) return;
+      reset();
+      fileInput.disabled = cancel.disabled = false;
+      if (register) register.disabled = false;
+      if (!response.ok) {
+        status.textContent = '导入未确认成功：' + errorText(response);
+        return;
+      }
+      const data = response.data;
+      fileInput.value = '';
+      preview.disabled = true;
+      status.textContent = material
+        ? `导入完成：新增 ${data.added} 张，登记 ${data.registered} 张，跳过 ${data.skipped} 张。`
+        : `导入完成：新增 ${data.added} 条，跳过 ${data.skipped} 条，可参与召回 ${data.can_recall} 条。`;
+    });
+    openEditor(title, form, false, [cancel, confirm]);
+  }
+
+  const integrity = document.getElementById('corpus-emoji-integrity');
+  integrity.addEventListener('click', async () => {
+    integrity.disabled = true;
+    const report = el('div', {class:'stack resource-detail', role:'status'}, '正在检查已登记的表情原件…');
+    openEditor('表情原件完整性预览', report);
+    const response = await api('/api/resources/emoji/integrity-preview', 'POST');
+    integrity.disabled = false;
+    if (!report.isConnected || !$('editor-dialog').open) return;
+    if (!response.ok) {
+      report.textContent = '检查失败：' + errorText(response);
+      return;
+    }
+    const {checked, unavailable, examples} = response.data;
+    report.replaceChildren(
+      el('p', {text:`检查 ${checked} 条，原图不可用 ${unavailable} 条。`}),
+      el('p', {class:'muted', text:'此预览不修改原件或登记。定期复查只维护发送候选。'}),
+      examples.length > 0 && el('ul', {}, examples.map(example => el('li', {text:example}))));
+  });
+
   function renderEntry(item) {
     const stamp = item.recorded_at ? new Date(item.recorded_at).toLocaleString('zh-CN') : '时间未记录';
     const type = eventTypes[item.event_type] ?? item.event_type;

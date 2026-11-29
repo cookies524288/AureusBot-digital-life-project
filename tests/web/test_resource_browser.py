@@ -7,6 +7,7 @@ import shutil
 import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import timedelta
 from functools import partial
 from hashlib import sha256
 from http.client import HTTPConnection
@@ -25,10 +26,11 @@ from PIL import Image
 from websockets.sync.client import ClientConnection, connect
 
 from aureus.channels import WebChannel
-from aureus.memory import HistoricalMemory, MemoryIndex, MemorySource
+from aureus.common import ManualClock
+from aureus.memory import EmojiStore, HistoricalMemory, MemoryIndex, MemorySource
 from aureus.web import create_app
 from aureus.web.server import SESSION_COOKIE
-from tests.web.test_server import FakeHeartbeat, Rig, set_password
+from tests.web.test_server import START, FakeHeartbeat, Rig, set_password
 
 pytestmark = pytest.mark.browser
 
@@ -126,6 +128,8 @@ class ResourceServer(ThreadingHTTPServer):
     expression_reviews: dict[str, list[dict[str, str]]]
     recall_rating: str | None
     memory_transfer: TestClient | None
+    emoji_workbench: TestClient | None
+    emoji_writes: list[tuple[str, str, int, dict[str, object]]]
 
 
 class ResourceFixture(SimpleHTTPRequestHandler):
@@ -145,7 +149,37 @@ class ResourceFixture(SimpleHTTPRequestHandler):
     def expression_reviews(self) -> dict[str, list[dict[str, str]]]:
         return cast(ResourceServer, self.server).expression_reviews
 
+    def _workbench_request(self) -> bool:
+        server = cast(ResourceServer, self.server)
+        client = server.emoji_workbench
+        if client is None or not self.path.startswith("/api/webui/emoji/"):
+            return False
+        response = client.request(
+            self.command,
+            f"http://{self.headers['Host']}{self.path}",
+            headers={
+                name: self.headers[name]
+                for name in ("Content-Type", "Cookie", "Origin", "Sec-Fetch-Site")
+                if name in self.headers
+            },
+            content=self.rfile.read(int(self.headers.get("Content-Length", "0"))),
+        )
+        if self.command != "GET":
+            server.emoji_writes.append(
+                (self.command, self.path, response.status_code, response.json())
+            )
+        self.send_response(response.status_code)
+        for name in ("Content-Type", "Retry-After", "ETag"):
+            if name in response.headers:
+                self.send_header(name, response.headers[name])
+        self.send_header("Content-Length", str(len(response.content)))
+        self.end_headers()
+        self.wfile.write(response.content)
+        return True
+
     def do_GET(self) -> None:
+        if self._workbench_request():
+            return
         url = urlsplit(self.path)
         if url.path.startswith("/assets/"):
             self.path = url.path.removeprefix("/assets")
@@ -252,6 +286,8 @@ class ResourceFixture(SimpleHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self) -> None:
+        if self._workbench_request():
+            return
         if self.path == "/api/login":
             self._send_json({"ok": True})
             return
@@ -293,6 +329,8 @@ class ResourceFixture(SimpleHTTPRequestHandler):
         self._send_json({"digest": digest, "created": created})
 
     def do_PATCH(self) -> None:
+        if self._workbench_request():
+            return
         if self.path == "/api/timeline/42/recall-feedback":
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
             if body["evidence_key"] != "a" * 64:
@@ -342,6 +380,10 @@ class ResourceFixture(SimpleHTTPRequestHandler):
         if "description" in item:
             item["text"] = item["description"]
         self._send_json({"ok": True})
+
+    def do_DELETE(self) -> None:
+        if not self._workbench_request():
+            self.send_error(501)
 
     def log_message(self, format: str, *args: object) -> None:
         pass
@@ -556,7 +598,13 @@ def browser() -> Iterator[Browser]:
 
 
 @contextmanager
-def _open_browser(profile: Path, memory_transfer: TestClient | None = None) -> Iterator[Browser]:
+def _open_browser(
+    profile: Path,
+    memory_transfer: TestClient | None = None,
+    *,
+    emoji_workbench: TestClient | None = None,
+    emoji_writes: list[tuple[str, str, int, dict[str, object]]] | None = None,
+) -> Iterator[Browser]:
     chrome = _chrome()
     server = ResourceServer(("127.0.0.1", 0), partial(ResourceFixture, directory=STATIC))
     server.emoji_uploads = {}
@@ -565,6 +613,8 @@ def _open_browser(profile: Path, memory_transfer: TestClient | None = None) -> I
     server.expression_reviews = {}
     server.recall_rating = None
     server.memory_transfer = memory_transfer
+    server.emoji_workbench = emoji_workbench
+    server.emoji_writes = emoji_writes if emoji_writes is not None else []
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     process = subprocess.Popen(
@@ -592,6 +642,60 @@ def _open_browser(profile: Path, memory_transfer: TestClient | None = None) -> I
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+@contextmanager
+def _open_emoji_workbench_browser(
+    tmp_path: Path,
+    store: EmojiStore,
+    *,
+    writes: list[tuple[str, str, int, dict[str, object]]] | None = None,
+) -> Iterator[Browser]:
+    rig = Rig(tmp_path, resource_emojis=store)
+    set_password(rig)
+    try:
+        with rig.client() as client:
+            assert client.get("/api/webui/emoji/list").status_code == 401
+            with _open_browser(
+                tmp_path / "chrome", emoji_workbench=client, emoji_writes=writes
+            ) as browser:
+                browser.command(
+                    "Network.setCookie",
+                    name=SESSION_COOKIE,
+                    value=rig.sessions.create(),
+                    url=browser.origin,
+                    httpOnly=True,
+                )
+                browser.command(
+                    "Page.addScriptToEvaluateOnNewDocument",
+                    source="""
+                      window.emojiNativeFetch = window.fetch.bind(window);
+                      Object.defineProperty(navigator, 'connection', {
+                        value: {saveData: true}, configurable: true,
+                      });
+                    """,
+                )
+                yield browser
+    finally:
+        rig.close()
+
+
+EMOJI_WORKBENCH_FETCH = """(() => {
+  const fixtureFetch=window.fetch;
+  window.emojiReads=[];
+  window.fetch=async (resource,options)=>{
+    const url=new URL(resource,location.href);
+    if(url.origin!==location.origin || !url.pathname.startsWith('/api/webui/emoji/')) {
+      return fixtureFetch(resource,options);
+    }
+    const response=await window.emojiNativeFetch(resource,options);
+    if(url.pathname==='/api/webui/emoji/list') {
+      emojiReads.push({query:Object.fromEntries(url.searchParams),
+        status:response.status,body:await response.clone().json()});
+    }
+    return response;
+  };
+})()"""
 
 
 HARNESS = """
@@ -1137,59 +1241,122 @@ def test_page_entrance_keeps_current_and_disabled_button_styles(
 
 @pytest.mark.parametrize(("width", "height"), [(1280, 900), (390, 740)])
 def test_learning_pagination_and_category_switch(browser: Browser, width: int, height: int) -> None:
-    browser.open("learning", width, height)
-    _run(
+    from tests.web.workbench_contracts import run_contract
+
+    run_contract(
         browser,
-        r"""
-      await waitFor(() => text('合成表达000'), '初始进入表达列表');
-      const types = [...find('[aria-label="学习类型"]').querySelectorAll('button')];
-      check(types.map(node => node.textContent).join('|') === '表达方式|黑话|表情包',
-        '学习只有三个上层分类');
-      check(find('[data-expression-view="clusters"]') && !types.includes(button('表达簇')),
-        '表达簇只在表达内');
-      click('[data-learning-tab="jargon"]');
-      await waitFor(() => text('合成黑话000') && !button('下一页')?.disabled &&
-        !find('select[name="origin_conversation_key"]')?.disabled &&
-        !find('select[name="authorized_conversation_key"]')?.disabled, '黑话首页、范围和分页按钮');
-      await document.fonts.ready;
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      await waitFor(() => text('合成黑话000') && !button('下一页')?.disabled,
-        '尺寸确定后的黑话首页');
-      const expected = Math.ceil(320 / find('#learning-jargon-result').childElementCount);
-      check(page() === `第 1 / ${expected} 页`, '总页数按当前视口容量计算');
-      check(button('上一页').disabled && !button('下一页').disabled, '黑话首页的按钮状态');
-      const footer = button('下一页').getBoundingClientRect();
-      check(footer.bottom <= innerHeight && footer.right <= innerWidth, '窄屏时页脚在可视区');
-      press('下一页');
-      await waitFor(() => page() === `第 2 / ${expected} 页` && text('合成黑话') &&
-        !text('合成黑话000'), '翻页替换而不是追加');
-      press('上一页');
-      await waitFor(() => text('合成黑话000'), '上一页恢复首页');
-      click('[data-learning-tab="expression"]');
-      await waitFor(() => text('合成表达000') && !text('合成黑话000'), '切换到表达结果');
-      check(button('上一页').disabled, '表达不沿用黑话的页数');
-      const search = find('input[type="search"]');
-      search.value = '合成表达001';
-      search.form.requestSubmit();
-      await waitFor(() => text('合成表达001') && !text('合成表达000'), '表达筛选只显示命中项');
-      check(page() === '第 1 / 1 页', '筛选后重新计算总页数');
-      check(button('上一页').disabled && button('下一页').disabled, '末页禁止继续翻页');
-      search.value = '未提交的表达草稿';
-      press('表达簇');
-      check(find('[data-learning-tab="expression"]').getAttribute('aria-pressed') === 'true',
-        '表达簇仍属于表达');
-      press('表达列表');
-      await waitFor(() => text('合成表达001') && !text('合成表达000'), '返回仍使用已提交的筛选');
-      check(search.value === '未提交的表达草稿', '表达子页切换保留未提交草稿');
-      search.value = '无匹配内容';
-      search.form.requestSubmit();
-      await waitFor(() => page() === '第 0 / 0 页', '空列表没有可翻的页');
-      check(button('上一页').disabled && button('下一页').disabled, '空列表禁用翻页');
-      click('[data-learning-tab="jargon"]');
-      await waitFor(() => text('合成黑话000'), '黑话不沿用表达查询');
-      check(!find('input[type="search"]').value, '黑话搜索栏独立');
-      check(!button('表达簇') && !button('快速审核'), '黑话没有表达专属操作');
+        """
+      const selectors = {
+        expression: 'input[placeholder="搜索情境、风格或上下文..."]',
+        jargon: 'input[placeholder="搜索黑话内容..."]',
+      };
+      const pager = () => find('[aria-label="数据分页"]');
+      const page = () => pager()?.querySelector('[aria-current="page"]')?.textContent;
+      const pageButton = label => pager()?.querySelector(`button[aria-label="${label}"]`);
+      const contains = label => root().getElementById('root').innerText.includes(label);
+      const requests = (domain, search, page) => fixture.listReads.filter(row =>
+        row.domain === domain && row.search === search && row.page === page).length;
+      const activate = async label => {
+        const tab = await wait(() => nodes('[role=tab]').find(item =>
+          item.textContent.trim() === label), `缺少${label}页签`);
+        tab.dispatchEvent(new MouseEvent('mousedown', {bubbles:true, button:0}));
+        await wait(() => nodes('[role=tab][aria-selected=true]').some(item =>
+          item.textContent.trim() === label), `${label}页签未激活`);
+      };
+      const chooseSort = async (label, choice) => {
+        const trigger = find(`[aria-label="${label}"]`);
+        trigger.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
+        (await wait(() => nodes('[role=option]').find(item => item.textContent.trim() === choice),
+          choice)).click();
+      };
+      check(nodes('[role=tab]').map(item => item.textContent.trim()).join('|') ===
+        '表达方式|黑话|表情包', '学习只有三个上层分类，聚类不是独立页签');
+      await wait(() => contains('默认-表达-第1页'), '初始表达列表');
+      check(pageButton('上一页').disabled, '表达首页没有上一页');
+      await chooseSort('表达方式排序', '最早活跃');
+      await wait(() => contains('默认-表达-第1页-time_asc'), '非默认排序结果');
+      input(find(selectors.expression), '表达过滤');
+      check(requests('expression', '表达过滤', 1) === 0, '输入当下不发搜索请求');
+      await wait(() => contains('表达过滤-表达-第1页-time_asc'), '防抖后应用表达查询和排序');
+      check(!contains('默认-表达-第1页'), '搜索不混入未筛选结果');
+      pageButton('第 2 页').click();
+      await wait(() => page() === '2' && contains('表达过滤-表达-第2页-time_asc'),
+        '表达搜索第二页');
+      check(!contains('表达过滤-表达-第1页') && pageButton('下一页').disabled,
+        '末页替换而非追加且禁止继续翻页');
+      await more('聚类');
+      const clusterSearch = await wait(() => find('input[placeholder="搜索表达簇"]'), '聚类子页');
+      check(clusterSearch.closest('[role=tabpanel][data-state=active]')?.id.includes('expression'),
+        '聚类仍属于表达分类');
+      (await wait(() => button('返回表达'), '聚类返回表达列表')).click();
+      await wait(() => page() === '2' && contains('表达过滤-表达-第2页-time_asc'),
+        '子页返回保留结果');
+      const beforeExpression = requests('expression', '表达过滤', 2);
+      input(find(selectors.expression), '尚未防抖的表达草稿');
+      await activate('黑话');
+      await wait(() => contains('默认-黑话-第1页'), '初始黑话首页');
+      check(find(selectors.jargon).value === '' && pageButton('上一页').disabled &&
+        !pageButton('下一页').disabled, '黑话首页分页和查询独立');
+      const footer = pageButton('下一页').getBoundingClientRect();
+      check(footer.bottom <= innerHeight && footer.right <= innerWidth, '分页按钮在可视区');
+      await chooseSort('黑话排序', '最早创建');
+      input(find(selectors.jargon), '黑话过滤');
+      await wait(() => contains('黑话过滤-黑话-第1页-created_asc'), '应用黑话查询和排序');
+      pageButton('下一页').click();
+      await wait(() => contains('黑话过滤-黑话-第2页-created_asc') && page() === '2',
+        '黑话查询可分页');
+      check(!contains('黑话过滤-黑话-第1页') && !button('返回表达'), '黑话只显示当前页');
+      const beforeJargon = requests('jargon', '黑话过滤', 2);
+      await activate('表达方式');
+      await wait(() => contains('表达过滤-表达-第2页-time_asc') && page() === '2',
+        '切回表达保留搜索、排序和页码');
+      check(find(selectors.expression).value === '表达过滤' &&
+        !fixture.listReads.some(row => row.search === '尚未防抖的表达草稿'),
+        '表达仅恢复已应用的查询，不发未生效的搜索请求');
+      await activate('黑话');
+      await wait(() => contains('黑话过滤-黑话-第2页-created_asc') && page() === '2',
+        '切回黑话保留搜索、排序和页码');
+      check(find(selectors.jargon).value === '黑话过滤', '黑话搜索不被表达查询覆盖');
+      check(requests('expression', '表达过滤', 2) === beforeExpression &&
+        requests('jargon', '黑话过滤', 2) === beforeJargon, '返回用缓存，不强制重查当前页');
+      pageButton('上一页').click();
+      await wait(() => contains('黑话过滤-黑话-第1页-created_asc') && page() === '1',
+        '黑话上翻保留筛选');
+      input(find(selectors.jargon), '无匹配内容');
+      await wait(() => pager()?.textContent.includes('0 条 · 第 0/0 页'), '空列表没有可翻的页');
+      check(pageButton('上一页').disabled && pageButton('下一页').disabled, '空列表禁用翻页');
+      input(find(selectors.jargon), '');
+      await wait(() => contains('默认-黑话-第1页-created_asc') && page() === '1',
+        '清空搜索回到排序后的首页');
     """,
+        """(() => {
+      const original = window.fetch;
+      fixture.listReads = [];
+      window.fetch = (resource, options) => {
+        const url = new URL(resource, location.href);
+        const domain = {'/api/webui/expression/list':'expression',
+          '/api/webui/jargon/list':'jargon'}[url.pathname];
+        if (!domain) return original(resource, options);
+        const page = Number(url.searchParams.get('page'));
+        const pageSize = Number(url.searchParams.get('page_size'));
+        const search = url.searchParams.get('search') || '';
+        const sort = url.searchParams.get('sort_by');
+        fixture.listReads.push({domain, page, search});
+        const category = domain === 'jargon' ? '黑话' : '表达';
+        const label = `${search || '默认'}-${category}-第${page}页-${sort}`;
+        const row = domain === 'jargon'
+          ? { id:page, content:label, meaning:'合成释义', count:1, is_jargon:true,
+              is_complete:true, is_global:false, created_by:'ai', session_ids:[], chat_names:[],
+              created_timestamp:1, updated_timestamp:1 }
+          : { id:page, situation:`合成情境 ${page}`, style:label, last_active_time:1,
+              chat_id:'synthetic', create_date:1, checked:false, modified_by:null };
+        const empty = search === '无匹配内容';
+        return Promise.resolve(Response.json({success:true, page, page_size:pageSize,
+          total:empty ? 0 : pageSize * 2, data:empty ? [] : [row]}));
+      };
+    })()""",
+        width=width,
+        height=height,
     )
 
 
@@ -1454,43 +1621,67 @@ def test_expression_quality_jumps_pages_and_cancels_rescue(browser: Browser) -> 
 
 
 def test_learning_package_entry_previews_without_writing(browser: Browser) -> None:
-    browser.open("learning", 1280, 900)
+    browser.open("memory", 1280, 900)
     _run(
         browser,
         """
-      await waitFor(() => find('[data-learning-tab="jargon"]'), '学习页就绪');
-      click('[data-learning-tab="jargon"]');
-      await waitFor(() => button('导入') && !button('导入').disabled, '黑话包入口就绪');
-      check(!button('导出').disabled, '黑话包导出可用');
+      await waitFor(() => find('[data-memory-tab="inspection"]'), '记忆页就绪');
+      click('[data-memory-tab="transfer"]');
+      await waitFor(() => text('文字记忆包'), '普通记忆导入导出保留');
+      check(!button('导入黑话'), '语言包不混入普通记忆导入');
+      click('[data-memory-tab="inspection"]');
+      check(text('学习语料') && button('只读检修'), '保留原检修和独立语料分区');
+      check(find('a[download][href$="/package/jargon"]'), '黑话包导出可用');
       const nativeFetch = window.fetch;
       const calls = [];
-      window.fetch = (url, options) => {
+      window.fetch = async (url, options) => {
         if (!String(url).startsWith('/api/resources/learning/package/')) {
           return nativeFetch(url, options);
         }
-        calls.push([url, options.method, options.body instanceof File]);
-        return Promise.resolve(new Response(JSON.stringify({
-          digest: 'a'.repeat(64), can_save: 2, can_recall: 0,
-        })));
+        const path = new URL(url, location.href);
+        check(options.method === 'POST' && options.credentials === 'same-origin' &&
+          options.headers['Content-Type'] === 'application/json' && options.body instanceof File,
+          '同源 JSON 发送原文件');
+        const row = {kind:path.pathname.split('/').at(-1),
+          confirmed:path.searchParams.get('confirmed'), file:options.body};
+        calls.push(row);
+        return Response.json(row.confirmed ? {added:1, skipped:1, can_recall:0} :
+          {digest:'a'.repeat(64), can_save:2, can_recall:0});
       };
-      press('导入');
       const dialog = document.querySelector('#editor-dialog');
-      const file = dialog.querySelector('input[type="file"]');
-      const transfer = new DataTransfer();
-      transfer.items.add(new File(['{}'], 'jargon.json', {type:'application/json'}));
-      file.files = transfer.files;
-      file.dispatchEvent(new Event('change', {bubbles:true}));
-      dialog.querySelector('form').requestSubmit();
+      const action = label => [...dialog.querySelectorAll('button')]
+        .find(item => item.textContent.trim() === label);
+      const choose = filename => {
+        const field = dialog.querySelector('input[type="file"]');
+        const transfer = new DataTransfer();
+        transfer.items.add(new File(['{}'], filename, {type:'application/json'}));
+        field.files = transfer.files;
+        field.dispatchEvent(new Event('change', {bubbles:true}));
+      };
+      press('导入黑话');
+      choose('jargon.json');
+      check(action('确认导入').disabled && calls.length === 0, '先预览后确认');
+      action('预检').click();
       await waitFor(() => dialog.innerText.includes('可导入保存 2 条，可参与召回 0 条'), '仅预览');
-      document.querySelector('#editor-close').click();
-      check(!dialog.open && calls.length === 1 &&
-        calls[0][0].endsWith('/jargon') && calls[0][1] === 'POST' && calls[0][2],
-        '取消不发确认请求');
-      window.fetch = nativeFetch;
-      click('[data-learning-tab="expression"]');
-      await waitFor(() => button('导入') && !button('导入').disabled, '表达包入口就绪');
-      press('导入');
+      action('取消').click();
+      check(!dialog.open && calls.length === 1 && calls[0].kind === 'jargon' &&
+        calls[0].confirmed === null, '黑话取消不发确认请求');
+      press('导入表达方式');
       check(dialog.innerText.includes('导入表达方式'), '表达和黑话使用独立入口');
+      choose('old.json');
+      action('预检').click();
+      await waitFor(() => !action('确认导入').disabled, '初始表达预检');
+      choose('expression.json');
+      check(action('确认导入').disabled, '换文件后旧预检不能确认');
+      action('预检').click();
+      await waitFor(() => !action('确认导入').disabled, '新表达文件通过预检');
+      action('确认导入').click();
+      await waitFor(() => dialog.innerText.includes('新增 1 条，跳过 1 条'), '显示确认回执');
+      check(calls.length === 4 && calls[2].kind === 'expression' &&
+        calls[2].confirmed === null && calls[3].confirmed === 'a'.repeat(64) &&
+        calls[3].file === calls[2].file && calls[3].file.name === 'expression.json',
+        '仅明确确认才提交同一个已预检文件');
+      window.fetch = nativeFetch;
       document.querySelector('#editor-close').click();
     """,
     )
@@ -1530,39 +1721,92 @@ def test_emoji_density_switches_visible_thumbnail_size(browser: Browser) -> None
     )
 
 
-def test_emoji_filters_sort_and_keep_global_counts_on_narrow_screen(browser: Browser) -> None:
-    browser.open("learning", 390, 740)
-    _run(
-        browser,
-        """
-      await waitFor(() => find('[data-learning-tab="emoji"]'), '学习页可切换到表情');
-      click('[data-learning-tab="emoji"]');
-      const panel = document.querySelector('#learning-panel-emoji');
-      const select = (name, value) => {
-        const input = panel.querySelector(`select[name="${name}"]`);
-        input.value = value;
-        input.dispatchEvent(new Event('change', {bubbles:true}));
-      };
-      const counts = () => panel.querySelector('#emoji-library-counts').textContent;
-      await waitFor(() => button('已登记 · 合成表情000') && counts().includes('全库 320 条'),
-        '默认顺序与全库统计');
-      const initialCounts = counts();
-      const initialPage = page();
-      select('format', 'gif');
-      await waitFor(() => button('已登记 · 合成表情002') && !button('已登记 · 合成表情000'),
-        '仅显示 GIF');
-      check(page() !== initialPage && counts() === initialCounts,
-        '格式只改变结果页，不改变全库统计');
-      select('sort', 'most_used');
-      await waitFor(() => button('已登记 · 合成表情306') && !button('已登记 · 合成表情002'),
-        '使用次数排序从首屏显示较常用的 GIF');
-      button('已登记 · 合成表情306').click();
-      check(document.querySelector('#editor-dialog').innerText.includes('GIF'), '详情显示实际格式');
-      document.querySelector('#editor-close').click();
-      check(counts() === initialCounts, '切换排序后继续显示全库统计');
-      check(button('下一页').getBoundingClientRect().bottom <= innerHeight, '窄屏分页仍可见');
-    """,
-    )
+def test_emoji_filters_sort_and_keep_global_counts_on_narrow_screen(tmp_path: Path) -> None:
+    from tests.web.workbench_contracts import run_contract
+
+    clock = ManualClock(START)
+    store = EmojiStore(tmp_path / "aureus.db", tmp_path / "media", clock)
+    store.open()
+    for index in range(49):
+        image_format = "GIF" if index < 25 else "PNG"
+        with Image.new("RGB", (8, 8), (index * 5, 0, 0)) as image, BytesIO() as stream:
+            image.save(stream, format=image_format)
+            data = stream.getvalue()
+        entry = store.collect(data, description=f"合成 {image_format} {index:02d}", register=True)
+        assert entry.is_registered and entry.digest is not None
+        if index in (0, 1):
+            store.record_use(entry.digest)
+            if index == 0:
+                store.record_use(entry.digest)
+        if index == 2:
+            store.collect(data)
+        clock.advance(timedelta(seconds=1))
+
+    with _open_emoji_workbench_browser(tmp_path, store) as browser:
+        run_contract(
+            browser,
+            """
+          const emoji=nodes('[role=tab]').find(tab=>tab.textContent.includes('表情'));
+          emoji.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true}));
+          const pager=()=>find('[aria-label="数据分页"]');
+          const cards=()=>nodes('[data-mobile-emoji-grid] button[aria-label^="合成 "]');
+          const counts=()=>find('[aria-label="表情包状态"]')?.textContent;
+          const checkedList=async (sort, format, total, first)=>
+            await wait(()=>emojiReads.some(({query,status,body})=>status===200 &&
+              query.sort_by===sort && query.sort_order==='desc' && query.format===format &&
+              query.page==='1' && body.total===total && body.data[0]?.description===first),
+              `已读取 ${sort}/${format} 的第一页，第一张是 ${first}`);
+          await checkedList('recent',undefined,49,'合成 PNG 48');
+          await wait(()=>pager()?.textContent.includes('49 条 · 第 1/3 页') &&
+            counts()?.includes('据为己用 49') && cards()[0]?.ariaLabel==='合成 PNG 48',
+            '未筛选分页、默认排序与全库状态');
+          const initialCounts=counts();
+          const select=async (label,option)=>{
+            const trigger=await wait(()=>find(`[aria-label="${label}"]`),label);
+            trigger.focus();
+            trigger.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+            (await wait(()=>nodes('[role=option]').find(node=>node.textContent.trim()===option),
+              option)).click();
+            await wait(()=>!find('[role=listbox]'),'选项已应用');
+          };
+          (await wait(()=>find('[aria-label="筛选与排序"]'),'手机筛选入口')).click();
+          await select('格式','GIF (25)');
+          await checkedList('recent','gif',25,'合成 GIF 24');
+          for(const [label,sort,first] of [['使用次数','most_used','00'],
+            ['收集次数','most_collected','02'],['最后使用','last_used','01'],
+            ['最近收集','recent','24']]) {
+            await select('排序字段',label);
+            await checkedList(sort,'gif',25,`合成 GIF ${first}`);
+          }
+          await select('排序字段','使用次数');
+          const beforeAsc=emojiReads.length;
+          (await wait(()=>button('倒序'),'改为正序')).click();
+          await wait(()=>emojiReads.slice(beforeAsc).some(({query,status,body})=>status===200 &&
+            query.sort_by==='most_used' && query.sort_order==='asc' && query.format==='gif' &&
+            query.page==='1' && body.total===25 && body.data[0]?.usage_count===0),
+            '使用次数正序先显示从未使用的表情');
+          (await wait(()=>button('正序'),'改回倒序')).click();
+          (await wait(()=>button('完成'),'关闭筛选')).click();
+          await wait(()=>pager()?.textContent.includes('25 条 · 第 1/2 页') &&
+            cards()[0]?.ariaLabel==='合成 GIF 00','筛选后的页数与使用排序');
+          check(cards().length===24 && cards().every(card=>card.ariaLabel.startsWith('合成 GIF')),
+            '第一页只展示 GIF');
+          check(counts()===initialCounts,'筛选和排序不改变全库统计');
+          cards()[0].click();
+          await wait(()=>find('[role=dialog]')?.textContent.includes('格式GIF'),'详情显示实际格式');
+          (await wait(()=>button('关闭'),'详情关闭按钮')).click();
+          await wait(()=>!find('[role=dialog]'),'关闭表情详情');
+          const next=await wait(()=>find('[aria-label="下一页"]'),'窄屏仍有下一页');
+          next.scrollIntoView({block:'nearest'});
+          await wait(()=>next.getBoundingClientRect().bottom<=innerHeight,'分页可滚入视口');
+          next.click();
+          await wait(()=>pager()?.textContent.includes('25 条 · 第 2/2 页') &&
+            cards().length===1 && cards()[0].ariaLabel.startsWith('合成 GIF'),
+            '末页只显示剩下的 GIF');
+          check(counts()===initialCounts,'翻页不改变全库统计');
+        """,
+            EMOJI_WORKBENCH_FETCH,
+        )
 
 
 def test_emoji_card_review_keeps_latest_filter_and_reports_failure(browser: Browser) -> None:
@@ -1652,87 +1896,108 @@ def test_emoji_card_review_keeps_latest_filter_and_reports_failure(browser: Brow
 
 
 def test_emoji_material_preview_and_cancel_on_narrow_screen(browser: Browser) -> None:
-    browser.open("learning", 390, 740)
+    browser.open("memory", 390, 740)
     _run(
         browser,
         """
-      await waitFor(() => find('[data-learning-tab="emoji"]'), '表情入口');
+      await waitFor(() => find('[data-memory-tab="inspection"]'), '记忆页就绪');
+      click('[data-memory-tab="inspection"]');
       const original = window.fetch;
-      let writes = 0;
+      const calls = [];
       window.fetch = async (url, options) => {
-        if (url === '/api/resources/emoji/thumbnail-cache') {
-          return new Response(JSON.stringify({persistent:false, total:0}));
-        }
         if (!url.startsWith('/api/resources/emoji/materials/import?')) {
           return original(url, options);
         }
         check(options.body instanceof File && await options.body.text() === '{"format":"fixture"}',
           '提交文件原字节');
-        check(options.headers['Content-Type'] === 'application/json', 'JSON 文件类型');
-        if (new URL(url, location.origin).searchParams.has('confirmed')) writes++;
-        return new Response(JSON.stringify({digest:'stamp', added:1, registered:0, skipped:0,
+        check(options.headers['Content-Type'] === 'application/json' &&
+          options.method === 'POST' && options.credentials === 'same-origin', '同源 JSON POST');
+        calls.push(new URL(url, location.origin).searchParams);
+        return new Response(JSON.stringify({digest:'b'.repeat(64), added:1, registered:0, skipped:0,
           capacity_blocked:0, missing_description:0, members:[{description:'合成图片', bytes:1,
             digest:'short', source_license:'测试 CC0'}]}));
       };
-      click('[data-learning-tab="emoji"]');
-      await waitFor(() => button('导入素材集') && !button('导入素材集').disabled, '表情列表可用');
-      button('缩略图缓存').click();
+      check(text('学习语料') && button('导入素材集'), '检修页的独立素材入口');
+      button('导入素材集').click();
       const dialog = document.querySelector('#editor-dialog');
       const dialogButton = label => [...dialog.querySelectorAll('button')]
         .find(item => item.textContent.trim() === label);
-      await waitFor(() => dialog.innerText.includes('无需预热或清理'), '没有持久缓存');
-      document.querySelector('#editor-close').click();
-      button('导入素材集').click();
-      const input = dialog.querySelector('input[type=file]');
-      const files = new DataTransfer();
-      files.items.add(new File(['{"format":"fixture"}'], 'fixture.json',
-        {type:'application/json'}));
-      input.files = files.files;
-      input.dispatchEvent(new Event('change', {bubbles:true}));
+      const choose = () => {
+        const input = dialog.querySelector('input[type=file]');
+        const files = new DataTransfer();
+        files.items.add(new File(['{"format":"fixture"}'], 'fixture.json',
+          {type:'application/json'}));
+        input.files = files.files;
+        input.dispatchEvent(new Event('change', {bubbles:true}));
+      };
+      choose();
+      check(dialogButton('确认导入').disabled && calls.length === 0, '选择不自动预检或写入');
       dialogButton('预检').click();
-      await waitFor(() => dialogButton('确认导入') && dialog.innerText.includes('测试 CC0'),
-        '实际成员的许可');
+      await waitFor(() => !dialogButton('确认导入').disabled &&
+        dialog.innerText.includes('合成图片 · 1 字节 · 许可：测试 CC0'), '实际成员和许可');
       check(dialog.getBoundingClientRect().right <= innerWidth, '窄屏弹窗不横向溢出');
+      dialog.querySelector('input[type=checkbox]').click();
+      check(dialogButton('确认导入').disabled, '登记选项改变后须重新预检');
       dialogButton('取消').click();
-      check(writes === 0 && !dialog.open, '取消不提交');
+      check(calls.length === 1 && calls[0].get('register') === 'false' &&
+        !calls[0].has('confirmed') && !dialog.open, '默认不登记，取消不提交');
+      button('导入素材集').click();
+      choose();
+      dialog.querySelector('input[type=checkbox]').click();
+      dialogButton('预检').click();
+      await waitFor(() => !dialogButton('确认导入').disabled, '明确选择登记后可确认');
+      dialogButton('确认导入').click();
+      await waitFor(() => dialog.innerText.includes('导入完成：新增 1 张'), '收到素材集导入回执');
+      check(calls.length === 3 && calls[1].get('register') === 'true' &&
+        !calls[1].has('confirmed') && calls[2].get('register') === 'true' &&
+        calls[2].get('confirmed') === 'b'.repeat(64), '导入沿用预检摘要和登记选项');
+      document.querySelector('#editor-close').click();
+      window.fetch = original;
     """,
     )
 
 
 def test_emoji_integrity_preview_runs_only_on_click_on_narrow_screen(browser: Browser) -> None:
-    browser.open("learning", 390, 740)
-    _run(
-        browser,
-        """
-      await waitFor(() => find('[data-learning-tab="emoji"]'), '学习页可切换到表情');
-      const original = window.fetch;
-      let calls = 0;
-      let finish;
-      window.fetch = (url, options) => {
-        if (url !== '/api/resources/emoji/integrity-preview') return original(url, options);
-        check(options.method === 'POST' && options.credentials === 'same-origin', '同源 POST 预览');
-        calls++;
-        return new Promise(resolve => { finish = resolve; });
-      };
-      click('[data-learning-tab="emoji"]');
-      const preview = () => button('完整性预览');
-      await waitFor(() => preview() && !preview().disabled, '完整性预览可用');
-      check(calls === 0, '打开表情页不检查');
-      preview().click();
-      check(preview().disabled, '检查中不重复请求');
-      preview().click();
-      check(calls === 1, '只有一次请求');
-      finish(new Response(JSON.stringify({checked:42, unavailable:1, examples:['合成缺图']})));
-      const dialog = document.querySelector('#editor-dialog');
-      await waitFor(() => dialog.open && dialog.innerText.includes('合成缺图'), '显示预览结果');
-      for (const expected of ['检查 42 条', '原图不可用 1 条', '不修改', '只维护发送候选']) {
-        check(dialog.innerText.includes(expected), `应说明：${expected}`);
-      }
-      check(dialog.getBoundingClientRect().right <= innerWidth, '窄屏弹窗不横向溢出');
-      document.querySelector('#editor-close').click();
-      check(calls === 1, '关闭不请求');
-    """,
+    init = browser.command(
+        "Page.addScriptToEvaluateOnNewDocument",
+        source="""(() => {
+          const original = window.fetch;
+          window.integrityRequests = [];
+          window.fetch = (url, options) => {
+            if (url !== '/api/resources/emoji/integrity-preview') return original(url, options);
+            integrityRequests.push(options);
+            return new Promise(resolve => { window.finishIntegrity = resolve; });
+          };
+        })()""",
     )
+    try:
+        browser.open("memory", 390, 740)
+        _run(
+            browser,
+            """
+          await waitFor(() => find('[data-memory-tab="inspection"]'), '记忆页就绪');
+          click('[data-memory-tab="inspection"]');
+          const preview = () => button('完整性预览');
+          await waitFor(() => preview() && !preview().disabled, '完整性预览可用');
+          check(integrityRequests.length === 0, '网页挂载及打开检修页不检查');
+          preview().click();
+          check(preview().disabled, '检查中不重复请求');
+          preview().click();
+          check(integrityRequests.length === 1 && integrityRequests[0].method === 'POST' &&
+            integrityRequests[0].credentials === 'same-origin', '只有一次同源 POST 预览');
+          finishIntegrity(Response.json({checked:42, unavailable:1, examples:['合成缺图']}));
+          const dialog = document.querySelector('#editor-dialog');
+          await waitFor(() => dialog.open && dialog.innerText.includes('合成缺图'), '显示预览结果');
+          for (const expected of ['检查 42 条', '原图不可用 1 条', '不修改', '只维护发送候选']) {
+            check(dialog.innerText.includes(expected), `应说明：${expected}`);
+          }
+          check(dialog.getBoundingClientRect().right <= innerWidth, '窄屏弹窗不横向溢出');
+          document.querySelector('#editor-close').click();
+          check(integrityRequests.length === 1, '关闭不请求');
+        """,
+        )
+    finally:
+        browser.command("Page.removeScriptToEvaluateOnNewDocument", identifier=init["identifier"])
 
 
 @pytest.mark.parametrize("outcome", ["enabled", "disabled", "failed"])
@@ -1795,23 +2060,29 @@ def test_emoji_actions_wait_for_current_list_after_navigation(
 def test_emoji_integrity_completion_does_not_enable_actions_during_list_reload(
     browser: Browser,
 ) -> None:
-    browser.open("learning", 390, 740)
+    browser.open("memory", 390, 740)
     _run(
         browser,
         """
-      await waitFor(() => find('[data-learning-tab="emoji"]'), '学习页可切换到表情');
-      click('[data-learning-tab="emoji"]');
+      await waitFor(() => find('[data-memory-tab="inspection"]'), '记忆页就绪');
+      click('[data-memory-tab="inspection"]');
       const preview = () => button('完整性预览');
       await waitFor(() => preview()?.disabled === false, '完整性预览可用');
       const original = window.fetch;
       let finishPreview, finishList;
       window.fetch = (url, options) => {
-        const path = new URL(url, location.href).pathname;
+        const {pathname:path, searchParams} = new URL(url, location.href);
         if (path === '/api/resources/emoji/integrity-preview') {
           return new Promise(resolve => { finishPreview = resolve; });
         }
-        if (path === '/api/resources/media') {
-          return new Promise(resolve => { finishList = () => resolve(original(url, options)); });
+        if (path === '/api/webui/emoji/list') {
+          const result = description => Response.json({success:true, total:1, page:1, page_size:24,
+            data:[{id:42, emoji_hash:'fixture', description, format:'png', is_registered:true,
+              is_banned:false, usage_count:0, query_count:0, status:'adopted', review:'unreviewed'}]});
+          if (searchParams.get('search') === '新筛选') {
+            return new Promise(resolve => { finishList = () => resolve(result('新筛选表情')); });
+          }
+          return Promise.resolve(result('旧表情'));
         }
         return original(url, options);
       };
@@ -1820,89 +2091,261 @@ def test_emoji_integrity_completion_does_not_enable_actions_during_list_reload(
         const dialog = document.querySelector('#editor-dialog');
         await waitFor(() => finishPreview && dialog.open, '预览正在检查');
         document.querySelector('#editor-close').click();
-        find('input[type=search]').form.requestSubmit();
-        await waitFor(() => finishList, '列表正在重新读取');
-        finishPreview(Response.json({checked:1, unavailable:0, examples:[]}));
+        await showPage('learning');
+        const workbench = () => document.getElementById('learning-workbench-host')?.shadowRoot;
+        const emojiTab = () => [...(workbench()?.querySelectorAll('[role=tab]') || [])]
+          .find(tab => tab.textContent.includes('表情'));
+        await waitFor(emojiTab, '工作台表情页签');
+        emojiTab().dispatchEvent(new MouseEvent('mousedown', {button:0, bubbles:true}));
+        const card = label => workbench().querySelector(`[data-mobile-emoji-tile][aria-label="${label}"]`);
+        const approval = () => workbench().querySelector('button[aria-label^="表情审批"]');
+        await waitFor(() => card('旧表情') && approval(), '旧列表已读取');
+        const search = workbench().querySelector('input[aria-label^="搜索"]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, '新筛选');
+        search.dispatchEvent(new Event('input', {bubbles:true}));
+        await waitFor(() => finishList, '拦住新筛选的列表请求');
+        const beforeReceipt = [card('旧表情'), approval(), approval()?.disabled];
+        finishPreview(Response.json({checked:1, unavailable:0, examples:['已关闭的检查结果']}));
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        check(page() === '读取中…' && preview().disabled, '旧检查结束不能启用尚未确认的操作');
-        window.fetch = original;
+        check(!dialog.open && !dialog.innerText.includes('已关闭的检查结果') && !card('新筛选表情') &&
+          card('旧表情') === beforeReceipt[0] && approval() === beforeReceipt[1] &&
+          approval()?.disabled === beforeReceipt[2], '旧检查回执不打开弹窗或改变列表和卡片操作');
         finishList();
-        await waitFor(() => text('合成表情000') && !preview().disabled, '新列表读取后可再次检查');
+        await waitFor(() => card('新筛选表情') && approval(), '仅新列表回执更新卡片');
+        await showPage('memory');
+        click('[data-memory-tab="query"]');
+        click('[data-memory-tab="inspection"]');
+        check(!preview().disabled && !dialog.open, '返回检修可以独立再次检查');
       } finally { window.fetch = original; }
     """,
     )
 
 
-def test_emoji_upload_edit_search_and_status_maintenance(browser: Browser) -> None:
-    browser.open("learning", 1280, 900)
-    with BytesIO() as stream:
-        Image.new("RGB", (12, 12), "purple").save(stream, format="PNG")
-        image_data = base64.b64encode(stream.getvalue()).decode("ascii")
-    _run(
-        browser,
-        f"""
-      await waitFor(() => find('[data-learning-tab="emoji"]'), '学习页可切换到表情');
-      click('[data-learning-tab="emoji"]');
-      await waitFor(() => button('上传表情') && !button('上传表情').disabled, '表情列表加载');
-      press('上传表情');
-      const dialog = document.querySelector('#editor-dialog');
-      const dialogButton = label => [...dialog.querySelectorAll('button')]
-        .find(node => node.textContent.trim() === label);
-      const input = dialog.querySelector('input[type="file"]');
-      const file = new File([Uint8Array.from(atob('{image_data}'), byte => byte.charCodeAt(0))],
-        'fixture.png', {{type:'image/png'}});
-      const transfer = new DataTransfer(); transfer.items.add(file); input.files = transfer.files;
-      input.dispatchEvent(new Event('change', {{bubbles:true}}));
-      const nativeFetch = window.fetch; let failOnce = true;
-      window.fetch = async (url, options) => {{
-        if (failOnce && String(url).startsWith('/api/resources/emoji') &&
-          options.method === 'POST') {{
-          failOnce = false;
-          return new Response(JSON.stringify({{detail:'合成失败'}}),
-            {{status:422, headers:{{'Content-Type':'application/json'}}}});
-        }}
-        return nativeFetch(url, options);
-      }};
-      dialog.querySelector('form').requestSubmit();
-      await waitFor(() => document.querySelector('#toasts')?.innerText.includes('合成失败'),
-        '上传错误可见');
-      check(input.files.length === 1 && !dialog.querySelector('form button').disabled,
-        '失败保留图片并允许重试');
-      dialog.querySelector('form').requestSubmit();
-      await waitFor(() => !dialog.open && button('未登记 · 未填写描述'), '上传重试成功');
-      window.fetch = nativeFetch;
+def test_emoji_upload_edit_search_and_status_maintenance(tmp_path: Path) -> None:
+    from tests.web.workbench_contracts import run_contract
 
-      button('未登记 · 未填写描述').click();
-      await waitFor(() => dialog.open && dialogButton('编辑'), '打开新增表情详情');
-      dialogButton('编辑').click();
-      const editDialog = document.querySelector('#editor-dialog');
-      editDialog.querySelector('textarea').value = '月兔握手';
-      editDialog.querySelectorAll('textarea')[1].value = '握手\\n庆祝';
-      editDialog.querySelector('form').requestSubmit();
-      await waitFor(() => !editDialog.open && button('未登记 · 月兔握手'), '编辑描述与标签');
+    with Image.new("RGB", (12, 12), "purple") as image, BytesIO() as stream:
+        image.save(stream, format="PNG")
+        data = stream.getvalue()
+    digest = sha256(data).hexdigest()
+    store = EmojiStore(tmp_path / "aureus.db", tmp_path / "media", ManualClock(START))
+    store.open()
+    writes: list[tuple[str, str, int, dict[str, object]]] = []
 
-      const search = find('input[type="search"]');
-      search.value = '庆祝'; search.form.requestSubmit();
-      await waitFor(() => button('未登记 · 月兔握手'), '新标签可用于搜索');
-      button('未登记 · 月兔握手').click();
-      await waitFor(() => dialog.open && dialogButton('登记'), '查看未登记表情');
-      dialogButton('登记').click();
-      await waitFor(() => !dialog.open && button('已登记 · 月兔握手'), '登记状态立即刷新');
-      button('已登记 · 月兔握手').click();
-      await waitFor(() => dialog.open && dialogButton('禁用'), '打开已登记表情详情');
-      dialogButton('禁用').click();
-      await waitFor(() => !dialog.open && button('已禁用 · 月兔握手'), '禁用后列表仍可见');
-      const status = find('select[name="status"]'); status.value = 'banned';
-      status.dispatchEvent(new Event('change', {{bubbles:true}}));
-      await waitFor(() => button('已禁用 · 月兔握手'), '禁用筛选');
-      button('已禁用 · 月兔握手').click();
-      await waitFor(() => dialog.open && dialogButton('恢复'), '查看禁用表情');
-      dialogButton('恢复').click();
-      await waitFor(() => !dialog.open && !button('已禁用 · 月兔握手'), '恢复立即退出禁用筛选');
-      status.value = 'registered'; status.dispatchEvent(new Event('change', {{bubbles:true}}));
-      await waitFor(() => button('已登记 · 月兔握手'), '恢复保留原登记状态');
-    """,
-    )
+    with _open_emoji_workbench_browser(tmp_path, store, writes=writes) as browser:
+        run_contract(
+            browser,
+            """
+          const tab=nodes('[role=tab]').find(tab=>tab.textContent.includes('表情'));
+          tab.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true}));
+          (await wait(()=>button('上传'),'桌面上传入口')).click();
+          const dialog=()=>find('[role=dialog]');
+          const inDialog=label=>nodes('[role=dialog] button').find(node=>
+            node.textContent.trim()===label);
+          const fileInput=await wait(()=>dialog()?.querySelector('input[type=file]'),'选择图片');
+          const selection=new DataTransfer();
+          const bytes=Uint8Array.from(atob(window.fixtureImage),char=>char.charCodeAt(0));
+          selection.items.add(new File([bytes],'fixture.png',{type:'image/png'}));
+          fileInput.files=selection.files;
+          fileInput.dispatchEvent(new Event('change',{bubbles:true}));
+          (await wait(()=>find('.uppy-StatusBar-actionBtn--upload'),'进入编辑')).click();
+          const tag=await wait(()=>find('input[placeholder="输入一个标签"]'),'必填标签');
+          check(inDialog('上传').disabled,'未填标签时不可上传');
+          input(tag,'长'.repeat(41));
+          inDialog('上传').click();
+          const receipt=()=>find('[role=dialog] [role=status]')?.textContent;
+          await wait(()=>receipt()?.includes('每个不超过 40 字'),'显示真实上传错误');
+          check(tag.value==='长'.repeat(41),'失败保留标签草稿');
+          input(tag,'初始线索');
+          (await wait(()=>inDialog('重试失败文件 (1)'),'允许重试原图片')).click();
+          await wait(()=>receipt()==='上传成功','收到成功回执');
+          inDialog('完成').click();
+          const card=description=>find(`button[aria-label="查看表情包：${description}"]`)
+            ?.closest('article');
+          const search=()=>find('input[placeholder="搜索标签、描述或哈希..."]');
+          const action=(description,label)=>card(description)?.querySelector(
+            `button[aria-label="${label}"]`);
+          const status=(description,label)=>card(description)?.querySelector(
+            `[role=img][aria-label="${label}"]`);
+          const filter=label=>nodes('[aria-label="表情包状态"] button').find(node=>
+            node.textContent.includes(label));
+          const empty=()=>root().textContent.includes('暂无数据');
+          filter('全部').click();
+          await wait(()=>status('初始线索','待审核 · 已识别'),'上传不自动登记或审批');
+          input(search(),'庆祝');
+          await wait(()=>!card('初始线索') && empty(),'编辑前新标签没有结果');
+          input(search(),'初始线索');
+          (await wait(()=>action('初始线索','编辑'),'原标签命中')).click();
+          const fill=(selector,value)=>{
+            const field=find(selector);
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')
+              .set.call(field,value);
+            field.dispatchEvent(new Event('input',{bubbles:true}));
+          };
+          await wait(()=>find('#emoji-edit-description')?.value==='初始线索','打开编辑与描述');
+          fill('#emoji-edit-description','月兔握手');
+          fill('#emoji-edit-emotion','握手,庆祝');
+          inDialog('保存').click();
+          await wait(()=>!dialog() && empty() && !card('初始线索') && !card('月兔握手'),
+            '编辑后旧标签不再匹配');
+          input(search(),'庆祝');
+          const edited='月兔握手';
+          await wait(()=>status(edited,'待审核 · 已识别'),'新标签找到新描述且未登记');
+          const banAndRestore=async expectedStatus=>{
+            (await wait(()=>action(edited,'封禁'),'封禁当前表情')).click();
+            await wait(()=>status(edited,'已禁用'),'禁用后列表仍可见');
+            check(!action(edited,'注册'),'禁用表情不能以登记代替恢复');
+            const beforeFilter=emojiReads.length;
+            filter('已禁用').click();
+            await wait(()=>emojiReads.slice(beforeFilter).some(({query,status,body})=>
+              status===200 && query.status==='discarded' && query.search==='庆祝' &&
+              body.data.some(row=>row.description===edited && row.is_banned)),
+              '禁用筛选的真实查询包含该表情');
+            (await wait(()=>action(edited,'恢复'),'禁用筛选下可恢复')).click();
+            await wait(()=>!card(edited) && empty(),'恢复退出禁用筛选');
+            filter('全部').click();
+            await wait(()=>status(edited,expectedStatus),'恢复保留原登记状态');
+          };
+          await banAndRestore('待审核 · 已识别');
+          (await wait(()=>action(edited,'注册'),'只在主动登记后转换状态')).click();
+          await wait(()=>status(edited,'已注册'),'显式登记后刷新状态');
+          await banAndRestore('已注册');
+          filter('已注册').click();
+          (await wait(()=>action(edited,'删除'),'登记筛选包含恢复后的表情')).click();
+          await wait(()=>inDialog('取消'),'单卡需确认移除');
+          inDialog('取消').click();
+          await wait(()=>!dialog() && card(edited),'取消不清除这张表情');
+          action(edited,'删除').click();
+          (await wait(()=>inDialog('删除'),'确认移除')).click();
+          await wait(()=>!dialog() && !card(edited) && empty(),'移除后清除列表里的旧卡片');
+        """,
+            f"window.fixtureImage={json.dumps(base64.b64encode(data).decode('ascii'))};"
+            + EMOJI_WORKBENCH_FETCH,
+            width=1280,
+        )
+
+    entry_key = f"asset:{digest}"
+    identifier = store.workbench_ids((entry_key,))[entry_key]
+    endpoint = f"/api/webui/emoji/{identifier}"
+    upload = "/api/webui/emoji/upload"
+    assert [(method, path, status) for method, path, status, _ in writes] == [
+        ("POST", upload, 422),
+        ("POST", upload, 200),
+        ("PATCH", endpoint, 200),
+        ("POST", f"{endpoint}/ban", 200),
+        ("PATCH", endpoint, 200),
+        ("POST", f"{endpoint}/register", 200),
+        ("POST", f"{endpoint}/ban", 200),
+        ("PATCH", endpoint, 200),
+        ("DELETE", endpoint, 200),
+    ]
+    assert writes[1][3]["registered"] is False
+    states = [cast(dict[str, object], body["data"]) for _, _, _, body in writes[2:-1]]
+    assert [(state["is_registered"], state["is_banned"]) for state in states] == [
+        (False, False),
+        (False, True),
+        (False, False),
+        (True, False),
+        (True, True),
+        (True, False),
+    ]
+    assert all(state["review"] == "unreviewed" for state in states)
+    removed = store.catalog_entry(entry_key, removed=True)
+    assert removed is not None and removed.is_registered and not removed.is_banned
+    assert removed.description == "月兔握手" and removed.tags == ("握手", "庆祝")
+    assert store.read_media(digest) == data and store.read_sendable(digest) is None
+
+
+def test_mobile_emoji_status_actions_accept_touch_and_keyboard(tmp_path: Path) -> None:
+    from tests.web.workbench_contracts import run_contract
+
+    store = EmojiStore(tmp_path / "aureus.db", tmp_path / "media", ManualClock(START))
+    store.open()
+    with Image.new("RGB", (8, 8), "yellow") as image, BytesIO() as stream:
+        image.save(stream, format="PNG")
+        entry = store.collect(stream.getvalue(), description="触屏合成表情", register=True)
+    assert entry.digest is not None
+    writes: list[tuple[str, str, int, dict[str, object]]] = []
+
+    def tap(selector: str, label: str = "") -> None:
+        coordinates = browser.evaluate(
+            f"""(async () => {{
+              const root=document.getElementById('learning-workbench-host').shadowRoot;
+              for(let turn=0;turn<160;turn++) {{
+                const node=[...root.querySelectorAll({json.dumps(selector)})].find(node=>
+                  node.getClientRects().length && node.textContent.trim().startsWith(
+                    {json.dumps(label)}));
+                if(node) {{
+                  node.scrollIntoView({{block:'nearest'}});
+                  const rect=node.getBoundingClientRect();
+                  return [rect.x+rect.width/2,rect.y+rect.height/2];
+                }}
+                await new Promise(done=>setTimeout(done,20));
+              }}
+              throw Error('触屏目标没有出现');
+            }})()"""
+        )
+        assert isinstance(coordinates, list)
+        horizontal, vertical = coordinates
+        browser.command(
+            "Input.dispatchTouchEvent",
+            type="touchStart",
+            touchPoints=[{"x": horizontal, "y": vertical}],
+        )
+        browser.command("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+
+    with _open_emoji_workbench_browser(tmp_path, store, writes=writes) as browser:
+        browser.command("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=1)
+        run_contract(
+            browser,
+            """
+          const tab=nodes('[role=tab]').find(tab=>tab.textContent.includes('表情'));
+          tab.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true}));
+          await wait(()=>find('[aria-label="触屏合成表情"]'),'手机三列表情卡片');
+        """,
+            EMOJI_WORKBENCH_FETCH,
+        )
+        tap('[aria-label="触屏合成表情"]')
+        tap("[role=dialog] button", "封禁")
+        tap('[aria-label="表情包状态"] button', "丢弃")
+        tap('[aria-label="触屏合成表情"]', "已禁用")
+        assert (
+            browser.evaluate(
+                """(async () => {
+              const root=document.getElementById('learning-workbench-host').shadowRoot;
+              for(let turn=0;turn<160;turn++) {
+                const buttons=[...root.querySelectorAll('[role=dialog] button')];
+                const restore=buttons.find(node=>node.textContent.trim()==='恢复');
+                if(restore) {
+                  if(buttons.some(node=>node.textContent.trim()==='注册')) {
+                    throw Error('禁用不提供注册');
+                  }
+                  await new Promise(done=>requestAnimationFrame(() => requestAnimationFrame(done)));
+                  restore.focus();
+                  return root.activeElement===restore;
+                }
+                await new Promise(done=>setTimeout(done,20));
+              }
+              throw Error('手机没有可聚焦的恢复按钮');
+            })()"""
+            )
+            is True
+        )
+        for event_type in ("rawKeyDown", "keyUp"):
+            browser.command(
+                "Input.dispatchKeyEvent",
+                type=event_type,
+                key=" ",
+                code="Space",
+                windowsVirtualKeyCode=32,
+                nativeVirtualKeyCode=32,
+            )
+        tap('[aria-label="表情包状态"] button', "据为己用 1")
+
+    assert [status for _, _, status, _ in writes] == [200, 200]
+    restored = store.catalog_entry(entry.entry_key)
+    assert restored is not None and restored.is_registered and not restored.is_banned
+    assert restored.review == "unreviewed"
 
 
 def test_emoji_single_upload_can_register_on_narrow_screen(
