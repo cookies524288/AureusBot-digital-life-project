@@ -1,0 +1,110 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { useRef, useState, type FormEvent } from 'react'
+
+import { getAuth } from '../../lib/auth'
+import { runActiveRequest } from '../../lib/wait'
+import { KeyDialog } from '../keys/key-dialog'
+import { keysKey, keysWriteKey, submitKey, type KeyEntry } from '../keys/keys-data'
+import { Editor, type EditorProps } from './editor'
+import { modelsKey, removeModelEntry, saveProvider, type ModelsView, type Protocol, type Provider } from './models-data'
+
+export function ProviderEditor({ before, data, ...editor }: EditorProps & { before?: Provider; data: ModelsView }) {
+  const client = useQueryClient()
+  const [source, setSource] = useState(before?.api_key_ref ? `vault:${before.api_key_ref}` : before?.api_key_env ? 'legacy' : '')
+  const [entries, setEntries] = useState(data.key_entries.filter(entry => entry.kind === 'api_key'))
+  const [keyEditor, setKeyEditor] = useState(false)
+  const [keyBusy, setKeyBusy] = useState(false)
+  const [keyError, setKeyError] = useState('')
+  const [remove, setRemove] = useState(false)
+  const parent = useRef<HTMLFormElement>(null)
+  const defaults = data.defaults.providers
+  const selected = entries.find(entry => `vault:${entry.id}` === source)
+  const missing = source.startsWith('vault:') && !selected
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    const name = String(fields.get('name')).trim()
+    const first = String(fields.get('first') ?? '')
+    const provider: Provider = {
+      ...before, name, protocol: String(fields.get('protocol')) as Protocol,
+      base_url: String(fields.get('base_url')).trim() || null,
+      api_key_env: source === 'legacy' ? before?.api_key_env ?? null : null,
+      api_key_ref: source.startsWith('vault:') ? source.slice(6) : null,
+      timeout_seconds: Number(fields.get('timeout')), max_retry: Number(fields.get('retry')),
+    }
+    if (first !== '') provider.first_token_timeout_seconds = Number(first)
+    else delete provider.first_token_timeout_seconds
+    if (!name) { editor.onError('请填写厂商名称。'); return }
+    editor.onSave(saveProvider(before, provider), before ? '厂商已保存。' : '厂商已添加。')
+  }
+
+  async function createKey(form: HTMLFormElement) {
+    const session = getAuth()
+    const originalParent = parent.current
+    if (!originalParent || session.mode !== 'ready' || client.getQueryData(keysWriteKey)) {
+      setKeyError('已有密钥操作正在进行，请稍后重试。')
+      return
+    }
+    const name = String(new FormData(form).get('name') ?? '').trim()
+    client.setQueryData(keysWriteKey, true)
+    setKeyBusy(true)
+    setKeyError('')
+    try {
+      const receipt = await runActiveRequest(() => submitKey({ type: 'create' }, form), 'save')
+      if (getAuth() !== session) return
+      void client.invalidateQueries({ queryKey: keysKey, refetchType: 'none' })
+      void client.invalidateQueries({ queryKey: modelsKey, refetchType: 'none' })
+      if (parent.current !== originalParent || !originalParent.isConnected || !originalParent.closest('dialog')?.open) return
+      if (!receipt.id) { setKeyError('已收到保存回执，但未返回密钥引用。请在密钥库核对。'); return }
+      const entry: KeyEntry = { id: receipt.id, name, kind: 'api_key' }
+      setEntries(current => [...current, entry])
+      setSource(`vault:${entry.id}`)
+      setKeyEditor(false)
+    } catch (error) {
+      if (getAuth() === session && parent.current === originalParent) setKeyError(error instanceof Error ? error.message : '密钥写入失败。')
+    } finally {
+      if (getAuth() === session) {
+        client.setQueryData(keysWriteKey, false)
+        if (parent.current === originalParent) setKeyBusy(false)
+      }
+    }
+  }
+
+  return <>
+    <Editor {...editor} title={before ? '编辑厂商' : '添加厂商'}>
+      <form ref={parent} onSubmit={submit}>
+        <fieldset disabled={editor.busy || keyBusy || remove}>
+          <label>厂商名称<input name="name" defaultValue={before?.name} required autoFocus /></label>
+          <label>协议<select name="protocol" defaultValue={before?.protocol}>{data.choices.protocols.map(value => <option key={value}>{value}</option>)}</select></label>
+          <label>请求地址<input name="base_url" defaultValue={before?.base_url ?? ''} placeholder="留空使用该协议默认地址" /></label>
+          <label>密钥来源<select value={source} onChange={event => setSource(event.target.value)}>
+            <option value="">不使用密钥</option>
+            {entries.map(entry => <option key={entry.id} value={`vault:${entry.id}`}>{entry.name}</option>)}
+            {before?.api_key_env && <option value="legacy">环境变量 · {before.api_key_env}</option>}
+            {missing && <option value={source}>引用的 API key 已删除</option>}
+          </select></label>
+          <p role="status">{!source ? '未使用密钥' : missing || (source === 'legacy' && before?.api_key_env && data.key_status[before.api_key_env] === false)
+            ? '引用的 API key 未配置或已删除' : selected ? 'API key 已配置' : '环境变量引用'}</p>
+          <button type="button" onClick={() => { setKeyError(''); setKeyEditor(true) }}>新增 API 密钥</button>
+          <label>超时（秒）<input name="timeout" type="number" min="1" step="any" required defaultValue={before?.timeout_seconds ?? defaults.timeout_seconds} /></label>
+          <label>首包超时（秒）<input name="first" type="number" min="0" max="120" step="any" defaultValue={before?.first_token_timeout_seconds} placeholder="留空使用默认值" /></label>
+          <label>失败重试次数<input name="retry" type="number" min="0" step="1" required defaultValue={before?.max_retry ?? defaults.max_retry} /></label>
+        </fieldset>
+        {!remove && <div className="models-actions">
+          {before && <button type="button" className="models-danger" disabled={editor.busy} onClick={() => setRemove(true)}>删除厂商</button>}
+          <button type="button" disabled={editor.busy} onClick={editor.onClose}>取消</button>
+          <button type="submit" className="console-primary" disabled={editor.busy || editor.readback}>保存厂商</button>
+        </div>}
+        {remove && before && <section aria-label="确认删除厂商">
+          <p>确定要删除厂商「{before.name}」及其模型吗？器官已有的引用会保留并显示失效。</p>
+          <button type="button" disabled={editor.busy} onClick={() => setRemove(false)}>取消删除</button>
+          <button type="button" className="models-danger" disabled={editor.busy || editor.readback}
+            onClick={() => editor.onSave(removeModelEntry('providers', before), '厂商已删除。')}>确定删除厂商</button>
+        </section>}
+      </form>
+    </Editor>
+    {keyEditor && <KeyDialog action={{ type: 'create' }} apiKeyOnly busy={keyBusy} error={keyError}
+      onClose={() => setKeyEditor(false)} onSubmit={form => void createKey(form)} />}
+  </>
+}

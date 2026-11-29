@@ -1,0 +1,14 @@
+.models-page { min-width: 0; display: grid; gap: 1rem; }
+.models-page h1, .models-page h2, .models-editor h2 { margin: 0; overflow-wrap: anywhere; }
+.models-header, .models-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.models-card, .models-editor { background: hsl(var(--card)); color: hsl(var(--foreground)); border: 1px solid hsl(var(--border)); border-radius: var(--radius); padding: 1rem; min-width: 0; }
+.models-card ul { display: grid; gap: .75rem; list-style: none; margin: .75rem 0 0; padding: 0; }
+.models-card li { border-top: 1px solid hsl(var(--border)); padding-top: .75rem; overflow-wrap: anywhere; }
+.models-danger { color: hsl(var(--destructive)); }
+.models-editor { width: min(44rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); }
+.models-editor::backdrop { background: #0007; }
+.models-editor form, .models-editor label, .models-editor fieldset { display: grid; gap: .65rem; min-width: 0; }
+.models-editor fieldset { border: 0; padding: 0; margin: .8rem 0; }
+.models-editor input:not([type=checkbox]), .models-editor select, .models-editor textarea { width: 100%; min-width: 0; }
+.models-editor textarea { font: inherit; color: inherit; background: hsl(var(--background)); border: 1px solid hsl(var(--border)); border-radius: .55rem; padding: .45rem .75rem; }
+.models-editor details p { margin-block: .5rem; }
