@@ -23,13 +23,20 @@ from aureus.heartbeat.main_loop import _debounce_shape
 from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.platform_history import HistoryQuery, PlatformHistory
 from aureus.identity import Identity
-from aureus.memory import MemoryIndex
+from aureus.memory import MemoryHit, MemoryIndex, MemorySource
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
-from aureus.people import PeopleDirectory
+from aureus.people import (
+    LINK_COMMAND,
+    AccountLink,
+    HistoricalKind,
+    HistoricalRecord,
+    PeopleDirectory,
+)
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord, VisibilityScope
 from tests.heartbeat.test_inbox_attention import Organs
 from tests.planner_fixtures import plan_response
+from tests.prompt_assertions import dialogue_text
 
 _IDENTITY = {
     "facts": {"name": "测试助手", "birthday": "2026-11-23"},
@@ -250,6 +257,132 @@ async def test_enqueue_prefetch_is_ready_before_debounce(
         assert len(calls) == 1 and list(calls[0]) == planner.context["in_reply_to"]
     finally:
         await heart.shut_down()
+        timeline.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bind_before_consumption", [False, True])
+async def test_ready_prefetch_only_uses_profiles_of_current_contacts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bind_before_consumption: bool
+) -> None:
+    clock = ManualClock(datetime(2026, 11, 26, 10, tzinfo=UTC))
+    database = tmp_path / "synthetic.db"
+    timeline = TimelineDatabase(database, clock)
+    timeline.open()
+    people = PeopleDirectory(database, clock)
+    people.open()
+    store = InboxStore(database, clock)
+    stop = EmergencyStop(tmp_path / "halt.json", clock)
+    organs = Organs()
+    organs.plan = '{"reply":false}'
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=organs,
+        identity=Identity.model_validate(_IDENTITY),
+        config=HeartbeatConfig(split_reply_enabled=False),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        memory_config=MemoryConfig(heuristic_fact_max_results=1),
+        inbox_store=store,
+        people=people,
+    )
+    heart.attach_channel("qq", lambda _message: None)
+    heart.wake_up()
+    rebinding_profile = "转归账号原联系人画像"
+    stable_profile = "同批另一位联系人画像"
+    stable_memory = "木卫二独立记忆材料"
+    stable_fact = "木卫二独立事实材料"
+    ready = asyncio.Event()
+    load = heart._conversation._load_heuristic
+    loaded_batches: list[tuple[str, ...]] = []
+
+    async def observe_load(words, records, *scope):
+        result = await load(words, records, *scope)
+        if len(records) == 2:
+            loaded_batches.append(tuple(profile.text for profile in result.profiles))
+            ready.set()
+        return result
+
+    async def search_memory(*args: object, fact_only: bool, **kwargs: object) -> list[MemoryHit]:
+        if fact_only:
+            source = MemorySource("fixture", "memory", "extracted_facts", ("stable",))
+            return [MemoryHit(None, None, "合成来源", stable_fact, source=source)]
+        return [MemoryHit(1000, None, "合成来源", stable_memory)]
+
+    monkeypatch.setattr(heart._conversation, "_load_heuristic", observe_load)
+    monkeypatch.setattr(heart._conversation, "_can_recall", lambda: True)
+    monkeypatch.setattr(heart._conversation, "_search_memory", search_memory)
+    try:
+        web = ("web", "local")
+        user = people.ensure_user("维护者", [web])
+        heart.set_inbox_route_filter(lambda _key: True)
+        messages = []
+        for account, summary in (("2000", rebinding_profile), ("2001", stable_profile)):
+            people.publish_history(
+                [
+                    HistoricalRecord(
+                        instance="fixture",
+                        kind=HistoricalKind.PROFILE,
+                        source_key=account,
+                        subject_key=account,
+                        account=("qq", account),
+                    ),
+                    HistoricalRecord(
+                        instance="fixture",
+                        kind=HistoricalKind.PROFILE_SNAPSHOT,
+                        source_key=f"profile-{account}",
+                        subject_key=account,
+                        summary=summary,
+                        occurred_at=clock.now().timestamp(),
+                    ),
+                ]
+            )
+            message = store.add(
+                Perception(
+                    "qq",
+                    account,
+                    "还记得木卫二吗？",
+                    VisibilityScope.GROUP,
+                    TrustLevel.VERIFIED_CONTACT,
+                    route=MessageRoute("bot", "group", "busy", f"message-{account}"),
+                )
+            )
+            assert message is not None
+            heart.on_inbox_message(message)
+            messages.append(message)
+
+        heart._submit_inbox(messages)
+        await heart.beat()
+        await asyncio.wait_for(ready.wait(), timeout=3)
+        assert loaded_batches == [(rebinding_profile, stable_profile)]
+        assert not organs.requests
+        if bind_before_consumption:
+            binding = AccountLink(people, clock, web, "qq", "bot")
+            code = binding.issue("synthetic-session", "2000")
+            assert binding.receive("2000", f"{LINK_COMMAND} {code}", is_direct=True)
+            consume = heart._conversation._heuristic_for_plan
+
+            async def confirm_then_consume(job, originals):
+                assert await binding.confirm("synthetic-session") == "2000"
+                assert people.find("qq", "2000") == user
+                return await consume(job, originals)
+
+            monkeypatch.setattr(heart._conversation, "_heuristic_for_plan", confirm_then_consume)
+
+        clock.advance(timedelta(seconds=8))
+        await heart.beat()
+        await asyncio.wait_for(heart.wait_for_thought(), timeout=3)
+        [planner] = [
+            request for request in organs.requests if request.context.get("task") == "plan"
+        ]
+        text = dialogue_text(planner)
+        assert stable_profile in text and stable_memory in text and stable_fact in text
+        assert (rebinding_profile in text) is not bind_before_consumption
+        assert loaded_batches == [(rebinding_profile, stable_profile)]
+    finally:
+        await heart.shut_down()
+        people.close()
         timeline.close()
 
 

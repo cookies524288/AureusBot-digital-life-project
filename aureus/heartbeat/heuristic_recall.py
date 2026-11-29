@@ -21,6 +21,7 @@ class PersonProfileSummary:
     """当前会话中已认识人物的简略画像。"""
 
     person_id: int
+    account_id: str
     name: str
     text: str
 

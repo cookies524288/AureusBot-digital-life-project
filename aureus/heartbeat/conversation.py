@@ -733,6 +733,7 @@ class ConversationFlow:
             person_id = _person_id_of(record)
             if (
                 record.actor_type is not ActorType.PERSON
+                or not record.actor_id
                 or record.visibility is not key[1]
                 or person_id is None
                 or person_id in seen
@@ -744,7 +745,7 @@ class ConversationFlow:
             try:
                 result = self._people.profile_for_account(
                     key[0].platform,
-                    record.actor_id or "",
+                    record.actor_id,
                     use_local_aliases=self._people_config.profile_alias_maintenance_in_reply_enabled,
                     use_local_content=self._people_config.profile_content_maintenance_in_reply_enabled,
                 )
@@ -776,11 +777,34 @@ class ConversationFlow:
             if len(text) > limit:
                 text = text[: limit - 1] + "…"
             name = " ".join(person.name.split()).replace("【", "［").replace("】", "］")[:48]
-            summaries.append(PersonProfileSummary(person_id, name or "联系人", text))
+            summaries.append(
+                PersonProfileSummary(person_id, record.actor_id, name or "联系人", text)
+            )
             seen.add(person_id)
             if len(summaries) >= self._memory_config.heuristic_profile_max_results:
                 break
         return tuple(summaries)
+
+    async def _verified_profile_summaries(
+        self, key: PrefetchKey | None, profiles: tuple[PersonProfileSummary, ...]
+    ) -> tuple[PersonProfileSummary, ...]:
+        """规划消费时过滤已不属于原联系人的账号，保留其余预取材料。"""
+        if not profiles or self._people is None or key is None:
+            return ()
+        try:
+            current_ids = await asyncio.to_thread(
+                self._people.contact_ids_for_accounts,
+                key[0].platform,
+                tuple(profile.account_id for profile in profiles),
+            )
+        except sqlite3.Error as error:
+            logger.warning("启发式画像归属复核失败，原因类型：%s", type(error).__name__)
+            return ()
+        return tuple(
+            profile
+            for profile in profiles
+            if current_ids.get(profile.account_id) == profile.person_id
+        )
 
     async def _load_heuristic(
         self,
@@ -2240,9 +2264,10 @@ class ConversationFlow:
             except Exception as error:
                 logger.warning("启发式事实复核失败，原因类型：%s", type(error).__name__)
                 facts = ()
+            profiles = await self._verified_profile_summaries(job.recall_key, heuristic.profiles)
             heuristic_recall, memories, shown_facts = format_heuristic_recall(
                 heuristic.words,
-                HeuristicRecallPayload(heuristic.memories, heuristic.profiles, tuple(facts)),
+                HeuristicRecallPayload(heuristic.memories, profiles, tuple(facts)),
                 self._timezone,
                 min(MAX_RECALL_CHARS, self._memory_config.max_recall_chars)
                 - len(jargon)
