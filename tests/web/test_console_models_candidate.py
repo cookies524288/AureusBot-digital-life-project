@@ -1,0 +1,449 @@
+"""独立模型候选的回环浏览器合同，仅使用临时模型配置和合成密钥。"""
+
+import asyncio
+import os
+import secrets
+import socket
+import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from functools import partial
+from pathlib import Path
+from threading import Event, Thread
+from time import monotonic, sleep
+from typing import cast
+
+import httpx
+import pytest
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.base import RequestResponseEndpoint
+from starlette.responses import Response
+
+from aureus.organs.model_catalog import list_provider_models, probe_provider
+from aureus.web import config_api
+from tests.web.config_rig import ConfigRig
+from tests.web.test_console_browser import (
+    _bind_browser_listener,
+    _console_browser,
+    _evaluate,
+    _form,
+    _navigate,
+)
+from tests.web.test_resource_browser import Browser
+from tests.web.test_timeline_api import GOOD
+
+pytestmark = pytest.mark.browser
+FRONTEND = Path(__file__).resolve().parents[2] / "frontend" / "aureus-console"
+HTML_FILE = "src/routes/models/browser-fixture.html"
+CONTROLS = r"""
+const dialog = () => [...document.querySelectorAll('dialog[open]')].at(-1);
+const field = (label, root = dialog() ?? document) => [...root.querySelectorAll('label')]
+  .find(node => node.textContent.trim().startsWith(label))?.control;
+const change = (control, value) => {
+  const prototype = control instanceof HTMLSelectElement ? HTMLSelectElement.prototype :
+    HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(prototype, 'value').set.call(control, value);
+  const event = control.tagName === 'SELECT' ? 'change' : 'input';
+  control.dispatchEvent(new Event(event, {bubbles:true}));
+};
+const press = async label => (await wait(() => button(label), `按钮：${label}`)).click();
+const check = (condition, label) => { if (!condition) throw Error(label); };
+"""
+
+
+@dataclass
+class Trace:
+    reads: int = 0
+    writes: int = 0
+    write_status: int = 200
+    fail_readback: bool = False
+    read_status: int = 200
+    probes: list[str] = field(default_factory=list)
+    transport: list[tuple[str, str]] = field(default_factory=list)
+    hold_key: bool = False
+    key_written: Event = field(default_factory=Event)
+    release_key: Event = field(default_factory=Event)
+
+
+@pytest.fixture(scope="module")
+def models_bundle(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    output = tmp_path_factory.mktemp("models-fixture-bundle")
+    subprocess.run(
+        [
+            "node",
+            "--input-type=module",
+            "-e",
+            "import {build} from 'vite'; await build({configFile:false, base:'/models-fixture/',"
+            "esbuild:{jsx:'automatic'}, build:{outDir:process.env.MODELS_FIXTURE_OUT,"
+            "rollupOptions:{input:'src/routes/models/browser-fixture.html'}}});",
+        ],
+        env={**os.environ, "MODELS_FIXTURE_OUT": str(output)},
+        cwd=FRONTEND,
+        check=True,
+    )
+    return output
+
+
+@contextmanager
+def models_service(
+    tmp_path: Path, bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[tuple[str, ConfigRig, Trace]]:
+    rig = ConfigRig(tmp_path / "temporary-models")
+    app = cast(FastAPI, rig.client.app)
+    trace = Trace()
+
+    def catalog_reply(request: httpx.Request) -> httpx.Response:
+        trace.transport.append((request.method, request.url.path))
+        assert request.url.host == "fixture.invalid"
+        if request.method == "HEAD":
+            assert "Authorization" not in request.headers
+            return httpx.Response(404)
+        assert request.url.path == "/v1/models"
+        return httpx.Response(200, json={"data": [{"id": "fixture-model"}, {"id": "other-model"}]})
+
+    transport = httpx.MockTransport(catalog_reply)
+    monkeypatch.setattr(
+        config_api, "list_provider_models", partial(list_provider_models, transport=transport)
+    )
+    monkeypatch.setattr(config_api, "probe_provider", partial(probe_provider, transport=transport))
+
+    @app.middleware("http")
+    async def observe(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        path = request.url.path
+        if path in ("/api/models/catalog", "/api/models/provider-test", "/api/models/test"):
+            trace.probes.append(path)
+        if path == "/api/models/test":
+            assert request.cookies.get("aureus_session")
+            _, saved = rig.service.read_models()
+            name = (await request.json())["model"]
+            assert any(model.name == name for model in saved.models)
+            return JSONResponse(
+                {
+                    "checks": [
+                        {
+                            "capability": "text",
+                            "input": {},
+                            "sent": True,
+                            "reply": "合成测速回复",
+                            "latency_ms": 12,
+                        },
+                        {
+                            "capability": "tools",
+                            "input": {},
+                            "sent": False,
+                            "reply": "",
+                            "error": "合成工具失败",
+                        },
+                    ]
+                }
+            )
+        if path == "/api/models":
+            if request.method == "GET":
+                trace.reads += 1
+                if trace.read_status != 200:
+                    return JSONResponse({"detail": "合成读取失败"}, status_code=trace.read_status)
+            elif request.method == "PUT":
+                trace.writes += 1
+                if trace.write_status != 200:
+                    return JSONResponse({"detail": "合成写入失败"}, status_code=trace.write_status)
+                response = await call_next(request)
+                if response.status_code == 200 and trace.fail_readback:
+                    trace.read_status = 500
+                return response
+        if path == "/api/keys" and request.method == "POST" and trace.hold_key:
+            response = await call_next(request)
+            assert response.status_code == 200
+            trace.key_written.set()
+            assert await asyncio.to_thread(trace.release_key.wait, 8)
+            return response
+        return await call_next(request)
+
+    async def fixture() -> HTMLResponse:
+        return HTMLResponse((bundle / HTML_FILE).read_text(encoding="utf-8"))
+
+    app.add_api_route("/models-candidate", fixture, methods=["GET"], include_in_schema=False)
+    app.mount("/models-fixture", StaticFiles(directory=bundle))
+    try:
+        with socket.socket() as listener:
+            _bind_browser_listener(listener)
+            listener.listen()
+            origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
+            server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
+            thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+            thread.start()
+            try:
+                deadline = monotonic() + 5
+                while not server.started:
+                    assert thread.is_alive() and monotonic() < deadline
+                    sleep(0.02)
+                yield origin, rig, trace
+            finally:
+                trace.release_key.set()
+                server.should_exit = True
+                thread.join(timeout=5)
+                assert not thread.is_alive()
+    finally:
+        rig.close()
+
+
+def enter_synthetic_key(browser: Browser, name: str) -> None:
+    target = browser.command(
+        "Runtime.evaluate", expression="document.querySelector('.key-dialog[open]')"
+    )
+    assert "objectId" in target["result"]
+    updated = browser.command(
+        "Runtime.callFunctionOn",
+        objectId=target["result"]["objectId"],
+        functionDeclaration="""function(fields) {
+          for (const [name, value] of Object.entries(fields)) {
+            this.querySelector(`[name=${name}]`).value = value;
+          }
+        }""",
+        arguments=[{"value": {"name": name, "value": secrets.token_urlsafe(), "password": GOOD}}],
+    )
+    assert "exceptionDetails" not in updated, "合成密钥输入控件不可用"
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_models_editor_crud_nested_keys_and_probes(
+    tmp_path: Path, models_bundle: Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    with (
+        models_service(tmp_path, models_bundle, monkeypatch) as (origin, rig, trace),
+        _console_browser(tmp_path / "chrome", origin, width, 800) as browser,
+    ):
+        _navigate(browser, "/models-candidate")
+        _form(browser, GOOD)
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await press('添加厂商');
+await wait(dialog, '厂商草稿');
+check(document.documentElement.scrollWidth <= innerWidth, '窄屏横向溢出');
+change(field('厂商名称'), '合成厂商');
+change(field('请求地址'), 'https://fixture.invalid/v1');
+await press('新增 API 密钥');
+await wait(() => document.querySelectorAll('dialog[open]').length === 2, '内嵌编辑框');
+check([...field('类型').options].map(row => row.value).join() === 'api_key', '只允许 API 密钥');
+change(field('名称'), '取消的草稿');
+dialog().querySelector('button[type=button]').click();
+await wait(() => document.querySelectorAll('dialog[open]').length === 1, '取消内嵌编辑');
+check(field('厂商名称').value === '合成厂商' && !field('密钥来源').value, '取消不能改外层草稿');
+await press('新增 API 密钥');
+await wait(() => document.querySelectorAll('dialog[open]').length === 2, '重新打开密钥编辑');
+check(!field('名称').value && !field('当前密码').value, '重开无旧草稿');
+""",
+        )
+        enter_synthetic_key(browser, "合成密钥名称")
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await press('保存密钥');
+await wait(() => document.querySelectorAll('dialog[open]').length === 1, '密钥成功后回到原窗口');
+check(field('厂商名称').value === '合成厂商' &&
+  field('请求地址').value === 'https://fixture.invalid/v1', '保留外层草稿');
+check(field('密钥来源').selectedOptions[0].text === '合成密钥名称', '成功后选中该密钥');
+await press('保存厂商');
+await wait(() => !dialog() && text('厂商已添加。'), '厂商读回');
+change(document.querySelector('[aria-label="按厂商筛选"]'), '合成厂商');
+await press('测试服务商网络');
+await wait(() => text('服务商网络测试：'), '厂商网络回执');
+await press('添加模型');
+await wait(dialog, '模型草稿');
+dialog().querySelector('details').open = true;
+await press('读取目录');
+const catalog = await wait(() => dialog().querySelector('[aria-label="厂商模型"]'), '目录读回');
+change(field('搜索厂商模型'), 'FIXTURE');
+await wait(() => catalog.options.length === 2, '只显示匹配目录');
+change(catalog, 'fixture-model');
+await press('保存模型');
+await wait(() => !dialog() && text('模型已添加。'), '模型读回');
+await press('测试模型');
+await wait(() => text('合成测速回复') && text('合成工具失败'), '模型探测结果');
+await press('编辑模型');
+await wait(dialog, '重开模型');
+change(field('模型名称'), '改名后的模型');
+await press('保存模型');
+await wait(() => !dialog() && text('改名后的模型') && text('模型已保存。'), '改名后读回');
+await press('删除模型');
+await press('取消删除');
+check(text('改名后的模型'), '取消保留原模型');
+await press('删除模型');
+await press('确定删除模型');
+await wait(() => text('模型已删除。'), '删除读回');
+await press('编辑厂商');
+await press('删除厂商');
+await press('取消删除');
+await press('删除厂商');
+await press('确定删除厂商');
+await wait(() => !dialog() && text('厂商已删除。'), '厂商删除读回');
+""",
+        )
+        assert trace.writes == 5
+        assert trace.probes == [
+            "/api/models/provider-test",
+            "/api/models/catalog",
+            "/api/models/test",
+        ]
+        assert trace.transport == [("HEAD", "/v1"), ("GET", "/v1/models")]
+        assert not rig.service.read_models()[1].providers
+        entries = rig.service.view_keys()["entries"]
+        assert [(item["name"], item["kind"]) for item in entries] == [("合成密钥名称", "api_key")]
+
+
+def test_models_save_failure_and_readback_retry_never_repeat_write(
+    tmp_path: Path, models_bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with (
+        models_service(tmp_path, models_bundle, monkeypatch) as (origin, rig, trace),
+        _console_browser(tmp_path / "chrome", origin, 1280, 800) as browser,
+    ):
+        _navigate(browser, "/models-candidate")
+        _form(browser, GOOD)
+        trace.write_status = 500
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await press('添加厂商');
+change(field('厂商名称'), '只保存一次');
+await press('保存厂商');
+await wait(() => dialog()?.innerText.includes('合成写入失败'), '失败留在草稿中');
+check(!text('厂商已添加。') && field('厂商名称').value === '只保存一次', '失败不丢草稿或显示成功');
+""",
+        )
+        assert trace.writes == 1 and not rig.paths.models_config_file.exists()
+        trace.write_status = 200
+        trace.fail_readback = True
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await press('保存厂商');
+await wait(() => dialog()?.innerText.includes('写入已收到回执'), '写回执与读取错误分开');
+check(dialog().querySelector('[type=submit]').disabled, '不能重复写入');
+""",
+        )
+        assert trace.writes == 2 and rig.service.read_models()[1].providers[0].name == "只保存一次"
+        trace.read_status = 200
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+dialog().querySelector('button[type=button]').click();
+await wait(() => !dialog() && text('配置已保存并重新读取。'), '只重读，不重写');
+""",
+        )
+        assert trace.writes == 2
+
+
+def test_late_key_receipt_never_changes_a_reopened_provider(
+    tmp_path: Path, models_bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with (
+        models_service(tmp_path, models_bundle, monkeypatch) as (origin, rig, trace),
+        _console_browser(tmp_path / "chrome", origin, 390, 800) as browser,
+    ):
+        _navigate(browser, "/models-candidate")
+        _form(browser, GOOD)
+        trace.hold_key = True
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await press('添加厂商'); await wait(dialog, '厂商草稿');
+change(field('厂商名称'), '即将离开的草稿');
+await press('新增 API 密钥');
+await wait(() => document.querySelector('.key-dialog[open]'), '内嵌密钥');
+""",
+        )
+        enter_synthetic_key(browser, "晚到的合成密钥")
+        _evaluate(browser, CONTROLS + "await press('保存密钥');")
+        assert trace.key_written.wait(5)
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await press('离开模型'); await wait(() => !dialog(), '旧表单已销毁');
+await press('回到模型'); await press('添加厂商'); await wait(dialog, '新表单');
+change(field('厂商名称'), '新的草稿');
+""",
+        )
+        trace.release_key.set()
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await wait(() => performance.getEntriesByType('resource').some(row =>
+  row.name.endsWith('/api/keys')), '内嵌写入已响应');
+await sleep(50);
+check(field('厂商名称').value === '新的草稿' && !field('密钥来源').value, '晚到回执不得修改新草稿');
+""",
+        )
+        assert len(rig.service.view_keys()["entries"]) == 1
+        assert trace.writes == 0
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_models_cache_and_denied_reads(
+    tmp_path: Path, models_bundle: Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    with (
+        models_service(tmp_path, models_bundle, monkeypatch) as (origin, rig, trace),
+        _console_browser(tmp_path / "chrome", origin, width, 800) as browser,
+    ):
+        _navigate(browser, "/models-candidate?closed=1", location="/models-candidate")
+        _form(browser, GOOD)
+        metrics = _evaluate(
+            browser,
+            CONTROLS
+            + """
+const open = await wait(() => button('回到模型'), '已登录待打开模型');
+const start = performance.now();
+open.click();
+await wait(() => button('添加厂商'), '模型初读');
+const first = performance.now() - start;
+const samples = [];
+for (let index = 0; index < 20; index++) {
+  await press('离开模型');
+  await wait(() => !heading('模型与服务商'), '切出');
+  const start = performance.now();
+  await press('回到模型');
+  await wait(() => button('添加厂商'), '缓存模型');
+  samples.push(performance.now() - start);
+}
+samples.sort((left, right) => left - right);
+return {first, p95: samples[18]};
+""",
+        )
+        assert isinstance(metrics, dict)
+        assert metrics["first"] <= 1000 and metrics["p95"] <= 300, metrics
+        assert trace.reads == 1
+        print(f"{width}px：首开 {metrics['first']:.1f} ms，缓存 p95 {metrics['p95']:.1f} ms")
+        trace.read_status = 403
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await press('重新读取配置');
+await wait(() => text('合成读取失败') && !button('添加厂商'), '403 不使用旧快照');
+await press('离开模型'); await press('回到模型');
+await wait(() => text('合成读取失败') && !button('添加厂商'), '重新进入仍不回填');
+""",
+        )
+        trace.read_status = 200
+        rig.sessions.revoke_all()
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await press('重新读取配置');
+await wait(() => heading('登录候选') && !heading('模型与服务商'), '401 退出会话');
+""",
+        )
