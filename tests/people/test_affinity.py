@@ -230,7 +230,5 @@ def test_current_many_is_constant_across_people(env: Env) -> None:
         )
     assert small == {}
     assert large[env.user.id] == env.book.current(env.user.id)
-    selected = [
-        sql for sql in statements if sql.lstrip().upper().startswith(("SELECT", "WITH"))
-    ]
+    selected = [sql for sql in statements if sql.lstrip().upper().startswith(("SELECT", "WITH"))]
     assert len(selected) == 1

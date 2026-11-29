@@ -165,9 +165,7 @@ class AffinityBook:
             )
         }
 
-    def current_many(
-        self, conn: sqlite3.Connection, person_ids: Sequence[int]
-    ) -> dict[int, float]:
+    def current_many(self, conn: sqlite3.Connection, person_ids: Sequence[int]) -> dict[int, float]:
         """批量取每人最新好感；用户没有变化时给初始值，其他联系人没有记录就不出现。
 
         概览一次查询取完，不再逐人查（3.131）。``conn`` 由调用方在一个只读快照里

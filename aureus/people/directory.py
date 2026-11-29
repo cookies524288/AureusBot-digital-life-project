@@ -859,9 +859,7 @@ class PeopleDirectory:
                 member_ids.update(members_by_root.get(root, ()))
             accounts = self._overview_accounts(conn, sorted(member_ids))
             with_history = self._overview_history(conn, person_ids)
-            summaries = self._overview_summaries(
-                conn, person_ids, root_of, members_by_root, now
-            )
+            summaries = self._overview_summaries(conn, person_ids, root_of, members_by_root, now)
             affinities, recorded = self._overview_affinity(conn, people, affinity)
             result: list[PersonOverview] = []
             for person, robot in people:
@@ -1028,8 +1026,7 @@ class PeopleDirectory:
             groups.setdefault(root, members_by_root.get(root, (person_id,)))
         latest = history.latest_profile_summaries(conn, tuple(groups), now, groups=groups)
         return {
-            person_id: latest.get(root_of.get(person_id, person_id), "")
-            for person_id in person_ids
+            person_id: latest.get(root_of.get(person_id, person_id), "") for person_id in person_ids
         }
 
     @staticmethod

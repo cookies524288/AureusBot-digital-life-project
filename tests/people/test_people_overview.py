@@ -77,9 +77,7 @@ def _snapshot(
     )
 
 
-def test_overview_profile_summary_batch(
-    directory: PeopleDirectory, tmp_path: Path
-) -> None:
+def test_overview_profile_summary_batch(directory: PeopleDirectory, tmp_path: Path) -> None:
     directory.publish_history(
         [
             _info("first", "qq"),
@@ -96,14 +94,10 @@ def test_overview_profile_summary_batch(
     assert first is not None and second is not None
     assert directory.link_person_account(first.id, "wechat", "second")
     with write_transaction(tmp_path / "aureus.db", operation="test.disable") as conn:
-        conn.execute(
-            "UPDATE people_history SET bundle_disabled = 1 WHERE source_key = '禁用摘要'"
-        )
+        conn.execute("UPDATE people_history SET bundle_disabled = 1 WHERE source_key = '禁用摘要'")
 
     with closing(open_connection(tmp_path / "aureus.db", read_only=True)) as conn:
-        per_person = latest_profile_summaries(
-            conn, [first.id, second.id], NOW.timestamp()
-        )
+        per_person = latest_profile_summaries(conn, [first.id, second.id], NOW.timestamp())
         assert per_person == {first.id: "旧摘要", second.id: "新摘要"}
         grouped = latest_profile_summaries(
             conn,
@@ -140,33 +134,23 @@ def test_latest_profile_summaries_keeps_newest_valid_snapshot(
     first = directory.find("qq", "first")
     assert first is not None
     with closing(open_connection(tmp_path / "aureus.db", read_only=True)) as conn:
-        assert latest_profile_summaries(conn, [first.id], NOW.timestamp()) == {
-            first.id: "新摘要"
-        }
+        assert latest_profile_summaries(conn, [first.id], NOW.timestamp()) == {first.id: "新摘要"}
 
 
 def test_overview_profile_summary_applies_local_override(
     directory: PeopleDirectory, tmp_path: Path
 ) -> None:
-    directory.publish_history(
-        [_info("first", "qq"), _snapshot("first", "source", version=1)]
-    )
+    directory.publish_history([_info("first", "qq"), _snapshot("first", "source", version=1)])
     first = directory.find("qq", "first")
     assert first is not None
-    source = ProfileSource(
-        "synthetic", HistoricalKind.PROFILE_SNAPSHOT.value, "source"
-    )
-    planned = directory.preview_profile(
-        source, ProfileEdit(summary="本机摘要"), lambda: True
-    )
+    source = ProfileSource("synthetic", HistoricalKind.PROFILE_SNAPSHOT.value, "source")
+    planned = directory.preview_profile(source, ProfileEdit(summary="本机摘要"), lambda: True)
     assert planned is not None
     plan_id = planned["plan_id"]
     assert isinstance(plan_id, str)
     assert directory.change_profile(plan_id, lambda: True, undo=False)
     with closing(open_connection(tmp_path / "aureus.db", read_only=True)) as conn:
-        assert latest_profile_summaries(conn, [first.id], NOW.timestamp()) == {
-            first.id: "本机摘要"
-        }
+        assert latest_profile_summaries(conn, [first.id], NOW.timestamp()) == {first.id: "本机摘要"}
     # 详情页走完整分平台合并，概览与它对同一条记录取同一个本机摘要。
     assert directory.platform_profiles(first.id)[0].summary == "本机摘要"
 
@@ -174,9 +158,7 @@ def test_overview_profile_summary_applies_local_override(
 def test_overview_profile_summary_ignores_mismatched_anchor(
     directory: PeopleDirectory, tmp_path: Path
 ) -> None:
-    directory.publish_history(
-        [_info("first", "qq"), _snapshot("first", "source", version=1)]
-    )
+    directory.publish_history([_info("first", "qq"), _snapshot("first", "source", version=1)])
     first = directory.find("qq", "first")
     assert first is not None
     with write_transaction(tmp_path / "aureus.db", operation="test.local_anchor") as conn:
@@ -186,9 +168,7 @@ def test_overview_profile_summary_ignores_mismatched_anchor(
             "VALUES ('synthetic', 'first', '错配摘要', -1)"
         )
     with closing(open_connection(tmp_path / "aureus.db", read_only=True)) as conn:
-        assert latest_profile_summaries(conn, [first.id], NOW.timestamp()) == {
-            first.id: "source"
-        }
+        assert latest_profile_summaries(conn, [first.id], NOW.timestamp()) == {first.id: "source"}
 
 
 def test_latest_profile_summaries_uses_one_query_for_many_people(
@@ -206,15 +186,11 @@ def test_latest_profile_summaries_uses_one_query_for_many_people(
         statements: list[str] = []
         with closing(open_connection(tmp_path / "aureus.db", read_only=True)) as conn:
             conn.set_trace_callback(statements.append)
-            result = latest_profile_summaries(
-                conn, list(range(2, 502)), NOW.timestamp()
-            )
+            result = latest_profile_summaries(conn, list(range(2, 502)), NOW.timestamp())
         assert len(result) == 500
         assert result[2] == "本机五百人"
         selected = [
-            sql
-            for sql in statements
-            if sql.lstrip().upper().startswith(("SELECT", "WITH"))
+            sql for sql in statements if sql.lstrip().upper().startswith(("SELECT", "WITH"))
         ]
         assert len(selected) == 1
     finally:
@@ -288,9 +264,7 @@ def _legacy_overview(environment: OverviewEnv, special: frozenset[int]) -> dict:
     robots = people.robot_marks()
     known = book.known_person_ids() if book is not None else set()
     groups: dict[str, list[dict]] = {"special": [], "robots": [], "others": []}
-    candidates = {
-        person.id: (person, accounts) for person, accounts in people.browse_people()
-    }
+    candidates = {person.id: (person, accounts) for person, accounts in people.browse_people()}
     for person_id in (special | robots.keys()) - candidates.keys():
         if (person := people.get(person_id)) is not None:
             candidates[person_id] = (person, people.accounts_of(person_id))
@@ -370,9 +344,7 @@ def test_people_overview_matches_previous_cards(overview_env: OverviewEnv) -> No
         ]
     )
     assert people.link_person_account(profiled.id, "wechat", "linked")
-    book.record_judgment(
-        affinity_only.id, [AffinityEvent(AffinityReason.PRAISE, 1.0, 1.0)], None
-    )
+    book.record_judgment(affinity_only.id, [AffinityEvent(AffinityReason.PRAISE, 1.0, 1.0)], None)
 
     with overview_env.rig.client() as client:
         login(client, GOOD)
@@ -395,9 +367,7 @@ def test_overview_linked_groups_match_recursive_query(
     robot = directory.meet("qq", "robot")
     directory.mark_robot(robot.id, by="maintainer", verified=True, reason="合成机器人")
     with write_transaction(tmp_path / "aureus.db", operation="test.second_account") as conn:
-        conn.execute(
-            "INSERT INTO accounts VALUES ('wechat', 'second-extra', ?)", (second.id,)
-        )
+        conn.execute("INSERT INTO accounts VALUES ('wechat', 'second-extra', ?)", (second.id,))
     assert directory.link_person_account(first.id, "qq", "second")
     assert directory.link_person_account(second.id, "qq", "third")
     assert directory.link_person_account(third.id, "qq", "first")
@@ -456,9 +426,7 @@ def test_overview_affinity_matches_current(overview_env: OverviewEnv) -> None:
     changed = people.meet("qq", "changed")
     quiet = people.meet("qq", "quiet")
     for _ in range(3):
-        book.record_judgment(
-            changed.id, [AffinityEvent(AffinityReason.PRAISE, 1.0, 1.0)], None
-        )
+        book.record_judgment(changed.id, [AffinityEvent(AffinityReason.PRAISE, 1.0, 1.0)], None)
 
     with closing(open_connection(overview_env.database, read_only=True)) as conn:
         values = book.current_many(conn, [user.id, changed.id, quiet.id])
@@ -526,9 +494,7 @@ def _seed_many(
     people = PeopleDirectory(database, clock)
     people.open()
     people.ensure_user("主人", [("terminal", "local")])
-    book = AffinityBook(
-        database, clock, PeopleConfig(), BudgetCalendar(UTC), min_confidence=0.3
-    )
+    book = AffinityBook(database, clock, PeopleConfig(), BudgetCalendar(UTC), min_confidence=0.3)
     book.open()
     stamp = NOW.isoformat(timespec="microseconds")
     expires = NOW.timestamp() + 3600
