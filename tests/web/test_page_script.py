@@ -363,7 +363,7 @@ def test_platform_desktop_prefetches_by_cursor_and_loads_older_on_scroll() -> No
     )
 
 
-def test_page_script_api_timeout_and_abort_on_leave() -> None:
+def test_page_script_api_has_no_default_timeout_and_aborts_on_leave() -> None:
     run_page_script(
         r"""
         state.loggedIn = false;
@@ -375,20 +375,15 @@ def test_page_script_api_timeout_and_abort_on_leave() -> None:
             options.signal.addEventListener('abort', () => reject(new Error('aborted')));
           });
         };
-        const before = timers.length;
-        const slow = api('/api/slow');
-        assert.equal(timers.length, before + 1);
+        const pending = api('/api/slow');
         assert.equal(signal.aborted, false);
-        timers.pop()();   // 默认 10 秒的超时
-        const timedOut = await slow;
-        assert.equal(timedOut.ok, false);
-        assert.equal(timedOut.timeout, true);
-        assert.equal(timedOut.aborted, false);
-        assert.equal(signal.aborted, true);
-        const toasts = $('toasts');
-        assert.equal(toasts.children.length, 1);
-        assert.equal(toasts.children[0].children[0].lastChild.textContent,
-          '请求超时，请稍后再试。');
+        // 定时器只用于页面等待状态每秒刷新，不是请求超时；反复触发也不应中止请求（D213）。
+        for (let i = 0; i < 70 && timers.length; i++) {
+          timers.pop()();
+          await new Promise(setImmediate);
+        }
+        assert.equal(signal.aborted, false);
+        assert.equal($('toasts').children.length, 0);
 
         state.loggedIn = true;
         state.page = 'chat';
@@ -398,11 +393,10 @@ def test_page_script_api_timeout_and_abort_on_leave() -> None:
         assert.equal(signal.aborted, true);
         const cancelled = await obsolete;
         assert.equal(cancelled.aborted, true);
-        assert.equal(cancelled.timeout, false);
         assert.equal(errorText(cancelled), '');
         await leaving;
-        assert.equal(toasts.children.length, 1);
         assert.equal(calls, 2);
+        assert.equal($('toasts').children.length, 0);
         """
     )
 

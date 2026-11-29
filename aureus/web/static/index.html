@@ -1578,10 +1578,10 @@ function alignKeyedChildren(container, items, keyOf, create, signatureOf = item 
   return desired;
 }
 
-// 请求默认最多等这么久。切页时下面这个控制器整页取消，晚到的响应不再影响新页面（D121）。
-// 模型测速等少数请求会传入更长的 timeoutMs（D135）。
-const API_TIMEOUT_MS = 10000;
-const API_TIMEOUT_TEXT = '请求超时，请稍后再试。';
+// 用户在等的请求不设前端超时；服务端自己有明确上限，前端放弃只会把结果变成“未知”（D213）。
+// 只有后台探测和轮询显式传入 timeoutMs，并在使用处注明它不显示页面等待状态。
+// 切页时下面这个控制器整页取消，晚到的响应不再影响新页面（D121）。
+const RECONNECT_TIMEOUT_MS = 10000;
 let pageAbort = new AbortController();
 function abortPageRequests() {
   pageAbort.abort();
@@ -1623,16 +1623,15 @@ function resetPageCache() {
 
 // 同一 GET 在途时不重复发（D129）；预取传 detached=true，切页不取消它。
 const inFlightGets = new Map();
-function api(path, method, body, headers = {}, signal, detached = false, timeoutMs = API_TIMEOUT_MS,
-  suppressTimeoutToast = false) {
+function api(path, method, body, headers = {}, signal, detached = false, timeoutMs = null,
+  background = false) {
   const dedupe = (method || 'GET').toUpperCase() === 'GET' && !signal && body === undefined
     && !Object.keys(headers).length;
   if (dedupe) {
     const pending = inFlightGets.get(path);
     if (pending) return pending.request;
   }
-  const request = apiRequest(path, method, body, headers, signal, detached, timeoutMs,
-    suppressTimeoutToast);
+  const request = apiRequest(path, method, body, headers, signal, detached, timeoutMs, background);
   if (dedupe) {
     inFlightGets.set(path, {request, detached});
     const clear = () => { if (inFlightGets.get(path)?.request === request) inFlightGets.delete(path); };
@@ -1641,13 +1640,14 @@ function api(path, method, body, headers = {}, signal, detached = false, timeout
   return request;
 }
 
-// 所有接口都走这里。返回 {ok, status, data, retryAfter, aborted, timeout}；网络断了 status 是 0。
-async function apiRequest(path, method, body, headers, signal, detached, timeoutMs = API_TIMEOUT_MS,
-  suppressTimeoutToast = false) {
+// 所有接口都走这里。返回 {ok, status, data, retryAfter, aborted}；网络断了 status 是 0。
+// timeoutMs 只由后台探测/轮询显式传入；background 为 true 的请求不进入页面等待状态（D213）。
+async function apiRequest(path, method, body, headers, signal, detached, timeoutMs = null,
+  background = false) {
   const session = state.loaded;
   const controller = new AbortController();
-  let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+  let timer = null;
+  if (timeoutMs !== null) timer = setTimeout(() => controller.abort(), timeoutMs);
   const cancel = () => controller.abort();
   const pageSignal = pageAbort.signal;
   if (signal?.aborted || (!detached && pageSignal.aborted)) controller.abort();
@@ -1656,7 +1656,7 @@ async function apiRequest(path, method, body, headers, signal, detached, timeout
   const opt = { method: method || 'GET', headers: {...headers}, credentials: 'same-origin',
     signal: controller.signal };
   function settle() {
-    clearTimeout(timer);
+    if (timer !== null) clearTimeout(timer);
     signal?.removeEventListener?.('abort', cancel);
     if (!detached) pageSignal.removeEventListener('abort', cancel);
   }
@@ -1676,11 +1676,7 @@ async function apiRequest(path, method, body, headers, signal, detached, timeout
     r = await fetch(path, opt);
   } catch (e) {
     settle();
-    const aborted = !timedOut && controller.signal.aborted;
-    if (timedOut && !detached && !suppressTimeoutToast) {
-      toast(API_TIMEOUT_TEXT, 'error', CONNECTION_NOTICE_CATEGORY);
-    }
-    return { ok: false, status: 0, data: null, aborted, timeout: timedOut };
+    return { ok: false, status: 0, data: null, aborted: controller.signal.aborted };
   }
   settle();
   if (r.ok) dismissNotices(CONNECTION_NOTICE_CATEGORY);
@@ -1692,13 +1688,13 @@ async function apiRequest(path, method, body, headers, signal, detached, timeout
     else await api('/api/status');
   }
   return { ok: r.ok, status: r.status, data, retryAfter: r.headers.get('Retry-After'),
-    graphRevision:r.headers.get('X-Aureus-Graph-Revision'), aborted: false, timeout: false };
+    graphRevision:r.headers.get('X-Aureus-Graph-Revision'), aborted: false };
 }
 
 // 后端的 detail 已经是中文、不含密码，原样显示；429 补上要等多久。
 // 被切页或调用方取消的请求没有提示（D121）。
 function errorText(res) {
-  if (res.aborted || res.timeout) return '';  // 取消不提示；超时已经由 api 提示过
+  if (res.aborted) return '';  // 被切页或调用方取消的请求不提示（D121）
   if (res.status === 0) return '连不上服务，请检查网络后再试。';
   const d = res.data && res.data.detail;
   let text = typeof d === 'string' ? d : '请求没有成功（' + res.status + '）。';
@@ -1730,7 +1726,7 @@ function notificationCard(host, title, message, kind, details, category = null) 
   host.append(node);
   if (kind !== 'error') setTimeout(dismiss,NOTICE_DURATION_MS);
 }
-// 按类别关闭提示（例如连接恢复后关闭"请求超时""连不上服务"）；别的错误不受影响（D202）。
+// 按类别关闭提示（例如连接恢复后关闭"连不上服务"）；别的错误不受影响（D202）。
 function dismissNotices(category) {
   for (const host of [$('toasts'), $('model-test-status')]) {
     for (const node of [...host.children]) {
@@ -2225,6 +2221,7 @@ async function pollRestart(instance, token) {
     delay = Math.min(Math.round(delay * 1.5), RESTART_POLL_MAX_MS);
     let status = null;
     try {
+      // 后台轮询：每次只等 3 秒就再试，避免旧进程退出后长时间占住重启流程；不是用户在等的读取。
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), RESTART_POLL_REQUEST_MS);
       const response = await fetch('/api/status', {credentials:'same-origin', cache:'no-store', signal:controller.signal});
@@ -3252,9 +3249,9 @@ async function attemptReconnect() {
   if (!current()) return;
   reconnectInFlight = true;
   try {
-    // 重连探测失败不弹提示；断线状态条已经说明情况（D202 四）。
+    // 后台轮询：显式超时用于尽快进入下一次退避；失败不弹提示，断线状态条已经说明情况（D202 三、四）。
     const res = await api('/api/status', undefined, undefined, {}, undefined, false,
-      API_TIMEOUT_MS, true);
+      RECONNECT_TIMEOUT_MS, true);
     if (!current()) return;
     if (res.ok) {
       setBotPronoun(res.data?.bot_pronoun);
@@ -4581,6 +4578,7 @@ function followConversationTyping(immediate = true) {
   async function refresh() {
     if (typingSession !== current) return;
     const controller = current.controller = new AbortController();
+    // 后台轮询：单次最多等一个刷新间隔，失败后按原节奏再试；不是用户在等的读取（D213）。
     current.timer = setTimeout(() => controller.abort(), interval);
     const result = await api(path, undefined, undefined, {}, controller.signal);
     if (typingSession !== current) return;
@@ -4722,7 +4720,7 @@ function startInboxActivity(conversation) {
   async function refresh() {
     if (inboxActivitySession !== current) return;
     const controller = current.controller = new AbortController();
-    // 比 api() 自带的 10 秒超时短：超时后静默重试，不让全局提示打断看会话的人。
+    // 后台轮询：单次最多等 5 秒，超时后静默重试，不让等待提示打断看会话的人（D202 五、D213）。
     current.timer = setTimeout(() => controller.abort(), INBOX_ACTIVITY_TIMEOUT_MS);
     const res = await api(`/api/timeline?${inboxActivityQuery(conversation)}`,
       undefined, undefined, {}, controller.signal);
@@ -6242,19 +6240,7 @@ async function runProbe(kind, name, send) {
 function probeNotice(title, summary, details, kind = 'ok') {
   notificationCard($('model-test-status'),title,summary,kind,details);
 }
-// 模型测速要依次探测多项能力，每项都可能等满服务商超时；文本探测还可能先流式等首包
-// （最多 20 秒）再非流式等一次完整超时。按“所有项各一次完整超时 + 文本额外一次”估算，
-// 再加 30 秒余量。只决定网页等多久，不改变后端超时（D135）。
-const PROBE_TIMEOUT_MARGIN_MS = 30000;
-function probeRequestTimeoutMs(model) {
-  const provider = mdl.cfg?.providers.find(item => item.name === model.provider);
-  const timeoutSeconds = provider?.timeout_seconds ?? 120;
-  const kind = model.kind || 'llm';
-  const probes = kind === 'llm'
-    ? 2 + (model.vision ? 1 : 0) + (model.reasoning_levels || []).length
-    : 1;
-  return (probes + (kind === 'llm' ? 1 : 0)) * timeoutSeconds * 1000 + PROBE_TIMEOUT_MARGIN_MS;
-}
+// 测速由用户手动触发、正在等待结果，不设前端超时；各次探测和退避由服务端与模型测速流程决定（D135、D213）。
 async function testModel(model) {
   const savedModel = clone(model);
   await runProbe('model', savedModel.name, async () => {
@@ -6265,8 +6251,7 @@ async function testModel(model) {
       toast('请先保存模型配置，再测速。', 'error');
       return;
     }
-    const res = await api('/api/models/test', 'POST', {model: savedModel.name},
-      {}, undefined, false, probeRequestTimeoutMs(savedModel));
+    const res = await api('/api/models/test', 'POST', {model: savedModel.name});
     if (!res.ok) { probeNotice('模型测试失败', savedModel.name + ' · ' + errorText(res), null, 'error'); return; }
     const data = res.data, passed = data.checks.filter(check => !check.error).length;
     const labels = { llm: '首字延迟', embedding: '向量响应耗时', image_embedding: '向量响应耗时', transcription: '转写响应耗时' };
@@ -6313,11 +6298,9 @@ function probeReplyText(check) {
 }
 $('md-test-provider').addEventListener('click', async () => {
   const provider = mdl.provider;
-  const providerConfig = mdl.cfg?.providers.find(item => item.name === provider);
-  const timeoutMs = ((providerConfig?.timeout_seconds ?? 120) + 30) * 1000;
   await runProbe('provider', provider, async () => {
     await mdl.queue;
-    const res = await api('/api/models/provider-test', 'POST', {provider}, {}, undefined, false, timeoutMs);
+    const res = await api('/api/models/provider-test', 'POST', {provider});
     probeNotice('', provider + ' · ' + (res.ok ? res.data.latency_ms + ' ms' : errorText(res)), null, res.ok ? 'ok' : 'error');
   });
 });
@@ -8661,7 +8644,7 @@ const prefetchRequest = path => api(path, undefined, undefined, {}, undefined, t
 const freshCache = (key, ttl) => Boolean(cacheRead(key, ttl)?.fresh);
 // 预热路径要把失败交给调度器显示（D206）；悬停和空闲路径仍保持静默（D129）。
 function prefetchFailure(res) {
-  const error = new Error(res.timeout ? API_TIMEOUT_TEXT : (errorText(res) || '请求没有成功。'));
+  const error = new Error(errorText(res) || '请求没有成功。');
   error.status = res.status;
   return error;
 }

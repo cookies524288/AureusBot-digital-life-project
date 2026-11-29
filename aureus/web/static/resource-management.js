@@ -721,8 +721,7 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
     if (session !== state.loaded) return;
     if (!response.ok) {
       if (!warm || response.aborted) return;
-      const error = new Error(response.timeout ? API_TIMEOUT_TEXT
-        : (errorText(response) || '请求没有成功。'));
+      const error = new Error(errorText(response) || '请求没有成功。');
       error.status = response.status;
       throw error;
     }
