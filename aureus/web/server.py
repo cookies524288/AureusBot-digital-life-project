@@ -96,6 +96,7 @@ from .auth import (
 )
 from .config_api import register_config_routes
 from .config_files import ConfigService
+from .console_assets import register_console_assets
 from .core_bridge import (
     Bridge,
     BridgeError,
@@ -596,6 +597,7 @@ def create_app(
     people_attention: InboxAttention | None = None,
     workbench_id_backfill: WorkbenchIdBackfill | None = None,
     bridge: Bridge | None = None,
+    console_default: bool = False,
 ) -> FastAPI:
     """建网页服务的 FastAPI 应用。依赖都由核心组装时传进来，这里不自己打开任何东西。
 
@@ -1318,6 +1320,7 @@ def create_app(
         memory=resource_memory,
     )
     register_learning_assets(app, require_ready)
+    register_console_assets(app, INDEX_PAGE.parent / "console", default=console_default)
     index_html = INDEX_PAGE.read_bytes()
     organ_graph = INDEX_PAGE.with_name("organ-graph.js").read_bytes()
     resources_ui = INDEX_PAGE.with_name("resource-management.js").read_bytes()
@@ -1328,10 +1331,13 @@ def create_app(
     memory_bundles_ui = INDEX_PAGE.with_name("memory-bundles.js").read_bytes()
     organ_tile = INDEX_PAGE.with_name("organ-tile.png").read_bytes()
 
-    @app.get("/", include_in_schema=False)
-    async def index() -> HTMLResponse:
+    @app.get("/legacy", include_in_schema=False)
+    async def legacy_index() -> HTMLResponse:
         """登录前也要能打开页面，所以不检查登录；页面里没有数据，数据都要登录后从接口取。"""
         return HTMLResponse(index_html, headers={"Cache-Control": "no-store"})
+
+    if not console_default:
+        app.add_api_route("/", legacy_index, methods=["GET"], include_in_schema=False)
 
     @app.get("/assets/organ-graph.js", include_in_schema=False)
     async def organ_graph_asset() -> Response:
