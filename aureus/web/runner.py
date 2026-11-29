@@ -136,7 +136,6 @@ class WebServer:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: Thread | None = None
         self._started = Event()
-        self._finished = Event()
         self._error: BaseException | None = None
         self._listening = False
         self._crash_handler: Callable[[BaseException], None] | None = None
@@ -223,7 +222,6 @@ class WebServer:
             if pending:
                 loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
             loop.close()
-            self._finished.set()
             self._notify_crash()
 
     def _build_server(self) -> _EmbeddedServer:
