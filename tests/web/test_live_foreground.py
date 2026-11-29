@@ -186,8 +186,8 @@ def test_connected_overview_and_typing_do_not_poll() -> None:
         event('round', {active:false}); await advance(30000);
         assert.equal(typingSession.wasActive, false);
         assert.equal(paths.length, 4);
-        ws.onclose();
         reconnectLater = () => {};
+        ws.onclose();
         await advance(2999);
         assert.equal(paths.length, 4);
         await advance(1);

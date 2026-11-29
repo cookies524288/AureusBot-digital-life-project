@@ -161,7 +161,15 @@ const context = vm.createContext({
     hidden: false,
   },
   navigator: { onLine: true },
-  window: { listeners: {}, addEventListener(name, callback) { this.listeners[name] = callback; } },
+  window: {
+    listeners: {},
+    addEventListener(name, callback) {
+      const previous = this.listeners[name];
+      this.listeners[name] = previous
+        ? event => { previous(event); callback(event); }
+        : callback;
+    },
+  },
   localStorage: { getItem: () => null },
   location: { protocol: 'http:', host: 'localhost', hash: '' },
   history: { replaceState() {} },
@@ -172,7 +180,7 @@ const context = vm.createContext({
   },
   setInterval() {},
   fetch: async () => reply(401, { detail: '请先登录。' }),
-  WebSocket: class { constructor() { sockets.push(this); } close() {} },
+  WebSocket: class { constructor() { sockets.push(this); } close() { this.closed = true; } },
 });
 async function main() {
   hydrateForms(input.html);
