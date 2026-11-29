@@ -92,6 +92,11 @@ internal sealed class LauncherWindow : IDisposable
             Balloon("Aureus 连续崩溃", "10 分钟内连续崩溃 5 次，已停止自动重启。");
     }
 
+    public void OpenStatusPage()
+    {
+        OpenTab(browser.StartPageUrl);
+    }
+
     public void Starting()
     {
         waiting = false;
@@ -122,7 +127,7 @@ internal sealed class LauncherWindow : IDisposable
             return;
         supervisorMenu = new ContextMenuStrip();
         var open = new ToolStripMenuItem("打开状态页");
-        open.Click += delegate { OpenTab(browser.StartPageUrl); };
+        open.Click += delegate { OpenStatusPage(); };
         supervisorReplace = new ToolStripMenuItem("立即重启");
         supervisorReplace.Click += delegate
         {

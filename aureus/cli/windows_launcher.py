@@ -277,56 +277,88 @@ def _launch(
             return False
         ready = False
         stopping = False
+        crash_exit: CrashExitError | None = None
         try:
             with open_core(paths, fake_organs=fake, clock=the_clock, to_console=False) as core:
+                # 异常记录必须在 with 内部完成：open_core 退出时会关闭日志（D205）。
+                try:
 
-                def request_restart() -> None:
-                    nonlocal restarting, stopping
-                    restarting = True
-                    stopping = True
-                    core.heartbeat.request_stop()
+                    def request_restart() -> None:
+                        nonlocal restarting, stopping
+                        restarting = True
+                        stopping = True
+                        core.heartbeat.request_stop()
 
-                def request_stop() -> None:
-                    nonlocal stopping
-                    stopping = True
-                    core.heartbeat.request_stop()
+                    def request_stop() -> None:
+                        nonlocal stopping
+                        stopping = True
+                        core.heartbeat.request_stop()
 
-                def mark_ready() -> None:
-                    nonlocal ready
-                    ready = True
+                    def mark_ready() -> None:
+                        nonlocal ready
+                        ready = True
 
-                terminal = WindowsTerminal(
-                    core.heartbeat, request_restart, request_stop=request_stop
-                )
-                with open_web(
-                    core,
-                    the_clock,
-                    open_terminal=terminal.open,
-                    request_restart=request_restart,
-                    request_shutdown=request_stop,
-                ) as web:
-                    if web is None:
-                        raise ConfigError(
-                            "请在 aureus.toml 的 [web] 中启用网页，或运行 aureus chat。"
-                        )
-                    try:
-                        asyncio.run(
-                            _run_web(
-                                core,
-                                web,
-                                terminal,
-                                request_restart,
-                                request_stop,
-                                tray=tray,
-                                opening_browser=opening_browser,
-                                owner_pid=owner_pid,
-                                on_ready=mark_ready,
+                    terminal = WindowsTerminal(
+                        core.heartbeat, request_restart, request_stop=request_stop
+                    )
+                    with open_web(
+                        core,
+                        the_clock,
+                        open_terminal=terminal.open,
+                        request_restart=request_restart,
+                        request_shutdown=request_stop,
+                    ) as web:
+                        if web is None:
+                            raise ConfigError(
+                                "请在 aureus.toml 的 [web] 中启用网页，或运行 aureus chat。"
                             )
+                        try:
+                            asyncio.run(
+                                _run_web(
+                                    core,
+                                    web,
+                                    terminal,
+                                    request_restart,
+                                    request_stop,
+                                    tray=tray,
+                                    opening_browser=opening_browser,
+                                    owner_pid=owner_pid,
+                                    on_ready=mark_ready,
+                                )
+                            )
+                        except WebServerError as error:
+                            raise ConfigError(str(error)) from error
+                except (KeyboardInterrupt, SystemExit):
+                    raise
+                except (ConfigError, HomePathError, VaultError, IdentityError, OSError) as error:
+                    if stopping:
+                        # 维护者已经要求退出或重启：收尾再出错也按请求的退出码走（D205）。
+                        logger.opt(exception=(type(error), error, error.__traceback__)).error(
+                            "关闭时出错，已按维护者要求退出"
                         )
-                    except WebServerError as error:
-                        raise ConfigError(str(error)) from error
+                        return restarting
+                    if not ready:
+                        # 启动阶段就失败：没有进入过就绪，不写崩溃摘要（D205）。
+                        raise
+                    crash_exit = _record_crash(paths, the_clock, error)
+                    raise crash_exit from error
+                except BaseException as error:
+                    if stopping:
+                        logger.opt(exception=(type(error), error, error.__traceback__)).error(
+                            "关闭时出错，已按维护者要求退出"
+                        )
+                        return restarting
+                    crash_exit = _record_crash(paths, the_clock, error)
+                    raise crash_exit from error
             return restarting
-        except SingleInstanceLockError:
+        except CrashExitError:
+            # 异常已经带着完整追踪写进日志和摘要，外层只负责把异常码交给 main。
+            raise
+        except SingleInstanceLockError as error:
+            if stopping:
+                return restarting
+            if crash_exit is not None:
+                raise crash_exit from error
             # 另一个实例正在运行：可能还没发布网页地址，也可能正在重启。
             # 等它发布后附着；锁释放了就由下一轮正常启动，不另开第二个内核。
             if monotonic() < deadline:
@@ -341,22 +373,16 @@ def _launch(
             raise
         except (ConfigError, HomePathError, VaultError, IdentityError, OSError) as error:
             if stopping:
-                # 维护者已经要求退出或重启：收尾再出错也按请求的退出码走，不算崩溃（D205）。
-                logger.opt(exception=(type(error), error, error.__traceback__)).error(
-                    "关闭时出错，已按维护者要求退出"
-                )
                 return restarting
-            if not ready:
-                # 启动阶段就失败：没有进入过就绪，启动器不自动重启（D205）。
-                raise
-            raise _record_crash(paths, the_clock, error) from error
+            if crash_exit is not None:
+                raise crash_exit from error
+            raise
         except BaseException as error:
             if stopping:
-                logger.opt(exception=(type(error), error, error.__traceback__)).error(
-                    "关闭时出错，已按维护者要求退出"
-                )
                 return restarting
-            raise _record_crash(paths, the_clock, error) from error
+            if crash_exit is not None:
+                raise crash_exit from error
+            raise
 
 
 def main() -> int:

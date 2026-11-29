@@ -143,6 +143,7 @@ internal static class WindowsLauncher
                                 window.ShowWaiting(CrashDetails(status), decision.DelaySeconds, true);
                                 string action = WaitForSupervisorAction(
                                     window,
+                                    requests,
                                     supervisorClock,
                                     decision.DelaySeconds
                                 );
@@ -159,8 +160,8 @@ internal static class WindowsLauncher
                         if (decision.CrashLoop)
                         {
                             window.ShowCrashLoop(CrashDetails(status), true);
-                            string action = WaitForSupervisorAction(window, supervisorClock, null);
-                            if (action == "retry")
+                            string action = WaitForSupervisorAction(window, requests, supervisorClock, null);
+                            if (action == "retry" || action == "restart")
                             {
                                 policy.Retry();
                                 window.Starting();
@@ -191,9 +192,13 @@ internal static class WindowsLauncher
         }
     }
 
-    /// <summary>等待倒计时或连续崩溃停止：处理网页按钮和托盘菜单，返回 null 表示倒计时结束。</summary>
-    private static string WaitForSupervisorAction(
+    /// <summary>
+/// 等待倒计时或连续崩溃停止：处理状态页按钮、托盘菜单和命名管道请求。
+/// 返回 restart、retry、stop；null 表示倒计时正常结束。
+/// </summary>
+private static string WaitForSupervisorAction(
         LauncherWindow window,
+        LauncherRequestQueue requests,
         Stopwatch clock,
         int? seconds
     )
@@ -202,8 +207,15 @@ internal static class WindowsLauncher
             ? clock.Elapsed.TotalSeconds + seconds.Value
             : double.MaxValue;
         int shown = -1;
+        LauncherCommand command;
         while (true)
         {
+            while (requests.TryTake(out command))
+            {
+                string requested = SupervisorRequestAction(window, command);
+                if (requested != null)
+                    return requested;
+            }
             Application.DoEvents();
             string action;
             if (window.TryTakeAction(out action))
@@ -212,7 +224,16 @@ internal static class WindowsLauncher
             {
                 int remaining = (int)Math.Ceiling(deadline - clock.Elapsed.TotalSeconds);
                 if (remaining <= 0)
+                {
+                    // 倒计时结束前刚到的请求不能留到新进程里再执行。
+                    while (requests.TryTake(out command))
+                    {
+                        string requested = SupervisorRequestAction(window, command);
+                        if (requested != null)
+                            return requested;
+                    }
                     return null;
+                }
                 if (remaining != shown)
                 {
                     window.UpdateWaiting(remaining);
@@ -221,6 +242,17 @@ internal static class WindowsLauncher
             }
             Thread.Sleep(SupervisorPollMilliseconds);
         }
+    }
+
+    /// <summary>把命名管道请求转成等待期间的动作；Open 只打开状态页，不算退出或重启。</summary>
+    private static string SupervisorRequestAction(LauncherWindow window, LauncherCommand command)
+    {
+        if (command == LauncherCommand.Open)
+        {
+            window.OpenStatusPage();
+            return null;
+        }
+        return command == LauncherCommand.Restart ? "restart" : "stop";
     }
 
     private static string CrashDetails(ChildStatus status)

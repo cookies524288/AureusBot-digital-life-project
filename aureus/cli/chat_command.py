@@ -139,66 +139,87 @@ def run_chat_command(
         terminal: TerminalChannel | None = None
         clock = SystemClock()
         stopping = False
+        crash_exit: CrashExitError | None = None
         try:
             while True:
                 restarting = False
                 stopping = False
+                crash_exit = None
                 with open_core(
                     paths, fake_organs=args.fake, qq_test_group=getattr(args, "qq_test_group", None)
                 ) as core:
+                    # 异常记录必须在 with 内部完成：open_core 退出时会关闭日志（D205）。
+                    try:
 
-                    def request_restart() -> None:
-                        nonlocal restarting, stopping
-                        restarting = True
-                        stopping = True
-                        core.heartbeat.request_stop()
+                        def request_restart() -> None:
+                            nonlocal restarting, stopping
+                            restarting = True
+                            stopping = True
+                            core.heartbeat.request_stop()
 
-                    def request_stop() -> None:
-                        nonlocal stopping
-                        stopping = True
-                        core.heartbeat.request_stop()
+                        def request_stop() -> None:
+                            nonlocal stopping
+                            stopping = True
+                            core.heartbeat.request_stop()
 
-                    first = terminal is None
-                    if terminal is None:
-                        terminal = TerminalChannel(
-                            core.heartbeat,
-                            read_line,
-                            write_line,
+                        first = terminal is None
+                        if terminal is None:
+                            terminal = TerminalChannel(
+                                core.heartbeat,
+                                read_line,
+                                write_line,
+                                request_restart=request_restart,
+                                request_stop=request_stop,
+                            )
+                        with open_web(
+                            core,
+                            clock,
                             request_restart=request_restart,
-                            request_stop=request_stop,
+                            request_shutdown=request_stop,
+                        ) as web:
+                            await _chat(core, web, terminal, write_line, first=first)
+                    except (KeyboardInterrupt, SystemExit):
+                        raise
+                    except (ConfigError, VaultError, IdentityError, OSError) as error:
+                        if stopping:
+                            logger.opt(exception=(type(error), error, error.__traceback__)).error(
+                                "关闭时出错，已按维护者要求退出"
+                            )
+                            return
+                        raise
+                    except BaseException as error:
+                        if stopping:
+                            logger.opt(exception=(type(error), error, error.__traceback__)).error(
+                                "关闭时出错，已按维护者要求退出"
+                            )
+                            return
+                        crash_exit = record_crash_exit(
+                            logger,
+                            clock=clock,
+                            exception=error,
+                            log_file=paths.log_dir / LOG_FILE_NAME,
+                            summary_path=crash_summary_path(paths.log_dir),
                         )
-                    with open_web(
-                        core,
-                        clock,
-                        request_restart=request_restart,
-                        request_shutdown=request_stop,
-                    ) as web:
-                        await _chat(core, web, terminal, write_line, first=first)
+                        raise crash_exit from error
                 if not restarting:
                     return
+        except CrashExitError:
+            # 异常已经带着完整追踪写进日志和摘要，外层只负责转成异常退出码。
+            raise
         except (KeyboardInterrupt, SystemExit):
             raise
         except (ConfigError, VaultError, IdentityError, OSError) as error:
             if stopping:
-                logger.opt(exception=(type(error), error, error.__traceback__)).error(
-                    "关闭时出错，已按维护者要求退出"
-                )
                 return
+            if crash_exit is not None:
+                raise crash_exit from error
             raise
         except BaseException as error:
             if stopping:
-                logger.opt(exception=(type(error), error, error.__traceback__)).error(
-                    "关闭时出错，已按维护者要求退出"
-                )
                 return
-            # 在核心的日志配置还没撤掉时写摘要，异常链才能进 aureus.log（D205）。
-            raise record_crash_exit(
-                logger,
-                clock=clock,
-                exception=error,
-                log_file=paths.log_dir / LOG_FILE_NAME,
-                summary_path=crash_summary_path(paths.log_dir),
-            ) from error
+            if crash_exit is not None:
+                raise crash_exit from error
+            raise
 
     try:
         install_crash_handlers(logger, paths.log_dir)
