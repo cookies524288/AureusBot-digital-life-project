@@ -235,6 +235,7 @@ textarea{resize:vertical;min-height:96px;line-height:1.6}
 .conn-notice.hidden{display:none}
 /* 当前页读取超过 3 秒时的等待状态行：只占内容区顶部一小行，不遮挡页面内容（D213）。 */
 #page-wait-status{position:absolute;z-index:6;left:50%;top:2px;transform:translateX(-50%);font-size:12px;white-space:nowrap;pointer-events:none}
+.save-wait{margin-inline-start:8px;font-size:13px;white-space:nowrap}
 .banner.danger{background:var(--danger-soft);color:var(--ink-danger,var(--danger))}
 .banner.info{background:var(--accent-soft);color:var(--ink-accent,var(--accent-strong))}
 .empty{padding:28px 16px;text-align:center;color:var(--ink-secondary,var(--text-2));border:1px dashed var(--border);border-radius:var(--radius)}
@@ -1698,7 +1699,9 @@ async function apiRequest(path, method, body, headers, signal, detached, timeout
 }
 
 // 当前页读取超过 3 秒就在内容区顶部原地显示已等秒数，每秒更新；不设前端超时（D213）。
+// 超过 60 秒仍未返回时改说“后端长时间没有响应”，提示可以刷新页面重试。
 const SLOW_NOTICE_MS = 3000;
+const STALLED_NOTICE_MS = 60000;
 const pendingRequests = new Set();
 let waitTicker = null;
 
@@ -1706,7 +1709,11 @@ let waitTicker = null;
 function registerWait(method, detached, background) {
   if (detached || background) return null;
   const entry = {method:(method || 'GET').toUpperCase(), page:state.page,
-    startedAt:performance.now()};
+    startedAt:performance.now(), button:null, badge:null};
+  if (entry.method !== 'GET') {
+    const active = document.activeElement;
+    entry.button = active?.closest?.('button') ?? null;
+  }
   pendingRequests.add(entry);
   scheduleWaitTick();
   return entry;
@@ -1714,6 +1721,7 @@ function registerWait(method, detached, background) {
 
 function finishWait(entry) {
   if (!entry || !pendingRequests.delete(entry)) return;
+  removeWaitBadge(entry);
   if (!pendingRequests.size && waitTicker !== null) {
     clearTimeout(waitTicker);
     waitTicker = null;
@@ -1732,28 +1740,58 @@ function waitTick() {
   if (pendingRequests.size) scheduleWaitTick();
 }
 
+function waitText(elapsed, saving) {
+  const seconds = Math.floor(elapsed / 1000);
+  if (elapsed >= STALLED_NOTICE_MS) {
+    return `后端长时间没有响应（已 ${seconds} 秒），可以刷新页面重试`;
+  }
+  return saving ? `正在保存（已 ${seconds} 秒）` : `后端忙，仍在加载（已 ${seconds} 秒）`;
+}
+
+// 保存类显示在触发按钮旁；没有可归属的按钮（例如自动保存）时回到页面状态行。
+function updateSaveWait(entry, elapsed) {
+  if (!entry.button?.isConnected || elapsed < SLOW_NOTICE_MS) return;
+  if (!entry.badge) {
+    entry.badge = el('span', {class:'muted save-wait', role:'status'});
+    entry.button.after(entry.badge);
+  }
+  entry.badge.textContent = waitText(elapsed, true);
+}
+
+function removeWaitBadge(entry) {
+  entry.badge?.remove();
+  entry.badge = null;
+}
+
 function renderWaitStatus() {
   const now = performance.now();
-  const reads = [...pendingRequests].filter(entry =>
-    entry.method === 'GET' && entry.page === state.page);
+  const waiting = [];
+  for (const entry of pendingRequests) {
+    if (entry.page !== state.page) continue;
+    const elapsed = now - entry.startedAt;
+    if (entry.method === 'GET') { waiting.push({elapsed, saving:false}); continue; }
+    updateSaveWait(entry, elapsed);
+    if (!entry.button?.isConnected) waiting.push({elapsed, saving:true});
+  }
   const node = $('page-wait-status');
-  if (!reads.length) {
+  if (!waiting.length) {
     node.textContent = '';
     node.classList.add('hidden');
     return;
   }
-  const elapsed = now - Math.min(...reads.map(entry => entry.startedAt));
-  if (elapsed < SLOW_NOTICE_MS) {
+  const oldest = waiting.reduce((left, right) => left.elapsed >= right.elapsed ? left : right);
+  if (oldest.elapsed < SLOW_NOTICE_MS) {
     node.textContent = '';
     node.classList.add('hidden');
     return;
   }
-  node.textContent = `后端忙，仍在加载（已 ${Math.floor(elapsed / 1000)} 秒）`;
+  node.textContent = waitText(oldest.elapsed, oldest.saving);
   node.classList.remove('hidden');
 }
 
 // 切页时先清掉上一页的显示；在途请求随后由 abort 的完成回调退出登记（D121、D213）。
 function clearWaitDisplay() {
+  for (const entry of pendingRequests) removeWaitBadge(entry);
   const node = $('page-wait-status');
   node.textContent = '';
   node.classList.add('hidden');

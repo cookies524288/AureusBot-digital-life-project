@@ -10,16 +10,18 @@ from tests.web.test_live_foreground import foreground_clock as foreground_clock
 from tests.web.test_page_script import run_page_script
 
 
-def _api_responses(timeline_delay_ms: int = 0) -> str:
-    """合成只读页面接口；延迟由测试控制，不连真实后端。"""
+def _api_responses(timeline_delay_ms: int = 0, save_delay_ms: int = 0,
+                   save_status: int = 200) -> str:
+    """合成只读页面与保存接口；延迟由测试控制，不连真实后端。"""
     return f"""(() => {{
   if (location.pathname !== '/') return;
   const native = window.fetch;
   const control = window.__waitTest = {{
     timelineDelayMs: {timeline_delay_ms}, timelineStartedAt: 0, timelineAborted: false,
+    saveDelayMs: {save_delay_ms}, saveStatus: {save_status}, saveStartedAt: 0,
   }};
-  const json = data => new Response(JSON.stringify(data),
-    {{headers: {{'Content-Type': 'application/json'}}}});
+  const json = (data, status = 200) => new Response(JSON.stringify(data),
+    {{status, headers: {{'Content-Type': 'application/json'}}}});
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   window.fetch = async (input, options = {{}}) => {{
     const url = new URL(input, location.href);
@@ -33,6 +35,14 @@ def _api_responses(timeline_delay_ms: int = 0) -> str:
         event_type: 'message', visibility: 'user_only', metadata: {{}},
         content: '慢请求最终渲染'}}],
         summary: {{}}, context: {{boundary_id: null}}, next_before_id: null}});
+    }}
+    if (url.pathname === '/api/slow-save') {{
+      control.saveStartedAt = performance.now();
+      if (control.saveDelayMs) await sleep(control.saveDelayMs);
+      if (control.saveStatus !== 200) {{
+        return json({{detail: '核心正忙，未开始执行'}}, control.saveStatus);
+      }}
+      return json({{saved: true}});
     }}
     return json({{}});
   }};
@@ -125,4 +135,94 @@ def test_page_switch_clears_waiting_notice(foreground_clock: None) -> None:
         assert.equal($('page-wait-status').classList.contains('hidden'), true);
         """
     )
+
+
+@pytest.mark.browser
+def test_slow_save_shows_progress_then_result(tmp_path: Path) -> None:
+    with _open_browser(tmp_path) as browser:
+        browser.command("Page.addScriptToEvaluateOnNewDocument",
+                        source=_api_responses(save_delay_ms=3500))
+        browser.open("overview", width=1280, height=900)
+        result = browser.evaluate("""(async () => {
+          """ + WAIT_FOR + """
+          await wait(() => typeof state !== 'undefined' && state.loggedIn
+            && state.page === 'overview', '没有进入总览');
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = '保存';
+          document.getElementById('page-overview').querySelector('.page-body').append(button);
+          const outcomes = [];
+          button.addEventListener('click', async () => {
+            button.disabled = true;
+            const res = await api('/api/slow-save', 'POST', {});
+            button.disabled = false;
+            if (res.ok) { toast('保存成功', 'ok'); outcomes.push({ok:true, status:res.status}); }
+            else { fail(res); outcomes.push({ok:false, status:res.status}); }
+          });
+          button.focus();
+          button.click();
+          await wait(() => window.__waitTest.saveStartedAt > 0, '保存没有开始');
+          await new Promise(resolve => setTimeout(resolve, 3200));
+          const badge = button.nextElementSibling;
+          if (!badge?.classList.contains('save-wait')) throw Error('按钮旁没有保存进度');
+          const waitingText = badge.textContent;
+          if (button.disabled !== true) throw Error('保存期间按钮没有禁用');
+          await wait(() => outcomes.length === 1, '保存没有完成');
+          if (button.nextElementSibling?.classList.contains('save-wait')) {
+            throw Error('保存完成后进度没有消失');
+          }
+          if (!document.getElementById('toasts').textContent.includes('保存成功')) {
+            throw Error('没有成功提示');
+          }
+          window.__waitTest.saveDelayMs = 500;
+          window.__waitTest.saveStatus = 503;
+          button.click();
+          await wait(() => outcomes.length === 2, '失败保存没有完成');
+          if (!document.getElementById('toasts').textContent.includes('核心正忙，未开始执行')) {
+            throw Error('没有显示服务端原因');
+          }
+          if (document.querySelector('.save-wait')) throw Error('失败后进度没有消失');
+          return {waitingText, outcomes};
+        })()""")
+        assert re.fullmatch(r"正在保存（已 [3-9]\d* 秒）", result["waitingText"])
+        assert result["outcomes"] == [{"ok": True, "status": 200},
+                                      {"ok": False, "status": 503}]
+
+
+def test_stalled_request_text_after_60s(foreground_clock: None) -> None:
+    """60 秒不真等：用手动时钟推进，核对文案切换（D213 第四条）。"""
+    run_page_script(
+        r"""
+        state.loggedIn = true;
+        state.page = 'timeline';
+        fetch = (path, options) => new Promise((resolve, reject) => {
+          options.signal.addEventListener('abort', () => reject(new Error('aborted')));
+        });
+        api('/api/timeline?hours=1&limit=100');
+        await advance(3000);
+        const status = $('page-wait-status');
+        assert.equal(status.classList.contains('hidden'), false);
+        assert.equal(status.textContent, '后端忙，仍在加载（已 3 秒）');
+        await advance(57000);
+        assert.equal(status.textContent,
+          '后端长时间没有响应（已 60 秒），可以刷新页面重试');
+        """
+    )
+
+
+def test_503_shows_server_detail() -> None:
+    """5xx 显示服务端 detail，不显示等待文字（D213 第五条）。"""
+    run_page_script(
+        r"""
+        state.loggedIn = true;
+        fetch = async () => reply(503, {detail: '核心正忙，未开始执行'});
+        const res = await api('/api/history');
+        assert.equal(res.ok, false);
+        fail(res);
+        assert.equal($('toasts').children[0].children[0].lastChild.textContent,
+          '核心正忙，未开始执行');
+        assert.equal($('page-wait-status').classList.contains('hidden'), true);
+        """
+    )
+
 
