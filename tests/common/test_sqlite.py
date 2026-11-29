@@ -27,6 +27,8 @@ START = datetime(2026, 11, 18, 12, 0, tzinfo=UTC)
 SHORT_TIMEOUT_SECONDS = 0.1
 # 允许比等锁上限多出的时间：只是给慢机器留余地，远小于原来的 5 秒默认值。
 SLACK_SECONDS = 1.0
+# PRAGMA synchronous 读回 1 表示 NORMAL（D209）。
+SYNCHRONOUS_NORMAL = 1
 
 
 @contextmanager
@@ -53,6 +55,55 @@ def test_open_connection_returns_rows_addressable_by_name(tmp_path: Path) -> Non
     with closing(sqlite_support.open_connection(tmp_path / "x.db")) as conn:
         row = conn.execute("SELECT 7 AS seven").fetchone()
     assert row["seven"] == 7
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{}, {"read_only": True}, {"create": False}],
+    ids=["writable", "read_only", "no_create"],
+)
+def test_open_connection_uses_synchronous_normal(tmp_path: Path, options: dict[str, bool]) -> None:
+    db_path = tmp_path / "x.db"
+    with closing(sqlite_support.open_connection(db_path)) as setup:
+        setup.execute("CREATE TABLE t (value INTEGER)")
+    with closing(sqlite_support.open_connection(db_path, **options)) as conn:
+        assert conn.execute("PRAGMA synchronous").fetchone()[0] == SYNCHRONOUS_NORMAL
+
+
+def test_write_transaction_connection_is_normal(tmp_path: Path) -> None:
+    db_path = tmp_path / "x.db"
+    with sqlite_support.write_connection(db_path, operation="test.setup") as connection:
+        assert connection.execute("PRAGMA synchronous").fetchone()[0] == SYNCHRONOUS_NORMAL
+        connection.execute("CREATE TABLE t (value INTEGER)")
+    with sqlite_support.write_transaction(db_path, operation="test.write") as connection:
+        assert connection.execute("PRAGMA synchronous").fetchone()[0] == SYNCHRONOUS_NORMAL
+
+
+class _FullSynchronousConnection(sqlite3.Connection):
+    """无视设置、读回 FULL（2）的连接，模拟 SQLite 没有接受刷盘级别。"""
+
+    def execute(self, sql: str, *args: Any) -> sqlite3.Cursor:
+        if sql.startswith("PRAGMA synchronous ="):
+            return super().execute("SELECT 0")
+        if sql == "PRAGMA synchronous":
+            return super().execute("SELECT 2")
+        return super().execute(sql, *args)
+
+
+def test_synchronous_mismatch_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    real_connect = sqlite3.connect
+    opened: list[sqlite3.Connection] = []
+
+    def connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        connection = real_connect(*args, factory=_FullSynchronousConnection, **kwargs)
+        opened.append(connection)
+        return connection
+
+    monkeypatch.setattr(sqlite_support.sqlite3, "connect", connect)
+    with pytest.raises(sqlite3.OperationalError, match=r"NORMAL.*2"):
+        sqlite_support.open_connection(tmp_path / "x.db")
+    with pytest.raises(sqlite3.ProgrammingError):  # 失败时连接已关闭，不泄漏文件句柄
+        opened[0].execute("SELECT 1")
 
 
 def test_write_transaction_serializes_threads_for_normalized_database_path(tmp_path: Path) -> None:

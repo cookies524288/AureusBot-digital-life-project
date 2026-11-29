@@ -19,6 +19,11 @@ SQLITE_BUSY_TIMEOUT_SECONDS = 1.0
 WRITE_GATE_TIMEOUT_SECONDS = 30.0
 SLOW_WRITE_WARNING_SECONDS = 0.25
 SLOW_WRITE_ERROR_SECONDS = 1.0
+# 每个连接的提交刷盘级别（D209，学 MaiBot）：WAL 下 NORMAL 程序崩溃不丢已提交数据、
+# 库不损坏，只在整机断电或蓝屏时可能丢最后一两秒已提交的写入；换来每次提交少一次刷盘等待。
+SQLITE_SYNCHRONOUS = "NORMAL"
+# PRAGMA synchronous 读回的是整数：0=OFF，1=NORMAL，2=FULL，3=EXTRA。
+_SYNCHRONOUS_LEVELS = {"OFF": 0, "NORMAL": 1, "FULL": 2, "EXTRA": 3}
 
 _write_gates: dict[str, LockType] = {}
 _write_gates_lock = Lock()
@@ -187,10 +192,10 @@ def open_connection(
             目标不存在时直接失败。
 
     Returns:
-        新的连接，行用 sqlite3.Row 表示。
+        新的连接，行用 sqlite3.Row 表示，提交刷盘级别为 SQLITE_SYNCHRONOUS。
 
     Raises:
-        sqlite3.Error: 打不开文件。
+        sqlite3.Error: 打不开文件，或者提交刷盘级别没有设成 SQLITE_SYNCHRONOUS。
     """
     uri = read_only or not create
     mode = "ro" if read_only else "rw"
@@ -201,7 +206,27 @@ def open_connection(
         uri=uri,
     )
     connection.row_factory = sqlite3.Row
+    try:
+        _set_synchronous(connection)
+    except BaseException:
+        connection.close()
+        raise
     return connection
+
+
+def _set_synchronous(connection: sqlite3.Connection) -> None:
+    """在刚打开、尚未进入事务的连接上设置提交刷盘级别，并核对读回值（D209）。
+
+    设不上时抛错而不是带着默认的 FULL 继续：与 enable_wal 一样，悄悄退回会让
+    性能问题在下次卡顿时才被发现（D78）。
+    """
+    connection.execute(f"PRAGMA synchronous = {SQLITE_SYNCHRONOUS}")
+    row = connection.execute("PRAGMA synchronous").fetchone()
+    level = row[0] if row is not None else None
+    if level != _SYNCHRONOUS_LEVELS[SQLITE_SYNCHRONOUS]:
+        raise sqlite3.OperationalError(
+            f"数据库提交刷盘级别没有设成 {SQLITE_SYNCHRONOUS}（当前为 {level!r}）"
+        )
 
 
 def enable_wal(connection: sqlite3.Connection) -> None:
