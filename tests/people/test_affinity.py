@@ -2,12 +2,14 @@
 
 import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from aureus.common import BudgetCalendar, ManualClock, PeopleConfig
+from aureus.common.sqlite import open_connection
 from aureus.people import (
     AffinityBook,
     AffinityEvent,
@@ -28,6 +30,7 @@ class Env:
     def __init__(self, tmp_path: Path, config: PeopleConfig) -> None:
         self.clock = ManualClock(NOW)
         db = tmp_path / "aureus.db"
+        self.database = db
         self.people = PeopleDirectory(db, self.clock)
         self.people.open()
         self.user = self.people.ensure_user("阿明", [("terminal", "local")])
@@ -198,4 +201,33 @@ def test_unopened_book_raises(tmp_path: Path) -> None:
 
 def test_describe_affinity() -> None:
     assert "你对用户的好感：80.0 / 100" in describe_affinity(80.0, is_user=True)
+
+
+def test_current_many_matches_current_with_one_query(env: Env) -> None:
+    quiet = env.people.meet("qq", "10002")
+    env.book.record_judgment(env.stranger.id, [_event(AffinityReason.PRAISE)], None)
+    env.book.record_judgment(env.stranger.id, [_event(AffinityReason.PRAISE)], None)
+    identifiers = [env.user.id, env.stranger.id, quiet.id]
+    with closing(open_connection(env.database, read_only=True)) as conn:
+        values = env.book.current_many(conn, identifiers)
+    assert values[env.user.id] == env.book.current(env.user.id)
+    assert values[env.stranger.id] == env.book.current(env.stranger.id)
+    # 没有好感变化的联系人不出现在结果里；页面按配置补陌生人初值。
+    assert quiet.id not in values
+    assert env.book.current(quiet.id) == env.book.config.stranger_affinity
+
+
+def test_current_many_is_constant_across_people(env: Env) -> None:
+    extras = [env.people.meet("qq", str(20000 + index)) for index in range(30)]
+    statements: list[str] = []
+    with closing(open_connection(env.database, read_only=True)) as conn:
+        conn.set_trace_callback(statements.append)
+        small = env.book.current_many(conn, [env.stranger.id])
+        statements.clear()
+        large = env.book.current_many(
+            conn, [env.user.id, env.stranger.id, *(person.id for person in extras)]
+        )
+    assert small == {}
+    assert large[env.user.id] == env.book.current(env.user.id)
+    assert len([sql for sql in statements if sql.lstrip().upper().startswith(("SELECT", "WITH"))]) == 1
     assert "你对这个人的好感：30.5 / 100" in describe_affinity(30.5, is_user=False)

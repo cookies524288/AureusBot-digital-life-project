@@ -165,6 +165,41 @@ class AffinityBook:
             )
         }
 
+    def current_many(
+        self, conn: sqlite3.Connection, person_ids: Sequence[int]
+    ) -> dict[int, float]:
+        """批量取每人最新好感；用户没有变化时给初始值，其他联系人没有记录就不出现。
+
+        概览一次查询取完，不再逐人查（3.131）。``conn`` 由调用方在一个只读快照里
+        打开，查询条数与人数无关。
+        """
+        identifiers = list(dict.fromkeys(int(person_id) for person_id in person_ids))
+        if not identifiers:
+            return {}
+        placeholders = ", ".join("?" for _ in identifiers)
+        rows = conn.execute(
+            f"""
+            WITH latest AS (
+                SELECT person_id, value,
+                       ROW_NUMBER() OVER (PARTITION BY person_id ORDER BY id DESC) AS revision
+                FROM affinity_changes WHERE person_id IN ({placeholders})
+            )
+            SELECT people.id AS person_id, people.kind AS kind, latest.value AS value
+            FROM people
+            LEFT JOIN latest ON latest.person_id = people.id AND latest.revision = 1
+            WHERE people.id IN ({placeholders})
+            """,
+            (*identifiers, *identifiers),
+        ).fetchall()
+        values: dict[int, float] = {}
+        for row in rows:
+            person_id = int(row["person_id"])
+            if row["value"] is not None:
+                values[person_id] = float(row["value"])
+            elif row["kind"] == "user":
+                values[person_id] = self._config.user_initial_affinity
+        return values
+
     def _current(self, conn: sqlite3.Connection, person_id: int) -> float:
         row = conn.execute(
             "SELECT value FROM affinity_changes WHERE person_id = ? ORDER BY id DESC LIMIT 1",
