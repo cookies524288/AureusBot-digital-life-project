@@ -41,7 +41,7 @@ export interface UseDataListConfig<TItem, TFilters, TId> {
   /** 透传给底层 useQuery 的部分选项（如条件列表的 enabled、覆盖 staleTime） */
   queryOptions?: { enabled?: boolean; staleTime?: number; refetchInterval?: number | false }
   enabledForFilters?: (filters: TFilters) => boolean
-  placeholderScope?: (filters: TFilters) => string
+  placeholderScope?: (filters: TFilters, search: string) => string
   /** 参数变化时是否保留选中项，默认 false 表示清空选中。 */
   preserveSelectionOnParamsChange?: boolean
   retainedView?: RefObject<DataListView<TFilters> | undefined>
@@ -143,7 +143,8 @@ export function useDataList<TItem, TFilters, TId = string>(
     ...optionsFor(page),
     // 翻页/改参时保留上一页数据（含 total）直到新页落定：稳住分页钳制、避免骨架屏闪烁
     placeholderData: placeholderScope ? (previous, query) =>
-      query && placeholderScope(query.queryKey[2].filters) === placeholderScope(filters)
+      query && placeholderScope(query.queryKey[2].filters, query.queryKey[2].search) ===
+        placeholderScope(filters, search)
         ? previous : undefined : keepPreviousData,
     ...config.queryOptions,
     enabled,

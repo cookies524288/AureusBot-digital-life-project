@@ -148,6 +148,7 @@ export function EmojiManagementPage({
     domain: 'emoji',
     initialPageSize: alignedPageSize,
     preserveSelectionOnParamsChange: true,
+    placeholderScope: (filters, search) => JSON.stringify([filters, search]),
     getId: (emoji) => emoji.id,
     initialFilters: {
       status: 'adopted',

@@ -2028,56 +2028,59 @@ def test_emoji_integrity_preview_runs_only_on_click_on_narrow_screen(browser: Br
 def test_emoji_actions_wait_for_current_list_after_navigation(
     browser: Browser, outcome: str
 ) -> None:
-    browser.open("learning", 390, 740)
-    _run(
+    from tests.web.workbench_contracts import run_contract
+
+    run_contract(
         browser,
         "const outcome = " + json.dumps(outcome) + ";"
         """
-      const actions = ['上传表情', '批量上传', '完整性预览'];
-      const allDisabled = () => actions.every(label => button(label)?.disabled);
-      const allEnabled = () => actions.every(label => button(label)?.disabled === false);
-      const go = route => document.querySelector(`.nav-item[data-page="${route}"]`).click();
-      await waitFor(() => find('[data-learning-tab="emoji"]'), '学习页可切换到表情');
-      click('[data-learning-tab="emoji"]');
-      await waitFor(allEnabled, '表情功能开启时可以操作');
-      go('memory');
-      await waitFor(() => text('合成记忆000'), '相邻文字记忆加载');
-      check(!button('批量上传') && button('修正所选').disabled, '相邻记忆不使用表情操作或沿用选择');
-
-      const original = window.fetch;
-      const pending = [];
-      window.fetch = (url, options) => {
-        if (!url.startsWith('/api/resources/media?')) return original(url, options);
-        return new Promise(resolve => {
-          pending.push(response => resolve(response ?? original(url, options)));
-        });
-      };
-      try {
-        go('learning');
-        check(allDisabled() && button('下一页').disabled, '返回表情页的当下禁用旧操作');
-        go('memory');
-        go('learning');
-        await waitFor(() => pending.length >= 2, '拦住旧列表和本次列表');
-        const counts = {total:320, registered:320, unregistered:0, banned:0, removed:0};
-        pending[0](Response.json({enabled:true, total:0, items:[], counts}));
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        check(page() === '读取中…' && allDisabled(), '旧响应不能解除本次加载的禁用');
-        let response;
-        if (outcome === 'disabled') {
-          response = Response.json({enabled:false, total:0, items:[], counts});
-        }
-        if (outcome === 'failed') response = Response.json({detail:'合成读取失败'}, {status:503});
-        window.fetch = original;
-        pending.at(-1)(response);
-        if (outcome === 'enabled') {
-          await waitFor(() => text('合成表情000') && allEnabled(), '仅本次成功读取能启用表情操作');
-        } else {
-          const message = outcome === 'disabled' ? '此功能当前关闭' : '读取失败';
-          await waitFor(() => text(message), '本次读取结束');
-          check(allDisabled(), '当前列表关闭或失败时，所有表情操作保持禁用');
-        }
-      } finally { window.fetch = original; }
+      const card = label => find(`[data-mobile-emoji-tile][aria-label="${label}"]`);
+      const approval = () => find('button[aria-label^="表情审批"]');
+      const next = () => find('[aria-label="下一页"]:not(:disabled)');
+      const text = label => root().getElementById('root').innerText.includes(label);
+      await contractTab('表情包');
+      await wait(() => card('合成表情 1') && approval() && next(), '已加载旧表情');
+      const search = find('[aria-label="搜索表情包"]');
+      input(search, '旧搜索');
+      const old = await wait(() => fixture.held.get('旧搜索'), '旧查询在途');
+      await showPage('memory');
+      check(!approval() && !find('[aria-label="新增表情包"]'), '相邻记忆没有表情操作');
+      await showPage('learning');
+      await wait(() => find('[aria-label="搜索表情包"]'), '回到表情浏览');
+      input(find('[aria-label="搜索表情包"]'), '当前搜索');
+      const latest = await wait(() => fixture.held.get('当前搜索'), '新查询在途');
+      old('迟到的旧查询');
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      check(!card('迟到的旧查询') && !approval() && !next(), '旧响应不能启用当前查询操作');
+      if (outcome === 'enabled') {
+        latest('当前表情');
+        await wait(() => card('当前表情') && approval(), '当前响应恢复卡片审批');
+      } else {
+        const detail = outcome === 'disabled' ? '表情库当前关闭。' : '合成读取失败';
+        latest(detail, outcome === 'disabled' ? 422 : 503);
+        await wait(() => text(detail) && button('重试'), '保留当前错误和重试');
+        check(!approval() && !next() && !card('合成表情 1'), '关闭或失败时无旧卡片操作');
+      }
+      check(find('[aria-label="搜索表情包"]').value === '当前搜索' &&
+        !card('迟到的旧查询'), '新筛选未被旧结果替换');
     """,
+        """(() => {
+          const original = window.fetch;
+          window.fetch = (input, options) => {
+            const url = new URL(input, location.href);
+            const search = url.searchParams.get('search');
+            if (url.pathname !== '/api/webui/emoji/list' || !search) {
+              return original(input, options);
+            }
+            const row = label => ({id:42, emoji_hash:'fixture', description:label, format:'png',
+              is_registered:true, is_banned:false, usage_count:0, query_count:0, status:'adopted',
+              review:'unreviewed'});
+            return new Promise(resolve => fixture.held.set(search, (label, status) => resolve(
+              status ? Response.json({detail:label}, {status}) : Response.json({
+                success:true, total:1, page:1, page_size:24, data:[row(label)],
+              }))));
+          };
+        })()""",
     )
 
 
