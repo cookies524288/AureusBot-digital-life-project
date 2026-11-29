@@ -117,7 +117,7 @@ export function EmojiManagementPage({ browserHeader }: { browserHeader?: ReactNo
       status: 'adopted',
       review: 'all',
       format: 'all',
-      sortBy: 'register_time',
+      sortBy: 'recent',
       sortOrder: 'desc',
     },
     queryOptions: { refetchInterval: EMOJI_REFRESH_INTERVAL },
@@ -623,10 +623,10 @@ export function EmojiManagementPage({ browserHeader }: { browserHeader?: ReactNo
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="usage_count">使用次数</SelectItem>
-                    <SelectItem value="register_time">注册时间</SelectItem>
-                    <SelectItem value="record_time">记录时间</SelectItem>
-                    <SelectItem value="last_used_time">最后使用</SelectItem>
+                    <SelectItem value="recent">最近收集</SelectItem>
+                    <SelectItem value="most_used">使用次数</SelectItem>
+                    <SelectItem value="most_collected">收集次数</SelectItem>
+                    <SelectItem value="last_used">最后使用</SelectItem>
                   </SelectContent>
                 </Select>
                 <Button

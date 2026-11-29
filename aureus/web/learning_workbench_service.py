@@ -12,7 +12,7 @@ from typing import Any
 
 from aureus.common import Clock
 from aureus.memory import EmojiStore, LanguageContent, LanguageKind, LanguageStore
-from aureus.memory.emoji import EmojiRecord
+from aureus.memory.emoji import EmojiRecord, EmojiSort
 from aureus.memory.language_matching import JargonStatus, LanguageEntry
 
 
@@ -356,9 +356,26 @@ class LearningWorkbench:
             raise ValueError("表情库当前关闭。")
         return self.emojis.browse_page("", 0, 2**31 - 1, removed=removed)[0]
 
-    def emoji_payloads(self, *, removed: bool = False) -> list[dict[str, Any]]:
+    def emoji_payloads(
+        self,
+        *,
+        removed: bool = False,
+        sort: EmojiSort = "recent",
+        ascending: bool = False,
+    ) -> list[dict[str, Any]]:
         """路径字段只给同源媒体 URL，避免公开本机实际路径。"""
         entries = self.emoji_rows(removed=removed)
+        sort_value = {
+            "recent": lambda entry: entry.collected_at,
+            "most_used": lambda entry: entry.use_count,
+            "most_collected": lambda entry: entry.collection_count,
+            "last_used": lambda entry: entry.last_used_at,
+        }[sort]
+        entries.sort(key=lambda entry: entry.entry_key)
+        present = [entry for entry in entries if sort_value(entry) is not None]
+        missing = [entry for entry in entries if sort_value(entry) is None]
+        present.sort(key=sort_value, reverse=not ascending)
+        entries = [*present, *missing]
         assert self.emojis is not None
         identifiers = self.emojis.workbench_ids(entry.entry_key for entry in entries)
         return [
@@ -431,15 +448,28 @@ class LearningWorkbench:
         entry_keys = [keys[identifier] for identifier in identifiers]
         return self.emojis.set_removed(entry_keys, removed)
 
-    def emoji_counts(self) -> dict[str, int]:
+    def emoji_counts(self) -> dict[str, Any]:
         """使用目录存储返回真实计数。"""
         if self.emojis is None:
             raise ValueError("表情库当前关闭。")
         return self.emojis.catalog_counts()
 
+    def emoji_format_counts(self) -> dict[str, int]:
+        """只统计原件仍可读的格式；移除、禁用和审批状态不改变全库口径。"""
+        return dict(
+            sorted(
+                Counter(
+                    entry.media_type.removeprefix("image/")
+                    for entry in [*self.emoji_rows(), *self.emoji_rows(removed=True)]
+                    if entry.media_type is not None
+                ).items()
+            )
+        )
+
     async def emoji_stats(self) -> dict[str, Any]:
         """组合权威目录计数与当前运行模型下的实际向量覆盖。"""
         counts = await asyncio.to_thread(self.emoji_counts)
+        formats = await asyncio.to_thread(self.emoji_format_counts)
         coverage = await self.emoji_coverage() if self.emoji_coverage else None
         candidate_count = (
             coverage["candidate_count"]
@@ -450,6 +480,7 @@ class LearningWorkbench:
         )
         return {
             **counts,
+            "formats": formats,
             "candidate_count": candidate_count,
             "vector_coverage": coverage,
         }

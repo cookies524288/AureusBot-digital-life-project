@@ -30,7 +30,7 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 
 from aureus.common import Clock
 from aureus.memory import LanguageKind
-from aureus.memory.emoji import MAX_EMOJI_BYTES
+from aureus.memory.emoji import MAX_EMOJI_BYTES, EmojiSort
 from aureus.memory.language import LanguagePackageRow
 from aureus.memory.language_package import read_package
 from aureus.web.learning_workbench_service import LearningWorkbench
@@ -655,10 +655,18 @@ def register_learning_workbench_routes(
         is_banned: bool | None = None,
         status: str | None = None,
         format: str | None = None,
+        sort_by: Literal["recent", "most_used", "most_collected", "last_used"] = "recent",
+        sort_order: Literal["asc", "desc"] = "desc",
         review: Literal["approved", "rejected", "unreviewed"] | None = None,
         removed: bool = False,
     ) -> dict[str, Any]:
-        rows = await run(service.emoji_payloads, removed=removed)
+        sort: EmojiSort = sort_by
+        rows = await run(
+            service.emoji_payloads,
+            removed=removed,
+            sort=sort,
+            ascending=sort_order == "asc",
+        )
         rows = [
             row
             for row in rows
@@ -700,7 +708,7 @@ def register_learning_workbench_routes(
                 "unknown": counts["unregistered"],
                 "adopted": counts["registered"],
                 "discarded": counts["removed"],
-                "formats": {},
+                "formats": counts["formats"],
                 "top_used": [],
             },
         }

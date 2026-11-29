@@ -3,7 +3,7 @@
 import json
 from collections.abc import Callable
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from sqlite3 import Connection, connect
@@ -647,6 +647,9 @@ def test_emoji_review_capacity_status_and_candidate_vector_coverage(tmp_path: Pa
     client, service, _scopes = _client(tmp_path)
     store = service.emojis
     assert store is not None
+    clock = ManualClock(datetime(2026, 11, 24, tzinfo=UTC))
+    service.clock = clock
+    store._clock = clock
     store.registration_limit = 1
     with Image.new("RGB", (2, 2), "red") as image, BytesIO() as buffer:
         image.save(buffer, format="PNG")
@@ -815,6 +818,65 @@ def test_emoji_review_filter_is_independent_from_sendable_status(tmp_path: Path)
         assert [row["id"] for row in approved.json()["data"]] == [identifier]
         rejected = client.get("/api/webui/emoji/list", params={"review": "rejected"})
         assert rejected.json()["data"] == []
+
+
+def test_emoji_list_sorts_by_each_supported_catalog_field_and_counts_formats(
+    tmp_path: Path,
+) -> None:
+    client, service, _scopes = _client(tmp_path)
+    store = service.emojis
+    assert store is not None
+    clock = ManualClock(datetime(2026, 11, 24, tzinfo=UTC))
+    service.clock = clock
+    store._clock = clock
+
+    def collect(image_format: str, color: str, description: str) -> str:
+        with Image.new("RGB", (8, 8), color) as image, BytesIO() as buffer:
+            image.save(buffer, format=image_format)
+            entry = store.collect(buffer.getvalue(), description=description)
+        assert entry.digest is not None
+        assert store.update_catalog(entry.digest, is_registered=True)
+        return entry.digest
+
+    png = collect("PNG", "red", "合成 PNG")
+    clock.advance(timedelta(seconds=1))
+    gif = collect("GIF", "green", "合成 GIF")
+    clock.advance(timedelta(seconds=1))
+    jpeg = collect("JPEG", "blue", "合成 JPEG")
+    store.collect(store.read_media(gif) or b"", description="合成 GIF")
+    store.collect(store.read_media(gif) or b"", description="合成 GIF")
+    assert store.update_catalog(gif, is_registered=True)
+    store.record_use(png)
+    store.record_use(png)
+    clock.advance(timedelta(seconds=1))
+    store.record_use(jpeg)
+    store.record_use(jpeg)
+    store.record_use(jpeg)
+    clock.advance(timedelta(seconds=1))
+    store.record_use(gif)
+
+    with client:
+        endpoint = "/api/webui/emoji/list"
+
+        def ordered(sort_by: str, sort_order: str = "desc") -> list[str]:
+            response = client.get(endpoint, params={"sort_by": sort_by, "sort_order": sort_order})
+            assert response.status_code == 200, response.text
+            return [row["emoji_hash"] for row in response.json()["data"]]
+
+        assert ordered("recent") == [jpeg, gif, png]
+        assert ordered("recent", "asc") == [png, gif, jpeg]
+        assert ordered("most_used") == [jpeg, png, gif]
+        assert ordered("most_used", "asc") == [gif, png, jpeg]
+        assert ordered("most_collected")[0] == gif
+        assert ordered("most_collected", "asc")[0] != gif
+        assert ordered("last_used") == [gif, jpeg, png]
+        assert ordered("last_used", "asc") == [png, jpeg, gif]
+        assert client.get(endpoint, params={"sort_by": "register_time"}).status_code == 422
+        assert client.get(endpoint, params={"sort_order": "up"}).status_code == 422
+
+        stats = client.get("/api/webui/emoji/stats/summary")
+        assert stats.status_code == 200, stats.text
+        assert stats.json()["data"]["formats"] == {"gif": 1, "jpeg": 1, "png": 1}
 
 
 def test_auth_cross_origin_and_text_extraction_have_no_implicit_write(tmp_path: Path) -> None:
