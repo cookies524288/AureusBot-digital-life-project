@@ -1,0 +1,573 @@
+"""用独立 Chromium 和合成数据验收 3.137 发布产物。"""
+
+import base64
+import json
+import socket
+import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Event, Thread
+from time import monotonic, sleep
+from typing import cast
+
+import httpx
+import pytest
+import uvicorn
+from fastapi.responses import HTMLResponse
+from websockets.sync.client import connect
+
+from aureus.channels import WebChannel
+from aureus.common import ManualClock, WebConfig
+from aureus.heartbeat.live import LiveEventHub
+from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web.server import INDEX_PAGE, SESSION_COOKIE
+from tests.web.test_resource_browser import Browser, _chrome, _debug_socket
+from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
+
+pytestmark = pytest.mark.browser
+
+CONSOLE_ROOT = INDEX_PAGE.parent / "console"
+TIMELINE_TEXT = "合成控制台活动记录"
+RECEIPT_TOKEN = "a" * 32
+WAIT = """const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const wait = async (predicate, label) => {
+  const deadline = performance.now() + 5_000;
+  while (performance.now() < deadline) {
+    const value = predicate();
+    if (value) return value;
+    await sleep(16);
+  }
+  throw Error(`${label} (${location.pathname}; ${document.body?.innerText.slice(0, 350)})`);
+};
+const heading = title => [...document.querySelectorAll('h1')]
+  .find(node => node.innerText.trim() === title && node.getClientRects().length);
+const button = title => [...document.querySelectorAll('button:enabled')]
+  .find(node => node.innerText.trim() === title && node.getClientRects().length);
+const link = path => document.querySelector(`nav a[href="${path}"]`);
+const text = value => document.body.innerText.includes(value);
+"""
+
+
+@dataclass
+class ConsoleService:
+    origin: str
+    sessions: SessionStore
+    timeline: TimelineDatabase
+    live: LiveEventHub
+    shutdown_requested: Event
+
+
+@contextmanager
+def _console_service(
+    tmp_path: Path,
+    *,
+    ready_password: bool,
+    incremental_updates: bool = True,
+    allow_shutdown: bool = False,
+) -> Iterator[ConsoleService]:
+    config = WebConfig(incremental_updates_enabled=incremental_updates)
+    clock = ManualClock(NOW)
+    database = tmp_path / "synthetic-console.db"
+    passwords = PasswordStore(tmp_path / "synthetic-console.argon2", FAST_HASHER)
+    if ready_password:
+        passwords.set_password(GOOD)
+    sessions = SessionStore(database, clock, config.session_days)
+    timeline = TimelineDatabase(database, clock)
+    sessions.open()
+    timeline.open()
+    try:
+        timeline.append(
+            "woke_up", TIMELINE_TEXT, ActorType.SYSTEM, visibility=VisibilityScope.USER_ONLY
+        )
+        heartbeat = FakeHeartbeat()
+        live = LiveEventHub()
+        shutdown_requested = Event()
+        app = create_app(
+            config=config,
+            auth=WebAuth(passwords, sessions, LoginLimiter(config, clock)),
+            sessions=sessions,
+            channel=WebChannel(heartbeat),
+            timeline=timeline,
+            heartbeat=heartbeat,
+            clock=clock,
+            live_events=live,
+            request_shutdown=shutdown_requested.set if allow_shutdown else None,
+            console_default=True,
+        )
+
+        @app.get("/legacy", include_in_schema=False)
+        async def legacy_target() -> HTMLResponse:
+            return HTMLResponse('<h1 id="legacy-target">合成旧入口落点</h1>')
+
+        app.router.routes.insert(0, app.router.routes.pop())
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
+            server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
+            thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+            thread.start()
+            try:
+                deadline = monotonic() + 5
+                while not server.started:
+                    assert thread.is_alive() and monotonic() < deadline, (
+                        "控制台 HTTP 测试服务未启动"
+                    )
+                    sleep(0.01)
+                yield ConsoleService(origin, sessions, timeline, live, shutdown_requested)
+            finally:
+                server.should_exit = True
+                thread.join(timeout=5)
+                assert not thread.is_alive(), "控制台 HTTP 测试服务未关闭"
+    finally:
+        sessions.close()
+        timeline.close()
+
+
+@contextmanager
+def _console_browser(profile: Path, origin: str, width: int, height: int) -> Iterator[Browser]:
+    process = subprocess.Popen(
+        [
+            _chrome(),
+            "--headless",
+            "--disable-background-networking",
+            "--disable-component-update",
+            "--no-first-run",
+            "--no-proxy-server",
+            "--remote-debugging-port=0",
+            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+            f"--user-data-dir={profile}",
+            "about:blank",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        with connect(_debug_socket(profile), proxy=None) as connection:
+            browser = Browser(connection, origin)
+            browser.command("Page.enable")
+            browser.command("Emulation.setFocusEmulationEnabled", enabled=True)
+            browser.command(
+                "Emulation.setDeviceMetricsOverride",
+                width=width,
+                height=height,
+                deviceScaleFactor=1,
+                mobile=width < 500,
+            )
+            yield browser
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+
+
+@pytest.fixture
+def built_console() -> None:
+    assert (CONSOLE_ROOT / "index.html").is_file() and any(
+        (CONSOLE_ROOT / "assets").glob("*.js")
+    ), "缺少 3.137 发布产物；先在 frontend/aureus-console 运行 npm ci && npm run build"
+
+
+def _evaluate(browser: Browser, script: str) -> object:
+    return browser.evaluate(f"(async () => {{ {WAIT} {script} }})()")
+
+
+def _navigate(browser: Browser, path: str, *, location: str | None = None) -> None:
+    navigation = browser.command("Page.navigate", url=browser.origin + path)
+    assert "errorText" not in navigation, navigation
+    destination = (location or path).split("#", 1)[0]
+    script = f"document.readyState !== 'loading' && location.pathname === {json.dumps(destination)}"
+    deadline = monotonic() + 5
+    while not browser.evaluate(script):
+        assert monotonic() < deadline, f"未导航到 {destination}"
+        sleep(0.02)
+
+
+def _form(browser: Browser, password: str, new_password: str | None = None) -> None:
+    _evaluate(
+        browser,
+        f"""
+const field = await wait(() => document.querySelector('form input[name=password]'), '没有密码框');
+field.value = {json.dumps(password)};
+const replacement = {json.dumps(new_password)};
+if (replacement !== null) document.querySelector('input[name=new-password]').value = replacement;
+field.form.requestSubmit();
+""",
+    )
+
+
+def _wait_head(browser: Browser, title: str) -> None:
+    _evaluate(browser, f"await wait(() => heading({json.dumps(title)}), {json.dumps(title)});")
+
+
+def test_console_browser_default_password_change_401_and_logout(
+    tmp_path: Path, built_console: None
+) -> None:
+    with (
+        _console_service(tmp_path, ready_password=False) as service,
+        _console_browser(tmp_path / "chrome", service.origin, 1280, 800) as browser,
+        httpx.Client(base_url=service.origin, trust_env=False) as second_device,
+    ):
+        assert second_device.post("/api/login", json={"password": "admin"}).status_code == 200
+        _navigate(browser, "/auth")
+        _wait_head(browser, "登录 Aureus")
+        _form(browser, "synthetic-wrong-password")
+        _evaluate(browser, "await wait(() => document.querySelector('[role=alert]'), '密码错误');")
+        assert browser.evaluate("Boolean(document.querySelector('input[name=password]'))")
+        _form(browser, "admin")
+        _wait_head(browser, "修改密码")
+        assert browser.evaluate("document.body.innerText.includes('默认密码')")
+        cookie = next(
+            item
+            for item in browser.command("Network.getCookies", urls=[service.origin])["cookies"]
+            if item["name"] == SESSION_COOKIE
+        )
+        assert cookie["httpOnly"] and cookie["sameSite"] == "Strict" and cookie["path"] == "/"
+        assert browser.evaluate(f"!document.cookie.includes({json.dumps(SESSION_COOKIE)})")
+        _form(browser, "admin", GOOD)
+        _wait_head(browser, "登录 Aureus")
+        assert browser.evaluate("document.body.innerText.includes('所有设备都已退出')")
+        assert second_device.get("/api/status").status_code == 401
+        _form(browser, GOOD)
+        _wait_head(browser, "总览")
+        _evaluate(browser, "await wait(() => text('测试状态'), '登录后总览数据未完成');")
+        assert browser.evaluate("localStorage.length === 0 && sessionStorage.length === 0")
+
+        service.sessions.revoke_all()
+        _evaluate(
+            browser, "link('/timeline').click(); await wait(() => heading('登录 Aureus'), '401');"
+        )
+        assert browser.evaluate("document.body.innerText.includes('登录已失效')")
+        assert browser.evaluate(
+            "new URLSearchParams(location.search).get('next') === '/timeline'"
+        ), browser.evaluate("location.href")
+        _form(browser, GOOD)
+        _wait_head(browser, "时间线")
+        _evaluate(
+            browser, "button('退出登录').click(); await wait(() => heading('登录 Aureus'), '退出');"
+        )
+        assert browser.evaluate("document.body.innerText.includes('已退出登录')")
+        assert _evaluate(browser, "return (await fetch('/api/status')).status;") == 401
+
+
+class _ReceiptHandler(BaseHTTPRequestHandler):
+    checked = Event()
+    exited = Event()
+
+    def do_GET(self) -> None:
+        if self.path != f"/{RECEIPT_TOKEN}" or self.headers.get("Cookie"):
+            self.send_error(400)
+            return
+        self.checked.set()
+        content = b"exited" if self.exited.is_set() else b"running"
+        self.send_response(200)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+
+@contextmanager
+def _receipt_server() -> Iterator[tuple[int, Event, Event]]:
+    handler = type("ReceiptHandler", (_ReceiptHandler,), {"checked": Event(), "exited": Event()})
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield server.server_port, handler.checked, handler.exited
+        finally:
+            server.shutdown()
+            thread.join(timeout=5)
+
+
+def test_console_browser_old_bookmark_and_launcher_exit(
+    tmp_path: Path, built_console: None
+) -> None:
+    with (
+        _console_service(tmp_path, ready_password=False) as service,
+        _console_browser(tmp_path / "chrome", service.origin, 390, 844) as browser,
+        _receipt_server() as (port, checked, exited),
+    ):
+        _navigate(browser, "/#monitor/logs", location="/legacy")
+        assert browser.evaluate("location.hash === '#monitor/logs'")
+        assert browser.evaluate("document.getElementById('legacy-target') !== null")
+        browser.command(
+            "Page.addScriptToEvaluateOnNewDocument",
+            source="window.close = () => { window.syntheticCloseCalls = 1; };",
+        )
+        browser.command(
+            "Network.setCookie", url=service.origin, name="synthetic-session", value="present"
+        )
+        marker = f"aureus-launcher={port}/{RECEIPT_TOKEN}"
+        _navigate(browser, f"/#{marker}", location="/auth")
+        _wait_head(browser, "登录 Aureus")
+        assert browser.evaluate(f"location.hash === '' && window.name === {json.dumps(marker)}")
+        assert checked.wait(timeout=5), "启动器回执未发往合成回环地址"
+        exited.set()
+        _wait_head(browser, "Aureus 已退出")
+        assert browser.evaluate("document.title === 'Aureus 已退出' && window.name === ''")
+        assert browser.evaluate("window.syntheticCloseCalls") == 1
+
+
+@pytest.mark.parametrize(
+    "allow_shutdown", [False, True], ids=["failed-shutdown", "synthetic-success"]
+)
+def test_console_browser_shutdown_requires_confirmation_and_real_success(
+    tmp_path: Path, built_console: None, allow_shutdown: bool
+) -> None:
+    with (
+        _console_service(tmp_path, ready_password=True, allow_shutdown=allow_shutdown) as service,
+        _console_browser(tmp_path / "chrome", service.origin, 390, 844) as browser,
+        httpx.Client(base_url=service.origin, trust_env=False) as login_client,
+    ):
+        assert login_client.post("/api/login", json={"password": GOOD}).status_code == 200
+        browser.command(
+            "Network.setCookie",
+            url=service.origin,
+            name=SESSION_COOKIE,
+            value=login_client.cookies[SESSION_COOKIE],
+            httpOnly=True,
+            sameSite="Strict",
+        )
+        _navigate(browser, "/", location="/overview")
+        _evaluate(
+            browser,
+            """
+await wait(() => heading('总览') && text('测试状态'), '关机前总览');
+const nativeFetch = window.fetch;
+const shutdownRequests = [];
+window.shutdownResponses = [];
+window.fetch = async (input, options) => {
+  if (input === '/api/shutdown') shutdownRequests.push(options.method);
+  const response = await nativeFetch(input, options);
+  if (input === '/api/shutdown') window.shutdownResponses.push(response.status);
+  return response;
+};
+window.confirm = () => false;
+button('退出程序').click();
+await new Promise(requestAnimationFrame);
+if (shutdownRequests.length) throw Error('取消确认仍发送退出请求');
+if (!heading('总览')) throw Error('取消确认仍离开了应用');
+window.confirm = () => true;
+button('退出程序').click();
+await wait(() => window.shutdownResponses.length === 1, '退出程序没有等待真实响应');
+if (shutdownRequests.join() !== 'POST') throw Error('确认后应只发送一次 POST');
+""",
+        )
+        if allow_shutdown:
+            _wait_head(browser, "Aureus 已退出")
+            assert service.shutdown_requested.is_set()
+            assert browser.evaluate("window.shutdownResponses[0]") == 200
+        else:
+            _evaluate(
+                browser,
+                """
+await wait(() => document.querySelector('[role=alert]')?.innerText.includes('Not Found'),
+  '退出失败没有展示服务端原因');
+if (!heading('总览') || heading('Aureus 已退出')) throw Error('失败被伪装成已退出');
+""",
+            )
+            assert browser.evaluate("window.shutdownResponses[0]") == 404
+            assert not service.shutdown_requested.is_set()
+
+
+def test_console_browser_slow_entry_cleans_wait_and_background_refresh_is_quiet(
+    tmp_path: Path, built_console: None
+) -> None:
+    with (
+        _console_service(tmp_path, ready_password=True) as service,
+        _console_browser(tmp_path / "chrome", service.origin, 390, 844) as browser,
+        httpx.Client(base_url=service.origin, trust_env=False) as login_client,
+    ):
+        assert login_client.post("/api/login", json={"password": GOOD}).status_code == 200
+        browser.command(
+            "Network.setCookie",
+            url=service.origin,
+            name=SESSION_COOKIE,
+            value=login_client.cookies[SESSION_COOKIE],
+            httpOnly=True,
+            sameSite="Strict",
+        )
+        browser.command(
+            "Page.addScriptToEvaluateOnNewDocument",
+            source="""
+const nativeFetch = window.fetch;
+const control = window.consoleSlow = {holdNext: false, held: 0, releases: [],
+  releaseAll() { for (const release of this.releases.splice(0)) release(); }};
+window.fetch = async (input, options) => {
+  const url = new URL(input, location.href);
+  if (url.pathname === '/api/timeline' && url.searchParams.get('limit') === '100'
+      && control.holdNext) {
+    control.holdNext = false;
+    control.held += 1;
+    await new Promise(resolve => control.releases.push(resolve));
+  }
+  return nativeFetch(input, options);
+};
+""",
+        )
+        _navigate(browser, "/", location="/overview")
+        _evaluate(browser, "await wait(() => heading('总览') && text('测试状态'), '缓存总览');")
+        _evaluate(
+            browser,
+            """
+window.consoleSlow.holdNext = true;
+link('/timeline').click();
+await wait(() => heading('时间线') && window.consoleSlow.held === 1, '慢首读没有开始');
+const status = () => document.getElementById('console-wait-status');
+await wait(() => status() && !status().hidden && /后端忙/.test(status().innerText),
+  '首读没有等待提示');
+const initial = status().innerText;
+await sleep(1100);
+if (status().innerText === initial) throw Error('等待提示秒数没有递增');
+link('/overview').click();
+await wait(() => heading('总览') && status().hidden, '离页后等待提示未清理');
+window.consoleSlow.releaseAll();
+link('/timeline').click();
+await wait(() => heading('时间线') && text('合成控制台活动记录'), '重新进入时间线');
+if (!status().hidden) throw Error('首读完成后残留等待提示');
+window.consoleSlow.holdNext = true;
+""",
+        )
+        deadline = monotonic() + 5
+        while not service.live.subscriber_count:
+            assert monotonic() < deadline, "慢读取用例没有订阅实时事件"
+            sleep(0.01)
+        service.timeline.append(
+            "woke_up", "合成慢后台事件", ActorType.SYSTEM, visibility=VisibilityScope.USER_ONLY
+        )
+        _evaluate(
+            browser,
+            """
+await wait(() => window.consoleSlow.held === 2, '事件没有启动后台刷新');
+await sleep(3300);
+if (!document.getElementById('console-wait-status').hidden) {
+  throw Error('慢后台刷新不应显示后端忙');
+}
+window.consoleSlow.releaseAll();
+await wait(() => text('合成慢后台事件'), '后台刷新未显示真实追加数据');
+""",
+        )
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "dark"),
+    [(1280, 800, False), (1280, 800, True), (390, 844, False), (390, 844, True)],
+)
+def test_console_browser_pages_load_and_cached_switch_meets_budget(
+    tmp_path: Path, built_console: None, width: int, height: int, dark: bool
+) -> None:
+    with (
+        _console_service(
+            tmp_path, ready_password=True, incremental_updates=width >= 500
+        ) as service,
+        _console_browser(tmp_path / "chrome", service.origin, width, height) as browser,
+        httpx.Client(base_url=service.origin, trust_env=False) as login_client,
+    ):
+        assert login_client.post("/api/login", json={"password": GOOD}).status_code == 200
+        assert login_client.get("/api/status").json()["incremental_updates"] is (width >= 500)
+        browser.command(
+            "Network.setCookie",
+            url=service.origin,
+            name=SESSION_COOKIE,
+            value=login_client.cookies[SESSION_COOKIE],
+            httpOnly=True,
+            sameSite="Strict",
+        )
+        _navigate(browser, "/", location="/overview")
+        _wait_head(browser, "总览")
+        first_module_loads = cast(
+            list[str],
+            browser.evaluate("performance.getEntriesByType('resource').map(entry => entry.name)"),
+        )
+        assert any("/console/assets/overview-" in url for url in first_module_loads)
+        assert not any("/console/assets/timeline-" in url for url in first_module_loads)
+        assert all(
+            "/api/" not in url
+            or url.split("/api/", 1)[1].split("?", 1)[0] in {"status", "overview", "timeline"}
+            for url in first_module_loads
+        )
+        browser.command("Page.reload")
+        deadline = monotonic() + 5
+        while not browser.evaluate(
+            "performance.getEntriesByType('navigation')[0]?.type === 'reload'"
+        ):
+            assert monotonic() < deadline, "未真正刷新总览文档"
+            sleep(0.02)
+        elapsed = cast(
+            float,
+            _evaluate(
+                browser,
+                """
+await wait(() => heading('总览') && text('测试状态') && link('/timeline'), '总览首屏');
+await new Promise(requestAnimationFrame);
+return performance.now();
+""",
+            ),
+        )
+        assert elapsed <= 1000, f"刷新到总览可操作耗时 {elapsed:.1f} ms（{width}px）"
+        metrics = cast(
+            dict[str, float],
+            _evaluate(
+                browser,
+                f"""
+const sample = {json.dumps(TIMELINE_TEXT)};
+const theme = document.querySelector('button[aria-label="深色主题"]');
+if ({json.dumps(dark)}) theme.click();
+const expectedTheme = {json.dumps("dark" if dark else "light")};
+await wait(() => document.documentElement.dataset.theme === expectedTheme, '主题未生效');
+if (document.documentElement.scrollWidth > innerWidth) throw Error('页面出现横向溢出');
+if (document.querySelector('[inert], #warmup-overlay')) throw Error('页面出现全屏预热');
+const activate = async (path, title, content) => {{
+  const start = performance.now();
+  link(path).click();
+  await wait(() => location.pathname === path && heading(title) && text(content), title);
+  await new Promise(requestAnimationFrame);
+  return performance.now() - start;
+}};
+await activate('/timeline', '时间线', sample);
+await activate('/overview', '总览', '测试状态');
+const count = () => performance.getEntriesByType('resource').filter(entry =>
+  /\\/api\\/(overview|timeline)(\\?|$)/.test(entry.name)).length;
+const before = count();
+const samples = [];
+for (let index = 0; index < 10; index++) {{
+  samples.push(await activate('/timeline', '时间线', sample));
+  samples.push(await activate('/overview', '总览', '测试状态'));
+}}
+samples.sort((left, right) => left - right);
+return {{p95: samples[Math.ceil(samples.length * 0.95) - 1], cachedRequests: count() - before}};
+""",
+            ),
+        )
+        assert metrics["cachedRequests"] == 0
+        assert metrics["p95"] <= 300, f"缓存切页 p95 {metrics['p95']:.1f} ms（{width}px）"
+        print(
+            f"{width}px dark={dark}: actionable {elapsed:.1f}ms; "
+            f"cached navigation p95 {metrics['p95']:.1f}ms"
+        )
+        theme = "dark" if dark else "light"
+        overview_image = tmp_path / f"console-{width}-{theme}-overview.png"
+        overview_image.write_bytes(
+            base64.b64decode(browser.command("Page.captureScreenshot")["data"])
+        )
+        _evaluate(
+            browser,
+            "link('/timeline').click(); await wait(() => heading('时间线'), '实时时间线');",
+        )
+        timeline_image = tmp_path / f"console-{width}-{theme}-timeline.png"
+        timeline_image.write_bytes(
+            base64.b64decode(browser.command("Page.captureScreenshot")["data"])
+        )
+        print(f"screenshots: {overview_image}; {timeline_image}")
+        deadline = monotonic() + 5
+        while not service.live.subscriber_count:
+            assert monotonic() < deadline, "新壳没有订阅实时事件"
+            sleep(0.01)
+        service.timeline.append(
+            "woke_up", "合成实时追加记录", ActorType.SYSTEM, visibility=VisibilityScope.USER_ONLY
+        )
+        _evaluate(browser, "await wait(() => text('合成实时追加记录'), '事件没有刷新活动页');")
