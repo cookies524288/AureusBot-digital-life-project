@@ -208,16 +208,16 @@ def register_learning_workbench_routes(
     @router.get("/workbench-ids/status")
     async def workbench_ids_status() -> dict[str, Any]:
         """整理进度只读公开；没有接入整理任务时视为已完成（D208 第四条）。"""
-        progress = (
+        snapshot = (
             await asyncio.to_thread(workbench_id_backfill.progress)
             if workbench_id_backfill is not None
             else BackfillProgress(0, 0, True, None)
         )
         return {
-            "done": progress.done,
-            "total": progress.total,
-            "finished": progress.finished,
-            "error": progress.error,
+            "done": snapshot.done,
+            "total": snapshot.total,
+            "finished": snapshot.finished,
+            "error": snapshot.error,
         }
 
     async def run(function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
