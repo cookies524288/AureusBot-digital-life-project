@@ -8788,7 +8788,7 @@ for (const btn of document.querySelectorAll('.nav-item[data-page]')) {
   btn.addEventListener('pointerenter', () => prefetchPage(btn.dataset.page));
   btn.addEventListener('focus', () => prefetchPage(btn.dataset.page));
 }
-// 空闲时一次补一页，不和当前页抢请求；学习工作台不预取。
+// 空闲时一次补一页，不和当前页抢请求；学习工作台只在启动预热时加载。
 const IDLE_PREFETCH_PAGES = ['timeline', 'inbox', 'persona', 'models', 'keys', 'prompts', 'config', 'monitor'];
 function scheduleIdlePrefetch() {
   if (!pagePrefetchEnabled || idlePrefetchScheduled) return;
@@ -8849,7 +8849,7 @@ function hideWarmupOverlay(animate = true) {
   const overlay = $('warmup-overlay');
   $('app').inert = false;
   const finish = () => { overlay.classList.add('hidden'); overlay.classList.remove('leaving'); };
-  if (!animate || reducedMotion.matches || typeof overlay.animate !== 'function') {
+  if (!animate || document.hidden || reducedMotion.matches || typeof overlay.animate !== 'function') {
     finish();
     return Promise.resolve();
   }
@@ -8896,9 +8896,9 @@ function cancelWarmup() {
 async function warmUpPages(names, onStart, onDone) {
   const results = new Array(names.length);
   const session = state.loaded;
-  let next = 0;
+  let next = 0, stopped = false;
   async function worker() {
-    while (next < names.length) {
+    while (next < names.length && !stopped) {
       const index = next++;
       if (session !== state.loaded || !state.loggedIn) return;
       const name = names[index];
@@ -8913,6 +8913,8 @@ async function warmUpPages(names, onStart, onDone) {
         results[index] = {name, ok:false, error:error?.message || String(error),
           status:Number.isInteger(error?.status) ? error.status : 0};
       }
+      // 登录失效时不再发出后续页面请求；已发出的等它们回来（D206 五）。
+      if ([401, 403].includes(results[index].status)) stopped = true;
       onDone?.(results[index]);
     }
   }

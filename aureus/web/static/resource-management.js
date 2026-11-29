@@ -196,7 +196,7 @@ function resourceListCapacity(list, grid = false) {
   const style = getComputedStyle(list);
   const gap = parseFloat(style.rowGap);
   const row = parseFloat(style.getPropertyValue(grid ? '--resource-tile' : '--resource-row'));
-  const height = list.clientHeight || parseFloat(style.height);
+  const height = list.clientHeight || parseFloat(style.height) || 0;
   const rows = Math.max(1, Math.floor((height + gap) / (row + gap)));
   const columns = grid ? Math.max(1, Math.floor((list.clientWidth + gap) / (row + gap))) : 1;
   return Math.min(100, rows * columns);

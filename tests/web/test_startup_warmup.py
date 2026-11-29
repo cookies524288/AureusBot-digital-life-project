@@ -135,14 +135,17 @@ def test_warmup_stops_on_auth_failure() -> None:
     run_page_script(
         SETUP
         + """
+        let calls = 0;
         stubAll(name => async () => {
-          if (name !== 'persona') return;
+          calls += 1;
+          if (name !== 'overview') return;
           const error = new Error('登录已失效，请重新登录。');
           error.status = 401;
           throw error;
         });
         PAGES.overview = {load: async () => {}};
         assert.equal(await runStartupWarmup('#overview'), 'cancelled');
+        assert.ok(calls <= 3, '登录失效后不应继续发出其余页面请求');
         assert.equal(state.loggedIn, false);
         assert.equal($('app').classList.contains('hidden'), true);
         assert.equal($('login').classList.contains('hidden'), false);
