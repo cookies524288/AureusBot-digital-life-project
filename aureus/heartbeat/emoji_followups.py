@@ -15,10 +15,9 @@ type StartSelection = Callable[[], Selection | None]
 
 @dataclass(frozen=True)
 class FollowupPolicy:
-    """回复后补图的时间与冷却门槛；概率由调用方抽取。"""
+    """回复后补图的时间与冷却门槛。"""
 
     enabled: bool
-    probability: float
     quiet_seconds: float
     cooldown_seconds: float
     round_window_seconds: float
@@ -26,9 +25,9 @@ class FollowupPolicy:
 
     def consider(self, context: "FollowupContext") -> bool:
         """返回当前回执上下文是否通过确定性补发门槛。"""
-        if not self.enabled or self.probability <= 0 or context.text_segments <= 0:
+        if not self.enabled or context.text_segments <= 0:
             return False
-        if context.meant_emoji or context.had_emoji or context.now >= context.round_deadline:
+        if context.had_emoji or context.now >= context.round_deadline:
             return False
         if context.now - context.last_outbound_at < timedelta(seconds=self.quiet_seconds):
             return False
@@ -39,11 +38,10 @@ class FollowupPolicy:
 
 @dataclass(frozen=True)
 class FollowupContext:
-    """一轮正文完成回执后用于决定是否抽取补图的材料。"""
+    """一轮正文完成回执后用于判定是否允许补图的材料。"""
 
     conversation: ConversationKey
     text_segments: int
-    meant_emoji: bool
     had_emoji: bool
     last_emoji_at: datetime | None
     last_outbound_at: datetime

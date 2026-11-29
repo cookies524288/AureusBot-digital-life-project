@@ -9,6 +9,7 @@ import pytest
 
 from aureus.common import ManualClock
 from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD, unsettled_reply_parts
 from aureus.organs import OrganRequest, OrganResponse
 from tests.channels.test_qq_behavior_replay import START, Replay, open_replay
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event
@@ -59,6 +60,9 @@ async def frame(replay: Replay) -> list[dict]:
         (False, ""),
         (True, ""),
         (False, "neutral"),
+        (False, "unmatched"),
+        (False, "sticker_rejected"),
+        (True, "unmatched"),
         (True, "failure"),
         (False, "failure"),
         (False, "before_quiet"),
@@ -72,33 +76,36 @@ async def test_followup_waits_for_all_text_receipts_and_valid_original(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, explicit: bool, stop: str
 ) -> None:
     clock = ManualClock(START)
-    probability = 0.0 if explicit or stop == "neutral" else 1.0
     async with open_replay(
         tmp_path,
         monkeypatch,
         clock,
         split_reply=True,
-        random_actions={"qq_emoji_followup_probability": probability},
+        emoji_followup_enabled=True,
     ) as replay:
         store, inbox, channel = replay.core.emoji_store, replay.core.inbox_store, replay.core.qq
         assert store is not None and inbox is not None and channel is not None
+        monkeypatch.setattr(replay.core.heartbeat, "_social_random", lambda: 1.0)
         store.collect(MEDIA, description="欢呼", register=True)
         replay.fake.receipt_ids[:] = [7101, 7102, 7103]
         if stop == "failure":
             replay.fake.reply_with[:] = ["ok", "failed"]
+        elif stop == "sticker_rejected":
+            replay.fake.reply_with[:] = ["ok", "ok", "failed"]
         replay.planner.plan = {"reply": True, "intent": "回应群友"}
         if explicit:
             replay.planner.plan["select_emoji"] = {"emotion": "欢呼", "before_text": True}
         select, release = asyncio.Event(), asyncio.Event()
         choices: list[str] = []
-        opening = "计划已经记下。" if not stop or stop == "neutral" else "太好了！"
+        opening = "计划已经记下。" if stop == "neutral" else "太好了！"
 
         async def respond(request: OrganRequest) -> OrganResponse:
             if request.context["task"] == "emoji":
                 choices.append(request.prompt)
                 select.set()
                 await release.wait()
-                return OrganResponse(request.organ_id, '{"selected":1}')
+                result = '{"selected":0}' if stop == "unmatched" else '{"selected":1}'
+                return OrganResponse(request.organ_id, result)
             if explicit:
                 await select.wait()
             return OrganResponse(request.organ_id, opening + "<n>第二段。")
@@ -106,7 +113,7 @@ async def test_followup_waits_for_all_text_receipts_and_valid_original(
         monkeypatch.setattr(replay.replyer, "process", respond)
         await ask(replay, 6100)
         await replay.step()
-        sent_opening = "计划已经记下" if not stop or stop == "neutral" else "太好了！"
+        sent_opening = "计划已经记下" if stop == "neutral" else "太好了！"
         assert await frame(replay) == [{"type": "text", "data": {"text": sent_opening}}]
         assert replay.fake.messages.empty() and (bool(choices) is explicit)
         assert [row.metadata["message_id"] for row in replay.records("reply_delivered")] == ["7101"]
@@ -125,8 +132,12 @@ async def test_followup_waits_for_all_text_receipts_and_valid_original(
             assert not select.is_set()
             clock.advance(timedelta(seconds=1))
             await replay.core.heartbeat.beat()
-        if explicit or not stop:
+        if explicit or stop in ("", "neutral", "unmatched", "sticker_rejected"):
             await asyncio.wait_for(select.wait(), 2)
+        if not explicit and choices:
+            assert opening in choices[0] and "第二段" in choices[0]
+            mood = "与正文语气自然衔接" if stop == "neutral" else "高兴"
+            assert f"情绪意图：{mood}" in choices[0]
         if stop == "expired":
             clock.advance(timedelta(minutes=1))
         elif stop in {"before_quiet", "arrival"}:
@@ -149,21 +160,34 @@ async def test_followup_waits_for_all_text_receipts_and_valid_original(
             monkeypatch.setattr(channel, "_allows_route", lambda _route: False)
         release.set()
         heart = replay.core.heartbeat
-        if stop:
+        delivered = stop in ("", "neutral")
+        if delivered or stop == "sticker_rejected":
+            assert await frame(replay) == [IMAGE]
+        else:
             await heart.beat()
             await settle(replay)
-        else:
-            assert await frame(replay) == [IMAGE]
-        assert len(choices) == int(explicit or stop not in ("neutral", "failure", "before_quiet"))
-        assert store.browse("", 0, 10)[0].use_count == int(not stop)
+        assert len(choices) == int(explicit or stop not in ("failure", "before_quiet"))
+        assert store.browse("", 0, 10)[0].use_count == int(delivered)
         assert replay.fake.messages.empty()
         assert [row.metadata["message_id"] for row in replay.records("reply_delivered")] == (
             ["7101"]
             if stop == "failure"
             else ["7101", "7102"]
-            if stop
+            if not delivered
             else ["7101", "7102", "7103"]
         )
+        if stop in ("unmatched", "sticker_rejected"):
+            clock.advance(timedelta(seconds=1))
+            await heart.beat()
+            await settle(replay)
+            assert len(choices) == 1 and replay.fake.messages.empty()
+            failures = replay.records("reply_delivery_failed")
+            assert len(failures) == int(stop == "sticker_rejected")
+            if failures:
+                assert failures[0].metadata.get("segment") is None
+            draft = next(row for row in replay.records() if row.metadata.get(INTERNAL_REPLY_RECORD))
+            assert unsettled_reply_parts(draft, replay.records("reply_delivered")) == set()
+            assert heart._social_receipts.get(HERE).image_cooldown_at is None
 
 
 @pytest.mark.parametrize("state", ["ok", "empty", "banned", "failed"])

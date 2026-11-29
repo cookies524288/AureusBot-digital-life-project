@@ -8,7 +8,7 @@ from aureus.heartbeat.inbox_store import ConversationKey
 
 NOW = datetime(2026, 11, 28, tzinfo=UTC)
 CONVERSATION = ConversationKey("qq", "bot", "group", "123")
-POLICY = FollowupPolicy(True, 0.2, 4, 180, 90, 15)
+POLICY = FollowupPolicy(True, 4, 180, 90, 15)
 
 
 def context(**changes: object) -> FollowupContext:
@@ -16,7 +16,6 @@ def context(**changes: object) -> FollowupContext:
         FollowupContext(
             conversation=CONVERSATION,
             text_segments=1,
-            meant_emoji=False,
             had_emoji=False,
             last_emoji_at=None,
             last_outbound_at=NOW - timedelta(seconds=4),
@@ -31,14 +30,12 @@ def test_followup_policy_passes_all_boundaries() -> None:
     assert POLICY.consider(context())
 
 
-def test_followup_policy_rejects_disabled_zero_probability_and_empty_text() -> None:
-    assert not FollowupPolicy(False, 0.2, 4, 180, 90, 15).consider(context())
-    assert not FollowupPolicy(True, 0, 4, 180, 90, 15).consider(context())
+def test_followup_policy_rejects_disabled_and_empty_text() -> None:
+    assert not replace(POLICY, enabled=False).consider(context())
     assert not POLICY.consider(context(text_segments=0))
 
 
-def test_followup_policy_rejects_planned_or_recent_emoji() -> None:
-    assert not POLICY.consider(context(meant_emoji=True))
+def test_followup_skipped_when_emoji_already_sent() -> None:
     assert not POLICY.consider(context(had_emoji=True))
     assert not POLICY.consider(context(last_emoji_at=NOW - timedelta(seconds=179)))
     assert POLICY.consider(context(last_emoji_at=NOW - timedelta(seconds=180)))

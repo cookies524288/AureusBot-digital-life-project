@@ -595,7 +595,6 @@ class Heartbeat:
         self._random_reactions_in_flight: set[ConversationKey] = set()
         self._followup_policy = FollowupPolicy(
             config.qq_emoji_followup_enabled,
-            config.qq_emoji_followup_probability,
             config.qq_emoji_followup_quiet_seconds,
             config.qq_emoji_followup_cooldown_seconds,
             config.qq_emoji_followup_round_window_seconds,
@@ -2355,9 +2354,9 @@ class Heartbeat:
         check_original: Callable[[], bool],
     ) -> PartReceipt:
         policy = self._followup_policy
-        random_followup = outcome.emoji_task is None
+        optional_followup = outcome.emoji_task is None
         window = self._config.qq_emoji_followup_seconds
-        if random_followup:
+        if optional_followup:
             window = min(window, policy.round_window_seconds)
         quiet = timedelta(seconds=policy.quiet_seconds)
         recent = timedelta(seconds=policy.had_emoji_window_seconds)
@@ -2382,7 +2381,6 @@ class Heartbeat:
                 FollowupContext(
                     key,
                     text_count,
-                    bool(outcome.plan and outcome.plan.emoji),
                     state.emoji_at is not None
                     and (
                         state.emoji_at >= item.started_at
@@ -2397,12 +2395,7 @@ class Heartbeat:
 
         def start() -> Selection | None:
             choose = outcome.after_text_selection
-            if (
-                choose is None
-                or key in self._random_images_in_flight
-                or not eligible()
-                or self._social_random() >= policy.probability
-            ):
+            if choose is None or key in self._random_images_in_flight or not eligible():
                 return None
 
             async def select_if_current() -> EmojiReplyPart | None:
@@ -2419,12 +2412,12 @@ class Heartbeat:
                     permitted()
                     and item.deadline is not None
                     and self._clock.now() < item.deadline
-                    and (not random_followup or eligible())
+                    and (not optional_followup or eligible())
                 )
 
-            if not current() or (random_followup and key in self._random_images_in_flight):
+            if not current() or (optional_followup and key in self._random_images_in_flight):
                 return
-            if random_followup:
+            if optional_followup:
                 self._random_images_in_flight.add(key)
             delivered = self._deliver_reply(
                 target.perception,
@@ -2433,10 +2426,10 @@ class Heartbeat:
                 emoji=replace(emoji, check_qq_source=check_source),
                 can_deliver=current,
                 on_receipt=lambda _, accepted: self._after_sticker_receipt(
-                    key, target.perception, emoji, accepted, "followup" if random_followup else ""
+                    key, target.perception, emoji, accepted, "followup" if optional_followup else ""
                 ),
             )
-            if not delivered and random_followup:
+            if not delivered and optional_followup:
                 self._random_images_in_flight.discard(key)
 
         item = StickerRound(
@@ -2444,10 +2437,10 @@ class Heartbeat:
             window,
             permitted,
             send,
-            start if random_followup else None,
+            start if optional_followup else None,
             outcome.emoji_task,
             text_count,
-            quiet_remaining if random_followup else None,
+            quiet_remaining if optional_followup else None,
         )
         return self._sticker_followups.add(key, item)
 

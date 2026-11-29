@@ -1558,30 +1558,12 @@ class ConversationFlow:
                 result = replace(result, quote_source=quote_source)
             if job.target_builder is not None and result.response is not None:
                 self._start_judgment(selected, register_judgment)
-            choose_after = None
-            if (
-                result.response is not None
-                and action is None
-                and self._config.qq_emoji_selection_enabled
-                and self._config.qq_emoji_followup_enabled
-                and self._config.qq_emoji_followup_probability > 0
-                and selected.emoji_history is not None
-                and "inbox_message_id" in selected.messages[-1].metadata
-            ):
-                text = result.response.suggestion
-                mood = followup_emotion(text) or "与正文语气自然衔接"
-                choose_after = partial(
-                    self._start_emoji_selection,
-                    selected,
-                    replace(decision, emoji=EmojiIntent(mood)),
-                    reply_text=text,
-                )
             return replace(
                 result,
                 effects=selected.effects,
                 target_record_id=decision.target_record_id,
                 qq_action=action if result.response is not None else None,
-                after_text_selection=choose_after,
+                after_text_selection=self._choose_after_text(selected, decision, result, action),
             )
 
         outcome = await reply(plan, recalled)
@@ -1844,6 +1826,30 @@ class ConversationFlow:
         finally:
             await self._stop_emoji_selection(emoji_task)
 
+    def _choose_after_text(
+        self, job: _ReplyJob, plan: Plan, outcome: _ThoughtOutcome, action: QQChatAction | None
+    ) -> StartSelection | None:
+        if (
+            outcome.response is None
+            or action is not None
+            or plan.emoji is not None
+            or outcome.emoji_task is not None
+            or not self._config.qq_emoji_selection_enabled
+            or not self._config.qq_emoji_followup_enabled
+            or job.emoji_history is None
+            or "inbox_message_id" not in job.messages[-1].metadata
+        ):
+            return None
+        text = outcome.response.suggestion
+        mood = followup_emotion(text) or "与正文语气自然衔接"
+        return partial(
+            self._start_emoji_selection,
+            job,
+            replace(plan, emoji=EmojiIntent(mood)),
+            reply_text=text,
+            tag_threshold=self._config.qq_emoji_followup_threshold,
+        )
+
     def _start_emoji_selection(
         self,
         job: _ReplyJob,
@@ -1851,6 +1857,7 @@ class ConversationFlow:
         *,
         image_query: tuple[bytes, str] | None = None,
         reply_text: str = "",
+        tag_threshold: float | None = None,
     ) -> asyncio.Task[EmojiReplyPart | None] | None:
         """在回复器出发前启动表情选择，和回复器同时跑（D117，修订 D48 第 2 条）。"""
         if self.emoji_selector is None or job.emoji_history is None or plan.emoji is None:
@@ -1870,6 +1877,7 @@ class ConversationFlow:
                 job.strategy.model_preference,
                 has_embedding=self.has_text_embedding,
                 image_query=image_query,
+                tag_threshold=tag_threshold,
             ),
             name="aureus-emoji-selection",
         )

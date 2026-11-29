@@ -147,6 +147,7 @@ async def open_replay(
     allowed_group_id: str | None = None,
     initiative: bool = False,
     split_reply: bool = False,
+    emoji_followup_enabled: bool = False,
     emoji_vlm: ReplayOrgan | None = None,
     quote_auto_enabled: bool = True,
     quote_distance_threshold: int = 8,
@@ -192,7 +193,6 @@ async def open_replay(
             "qq_reaction_probability": 0.0,
             "qq_reaction_keyword_probability": 0.0,
             "qq_emoji_duel_probability": 0.0,
-            "qq_emoji_followup_probability": 0.0,
             **(random_actions or {}),
         }
         probability_config = "\n".join(f"{name} = {value}" for name, value in probabilities.items())
@@ -206,6 +206,7 @@ quote_distance_threshold = {quote_distance_threshold}
 quote_max_age_seconds = {quote_max_age_seconds}
 split_reply_enabled = {str(split_reply).lower()}
 qq_emoji_visual_enabled = {str(emoji_vlm is not None).lower()}
+qq_emoji_followup_enabled = {str(emoji_followup_enabled).lower()}
 recent_message_limit = {history_limit}
 {probability_config}
 {learning_window}

@@ -112,7 +112,7 @@ class HeartbeatConfig(BaseModel):
     qq_emoji_selection_enabled: bool = True
     qq_emoji_followup_enabled: bool = True
     qq_emoji_followup_seconds: float = Field(default=15.0, gt=0, le=120)
-    qq_emoji_followup_probability: float = Field(default=0.2, ge=0, le=1)
+    qq_emoji_followup_threshold: float = Field(default=0.25, ge=0, le=1)
     qq_emoji_followup_quiet_seconds: float = Field(default=4.0, ge=0, le=120)
     qq_emoji_followup_round_window_seconds: float = Field(default=90.0, gt=0, le=120)
     qq_emoji_followup_cooldown_seconds: float = Field(default=180.0, ge=0, le=86400)
@@ -256,7 +256,15 @@ class HeartbeatConfig(BaseModel):
 
         表情语义开关已删，向量模型配好后自动启用，旧键同样丢弃（D107）。
         """
-        return drop_legacy_keys(value, ("plan_organ", "reply_organ", "qq_emoji_semantic_enabled"))
+        return drop_legacy_keys(
+            value,
+            (
+                "plan_organ",
+                "reply_organ",
+                "qq_emoji_semantic_enabled",
+                "qq_emoji_followup_probability",
+            ),
+        )
 
     @model_validator(mode="before")
     @classmethod

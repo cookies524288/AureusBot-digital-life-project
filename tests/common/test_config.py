@@ -1179,6 +1179,28 @@ def test_legacy_removed_switches_ignored_d107(tmp_path: Path, switch: str) -> No
     assert config.persona_growth.organ == "summarizer"
 
 
+@pytest.mark.parametrize("probability", ("0", "1", '"以前的无效值"'))
+def test_legacy_followup_probability_ignored(tmp_path: Path, probability: str) -> None:
+    paths = AureusPaths(tmp_path)
+    write_runtime_config(
+        paths,
+        f"[heartbeat]\nqq_emoji_followup_probability = {probability}\n"
+        "qq_emoji_followup_threshold = 0.42\n",
+    )
+    heartbeat = load_runtime_config(paths).heartbeat
+    assert "qq_emoji_followup_probability" not in heartbeat.model_dump()
+    assert heartbeat.qq_emoji_followup_threshold == 0.42
+
+
+def test_config_without_probability_loads(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path)
+    write_runtime_config(paths, "[heartbeat]\nqq_emoji_followup_enabled = true\n")
+    heartbeat = load_runtime_config(paths).heartbeat
+    assert heartbeat.qq_emoji_followup_enabled
+    assert heartbeat.qq_emoji_followup_threshold == 0.25
+    assert heartbeat.qq_emoji_semantic_threshold == 0.30
+
+
 def test_expression_vector_candidates_default_and_bounds(tmp_path: Path) -> None:
     """表达向量候选默认 20，范围 1–50（D119、D184）。"""
     assert LanguageConfig().expression_vector_candidates == 20

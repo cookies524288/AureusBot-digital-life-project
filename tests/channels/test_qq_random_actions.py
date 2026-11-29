@@ -160,11 +160,11 @@ async def test_duel_uses_image_vectors_and_shares_only_image_cooldown(
         tmp_path,
         monkeypatch,
         clock,
+        emoji_followup_enabled=True,
         random_actions={
             "qq_reaction_probability": 1.0,
             "qq_reaction_keyword_probability": 1.0,
             "qq_emoji_duel_probability": 1.0,
-            "qq_emoji_followup_probability": 1.0,
         },
     ) as replay:
         heart, store = replay.core.heartbeat, replay.core.emoji_store
