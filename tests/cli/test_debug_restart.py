@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -16,7 +17,6 @@ from aureus.cli import debug_restart
 from aureus.common.paths import HomePathError
 
 PROJECT_ROOT = Path(debug_restart.__file__).resolve().parents[2]
-BASE_PYTHONW = Path("C:/installed/python/pythonw.exe")
 HOME = Path("C:/aureus-home")
 STARTS = ("2026-01-01T00:00:00Z", "2026-01-01T00:00:01Z", "2026-01-01T00:00:02Z")
 NEW_STARTS = ("2026-01-01T00:00:00Z", "2026-01-01T00:00:11Z", "2026-01-01T00:00:12Z")
@@ -45,6 +45,7 @@ def make_chain(
 
 def chain_records(
     *,
+    base_pythonw: Path,
     launcher_pid: int = 42,
     middle_pid: int = 43,
     listener_pid: int = 44,
@@ -55,7 +56,7 @@ def chain_records(
         {
             "ProcessId": listener_pid,
             "ParentProcessId": middle_pid,
-            "ExecutablePath": str(BASE_PYTHONW),
+            "ExecutablePath": str(base_pythonw),
             "CommandLine": command,
             "Started": started[2],
         },
@@ -82,11 +83,12 @@ def validate(
     listener_pid: int = 44,
     expected_owner: int | None = 42,
     web_url: str | None = URL,
+    base_pythonw: Path,
 ) -> debug_restart.InstanceChain | None:
     return debug_restart._validate_chain(
         records,
         listener_pid=listener_pid,
-        base_pythonw=BASE_PYTHONW,
+        base_pythonw=base_pythonw,
         project_root=PROJECT_ROOT,
         expected_owner=expected_owner,
         home=HOME,
@@ -144,8 +146,17 @@ def test_default_invalid_home_and_browser_failure(
 # ---------------------------------------------------------------------------
 
 
-def test_complete_three_layer_chain_is_accepted() -> None:
-    chain = validate(chain_records())
+@pytest.fixture
+def base_pythonw(tmp_path: Path) -> Path:
+    install = tmp_path / "versioned"
+    install.mkdir()
+    executable = install / "pythonw.exe"
+    executable.write_bytes(b"synthetic interpreter")
+    return executable
+
+
+def test_complete_three_layer_chain_is_accepted(base_pythonw: Path) -> None:
+    chain = validate(chain_records(base_pythonw=base_pythonw), base_pythonw=base_pythonw)
     assert chain is not None
     assert (chain.launcher_pid, chain.middle_pid, chain.listener_pid) == (42, 43, 44)
     assert chain.started == STARTS
@@ -221,34 +232,69 @@ def _not_a_record(records: list[dict[str, object]]) -> None:
 )
 def test_chain_validation_rejects_any_mismatch(
     mutator: Callable[[list[dict[str, object]]], None],
+    base_pythonw: Path,
 ) -> None:
-    records = chain_records()
+    records = chain_records(base_pythonw=base_pythonw)
     mutator(records)
-    assert validate(records) is None
+    assert validate(records, base_pythonw=base_pythonw) is None
 
 
-def test_chain_validation_rejects_other_owner_and_missing_records() -> None:
-    assert validate(chain_records(), expected_owner=77) is None
-    assert validate(None) is None
+def test_chain_validation_rejects_other_owner_and_missing_records(base_pythonw: Path) -> None:
+    records = chain_records(base_pythonw=base_pythonw)
+    assert validate(records, expected_owner=77, base_pythonw=base_pythonw) is None
+    assert validate(None, base_pythonw=base_pythonw) is None
+
+
+def test_chain_accepts_only_verifiable_aliases_of_the_base_interpreter(
+    tmp_path: Path, base_pythonw: Path
+) -> None:
+    install = base_pythonw.parent
+    alias = tmp_path / "alias"
+    if sys.platform == "win32":
+        subprocess.run(
+            ["cmd.exe", "/d", "/c", "mklink", "/J", str(alias), str(install)],
+            check=True,
+            capture_output=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+    else:
+        alias.symlink_to(install, target_is_directory=True)
+    records = chain_records(base_pythonw=base_pythonw)
+    records[0]["ExecutablePath"] = str(alias / "pythonw.exe")
+    assert validate(records, base_pythonw=base_pythonw) == make_chain()
+
+    foreign = tmp_path / "other" / "pythonw.exe"
+    foreign.parent.mkdir()
+    foreign.write_bytes(base_pythonw.read_bytes())
+    for rejected in (foreign, tmp_path / "missing" / "pythonw.exe", Path("pythonw.exe")):
+        records[0]["ExecutablePath"] = str(rejected)
+        assert validate(records, base_pythonw=base_pythonw) is None
+    base_pythonw.unlink()
+    records[0]["ExecutablePath"] = str(base_pythonw)
+    assert validate(records, base_pythonw=base_pythonw) is None
 
 
 def test_find_instance_chain_uses_published_listener(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
 ) -> None:
     monkeypatch.setattr(debug_restart.sys, "platform", "win32")
-    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: BASE_PYTHONW)
+    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: base_pythonw)
     monkeypatch.setattr(debug_restart, "running_web_instance", lambda home: (URL, 42))
     monkeypatch.setattr(debug_restart, "_listening_pids", lambda port: [44])
     monkeypatch.setattr(debug_restart, "_lock_matches", lambda home, pid: True)
-    monkeypatch.setattr(debug_restart, "_process_chain_records", lambda pid: chain_records())
+    monkeypatch.setattr(
+        debug_restart,
+        "_process_chain_records",
+        lambda pid: chain_records(base_pythonw=base_pythonw),
+    )
     assert debug_restart._find_instance_chain(tmp_path) == make_chain(tmp_path)
 
 
 def test_find_instance_chain_refuses_multiple_or_mismatched_listeners(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
 ) -> None:
     monkeypatch.setattr(debug_restart.sys, "platform", "win32")
-    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: BASE_PYTHONW)
+    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: base_pythonw)
     monkeypatch.setattr(debug_restart, "running_web_instance", lambda home: (URL, 42))
     monkeypatch.setattr(debug_restart, "_process_chain_records", pytest.fail)
     monkeypatch.setattr(debug_restart, "_listening_pids", lambda port: [44, 45])
@@ -259,32 +305,40 @@ def test_find_instance_chain_refuses_multiple_or_mismatched_listeners(
 
 
 def test_find_instance_chain_without_web_uses_lock_pid(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
 ) -> None:
     monkeypatch.setattr(debug_restart.sys, "platform", "win32")
-    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: BASE_PYTHONW)
+    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: base_pythonw)
     monkeypatch.setattr(debug_restart, "running_web_instance", lambda home: None)
-    monkeypatch.setattr(debug_restart, "_process_chain_records", lambda pid: chain_records())
+    monkeypatch.setattr(
+        debug_restart,
+        "_process_chain_records",
+        lambda pid: chain_records(base_pythonw=base_pythonw),
+    )
     (tmp_path / "aureus.lock.pid").write_text("44\n", encoding="utf-8")
     assert debug_restart._find_instance_chain(tmp_path) == make_chain(tmp_path, web_url=None)
 
 
 def test_find_instance_chain_without_web_rejects_lock_mismatch(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
 ) -> None:
     monkeypatch.setattr(debug_restart.sys, "platform", "win32")
-    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: BASE_PYTHONW)
+    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: base_pythonw)
     monkeypatch.setattr(debug_restart, "running_web_instance", lambda home: None)
-    monkeypatch.setattr(debug_restart, "_process_chain_records", lambda pid: chain_records())
+    monkeypatch.setattr(
+        debug_restart,
+        "_process_chain_records",
+        lambda pid: chain_records(base_pythonw=base_pythonw),
+    )
     (tmp_path / "aureus.lock.pid").write_text("45\n", encoding="utf-8")
     assert debug_restart._find_instance_chain(tmp_path) is None
 
 
 def test_find_instance_chain_does_not_guess_without_any_instance(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
 ) -> None:
     monkeypatch.setattr(debug_restart.sys, "platform", "win32")
-    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: BASE_PYTHONW)
+    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: base_pythonw)
     monkeypatch.setattr(debug_restart, "running_web_instance", lambda home: None)
     monkeypatch.setattr(debug_restart, "_process_chain_records", pytest.fail)
     assert debug_restart._find_instance_chain(tmp_path) is None

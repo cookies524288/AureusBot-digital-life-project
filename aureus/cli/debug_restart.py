@@ -172,6 +172,17 @@ def _same_path(value: object, expected: Path) -> bool:
     )
 
 
+def _same_base_interpreter(value: object, expected: Path) -> bool:
+    """Windows 进程查询可能返回安装目录别名，但必须核实为同一文件。"""
+    if not isinstance(value, str):
+        return False
+    executable = Path(value)
+    try:
+        return executable.is_absolute() and executable.is_file() and executable.samefile(expected)
+    except (OSError, ValueError):
+        return False
+
+
 def _validate_chain(
     records: list[dict[str, object]] | None,
     *,
@@ -210,7 +221,7 @@ def _validate_chain(
         middle.get("ExecutablePath"), project_root / ".venv" / "Scripts" / "pythonw.exe"
     ):
         return None
-    if not _same_path(listener.get("ExecutablePath"), base_pythonw):
+    if not _same_base_interpreter(listener.get("ExecutablePath"), base_pythonw):
         return None
     launcher_started = launcher.get("Started")
     middle_started = middle.get("Started")
