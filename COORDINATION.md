@@ -1,6 +1,6 @@
 # 协作分工与进度
 
-更新：2026-11-29 20:30（北京时间）
+更新：2026-11-29 21:10（北京时间）
 用途：多个执行者同时在仓库工作时，登记任务分工、文件边界和进度，避免互相覆盖。
 约定：每个执行者只改自己的行；提交时只 `git add COORDINATION.md`；有冲突保留双方行并写明时间；不推送、不覆盖根 `Aureus.exe`、不代重启。
 
@@ -16,20 +16,23 @@
 | 3.101 启动器与文档 | 未知（main 上的提交 `ca87a7ef` 等） | `docs/tasks/3.101-*`、`docs/handoff.md` | 进行中 | 其他人不要改 handoff/3.101 |
 | 3.131 人物概览批量查询 | UI 流畅度主会话（已合入） | `aureus/people/*`、`aureus/web/people_api.py`、`tests/people/*`、`tests/web/test_people_api.py` | 已合入 main（`dbc8f9f2`） | 500 人 p95 123ms，1 连接/6 SELECT；本机画像覆盖已补齐 |
 | 3.132 页面优先进入与学习工作台按需加载 | UI 流畅度主会话（已合入） | 旧壳 `index.html`、`resource-management.js`、学习工作台按需加载 | 已合入 main（临时补丁） | 不再扩展旧壳；新壳迁移后由 3.137/3.138 取代 |
-| 3.133 后台等待状态 | UI 流畅度主会话（暂停） | 旧壳等待状态 | 暂停（并入新壳） | 不在旧壳实现；需求转入 3.137–3.139，旧壳不再改 |
+| 3.133 后台等待状态 | UI 流畅度主会话（已归档） | 旧壳等待状态 | 已归档 | 文件移到 `docs/archive/tasks/`；需求并入新壳 3.137/3.138 |
 | 3.134 性能基线 | UI 流畅度主会话（部分保留） | `scripts/bench_web_load.py` 后端压测；新前端浏览器基线 | 部分保留 | 后端任务单 `docs/tasks/3.134-backend-load-and-write-gates.md`；旧壳浏览器基线暂停，浏览器基线改为新前端（3.137/3.138） |
 | 3.135 只读连接池与核心状态快照 | UI 流畅度主会话（待开始） | `aureus/common/sqlite.py`、核心状态快照、`timeline_api.py`、相关测试 | 后端保留，待写任务单 | 与前端框架无关；迁移后仍有效；快照需写明来源/开关/回退 |
 | 3.136 专用写队列与短事务护栏 | UI 流畅度主会话（待开始） | `aureus/common/sqlite.py`、写调用点、相关测试 | 后端保留，待写任务单 | 与前端框架无关；不裸删写门闩；按用户操作/前台/后台排优先级 |
-| 3.137 React 新壳垂直切片 | UI 流畅度主会话（规划中） | `frontend/aureus-console/`、`aureus/web/static/console/`、登录/总览/代表页 | 待确认后开工 | React 19 + Vite + TanStack Router/Query；旧入口保留 |
-| 3.138 逐页迁移与 parity | UI 流畅度主会话（规划中） | 新壳各页、浏览器合同测试 | 待 3.137 后 | 旧入口 parity 前保留；不一次性停功能 |
-| 3.139 插件 UI 扩展点 | UI 流畅度主会话（规划中） | 新壳插件注册表/扩展点/权限 | 待 3.138 后 | 旧壳不做插件 UI |
+| 3.137 React 新壳垂直切片 | UI 流畅度主会话（规划中） | `frontend/aureus-console/`、`aureus/web/static/console/`、登录/总览/代表页 | 待确认后开工 | 新壳 `/`、旧壳 `/legacy`；未迁页自动跳；新壳自带登录；PluginHost 占位 |
+| 3.138 逐页迁移与 parity | UI 流畅度主会话（规划中） | 新壳各页、浏览器合同测试 | 待 3.137 后 | 新壳 `/` 默认、旧壳 `/legacy`；全部 parity 后删旧壳 |
+| 3.139 插件 UI 宿主与扩展点 | UI 流畅度主会话（规划中） | 新壳 `src/plugins/**`、后端本地插件目录/API | 待 3.138 后 | 同进程 React + iframe 预留；运行时 ESM；UI-only；单 Bot |
+| 3.141 插件后端能力与权限 | UI 流畅度主会话（规划中） | 插件后端宿主/manifest backend/permissions | 待 3.139 后 | 后端能力另立；市场 UI 不在本任务 |
+| 3.142 插件市场 UI | UI 流畅度主会话（规划中） | 市场页/安装/更新/版本兼容 | 待 3.141 后 | 官方/受信任先做；第三方后续 |
 | 3.140 独立读库/存储替换 | UI 流畅度主会话（备用） | 存储层 | 备用 | 只有 3.135/3.136 测量仍不够才做 |
 
 ## 文件边界（硬规则）
 
 - 3.126 执行者的文件：`aureus/memory/emoji.py`、`scripts/bench_web_load.py`、`tests/memory/test_emoji_catalog_reads.py`，以及 3.126 任务单列出的黑话分页文件。UI 流畅度任务在 3.126 合入前不碰这些。
 - 旧壳 `aureus/web/static/index.html`、`resource-management.js` 已冻结：只允许最小 bug/安全修复；3.133/3.137 的旧壳架构工作取消。
-- 新壳 `frontend/aureus-console/`、`aureus/web/static/console/` 由 3.137 起独占；学习工作台 `frontend/maibot-learning` 已合入，不再参与迁移构建，除非单独任务。
+- 新壳 `frontend/aureus-console/`、`aureus/web/static/console/`、`/` 入口由 3.137 起独占；旧壳 `/legacy` 只换入口 HTML，旧资源仍在根路径。学习工作台 `frontend/maibot-learning` 已合入，不再参与迁移构建，除非单独任务。
+- 插件 UI 宿主/注册表在 `frontend/aureus-console/src/plugins/`，本地插件目录/后端服务在 3.139 定；3.141/3.142 不提前改壳。
 - 主工作区当前有别人未提交的改动：`CLAUDE.md`、`tests/web/test_resource_browser.py`、`tests/web/test_workbench_resource_contracts.py`、`tests/heartbeat/*`、`docs/handoff.md`、`docs/tasks/3.101-*`。不要提交、回退或覆盖它们。
 - 每个执行者只 `git add` 自己任务的文件；不要 `git add -A`。
 - 合并前先 rebase 最新 `main`；有冲突停下并在本文件登记。
@@ -40,9 +43,9 @@
 2. 3.126（codex）已合入 main；UI 主会话不重复实现。
 3. 3.135/3.136（后端）继续；与前端框架无关，迁移后仍有效。
 4. 3.137 React 新壳垂直切片；等维护者确认后开工。
-5. 3.138 逐页迁移/parity；旧入口保留到 parity。
-6. 3.139 插件 UI；parity 后做。3.140 独立读库备用。
-7. 旧壳 3.133/3.137 架构工作取消；3.132 作为最小临时补丁保留。
+5. 3.138 逐页迁移/parity；新壳 `/`、旧壳 `/legacy`，全部 parity 后删 `/legacy`。
+6. 3.139 插件宿主/扩展点；3.141 插件后端能力；3.142 市场 UI。3.140 独立读库备用。
+7. 旧壳 3.133/3.137 架构工作取消/归档；3.132 作为最小临时补丁保留。
 
 ## 进度日志
 
@@ -62,3 +65,4 @@
 - 2026-11-29 20:15 UI 流畅度主会话：3.134 性能基线已开工（只新增脚本/测试，不改 `bench_web_load.py` 语义）。当前并行：3.131 返工、3.133 后台等待状态、3.134 基线。
 - 2026-11-29 20:30 UI 流畅度主会话：维护者新决定 D225——旧壳冻结，前端迁移到 React 19 + Vite + TanStack Router/Query；3.133/3.134 旧壳前端已停止（无提交）；3.131 后端返工继续；3.135/3.136 保留；新总清单 `docs/tasks/3.137-3.139-react-migration-plan.md`。
 - 2026-11-29 20:40 UI 流畅度主会话：3.131 已合入 main（`dbc8f9f2`），500 人 p95 123ms、1 连接/6 SELECT；3.132 临时补丁已在 main。3.133/3.134 旧壳实现已停；前端按 D225 迁移 React 新壳。
+- 2026-11-29 21:10 UI 流畅度主会话：维护者确定 D226——新壳占 `/`、旧壳 `/legacy`、未迁页自动跳；新壳自带登录；插件运行时 ESM、同进程 React 宿主 + 预留 iframe 宿主、首版只做 UI、市场 UI 后做（3.141/3.142）；旧壳文档已归档。
