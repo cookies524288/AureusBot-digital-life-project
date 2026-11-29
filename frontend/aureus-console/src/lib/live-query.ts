@@ -11,8 +11,9 @@ const topicKeys = new Map<string, readonly QueryKey[]>([
   ['timeline', [queryKeys.timeline, queryKeys.overview]],
   ['inbox', [[...queryKeys.timeline, 'overview-recent']]],
   ['round', [queryKeys.overview]],
-  ['resources', [queryKeys.profiles, queryKeys.pictures, queryKeys.textMemory]],
-  ['resync', [queryKeys.timeline, queryKeys.overview, queryKeys.profiles, queryKeys.pictures, queryKeys.textMemory]],
+  ['resources', [queryKeys.profiles, queryKeys.pictures, queryKeys.textMemory, queryKeys.memoryFlow, queryKeys.memoryOperations]],
+  ['resync', [queryKeys.timeline, queryKeys.overview, queryKeys.profiles, queryKeys.pictures, queryKeys.textMemory,
+    queryKeys.memoryFlow, queryKeys.memoryOperations]],
 ])
 
 export function createLiveQueryUpdates(client: QueryClient) {

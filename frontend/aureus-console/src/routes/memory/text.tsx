@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '../../lib/api'
+import { queryKeys } from '../../lib/query'
 import { useInitialReadWait } from '../../lib/wait'
 import { profileTime } from './profile-data'
 import { TextEditor, type TextEditorTarget } from './text-editor'
@@ -131,6 +132,10 @@ export default function TextMemoryView({ focusSearch = true, openGraph }: { focu
         if (message) setReceipt(message)
         setChecked([])
         void client.invalidateQueries({ queryKey: textCatalogKey })
+        if (message) {
+          void client.invalidateQueries({ queryKey: queryKeys.memoryOperations, refetchType: 'none' })
+          void client.invalidateQueries({ queryKey: queryKeys.memoryFlow, refetchType: 'none' })
+        }
       }} />}
   </section>
 }

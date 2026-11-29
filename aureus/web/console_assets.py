@@ -21,6 +21,8 @@ _CONSOLE_PAGES = (
     "/memory/text",
     "/memory/graph",
     "/memory/transfer",
+    "/memory/flow",
+    "/memory/operations",
     "/monitor",
     "/monitor/logs",
     "/inbox",

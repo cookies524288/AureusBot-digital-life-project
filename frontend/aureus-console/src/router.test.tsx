@@ -16,6 +16,8 @@ test('旧总览/时间线进入新路由；未迁书签保留完整旧哈希', (
   expect(resolveRootBookmark('#memory/text')).toBe('/memory/text')
   expect(resolveRootBookmark('#memory/graph')).toBe('/memory/graph')
   expect(resolveRootBookmark('#memory/transfer')).toBe('/memory/transfer')
+  expect(resolveRootBookmark('#memory/flow')).toBe('/memory/flow')
+  expect(resolveRootBookmark('#memory/operations')).toBe('/memory/operations')
   expect(resolveRootBookmark('#inbox')).toBe('/inbox')
   expect(resolveRootBookmark('#config')).toBe('/config')
   expect(resolveRootBookmark('#persona')).toBe('/persona')
