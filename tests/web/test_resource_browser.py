@@ -1,6 +1,7 @@
 """用独立 Chrome 实例和编造的 API 数据验收资源页的浏览交互。"""
 
 import base64
+import errno
 import json
 import os
 import shutil
@@ -14,6 +15,7 @@ from http.client import HTTPConnection
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
+from random import sample
 from tempfile import TemporaryDirectory
 from threading import Thread
 from time import monotonic, sleep
@@ -186,6 +188,9 @@ class ResourceFixture(SimpleHTTPRequestHandler):
             super().do_GET()
         elif url.path == "/" or url.path.startswith("/learning-workbench/"):
             super().do_GET()
+        elif url.path == "/api/webui/emoji/1/thumbnail" and url.query == "original=true":
+            gif = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
+            self._send("image/gif", gif)
         elif url.path == "/api/status":
             self._send_json({"must_change_password": False, "bot_pronoun": "ta"})
         elif url.path == "/api/organs/vlm/prompt-preview":
@@ -542,7 +547,8 @@ class Browser:
                 "Page.addScriptToEvaluateOnNewDocument",
                 source="try{localStorage.setItem('aureus-page-prefetch','off')}catch(e){}",
             )
-        self.command("Page.navigate", url=f"{self.origin}/?run={self.serial}#{page}")
+        navigation = self.command("Page.navigate", url=f"{self.origin}/?run={self.serial}#{page}")
+        assert "errorText" not in navigation, navigation.get("errorText")
 
     def resize(self, width: int, height: int) -> None:
         self.command(
@@ -606,7 +612,7 @@ def _open_browser(
     emoji_writes: list[tuple[str, str, int, dict[str, object]]] | None = None,
 ) -> Iterator[Browser]:
     chrome = _chrome()
-    server = ResourceServer(("127.0.0.1", 0), partial(ResourceFixture, directory=STATIC))
+    server = _resource_server()
     server.emoji_uploads = {}
     server.emoji_reviews = {}
     server.removed_memories = set()
@@ -642,6 +648,17 @@ def _open_browser(
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+def _resource_server() -> ResourceServer:
+    handler = partial(ResourceFixture, directory=STATIC)
+    for port in sample(range(49152, 65536), 16):
+        try:
+            return ResourceServer(("127.0.0.1", port), handler)
+        except OSError as error:
+            if error.errno not in (errno.EADDRINUSE, errno.EACCES):
+                raise
+    raise RuntimeError("无法在允许的动态端口范围内启动浏览器夹具")
 
 
 @contextmanager
@@ -1681,36 +1698,50 @@ def test_learning_package_entry_previews_without_writing(browser: Browser) -> No
 
 
 def test_emoji_density_switches_visible_thumbnail_size(browser: Browser) -> None:
-    browser.open("learning", 390, 740)
-    _run(
+    from tests.web.test_workbench_resource_contracts import _many_emoji_fixture
+    from tests.web.workbench_contracts import run_contract
+
+    run_contract(
         browser,
         """
-      await waitFor(() => find('[data-learning-tab="emoji"]'), '学习页可切换到表情');
-      click('[data-learning-tab="emoji"]');
-      const tile = () => button('已登记 · 合成表情000');
-      const picture = () => tile()?.querySelector('img');
-      await waitFor(() => visible(picture()) && picture().naturalWidth && button('小'),
-        '显示表情缩略图和大小按钮');
-      const middle = picture().getBoundingClientRect().width;
-      const mediumPage = page();
-      check(button('中').getAttribute('aria-pressed') === 'true', '默认选中中号');
-      press('小');
-      await waitFor(() => visible(picture()) && picture().getBoundingClientRect().width < middle,
-        '小号切换确实缩小图片');
-      check(page() !== mediumPage, '缩略图容量改变后重新计算总页数');
-      press('大');
-      await waitFor(() => visible(picture()) && picture().getBoundingClientRect().width > middle,
-        '大号切换确实放大图片');
-      check(!button('添加黑话') && !button('添加表达方式'), '表情页没有添加文字按钮');
-      tile().click();
-      const dialog = document.querySelector('#editor-dialog');
-      await waitFor(() => dialog.open && dialog.querySelector('img')?.naturalWidth,
-        '表情详情显示实际原图');
-      check(dialog.innerText.includes('已登记') && dialog.innerText.includes('使用次数'),
-        '表情详情');
-      document.querySelector('#editor-close').click();
-      check(button('下一页').getBoundingClientRect().bottom <= innerHeight, '表情页脚不被挤出');
+      await contractTab('表情包');
+      const tiles = () => nodes('[data-mobile-emoji-tile]');
+      await wait(() => tiles().length >= 4 && tiles().slice(0,4).every(tile =>
+        tile.querySelector('img')?.naturalWidth), '四张表情缩略图真正加载');
+      const bounds = tiles().slice(0,4).map(tile =>
+        tile.querySelector('img').getBoundingClientRect());
+      check(bounds.every(box => box.width > 0 && box.right <= innerWidth) &&
+        bounds[0].top === bounds[1].top && bounds[1].top === bounds[2].top &&
+        bounds[0].left < bounds[1].left && bounds[1].left < bounds[2].left &&
+        bounds[3].top > bounds[0].top, '手机首行恰好三张同尺寸缩略图');
+      check(bounds.every(box => Math.abs(box.width - bounds[0].width) <= 1), '同列宽均匀');
+      check(!find('[aria-label="小卡片"]') && !find('[aria-label="大卡片"]') &&
+        !find('[aria-label="新增表达"]') && !find('[aria-label="新增黑话"]'),
+        '手机表情仅有适用操作');
+      tiles()[0].click();
+      const dialog = await wait(() => find('[role=dialog]'), '打开表情详情');
+      await wait(() => dialog.querySelector('img')?.naturalWidth &&
+        dialog.querySelector('img').src.endsWith('/1/thumbnail?original=true'), '详情显示原图');
+      check(dialog.textContent.includes('使用次数') && dialog.textContent.includes('不认识'),
+        '表情详情显示当前使用和登记信息');
+      button('关闭').click();
+      await wait(() => !find('[role=dialog]'), '关闭详情');
+      const next = find('[aria-label="下一页"]');
+      next.scrollIntoView({block:'nearest'});
+      await wait(() => next.getBoundingClientRect().bottom <= innerHeight, '可滚动到分页按钮');
     """,
+        _many_emoji_fixture()
+        + ";"
+        + """(() => {
+          const native = window.fetch;
+          window.fetch = async (input, options) => {
+            const url = new URL(input, location.href);
+            if (!url.pathname.endsWith('/thumbnail')) return native(input, options);
+            const pixel = atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7');
+            return new Response(Uint8Array.from(pixel, byte => byte.charCodeAt(0)),
+              {headers:{'Content-Type':'image/gif'}});
+          };
+        })()""",
     )
 
 
