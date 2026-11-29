@@ -1,0 +1,1 @@
+import{j as t}from"./index-Cc1N_e89.js";import{R as o}from"./settings-C7ZpLyJ3.js";import"./useQuery-DMc_J4Gz.js";import"./queryOptions-C9woPjwX.js";function n(){return t.jsx(o,{})}export{n as default};
