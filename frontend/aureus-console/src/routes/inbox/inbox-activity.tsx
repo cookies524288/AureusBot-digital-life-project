@@ -5,8 +5,9 @@ import { apiData } from '../../lib/api'
 import type { ConsoleLive } from '../../lib/console-live'
 import { RoundFlow } from '../overview'
 import type { TimelinePage } from '../timeline-data'
-import { conversationId, conversationScope, entryMatches, isAccessDenied } from './inbox-data'
+import { conversationId, conversationScope, isAccessDenied, scopeId } from './inbox-data'
 import type { Conversation } from './inbox-data'
+import { activityAccessError, activityKeys, createActivityRefresh } from './inbox-activity-refresh'
 
 const activityTimeout = 5000
 
@@ -23,8 +24,7 @@ export function InboxActivity({ entry, live, setTyping, onDenied }: {
   const [roundTyping, setRoundTyping] = useState<boolean | null>(null)
   const [failureCount, setFailureCount] = useState(0)
   const scoped = new URLSearchParams({ conversation: JSON.stringify(entry.key) })
-  const activityKey = ['inbox', 'activity', identity] as const
-  const roundKey = ['inbox', 'live-round', identity] as const
+  const [activityKey, roundKey] = activityKeys(identity)
   const archivedPath = `/api/timeline?hours=1&limit=60&${scoped}`
   const activity = useQuery({ queryKey: activityKey,
     queryFn: ({ signal }) => sample<TimelinePage & { background_images_running?: boolean }>(archivedPath, signal),
@@ -38,43 +38,35 @@ export function InboxActivity({ entry, live, setTyping, onDenied }: {
     queryFn: ({ signal }) => sample<{ active: boolean; round: Parameters<typeof RoundFlow>[0]['live'] }>(`/api/live-round?${scoped}`, signal),
     refetchInterval: state => sampleRound && state.state.data?.active !== false && !isAccessDenied(state.state.error) ? 1000 : false })
 
-  useEffect(() => setTyping(typing), [setTyping, typing])
+  const accessError = activityAccessError(activity.error, round.error, typingQuery.error)
+  useEffect(() => setTyping(!accessError && typing), [accessError, setTyping, typing])
   useEffect(() => {
-    const failure = activity.error ?? round.error ?? typingQuery.error
-    if (isAccessDenied(failure)) onDenied(failure)
-  }, [activity.error, round.error, typingQuery.error, onDenied])
+    if (accessError) onDenied(accessError)
+  }, [accessError, onDenied])
   useEffect(() => {
     setFailureCount(previous => activity.error || round.error ? previous + 1 : 0)
   }, [activity.error, round.error, activity.dataUpdatedAt, round.dataUpdatedAt])
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    function refresh() {
-      if (document.hidden || !navigator.onLine || timer !== undefined) return
-      timer = setTimeout(() => {
-        timer = undefined
-        void client.invalidateQueries({ queryKey: ['inbox', 'activity', identity] })
-        void client.invalidateQueries({ queryKey: ['inbox', 'live-round', identity] })
-      }, 200)
-    }
+    const updates = createActivityRefresh(client, identity)
     const unsubscribe = live.subscribe({
       onConnection(connected) { setOnline(connected); if (!connected) setRoundTyping(null) },
       onEvent(event) {
         if (event.topic === 'round') {
           const data = event.data as { active?: boolean; conversation?: unknown } | undefined
-          setRoundTyping(data?.active === true && entryMatches(entry, data.conversation))
-          refresh()
+          setRoundTyping(data?.active === true && identity === scopeId(data.conversation))
+          updates.refresh()
         }
-        if (event.topic === 'timeline' || event.topic === 'resync') refresh()
+        if (event.topic === 'timeline' || event.topic === 'resync') updates.refresh()
       },
     })
-    document.addEventListener('visibilitychange', refresh)
-    return () => { clearTimeout(timer); unsubscribe(); document.removeEventListener('visibilitychange', refresh) }
+    return () => { unsubscribe(); updates.stop() }
   }, [client, identity, live])
+  if (accessError) return null
   return <section className="inbox-activity" aria-label="Bot 活动">
     <h3>调用详情</h3>
     {activity.isPending && <p role="status">正在读取活动…</p>}
     {failureCount >= 3 && <p role="alert">实时读取失败。</p>}
-    {activity.data && !isAccessDenied(activity.error) && <RoundFlow records={activity.data.records}
-      live={sampleRound && round.data?.active && !isAccessDenied(round.error) ? round.data.round : null} />}
+    {activity.data && <RoundFlow records={activity.data.records}
+      live={sampleRound && round.data?.active ? round.data.round : null} />}
   </section>
 }
