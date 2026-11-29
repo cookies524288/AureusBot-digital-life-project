@@ -481,6 +481,28 @@ def test_mark_recalled_hides_existing_and_future_platform_original(tmp_path: Pat
     assert store.find_platform_message(message.conversation, "2") is None
 
 
+def test_global_history_revision_follows_exclusions_across_conversations(tmp_path: Path) -> None:
+    path = tmp_path / "inbox.db"
+    store = InboxStore(path, _clock())
+    first = store.add(_message(1))
+    other = store.add(_message(1, "2"))
+    assert first is not None and other is not None
+    assert store.global_history_revision() == 0
+
+    store.mark_recalled(first.conversation, "1")
+    recalled = store.history_revision(first.conversation)
+    assert store.global_history_revision() == recalled > 0
+    assert store.history_revision(other.conversation) == 0
+    store.mark_recalled(first.conversation, "1")
+    assert store.global_history_revision() == recalled
+
+    store.mark_recalled(other.conversation, "1")
+    reopened = InboxStore(path, _clock())
+    assert reopened.global_history_revision() == reopened.history_revision(other.conversation)
+    assert reopened.global_history_revision() > recalled
+    assert reopened.history_revision(first.conversation) == recalled
+
+
 def test_mark_read_after_clearing_is_idempotent_and_keeps_the_watermark(tmp_path: Path) -> None:
     """D145：清空后再对已读 id 走 mark_read，不报错、不把水位拉回。"""
     path = tmp_path / "inbox.db"

@@ -64,6 +64,10 @@ class ChatHistory:
             return None
         return self.store.history_revision(ConversationKey(*address[1:]))
 
+    def global_revision(self) -> int | None:
+        """返回所有会话的原件版本，无原件库时没有版本。"""
+        return self.store.global_history_revision() if self.store is not None else None
+
     @staticmethod
     def _excerpt(row: InboxMessage) -> str:
         who = (

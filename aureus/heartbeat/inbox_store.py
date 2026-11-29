@@ -405,11 +405,18 @@ class InboxStore:
         return [_message(row) for row in rows]
 
     def history_revision(self, conversation: ConversationKey) -> int:
-        """原件被撤回或清理时让该会话已有的工作记忆摘要失效。"""
+        """返回指定会话的原件撤回或清理版本。"""
         with closing(open_connection(self._path, read_only=True)) as database:
             return database.execute(
                 "SELECT COALESCE(MAX(rowid),0) FROM inbox_history_exclusions WHERE scope=?",
                 (conversation.language_scope_key(),),
+            ).fetchone()[0]
+
+    def global_history_revision(self) -> int:
+        """返回所有会话原件撤回或清理的最大序号。"""
+        with closing(open_connection(self._path, read_only=True)) as database:
+            return database.execute(
+                "SELECT COALESCE(MAX(rowid), 0) FROM inbox_history_exclusions"
             ).fetchone()[0]
 
     def nearby_before(self, message: InboxMessage, limit: int) -> list[InboxMessage]:
