@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 
-import { apiData, jsonPost } from '../../lib/api'
+import { ApiError, apiData, jsonPost } from '../../lib/api'
 import { runActiveRequest } from '../../lib/wait'
+import { CatalogPicker } from './catalog-picker'
 import { Editor, type EditorProps } from './editor'
 import { ExtraParamsEditor, type JsonObject } from './extra-params'
 import { saveModel, type Model, type ModelKind, type ModelsView, type Provider } from './models-data'
@@ -47,7 +48,6 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
   const [hasTokens, setHasTokens] = useState(before?.max_tokens != null)
   const [catalog, setCatalog] = useState<{ provider: string; models: string[]; error?: string; busy?: boolean }>()
   const catalogRequest = useRef<AbortController>(null)
-  const [search, setSearch] = useState('')
   const provider = data.config.providers.find(item => item.name === providerName)
   const off = allowsReasoningOff(data, provider, identifier.trim())
   const effort = extra.reasoning_effort as string | undefined
@@ -66,7 +66,13 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
       }))
       if (!request.signal.aborted) setCatalog({ provider: providerName, models: result.models })
     } catch (error) {
-      if (!request.signal.aborted) setCatalog({ provider: providerName, models: [], error: error instanceof Error ? error.message : '目录读取失败。' })
+      if (!request.signal.aborted) {
+        const unavailable = error instanceof ApiError && ((error.status === 404 && error.message === 'Not Found')
+          || (error.status === 405 && error.message === 'Method Not Allowed'))
+        setCatalog({ provider: providerName, models: [], error: unavailable
+          ? '当前 Aureus 进程未加载模型目录接口，请重启 Aureus 后再试。'
+          : error instanceof Error ? error.message : '目录读取失败。' })
+      }
     }
   }
 
@@ -101,20 +107,21 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
     <fieldset disabled={editor.busy}>
       <label>模型名称<input autoFocus value={name} onChange={event => setName(event.target.value)} placeholder={`[${providerName}]${identifier}`} /></label>
       <label>API 提供商<select value={providerName} onChange={event => {
-        catalogRequest.current?.abort(); setCatalog(undefined); setProvider(event.target.value); setSearch('')
+        catalogRequest.current?.abort(); setCatalog(undefined); setProvider(event.target.value)
       }}>
         {data.config.providers.map(item => <option key={item.name}>{item.name}</option>)}
       </select></label>
       <label>模型标识符<input required value={identifier} onChange={event => setIdentifier(event.target.value)} /></label>
       <details><summary>厂商模型目录</summary>
-        <label>搜索厂商模型<input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
-        <button type="button" disabled={catalogState?.busy} onClick={() => void loadCatalog()}>{catalogState ? '刷新目录' : '读取目录'}</button>
+        <div className="models-actions">
+          <CatalogPicker models={catalogState?.models ?? []} current={identifier} onChoose={choice => {
+            setIdentifier(choice); if (!name.trim()) setName(choice)
+          }} />
+          <button type="button" disabled={catalogState?.busy} onClick={() => void loadCatalog()}>{catalogState ? '刷新目录' : '读取目录'}</button>
+        </div>
         {catalogState?.busy && <p role="status">正在读取目录…</p>}
         {catalogState?.error && <p role="alert">{catalogState.error} 可以手动填写标识符。</p>}
-        {catalogState && !catalogState.busy && !catalogState.error && <select aria-label="厂商模型" value="" onChange={event => {
-          setIdentifier(event.target.value); if (!name.trim()) setName(event.target.value)
-        }}><option value="" disabled>选择模型</option>{catalogState.models.filter(item => item.toLowerCase().includes(search.trim().toLowerCase())).map(item =>
-          <option key={item}>{item}</option>)}</select>}
+        {catalogState && !catalogState.busy && !catalogState.error && !catalogState.models.length && <p role="status">厂商没有返回可选模型。</p>}
       </details>
       <label>模型类型<select value={kind} onChange={event => setKind(event.target.value as ModelKind)}>{data.choices.kinds.map(value => <option key={value} value={value}>{kinds[value]}</option>)}</select></label>
       <label><input name="enabled" type="checkbox" defaultChecked={before?.enabled ?? defaults.enabled ?? true} />启用模型</label>

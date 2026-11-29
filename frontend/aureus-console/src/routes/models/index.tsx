@@ -5,6 +5,7 @@ import { ApiError } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { ModelEditor } from './model-editor'
+import { ModelAction } from './model-action'
 import { ModelsReadbackError, modelsOptions, queueModelsEdit, removeModelEntry,
   saveModel, type Model, type ModelsEdit, type ModelsView, type Provider } from './models-data'
 import { ProviderEditor } from './provider-editor'
@@ -111,11 +112,11 @@ export default function ModelsPage() {
             onChange={event => void save(data, saveModel(model, { ...model, enabled: event.target.checked }),
               event.target.checked ? '模型已启用。' : '模型已停用。')} />启用模型</label>
           <p>{model.identifier} · {model.kind}{model.enabled ? '' : ' · 已停用'}</p>
-          <div className="models-actions">
-            <button type="button" disabled={saving || readback || isPending('model', model.name)} aria-busy={isPending('model', model.name)}
-              onClick={() => void probe('model', model.name)}>测试模型</button>
-            <button type="button" disabled={saving || readback} onClick={() => open({ type: 'model', before: model, view: data })}>编辑模型</button>
-            <button type="button" className="models-danger" disabled={saving || readback} onClick={() => setRemove({ model, view: data })}>删除模型</button>
+          <div className="models-icon-actions">
+            <ModelAction action="测速" model={model.name} disabled={saving || readback || isPending('model', model.name)} aria-busy={isPending('model', model.name)}
+              onClick={() => void probe('model', model.name)} />
+            <ModelAction action="编辑" model={model.name} disabled={saving || readback} onClick={() => open({ type: 'model', before: model, view: data })} />
+            <ModelAction action="删除" model={model.name} disabled={saving || readback} onClick={() => setRemove({ model, view: data })} />
           </div>
         </li>)}</ul>
       </section>}

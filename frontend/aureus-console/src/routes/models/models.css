@@ -19,3 +19,19 @@
 .models-extra-row > .models-extra-node, .models-extra-row > [role=alert] { grid-column: 1 / -1; }
 .models-extra-row > button { justify-self: end; }
 .models-probes { display: grid; gap: .5rem; }
+.models-icon-actions { display: flex; align-items: center; gap: 5px; }
+.models-icon-actions > .models-icon-action { display: inline-grid; place-items: center; width: 30px; height: 30px; min-height: 0; flex: none; border-radius: .4rem; padding: 0; }
+.models-icon-action.models-icon-delete { background: hsl(var(--destructive)); border-color: hsl(var(--destructive)); color: hsl(var(--destructive-foreground)); }
+.models-icon-action.models-icon-delete:not(:disabled):hover { background: hsl(var(--destructive)); filter: brightness(.92); }
+@media (prefers-reduced-motion: no-preference) {
+  .models-icon-action:not(:disabled) { transition: transform 120ms ease; }
+  .models-icon-action:not(:disabled):active { transform: translateY(1px); }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .models-icon-action:not(:disabled):hover:not(:active) { transform: translateY(-1px); }
+}
+.models-catalog { position: relative; min-width: 0; }
+.models-catalog-panel { position: absolute; inset-block-start: 100%; inset-inline-start: 0; z-index: 1; width: min(22rem, calc(100vw - 5rem)); padding: .45rem; border: 1px solid hsl(var(--border)); border-radius: var(--radius); background: hsl(var(--popover)); }
+.models-catalog-options { display: grid; overflow: auto; max-height: 12rem; }
+.models-catalog-options > button { text-align: start; overflow-wrap: anywhere; }
+.models-catalog-options > [data-active] { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
