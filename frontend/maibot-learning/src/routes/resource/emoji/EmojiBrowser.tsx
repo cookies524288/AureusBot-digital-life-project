@@ -26,7 +26,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import type { EmojiReviewStatus, EmojiStats, EmojiStatus } from '@/types/emoji'
+import type {
+  EmojiReviewStatus,
+  EmojiStats,
+  EmojiStatus,
+  EmojiVectorCoverage,
+} from '@/types/emoji'
 import { EmojiList } from './EmojiList'
 
 export interface EmojiFilters {
@@ -40,6 +45,9 @@ export interface EmojiFilters {
 interface EmojiBrowserProps extends ComponentProps<typeof EmojiList> {
   browserHeader?: ReactNode
   stats: EmojiStats | null
+  vectorCoverage: EmojiVectorCoverage | null
+  vectorCoverageLoading: boolean
+  onLoadVectorCoverage: () => void
   filters: EmojiFilters
   onFilterChange: <K extends keyof EmojiFilters>(key: K, value: EmojiFilters[K]) => void
   search: string
@@ -64,6 +72,9 @@ interface EmojiBrowserProps extends ComponentProps<typeof EmojiList> {
 export function EmojiBrowser({
   browserHeader,
   stats,
+  vectorCoverage,
+  vectorCoverageLoading,
+  onLoadVectorCoverage,
   filters,
   onFilterChange,
   search,
@@ -118,15 +129,24 @@ export function EmojiBrowser({
                 { label: '可发送候选', value: stats?.candidate_count?.toLocaleString() ?? '—' },
                 {
                   label: '标签文本向量',
-                  value: stats?.vector_coverage
-                    ? `情绪 ${stats.vector_coverage.text_vectors.emotion.established}/${stats.vector_coverage.text_vectors.emotion.eligible} · 内容 ${stats.vector_coverage.text_vectors.content.established}/${stats.vector_coverage.text_vectors.content.eligible}`
-                    : '未接入',
+                  value: vectorCoverage ? (
+                    `情绪 ${vectorCoverage.text_vectors.emotion.established}/${vectorCoverage.text_vectors.emotion.eligible} · 内容 ${vectorCoverage.text_vectors.content.established}/${vectorCoverage.text_vectors.content.eligible}`
+                  ) : (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={vectorCoverageLoading}
+                      onClick={onLoadVectorCoverage}
+                    >
+                      {vectorCoverageLoading ? '加载中…' : '加载向量统计'}
+                    </Button>
+                  ),
                 },
                 {
                   label: '图片向量',
-                  value: stats?.vector_coverage
-                    ? `${stats.vector_coverage.image_vectors.established}/${stats.vector_coverage.image_vectors.eligible}`
-                    : '未接入',
+                  value: vectorCoverage
+                    ? `${vectorCoverage.image_vectors.established}/${vectorCoverage.image_vectors.eligible}`
+                    : '—',
                 },
                 {
                   label: '近 7 天新增',

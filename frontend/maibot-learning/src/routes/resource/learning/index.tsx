@@ -1,6 +1,6 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { type KeyboardEvent } from 'react'
+import { type KeyboardEvent, useEffect, useState } from 'react'
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useMediaQuery } from '@/hooks/use-media-query'
@@ -14,6 +14,10 @@ export function LearningPage() {
   const { tab } = useSearch({ from: '/protected/' })
   const navigate = useNavigate({ from: '/' })
   const isMobile = useMediaQuery('(max-width: 1023.98px)')
+  const [emojiVisited, setEmojiVisited] = useState(tab === 'emoji')
+  useEffect(() => {
+    if (tab === 'emoji') setEmojiVisited(true)
+  }, [tab])
   function moveTab(event: KeyboardEvent<HTMLDivElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
@@ -68,9 +72,18 @@ export function LearningPage() {
       <TabsContent value="jargon" className="mt-0 min-h-0 flex-1 overflow-hidden">
         <JargonManagementPage browserHeader={isMobile ? undefined : browserHeader} />
       </TabsContent>
-      <TabsContent value="emoji" className="mt-0 min-h-0 flex-1 overflow-hidden max-lg:overflow-y-auto">
-        <EmojiManagementPage browserHeader={isMobile ? undefined : browserHeader} />
-      </TabsContent>
+      {(emojiVisited || tab === 'emoji') && (
+        <TabsContent
+          value="emoji"
+          forceMount
+          className="mt-0 min-h-0 flex-1 overflow-hidden max-lg:overflow-y-auto data-[state=inactive]:hidden"
+        >
+          <EmojiManagementPage
+            browserHeader={isMobile ? undefined : browserHeader}
+            isActive={tab === 'emoji'}
+          />
+        </TabsContent>
+      )}
     </Tabs>
   )
 }

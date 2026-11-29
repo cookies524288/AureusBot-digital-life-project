@@ -45,6 +45,7 @@ import {
   deleteEmoji,
   getEmojiList,
   getEmojiStats,
+  getEmojiVectorCoverage,
   registerEmoji,
 } from '@/lib/emoji-api'
 import { usePortalContainer } from '@/lib/portal-container'
@@ -60,6 +61,27 @@ const EMOJI_REFRESH_INTERVAL = 30_000
 
 // 与表情包列表接口的每页上限一致；补齐整行时不能把 100 向上凑成 102 或 104。
 const EMOJI_MAX_PAGE_SIZE = 100
+const EMOJI_COVERAGE_STALE_TIME = 5 * 60_000
+
+function useEmojiPollingActive(isActive: boolean): boolean {
+  const [pageVisible, setPageVisible] = useState(() => !document.hidden)
+  useEffect(() => {
+    const pageLearningActive = () =>
+      document.getElementById('page-learning')?.classList.contains('active') ?? true
+    const enter = () => setPageVisible(!document.hidden)
+    const leave = () => setPageVisible(false)
+    const visibility = () => setPageVisible(!document.hidden && pageLearningActive())
+    window.addEventListener('aureus-learning-enter', enter)
+    window.addEventListener('aureus-learning-leave', leave)
+    document.addEventListener('visibilitychange', visibility)
+    return () => {
+      window.removeEventListener('aureus-learning-enter', enter)
+      window.removeEventListener('aureus-learning-leave', leave)
+      document.removeEventListener('visibilitychange', visibility)
+    }
+  }, [])
+  return isActive && pageVisible
+}
 
 function alignEmojiPageSize(preferredSize: number, columns: number): number {
   const rows = Math.min(
@@ -69,7 +91,13 @@ function alignEmojiPageSize(preferredSize: number, columns: number): number {
   return rows * columns
 }
 
-export function EmojiManagementPage({ browserHeader }: { browserHeader?: ReactNode }) {
+export function EmojiManagementPage({
+  browserHeader,
+  isActive = true,
+}: {
+  browserHeader?: ReactNode
+  isActive?: boolean
+}) {
   // 内联到主页面时，手机批量操作栏挂进影子树，否则会丢掉工作台样式。
   const portalContainer = usePortalContainer() ?? document.body
   const [selectedEmoji, setSelectedEmoji] = useState<Emoji | null>(null)
@@ -103,6 +131,7 @@ export function EmojiManagementPage({ browserHeader }: { browserHeader?: ReactNo
   const [mobileSelecting, setMobileSelecting] = useState(false)
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
   const selecting = isMobile && mobileSelecting
+  const pollingActive = useEmojiPollingActive(isActive)
 
   const { toast } = useToast()
 
@@ -120,7 +149,7 @@ export function EmojiManagementPage({ browserHeader }: { browserHeader?: ReactNo
       sortBy: 'recent',
       sortOrder: 'desc',
     },
-    queryOptions: { refetchInterval: EMOJI_REFRESH_INTERVAL },
+    queryOptions: { refetchInterval: pollingActive ? EMOJI_REFRESH_INTERVAL : false },
     queryFn: async ({ page, pageSize, search, filters, signal }) => {
       const result = await getEmojiList({
         page,
@@ -156,11 +185,22 @@ export function EmojiManagementPage({ browserHeader }: { browserHeader?: ReactNo
   const statsQuery = useQuery({
     queryKey: ['emoji', 'stats'],
     queryFn: getEmojiStats,
-    refetchInterval: EMOJI_REFRESH_INTERVAL,
+    refetchInterval: pollingActive ? EMOJI_REFRESH_INTERVAL : false,
   })
   const stats: EmojiStats | null = statsQuery.data?.data ?? null
+  const [coverageRequested, setCoverageRequested] = useState(false)
+  const coverageQuery = useQuery({
+    queryKey: ['emoji', 'vector-coverage'],
+    queryFn: getEmojiVectorCoverage,
+    enabled: coverageRequested,
+    staleTime: EMOJI_COVERAGE_STALE_TIME,
+  })
+  const loadVectorCoverage = () => {
+    if (coverageRequested) void coverageQuery.refetch()
+    else setCoverageRequested(true)
+  }
   const refreshData = () => {
-    list.invalidate()
+    list.invalidateCurrent()
     void statsQuery.refetch()
   }
 
@@ -306,6 +346,9 @@ export function EmojiManagementPage({ browserHeader }: { browserHeader?: ReactNo
         <EmojiBrowser
           browserHeader={browserHeader}
           stats={stats}
+          vectorCoverage={coverageQuery.data?.data.vector_coverage ?? null}
+          vectorCoverageLoading={coverageQuery.isFetching}
+          onLoadVectorCoverage={loadVectorCoverage}
           filters={list.filters}
           onFilterChange={list.setFilter}
           search={list.searchInput}

@@ -14,6 +14,7 @@ import type {
   EmojiReviewStatus,
   EmojiUpdateRequest,
   EmojiUpdateResponse,
+  EmojiVectorCoverageResponse,
 } from '@/types/emoji'
 
 const API_BASE = '/api/webui/emoji'
@@ -94,6 +95,12 @@ export async function deleteEmoji(id: number): Promise<EmojiDeleteResponse> {
 export async function getEmojiStats(): Promise<EmojiStatsResponse> {
   return backendApi.get<EmojiStatsResponse>(`${API_BASE}/stats/summary`, {
     errorMessage: '获取统计数据失败',
+  })
+}
+
+export async function getEmojiVectorCoverage(): Promise<EmojiVectorCoverageResponse> {
+  return backendApi.get<EmojiVectorCoverageResponse>(`${API_BASE}/stats/vector-coverage`, {
+    errorMessage: '获取向量覆盖统计失败',
   })
 }
 

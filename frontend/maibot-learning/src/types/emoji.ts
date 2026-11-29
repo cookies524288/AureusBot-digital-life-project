@@ -80,18 +80,10 @@ export interface EmojiDeleteResponse {
  */
 export interface EmojiStats {
   total: number
+  candidate_count: number
   recent_count?: number
   collecting_enabled?: boolean
   registered: number
-  candidate_count?: number
-  vector_coverage?: {
-    candidate_count: number
-    text_vectors: {
-      emotion: { established: number; eligible: number }
-      content: { established: number; eligible: number }
-    }
-    image_vectors: { established: number; eligible: number }
-  } | null
   banned: number
   unregistered: number
   known: number
@@ -105,6 +97,23 @@ export interface EmojiStats {
     description: string
     usage_count: number
   }>
+}
+
+export interface EmojiVectorCoverage {
+  candidate_count: number
+  text_vectors: {
+    emotion: { established: number; eligible: number }
+    content: { established: number; eligible: number }
+  }
+  image_vectors: { established: number; eligible: number }
+}
+
+export interface EmojiVectorCoverageResponse {
+  success: boolean
+  data: {
+    candidate_count: number
+    vector_coverage: EmojiVectorCoverage | null
+  }
 }
 
 /**

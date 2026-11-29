@@ -54,6 +54,8 @@ export interface UseDataListResult<TItem, TFilters, TId> {
   refetch: () => void
   /** 失效 [domain] 前缀，覆盖列表与同领域的兄弟查询 */
   invalidate: () => void
+  /** 只失效当前分页与筛选的列表查询，不触发相邻页预取。 */
+  invalidateCurrent: () => void
   // 分页（goToPage / setPage 钳到 [1, totalPages]；改 pageSize 重置页码并清空选中）
   page: number
   setPage: (n: number) => void
@@ -180,7 +182,7 @@ export function useDataList<TItem, TFilters, TId = string>(
       window.removeEventListener('aureus-learning-leave', stop)
       window.removeEventListener('aureus-learning-enter', around)
     }
-  }, [page, total, totalPages, optionsFor, domain, queryClient, query.isSuccess, query.isPlaceholderData, query.dataUpdatedAt])
+  }, [page, total, totalPages, optionsFor, domain, queryClient, query.isSuccess, query.isPlaceholderData])
 
   const goToPage = useCallback(
     (n: number) => {
@@ -279,6 +281,10 @@ export function useDataList<TItem, TFilters, TId = string>(
     queryClient.invalidateQueries({ queryKey: [domain] })
   }, [queryClient, domain])
 
+  const invalidateCurrent = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: optionsFor(page).queryKey, exact: true })
+  }, [queryClient, optionsFor, page])
+
   return {
     items,
     total,
@@ -289,6 +295,7 @@ export function useDataList<TItem, TFilters, TId = string>(
     error: query.error,
     refetch: query.refetch,
     invalidate,
+    invalidateCurrent,
     page,
     setPage: goToPage,
     goToPage,

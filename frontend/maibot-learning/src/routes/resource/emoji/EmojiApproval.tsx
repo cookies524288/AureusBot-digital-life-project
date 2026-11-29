@@ -11,7 +11,29 @@ export function EmojiApproval({ emoji }: { emoji: Emoji }) {
   const client = useQueryClient()
   const mutation = useMutation({
     mutationFn: (verdict: EmojiVerdict) => reviewEmoji(emoji.id, verdict),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['emoji'] }),
+    onSuccess: (response) => {
+      const currentLists = client
+        .getQueryCache()
+        .findAll({ queryKey: ['emoji', 'list'], type: 'active' })
+      for (const query of currentLists) {
+        client.setQueryData<{ items: Emoji[]; total: number }>(query.queryKey, (current) =>
+          current
+            ? {
+                ...current,
+                items: current.items.map((row) =>
+                  row.id === response.data.id ? response.data : row
+                ),
+              }
+            : current
+        )
+      }
+      void Promise.all([
+        ...currentLists.map((query) =>
+          client.invalidateQueries({ queryKey: query.queryKey, exact: true })
+        ),
+        client.invalidateQueries({ queryKey: ['emoji', 'stats'], exact: true }),
+      ])
+    },
   })
   const status = labels[emoji.review ?? 'unreviewed']
   return (
