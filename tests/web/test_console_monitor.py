@@ -55,6 +55,17 @@ if (document.querySelector('nav a[href="/legacy#monitor"]')) throw Error('观察
 if (!document.querySelector('nav a[href="/legacy#learning"]') ||
     !document.querySelector('nav a[href="/legacy#images"]') &&
     !document.querySelector('nav a[href="/legacy#memory"]')) throw Error('未迁页面回退丢失');
+if (!document.querySelector('.console-overview-links a[href="/legacy#persona"]')) {
+  throw Error('未迁人设快捷入口丢失');
+}
+if (document.querySelector('.console-overview-links a[href="/legacy#chat"]')) {
+  throw Error('已迁私聊快捷入口仍回退');
+}
+document.querySelector('.console-overview-links a[href="/chat"]').click();
+await wait(() => location.pathname === '/chat' && heading('私聊') &&
+  document.querySelector('textarea[placeholder="说点什么"]'), '总览私聊快捷入口');
+link('/overview').click();
+await wait(() => heading('总览') && text('测试状态'), '私聊返回总览');
 document.querySelector('.console-overview-links a[href="/monitor"]').click();
 await wait(() => location.pathname === '/monitor' && text('合成观察任务'), '总览观察快捷入口');
 link('/overview').click();

@@ -30,7 +30,12 @@ from aureus.timeline import ActorType
 from aureus.web import create_app
 from aureus.web.server import SESSION_COOKIE
 from tests.safety.test_ledger import make_attempt
-from tests.web.test_console_browser import _console_browser, _evaluate, _navigate
+from tests.web.test_console_browser import (
+    _bind_browser_listener,
+    _console_browser,
+    _evaluate,
+    _navigate,
+)
 from tests.web.test_log_digest import line
 from tests.web.test_server import GOOD, Rig, set_password
 from tests.web.test_timeline_api import FakeHeartbeat
@@ -141,7 +146,7 @@ def _monitor_service(
                 rig.app.router.routes.insert(0, rig.app.router.routes.pop())
             rig.app.mount("/monitor-fixture", StaticFiles(directory=bundle))
         with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
+            _bind_browser_listener(listener)
             listener.listen()
             origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
             server = uvicorn.Server(uvicorn.Config(rig.app, access_log=False, log_level="warning"))
