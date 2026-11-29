@@ -52,7 +52,7 @@ def test_monitor_published_shell_entry_auth_filters_and_performance(
 await wait(() => heading('总览') && text('测试状态') && link('/monitor'), '总览就绪');
 if (monitorReads.some(path => path.startsWith('/api/monitor/issues'))) throw Error('预读日志');
 if (document.querySelector('nav a[href="/legacy#monitor"]')) throw Error('观察入口仍回退');
-if (!document.querySelector('nav a[href="/legacy#learning"]') ||
+if (!document.querySelector('nav a[href="/learning"]') ||
     !document.querySelector('nav a[href="/memory"]')) throw Error('原有页面入口丢失');
 if (!link('/memory/images')) throw Error('图片入口未接通');
 if (!document.querySelector('.console-overview-links a[href="/persona"]')) {

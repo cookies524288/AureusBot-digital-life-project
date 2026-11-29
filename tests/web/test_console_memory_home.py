@@ -120,7 +120,7 @@ await sleep(350);
 if (reads().length !== initialReads) throw Error('悬停或聚焦预取未打开子页');
 openMenu();
 for (const path of ['/chat', '/people', '/monitor', '/inbox', '/config',
-  '/persona', '/keys', '/prompts', '/models', '/organs', '/legacy#learning', '/legacy']) {
+  '/persona', '/keys', '/prompts', '/models', '/organs', '/learning', '/legacy']) {
   if (!link(path)) throw Error(`已迁入口或未迁回退丢失 ${path}`);
 }
 const headings = {'/memory/images':'图片记忆', '/memory/flow':'记忆流',

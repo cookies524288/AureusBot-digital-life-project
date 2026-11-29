@@ -1,0 +1,5 @@
+.learning-host-page{display:flex;flex-direction:column;min-height:calc(100dvh - 112px);min-width:0}
+.learning-host-page .console-page-header{flex:none}
+.learning-workbench-host{--font:var(--console-pixel-font);--mono:var(--console-pixel-font);--workbench-accent:var(--gold);--workbench-accent-soft:var(--gold-soft);--workbench-border:var(--rule);--workbench-radius:var(--radius);--workbench-radius-sm:var(--radius);--on-accent:var(--bg);--accent-strong:var(--gold);--ok:#4e847a;--warn:#957343;--shadow:0 8px 24px rgb(40 34 18 / 12%);display:block;flex:1;min-height:420px;width:100%;overflow:hidden;border:1px solid hsl(var(--border));border-radius:var(--radius);background:var(--surface)}
+.learning-workbench-host:empty{display:block}
+@media(max-width:680px){.learning-host-page{min-height:calc(100dvh - 100px)}.learning-workbench-host{min-height:520px}}

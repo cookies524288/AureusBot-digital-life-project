@@ -13,7 +13,9 @@ export const backendApi = createApiClient({
   resolveBaseUrl: () => '',
   auth: 'cookie',
   onUnauthorized: () => {
-    if (window.parent === window) location.assign('/')
+    if (window.parent === window) {
+      window.dispatchEvent(new CustomEvent('aureus-login-required', { detail: { next: '/learning' } }))
+    }
     else parent.postMessage({ type: 'aureus-login-required' }, location.origin)
   },
 })

@@ -195,6 +195,11 @@ const organsRoute = createRoute({
   path: '/organs',
   component: lazyRouteComponent(() => import('./routes/organs')),
 })
+const learningRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: '/learning',
+  component: lazyRouteComponent(() => import('./routes/learning')),
+})
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
@@ -206,7 +211,7 @@ export function createConsoleRouter(history?: RouterHistory) {
     routeTree: rootRoute.addChildren([indexRoute, authRoute.addChildren([authFormRoute]), protectedRoute.addChildren([
       overviewRoute, timelineRoute, chatRoute, peopleRoute, profilesRoute, memoryHomeRoute, picturesRoute, memoryTextRoute, memoryGraphRoute,
       memoryTransferRoute, memoryFlowRoute, memoryOperationsRoute, memoryInspectionRoute,
-      monitorRoute, monitorLogsRoute, inboxRoute, configRoute, personaRoute, keysRoute, promptsRoute, modelsRoute, organsRoute,
+      monitorRoute, monitorLogsRoute, inboxRoute, configRoute, personaRoute, keysRoute, promptsRoute, modelsRoute, organsRoute, learningRoute,
     ])]),
     history,
     defaultPendingComponent: PendingPage,

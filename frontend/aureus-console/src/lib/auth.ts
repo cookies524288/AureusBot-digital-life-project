@@ -116,6 +116,11 @@ export function requestPasswordChange() {
   if (state.mode === 'ready') setAuth({ mode: 'change', mandatory: false })
 }
 
+export function requestLogin(next: string = '/overview') {
+  if (state.mode === 'login' || state.mode === 'checking') return
+  resetSession({ mode: 'login', message: '登录已失效，请重新登录。' })
+}
+
 export function cancelPasswordChange() {
   if (state.mode === 'change' && !state.mandatory) {
     setAuth({ mode: 'ready' })
