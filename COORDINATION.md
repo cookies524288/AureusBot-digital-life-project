@@ -9,7 +9,7 @@
 | 任务 | 执行者 / 分支 | 主要文件范围 | 状态 | 备注 |
 |---|---|---|---|---|
 | 3.127 实时回复建议（后端） | `nudge`，Codex 隔离树 | `round_trace.py`、`main_loop.py`、实时轮次 API 和后端测试 | 已分派，先核对重叠 | 暂不动 `index.html`、工作台或 3.132/3.133；前端分组、计时仍待实施 |
-| 3.75 浏览器回归（5 项） | `tabs`，Codex 主会话复核 | `tests/web/test_resource_browser.py` 中审批筛选 1、导航三态 3、高页 503 重试 1；不改上传用例 | 实现中 | `ca87a7ef` 整文件 56 过、7 败（70.67 秒），另两项归下行 |
+| 3.75 浏览器回归（5 项） | `tabs`，Codex 主会话复核 | 审批筛选、导航三态、高页 503 重试；不改上传用例 | 已合入并通过专项 | `a1d4cd78` 与已合入的 3.132 产物复验：12 过（26.93 秒），含上述五项与相邻回归；上传归下行 |
 | 3.75 浏览器回归（2 项） | `emojicases`，隔离工作树 | 仅 `test_emoji_batch_upload_*` 两个测试，核对取消、筛选、逐图回执与失败项重试 | 实现中 | 不覆盖同文件其余用例；如需改前端先与 3.132 协调 |
 | 3.126 工作台列表分页与投影 | `codex/3126-workbench-pagination`（worktree `E:/Temp/aureus-3126-workbench-pagination`） | `aureus/memory/emoji.py`、`scripts/bench_web_load.py`、`tests/memory/test_emoji_catalog_reads.py`，以及黑话分页相关文件 | 进行中（已提交表情分页两个提交） | 整项由该执行者负责；其他人不要改这些文件和 3.126 任务单 |
 | 3.129 表情补发学 MaiBot | `codex/3129-followup-match`（worktree `E:/Temp/aureus-3129-followup-match`） | 以该分支 diff 为准 | 分支已建，暂无提交 | 其他人不要改 3.129 相关文件 |
