@@ -2031,6 +2031,8 @@ function showAuth(view, message) {
   state.loaded = {};
   resetPageCache();
   clearInboxMediaCache();
+  clearInboxView();
+  clearPeopleView();
   timelineRendered = null;
   prefetchedPages.clear();
   idlePrefetchScheduled = false;
@@ -4352,7 +4354,7 @@ function clearTyping() {
 }
 
 function inboxTypingNode(list = $('inbox-messages')) {
-  return list?.children.find(node => node.classList?.contains('inbox-typing')) ?? null;
+  return list ? [...list.children].find(node => node.classList?.contains('inbox-typing')) ?? null : null;
 }
 
 function removeInboxTypingBubble() {
@@ -4958,7 +4960,7 @@ function appendInboxMessages(messages) {
   let replaced = false, changed = 0;
   for (const message of messages.slice().reverse()) {
     const key = inboxMessageKey(message), signature = JSON.stringify(message);
-    const existing = list.children.find(node => node.dataset?.keyedChild === key);
+    const existing = [...list.children].find(node => node.dataset?.keyedChild === key);
     if (existing) {
       if (existing.dataset.keyedSignature === signature) continue;
       const node = renderInboxMessage(message);
@@ -5443,6 +5445,16 @@ $('inbox-history-retry').addEventListener('click', () => {
   inbox.historyError = false;
   loadOlderInboxMessages();
 });
+// 退出登录、401/403 时清空平台页内容，避免下一个登录会话看到上一个会话的列表和消息（D201）。
+function clearInboxView() {
+  clearInboxThread();
+  inbox.conversations = [];
+  inbox.archives = [];
+  inbox.enabled = false;
+  inbox.view = null;
+  $('inbox-conversations').replaceChildren();
+}
+
 PAGES.inbox = {load: () => loadInbox(true), leave() {
   // 离开只取消在途请求、停止定时器和活动轮询；会话列表、选中项和消息视图保留，
   // 回来先显示再刷新（D201）。
@@ -8427,6 +8439,13 @@ async function loadPeople(force = false) {
 }
 // 离开只让在途请求作废，列表和搜索词保留，回来先显示再刷新（D201）。
 PAGES.people = {load:loadPeople, leave:() => { peopleRequest++; personRequest++; }};
+// 退出登录时清空，避免下一个登录会话看到上一个人的列表和搜索词。
+function clearPeopleView() {
+  peopleRequest++;
+  personRequest++;
+  $('people-sections').replaceChildren();
+  $('people-search').value = '';
+}
 $('people-refresh').addEventListener('click',() => loadPeople(true));
 $('people-search').addEventListener('input',() => { const cached = cacheRead('people'); if (cached) renderPeople(cached.data); });
 setInterval(() => { if (state.loggedIn && state.page === 'people' && !document.hidden) loadPeople(true); },15000);

@@ -26,7 +26,7 @@ def test_inbox_leave_keeps_view() -> None:
           {pages:[[message(2, '二'), message(1, '一')]], nextBefore:null, nextBeforeSource:null},
           INBOX_MESSAGE_CACHE_MS);
         renderInboxView({keepSelection:true});
-        renderInboxMessages([[message(2, '二'), message(1, '一')]], null, null, null);
+        await loadInboxMessages();
         const list = $('inbox-conversations'), messages = $('inbox-messages');
         const button = list.children.find(node => node.tagName === 'BUTTON');
         const firstRow = messages.children[0];
@@ -76,5 +76,39 @@ def test_people_leave_keeps_view() -> None:
         assert.ok(sections.children.length);
         const descendants = node => [node, ...(node.children || []).flatMap(descendants)];
         assert.ok(descendants(sections).some(node => /访客甲/.test(node.textContent)));
+        """
+    )
+
+
+def test_logout_clears_retained_inbox_and_people() -> None:
+    run_page_script(
+        SETUP
+        + """
+        state.page = 'inbox';
+        inbox.enabled = true; inbox.view = 'qq'; inbox.conversations = [conv];
+        inbox.selected = conv;
+        cacheWrite(messageCacheKey,
+          {pages:[[message(1, '一')]], nextBefore:null, nextBeforeSource:null},
+          INBOX_MESSAGE_CACHE_MS);
+        await loadInboxMessages();
+        assert.equal($('inbox-messages').children.length, 1);
+
+        state.page = 'people';
+        const people = {enabled:true, can_change_special:true, special:[], robots:[],
+          others:[{name:'访客甲', person_id:1, accounts:[['qq', '1']], affinity:null}]};
+        $('people-search').value = '访客';
+        renderPeople(people);
+        assert.ok($('people-sections').children.length);
+
+        showAuth('login');
+        assert.deepEqual(inbox.conversations, []);
+        assert.deepEqual(inbox.archives, []);
+        assert.equal(inbox.view, null);
+        assert.equal(inbox.enabled, false);
+        assert.equal(inbox.selected, null);
+        assert.equal($('inbox-conversations').children.length, 0);
+        assert.equal($('inbox-messages').children.length, 0);
+        assert.equal($('people-search').value, '');
+        assert.equal($('people-sections').children.length, 0);
         """
     )
