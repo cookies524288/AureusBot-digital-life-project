@@ -30,7 +30,7 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
   const activeButton = useRef<HTMLButtonElement>(null)
   const configured = useRef(false)
   const previousCatalog = useRef(new Set<string>())
-  const press = useRef<{ timer: ReturnType<typeof setTimeout>; left: number; top: number } | null>(null)
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; left: number; top: number; ready: boolean } | null>(null)
   const groups = catalog && view !== 'desktop' ? conversationGroups(catalog, view) : []
   const selected = catalog && view !== 'desktop' ? selectedConversation(catalog, view, chosen) : undefined
   const selectedId = selected ? conversationId(selected) : null
@@ -110,12 +110,21 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
           configured.current = false
           if (event.pointerType !== 'touch') return
           cancelPress()
-          press.current = { left: event.clientX, top: event.clientY, timer: setTimeout(openSettings, longPressMs) }
+          press.current = { left: event.clientX, top: event.clientY, ready: false, timer: setTimeout(() => {
+            if (press.current) press.current.ready = true
+          }, longPressMs) }
         }} onPointerMove={event => {
           if (press.current && Math.hypot(event.clientX - press.current.left, event.clientY - press.current.top) > maxMovePixels) cancelPress()
-        }} onPointerUp={cancelPress} onPointerCancel={cancelPress} onPointerLeave={cancelPress}
+        }} onPointerUp={event => { if (event.pointerType !== 'touch') cancelPress() }}
+        onPointerCancel={cancelPress} onPointerLeave={event => { if (event.pointerType !== 'touch') cancelPress() }}
+        onTouchEnd={event => {
+          const ready = press.current?.ready
+          cancelPress()
+          if (ready) { event.preventDefault(); openSettings() }
+        }}
         onContextMenu={event => {
           event.preventDefault()
+          if (press.current) return
           if (!configured.current) openSettings()
         }} onKeyDown={event => {
           if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
