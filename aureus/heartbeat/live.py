@@ -10,6 +10,7 @@
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from threading import Lock
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,8 @@ class LiveEventHub:
         self._subscribers: dict[int, Callable[[LiveEvent], None]] = {}
         self._next_key = 0
         self._paused = False
+        # 3.116：网页线程登记/取消订阅，核心线程发布；订阅表必须加锁。
+        self._subscribers_lock = Lock()
 
     @property
     def paused(self) -> bool:
@@ -60,7 +63,8 @@ class LiveEventHub:
     @property
     def subscriber_count(self) -> int:
         """现在有几个网页订阅了实时事件。"""
-        return len(self._subscribers)
+        with self._subscribers_lock:
+            return len(self._subscribers)
 
     def subscribe(self, subscriber: Callable[[LiveEvent], None]) -> Callable[[], None]:
         """登记一个订阅者。
@@ -68,12 +72,14 @@ class LiveEventHub:
         Returns:
             取消订阅的函数；网页断开时调用，重复调用没有影响。
         """
-        key = self._next_key
-        self._next_key += 1
-        self._subscribers[key] = subscriber
+        with self._subscribers_lock:
+            key = self._next_key
+            self._next_key += 1
+            self._subscribers[key] = subscriber
 
         def unsubscribe() -> None:
-            self._subscribers.pop(key, None)
+            with self._subscribers_lock:
+                self._subscribers.pop(key, None)
 
         return unsubscribe
 
@@ -81,7 +87,9 @@ class LiveEventHub:
         """把事件交给所有订阅者；某个订阅者出错只记日志，不影响别人和发布方。"""
         if self._paused:
             return
-        for subscriber in list(self._subscribers.values()):
+        with self._subscribers_lock:
+            subscribers = list(self._subscribers.values())
+        for subscriber in subscribers:
             try:
                 subscriber(event)
             except Exception:

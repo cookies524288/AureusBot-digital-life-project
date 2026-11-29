@@ -10,6 +10,7 @@
 
 import logging
 from collections.abc import Callable
+from threading import Lock
 from typing import Protocol
 
 from aureus.common.web_identity import WEB_CHANNEL_NAME
@@ -42,6 +43,8 @@ class WebChannel:
         self._heartbeat = heartbeat
         self._subscribers: dict[int, Subscriber] = {}
         self._next_key = 0
+        # 3.116：网页线程登记/取消订阅，核心线程在 show 里派发；订阅表必须加锁。
+        self._subscribers_lock = Lock()
 
     @property
     def user_visibility(self) -> VisibilityScope:
@@ -51,7 +54,8 @@ class WebChannel:
     @property
     def subscriber_count(self) -> int:
         """现在有几个网页连着。"""
-        return len(self._subscribers)
+        with self._subscribers_lock:
+            return len(self._subscribers)
 
     def subscribe(self, subscriber: Subscriber) -> Callable[[], None]:
         """有网页连上来：以后发往网页的消息也交给它。
@@ -59,12 +63,14 @@ class WebChannel:
         Returns:
             取消订阅的函数；网页断开时调用，重复调用没有影响。
         """
-        key = self._next_key
-        self._next_key += 1
-        self._subscribers[key] = subscriber
+        with self._subscribers_lock:
+            key = self._next_key
+            self._next_key += 1
+            self._subscribers[key] = subscriber
 
         def unsubscribe() -> None:
-            self._subscribers.pop(key, None)
+            with self._subscribers_lock:
+                self._subscribers.pop(key, None)
 
         return unsubscribe
 
@@ -74,7 +80,9 @@ class WebChannel:
         某个网页出错只记日志，不影响别的网页，更不影响心跳（任何通道出问题都不影响核心）。
         """
         accepted = False
-        for subscriber in list(self._subscribers.values()):
+        with self._subscribers_lock:
+            subscribers = list(self._subscribers.values())
+        for subscriber in subscribers:
             try:
                 subscriber(message)
                 accepted = True

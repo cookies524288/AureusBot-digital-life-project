@@ -94,7 +94,14 @@ from .auth import (
 )
 from .config_api import register_config_routes
 from .config_files import ConfigService
-from .core_bridge import Bridge, CoreBusy, CoreNotRunning, CoreTimeout, SameLoopBridge
+from .core_bridge import (
+    Bridge,
+    BridgeError,
+    CoreBusy,
+    CoreNotRunning,
+    CoreTimeout,
+    SameLoopBridge,
+)
 from .expression_cluster_api import (
     ExpressionClusterGrants,
     register_expression_cluster_grants,
@@ -205,6 +212,73 @@ class _LiveOutbox:
     def resync_sent(self) -> None:
         """排队的那条 resync 已经离开队列（发出或被暂停丢弃），允许再请求一条。"""
         self._resync_queued = False
+
+
+class _CrossThreadDelivery:
+    """把核心线程的推送投到网页循环；网页循环已关闭时取消订阅（D203）。
+
+    订阅回调只做一次 `call_soon_threadsafe`，不碰网页循环里的队列；真正的入队
+    发生在网页线程，因此队列不必加锁。核心线程与网页线程的订阅登记由
+    WebChannel/LiveEventHub 自己的锁保护。
+    """
+
+    def __init__(
+        self,
+        loop: asyncio.AbstractEventLoop,
+        sink: Callable[[Any], None],
+        *,
+        name: str,
+    ) -> None:
+        self._loop = loop
+        self._sink = sink
+        self._name = name
+        self._unsubscribe: Callable[[], None] | None = None
+
+    def set_unsubscribe(self, unsubscribe: Callable[[], None]) -> None:
+        self._unsubscribe = unsubscribe
+
+    def __call__(self, item: Any) -> None:
+        try:
+            self._loop.call_soon_threadsafe(self._sink, item)
+        except RuntimeError:
+            # 网页循环已经关闭：取消订阅，避免核心一直往死循环投递。
+            logger.debug("%s 推送时网页循环已关闭，取消订阅", self._name)
+            unsubscribe, self._unsubscribe = self._unsubscribe, None
+            if unsubscribe is not None:
+                unsubscribe()
+
+
+class _ChatOutbox:
+    """网页聊天消息的入队；放不下时在工作线程之外回报投递失败。"""
+
+    def __init__(
+        self,
+        outbox: "asyncio.Queue[OutgoingMessage | LiveEvent]",
+        bridge: Bridge,
+        loop: asyncio.AbstractEventLoop,
+    ) -> None:
+        self._outbox = outbox
+        self._bridge = bridge
+        self._loop = loop
+        self._background: set[asyncio.Task[None]] = set()
+
+    def enqueue(self, message: OutgoingMessage) -> None:
+        try:
+            self._outbox.put_nowait(message)
+        except asyncio.QueueFull:
+            logger.debug("网页收得太慢，丢掉一条聊天消息")
+            failure = message.report_delivery_failure
+            if failure is None:
+                return
+            task = self._loop.create_task(self._report_failure(failure))
+            self._background.add(task)
+            task.add_done_callback(self._background.discard)
+
+    async def _report_failure(self, failure: Callable[[str], None]) -> None:
+        try:
+            await self._bridge.run(failure, name="chat.report_delivery_failure")
+        except BridgeError:
+            logger.warning("聊天消息投递失败的回执没有送到核心循环", exc_info=True)
 
 
 # 网页本身是随代码放在 static 目录里的一个静态文件，登录页、聊天页和设置页都在里面；
@@ -856,12 +930,19 @@ def create_app(
         await socket.accept()
         outbox: asyncio.Queue[OutgoingMessage | LiveEvent] = asyncio.Queue(maxsize=OUTBOX_LIMIT)
         live_outbox = _LiveOutbox(outbox, OUTBOX_LIMIT, LIVE_OUTBOX_RESERVE)
-        unsubscribe = channel.subscribe(outbox.put_nowait)
+        web_loop = asyncio.get_running_loop()
+        chat_delivery = _CrossThreadDelivery(
+            web_loop, _ChatOutbox(outbox, bridge, web_loop).enqueue, name="聊天"
+        )
+        unsubscribe = channel.subscribe(chat_delivery)
+        chat_delivery.set_unsubscribe(unsubscribe)
         unsubscribe_live: Callable[[], None] | None = None
         events_subscribed = socket.query_params.get("events") == "1"
         if events_subscribed:
             # 新网页显式订阅实时事件；旧页面不带这个参数，照旧只收聊天消息（3.43）。
-            unsubscribe_live = live.subscribe(live_outbox.enqueue)
+            live_delivery = _CrossThreadDelivery(web_loop, live_outbox.enqueue, name="实时事件")
+            unsubscribe_live = live.subscribe(live_delivery)
+            live_delivery.set_unsubscribe(unsubscribe_live)
         pusher = asyncio.create_task(
             _push(
                 socket,
