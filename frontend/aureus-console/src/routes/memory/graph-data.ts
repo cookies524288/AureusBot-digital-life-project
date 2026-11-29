@@ -1,9 +1,15 @@
-import { api, ApiError, apiFailure } from '../../lib/api'
+import { api, apiData, ApiError, apiFailure } from '../../lib/api'
 
 const graphEndpoint = '/api/resources/memory/graph'
 export const graphPageSize = 16
 export const graphAccessInterval = 5000
 export const graphGrantChannel = 'memory-graph-grants'
+export const graphGrantChoices = {
+  entities: '实体', relations: '关系（两端也须获准）', evidence: '独立证据',
+}
+export type GraphCategory = keyof typeof graphGrantChoices
+export interface GraphBatch { batch_id: string; instance: string; categories: GraphCategory[] }
+interface GraphGrants { enabled: boolean; items: GraphBatch[] }
 
 interface Endpoint { source: string; name: string }
 export interface GraphEntity extends Endpoint { kind: 'entity'; evidence: string[] }
@@ -64,4 +70,14 @@ export function pageSources(items: GraphItem[]) {
   return new Set(items.flatMap(item => item.kind === 'entity'
     ? [item.source]
     : [item.source, item.subject.source, item.object.source]))
+}
+
+export function listGraphGrants(signal: AbortSignal) {
+  return apiData<GraphGrants>(`${graphEndpoint}/grants`, { signal })
+}
+
+export function saveGraphGrant(batch: string, categories: GraphCategory[], password: string, signal: AbortSignal) {
+  return apiData<object>(`${graphEndpoint}/grants/${encodeURIComponent(batch)}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ categories, password }), signal,
+  })
 }

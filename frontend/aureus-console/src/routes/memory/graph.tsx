@@ -1,8 +1,9 @@
-import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
 import { useInitialReadWait } from '../../lib/wait'
 import { GraphCanvas } from './graph-canvas'
 import { graphLabel, graphPageSize, graphSourceLabel, type GraphItem, type GraphSelection } from './graph-data'
+import { GraphGrantManager } from './graph-grants'
 import { useGraphReading } from './graph-reading'
 import './graph.css'
 
@@ -35,21 +36,24 @@ function GraphDetail({ item, close, browse, open }: {
 
 interface GraphViewProps {
   initialQuery?: string
-  active?: boolean
   onReturnToText?: () => void
-  maintenance?: ReactNode
 }
 
-export default function GraphMemoryView({ initialQuery = '', active = true, onReturnToText, maintenance }: GraphViewProps) {
+export default function GraphMemoryView({ initialQuery = '', onReturnToText }: GraphViewProps) {
   const [draft, setDraft] = useState(initialQuery)
   const [selection, setSelection] = useState<GraphSelection>({ query: initialQuery, anchor: null, offset: 0 })
   const [jump, setJump] = useState('')
+  const [saving, setSaving] = useState(false)
   const resetAnchor = useCallback(() => {
     setDraft('')
     setJump('')
     setSelection({ query: '', anchor: null, offset: 0 })
   }, [])
-  const reading = useGraphReading(selection, active, resetAnchor)
+  const reading = useGraphReading(selection, !saving, resetAnchor)
+  const grantState = useCallback((pending: boolean) => {
+    if (!pending) resetAnchor()
+    setSaving(pending)
+  }, [resetAnchor])
   const data = reading.snapshot?.data
   const pages = Math.ceil((data?.total ?? 0) / graphPageSize)
   const current = Math.floor(selection.offset / graphPageSize) + 1
@@ -68,7 +72,7 @@ export default function GraphMemoryView({ initialQuery = '', active = true, onRe
 
   return <section className="console-graph" aria-labelledby="graph-title">
     <h1 id="graph-title">关系图</h1>
-    {maintenance}
+    <GraphGrantManager onSaving={grantState} />
     <form className="console-graph-actions" onSubmit={event => {
       event.preventDefault()
       setJump('')
@@ -77,7 +81,7 @@ export default function GraphMemoryView({ initialQuery = '', active = true, onRe
       <label>搜索关系图<input type="search" value={draft} maxLength={200} placeholder="实体名或关系谓词"
         onChange={event => setDraft(event.currentTarget.value)} /></label>
       <button type="submit">搜索</button>
-      <button type="button" onClick={() => setSelection({ ...selection })} disabled={reading.loading || !active}>刷新图谱</button>
+      <button type="button" onClick={() => setSelection({ ...selection })} disabled={reading.loading || saving}>刷新图谱</button>
       {selection.anchor && <button type="button" onClick={resetAnchor}>返回全部图谱</button>}
       {onReturnToText && <button type="button" onClick={onReturnToText}>返回文字记录</button>}
     </form>

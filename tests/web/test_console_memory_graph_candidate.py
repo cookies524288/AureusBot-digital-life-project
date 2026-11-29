@@ -50,8 +50,11 @@ window.fetch = async (input, options) => {
   const url = new URL(input instanceof Request ? input.url : input, location.href);
   if (!url.pathname.startsWith('/api/resources/memory/graph'))
     return realGraphFetch(input, options);
-  const name = url.pathname.split('/').at(-1);
+  const name = options?.method === 'PUT' ? 'grant-write' : url.pathname.split('/').at(-1);
   graphRequests.push([name, url.search]);
+  if (name === 'grant-write') {
+    window.graphWriteSawOldPlot = Boolean(document.querySelector('.memory-graph-canvas svg'));
+  }
   const response = await realGraphFetch(input, options);
   if (name === graphHold) {
     graphHold = null;
@@ -229,6 +232,75 @@ fill(jump, '1'); jump.form.requestSubmit();
 await wait(() => text('第 1 / 2 页') && sources().length === 16 && plot(), '跳页');
 """,
         )
+
+
+def test_graph_candidate_grant_manager_requires_password_and_revokes_real_batch(
+    tmp_path: Path, graph_assets: Path
+) -> None:
+    with (
+        _graph_service(tmp_path, graph_assets) as origin,
+        _console_browser(tmp_path / "chrome", origin, 375, 844) as browser,
+        httpx.Client(base_url=origin, trust_env=False) as client,
+    ):
+        assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+        browser.command(
+            "Network.setCookie",
+            url=origin,
+            name=SESSION_COOKIE,
+            value=client.cookies[SESSION_COOKIE],
+        )
+        browser.command("Page.addScriptToEvaluateOnNewDocument", source=MONITOR)
+        _navigate(browser, FIXTURE)
+        _evaluate(
+            browser,
+            CLIENT
+            + """
+(await wait(() => button('进入图谱'), '登录')).click();
+await wait(missing, '默认没有授权');
+if (graphRequests.some(([name]) => name === 'grants')) throw Error('授权批次被预读');
+document.querySelector('summary').click();
+const batch = await wait(() => [...document.querySelectorAll('fieldset')]
+  .find(node => node.querySelector('legend').textContent === '合成实例'), '真实批次');
+if (text('合成左端') || text('可信原件')) throw Error('授权前展示了资料');
+batch.querySelector('input[name=entities]').click();
+batch.querySelector('input[type=password]').value = 'synthetic-incorrect';
+batch.querySelector('button[type=submit]').click();
+await wait(() => text('密码不对。') && missing(), '错误密码拒绝');
+if (batch.querySelector('input[type=password]').value || text('图谱展示授权已更新。'))
+  throw Error('密码未清空或误报成功');
+""",
+        )
+        _evaluate(
+            browser,
+            CLIENT
+            + f"const password = {json.dumps(GOOD)};"
+            + """
+window.graphBroadcasts = 0;
+window.graphObserver = new BroadcastChannel('memory-graph-grants');
+graphObserver.onmessage = event => { if (event.data === 'changed') graphBroadcasts++; };
+const batch = document.querySelector('input[name=entities]:checked').closest('fieldset');
+batch.querySelector('input[name=relations]').click();
+batch.querySelector('input[name=evidence]').click();
+batch.querySelector('input[type=password]').value = password;
+batch.querySelector('button[type=submit]').click();
+await wait(() => text('图谱展示授权已更新。') && plot() && graphBroadcasts === 1, '授权回执');
+const authorized = await wait(() => document.querySelector('input[name=relations]:checked'),
+  '真实设置回读');
+const fieldset = authorized.closest('fieldset');
+fieldset.querySelector('input[type=password]').value = password;
+graphHold = 'grant-write';
+[...fieldset.querySelectorAll('button')].find(node => node.textContent === '撤回本批授权').click();
+await wait(() => graphRelease && !plot() && !sources().length, '保存期间清图');
+if (graphWriteSawOldPlot || text('本批图谱展示授权已撤回。'))
+  throw Error('请求前未清图或误报成功');
+graphRelease(); graphRelease = null;
+await wait(() => missing() && text('本批图谱展示授权已撤回。') && graphBroadcasts === 2,
+  '真实撤回与广播');
+await wait(() => document.querySelector('input[name=relations]')?.checked === false, '回读撤权');
+graphObserver.close();
+""",
+        )
+        assert all(not batch["categories"] for batch in client.get(GRANTS).json()["items"])
 
 
 def test_graph_candidate_clears_visible_and_inflight_graph_on_revocation_and_leave(
