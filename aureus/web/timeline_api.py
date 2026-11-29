@@ -191,7 +191,7 @@ def _timeline_item(
 
 
 class HeartbeatView(Protocol):
-    """时间线和总览只读的心跳接口；所有调用留在事件循环线程。"""
+    """时间线和总览只读的心跳接口；调用经 CoreBridge 回到核心循环（D203）。"""
 
     async def async_describe_state(self) -> str:
         """当前状态的文字说明。"""

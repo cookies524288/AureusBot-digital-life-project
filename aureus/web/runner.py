@@ -1,4 +1,7 @@
-"""网页服务的启动和停止：和心跳跑在同一个事件循环里（路线图 1.10，D63 第 6、8 条）。
+"""网页服务的启动和停止：在专用线程、独立事件循环里运行（路线图 1.10，D203）。
+
+心跳和核心对象留在主（核心）循环；网页线程只跑 uvicorn 和网页循环。关停顺序是
+先停网页线程并确认结束，再收尾核心；重启时同样每轮新建一个网页线程。
 
 uvicorn 默认会接管 Ctrl+C 和终止信号，还会重设日志配置：这里都关掉。
 信号由 aureus chat 处理（先让心跳写完 shut_down 再退出），日志仍走项目自己的设置。
@@ -7,20 +10,24 @@ uvicorn 默认会接管 Ctrl+C 和终止信号，还会重设日志配置：这�
 import asyncio
 import contextlib
 import hashlib
+import logging
 import os
 import socket
 import sys
 from collections.abc import Callable, Generator
 from multiprocessing.shared_memory import SharedMemory
 from pathlib import Path
+from threading import Event, Thread
 
 import uvicorn
 from fastapi import FastAPI
 
-from aureus.common import ConfigError, WebConfig
-from aureus.common.async_cleanup import wait_for_cleanup
+from aureus.common import ConfigError, LoopWatchdog, WebConfig
+from aureus.core.crash_report import loop_exception_handler, mark_crash_task
 
 from .core_bridge import CoreBridge
+
+logger = logging.getLogger(__name__)
 
 # 默认只监听本机；allow_remote 打开后监听所有网卡，局域网里的手机才连得上（D53 第 5 条）。
 LOOPBACK_HOST = "127.0.0.1"
@@ -30,6 +37,8 @@ _PID_BYTES = 4
 # 重启或退出时，旧内核要尽快释放单实例锁和端口。挂住的请求最多再等这么久，
 # 之后由 uvicorn 取消，不能让旧进程一直占着锁（3.49）。
 _GRACEFUL_SHUTDOWN_SECONDS = 10
+# uvicorn 的优雅关闭最多 10 秒；join 再留 5 秒给线程退出和日志收尾。
+STOP_JOIN_SECONDS = _GRACEFUL_SHUTDOWN_SECONDS + 5
 
 
 def _address_name(home: Path) -> str:
@@ -99,7 +108,11 @@ class _EmbeddedServer(uvicorn.Server):
 
 
 class WebServer:
-    """网页服务。用法：asyncio.create_task(server.run())，要停时调用 request_stop()。"""
+    """网页服务：在名为 aureus-web 的专用线程和独立事件循环里跑 uvicorn（D203）。
+
+    用法：`start()` 开始监听；`stop()` 先请 uvicorn 退出并等线程结束；退出前
+    调用方必须确认 `join()` 成功，再收尾核心。
+    """
 
     def __init__(
         self,
@@ -107,77 +120,41 @@ class WebServer:
         config: WebConfig,
         *,
         home: Path | None = None,
-        bridge: "CoreBridge | None" = None,
+        bridge: CoreBridge | None = None,
         core_loop: asyncio.AbstractEventLoop | None = None,
     ) -> None:
+        self._app = app
+        self._config = config
         self._port = config.port
-        self._bridge = bridge
-        self._core_loop = core_loop
         self._address_name = (
             _address_name(home) if home is not None and sys.platform == "win32" else None
         )
         self._address: SharedMemory | None = None
-        self._server = _EmbeddedServer(
-            uvicorn.Config(
-                app,
-                host=listen_host(config),
-                port=config.port,
-                log_config=None,  # 不让 uvicorn 重设日志
-                access_log=False,  # 访问日志会把每次请求的路径都写进日志文件
-                lifespan="off",  # 应用没有启动和关闭时要做的事
-                timeout_graceful_shutdown=_GRACEFUL_SHUTDOWN_SECONDS,
-            )
-        )
+        self._bridge = bridge
+        self._core_loop = core_loop
+        self._server: _EmbeddedServer | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._thread: Thread | None = None
+        self._started = Event()
+        self._finished = Event()
+        self._error: BaseException | None = None
+        self._listening = False
+        self._crash_handler: Callable[[BaseException], None] | None = None
+
+    @property
+    def app(self) -> FastAPI:
+        """组装好的 FastAPI 应用；测试可以直接交给 TestClient。"""
+        return self._app
 
     @property
     def started(self) -> bool:
         """已经开始监听了吗。"""
-        return self._server.started
+        return self._server is not None and self._server.started
 
-    async def run(
-        self, *, on_started: Callable[[], None] | None = None, owner_pid: int | None = None
-    ) -> None:
-        """开始服务，直到 request_stop 被调用。
-
-        Args:
-            on_started: 成功监听后调用的可选函数。
-            owner_pid: Windows 托盘外层进程，可跨内核重启保持不变。
-
-        Raises:
-            WebServerError: 端口被占用等原因，没能开始监听。
-        """
-
-        def publish_address() -> None:
-            if self._address_name is not None:
-                # Windows 在最后一个句柄关闭时移除映射，异常退出也不会留下旧端口。
-                self._address = SharedMemory(
-                    name=self._address_name, create=True, size=_PORT_BYTES + _PID_BYTES
-                )
-                buffer = self._address.buf
-                assert buffer is not None
-                buffer[_PORT_BYTES : _PORT_BYTES + _PID_BYTES] = (
-                    owner_pid or os.getpid()
-                ).to_bytes(_PID_BYTES, "big")
-                buffer[:_PORT_BYTES] = self._port.to_bytes(_PORT_BYTES, "big")
-            if on_started is not None:
-                on_started()
-
-        self._server.on_started = publish_address
-        try:
-            await self._server.serve()
-        except SystemExit as error:
-            # uvicorn 绑定端口失败时直接退出进程，这里换成一个能被接住的错误。
-            raise WebServerError(
-                f"网页服务没能在端口 {self._port} 上启动，可能被别的程序占用或被系统保留；"
-                "可以在 aureus.toml 的 [web] 里改 port。"
-            ) from error
-        finally:
-            self._clear_address()
-
-    def _clear_address(self) -> None:
-        if self._address is not None:
-            self._address.close()
-            self._address = None
+    @property
+    def error(self) -> BaseException | None:
+        """监听成功之后网页线程异常退出时的原始异常；启动失败和正常运行中是 None。"""
+        return self._error if self._listening else None
 
     def bind_core_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         """登记核心循环；启动器在 asyncio.run 开始后调用（D203）。"""
@@ -185,12 +162,138 @@ class WebServer:
         if self._bridge is not None:
             self._bridge.bind_core_loop(loop)
 
+    def set_crash_handler(self, handler: Callable[[BaseException], None]) -> None:
+        """网页线程启动后异常退出时，在核心循环上调用这个回调（D205）。"""
+        self._crash_handler = handler
+
+    def start(
+        self, *, on_started: Callable[[], None] | None = None, owner_pid: int | None = None
+    ) -> None:
+        """在专用线程开始服务，直到 `request_stop()`；监听成功后才返回。
+
+        Raises:
+            WebServerError: 端口被占用等原因，没能开始监听。
+        """
+        if self._thread is not None:
+            raise RuntimeError("网页服务已经启动过")
+        self._thread = Thread(
+            target=self._serve,
+            args=(on_started, owner_pid),
+            name="aureus-web",
+            daemon=True,
+        )
+        self._thread.start()
+        self._started.wait()
+        if self._error is not None and not self._listening:
+            if isinstance(self._error, WebServerError):
+                raise self._error
+            raise WebServerError("网页服务没有启动，请查看日志。") from self._error
+
+    def _serve(self, on_started: Callable[[], None] | None, owner_pid: int | None) -> None:
+        """网页线程入口：建独立循环、装异常处理器和看门狗、运行 uvicorn。"""
+        loop = asyncio.new_event_loop()
+        self._loop = loop
+        asyncio.set_event_loop(loop)
+        loop.set_exception_handler(loop_exception_handler)
+        watchdog = LoopWatchdog(loop, name="web", stall_seconds=self._config.loop_stall_log_seconds)
+        watchdog.start()
+        try:
+            server = self._build_server()
+            server.on_started = lambda: self._publish_address(on_started, owner_pid)
+            self._server = server
+            loop.run_until_complete(server.serve())
+        except SystemExit:
+            # uvicorn 绑定端口失败时直接退出进程，这里换成一个能被接住的错误。
+            self._error = WebServerError(
+                f"网页服务没能在端口 {self._port} 上启动，可能被别的程序占用或被系统保留；"
+                "可以在 aureus.toml 的 [web] 里改 port。"
+            )
+        except BaseException as error:
+            # 完整追踪写进日志；摘要里的任务名靠这个标记（D205）。
+            self._error = error
+            mark_crash_task(error, "aureus-web")
+            logger.exception("网页线程异常退出")
+        finally:
+            watchdog.stop()
+            self._clear_address()
+            self._started.set()
+            pending = asyncio.all_tasks(loop)
+            for task in pending:
+                task.cancel()
+            if pending:
+                loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+            loop.close()
+            self._finished.set()
+            self._notify_crash()
+
+    def _build_server(self) -> _EmbeddedServer:
+        config = uvicorn.Config(
+            self._app,
+            host=listen_host(self._config),
+            port=self._port,
+            log_config=None,  # 不让 uvicorn 重设日志
+            access_log=False,  # 访问日志会把每次请求的路径都写进日志文件
+            lifespan="off",  # 应用没有启动和关闭时要做的事
+            timeout_graceful_shutdown=_GRACEFUL_SHUTDOWN_SECONDS,
+        )
+        return _EmbeddedServer(config)
+
+    def _publish_address(
+        self, on_started: Callable[[], None] | None, owner_pid: int | None
+    ) -> None:
+        if self._address_name is not None:
+            # Windows 在最后一个句柄关闭时移除映射，异常退出也不会留下旧端口。
+            self._address = SharedMemory(
+                name=self._address_name, create=True, size=_PORT_BYTES + _PID_BYTES
+            )
+            buffer = self._address.buf
+            assert buffer is not None
+            buffer[_PORT_BYTES : _PORT_BYTES + _PID_BYTES] = (owner_pid or os.getpid()).to_bytes(
+                _PID_BYTES, "big"
+            )
+            buffer[:_PORT_BYTES] = self._port.to_bytes(_PORT_BYTES, "big")
+        self._listening = True
+        self._started.set()
+        if on_started is not None:
+            on_started()
+
+    def _notify_crash(self) -> None:
+        """异常退出时请核心停下；由入口在心跳结束后按 3.117 的退出码收尾。"""
+        error = self.error
+        loop = self._core_loop
+        handler = self._crash_handler
+        if error is None or loop is None or handler is None or not loop.is_running():
+            return
+        try:
+            loop.call_soon_threadsafe(handler, error)
+        except RuntimeError:
+            logger.debug("核心循环已经关闭，网页线程异常不再通知")
+
+    def _clear_address(self) -> None:
+        if self._address is not None:
+            self._address.close()
+            self._address = None
+
     def request_stop(self) -> None:
         """请服务停下来；可以重复调用。"""
         self._clear_address()
-        self._server.should_exit = True
+        loop = self._loop
+        server = self._server
+        if loop is None or server is None or loop.is_closed() or not loop.is_running():
+            return
 
-    async def stop(self, serving: asyncio.Task[None]) -> None:
-        """停止接收请求，等待服务跑完有时限的退出流程。"""
+        def request_exit() -> None:
+            server.should_exit = True
+
+        loop.call_soon_threadsafe(request_exit)
+
+    def join(self, timeout: float = STOP_JOIN_SECONDS) -> bool:
+        """等待网页线程结束；超时返回 False。"""
+        if self._thread is None:
+            return True
+        return self._finished.wait(timeout)
+
+    def stop(self, timeout: float = STOP_JOIN_SECONDS) -> bool:
+        """停止接收请求，等待网页线程结束；返回是否在超时前结束。"""
         self.request_stop()
-        await wait_for_cleanup(serving)
+        return self.join(timeout)

@@ -1,7 +1,8 @@
 """把网页服务组装起来：登录状态、密码、设置页、网页通道、服务器（路线图 1.10，D63 第 8 条）。
 
-网页服务和心跳在同一个进程、同一个事件循环里。这里只负责接线，由 aureus chat 在核心组装好之后调用；
-核心和别的子系统都不 import 本包（import-linter 检查）。
+网页服务和心跳在同一个进程、但各自一个线程和事件循环（D203）。这里只负责接线：
+用 CoreBridge 把网页对核心对象的访问投回核心循环，其余对象按线程安全白名单直接使用。
+由 aureus chat 在核心组装好之后调用；核心和别的子系统都不 import 本包（import-linter 检查）。
 """
 
 import asyncio
@@ -17,7 +18,7 @@ from aureus.organs import OrganCallError, OrganRequest, OrganResponse
 
 from .auth import LoginLimiter, PasswordStore, WebAuth
 from .config_files import ConfigService
-from .core_bridge import CoreBridge
+from .core_bridge import Bridge, CoreBridge
 from .expression_cluster_grants import ExpressionClusterDisplay
 from .runner import WebServer, check_can_start
 from .server import create_app
@@ -33,6 +34,7 @@ def open_web(
     open_terminal: Callable[[], Awaitable[None]] | None = None,
     request_restart: Callable[[], None] | None = None,
     request_shutdown: Callable[[], None] | None = None,
+    bridge: Bridge | None = None,
 ) -> Iterator[WebServer | None]:
     """组装网页服务；退出 with 块时关闭它用到的数据库连接。
 
@@ -45,6 +47,7 @@ def open_web(
         open_terminal: 启动器提供的本机终端打开操作。
         request_restart: 启动入口提供的正常重启请求。
         request_shutdown: 启动入口提供的正常退出请求；不给就直接请心跳停下。
+        bridge: 只给测试注入同循环实现；生产不传，由这里按核心循环创建 CoreBridge。
 
     Yields:
         网页服务，或者 None。
@@ -61,7 +64,8 @@ def open_web(
     except RuntimeError:
         # Windows 启动器在 asyncio.run 之前组装；核心循环开始后由 WebServer 登记（D203）。
         core_loop = None
-    bridge = CoreBridge(core_loop)
+    if bridge is None:
+        bridge = CoreBridge(core_loop)
     passwords = PasswordStore(core.paths.web_password_file)
     # 先检查再打开任何东西：不能启动时不留下半个状态。
     check_can_start(config, password_is_default=passwords.is_default())
@@ -159,6 +163,13 @@ def open_web(
             ),
             bridge=bridge,
         )
-        yield WebServer(app, config, home=core.paths.home, bridge=bridge, core_loop=core_loop)
+        core_bridge = bridge if isinstance(bridge, CoreBridge) else None
+        yield WebServer(
+            app,
+            config,
+            home=core.paths.home,
+            bridge=core_bridge,
+            core_loop=core_loop,
+        )
     finally:
         sessions.close()

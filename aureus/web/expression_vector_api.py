@@ -3,7 +3,7 @@
 import asyncio
 import sqlite3
 from collections.abc import Awaitable, Callable
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -41,13 +41,28 @@ def register_expression_vector_routes(
     bridge = bridge if bridge is not None else SameLoopBridge()
 
     async def available() -> str | None:
-        if recall is None or progress is None:
+        progress_service, recall_service = progress, recall
+        if recall_service is None or progress_service is None:
             return None
         if not await bridge.run(
-            lambda: progress.expression_enabled, name="embedding.expression_enabled"
+            lambda: progress_service.expression_enabled, name="embedding.expression_enabled"
         ):
             return None
-        return await bridge.run(lambda: recall.space, name="expression.space")
+        return await bridge.run(lambda: recall_service.space, name="expression.space")
+
+    async def maintenance_run() -> Any | None:
+        recall_service = recall
+        if recall_service is None:
+            return None
+        return await bridge.run(
+            lambda: recall_service.maintenance_run, name="expression.maintenance_run"
+        )
+
+    async def build_busy() -> bool:
+        recall_service = recall
+        return recall_service is not None and await bridge.run(
+            lambda: recall_service.build_busy, name="expression.build_busy"
+        )
 
     async def check_session(token: str) -> None:
         if not await asyncio.to_thread(session_is_active, token):
@@ -56,41 +71,28 @@ def register_expression_vector_routes(
     async def read_spaces(token: str) -> tuple[str | None, list[ExpressionSpaceCoverage]]:
         await check_session(token)
         active = await available()
-        binding = (
-            await bridge.run(lambda: progress.models.embedding_spaces, name="embedding.binding")
-            if progress is not None
-            else None
+        progress_service = progress
+        if progress_service is None:
+            return active, []
+        binding = await bridge.run(
+            lambda: progress_service.models.embedding_spaces, name="embedding.binding"
         )
         try:
-            scopes = (
-                await bridge.call(progress.expression_scopes, name="embedding.scopes")
-                if progress is not None
-                else frozenset()
+            scopes = await bridge.call(progress_service.expression_scopes, name="embedding.scopes")
+            rows = await bridge.call(
+                lambda: progress_service.expression_spaces(scopes, active),
+                name="embedding.spaces",
             )
-            rows = (
-                await bridge.call(
-                    lambda: progress.expression_spaces(scopes, active), name="embedding.spaces"
-                )
-                if progress is not None
-                else []
-            )
-            current = (
-                await bridge.call(progress.expression_scopes, name="embedding.scopes")
-                if progress is not None
-                else frozenset()
-            )
+            current = await bridge.call(progress_service.expression_scopes, name="embedding.scopes")
         except (sqlite3.Error, OSError):
             raise HTTPException(503, "暂时无法读取表达向量空间。", headers=_NO_STORE) from None
         await check_session(token)
         if (
             active != await available()
             or scopes != current
-            or (
-                progress is not None
-                and binding
-                is not await bridge.run(
-                    lambda: progress.models.embedding_spaces, name="embedding.binding"
-                )
+            or binding
+            is not await bridge.run(
+                lambda: progress_service.models.embedding_spaces, name="embedding.binding"
             )
         ):
             raise HTTPException(409, "模型路线或来源授权已变更，请刷新。", headers=_NO_STORE)
@@ -99,11 +101,7 @@ def register_expression_vector_routes(
     @app.get(_PATH)
     async def list_spaces(token: Annotated[str, Depends(require_ready)]) -> JSONResponse:
         active, rows = await read_spaces(token)
-        run = (
-            await bridge.run(lambda: recall.maintenance_run, name="expression.maintenance_run")
-            if recall is not None
-            else None
-        )
+        run = await maintenance_run()
         return JSONResponse(
             {
                 "items": [
@@ -136,14 +134,8 @@ def register_expression_vector_routes(
         token: Annotated[str, Depends(require_ready)],
     ) -> JSONResponse:
         active, rows = await workbench_spaces(request, token)
-        building = recall is not None and await bridge.run(
-            lambda: recall.build_busy, name="expression.build_busy"
-        )
-        run = (
-            await bridge.run(lambda: recall.maintenance_run, name="expression.maintenance_run")
-            if recall is not None
-            else None
-        )
+        building = await build_busy()
+        run = await maintenance_run()
         failed = (
             run is not None and run.space == active and run.owner == token and run.state == "failed"
         )
@@ -186,22 +178,22 @@ def register_expression_vector_routes(
         active, rows = await workbench_spaces(request, token)
         current = next((row for row in rows if row.space == active), None)
         done, total = (current.established, current.eligible) if current is not None else (0, 0)
-        if progress is None or not await bridge.run(
-            lambda: progress.expression_enabled, name="embedding.expression_enabled"
+        progress_service = progress
+        if progress_service is None or not await bridge.run(
+            lambda: progress_service.expression_enabled, name="embedding.expression_enabled"
         ):
             state = "disabled"
         elif (
             await bridge.run(
-                lambda: progress.models.embedding_spaces.expression, name="embedding.binding"
+                lambda: progress_service.models.embedding_spaces.expression,
+                name="embedding.binding",
             )
             is None
         ):
             state = "unconfigured"
         elif current is None:
             state = "waiting_profile"
-        elif recall is not None and await bridge.run(
-            lambda: recall.build_busy, name="expression.build_busy"
-        ):
+        elif await build_busy():
             state = "running"
         else:
             state = "pending" if done < total else "completed"
@@ -224,6 +216,9 @@ def register_expression_vector_routes(
         if progress is None or recall is None or body.space != await available():
             raise HTTPException(409, "所选表达向量空间不可用。", headers=_NO_STORE)
         service = progress
+        assert service is not None
+        recall_service = recall
+        assert recall_service is not None
         model_binding = await bridge.run(
             lambda: service.models.embedding_spaces, name="embedding.binding"
         )
@@ -250,7 +245,7 @@ def register_expression_vector_routes(
             )
 
         run = await bridge.run(
-            lambda: recall.start_maintenance(token, body.space, scopes, allows),
+            lambda: recall_service.start_maintenance(token, body.space, scopes, allows),
             name="expression.start_maintenance",
         )
         if run is None:
@@ -263,15 +258,12 @@ def register_expression_vector_routes(
     ) -> JSONResponse:
         if not same_origin(request):
             raise HTTPException(403, "请从当前页面取消补建。", headers=_NO_STORE)
-        run = (
-            await bridge.run(lambda: recall.maintenance_run, name="expression.maintenance_run")
-            if recall is not None
-            else None
-        )
+        run = await maintenance_run()
         if recall is None or run is None or run.id != job or run.owner != token:
             raise HTTPException(404, "找不到这次补建。", headers=_NO_STORE)
+        recall_service = recall
         if not await bridge.run(
-            lambda: recall.cancel_maintenance(run), name="expression.cancel_maintenance"
+            lambda: recall_service.cancel_maintenance(run), name="expression.cancel_maintenance"
         ):
             raise HTTPException(409, "本次补建已提交写入或已结束。", headers=_NO_STORE)
         return JSONResponse({"state": run.state}, headers=_NO_STORE)

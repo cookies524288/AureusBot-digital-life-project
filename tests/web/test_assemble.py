@@ -1,5 +1,6 @@
 """网页服务组装的测试：开关、接到心跳上、默认密码下不开放局域网（路线图 1.10，D63 第 6、8 条）。"""
 
+import asyncio
 import textwrap
 from collections.abc import Iterator
 from contextlib import closing
@@ -36,6 +37,7 @@ from aureus.people import HistoricalKind, HistoricalRecord
 from aureus.timeline import ActorType, TimelineQuery, TimelineRecord
 from aureus.web import PasswordStore
 from aureus.web.assemble import open_web
+from aureus.web.core_bridge import SameLoopBridge
 from aureus.web.runner import WebServer
 
 START = datetime(2026, 11, 19, 12, 0, tzinfo=UTC)
@@ -68,6 +70,12 @@ def paths(tmp_path: Path) -> AureusPaths:
     paths.ensure_directories()
     paths.identity_file.write_text(IDENTITY, encoding="utf-8")
     return paths
+
+
+def bind_bridge(server: WebServer, client: TestClient) -> None:
+    """测试客户端的应用跑在自己的门户循环里；把桥指向它，模拟核心循环。"""
+    assert client.portal is not None
+    server.bind_core_loop(client.portal.call(asyncio.get_running_loop))
 
 
 def write_web_config(paths: AureusPaths, text: str) -> None:
@@ -111,9 +119,10 @@ def test_web_connections_share_the_inbound_limit_and_only_record_accepted_messag
         open_web(core, clock) as server,
     ):
         assert server is not None
-        app = server._server.config.app
+        app = server.app
         assert isinstance(app, FastAPI)
         with TestClient(app, client=("127.0.0.1", 50000)) as client:
+            bind_bridge(server, client)
             assert client.portal is not None
             assert client.post("/api/login", json={"password": password}).status_code == 200
             origin = {"Origin": "http://testserver"}
@@ -203,9 +212,10 @@ def test_normal_web_connects_published_graph_display_grants(paths: AureusPaths) 
             snapshot=("demo", "synthetic-fingerprint"),
             graph_sources=[MemoryGraphSource(source, "entity", "active", name="合成图节点")],
         )
-        app = server._server.config.app
+        app = server.app
         assert isinstance(app, FastAPI)
         with TestClient(app, client=("127.0.0.1", 50000)) as client:
+            bind_bridge(server, client)
             assert client.post("/api/login", json={"password": password}).status_code == 200
             graph = "/api/resources/memory/graph"
             assert client.get(graph).json()["total"] == 0
@@ -238,9 +248,10 @@ def test_normal_web_grants_and_revokes_only_selected_expression(paths: AureusPat
         entries = language.expression_candidates(None)
         index = ExpressionVectorIndex(paths.database_file)
         index.publish("synthetic", entries, ((1.0, 2.0), (1.0, 2.0)))
-        app = server._server.config.app
+        app = server.app
         assert isinstance(app, FastAPI)
         with TestClient(app, client=("127.0.0.1", 50000)) as client:
+            bind_bridge(server, client)
             clusters = "/api/resources/learning/clusters"
             grants = clusters + "/grants"
             origin = {"Origin": "http://testserver"}
@@ -357,9 +368,10 @@ def test_normal_web_start_reads_imports_and_manages_recall(paths: AureusPaths) -
         open_web(core, clock) as server,
     ):
         assert server is not None and core.memory and core.language
-        app = server._server.config.app
+        app = server.app
         assert isinstance(app, FastAPI)
         with TestClient(app, client=("127.0.0.1", 50000)) as client:
+            bind_bridge(server, client)
             learning = "/api/resources/learning"
             memory = "/api/resources/memory"
             assert (
@@ -484,22 +496,22 @@ async def test_first_provider_save_keeps_fake_replies(paths: AureusPaths, reply_
     clock = ManualClock(START)
     with (
         open_core(paths, fake_organs=True, clock=clock, to_console=False) as core,
-        open_web(core, clock) as server,
+        open_web(core, clock, bridge=SameLoopBridge()) as server,
     ):
         assert server is not None
-        app = server._server.config.app
+        app = server.app
         assert isinstance(app, FastAPI)
-        client = TestClient(app, client=("127.0.0.1", 50000))
-        assert client.post("/api/login", json={"password": password}).status_code == 200
-        config = client.get("/api/models").json()["config"]
-        assert not config["organs"]
-        config["providers"] = [{"name": "local", "protocol": "openai"}]
-        assert client.put("/api/models", json={"config": config}).status_code == 200
-        response = await core.gateway.call(
-            OrganRequest(organ_id="replyer", prompt="测试", purpose=CallPurpose.USER_REPLY)
-        )
-        assert response.metadata["type"] == "fake"
-        assert response.attempts == []
+        with TestClient(app, client=("127.0.0.1", 50000)) as client:
+            assert client.post("/api/login", json={"password": password}).status_code == 200
+            config = client.get("/api/models").json()["config"]
+            assert not config["organs"]
+            config["providers"] = [{"name": "local", "protocol": "openai"}]
+            assert client.put("/api/models", json={"config": config}).status_code == 200
+            response = await core.gateway.call(
+                OrganRequest(organ_id="replyer", prompt="测试", purpose=CallPurpose.USER_REPLY)
+            )
+            assert response.metadata["type"] == "fake"
+            assert response.attempts == []
 
 
 def test_remote_access_with_the_default_password_refuses_to_assemble(paths: AureusPaths) -> None:

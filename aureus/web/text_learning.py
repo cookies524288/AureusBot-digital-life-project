@@ -198,11 +198,12 @@ def register_text_learning_routes(
             raise HTTPException(400, "学习文段不能为空。")
         if call is None:
             raise HTTPException(409, "尚未配置可用的学习器官。")
+        learning_call = call
 
         async def bridged(request: OrganRequest) -> OrganResponse:
             return await bridge.call(
-                lambda: call(request),
-                name="gateway.text_learning",  # type: ignore[misc]
+                lambda: learning_call(request),
+                name="gateway.text_learning",
             )
 
         try:

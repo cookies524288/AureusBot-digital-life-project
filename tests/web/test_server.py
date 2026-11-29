@@ -778,9 +778,11 @@ def test_unknown_fields_in_the_login_body_are_refused(rig: Rig) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("path", ["/api/status", "/api/history"])
-async def test_login_dependencies_stay_on_the_request_thread(
+async def test_login_dependencies_stay_on_the_request_loop(
     rig: Rig, monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
+    # 依赖的异步包装留在请求循环上；它里面的数据库读由 test_session_check_not_on_loop
+    # 单独证明在工作线程（D203）。这里继续核对包装函数没有跑到线程池。
     set_password(rig)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=rig.app), base_url="http://testserver"

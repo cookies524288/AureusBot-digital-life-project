@@ -47,7 +47,7 @@ def qq_group_argument(value: str) -> str:
     return group
 
 
-async def _serve_web(web: WebServer, config: WebConfig, write_line: WriteLine) -> None:
+def _serve_web(web: WebServer, config: WebConfig, write_line: WriteLine) -> None:
     """跑网页服务；没能启动（比如端口被占用）只提示一行，不影响终端和心跳（D63）。"""
 
     def show_address() -> None:
@@ -55,7 +55,7 @@ async def _serve_web(web: WebServer, config: WebConfig, write_line: WriteLine) -
         write_line(f"网页：http://{LOOPBACK_HOST}:{config.port}（{where}）")
 
     try:
-        await web.run(on_started=show_address)
+        web.start(on_started=show_address)
     except WebServerError as error:
         write_line(f"网页没有开启：{error}")
 
@@ -73,22 +73,13 @@ async def _chat(
     if not first:
         terminal.reconnect(heartbeat)
     heartbeat.attach_channel(CHANNEL_NAME, terminal.show)
-    serving: asyncio.Task[None] | None = None
 
     async def stop_web() -> None:
-        if web is not None and serving is not None:
-            await web.stop(serving)
+        if web is not None and not await asyncio.to_thread(web.stop):
+            logger.error("网页线程没有在限定时间内退出")
 
-    async def serve(server: WebServer) -> None:
-        try:
-            await _serve_web(server, core.settings.runtime.web, write_line)
-        except asyncio.CancelledError:
-            heartbeat.request_stop()
-            raise
-        except BaseException as error:
-            mark_crash_task(error, "aureus-web")
-            heartbeat.request_stop()
-            raise
+    if web is not None:
+        web.set_crash_handler(lambda _error: heartbeat.request_stop())
 
     with watch_loop(
         asyncio.get_running_loop(),
@@ -101,9 +92,11 @@ async def _chat(
                 try:
                     await asyncio.sleep(0)
                     if heartbeat.downtime is not None:
-                        write_line(f"{heartbeat.bot_pronoun}醒来了。{heartbeat.downtime.describe()}")
+                        write_line(
+                            f"{heartbeat.bot_pronoun}醒来了。{heartbeat.downtime.describe()}"
+                        )
                     if web is not None:
-                        serving = asyncio.create_task(serve(web), name="aureus-web")
+                        _serve_web(web, core.settings.runtime.web, write_line)
                     if first:
                         terminal.start()
                 except BaseException:
@@ -117,6 +110,10 @@ async def _chat(
                 except BaseException as error:
                     mark_crash_task(error, "aureus-heartbeat")
                     raise
+                # 网页线程异常结束时它自己已经记了完整追踪和任务名；这里按 3.117 的
+                # 异常退出约定把它交给外层，而不是当成正常关闭。
+                if web is not None and web.error is not None:
+                    raise web.error
 
 
 def run_chat_command(

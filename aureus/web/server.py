@@ -1,8 +1,9 @@
 """网页服务端：登录、改密码、历史对话、WebSocket、设置页和首页（路线图 1.10，D63）。
 
 只做翻译和登录检查：消息交给 WebChannel，密码和登录状态交给 WebAuth。没登录什么都看不到；
-还在用默认密码时，登录后只能进改密码接口（D63 第 6 条）。接口都是 async def：它们要和心跳
-在同一个线程里用同一个 SQLite 连接，放进线程池就变成多个线程同时用一个连接。
+还在用默认密码时，登录后只能进改密码接口（D63 第 6 条）。网页路由跑在独立线程的循环里；
+访问心跳、器官网关、QQ 连接等核心对象一律经 bridge（D203），只有逐项确认线程安全的
+存储（会话库、时间线读池、写门闩保护的 SQLite）可以在工作线程直接使用。
 cookie 设成 HttpOnly 加 SameSite=Strict，别的网站发来的请求带不上它；局域网里是明文 HTTP，
 所以不加 Secure（D53 第 5 条）。
 """
@@ -276,7 +277,10 @@ class _ChatOutbox:
 
     async def _report_failure(self, failure: Callable[[str], None]) -> None:
         try:
-            await self._bridge.run(failure, name="chat.report_delivery_failure")
+            await self._bridge.run(
+                lambda: failure("网页收得太慢，这段回复没有投递。"),
+                name="chat.report_delivery_failure",
+            )
         except BridgeError:
             logger.warning("聊天消息投递失败的回执没有送到核心循环", exc_info=True)
 
@@ -345,17 +349,17 @@ CORE_NOT_RUNNING_DETAIL = "核心没有运行，暂时无法处理这个请求"
 CORE_TIMEOUT_DETAIL = "已提交，结果未确认，请稍后查看"
 
 
-async def _core_busy(_request: Request, _error: CoreBusy) -> JSONResponse:
+async def _core_busy(_request: Request, _error: Exception) -> JSONResponse:
     """核心循环被卡住、请求还没开始执行：可以重试（D203）。"""
     return JSONResponse({"detail": CORE_BUSY_DETAIL}, status_code=503)
 
 
-async def _core_not_running(_request: Request, _error: CoreNotRunning) -> JSONResponse:
+async def _core_not_running(_request: Request, _error: Exception) -> JSONResponse:
     """核心循环没有运行或已关闭：明确报错，不在网页循环里退回直接调用（D78）。"""
     return JSONResponse({"detail": CORE_NOT_RUNNING_DETAIL}, status_code=503)
 
 
-async def _core_timeout(_request: Request, _error: CoreTimeout) -> JSONResponse:
+async def _core_timeout(_request: Request, _error: Exception) -> JSONResponse:
     """核心已经开始执行但结果未知：不能当失败重试（D203）。"""
     return JSONResponse({"detail": CORE_TIMEOUT_DETAIL}, status_code=504)
 
@@ -700,7 +704,8 @@ def create_app(
     ) -> dict[str, bool]:
         await asyncio.to_thread(sessions.revoke, token)
         if qq_link is not None:
-            await bridge.run(lambda: qq_link.revoke(token), name="qq_link.revoke")
+            link_service = qq_link
+            await bridge.run(lambda: link_service.revoke(token), name="qq_link.revoke")
         response.delete_cookie(SESSION_COOKIE, path="/")
         return {"ok": True}
 
@@ -801,8 +806,9 @@ def create_app(
         if not must_change_password:
             result["incremental_updates"] = config.incremental_updates_enabled
         if settings is not None and not auth.password_is_default:
+            settings_service = settings
             result["bot_pronoun"] = await bridge.run(
-                lambda: settings.heartbeat.identity.facts.pronoun,
+                lambda: settings_service.heartbeat.identity.facts.pronoun,
                 name="heartbeat.pronoun",
             )
         if qq_link is not None and not auth.password_is_default:
@@ -909,14 +915,15 @@ def create_app(
 
     @app.get("/api/chat/typing")
     async def chat_typing(_token: Annotated[str, Depends(require_ready)]) -> JSONResponse:
+        typing = False
+        if heartbeat is not None:
+            heartbeat_view = heartbeat
+            typing = await bridge.run(
+                lambda: heartbeat_view.is_replying_to(web_visibility=channel.user_visibility),
+                name="heartbeat.is_replying_to",
+            )
         return JSONResponse(
-            {
-                "typing": heartbeat is not None
-                and await bridge.run(
-                    lambda: heartbeat.is_replying_to(web_visibility=channel.user_visibility),
-                    name="heartbeat.is_replying_to",
-                )
-            },
+            {"typing": typing},
             headers={"Cache-Control": "no-store"},
         )
 
@@ -971,6 +978,10 @@ def create_app(
     if settings is not None:
         register_settings_routes(app, settings, require_ready)
 
+    def is_replying_to(conversation: ConversationKey) -> bool:
+        assert heartbeat is not None
+        return heartbeat.is_replying_to(conversation=conversation)
+
     register_inbox_routes(
         app,
         inbox_store,
@@ -983,7 +994,7 @@ def create_app(
         resource_emojis,
         qq_avatars,
         sessions.is_active,
-        is_replying=(lambda key: heartbeat.is_replying_to(conversation=key)) if heartbeat else None,
+        is_replying=is_replying_to if heartbeat is not None else None,
         vlm_configured=(lambda: "vlm" in model_runtime.available_organs) if model_runtime else None,
         clock=clock,
         bridge=bridge,

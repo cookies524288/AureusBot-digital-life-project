@@ -1082,7 +1082,7 @@ async def test_language_normal_inbound_across_group_and_private_after_restart(
             PasswordStore(paths.web_password_file).set_password(password)
             with open_web(core, clock) as server:
                 assert server is not None
-                app = server._server.config.app
+                app = server.app
                 assert isinstance(app, FastAPI)
                 with TestClient(app, client=("127.0.0.1", 50000)) as client:
                     assert client.post("/api/login", json={"password": password}).is_success

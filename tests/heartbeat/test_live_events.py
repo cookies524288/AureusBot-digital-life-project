@@ -21,6 +21,7 @@ from aureus.heartbeat.live import (
     RESOURCE_LANGUAGE,
     TOPIC_INBOX,
     TOPIC_RESOURCES,
+    TOPIC_RESYNC,
     TOPIC_ROUND,
     LiveEvent,
     LiveEventHub,
@@ -184,7 +185,8 @@ async def test_a_paused_hub_drops_events_until_it_resumes() -> None:
 
     hub.resume()
     hub.publish(LiveEvent("timeline", {"id": 2}))
-    assert received == [LiveEvent("timeline", {"id": 2})]
+    # resume 先发一条 resync（D202），让网页按重连补拉，不再静默丢掉暂停期间的变更。
+    assert received == [LiveEvent(TOPIC_RESYNC), LiveEvent("timeline", {"id": 2})]
 
 
 # ---------- 心跳发布 ----------
@@ -234,7 +236,8 @@ async def test_emergency_stop_pauses_publishing_and_resume_restores_it(
     assert not inbox_rig.heartbeat.live_events.paused
     inbox_rig.heartbeat.on_inbox_message(message)
     assert inbox_rig.events == [
-        LiveEvent(TOPIC_INBOX, {"id": message.id, "conversation": asdict(message.conversation)})
+        LiveEvent(TOPIC_RESYNC),
+        LiveEvent(TOPIC_INBOX, {"id": message.id, "conversation": asdict(message.conversation)}),
     ]
 
 

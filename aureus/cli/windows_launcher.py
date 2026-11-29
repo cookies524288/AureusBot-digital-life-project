@@ -210,7 +210,11 @@ async def _run_web(
     on_ready: Callable[[], None] | None = None,
 ) -> None:
     # 没人等待的任务出错时，事件循环默认只写 stderr；pythonw 的 stderr 是空的（D205）。
-    asyncio.get_running_loop().set_exception_handler(loop_exception_handler)
+    loop = asyncio.get_running_loop()
+    loop.set_exception_handler(loop_exception_handler)
+    # open_web 在 asyncio.run 之外组装；核心循环现在开始运行，登记到桥（D203）。
+    web.bind_core_loop(loop)
+    web.set_crash_handler(lambda _error: core.heartbeat.request_stop())
     port = core.settings.runtime.web.port
     url = f"http://{LOOPBACK_HOST}:{port}"
 
@@ -233,17 +237,9 @@ async def _run_web(
         elif opening_browser:
             os.startfile(url)
 
-    async def serve() -> None:
-        try:
-            await web.run(on_started=open_browser, owner_pid=owner_pid)
-        except asyncio.CancelledError:
-            raise
-        except BaseException as error:
-            # 摘要里的“顶层任务名”靠这个标记（D205）。
-            mark_crash_task(error, "aureus-web")
-            raise
-        finally:
-            core.heartbeat.request_stop()
+    async def stop_web() -> None:
+        if not await asyncio.to_thread(web.stop):
+            logger.error("网页线程没有在限定时间内退出")
 
     with watch_loop(
         asyncio.get_running_loop(),
@@ -254,16 +250,20 @@ async def _run_web(
             finish_after(core.heartbeat.finalize_shutdown),
             finish_after(terminal.close),
             core.qq or nullcontext(),
+            finish_after(stop_web),
         ):
-            serving = asyncio.create_task(serve(), name="aureus-web")
-            async with finish_after(lambda: web.stop(serving)):
-                try:
-                    await core.heartbeat.run(finalize=False)
-                except asyncio.CancelledError:
-                    raise
-                except BaseException as error:
-                    mark_crash_task(error, "aureus-heartbeat")
-                    raise
+            web.start(on_started=open_browser, owner_pid=owner_pid)
+            try:
+                await core.heartbeat.run(finalize=False)
+            except asyncio.CancelledError:
+                raise
+            except BaseException as error:
+                mark_crash_task(error, "aureus-heartbeat")
+                raise
+            # 网页线程异常结束时它自己已经记了完整追踪和任务名；按 3.117 的
+            # 异常退出约定交给外层（D205）。
+            if web.error is not None:
+                raise web.error
 
 
 def _launch(

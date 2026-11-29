@@ -280,8 +280,11 @@ class SameLoopBridge:
         name: str,
     ) -> T:
         """同步路由里的版本：工作线程没有运行中的循环，临时开一个。"""
-        # 同步路由跑在 Starlette 工作线程里；那里没有运行中的循环，可以临时开一个。
-        return asyncio.run(factory())
+
+        async def invoke() -> T:
+            return await factory()
+
+        return asyncio.run(invoke())
 
     def run_sync(
         self,

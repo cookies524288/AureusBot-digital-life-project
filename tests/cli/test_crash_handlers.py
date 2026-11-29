@@ -18,7 +18,6 @@ from loguru import logger
 
 from aureus.cli import chat_command, windows_launcher
 from aureus.common import AureusPaths, ManualClock, configure_logging, shutdown_logging
-from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.core import crash_report
 from aureus.core.crash_report import (
     ABNORMAL_EXIT_CODE,
@@ -376,18 +375,30 @@ def test_web_task_exception_is_marked_for_crash_report() -> None:
             return None
 
     class FakeWeb:
-        async def run(self, *, on_started: object, owner_pid: int | None) -> None:
+        error: BaseException | None = None
+
+        def bind_core_loop(self, _loop: asyncio.AbstractEventLoop) -> None:
+            return None
+
+        def set_crash_handler(self, _handler: object) -> None:
+            return None
+
+        def start(self, *, on_started: object, owner_pid: int | None) -> None:
+            # 真实 WebServer 在网页线程里记下任务名后再抛出。
+            crash_report.mark_crash_task(error, "aureus-web")
             raise error
 
-        async def stop(self, serving: asyncio.Task[None]) -> None:
-            await wait_for_cleanup(serving)
+        def stop(self) -> bool:
+            return True
 
     class FakeTerminal:
         async def close(self) -> None:
             return None
 
     core = SimpleNamespace(
-        settings=SimpleNamespace(runtime=SimpleNamespace(web=SimpleNamespace(port=0))),
+        settings=SimpleNamespace(
+            runtime=SimpleNamespace(web=SimpleNamespace(port=0, loop_stall_log_seconds=0))
+        ),
         heartbeat=FakeHeartbeat(),
         qq=None,
     )

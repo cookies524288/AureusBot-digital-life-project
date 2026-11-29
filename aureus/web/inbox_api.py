@@ -85,14 +85,19 @@ def register_inbox_routes(
         _token: Annotated[str, Depends(require_ready)],
         key: Annotated[ConversationKey, Depends(_conversation_key)],
     ) -> JSONResponse:
+        replying = False
+        if (
+            store is not None
+            and allows_conversation is not None
+            and allows_conversation(key)
+            and is_replying is not None
+        ):
+            replying_service = is_replying
+            replying = await bridge.run(
+                lambda: replying_service(key), name="heartbeat.is_replying_to"
+            )
         return JSONResponse(
-            {
-                "typing": store is not None
-                and allows_conversation is not None
-                and allows_conversation(key)
-                and is_replying is not None
-                and await bridge.run(lambda: is_replying(key), name="heartbeat.is_replying_to")
-            },
+            {"typing": replying},
             headers={"Cache-Control": "no-store"},
         )
 
@@ -233,8 +238,9 @@ def register_inbox_routes(
             return JSONResponse(result, headers={"Cache-Control": "no-store"})
         if read_attachment is None:
             raise unavailable
+        attachment_reader = read_attachment
         media = await bridge.call(
-            lambda: read_attachment(perception, attachment), name="qq.read_attachment"
+            lambda: attachment_reader(perception, attachment), name="qq.read_attachment"
         )
         if media is None or media[1] not in IMAGE_TYPES or not await authorized():
             raise unavailable
@@ -270,11 +276,12 @@ def register_inbox_routes(
         ):
             raise unavailable
         message = await asyncio.to_thread(store.get_visible_message, key, identifier)
+        avatar_service = avatars
         if (
             message is None
             or (
                 avatar := await bridge.call(
-                    lambda: avatars.read(message, authorized), name="qq.avatar"
+                    lambda: avatar_service.read(message, authorized), name="qq.avatar"
                 )
             )
             is None

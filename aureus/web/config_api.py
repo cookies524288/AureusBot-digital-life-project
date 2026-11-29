@@ -237,12 +237,12 @@ def register_config_routes(
     ) -> dict[str, Any]:
         if request.headers.get("origin") != f"{request.url.scheme}://{request.url.netloc}":
             raise HTTPException(403, detail="请从当前网页发起模型测试。")
-        if (
-            model_runtime is None
-            or not await bridge.run(
-                lambda: model_runtime.can_test_models, name="model_runtime.can_test_models"
-            )
-            or run_model_test is None
+        if model_runtime is None or run_model_test is None:
+            raise HTTPException(403, detail="当前运行模式不可调用真实模型。")
+        runtime = model_runtime
+        tester = run_model_test
+        if not await bridge.run(
+            lambda: runtime.can_test_models, name="model_runtime.can_test_models"
         ):
             raise HTTPException(403, detail="当前运行模式不可调用真实模型。")
         with _translate_errors(service):
@@ -262,14 +262,14 @@ def register_config_routes(
                 }
                 try:
                     result = await bridge.call(
-                        lambda capability=capability: run_model_test(
+                        lambda capability=capability: tester(
                             partial(
                                 probe_model,
                                 model,
                                 provider,
-                                model_runtime.key_resolver,
+                                runtime.key_resolver,
                                 capability,
-                                clock=model_runtime.clock,
+                                clock=runtime.clock,
                             )
                         ),
                         timeout=probe_bridge_timeout(provider),
@@ -333,8 +333,10 @@ def register_config_routes(
                     else:
                         await asyncio.to_thread(service.write_models, submitted, rename)
                     if model_runtime is not None and prepared is not None:
+                        runtime = model_runtime
+                        prepared_models = prepared
                         await bridge.run(
-                            lambda: model_runtime.apply(prepared), name="model_runtime.apply"
+                            lambda: runtime.apply(prepared_models), name="model_runtime.apply"
                         )
             return {
                 "ok": True,

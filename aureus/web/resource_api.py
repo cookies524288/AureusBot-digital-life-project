@@ -328,6 +328,7 @@ def register_resource_routes(
     ) -> dict[str, Any]:
         if suggest_emoji_replacement is None:
             raise HTTPException(409, "未开启替换建议或没有配置表情器官。")
+        suggestion = suggest_emoji_replacement
         try:
             rows = await asyncio.to_thread(
                 store.replacement_options, incoming, 0, _REPLACEMENT_SUGGESTION_LIMIT
@@ -335,7 +336,7 @@ def register_resource_routes(
             if not rows:
                 raise ValueError("没有可替换的旧登记。")
             result = await bridge.call(
-                lambda: suggest_emoji_replacement(
+                lambda: suggestion(
                     OrganRequest(
                         "emoji",
                         json.dumps(

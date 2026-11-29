@@ -228,8 +228,9 @@ def register_people_routes(
             raise HTTPException(403, "需要同源请求。")
         if attention is None:
             raise HTTPException(409, "特别关心当前关闭。")
+        attention_service = attention
         if not await bridge.call(
-            lambda: attention.set_special(
+            lambda: attention_service.set_special(
                 person_id, body.special, by="maintainer", reason="维护者在人际页调整"
             ),
             name="attention.set_special",
@@ -244,8 +245,9 @@ def register_people_routes(
             raise HTTPException(403, "需要同源请求。")
         if attention is None:
             raise HTTPException(409, "人物操作当前关闭。")
+        attention_service = attention
         if not await bridge.call(
-            lambda: attention.set_robot(
+            lambda: attention_service.set_robot(
                 target,
                 robot,
                 by="maintainer",

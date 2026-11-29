@@ -14,17 +14,31 @@ from aureus.web.auth import (
     WebAuth,
     is_loopback,
 )
+from aureus.web.core_bridge import (
+    Bridge,
+    CoreBridge,
+    CoreBusy,
+    CoreNotRunning,
+    CoreTimeout,
+    SameLoopBridge,
+)
 from aureus.web.server import create_app
 from aureus.web.session import SessionStore
 
 __all__ = [
     "DEFAULT_PASSWORD",
+    "Bridge",
+    "CoreBridge",
+    "CoreBusy",
+    "CoreNotRunning",
+    "CoreTimeout",
     "LoginLimiter",
     "LoginLockedError",
     "LoginRejectedError",
     "LoginResult",
     "PasswordPolicyError",
     "PasswordStore",
+    "SameLoopBridge",
     "SessionStore",
     "WebAuth",
     "create_app",
