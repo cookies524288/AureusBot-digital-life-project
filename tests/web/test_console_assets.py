@@ -88,7 +88,16 @@ def client(tmp_path: Path, static_root: Path, console_default: bool) -> Iterator
 def test_console_entry_revalidates_on_every_known_page(
     client: TestClient, static_root: Path, console_default: bool
 ) -> None:
-    pages = ["/auth", "/overview", "/timeline", "/chat", "/people", "/memory/profiles"]
+    pages = [
+        "/auth",
+        "/overview",
+        "/timeline",
+        "/chat",
+        "/people",
+        "/memory/profiles",
+        "/monitor",
+        "/monitor/logs",
+    ]
     if console_default:
         pages.append("/")
     for page in pages:

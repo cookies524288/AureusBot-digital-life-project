@@ -87,7 +87,9 @@ class IssueControl:
 
 
 @contextmanager
-def _monitor_service(tmp_path: Path, bundle: Path) -> Iterator[tuple[str, Rig, IssueControl]]:
+def _monitor_service(
+    tmp_path: Path, bundle: Path | None = None
+) -> Iterator[tuple[str, Rig, IssueControl]]:
     rig = Rig(tmp_path)
     ledger = Ledger(tmp_path / "aureus.db", rig.clock, calendar=BudgetCalendar(UTC))
     ledger.open()
@@ -111,6 +113,7 @@ def _monitor_service(tmp_path: Path, bundle: Path) -> Iterator[tuple[str, Rig, I
             clock=rig.clock,
             ledger=ledger,
             log_dir=tmp_path,
+            live_events=rig.live,
         )
 
         @rig.app.middleware("http")
@@ -127,15 +130,16 @@ def _monitor_service(tmp_path: Path, bundle: Path) -> Iterator[tuple[str, Rig, I
                     )
             return await call_next(request)
 
-        @rig.app.get("/", response_class=HTMLResponse)
-        @rig.app.get("/monitor", response_class=HTMLResponse)
-        @rig.app.get("/monitor/logs", response_class=HTMLResponse)
-        async def fixture() -> HTMLResponse:
-            return HTMLResponse((bundle / FIXTURE_HTML).read_text(encoding="utf-8"))
+        if bundle is not None:
+            fixture_html = (bundle / FIXTURE_HTML).read_text(encoding="utf-8")
 
-        root = rig.app.router.routes.pop()
-        rig.app.router.routes.insert(0, root)
-        rig.app.mount("/monitor-fixture", StaticFiles(directory=bundle))
+            async def fixture() -> HTMLResponse:
+                return HTMLResponse(fixture_html)
+
+            for path in ("/", "/monitor", "/monitor/logs"):
+                rig.app.add_api_route(path, fixture, methods=["GET"], include_in_schema=False)
+                rig.app.router.routes.insert(0, rig.app.router.routes.pop())
+            rig.app.mount("/monitor-fixture", StaticFiles(directory=bundle))
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             listener.listen()
