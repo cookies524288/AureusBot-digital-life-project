@@ -367,6 +367,8 @@
 2026-11-30：[3.138](tasks/3.138-page-migration-and-parity.md) 完整运行配置迁至 `/config`，接管旧书签并复用 QQ 配置表单；独立配置文件的保存、整页读回及全局恢复均通过验收，其他管理页面未随之切换。
 2026-11-30：[3.138](tasks/3.138-page-migration-and-parity.md) 人设页迁至 `/persona`，原书签和重新登录均保留目的地；[3.101](tasks/3.101-launcher-supervision-and-debug-control.md) 的隔离挂起子树已验证真实 180 秒宽限、回收和单次重启，不改变正式启动器。
 
+2026-11-30：[3.138](tasks/3.138-page-migration-and-parity.md) 独立密钥管理已切换到 `/keys`；元数据读取、写入回执与失败后重读均经隔离临时库验证。服务商草稿内嵌创建密钥留待模型页验收。
+
 ### Phase 4 · 双手
 
 **目标**：在它自己的电脑上动手做事。
