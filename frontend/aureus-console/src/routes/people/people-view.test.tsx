@@ -1,0 +1,68 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, test, vi } from 'vitest'
+
+import { AccountForm, PeopleCard, PersonEditor } from './people-view'
+import type { PersonDetail } from './people-data'
+
+const person: PersonDetail = {
+  person_id: 7, name: '合成联系人', accounts: [['qq', '123']], account_count: 3, platform_count: 2,
+  is_user: false, is_robot: false, robot_verified: false, robot_source: null, first_seen: '2026-11-30T00:00:00Z',
+  special: false, affinity: 0, affinity_text: '合成好感描述', profile_summary: '合成画像摘要', profile_sections: ['过时备用画像'],
+  profile_platforms: [{ platform: 'qq', summary: '最新画像' }, { platform: '', summary: '未知来源摘要' }],
+  clues: ['<script>合成人物线索</script>'],
+  links: [
+    { platform: 'qq', account_id: '123', owner_person_id: 7, owner_name: '甲', direction: 'outgoing' },
+    { platform: 'qq', account_id: '123', owner_person_id: 7, owner_name: '甲', direction: 'incoming' },
+    { platform: 'web', account_id: '123', owner_person_id: 9, owner_name: '乙', direction: 'incoming' },
+  ],
+}
+
+const renderEditor = (item: PersonDetail, editing = true, pending = false) =>
+  renderToStaticMarkup(<PersonEditor person={item} editing={editing} pending={pending} save={vi.fn()} />)
+
+test('概览显示关联组、零值好感、机器人来源与验证状态', () => {
+  const markup = renderToStaticMarkup(<PeopleCard card={{ ...person, is_robot: true, robot_source: 'planner' }} open={vi.fn()} />)
+  expect(markup).toContain('合成联系人')
+  expect(markup).toContain('qq:123')
+  expect(markup).toContain('关联组：3 个账号 · 2 个平台')
+  expect(markup).toContain('好感 0.0')
+  expect(markup).toContain('规划器标记 · 未验证')
+  expect(markup).toContain('合成画像摘要')
+})
+
+test('详情优先显示最新分平台画像、关联方向及人物线索，只允许单一关联拆分', () => {
+  const markup = renderEditor(person)
+  expect(markup).toContain('qq：最新画像')
+  expect(markup).toContain('未知平台：未知来源摘要')
+  expect(markup).not.toContain('过时备用画像')
+  expect(markup).toContain('合成好感描述')
+  expect(markup).toContain('&lt;script&gt;合成人物线索&lt;/script&gt;')
+  expect(markup).toContain('本人物关联')
+  expect(markup).toContain('由其他人物关联')
+  expect(markup.match(/>拆分<\/button>/g)).toHaveLength(1)
+  expect(markup.match(/暂不能在此拆分/g)).toHaveLength(2)
+  expect(markup).not.toContain('href="/legacy#memory"')
+})
+
+test('真人、主人、机器人与只读权限渲染不同操作，保存期间禁用编辑', () => {
+  expect(renderEditor(person)).toContain('加入特别关心')
+  expect(renderEditor({ ...person, special: true })).toContain('移出特别关心')
+  expect(renderEditor({ ...person, is_user: true })).toContain('主人账号只能通过验证码绑定')
+  expect(renderEditor({ ...person, is_user: true })).not.toMatch(/<button|关联平台/)
+  const robot = renderEditor({ ...person, is_robot: true })
+  expect(robot).toContain('验证机器人')
+  expect(robot).toContain('取消机器人标记')
+  expect(robot).not.toContain('特别关心')
+  expect(renderEditor({ ...person, is_robot: true, robot_verified: true })).not.toContain('>验证机器人</button>')
+  expect(renderEditor(person, false)).not.toMatch(/<button|关联平台/)
+  const pending = renderEditor(person, true, true)
+  expect(pending).toContain('<button type="submit" disabled="">关联账号</button>')
+  expect(pending).toContain('<button type="button" disabled="">拆分</button>')
+})
+
+test('已验证机器人登记沿用 qq 默认值、既有字段长度和键盘表单', () => {
+  const markup = renderToStaticMarkup(<AccountForm label="确认登记" defaultPlatform="qq" disabled={false} onAddress={vi.fn()} />)
+  expect(markup).toContain('maxLength="64" value="qq"')
+  expect(markup).toContain('maxLength="200"')
+  expect(markup).toContain('<button type="submit">确认登记</button>')
+})

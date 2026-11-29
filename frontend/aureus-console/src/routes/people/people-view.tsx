@@ -1,0 +1,97 @@
+import { type FormEvent, useState } from 'react'
+
+import { accountKey, accountWidth, linkCounts, personActions, type AccountAddress, type PeopleChange,
+  type PersonCard, type PersonDetail } from './people-data'
+
+const firstSeenFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
+
+export function PeopleCard({ card, open }: { card: PersonCard; open: () => void }) {
+  return <li className="people-card">
+    <button type="button" className="people-card-title" aria-haspopup="dialog" onClick={open}>{card.name}</button>
+    <p>{card.accounts.map(pair => pair.join(':')).join(' · ')}</p>
+    {Number.isInteger(card.account_count) && Number.isInteger(card.platform_count) &&
+      <p>关联组：{card.account_count} 个账号 · {card.platform_count} 个平台</p>}
+    <p>{card.affinity === null ? '好感未启用' : `好感 ${card.affinity.toFixed(1)}`}</p>
+    {card.is_robot && <p>{card.robot_source === 'planner' ? '规划器' : '维护者'}标记 · {card.robot_verified ? '已验证' : '未验证'}</p>}
+    <p>{card.profile_summary || '暂无画像'}</p>
+  </li>
+}
+
+export function AccountForm({ label, defaultPlatform = '', disabled, onAddress }: {
+  label: string; defaultPlatform?: string; disabled: boolean; onAddress: (address: AccountAddress) => Promise<boolean>;
+}) {
+  const [platform, setPlatform] = useState(defaultPlatform)
+  const [account, setAccount] = useState('')
+  const [validation, setValidation] = useState('')
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (disabled) return
+    const address = { platform: platform.trim(), account_id: account.trim() }
+    if (!address.platform || !address.account_id) {
+      setValidation('请填写平台和账号。')
+      return
+    }
+    setValidation('')
+    if (await onAddress(address)) {
+      setPlatform(defaultPlatform)
+      setAccount('')
+    }
+  }
+
+  return <form className="people-account-form" onSubmit={submit}>
+    <label>平台<input aria-label={label === '关联账号' ? '关联平台' : undefined} required maxLength={accountWidth.platform}
+      disabled={disabled} value={platform} onChange={event => setPlatform(event.target.value)} /></label>
+    <label>账号<input aria-label={label === '关联账号' ? '关联账号' : undefined} required maxLength={accountWidth.accountId}
+      disabled={disabled} value={account} onChange={event => setAccount(event.target.value)} /></label>
+    <button type="submit" disabled={disabled}>{label}</button>
+    {validation && <p className="people-error" role="alert">{validation}</p>}
+  </form>
+}
+
+export function PersonEditor({ person, editing, pending, save }: {
+  person: PersonDetail; editing: boolean; pending: boolean; save: (change: PeopleChange) => Promise<boolean>;
+}) {
+  const permissions = personActions(person, editing)
+  const counts = linkCounts(person.links)
+  const profiles = person.profile_platforms?.map(profile => `${profile.platform || '未知平台'}：${profile.summary}`)
+    ?? person.profile_sections
+  const firstSeen = new Date(person.first_seen)
+  const robot = (enabled: boolean, verified: boolean) => {
+    void save({ kind: 'robot', personId: person.person_id, robot: enabled, verified })
+  }
+
+  return <div className="people-details">
+    <section><h3>账号</h3>{person.accounts.map((pair, index) => <p key={index}>{pair.join(':')}</p>)}</section>
+    <section><h3>首次记录</h3><p>{Number.isFinite(firstSeen.getTime()) ? firstSeenFormat.format(firstSeen) : person.first_seen}</p></section>
+    <section><h3>好感</h3><p>{person.affinity_text}</p></section>
+    <section><h3>画像</h3>{profiles.length ? profiles.map((profile, index) => <p key={index}>{profile}</p>) : <p>暂无画像</p>}</section>
+    <section><h3>跨平台关联</h3>{person.is_user ? <p>主人账号只能通过验证码绑定。</p> : <>
+      {person.links.length === 0 && <p>暂无关联账号。</p>}
+      {person.links.map((link, index) => {
+        const unique = counts.get(accountKey(link)) === 1
+        return <div className="people-link" key={index}>
+          <p>{link.platform}:{link.account_id} · 原主人：{link.owner_name} · {link.direction === 'incoming' ? '由其他人物关联' : '本人物关联'}</p>
+          {unique ? permissions.link && <button type="button" disabled={pending}
+            onClick={() => void save({ kind: 'unlink', personId: person.person_id, address: link })}>拆分</button>
+            : <p>此账号有多条关联，暂不能在此拆分。</p>}
+        </div>
+      })}
+      {permissions.link && <AccountForm label="关联账号" disabled={pending}
+        onAddress={address => save({ kind: 'link', personId: person.person_id, address })} />}
+    </>}</section>
+    <section><h3>人物线索</h3>{person.clues.length ? person.clues.map((clue, index) => <p key={index}>{clue}</p>)
+      : <p>本页尚未接入已授权的人物线索，可前往长期记忆查看。</p>}</section>
+    <div className="people-actions">
+      {permissions.special && <button type="button" disabled={pending}
+        onClick={() => void save({ kind: 'special', personId: person.person_id, special: !person.special })}>
+        {person.special ? '移出特别关心' : '加入特别关心'}</button>}
+      {permissions.robot && <>
+        {!person.is_robot && <button type="button" disabled={pending} onClick={() => robot(true, false)}>标记为机器人</button>}
+        {person.is_robot && !person.robot_verified &&
+          <button type="button" disabled={pending} onClick={() => robot(true, true)}>验证机器人</button>}
+        {person.is_robot && <button type="button" disabled={pending} onClick={() => robot(false, false)}>取消机器人标记</button>}
+      </>}
+    </div>
+  </div>
+}
