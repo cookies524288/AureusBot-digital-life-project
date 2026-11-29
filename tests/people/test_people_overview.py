@@ -344,6 +344,33 @@ def test_overview_linked_groups_match_recursive_query(
         assert set(overview[person.id].linked_accounts) == expected
 
 
+def test_overview_history_counts_person_and_other_person(
+    directory: PeopleDirectory, tmp_path: Path
+) -> None:
+    subject = directory.meet("qq", "subject")
+    other = directory.meet("qq", "other")
+    pending = directory.meet("qq", "pending")
+    disabled = directory.meet("qq", "disabled")
+    with write_transaction(tmp_path / "aureus.db", operation="test.history") as conn:
+        rows = [
+            ("event", subject.id, other.id, None, 0),
+            ("pending", pending.id, None, "等待对应人物", 0),
+            ("disabled", disabled.id, None, None, 1),
+        ]
+        conn.executemany(
+            "INSERT INTO people_history"
+            "(instance, kind, source_key, record, person_id, other_person_id, "
+            "pending_reason, bundle_disabled) "
+            "VALUES ('synthetic', 'events', ?, '{}', ?, ?, ?, ?)",
+            rows,
+        )
+    overview = {item.person.id: item for item in directory.overview()}
+    assert overview[subject.id].has_history
+    assert overview[other.id].has_history
+    assert not overview[pending.id].has_history
+    assert not overview[disabled.id].has_history
+
+
 def test_overview_affinity_matches_current(overview_env: OverviewEnv) -> None:
     people, book = overview_env.people, overview_env.book
     assert book is not None
