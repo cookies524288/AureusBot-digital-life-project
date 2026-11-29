@@ -105,6 +105,7 @@ class EmojiSelector:
         *,
         has_embedding: bool,
         image_query: tuple[bytes, str] | None = None,
+        tag_threshold: float | None = None,
     ) -> EmojiReplyPart | None:
         """向量优先选择；无向量时按开关走有界视觉或文字路径。"""
         try:
@@ -118,7 +119,13 @@ class EmojiSelector:
                 digest, ranked = await self._image_semantic(image_query, candidates, preference)
             if digest is None and has_embedding:
                 digest, tag_ranked = await self._tag_semantic(
-                    intent, dialogue, candidates, preference
+                    intent,
+                    dialogue,
+                    candidates,
+                    preference,
+                    self._config.qq_emoji_semantic_threshold
+                    if tag_threshold is None
+                    else tag_threshold,
                 )
                 ranked = tag_ranked or ranked
             if digest is None and self._config.qq_emoji_visual_enabled:
@@ -376,6 +383,7 @@ class EmojiSelector:
         dialogue: str,
         candidates: dict[str, EmojiRecord],
         preference: ModelPreference,
+        threshold: float,
     ) -> tuple[str | None, tuple[str, ...]]:
         axes: dict[EmojiVectorAxis, str] = {}
         if intent.emotion:
@@ -418,7 +426,7 @@ class EmojiSelector:
             if not scores:
                 continue
             ranked = tuple(sorted(scores, key=scores.__getitem__, reverse=True))
-            return self._sample(ranked, scores, candidates), ranked
+            return self._sample(ranked, scores, candidates, threshold), ranked
         return None, ()
 
     async def _image_semantic(
@@ -456,7 +464,9 @@ class EmojiSelector:
                 if len(vector := _normalized(raw)) == len(needle)
             }
             ranked = tuple(sorted(scores, key=scores.__getitem__, reverse=True))
-            return self._sample(ranked, scores, candidates), ranked
+            return self._sample(
+                ranked, scores, candidates, self._config.qq_emoji_semantic_threshold
+            ), ranked
         return None, ()
 
     def _sample(
@@ -464,8 +474,9 @@ class EmojiSelector:
         ranked: Sequence[str],
         scores: dict[str, float],
         candidates: dict[str, EmojiRecord],
+        threshold: float,
     ) -> str | None:
-        if not ranked or scores[ranked[0]] < self._config.qq_emoji_semantic_threshold:
+        if not ranked or scores[ranked[0]] < threshold:
             return None
         best = scores[ranked[0]]
         pool = [

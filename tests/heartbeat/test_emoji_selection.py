@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from itertools import pairwise
+from math import sqrt
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +37,38 @@ def synthetic_emoji(color: str) -> bytes:
     with Image.new("RGB", (100, 100), color) as image, BytesIO() as buffer:
         image.save(buffer, format="PNG")
         return buffer.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_followup_uses_followup_threshold(tmp_path: Path) -> None:
+    clock = ManualClock(datetime(2026, 11, 29, tzinfo=UTC))
+    store = EmojiStore(tmp_path / "emoji.db", tmp_path, clock)
+    store.open()
+    entry = store.collect(synthetic_emoji("red"), register=False)
+    assert entry.digest is not None
+    store.register_recognition(entry.digest, EmojiTags(emotion=("庆祝",)))
+    store.update_catalog(entry.digest, is_registered=True)
+    store.write_vector(entry.digest, "tag", "emotion", "test", (1.0, 0.0), expected_text="庆祝")
+    score = 0.27
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        if request.embedding_inputs:
+            return OrganResponse(
+                request.organ_id,
+                "",
+                metadata={"embedding_space": "test"},
+                embeddings=((score, sqrt(1 - score**2)),),
+            )
+        return OrganResponse(request.organ_id, '{"selected": 0}')
+
+    config = HeartbeatConfig(qq_emoji_visual_enabled=False)
+    selector = EmojiSelector(store, call, clock, config, UTC)
+    selector.update_spaces(((1, "test"),), ())
+    args = (EmojiIntent("庆祝"), (), "用户", ModelPreference.PREFERRED)
+    assert await selector.select(*args, has_embedding=True) is None
+    assert await selector.select(*args, has_embedding=True, tag_threshold=0.25) == EmojiReplyPart(
+        entry.digest
+    )
 
 
 @pytest.mark.asyncio
