@@ -52,6 +52,7 @@ export function createChatChannel(sendFrame: (message: ChatSend) => boolean) {
   let requestId = 0;
   let draftRevision = 0;
   let noticeSerial = 0;
+  let historyAllowed = true;
   const listeners = new Set<() => void>();
 
   function update(patch: Partial<ChatSnapshot>) {
@@ -79,7 +80,7 @@ export function createChatChannel(sendFrame: (message: ChatSend) => boolean) {
     },
     send() {
       const text = snapshot.draft.trim();
-      if (!text || !snapshot.connected || snapshot.pending) return false;
+      if (!historyAllowed || !text || !snapshot.connected || snapshot.pending) return false;
       const pending = { text, request_id: ++requestId, draftRevision };
       update({ pending, failure: null });
       if (sendFrame({ text, request_id: pending.request_id })) return true;
@@ -94,6 +95,7 @@ export function createChatChannel(sendFrame: (message: ChatSend) => boolean) {
       if (connected) invalidateHistory();
     },
     receive(frame: ChatFrame) {
+      if (!historyAllowed) return;
       const pending = snapshot.pending;
       if (frame.type === 'accepted') {
         if (!pending || frame.request_id !== pending.request_id || !frame.message_key) return;
@@ -115,6 +117,7 @@ export function createChatChannel(sendFrame: (message: ChatSend) => boolean) {
       }
     },
     event(event: { topic: string; data?: unknown }) {
+      if (!historyAllowed) return;
       if (event.topic === 'chat' || event.topic === 'resync') invalidateHistory();
       if (event.topic === 'round' && event.data && typeof event.data === 'object' && 'active' in event.data) {
         update({ typing: event.data.active === true && 'web' in event.data && event.data.web === true });
@@ -125,7 +128,10 @@ export function createChatChannel(sendFrame: (message: ChatSend) => boolean) {
       const remaining = snapshot.entries.filter(entry => !archived.has(entry.key));
       if (remaining.length !== snapshot.entries.length) update({ entries: remaining });
     },
-    clear() {
+    historyAccess(allowed: boolean) {
+      if (historyAllowed === allowed) return;
+      historyAllowed = allowed;
+      if (allowed) return;
       draftRevision += 1;
       update({ draft: '', entries: [], pending: null, failure: null, typing: null });
     },

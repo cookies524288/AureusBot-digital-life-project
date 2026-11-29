@@ -9,6 +9,8 @@ afterEach(() => { vi.unstubAllGlobals() })
 
 test('旧总览/时间线进入新路由；未迁书签保留完整旧哈希', () => {
   expect(resolveRootBookmark('#timeline')).toBe('/timeline')
+  expect(resolveRootBookmark('#chat')).toBe('/chat')
+  expect(resolveRootBookmark('#inbox')).toBe('/legacy#inbox')
   expect(resolveRootBookmark('#overview')).toBe('/overview')
   expect(resolveRootBookmark('#monitor/logs')).toBe('/legacy#monitor/logs')
   expect(resolveRootBookmark('#images')).toBe('/legacy#images')
@@ -27,6 +29,8 @@ test('401 在新页面挂载期间保留最新目的地，登录路由加载期�
   const next = resolveAuthNext('/timeline')
   expect(next).toBe('/timeline')
   expect(resolveAuthNext('/auth', next)).toBe('/timeline')
+  expect(resolveAuthNext('/chat')).toBe('/chat')
+  expect(resolveAuthNext('/auth', '/chat')).toBe('/chat')
   expect(resolveAuthNext('/auth', 'https://example.invalid')).toBe('/overview')
 })
 

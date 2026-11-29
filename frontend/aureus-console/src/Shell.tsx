@@ -8,6 +8,7 @@ import { createLiveQueryUpdates } from './lib/live-query'
 import { queryClient } from './lib/query'
 import { getWaitMessage, runActiveRequest, subscribeWait } from './lib/wait'
 import type { LiveStatus } from './lib/ws'
+import { ChatProvider } from './routes/chat/chat-context'
 
 const THEME_KEY = 'aureus-theme'
 
@@ -80,6 +81,7 @@ export function ConsoleShell() {
         <div className="console-native-nav">
           <Link to="/overview">总览</Link>
           <Link to="/timeline">时间线</Link>
+          <Link to="/chat">私聊</Link>
         </div>
         <details className="console-legacy-nav">
           <summary>更多页面</summary>
@@ -94,7 +96,7 @@ export function ConsoleShell() {
         {live === 'reconnecting' && <p className="console-notice" role="status">连接中断，正在重连…</p>}
         {live === 'unavailable' && <p className="console-notice" role="status">实时连接不可用，请刷新页面重试。</p>}
         <WaitStatus />
-        <ConsoleLiveContext.Provider value={liveSession.live}><Outlet /></ConsoleLiveContext.Provider>
+        <ConsoleLiveContext.Provider value={liveSession.live}><ChatProvider><Outlet /></ChatProvider></ConsoleLiveContext.Provider>
       </main>
     </div>
   )

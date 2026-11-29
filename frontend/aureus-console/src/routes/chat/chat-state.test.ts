@@ -70,4 +70,17 @@ describe('private chat state', () => {
     chat.receive({ type: 'notice', content: 'kept pending', sender: '系统', channel: 'web' });
     expect(chat.getSnapshot().entries[0]).toMatchObject({ who: 'system', notice: true, content: 'kept pending' });
   });
+
+  it('drops pending state on revocation and does not save late frames for a later grant', () => {
+    const chat = createChatChannel(() => true);
+    chat.connectionChanged(true);
+    chat.setDraft('撤权前的草稿');
+    chat.send();
+    chat.historyAccess(false);
+    chat.receive({ type: 'accepted', request_id: 1, message_key: 'late' });
+    chat.receive({ type: 'reply', content: '撤权期间的实时内容' });
+    chat.event({ topic: 'round', data: { active: true, web: true } });
+    chat.historyAccess(true);
+    expect(chat.getSnapshot()).toMatchObject({ entries: [], draft: '', pending: null, typing: null });
+  });
 });

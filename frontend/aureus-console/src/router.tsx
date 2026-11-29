@@ -4,10 +4,9 @@ import {
 } from '@tanstack/react-router'
 import { ConsoleShell, WaitStatus } from './Shell'
 import { refreshAuth, useAuth } from './lib/auth'
-import { resolveAuthNext } from './lib/bookmarks'
+import { consoleDestinations, resolveAuthNext } from './lib/bookmarks'
 
-const destinations = ['/overview', '/timeline'] as const
-type Destination = typeof destinations[number]
+type Destination = typeof consoleDestinations[number]
 
 function PendingPage() {
   return <p className="console-notice" role="status">正在打开页面…</p>
@@ -73,7 +72,7 @@ const authRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/auth',
   validateSearch: (search: Record<string, unknown>): { next?: Destination } => ({
-    next: destinations.find(path => path === search.next),
+    next: consoleDestinations.find(path => path === search.next),
   }),
   component: AuthLayout,
 })
@@ -93,6 +92,11 @@ const timelineRoute = createRoute({
   path: '/timeline',
   component: lazyRouteComponent(() => import('./routes/timeline')),
 })
+const chatRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: '/chat',
+  component: lazyRouteComponent(() => import('./routes/chat')),
+})
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
@@ -101,7 +105,7 @@ const indexRoute = createRoute({
 
 export function createConsoleRouter(history?: RouterHistory) {
   return createRouter({
-    routeTree: rootRoute.addChildren([indexRoute, authRoute.addChildren([authFormRoute]), protectedRoute.addChildren([overviewRoute, timelineRoute])]),
+    routeTree: rootRoute.addChildren([indexRoute, authRoute.addChildren([authFormRoute]), protectedRoute.addChildren([overviewRoute, timelineRoute, chatRoute])]),
     history,
     defaultPendingComponent: PendingPage,
     defaultPendingMinMs: 0,

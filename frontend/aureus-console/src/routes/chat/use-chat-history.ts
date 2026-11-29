@@ -11,6 +11,8 @@ export function useChatHistory(channel: ChatChannel, revision: number) {
   const [paging, setPaging] = useState(false);
   const [pageError, setPageError] = useState<unknown>();
   const pageRequest = useRef<AbortController | null>(null);
+  const backgroundTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [visible, setVisible] = useState(() => !document.hidden);
   const recovered = useRef(-1);
 
   const query = useQuery({
@@ -19,7 +21,7 @@ export function useChatHistory(channel: ChatChannel, revision: number) {
     queryFn: async ({ signal }) => {
       const current = client.getQueryData<ChatHistory>(chatHistoryKey);
       recovered.current = channel.getSnapshot().revision;
-      const data = current && !current.readingOlder
+      const data = current && !current.readingOlder && !chatHistoryDenied(client.getQueryState(chatHistoryKey)?.error)
         ? await recoverHistory(current, signal) : await latestHistory(signal);
       signal.throwIfAborted();
       return data;
@@ -29,27 +31,32 @@ export function useChatHistory(channel: ChatChannel, revision: number) {
   const data = denied ? undefined : query.data;
   useInitialReadWait(query.isFetching, data !== undefined);
 
-  useEffect(() => () => pageRequest.current?.abort(), []);
-
   useEffect(() => {
-    if (denied) channel.clear();
-    else if (data) channel.acknowledge(data.entries);
-  }, [channel, data, denied]);
-
-  useEffect(() => {
-    if (paging || query.isFetching || denied || !data || data.readingOlder || recovered.current === revision) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    function schedule() {
-      clearTimeout(timer);
-      if (!document.hidden) timer = setTimeout(() => void query.refetch({ cancelRefetch: false }), backgroundDelayMs);
-    }
-    schedule();
-    document.addEventListener('visibilitychange', schedule);
+    const visibilityChanged = () => setVisible(!document.hidden);
+    document.addEventListener('visibilitychange', visibilityChanged);
     return () => {
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', schedule);
+      pageRequest.current?.abort();
+      clearTimeout(backgroundTimer.current);
+      document.removeEventListener('visibilitychange', visibilityChanged);
     };
-  }, [data, denied, paging, query.isFetching, query.refetch, revision]);
+  }, []);
+
+  useEffect(() => {
+    if (data) channel.acknowledge(data.entries);
+  }, [channel, data]);
+
+  useEffect(() => {
+    if (paging || query.isFetching || denied || !data || data.readingOlder || !visible) {
+      clearTimeout(backgroundTimer.current);
+      backgroundTimer.current = undefined;
+      return;
+    }
+    if (recovered.current === revision || backgroundTimer.current !== undefined) return;
+    backgroundTimer.current = setTimeout(() => {
+      backgroundTimer.current = undefined;
+      void query.refetch({ cancelRefetch: false });
+    }, backgroundDelayMs);
+  }, [data, denied, paging, query.isFetching, query.refetch, revision, visible]);
 
   async function page(target: 'older' | 'latest', beforeWrite?: () => void) {
     if (pageRequest.current || !data) return;

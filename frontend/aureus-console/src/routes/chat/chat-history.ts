@@ -71,7 +71,8 @@ export async function readChatPage(
     if (!ownsSession()) return;
     if (chatHistoryDenied(error)) {
       await client.cancelQueries(filter);
-      if (ownsSession()) owner.setState({ data: undefined, dataUpdatedAt: 0, error, status: 'error' });
+      if (ownsSession()) owner.setState({ data: undefined, dataUpdatedAt: 0, error, status: 'error',
+        errorUpdateCount: owner.state.errorUpdateCount + 1 });
     } else if (canWrite()) {
       throw error;
     }
