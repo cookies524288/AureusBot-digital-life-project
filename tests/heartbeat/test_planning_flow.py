@@ -220,7 +220,7 @@ async def test_normal_tier_plans_then_replies_with_the_planned_intent(
     assert "【行为风格】" not in replyer.system_context
     assert "【表达风格】" in replyer.system_context
     [reply] = rig.my_messages()
-    assert reply.content == "好的。"
+    assert reply.content == "好的"
     assert reply.metadata["plan"]["intent"] == "安慰一下，问问细节"
     assert reply.metadata["strategy"]["plan_first"] is True
     assert [m.kind for m in rig.sent] == [MessageKind.REPLY]

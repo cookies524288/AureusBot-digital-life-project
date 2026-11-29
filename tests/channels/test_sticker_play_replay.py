@@ -106,12 +106,13 @@ async def test_followup_waits_for_all_text_receipts_and_valid_original(
         monkeypatch.setattr(replay.replyer, "process", respond)
         await ask(replay, 6100)
         await replay.step()
-        assert await frame(replay) == [{"type": "text", "data": {"text": opening}}]
+        sent_opening = "计划已经记下" if not stop or stop == "neutral" else "太好了！"
+        assert await frame(replay) == [{"type": "text", "data": {"text": sent_opening}}]
         assert replay.fake.messages.empty() and (bool(choices) is explicit)
         assert [row.metadata["message_id"] for row in replay.records("reply_delivered")] == ["7101"]
         clock.advance(timedelta(seconds=9))
         await replay.core.heartbeat.beat()
-        assert await frame(replay) == [{"type": "text", "data": {"text": "第二段。"}}]
+        assert await frame(replay) == [{"type": "text", "data": {"text": "第二段"}}]
         assert replay.fake.messages.empty()
         if not explicit and stop == "before_quiet":
             clock.advance(timedelta(seconds=3))
@@ -250,6 +251,7 @@ async def enter(replay: Replay) -> None:
         ("sticker_duel", "sticker"),
         ("sticker_duel", "photo"),
         ("repeat", "text"),
+        ("repeat", "protected_text"),
         ("repeat", "face"),
         ("repeat", "image"),
         ("repeat", "banned"),
@@ -282,10 +284,14 @@ async def test_play_with_other_members_is_bounded_by_actual_delivery(
         monkeypatch.setattr(replay.replyer, "process", select)
         replay.fake.receipt_ids[:] = [7301, 7302]
         await enter(replay)
-        text = {"type": "text", "data": {"text": "前排围观"}}
+        text = {
+            "type": "text",
+            "data": {"text": "<!>前排围观。" if kind == "protected_text" else "前排围观。"},
+        }
         face = {"type": "face", "data": {"id": "14"}}
         photo = {"type": "image", "data": {"file": "same-file", "sub_type": int(kind == "sticker")}}
-        part = text if kind in ("text", "alone") else face if kind == "face" else photo
+        is_text = kind in ("text", "protected_text", "alone")
+        part = text if is_text else face if kind == "face" else photo
         replay.planner.plan = {
             "reply": True,
             "intent": "跟一次",
@@ -298,11 +304,15 @@ async def test_play_with_other_members_is_bounded_by_actual_delivery(
             assert replay.fake.messages.empty()
         await notify(replay, 6302, 2293 if kind == "alone" else 2294, [part])
         await replay.step()
-        good = kind in ("sticker", "text", "face", "image")
+        good = kind in ("sticker", "text", "protected_text", "face", "image")
         if good:
-            assert await frame(replay) == [
-                text if kind == "text" else face if kind == "face" else IMAGE
-            ]
+            expected = face if kind == "face" else IMAGE
+            if is_text:
+                expected = {
+                    "type": "text",
+                    "data": {"text": "前排围观。" if kind == "protected_text" else "前排围观"},
+                }
+            assert await frame(replay) == [expected]
         await notify(replay, 6303, 2293, [part])
         await replay.step()
         await settle(replay)

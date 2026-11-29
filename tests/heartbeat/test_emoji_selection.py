@@ -498,7 +498,7 @@ async def test_emoji_selection_runs_parallel_with_replyer(
     [body] = [
         message
         for message in sent
-        if message.kind is MessageKind.REPLY and message.content == "好的。"
+        if message.kind is MessageKind.REPLY and message.content == "好的"
     ]
     assert body.emoji_digest is None
     assert body.confirm_platform_delivery is not None
@@ -531,5 +531,5 @@ async def test_emoji_selection_past_grace_is_skipped(
     await beating.beat()
 
     assert organs.emoji_cancelled.is_set()
-    assert [message.content for message in sent if message.kind is MessageKind.REPLY] == ["好的。"]
+    assert [message.content for message in sent if message.kind is MessageKind.REPLY] == ["好的"]
     assert not any(message.emoji_digest for message in sent)

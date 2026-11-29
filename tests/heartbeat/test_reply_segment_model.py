@@ -18,7 +18,7 @@ from aureus.heartbeat import (
     Perception,
     TrustLevel,
 )
-from aureus.heartbeat.reply_segments import prepare_reply
+from aureus.heartbeat.reply_segments import prepare_reply, strip_terminal_period
 from aureus.identity import Identity
 from aureus.organs import CallAttempt, OrganBus, OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker, SafetyGateway
@@ -151,6 +151,25 @@ async def test_fast_model_only_gets_final_reply_through_gateway(
             assert replies == []
     finally:
         await heart.shut_down()
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("", ""),
+        ("  \t", "  \t"),
+        (" 。 \t", " 。 \t"),
+        ("  好的。。  \t", "  好的。"),
+        ("第一句。第二句 \t。 \n", "第一句。第二句"),
+        ("英文. \t", "英文. \t"),
+        ("他说‘好的。’", "他说‘好的。’"),
+        ("（结束。）", "（结束。）"),
+        ("```\n结束。\n```", "```\n结束。\n```"),
+        ("> 原话。", "> 原话"),
+    ],
+)
+def test_strip_terminal_period_unit(text: str, expected: str) -> None:
+    assert strip_terminal_period(text) == expected
 
 
 def test_force_cuts_exceed_message_limit_and_quote_both_marker_spellings() -> None:

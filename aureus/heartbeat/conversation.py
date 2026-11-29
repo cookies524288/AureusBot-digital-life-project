@@ -106,7 +106,7 @@ from aureus.heartbeat.recall import (
     merge_recall_results,
 )
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
-from aureus.heartbeat.reply_segments import ReplyDraft, prepare_reply
+from aureus.heartbeat.reply_segments import ReplyDraft, prepare_reply, strip_terminal_period
 from aureus.heartbeat.reply_strategy import ReplyStrategy, judge_allowed
 from aureus.heartbeat.round_timing import Phase, RoundTiming, timing_now
 from aureus.heartbeat.round_trace import CURRENT_TRACE
@@ -1744,8 +1744,11 @@ class ConversationFlow:
                         plan=plan, qq_action=QQChatAction("face", emoji_id=value)
                     )
                 if kind == "text":
+                    segment = value if "<!>" in value else strip_terminal_period(value)
                     return _ThoughtOutcome(
-                        plan=plan, response=OrganResponse("planner", value), reply_segments=(value,)
+                        plan=plan,
+                        response=OrganResponse("planner", value),
+                        reply_segments=(segment,),
                     )
                 if self.inbox_media.read is not None and self._emoji_store is not None:
                     media = await self.inbox_media.read(perception, perception.attachments[0])
@@ -1811,6 +1814,8 @@ class ConversationFlow:
                     )
             if not sections:
                 return replace(outcome, response=None, notice="模型返回了空回复，这次没有回复。")
+            if "<!>" not in response.suggestion:
+                sections = tuple(strip_terminal_period(section) for section in sections)
             later = None
             if (
                 emoji_task is not None

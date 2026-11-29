@@ -1018,7 +1018,7 @@ async def test_live_chat_http_uses_fixed_maibot_prompt_fragments(
             assert "只供参考，不要原样念出来。" in reply[3]["content"]
             assert all(private_text not in message["content"] for message in reply)
             sent = env.records("message")[-1]
-            assert sent.content == "记得，之前聊的是观测计划。"
+            assert sent.content == "记得，之前聊的是观测计划"
             assert sent.metadata["recall_record_ids"] == [experience.id]
 
             planner_task = "你需要对当前局面进行判断，制定下一步计划，以及这么想的缘由。"

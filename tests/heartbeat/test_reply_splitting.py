@@ -30,7 +30,8 @@ pytestmark = pytest.mark.asyncio
 
 CHANNEL = "terminal"
 REPLY = "今天面试被拒了。别难过！我陪你聊聊？"
-PIECES = ["今天面试被拒了。", "别难过！", "我陪你聊聊？"]
+RAW_PIECES = ["今天面试被拒了。", "别难过！", "我陪你聊聊？"]
+PIECES = ["今天面试被拒了", "别难过！", "我陪你聊聊？"]
 
 
 class FixedOrgans:
@@ -165,9 +166,7 @@ async def test_a_reply_is_sent_as_several_short_messages(
     assert all(m.sender_name == "小绿" for m in rig.sent)
 
 
-async def test_the_timeline_keeps_the_whole_reply_as_one_record(
-    made: list[TimelineDatabase], tmp_path: Path
-) -> None:
+async def test_timeline_records_stripped_text(made: list[TimelineDatabase], tmp_path: Path) -> None:
     rig = make_rig(made, tmp_path, typing_delay_enabled=False)
     await rig.say("我今天不太顺")
 
@@ -175,6 +174,7 @@ async def test_the_timeline_keeps_the_whole_reply_as_one_record(
     mine = [r for r in records if r.actor_type is ActorType.ME]
     assert [r.content for r in mine] == ["\n".join(PIECES)]
     assert mine[0].metadata["reply_segments"] == PIECES
+    assert rig.replies() == PIECES
     assert [message.timeline_id for message in rig.sent] == [mine[0].id] * len(PIECES)
     assert all(message.timestamp == mine[0].timestamp for message in rig.sent)
     delivered = rig.timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERED))
@@ -190,6 +190,72 @@ async def test_switching_splitting_off_sends_the_whole_reply(
     await rig.say("我今天不太顺")
 
     assert rig.replies() == [REPLY]
+
+
+async def test_strip_trailing_period_per_segment(
+    made: list[TimelineDatabase], tmp_path: Path
+) -> None:
+    rig = make_rig(
+        made,
+        tmp_path,
+        replies=["好的。。 <n> 很快。马上回来。"],
+        reply_split_mode="explicit",
+        typing_delay_enabled=False,
+    )
+    await rig.say("多久到")
+
+    assert rig.replies() == ["好的。", "很快。马上回来"]
+
+
+@pytest.mark.parametrize("punctuation", ["！", "？", "!", "?", "…", ".", "．", "，"])
+async def test_other_terminal_punctuation_kept(
+    made: list[TimelineDatabase], tmp_path: Path, punctuation: str
+) -> None:
+    reply = f"已经完成{punctuation}"
+    rig = make_rig(
+        made, tmp_path, replies=[reply], reply_split_mode="explicit", typing_delay_enabled=False
+    )
+    await rig.say("完成了吗")
+
+    assert rig.replies() == [reply]
+
+
+async def test_protected_marker_skips_whole_reply(
+    made: list[TimelineDatabase], tmp_path: Path
+) -> None:
+    parts = ["好的。", "要保留。\n  下一行。", "说完了。。"]
+    rig = make_rig(
+        made,
+        tmp_path,
+        replies=["<n>".join([parts[0], f"<!>{parts[1]}", parts[2]])],
+        reply_split_mode="explicit",
+        typing_delay_enabled=False,
+    )
+    await rig.say("照录原句")
+
+    assert rig.replies() == parts
+
+
+async def test_notices_keep_period(made: list[TimelineDatabase], tmp_path: Path) -> None:
+    rig = make_rig(made, tmp_path, replies=["<!>"], typing_delay_enabled=False)
+    await rig.say("这道题有答案吗")
+
+    assert [(message.kind, message.content) for message in rig.sent] == [
+        (MessageKind.NOTICE, "模型返回了空回复，这次没有回复。")
+    ]
+
+
+async def test_only_period_segment_kept(made: list[TimelineDatabase], tmp_path: Path) -> None:
+    rig = make_rig(
+        made,
+        tmp_path,
+        replies=["。<n>结束。"],
+        reply_split_mode="explicit",
+        typing_delay_enabled=False,
+    )
+    await rig.say("发两条")
+
+    assert rig.replies() == ["。", "结束"]
 
 
 @pytest.mark.parametrize(
@@ -260,7 +326,7 @@ async def test_web_waits_for_text_receipt_before_next_segment(
 async def test_short_reply_skip_is_opt_in_and_uses_visible_length(
     made: list[TimelineDatabase], tmp_path: Path, max_chars: int
 ) -> None:
-    marked = "<n>".join(PIECES)
+    marked = "<n>".join(RAW_PIECES)
     rig = make_rig(
         made,
         tmp_path,

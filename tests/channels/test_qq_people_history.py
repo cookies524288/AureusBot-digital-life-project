@@ -170,7 +170,7 @@ async def test_verified_qq_recalls_imported_person_after_restart(tmp_path: Path)
             await fake.send(remote, **event(11, 2100, "我说过 信物？"))
             first_reply = await fake.messages.get()
             assert first_reply["user_id"] == "2100"
-            assert first_reply["message"] == [{"type": "text", "data": {"text": "收到。"}}]
+            assert first_reply["message"] == [{"type": "text", "data": {"text": "收到"}}]
         assert _publish(staging, paths.home) == 0
         async with run_chat(paths, request_log=log, browse_inbox=True):
             remote = await fake.connections.get()
@@ -181,7 +181,7 @@ async def test_verified_qq_recalls_imported_person_after_restart(tmp_path: Path)
             for sender in (2100, 2200):
                 reply = await fake.messages.get()
                 assert reply["user_id"] == str(sender)
-                assert reply["message"] == [{"type": "text", "data": {"text": "收到。"}}]
+                assert reply["message"] == [{"type": "text", "data": {"text": "收到"}}]
     requests = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
     turns = [item for item in requests if item["task"] in ("plan", "reply")]
     assert [item["task"] for item in turns] == ["plan", "reply"] * 3

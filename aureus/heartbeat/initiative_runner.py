@@ -185,7 +185,7 @@ class InitiativeTracker:
                     else {}
                 )
                 message = self.record_message(
-                    response.suggestion.strip(),
+                    "\n".join(parts),
                     target.visibility,
                     {
                         **metadata,

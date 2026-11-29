@@ -30,6 +30,7 @@ from aureus.heartbeat import (
     Perception,
     TrustLevel,
 )
+from aureus.heartbeat.events import EVENT_REPLY_DELIVERED
 from aureus.identity import Identity
 from aureus.mood import Mood
 from aureus.organs import CallAttempt, CallPurpose, OrganRequest, OrganResponse
@@ -228,6 +229,30 @@ async def test_initiative_has_honest_reasons_optional_calls_and_expectation(env:
     assert "这是你主动找阿明" in context and metadata["reasons"][0] in context
     assert "不是在回复" in context and "【身体状态】" in context
     assert rig.heartbeat._last_conversation_at == NOW
+
+
+@pytest.mark.parametrize("protected", [False, True], ids=["strip", "preserve"])
+async def test_initiative_reply_strips_period(env: Env, protected: bool) -> None:
+    rig = env.build(
+        heartbeat=HeartbeatConfig(reply_split_mode="explicit", typing_delay_enabled=False)
+    )
+    await rig.exchange("你好")
+    rig.sent.clear()
+    marker = "<!>" if protected else ""
+    env.organs.replies = [f"想到你了。。<n>{marker}给你说一声。"]
+    await consider(env, rig)
+
+    parts = ["想到你了。。", "给你说一声。"] if protected else ["想到你了。", "给你说一声"]
+    [message] = [record for record in rig.records("message") if record.metadata.get("initiative")]
+    assert [sent.content for sent in rig.sent if sent.kind is MessageKind.REPLY] == parts
+    assert message.metadata["reply_segments"] == parts
+    assert message.content == "\n".join(parts)
+    receipts = [
+        row.content
+        for row in rig.records(EVENT_REPLY_DELIVERED)
+        if row.metadata.get("reply_id") == message.id
+    ]
+    assert receipts == parts
 
 
 async def test_initiative_uses_optional_segmentation_and_records_pending_parts(env: Env) -> None:

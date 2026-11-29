@@ -142,6 +142,14 @@ def _without_wrappers(text: str) -> str:
     return _ROLE.sub("", "".join(pieces))
 
 
+def strip_terminal_period(text: str) -> str:
+    """只去掉回复气泡末尾的一个中文句号，不产生空气泡（D216）。"""
+    candidate = text.rstrip()
+    if not candidate.endswith("。"):
+        return text
+    return candidate.removesuffix("。").rstrip() or text
+
+
 def prepare_reply(text: str, *, explicit: bool = False) -> ReplyDraft:
     """读出强制边界和受保护段，行内代码及代码块里的同形字符保留。"""
     text = _without_wrappers(text)

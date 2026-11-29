@@ -458,7 +458,7 @@ async def test_owner_nudge_survives_silence_and_rejection_until_real_receipt(
             if number in (1, 2):
                 sent = await asyncio.wait_for(replay.fake.messages.get(), 2)
                 assert sent["group_id"] == str(GROUP)
-                assert sent["message"] == [{"type": "text", "data": {"text": "收到。"}}]
+                assert sent["message"] == [{"type": "text", "data": {"text": "收到"}}]
                 await asyncio.gather(*channel._sending)
         assert seen == [True, True, True, False]
         assert (

@@ -319,7 +319,7 @@ async def test_inbound_reaction_keeps_actor_target_and_emits_no_extra_bubble(
             assert f"{actor}：对方{verb}你那条消息下的表情：[捂脸]（当前 {count}）" in prompt
             assert (
                 "引用消息 -6001" in prompt
-                and '表情回应的原件：{"作者": "你", "原话": "收到。"}' in prompt
+                and '表情回应的原件：{"作者": "你", "原话": "收到"}' in prompt
             )
             assert len(replay.planner.calls) == index + 1
         await peer.send(

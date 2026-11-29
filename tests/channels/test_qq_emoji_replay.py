@@ -114,7 +114,7 @@ async def test_qq_emoji_reply_uses_final_plan_and_counts_only_platform_success(
             "type": "image",
             "data": {"file": "base64://" + b64encode(media).decode(), "sub_type": 1},
         }
-        text = {"type": "text", "data": {"text": "收到。"}}
+        text = {"type": "text", "data": {"text": "收到"}}
         parts = (image, text) if before_text else (text, image)
         for frame, part in zip((first, second), parts, strict=True):
             assert frame["group_id"] == str(GROUP)

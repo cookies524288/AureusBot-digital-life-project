@@ -1150,7 +1150,7 @@ async def test_priority_preemption_discards_stale_selection_reply_or_segments(
         if phase == "delivery":
             await heart.wait_for_thought()
             await heart.beat()
-            assert [message.content for message in sent] == ["原会话先发出这一段。"]
+            assert [message.content for message in sent] == ["原会话先发出这一段"]
             assert sent[0].quote_source is True
             assert timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERED)) == []
         else:

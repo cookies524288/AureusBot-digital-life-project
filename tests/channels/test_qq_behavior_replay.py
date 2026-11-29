@@ -120,7 +120,7 @@ class Replay:
         quote = (
             [] if quoted_target is None else [{"type": "reply", "data": {"id": str(quoted_target)}}]
         )
-        text = {"type": "text", "data": {"text": self.replyer.calls[-1][2]}}
+        text = {"type": "text", "data": {"text": "收到"}}
         assert sent["message"] == [*quote, text]
 
     async def wait_for_archived(self) -> InboxMessage:
@@ -973,7 +973,7 @@ async def test_private_memory_and_disclosure_reminder_reach_group_replyer(
         assert group.metadata["recipient_id"] == reply.metadata["recipient_id"] == str(GROUP)
         assert reply.metadata["in_reply_to"] == [group.id]
         assert reply.metadata.get("recall_record_ids", []) == []
-        assert reply.content == "收到。"
+        assert reply.content == "收到"
 
         _, planner_request, _ = replay.planner.calls[-1]
         [(_, replyer_request, _)] = replay.replyer.calls

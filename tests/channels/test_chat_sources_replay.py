@@ -101,7 +101,7 @@ async def test_selected_person_and_self_recall_follow_a_revised_target(
         await replay.step()
         frame = await asyncio.wait_for(replay.fake.messages.get(), 2)
         await asyncio.gather(*channel._sending)
-        assert frame["message"] == [{"type": "text", "data": {"text": "记得这件事。"}}]
+        assert frame["message"] == [{"type": "text", "data": {"text": "记得这件事"}}]
         assert len(prompts) == len(choices) == 1 + int(review)
         assert "喜欢的物件是银色风车" in prompts[0] and "蓝色雨靴" not in prompts[0]
         if review:

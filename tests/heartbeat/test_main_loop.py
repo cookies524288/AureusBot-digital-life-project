@@ -235,7 +235,7 @@ async def test_a_message_is_recorded_and_answered(harness: Harness) -> None:
     assert (user.actor_type, user.actor_id, user.content) == (ActorType.USER, USER_ID, "早")
     assert user.visibility is VisibilityScope.USER_ONLY
     assert user.metadata == {"channel": CHANNEL, "trust": "verified_user"}
-    assert (reply.actor_type, reply.content) == (ActorType.ME, "早呀。")
+    assert (reply.actor_type, reply.content) == (ActorType.ME, "早呀")
     assert reply.visibility is VisibilityScope.USER_ONLY
     assert reply.metadata["in_reply_to"] == [user.id]
     [reference] = harness.records(EVENT_REPLY_REFERENCE)
@@ -250,7 +250,7 @@ async def test_a_message_is_recorded_and_answered(harness: Harness) -> None:
     assert (sent.channel, sent.recipient_id, sent.content, sent.kind) == (
         CHANNEL,
         USER_ID,
-        "早呀。",
+        "早呀",
         MessageKind.REPLY,
     )
     assert (sent.sender_name, sent.timeline_id, sent.timestamp) == (
@@ -274,7 +274,7 @@ async def test_the_request_carries_persona_wakeup_history_and_new_message(
     assert "第一次醒来" in request.system_context
     history, new = dialogue_text(request).split("刚收到、还没回复的消息：", 1)
     assert "阿明：早" in history
-    assert "你：嗯。" in history
+    assert any(line.endswith("] 你：嗯") for line in history.splitlines())
     assert "今天面试被拒了" in new
     assert "今天面试被拒了" not in history
 
@@ -336,7 +336,7 @@ async def test_messages_arriving_while_thinking_are_answered_together(harness: H
     assert "想问你个事" in second
     assert "算了，明天说" in second
     # 它对“在吗”的回复，序号比后两句大，也要出现在之前的对话里。
-    assert "你：嗯。" in history
+    assert any(line.endswith("] 你：嗯") for line in history.splitlines())
     assert "想问你个事" not in history
     reply = harness.records(EVENT_MESSAGE)[-1]
     assert reply.actor_type is ActorType.ME
@@ -585,10 +585,10 @@ async def test_shutdown_waits_for_a_thought_that_finishes_in_time(harness: Harne
     harness.organs.gate.set()
     await shutting
 
-    assert harness.sent[-1].content == "晚安。"
+    assert harness.sent[-1].content == "晚安"
     *_, reply, shut = harness.all_records()
     # 投递结果是独立的 reply_delivered 事件，回复正文记录在它之前。
-    assert (reply.event_type, reply.content) == ("reply_delivered", "晚安。")
+    assert (reply.event_type, reply.content) == ("reply_delivered", "晚安")
     assert shut.event_type == EVENT_SHUT_DOWN
 
 
@@ -840,7 +840,7 @@ async def test_replies_resume_after_the_halt_is_lifted(harness: Harness) -> None
         "在吗"
         not in dialogue_text(harness.organs.requests[-1]).split("刚收到、还没回复的消息：", 1)[1]
     )
-    assert [m.content for m in harness.sent if m.kind is MessageKind.REPLY] == ["我回来了。"]
+    assert [m.content for m in harness.sent if m.kind is MessageKind.REPLY] == ["我回来了"]
 
 
 async def test_one_notice_per_sender_even_if_they_say_several_things(harness: Harness) -> None:
