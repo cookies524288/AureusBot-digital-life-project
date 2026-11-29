@@ -1533,11 +1533,16 @@ function cacheRead(key, ttl = PAGE_CACHE_TTL_MS) {
   if (pageCacheSession !== state.loaded) return null;
   const entry = pageCache.get(key);
   if (!entry) return null;
-  return {data: entry.data, fresh: performance.now() - entry.at <= (entry.ttl ?? ttl)};
+  return {data: entry.data, fresh: !entry.stale && performance.now() - entry.at <= (entry.ttl ?? ttl)};
 }
 function cacheWrite(key, data, ttl = PAGE_CACHE_TTL_MS) {
   pageCacheSession = state.loaded;
-  pageCache.set(key, {data, at: performance.now(), ttl});
+  pageCache.set(key, {data, at: performance.now(), ttl, stale: false});
+}
+// 数据变更时只标过期、不删除：其它页下次进入先显示旧内容再后台刷新（D201）。
+// 只有退出登录、401/403 和明确需要丢弃时才用 clearPageCache。
+function cacheMarkStale(prefix = '') {
+  for (const [key, entry] of pageCache) if (!prefix || key.startsWith(prefix)) entry.stale = true;
 }
 function clearPageCache(prefix = '') {
   if (!prefix) { pageCache.clear(); return; }
@@ -2827,6 +2832,8 @@ async function recoverChatReplies(ws) {
 // 收到事件先让相关页面缓存失效，当前页再去抖刷新；非当前页等下次进入时重新取。
 const LIVE_REFRESH_DELAY_MS = 250;
 const LIVE_OVERVIEW_DELAY_MS = 2000;
+// 事件持续到来时，自第一个事件起最多等这么久就刷新一次，避免一直重新计时（D201）。
+const LIVE_REFRESH_MAX_WAIT_MS = 2000;
 const LIVE_TOPIC_CACHE_PREFIXES = {
   timeline: ['timeline:', 'overview-activity', 'overview-round', 'monitor'],
   inbox: ['inbox-conversations', 'inbox-messages:', 'overview-activity', 'monitor'],
@@ -2834,6 +2841,7 @@ const LIVE_TOPIC_CACHE_PREFIXES = {
   resources: ['memory', 'memory-operations', 'profiles'],
 };
 const liveRefreshTimers = new Map();
+const liveRefreshStarted = new Map();
 let socketNeedsCatchUp = false;
 let catchUpChatOnShow = false;
 let timelineGeneration = 0;
@@ -2850,11 +2858,13 @@ function invalidateLiveTopic(topic) {
       if (path.startsWith('/api/timeline?')) inFlightGets.delete(path);
     }
   } else if (topic === 'inbox') {
-    clearInboxPagePrefetch();
+    // 只停止在途预取；已取回的旧页数据仍可先显示（D201）。消息缓存由下面的标过期处理。
+    inboxWarm?.controller.abort();
+    inboxWarm = null;
     inboxListGeneration++;
     inFlightGets.delete('/api/inbox/conversations');
   }
-  for (const prefix of LIVE_TOPIC_CACHE_PREFIXES[topic] || []) clearPageCache(prefix);
+  for (const prefix of LIVE_TOPIC_CACHE_PREFIXES[topic] || []) cacheMarkStale(prefix);
 }
 
 // 当前页重新取数的统一入口；刷新函数保留给推送、写操作和内部定时调用（3.43）。
@@ -2897,6 +2907,7 @@ document.addEventListener('visibilitychange', () => {
     if (liveRefreshTimers.size) {
       for (const timer of liveRefreshTimers.values()) clearTimeout(timer);
       liveRefreshTimers.clear();
+      liveRefreshStarted.clear();
       liveRefreshPending = true;
     }
   } else if (liveRefreshPending) {
@@ -2936,18 +2947,24 @@ function handleLiveEvent(event) {
   const previous = liveRefreshTimers.get(key);
   if (previous && state.incrementalUpdates && state.page === 'overview') return;
   if (previous) clearTimeout(previous);
+  // 每个键记住第一个事件的时间，后面的等待不能超过这个起点加最长等待（D201）。
+  const started = liveRefreshStarted.get(key) ?? performance.now();
+  liveRefreshStarted.set(key, started);
+  const delay = combined && state.page === 'overview' ? LIVE_OVERVIEW_DELAY_MS : LIVE_REFRESH_DELAY_MS;
+  const wait = Math.min(delay, Math.max(0, started + LIVE_REFRESH_MAX_WAIT_MS - performance.now()));
   liveRefreshTimers.set(key, setTimeout(() => {
     liveRefreshTimers.delete(key);
+    liveRefreshStarted.delete(key);
     if (document.hidden) liveRefreshPending = true;
     else refreshCurrentPage();
-  }, combined && state.page === 'overview' ? LIVE_OVERVIEW_DELAY_MS : LIVE_REFRESH_DELAY_MS));
+  }, wait));
 }
 
-// 断线期间后端不重放事件；重连后清空页面缓存，当前页重新取一次（3.43）。
+// 断线期间后端不重放事件；重连后把全部页面缓存标过期，当前页重新取一次（3.43、D201）。
 function catchUpLiveUpdates() {
   invalidateLiveTopic('timeline');
   invalidateLiveTopic('inbox');
-  clearPageCache();
+  cacheMarkStale();
   if (state.incrementalUpdates && state.page === 'inbox') inboxLiveRefresh.all = true;
   if (document.hidden) liveRefreshPending = true;
   else return refreshCurrentPage();
@@ -2956,6 +2973,7 @@ function catchUpLiveUpdates() {
 function clearLiveTimers() {
   for (const timer of liveRefreshTimers.values()) clearTimeout(timer);
   liveRefreshTimers.clear();
+  liveRefreshStarted.clear();
   if (typeof stopLiveRoundPolling === 'function') stopLiveRoundPolling();
   liveRefreshPending = false;
   inboxLiveRefresh = {all:false, keys:new Map()};
