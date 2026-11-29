@@ -426,6 +426,20 @@ def test_people_overview_rejects_before_heavy_queries(
     assert called == []
 
 
+def test_people_overview_drops_result_when_login_revoked_during_load(
+    overview_env: OverviewEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def revoke_then_load(*_args: object, **_kwargs: object) -> list[object]:
+        overview_env.rig.sessions.revoke_all()
+        return []
+
+    monkeypatch.setattr(overview_env.people, "overview", revoke_then_load)
+    with overview_env.rig.client() as client:
+        login(client, GOOD)
+        response = client.get("/api/people/overview")
+    assert response.status_code == 401
+
+
 def _seed_many(
     tmp_path: Path, count: int, *, links_per_person: int = 4
 ) -> tuple[PeopleDirectory, AffinityBook]:

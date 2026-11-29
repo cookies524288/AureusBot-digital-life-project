@@ -166,6 +166,9 @@ def register_people_routes(
         groups["others"].sort(
             key=lambda item: (item["affinity"] or 0, item["first_seen"]), reverse=True
         )
+        # 读完再确认一次，查询期间被撤销时不返回内容（保留改动前的行为）。
+        if not active(_token):
+            raise HTTPException(401, "请先登录。")
         return {"enabled": True, "can_change_special": attention is not None, **groups}
 
     @app.get("/api/people/{person_id}")
