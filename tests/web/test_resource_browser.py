@@ -4070,32 +4070,9 @@ def test_timeline_recall_feedback_controls(browser: Browser) -> None:
 
 
 def test_learning_reflows_when_the_available_height_changes(browser: Browser) -> None:
-    browser.open("learning", 1280, 900)
-    _run(
-        browser,
-        """
-      await waitFor(() => find('[data-learning-tab="jargon"]'), '学习页就绪');
-      click('[data-learning-tab="jargon"]');
-      await waitFor(() => text('合成黑话000') && !button('下一页').disabled, '高屏首页稳定');
-      window.tallCount = find('#learning-jargon-result').childElementCount;
-      press('下一页');
-      await waitFor(() => text('合成黑话') && !text('合成黑话000'), '高屏第二页稳定');
-    """,
-    )
-    browser.resize(390, 630)
-    _run(
-        browser,
-        """
-      const list = () => find('#learning-jargon-result');
-      await waitFor(() => text('合成黑话000') && list().childElementCount < window.tallCount,
-        '缩短视口后重分首页，减少每页记录');
-      const expected = Math.ceil(320 / list().childElementCount);
-      check(page() === `第 1 / ${expected} 页`, '视口变窄后更新总页数');
-      check(button('上一页').disabled && !button('下一页').disabled, '重分页后按钮状态');
-      check(list().lastElementChild.getBoundingClientRect().bottom <=
-        button('下一页').getBoundingClientRect().top, '分页按钮不遮挡末条记录');
-    """,
-    )
+    from tests.web.test_workbench_resource_contracts import check_mobile_emoji_resize
+
+    check_mobile_emoji_resize(browser, before=740, after=630)
 
 
 @pytest.mark.parametrize("edited_field", ["start", "end"])

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.web.test_learning_workbench_browser import _open_browser
+from tests.web.test_learning_workbench_browser import Browser, _open_browser
 from tests.web.workbench_contracts import run_contract
 
 pytestmark = pytest.mark.browser
@@ -23,6 +23,8 @@ def _many_emoji_fixture() -> str:
         if(url.pathname!=='/api/webui/emoji/list') return native(resource,options);
         const page=Number(url.searchParams.get('page')||1);
         const pageSize=Number(url.searchParams.get('page_size')||24);
+        const query=Object.fromEntries(url.searchParams);
+        fixture.requests.push({path:'/emoji/list', page, query});
         const start=(page-1)*pageSize;
         return Response.json({success:true,total:items.length,page,page_size:pageSize,
           data:items.slice(start,start+pageSize)});
@@ -58,36 +60,58 @@ def test_desktop_emoji_card_density_changes_geometry(tmp_path: Path) -> None:
 
 def test_mobile_emoji_resize_keeps_page_and_does_not_requery(tmp_path: Path) -> None:
     with _open_browser(tmp_path) as browser:
-        run_contract(
-            browser,
-            """
-          const emoji=nodes('[role=tab]').find(tab=>tab.textContent.includes('表情'));
-          emoji.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true}));
+        check_mobile_emoji_resize(browser, before=900, after=740)
+
+
+def check_mobile_emoji_resize(browser: Browser, *, before: int, after: int) -> None:
+    run_contract(
+        browser,
+        """
+          await contractTab('表情包');
           const pageTwo=await wait(()=>find('[aria-label="第 2 页"]'),'第二页按钮');
           pageTwo.click();
           await wait(()=>find('[aria-label="第 2 页"][aria-current="page"]') &&
             find('[aria-label="合成表情 25"]'),'第二页表情');
-          window.pageBeforeResize=fixture.requests.filter(row=>row.path==='/emoji/list').length;
+          const cards=nodes('[data-mobile-emoji-tile]');
+          const boxes=cards.slice(0,4).map(item=>item.getBoundingClientRect());
+          check(boxes.length===4 && boxes[0].top===boxes[2].top && boxes[3].top>boxes[0].top,
+            '第二页是三列网格');
+          window.cardsBeforeResize=cards.map(item=>item.ariaLabel).join('|');
+          window.layoutBeforeResize=boxes.map(box=>box.left+':'+box.width).join('|');
+          await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+          window.readsBeforeResize=JSON.stringify(fixture.requests.filter(
+            row=>row.path==='/emoji/list'));
         """,
-            _many_emoji_fixture(),
-        )
-        browser.resize(390, 630)
-        assert (
-            browser.evaluate(
-                """(() => {
+        _many_emoji_fixture(),
+        height=before,
+    )
+    browser.resize(390, after)
+    assert (
+        browser.evaluate(
+            """(async () => {
+          await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
           const root=document.getElementById('learning-workbench-host')?.shadowRoot;
-          const visible=node=>node?.getClientRects().length>0;
           const page=root?.querySelector('[aria-label="第 2 页"][aria-current="page"]');
-          const item=[...(root?.querySelectorAll('button')||[])].find(node=>
-            visible(node) && node.getAttribute('aria-label')==='合成表情 25');
-          const reads=window.fixture.requests.filter(row=>row.path==='/emoji/list').length;
-          if(!page || !item) throw Error('缩高后没有保留第二页');
-          if(reads!==window.pageBeforeResize) throw Error('缩高后重新请求了列表');
+          const cards=[...root.querySelectorAll('[data-mobile-emoji-tile]')];
+          const boxes=cards.slice(0,4).map(item=>item.getBoundingClientRect());
+          const layout=boxes.map(box=>box.left+':'+box.width).join('|');
+          const reads=JSON.stringify(fixture.requests.filter(row=>row.path==='/emoji/list'));
+          if(!page || cards.map(item=>item.ariaLabel).join('|')!==window.cardsBeforeResize)
+            throw Error('缩高后没有保留第二页和原卡片');
+          if(layout!==window.layoutBeforeResize || boxes[3].top<=boxes[0].top)
+            throw Error('同宽缩高后改变了三列布局');
+          if(reads!==window.readsBeforeResize) throw Error('缩高后重新请求了列表');
+          const next=root.querySelector('[aria-label="下一页"]');
+          next.scrollIntoView({block:'nearest'});
+          await new Promise(done=>requestAnimationFrame(done));
+          const footer=next.getBoundingClientRect();
+          if(footer.bottom>innerHeight || footer.right>innerWidth)
+            throw Error('缩高后无法到达分页栏');
           return true;
         })()"""
-            )
-            is True
         )
+        is True
+    )
 
 
 def test_desktop_batch_upload_validates_labels_and_retries_only_failed_file(tmp_path: Path) -> None:
