@@ -59,7 +59,19 @@ from aureus.heartbeat.language_runner import (
 from aureus.hormones import Hormones
 from aureus.identity import Identity, IdentityHistory
 from aureus.identity.service import IdentityService
-from aureus.memory import DiaryBook, EmojiStore, ExpressionVectorIndex, LanguageStore, MemoryIndex
+from aureus.memory import (
+    DiaryBook,
+    EmojiStore,
+    ExpressionVectorIndex,
+    LanguageKind,
+    LanguageStore,
+    MemoryIndex,
+)
+from aureus.memory.workbench_id_backfill import (
+    EmojiWorkbenchIdSource,
+    LanguageWorkbenchIdSource,
+    WorkbenchIdBackfill,
+)
 from aureus.mood import Mood
 from aureus.organs import (
     FakePlanner,
@@ -99,6 +111,7 @@ class Core:
     emoji_store: EmojiStore | None = None
     embedding_progress: EmbeddingProgress | None = None
     affinity: AffinityBook | None = None
+    workbench_id_backfill: WorkbenchIdBackfill | None = None
 
 
 def open_people(
@@ -352,6 +365,15 @@ def open_core(
             review_auto_register=heartbeat_config.qq_emoji_review_auto_register,
         )
         emoji_store.open()
+        backfill_sources = [
+            *(
+                [LanguageWorkbenchIdSource(language, kind) for kind in LanguageKind]
+                if language is not None
+                else []
+            ),
+            EmojiWorkbenchIdSource(emoji_store),
+        ]
+        workbench_id_backfill = WorkbenchIdBackfill(backfill_sources)
         heartbeat = Heartbeat(
             clock=the_clock,
             timeline=timeline,
@@ -522,4 +544,5 @@ def open_core(
             emoji_store,
             embedding_progress,
             affinity,
+            workbench_id_backfill,
         )

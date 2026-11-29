@@ -34,6 +34,7 @@ from aureus.memory import LanguageKind
 from aureus.memory.emoji import MAX_EMOJI_BYTES, EmojiSort
 from aureus.memory.language import LanguagePackageRow
 from aureus.memory.language_package import read_package
+from aureus.memory.workbench_id_backfill import BackfillProgress, WorkbenchIdBackfill
 from aureus.web.learning_workbench_service import LearningWorkbench
 from aureus.web.legacy_expression_import import MAX_LEGACY_BYTES, read_legacy_expressions
 
@@ -187,6 +188,7 @@ def register_learning_workbench_routes(
     same_origin: Callable[[Request], bool],
     session_is_active: Callable[[str], bool],
     clock: Clock | None = None,
+    workbench_id_backfill: WorkbenchIdBackfill | None = None,
 ) -> None:
     """原工作台路径直接服务同一库；所有变更要求同源和有效登录。"""
 
@@ -202,6 +204,21 @@ def register_learning_workbench_routes(
     router = APIRouter(prefix="/api/webui", dependencies=[Depends(authenticated)])
     workbench_clock = clock or service.clock
     previews: dict[str, tuple[str, datetime, dict[str, list[LanguagePackageRow]]]] = {}
+
+    @router.get("/workbench-ids/status")
+    async def workbench_ids_status() -> dict[str, Any]:
+        """整理进度只读公开；没有接入整理任务时视为已完成（D208 第四条）。"""
+        progress = (
+            await asyncio.to_thread(workbench_id_backfill.progress)
+            if workbench_id_backfill is not None
+            else BackfillProgress(0, 0, True, None)
+        )
+        return {
+            "done": progress.done,
+            "total": progress.total,
+            "finished": progress.finished,
+            "error": progress.error,
+        }
 
     async def run(function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         try:

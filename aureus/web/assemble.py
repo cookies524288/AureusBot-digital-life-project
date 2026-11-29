@@ -8,6 +8,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
+from threading import Thread
 
 from aureus.channels import WEB_CHANNEL_NAME, QQAvatars, WebChannel
 from aureus.common import Clock
@@ -56,6 +57,13 @@ def open_web(
         ConfigError: 局域网开放而密码还是默认的 admin（D63 第 6 条）。
     """
     config = core.settings.runtime.web
+    if core.workbench_id_backfill is not None:
+        # 升级前的资料在工作线程里分批补编号，不阻塞心跳启动（D208 第三条）。
+        Thread(
+            target=core.workbench_id_backfill.run,
+            name="aureus-workbench-ids",
+            daemon=True,
+        ).start()
     if not config.enabled:
         yield None
         return
@@ -161,6 +169,7 @@ def open_web(
                 and core.embedding_progress.expression_index is not None
                 else None
             ),
+            workbench_id_backfill=core.workbench_id_backfill,
             bridge=bridge,
         )
         core_bridge = bridge if isinstance(bridge, CoreBridge) else None

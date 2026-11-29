@@ -67,6 +67,7 @@ from aureus.memory import (
     MemoryIndex,
 )
 from aureus.memory.imported_messages import ImportedPlatformHistory
+from aureus.memory.workbench_id_backfill import WorkbenchIdBackfill
 from aureus.organs import OrganRequest, OrganResponse, ToolDefinition
 from aureus.people import (
     LINK_COMMAND,
@@ -593,6 +594,7 @@ def create_app(
     crash_summary_path: Path | None = None,
     people_affinity: AffinityBook | None = None,
     people_attention: InboxAttention | None = None,
+    workbench_id_backfill: WorkbenchIdBackfill | None = None,
     bridge: Bridge | None = None,
 ) -> FastAPI:
     """建网页服务的 FastAPI 应用。依赖都由核心组装时传进来，这里不自己打开任何东西。
@@ -1182,6 +1184,7 @@ def create_app(
         require_ready,
         _same_http_origin,
         sessions.is_active,
+        workbench_id_backfill=workbench_id_backfill,
     )
     register_text_learning_routes(
         app, require_ready, _same_http_origin, sessions.is_active, learning_call, bridge=bridge
