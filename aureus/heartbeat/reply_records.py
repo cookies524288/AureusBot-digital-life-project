@@ -17,6 +17,19 @@ INTERNAL_REPLY_RECORD = "outbox_internal"
 PLANNED_REPLY_EMOJI = "planned_emoji"
 RECONCILED_REPLY = "reconciled_after_restart"
 REPLY_DELIVERY_EVENTS = (EVENT_REPLY_DELIVERED, EVENT_REPLY_DELIVERY_FAILED)
+_EVENT_PLANNED_EMOJI_ADOPTED = "reply_planned_emoji_adopted"
+REPLY_SETTLEMENT_EVENTS = (*REPLY_DELIVERY_EVENTS, _EVENT_PLANNED_EMOJI_ADOPTED)
+
+
+async def record_planned_emoji_adoption(timeline: TimelineDatabase, reply: TimelineRecord) -> None:
+    """晚到原定图真正进入出站时追加凭据，不改写原草稿。"""
+    await timeline.async_append(
+        _EVENT_PLANNED_EMOJI_ADOPTED,
+        "",
+        ActorType.SYSTEM,
+        visibility=reply.visibility,
+        metadata={INTERNAL_REPLY_RECORD: True, "reply_id": reply.id},
+    )
 
 
 def _delivery_metadata(reply: TimelineRecord) -> dict[str, Any]:
@@ -53,13 +66,17 @@ def unsettled_reply_parts(
         missing = set(range(1, len(meta.get("reply_segments") or [None]) + 1))
         if meta.get(PLANNED_REPLY_EMOJI):
             missing.add(None)
+    settled: set[int | None] = set()
     for receipt in receipts:
+        if receipt.event_type == _EVENT_PLANNED_EMOJI_ADOPTED:
+            missing.add(None)
+            continue
         if receipt.metadata.get(RECONCILED_REPLY):
             return set()
         segment = receipt.metadata.get("segment")
         if segment is None or type(segment) is int:
-            missing.discard(segment)
-    return missing
+            settled.add(segment)
+    return missing - settled
 
 
 def reconcile_incomplete_replies(timeline: TimelineDatabase, cutoff: datetime) -> None:
@@ -77,7 +94,7 @@ def reconcile_incomplete_replies(timeline: TimelineDatabase, cutoff: datetime) -
         return
     receipts: dict[int, list[TimelineRecord]] = {draft.id: [] for draft in drafts}
     for receipt in timeline.query(
-        TimelineQuery(event_types=REPLY_DELIVERY_EVENTS, since_id=drafts[0].id, limit=-1)
+        TimelineQuery(event_types=REPLY_SETTLEMENT_EVENTS, since_id=drafts[0].id, limit=-1)
     ):
         reply_id = receipt.metadata.get("reply_id")
         if type(reply_id) is int and reply_id in receipts:

@@ -1,7 +1,9 @@
 """用合成数据库验证启动只收尾原定但无回执的回复段（D154、D162）。"""
 
 import asyncio
+import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
@@ -25,7 +27,7 @@ from aureus.heartbeat.reply_records import (
     RECONCILED_REPLY,
     delivery_callbacks,
 )
-from aureus.organs import OrganResponse
+from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord, VisibilityScope
 from tests.channels.test_qq_behavior_replay import START, open_replay
 from tests.channels.test_qq_emoji_replay import receive_mention
@@ -231,7 +233,11 @@ async def test_only_a_preselected_emoji_is_written_to_the_draft(
         ]
         assert (PLANNED_REPLY_EMOJI in draft.metadata) is planned
         assert draft.metadata["account_id"] == str(ACCOUNT)
-        first, second = await frame(replay), await frame(replay)
+        first = await frame(replay)
+        if not planned:
+            await replay.core.heartbeat._sticker_followups.wait()
+            await replay.core.heartbeat.beat()
+        second = await frame(replay)
         assert [first[0]["type"], second[0]["type"]] == (
             ["image", "text"] if planned else ["text", "image"]
         )
@@ -240,3 +246,125 @@ async def test_only_a_preselected_emoji_is_written_to_the_draft(
         assert [row.metadata.get("segment") for row in receipts] == (
             [None, 1] if planned else [1, None]
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.qq_integration
+@pytest.mark.parametrize(
+    ("mode", "platform_result"),
+    [
+        ("planned", "timeout"),
+        ("planned", "ok"),
+        ("planned", "failed"),
+        ("optional", "timeout"),
+        ("unmatched", "timeout"),
+        ("discarded", "timeout"),
+    ],
+)
+async def test_restarts_only_reconcile_a_late_emoji_adopted_from_the_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, platform_result: str
+) -> None:
+    clock = ManualClock(START)
+    sends_emoji = mode in ("planned", "optional")
+    interrupted = sends_emoji and platform_result == "timeout"
+    missing_emoji = mode == "planned" and interrupted
+    async with open_replay(tmp_path, monkeypatch, clock, emoji_followup_enabled=True) as replay:
+        store, channel = replay.core.emoji_store, replay.core.qq
+        assert store is not None and channel is not None
+        store.collect(b"GIF89a synthetic adopted emoji", description="高兴", register=True)
+        replay.planner.plan = {"reply": True, "intent": "回应群友"}
+        if mode != "optional":
+            replay.planner.plan["select_emoji"] = {"emotion": "高兴", "before_text": False}
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def reply(request: OrganRequest) -> OrganResponse:
+            if request.context.get("task") == "emoji":
+                started.set()
+                await release.wait()
+                result = '{"selected":0}' if mode == "unmatched" else '{"selected":1}'
+                return OrganResponse("replyer", result)
+            if mode != "optional":
+                await started.wait()
+            return OrganResponse("replyer", "太好了！")
+
+        monkeypatch.setattr(replay.replyer, "process", reply)
+        replay.fake.reply_with[:] = ["ok", platform_result]
+        replay.fake.receipt_ids[:] = [7101, 7102]
+        await receive_mention(replay, monkeypatch, 31, "合成群友打招呼")
+        await replay.step()
+        assert (await frame(replay))[0]["type"] == "text"
+        if mode == "optional":
+            clock.advance(timedelta(seconds=4))
+            await replay.core.heartbeat.beat()
+        await asyncio.wait_for(started.wait(), 2)
+        if mode == "discarded":
+            clock.advance(timedelta(minutes=1))
+        release.set()
+        heart = replay.core.heartbeat
+        await heart._sticker_followups.wait()
+        await heart.beat()
+        if interrupted:
+            sent = await asyncio.wait_for(replay.fake.messages.get(), 2)
+            assert sent["message"][0]["type"] == "image"
+        elif sends_emoji:
+            assert (await frame(replay))[0]["type"] == "image"
+        else:
+            assert replay.fake.messages.empty()
+        [draft] = [row for row in replay.records() if row.metadata.get(INTERNAL_REPLY_RECORD)]
+        assert PLANNED_REPLY_EMOJI not in draft.metadata
+        delivered = replay.records(EVENT_REPLY_DELIVERED)
+        assert len(delivered) == 1 + int(platform_result == "ok")
+        assert all(row.metadata["reply_id"] == draft.id for row in delivered)
+        assert {row.metadata.get("segment"): row.metadata["message_id"] for row in delivered} == (
+            {1: "7101", None: "7102"} if platform_result == "ok" else {1: "7101"}
+        )
+        original_failures = replay.records(EVENT_REPLY_DELIVERY_FAILED)
+        if platform_result == "failed":
+            [failure] = original_failures
+            assert failure.metadata["reply_id"] == draft.id
+            assert failure.metadata.get("segment") is None
+            assert not failure.metadata.get(RECONCILED_REPLY)
+        else:
+            assert original_failures == []
+        history = ChatHistory(replay.core.timeline, None, lambda _: True)
+        projected = await history.project(draft)
+        if missing_emoji:
+            assert projected is not None and "一份表情待确认" in projected.content
+        else:
+            assert projected is None
+        database = tmp_path / "interrupted.db"
+        with (
+            closing(sqlite3.connect(replay.core.paths.database_file)) as source,
+            closing(sqlite3.connect(database)) as snapshot,
+        ):
+            source.backup(snapshot)
+        if interrupted:
+            sending = tuple(channel._sending)
+            for task in sending:
+                task.cancel()
+            await asyncio.gather(*sending, return_exceptions=True)
+
+    factory = Factory(database)
+    clock.advance(timedelta(minutes=11))
+    try:
+        after = factory.make(clock=clock)
+        after.heartbeat.wake_up()
+        failures = after.records(EVENT_REPLY_DELIVERY_FAILED)
+        if missing_emoji:
+            [failure] = failures
+            assert failure.metadata["reply_id"] == draft.id
+            assert failure.metadata["missing_segments"] == []
+            assert failure.metadata["missing_nontext"] is True
+            assert failure.metadata[RECONCILED_REPLY] is True
+        else:
+            assert failures == original_failures
+        await after.heartbeat.beat()
+        assert not after.sent
+        assert after.records(EVENT_REPLY_DELIVERED) == delivered
+        after.timeline.close()
+        again = factory.make(clock=clock)
+        again.heartbeat.wake_up()
+        assert again.records(EVENT_REPLY_DELIVERY_FAILED) == failures
+        assert not again.sent
+    finally:
+        factory.close()

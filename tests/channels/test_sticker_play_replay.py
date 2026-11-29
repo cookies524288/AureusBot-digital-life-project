@@ -162,6 +162,8 @@ async def test_followup_waits_for_all_text_receipts_and_valid_original(
         heart = replay.core.heartbeat
         delivered = stop in ("", "neutral")
         if delivered or stop == "sticker_rejected":
+            await heart._sticker_followups.wait()
+            await heart.beat()
             assert await frame(replay) == [IMAGE]
         else:
             await heart.beat()

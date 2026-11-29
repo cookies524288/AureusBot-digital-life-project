@@ -14,6 +14,7 @@ from aureus.heartbeat.reply_records import (
     INTERNAL_REPLY_RECORD,
     RECONCILED_REPLY,
     REPLY_DELIVERY_EVENTS,
+    REPLY_SETTLEMENT_EVENTS,
     unsettled_reply_parts,
 )
 from aureus.timeline import (
@@ -154,7 +155,7 @@ class ChatHistory:
                 return None
             settled = await self.timeline.async_query(
                 TimelineQuery(
-                    event_types=REPLY_DELIVERY_EVENTS,
+                    event_types=REPLY_SETTLEMENT_EVENTS,
                     since_id=record.id,
                     metadata={"reply_id": record.id},
                     limit=-1,

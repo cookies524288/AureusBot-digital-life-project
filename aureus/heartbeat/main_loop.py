@@ -171,6 +171,7 @@ from aureus.heartbeat.reply_records import (
     PLANNED_REPLY_EMOJI,
     delivery_callbacks,
     reconcile_incomplete_replies,
+    record_planned_emoji_adoption,
 )
 from aureus.heartbeat.reply_strategy import ReplyStrategy, choose_strategy
 from aureus.heartbeat.round_timing import RoundTiming, timing_now
@@ -2415,22 +2416,37 @@ class Heartbeat:
                     and (not optional_followup or eligible())
                 )
 
-            if not current() or (optional_followup and key in self._random_images_in_flight):
+            def enqueue() -> None:
+                delivered = self._deliver_reply(
+                    target.perception,
+                    record,
+                    (),
+                    emoji=replace(emoji, check_qq_source=check_source),
+                    can_deliver=current,
+                    on_receipt=lambda _, accepted: self._after_sticker_receipt(
+                        key,
+                        target.perception,
+                        emoji,
+                        accepted,
+                        "followup" if optional_followup else "",
+                    ),
+                )
+                if not delivered and optional_followup:
+                    self._random_images_in_flight.discard(key)
+
+            async def adopt_and_enqueue() -> None:
+                if not current() or not await check_source() or not current():
+                    return
+                await record_planned_emoji_adoption(self._timeline, record)
+                enqueue()
+
+            if not current():
                 return
-            if optional_followup:
+            if not optional_followup:
+                self._defer_record(adopt_and_enqueue)
+            elif key not in self._random_images_in_flight:
                 self._random_images_in_flight.add(key)
-            delivered = self._deliver_reply(
-                target.perception,
-                record,
-                (),
-                emoji=replace(emoji, check_qq_source=check_source),
-                can_deliver=current,
-                on_receipt=lambda _, accepted: self._after_sticker_receipt(
-                    key, target.perception, emoji, accepted, "followup" if optional_followup else ""
-                ),
-            )
-            if not delivered and optional_followup:
-                self._random_images_in_flight.discard(key)
+                enqueue()
 
         item = StickerRound(
             record.id,
