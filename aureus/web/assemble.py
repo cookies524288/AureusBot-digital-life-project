@@ -39,7 +39,7 @@ def open_web(
     """组装网页服务；退出 with 块时关闭它用到的数据库连接。
 
     网页通道关着（[web] enabled = false）时什么也不做，返回 None。
-    网页通道接到心跳上的名字是 web；没有开始监听，调用方用 asyncio.create_task(server.run()) 启动。
+    网页通道接到心跳上的名字是 web；没有开始监听，调用方用 server.start() 启动专用线程。
 
     Args:
         core: 组装好的核心，心跳还没有开始跳也可以。

@@ -517,6 +517,15 @@ async def _listen(
         except InboundQueueFullError as error:
             await _send_error(socket, str(error), request_id, code="inbound_queue_full")
             continue
+        except CoreBusy:
+            await _send_error(socket, CORE_BUSY_DETAIL, request_id, code="core_busy")
+            continue
+        except CoreNotRunning:
+            await _send_error(socket, CORE_NOT_RUNNING_DETAIL, request_id)
+            continue
+        except CoreTimeout:
+            await _send_error(socket, CORE_TIMEOUT_DETAIL, request_id, code="core_timeout")
+            continue
         except ValueError as error:
             await _send_error(socket, str(error), request_id)
             continue
