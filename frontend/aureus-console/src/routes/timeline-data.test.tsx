@@ -1,0 +1,165 @@
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createConsoleQueryClient } from '../lib/query';
+import { ApiError } from '../lib/api';
+import { accessRevoked, eventName, mergeTimelinePages, readTimeline, refreshTimeline, summarySource, timelineFilters } from './timeline-data';
+import type { TimelinePage, TimelineRecord } from './timeline-data';
+import { appendOlderTimeline, timelineOptions } from './timeline-query';
+import { latestRound } from './overview';
+import { TimelineItem } from './timeline-item';
+
+function record(id: number, eventType = 'message', extra: Partial<TimelineRecord> = {}): TimelineRecord {
+  return { id, time: '2026-11-29T12:00:00+08:00', actor: 'person', actor_id: '合成联系人', event_type: eventType,
+    content: `合成记录 ${id}`, visibility: 'user_only', channel: 'qq', metadata: {}, ...extra };
+}
+
+function page(ids: number[], extra: Partial<TimelinePage> = {}): TimelinePage {
+  return { records: ids.map(id => record(id)), since_id: ids.at(-1) ?? 0, next_before_id: null,
+    summary: { all: '合成滚动摘要' }, has_more: false, context: { message_limit: 5, boundary_id: 50, working_memory: true }, ...extra };
+}
+
+function deferredResponse() {
+  let resolve!: (response: Response) => void;
+  const promise = new Promise<Response>(settle => { resolve = settle; });
+  return { promise, resolve };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('时间线真实接口与显示合同', () => {
+  test('筛选与游标按服务端字段传送，保留 all 摘要', async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json(page([5])));
+    vi.stubGlobal('fetch', fetch);
+    const result = await readTimeline(168, 100, new AbortController().signal, timelineFilters[2][1], { before_id: 25 });
+    const params = new URL(fetch.mock.calls[0][0] as string, 'http://example.invalid').searchParams;
+    expect(Object.fromEntries(params)).toEqual({ hours: '168', limit: '100', types: timelineFilters[2][1], before_id: '25' });
+    expect(params.has('since_id')).toBe(false);
+    expect(result.summary).toEqual({ all: '合成滚动摘要' });
+    expect(summarySource('all')).toBe('全部经历');
+  });
+
+  test('老页去重并按序合并，保留当前摘要、焦点和追新游标', () => {
+    const older = page([1, 2], { next_before_id: 1, summary: { all: '过时摘要' }, since_id: 2 });
+    const current = page([2, 3], { since_id: 9, context: { message_limit: 10, boundary_id: 3, working_memory: true } });
+    const merged = mergeTimelinePages(older, current);
+    expect(merged.records.map(item => item.id)).toEqual([1, 2, 3]);
+    expect(merged.summary).toEqual(current.summary);
+    expect(merged.since_id).toBe(9);
+    expect(merged.next_before_id).toBe(1);
+    expect(merged.context).toEqual(current.context);
+  });
+
+  test('追新跨多页时按扫描游标续读，空筛选页不提前停止', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json(page([], { since_id: 5, has_more: true })))
+      .mockResolvedValueOnce(Response.json(page([6], { since_id: 10, has_more: true })))
+      .mockResolvedValueOnce(Response.json(page([12], { since_id: 12, summary: { all: '新摘要' } })));
+    vi.stubGlobal('fetch', fetch);
+    const current = page([2, 3], { next_before_id: 2 });
+    const refreshed = await refreshTimeline(current, 24, 100, new AbortController().signal, 'reply_delivered');
+    expect(fetch.mock.calls.map(call => new URL(call[0] as string, 'http://example.invalid').searchParams.get('since_id'))).toEqual(['3', '5', '10']);
+    expect(refreshed.records.map(item => item.id)).toEqual([2, 3, 6, 12]);
+    expect(refreshed.next_before_id).toBe(2);
+    expect(refreshed.summary.all).toBe('新摘要');
+  });
+
+  test('追新期间加载出的老页不会被迟到的追新结果覆盖', async () => {
+    const pending = deferredResponse();
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(pending.promise));
+    const original = page([10], { next_before_id: 10 });
+    let cache = original;
+    const refreshing = refreshTimeline(original, 24, 100, new AbortController().signal, '', () => cache);
+    cache = mergeTimelinePages(page([1], { next_before_id: 1 }), original);
+    pending.resolve(Response.json(page([11])));
+    expect((await refreshing).records.map(item => item.id)).toEqual([1, 10, 11]);
+    expect((await refreshing).next_before_id).toBe(1);
+  });
+
+  test('合成旧式我方 message 不被标成已投递，内部编号不进入详情', () => {
+    const client = createConsoleQueryClient();
+    const synthetic = record(99, 'message', { actor: 'me', content: '<script>unsafe()</script>', metadata: {
+      account_id: '不可显示账户', source_record_id: 12345, reason: '正常显示的依据',
+    } });
+    expect(eventName(synthetic)).toBe('历史回复 · 未标投递');
+    const html = renderToStaticMarkup(<QueryClientProvider client={client}><TimelineItem record={synthetic}
+      inContext feedbackId={null} /></QueryClientProvider>);
+    expect(html).toContain('历史回复 · 未标投递');
+    expect(html).not.toContain('不可显示账户');
+    expect(html).not.toContain('12345');
+    expect(html).toContain('正常显示的依据');
+    expect(html).toContain('&lt;script&gt;');
+    expect(html).toContain('data-in-context="true"');
+    client.clear();
+  });
+
+  test('总览最新轮次保留合并来信且不把并行描述误认为新轮次', () => {
+    const records = [record(10), record(11), record(12, 'reply_reference', { round_id: 10, metadata: { in_reply_to: [10, 11] } }),
+      record(15, 'background_images', { round_id: 14 })];
+    const round = latestRound(records, null);
+    expect(round?.id).toBe(10);
+    expect(round?.messages.map(item => item.id)).toEqual([10, 11]);
+    expect(latestRound([...records, record(20)], null)?.messages.map(item => item.id)).toEqual([20]);
+  });
+});
+
+describe('翻页与权限、会话代号隔离', () => {
+  test('已读到后台403时迟到的老页成功不复活任何缓存', async () => {
+    const client = createConsoleQueryClient();
+    const selection = { hours: 24, types: '' };
+    const options = timelineOptions(client, selection);
+    client.setQueryData(options.queryKey, page([10], { next_before_id: 10 }));
+    const pending = deferredResponse();
+    vi.stubGlobal('fetch', vi.fn().mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(Response.json({ detail: '权限已撤销' }, { status: 403 })));
+    const append = appendOlderTimeline(client, selection, new AbortController().signal, vi.fn());
+    await expect(client.fetchQuery({ ...options, staleTime: 0 })).rejects.toMatchObject({ status: 403 });
+    pending.resolve(Response.json(page([1], { next_before_id: 1 })));
+    await append;
+    expect(client.getQueryData(options.queryKey)).toBeUndefined();
+    expect(client.getQueryState(options.queryKey)?.error).toMatchObject({ status: 403 });
+    client.clear();
+  });
+
+  test('老页403从内存移除正文，重入获取新快照，普通网络失败保留内容可重试', async () => {
+    const client = createConsoleQueryClient();
+    const selection = { hours: 24, types: '' };
+    const options = timelineOptions(client, selection);
+    client.setQueryData(options.queryKey, page([10], { next_before_id: 10 }));
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ detail: '权限已撤销' }, { status: 403 }))
+      .mockResolvedValueOnce(Response.json(page([20], { next_before_id: 20 })))
+      .mockRejectedValueOnce(new TypeError('合成断网'))
+      .mockResolvedValueOnce(Response.json(page([15], { next_before_id: null })));
+    vi.stubGlobal('fetch', fetch);
+    await expect(appendOlderTimeline(client, selection, new AbortController().signal, vi.fn())).rejects.toMatchObject({ status: 403 });
+    expect(client.getQueryData(options.queryKey)).toBeUndefined();
+    await client.fetchQuery(options);
+    expect(fetch.mock.calls[1][0]).not.toContain('since_id');
+    await expect(appendOlderTimeline(client, selection, new AbortController().signal, vi.fn())).rejects.toMatchObject({ status: 0 });
+    expect(client.getQueryData<TimelinePage>(options.queryKey)?.records.map(item => item.id)).toEqual([20]);
+    await appendOlderTimeline(client, selection, new AbortController().signal, vi.fn());
+    expect(client.getQueryData<TimelinePage>(options.queryKey)?.records.map(item => item.id)).toEqual([15, 20]);
+    client.clear();
+  });
+
+  test('退出清缓存后同键新会话不接受旧会话的老页回执', async () => {
+    const client = createConsoleQueryClient();
+    const selection = { hours: 24, types: '' };
+    const options = timelineOptions(client, selection);
+    client.setQueryData(options.queryKey, page([10], { next_before_id: 10 }));
+    const pending = deferredResponse();
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(pending.promise));
+    const append = appendOlderTimeline(client, selection, new AbortController().signal, vi.fn());
+    client.clear();
+    client.setQueryData(options.queryKey, page([100]));
+    pending.resolve(Response.json(page([1])));
+    await append;
+    expect(client.getQueryData<TimelinePage>(options.queryKey)?.records.map(item => item.id)).toEqual([100]);
+    client.clear();
+  });
+
+  test('权限错误和普通服务错误明确区分', () => {
+    expect(accessRevoked(new ApiError(403, '拒绝'))).toBe(true);
+    expect(accessRevoked(new ApiError(503, '核心正忙'))).toBe(false);
+  });
+});
