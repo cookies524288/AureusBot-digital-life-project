@@ -48,6 +48,8 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.live import (
     TOPIC_CHAT,
     TOPIC_INBOX,
+    TOPIC_PING,
+    TOPIC_RESYNC,
     TOPIC_ROUND,
     TOPIC_TIMELINE,
     LiveEvent,
@@ -145,6 +147,65 @@ OUTBOX_LIMIT = 256
 LIVE_OUTBOX_RESERVE = 64
 # 连着期间，隔多久核对一次登录是否还有效（退出所有设备、改密码后要把已连上的踢掉）。
 SESSION_RECHECK_SECONDS = 30.0
+# 向订阅了实时事件的网页发存活信号的间隔；网页 90 秒收不到任何数据就自己重建连接（D202）。
+WS_PING_INTERVAL_SECONDS = 30.0
+
+
+class _LiveOutbox:
+    """一个网页连接的实时事件出站入口：丢事件时改发一次 resync（D202）。
+
+    队列前面留给聊天消息，实时事件只用尾部预留区。网页收得太慢时不再塞事件，
+    而是在队列里放一条 resync，让网页按重连补拉一次，不再静默丢失。投递只用
+    put_nowait，不在回调里阻塞；3.116 把网页服务挪到独立线程时，换成跨线程投递即可
+    （D203）。
+    """
+
+    def __init__(
+        self, outbox: "asyncio.Queue[OutgoingMessage | LiveEvent]", limit: int, reserve: int
+    ) -> None:
+        self._outbox = outbox
+        self._limit = limit
+        self._reserve = reserve
+        self._resync_queued = False
+        self._resync_lost = False
+
+    def enqueue(self, event: LiveEvent) -> None:
+        """把一条实时事件排进队列；放不下时改为请求一次 resync。"""
+        if event.topic == TOPIC_RESYNC:
+            self._request_resync()
+            return
+        if self._outbox.qsize() >= self._limit - self._reserve:
+            logger.debug("网页收得太慢，丢掉一条实时事件")
+            self._request_resync()
+            return
+        try:
+            self._outbox.put_nowait(event)
+        except asyncio.QueueFull:
+            logger.debug("网页收得太慢，丢掉一条实时事件")
+            self._request_resync()
+
+    def _request_resync(self) -> None:
+        # 同一连接上最多待发一条 resync（D202）。
+        if self._resync_queued or self._resync_lost:
+            return
+        try:
+            self._outbox.put_nowait(LiveEvent(TOPIC_RESYNC))
+            self._resync_queued = True
+        except asyncio.QueueFull:
+            # 队列连一条控制事件都放不下：等发送循环取走一项后直接补发。
+            self._resync_lost = True
+
+    def take_lost_resync(self) -> bool:
+        """取出没能排队、需要发送循环直接补发的 resync。"""
+        lost = self._resync_lost
+        self._resync_lost = False
+        return lost
+
+    def resync_sent(self) -> None:
+        """排队的那条 resync 已经离开队列（发出或被暂停丢弃），允许再请求一条。"""
+        self._resync_queued = False
+
+
 # 网页本身是随代码放在 static 目录里的一个静态文件，登录页、聊天页和设置页都在里面；
 # 页面不含任何数据，数据都走要登录的接口。路径从本文件派生，不写死（D38）。
 INDEX_PAGE = Path(__file__).parent / "static" / "index.html"
@@ -245,22 +306,38 @@ async def _push(
     token: str,
     live_events: LiveEventHub,
     allows_conversation: Callable[[ConversationKey], bool] | None,
+    live_outbox: _LiveOutbox,
+    events_subscribed: bool,
 ) -> None:
     """把心跳交回的消息和实时事件推给这个网页；登录失效了就把它踢下线。
 
     实时事件只带类型和最小标识，网页收到后按需重新拉取。急停或关闭后暂停中的事件
-    直接丢掉，已经排在队列里的也不再发送。
+    直接丢掉，已经排在队列里的也不再发送。订阅了实时事件的连接每 30 秒收到一次 ping，
+    网页据此判断连接是否还活着（D202）。
     """
+    loop = asyncio.get_running_loop()
+    next_ping = loop.time() + WS_PING_INTERVAL_SECONDS
     try:
         while True:
+            timeout = SESSION_RECHECK_SECONDS
+            if events_subscribed:
+                timeout = min(timeout, max(0.0, next_ping - loop.time()))
             try:
-                item = await asyncio.wait_for(outbox.get(), timeout=SESSION_RECHECK_SECONDS)
+                item = await asyncio.wait_for(outbox.get(), timeout=timeout)
             except TimeoutError:
                 item = None
             if not await sessions.touch(token):
                 await socket.close(code=WS_POLICY_VIOLATION)
                 return
+            if live_outbox.take_lost_resync():
+                # 队列刚才连 resync 都放不下；现在有空位了，直接补发一次（D202）。
+                await socket.send_json({"type": "event", "topic": TOPIC_RESYNC, "data": {}})
+            if events_subscribed and loop.time() >= next_ping:
+                await socket.send_json({"type": "event", "topic": TOPIC_PING, "data": {}})
+                next_ping = loop.time() + WS_PING_INTERVAL_SECONDS
             if isinstance(item, LiveEvent):
+                if item.topic == TOPIC_RESYNC:
+                    live_outbox.resync_sent()
                 if not live_events.paused:
                     data = dict(item.data)
                     route = data.get("conversation")
@@ -725,22 +802,24 @@ def create_app(
             return
         await socket.accept()
         outbox: asyncio.Queue[OutgoingMessage | LiveEvent] = asyncio.Queue(maxsize=OUTBOX_LIMIT)
+        live_outbox = _LiveOutbox(outbox, OUTBOX_LIMIT, LIVE_OUTBOX_RESERVE)
         unsubscribe = channel.subscribe(outbox.put_nowait)
         unsubscribe_live: Callable[[], None] | None = None
-        if socket.query_params.get("events") == "1":
+        events_subscribed = socket.query_params.get("events") == "1"
+        if events_subscribed:
             # 新网页显式订阅实时事件；旧页面不带这个参数，照旧只收聊天消息（3.43）。
-            def enqueue_live(event: LiveEvent) -> None:
-                if outbox.qsize() >= OUTBOX_LIMIT - LIVE_OUTBOX_RESERVE:
-                    logger.debug("网页收得太慢，丢掉一条实时事件")
-                    return
-                try:
-                    outbox.put_nowait(event)
-                except asyncio.QueueFull:
-                    logger.debug("网页收得太慢，丢掉一条实时事件")
-
-            unsubscribe_live = live.subscribe(enqueue_live)
+            unsubscribe_live = live.subscribe(live_outbox.enqueue)
         pusher = asyncio.create_task(
-            _push(socket, outbox, sessions, token, live, allows_inbox_conversation)
+            _push(
+                socket,
+                outbox,
+                sessions,
+                token,
+                live,
+                allows_inbox_conversation,
+                live_outbox,
+                events_subscribed,
+            )
         )
         try:
             await _listen(socket, channel, sessions, token)

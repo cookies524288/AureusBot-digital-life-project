@@ -175,7 +175,9 @@ def test_a_paused_hub_stops_pushing_until_resumed(rig: Rig) -> None:
         socket.send_json({"text": "急停中"})
         assert socket.receive_json()["content"] == "收到：急停中"
 
-        rig.live.resume()
+        # 恢复暂停时先发一次 resync，让网页补拉暂停期间的变更（D202）。
+        client.portal.call(rig.live.resume)
+        assert socket.receive_json() == {"type": "event", "topic": "resync", "data": {}}
         client.portal.call(
             rig.live.publish, LiveEvent(TOPIC_RESOURCES, {"resource": RESOURCE_LANGUAGE})
         )

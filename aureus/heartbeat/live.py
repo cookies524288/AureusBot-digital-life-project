@@ -19,6 +19,10 @@ TOPIC_CHAT = "chat"
 TOPIC_TIMELINE = "timeline"  # 时间线追加了一条记录
 TOPIC_ROUND = "round"  # 正在回复谁的状态变了
 TOPIC_RESOURCES = "resources"  # 学习或记忆资源变了
+# 网页可能漏了事件，需要按重连补拉处理一次（D202）：不丢事件，也不重放历史。
+TOPIC_RESYNC = "resync"
+# 服务端存活信号；网页只用来判断连接还在，不触发刷新（D202）。
+TOPIC_PING = "ping"
 
 # 资源事件里的资源名：网页按它刷新对应页面。
 RESOURCE_LANGUAGE = "language"
@@ -39,8 +43,8 @@ class LiveEvent:
 class LiveEventHub:
     """网页实时事件总线：发布方交给它，连着并订阅了的网页各收一份。
 
-    急停、维护暂停或关闭时由心跳调用 pause()：暂停期间的事件直接丢掉，恢复后由下一次
-    状态变化补上当前状态（不重放暂停期间的变更）。
+    急停、维护暂停或关闭时由心跳调用 pause()：暂停期间的事件直接丢掉，恢复时向所有
+    订阅者发一次 resync，让网页重新拉取当前状态（不重放暂停期间的变更，D202）。
     """
 
     def __init__(self) -> None:
@@ -88,5 +92,8 @@ class LiveEventHub:
         self._paused = True
 
     def resume(self) -> None:
-        """恢复发布；暂停期间的事件不补发。"""
+        """恢复发布，并让所有订阅者补拉一次当前状态（D202）；暂停期间的事件不补发。"""
+        if not self._paused:
+            return
         self._paused = False
+        self.publish(LiveEvent(TOPIC_RESYNC))
