@@ -55,15 +55,6 @@ class ChatHistory:
     ) -> None:
         self.timeline, self.store, self.allows = timeline, store, allows
 
-    def revision(self, scope: str) -> int | None:
-        """返回会话原件的可见性版本，用于作废旧摘要。"""
-        if self.store is None or not scope.startswith("["):
-            return None
-        address = json.loads(scope)
-        if len(address) != 6 or address[1] != "qq":
-            return None
-        return self.store.history_revision(ConversationKey(*address[1:]))
-
     def global_revision(self) -> int | None:
         """返回所有会话的原件版本，无原件库时没有版本。"""
         return self.store.global_history_revision() if self.store is not None else None

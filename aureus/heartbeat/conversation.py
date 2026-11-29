@@ -17,7 +17,7 @@ from uuid import uuid4
 from aureus.agenda import AgendaStore
 from aureus.agenda.findings import FindingStore
 from aureus.agenda.interests import InterestStore
-from aureus.attention import SummaryOutcome, WorkingMemory, route_scope
+from aureus.attention import SummaryOutcome, WorkingMemory
 from aureus.body import Body, BodyReading
 from aureus.common import (
     AttentionDriftConfig,
@@ -664,7 +664,7 @@ class ConversationFlow:
         self.chat_history = ChatHistory(timeline, inbox_store, self._route_allowed)
         if working_memory is not None:
             working_memory.project = self.chat_history.project
-            working_memory.revision = self.chat_history.revision
+            working_memory.revision = self.chat_history.global_revision
 
     def _route_allowed(self, key: ConversationKey) -> bool:
         history = self.platform_history
@@ -846,33 +846,36 @@ class ConversationFlow:
     async def _working_context(
         self, memory: WorkingMemory, target: Perception, batch_ids: set[int], limit: int
     ) -> tuple[Sequence[TimelineRecord], str, tuple[int, ...]]:
-        """用同一份近期焦点组装对话历史、其他经历与摘要（D96）。"""
-        route = target.route
-        scope = (
-            route_scope(
-                target.visibility,
-                target.channel,
-                route.account_id,
-                route.kind,
-                route.recipient_id,
-                route.temporary_group_id,
-            )
-            if route is not None
-            else None
-        )
-        owner = (
-            target.trust is TrustLevel.VERIFIED_USER
-            and target.visibility is VisibilityScope.USER_ONLY
-        )
-        focus = await memory.dialogue_focus(owner=owner, route=scope, exclude=batch_ids)
-        history = [record for record in focus if record.event_type == EVENT_MESSAGE][-limit:]
-        if route is not None:
-            pending = await self.chat_history.pending(
-                ConversationKey.from_perception(target), target.visibility, limit
-            )
+        """只把本会话发言当作对话历史，其余近期经历作为工作记忆（D218）。"""
+        key = ConversationKey.from_perception(target) if target.route is not None else None
+        window = await memory.dialogue_window(exclude=batch_ids)
+        focus_ids = {record.id for record in window[-memory.config.working_memory_retain :]}
+        history = []
+        experiences = []
+        for record in window:
+            if (
+                record.event_type == EVENT_MESSAGE
+                and record.visibility is target.visibility
+                and record_route(record) == key
+                and (
+                    key is not None
+                    or (
+                        record.metadata.get("channel", target.channel) == target.channel
+                        and (
+                            target.visibility is not VisibilityScope.USER_ONLY
+                            or target.trust is TrustLevel.VERIFIED_USER
+                        )
+                    )
+                )
+            ):
+                history.append(record)
+            elif record.id in focus_ids:
+                experiences.append(record)
+        history = history[-limit:]
+        if key is not None:
+            pending = await self.chat_history.pending(key, target.visibility, limit)
             history = sorted((*history, *pending), key=lambda record: record.id)[-limit:]
-        experiences = [record for record in focus if record.event_type != EVENT_MESSAGE]
-        material = memory.describe_context(owner=owner, route=scope, focus=experiences)
+        material = await memory.describe_context(focus=experiences)
         return history, material, tuple(record.id for record in experiences)
 
     async def _recent_history(self, target: Perception, limit: int) -> Sequence[TimelineRecord]:

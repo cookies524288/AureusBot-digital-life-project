@@ -148,7 +148,10 @@ def test_confirmation_rechecks_auth_only_removes_fixed_scoped_originals(rig: Ret
         assert late is not None
         record_legacy(timeline, KEY, "new-legacy", "late legacy")
         timeline_before = timeline.query(TimelineQuery(limit=100))
+        revision_before = store.global_history_revision()
         assert rig.confirm(preview).status_code == 200
+        assert store.global_history_revision() == store.history_revision(KEY) > revision_before
+        assert store.history_revision(other_key) == 0
         assert rig.confirm(preview).status_code == 409
         assert store.add(perception(KEY, "same", "refetched copy")) is None
         view = rig.client.get("/api/inbox/messages", params=SCOPE).json()["messages"]

@@ -1,4 +1,4 @@
-"""工作记忆的滚动、隔离、恢复及心跳接入。"""
+"""工作记忆的滚动、全局焦点、恢复及心跳接入。"""
 
 import asyncio
 import json
@@ -9,11 +9,12 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from aureus.attention import WorkingMemory, route_scope, summarize
+from aureus.attention import WorkingMemory, summarize
 from aureus.common import HeartbeatConfig, ManualClock
 from aureus.heartbeat import Heartbeat, MessageRoute, Perception, TrustLevel
+from aureus.heartbeat.chat_history import ChatHistory
 from aureus.heartbeat.events import EVENT_CONTEXT_TRIMMED
-from aureus.heartbeat.inbox_store import InboxStore
+from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.identity import Identity
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, PermissionChecker
@@ -80,7 +81,7 @@ async def test_default_window_rolls_and_restores(tmp_path: Path) -> None:
     assert material["旧摘要"] == ""
     assert [entry["content"] for entry in material["经历"]] == list(map(str, range(30)))
     await memory.finish(await summarize(first, _summary), clock.now())
-    data = json.loads((await memory.context(owner=True, route=None, exclude=())).split("\n", 1)[1])
+    data = json.loads((await memory.context(exclude=())).split("\n", 1)[1])
     assert data["滚动摘要"] == ["摘要：0"]
     assert [entry["content"] for entry in data["近期焦点"]] == list(map(str, range(30, 50)))
     timeline.close()
@@ -90,7 +91,7 @@ async def test_default_window_rolls_and_restores(tmp_path: Path) -> None:
     try:
         restored = WorkingMemory(timeline, HeartbeatConfig())
         restored.restore()
-        assert restored.summaries() == {"用户私聊": "摘要：0"}
+        assert await restored.summaries() == {"all": "摘要：0"}
         for index in range(50, 80):
             _append(timeline, str(index))
         second = await restored.prepare(clock.now(), ModelPreference.PREFERRED)
@@ -103,75 +104,80 @@ async def test_default_window_rolls_and_restores(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_scope_isolation_and_failed_batch_retry(tmp_path: Path) -> None:
+async def test_prepare_builds_single_summary_request(tmp_path: Path) -> None:
     clock = ManualClock(NOW)
     timeline = TimelineDatabase(tmp_path / "aureus.db", clock)
     timeline.open()
     memory = WorkingMemory(
-        timeline, HeartbeatConfig(working_memory_capacity=5, working_memory_retain=1)
+        timeline, HeartbeatConfig(working_memory_capacity=13, working_memory_retain=1)
     )
     memory.restore()
-    routes = (
-        (VisibilityScope.GROUP, "qq", "group", "甲群"),
-        (VisibilityScope.PRIVATE, "qq", "private", "私聊"),
-        (VisibilityScope.GROUP, "other", "group", "甲群"),
-    )
-    for visibility, channel, kind, recipient in routes:
+    groups = [f"群聊 {index}" for index in range(10)]
+    for recipient in groups:
         timeline.append(
             "message",
-            f"{channel}:{recipient}",
+            recipient,
             ActorType.PERSON,
-            visibility=visibility,
+            visibility=VisibilityScope.GROUP,
             metadata={
-                "channel": channel,
+                "channel": "qq",
                 "account_id": "bot",
-                "message_type": kind,
+                "message_type": "group",
                 "recipient_id": recipient,
             },
         )
     _append(timeline, "用户的私事")
+    timeline.append("agenda_due", "内部日程", ActorType.ME)
     _append(timeline, "保留的焦点")
 
     async def invalid(request: OrganRequest) -> OrganResponse:
-        if json.loads(request.prompt)["经历"][0]["content"] == "用户的私事":
-            return OrganResponse(request.organ_id, " \n ")
-        return await _summary(request)
+        return OrganResponse(request.organ_id, " \n ")
 
     try:
         batch = await memory.prepare(clock.now(), ModelPreference.PREFERRED)
-        assert batch is not None and len(batch.requests) == 4
+        assert batch is not None
+        [(key, request)] = batch.requests
+        assert key == "all"
+        assert [item["content"] for item in json.loads(request.prompt)["经历"]] == [
+            *groups,
+            "用户的私事",
+            "内部日程",
+        ]
+        assert "目标约 500 字，最多 800 字" in request.system_context
+        assert "本分区" not in request.system_context
         await memory.finish(await summarize(batch, invalid), clock.now())
-        assert memory.summaries() == {}
+        assert await memory.summaries() == {}
         assert await memory.prepare(clock.now(), ModelPreference.PREFERRED) is None
         clock.advance(timedelta(minutes=5))
         assert await memory.prepare(clock.now(), ModelPreference.PREFERRED) == batch
-        await memory.finish(await summarize(batch, _summary), clock.now())
-        for visibility, channel, kind, recipient in routes:
-            route = route_scope(visibility, channel, "bot", kind, recipient, None)
-            material = (await memory.context(owner=False, route=route, exclude=())).split("\n", 1)[
-                1
-            ]
-            assert json.loads(material)["滚动摘要"] == [f"摘要：{channel}:{recipient}"]
-        assert "用户的私事" in await memory.context(owner=True, route=None, exclude=())
-        assert await memory.context(owner=False, route=None, exclude=()) == ""
+        calls = []
+
+        async def compress(request: OrganRequest) -> OrganResponse:
+            calls.append(request)
+            return await _summary(request)
+
+        await memory.finish(await summarize(batch, compress), clock.now())
+        assert calls == [request]
+        assert await memory.summaries() == {"all": "摘要：群聊 0"}
     finally:
         timeline.close()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("invalid", ["", "摘" * 501, None], ids=["empty", "too-long", "failed"])
+@pytest.mark.parametrize("invalid", ["", "摘" * 801, None], ids=["empty", "too-long", "failed"])
 async def test_legacy_summary_is_preserved_until_success(
     tmp_path: Path, invalid: str | None
 ) -> None:
     clock = ManualClock(NOW)
     timeline = TimelineDatabase(tmp_path / "aureus.db", clock)
     timeline.open()
-    old = "旧" * 1200
+    summaries = {"用户私聊": "旧" * 1200, "内部经历": "内部", "公开经历": "公开"}
+    old = "\n\n".join(summaries.values())
     prior = timeline.append(
         "working_memory_checkpoint",
         "已有摘要",
         ActorType.ME,
-        metadata={"through": 0, "summaries": {"用户私聊": old}},
+        metadata={"through": 0, "summaries": summaries, "revisions": {"旧会话": 11}},
     )
     memory = WorkingMemory(
         timeline, HeartbeatConfig(working_memory_capacity=2, working_memory_retain=1)
@@ -186,22 +192,108 @@ async def test_legacy_summary_is_preserved_until_success(
         return OrganResponse(request.organ_id, invalid)
 
     async def at_limit(request: OrganRequest) -> OrganResponse:
-        return OrganResponse(request.organ_id, f" {'新' * 500}\n")
+        return OrganResponse(request.organ_id, f" {'新' * 800}\n")
 
     try:
         batch = await memory.prepare(clock.now(), ModelPreference.PREFERRED)
         assert batch is not None
         assert json.loads(batch.requests[0][1].prompt)["旧摘要"] == old
         await memory.finish(await summarize(batch, invalid_result), clock.now())
-        assert memory.summaries() == {"用户私聊": old}
-        assert old in await memory.context(owner=True, route=None, exclude=())
+        assert await memory.summaries() == {"all": old}
+        data = json.loads((await memory.context(exclude=())).split("\n", 1)[1])
+        assert data["滚动摘要"] == [old]
         query = TimelineQuery(event_type="working_memory_checkpoint", latest=True, limit=1)
         assert timeline.query(query)[0].id == prior.id
         clock.advance(timedelta(minutes=5))
         assert await memory.prepare(clock.now(), ModelPreference.PREFERRED) == batch
         await memory.finish(await summarize(batch, at_limit), clock.now())
-        assert memory.summaries() == {"用户私聊": "新" * 500}
-        assert timeline.query(query)[0].metadata["through"] == batch.through
+        assert await memory.summaries() == {"all": "新" * 800}
+        assert timeline.query(query)[0].metadata == {
+            "through": batch.through,
+            "summaries": {"all": "新" * 800},
+            "revision": None,
+        }
+        assert timeline.get(prior.id) == prior
+    finally:
+        timeline.close()
+
+
+@pytest.mark.asyncio
+async def test_global_revision_invalidates_summary_and_in_flight_compression(
+    tmp_path: Path,
+) -> None:
+    clock = ManualClock(NOW)
+    path = tmp_path / "aureus.db"
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    store = InboxStore(path, clock)
+    history = ChatHistory(timeline, store, lambda key: True)
+    config = HeartbeatConfig(working_memory_capacity=2, working_memory_retain=1)
+    memory = WorkingMemory(timeline, config)
+    memory.revision = history.global_revision
+    memory.restore()
+    try:
+        _append(timeline, "已压缩的经历")
+        _append(timeline, "未压缩的经历")
+        first = await memory.prepare(clock.now(), ModelPreference.PREFERRED)
+        assert first is not None
+        await memory.finish(await summarize(first, _summary), clock.now())
+        assert await memory.summaries() == {"all": "摘要：已压缩的经历"}
+        checkpoint_id = timeline.get_latest_id()
+        _append(timeline, "下一批经历")
+        pending = await memory.prepare(clock.now(), ModelPreference.PREFERRED)
+        assert pending is not None
+        pending_result = await summarize(pending, _summary)
+
+        store.mark_recalled(ConversationKey("qq", "bot", "group", "another-group"), "withdrawn")
+        assert await memory.summaries() == {}
+        assert "摘要：已压缩的经历" not in await memory.context(exclude=())
+        assert await memory.finish(pending_result, clock.now()) == ()
+        assert timeline.query(TimelineQuery(event_type="working_memory_checkpoint"))[-1].id == (
+            checkpoint_id
+        )
+
+        restored = WorkingMemory(timeline, config)
+        restored.revision = history.global_revision
+        restored.restore()
+        assert await restored.summaries() == {}
+        rebuilt = await restored.prepare(clock.now(), ModelPreference.PREFERRED)
+        assert rebuilt is not None
+        assert json.loads(rebuilt.requests[0][1].prompt)["旧摘要"] == ""
+        await restored.finish(await summarize(rebuilt, _summary), clock.now())
+        assert await restored.summaries() == {"all": "摘要：未压缩的经历"}
+    finally:
+        timeline.close()
+
+
+@pytest.mark.asyncio
+async def test_legacy_summary_uses_first_restore_version(tmp_path: Path) -> None:
+    clock = ManualClock(NOW)
+    timeline = TimelineDatabase(tmp_path / "aureus.db", clock)
+    timeline.open()
+    config = HeartbeatConfig(working_memory_capacity=2, working_memory_retain=1)
+    prior = timeline.append(
+        "working_memory_checkpoint",
+        "旧格式摘要",
+        ActorType.ME,
+        metadata={"through": 0, "summaries": {"内部经历": "甲", "用户私聊": "乙"}},
+    )
+    revision = 10
+    memory = WorkingMemory(timeline, config)
+    memory.revision = lambda: revision
+    try:
+        memory.restore()
+        assert await memory.summaries() == {"all": "甲\n\n乙"}
+        revision += 1
+        assert await memory.summaries() == {}
+        memory.restore()
+        assert await memory.summaries() == {}
+        _append(timeline, "可重新压缩")
+        _append(timeline, "保留焦点")
+        batch = await memory.prepare(clock.now(), ModelPreference.PREFERRED)
+        assert batch is not None
+        assert json.loads(batch.requests[0][1].prompt)["旧摘要"] == ""
+        assert timeline.get(prior.id) == prior
     finally:
         timeline.close()
 
@@ -218,7 +310,9 @@ class _Organs:
             assert request.organ_id == "utils"
             self.started.set()
             await self.release.wait()
-            return await _summary(request)
+            sources = json.loads(request.prompt)["经历"]
+            content = next(item["content"] for item in sources if item["type"] == "message")
+            return OrganResponse(request.organ_id, f"摘要：{content}")
         if request.organ_id == "planner":
             from tests.planner_fixtures import plan_response
 
@@ -257,7 +351,11 @@ def _heartbeat(
 
 
 async def _assert_timeline_focus(
-    heart: Heartbeat, timeline: TimelineDatabase, clock: ManualClock, boundary_id: int
+    heart: Heartbeat,
+    timeline: TimelineDatabase,
+    clock: ManualClock,
+    boundary_id: int,
+    capacity: int,
 ) -> None:
     app = FastAPI()
 
@@ -280,11 +378,109 @@ async def _assert_timeline_focus(
             assert response.status_code == 200
             data = response.json()
             assert data["context"] == {
-                "message_limit": 5,
+                "message_limit": capacity,
                 "boundary_id": boundary_id,
                 "working_memory": True,
             }
-            assert data["summary"]["用户私聊"] == "摘要：已压缩的对话"
+            assert data["summary"] == {"all": "摘要：已压缩的对话"}
+
+
+@pytest.mark.asyncio
+async def test_summary_visible_in_every_conversation_with_route_local_dialogue(
+    tmp_path: Path,
+) -> None:
+    clock = ManualClock(NOW)
+    path = tmp_path / "aureus.db"
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    store = InboxStore(path, clock)
+    config = HeartbeatConfig(working_memory_capacity=10, working_memory_retain=4)
+    timeline.append(
+        "working_memory_checkpoint",
+        "总摘要",
+        ActorType.ME,
+        metadata={"through": 0, "summaries": {"all": "所有会话共享摘要"}, "revision": 0},
+    )
+    heart = _heartbeat(tmp_path, clock, timeline, config, _Organs(), store)
+    heart.wake_up()
+    memory = heart._working_memory
+    assert memory is not None
+    group = Perception(
+        "qq",
+        "peer",
+        "群内原话",
+        VisibilityScope.GROUP,
+        TrustLevel.VERIFIED_CONTACT,
+        route=MessageRoute("bot", "group", "group-one", "10"),
+    )
+    private = Perception(
+        "qq",
+        "peer",
+        "私聊原话",
+        VisibilityScope.PRIVATE,
+        TrustLevel.VERIFIED_CONTACT,
+        route=MessageRoute("bot", "private", "peer", "11"),
+    )
+    owner = Perception(
+        "web",
+        "user",
+        "维护者原话",
+        VisibilityScope.USER_ONLY,
+        TrustLevel.VERIFIED_USER,
+    )
+    try:
+        _append(timeline, "早于近期焦点的本机发言")
+        earlier_owner_id = timeline.get_latest_id()
+        for source in (group, private):
+            saved = store.add(source)
+            assert saved is not None
+            route = source.route
+            assert route is not None
+            timeline.append(
+                "message",
+                source.content,
+                ActorType.PERSON,
+                visibility=source.visibility,
+                metadata={
+                    "channel": source.channel,
+                    "account_id": route.account_id,
+                    "message_type": route.kind,
+                    "recipient_id": route.recipient_id,
+                    "message_id": route.message_id,
+                    "inbox_message_id": saved.id,
+                },
+            )
+        _append(timeline, owner.content)
+        internal = timeline.append("agenda_due", "内部焦点", ActorType.ME)
+        focus = await memory.dialogue_focus(exclude=())
+        assert [record.content for record in focus] == [
+            group.content,
+            private.content,
+            owner.content,
+            internal.content,
+        ]
+        assert await memory.focus_boundary() == focus[0].id
+        assert [record.id for record in await memory.dialogue_focus(exclude={internal.id})] == [
+            earlier_owner_id,
+            *(record.id for record in focus[:-1]),
+        ]
+
+        for target in (group, private, owner):
+            chat, material, _ = await heart._conversation._working_context(
+                memory, target, set(), 10
+            )
+            expected_chat = (
+                ["早于近期焦点的本机发言", owner.content] if target is owner else [target.content]
+            )
+            assert [record.content for record in chat] == expected_chat
+            context = json.loads(material.split("\n", 1)[1])
+            assert context["滚动摘要"] == ["所有会话共享摘要"]
+            assert [item["content"] for item in context["近期焦点"]] == [
+                record.content for record in focus if record.content != target.content
+            ]
+    finally:
+        await heart.shut_down()
+        timeline.close()
 
 
 @pytest.mark.asyncio
@@ -295,7 +491,8 @@ async def test_actual_planner_and_replyer_get_saved_summary(
     clock = ManualClock(NOW)
     timeline = TimelineDatabase(tmp_path / "aureus.db", clock)
     timeline.open()
-    config = HeartbeatConfig(working_memory_capacity=5, working_memory_retain=1)
+    capacity = 7
+    config = HeartbeatConfig(working_memory_capacity=capacity, working_memory_retain=3)
     organs = _Organs()
     heart = _heartbeat(tmp_path, clock, timeline, config, organs)
     heart.update_available_organs(frozenset({"summarizer", "planner", "replyer"}))
@@ -303,8 +500,11 @@ async def test_actual_planner_and_replyer_get_saved_summary(
     try:
         for text in ("已压缩的对话", "第一段旧对话", "第二段旧对话"):
             _append(timeline, text)
-        _append(timeline, "保留焦点的对话")
+        _append(timeline, "压缩后剩下的第一条焦点")
         boundary_id = timeline.get_latest_id()
+        _append(timeline, "压缩后剩下的第二条焦点")
+        _append(timeline, "保留焦点的对话")
+        latest_dialogue_id = timeline.get_latest_id()
         await heart.beat()
         await asyncio.sleep(0)
         assert not organs.requests
@@ -312,20 +512,20 @@ async def test_actual_planner_and_replyer_get_saved_summary(
         await heart.beat()
         await asyncio.wait_for(organs.started.wait(), 1)
         await heart.beat()
-        assert heart.working_memory_summaries() == {}
+        assert await heart.working_memory_summaries() == {}
         if not interrupt:
             organs.release.set()
             await heart.wait_for_thought()
             await heart.beat()
-            assert heart.working_memory_summaries()["用户私聊"] == "摘要：已压缩的对话"
-            await _assert_timeline_focus(heart, timeline, clock, boundary_id)
+            assert await heart.working_memory_summaries() == {"all": "摘要：已压缩的对话"}
+            await _assert_timeline_focus(heart, timeline, clock, boundary_id, capacity)
             await heart.shut_down()
             timeline.close()
             timeline.open()
             heart = _heartbeat(tmp_path, clock, timeline, config, organs)
             heart.update_available_organs(frozenset({"planner", "replyer"}))
             heart.wake_up()
-            await _assert_timeline_focus(heart, timeline, clock, boundary_id)
+            await _assert_timeline_focus(heart, timeline, clock, latest_dialogue_id, capacity)
         assert heart.submit(
             Perception("web", "user", "请回我", VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER)
         )
@@ -334,7 +534,7 @@ async def test_actual_planner_and_replyer_get_saved_summary(
         if interrupt:
             await heart.beat()
             await heart.wait_for_thought()
-            assert heart.working_memory_summaries() == {}
+            assert await heart.working_memory_summaries() == {}
         requests = [req for req in organs.requests if req.organ_id in {"planner", "replyer"}]
         assert {req.organ_id for req in requests} == {"planner", "replyer"}
         assert all(

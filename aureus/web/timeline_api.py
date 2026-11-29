@@ -201,7 +201,7 @@ class HeartbeatView(Protocol):
         """当前回复上下文的条数。"""
         ...
 
-    def working_memory_summaries(self) -> dict[str, str]:
+    async def working_memory_summaries(self) -> dict[str, str]:
         """已持久化的注意力滚动摘要。"""
         ...
 
@@ -334,7 +334,7 @@ def register_timeline_routes(
             else None
         )
         return {
-            "summary": await bridge.run(
+            "summary": await bridge.call(
                 heartbeat.working_memory_summaries, name="heartbeat.summaries"
             ),
             "records": items,

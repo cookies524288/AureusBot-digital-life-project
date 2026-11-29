@@ -1,12 +1,13 @@
 """用独立的平台原件、人物资料和假回执验收聊天上下文。"""
 
 import asyncio
+import json
 import re
 from pathlib import Path
 
 import pytest
 
-from aureus.attention import SummaryOutcome, route_scope
+from aureus.attention import SummaryOutcome
 from aureus.common import ManualClock
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.memory import HistoricalMemory, MemorySource
@@ -138,18 +139,15 @@ async def test_recalled_delivery_drops_from_prompt_focus_and_saved_summary(
         assert delivered.metadata["message_id"] == "7401"
         working = heartbeat._working_memory
         assert working is not None
-        scope = route_scope(
-            VisibilityScope.GROUP, key.platform, key.account_id, key.kind, key.recipient_id, None
-        )
         await working.finish(
             SummaryOutcome(
                 delivered.id,
-                {scope: "紫色的合成门牌"},
-                revisions=((scope, store.history_revision(key)),),
+                {"all": "紫色的合成门牌"},
+                revision=store.global_history_revision(),
             ),
             clock.now(),
         )
-        assert "紫色的合成门牌" in await working.context(owner=False, route=scope, exclude=set())
+        assert "紫色的合成门牌" in await working.context(exclude=set())
         await replay.fake.send(
             replay.remote,
             post_type="notice",
@@ -163,9 +161,7 @@ async def test_recalled_delivery_drops_from_prompt_focus_and_saved_summary(
         async with asyncio.timeout(2):
             while store.find_platform_message(key, "7401") is not None:
                 await asyncio.sleep(0.005)
-        assert "紫色的合成门牌" not in await working.context(
-            owner=False, route=scope, exclude=set()
-        )
+        assert "紫色的合成门牌" not in await working.context(exclude=set())
         await replay.receive(event(5101, 2251, "你能看到你刚才那句吗？", group=GROUP))
         await replay.step()
         await asyncio.wait_for(replay.fake.messages.get(), 2)
@@ -186,8 +182,8 @@ async def test_recalled_owner_message_stays_out_of_unversioned_summary_on_restor
         await replay.receive(event(5110, peer, "需要收回之前提过的位置"))
         await replay.step()
         key = ConversationKey("qq", str(ACCOUNT), "private", str(peer))
-        scope = route_scope(
-            VisibilityScope.USER_ONLY, "qq", key.account_id, "private", str(peer), None
+        scope = json.dumps(
+            [VisibilityScope.USER_ONLY, "qq", key.account_id, "private", str(peer), None]
         )
         source = next(row for row in replay.records() if row.metadata.get("message_id") == "5110")
         old = "只有旧摘要写下的紫门编号"
@@ -201,6 +197,7 @@ async def test_recalled_owner_message_stays_out_of_unversioned_summary_on_restor
             },
         )
         working.restore()
+        assert await working.summaries() == {"all": old}
         await replay.fake.send(
             replay.remote,
             post_type="notice",
@@ -213,6 +210,7 @@ async def test_recalled_owner_message_stays_out_of_unversioned_summary_on_restor
             while store.find_platform_message(key, "5110") is not None:
                 await asyncio.sleep(0.005)
         working.restore()
+        assert await working.summaries() == {}
         replay.planner.plan = {"reply": True, "intent": "只根据仍有效的资料答话"}
         await replay.receive(event(5111, peer, "刚才提过什么？"))
         await replay.step()

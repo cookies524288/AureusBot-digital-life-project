@@ -45,8 +45,9 @@ class _StreamingOrgans:
         task = request.context.get("task")
         if task == "working_memory_summary":
             assert request.organ_id == "utils"
-            source = json.loads(request.prompt)["经历"][0]["content"]
-            return OrganResponse(request.organ_id, f"滚动小结：{source}")
+            sources = json.loads(request.prompt)["经历"]
+            facts = "、".join(item["content"] for item in sources if item["type"] == EVENT_MESSAGE)
+            return OrganResponse(request.organ_id, f"滚动小结：{facts}")
         if task == "plan":
             assert request.stream
             self.plans.append(request)
@@ -90,7 +91,7 @@ class _StreamingOrgans:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("speak", [True, False], ids=["rewrite", "silence"])
-async def test_interrupted_group_plan_keeps_review_and_summary_in_its_conversation(
+async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
     tmp_path: Path, speak: bool
 ) -> None:
     clock = ManualClock(datetime(2026, 11, 23, 10, tzinfo=UTC))
@@ -176,7 +177,9 @@ async def test_interrupted_group_plan_keeps_review_and_summary_in_its_conversati
         )
         await heart.beat()
         await finish_thought()
-        assert "滚动小结：约过周末碰面" in heart.working_memory_summaries().values()
+        assert await heart.working_memory_summaries() == {
+            "all": "滚动小结：约过周末碰面、别群的私事"
+        }
 
         await receive("101", "owner", "阿明", "周末还是老地方吗")
         await start_plan(1)
@@ -207,14 +210,14 @@ async def test_interrupted_group_plan_keeps_review_and_summary_in_its_conversati
         )
         for request in (retried, review, *organs.replies):
             text = dialogue_text(request)
-            assert "滚动小结：约过周末碰面" in text
+            assert "滚动小结：约过周末碰面、别群的私事" in text
             assert "发言者 阿明（账号 owner）" in text
             assert "发言者 小雨（账号 visitor）" in text
             assert "我说的是周六下午" in text
             assert "已经用完一次打断" not in text
             assert "再审中的后来消息" not in text
-            for private in ("别群的私事", "维护者的私事", "尚未压缩的私事"):
-                assert private not in text + request.system_context
+            assert "维护者的私事" not in text + request.system_context
+            assert "尚未压缩的私事" in text
             assert ("请重新判断本批应回应哪句。" in text) is (request is review)
             assert _REVIEW_REASON not in text
         assert _REVIEW_REASON not in first.prompt

@@ -1456,9 +1456,9 @@ class Heartbeat:
         """此刻回复会带多少条最近对话，与实际回复共用档位和压力降档规则（D84）。"""
         return self._current_strategy().message_limit
 
-    def working_memory_summaries(self) -> dict[str, str]:
-        """读取本次运行已恢复的分区摘要，供管理网页展示。"""
-        return self._working_memory.summaries() if self._working_memory is not None else {}
+    async def working_memory_summaries(self) -> dict[str, str]:
+        """读取本次运行仍有效的总摘要，供管理网页展示。"""
+        return await self._working_memory.summaries() if self._working_memory is not None else {}
 
     def language_learning_status(self) -> dict[str, object]:
         """只读的后台学习状态；不包含消息正文或会话标识。"""

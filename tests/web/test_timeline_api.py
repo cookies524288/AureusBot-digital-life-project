@@ -84,7 +84,7 @@ class FakeHeartbeat:
     def context_message_limit(self) -> int:
         return self.limit
 
-    def working_memory_summaries(self) -> dict[str, str]:
+    async def working_memory_summaries(self) -> dict[str, str]:
         return self.summaries
 
     async def working_memory_focus(self) -> tuple[int, int | None] | None:
@@ -739,12 +739,12 @@ def test_scoped_timeline_delta_respects_route_permissions_and_old_round_anchors(
 
 
 def test_timeline_returns_latest_working_memory_summary_to_signed_in_user(rig: Rig) -> None:
-    rig.heartbeat.summaries = {"用户私聊": "已保存的摘要"}
+    rig.heartbeat.summaries = {"all": "已保存的摘要"}
     assert rig.client.get("/api/timeline").status_code == 401
     rig.log_in()
     result = rig.client.get("/api/timeline?types=message").json()
     assert result["records"] == []
-    assert result["summary"] == {"用户私聊": "已保存的摘要"}
+    assert result["summary"] == {"all": "已保存的摘要"}
 
 
 @pytest.mark.parametrize(("hours", "expected"), [(0, [2]), (9999, [1, 2])])

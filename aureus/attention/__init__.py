@@ -5,7 +5,6 @@ from aureus.attention.working_memory import (
     SummaryOutcome,
     WorkingMemory,
     build_working_memory_summary_request,
-    route_scope,
     summarize,
 )
 
@@ -15,6 +14,5 @@ __all__ = [
     "SummaryOutcome",
     "WorkingMemory",
     "build_working_memory_summary_request",
-    "route_scope",
     "summarize",
 ]

@@ -962,12 +962,41 @@ async def test_private_memory_and_disclosure_reminder_reach_group_replyer(
 
         monkeypatch.setattr(replay.replyer, "process", reply_through_adapter)
         replay.planner.plan = {"reply": True, "intent": "回应观测话题"}
-        if not heuristic:
-            replay.planner.plan["recall"] = ["冰下暗灯"]
+        plan = replay.planner.process
+
+        async def use_group_history(request: OrganRequest) -> OrganResponse:
+            if not request.tool_history:
+                assert "read_platform_history" in {tool.name for tool in request.tools}
+                return OrganResponse(
+                    "planner",
+                    "",
+                    tool_calls=(
+                        ToolCall("read_platform_history", "group-only", {"keyword": "木卫二"}),
+                    ),
+                )
+            if not heuristic and len(request.tool_history) == 1:
+                return OrganResponse(
+                    "planner",
+                    "",
+                    tool_calls=(
+                        ToolCall("query_memory", "memory-search", {"keywords": ["冰下暗灯"]}),
+                    ),
+                )
+            return await plan(request)
+
+        monkeypatch.setattr(replay.planner, "process", use_group_history)
+        replay.fake.receipt_ids[:] = [8701]
         question = "还记得木卫二吗？"
         await replay.receive(event(702, 2200, question, group=GROUP))
         await replay.step()
         await replay.assert_sent()
+        delivered = await replay.wait_for_archived()
+        assert delivered.direction == "outgoing"
+        assert delivered.conversation == ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
+        assert delivered.perception.content == "收到"
+        assert delivered.perception.route is not None
+        assert delivered.perception.route.message_id == "8701"
+        assert delivered.perception.source_message_id == "702"
         _, group, reply = replay.records()
         assert group.visibility == reply.visibility == VisibilityScope.GROUP
         assert group.metadata["trust"] == "verified_contact"
@@ -988,16 +1017,35 @@ async def test_private_memory_and_disclosure_reminder_reach_group_replyer(
             assert "另一个人，账号是“qq:2200”" in system["content"]
             assert contact_notice in system["content"]
             assert all(contact_notice not in row["content"] for row in dialogue)
-        private_messages = [row for row in call["messages"] if private_text in row["content"]]
-        assert private_messages == []
+            [with_private] = [row["content"] for row in messages if private_text in row["content"]]
+            before, separator, material = with_private.partition("【工作记忆】")
+            assert separator and private_text not in before
+            serialized = material.split("\n", 1)[1]
+            data, end = json.JSONDecoder().raw_decode(serialized)
+            assert [item["id"] for item in data["近期焦点"] if item["content"] == private_text] == [
+                private.id
+            ]
+            assert private_text not in serialized[end:]
         assert any(question in row["content"] for row in call["messages"])
         assert any(stable_fact in row["content"] for row in call["messages"])
         planner_text = dialogue_text(planner_request)
-        assert private_text not in planner_text
+        history = next(
+            result
+            for exchange in planner_request.tool_history
+            for result in exchange.results
+            if result.call_id == "group-only"
+        )
+        page = json.loads(history.content)
+        assert page["status"] in {"ok", "no_results"}
+        assert all(row["platform_message_id"] != "701" for row in page["messages"])
+        assert private_text not in history.content
         if not heuristic:
-            [exchange] = planner_request.tool_history
-            [result] = exchange.results
-            assert stable_fact in result.content
+            assert any(
+                stable_fact in result.content
+                for exchange in planner_request.tool_history
+                for result in exchange.results
+                if result.call_id != "group-only"
+            )
         for item in restricted:
             assert item.text not in planner_text
             assert all(item.text not in row["content"] for row in call["messages"])
