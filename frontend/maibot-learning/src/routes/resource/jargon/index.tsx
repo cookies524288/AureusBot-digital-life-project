@@ -118,6 +118,7 @@ export function JargonManagementPage({ browserHeader, retainedView }: {
     retainedView,
     preserveSelectionOnParamsChange: true,
     enabledForFilters: ({ chatId }) => !workbenchGlobalScope || chatId === 'all' || sourceAvailable(chatId),
+    placeholderScope: workbenchGlobalScope ? ({ chatId }) => chatId : undefined,
     queryFn: async ({ page, pageSize, search, filters, signal }) => {
       const summaryStatus: JargonStatusFilter | undefined = [
         'confirmed_jargon',
@@ -165,7 +166,7 @@ export function JargonManagementPage({ browserHeader, retainedView }: {
   const { browseMode, groupIndex } = list.filters
   const selectedIds = list.selectedIds
   const awaitingSource = workbenchGlobalScope && filterChatId !== 'all' && !sourceAvailable(filterChatId)
-  const showingCurrentRows = !awaitingSource && !list.isError && (!workbenchGlobalScope || !list.isPlaceholderData)
+  const showingCurrentRows = !awaitingSource && !list.isError
   if (awaitingSource && !chatListQuery.isFetching && (sourceReady || chatListQuery.isError)) {
     list.clearSelection()
     list.setFilter('chatId', 'all')
@@ -506,7 +507,7 @@ export function JargonManagementPage({ browserHeader, retainedView }: {
       }
     >
       {/* 跨页选择保留，批量操作与搜索共用窗口内部的工具栏。 */}
-      {selectedIds.size > 0 && showingCurrentRows && (
+      {selectedIds.size > 0 && showingCurrentRows && !list.isPlaceholderData && (
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
           <span className="text-muted-foreground mr-auto text-xs">
             已选择 {selectedIds.size} 个
@@ -641,7 +642,7 @@ export function JargonManagementPage({ browserHeader, retainedView }: {
               className="min-h-0"
               toolbar={toolbar}
               jargons={showingCurrentRows ? jargons : []}
-              loading={loading || awaitingSource || (workbenchGlobalScope && list.isPlaceholderData)}
+              loading={loading || awaitingSource}
               total={total}
               page={page}
               pageSize={pageSize}

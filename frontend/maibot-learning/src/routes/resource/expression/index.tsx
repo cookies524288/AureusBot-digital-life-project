@@ -135,6 +135,7 @@ export function ExpressionManagementPage({ browserHeader, retainedView }: {
     retainedView,
     preserveSelectionOnParamsChange: true,
     enabledForFilters: ({ selectedChatId }) => !workbenchGlobalScope || !selectedChatId || sourceAvailable(selectedChatId),
+    placeholderScope: workbenchGlobalScope ? ({ selectedChatId }) => selectedChatId : undefined,
     queryFn: async ({ page, pageSize, search, filters, signal }) => {
       // 按共享组浏览时取该组的 chat_ids（全局组传 undefined，让后端返回全部）
       const selectedGroup =
@@ -162,7 +163,7 @@ export function ExpressionManagementPage({ browserHeader, retainedView }: {
   const filters = list.filters
   const { browseMode, selectedChatId, selectedGroupIndex } = filters
   const awaitingSource = workbenchGlobalScope && !!selectedChatId && !sourceAvailable(selectedChatId)
-  const showingCurrentRows = !awaitingSource && !list.isError && (!workbenchGlobalScope || !list.isPlaceholderData)
+  const showingCurrentRows = !awaitingSource && !list.isError
   if (awaitingSource && !chatListQuery.isFetching && (sourceReady || chatListQuery.isError)) {
     list.clearSelection()
     list.setFilter('selectedChatId', '')
@@ -585,7 +586,7 @@ export function ExpressionManagementPage({ browserHeader, retainedView }: {
                 }
               >
                 {/* 多选后的操作留在窗口工具栏里，不挤出第二个外框。 */}
-                {list.selectedCount > 0 && showingCurrentRows && (
+                {list.selectedCount > 0 && showingCurrentRows && !list.isPlaceholderData && (
                   <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
                     <span className="text-muted-foreground mr-auto text-xs">
                       已选择 {list.selectedCount} 个表达方式
@@ -606,7 +607,7 @@ export function ExpressionManagementPage({ browserHeader, retainedView }: {
               </DataToolbar>
             }
             expressions={showingCurrentRows ? list.items : []}
-            loading={list.isPending || awaitingSource || (workbenchGlobalScope && list.isPlaceholderData)}
+            loading={list.isPending || awaitingSource}
             total={list.total}
             page={list.page}
             pageSize={list.pageSize}
