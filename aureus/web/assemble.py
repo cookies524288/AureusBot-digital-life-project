@@ -7,7 +7,7 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from threading import Thread
 
 from aureus.channels import WEB_CHANNEL_NAME, QQAvatars, WebChannel
@@ -27,11 +27,19 @@ from .session import SessionStore
 from .settings import SettingsService
 
 
-def _start_workbench_ids(core: Core) -> None:
-    """升级前的资料在工作线程里分批补编号，不阻塞心跳启动（D208 第三条）。"""
+@contextmanager
+def _running_workbench_ids(core: Core) -> Iterator[None]:
+    """后台分批补编号；退出时先等整理释放数据库（D208 第三条）。"""
     backfill = core.workbench_id_backfill
-    if backfill is not None:
-        Thread(target=backfill.run, name="aureus-workbench-ids", daemon=True).start()
+    if backfill is None:
+        yield
+        return
+    worker = Thread(target=backfill.run, name="aureus-workbench-ids")
+    worker.start()
+    try:
+        yield
+    finally:
+        worker.join()
 
 
 @contextmanager
@@ -46,7 +54,7 @@ def open_web(
 ) -> Iterator[WebServer | None]:
     """组装网页服务；退出 with 块时关闭它用到的数据库连接。
 
-    网页通道关着（[web] enabled = false）时什么也不做，返回 None。
+    网页通道关着（[web] enabled = false）时仍启动编号整理，但返回 None。
     网页通道接到心跳上的名字是 web；没有开始监听，调用方用 server.start() 启动专用线程。
 
     Args:
@@ -65,8 +73,8 @@ def open_web(
     """
     config = core.settings.runtime.web
     if not config.enabled:
-        _start_workbench_ids(core)
-        yield None
+        with _running_workbench_ids(core):
+            yield None
         return
     try:
         core_loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
@@ -78,10 +86,11 @@ def open_web(
     passwords = PasswordStore(core.paths.web_password_file)
     # 先检查再打开任何东西：不能启动时不留下半个状态。
     check_can_start(config, password_is_default=passwords.is_default())
-    _start_workbench_ids(core)
-    sessions = SessionStore(core.paths.database_file, clock, config.session_days)
-    sessions.open()
-    try:
+    with ExitStack() as cleanup:
+        cleanup.enter_context(_running_workbench_ids(core))
+        sessions = SessionStore(core.paths.database_file, clock, config.session_days)
+        sessions.open()
+        cleanup.callback(sessions.close)
 
         async def suggest_emoji_replacement(request: OrganRequest) -> OrganResponse:
             if core.models is None or "emoji" not in core.models.available_organs:
@@ -183,5 +192,3 @@ def open_web(
             core_loop=core_loop,
             on_stop=(core.emoji_store.thumbnails.close if core.emoji_store is not None else None),
         )
-    finally:
-        sessions.close()

@@ -7,8 +7,8 @@ from contextlib import closing
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
-from sqlite3 import connect
-from threading import Event
+from sqlite3 import Connection, connect
+from threading import Event, Thread, current_thread
 from typing import Any
 
 import pytest
@@ -31,11 +31,12 @@ from aureus.memory import (
     MemoryGraphSource,
     MemorySource,
 )
+from aureus.memory import language as language_module
 from aureus.memory.emoji import ImportedEmoji
 from aureus.organs import CallPurpose, OrganRequest
 from aureus.people import HistoricalKind, HistoricalRecord
 from aureus.timeline import ActorType, TimelineQuery, TimelineRecord
-from aureus.web import PasswordStore
+from aureus.web import PasswordStore, assemble
 from aureus.web.assemble import open_web
 from aureus.web.core_bridge import SameLoopBridge
 from aureus.web.runner import WebServer
@@ -103,6 +104,95 @@ def test_an_enabled_web_channel_is_attached_to_the_heartbeat(paths: AureusPaths)
         with pytest.raises(ValueError, match="已经接上"):
             core.heartbeat.attach_channel(WEB_CHANNEL_NAME, lambda _message: None)
     # 关闭后数据库连接都放掉了：Windows 上文件没被锁住，能删掉。
+    paths.database_file.unlink()
+
+
+@pytest.mark.parametrize("mode", ["enabled", "disabled", "assembly_error"])
+def test_web_exit_waits_for_workbench_id_connection(
+    paths: AureusPaths, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    if mode == "disabled":
+        write_web_config(paths, "enabled = false\n")
+    clock = ManualClock(START)
+    connection_opened = Event()
+    release_connection = Event()
+    web_entered = Event()
+    allow_web_exit = Event()
+    exit_started_or_finished = Event()
+    worker_joining = Event()
+    web_finished = Event()
+    workers: list[Thread] = []
+    errors: list[BaseException] = []
+    original_open = language_module.open_connection
+
+    class ObservedWorker(Thread):
+        def start(self) -> None:
+            workers.append(self)
+            super().start()
+
+        def join(self, timeout: float | None = None) -> None:
+            worker_joining.set()
+            exit_started_or_finished.set()
+            super().join(timeout)
+
+    def hold_backfill_read(path: Path, **options: Any) -> Connection:
+        connection = original_open(path, **options)
+        if (
+            current_thread().name == "aureus-workbench-ids"
+            and options.get("read_only")
+            and not connection_opened.is_set()
+        ):
+            connection_opened.set()
+            if not release_connection.wait(timeout=10):
+                connection.close()
+                raise TimeoutError("未释放编号整理的 SQLite 连接")
+        return connection
+
+    def fail_assembly(**_options: Any) -> FastAPI:
+        assert connection_opened.wait(timeout=5)
+        raise ValueError("合成网页装配失败")
+
+    def run_web() -> None:
+        try:
+            with open_core(paths, fake_organs=True, clock=clock, to_console=False) as core:
+                with open_web(core, clock) as server:
+                    assert (server is None) == (mode == "disabled")
+                    web_entered.set()
+                    assert allow_web_exit.wait(timeout=5)
+                assert core.workbench_id_backfill is not None
+                assert core.workbench_id_backfill.progress().finished
+        except BaseException as error:
+            errors.append(error)
+        finally:
+            web_finished.set()
+            exit_started_or_finished.set()
+
+    monkeypatch.setattr(assemble, "Thread", ObservedWorker)
+    monkeypatch.setattr(language_module, "open_connection", hold_backfill_read)
+    if mode == "assembly_error":
+        monkeypatch.setattr(assemble, "create_app", fail_assembly)
+    web_runner = Thread(target=run_web)
+    web_runner.start()
+    try:
+        assert connection_opened.wait(timeout=5)
+        if mode != "assembly_error":
+            assert web_entered.wait(timeout=5), "启动不能等待编号整理完成"
+        allow_web_exit.set()
+        assert exit_started_or_finished.wait(timeout=5)
+        assert worker_joining.is_set(), "网页退出时需等待编号线程释放数据库"
+        assert not web_finished.is_set()
+    finally:
+        release_connection.set()
+        allow_web_exit.set()
+        web_runner.join(timeout=10)
+        for worker in workers:
+            Thread.join(worker, timeout=10)
+    assert not web_runner.is_alive()
+    assert len(workers) == 1 and not workers[0].is_alive()
+    if mode == "assembly_error":
+        assert len(errors) == 1 and str(errors[0]) == "合成网页装配失败"
+    else:
+        assert not errors
     paths.database_file.unlink()
 
 
