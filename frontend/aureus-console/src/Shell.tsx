@@ -88,6 +88,7 @@ export function ConsoleShell() {
           <Link to="/inbox">平台</Link>
           <Link to="/config">设置</Link>
           <Link to="/persona">人设</Link>
+          <Link to="/keys">密钥</Link>
         </div>
         <details className="console-legacy-nav">
           <summary>更多页面</summary>
