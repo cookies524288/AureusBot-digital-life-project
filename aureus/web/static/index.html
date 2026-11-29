@@ -5334,14 +5334,15 @@ $('inbox-history-retry').addEventListener('click', () => {
   loadOlderInboxMessages();
 });
 PAGES.inbox = {load:loadInbox, leave() {
+  // 离开只取消在途请求、停止定时器和活动轮询；会话列表、选中项和消息视图保留，
+  // 回来先显示再刷新（D201）。
   clearInboxPagePrefetch();
   ++inbox.conversationRequest;
+  ++inbox.messageRequest;
+  ++inbox.olderRequest;
+  ++inbox.latestRequest;
+  clearTyping();
   clearInboxActivity();
-  inbox.conversations = [];
-  inbox.archives = [];
-  inbox.enabled = false;
-  inbox.view = null;
-  renderInboxView();
 }};
 // ---------- 人设：五层设定（接口 1.10 已有） ----------
 // 回退不是删除：是再存一个新版本，历史都还在（D62、D81 第 8 条）。
@@ -8303,14 +8304,19 @@ function renderPeople(data) {
 }
 async function loadPeople(force = false) {
   const cached = cacheRead('people',15000);
-  if (!force && cached && cached.fresh) { renderPeople(cached.data); return; }
+  // 过期缓存也先渲染：离开再回来时列表和搜索词立即出现，再在后台刷新（D201）。
+  if (!force && cached) {
+    renderPeople(cached.data);
+    if (cached.fresh) return;
+  }
   const request = ++peopleRequest;
   const response = await api('/api/people/overview');
   if (request !== peopleRequest || state.page !== 'people' || !state.loggedIn) return;
   if (!response.ok) { if ([401,403].includes(response.status)) { clearPageCache('people'); $('people-sections').replaceChildren(); } fail(response); return; }
   cacheWrite('people',response.data,15000); renderPeople(response.data);
 }
-PAGES.people = {load:loadPeople, leave:() => { peopleRequest++; personRequest++; $('people-sections').replaceChildren(); $('people-search').value=''; }};
+// 离开只让在途请求作废，列表和搜索词保留，回来先显示再刷新（D201）。
+PAGES.people = {load:loadPeople, leave:() => { peopleRequest++; personRequest++; }};
 $('people-refresh').addEventListener('click',() => loadPeople(true));
 $('people-search').addEventListener('input',() => { const cached = cacheRead('people'); if (cached) renderPeople(cached.data); });
 setInterval(() => { if (state.loggedIn && state.page === 'people' && !document.hidden) loadPeople(true); },15000);
