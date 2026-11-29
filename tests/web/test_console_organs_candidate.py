@@ -31,8 +31,10 @@ from tests.web.test_console_browser import (
     _bind_browser_listener,
     _console_browser,
     _evaluate,
+    _form,
     _navigate,
 )
+from tests.web.test_console_models_candidate import CONTROLS, enter_synthetic_key
 from tests.web.test_prompt_api import IDENTITY
 from tests.web.test_timeline_api import GOOD
 
@@ -112,7 +114,7 @@ class Requests:
 
 
 @contextmanager
-def _service(tmp_path: Path, bundle: Path) -> Iterator[tuple[str, ConfigRig, Requests]]:
+def _service(tmp_path: Path, bundle: Path | None) -> Iterator[tuple[str, ConfigRig, Requests]]:
     rig = ConfigRig(tmp_path, prompt_identity=IDENTITY)
     requests = Requests()
     try:
@@ -157,15 +159,16 @@ def _service(tmp_path: Path, bundle: Path) -> Iterator[tuple[str, ConfigRig, Req
                 requests.previews += 1
             return await call_next(request)
 
-        html = (bundle / FIXTURE).read_text(encoding="utf-8")
+        if bundle is not None:
+            html = (bundle / FIXTURE).read_text(encoding="utf-8")
 
-        async def fixture_page() -> HTMLResponse:
-            return HTMLResponse(html)
+            async def fixture_page() -> HTMLResponse:
+                return HTMLResponse(html)
 
-        for path in ("/", "/organs", "/config", "/inbox-qq-fixture"):
-            app.add_api_route(path, fixture_page, methods=["GET"], include_in_schema=False)
-            app.router.routes.insert(0, app.router.routes.pop())
-        app.mount("/organs-fixture", StaticFiles(directory=bundle))
+            for path in ("/", "/organs", "/config", "/inbox-qq-fixture"):
+                app.add_api_route(path, fixture_page, methods=["GET"], include_in_schema=False)
+                app.router.routes.insert(0, app.router.routes.pop())
+            app.mount("/organs-fixture", StaticFiles(directory=bundle))
         with socket.socket() as listener:
             _bind_browser_listener(listener)
             listener.listen()
@@ -187,6 +190,134 @@ def _service(tmp_path: Path, bundle: Path) -> Iterator[tuple[str, ConfigRig, Req
                 assert not thread.is_alive()
     finally:
         rig.close()
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_published_models_organs_shared_lane_bookmarks_and_focus(
+    tmp_path: Path, width: int
+) -> None:
+    with (
+        _service(tmp_path, None) as (origin, rig, requests),
+        _console_browser(tmp_path / "chrome", origin, width, 800) as browser,
+    ):
+        _navigate(browser, "/#models", location="/auth")
+        assert browser.evaluate("new URLSearchParams(location.search).get('next') === '/models'")
+        _form(browser, GOOD)
+        metrics = _evaluate(
+            browser,
+            JS
+            + """
+await wait(() => location.pathname === '/models' && heading('模型与服务商') &&
+  button('添加厂商'), '模型书签');
+document.querySelector('.console-legacy-nav').open = true;
+const start = performance.now();
+link('/organs').click();
+await wait(() => heading('器官') && card('text_embedding'), '器官冷开');
+const first = performance.now() - start;
+const samples = [];
+for (let index = 0; index < 20; index++) {
+  link('/models').click(); await wait(() => heading('模型与服务商'), '缓存模型');
+  const opened = performance.now();
+  link('/organs').click(); await wait(() => card('text_embedding'), '缓存器官');
+  samples.push(performance.now() - opened);
+}
+samples.sort((left, right) => left - right);
+if (document.documentElement.scrollWidth > innerWidth) throw Error('页面横向溢出');
+return {first, p95: samples[18]};
+""",
+        )
+        assert isinstance(metrics, dict) and metrics["first"] <= 1000 and metrics["p95"] <= 300
+        assert requests.reads == 1 and requests.writes == 0
+        print(f"{width}px 模型→器官：{metrics}，20 次缓存往返无额外读取")
+        _evaluate(
+            browser,
+            JS
+            + """
+const jump = async (kind, key, group) => {
+  await openOrgan('text_embedding');
+  const target = await wait(() => [...document.querySelectorAll('.organ-index-row')]
+    .find(node => node.textContent.includes(kind))?.querySelector('a'), kind);
+  target.click();
+  await wait(() => location.pathname === '/config' &&
+    document.activeElement?.id === `config-setting-${key}`, key);
+  const active = document.querySelector('[aria-label="设置分区"] button[aria-current="true"]');
+  if (!active?.textContent.startsWith(group)) throw Error(group);
+  link('/organs').click();
+  await wait(() => heading('器官') && card('text_embedding'), '返回器官');
+};
+await jump('本地表达', 'language.recall_enabled', '语言学习');
+await jump('表情描述', 'heartbeat.qq_emoji_visual_enabled', 'QQ 设置');
+for (const path of ['/config', '/inbox', '/prompts', '/keys', '/memory/transfer',
+  '/memory/text', '/memory/graph', '/legacy#memory']) {
+  if (!link(path)) throw Error(`入口丢失：${path}`);
+}
+link('/models').click();
+""",
+        )
+        requests.hold_write = True
+        _evaluate(
+            browser,
+            JS
+            + """
+const toggle = await wait(() => [...document.querySelectorAll('[aria-label="模型列表"] > li')]
+  .find(node => node.querySelector('h2')?.textContent === 'chat-fixture')
+  ?.querySelector('input[type=checkbox]'), '模型现用开关');
+toggle.click();
+""",
+        )
+        assert requests.started.wait(5)
+        _evaluate(
+            browser,
+            JS
+            + """
+link('/organs').click(); await openOrgan('text_embedding');
+await clickDrawer('text-first');
+await wait(() => currentBindings().join() === 'text-first', '排入器官编辑');
+""",
+        )
+        assert requests.writes == 1 and not requests.second_started.is_set()
+        requests.release.set()
+        assert requests.second_started.wait(5)
+        _, midway = rig.service.read_models()
+        assert not next(model.enabled for model in midway.models if model.name == "chat-fixture")
+        assert "text_embedding" not in midway.organs
+        requests.second_release.set()
+        _evaluate(
+            browser,
+            JS
+            + """
+await wait(() => text('配置已保存并读回') && currentBindings().join() === 'text-first', '后续写回');
+await clickDrawer('关闭');
+link('/models').click(); await wait(() => heading('模型与服务商'), '回到模型');
+""",
+        )
+        _, saved = rig.service.read_models()
+        assert saved.organs["text_embedding"].models == ("text-first",)
+        assert not next(model.enabled for model in saved.models if model.name == "chat-fixture")
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await press('添加厂商'); await wait(dialog, '外层编辑器');
+change(field('厂商名称'), '生产接线合成草稿');
+await press('新增 API 密钥');
+await wait(() => document.querySelector('.key-dialog[open]'), '内嵌密钥');
+""",
+        )
+        enter_synthetic_key(browser, "合成内嵌密钥")
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await press('保存密钥');
+await wait(() => dialog()?.classList.contains('models-editor') &&
+  field('密钥来源').selectedOptions[0].text === '合成内嵌密钥', '恢复同一外层草稿');
+check(field('厂商名称').value === '生产接线合成草稿', '外层未保存草稿未丢失');
+""",
+        )
+        assert requests.writes == 2 and len(rig.service.view_keys()["entries"]) == 1
+        _navigate(browser, "/#organs", location="/organs")
+        _evaluate(browser, JS + "await wait(() => heading('器官') && card('replyer'), '器官书签');")
 
 
 @pytest.mark.parametrize("width", [390, 1280])
