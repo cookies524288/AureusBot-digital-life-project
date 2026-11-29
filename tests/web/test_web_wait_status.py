@@ -284,7 +284,3 @@ def test_503_shows_server_detail() -> None:
         assert.equal($('page-wait-status').classList.contains('hidden'), true);
         """
     )
-
-
-
-
