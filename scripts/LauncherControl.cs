@@ -43,9 +43,20 @@ internal sealed class LauncherControl : IDisposable
 
     public LauncherControl(string projectRoot, Func<LauncherCommand, string> handler)
     {
-        this.projectRoot = Path.GetFullPath(projectRoot);
+        this.projectRoot = NormalizeRoot(projectRoot);
         this.handler = handler;
         pipeName = PipeNameFor(this.projectRoot);
+    }
+
+    private static string NormalizeRoot(string projectRoot)
+    {
+        // AppDomain.BaseDirectory 带结尾分隔符；去掉它，路径比较和哈希才和 Python 的
+        // Path.resolve() 一致。盘符根目录本身保留分隔符。
+        string full = Path.GetFullPath(projectRoot);
+        string root = Path.GetPathRoot(full);
+        if (root != null && full.Length > root.Length)
+            full = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return full;
     }
 
     /// <summary>由项目根目录生成互斥量名；数据根不同但安装目录相同的实例也只有一个启动器。</summary>
@@ -64,9 +75,8 @@ internal sealed class LauncherControl : IDisposable
     {
         // 统一成反斜杠、去掉结尾分隔符、全部小写，再对 UTF-8 字节做 SHA-256；
         // Python 的 os.path.normcase 做同样的规范化（3.101 设计第 2.6 条）。
-        string canonical = Path.GetFullPath(projectRoot)
+        string canonical = NormalizeRoot(projectRoot)
             .Replace('/', '\\')
-            .TrimEnd('\\')
             .ToLowerInvariant();
         using (SHA256 sha = SHA256.Create())
         {
