@@ -48,7 +48,7 @@ def test_memory_first_page_prefetch_is_reused_on_entry(tmp_path: Path) -> None:
           };
           await wait(()=>typeof window.prefetchMemoryFirstPage==='function' &&
             !document.getElementById('app').classList.contains('hidden'),
-            '登录后没有预热入口');
+            '登录后没有预取入口');
           const original = window.fetch;
           let firstPageReads = 0;
           window.fetch = (input, options) => {
@@ -59,8 +59,8 @@ def test_memory_first_page_prefetch_is_reused_on_entry(tmp_path: Path) -> None:
             }
             return original(input, options);
           };
-          await prefetchMemoryFirstPage(true);
-          if (firstPageReads !== 1) throw Error('预热请求数 ' + firstPageReads);
+          await prefetchMemoryFirstPage();
+          if (firstPageReads !== 1) throw Error('预取请求数 ' + firstPageReads);
           await showPage('memory');
           const list = document.getElementById('memory-result');
           await wait(()=>list.children.length>0, '记忆列表没有渲染');

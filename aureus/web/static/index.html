@@ -2668,7 +2668,7 @@ $('ov-power').addEventListener('click', async (event) => {
 });
 for (const btn of document.querySelectorAll('[data-go]')) btn.addEventListener('click', () => showPage(btn.dataset.go));
 PAGES.overview = {load:loadOverview, leave() { clearTimeout(overviewSignalTimer); overviewLive = null; }};
-const showMemoryTab = installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAGES, errorText});
+const showMemoryTab = installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAGES});
 // ---------- 私聊：历史加 WebSocket 实时收发 ----------
 // 每条都显示通道（D63 第 8 条）；notice 是系统通知（D35），画成虚线条。
 const WHO_NAME = { user: '你', person: '对方', system: '系统' };

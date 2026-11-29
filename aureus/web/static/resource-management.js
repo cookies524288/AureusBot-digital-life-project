@@ -232,7 +232,7 @@ function createResourcePager({el, panel, id, grid = false, ...options}) {
   return pager;
 }
 
-function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAGES, errorText}) {
+function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAGES}) {
   const labels = {paragraphs:'段落', relations:'关系', fact_claims:'事实',
     episodes:'情景记忆', experiences:'其他经历'};
   let memoryTab = 'query', queryKind = 'text';
@@ -683,7 +683,7 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
       detail('会话总结事实', body);
     }, box);
   }
-  // 默认筛选的查询参数与页面表单同源，预热和进入页面使用同一个分页键（D206）。
+  // 默认筛选的查询参数与页面表单同源，预取和进入页面使用同一个分页键（D129）。
   function memoryQueryParams(fields) {
     return {q:fields.q.value, kind:'all', category:fields.type.value, removed:fields.removed.checked,
       recall:fields.removed.checked || fields.disabled.checked ? '' : 'enabled'};
@@ -711,20 +711,14 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
   });
   // 预取长期记忆默认筛选的第一页；只读请求，失败默认静默（D129）。
   const MEMORY_PREFETCH_TTL_MS = 60000;   // 与 createPagedResource 的默认 cacheTtl 相同。
-  async function prefetchMemoryFirstPage(warm = false) {
+  async function prefetchMemoryFirstPage() {
     const query = new URLSearchParams({...memoryQueryParams($('memory-search').elements),
       offset:0, limit:resourceListCapacity(memory.list)});
     const key = 'memory:' + query;
     if (cacheRead(key, MEMORY_PREFETCH_TTL_MS)?.fresh) return;
     const session = state.loaded;
     const response = await api('/api/resources/memory?' + query, 'GET', undefined, {}, undefined, true);
-    if (session !== state.loaded) return;
-    if (!response.ok) {
-      if (!warm || response.aborted) return;
-      const error = new Error(errorText(response) || '请求没有成功。');
-      error.status = response.status;
-      throw error;
-    }
+    if (session !== state.loaded || !response.ok) return;
     cacheWrite(key, response.data, MEMORY_PREFETCH_TTL_MS);
   }
   window.prefetchMemoryFirstPage = prefetchMemoryFirstPage;
