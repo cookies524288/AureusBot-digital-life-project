@@ -1,4 +1,4 @@
-"""表情目录只按当前页读取文件头，不随总数读取原图。"""
+"""表情目录使用入库格式，只读取当前页。"""
 
 from datetime import UTC, datetime
 from io import BytesIO
@@ -13,9 +13,9 @@ from aureus.common import ManualClock
 from aureus.memory.emoji import EmojiStore
 
 
-def _image(color: str) -> bytes:
+def _image(color: str, image_format: str = "PNG") -> bytes:
     with Image.new("RGB", (8, 8), color) as image, BytesIO() as buffer:
-        image.save(buffer, "PNG")
+        image.save(buffer, image_format)
         return buffer.getvalue()
 
 
@@ -50,18 +50,59 @@ def _count_reads(
     return full_reads, header_reads
 
 
-def test_emoji_list_reads_only_page_headers(
+def test_emoji_list_does_not_read_file_headers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store = _store(tmp_path)
-    full_reads, header_reads = _count_reads(monkeypatch)
+
+    def refuse_open(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("列表不能打开附件。")
+
+    monkeypatch.setattr(Path, "open", refuse_open)
+    monkeypatch.setattr(emoji_module, "_file_media_type", refuse_open)
 
     rows, total = store.browse_page("", 0, 2)
 
     assert total == 5
     assert len(rows) == 2
-    assert full_reads == []
-    assert len(header_reads) == 2
+    assert all(row.media_type == "image/png" and row.has_file for row in rows)
+
+
+def test_emoji_format_filter_paginates_in_sql(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _store(tmp_path)
+    store.upload(_image("cyan", "GIF"), registration_description="gif")
+    original = EmojiStore._catalog_record
+    hydrated: list[str] = []
+
+    def record(store: EmojiStore, row: Any, removed: bool) -> Any:
+        hydrated.append(row["digest"])
+        return original(store, row, removed)
+
+    monkeypatch.setattr(EmojiStore, "_catalog_record", record)
+    rows, total = store.browse_page("", 2, 2, image_format="png")
+
+    assert total == 5
+    assert len(rows) == 2
+    assert hydrated == [row.digest for row in rows]
+
+
+def test_emoji_format_filter_matches_previous(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.upload(_image("cyan", "GIF"), registration_description="gif")
+    rows, _ = store.browse_page("", 0, 100, sort="most_used")
+    expected = [row for row in rows if _file_type(tmp_path, row.digest) == "image/png"]
+    assert store.browse_page("", 1, 2, sort="most_used", image_format="png") == (
+        expected[1:3],
+        len(expected),
+    )
+
+
+def _file_type(tmp_path: Path, digest: str | None) -> str | None:
+    return emoji_module._file_media_type(
+        tmp_path / "media" / "attachments" / digest if digest else None
+    )
 
 
 def test_emoji_single_entry_reads_one_header(

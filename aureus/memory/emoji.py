@@ -1070,7 +1070,8 @@ class EmojiStore:
         is_registered: bool | None = None,
         is_banned: bool | None = None,
     ) -> tuple[list[EmojiRecord], int]:
-        """返回数据库筛选后的一页；指定格式时逐条只读文件头计算页码。"""
+        """按数据库登记的格式筛选和计数，只投影当前页。"""
+        format_filter = "AND media_type = ?" if image_format else ""
         filtered = f"""{_CATALOG}, filtered AS (SELECT * FROM catalog
             WHERE (instr(lower(description), lower(?)) > 0
                 OR instr(lower(tags), lower(?)) > 0)
@@ -1083,7 +1084,7 @@ class EmojiStore:
                         AND description <> ''
                     WHEN 'unknown' THEN NOT is_registered AND NOT is_banned
                         AND description = ''
-                    WHEN 'banned' THEN is_banned ELSE 1 END)"""
+                    WHEN 'banned' THEN is_banned ELSE 1 END {format_filter})"""
         params = (
             query,
             query,
@@ -1095,23 +1096,13 @@ class EmojiStore:
             is_banned,
             is_banned,
             status,
+            *((f"image/{image_format}",) if image_format else ()),
         )
         column = _SORT_COLUMNS[sort]
         direction = "ASC" if ascending else "DESC"
         order = f"ORDER BY {column} IS NULL, {column} {direction}, digest, source"
-        with closing(open_connection(self._database_file)) as connection:
+        with closing(open_connection(self._database_file, read_only=True)) as connection:
             connection.execute("BEGIN")
-            if image_format:
-                rows = connection.execute(f"{filtered} SELECT * FROM filtered {order}", params)
-                entries = []
-                total = 0
-                for row in rows:
-                    entry = self._catalog_record(row, removed)
-                    if entry.media_type == f"image/{image_format}":
-                        if offset <= total < offset + limit:
-                            entries.append(entry)
-                        total += 1
-                return entries, total
             total = connection.execute(
                 f"{filtered} SELECT count(*) FROM filtered", params
             ).fetchone()[0]
@@ -1134,7 +1125,9 @@ class EmojiStore:
             ).fetchall()
         if not rows:
             return None
-        return self._catalog_record(rows[0], removed)
+        entry = self._catalog_record(rows[0], removed)
+        media_type = _file_media_type(self._attachment(entry.digest)) if entry.has_file else None
+        return replace(entry, has_file=media_type is not None, media_type=media_type)
 
     def catalog_counts(self) -> dict[str, int]:
         """统计整个表情库，移除、禁用、登记和未登记互不重叠。"""
@@ -1152,12 +1145,8 @@ class EmojiStore:
         return dict(row)
 
     def _catalog_record(self, row: Row, removed: bool) -> EmojiRecord:
-        """映射目录行；文件状态与格式只看文件头，内容哈希仍由 read_media 核对（D200）。"""
-        entry = self._record(row)
-        media_type = _file_media_type(self._attachment(entry.digest)) if entry.has_file else None
-        return replace(
-            entry, has_file=media_type is not None, is_removed=removed, media_type=media_type
-        )
+        """映射目录行；格式取入库字段，文件仅检查是否仍存在。"""
+        return replace(self._record(row), is_removed=removed, media_type=row["media_type"])
 
     def catalog_format_counts(self) -> dict[str, int]:
         """按入库时记录的格式列分组计数，不打开附件；移除与审批状态不改变全库口径。
