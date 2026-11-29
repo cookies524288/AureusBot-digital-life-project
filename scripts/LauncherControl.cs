@@ -451,8 +451,8 @@ internal sealed class LauncherControl : IDisposable
             using (var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut))
             {
                 client.Connect(ActivationTimeoutMilliseconds);
-                using (var writer = new StreamWriter(client, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" })
-                using (var reader = new StreamReader(client, new UTF8Encoding(false)))
+                using (var writer = new StreamWriter(client, new UTF8Encoding(false), ControlBufferBytes, leaveOpen: true) { AutoFlush = true, NewLine = "\n" })
+                using (var reader = new StreamReader(client, new UTF8Encoding(false), true, ControlBufferBytes, leaveOpen: true))
                 {
                     writer.WriteLine("{\"command\":\"open\"}");
                     Task<string> read = reader.ReadLineAsync();
