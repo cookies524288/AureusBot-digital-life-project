@@ -1,0 +1,340 @@
+import { useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+
+import { apiData, jsonPost } from '../../lib/api'
+import { getAuth } from '../../lib/auth'
+import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
+import { applyFont, currentFont } from '../../lib/font'
+import { accessDenied, challengeKey, changeConfigValue, configError, configFields, configKey, configOptions, configSection, fontField, nestedChanges, parseConfigValue, searchConfig } from './config-data'
+import type { ConfigData, ConfigField } from './config-data'
+import { choiceLabels, configSections } from './fields'
+import { qqGroup, qqGroups } from './qq-fields'
+import './settings.css'
+
+const draftKey = ['config', 'draft'] as const
+const fieldId = (key: string) => `config-setting-${key}`
+interface Draft { raw: Record<string, string | boolean>; values: Record<string, unknown>; errors: Record<string, string> }
+const emptyDraft = (): Draft => ({ raw: {}, values: {}, errors: {} })
+interface Challenge { command: string; expires_in: number }
+
+function FieldControl({ field, raw, onChange }: {
+  field: ConfigField; raw: string | boolean | undefined; onChange: (raw: string | boolean) => void
+}) {
+  const id = fieldId(field.key)
+  const attributes = { id: field.readonly ? undefined : id, 'aria-label': field.title, 'aria-describedby': `${id}-hint`, disabled: field.readonly }
+  if (field.schema.type === 'boolean') return <input {...attributes} type="checkbox"
+    checked={typeof raw === 'boolean' ? raw : field.original === true} onChange={event => onChange(event.target.checked)} />
+  const choices = field.schema.enum ?? (field.schema.const !== undefined ? [field.schema.const] : undefined)
+  if (choices) return <select {...attributes} value={String(raw ?? field.original ?? '')} onChange={event => onChange(event.target.value)}>
+    {choices.map(choice => <option key={choice} value={choice}>{choiceLabels[field.key]?.[choice] ?? choice}</option>)}
+  </select>
+  const numeric = field.schema.type === 'integer' || field.schema.type === 'number'
+  return <input {...attributes} type={numeric ? 'number' : 'text'} step={field.schema.type === 'integer' ? 1 : 'any'}
+    min={field.schema.minimum ?? field.schema.exclusiveMinimum} max={field.schema.maximum ?? field.schema.exclusiveMaximum}
+    value={raw === undefined ? Array.isArray(field.original) ? field.original.join(', ') : String(field.original ?? '') : String(raw)}
+    onChange={event => onChange(event.target.value)} />
+}
+
+export default function RuntimeSettings({ onBack }: { onBack?: () => void }) {
+  const full = onBack === undefined
+  const client = useQueryClient()
+  const [draft, setDraft] = useState<Draft>(() => client.getQueryData(draftKey) ?? emptyDraft())
+  const hasDraft = Object.keys(draft.raw).length > 0
+  const query = useQuery({ ...configOptions, enabled: !hasDraft || !client.getQueryData(configKey) })
+  const denied = accessDenied(query.error)
+  const data = denied ? undefined : query.data
+  useEffect(() => {
+    if (!denied) return
+    client.removeQueries({ queryKey: draftKey, exact: true })
+    setDraft(emptyDraft())
+  }, [client, denied])
+  useInitialReadWait(query.isFetching, data !== undefined)
+  const [selected, setSelected] = useState(full ? '' : 'qq')
+  const [located, setLocated] = useState<string>()
+  const [font, setFont] = useState(currentFont)
+  const status = useQuery({ queryKey: ['config', 'qq-status'], enabled: selected === 'qq' && !!data,
+    queryFn: ({ signal }) => apiData<{ enabled: boolean; connected: boolean; last_error: string | null }>('/api/qq/status', { signal }) })
+  const session = useQuery({ queryKey: ['config', 'qq-session'], enabled: selected === 'qq' && !!data,
+    queryFn: ({ signal }) => apiData<{ qq_link?: boolean }>('/api/status', { signal }) })
+  const challenge = useQuery<Challenge | null>({ queryKey: challengeKey, queryFn: () => null, enabled: false, staleTime: Infinity }).data
+  const [busy, setBusy] = useState(false)
+  const pending = useRef(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [search, setSearch] = useState('')
+  const [restart, setRestart] = useState(false)
+  const [restoreAll, setRestoreAll] = useState(false)
+  const restoreDialog = useRef<HTMLDialogElement>(null)
+  const password = useRef<HTMLInputElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const results = useRef<HTMLDivElement>(null)
+  useEffect(() => { heading.current?.focus() }, [])
+  useEffect(() => {
+    if (restoreAll) restoreDialog.current?.showModal()
+  }, [restoreAll])
+  useEffect(() => {
+    if (!located) return
+    const target = document.getElementById(fieldId(located))
+    target?.closest('.qq-setting-row')?.scrollIntoView({ block: 'center', inline: 'nearest' })
+    target?.focus({ preventScroll: true })
+    setLocated(undefined)
+  }, [located, selected])
+  const fields = data ? configFields(data, full) : []
+  const tabs = configSections.filter(([key]) => key === '' || fields.some(field => field.tab === key))
+  const section = tabs.find(([key]) => key === selected)
+  const matches = searchConfig(full ? [fontField, ...fields] : fields, search, full)
+  const count = Object.keys(draft.raw).length
+  const invalid = Object.keys(draft.errors).length > 0
+  const needsPassword = data?.password_sections.some(name =>
+    Object.keys(draft.values).some(key => key.startsWith(`${name}.`)) ||
+    fields.some(field => field.section === name && !field.readonly && field.tab === selected))
+  const qqConfig = data && configSection(data.config, 'qq')
+
+  function updateFont(next: 'pixel' | 'system', restore = false) {
+    setFont(next)
+    applyFont(next, restore)
+  }
+
+  function updateDraft(next: Draft) { client.setQueryData(draftKey, next); setDraft(next) }
+  function updateField(field: ConfigField, raw: string | boolean) {
+    const parsed = parseConfigValue(field, raw)
+    const next = { raw: { ...draft.raw }, values: { ...draft.values }, errors: { ...draft.errors } }
+    delete next.values[field.key]
+    delete next.errors[field.key]
+    if (!parsed.error && JSON.stringify(parsed.value) === JSON.stringify(field.original)) delete next.raw[field.key]
+    else {
+      next.raw[field.key] = raw
+      if (parsed.error) next.errors[field.key] = parsed.error
+      else next.values[field.key] = parsed.value
+    }
+    updateDraft(next)
+  }
+
+  async function perform(action: () => Promise<void>) {
+    if (pending.current) return
+    pending.current = true
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try { await runActiveRequest(action, 'save') }
+    catch (failure) { setError(configError(failure)) }
+    finally { pending.current = false; setBusy(false) }
+  }
+
+  function takePassword() {
+    const result = password.current?.value || undefined
+    if (password.current) password.current.value = ''
+    return result
+  }
+
+  async function save() {
+    if (!data || invalid || !Object.keys(draft.values).length) return
+    const currentSession = getAuth()
+    const result = await apiData<{ changed: string[]; restart_required: boolean }>('/api/config', {
+      ...jsonPost({ changes: nestedChanges(draft.values), password: takePassword() }), method: 'PUT',
+    })
+    if (getAuth() !== currentSession) return
+    updateDraft(emptyDraft())
+    setRestart(result.restart_required)
+    try {
+      await query.refetch({ throwOnError: true })
+    } finally {
+      if (getAuth() === currentSession) setMessage(`配置已保存（改了 ${result.changed.length} 项），重启后生效。`)
+    }
+  }
+
+  async function restoreField(field: ConfigField) {
+    if (!data) return
+    const currentSession = getAuth()
+    const result = await apiData<{ value: unknown; changed: boolean; restart_required: boolean }>('/api/config/restore-default',
+      jsonPost({ field: field.key, password: data.password_sections.includes(field.section) ? takePassword() : undefined }))
+    if (getAuth() !== currentSession) return
+    client.setQueryData<ConfigData>(configKey, current => current && { ...current,
+      config: changeConfigValue(current.config, field, result.value) })
+    const next = { raw: { ...draft.raw }, values: { ...draft.values }, errors: { ...draft.errors } }
+    delete next.raw[field.key]; delete next.values[field.key]; delete next.errors[field.key]
+    updateDraft(next)
+    setRestart(result.restart_required)
+    setMessage(result.changed ? '已恢复默认，重启后生效。' : '已使用默认值。')
+  }
+
+  async function confirmRestore(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const confirmedPassword = new FormData(form).get('password')
+    if (typeof confirmedPassword !== 'string' || !confirmedPassword) return
+    form.reset()
+    await perform(async () => {
+      const currentSession = getAuth()
+      const result = await apiData<{ config: ConfigData['config']; changed: string[]; restart_required: boolean }>(
+        '/api/config/restore-defaults', jsonPost({ password: confirmedPassword }))
+      if (getAuth() !== currentSession || !data) return
+      await client.cancelQueries({ queryKey: configKey, exact: true })
+      if (getAuth() !== currentSession) return
+      client.setQueryData(configKey, { ...data, config: result.config })
+      updateDraft(emptyDraft())
+      updateFont('pixel', true)
+      setRestart(result.restart_required)
+      setMessage(result.changed.length ? '已恢复全部可恢复运行设置，重启后生效。' : '已恢复默认设置。')
+      restoreDialog.current?.close()
+      setRestoreAll(false)
+    })
+  }
+
+  function discard() {
+    if (window.confirm('放弃所有没保存的改动？')) void perform(async () => {
+      const currentSession = getAuth()
+      await query.refetch({ throwOnError: true })
+      if (getAuth() !== currentSession) return
+      updateDraft(emptyDraft())
+      setMessage('已放弃未保存的修改。')
+    })
+  }
+
+  async function linkAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const accountId = new FormData(event.currentTarget).get('account_id')
+    await perform(async () => {
+      const currentSession = getAuth()
+      const result = await apiData<Challenge>('/api/qq-link', jsonPost({ account_id: accountId }))
+      if (getAuth() === currentSession) client.setQueryData(challengeKey, result)
+    })
+  }
+
+  async function finishLink(confirm: boolean) {
+    const currentSession = getAuth()
+    const result = confirm
+      ? await apiData<{ account_id: string }>('/api/qq-link/confirm', { method: 'POST' })
+      : await apiData<{ ok: boolean }>('/api/qq-link', { method: 'DELETE' })
+    if (getAuth() !== currentSession) return
+    client.setQueryData(challengeKey, null)
+    setMessage('account_id' in result ? `已绑定 QQ 账号 ${result.account_id}` : '验证码已撤销。')
+  }
+
+  function locate(match: { key: string; tab: string }) {
+    setSelected(match.tab)
+    setLocated(match.key)
+  }
+
+  function clearSearch() {
+    setSearch('')
+    searchInput.current?.focus()
+  }
+
+  function renderField(field: ConfigField) {
+    const id = fieldId(field.key)
+    return <div key={field.key} className="qq-setting-row">
+      <div><label htmlFor={field.readonly ? undefined : id}>{field.title}</label><small>{field.readonly ? '只读' : '重启后生效'}</small>
+        <p id={`${id}-hint`}>{field.hint}</p><code>{field.key}</code></div>
+      <div className="qq-setting-control">{field.key === 'heartbeat.chat_meme_glossary'
+        ? <p id={id} tabIndex={-1}>自定义 {data?.chat_meme_glossary_count ?? '条数未知'} 条 · 在数据目录的 config/aureus.toml 中编辑</p>
+        : field.source ? <div id={id} tabIndex={-1}><span>{String(field.original)}</span>
+          <p>开发默认值 {String(field.defaultValue)} · 来源：{field.source}</p></div>
+        : field.readonly ? <div id={id} tabIndex={-1}><FieldControl field={field} raw={undefined} onChange={() => undefined} /></div>
+        : <FieldControl field={field} raw={draft.raw[field.key]} onChange={raw => updateField(field, raw)} />}
+        {draft.errors[field.key] && <p role="alert">{draft.errors[field.key]}</p>}
+        {field.canRestore && <button type="button" aria-label={`恢复${field.title}默认值`} onClick={() => void perform(() => restoreField(field))}>恢复默认</button>}
+      </div></div>
+  }
+
+  return <section className="inbox-qq-settings" aria-labelledby="inbox-qq-settings-title">
+    <header><h1 id="inbox-qq-settings-title" tabIndex={-1} ref={heading}>{full ? '设置' : 'QQ 设置'}</h1>
+      {onBack && <button type="button" onClick={onBack} disabled={busy}>返回平台桌面</button>}</header>
+    {!full && <p>连接、会话范围、聊天动作、表情与聊天工具。</p>}
+    {query.isPending && <p role="status">正在读取设置…</p>}
+    {query.error && <div role="alert">{configError(query.error)} <button type="button" disabled={busy || query.isFetching} onClick={() => void runActiveRequest(() => query.refetch())}>重试读取设置</button></div>}
+    {data && <>
+      {!data.exists && <p role="status">配置文件尚未生成；下列为服务端当前生效的配置默认值。</p>}
+      <div className="qq-settings-toolbar"><button type="button" disabled={busy} onClick={() => void perform(async () => {
+        await apiData('/api/open-config-folder', { method: 'POST' }); setMessage('已打开配置文件夹。')
+      })}>打开配置文件夹</button>
+        <button type="button" disabled={busy} onClick={() => { setError(''); setRestoreAll(true) }}>恢复全部默认设置</button></div>
+      <div onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return
+        const buttons = Array.from(results.current?.querySelectorAll<HTMLButtonElement>('button[data-result]') ?? [])
+        const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
+        if (event.key === 'Escape' && search) clearSearch()
+        else if (event.key === 'Enter' && event.target === searchInput.current && matches[0]) locate(matches[0])
+        else if (event.key === 'ArrowDown' && buttons[index + 1]) buttons[index + 1].focus()
+        else if (event.key === 'ArrowUp' && index >= 0) (buttons[index - 1] ?? searchInput.current)?.focus()
+        else return
+        event.preventDefault()
+      }}>
+        <label className="qq-settings-search">{full ? '搜索设置' : '搜索 QQ 设置'}<input ref={searchInput} type="search" disabled={busy} value={search} onChange={event => setSearch(event.target.value)} /></label>
+        {search.trim() && <div className="qq-settings-results" aria-label="设置搜索结果" ref={results}>
+          <p role="status">{matches.length ? `找到 ${matches.length} 项设置。` : '没有匹配的设置，可清空搜索返回。'}</p>
+          {matches.map(match => <button type="button" data-result key={match.key} disabled={busy} onClick={() => locate(match)}>{match.title}</button>)}
+          <button type="button" disabled={busy} onClick={clearSearch}>清空搜索</button>
+        </div>}
+      </div>
+      {full && <nav className="config-sections" aria-label="设置分区">
+        {tabs.map(([key, title]) => {
+          const drafts = fields.filter(field => field.tab === key && field.key in draft.raw).length
+          return <button type="button" key={key} aria-current={selected === key} disabled={busy} onClick={() => setSelected(key)}>{title}{drafts ? ` · 改了 ${drafts} 项` : ''}</button>
+        })}
+      </nav>}
+      {selected === 'qq' && <section className="qq-settings-status" aria-label="QQ 通道状态"><h2>通道状态</h2>
+        <p>配置开关：{qqConfig?.enabled ? '已开启' : '未开启'} · 连接状态：{status.data && !status.error
+          ? status.data.connected ? '已连接' : status.data.enabled ? '未连接' : '未开启' : '未提供实时信息'}</p>
+        <p>机器人账号：{qqConfig?.account_id ? `••••${String(qqConfig.account_id).slice(-4)}` : '未配置'} · 配置允许群：
+          {qqConfig?.allowed_group_id ? `••••${String(qqConfig.allowed_group_id).slice(-4)}` : '未限定群号'}</p>
+        {status.data?.last_error && !status.error && <p>最近错误：{status.data.last_error}</p>}
+        {status.error && <p role="alert">{configError(status.error)}</p>}
+      </section>}
+      <fieldset disabled={busy} className="qq-settings-fields"><legend className="console-sr-only">配置字段</legend>
+        {selected !== 'qq' && section && <section className="qq-settings-group" aria-label={section[1]}>
+          <h2>{section[1]}</h2><p>{section[2]}</p>
+          {fields.some(field => field.tab === selected && field.source) && <p>恢复只读项时，在 config/aureus.toml 的 [{selected}] 节只删除对应的键值行，保留其他项，保存后重启。</p>}
+          <div className="qq-settings-grid">
+            {selected === '' && <div className="qq-setting-row">
+              <label htmlFor={fieldId(fontField.key)}>{fontField.title}</label><small>立即生效</small><p id="config-font-hint">{fontField.hint}</p>
+              <div className="qq-setting-control"><select id={fieldId(fontField.key)} aria-describedby="config-font-hint" value={font}
+                onChange={event => updateFont(event.target.value === 'system' ? 'system' : 'pixel')}>
+                <option value="pixel">Ark Pixel（像素）</option><option value="system">系统字体</option></select>
+                <button type="button" aria-label="恢复界面字体默认值" onClick={() => updateFont('pixel', true)}>恢复默认</button></div>
+            </div>}
+            {fields.filter(field => field.tab === selected).map(renderField)}
+          </div>
+        </section>}
+        {selected === 'qq' && qqGroups.map(([group, title, description]) => <section key={group} className="qq-settings-group" aria-label={title}>
+          <h2>{title}</h2><p>{description}</p>
+          <div className="qq-settings-grid">{fields.filter(field => field.tab === 'qq' && qqGroup(field.key) === group).map(renderField)}</div>
+          {group === 'connection' && <section className="qq-settings-link" aria-label="QQ 账号关联">
+            <h3>QQ 账号关联</h3>
+            {session.error && <p role="alert">{configError(session.error)}</p>}
+            {session.data?.qq_link && !session.error ? <>
+              <p>绑定本人的 QQ 账号。在网页生成验证码后，到 QQ 私聊本助手并发送验证命令。</p>
+              <form onSubmit={event => void linkAccount(event)}><label>本人的 QQ 号<input name="account_id" inputMode="numeric" pattern="[1-9][0-9]{0,19}" required /></label>
+                <button type="submit">生成验证码</button></form>
+              {challenge && <div><label>到 QQ 私聊发送的验证命令<input readOnly value={challenge.command} /></label>
+                <p>验证码有效期 {challenge.expires_in} 秒（通常为 5 分钟）。到 QQ 私聊发送后，再回网页确认。</p>
+                <button type="button" onClick={() => void perform(() => finishLink(true))}>确认已发送</button>
+                <button type="button" onClick={() => void perform(() => finishLink(false))}>撤销验证码</button></div>}
+            </> : !session.isPending && !session.error && <p>当前会话未开放 QQ 账号关联。</p>}
+          </section>}
+        </section>)}
+      </fieldset>
+      <footer className="qq-settings-save"><span role="status">未保存 {count} 项</span>
+        {needsPassword && <label>当前网页密码<input type="password" ref={password} autoComplete="current-password" disabled={busy} /></label>}
+        <button type="button" disabled={busy || !count} onClick={discard}>放弃修改</button>
+        <button type="button" disabled={busy || invalid || !Object.keys(draft.values).length} onClick={() => void perform(save)}>保存设置</button></footer>
+    </>}
+    <div className="config-feedback">
+      {restart && <p role="status">配置已写入；重启程序后生效。</p>}
+      {message && <p role="status">{message}</p>}
+      {!restoreAll && error && <p role="alert">{error}</p>}
+    </div>
+    {restoreAll && <dialog ref={restoreDialog} aria-labelledby="qq-restore-title" aria-describedby="qq-restore-scope"
+      onCancel={event => { if (busy) event.preventDefault() }} onClose={() => setRestoreAll(false)}>
+      <h2 id="qq-restore-title">恢复全部默认设置</h2><div id="qq-restore-scope">
+        <p>全部已保存的可恢复运行设置将恢复为默认值，重启后生效；此浏览器的界面字体会立即恢复默认，未保存的修改会丢弃。范围不限于 QQ。</p>
+        <p>只读项、没有默认值的设置、账户凭据和绑定、人设、密钥、模型及其它页面的配置和数据均保留。</p></div>
+      <form onSubmit={event => void confirmRestore(event)}><label>当前密码<input name="password" type="password" autoComplete="current-password" required disabled={busy} /></label>
+        {error && <p role="alert">{error}</p>}
+        <div><button type="button" disabled={busy} autoFocus onClick={() => { restoreDialog.current?.close(); setRestoreAll(false) }}>取消</button>
+          <button type="submit" disabled={busy}>确认恢复全部默认</button></div></form>
+    </dialog>}
+  </section>
+}

@@ -3,9 +3,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 
 import { createConsoleQueryClient } from '../../../lib/query'
-import { configFields, configKey, nestedChanges, parseConfigValue } from './config-data'
-import type { ConfigData } from './config-data'
-import { qqGroup } from './fields'
+import { configFields, configKey, nestedChanges, parseConfigValue } from '../../config/config-data'
+import type { ConfigData } from '../../config/config-data'
+import { qqGroup } from '../../config/qq-fields'
 import QQSettings from './index'
 
 const sample: ConfigData = {
