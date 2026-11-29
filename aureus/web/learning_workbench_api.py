@@ -301,37 +301,27 @@ def register_learning_workbench_routes(
                     "page_size": page_size,
                     "data": items,
                 }
-            rows = await run(service.language_payloads, kind, removed=removed)
-            term = search.casefold()
-            rows = [
-                row
-                for row in rows
-                if (
-                    not targets
-                    or targets.intersection(row.get("session_ids", []) or [row.get("chat_id", "")])
-                )
-                and (
-                    not term
-                    or term
-                    in " ".join(
-                        str(row.get(key, ""))
-                        for key in ("style", "situation", "content", "meaning")
-                    ).casefold()
-                )
-                and (is_jargon is None or row.get("is_jargon") == is_jargon)
-                and (is_global is None or row.get("is_global") == is_global)
-                and (is_complete is None or row.get("is_complete") == is_complete)
-                and (
-                    jargon_status is None or row.get("jargon_status") == statuses.get(jargon_status)
-                )
-            ]
-            rows.sort(key=lambda row: row["id"], reverse=not sort_by.endswith("_asc"))
+            items, total = await run(
+                service.jargon_page,
+                targets,
+                search,
+                offset,
+                page_size,
+                jargon_status=statuses.get(jargon_status, "")
+                if jargon_status is not None
+                else None,
+                is_jargon=is_jargon,
+                is_global=is_global,
+                is_complete=is_complete,
+                ascending=sort_by.endswith("_asc"),
+                removed=removed,
+            )
             return {
                 "success": True,
-                "total": len(rows),
+                "total": total,
                 "page": page,
                 "page_size": page_size,
-                "data": rows[offset : offset + page_size],
+                "data": items,
             }
 
         @router.get(path + "/chats")

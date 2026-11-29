@@ -607,6 +607,22 @@ class InboxStore:
             """)
             return [_conversation(row) for row in rows]
 
+    def visible_conversation_names(self, keys: Iterable[ConversationKey]) -> dict[str, str]:
+        """只查指定会话的网页可见名称，不展开消息列表。"""
+        with closing(open_connection(self._path, read_only=True)) as database:
+            names = {}
+            for key in keys:
+                row = database.execute(
+                    f"""SELECT c.name FROM inbox_conversations c WHERE {_KEY} AND EXISTS (
+                        SELECT 1 FROM inbox_messages m WHERE m.conversation_id = c.id
+                        AND {USER_VISIBLE_INBOX_MESSAGE}
+                    )""",
+                    key.parameters(),
+                ).fetchone()
+                if row is not None:
+                    names[key.language_scope_key()] = row["name"]
+            return names
+
     def list_messages(
         self,
         conversation: ConversationKey,

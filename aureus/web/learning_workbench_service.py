@@ -52,10 +52,12 @@ class LearningWorkbench:
         scopes: Callable[[], dict[str, str]],
         chat_targets: Callable[[], dict[str, dict[str, Any]]] | None = None,
         emoji_coverage: Callable[[], Awaitable[dict[str, object] | None]] | None = None,
+        jargon_scopes: Callable[[set[str]], dict[str, str]] | None = None,
     ) -> None:
         self.language, self.emojis, self.clock, self.scopes = language, emojis, clock, scopes
         self.chat_targets = chat_targets
         self.emoji_coverage = emoji_coverage
+        self.jargon_scopes = jargon_scopes
 
     def language_rows(self, kind: LanguageKind, *, removed: bool = False) -> list[LanguageEntry]:
         """维护者可浏览全局语料，审批和删除状态仍独立。"""
@@ -163,6 +165,67 @@ class LearningWorkbench:
             }
             for row in rows
         ], total
+
+    def jargon_page(
+        self,
+        targets: Collection[str],
+        search: str,
+        offset: int,
+        limit: int,
+        *,
+        jargon_status: str | None = None,
+        is_jargon: bool | None = None,
+        is_global: bool | None = None,
+        is_complete: bool | None = None,
+        removed: bool = False,
+        ascending: bool = False,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """只将权威库当前页转换为工作台黑话响应。"""
+        if self.language is None:
+            raise ValueError("学习功能当前关闭。")
+        rows, total = self.language.workbench_jargon_page(
+            targets,
+            search,
+            offset,
+            limit,
+            jargon_status=jargon_status,
+            is_jargon=is_jargon,
+            is_global=is_global,
+            is_complete=is_complete,
+            removed=removed,
+            ascending=ascending,
+        )
+        scope_keys = {key for row in rows for key in (row.scope, *row.scope_keys) if key}
+        scopes = {}
+        if scope_keys:
+            scopes = self.jargon_scopes(scope_keys) if self.jargon_scopes else self.scopes()
+        items = []
+        for row in rows:
+            sessions = list(dict.fromkeys(key for key in (row.scope, *row.scope_keys) if key))
+            items.append(
+                {
+                    "id": row.identifier,
+                    "entry_key": row.entry_key,
+                    "is_enabled": row.enabled,
+                    "is_removed": row.removed,
+                    "chat_name": scopes.get(row.scope, "共享资料" if not row.scope else ""),
+                    "content": row.text,
+                    "meaning": row.detail,
+                    "session_id": row.scope,
+                    "session_ids": sessions,
+                    "chat_names": [scopes[key] for key in sessions if key in scopes],
+                    "count": row.count,
+                    "is_jargon": row.jargon_status == JargonStatus.CONFIRMED,
+                    "jargon_status": row.jargon_status,
+                    "is_complete": bool(row.detail),
+                    "is_legacy_empty_meaning": not bool(row.detail),
+                    "is_global": not row.pending_scope,
+                    "created_by": "MANUAL" if row.entry_key.startswith('["manual",') else "AI",
+                    "created_timestamp": row.created_at,
+                    "updated_timestamp": None,
+                }
+            )
+        return items, total
 
     def language_target(self, kind: LanguageKind, identifier: int) -> LanguageEntry:
         """稳定编号在当前全局目录有效时指向一条可维护语料。"""

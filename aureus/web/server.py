@@ -1105,6 +1105,23 @@ def create_app(
     def learning_scopes() -> dict[str, str]:
         return {key: target["chat_name"] for key, target in learning_targets().items()}
 
+    def jargon_scopes(scope_keys: set[str]) -> dict[str, str]:
+        local_names = {'["web","local"]': "网页私聊", '["terminal","local"]': "本机终端"}
+        names = {key: name for key, name in local_names.items() if key in scope_keys}
+        if inbox_store is None or allows_inbox_conversation is None:
+            return names
+        keys = []
+        for scope in scope_keys - local_names.keys():
+            try:
+                key = ConversationKey.from_scope_key(scope)
+            except ValueError:
+                continue
+            if all(isinstance(item, str) for item in key.parameters()) and (
+                key.language_scope_key() == scope and allows_inbox_conversation(key)
+            ):
+                keys.append(key)
+        return names | inbox_store.visible_conversation_names(keys) if keys else names
+
     workbench = LearningWorkbench(
         resource_language,
         resource_emojis,
@@ -1112,6 +1129,7 @@ def create_app(
         learning_scopes,
         learning_targets,
         embedding_progress.emoji_coverage if embedding_progress else None,
+        jargon_scopes=jargon_scopes,
     )
     register_expression_cluster_routes(
         app,

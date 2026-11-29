@@ -10,8 +10,11 @@ from PIL import Image
 
 from aureus.channels import WebChannel
 from aureus.common import LanguageConfig, ManualClock
+from aureus.heartbeat import MessageRoute, Perception, TrustLevel
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.memory import LanguageContent, LanguageKind
 from aureus.memory.language_matching import JargonStatus
+from aureus.timeline import VisibilityScope
 from aureus.web import create_app
 from aureus.web.server import SESSION_COOKIE
 from tests.web.test_expression_vector_api import VectorRig
@@ -238,5 +241,69 @@ def test_chat_targets_use_runtime_language_settings_and_current_scope(
                 row["platform"] != "qq"
                 for row in client.get("/api/webui/expression/chat-targets").json()["data"]
             )
+    finally:
+        rig.web.close()
+
+
+def test_jargon_page_resolves_only_current_visible_source_names(tmp_path: Path) -> None:
+    rig = VectorRig(tmp_path)
+    try:
+        allowed = _add_source(rig, "allowed")
+        private = Perception(
+            "qq",
+            "synthetic-speaker",
+            "合成私有感知",
+            VisibilityScope.PRIVATE,
+            TrustLevel.VERIFIED_CONTACT,
+            MessageRoute("bot", "group", "private", "1"),
+        )
+        rig.inbox.add(private, conversation_name="不应显示的名称")
+        hidden = ConversationKey.from_perception(private)
+        rig.allowed.add(hidden)
+        visible_scope = allowed.language_scope_key()
+        not_canonical = visible_scope.replace(",", ", ")
+        for word, scope in (
+            ("可见", visible_scope),
+            ("不可见", hidden.language_scope_key()),
+            ("非规范", not_canonical),
+            ("本机", '["web","local"]'),
+        ):
+            rig.language.add_entry(
+                LanguageKind.JARGON,
+                LanguageContent(word, "合成义项"),
+                origin_scope=scope,
+                recorded_at=rig.web.clock.now(),
+            )
+        checked = []
+
+        def permits(key: ConversationKey) -> bool:
+            checked.append(key)
+            return key in rig.allowed
+
+        app = create_app(
+            config=rig.web.config,
+            auth=rig.web.auth,
+            sessions=rig.web.sessions,
+            channel=WebChannel(FakeHeartbeat()),
+            timeline=rig.web.timeline,
+            resource_language=rig.language,
+            inbox_store=rig.inbox,
+            allows_inbox_conversation=permits,
+            clock=rig.web.clock,
+        )
+        with TestClient(app) as client:
+            client.cookies.set(SESSION_COOKIE, rig.web.sessions.create())
+            path = "/api/webui/jargon/list"
+            params = {"page_size": 1, "sort_by": "time_asc"}
+            page = client.get(path, params=params).raise_for_status().json()
+            assert (page["total"], page["page"], page["page_size"]) == (4, 1, 1)
+            [first] = page["data"]
+            assert first["chat_name"] == "合成群 allowed" and checked == [allowed]
+            rig.allowed.remove(allowed)
+            [revoked] = client.get(path, params=params).raise_for_status().json()["data"]
+            assert revoked == {**first, "chat_name": "", "chat_names": []}
+            params = {"page_size": 20, "sort_by": "time_asc"}
+            response = client.get(path, params=params).raise_for_status().json()
+            assert [row["chat_name"] for row in response["data"]] == ["", "", "", "网页私聊"]
     finally:
         rig.web.close()

@@ -33,6 +33,7 @@ from aureus.memory.expression_quality import (
     save_quality_term,
 )
 from aureus.memory.expression_workbench import WorkbenchExpression, read_expression_page
+from aureus.memory.jargon_workbench import WorkbenchJargon, read_jargon_page
 from aureus.memory.language_import import (
     EXPRESSION_TABLE,
     IMPORT_SCHEMA,
@@ -115,6 +116,7 @@ CREATE TABLE IF NOT EXISTS language_manual (
     detail TEXT NOT NULL,
     example TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS language_manual_kind ON language_manual(kind);
 CREATE TABLE IF NOT EXISTS language_edits (
     entry_key TEXT PRIMARY KEY,
     text TEXT,
@@ -132,6 +134,7 @@ CREATE TABLE IF NOT EXISTS language_package_rows (
     source_chat_name TEXT NOT NULL,
     original TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS language_package_kind ON language_package_rows(kind);
 CREATE TABLE IF NOT EXISTS language_removed (entry_key TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS language_jargon_reviews (
     id INTEGER PRIMARY KEY,
@@ -546,6 +549,37 @@ class LanguageStore:
                 limit,
                 ascending=ascending,
                 removed=removed,
+            )
+
+    def workbench_jargon_page(
+        self,
+        targets: Collection[str],
+        search: str,
+        offset: int,
+        limit: int,
+        *,
+        jargon_status: str | None = None,
+        is_jargon: bool | None = None,
+        is_global: bool | None = None,
+        is_complete: bool | None = None,
+        removed: bool = False,
+        ascending: bool = False,
+    ) -> tuple[list[WorkbenchJargon], int]:
+        """在只读连接内查询全局黑话当前页和总数。"""
+        with closing(open_connection(self._path, read_only=True)) as connection:
+            return read_jargon_page(
+                connection,
+                targets,
+                search,
+                offset,
+                limit,
+                package_status=_packaged_jargon_status,
+                jargon_status=jargon_status,
+                is_jargon=is_jargon,
+                is_global=is_global,
+                is_complete=is_complete,
+                removed=removed,
+                ascending=ascending,
             )
 
     def publish(
