@@ -1,0 +1,73 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { ChatSend } from '../../lib/ws';
+import { createChatChannel, mergeEntries, type ChatEntry } from './chat-state';
+
+describe('private chat state', () => {
+  it('waits for the matching enqueue receipt and preserves an edited draft', () => {
+    const send = vi.fn((_message: ChatSend) => true);
+    const chat = createChatChannel(send);
+    chat.connectionChanged(true);
+    chat.setDraft(' first message ');
+    expect(chat.send()).toBe(true);
+    const sent = send.mock.calls[0]?.[0];
+    expect(sent?.text).toBe('first message');
+    expect(chat.getSnapshot().entries).toHaveLength(0);
+    chat.setDraft('next draft');
+    chat.receive({ type: 'accepted', request_id: sent!.request_id + 1, message_key: 'wrong' });
+    expect(chat.getSnapshot().pending?.request_id).toBe(sent!.request_id);
+    expect(chat.getSnapshot().entries).toHaveLength(0);
+    chat.receive({ type: 'accepted', request_id: sent!.request_id, message_key: 'web:1' });
+    expect(chat.getSnapshot().draft).toBe('next draft');
+    expect(chat.getSnapshot().entries[0]).toMatchObject({ key: 'web:1', content: 'first message' });
+  });
+
+  it('does not invent successful delivery after disconnect or timeout', () => {
+    const chat = createChatChannel(() => true);
+    chat.connectionChanged(true);
+    chat.setDraft('maybe sent');
+    chat.send();
+    chat.connectionChanged(false);
+    expect(chat.getSnapshot().pending).toBeNull();
+    expect(chat.getSnapshot().entries).toHaveLength(0);
+    expect(chat.getSnapshot().draft).toBe('maybe sent');
+    expect(chat.getSnapshot().failure).toMatchObject({ uncertain: true, text: 'maybe sent' });
+    chat.receive({ type: 'accepted', request_id: 1, message_key: 'late' });
+    expect(chat.getSnapshot().entries).toHaveLength(0);
+    expect(chat.getSnapshot().draft).toBe('maybe sent');
+
+    chat.connectionChanged(true);
+    chat.setDraft('another maybe sent');
+    chat.send();
+    chat.receive({ type: 'error', request_id: 2, code: 'core_timeout', detail: '已提交，结果未确认，请稍后查看' });
+    expect(chat.getSnapshot().entries).toHaveLength(0);
+    expect(chat.getSnapshot().failure?.uncertain).toBe(true);
+  });
+
+  it('appends realtime content, deduplicates history, and bounds older pages', () => {
+    const chat = createChatChannel(() => true);
+    chat.connectionChanged(true);
+    chat.receive({ type: 'reply', content: 'hello', sender: 'Aureus', delivery_key: '3:1', time: '2026-11-30T12:00:00Z' });
+    const reply = chat.getSnapshot().entries[0];
+    expect(reply?.who).toBe('me');
+    expect(chat.getSnapshot().revision).toBe(1);
+    chat.event({ topic: 'chat', data: { id: 4, previous_id: 0, delivery_key: '3:1' } });
+    expect(chat.getSnapshot().revision).toBe(2);
+    const entries: ChatEntry[] = Array.from({ length: 510 }, (_, index) => ({ key: String(index),
+      time: new Date(index * 1000).toISOString(), content: String(index), channel: 'web', who: 'user' }));
+    expect(mergeEntries([], entries)).toHaveLength(500);
+    expect(mergeEntries(entries, [{ ...entries[0]!, content: 'changed' }], 'older')[0]?.content).toBe('changed');
+    chat.acknowledge([{ key: '3:1', time: reply!.time, who: 'me', channel: 'web', content: 'hello' }]);
+    expect(chat.getSnapshot().entries).toHaveLength(0);
+  });
+
+  it('carries active web typing only and treats notices as system content', () => {
+    const chat = createChatChannel(() => true);
+    chat.connectionChanged(true);
+    chat.event({ topic: 'round', data: { active: true, web: true } });
+    expect(chat.getSnapshot().typing).toBe(true);
+    chat.event({ topic: 'round', data: { active: true, web: false } });
+    expect(chat.getSnapshot().typing).toBe(false);
+    chat.receive({ type: 'notice', content: 'kept pending', sender: '系统', channel: 'web' });
+    expect(chat.getSnapshot().entries[0]).toMatchObject({ who: 'system', notice: true, content: 'kept pending' });
+  });
+});

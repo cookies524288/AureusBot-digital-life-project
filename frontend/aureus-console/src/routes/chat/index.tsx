@@ -1,0 +1,115 @@
+import { Fragment, useEffect, useMemo, useRef, useSyncExternalStore, type FormEvent } from 'react';
+import { useBotPronoun } from '../../lib/auth';
+import { useChatChannel } from './chat-context';
+import { mergeEntries, type ChatEntry } from './chat-state';
+import { useChatHistory } from './use-chat-history';
+import { useChatScroll } from './use-chat-scroll';
+import { useChatTyping } from './use-chat-typing';
+import './chat.css';
+
+const actors: Record<string, string> = { user: '你', person: '对方', system: '系统' };
+const formatDay = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' });
+const formatTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
+
+function Messages({ entries, pronoun }: { entries: ChatEntry[]; pronoun: string }) {
+  let previousDay = '';
+  return entries.map(entry => {
+    const instant = new Date(entry.time);
+    const valid = Number.isFinite(instant.getTime());
+    const day = valid ? instant.toDateString() : '';
+    const startDay = day !== previousDay;
+    previousDay = day;
+    const sender = entry.notice ? '系统通知' : entry.who === 'me' ? (entry.sender || pronoun) : actors[entry.who] ?? entry.who;
+    return <Fragment key={entry.key}>
+      {startDay && valid && <div className="console-chat-day">{formatDay.format(instant)}</div>}
+      <article data-chat-entry={entry.key} data-chat-who={entry.who} data-chat-notice={entry.notice || undefined}>
+        <p className="console-chat-bubble">{entry.content}</p>
+        <div className="console-chat-meta">
+          <span>{sender} · {entry.channel || '未标通道'}</span>
+          {valid && <time dateTime={entry.time}>{formatTime.format(instant)}</time>}
+        </div>
+      </article>
+    </Fragment>;
+  });
+}
+
+export default function ChatPage() {
+  const channel = useChatChannel();
+  const state = useSyncExternalStore(channel.subscribe, channel.getSnapshot);
+  const history = useChatHistory(channel, state.revision);
+  const typing = useChatTyping(state.connected && !history.denied, state.typing);
+  const pronoun = useBotPronoun();
+  const text = useRef<HTMLTextAreaElement>(null);
+  const readingOlder = history.data?.readingOlder ?? false;
+  const entries = useMemo(() => !history.denied
+    ? mergeEntries(state.entries.filter(entry => !readingOlder || entry.who !== 'me'),
+      history.data?.entries ?? [], readingOlder ? 'older' : 'latest') : [],
+  [history.data, history.denied, readingOlder, state.entries]);
+  const scroll = useChatScroll(entries, readingOlder);
+
+  useEffect(() => {
+    const box = text.current;
+    if (!box) return;
+    box.style.height = 'auto';
+    box.style.height = `${Math.min(box.scrollHeight, 160)}px`;
+  }, [state.draft]);
+
+  const canSend = Boolean(history.data && state.connected && !readingOlder && !state.pending && state.draft.trim());
+  function send(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
+    if (canSend) channel.send();
+  }
+
+  function showLatest() {
+    void history.loadLatest(() => {
+      scroll.log.current?.focus({ preventScroll: true });
+      scroll.followLatest();
+    });
+  }
+
+  const error = history.error instanceof Error ? history.error.message : '无法读取聊天记录。';
+  return <section className="console-chat" aria-labelledby="console-chat-title">
+    <header className="console-chat-header">
+      <h1 id="console-chat-title">私聊</h1>
+      <span className="console-chat-connection" data-connected={state.connected}>{state.connected ? '已连接' : '未连接'}</span>
+    </header>
+    <div className="console-chat-log" ref={scroll.log} onScroll={scroll.recordPosition} tabIndex={0}
+      role="region" aria-label="私聊消息" aria-live="polite">
+      <div className="console-chat-content" ref={scroll.contents}>
+        {history.data?.hasOlder && <button type="button" className="console-chat-older" disabled={history.paging}
+          onClick={() => { scroll.recordPosition(); void history.loadOlder(); }}>更早的消息</button>}
+        {history.pending && <p role="status">正在读取聊天记录…</p>}
+        {Boolean(history.error) && <div role="alert" className="console-chat-error">
+          <p>{error}</p><button type="button" onClick={history.retry}>重新读取</button>
+        </div>}
+        {history.data && !entries.length && <p className="console-chat-empty">还没有对话，说点什么吧。</p>}
+        <Messages entries={entries} pronoun={pronoun} />
+      </div>
+    </div>
+    {readingOlder && <div className="console-chat-latest"><button type="button" disabled={history.paging}
+      onClick={showLatest}>返回最新消息</button></div>}
+    {typing && !readingOlder && <div className="console-chat-typing" role="status">{pronoun}正在输入…</div>}
+    {state.failure && !history.denied && <div className="console-chat-error" role="alert">
+      <p>{state.failure.reason}</p>
+      {state.failure.text && <p>{state.failure.text}</p>}
+      {state.failure.uncertain && <>
+        <p>查看记录不会重发消息，也不代表已收到入队确认。</p>
+        <button type="button" disabled={history.paging || !history.data} onClick={showLatest}>查看最新记录</button>
+      </>}
+    </div>}
+    <form className="console-chat-compose" onSubmit={send}>
+      <label className="console-chat-label" htmlFor="console-chat-text">私聊消息</label>
+      <textarea id="console-chat-text" ref={text} rows={1} placeholder="说点什么" value={state.draft}
+        aria-describedby="console-chat-help" disabled={history.denied}
+        onChange={event => channel.setDraft(event.currentTarget.value)} onKeyDown={event => {
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            send();
+          }
+        }} />
+      <button className="console-primary" type="submit" disabled={!canSend}>
+        {state.pending ? '等待入队确认…' : '发送'}</button>
+      <p id="console-chat-help">{readingOlder ? '正在查看早期记录，返回最新消息后可发送。' : 'Enter 发送，Shift+Enter 换行'}</p>
+    </form>
+  </section>;
+}
