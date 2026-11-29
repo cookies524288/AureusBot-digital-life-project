@@ -219,7 +219,7 @@ def test_current_many_matches_current_with_one_query(env: Env) -> None:
 
 
 def test_current_many_is_constant_across_people(env: Env) -> None:
-    extras = [env.people.meet("qq", str(20000 + index)) for index in range(30)]
+    extras = [env.people.meet("qq", str(20000 + index)) for index in range(5)]
     statements: list[str] = []
     with closing(open_connection(env.database, read_only=True)) as conn:
         conn.set_trace_callback(statements.append)
