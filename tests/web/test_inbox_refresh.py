@@ -56,7 +56,8 @@ const seed = async () => {
 @pytest.mark.parametrize("first_page_failed", [True, False])
 def test_cached_refresh_retries_from_latest(first_page_failed: bool) -> None:
     failure = (
-        "answers.push(error, error);" if first_page_failed
+        "answers.push(error, error);"
+        if first_page_failed
         else "answers.push(page([6,5], 5), error);"
     )
     run_page_script(

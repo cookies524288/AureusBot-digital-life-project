@@ -61,8 +61,11 @@ def test_late_history_cannot_restore_empty_snapshot(pending: str) -> None:
         + """
         await new Promise(setImmediate);
     """
-        + ("assert.notEqual(cursors.at(-1), null);" if pending == "loadOlderInboxMessages"
-           else "assert.ok(queries.some(query => query.get('page') === '2'));")
+        + (
+            "assert.notEqual(cursors.at(-1), null);"
+            if pending == "loadOlderInboxMessages"
+            else "assert.ok(queries.some(query => query.get('page') === '2'));"
+        )
         + """
         answers.push(page([]));
         await refreshInboxMessages();
