@@ -484,7 +484,7 @@ class Browser:
         assert "exceptionDetails" not in result, result.get("exceptionDetails")
         return result["result"].get("value")
 
-    def open(self, page: str, width: int, height: int) -> None:
+    def open(self, page: str, width: int, height: int, *, warmup: bool = False) -> None:
         self.command("Page.enable")
         self.command("Emulation.setFocusEmulationEnabled", enabled=True)
         self.resize(width, height)
@@ -494,6 +494,12 @@ class Browser:
                 {"name": "prefers-reduced-motion", "value": "reduce"},
             ],
         )
+        if not warmup:
+            # 既有用例直接进入目标页；启动预热由 test_startup_warmup 单独验收（D206）。
+            self.command(
+                "Page.addScriptToEvaluateOnNewDocument",
+                source="try{localStorage.setItem('aureus-page-prefetch','off')}catch(e){}",
+            )
         self.command("Page.navigate", url=f"{self.origin}/?run={self.serial}#{page}")
 
     def resize(self, width: int, height: int) -> None:

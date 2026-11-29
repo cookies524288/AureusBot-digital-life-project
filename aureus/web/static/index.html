@@ -337,6 +337,15 @@ textarea{resize:vertical;min-height:96px;line-height:1.6}
 .restart-actions{justify-content:center;gap:8px}
 @keyframes restart-pulse{0%,49%{opacity:1}50%,100%{opacity:.15}}
 @media(prefers-reduced-motion:reduce){.restart-pixels i{animation:none}}
+/* 3.118 启动预热（D206）：沿用重启遮罩的样式；失败项逐条列出，提供重试或带说明进入。 */
+.warmup-card{width:min(100%,520px);text-align:left}
+.warmup-card h2,.warmup-card .restart-pixels{justify-self:center}
+.warmup-progress,.warmup-current{text-align:center;justify-self:center;font-variant-numeric:tabular-nums}
+.warmup-current{min-height:1.5em}
+.warmup-failures{display:grid;gap:8px;width:100%;max-height:40vh;overflow-y:auto}
+.warmup-failure{display:grid;gap:2px;padding:8px 10px;border:1px solid var(--border);background:var(--surface-2)}
+.warmup-failure strong{font-size:14px}
+.warmup-failure span{font-size:13px;color:var(--text-2);overflow-wrap:anywhere}
 @media(prefers-reduced-motion:reduce){.ov-emitter :is(.ov-idle-arc,.ov-thought-star,.ov-unknown-arc){animation:none;transform:none}.ov-slot>.ov-face{transform:none;translate:none}}
 
 /* ---------- 私聊 ---------- */
@@ -1077,6 +1086,19 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 <div class="row restart-actions">
 <button id="restart-overlay-retry" type="button" class="btn primary hidden">重试</button>
 <button id="restart-overlay-close" type="button" class="btn hidden">关闭</button>
+</div>
+</div>
+</div>
+<div id="warmup-overlay" class="restart-overlay hidden" role="status" aria-live="polite" aria-label="正在准备页面">
+<div class="restart-card warmup-card">
+<div class="restart-pixels" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<h2 id="warmup-title">正在准备</h2>
+<p id="warmup-progress" class="muted">正在准备 0/14</p>
+<p id="warmup-current" class="muted"></p>
+<div id="warmup-failures" class="warmup-failures hidden"></div>
+<div class="row restart-actions">
+<button id="warmup-retry" type="button" class="btn primary hidden">重试失败项</button>
+<button id="warmup-enter" type="button" class="btn hidden">进入</button>
 </div>
 </div>
 </div>
@@ -2058,6 +2080,7 @@ $('theme-btn').addEventListener('click', () => {
 // ---------- 登录、改密码、退出 ----------
 // 默认密码时只能进改密码页（D63 第 6 条）。
 function showAuth(view, message) {
+  cancelWarmup();
   PAGES[state.page]?.leave?.();
   state.loggedIn = false;
   overviewRoundView = {records:[], ok:true, signature:null};
@@ -2116,9 +2139,11 @@ async function enter() {
   $('change').classList.add('hidden');
   $('shutdown').classList.add('hidden');
   $('app').classList.remove('hidden');
-  showPage(location.hash.slice(1));
+  // 先连实时通道再预热：预热期间的事件按 D201 只标过期（D206）。
   if (typeof openSocket === 'function') openSocket();
-  scheduleIdlePrefetch();
+  const outcome = await runStartupWarmup(location.hash.slice(1));
+  // 带说明进入时不要立刻让空闲预取自动重试失败的项（D206 七）。
+  if (outcome === 'ready' || outcome === 'disabled') scheduleIdlePrefetch();
 }
 
 $('login-btn').addEventListener('click', async () => {
@@ -2775,8 +2800,8 @@ function loadChatHistory(detached = false, quiet = false) {
   const loaded = state.loaded;
   if (!loaded.chat) $('chat-send').disabled = true;
   loaded.chat ??= api('/api/history', undefined, undefined, {}, undefined, detached).then(res => {
-    if (state.loaded !== loaded) return;
-    if (!res.ok) { delete loaded.chat; $('chat-send').disabled = true; if (!quiet) fail(res); return; }
+    if (state.loaded !== loaded) return res;
+    if (!res.ok) { delete loaded.chat; $('chat-send').disabled = true; if (!quiet) fail(res); return res; }
     $('chat-send').disabled = false;
     mergeChatHistory(res.data);
     loaded.chatCursor = res.data.at(-1)?.id ?? 0;
@@ -2785,6 +2810,7 @@ function loadChatHistory(detached = false, quiet = false) {
       renderChatPages(loaded);
       if (chatKeepBottom) keepChatAtLatest();
     }
+    return res;
   });
   return loaded.chat;
 }
@@ -8622,7 +8648,7 @@ setInterval(() => {
 }, MONITOR_REFRESH_MS);
 
 // ---------- 预取（D129）：悬停或键盘聚焦导航时先取目标页数据；空闲时按顺序补几页 ----------
-// 学习页的大块 CSS/JS 仍只在进入时按需加载，不放进预取；长期记忆按筛选和可视高度分页，进入时再取。
+// 学习页的大块 CSS/JS 只在启动预热或进入时加载；长期记忆按筛选和可视高度分页，预热只取默认筛选的第一页。
 const PREFETCH_STORAGE_KEY = 'aureus-page-prefetch';
 let pagePrefetchEnabled = true;
 try { pagePrefetchEnabled = localStorage.getItem(PREFETCH_STORAGE_KEY) !== 'off'; } catch (e) { /* 不能存就默认开 */ }
@@ -8631,74 +8657,108 @@ let idlePrefetchScheduled = false;
 // 预取请求不绑定当前页：切页时不取消，点击目标页时可以直接用已经取回的数据。
 const prefetchRequest = path => api(path, undefined, undefined, {}, undefined, true);
 const freshCache = (key, ttl) => Boolean(cacheRead(key, ttl)?.fresh);
-// 单个接口的预取：已有新鲜缓存就不重复请求，失败静默。
-function prefetchInto(path, key, ttl) {
+// 预热路径要把失败交给调度器显示（D206）；悬停和空闲路径仍保持静默（D129）。
+function prefetchFailure(res) {
+  const error = new Error(res.timeout ? API_TIMEOUT_TEXT : (errorText(res) || '请求没有成功。'));
+  error.status = res.status;
+  return error;
+}
+// 返回这次读取是否成功；预热路径失败时抛出，避免把空数据当成准备好了。
+function prefetchSucceeded(res, warm) {
+  if (res.ok) return true;
+  if (warm && !res.aborted) throw prefetchFailure(res);
+  return false;
+}
+// 单次预取：已有新鲜缓存就不重复请求，失败按调用路径决定静默还是抛出。
+function prefetchInto(path, key, ttl, warm = false) {
   if (freshCache(key, ttl)) return Promise.resolve();
   const session = state.loaded;
   return prefetchRequest(path).then(res => {
-    if (session !== state.loaded || !res.ok) return;
+    if (session !== state.loaded || !prefetchSucceeded(res, warm)) return;
     cacheWrite(key, res.data, ttl);
   });
 }
 const PAGE_PREFETCH = {
-  overview() {
+  async overview(warm = false) {
     if (freshCache('overview', OVERVIEW_CACHE_MS) && freshCache('overview-activity', OVERVIEW_CACHE_MS)
-        && freshCache('overview-round', OVERVIEW_CACHE_MS)) return Promise.resolve();
+        && freshCache('overview-round', OVERVIEW_CACHE_MS)) return;
     const session = state.loaded, generation = timelineGeneration;
-    const read = (path, key, timeline = false) => prefetchRequest(path).then(res => {
-      if (!res.ok || session !== state.loaded || (timeline && generation !== timelineGeneration)) return;
+    const read = async (path, key, timeline = false) => {
+      const res = await prefetchRequest(path);
+      if (session !== state.loaded || !prefetchSucceeded(res, warm)) return res;
+      const stale = timeline && generation !== timelineGeneration;
+      // 失效前发出的读取不能回填为新鲜；预热仍保留数据，只标过期（D201）。
+      if (stale && !warm) return res;
       cacheWrite(key, res.data, OVERVIEW_CACHE_MS);
-    });
+      if (stale) cacheMarkStale(key);
+      return res;
+    };
     if (state.incrementalUpdates) {
-      return Promise.all([
+      await Promise.all([
         read('/api/overview', 'overview'),
-        prefetchRequest('/api/timeline?' + OVERVIEW_RECENT_QUERY).then(res => {
-          if (res.ok && session === state.loaded && generation === timelineGeneration) cacheOverviewRecent(res.data);
-        }),
+        (async () => {
+          const res = await prefetchRequest('/api/timeline?' + OVERVIEW_RECENT_QUERY);
+          if (session !== state.loaded || !prefetchSucceeded(res, warm)) return;
+          const stale = generation !== timelineGeneration;
+          if (stale && !warm) return;
+          cacheOverviewRecent(res.data);
+          if (stale) { cacheMarkStale('overview-activity'); cacheMarkStale('overview-round'); }
+        })(),
       ]);
+      return;
     }
-    return Promise.all([read('/api/overview', 'overview'),
+    await Promise.all([read('/api/overview', 'overview'),
       read('/api/timeline?hours=24&limit=3', 'overview-activity', true),
       read('/api/timeline?hours=24&limit=60', 'overview-round', true)]);
   },
-  chat: () => state.loaded.chat ? Promise.resolve() : loadChatHistory(true, true),
-  monitor() {
-    if (freshCache('monitor', MONITOR_CACHE_MS)) return Promise.resolve();
+  async chat(warm = false) {
+    if (state.loaded.chat) return;
+    const res = await loadChatHistory(true, true);
+    if (res) prefetchSucceeded(res, warm);
+  },
+  async monitor(warm = false) {
+    if (freshCache('monitor', MONITOR_CACHE_MS)) return;
     const session = state.loaded, generation = timelineGeneration;
-    return Promise.all([
+    const [overview, hormones, recent, persona] = await Promise.all([
       prefetchRequest('/api/overview'),
       prefetchRequest('/api/timeline?hours=72&limit=10&types=hormone_triggered,judgment'),
       prefetchRequest('/api/timeline?hours=24&limit=12'),
       prefetchRequest('/api/timeline?hours=720&limit=6&types=persona_changed,identity_changed'),
-    ]).then(([overview, hormones, recent, persona]) => {
-      if (session !== state.loaded || generation !== timelineGeneration || !overview.ok) return;
-      cacheWrite('monitor', {ov: overview, hormones, recent, persona}, MONITOR_CACHE_MS);
-    });
+    ]);
+    if (session !== state.loaded) return;
+    if (warm) for (const res of [overview, hormones, recent, persona]) prefetchSucceeded(res, true);
+    if (!overview.ok || (generation !== timelineGeneration && !warm)) return;
+    cacheWrite('monitor', {ov: overview, hormones, recent, persona}, MONITOR_CACHE_MS);
+    if (generation !== timelineGeneration) cacheMarkStale('monitor');
   },
-  timeline() {
+  async timeline(warm = false) {
     const query = new URLSearchParams({ hours: $('tl-hours').value, limit: '100' });
     if (tl.filter) query.set('types', tl.filter);
     const key = 'timeline:' + String(query);
-    if (freshCache(key, TIMELINE_CACHE_MS)) return Promise.resolve();
+    if (freshCache(key, TIMELINE_CACHE_MS)) return;
     const session = state.loaded, generation = timelineGeneration;
-    return prefetchRequest('/api/timeline?' + query).then(res => {
-      if (session !== state.loaded || generation !== timelineGeneration || !res.ok) return;
-      cacheWrite(key, res.data, TIMELINE_CACHE_MS);
-    });
+    const res = await prefetchRequest('/api/timeline?' + query);
+    if (session !== state.loaded || !prefetchSucceeded(res, warm)) return;
+    const stale = generation !== timelineGeneration;
+    if (stale && !warm) return;
+    cacheWrite(key, res.data, TIMELINE_CACHE_MS);
+    if (stale) cacheMarkStale(key);
   },
-  inbox() {
-    if (freshCache('inbox-conversations', INBOX_CACHE_MS)) return Promise.resolve();
+  async inbox(warm = false) {
+    if (freshCache('inbox-conversations', INBOX_CACHE_MS)) return;
     const session = state.loaded, generation = inboxListGeneration;
-    return prefetchRequest('/api/inbox/conversations').then(res => {
-      if (session === state.loaded && generation === inboxListGeneration && res.ok)
-        cacheWrite('inbox-conversations', res.data, INBOX_CACHE_MS);
-    });
+    const res = await prefetchRequest('/api/inbox/conversations');
+    if (session !== state.loaded || !prefetchSucceeded(res, warm)) return;
+    const stale = generation !== inboxListGeneration;
+    if (stale && !warm) return;
+    cacheWrite('inbox-conversations', res.data, INBOX_CACHE_MS);
+    if (stale) cacheMarkStale('inbox-conversations');
   },
-  persona: () => prefetchInto('/api/settings', 'settings', CONFIG_CACHE_TTL_MS),
-  models: () => prefetchInto('/api/models', 'models', CONFIG_CACHE_TTL_MS),
-  keys: () => prefetchInto('/api/keys', 'keys', CONFIG_CACHE_TTL_MS),
-  prompts: () => prefetchInto('/api/prompts', 'prompts', CONFIG_CACHE_TTL_MS),
-  config: () => prefetchInto('/api/config', 'config', CONFIG_CACHE_TTL_MS),
+  persona: warm => prefetchInto('/api/settings', 'settings', CONFIG_CACHE_TTL_MS, warm),
+  models: warm => prefetchInto('/api/models', 'models', CONFIG_CACHE_TTL_MS, warm),
+  keys: warm => prefetchInto('/api/keys', 'keys', CONFIG_CACHE_TTL_MS, warm),
+  prompts: warm => prefetchInto('/api/prompts', 'prompts', CONFIG_CACHE_TTL_MS, warm),
+  config: warm => prefetchInto('/api/config', 'config', CONFIG_CACHE_TTL_MS, warm),
 };
 PAGE_PREFETCH.organs = PAGE_PREFETCH.models;
 function prefetchPage(name) {
@@ -8735,6 +8795,172 @@ window.__aureusSetPagePrefetch = enabled => {
   pagePrefetchEnabled = Boolean(enabled);
   try { localStorage.setItem(PREFETCH_STORAGE_KEY, pagePrefetchEnabled ? 'on' : 'off'); } catch (e) { /* 只对本次会话生效 */ }
 };
+
+// ---------- 启动预热（D206）：全部导航页的首屏数据进缓存后才进入页面 ----------
+// 预热只调用 PAGE_PREFETCH 的只读路径，不切页、不改筛选和滚动；失败逐项列出，由维护者决定重试或进入。
+const WARMUP_CONCURRENCY = 3;   // 同时预取的页面数上限，D206 第一条。
+const WARMUP_FADE_MS = 230;     // 与 --dur-fast 一致，沿用现有动效时长。
+const WARMUP_PAGES = ['overview', 'chat', 'monitor', 'timeline', 'inbox',
+  'persona', 'models', 'organs', 'keys', 'prompts', 'config'];
+const WARMUP_LABELS = {overview:'总览', chat:'私聊', monitor:'观察', timeline:'时间线', inbox:'平台',
+  persona:'人设', models:'模型', organs:'器官', keys:'密钥', prompts:'Prompt 管理', config:'设置'};
+// 每次开始、取消或重新预热都换一代，晚到的结果不再改动遮罩。
+let warmupGeneration = 0;
+let warmupChoice = null;
+
+function showWarmupOverlay(total) {
+  const overlay = $('warmup-overlay');
+  overlay.classList.remove('hidden');
+  overlay.classList.remove('leaving');
+  $('warmup-title').textContent = '正在准备';
+  $('warmup-progress').textContent = `正在准备 0/${total}`;
+  $('warmup-current').textContent = '';
+  $('warmup-failures').replaceChildren();
+  $('warmup-failures').classList.add('hidden');
+  $('warmup-retry').classList.add('hidden');
+  $('warmup-enter').classList.add('hidden');
+  $('app').inert = true;
+}
+
+function setWarmupProgress(done, total, current) {
+  $('warmup-progress').textContent = `正在准备 ${done}/${total}`;
+  $('warmup-current').textContent = current ? (WARMUP_LABELS[current] || current) : '';
+}
+
+// 遮罩淡出后进入页面；入场动画照常由 showPage 播放（D133）。
+function hideWarmupOverlay(animate = true) {
+  const overlay = $('warmup-overlay');
+  $('app').inert = false;
+  const finish = () => { overlay.classList.add('hidden'); overlay.classList.remove('leaving'); };
+  if (!animate || reducedMotion.matches || typeof overlay.animate !== 'function') {
+    finish();
+    return Promise.resolve();
+  }
+  overlay.classList.add('leaving');
+  const animation = overlay.animate([{opacity:1}, {opacity:0}],
+    {duration:WARMUP_FADE_MS, easing:'ease-out', fill:'forwards'});
+  return Promise.allSettled([animation.finished]).then(() => { animation.cancel?.(); finish(); });
+}
+
+function showWarmupFailures(failures, total, done) {
+  $('warmup-title').textContent = '未能全部准备好';
+  $('warmup-progress').textContent = `已准备 ${done}/${total}`;
+  $('warmup-current').textContent = '';
+  const box = $('warmup-failures');
+  box.replaceChildren(...[...failures.values()].map(result => el('div', {class:'warmup-failure'},
+    el('strong', {text:WARMUP_LABELS[result.name] || result.name}),
+    el('span', {text:result.error || '请求没有成功。'}))));
+  box.classList.remove('hidden');
+  $('warmup-retry').classList.remove('hidden');
+  $('warmup-enter').classList.remove('hidden');
+  $('warmup-enter').textContent = `进入（${failures.size} 项未准备好）`;
+}
+
+function waitWarmupChoice() {
+  return new Promise(resolve => {
+    warmupChoice = choice => { warmupChoice = null; resolve(choice); };
+  });
+}
+
+$('warmup-retry').addEventListener('click', () => warmupChoice?.('retry'));
+$('warmup-enter').addEventListener('click', () => warmupChoice?.('enter'));
+
+// 退出登录、401/403 或重新进入时取消剩余预热；在途结果由 state.loaded 代号检查丢弃。
+function cancelWarmup() {
+  warmupGeneration++;
+  $('warmup-overlay').classList.add('hidden');
+  $('app').inert = false;
+  const resolve = warmupChoice;
+  warmupChoice = null;
+  resolve?.('cancel');
+}
+
+// 按并发上限执行，逐项收集结果。预热项失败时抛出，由这里转成结果交给遮罩。
+async function warmUpPages(names, onStart, onDone) {
+  const results = new Array(names.length);
+  const session = state.loaded;
+  let next = 0;
+  async function worker() {
+    while (next < names.length) {
+      const index = next++;
+      if (session !== state.loaded || !state.loggedIn) return;
+      const name = names[index];
+      onStart?.(name);
+      try {
+        const task = PAGE_PREFETCH[name];
+        if (typeof task !== 'function') throw new Error('没有这个页面的预取项。');
+        await task(true);
+        results[index] = {name, ok:true, error:'', status:200};
+      } catch (error) {
+        if (session !== state.loaded) return;
+        results[index] = {name, ok:false, error:error?.message || String(error),
+          status:Number.isInteger(error?.status) ? error.status : 0};
+      }
+      onDone?.(results[index]);
+    }
+  }
+  const workers = Math.min(WARMUP_CONCURRENCY, names.length);
+  await Promise.all(Array.from({length:workers}, worker));
+  return results.filter(Boolean);
+}
+
+// 登录成功或已登录打开网页后先预热；返回 'ready' / 'entered' / 'disabled' / 'cancelled'。
+async function runStartupWarmup(enterPage) {
+  if (!pagePrefetchEnabled) { showPage(enterPage); return 'disabled'; }
+  const session = state.loaded;
+  const generation = ++warmupGeneration;
+  const total = WARMUP_PAGES.length;
+  const failures = new Map(), succeeded = new Set();
+  let done = 0, current = '';
+  showWarmupOverlay(total);
+  let pending = WARMUP_PAGES.slice();
+  while (pending.length) {
+    const update = () => {
+      if (generation !== warmupGeneration) return;
+      setWarmupProgress(done, total, current);
+    };
+    update();
+    const results = await warmUpPages(pending,
+      name => { current = name; update(); },
+      result => {
+        if (result.ok) {
+          failures.delete(result.name);
+          if (!succeeded.has(result.name)) { succeeded.add(result.name); done += 1; }
+        } else failures.set(result.name, result);
+        update();
+      });
+    if (session !== state.loaded || generation !== warmupGeneration || !state.loggedIn) return 'cancelled';
+    const authFailure = results.find(result => !result.ok && [401, 403].includes(result.status));
+    if (authFailure) {
+      await hideWarmupOverlay(false);
+      showAuth('login', authFailure.error);
+      return 'cancelled';
+    }
+    if (!failures.size) break;
+    showWarmupFailures(failures, total, done);
+    const choice = await waitWarmupChoice();
+    if (choice !== 'retry') {
+      await hideWarmupOverlay(choice === 'enter');
+      if (choice === 'enter' && session === state.loaded && generation === warmupGeneration && state.loggedIn) {
+        showPage(enterPage);
+        return 'entered';
+      }
+      return 'cancelled';
+    }
+    pending = [...failures.keys()];
+    current = '';
+    $('warmup-title').textContent = '正在准备';
+    $('warmup-failures').replaceChildren();
+    $('warmup-failures').classList.add('hidden');
+    $('warmup-retry').classList.add('hidden');
+    $('warmup-enter').classList.add('hidden');
+  }
+  if (failures.size) return 'cancelled';
+  await hideWarmupOverlay();
+  if (session !== state.loaded || generation !== warmupGeneration || !state.loggedIn) return 'cancelled';
+  showPage(enterPage);
+  return 'ready';
+}
 
 // ---------- 启动：先问登录状态，再决定显示登录页、改密码页还是主界面 ----------
 async function watchLauncherExit() {

@@ -798,6 +798,8 @@ def test_chat_history_failure_preserves_the_draft_for_retry() -> None:
 def test_persona_pronoun_updates_existing_labels_and_not_user_text() -> None:
     run_page_script(
         r"""
+        // 这条用例只测人设与称呼，预热按开关关闭，登录后直接进入页面（D206）。
+        window.__aureusSetPagePrefetch(false);
         let gender = '旧身份自由文本', pronoun = 'Ta', writes = [];
         const updatedLabels = [];
         document.querySelectorAll = selector =>
