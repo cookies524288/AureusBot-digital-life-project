@@ -1,6 +1,7 @@
 """用独立 Chromium 和合成数据验收 3.137 发布产物。"""
 
 import base64
+import errno
 import json
 import socket
 import subprocess
@@ -33,6 +34,7 @@ pytestmark = pytest.mark.browser
 CONSOLE_ROOT = INDEX_PAGE.parent / "console"
 TIMELINE_TEXT = "合成控制台活动记录"
 RECEIPT_TOKEN = "a" * 32
+_BROWSER_PORTS = range(20_000, 30_000)
 WAIT = """const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const wait = async (predicate, label) => {
   const deadline = performance.now() + 5_000;
@@ -59,6 +61,18 @@ class ConsoleService:
     timeline: TimelineDatabase
     live: LiveEventHub
     shutdown_requested: Event
+
+
+def _bind_browser_listener(listener: socket.socket) -> None:
+    """直接绑定浏览器允许的回环端口，保留原套接字供测试服务使用。"""
+    for port in _BROWSER_PORTS:
+        try:
+            listener.bind(("127.0.0.1", port))
+            return
+        except OSError as error:
+            if error.errno != errno.EADDRINUSE:
+                raise
+    raise OSError(errno.EADDRINUSE, "新壳测试的浏览器端口范围已全部占用。")
 
 
 @contextmanager
@@ -104,7 +118,7 @@ def _console_service(
 
         app.router.routes.insert(0, app.router.routes.pop())
         with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
+            _bind_browser_listener(listener)
             listener.listen()
             origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
             server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
@@ -297,7 +311,12 @@ class _ReceiptHandler(BaseHTTPRequestHandler):
 @contextmanager
 def _receipt_server() -> Iterator[tuple[int, Event, Event]]:
     handler = type("ReceiptHandler", (_ReceiptHandler,), {"checked": Event(), "exited": Event()})
-    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler, bind_and_activate=False) as server:
+        _bind_browser_listener(server.socket)
+        server.server_address = server.socket.getsockname()
+        server.server_name = "127.0.0.1"
+        server.server_port = server.server_address[1]
+        server.server_activate()
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:

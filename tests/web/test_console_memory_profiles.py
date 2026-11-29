@@ -23,7 +23,12 @@ from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
 from aureus.timeline import TimelineDatabase
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
 from aureus.web.server import SESSION_COOKIE
-from tests.web.test_console_browser import _console_browser, _evaluate, _navigate
+from tests.web.test_console_browser import (
+    _bind_browser_listener,
+    _console_browser,
+    _evaluate,
+    _navigate,
+)
 from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
 
 pytestmark = pytest.mark.browser
@@ -125,7 +130,7 @@ def _profiles_service(tmp_path: Path, assets: Path | None) -> Iterator[ProfileSe
             app.mount("/__profiles", StaticFiles(directory=assets))
             app.router.routes.insert(0, app.router.routes.pop())
         with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
+            _bind_browser_listener(listener)
             listener.listen()
             origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
             server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))

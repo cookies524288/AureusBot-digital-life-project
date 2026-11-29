@@ -18,7 +18,12 @@ from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
 from aureus.web.server import SESSION_COOKIE
-from tests.web.test_console_browser import _console_browser, _evaluate, _navigate
+from tests.web.test_console_browser import (
+    _bind_browser_listener,
+    _console_browser,
+    _evaluate,
+    _navigate,
+)
 from tests.web.test_people_api import people_app
 from tests.web.test_server import GOOD, Rig, set_password
 
@@ -89,7 +94,7 @@ def _people_service(tmp_path: Path, bundle: Path) -> Iterator[tuple[str, Rig]]:
         people_app(rig, people, attention)
         rig.app.mount("/people-fixture", StaticFiles(directory=bundle))
         with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
+            _bind_browser_listener(listener)
             listener.listen()
             origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
             server = uvicorn.Server(uvicorn.Config(rig.app, access_log=False, log_level="warning"))

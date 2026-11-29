@@ -20,6 +20,7 @@ from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
 from aureus.web.server import SESSION_COOKIE
 from tests.web.test_console_browser import (
+    _bind_browser_listener,
     _console_browser,
     _evaluate,
     _form,
@@ -95,7 +96,7 @@ def _chat_service(tmp_path: Path, *, incremental_updates: bool = False) -> Itera
             live_events=LiveEventHub(),
         )
         with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
+            _bind_browser_listener(listener)
             listener.listen()
             origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
             server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
