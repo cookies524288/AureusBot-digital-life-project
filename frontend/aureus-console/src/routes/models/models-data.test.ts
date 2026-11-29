@@ -1,0 +1,77 @@
+import { QueryClient } from '@tanstack/react-query'
+import { afterEach, expect, test, vi } from 'vitest'
+import { bindOrgan, ModelsConflict, ModelsReadbackError, modelsKey, queueModelsEdit, removeModelEntry, saveModel, saveProvider,
+  type Model, type ModelsConfig, type Provider } from './models-data'
+
+vi.mock('../../lib/auth', () => {
+  const session = { mode: 'ready' }
+  return { getAuth: () => session }
+})
+afterEach(() => vi.unstubAllGlobals())
+
+const provider: Provider = { name: 'fixture', protocol: 'openai', base_url: null, api_key_env: null, api_key_ref: null, timeout_seconds: 60, max_retry: 0 }
+const model: Model = { name: 'before', provider: 'fixture', identifier: 'synthetic', kind: 'llm', vision: false, enabled: true, price_in: null,
+  price_out: null, price_cache_in: null, price_periods: [], temperature: null, max_tokens: null, reasoning_levels: [], web_search: false, extra_params: {} }
+const base: ModelsConfig = { config_version: 1, providers: [provider], models: [model], organs: {
+  fixture: { models: ['before'], strategy: 'sequential', temperature: null, max_tokens: null, reasoning_effort: null },
+}, circuit_breaker: { enabled: true, failure_threshold: 3, cooldown_seconds: 60 } }
+
+function controlled() {
+  let disk = structuredClone(base)
+  let denyReads = false
+  const puts: { draft: ModelsConfig; reply: (status?: number) => void }[] = []
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  vi.stubGlobal('fetch', vi.fn((_path, options: RequestInit) => {
+    if (options.method !== 'PUT') return Promise.resolve(denyReads ? Response.json({}, { status: 500 }) : Response.json({ config: disk }))
+    const { config } = JSON.parse(String(options.body)) as { config: ModelsConfig }
+    return new Promise<Response>(resolve => puts.push({ draft: config, reply: (status = 200) => {
+      if (status === 200) disk = config
+      resolve(Response.json({ ok: status === 200, restart_required: false, warnings: [] }, { status }))
+    } }))
+  }))
+  return { client, puts, changeDisk: (next: ModelsConfig) => { disk = next }, failRead: () => { denyReads = true } }
+}
+
+test('两个器官编辑按各自回执顺序累积，后一次不会覆盖前一次', async () => {
+  const { client, puts } = controlled()
+  const first = queueModelsEdit(client, base, bindOrgan('fixture', organ => ({ ...organ, temperature: 0.6 })))
+  const second = queueModelsEdit(client, base, bindOrgan('fixture', organ => ({ ...organ, models: ['before', 'second'] })))
+  await vi.waitFor(() => expect(puts).toHaveLength(1))
+  puts[0].reply()
+  await first
+  await vi.waitFor(() => expect(puts).toHaveLength(2))
+  expect(puts[1].draft.organs.fixture).toMatchObject({ temperature: 0.6, models: ['before', 'second'] })
+  puts[1].reply()
+  await second
+  expect(client.getQueryData(modelsKey)).toMatchObject({ config: puts[1].draft })
+  client.clear()
+})
+
+test('外部修改拒绝覆盖，写后读回失败有回执并停止等待中的后续写入', async () => {
+  const { client, puts, changeDisk, failRead } = controlled()
+  const edit = bindOrgan('fixture', organ => ({ ...organ, max_tokens: 40 }))
+  changeDisk({ ...base, config_version: 2 })
+  await expect(queueModelsEdit(client, base, edit)).rejects.toBeInstanceOf(ModelsConflict)
+  expect(puts).toHaveLength(0)
+  changeDisk(base)
+  const first = expect(queueModelsEdit(client, base, edit)).rejects.toBeInstanceOf(ModelsReadbackError)
+  const second = expect(queueModelsEdit(client, base, edit)).rejects.toBeInstanceOf(ModelsConflict)
+  await vi.waitFor(() => expect(puts).toHaveLength(1))
+  failRead()
+  puts[0].reply()
+  await Promise.all([first, second])
+  expect(puts).toHaveLength(1)
+  client.clear()
+})
+
+test('重命名保留引用顺序，删除不会悄悄改绑，旧首包缺省不变', () => {
+  const updated = saveProvider(provider, { ...provider, name: 'renamed' })(structuredClone(base))
+  expect(updated.rename).toEqual(['providers', 'fixture', 'renamed'])
+  expect(updated.config.providers[0]).not.toHaveProperty('first_token_timeout_seconds')
+  const renamed = saveModel(updated.config.models[0], { ...updated.config.models[0], name: 'after' })(updated.config)
+  expect(renamed.rename).toEqual(['models', 'before', 'after'])
+  expect(renamed.config.organs.fixture.models).toEqual(['after'])
+  const removed = removeModelEntry('providers', updated.config.providers[0])(renamed.config)
+  expect(removed.config.models).toEqual([])
+  expect(removed.config.organs.fixture.models).toEqual(['after'])
+})
