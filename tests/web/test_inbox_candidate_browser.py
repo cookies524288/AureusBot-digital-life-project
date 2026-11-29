@@ -279,12 +279,15 @@ def settings_value(browser, label: str, value: str | bool) -> None:
 const name = {json.dumps(label, ensure_ascii=False)};
 const field = await wait(() => [...document.querySelectorAll('input,select')].find(input =>
   input.getAttribute('aria-label') === name ||
-  input.closest('label')?.childNodes[0]?.textContent.trim() === name), 'setting control');
+  [...input.labels].some(label => label.childNodes[0]?.textContent.trim() === name)),
+  'setting control');
 const value = {json.dumps(value, ensure_ascii=False)};
 if (field.type === 'checkbox') {{ if (field.checked !== value) field.click(); }}
 else {{
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, value);
-  field.dispatchEvent(new Event('input', {{bubbles:true}}));
+  const select = field instanceof HTMLSelectElement;
+  const prototype = select ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(prototype, 'value').set.call(field, value);
+  field.dispatchEvent(new Event(select ? 'change' : 'input', {{bubbles:true}}));
 }}
 """,
     )
@@ -523,6 +526,126 @@ def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, 
                 "await wait(() => location.pathname === '/auth' && "
                 "location.search.includes('inbox'), 'settings 401 returns to entry');",
             )
+
+
+@pytest.mark.parametrize("width", [375, 1280])
+def test_runtime_config_search_save_and_reload_emoji_threshold(
+    tmp_path: Path, built_console: None, width: int
+) -> None:
+    with app_fixture(tmp_path) as (origin, fixture, sessions):
+        assert fixture.service is not None
+        with _console_browser(tmp_path / "browser", origin, width, 820) as browser:
+            _navigate(browser, "/#config", location="/config")
+            _form(browser, GOOD)
+            _wait_head(browser, "设置")
+            metrics = _evaluate(
+                browser,
+                """
+const ready = () => heading('设置') && document.querySelector('input[type=search]:enabled');
+await wait(ready, 'configuration first interaction');
+const first = performance.now();
+await wait(() => link('/overview'), 'overview link');
+const durations = [];
+for (let index = 0; index < 20; index++) {
+  link('/overview').click();
+  await wait(() => heading('总览'), 'overview layout');
+  const start = performance.now();
+  link('/config').click();
+  await wait(ready, 'cached settings');
+  durations.push(performance.now() - start);
+}
+return {first, p95: durations.sort((left, right) => left - right)[18],
+  reads: performance.getEntriesByType('resource').filter(entry =>
+    new URL(entry.name).pathname === '/api/config').length};
+""",
+            )
+            assert isinstance(metrics, dict)
+            assert metrics["first"] <= 1_000, metrics
+            assert metrics["p95"] <= 300, metrics
+            assert metrics["reads"] == 1, metrics
+            print(f"/config {width}px: {metrics}")
+            _evaluate(browser, "await wait(() => text('搜索设置'), 'config controls');")
+            settings_value(browser, "搜索设置", "补图 匹配阈值")
+            activate(browser, "补图匹配阈值 · QQ 设置 · 表情")
+            assert browser.evaluate(
+                "document.activeElement.getAttribute('aria-label') === '补图匹配阈值'"
+            )
+            settings_value(browser, "补图匹配阈值", "0.7")
+            activate(browser, "保存设置")
+            _evaluate(
+                browser, "await wait(() => text('配置已保存（改了 1 项）'), 'threshold save');"
+            )
+            config = fixture.service.view_runtime()["config"]
+            assert config["heartbeat"]["qq_emoji_followup_threshold"] == 0.7
+            assert fixture.config_writes[-1][1]["changes"] == {
+                "heartbeat": {"qq_emoji_followup_threshold": 0.7}
+            }
+            _navigate(browser, "/config")
+            activate(browser, "QQ 设置")
+            _evaluate(
+                browser,
+                "await wait(() => document.querySelector('[aria-label=\"补图匹配阈值\"]')"
+                "?.value === '0.7', 'threshold read after full navigation');",
+            )
+            assert browser.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            screenshot = browser.command("Page.captureScreenshot", format="png")
+            (tmp_path / f"runtime-settings-{width}.png").write_bytes(
+                base64.b64decode(screenshot["data"])
+            )
+            settings_value(browser, "补图匹配阈值", "0.8")
+            _evaluate(
+                browser, "link('/overview').click(); await wait(() => heading('总览'), 'overview');"
+            )
+            _evaluate(
+                browser, "link('/config').click(); await wait(() => heading('设置'), 'settings');"
+            )
+            activate(browser, "QQ 设置 · 改了 1 项")
+            assert (
+                browser.evaluate("document.querySelector('[aria-label=\"补图匹配阈值\"]').value")
+                == "0.8"
+            )
+            writes = len(fixture.config_writes)
+            _evaluate(browser, "window.confirm = () => false; button('放弃修改').click();")
+            assert browser.evaluate("document.body.textContent.includes('未保存 1 项')")
+            _evaluate(browser, "window.confirm = () => true; button('放弃修改').click();")
+            _evaluate(
+                browser,
+                "await wait(() => text('未保存 0 项') && "
+                "document.querySelector('[aria-label=\"补图匹配阈值\"]').value === '0.7',"
+                "'discard');",
+            )
+            assert len(fixture.config_writes) == writes
+            activate(browser, "通用")
+            settings_value(browser, "界面字体", "system")
+            assert browser.evaluate("document.documentElement.dataset.font") == "system"
+            activate(browser, "恢复全部默认设置")
+            _evaluate(
+                browser,
+                "await wait(() => document.querySelector('dialog[open]'), 'restore dialog');",
+            )
+            activate(browser, "取消")
+            assert len(fixture.config_writes) == writes
+            activate(browser, "恢复全部默认设置")
+            _form(browser, GOOD)
+            _evaluate(
+                browser,
+                "await wait(() => text('已恢复全部可恢复运行设置') && "
+                "document.documentElement.dataset.font === 'pixel', 'restore all');",
+            )
+            config = fixture.service.view_runtime()["config"]
+            assert config["heartbeat"]["qq_emoji_followup_threshold"] == 0.25
+            assert config["log_level"] == "INFO"
+            assert config["qq"]["account_id"] == "9000"
+            assert browser.evaluate("localStorage.getItem('aureus-font')") is None
+            sessions.revoke_all()
+            _evaluate(
+                browser,
+                "document.querySelector('button[aria-label=\"恢复日志级别默认值\"]').click();"
+                "await wait(() => location.pathname === '/auth' && "
+                "location.search.includes('config'), '401 keeps settings destination');",
+            )
+            _form(browser, GOOD)
+            _wait_head(browser, "设置")
 
 
 @pytest.mark.parametrize("width", [390, 1280])
