@@ -3246,7 +3246,7 @@ function reconnectNow() {
   if (!state.loggedIn || !socketWanted || socket) return;
   if (reconnectTimer !== null) clearTimeout(reconnectTimer);
   reconnectTimer = null;
-  reconnectAttempts = 1;
+  reconnectAttempts = 0;
   attemptReconnect();
 }
 window.addEventListener('online', () => reconnectNow());
@@ -5052,14 +5052,14 @@ async function refreshInboxLive(pending = null) {
   }
 }
 
-// 本地已显示的最近一条消息（按 key 里的来源和编号）；没有可比较的行时返回 null。
+// 本地已显示的最近一条消息（按 key 里的来源和编号）；没有行返回 null，解析不了返回 undefined。
 function inboxNewestVisibleMessage() {
   const list = $('inbox-messages');
   for (let index = list.children.length - 1; index >= 0; index -= 1) {
     const key = list.children[index].dataset?.keyedChild;
     if (key === undefined) continue;
     const match = /^([^:]+):(\d+)$/.exec(key);
-    return match ? {source:match[1], id:Number(match[2])} : null;
+    return match ? {source:match[1], id:Number(match[2])} : undefined;
   }
   return null;
 }
@@ -5069,7 +5069,8 @@ function inboxNewestVisibleMessage() {
 function inboxHasGap(messages) {
   if (!Array.isArray(messages) || messages.length < INBOX_PAGE_SIZE) return false;
   const newest = inboxNewestVisibleMessage();
-  if (!newest) return false;
+  if (newest === null) return false;
+  if (newest === undefined) return true;
   const comparable = messages.every(message =>
     Number.isSafeInteger(message?.id) && typeof message?.source === 'string');
   if (!comparable) return true;
