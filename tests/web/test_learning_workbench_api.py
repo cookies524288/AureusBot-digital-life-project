@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from sqlite3 import Connection, connect
+from typing import cast
 
 import pytest
 from fastapi import FastAPI, HTTPException, Request
@@ -647,9 +648,6 @@ def test_emoji_review_capacity_status_and_candidate_vector_coverage(tmp_path: Pa
     client, service, _scopes = _client(tmp_path)
     store = service.emojis
     assert store is not None
-    clock = ManualClock(datetime(2026, 11, 24, tzinfo=UTC))
-    service.clock = clock
-    store._clock = clock
     store.registration_limit = 1
     with Image.new("RGB", (2, 2), "red") as image, BytesIO() as buffer:
         image.save(buffer, format="PNG")
@@ -826,9 +824,7 @@ def test_emoji_list_sorts_by_each_supported_catalog_field_and_counts_formats(
     client, service, _scopes = _client(tmp_path)
     store = service.emojis
     assert store is not None
-    clock = ManualClock(datetime(2026, 11, 24, tzinfo=UTC))
-    service.clock = clock
-    store._clock = clock
+    clock = cast(ManualClock, service.clock)
 
     def collect(image_format: str, color: str, description: str) -> str:
         with Image.new("RGB", (8, 8), color) as image, BytesIO() as buffer:
