@@ -1,0 +1,150 @@
+import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+
+import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
+import { catalogOptions, conversationGroups, conversationId, isAccessDenied, queryErrorMessage, removeConversationQueries, selectedConversation } from './inbox-data'
+import type { ConversationEntry, InboxView } from './inbox-data'
+import './inbox-catalog.css'
+
+const titles = { desktop: '平台桌面', qq: 'QQ 会话', archive: '未归类历史' } as const
+const longPressMs = 500
+const maxMovePixels = 10
+
+interface CatalogProps {
+  readThread: (entry: ConversationEntry, backToList: () => void) => ReactNode
+  openPlatformSettings: () => void
+}
+
+export default function InboxCatalog({ readThread, openPlatformSettings }: CatalogProps) {
+  const query = useQuery(catalogOptions)
+  const client = useQueryClient()
+  const catalog = isAccessDenied(query.error) ? undefined : query.data
+  useInitialReadWait(query.isFetching, catalog !== undefined)
+
+  const [view, setView] = useState<InboxView>('desktop')
+  const [chosen, setChosen] = useState<string | null>(null)
+  const [threadOpen, setThreadOpen] = useState(false)
+  const [selectionLost, setSelectionLost] = useState(false)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const activeButton = useRef<HTMLButtonElement>(null)
+  const configured = useRef(false)
+  const previousCatalog = useRef(new Set<string>())
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; left: number; top: number } | null>(null)
+  const groups = catalog && view !== 'desktop' ? conversationGroups(catalog, view) : []
+  const selected = catalog && view !== 'desktop' ? selectedConversation(catalog, view, chosen) : undefined
+  const selectedId = selected ? conversationId(selected) : null
+  const missingSelection = chosen !== null && !selected && (catalog !== undefined || isAccessDenied(query.error))
+  const showing = missingSelection ? 'desktop' : view
+
+  useEffect(() => {
+    if (!catalog && !isAccessDenied(query.error)) return
+    const identities = new Set([...(catalog?.conversations ?? []), ...(catalog?.archives ?? [])].map(conversationId))
+    for (const id of previousCatalog.current) if (!identities.has(id)) removeConversationQueries(client, id, true)
+    previousCatalog.current = identities
+  }, [catalog, client, query.error])
+
+  useEffect(() => {
+    if (missingSelection) {
+      setView('desktop')
+      setChosen(null)
+      setThreadOpen(false)
+      setSelectionLost(true)
+    } else if (selectedId && chosen === null) {
+      setChosen(selectedId)
+    }
+  }, [chosen, missingSelection, selectedId])
+
+  function cancelPress() {
+    if (press.current) clearTimeout(press.current.timer)
+    press.current = null
+  }
+  useEffect(() => cancelPress, [])
+
+  function enter(next: InboxView) {
+    setView(next)
+    setChosen(null)
+    setThreadOpen(next !== 'desktop')
+    setSelectionLost(false)
+    heading.current?.focus()
+  }
+
+  function choose(entry: ConversationEntry) {
+    setChosen(conversationId(entry))
+    setThreadOpen(true)
+  }
+
+  function backToList() {
+    setThreadOpen(false)
+    requestAnimationFrame(() => activeButton.current?.focus())
+  }
+
+  function openSettings() {
+    configured.current = true
+    cancelPress()
+    openPlatformSettings()
+  }
+
+  function platformClick() {
+    if (configured.current) {
+      configured.current = false
+      return
+    }
+    enter('qq')
+  }
+
+  return <section className="inbox-catalog" aria-labelledby="inbox-catalog-title">
+    <header className="inbox-catalog-header">
+      <h1 id="inbox-catalog-title" ref={heading} tabIndex={-1}>{titles[showing]}</h1>
+      {showing !== 'desktop' && <button type="button" onClick={() => enter('desktop')}>返回平台桌面</button>}
+    </header>
+    {query.isPending && <p role="status">正在读取平台会话…</p>}
+    {query.error && <div role="alert"><p>{queryErrorMessage(query.error)}</p>
+      <button type="button" disabled={query.isFetching} onClick={() => void runActiveRequest(() => query.refetch())}>重试</button>
+    </div>}
+    {(missingSelection || selectionLost) && <p role="status">原来的平台会话已不存在，已返回平台桌面。</p>}
+    {catalog && showing === 'desktop' && <div className="inbox-catalog-tiles">
+      <p>点击图标进入会话；右键图标打开平台设置。</p>
+      <button type="button" aria-label="进入 QQ 会话" aria-description="右键配置" onClick={platformClick}
+        onPointerDown={event => {
+          configured.current = false
+          if (event.pointerType !== 'touch') return
+          cancelPress()
+          press.current = { left: event.clientX, top: event.clientY, timer: setTimeout(openSettings, longPressMs) }
+        }} onPointerMove={event => {
+          if (press.current && Math.hypot(event.clientX - press.current.left, event.clientY - press.current.top) > maxMovePixels) cancelPress()
+        }} onPointerUp={cancelPress} onPointerCancel={cancelPress} onPointerLeave={cancelPress}
+        onContextMenu={event => {
+          event.preventDefault()
+          if (!configured.current) openSettings()
+        }} onKeyDown={event => {
+          if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+            event.preventDefault()
+            openSettings()
+            configured.current = false
+          }
+        }}>QQ</button>
+      {Boolean(catalog.archives?.length) && <button type="button" onClick={() => enter('archive')}>未归类历史</button>}
+    </div>}
+    {catalog && showing !== 'desktop' && !groups.length && <p role="status">{showing === 'qq' && !catalog.enabled
+      ? 'QQ 收件箱未启用。可返回平台桌面，右键 QQ 图标打开平台设置。' : '暂无可查看的消息。'}</p>}
+    {showing !== 'desktop' && groups.length > 0 && <div className="inbox-catalog-layout" data-thread-open={threadOpen}>
+      <nav id="inbox-catalog-conversations" className="inbox-catalog-list" aria-label="收件箱会话">
+        {groups.map(group => <section key={group.title} aria-label={group.title}>
+          <h2>{group.title}</h2><ul>{group.entries.map(entry => {
+            const id = conversationId(entry)
+            const unread = 'unread_count' in entry ? entry.unread_count : 0
+            return <li key={id}><button type="button" ref={id === selectedId ? activeButton : undefined}
+              aria-pressed={id === selectedId} onClick={() => choose(entry)}>
+              <span>{entry.name}</span>{unread > 0 && <span className="inbox-catalog-unread" aria-label={`${unread} 条未读消息`}>
+                {unread > 99 ? '99+' : unread}</span>}
+            </button></li>
+          })}</ul>
+        </section>)}
+      </nav>
+      {selected && <section aria-label={selected.name} className="inbox-catalog-thread" key={selectedId}>
+        {readThread(selected, backToList)}
+      </section>}
+    </div>}
+  </section>
+}

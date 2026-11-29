@@ -1,0 +1,142 @@
+import { useEffect, useRef, useState } from 'react'
+
+import { apiData, ApiError } from '../../lib/api'
+import { refreshAuth } from '../../lib/auth'
+import { conversationScope, entryMatches, queryErrorMessage } from './inbox-data'
+import type { ConversationEntry, ThreadMessage } from './inbox-data'
+
+const mediaLifetime = 30_000
+const mediaBudgets = { avatar: [128, 8 * 1024 * 1024], image: [40, 32 * 1024 * 1024] } as const
+type MediaKind = keyof typeof mediaBudgets
+type Description = { description: string | null; source: 'vlm' | 'emoji_catalog' | null; reason: string | null; vlm_available?: boolean }
+const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+
+export function mediaPath(entry: ConversationEntry, message: ThreadMessage, kind: MediaKind, position?: number) {
+  const key = message.conversation
+  if (message.source !== 'inbox' || !key || !entryMatches(entry, key) || !Number.isSafeInteger(message.id) || message.id < 1) return null
+  if (kind === 'avatar' && (key.platform !== 'qq' || !message.sender_id || key.temporary_group_id || message.event_type === 'poke_notice')) return null
+  if (kind === 'image' && (position === undefined || !Number.isInteger(position) || message.attachments[position]?.kind !== 'image')) return null
+  return `/api/inbox/messages/${message.id}/${kind === 'avatar' ? 'avatar' : `images/${position}`}?${conversationScope(key)}`
+}
+
+export function makeMediaSession() {
+  const cache = new Map<string, { kind: MediaKind; blob: Blob; expires: number }>()
+  let active = 0
+  const queue: (() => void)[] = []
+
+  async function load(path: string, kind: MediaKind, signal: AbortSignal) {
+    const cached = cache.get(path)
+    cache.delete(path)
+    signal.throwIfAborted()
+    if (cached && cached.expires > performance.now()) {
+      cache.set(path, cached)
+      return cached
+    }
+    await new Promise<void>(resolve => {
+      const start = () => { active += 1; resolve() }
+      if (active < 3) start()
+      else queue.push(start)
+    })
+    try {
+      signal.throwIfAborted()
+      const response = await fetch(path, { signal, credentials: 'same-origin', mode: 'same-origin', cache: 'no-store' })
+      signal.throwIfAborted()
+      if (response.status === 401) void refreshAuth()
+      if (!response.ok) throw new ApiError(response.status, kind === 'avatar' ? '这个头像暂不可读取。' : '这个会话中的图片暂不可读取。')
+      const blob = await response.blob()
+      signal.throwIfAborted()
+      if (!imageTypes.has(blob.type)) throw new ApiError(response.status, '服务未返回支持的图片。')
+      const [maxEntries, maxBytes] = mediaBudgets[kind]
+      const item = { kind, blob, expires: performance.now() + mediaLifetime }
+      if (blob.size <= maxBytes) {
+        const entries = [...cache].filter(([, value]) => value.kind === kind)
+        let bytes = blob.size + entries.reduce((total, [, value]) => total + value.blob.size, 0)
+        while (entries.length >= maxEntries || bytes > maxBytes) {
+          const oldest = entries.shift()!
+          cache.delete(oldest[0]); bytes -= oldest[1].blob.size
+        }
+        cache.set(path, item)
+      }
+      return item
+    } finally {
+      active -= 1
+      queue.shift()?.()
+    }
+  }
+  return { load, clear: () => cache.clear() }
+}
+
+export type MediaSession = ReturnType<typeof makeMediaSession>
+
+export function InboxMedia({ path, kind, label, media, onDenied }: {
+  path: string; kind: MediaKind; label: string; media: MediaSession; onDenied: (error: unknown) => void
+}) {
+  const target = useRef<HTMLElement>(null)
+  const picture = useRef<HTMLDialogElement>(null)
+  const [near, setNear] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [url, setUrl] = useState('')
+  const [error, setError] = useState('')
+  const [showDescription, setShowDescription] = useState(false)
+  const [description, setDescription] = useState<Description | Error | null>(null)
+
+  useEffect(() => {
+    if (!target.current) return
+    const observer = new IntersectionObserver(([visible]) => setNear(visible.isIntersecting), { rootMargin: '400px' })
+    observer.observe(target.current)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    if (!near) return
+    const controller = new AbortController()
+    let objectUrl = ''
+    let expiry: ReturnType<typeof setTimeout> | undefined
+    setError('')
+    media.load(path, kind, controller.signal).then(({ blob, expires }) => {
+      if (controller.signal.aborted) return
+      objectUrl = URL.createObjectURL(blob)
+      setUrl(objectUrl)
+      expiry = setTimeout(() => setAttempt(previous => previous + 1), Math.max(0, expires - performance.now()))
+    }).catch(reason => {
+      if (controller.signal.aborted) return
+      if (reason instanceof ApiError && (reason.status === 401 || reason.status === 403)) onDenied(reason)
+      setError(queryErrorMessage(reason))
+    })
+    return () => {
+      controller.abort(); clearTimeout(expiry)
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+      setUrl('')
+    }
+  }, [near, attempt, path, kind, media, onDenied])
+
+  useEffect(() => {
+    if (!showDescription) return
+    const controller = new AbortController()
+    apiData<Description>(`${path}&view=description`, { signal: controller.signal }).then(result => {
+      if (!controller.signal.aborted) setDescription(result)
+    }).catch(reason => {
+      if (controller.signal.aborted) return
+      if (reason instanceof ApiError && [401, 403].includes(reason.status)) onDenied(reason)
+      setDescription(new Error(queryErrorMessage(reason)))
+    })
+    return () => controller.abort()
+  }, [showDescription, path, onDenied])
+
+  if (kind === 'avatar') return <span className="inbox-avatar" ref={target} aria-hidden="true">
+    {url && !error ? <img src={url} alt="" decoding="async" referrerPolicy="no-referrer" /> : '•'}
+  </span>
+  return <figure className="inbox-private-image" ref={target} aria-label={label}>
+    {url && !error ? <button type="button" onClick={() => picture.current?.showModal()} aria-label={`查看${label}`}>
+      <img src={url} alt={label} decoding="async" referrerPolicy="no-referrer" />
+    </button> : <p role="status">{error || `${label} · 等待加载`}</p>}
+    {error && <button type="button" onClick={() => { setError(''); setAttempt(previous => previous + 1) }}>重试图片</button>}
+    <button type="button" aria-expanded={showDescription} onClick={() => { setDescription(null); setShowDescription(value => !value) }}>
+      {showDescription ? '收起图片说明' : '查看图片说明'}</button>
+    {showDescription && <p role="status">{description instanceof Error ? description.message : !description ? '正在读取说明…' :
+      description.description && description.source && ['vlm', 'emoji_catalog'].includes(description.source)
+        ? `来源：${description.source === 'vlm' ? '视觉模型（VLM）' : '表情资料库'}\n${description.description}`
+        : '没有已保存的图片说明。'}</p>}
+    {url && <dialog ref={picture} aria-label={label}><img src={url} alt={label} /><form method="dialog"><button>关闭</button></form></dialog>}
+  </figure>
+}

@@ -1,0 +1,22 @@
+.inbox-thread {display:grid;gap:.75rem;min-width:0}
+.inbox-thread-heading,.inbox-message header {display:flex;align-items:baseline;flex-wrap:wrap;gap:.5rem;justify-content:space-between}
+.inbox-thread-heading h2,.inbox-activity h3 {margin:0}
+.inbox-message-scroll,.inbox-activity {overflow:auto;overscroll-behavior:contain;overflow-anchor:none;padding:.5rem;min-height:0}
+.inbox-message-scroll {height:clamp(16rem,60dvh,42rem);scrollbar-gutter:stable}
+.inbox-load-older {display:block;margin:0 auto 1rem}
+.inbox-message {margin:1rem 0;overflow-wrap:anywhere}
+.inbox-message header {justify-content:flex-start;color:hsl(var(--muted-foreground));font-size:.8rem;margin-bottom:.4rem}
+.inbox-message-body {display:flex;align-items:flex-start;gap:.6rem}
+.inbox-message[data-direction=outgoing] .inbox-message-body {flex-direction:row-reverse}
+.inbox-message[data-direction=outgoing] header {justify-content:flex-end}
+.inbox-message-bubble {min-width:0;max-width:min(100%,42rem);background:hsl(var(--muted));border-radius:var(--radius);padding:.65rem 1rem;white-space:pre-wrap}
+.inbox-message[data-direction=outgoing] .inbox-message-bubble {background:hsl(var(--accent))}
+.inbox-avatar {display:grid;place-items:center;width:2rem;height:2rem;flex:none;background:hsl(var(--accent));border-radius:50%;overflow:hidden}
+.inbox-avatar img {height:100%;width:100%;object-fit:cover}
+.inbox-private-image {display:grid;justify-items:start;margin:.4rem 0;gap:.4rem;max-width:100%}
+.inbox-private-image img {max-width:100%;max-height:14rem;height:auto;object-fit:contain}
+.inbox-private-image dialog img {max-width:min(80vw,48rem);max-height:75dvh}
+.inbox-private-image dialog {background:hsl(var(--card));color:hsl(var(--foreground));border:1px solid hsl(var(--border));border-radius:var(--radius)}
+.inbox-retention,.inbox-activity {border-top:1px solid hsl(var(--border));padding-top:.75rem}
+.inbox-activity {max-height:20rem}
+@media(max-width:820px) {.inbox-message-scroll {height:clamp(14rem,53dvh,34rem)}}

@@ -1,0 +1,217 @@
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { QueryClientProvider } from '@tanstack/react-query'
+
+import { createConsoleQueryClient } from '../../lib/query'
+import { apiData } from '../../lib/api'
+import { catalogOptions, conversationGroups, conversationId, initialThreadOptions,
+  isAccessDenied, mergeLatest, mergeOlder, selectedConversation, threadChanges, threadMessageKey, threadPagePath } from './inbox-data'
+import type { Conversation, ConversationCatalog, ThreadMessage } from './inbox-data'
+import InboxCatalog from './InboxCatalog'
+import { makeMediaSession, mediaPath } from './inbox-media'
+
+function conversation(recipientId: string, kind: string, options: Partial<Conversation> = {}): Conversation {
+  return {
+    key: { platform: 'qq', account_id: 'synthetic-bot', kind, recipient_id: recipientId,
+      temporary_group_id: options.key?.temporary_group_id ?? null },
+    name: `合成-${recipientId}`, unread_count: 0, last_message_id: 1,
+    last_timestamp: '2026-11-29T12:00:00+08:00', ...options,
+  }
+}
+
+function message(id: number, source: ThreadMessage['source'] = 'inbox'): ThreadMessage {
+  return { id, source, platform: source === 'imported' ? null : 'qq', sender_id: null, sender_name: '合成人物',
+    platform_message_id: null, visibility: 'user_only', timestamp: '2026-11-29T12:00:00+08:00',
+    content: `合成消息 ${id}`, attachments: [], components: [] }
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('未挂载收件箱首页 API 及分页合同', () => {
+  test('真实目录路由通过查询取消信号获取服务端数据', async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ enabled: false, conversations: [], archives: [] }))
+    vi.stubGlobal('fetch', fetch)
+    const client = createConsoleQueryClient()
+    const result = await client.fetchQuery(catalogOptions)
+    expect(fetch).toHaveBeenCalledWith('/api/inbox/conversations', expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    expect(result).toEqual({ enabled: false, conversations: [], archives: [] })
+    await client.invalidateQueries({ queryKey: catalogOptions.queryKey })
+    client.clear()
+  })
+
+  test('完整五元组防止同名会话与临时群消息混淆', () => {
+    const normal = conversation('same-name', 'private')
+    const temporary = conversation('same-name', 'private', {
+      key: { ...normal.key, temporary_group_id: 'temporary-group' },
+    })
+    expect(conversationId(normal)).not.toBe(conversationId(temporary))
+    expect(conversationId({ ...normal, name: '另一个名字' })).toBe(conversationId(normal))
+    expect(threadMessageKey(message(4, 'timeline'))).not.toBe(threadMessageKey(message(4, 'imported')))
+  })
+
+  test('保留服务端最近排序，按群聊/私聊分组并识别缺省档案', () => {
+    const chat = conversation('private-newest', 'private')
+    const group = conversation('group-first', 'group')
+    const temporary = conversation('temporary-chat', 'private', {
+      key: { ...conversation('temporary-chat', 'private').key, temporary_group_id: 'g-1' },
+    })
+    const otherPlatform = { ...conversation('other-platform', 'private'), key: {
+      ...conversation('other-platform', 'private').key, platform: 'other',
+    } }
+    const catalog: ConversationCatalog = { enabled: true, conversations: [chat, group, temporary, otherPlatform] }
+    expect(conversationGroups(catalog, 'qq')).toEqual([
+      { title: '群聊', entries: [group] }, { title: '私聊', entries: [chat, temporary] },
+    ])
+    expect(conversationGroups(catalog, 'archive')).toEqual([])
+    expect(selectedConversation(catalog, 'qq', null)).toBe(group)
+  })
+
+  test('独立时间线/迁入档案不按会话或账户猜回址', () => {
+    const catalog: ConversationCatalog = {
+      enabled: false, conversations: [], archives: [
+        { archive: 'timeline', name: '旧收件 · 未归类' }, { archive: 'imported', name: '迁入消息 · 未归类' },
+      ],
+    }
+    expect(conversationGroups(catalog, 'archive')[0].entries.map(conversationId)).toEqual(['archive:timeline', 'archive:imported'])
+    expect(threadPagePath(catalog.archives![0])).toBe('/api/inbox/uncategorized?source=timeline&limit=50')
+    expect(threadPagePath(catalog.archives![0], { beforeId: 22, beforeSource: 'timeline' }))
+      .toBe('/api/inbox/uncategorized?source=timeline&limit=50&before_id=22')
+  })
+
+  test('目录组件从合成缓存渲染有标签的平台桌面与档案入口', () => {
+    const client = createConsoleQueryClient()
+    client.setQueryData(catalogOptions.queryKey, { enabled: false, conversations: [],
+      archives: [{ archive: 'timeline', name: '旧收件 · 未归类' }] })
+    const html = renderToStaticMarkup(<QueryClientProvider client={client}>
+      <InboxCatalog readThread={() => null} openPlatformSettings={() => undefined} />
+    </QueryClientProvider>)
+    expect(html).toContain('平台桌面')
+    expect(html).toContain('aria-label="进入 QQ 会话"')
+    expect(html).toContain('右键配置')
+    expect(html).toContain('未归类历史')
+    expect(html).not.toContain('旧壳')
+    client.clear()
+  })
+
+  test('会话首页默认取最近及第二页并发，整页翻转为旧到新并按来源去重', async () => {
+    const entry = conversation('private', 'private')
+    const latest = { messages: [message(52), message(51)], next_before_id: 51 }
+    const older = { messages: [message(51), message(50)], next_before_id: 50, next_before_source: 'timeline' }
+    const fetch = vi.fn().mockImplementation(async path => Response.json(
+      String(path).includes('page=2') ? older : latest,
+    ))
+    vi.stubGlobal('fetch', fetch)
+    const client = createConsoleQueryClient()
+    const result = await client.fetchQuery(initialThreadOptions(entry))
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetch.mock.calls.map(call => call[0])).toEqual([
+      '/api/inbox/messages?platform=qq&account_id=synthetic-bot&kind=private&recipient_id=private&limit=50',
+      '/api/inbox/messages?platform=qq&account_id=synthetic-bot&kind=private&recipient_id=private&limit=50&page=2',
+    ])
+    expect(result.messages.map(item => item.id)).toEqual([50, 51, 52])
+    expect(result.older).toEqual({ beforeId: 50, beforeSource: 'timeline' })
+    client.clear()
+  })
+
+  test('历史游标保留 before_source；页码游标与历史游标互斥', () => {
+    const entry = conversation('group', 'group')
+    const params = new URL(threadPagePath(entry, { beforeId: 22, beforeSource: 'timeline' }), 'http://aureus.local').searchParams
+    expect(Object.fromEntries(params)).toEqual({
+      platform: 'qq', account_id: 'synthetic-bot', kind: 'group', recipient_id: 'group', limit: '50',
+      before_id: '22', before_source: 'timeline',
+    })
+    const pageParams = new URL(threadPagePath(entry, { page: 2 }), 'http://aureus.local').searchParams
+    expect(pageParams.has('before_id')).toBe(false)
+    expect(pageParams.get('page')).toBe('2')
+  })
+
+  test('HTTP 权限错误与服务端失败不使用空目录代替', async () => {
+    const client = createConsoleQueryClient()
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ detail: '合成撤权' }, { status: 403 }))
+      .mockResolvedValueOnce(Response.json({ detail: '合成错误' }, { status: 503 })))
+    await expect(client.fetchQuery(catalogOptions)).rejects.toMatchObject({ status: 403, message: '合成撤权' })
+    expect(isAccessDenied(client.getQueryState(catalogOptions.queryKey)?.error)).toBe(true)
+    await expect(apiData('/api/inbox/conversations')).rejects.toMatchObject({ status: 503, message: '合成错误' })
+    client.clear()
+  })
+
+  test('并发首屏第二页撤权优先于第一页普通错误，抹掉同线程缓存', async () => {
+    const client = createConsoleQueryClient()
+    const options = initialThreadOptions(conversation('test', 'private'))
+    client.setQueryData(options.queryKey, { messages: [message(2)], older: null, secondPageError: null })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ detail: '普通失败' }, { status: 500 }))
+      .mockResolvedValueOnce(Response.json({ detail: '合成撤权' }, { status: 403 })))
+    await expect(client.fetchQuery({ ...options, staleTime: 0 })).rejects.toMatchObject({ status: 403 })
+    expect(client.getQueryData(options.queryKey)).toBeUndefined()
+    client.clear()
+  })
+
+  test('权威空首屏胜过较早分页取到的旧记录', async () => {
+    const client = createConsoleQueryClient()
+    const options = initialThreadOptions(conversation('test', 'private'))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ messages: [], next_before_id: null }))
+      .mockResolvedValueOnce(Response.json({ messages: [message(2)], next_before_id: 2 })))
+    await expect(client.fetchQuery(options)).resolves.toEqual({ messages: [], older: null, secondPageError: null })
+    client.clear()
+  })
+
+  test('增量关闭时仍由既有 timeline 投递帧更新已打开会话；其它会话 inbox 或 round 不推动消息请求', () => {
+    const entry = conversation('scope', 'private')
+    const wrongKey = { ...entry.key, temporary_group_id: 'not-this-scope' }
+    expect(threadChanges(entry, { type: 'event', topic: 'inbox', data: { conversation: wrongKey } })).toBe(false)
+    expect(threadChanges(entry, { type: 'event', topic: 'inbox', data: { conversation: entry.key } })).toBe(true)
+    expect(threadChanges(entry, { type: 'event', topic: 'timeline', data: { event_type: 'reply_delivered' } })).toBe(true)
+    expect(threadChanges(entry, { type: 'event', topic: 'timeline', data: { event_type: 'judgment' } })).toBe(false)
+    expect(threadChanges(entry, { type: 'event', topic: 'round', data: { active: true, conversation: entry.key } })).toBe(false)
+    expect(threadChanges(entry, { type: 'event', topic: 'resync' })).toBe(true)
+  })
+
+  test('局部更新原位替换，缺口须重载，两种来源的相同编号分别保留', () => {
+    const current = { messages: [message(5, 'timeline'), message(5)], older: { beforeId: 5, beforeSource: 'timeline' as const }, secondPageError: null }
+    const appended = mergeLatest(current, { messages: [message(6), { ...message(5), content: '更新' }], next_before_id: null })
+    expect(appended?.messages.map(threadMessageKey)).toEqual(['timeline:5', 'inbox:5', 'inbox:6'])
+    expect(appended?.messages[1].content).toBe('更新')
+    expect(appended?.older).toEqual(current.older)
+    expect(mergeLatest(current, { messages: Array.from({ length: 50 }, (_, index) => message(70 - index)), next_before_id: 21 })).toBeNull()
+    expect(mergeOlder(current, { messages: [message(5, 'timeline'), message(4, 'timeline')], next_before_id: null })
+      .messages.map(threadMessageKey)).toEqual(['timeline:4', 'timeline:5', 'inbox:5'])
+    expect(mergeLatest(current, { messages: [], next_before_id: null })?.messages).toEqual([])
+  })
+
+  test('媒体只能使用已选会话、原件自己的完整范围和实际图片位置', () => {
+    const entry = conversation('test', 'private')
+    const item = { ...message(7), conversation: entry.key, sender_id: 'synthetic-actor', attachments: [{ kind: 'image' }] }
+    const image = mediaPath(entry, item, 'image', 0)
+    expect(image).toBe('/api/inbox/messages/7/images/0?platform=qq&account_id=synthetic-bot&kind=private&recipient_id=test')
+    expect(mediaPath(entry, { ...item, source: 'timeline' }, 'image', 0)).toBeNull()
+    expect(mediaPath(entry, { ...item, conversation: { ...entry.key, temporary_group_id: 'other-group' } }, 'image', 0)).toBeNull()
+    expect(mediaPath(entry, item, 'image', 1)).toBeNull()
+    expect(mediaPath({ archive: 'timeline', name: '旧记录' }, item, 'avatar')).toBeNull()
+    expect(mediaPath(entry, { ...item, event_type: 'poke_notice' }, 'avatar')).toBeNull()
+  })
+
+  test('媒体缓存不续期，撤销后拒绝迟到图像，普通404不会成为私图缓存', async () => {
+    const path = '/api/inbox/messages/7/images/0?platform=qq'
+    const makePicture = () => new Response(new Blob(['synthetic'], { type: 'image/png' }))
+    const denied = () => Response.json({ detail: '不可访问' }, { status: 404 })
+    const media = makeMediaSession()
+    let finish!: (response: Response) => void
+    const fetch = vi.fn().mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve }))
+      .mockImplementationOnce(async () => makePicture()).mockImplementationOnce(async () => denied())
+    vi.stubGlobal('fetch', fetch)
+    const abort = new AbortController()
+    const pending = media.load(path, 'image', abort.signal)
+    await Promise.resolve()
+    abort.abort()
+    media.clear()
+    finish(makePicture())
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    const active = new AbortController().signal
+    const item = await media.load(path, 'image', active)
+    expect((await media.load(path, 'image', active)).expires).toBe(item.expires)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    media.clear()
+    await expect(media.load(path, 'image', active)).rejects.toMatchObject({ status: 404 })
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+})
