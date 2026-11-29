@@ -10,6 +10,7 @@ import type { ConversationEntry, MessageComponent, ThreadMessage } from './inbox
 import { InboxMedia, makeMediaSession, mediaPath } from './inbox-media'
 import { InboxRetention } from './inbox-retention'
 import { useInboxThread } from './use-inbox-thread'
+import QQSettings from './qq-settings'
 import './inbox-thread.css'
 
 const olderThreshold = 120
@@ -165,4 +166,10 @@ export default function InboxCandidate({ openPlatformSettings }: { openPlatformS
   }, [client, live])
   return <InboxCatalog openPlatformSettings={openPlatformSettings}
     readThread={(entry, backToList) => <InboxThread entry={entry} key={conversationId(entry)} backToList={backToList} live={live} />} />
+}
+
+export function InboxBrowserCandidate() {
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  return settingsOpen ? <QQSettings onBack={() => setSettingsOpen(false)} />
+    : <InboxCandidate openPlatformSettings={() => setSettingsOpen(true)} />
 }

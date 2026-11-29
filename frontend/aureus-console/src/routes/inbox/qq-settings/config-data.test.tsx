@@ -1,0 +1,66 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, test } from 'vitest'
+
+import { createConsoleQueryClient } from '../../../lib/query'
+import { configFields, configKey, nestedChanges, parseConfigValue } from './config-data'
+import type { ConfigData } from './config-data'
+import { qqGroup } from './fields'
+import QQSettings from './index'
+
+const sample: ConfigData = {
+  exists: true, readonly: ['qq.endpoint', 'heartbeat.chat_meme_glossary'], no_default: [], password_sections: ['web'],
+  config: { qq: { endpoint: 'ws://synthetic.invalid', poke_cooldown_seconds: 30 },
+    heartbeat: { qq_emoji_followup_enabled: false, qq_reaction_allowed_ids: ['66'], quote_distance_threshold: 8, chat_meme_glossary: {} },
+    web: { qq_avatars_enabled: false } },
+  schema: { properties: { qq: { $ref: '#/$defs/QQ' }, heartbeat: { $ref: '#/$defs/Heartbeat' }, web: { $ref: '#/$defs/Web' } },
+    $defs: { QQ: { properties: { endpoint: { type: 'string', default: '' },
+      poke_cooldown_seconds: { type: 'number', exclusiveMinimum: 0, maximum: 60, default: 30 },
+      token_key: { type: 'string' } } }, Heartbeat: { properties: { qq_emoji_followup_enabled: { type: 'boolean', default: false },
+      quote_distance_threshold: { type: 'integer', minimum: 1, maximum: 100, default: 8 },
+      qq_reaction_allowed_ids: { type: 'array', default: [] }, chat_meme_glossary: { type: 'object', default: {} } } },
+      Web: { properties: { qq_avatars_enabled: { type: 'boolean', default: false } } } } },
+}
+
+test('从已提供的真实schema只展示旧QQ白名单，保留跨节分组与只读', () => {
+  const fields = configFields(sample)
+  expect(fields).toHaveLength(7)
+  expect(fields.find(field => field.key === 'qq.token_key')).toBeUndefined()
+  expect(fields.some(field => field.key === 'heartbeat.qq_emoji_selection_enabled')).toBe(false)
+  expect(fields.find(field => field.key === 'qq.endpoint')).toMatchObject({ readonly: true, canRestore: false })
+  expect(qqGroup('web.qq_avatars_enabled')).toBe('scope')
+  expect(qqGroup('heartbeat.quote_distance_threshold')).toBe('actions')
+  expect(qqGroup('heartbeat.qq_emoji_followup_enabled')).toBe('emoji')
+  expect(qqGroup('heartbeat.chat_meme_glossary')).toBe('tools')
+})
+
+test('数值验证覆盖整数、闭区间及开区间，不把非法输入送出', () => {
+  const integer = configFields(sample).find(field => field.key === 'heartbeat.quote_distance_threshold')!
+  for (const raw of ['', '0', '1.1', '101', 'NaN']) expect(parseConfigValue(integer, raw).error).toBeTruthy()
+  expect(parseConfigValue(integer, '100')).toEqual({ value: 100 })
+  const decimal = configFields(sample).find(field => field.key === 'qq.poke_cooldown_seconds')!
+  expect(parseConfigValue(decimal, '0').error).toBeTruthy()
+  expect(parseConfigValue(decimal, '0.5')).toEqual({ value: 0.5 })
+})
+
+test('贴表情数组校验原格式，跨节保存不改TOML节名', () => {
+  const field = configFields(sample).find(item => item.key === 'heartbeat.qq_reaction_allowed_ids')!
+  expect(parseConfigValue(field, '76， 66 182')).toEqual({ value: ['76', '66', '182'] })
+  expect(parseConfigValue(field, '')).toEqual({ value: [] })
+  for (const raw of ['01', '12345678901', '-1', '1.5']) expect(parseConfigValue(field, raw).error).toBeTruthy()
+  expect(nestedChanges({ 'qq.poke_cooldown_seconds': 20, 'heartbeat.qq_emoji_followup_enabled': true, 'web.qq_avatars_enabled': true }))
+    .toEqual({ qq: { poke_cooldown_seconds: 20 }, heartbeat: { qq_emoji_followup_enabled: true }, web: { qq_avatars_enabled: true } })
+})
+
+test('QQ设置保留六组、只读词典、跨节密码及真实全局恢复按钮', () => {
+  const client = createConsoleQueryClient()
+  client.setQueryData(configKey, sample)
+  const html = renderToStaticMarkup(<QueryClientProvider client={client}><QQSettings onBack={() => undefined} /></QueryClientProvider>)
+  for (const title of ['连接与账号', '会话范围', '聊天动作', '表情', '聊天工具', '高级与排障']) expect(html).toContain(`aria-label="${title}"`)
+  expect(html).toContain('当前网页密码')
+  expect(html).toContain('恢复全部默认设置')
+  expect(html).not.toContain('恢复 QQ 默认')
+  expect(html).toContain('自定义 条数未知 条')
+  expect(html).not.toContain('token_key')
+  client.clear()
+})
