@@ -2827,6 +2827,12 @@ def test_resource_pagination_applies_latest_navigation_intent(browser: Browser) 
 def test_resource_pagination_clears_failed_reload_and_retries_same_page(
     browser: Browser, route: str, endpoint: str, label: str
 ) -> None:
+    if route == "learning":
+        from tests.web.workbench_contracts import check_emoji_list_retry
+
+        check_emoji_list_retry(browser, status=503, page=5)
+        return
+
     browser.open(route, 390, 740)
     args = json.dumps({"route": route, "endpoint": endpoint, "prefix": f"合成{label}"})
     _run(
@@ -2838,10 +2844,6 @@ def test_resource_pagination_clears_failed_reload_and_retries_same_page(
       const go = name => document.querySelector(`.nav-item[data-page="${name}"]`).click();
       const applied = prefix + '0';
       const draft = '合成草稿尚未提交';
-      if (route === 'learning') {
-        await waitFor(() => find('[data-learning-tab="emoji"]'), '学习页已打开');
-        click('[data-learning-tab="emoji"]');
-      }
       await waitFor(() => innerWidth === 390 && innerHeight === 740 && next()?.disabled === false,
         '窄屏列表加载');
       input().value = applied;
@@ -2856,7 +2858,7 @@ def test_resource_pagination_clears_failed_reload_and_retries_same_page(
       window.fetch = (url, options) => {
         const parsed = new URL(url, location.href);
         if (parsed.pathname !== endpoint) return original(url, options);
-        if (route === 'memory' && parsed.searchParams.get('q') === applied &&
+        if (parsed.searchParams.get('q') === applied &&
           parsed.searchParams.get('offset') !== parsed.searchParams.get('limit')) {
           return original(url, options);
         }
@@ -2864,8 +2866,8 @@ def test_resource_pagination_clears_failed_reload_and_retries_same_page(
           respond:response => resolve(response ?? original(url, options))}));
       };
       const reload = async index => {
-        go(route === 'memory' ? 'learning' : 'memory');
-        if (route === 'memory') clearPageCache('memory:');
+        go('learning');
+        clearPageCache('memory:');
         go(route);
         await waitFor(() => pending[index], '返回后重新查询');
         check(page() === '读取中…' && next().disabled && button('上一页').disabled,
@@ -2873,7 +2875,7 @@ def test_resource_pagination_clears_failed_reload_and_retries_same_page(
         const request = pending[index];
         check(request.params.get('q') === applied && Number(request.params.get('offset')) > 0,
           '返回读取已提交筛选的第二页');
-        const status = route === 'memory' && index > 0 ? 403 : 503;
+        const status = index > 0 ? 403 : 503;
         request.respond(Response.json({detail:'合成列表错误'}, {status}));
         await waitFor(() => button('重试') && text('读取失败'), '明确显示读取失败和重试');
         const pager = root().querySelector('.resource-pagination');
