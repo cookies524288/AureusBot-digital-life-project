@@ -34,7 +34,7 @@ function failureReason(error: Error): string {
   return error.message
 }
 
-export function EmojiApproval({ emoji }: { emoji: Emoji }) {
+export function EmojiApproval({ emoji, onApproved }: { emoji: Emoji; onApproved: () => void }) {
   const client = useQueryClient()
   const mutation = useMutation({
     mutationFn: (verdict: EmojiVerdict) => reviewEmoji(emoji.id, verdict),
@@ -49,7 +49,7 @@ export function EmojiApproval({ emoji }: { emoji: Emoji }) {
     },
     onSuccess: (response) => {
       replaceEmoji(client, response.data.id, () => response.data)
-      void client.invalidateQueries({ queryKey: ['emoji', 'stats'], exact: true })
+      onApproved()
     },
     onError: (_error, _verdict, context) => {
       for (const [queryKey, data] of context?.previous ?? []) {

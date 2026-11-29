@@ -28,6 +28,8 @@ interface EmojiListProps {
   onRegister: (emoji: Emoji) => void
   onBan: (emoji: Emoji) => void
   onDelete: (emoji: Emoji) => void
+  /** 审批成功：由页面合并刷新统计，不重新拉取列表。 */
+  onApproved: () => void
   /** 预览可传入本地示例图片；正式页面使用真实缩略图。 */
   renderThumbnail?: (emoji: Emoji) => ReactNode
 }
@@ -44,6 +46,7 @@ export function EmojiList({
   onRegister,
   onBan,
   onDelete,
+  onApproved,
   renderThumbnail,
 }: EmojiListProps) {
   if (loading)
@@ -166,7 +169,7 @@ export function EmojiList({
                   : '已审核 · 待登记'}
               </Badge>
             )}
-            <EmojiApproval emoji={emoji} />
+            <EmojiApproval emoji={emoji} onApproved={onApproved} />
           </Card>
           <p
             className="text-muted-foreground mt-1.5 line-clamp-2 min-h-8 text-xs leading-4 break-all"

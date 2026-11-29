@@ -26,6 +26,7 @@ interface MobileEmojiGridProps {
   /** 长按某一张：进入多选并选中它 */
   onStartSelecting: (id: number) => void
   onToggleSelect: (id: number) => void
+  onApproved: () => void
 }
 
 /**
@@ -44,6 +45,7 @@ export function MobileEmojiGrid({
   onOpen,
   onStartSelecting,
   onToggleSelect,
+  onApproved,
 }: MobileEmojiGridProps) {
   const pressRef = useRef<{ id: number; x: number; y: number; timer: number; fired: boolean } | null>(
     null
@@ -138,7 +140,7 @@ export function MobileEmojiGrid({
                 </>
               )}
             </button>
-            {!selecting && <EmojiApproval emoji={emoji} />}
+            {!selecting && <EmojiApproval emoji={emoji} onApproved={onApproved} />}
             </div>
           )
         })}

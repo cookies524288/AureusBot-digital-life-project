@@ -257,3 +257,54 @@ def test_emoji_review_failure_rolls_back_and_shows_reason(tmp_path: Path) -> Non
           await wait(() => trigger('表情审批 · 未审 · 合成表情 1'), '网络失败后未恢复原状态');
         """,
         )
+
+
+def test_consecutive_reviews_refresh_stats_once(tmp_path: Path) -> None:
+    with _open_browser(tmp_path) as browser:
+        _open(browser)
+        _run(
+            browser,
+            """
+          await openEmoji();
+          const baseline = count('/emoji/stats/summary');
+          await approve('表情审批 · 未审 · 合成表情 1');
+          await wait(() => control.verdicts[1] === 'approved', '第一张没有审批成功');
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          await approve('表情审批 · 未审 · 合成表情 2');
+          await wait(() => control.verdicts[2] === 'approved', '第二张没有审批成功');
+          const lastApprovedAt = performance.now();
+          await new Promise(resolve => setTimeout(resolve, 600));
+          check(count('/emoji/stats/summary') === baseline, '最后一次审批后 1.5 秒内不应刷新统计');
+          await wait(() => count('/emoji/stats/summary') > baseline, '统计没有刷新');
+          check(count('/emoji/stats/summary') === baseline + 1, '连续审批应只刷新一次统计');
+          check(performance.now() - lastApprovedAt >= 1400, '统计刷新早于最后一次审批的 1.5 秒');
+        """,
+        )
+
+
+def test_review_does_not_refetch_list(tmp_path: Path) -> None:
+    with _open_browser(tmp_path) as browser:
+        _open(browser)
+        _run(
+            browser,
+            """
+          await openEmoji();
+          const pendingFilter = [...doc().querySelectorAll('button')]
+            .find(node => visible(node) && node.textContent.trim() === '待审核');
+          check(pendingFilter, '缺少待审核筛选');
+          pendingFilter.click();
+          await wait(() => control.requests.some(item => item.path === '/emoji/list'
+            && item.query.review === 'unreviewed'), '待审核筛选没有生效');
+          await wait(() => text('合成表情 1'), '待审核列表没有加载');
+          await new Promise(resolve => setTimeout(resolve, 300));
+          const currentPage = () => control.requests.filter(item =>
+            item.path === '/emoji/list' && item.page === 1
+            && item.query.review === 'unreviewed').length;
+          const before = currentPage();
+          await approve('表情审批 · 未审 · 合成表情 1');
+          await wait(() => trigger('表情审批 · 已通过 · 合成表情 1'), '审批结果没有显示');
+          await new Promise(resolve => setTimeout(resolve, 300));
+          check(currentPage() === before, '审批成功后重新拉取了当前列表');
+          check(text('合成表情 1'), '待审核筛选下审批后的卡片应留在原位');
+        """,
+        )

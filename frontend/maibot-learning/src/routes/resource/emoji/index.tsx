@@ -38,6 +38,7 @@ import { MobileHeaderActions } from '@/components/layout/MobileHeaderActions'
 import { useHideMobileTabBar, useMobileTitleOverride } from '@/components/layout/mobile-nav-context'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useDataList } from '@/hooks/useDataList'
+import { useDebouncedInvalidate } from '@/hooks/use-debounced-invalidate'
 import { useToast } from '@/hooks/use-toast'
 import {
   banEmoji,
@@ -62,6 +63,9 @@ const EMOJI_REFRESH_INTERVAL = 30_000
 // 与表情包列表接口的每页上限一致；补齐整行时不能把 100 向上凑成 102 或 104。
 const EMOJI_MAX_PAGE_SIZE = 100
 const EMOJI_COVERAGE_STALE_TIME = 5 * 60_000
+// 审批成功后统计合并刷新：连续审批时只在最后一次之后取一次（D212）。
+export const STATS_REFRESH_DELAY_MS = 1500
+const EMOJI_STATS_KEY = ['emoji', 'stats'] as const
 
 function useEmojiPollingActive(isActive: boolean): boolean {
   const [pageVisible, setPageVisible] = useState(() => !document.hidden)
@@ -134,6 +138,7 @@ export function EmojiManagementPage({
   const pollingActive = useEmojiPollingActive(isActive)
 
   const { toast } = useToast()
+  const scheduleStatsRefresh = useDebouncedInvalidate(EMOJI_STATS_KEY, STATS_REFRESH_DELAY_MS)
 
   // 表情包列表：分页/搜索/筛选/排序/多选统一由 useDataList 承载，
   // 翻页保留选中项，改参重置页码但保留选择。
@@ -377,6 +382,7 @@ export function EmojiManagementPage({
           onDelete={handleDelete}
           onUpload={openUpload}
           onRefresh={refreshData}
+          onApproved={scheduleStatsRefresh}
           error={list.isError ? list.error?.message : undefined}
           onRetry={() => list.refetch()}
           batchActions={
@@ -469,6 +475,7 @@ export function EmojiManagementPage({
               if (!list.isSelected(id)) list.toggle(id)
             }}
             onToggleSelect={list.toggle}
+            onApproved={scheduleStatsRefresh}
           />
         )}
 
