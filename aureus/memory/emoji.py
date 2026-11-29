@@ -1151,8 +1151,8 @@ class EmojiStore:
     ) -> tuple[list[Row], int]:
         """共享表情目录筛选；如需编号，在分页后连接编号表。"""
         format_filter = "AND media_type = ?" if image_format else ""
-        filtered = f"""{_CATALOG}, filtered AS (SELECT * FROM catalog
-            WHERE (instr(lower(description), lower(?)) > 0
+        filtered = f"""{_CATALOG}, filtered AS MATERIALIZED (SELECT * FROM catalog
+            WHERE (? = '' OR instr(lower(description), lower(?)) > 0
                 OR instr(lower(tags), lower(?)) > 0)
                 AND is_removed = ? AND (? = '' OR review = ?)
                 AND (? IS NULL OR is_registered = ?)
@@ -1165,6 +1165,7 @@ class EmojiStore:
                         AND description = ''
                     WHEN 'banned' THEN is_banned ELSE 1 END {format_filter})"""
         params = (
+            query,
             query,
             query,
             removed,
@@ -1189,14 +1190,12 @@ class EmojiStore:
                 {order}"""
         with closing(open_connection(self._database_file, read_only=True)) as connection:
             connection.execute("BEGIN")
-            total = connection.execute(
-                f"{filtered} SELECT count(*) FROM filtered", params
-            ).fetchone()[0]
             rows = connection.execute(
-                f"{filtered} {page}",
+                f"""{filtered}, page AS ({page}), counts AS (SELECT count(*) AS total FROM filtered)
+                SELECT page.*, counts.total FROM counts LEFT JOIN page ON TRUE {order}""",
                 (*params, limit, offset),
             ).fetchall()
-        return rows, total
+        return [row for row in rows if row["description"] is not None], rows[0]["total"]
 
     def catalog_entry(self, entry_key: str, *, removed: bool = False) -> EmojiRecord | None:
         """按稳定目录键读取一条表情；不接收文件路径。"""
