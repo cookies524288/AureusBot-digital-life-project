@@ -156,6 +156,8 @@ const inboxRoute = createRoute({
 const configRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/config',
+  validateSearch: (search: Record<string, unknown>): { focus?: string } =>
+    typeof search.focus === 'string' ? { focus: search.focus } : {},
   component: lazyRouteComponent(() => import('./routes/config')),
 })
 const personaRoute = createRoute({

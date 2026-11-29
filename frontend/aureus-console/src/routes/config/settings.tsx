@@ -36,7 +36,7 @@ function FieldControl({ field, raw, onChange }: {
     onChange={event => onChange(event.target.value)} />
 }
 
-export default function RuntimeSettings({ onBack }: { onBack?: () => void }) {
+export default function RuntimeSettings({ onBack, focusField }: { onBack?: () => void; focusField?: string }) {
   const full = onBack === undefined
   const client = useQueryClient()
   const [draft, setDraft] = useState<Draft>(() => client.getQueryData(draftKey) ?? emptyDraft())
@@ -52,6 +52,7 @@ export default function RuntimeSettings({ onBack }: { onBack?: () => void }) {
   useInitialReadWait(query.isFetching, data !== undefined)
   const [selected, setSelected] = useState(full ? '' : 'qq')
   const [located, setLocated] = useState<string>()
+  const appliedFocus = useRef<string>(undefined)
   const [font, setFont] = useState(currentFont)
   const status = useQuery({ queryKey: ['config', 'qq-status'], enabled: selected === 'qq' && !!data,
     queryFn: ({ signal }) => apiData<{ enabled: boolean; connected: boolean; last_error: string | null }>('/api/qq/status', { signal }) })
@@ -82,6 +83,15 @@ export default function RuntimeSettings({ onBack }: { onBack?: () => void }) {
     setLocated(undefined)
   }, [located, selected])
   const fields = data ? configFields(data, full) : []
+  const destination = full && focusField ? fields.find(field => field.key === focusField) : undefined
+  const destinationKey = destination?.key
+  const destinationTab = destination?.tab
+  useEffect(() => {
+    if (appliedFocus.current !== focusField) appliedFocus.current = undefined
+    if (!destinationKey || destinationTab === undefined || busy || appliedFocus.current === destinationKey) return
+    appliedFocus.current = destinationKey
+    locate({ key: destinationKey, tab: destinationTab })
+  }, [focusField, destinationKey, destinationTab, busy])
   const tabs = configSections.filter(([key]) => key === '' || fields.some(field => field.tab === key))
   const section = tabs.find(([key]) => key === selected)
   const matches = searchConfig(full ? [fontField, ...fields] : fields, search, full)
