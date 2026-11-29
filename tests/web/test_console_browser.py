@@ -96,7 +96,6 @@ def _console_service(
             clock=clock,
             live_events=live,
             request_shutdown=shutdown_requested.set if allow_shutdown else None,
-            console_default=True,
         )
 
         @app.get("/legacy", include_in_schema=False)
@@ -201,6 +200,19 @@ field.form.requestSubmit();
 
 def _wait_head(browser: Browser, title: str) -> None:
     _evaluate(browser, f"await wait(() => heading({json.dumps(title)}), {json.dumps(title)});")
+
+
+def _wait_for_reload(browser: Browser) -> None:
+    deadline = monotonic() + 5
+    while monotonic() < deadline:
+        try:
+            if browser.evaluate("performance.getEntriesByType('navigation')[0]?.type === 'reload'"):
+                return
+        except AssertionError as error:
+            if "Inspected target navigated or closed" not in str(error):
+                raise
+        sleep(0.02)
+    pytest.fail("未真正刷新总览文档")
 
 
 def test_console_browser_default_password_change_401_and_logout(
@@ -491,12 +503,7 @@ def test_console_browser_pages_load_and_cached_switch_meets_budget(
             for url in first_module_loads
         )
         browser.command("Page.reload")
-        deadline = monotonic() + 5
-        while not browser.evaluate(
-            "performance.getEntriesByType('navigation')[0]?.type === 'reload'"
-        ):
-            assert monotonic() < deadline, "未真正刷新总览文档"
-            sleep(0.02)
+        _wait_for_reload(browser)
         elapsed = cast(
             float,
             _evaluate(

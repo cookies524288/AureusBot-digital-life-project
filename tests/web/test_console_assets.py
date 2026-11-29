@@ -52,7 +52,7 @@ def static_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
-@pytest.fixture(params=[False, True], ids=["legacy-default", "console-opt-in"])
+@pytest.fixture(params=[False, True], ids=["legacy-opt-in", "console-default"])
 def console_default(request: pytest.FixtureRequest) -> bool:
     return bool(request.param)
 
@@ -69,7 +69,7 @@ def client(tmp_path: Path, static_root: Path, console_default: bool) -> Iterator
     sessions.open()
     timeline.open()
     try:
-        options: _EntryOptions = {"console_default": True} if console_default else {}
+        options: _EntryOptions = {} if console_default else {"console_default": False}
         app = create_app(
             config=config,
             auth=WebAuth(passwords, sessions, LoginLimiter(config, clock)),

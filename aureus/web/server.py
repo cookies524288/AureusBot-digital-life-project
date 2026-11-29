@@ -597,7 +597,7 @@ def create_app(
     people_attention: InboxAttention | None = None,
     workbench_id_backfill: WorkbenchIdBackfill | None = None,
     bridge: Bridge | None = None,
-    console_default: bool = False,
+    console_default: bool = True,
 ) -> FastAPI:
     """建网页服务的 FastAPI 应用。依赖都由核心组装时传进来，这里不自己打开任何东西。
 

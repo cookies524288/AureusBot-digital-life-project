@@ -467,7 +467,8 @@ def test_the_index_page_opens_without_logging_in_and_holds_no_data(rig: Rig) -> 
 
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
-    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["cache-control"] == "private, no-cache"
+    assert response.headers["etag"]
     assert "小绿" not in response.text  # 页面本身没有数据，不能写死示例内容
     assert "阿明" not in response.text
 

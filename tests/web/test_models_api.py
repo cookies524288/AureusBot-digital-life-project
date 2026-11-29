@@ -302,7 +302,7 @@ def test_tab_icon_is_served_before_login(rig: ConfigRig) -> None:
                 links.append(href)
 
     assert rig.client.get("/api/models").status_code == 401
-    page = rig.client.get("/")
+    page = rig.client.get("/legacy")
     assert page.status_code == 200
     Icons().feed(page.text)
     [href] = links

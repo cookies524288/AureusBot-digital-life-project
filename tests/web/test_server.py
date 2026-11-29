@@ -628,7 +628,7 @@ def test_running_app_keeps_its_own_page_when_the_html_file_changes(
         memory_bundles.write_text("bundlesSecond()", encoding="utf-8")
         tile.write_bytes(b"second tile")
         client = running.client()
-        assert client.get("/").text == "<p>first</p>"
+        assert client.get("/legacy").text == "<p>first</p>"
         assert client.get("/assets/organ-graph.js").text == "first()"
         assert client.get("/assets/resource-management.js").text == "loadFirst()"
         assert client.get("/assets/memory-graph.js").text == "graphFirst()"
@@ -643,7 +643,7 @@ def test_running_app_keeps_its_own_page_when_the_html_file_changes(
     restarted = Rig(tmp_path)
     try:
         client = restarted.client()
-        response = client.get("/")
+        response = client.get("/legacy")
         assert response.text == "<p>second</p>"
         assert response.headers["Cache-Control"] == "no-store"
         assert client.get("/assets/organ-graph.js").text == "second()"
@@ -679,7 +679,7 @@ def test_the_project_logo_is_embedded_and_used_without_a_new_route(rig: Rig) -> 
         Path(__file__).resolve().parents[2]
         / "assets/logo/logo-no-ring-48x48-black-on-transparent.png"
     )
-    html = client.get("/").text
+    html = client.get("/legacy").text
     logos = {}
     for name in ("login-logo", "aureus-logo"):
         match = re.search(rf'<symbol id="{name}"[^>]*>.*?</symbol>', html, re.DOTALL)
