@@ -101,6 +101,7 @@ def test_console_entry_revalidates_on_every_known_page(
         "/inbox",
         "/persona",
         "/keys",
+        "/prompts",
     ]
     if console_default:
         pages.append("/")
