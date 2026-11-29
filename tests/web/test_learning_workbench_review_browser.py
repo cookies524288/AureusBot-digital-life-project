@@ -29,7 +29,7 @@ FIXTURES = """(() => {
   const networkFailures = new Set();
   const control = window.fixture = {
     requests, errors, held, verdicts, serverItems, serverMessages, reviewFailures,
-    networkFailures, reviewDelay: 0, holdExpression: false,
+    networkFailures, holdReviews: new Set(), reviewDelay: 0, holdExpression: false,
     release: name => {
       const resolve = held.get(name);
       if (!resolve) throw Error('没有挂起的 ' + name);
@@ -79,7 +79,7 @@ FIXTURES = """(() => {
           data:{...emoji(id), review:body.verdict, ...(serverItems[id] || {})},
           message:serverMessages[id] || '已保存表情审批。'});
       };
-      if (control.reviewDelay > 0) {
+      if (control.reviewDelay > 0 || control.holdReviews.has(id)) {
         return new Promise(resolve => held.set('review-' + id, resolve)).then(respond);
       }
       return respond();
@@ -255,6 +255,29 @@ def test_emoji_review_failure_rolls_back_and_shows_reason(tmp_path: Path) -> Non
           await approve('表情审批 · 未审 · 合成表情 1');
           await wait(() => text('审批失败：连不上服务'), '网络失败未显示连不上服务');
           await wait(() => trigger('表情审批 · 未审 · 合成表情 1'), '网络失败后未恢复原状态');
+        """,
+        )
+
+
+def test_failed_review_does_not_undo_other_success(tmp_path: Path) -> None:
+    with _open_browser(tmp_path) as browser:
+        _open(browser)
+        _run(
+            browser,
+            """
+          await openEmoji();
+          control.holdReviews.add(1);
+          await approve('表情审批 · 未审 · 合成表情 1');
+          await wait(() => control.held.has('review-1'), '1 号审批没有挂起');
+          await approve('表情审批 · 未审 · 合成表情 2');
+          await wait(() => control.verdicts[2] === 'approved', '2 号审批没有成功');
+          check(trigger('表情审批 · 已通过 · 合成表情 2'), '2 号没有显示已通过');
+          control.reviewFailures[1] = '合成审批冲突';
+          control.release('review-1');
+          await wait(() => text('审批失败：合成审批冲突'), '1 号失败原因没有显示');
+          await wait(() => trigger('表情审批 · 未审 · 合成表情 1'), '1 号没有回滚');
+          check(trigger('表情审批 · 已通过 · 合成表情 2'),
+            '1 号回滚覆盖了 2 号已经成功的审批结果');
         """,
         )
 

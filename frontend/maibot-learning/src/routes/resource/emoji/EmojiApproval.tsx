@@ -43,7 +43,14 @@ export function EmojiApproval({ emoji, onApproved }: { emoji: Emoji; onApproved:
       await Promise.all(
         pages.map((query) => client.cancelQueries({ queryKey: query.queryKey, exact: true }))
       )
-      const previous = pages.map((query) => [query.queryKey, query.state.data] as const)
+      // 只记这一张的旧值：同一页其它卡可能在这期间审批成功，不能整页覆盖回去。
+      const previous = pages.map(
+        (query) =>
+          [
+            query.queryKey,
+            (query.state.data as EmojiPage | undefined)?.items.find((row) => row.id === emoji.id),
+          ] as const
+      )
       replaceEmoji(client, emoji.id, (row) => ({ ...row, review: verdict }))
       return { previous }
     },
@@ -52,8 +59,18 @@ export function EmojiApproval({ emoji, onApproved }: { emoji: Emoji; onApproved:
       onApproved()
     },
     onError: (_error, _verdict, context) => {
-      for (const [queryKey, data] of context?.previous ?? []) {
-        client.setQueryData(queryKey, data)
+      for (const [queryKey, previousRow] of context?.previous ?? []) {
+        if (!previousRow) continue
+        client.setQueryData<EmojiPage>(queryKey, (current) =>
+          current
+            ? {
+                ...current,
+                items: current.items.map((row) =>
+                  row.id === previousRow.id ? previousRow : row
+                ),
+              }
+            : current
+        )
       }
     },
   })
