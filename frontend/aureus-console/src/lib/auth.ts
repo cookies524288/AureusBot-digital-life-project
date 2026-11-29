@@ -15,18 +15,23 @@ const DEFAULT_BOT_PRONOUN = 'Ta'
 type AuthState =
   | { mode: 'checking' }
   | { mode: 'login'; message?: string }
-  | { mode: 'change'; mandatory: boolean; botPronoun?: string }
-  | { mode: 'ready'; botPronoun: string }
+  | { mode: 'change'; mandatory: boolean }
+  | { mode: 'ready' }
   | { mode: 'error'; error: Error }
   | { mode: 'shutdown' }
 
 let state: AuthState = { mode: 'checking' }
+let botPronoun = DEFAULT_BOT_PRONOUN
 let pendingStatus: Promise<void> | undefined
 let generation = 0
 const listeners = new Set<() => void>()
 
 function setAuth(next: AuthState) {
   state = next
+  notifyAuth()
+}
+
+function notifyAuth() {
   for (const listener of listeners) listener()
 }
 
@@ -47,13 +52,21 @@ export function useBotPronoun() {
   return useSyncExternalStore(subscribeAuth, getBotPronoun, getBotPronoun)
 }
 
-function getBotPronoun() {
-  return state.mode === 'ready' ? state.botPronoun : DEFAULT_BOT_PRONOUN
+export function getBotPronoun() {
+  return state.mode === 'ready' ? botPronoun : DEFAULT_BOT_PRONOUN
+}
+
+export function updateBotPronoun(pronoun: string) {
+  const next = pronoun || DEFAULT_BOT_PRONOUN
+  if (state.mode !== 'ready' || next === botPronoun) return
+  botPronoun = next
+  notifyAuth()
 }
 
 function resetSession(next: AuthState) {
   generation += 1
   pendingStatus = undefined
+  botPronoun = DEFAULT_BOT_PRONOUN
   advanceApiSession()
   setAuth(next)
   queryClient.clear()
@@ -80,7 +93,8 @@ export function refreshAuth() {
     } else if (response.data.must_change_password) {
       setAuth({ mode: 'change', mandatory: true })
     } else {
-      setAuth({ mode: 'ready', botPronoun: response.data.bot_pronoun || DEFAULT_BOT_PRONOUN })
+      botPronoun = response.data.bot_pronoun || DEFAULT_BOT_PRONOUN
+      setAuth({ mode: 'ready' })
     }
   }).catch((error: Error) => {
     if (current === generation) setAuth({ mode: 'error', error })
@@ -99,12 +113,12 @@ export async function login(password: string) {
 }
 
 export function requestPasswordChange() {
-  if (state.mode === 'ready') setAuth({ mode: 'change', mandatory: false, botPronoun: state.botPronoun })
+  if (state.mode === 'ready') setAuth({ mode: 'change', mandatory: false })
 }
 
 export function cancelPasswordChange() {
   if (state.mode === 'change' && !state.mandatory) {
-    setAuth({ mode: 'ready', botPronoun: state.botPronoun ?? DEFAULT_BOT_PRONOUN })
+    setAuth({ mode: 'ready' })
   }
 }
 

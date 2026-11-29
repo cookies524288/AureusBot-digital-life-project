@@ -22,6 +22,7 @@ _CONSOLE_PAGES = (
     "/monitor/logs",
     "/inbox",
     "/config",
+    "/persona",
 )
 _HASHED_ASSET_NAME = re.compile(r"-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$")
 _MEDIA_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}

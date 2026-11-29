@@ -527,7 +527,11 @@ def test_console_browser_pages_load_and_cached_switch_meets_budget(
             browser.evaluate("performance.getEntriesByType('resource').map(entry => entry.name)"),
         )
         assert any("/console/assets/overview-" in url for url in first_module_loads)
-        assert not any("/console/assets/timeline-" in url for url in first_module_loads)
+        assert not any(
+            "/console/assets/timeline-" in url and "/console/assets/timeline-item-" not in url
+            for url in first_module_loads
+        )
+        assert not any("/console/assets/persona-" in url for url in first_module_loads)
         assert all(
             "/api/" not in url
             or url.split("/api/", 1)[1].split("?", 1)[0] in {"status", "overview", "timeline"}

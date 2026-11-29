@@ -99,6 +99,7 @@ def test_console_entry_revalidates_on_every_known_page(
         "/monitor",
         "/monitor/logs",
         "/inbox",
+        "/persona",
     ]
     if console_default:
         pages.append("/")

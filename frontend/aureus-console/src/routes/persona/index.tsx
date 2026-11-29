@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '../../lib/api'
-import { getAuth } from '../../lib/auth'
+import { getAuth, updateBotPronoun } from '../../lib/auth'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { baselineFields, baselineWrite, editField, finishReceipt, growthKeys, growthLayers, personaDraftKey,
   personaKey, personaWriteKey, readPersona, writePersona, type BaselineFields, type Drafts, type EditTarget } from './persona-data'
@@ -51,8 +51,11 @@ export default function PersonaPage() {
   const change = (update: (previous: Drafts) => Drafts) => client.setQueryData<Drafts>(personaDraftKey, previous => update(previous ?? {}))
 
   async function reread(session: ReturnType<typeof getAuth>) {
-    await client.fetchQuery({ queryKey: personaKey, queryFn: ({ signal }) => readPersona(signal), staleTime: 0 })
-    if (getAuth() === session) change(finishReceipt)
+    const settings = await client.fetchQuery({ queryKey: personaKey, queryFn: ({ signal }) => readPersona(signal), staleTime: 0 })
+    if (getAuth() === session) {
+      updateBotPronoun(settings.bot_pronoun)
+      change(finishReceipt)
+    }
   }
 
   async function run(action?: Action) {

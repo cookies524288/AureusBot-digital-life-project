@@ -1,5 +1,6 @@
 """合成人设候选与真实设置接口的独立 Chromium 合同。"""
 
+import asyncio
 import base64
 import json
 import os
@@ -8,9 +9,9 @@ import subprocess
 import tomllib
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from time import monotonic, sleep
 from typing import cast
 
@@ -23,8 +24,10 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
+from aureus.timeline import ActorType, VisibilityScope
 from aureus.web.server import SESSION_COOKIE
 from tests.web.test_console_browser import (
+    CONSOLE_ROOT,
     _bind_browser_listener,
     _console_browser,
     _evaluate,
@@ -80,10 +83,15 @@ class Faults:
     writes: int = 200
     write_count: int = 0
     read_count: int = 0
+    hold_receipt: bool = False
+    receipt_held: Event = field(default_factory=Event)
+    release_receipt: Event = field(default_factory=Event)
 
 
 @contextmanager
-def _persona_service(tmp_path: Path, bundle: Path) -> Iterator[tuple[str, Rig, Faults]]:
+def _persona_service(
+    tmp_path: Path, bundle: Path | None = None
+) -> Iterator[tuple[str, Rig, Faults]]:
     identity = ORIGINAL.replace('gender = ""', 'gender = "合成旧设定"')
     rig = Rig(tmp_path, identity_text=identity)
     app = cast(FastAPI, rig.client.app)
@@ -100,13 +108,20 @@ def _persona_service(tmp_path: Path, bundle: Path) -> Iterator[tuple[str, Rig, F
                 status = faults.writes
             if status != 200:
                 return JSONResponse({"detail": "合成请求失败"}, status_code=status)
-        return await call_next(request)
+        response = await call_next(request)
+        if request.url.path == "/api/settings" and request.method == "PUT" and faults.hold_receipt:
+            faults.receipt_held.set()
+            assert await asyncio.to_thread(faults.release_receipt.wait, 10)
+        return response
 
-    async def fixture() -> HTMLResponse:
-        return HTMLResponse((bundle / HTML_FILE).read_text(encoding="utf-8"))
+    if bundle is not None:
+        html = bundle / HTML_FILE
 
-    app.add_api_route("/persona-candidate", fixture, methods=["GET"], include_in_schema=False)
-    app.mount("/persona-fixture", StaticFiles(directory=bundle))
+        async def fixture() -> HTMLResponse:
+            return HTMLResponse(html.read_text(encoding="utf-8"))
+
+        app.add_api_route("/persona-candidate", fixture, methods=["GET"], include_in_schema=False)
+        app.mount("/persona-fixture", StaticFiles(directory=bundle))
     try:
         with socket.socket() as listener:
             _bind_browser_listener(listener)
@@ -122,6 +137,7 @@ def _persona_service(tmp_path: Path, bundle: Path) -> Iterator[tuple[str, Rig, F
                     sleep(0.01)
                 yield origin, rig, faults
             finally:
+                faults.release_receipt.set()
                 server.should_exit = True
                 thread.join(timeout=5)
                 assert not thread.is_alive()
@@ -132,6 +148,169 @@ def _persona_service(tmp_path: Path, bundle: Path) -> Iterator[tuple[str, Rig, F
 def _authenticate(client: httpx.Client) -> str:
     assert client.post("/api/login", json={"password": GOOD}).status_code == 200
     return client.cookies[SESSION_COOKIE]
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_published_persona_card_bookmark_and_cache(tmp_path: Path, width: int) -> None:
+    assert list((CONSOLE_ROOT / "assets").glob("persona-*.js")), "先构建人设的发布产物"
+    with (
+        _persona_service(tmp_path) as (origin, _, faults),
+        _console_browser(tmp_path / "chrome", origin, width, 800) as browser,
+        httpx.Client(base_url=origin, trust_env=False) as client,
+    ):
+        browser.command(
+            "Network.setCookie", url=origin, name=SESSION_COOKIE, value=_authenticate(client)
+        )
+        _navigate(browser, "/overview")
+        _evaluate(browser, "await wait(() => heading('总览') && link('/persona'), '已登录总览');")
+        assert faults.read_count == 0
+        metrics = _evaluate(
+            browser,
+            FIELDS
+            + """
+const card = () => document.querySelector('nav[aria-label="常用页面"] a[href="/persona"]');
+const ready = () => location.pathname === '/persona' && heading('人设') &&
+  field('不变人格')?.value === '温和。';
+const start = performance.now();
+(await wait(card, '总览人设卡')).click();
+await wait(ready, '完整人设首屏');
+const first = performance.now() - start;
+const cached = [];
+for (let index = 0; index < 20; index++) {
+  link('/overview').click();
+  await wait(() => heading('总览') && card(), '切回总览');
+  const clicked = performance.now();
+  card().click();
+  await wait(ready, '恢复缓存人设');
+  cached.push(performance.now() - clicked);
+}
+cached.sort((left, right) => left - right);
+return {first, p95: cached[18]};
+""",
+        )
+        assert isinstance(metrics, dict)
+        assert metrics["first"] <= 1000 and metrics["p95"] <= 300, metrics
+        assert faults.read_count == 1
+        print(
+            f"人设 {width}px：首屏 {metrics['first']:.1f} ms，缓存 p95 {metrics['p95']:.1f} ms，"
+            "20 次无额外设置读取"
+        )
+        _navigate(browser, "/#persona", location="/persona")
+        _evaluate(
+            browser,
+            FIELDS + "await wait(() => field('不变人格')?.value === '温和。', '旧书签直达');",
+        )
+        assert faults.read_count == 2
+
+
+def test_published_persona_pronoun_and_exact_401(tmp_path: Path) -> None:
+    with (
+        _persona_service(tmp_path) as (origin, rig, faults),
+        _console_browser(tmp_path / "chrome", origin, 1280, 800) as browser,
+    ):
+        record = rig.timeline.append(
+            "message", "合成称呼观察记录", ActorType.ME, visibility=VisibilityScope.USER_ONLY
+        )
+        _navigate(browser, "/persona")
+        _evaluate(
+            browser,
+            """
+await wait(() => heading('登录 Aureus') &&
+  new URLSearchParams(location.search).get('next') === '/persona', '未登录精确回跳');
+""",
+        )
+        _form(browser, GOOD)
+        _evaluate(
+            browser,
+            FIELDS
+            + f"const password = {json.dumps(GOOD)}; const recordId = {record.id};"
+            + """
+await wait(() => field('Ta怎么称呼你'), '保存前称呼');
+link('/timeline').click();
+const readActor = () => document.querySelector(
+  `[data-record-id="${recordId}"] .console-record-meta span`);
+await wait(() => readActor()?.textContent === 'Ta', '保存前时间线称呼');
+link('/persona').click();
+await wait(() => field('性别'), '性别编辑');
+change('性别', '女'); change('当前密码', password);
+await prepare('保存设定'); await press('确认');
+await wait(() => text('设定已保存。') && field('她怎么称呼你') &&
+  !field('性别').matches(':disabled'), '保存回执及新称呼');
+link('/timeline').click();
+await wait(() => readActor()?.textContent === '她', '不重登同步同一条缓存记录的称呼');
+link('/persona').click();
+await wait(() => field('她怎么称呼你'), '切回人设');
+""",
+        )
+        assert faults.read_count == 2 and faults.write_count == 1
+        assert rig.heartbeat.identity.facts.pronoun == "她"
+        rig.sessions.revoke_all()
+        _evaluate(
+            browser,
+            """
+button('刷新人设').click();
+await wait(() => heading('登录 Aureus') && text('登录已失效'), '真实 401');
+if (new URLSearchParams(location.search).get('next') !== '/persona') throw Error('回跳位置不正确');
+""",
+        )
+        _form(browser, GOOD)
+        _evaluate(
+            browser,
+            FIELDS
+            + """
+await wait(() => location.pathname === '/persona' && field('她怎么称呼你'), '重登返回人设');
+""",
+        )
+
+
+def test_published_persona_late_receipt_isolated_after_relogin(tmp_path: Path) -> None:
+    with (
+        _persona_service(tmp_path) as (origin, rig, faults),
+        _console_browser(tmp_path / "chrome", origin, 390, 800) as browser,
+    ):
+        _navigate(browser, "/auth")
+        _form(browser, GOOD)
+        faults.hold_receipt = True
+        _evaluate(
+            browser,
+            FIELDS
+            + """
+(await wait(() => link('/persona'), '登录')).click();
+await wait(() => field('可变人格'), '人设正文');
+change('可变人格', '真实已保存，旧回执迟到');
+await prepare('保存可变人格'); await press('确认');
+""",
+        )
+        assert faults.receipt_held.wait(timeout=5)
+        assert rig.heartbeat.identity.persona.mutable == "真实已保存，旧回执迟到"
+        rig.sessions.revoke_all()
+        _evaluate(
+            browser,
+            "button('退出登录').click(); "
+            "await wait(() => heading('登录 Aureus'), '退出已撤销会话');",
+        )
+        _form(browser, GOOD)
+        _evaluate(
+            browser,
+            FIELDS
+            + """
+await wait(() => field('可变人格')?.value === '真实已保存，旧回执迟到', '新会话正常读到已提交数据');
+change('可变人格', '新会话自己的草稿');
+""",
+        )
+        assert faults.read_count == 2
+        faults.release_receipt.set()
+        _evaluate(
+            browser,
+            FIELDS
+            + """
+await wait(() => performance.getEntriesByType('resource').filter(entry =>
+  entry.name.endsWith('/api/settings')).length >= 3, '旧回执已到浏览器');
+if (text('可变人格已保存') || field('可变人格')?.value !== '新会话自己的草稿' ||
+    field('可变人格').matches(':disabled')) throw Error('旧会话回执污染新草稿');
+""",
+        )
+        assert faults.read_count == 2 and faults.write_count == 1
 
 
 @pytest.mark.parametrize("width", [390, 1280])

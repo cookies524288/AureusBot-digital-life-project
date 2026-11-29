@@ -13,11 +13,11 @@ from fastapi.testclient import TestClient
 
 from aureus.channels import WebChannel
 from aureus.common import ManualClock, WebConfig
-from aureus.heartbeat import Perception
 from aureus.identity import Identity, IdentityEditor, IdentityHistory, IdentityLayer
 from aureus.timeline import TimelineDatabase
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
 from aureus.web.settings import SettingsService
+from tests.web.test_timeline_api import FakeHeartbeat as TimelineHeartbeat
 
 NOW = datetime(2026, 11, 19, 12, 0, tzinfo=UTC)
 GOOD = "correct horse"
@@ -46,13 +46,11 @@ expression_style = false
 """
 
 
-class FakeHeartbeat:
+class FakeHeartbeat(TimelineHeartbeat):
     def __init__(self, identity: Identity) -> None:
+        super().__init__()
         self.identity = identity
         self.applied: list[tuple[tuple[IdentityLayer, ...], str]] = []
-
-    def submit(self, perception: Perception) -> bool:
-        return True
 
     def apply_identity_edit(
         self,
@@ -105,6 +103,8 @@ class Rig:
             channel=WebChannel(self.heartbeat),
             timeline=self.timeline,
             settings=settings,
+            heartbeat=self.heartbeat,
+            clock=clock,
         )
         self.client = TestClient(app, client=("127.0.0.1", 50000))
 
