@@ -189,6 +189,29 @@ def test_slow_save_shows_progress_then_result(tmp_path: Path) -> None:
                                       {"ok": False, "status": 503}]
 
 
+@pytest.mark.browser
+def test_warmup_item_shows_waiting_seconds(tmp_path: Path) -> None:
+    with _open_browser(tmp_path) as browser:
+        browser.command("Page.addScriptToEvaluateOnNewDocument", source=_api_responses())
+        browser.open("overview", width=1280, height=900)
+        result = browser.evaluate("""(async () => {
+          """ + WAIT_FOR + """
+          await wait(() => typeof state !== 'undefined' && state.loggedIn
+            && state.page === 'overview', '没有进入总览');
+          pagePrefetchEnabled = true;
+          for (const name of WARMUP_PAGES) PAGE_PREFETCH[name] = async () => {};
+          PAGE_PREFETCH.learning = () => new Promise(resolve => setTimeout(resolve, 3500));
+          const running = runStartupWarmup('overview');
+          await wait(() => document.getElementById('warmup-current').textContent
+            .includes('学习'), '当前行没有学习');
+          await new Promise(resolve => setTimeout(resolve, 3200));
+          const text = document.getElementById('warmup-current').textContent;
+          await running;
+          return {text};
+        })()""")
+        assert re.fullmatch(r"学习（已 [3-9]\d* 秒）", result["text"])
+
+
 def test_stalled_request_text_after_60s(foreground_clock: None) -> None:
     """60 秒不真等：用手动时钟推进，核对文案切换（D213 第四条）。"""
     run_page_script(
@@ -224,5 +247,6 @@ def test_503_shows_server_detail() -> None:
         assert.equal($('page-wait-status').classList.contains('hidden'), true);
         """
     )
+
 
 

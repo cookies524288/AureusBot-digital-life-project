@@ -8915,7 +8915,49 @@ const WARMUP_LABELS = {overview:'总览', chat:'私聊', monitor:'观察', timel
 let warmupGeneration = 0;
 let warmupChoice = null;
 
+// 预热项超过 3 秒时在遮罩当前行显示已等秒数；只影响显示，不设请求超时（D213 第七条）。
+const warmupStartedAt = new Map();
+let warmupWaitTimer = null;
+
+function beginWarmupItem(name) {
+  warmupStartedAt.set(name, performance.now());
+  if (warmupWaitTimer === null) warmupWaitTimer = setTimeout(warmupWaitTick, 1000);
+}
+
+function endWarmupItem(name) {
+  warmupStartedAt.delete(name);
+  if (!warmupStartedAt.size) stopWarmupWait();
+}
+
+function stopWarmupWait() {
+  if (warmupWaitTimer !== null) {
+    clearTimeout(warmupWaitTimer);
+    warmupWaitTimer = null;
+  }
+  warmupStartedAt.clear();
+}
+
+// 并发预热时显示最早开始、仍未完成的一项。
+function warmupCurrentText() {
+  let oldest = null;
+  for (const [name, startedAt] of warmupStartedAt) {
+    if (!oldest || startedAt < oldest.startedAt) oldest = {name, startedAt};
+  }
+  if (!oldest) return '';
+  const label = WARMUP_LABELS[oldest.name] || oldest.name;
+  const seconds = Math.floor((performance.now() - oldest.startedAt) / 1000);
+  return seconds >= 3 ? `${label}（已 ${seconds} 秒）` : label;
+}
+
+function warmupWaitTick() {
+  warmupWaitTimer = null;
+  if (!warmupStartedAt.size || $('warmup-overlay').classList.contains('hidden')) return;
+  $('warmup-current').textContent = warmupCurrentText();
+  warmupWaitTimer = setTimeout(warmupWaitTick, 1000);
+}
+
 function showWarmupOverlay(total) {
+  stopWarmupWait();
   const overlay = $('warmup-overlay');
   overlay.classList.remove('hidden');
   overlay.classList.remove('leaving');
@@ -8931,11 +8973,13 @@ function showWarmupOverlay(total) {
 
 function setWarmupProgress(done, total, current) {
   $('warmup-progress').textContent = `正在准备 ${done}/${total}`;
-  $('warmup-current').textContent = current ? (WARMUP_LABELS[current] || current) : '';
+  $('warmup-current').textContent = warmupStartedAt.size
+    ? warmupCurrentText() : (current ? (WARMUP_LABELS[current] || current) : '');
 }
 
 // 遮罩淡出后进入页面；入场动画照常由 showPage 播放（D133）。
 function hideWarmupOverlay(animate = true) {
+  stopWarmupWait();
   const overlay = $('warmup-overlay');
   $('app').inert = false;
   const finish = () => { overlay.classList.add('hidden'); overlay.classList.remove('leaving'); };
@@ -8950,6 +8994,7 @@ function hideWarmupOverlay(animate = true) {
 }
 
 function showWarmupFailures(failures, total, done) {
+  stopWarmupWait();
   $('warmup-title').textContent = '未能全部准备好';
   $('warmup-progress').textContent = `已准备 ${done}/${total}`;
   $('warmup-current').textContent = '';
@@ -8975,6 +9020,7 @@ $('warmup-enter').addEventListener('click', () => warmupChoice?.('enter'));
 // 退出登录、401/403 或重新进入时取消剩余预热；在途结果由 state.loaded 代号检查丢弃。
 function cancelWarmup() {
   warmupGeneration++;
+  stopWarmupWait();
   $('warmup-overlay').classList.add('hidden');
   $('app').inert = false;
   const resolve = warmupChoice;
@@ -9030,8 +9076,9 @@ async function runStartupWarmup(enterPage) {
     };
     update();
     const results = await warmUpPages(pending,
-      name => { current = name; update(); },
+      name => { current = name; beginWarmupItem(name); update(); },
       result => {
+        endWarmupItem(result.name);
         if (result.ok) {
           failures.delete(result.name);
           if (!succeeded.has(result.name)) { succeeded.add(result.name); done += 1; }
