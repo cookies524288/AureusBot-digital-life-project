@@ -2,12 +2,14 @@
 
 import asyncio
 from base64 import b64encode
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
 from aureus.common import ManualClock
 from aureus.heartbeat.inbox_store import InboxMessage
+from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD, PLANNED_REPLY_EMOJI
 from aureus.organs import OrganRequest, OrganResponse
 from tests.channels.test_qq_behavior_replay import START, Replay, ReplayOrgan, open_replay
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event
@@ -43,15 +45,26 @@ async def receive_mention(
     assert observed.perception.source_message_id == f"{ACCOUNT}:{message_id}"
 
 
-@pytest.mark.parametrize(("before_text", "accepted"), [(True, True), (False, False)])
+@pytest.mark.parametrize(("before_text", "late"), [(True, False), (False, False), (False, True)])
+@pytest.mark.parametrize("accepted", [True, False])
 @pytest.mark.parametrize("visual", [False, True])
 async def test_qq_emoji_reply_uses_final_plan_and_counts_only_platform_success(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before_text: bool, accepted: bool, visual: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    before_text: bool,
+    late: bool,
+    accepted: bool,
+    visual: bool,
 ) -> None:
     clock = ManualClock(START)
     vlm = ReplayOrgan("vlm", clock) if visual else None
     async with open_replay(
-        tmp_path, monkeypatch, clock, qq_test_group=str(GROUP), emoji_vlm=vlm
+        tmp_path,
+        monkeypatch,
+        clock,
+        qq_test_group=str(GROUP),
+        emoji_vlm=vlm,
+        emoji_followup_enabled=late,
     ) as replay:
         store, channel = replay.core.emoji_store, replay.core.qq
         assert store is not None and channel is not None
@@ -67,12 +80,21 @@ async def test_qq_emoji_reply_uses_final_plan_and_counts_only_platform_success(
         }
         requests: list[OrganRequest] = []
         original_process = replay.replyer.process
+        selecting = asyncio.Event()
         selected = asyncio.Event()
+        finish_selection = asyncio.Event()
+        allow_text_receipt = asyncio.Event()
+        if not late:
+            finish_selection.set()
+            allow_text_receipt.set()
+
         selector = replay.core.heartbeat._conversation.emoji_selector
         assert selector is not None
         select = selector.select
 
         async def choose(*args, **kwargs):
+            selecting.set()
+            await finish_selection.wait()
             result = await select(*args, **kwargs)
             selected.set()
             return result
@@ -81,8 +103,7 @@ async def test_qq_emoji_reply_uses_final_plan_and_counts_only_platform_success(
 
         async def reply(request: OrganRequest) -> OrganResponse:
             if request.context.get("task") != "emoji":
-                if before_text:
-                    await selected.wait()
+                await (selecting if late else selected).wait()
                 return await original_process(request)
             requests.append(request)
             return OrganResponse("replyer", '{"selected": 1}')
@@ -96,16 +117,42 @@ async def test_qq_emoji_reply_uses_final_plan_and_counts_only_platform_success(
         monkeypatch.setattr(replay.replyer, "process", reply)
         if vlm is not None:
             monkeypatch.setattr(vlm, "process", choose_visually)
-        if not accepted:
-            replay.fake.reply_with[:] = ["ok", "failed"]
+        image_receipt_id, text_receipt_id = 7101, 7102
+        image_status = "ok" if accepted else "failed"
+        replay.fake.reply_with[:] = [image_status, "ok"] if before_text else ["ok", image_status]
+        receipt_ids = [text_receipt_id]
+        if accepted:
+            receipt_ids.insert(0 if before_text else 1, image_receipt_id)
+        replay.fake.receipt_ids[:] = receipt_ids
+        send = replay.fake.send
+
+        async def withhold_text_receipt(remote, **payload):
+            if payload.get("data", {}).get("message_id") == text_receipt_id:
+                await allow_text_receipt.wait()
+            await send(remote, **payload)
+
+        monkeypatch.setattr(replay.fake, "send", withhold_text_receipt)
 
         await receive_mention(replay, monkeypatch, 31, "合成群友打招呼")
-        await replay.step()
-        first = await asyncio.wait_for(replay.fake.messages.get(), timeout=2)
+        try:
+            await replay.step()
+            first = await asyncio.wait_for(replay.fake.messages.get(), timeout=2)
+            if late:
+                assert first["message"] == [{"type": "text", "data": {"text": "收到"}}]
+                assert not selected.is_set()
+                finish_selection.set()
+                await asyncio.wait_for(selected.wait(), timeout=2)
+                await replay.core.heartbeat.beat()
+                assert replay.fake.messages.empty()
+                assert not replay.records("reply_delivered")
+                assert store.browse("", 0, 10)[0].use_count == 0
+        finally:
+            allow_text_receipt.set()
         await asyncio.gather(*channel._sending)
         await replay.core.heartbeat.beat()
         second = await asyncio.wait_for(replay.fake.messages.get(), timeout=2)
         await asyncio.gather(*channel._sending)
+        await replay.core.heartbeat.flush_channel_records()
 
         [selection] = requests
         assert "合成群友打招呼" in selection.prompt
@@ -120,7 +167,32 @@ async def test_qq_emoji_reply_uses_final_plan_and_counts_only_platform_success(
             assert frame["group_id"] == str(GROUP)
             assert frame["message"] == [part]
         assert store.browse("", 0, 10)[0].use_count == int(accepted)
+        expected_receipts: dict[int | None, str] = {1: str(text_receipt_id)}
+        if accepted:
+            expected_receipts[None] = str(image_receipt_id)
+        [draft] = [row for row in replay.records() if row.metadata.get(INTERNAL_REPLY_RECORD)]
+        if not late:
+            assert draft.metadata[PLANNED_REPLY_EMOJI] is True
+        delivered = replay.records("reply_delivered")
+        assert len(delivered) == len(expected_receipts)
+        assert {row.metadata["reply_id"] for row in delivered} == {draft.id}
+        assert {row.metadata.get("segment"): row.metadata["message_id"] for row in delivered} == (
+            expected_receipts
+        )
+        failures = replay.records("reply_delivery_failed")
+        assert len(failures) == int(not accepted)
+        if failures:
+            assert failures[0].metadata.get("segment") is None
+            assert failures[0].metadata["reply_id"] == draft.id
+        assert not replay.fake.reply_with
+        clock.advance(timedelta(seconds=5))
+        await replay.core.heartbeat.beat()
+        await asyncio.gather(*channel._sending)
+        await replay.core.heartbeat.flush_channel_records()
+        assert len(requests) == 1
         assert replay.fake.messages.empty()
+        assert len(replay.records("reply_delivered")) == len(delivered)
+        assert len(replay.records("reply_delivery_failed")) == len(failures)
 
 
 async def test_qq_emoji_reply_without_candidates_sends_text_without_selecting(
