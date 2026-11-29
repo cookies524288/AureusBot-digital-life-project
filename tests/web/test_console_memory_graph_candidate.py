@@ -1,0 +1,300 @@
+"""用独立新壳组件、合成数据库和真实图谱 API 验证图谱读取。"""
+
+import json
+import socket
+import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from threading import Thread
+from time import monotonic, sleep
+
+import httpx
+import pytest
+import uvicorn
+from starlette.staticfiles import StaticFiles
+
+from aureus.channels import WebChannel
+from aureus.memory import HistoricalMemory, MemoryGraphSource, MemoryIndex, MemorySource
+from aureus.web import create_app
+from aureus.web.server import SESSION_COOKIE
+from tests.web.test_console_browser import (
+    _bind_browser_listener,
+    _console_browser,
+    _evaluate,
+    _navigate,
+)
+from tests.web.test_console_memory_text_candidate import CONSOLE, INPUT
+from tests.web.test_memory_graph_api import GRANTS, _publish_trusted
+from tests.web.test_server import GOOD, FakeHeartbeat, Rig, set_password
+
+pytestmark = pytest.mark.browser
+FIXTURE = "/__graph/src/routes/memory/graph-fixture.html"
+CATEGORIES = ["entities", "relations", "evidence"]
+CLIENT = """
+const plot = () => document.querySelector('.memory-graph-canvas svg');
+const sources = () => [...document.querySelectorAll('.console-graph-list button')];
+const detail = () => document.querySelector('dialog[open]');
+const missing = () => text('当前没有获准的图谱资料。');
+const changed = () => {
+  const channel = new BroadcastChannel('memory-graph-grants');
+  channel.postMessage('changed'); channel.close();
+};
+"""
+MONITOR = """
+window.graphRequests = [];
+window.graphHold = null;
+window.graphRelease = null;
+const realGraphFetch = window.fetch;
+window.fetch = async (input, options) => {
+  const url = new URL(input instanceof Request ? input.url : input, location.href);
+  if (!url.pathname.startsWith('/api/resources/memory/graph'))
+    return realGraphFetch(input, options);
+  const name = url.pathname.split('/').at(-1);
+  graphRequests.push([name, url.search]);
+  const response = await realGraphFetch(input, options);
+  if (name === graphHold) {
+    graphHold = null;
+    await new Promise(resolve => { graphRelease = resolve; });
+  }
+  return response;
+};
+"""
+
+
+@pytest.fixture(scope="module")
+def graph_assets(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    output = tmp_path_factory.mktemp("graph-assets")
+    subprocess.run(
+        [
+            "node",
+            "--input-type=module",
+            "-e",
+            "import {build} from 'vite'; await build({base:'/__graph/',build:"
+            f"{{outDir:{json.dumps(output.as_posix())},"
+            "rollupOptions:{input:'src/routes/memory/graph-fixture.html'}}});",
+        ],
+        cwd=CONSOLE,
+        check=True,
+        timeout=30,
+    )
+    return output
+
+
+def _publish_paged(memory: MemoryIndex) -> None:
+    sources = [MemorySource("分页批次", "memory", "entities", (index,)) for index in range(18)]
+    memory.publish(
+        (HistoricalMemory(source, "分页原件") for source in sources),
+        snapshot=("分页批次", "合成分页指纹"),
+        graph_sources=(
+            MemoryGraphSource(source, "entity", "active", name=f"分页实体{index:02}")
+            for index, source in enumerate(sources)
+        ),
+    )
+
+
+@contextmanager
+def _graph_service(tmp_path: Path, assets: Path) -> Iterator[str]:
+    rig = Rig(tmp_path)
+    memory = MemoryIndex(tmp_path / "aureus.db", rig.timeline, rig.clock)
+    memory.open()
+    try:
+        set_password(rig)
+        _publish_trusted(memory)
+        _publish_paged(memory)
+        app = create_app(
+            config=rig.config,
+            auth=rig.auth,
+            sessions=rig.sessions,
+            channel=WebChannel(FakeHeartbeat()),
+            timeline=rig.timeline,
+            resource_memory=memory,
+            memory_graph_display=memory.graph_display,
+        )
+        app.mount("/__graph", StaticFiles(directory=assets))
+        app.router.routes.insert(0, app.router.routes.pop())
+        with socket.socket() as listener:
+            _bind_browser_listener(listener)
+            listener.listen()
+            origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
+            server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
+            thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+            thread.start()
+            try:
+                deadline = monotonic() + 5
+                while not server.started:
+                    assert thread.is_alive() and monotonic() < deadline
+                    sleep(0.01)
+                yield origin
+            finally:
+                server.should_exit = True
+                thread.join(timeout=5)
+                assert not thread.is_alive()
+    finally:
+        memory.close()
+        rig.close()
+
+
+def _grant(client: httpx.Client, origin: str, instance: str, categories: list[str]) -> None:
+    batches = client.get(GRANTS).json()["items"]
+    batch = next(item["batch_id"] for item in batches if item["instance"] == instance)
+    response = client.put(
+        f"{GRANTS}/{batch}",
+        headers={"Origin": origin},
+        json={"password": GOOD, "categories": categories},
+    )
+    assert response.status_code == 200, response.text
+
+
+@pytest.mark.parametrize("width", [375, 1280])
+def test_graph_candidate_search_canvas_keyboard_details_and_pagination(
+    tmp_path: Path, graph_assets: Path, width: int
+) -> None:
+    with (
+        _graph_service(tmp_path, graph_assets) as origin,
+        _console_browser(tmp_path / "chrome", origin, width, 844) as browser,
+        httpx.Client(base_url=origin, trust_env=False) as client,
+    ):
+        assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+        browser.command(
+            "Network.setCookie",
+            url=origin,
+            name=SESSION_COOKIE,
+            value=client.cookies[SESSION_COOKIE],
+        )
+        browser.command("Page.addScriptToEvaluateOnNewDocument", source=MONITOR)
+        _navigate(browser, FIXTURE + "?q=%E5%90%88%E6%88%90%E5%85%B3%E7%B3%BB", location=FIXTURE)
+        _evaluate(
+            browser,
+            CLIENT
+            + """
+await wait(() => button('进入图谱'), '认证');
+if (window.createMemoryGraphCanvas || graphRequests.length) throw Error('图谱在进入前加载');
+button('进入图谱').click();
+await wait(missing, '未授权图谱必须为空');
+if (window.createMemoryGraphCanvas || plot()) throw Error('未授权加载了画布');
+""",
+        )
+        _grant(client, origin, "合成实例", CATEGORIES)
+        _evaluate(
+            browser,
+            CLIENT
+            + """
+changed();
+await wait(() => plot()?.querySelector('.memory-graph-edge') && sources().length === 1,
+  '真实 SVG 图和列表');
+if (!graphRequests.some(([name, search]) => name === 'graph'
+    && new URLSearchParams(search).get('q') === '合成关系'))
+  throw Error(JSON.stringify(graphRequests));
+if (plot().querySelectorAll('.memory-graph-node').length !== 2) throw Error('关系端点未绘制');
+button('切换主题').click();
+if (document.documentElement.scrollWidth > innerWidth) throw Error('整页横向溢出');
+const before = plot().style.width;
+button('放大').click();
+if (plot().style.width === before) throw Error('放大未改变宽度');
+button('复位').click();
+if (plot().style.width !== before) throw Error('未复位');
+button('隐藏关系图').click();
+if (plot().getBoundingClientRect().width) throw Error('未隐藏画布');
+button('显示关系图').click();
+const edge = plot().querySelector('.memory-graph-edge'); edge.focus();
+if (document.activeElement !== edge) throw Error('关系无法键盘聚焦');
+edge.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
+await wait(() => detail()?.innerText.includes('证据来源'), '键盘打开真实关系详情');
+if (detail().innerText.includes('paragraphs') || !detail().innerText.includes('起点来源'))
+  throw Error(detail().innerText);
+button('查看终点实体：合成右端').click();
+await wait(() => detail()?.innerText.includes('实体 · 合成右端'), '实体详情来自完整来源键');
+button('浏览 合成右端 的一跳关系').click();
+await wait(() => plot()?.querySelector('.memory-graph-edge') && !detail(), '一跳');
+if (!graphRequests.some(([name, search]) => name === 'graph'
+    && new URLSearchParams(search).has('neighbor_of')))
+  throw Error('没有实际一跳请求');
+button('返回全部图谱').click();
+await wait(() => text('共 3 项可见资料'), '返回全部');
+""",
+        )
+        _grant(client, origin, "分页批次", ["entities"])
+        _evaluate(
+            browser,
+            CLIENT
+            + INPUT
+            + """
+changed();
+await wait(() => text('共 21 项可见资料') && sources().length === 16 && plot(), '可见总数和分页');
+button('下一页').click();
+await wait(() => text('第 2 / 2 页') && sources().length === 5 && plot(), '真实第二页');
+const jump = document.querySelector('input[type=number]');
+fill(jump, '1'); jump.form.requestSubmit();
+await wait(() => text('第 1 / 2 页') && sources().length === 16 && plot(), '跳页');
+""",
+        )
+
+
+def test_graph_candidate_clears_visible_and_inflight_graph_on_revocation_and_leave(
+    tmp_path: Path, graph_assets: Path
+) -> None:
+    with (
+        _graph_service(tmp_path, graph_assets) as origin,
+        _console_browser(tmp_path / "chrome", origin, 1280, 844) as browser,
+        httpx.Client(base_url=origin, trust_env=False) as client,
+    ):
+        assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+        _grant(client, origin, "合成实例", CATEGORIES)
+        browser.command(
+            "Network.setCookie",
+            url=origin,
+            name=SESSION_COOKIE,
+            value=client.cookies[SESSION_COOKIE],
+        )
+        browser.command("Page.addScriptToEvaluateOnNewDocument", source=MONITOR)
+        _navigate(browser, FIXTURE)
+        _evaluate(
+            browser,
+            CLIENT
+            + """
+(await wait(() => button('进入图谱'), '登录')).click();
+await wait(() => plot() && sources().length === 3, '获准图谱');
+graphHold = 'detail';
+sources().find(item => item.innerText.includes('合成关系')).click();
+await wait(() => graphRelease, '扣住旧权限下真实详情响应');
+""",
+        )
+        _grant(client, origin, "合成实例", [])
+        _evaluate(
+            browser,
+            CLIENT
+            + """
+graphRelease(); graphRelease = null;
+await wait(() => missing() && !plot() && !sources().length && !detail(), '迟到详情不得显示');
+if (text('共 3 项可见资料')) throw Error('撤权后仍显示旧计数');
+""",
+        )
+        _grant(client, origin, "合成实例", CATEGORIES)
+        _evaluate(
+            browser,
+            CLIENT
+            + """
+changed();
+await wait(() => plot() && sources().length === 3, '重新授权后重新读取');
+sources().find(item => item.innerText.includes('合成关系')).click();
+await wait(detail, '真实明细');
+window.dispatchEvent(new PageTransitionEvent('pagehide'));
+await wait(() => !detail() && !plot() && !sources().length, '页面隐藏清空敏感内容');
+const hiddenReads = graphRequests.length;
+changed(); window.dispatchEvent(new Event('focus'));
+await new Promise(resolve => setTimeout(resolve, 120));
+if (graphRequests.length !== hiddenReads) throw Error('隐藏后仍在读取图谱');
+window.dispatchEvent(new PageTransitionEvent('pageshow'));
+await wait(() => plot() && sources().length === 3, '恢复时重验');
+graphHold = 'graph'; button('刷新图谱').click();
+await wait(() => graphRelease, '扣住旧页面响应');
+button('离开图谱').click();
+const leftReads = graphRequests.length;
+graphRelease(); graphRelease = null;
+changed(); window.dispatchEvent(new Event('focus'));
+await new Promise(resolve => setTimeout(resolve, 120));
+if (plot() || sources().length || detail() || graphRequests.length !== leftReads)
+  throw Error('离页收到旧图谱或后台读取');
+""",
+        )

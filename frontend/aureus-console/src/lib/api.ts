@@ -7,6 +7,7 @@ export interface ApiResponse<Data> {
 
 interface ApiOptions extends RequestInit {
   ignoreUnauthorized?: boolean
+  readHeaders?: (headers: Headers) => void
 }
 
 let sessionGeneration = 0
@@ -29,7 +30,7 @@ export class ApiError extends Error {
 
 export async function api<Data>(path: string, options: ApiOptions = {}): Promise<ApiResponse<Data>> {
   if (!path.startsWith('/api/')) throw new TypeError('仅允许同源 /api/ 请求。')
-  const { ignoreUnauthorized, ...init } = options
+  const { ignoreUnauthorized, readHeaders, ...init } = options
   const generation = sessionGeneration
   let response: Response
   try {
@@ -42,6 +43,7 @@ export async function api<Data>(path: string, options: ApiOptions = {}): Promise
     onUnauthorized()
   }
   const { ok, status } = response
+  readHeaders?.(response.headers)
   const retryAfter = response.headers.get('Retry-After')
   let data: Data | null = null
   if (status !== 204 && init.method?.toUpperCase() !== 'HEAD') {
