@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
-# 与前端 API_TIMEOUT_MS 对齐；长操作（模型测速等）显式传入自己的超时。
+# 核心桥自身默认 10 秒；长操作（模型测速等）显式传入自己的超时。前端不再有同名默认超时（D213）。
 DEFAULT_TIMEOUT_SECONDS = 10.0
 
 
