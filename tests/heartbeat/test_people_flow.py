@@ -350,7 +350,7 @@ async def test_people_recall_database_failure_does_not_prevent_reply(
     rig.say(STRANGER, "合成问候", TrustLevel.VERIFIED_CONTACT)
     await rig.settle()
 
-    assert rig.replies_to(STRANGER) == ["嗯。"]
+    assert rig.replies_to(STRANGER) == ["嗯"]
     assert "历史人物资料" not in dialogue_text(rig.organs.requests[-1])
 
 
@@ -363,7 +363,7 @@ async def test_another_person_gets_a_reply_and_the_user_is_not_addressed(
     rig.say(STRANGER, "你好呀", TrustLevel.VERIFIED_CONTACT)
     await rig.settle()
 
-    assert rig.replies_to(STRANGER) == ["嗯。"]
+    assert rig.replies_to(STRANGER) == ["嗯"]
     request = rig.organs.requests[-1]
     assert "不是你的用户" in request.system_context
     assert f"{CHANNEL}:{STRANGER}" in request.system_context
@@ -483,6 +483,6 @@ async def test_without_a_directory_the_trust_level_alone_decides(
     rig.say(STRANGER, "你好", TrustLevel.VERIFIED_CONTACT)
     await rig.settle()
 
-    assert rig.replies_to(STRANGER) == ["嗯。"]
+    assert rig.replies_to(STRANGER) == ["嗯"]
     records = rig.timeline.query(TimelineQuery(event_type=EVENT_MESSAGE, limit=10))
     assert "person_id" not in records[0].metadata

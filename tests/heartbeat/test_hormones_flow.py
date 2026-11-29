@@ -223,7 +223,7 @@ async def test_blocked_judgment_does_not_hold_the_reply_and_is_adopted_once(env:
     await say("你这个破 AI")
     await asyncio.wait_for(started.wait(), timeout=5)
     # 判断还卡着，正文已经投递；本轮激素不变。
-    assert rig.replies() == ["好的。"]
+    assert rig.replies() == ["好的"]
     assert rig.records(EVENT_HORMONE_TRIGGERED) == []
     assert hormones.level(HormoneKind.ANGER, env.clock.now()) == 0
 

@@ -253,7 +253,7 @@ async def test_a_failed_judgment_leaves_the_reply_unchanged(
     await rig.exchange("在吗")
 
     assert set(rig.organ_ids()) == {"judge", "planner", "replyer"}
-    assert rig.replies() == ["好的。"]
+    assert rig.replies() == ["好的"]
     [record] = rig.records(EVENT_JUDGMENT)
     assert "judgment" not in record.metadata
     assert reason in record.metadata["failure"]
@@ -263,7 +263,7 @@ async def test_a_judge_that_times_out_is_skipped(made: list[Rig], tmp_path: Path
     rig = make_rig(made, tmp_path, [GOOD_JUDGMENT], slow=True, timeout_seconds=0.05)
     await rig.exchange("在吗")
 
-    assert rig.replies() == ["好的。"]
+    assert rig.replies() == ["好的"]
     [record] = rig.records(EVENT_JUDGMENT)
     assert record.metadata["failure"] == "超时"
 
@@ -281,7 +281,7 @@ async def test_low_energy_skips_the_judge(made: list[Rig], tmp_path: Path) -> No
     await rig.exchange("在吗")
 
     assert "judge" not in rig.organ_ids()
-    assert rig.replies() == ["好的。"]
+    assert rig.replies() == ["好的"]
     assert rig.records(EVENT_JUDGMENT) == []
 
 
@@ -293,7 +293,7 @@ async def test_missing_judge_organ_is_skipped_and_logged_once(
         await rig.exchange("在吗")
         await rig.exchange("还在吗")
 
-    assert rig.replies() == ["好的。", "好的。"]
+    assert rig.replies() == ["好的", "好的"]
     assert rig.records(EVENT_JUDGMENT) == []
     assert sum("没有配判断器官" in r.getMessage() for r in caplog.records) == 1
 
