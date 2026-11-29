@@ -17,11 +17,31 @@ from threading import Thread
 from time import monotonic, sleep
 
 import httpx
+from loguru import logger
 
-from aureus.common import AureusPaths, ConfigError, SystemClock, home_is_default, resolve_home
+from aureus.common import (
+    AureusPaths,
+    Clock,
+    ConfigError,
+    SystemClock,
+    home_is_default,
+    resolve_home,
+)
 from aureus.common.async_cleanup import finish_after
+from aureus.common.logging_setup import LOG_FILE_NAME
 from aureus.common.paths import PROJECT_ROOT, HomePathError
 from aureus.common.vault import VaultError
+from aureus.core.crash_report import (
+    ABNORMAL_EXIT_CODE,
+    CRASH_SUMMARY_FALLBACK_MESSAGE,
+    RESTART_EXIT_CODE,
+    CrashExitError,
+    crash_summary_path,
+    install_crash_handlers,
+    loop_exception_handler,
+    mark_crash_task,
+    record_crash_exit,
+)
 from aureus.core.runtime import Core, open_core
 from aureus.identity import IdentityError, SingleInstanceLockError
 from aureus.web.assemble import open_web
@@ -29,7 +49,6 @@ from aureus.web.runner import LOOPBACK_HOST, WebServer, WebServerError, running_
 
 from .windows_terminal import WindowsTerminal
 
-RESTART_EXIT_CODE = 75
 # 双击时另一个实例可能正在启动或重启：旧进程释放单实例锁、新进程发布网页地址都要时间。
 # 正常关闭可能超过 100 秒，等待要覆盖它，期间不另起内核（3.49、D144）。
 _STARTUP_WAIT_SECONDS = 180.0
@@ -166,6 +185,17 @@ def _takeover_stale_instance(paths: AureusPaths) -> bool:
     return True
 
 
+def _record_crash(paths: AureusPaths, clock: Clock, error: BaseException) -> CrashExitError:
+    """异常退出已经记录：日志在核心关闭前写完，摘要行交给 C# 读取。"""
+    return record_crash_exit(
+        logger,
+        clock=clock,
+        exception=error,
+        log_file=paths.log_dir / LOG_FILE_NAME,
+        summary_path=crash_summary_path(paths.log_dir),
+    )
+
+
 async def _run_web(
     core: Core,
     web: WebServer,
@@ -175,7 +205,10 @@ async def _run_web(
     tray: bool,
     opening_browser: bool,
     owner_pid: int | None,
+    on_ready: Callable[[], None] | None = None,
 ) -> None:
+    # 没人等待的任务出错时，事件循环默认只写 stderr；pythonw 的 stderr 是空的（D205）。
+    asyncio.get_running_loop().set_exception_handler(loop_exception_handler)
     port = core.settings.runtime.web.port
     url = f"http://{LOOPBACK_HOST}:{port}"
 
@@ -193,6 +226,8 @@ async def _run_web(
         Thread(target=wait_for_tray_exit, daemon=True).start()
 
     def open_browser() -> None:
+        if on_ready is not None:
+            on_ready()
         if tray:
             print(f"AUREUS_WEB_URL={url}", flush=True)
         elif opening_browser:
@@ -201,6 +236,12 @@ async def _run_web(
     async def serve() -> None:
         try:
             await web.run(on_started=open_browser, owner_pid=owner_pid)
+        except asyncio.CancelledError:
+            raise
+        except BaseException as error:
+            # 摘要里的“顶层任务名”靠这个标记（D205）。
+            mark_crash_task(error, "aureus-web")
+            raise
         finally:
             core.heartbeat.request_stop()
 
@@ -211,29 +252,46 @@ async def _run_web(
     ):
         serving = asyncio.create_task(serve(), name="aureus-web")
         async with finish_after(lambda: web.stop(serving)):
-            await core.heartbeat.run(finalize=False)
+            try:
+                await core.heartbeat.run(finalize=False)
+            except asyncio.CancelledError:
+                raise
+            except BaseException as error:
+                mark_crash_task(error, "aureus-heartbeat")
+                raise
 
 
 def _launch(
-    paths: AureusPaths, *, fake: bool, tray: bool, opening_browser: bool, owner_pid: int | None
+    paths: AureusPaths,
+    *,
+    fake: bool,
+    tray: bool,
+    opening_browser: bool,
+    owner_pid: int | None,
+    clock: Clock | None = None,
 ) -> bool:
     restarting = False
-    clock = SystemClock()
+    the_clock = clock or SystemClock()
     deadline = monotonic() + _STARTUP_WAIT_SECONDS
     while True:
         if _open_running_web(paths, tray=tray):
             return False
+        ready = False
         try:
-            with open_core(paths, fake_organs=fake, clock=clock, to_console=False) as core:
+            with open_core(paths, fake_organs=fake, clock=the_clock, to_console=False) as core:
 
                 def request_restart() -> None:
                     nonlocal restarting
                     restarting = True
                     core.heartbeat.request_stop()
 
+                def mark_ready() -> None:
+                    nonlocal ready
+                    ready = True
+
                 terminal = WindowsTerminal(core.heartbeat, request_restart)
                 with open_web(
-                    core, clock, open_terminal=terminal.open, request_restart=request_restart
+                    core, the_clock, open_terminal=terminal.open, request_restart=request_restart
                 ) as web:
                     if web is None:
                         raise ConfigError(
@@ -249,6 +307,7 @@ def _launch(
                                 tray=tray,
                                 opening_browser=opening_browser,
                                 owner_pid=owner_pid,
+                                on_ready=mark_ready,
                             )
                         )
                     except WebServerError as error:
@@ -265,6 +324,15 @@ def _launch(
             # 旧进程可能还要一点时间才退出并释放锁；重新给一轮等待，
             # 避免同一次启动里反复弹出确认框（D144）。
             deadline = monotonic() + _STARTUP_WAIT_SECONDS
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except (ConfigError, HomePathError, VaultError, IdentityError, OSError) as error:
+            if not ready:
+                # 启动阶段就失败：没有进入过就绪，启动器不自动重启（D205）。
+                raise
+            raise _record_crash(paths, the_clock, error) from error
+        except BaseException as error:
+            raise _record_crash(paths, the_clock, error) from error
 
 
 def main() -> int:
@@ -279,6 +347,8 @@ def main() -> int:
     args = parser.parse_args()
     try:
         paths = AureusPaths(_launcher_home())
+        install_crash_handlers(logger, paths.log_dir)
+        clock = SystemClock()
         opening_browser = not args.restarted
         while _launch(
             paths,
@@ -286,13 +356,27 @@ def main() -> int:
             tray=args.tray,
             opening_browser=opening_browser,
             owner_pid=args.owner_pid,
+            clock=clock,
         ):
             if args.tray:
                 return RESTART_EXIT_CODE
             opening_browser = False
+    except CrashExitError as crash:
+        if args.tray:
+            reason = base64.b64encode(CRASH_SUMMARY_FALLBACK_MESSAGE.encode("utf-8")).decode(
+                "ascii"
+            )
+            print(f"AUREUS_WEB_ERROR={reason}", flush=True)
+            if crash.summary_line is not None:
+                print(crash.summary_line, flush=True)
+        else:
+            ctypes.windll.user32.MessageBoxW(
+                None, CRASH_SUMMARY_FALLBACK_MESSAGE, "Aureus 异常退出", 0x10
+            )
+        return ABNORMAL_EXIT_CODE
     except (ConfigError, HomePathError, VaultError, IdentityError, OSError) as error:
         if args.tray:
-            reason = base64.b64encode(str(error).encode()).decode("ascii")
+            reason = base64.b64encode(str(error).encode("utf-8")).decode("ascii")
             print(f"AUREUS_WEB_ERROR={reason}", flush=True)
         else:
             ctypes.windll.user32.MessageBoxW(None, str(error), "Aureus 启动失败", 0x10)

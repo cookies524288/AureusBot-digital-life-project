@@ -9,11 +9,24 @@ import sys
 from collections.abc import Callable
 from contextlib import nullcontext
 
+from loguru import logger
+
 from aureus.channels import CHANNEL_NAME, TerminalChannel
 from aureus.channels.onebot import account_id
 from aureus.common import AureusPaths, ConfigError, SystemClock, WebConfig
 from aureus.common.async_cleanup import finish_after
+from aureus.common.logging_setup import LOG_FILE_NAME
 from aureus.common.vault import VaultError
+from aureus.core.crash_report import (
+    ABNORMAL_EXIT_CODE,
+    CRASH_SUMMARY_FALLBACK_MESSAGE,
+    CrashExitError,
+    crash_summary_path,
+    install_crash_handlers,
+    loop_exception_handler,
+    mark_crash_task,
+    record_crash_exit,
+)
 from aureus.core.runtime import Core, open_core
 from aureus.identity.service import IdentityError
 from aureus.web.assemble import open_web
@@ -69,7 +82,11 @@ async def _chat(
     async def serve(server: WebServer) -> None:
         try:
             await _serve_web(server, core.settings.runtime.web, write_line)
-        except BaseException:
+        except asyncio.CancelledError:
+            heartbeat.request_stop()
+            raise
+        except BaseException as error:
+            mark_crash_task(error, "aureus-web")
             heartbeat.request_stop()
             raise
 
@@ -88,7 +105,13 @@ async def _chat(
                 heartbeat.request_stop()
                 async with finish_after(lambda: beating):
                     raise
-            await beating
+            try:
+                await beating
+            except asyncio.CancelledError:
+                raise
+            except BaseException as error:
+                mark_crash_task(error, "aureus-heartbeat")
+                raise
 
 
 def run_chat_command(
@@ -106,37 +129,57 @@ def run_chat_command(
         write_line: 打印一行的函数；测试时传假的。
 
     Returns:
-        退出码：0 正常关闭，1 启动失败。
+        退出码：0 正常关闭，1 启动失败，70 因未处理的异常退出（D205）。
     """
     if args.fake:
         write_line("用的是假器官：不调用模型，不花钱。")
 
     async def run() -> None:
+        asyncio.get_running_loop().set_exception_handler(loop_exception_handler)
         terminal: TerminalChannel | None = None
-        while True:
-            restarting = False
-            with open_core(
-                paths, fake_organs=args.fake, qq_test_group=getattr(args, "qq_test_group", None)
-            ) as core:
+        clock = SystemClock()
+        try:
+            while True:
+                restarting = False
+                with open_core(
+                    paths, fake_organs=args.fake, qq_test_group=getattr(args, "qq_test_group", None)
+                ) as core:
 
-                def request_restart() -> None:
-                    nonlocal restarting
-                    restarting = True
-                    core.heartbeat.request_stop()
+                    def request_restart() -> None:
+                        nonlocal restarting
+                        restarting = True
+                        core.heartbeat.request_stop()
 
-                first = terminal is None
-                if terminal is None:
-                    terminal = TerminalChannel(
-                        core.heartbeat, read_line, write_line, request_restart=request_restart
-                    )
-                with open_web(core, SystemClock(), request_restart=request_restart) as web:
-                    await _chat(core, web, terminal, write_line, first=first)
-            if not restarting:
-                return
+                    first = terminal is None
+                    if terminal is None:
+                        terminal = TerminalChannel(
+                            core.heartbeat, read_line, write_line, request_restart=request_restart
+                        )
+                    with open_web(core, clock, request_restart=request_restart) as web:
+                        await _chat(core, web, terminal, write_line, first=first)
+                if not restarting:
+                    return
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except (ConfigError, VaultError, IdentityError, OSError):
+            raise
+        except BaseException as error:
+            # 在核心的日志配置还没撤掉时写摘要，异常链才能进 aureus.log（D205）。
+            raise record_crash_exit(
+                logger,
+                clock=clock,
+                exception=error,
+                log_file=paths.log_dir / LOG_FILE_NAME,
+                summary_path=crash_summary_path(paths.log_dir),
+            ) from error
 
     try:
+        install_crash_handlers(logger, paths.log_dir)
         asyncio.run(run())
-    except (ConfigError, VaultError, IdentityError) as error:
+    except CrashExitError:
+        write_line(CRASH_SUMMARY_FALLBACK_MESSAGE)
+        return ABNORMAL_EXIT_CODE
+    except (ConfigError, VaultError, IdentityError, OSError) as error:
         # 启动前就发现的问题：说清楚原因就退出，不带一大段追踪信息。
         print(f"错误：{error}", file=sys.stderr)
         return EXIT_FAILURE
