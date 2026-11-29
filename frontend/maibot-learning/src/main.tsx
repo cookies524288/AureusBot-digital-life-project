@@ -26,6 +26,8 @@ declare global {
   interface Window {
     /** 主页面提供的 React 挂载节点（Shadow DOM 内的容器）。 */
     __aureusWorkbenchHost?: HTMLElement
+    /** 主壳每次挂载生成的代号，阻止离页后的迟到模块挂载。 */
+    __aureusWorkbenchSession?: number
     /** 主页面要求工作台只使用全局范围。 */
     __aureusWorkbenchGlobalScope?: boolean
   }
@@ -73,8 +75,15 @@ declare module '@tanstack/react-router' {
 }
 
 // 主页面传入 Shadow DOM 内的容器；独立 index.html / 开发服务器退回普通 #root。
+const expectedSession = Number(new URL(import.meta.url).searchParams.get('session'))
+if (Number.isFinite(expectedSession) &&
+  (!window.__aureusWorkbenchHost || window.__aureusWorkbenchSession !== expectedSession)) {
+  throw new Error('学习工作台会话已结束。')
+}
 const host = window.__aureusWorkbenchHost ?? document.getElementById('root')
 if (!host) throw new Error('学习工作台缺少挂载宿主。')
+const session = window.__aureusWorkbenchSession
+if (session === undefined && window.__aureusWorkbenchHost) throw new Error('学习工作台缺少会话代号。')
 // 影子树内没有 document.body，浮层改挂到 React 根节点；普通页面继续用 Radix 默认行为。
 const portalContainer = host.getRootNode() instanceof ShadowRoot ? host : null
 
@@ -93,6 +102,10 @@ window.addEventListener('aureus-learning-session-end', () => {
   root.unmount()
   queryClient.clear()
 }, {once:true})
+if (session !== undefined && window.__aureusWorkbenchSession !== session) {
+  root.unmount()
+  queryClient.clear()
+} else {
 root.render(
   <QueryClientProvider client={queryClient}>
     <PortalContainerContext.Provider value={portalContainer}>
@@ -103,3 +116,4 @@ root.render(
     </PortalContainerContext.Provider>
   </QueryClientProvider>,
 )
+}
