@@ -52,6 +52,11 @@ const change = (control, value) => {
   control.dispatchEvent(new Event(event, {bubbles:true}));
 };
 const press = async label => (await wait(() => button(label), `按钮：${label}`)).click();
+const action = verb => document.querySelector(`.models-icon-action[aria-label^="${verb}模型 "]`);
+const invoke = async verb => (await wait(() => {
+  const target = action(verb);
+  return target && !target.disabled ? target : null;
+}, verb)).click();
 const check = (condition, label) => { if (!condition) throw Error(label); };
 """
 
@@ -95,7 +100,7 @@ def models_bundle(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @contextmanager
 def models_service(
-    tmp_path: Path, bundle: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, bundle: Path | None, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[str, ConfigRig, Trace]]:
     rig = ConfigRig(tmp_path / "temporary-models")
     app = cast(FastAPI, rig.client.app)
@@ -176,11 +181,14 @@ def models_service(
             return response
         return await call_next(request)
 
-    async def fixture() -> HTMLResponse:
-        return HTMLResponse((bundle / HTML_FILE).read_text(encoding="utf-8"))
+    if bundle is not None:
+        html = (bundle / HTML_FILE).read_text(encoding="utf-8")
 
-    app.add_api_route("/models-candidate", fixture, methods=["GET"], include_in_schema=False)
-    app.mount("/models-fixture", StaticFiles(directory=bundle))
+        async def fixture() -> HTMLResponse:
+            return HTMLResponse(html)
+
+        app.add_api_route("/models-candidate", fixture, methods=["GET"], include_in_schema=False)
+        app.mount("/models-fixture", StaticFiles(directory=bundle))
     try:
         with socket.socket() as listener:
             _bind_browser_listener(listener)
@@ -221,6 +229,175 @@ def enter_synthetic_key(browser: Browser, name: str) -> None:
         arguments=[{"value": {"name": name, "value": secrets.token_urlsafe(), "password": GOOD}}],
     )
     assert "exceptionDetails" not in updated, "合成密钥输入控件不可用"
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_catalog_keyboard_focus_and_model_icon_motion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    with (
+        models_service(tmp_path, None, monkeypatch) as (origin, rig, trace),
+        _console_browser(tmp_path / "chrome", origin, width, 800) as browser,
+    ):
+        rig.paths.models_config_file.write_text(
+            """[[providers]]
+name = "fixture-provider"
+protocol = "openai"
+base_url = "https://fixture.invalid/v1"
+
+[[models]]
+name = "fixture-row"
+provider = "fixture-provider"
+identifier = "manual-model"
+""",
+            encoding="utf-8",
+        )
+
+        def key(name: str, code: int) -> None:
+            for event in ("keyDown", "keyUp"):
+                browser.command(
+                    "Input.dispatchKeyEvent",
+                    type=event,
+                    key=name,
+                    code=name,
+                    windowsVirtualKeyCode=code,
+                    **({"text": "\r"} if event == "keyDown" and name == "Enter" else {}),
+                )
+
+        _navigate(browser, "/models", location="/auth")
+        _form(browser, GOOD)
+        point = _evaluate(
+            browser,
+            CONTROLS
+            + """
+const edit = await wait(() => action('编辑'), '模型操作图标');
+edit.scrollIntoView({block:'center'});
+const verbs = ['测速', '编辑', '删除'];
+for (const verb of verbs) {
+  const control = action(verb);
+  const rect = control.getBoundingClientRect(), svg = control.firstElementChild;
+  check(control.getAttribute('aria-label') === `${verb}模型 fixture-row`, '名称包含具体模型');
+  check(rect.width === 30 && rect.height === 30, '按钮规格');
+  check(svg.getAttribute('aria-hidden') === 'true', '图标对读屏隐藏');
+  check(svg.getAttribute('width') === '16' && svg.getAttribute('height') === '16', '像素图标规格');
+}
+check(action('删除').classList.contains('models-icon-delete'), '危险按钮样式');
+action('测速').focus();
+const rect = edit.getBoundingClientRect();
+return {x:rect.x + 15, y:rect.y + 15};
+""",
+        )
+        assert isinstance(point, dict)
+        key("Tab", 9)
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+check(document.activeElement === action('编辑') &&
+  getComputedStyle(action('编辑')).outlineWidth === '2px', '键盘操作焦点环');
+""",
+        )
+        if width == 1280:
+            for preference, hover, pressed in (("no-preference", -1, 1), ("reduce", 0, 0)):
+                browser.command(
+                    "Emulation.setEmulatedMedia",
+                    features=[{"name": "prefers-reduced-motion", "value": preference}],
+                )
+                browser.command("Input.dispatchMouseEvent", type="mouseMoved", **point)
+                _evaluate(
+                    browser,
+                    CONTROLS
+                    + f"""
+const shift = () => getComputedStyle(action('编辑')).transform;
+await wait(() => new DOMMatrix(shift() === 'none' ? undefined : shift()).m42 === {hover},
+  '悬停位移');
+""",
+                )
+                browser.command(
+                    "Input.dispatchMouseEvent",
+                    type="mousePressed",
+                    button="left",
+                    clickCount=1,
+                    **point,
+                )
+                _evaluate(
+                    browser,
+                    CONTROLS
+                    + f"""
+const shift = () => getComputedStyle(action('编辑')).transform;
+await wait(() => new DOMMatrix(shift() === 'none' ? undefined : shift()).m42 === {pressed},
+  '按压位移');
+""",
+                )
+                browser.command("Input.dispatchMouseEvent", type="mouseMoved", x=1, y=1)
+                browser.command(
+                    "Input.dispatchMouseEvent", type="mouseReleased", button="left", x=1, y=1
+                )
+        _evaluate(browser, CONTROLS + "action('编辑').focus();")
+        key("Enter", 13)
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await wait(dialog, '通过键盘打开编辑');
+dialog().querySelector('details').open = true;
+await press('读取目录'); await press('选择厂商模型');
+await wait(() => document.activeElement?.getAttribute('role') === 'combobox', '搜索框取得焦点');
+""",
+        )
+        browser.command("Input.insertText", text="MODEL")
+        for name, code, expected in (
+            ("ArrowDown", 40, "fixture-model"),
+            ("ArrowDown", 40, "other-model"),
+            ("ArrowUp", 38, "fixture-model"),
+        ):
+            key(name, code)
+            assert (
+                browser.evaluate("""document.getElementById(document.activeElement
+              .getAttribute('aria-activedescendant'))?.textContent""")
+                == expected
+            )
+        key("Escape", 27)
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+check(field('模型标识符').value === 'manual-model', '取消保持标识符');
+check(document.activeElement === button('选择厂商模型') &&
+  document.activeElement.getAttribute('aria-expanded') === 'false', '取消后复焦');
+""",
+        )
+        key("Enter", 13)
+        _evaluate(
+            browser,
+            "await wait(() => document.activeElement?.role === 'combobox', '重开');",
+        )
+        browser.command("Input.insertText", text="NO-MATCH")
+        _evaluate(browser, "await wait(() => text('没有匹配的模型'), '无匹配状态');")
+        key("Enter", 13)
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+check(field('模型标识符').value === 'manual-model' && document.activeElement?.role === 'combobox',
+  '无匹配时回车不提交表单');
+change(document.activeElement, 'OTHER');
+await wait(() => dialog().querySelectorAll('[role=option]').length === 1, '忽略大小写搜索');
+""",
+        )
+        key("ArrowDown", 40)
+        key("Enter", 13)
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+check(field('模型标识符').value === 'other-model', '确认候选');
+check(document.activeElement === button('选择厂商模型') &&
+  document.activeElement.getAttribute('aria-expanded') === 'false', '确认后复焦');
+check(document.documentElement.scrollWidth <= innerWidth, '窄屏无横向溢出');
+""",
+        )
+        assert trace.probes == ["/api/models/catalog"] and trace.writes == 0
 
 
 @pytest.mark.parametrize("width", [390, 1280])
@@ -273,28 +450,30 @@ await press('添加模型');
 await wait(dialog, '模型草稿');
 dialog().querySelector('details').open = true;
 await press('读取目录');
-const catalog = await wait(() => dialog().querySelector('[aria-label="厂商模型"]'), '目录读回');
-change(field('搜索厂商模型'), 'FIXTURE');
-await wait(() => catalog.options.length === 2, '只显示匹配目录');
-change(catalog, 'fixture-model');
+await press('选择厂商模型');
+const search = await wait(() => dialog().querySelector('[role=combobox]'), '目录弹层');
+change(search, 'FIXTURE');
+const catalog = await wait(() => dialog().querySelector('[role=option]'), '只显示匹配目录');
+check(dialog().querySelectorAll('[role=option]').length === 1, '过滤目录');
+catalog.click();
 await press('保存模型');
 await wait(() => !dialog() && text('模型已添加。'), '模型读回');
-await press('测试模型');
+await invoke('测速');
 await wait(() => text('模型测试 1/2 通过'), '模型探测摘要');
 await press('查看详情');
 await wait(() => text('合成测速回复') && text('合成工具失败'), '模型探测结果');
 check(dialog().innerText.includes('合成发送内容') && dialog().innerText.includes('fixture_tool'),
   '输入详情');
 await press('关闭详情');
-await press('编辑模型');
+await invoke('编辑');
 await wait(dialog, '重开模型');
 change(field('模型名称'), '改名后的模型');
 await press('保存模型');
 await wait(() => !dialog() && text('改名后的模型') && text('模型已保存。'), '改名后读回');
-await press('删除模型');
+await invoke('删除');
 await press('取消删除');
 check(text('改名后的模型'), '取消保留原模型');
-await press('删除模型');
+await invoke('删除');
 await press('确定删除模型');
 await wait(() => text('模型已删除。'), '删除读回');
 await press('编辑厂商');
@@ -383,7 +562,7 @@ await wait(() => !dialog() && text('厂商已添加。'), '厂商读回');
 await press('添加模型'); await wait(dialog, '模型草稿');
 change(field('模型名称'), '参数模型'); change(field('模型标识符'), 'fixture-model');
 await press('保存模型'); await wait(() => !dialog() && text('模型已添加。'), '保存初始模型');
-await press('编辑模型');
+await invoke('编辑');
 await press('编辑额外参数');
 await wait(() => dialog()?.classList.contains('models-extra-editor'), '参数弹框');
 const json = () => dialog().querySelector('textarea');
@@ -452,7 +631,7 @@ correction.nested.renamed[1] = false;
 change(json, JSON.stringify(correction)); await press('应用额外参数');
 await press('保存模型');
 await wait(() => !dialog() && text('模型已保存。'), '修正后模型读回');
-await press('编辑模型'); await press('编辑额外参数'); await press('JSON 编辑');
+await invoke('编辑'); await press('编辑额外参数'); await press('JSON 编辑');
 const saved = JSON.parse(dialog().querySelector('textarea').value);
 check(JSON.stringify(saved.nested.renamed) === '[7,false,"new"]' && !('ignored' in saved),
   '重读后内容有效且没有取消草稿');
@@ -491,7 +670,7 @@ await wait(() => text('服务商网络测试 ·'), '成功结果');
             browser,
             CONTROLS
             + """
-const probe = await wait(() => button('测试模型'), '模型测试按钮');
+const probe = await wait(() => action('测速'), '模型测试按钮');
 probe.click(); probe.click();
 await wait(() => probe.disabled && probe.getAttribute('aria-busy') === 'true', '禁用重复请求');
 """,
@@ -505,7 +684,7 @@ await wait(() => probe.disabled && probe.getAttribute('aria-busy') === 'true', '
             browser,
             CONTROLS
             + """
-await press('测试模型'); await wait(() => text('第二条合成错误'), '第二张错误卡');
+await invoke('测速'); await wait(() => text('第二条合成错误'), '第二张错误卡');
 const results = document.querySelector('[aria-label="测试结果"]');
 await wait(() => !results.querySelector('[role=status]'), '成功卡自动过期');
 const errors = [...results.querySelectorAll('[role=alert]')];
