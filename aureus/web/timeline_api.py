@@ -309,34 +309,35 @@ def register_timeline_routes(
         records, items, cursor, has_more = await timeline.async_read(
             _read_timeline_page, timeline, query, scope, recall_feedback_enabled
         )
-        focus = await bridge.call(
-            heartbeat.working_memory_focus, name="heartbeat.working_memory_focus"
-        )
-        if focus is None:
-            message_limit = await bridge.run(
-                heartbeat.context_message_limit, name="heartbeat.context_message_limit"
+
+        async def read_core() -> tuple[
+            int, int | None, bool, dict[str, str], ConversationKey | None
+        ]:
+            focus = await heartbeat.working_memory_focus()
+            message_limit, boundary_id = (
+                (heartbeat.context_message_limit(), None) if focus is None else focus
             )
+            summary = await heartbeat.working_memory_summaries()
+            background_key = (
+                _snapshot_conversation(heartbeat.live_background_image_snapshot(key))
+                if key is not None
+                else None
+            )
+            return message_limit, boundary_id, focus is not None, summary, background_key
+
+        message_limit, boundary_id, working_memory, summary, background_key = await bridge.call(
+            read_core, name="timeline.read_core"
+        )
+        if not working_memory:
             context = await timeline.async_read(
                 recent_dialogue, timeline, visibility=visibility, limit=message_limit
             )
             boundary_id = context[0].id if context else None
-        else:
-            message_limit, boundary_id = focus
         if key is not None and (allows_conversation is None or not allows_conversation(key)):
             raise HTTPException(404, detail="会话不可用。")
         items = [item for item in items if _timeline_item_allowed(item, key, allows_conversation)]
-        background = (
-            await bridge.run(
-                lambda: heartbeat.live_background_image_snapshot(key),
-                name="heartbeat.live_background",
-            )
-            if key is not None
-            else None
-        )
         return {
-            "summary": await bridge.call(
-                heartbeat.working_memory_summaries, name="heartbeat.summaries"
-            ),
+            "summary": summary,
             "records": items,
             "next_before_id": (
                 records[0].id if after is None and len(records) == bounded_limit else None
@@ -345,13 +346,13 @@ def register_timeline_routes(
             "has_more": has_more,
             **(
                 {"background_images_running": True}
-                if key is not None and _snapshot_conversation(background) == key
+                if key is not None and background_key == key
                 else {}
             ),
             "context": {
                 "message_limit": message_limit,
                 "boundary_id": boundary_id,
-                **({"working_memory": True} if focus is not None else {}),
+                **({"working_memory": True} if working_memory else {}),
             },
         }
 
@@ -361,13 +362,22 @@ def register_timeline_routes(
             TimelineQuery(event_type=EVENT_REPLY_REFERENCE, latest=True, limit=1)
         )
         reference = references[0] if references else None
-        state = await bridge.run(
-            lambda: heartbeat.cognitive_state, name="heartbeat.cognitive_state"
-        )
-        background = await bridge.run(
-            heartbeat.live_background_image_snapshot, name="heartbeat.live_background"
-        )
-        background_key = _snapshot_conversation(background)
+
+        async def read_core() -> tuple[dict[str, Any], ConversationKey | None]:
+            state_text = await heartbeat.async_describe_state()
+            state = heartbeat.cognitive_state
+            background_key = _snapshot_conversation(heartbeat.live_background_image_snapshot())
+            return {
+                "state_text": state_text,
+                "thinking": heartbeat.is_thinking,
+                "energy_level": state.energy_level if state else None,
+                "energy_tier": state.energy_state if state else "",
+                "current_task": state.current_task if state else "",
+                "working_memory_capacity": heartbeat.working_memory_capacity(),
+                **({"maintenance_paused": maintenance_paused()} if maintenance_paused else {}),
+            }, background_key
+
+        snapshot, background_key = await bridge.call(read_core, name="overview.read_core")
         background_running = (
             background_key is not None
             and allows_conversation is not None
@@ -375,19 +385,8 @@ def register_timeline_routes(
         )
         return {
             "version": __version__,
-            "state_text": await bridge.call(
-                heartbeat.async_describe_state, name="heartbeat.describe_state"
-            ),
-            "thinking": await bridge.run(
-                lambda: heartbeat.is_thinking, name="heartbeat.is_thinking"
-            ),
+            **snapshot,
             **({"background_images_running": True} if background_running else {}),
-            "energy_level": state.energy_level if state else None,
-            "energy_tier": state.energy_state if state else "",
-            "current_task": state.current_task if state else "",
-            "working_memory_capacity": await bridge.run(
-                heartbeat.working_memory_capacity, name="heartbeat.working_memory_capacity"
-            ),
             "reply_reference": (
                 {
                     "content": reference.content,
@@ -399,15 +398,6 @@ def register_timeline_routes(
                 else None
             ),
             "restart_required": restart_required() if restart_required else False,
-            **(
-                {
-                    "maintenance_paused": await bridge.run(
-                        maintenance_paused, name="heartbeat.maintenance_paused"
-                    )
-                }
-                if maintenance_paused
-                else {}
-            ),
         }
 
     @app.get("/api/live-round")

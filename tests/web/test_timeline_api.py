@@ -3,7 +3,7 @@
 import asyncio
 import json
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
@@ -43,10 +43,28 @@ from aureus.timeline import (
 )
 from aureus.timeline import database as timeline_module
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web.core_bridge import Bridge, CoreBusy, CoreNotRunning, CoreTimeout, SameLoopBridge
 
 NOW = datetime(2026, 11, 21, 12, tzinfo=UTC)
 GOOD = "correct horse"
 FAST_HASHER = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
+
+
+class CountingBridge(SameLoopBridge):
+    def __init__(self) -> None:
+        self.reads: list[str] = []
+
+    async def call[Result](
+        self, factory: Callable[[], Awaitable[Result]], *, timeout: float | None = None, name: str
+    ) -> Result:
+        self.reads.append(name)
+        return await super().call(factory, timeout=timeout, name=name)
+
+    async def run[Result](
+        self, function: Callable[[], Result], *, timeout: float | None = None, name: str
+    ) -> Result:
+        self.reads.append(name)
+        return await super().run(function, timeout=timeout, name=name)
 
 
 class FakeHeartbeat:
@@ -112,6 +130,7 @@ class Rig:
         allows: Callable[[ConversationKey], bool] | None = None,
         scope_checker: bool = True,
         qq_link: AccountLink | None = None,
+        bridge: Bridge | None = None,
     ) -> None:
         self.clock = ManualClock(NOW)
         self.heartbeat = FakeHeartbeat()
@@ -137,6 +156,7 @@ class Rig:
             set_maintenance_paused=self.heartbeat.set_maintenance_paused,
             recall_feedback_enabled=recall_feedback_enabled,
             qq_link=qq_link,
+            bridge=bridge,
             allows_inbox_conversation=(
                 (allows if allows is not None else lambda _key: True) if scope_checker else None
             ),
@@ -167,6 +187,117 @@ def test_timeline_routes_require_login_and_a_changed_password(tmp_path: Path, pa
         assert rig.client.get(path).status_code == 403
     finally:
         rig.close()
+
+
+@pytest.mark.parametrize("path", ["/api/timeline", "/api/overview"])
+@pytest.mark.parametrize("working_memory", [False, True])
+def test_timeline_routes_read_core_once_per_request(
+    tmp_path: Path, path: str, working_memory: bool
+) -> None:
+    bridge = CountingBridge()
+    rig = Rig(tmp_path, bridge=bridge)
+    try:
+        rig.log_in()
+        earlier = rig.timeline.append(
+            "message", "前一条合成消息", ActorType.USER, visibility=VisibilityScope.USER_ONLY
+        )
+        newest = rig.timeline.append(
+            "message", "最新合成消息", ActorType.USER, visibility=VisibilityScope.USER_ONLY
+        )
+        reference = rig.timeline.append(EVENT_REPLY_REFERENCE, "合成建议", ActorType.ME)
+        rig.heartbeat.summaries = {"all": "合成摘要"}
+        rig.heartbeat.focus = (8, newest.id) if working_memory else None
+        rig.heartbeat.capacity = 8 if working_memory else None
+        response = rig.client.get(path, params={"limit": 1, "types": "message"})
+        assert response.status_code == 200
+        body = response.json()
+        if path == "/api/timeline":
+            assert body["context"] == (
+                {"message_limit": 8, "boundary_id": newest.id, "working_memory": True}
+                if working_memory
+                else {"message_limit": 2, "boundary_id": earlier.id}
+            )
+            assert body["summary"] == {"all": "合成摘要"}
+            assert [record["id"] for record in body["records"]] == [newest.id]
+            assert body["next_before_id"] == newest.id
+        else:
+            assert body["working_memory_capacity"] == rig.heartbeat.capacity
+            assert body["state_text"] == "测试状态"
+            assert body["reply_reference"]["content"] == reference.content
+        assert len(bridge.reads) == 1
+    finally:
+        rig.close()
+
+
+@pytest.mark.parametrize("path", ["/api/timeline", "/api/overview"])
+def test_timeline_routes_recheck_background_scope_after_core_await(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    key = ConversationKey("qq", "bot", "group", "group-id")
+    allowed = {key}
+    bridge = CountingBridge()
+    rig = Rig(tmp_path, allows=allowed.__contains__, bridge=bridge)
+    try:
+        rig.log_in()
+        monkeypatch.setattr(
+            rig.heartbeat,
+            "live_background_image_snapshot",
+            lambda _conversation=None: {"conversation": asdict(key)},
+        )
+        params = {"conversation": json.dumps(asdict(key))} if path == "/api/timeline" else {}
+        authorized = rig.client.get(path, params=params)
+        assert authorized.status_code == 200
+        assert authorized.json()["background_images_running"] is True
+        assert len(bridge.reads) == 1
+
+        async def revoke_while_reading_summary() -> dict[str, str]:
+            await asyncio.sleep(0)
+            allowed.clear()
+            return {"all": "合成摘要"}
+
+        async def revoke_while_reading_state() -> str:
+            await asyncio.sleep(0)
+            allowed.clear()
+            return "测试状态"
+
+        monkeypatch.setattr(rig.heartbeat, "working_memory_summaries", revoke_while_reading_summary)
+        monkeypatch.setattr(rig.heartbeat, "async_describe_state", revoke_while_reading_state)
+        response = rig.client.get(path, params=params)
+        if path == "/api/timeline":
+            assert response.status_code == 404
+            assert response.json() == {"detail": "会话不可用。"}
+        else:
+            assert response.status_code == 200
+            assert response.json()["state_text"] == "测试状态"
+            assert "background_images_running" not in response.json()
+        assert len(bridge.reads) == 2
+    finally:
+        rig.close()
+
+
+@pytest.mark.parametrize(
+    ("failure", "status"), [(CoreBusy, 503), (CoreNotRunning, 503), (CoreTimeout, 504)]
+)
+@pytest.mark.parametrize(
+    ("path", "read"),
+    [("/api/timeline", "working_memory_summaries"), ("/api/overview", "async_describe_state")],
+)
+def test_timeline_routes_propagate_bridge_errors(
+    rig: Rig,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    read: str,
+    failure: type[Exception],
+    status: int,
+) -> None:
+    async def fail() -> None:
+        raise failure("合成核心错误")
+
+    rig.log_in()
+    monkeypatch.setattr(rig.heartbeat, read, fail)
+    response = rig.client.get(path)
+    assert response.status_code == status
+    assert set(response.json()) == {"detail"}
 
 
 def test_recall_feedback_is_bound_to_a_delivered_reply_and_is_reversible(rig: Rig) -> None:
