@@ -1,5 +1,6 @@
 // Windows GUI entry point. The Python environment lives next to the launcher.
 using System;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -12,7 +13,8 @@ internal static class WindowsLauncher
     private const int RestartExitCode = 75;
     // 托盘点了重启/退出后，子进程超过宽限还没退出就结束它（D144）。
     private const int RestartGraceSeconds = 180;
-    private const int ExitGraceSeconds = 30;
+    // 退出宽限要覆盖默认的 shutdown_grace_seconds=60，不能再是 30 秒（D186）。
+    private const int ExitGraceSeconds = 180;
 
     [STAThread]
     private static int Main(string[] args)
@@ -21,8 +23,26 @@ internal static class WindowsLauncher
         string python = Path.Combine(root, @".venv\Scripts\pythonw.exe");
         try
         {
-            using (var window = new LauncherWindow())
-                return Launch(args, root, python, window);
+            bool createdNew;
+            using (var mutex = new Mutex(true, LauncherControl.MutexNameFor(root), out createdNew))
+            {
+                if (!createdNew)
+                {
+                    // 第二个启动器只请求打开已有页面，不启动第二套 Python（D186 第 2 条）。
+                    if (LauncherControl.TryActivateExisting(root))
+                        return 0;
+                    MessageBox.Show(
+                        "另一个 Aureus 启动器正在运行，但未能通过本地控制打开已有页面。\n"
+                            + "请稍后再试；如果一直这样，请在任务管理器确认后结束旧的启动器。",
+                        "Aureus 启动",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning
+                    );
+                    return 1;
+                }
+                using (var window = new LauncherWindow())
+                    return Launch(args, root, python, window);
+            }
         }
         catch (Exception error)
         {
@@ -50,46 +70,67 @@ internal static class WindowsLauncher
             if (args.Length == 1)
                 info.Arguments += " --fake";
             string arguments = info.Arguments;
-            while (true)
+            var requests = new LauncherRequestQueue();
+            // Job 和管道在多次内核重启之间保持同一个实例（D204 第 2 条）。
+            using (var job = new LauncherJob())
+            using (var control = new LauncherControl(root, requests.Post))
             {
-                using (Process process = Process.Start(info))
+                control.Start();
+                while (true)
                 {
-                    var status = new ChildStatus();
-                    RunTray(process, window, status);
-                    process.WaitForExit();
-                    if (status.Attached)
+                    Process started = Process.Start(info);
+                    if (started == null)
+                        throw new InvalidOperationException("无法启动 Python 进程。");
+                    try
                     {
-                        Process owner;
-                        try { owner = Process.GetProcessById(status.Owner); }
-                        catch (ArgumentException)
+                        job.Assign(started);
+                    }
+                    catch
+                    {
+                        // 不能留下不受 Job 托管的 Python 进程。
+                        KillProcessTree(started);
+                        throw;
+                    }
+                    using (started)
+                    {
+                        var status = new ChildStatus();
+                        requests.ResetBusy();
+                        RunTray(started, window, status, requests);
+                        started.WaitForExit();
+                        if (status.Attached)
                         {
-                            window.Failure("正在运行的 Aureus 实例已退出，请重新打开。");
-                            return 1;
+                            Process owner;
+                            try { owner = Process.GetProcessById(status.Owner); }
+                            catch (ArgumentException)
+                            {
+                                window.Failure("正在运行的 Aureus 实例已退出，请重新打开。");
+                                return 1;
+                            }
+                            using (owner)
+                            {
+                                window.Ready(status.Url);
+                                owner.WaitForExit();
+                                window.Exited();
+                            }
+                            return 0;
                         }
-                        using (owner)
+                        if (status.KilledForExit)
                         {
-                            window.Ready(status.Url);
-                            owner.WaitForExit();
                             window.Exited();
+                            return 0;
                         }
-                        return 0;
+                        if (started.ExitCode != 0 && started.ExitCode != RestartExitCode && status.Url == null
+                            && !status.KilledForRestart)
+                            window.Failure(status.Error ?? ("网页服务启动失败，退出码 " + started.ExitCode + "。"));
+                        if (started.ExitCode != RestartExitCode && !status.KilledForRestart)
+                        {
+                            if (started.ExitCode == 0 || status.Url != null)
+                                window.Exited();
+                            return started.ExitCode;
+                        }
                     }
-                    if (status.KilledForExit)
-                    {
-                        window.Exited();
-                        return 0;
-                    }
-                    if (process.ExitCode != 0 && process.ExitCode != RestartExitCode && status.Url == null
-                        && !status.KilledForRestart)
-                        window.Failure(status.Error ?? ("网页服务启动失败，退出码 " + process.ExitCode + "。"));
-                    if (process.ExitCode != RestartExitCode && !status.KilledForRestart)
-                    {
-                        if (process.ExitCode == 0 || status.Url != null)
-                            window.Exited();
-                        return process.ExitCode;
-                    }
+                    info.Arguments = arguments + " --restarted";
                 }
-                info.Arguments = arguments + " --restarted";
             }
         }
         catch (Exception error)
@@ -107,6 +148,58 @@ internal static class WindowsLauncher
         public bool Attached;
         public bool KilledForRestart;
         public bool KilledForExit;
+    }
+
+    /// <summary>把托盘菜单和命名管道的请求汇到同一条路径，并保证同一时间只有一个生命周期请求。</summary>
+    private sealed class LauncherRequestQueue
+    {
+        private readonly object gate = new object();
+        private readonly ConcurrentQueue<LauncherCommand> pending = new ConcurrentQueue<LauncherCommand>();
+        private bool busy;
+
+        /// <summary>管道服务调用；返回 null 表示已接受，否则是给客户端的固定错误。</summary>
+        public string Post(LauncherCommand command)
+        {
+            if (command == LauncherCommand.Open)
+            {
+                pending.Enqueue(command);
+                return null;
+            }
+            lock (gate)
+            {
+                if (busy)
+                    return "正在处理另一个控制请求。";
+                busy = true;
+            }
+            pending.Enqueue(command);
+            return null;
+        }
+
+        /// <summary>托盘菜单点击时占用生命周期通道；已被管道占用则返回 false。</summary>
+        public bool TryBeginLifecycle()
+        {
+            lock (gate)
+            {
+                if (busy)
+                    return false;
+                busy = true;
+                return true;
+            }
+        }
+
+        public bool TryTake(out LauncherCommand command)
+        {
+            return pending.TryDequeue(out command);
+        }
+
+        /// <summary>新内核已经启动，允许接受下一个生命周期请求。</summary>
+        public void ResetBusy()
+        {
+            lock (gate)
+            {
+                busy = false;
+            }
+        }
     }
 
     private static string LocalUrl(string value)
@@ -131,7 +224,12 @@ internal static class WindowsLauncher
         catch (System.ComponentModel.Win32Exception) { }
     }
 
-    private static void RunTray(Process process, LauncherWindow window, ChildStatus status)
+    private static void RunTray(
+        Process process,
+        LauncherWindow window,
+        ChildStatus status,
+        LauncherRequestQueue requests
+    )
     {
         const string urlPrefix = "AUREUS_WEB_URL=";
         const string attachPrefix = "AUREUS_WEB_ATTACH=";
@@ -153,15 +251,8 @@ internal static class WindowsLauncher
                 if (url != null && !process.HasExited)
                     window.Open(url);
             };
-            var open = menu.Items.Add("打开主页面", menuIcon);
-            open.Click += delegate { openPage(); };
-            var restart = menu.Items.Add("重启");
-            var exit = menu.Items.Add("退出");
-            restart.Click += delegate
+            Action beginRestart = delegate
             {
-                restart.Enabled = false;
-                exit.Enabled = false;
-                open.Enabled = false;
                 restartRequestedAt = Stopwatch.StartNew();
                 if (!process.HasExited)
                 {
@@ -169,13 +260,32 @@ internal static class WindowsLauncher
                     process.StandardInput.BaseStream.Flush();
                 }
             };
+            Action beginShutdown = delegate
+            {
+                exitRequestedAt = Stopwatch.StartNew();
+                process.StandardInput.Close();
+            };
+            var open = menu.Items.Add("打开主页面", menuIcon);
+            open.Click += delegate { openPage(); };
+            var restart = menu.Items.Add("重启");
+            var exit = menu.Items.Add("退出");
+            restart.Click += delegate
+            {
+                if (!requests.TryBeginLifecycle())
+                    return;
+                restart.Enabled = false;
+                exit.Enabled = false;
+                open.Enabled = false;
+                beginRestart();
+            };
             exit.Click += delegate
             {
+                if (!requests.TryBeginLifecycle())
+                    return;
                 exit.Enabled = false;
                 restart.Enabled = false;
                 open.Enabled = false;
-                exitRequestedAt = Stopwatch.StartNew();
-                process.StandardInput.Close();
+                beginShutdown();
             };
             tray.Icon = smallIcon;
             tray.Text = "AureusBot";
@@ -212,6 +322,26 @@ internal static class WindowsLauncher
                 {
                     context.ExitThread();
                     return;
+                }
+                LauncherCommand command;
+                while (requests.TryTake(out command))
+                {
+                    if (command == LauncherCommand.Open)
+                        openPage();
+                    else if (command == LauncherCommand.Restart)
+                    {
+                        restart.Enabled = false;
+                        exit.Enabled = false;
+                        open.Enabled = false;
+                        beginRestart();
+                    }
+                    else if (command == LauncherCommand.Shutdown)
+                    {
+                        exit.Enabled = false;
+                        restart.Enabled = false;
+                        open.Enabled = false;
+                        beginShutdown();
+                    }
                 }
                 if (restartRequestedAt != null
                     && restartRequestedAt.Elapsed.TotalSeconds >= RestartGraceSeconds)
