@@ -20,6 +20,7 @@ from aureus.memory.emoji import (
     EmojiStatus,
 )
 from aureus.memory.language_matching import JargonStatus, LanguageEntry
+from aureus.memory.learning_workbench_ids import report_missing
 
 _PAGE_STATUSES: dict[str, EmojiStatus] = {
     "known": "known",
@@ -73,6 +74,8 @@ class LearningWorkbench:
         entries = self.language_rows(kind, removed=removed)
         assert self.language is not None
         identifiers = self.language.workbench_ids(kind, (entry.entry_key for entry in entries))
+        report_missing(kind.value, sum(entry.entry_key not in identifiers for entry in entries))
+        entries = [entry for entry in entries if entry.entry_key in identifiers]
         metadata = self.language.workbench_metadata(kind)
         scopes = self.scopes()
         result = []
@@ -421,9 +424,13 @@ class LearningWorkbench:
             is_banned=is_banned,
         )
         identifiers = self.emojis.workbench_ids(entry.entry_key for entry in entries)
+        missing = sum(entry.entry_key not in identifiers for entry in entries)
+        report_missing("emoji", missing)
         return [
-            self._emoji_payload(entry, identifiers[entry.entry_key]) for entry in entries
-        ], total
+            self._emoji_payload(entry, identifiers[entry.entry_key])
+            for entry in entries
+            if entry.entry_key in identifiers
+        ], total - missing
 
     def emoji_payload(self, identifier: int) -> dict[str, Any]:
         """按稳定编号读取并映射单条表情。"""

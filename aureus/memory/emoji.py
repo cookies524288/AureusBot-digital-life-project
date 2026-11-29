@@ -4,7 +4,7 @@ import json
 import math
 import re
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import closing, nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -24,6 +24,7 @@ from aureus.memory.emoji_thumbnails import EmojiThumbnailCache
 from aureus.memory.history import MemorySource
 from aureus.memory.learning_workbench_ids import identify as identify_workbench_ids
 from aureus.memory.learning_workbench_ids import initialize as initialize_workbench_ids
+from aureus.memory.learning_workbench_ids import lookup as lookup_workbench_ids
 from aureus.memory.learning_workbench_ids import resolve as resolve_workbench_ids
 from aureus.memory.sqlite import execute_script
 
@@ -372,11 +373,31 @@ class EmojiStore:
             initialize_workbench_ids(connection)
 
     def workbench_ids(self, keys: Iterable[str]) -> dict[str, int]:
-        """返回表情目录条目的稳定整数编号。"""
+        """只读查询表情目录条目的稳定整数编号；缺编号的键不在结果里（D208 第二条）。"""
+        with closing(open_connection(self._database_file, read_only=True)) as connection:
+            return lookup_workbench_ids(connection, "emoji", keys)
+
+    def missing_workbench_keys(self) -> list[str]:
+        """只读扫描整个表情目录，列出还没有工作台编号的条目键（D208 第三条）。"""
+        with closing(open_connection(self._database_file, read_only=True)) as connection:
+            connection.execute("BEGIN")
+            rows = connection.execute(
+                f"""{_CATALOG}
+                    SELECT coalesce('asset:' || digest, 'source:' || source) AS entry_key
+                    FROM catalog"""
+            )
+            keys = {row["entry_key"] for row in rows}
+            known = lookup_workbench_ids(connection, "emoji", keys)
+        return sorted(keys - known.keys())
+
+    def assign_workbench_ids(self, keys: Sequence[str]) -> None:
+        """用一个短写事务补齐这批表情条目的编号；已有编号不变（D208 第三条）。"""
+        if not keys:
+            return
         with write_transaction(
-            self._database_file, operation="memory.emoji_workbench_ids"
+            self._database_file, operation="memory.emoji_workbench_backfill"
         ) as connection:
-            return identify_workbench_ids(connection, "emoji", keys)
+            identify_workbench_ids(connection, "emoji", keys)
 
     def resolve_workbench_ids(self, identifiers: Iterable[int]) -> dict[int, str]:
         """解析已分配的表情工作台编号。"""
@@ -431,6 +452,7 @@ class EmojiStore:
                     digest,
                 ),
             ).fetchone()
+            identify_workbench_ids(connection, "emoji", (f"asset:{digest}",))
             if previous is not None:
                 _invalidate_changed_tag_vectors(connection, previous, self._record(row))
         return replace(self._record(row), is_removed=bool(row["is_removed"]))
@@ -580,6 +602,11 @@ class EmojiStore:
                 source_count += connection.execute(
                     "INSERT INTO emoji_sources VALUES (?, ?, ?)", (source, row.digest, row.original)
                 ).rowcount
+                identify_workbench_ids(
+                    connection,
+                    "emoji",
+                    (f"asset:{row.digest}" if row.digest is not None else f"source:{source}",),
+                )
         return source_count, asset_count
 
     def upload(
@@ -622,6 +649,7 @@ class EmojiStore:
                     self._clock.now().timestamp(),
                 ),
             ).rowcount
+            identify_workbench_ids(connection, "emoji", (f"asset:{digest}",))
         return digest, bool(created)
 
     def update_catalog(
@@ -880,6 +908,7 @@ class EmojiStore:
                             ),
                         ),
                     )
+                    identify_workbench_ids(connection, "emoji", (f"asset:{material.digest}",))
                 added += 1
                 if can_register:
                     registered += 1

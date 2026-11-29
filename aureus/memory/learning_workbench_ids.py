@@ -1,9 +1,14 @@
 """学习工作台整数编号：只记录权威条目的命名空间和稳定键，不复制资料。"""
 
+import json
+import logging
+import threading
 from collections.abc import Iterable
 from sqlite3 import Connection
 
 from aureus.memory.sqlite import execute_script
+
+logger = logging.getLogger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS learning_workbench_ids (
@@ -21,32 +26,49 @@ CREATE TABLE IF NOT EXISTS learning_workbench_metadata (
 );
 """
 
+# 启动整理完成前，缺编号是升级前资料的正常状态；整理完成后仍缺才说明某个入库路径
+# 漏分配（D208 第五条），这时读路径才记 ERROR，避免每次启动预热都误报。
+_backfill_finished = threading.Event()
+
+
+def _existing(connection: Connection, kind: str, keys: set[str]) -> dict[str, int]:
+    """只查询这些键已有的编号；缺编号的键不出现在结果里。"""
+    if not keys:
+        return {}
+    return {
+        row["entry_key"]: row["id"]
+        for row in connection.execute(
+            """SELECT entry_key, id FROM learning_workbench_ids
+               WHERE kind = ? AND entry_key IN (SELECT value FROM json_each(?))""",
+            (kind, json.dumps(sorted(keys))),
+        )
+    }
+
 
 def identify(connection: Connection, kind: str, keys: Iterable[str]) -> dict[str, int]:
-    """在同一数据库为已核对条目分配稳定整数，不复用旧编号。"""
+    """写事务内为这些键分配编号（已有的沿用），只查询这些键。"""
     entries = set(keys)
     if not entries:
         return {}
-    known = {
-        row["entry_key"]: row["id"]
-        for row in connection.execute(
-            "SELECT entry_key, id FROM learning_workbench_ids WHERE kind = ?", (kind,)
-        )
-    }
-    if entries - known.keys():
-        for key in sorted(entries - known.keys()):
+    known = _existing(connection, kind, entries)
+    for key in sorted(entries - known.keys()):
+        row = connection.execute(
+            "INSERT INTO learning_workbench_ids (kind, entry_key) VALUES (?, ?) "
+            "ON CONFLICT(kind, entry_key) DO NOTHING RETURNING id",
+            (kind, key),
+        ).fetchone()
+        if row is None:
             row = connection.execute(
-                "INSERT INTO learning_workbench_ids (kind, entry_key) VALUES (?, ?) "
-                "ON CONFLICT(kind, entry_key) DO NOTHING RETURNING id",
+                "SELECT id FROM learning_workbench_ids WHERE kind = ? AND entry_key = ?",
                 (kind, key),
             ).fetchone()
-            if row is None:
-                row = connection.execute(
-                    "SELECT id FROM learning_workbench_ids WHERE kind = ? AND entry_key = ?",
-                    (kind, key),
-                ).fetchone()
-            known[key] = row["id"]
+        known[key] = row["id"]
     return {key: known[key] for key in entries}
+
+
+def lookup(connection: Connection, kind: str, keys: Iterable[str]) -> dict[str, int]:
+    """只读查询已有编号；缺编号的键不在结果里。"""
+    return _existing(connection, kind, set(keys))
 
 
 def resolve(connection: Connection, kind: str, identifiers: Iterable[int]) -> dict[int, str]:
@@ -62,6 +84,22 @@ def resolve(connection: Connection, kind: str, identifiers: Iterable[int]) -> di
         )
         is not None
     }
+
+
+def mark_backfill_finished() -> None:
+    """启动整理任务成功后允许读路径报告缺编号条目（D208 第五条）。"""
+    _backfill_finished.set()
+
+
+def backfill_finished() -> bool:
+    """启动整理任务是否已经成功完成。"""
+    return _backfill_finished.is_set()
+
+
+def report_missing(kind: str, count: int) -> None:
+    """整理完成后读路径仍缺编号：这些条目不显示，说明入库路径漏分配（D208 第五条）。"""
+    if count > 0 and backfill_finished():
+        logger.error("学习工作台编号缺失 kind=%s count=%s", kind, count)
 
 
 def initialize(connection: Connection) -> None:

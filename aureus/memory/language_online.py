@@ -6,6 +6,7 @@ from itertools import groupby
 from sqlite3 import Connection, Row
 
 from aureus.memory.language_matching import JargonStatus, LanguageEntry, normalize
+from aureus.memory.learning_workbench_ids import identify as identify_workbench_ids
 
 INFERENCE_THRESHOLDS = (4, 8, 25, 100)
 ONLINE_BATCH_SIZE = 16
@@ -69,6 +70,7 @@ def save_online_term(
         "SELECT id FROM language_online_terms WHERE (kind, scope, text_key, detail) = (?, ?, ?, ?)",
         key,
     ).fetchone()["id"]
+    identify_workbench_ids(connection, kind, (f"online:{term_id}",))
     added = connection.executemany(
         """INSERT OR IGNORE INTO language_online_evidence
            SELECT ?, ?, ?

@@ -20,6 +20,7 @@ from aureus.memory import (
     LanguageStore,
     VisibleExpressionCluster,
 )
+from aureus.memory.learning_workbench_ids import report_missing
 
 from .auth import MAX_PASSWORD_LENGTH, LoginLockedError, LoginRejectedError, WebAuth
 from .expression_cluster_grants import ExpressionClusterDisplay
@@ -179,13 +180,21 @@ def register_expression_cluster_routes(
             if entry.entry_key in allowed_keys
         }
         identifiers = language.workbench_ids(LanguageKind.EXPRESSION, entries)
+        report_missing(
+            LanguageKind.EXPRESSION.value,
+            sum(entry_key not in identifiers for entry_key in entries),
+        )
         result: list[WorkbenchCluster] = []
         for cluster in clusters:
             members: list[WorkbenchMember] = []
             keys = []
             for member in cluster.members:
                 entry = entries.get(member.entry_key)
-                if entry is None or (entry.text, entry.detail) != (member.text, member.detail):
+                if (
+                    entry is None
+                    or entry.entry_key not in identifiers
+                    or (entry.text, entry.detail) != (member.text, member.detail)
+                ):
                     continue
                 scope = (
                     entry.learning_source

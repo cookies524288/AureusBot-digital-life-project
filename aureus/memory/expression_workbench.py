@@ -4,11 +4,10 @@ import json
 from collections.abc import Collection
 from dataclasses import dataclass
 from functools import partial
-from pathlib import Path
 from sqlite3 import Connection
 
-from aureus.common.sqlite import write_transaction
 from aureus.memory.language_import import EXPRESSION_TABLE, import_entry_key
+from aureus.memory.learning_workbench_ids import report_missing
 
 
 @dataclass(frozen=True)
@@ -96,13 +95,15 @@ matched AS (
            WHERE 'package:' || source.digest = visible.entry_key
            AND source.conversation_key IN (SELECT value FROM json_each(:targets))))
         AND (:search = '' OR instr(language_casefold(text || ' ' || detail || '  '), :search) > 0)
+        AND NOT EXISTS (
+            SELECT 1 FROM unidentified WHERE unidentified.entry_key = visible.entry_key
+        )
 )
 """
 
 
 def read_expression_page(
     connection: Connection,
-    database: Path,
     targets: Collection[str],
     search: str,
     offset: int,
@@ -111,7 +112,7 @@ def read_expression_page(
     ascending: bool,
     removed: bool,
 ) -> tuple[list[WorkbenchExpression], int]:
-    """在同一事务分配缺失编号、统计并分页；热路径只读，旧编号不更改。"""
+    """在同一只读事务统计并分页；缺编号的条目不显示（D208 第二、五条）。"""
     params = {
         "targets": json.dumps(list(targets)),
         "search": search.casefold(),
@@ -128,25 +129,10 @@ def read_expression_page(
     )
     connection.create_function("language_casefold", 1, str.casefold, deterministic=True)
     connection.execute("BEGIN")
-    if connection.execute(_CATALOG + "SELECT 1 FROM unidentified LIMIT 1", params).fetchone():
-        connection.rollback()
-        with write_transaction(
-            database, operation="memory.language.workbench_expression_ids"
-        ) as writer:
-            writer.create_function(
-                "expression_import_key",
-                2,
-                partial(import_entry_key, EXPRESSION_TABLE),
-                deterministic=True,
-            )
-            writer.create_function("language_casefold", 1, str.casefold, deterministic=True)
-            writer.execute(
-                _CATALOG
-                + """INSERT INTO learning_workbench_ids(kind, entry_key)
-                     SELECT 'expression', entry_key FROM unidentified ORDER BY entry_key""",
-                params,
-            )
-        connection.execute("BEGIN")
+    unidentified = connection.execute(
+        _CATALOG + "SELECT count(*) FROM unidentified", params
+    ).fetchone()
+    report_missing("expression", unidentified[0])
     total = connection.execute(_CATALOG + "SELECT count(*) FROM matched", params).fetchone()[0]
     if offset >= total:
         return [], total

@@ -64,6 +64,7 @@ from aureus.memory.language_online import (
 )
 from aureus.memory.learning_workbench_ids import SCHEMA as WORKBENCH_SCHEMA
 from aureus.memory.learning_workbench_ids import identify as identify_workbench_ids
+from aureus.memory.learning_workbench_ids import lookup as lookup_workbench_ids
 from aureus.memory.learning_workbench_ids import resolve as resolve_workbench_ids
 from aureus.memory.sqlite import execute_script
 
@@ -494,9 +495,29 @@ class LanguageStore:
             execute_script(connection, _LANGUAGE_SCHEMA)
 
     def workbench_ids(self, kind: LanguageKind, keys: Iterable[str]) -> dict[str, int]:
-        """返回语言条目的稳定整数编号，不改变语言条目本身。"""
-        with write_transaction(self._path, operation="memory.language_workbench_ids") as connection:
-            return identify_workbench_ids(connection, kind, keys)
+        """只读查询语言条目的稳定编号；缺编号的键不在结果里（D208 第二条）。"""
+        with closing(open_connection(self._path, read_only=True)) as connection:
+            return lookup_workbench_ids(connection, kind, keys)
+
+    def missing_workbench_keys(self, kind: LanguageKind) -> list[str]:
+        """只读扫描当前目录，列出还没有工作台编号的条目键（D208 第三条）。"""
+        with closing(open_connection(self._path, read_only=True)) as connection:
+            connection.execute("BEGIN")
+            keys = {
+                entry.entry_key
+                for entry in self._catalog_entries(connection, kind, include_disabled=True)
+            }
+            known = lookup_workbench_ids(connection, kind, keys)
+        return sorted(keys - known.keys())
+
+    def assign_workbench_ids(self, kind: LanguageKind, keys: Sequence[str]) -> None:
+        """用一个短写事务补齐这批条目的编号；已有编号不变（D208 第三条）。"""
+        if not keys:
+            return
+        with write_transaction(
+            self._path, operation="memory.language_workbench_backfill"
+        ) as connection:
+            identify_workbench_ids(connection, kind, keys)
 
     def resolve_workbench_ids(
         self, kind: LanguageKind, identifiers: Iterable[int]
@@ -515,11 +536,10 @@ class LanguageStore:
         ascending: bool,
         removed: bool,
     ) -> tuple[list[WorkbenchExpression], int]:
-        """查询全局表达列表页及总数；群键只用于筛选来源。"""
-        with closing(open_connection(self._path)) as connection:
+        """查询全局表达列表页及总数；群键只用于筛选来源，读取不进入写门闩。"""
+        with closing(open_connection(self._path, read_only=True)) as connection:
             return read_expression_page(
                 connection,
-                self._path,
                 targets,
                 search,
                 offset,
@@ -832,6 +852,7 @@ class LanguageStore:
         entry_id = connection.execute(
             "SELECT id FROM language_entries WHERE (kind, text_key, detail_key) = (?, ?, ?)", keys
         ).fetchone()["id"]
+        identify_workbench_ids(connection, proposal.kind, (_local_key("observed", entry_id),))
         connection.executemany(
             "INSERT OR IGNORE INTO language_evidence VALUES (?, ?)",
             [(entry_id, sample.source_key) for sample in supporting],
@@ -874,6 +895,7 @@ class LanguageStore:
                 (kind, content.text, content.detail, content.example),
             ).fetchone()
             key = _local_key("manual", row["id"])
+            identify_workbench_ids(connection, kind, (key,))
             if recorded_at is not None:
                 connection.execute(
                     "INSERT INTO learning_workbench_metadata VALUES (?, ?, ?, ?)",
@@ -1156,7 +1178,7 @@ class LanguageStore:
     def save_package(self, kind: LanguageKind, rows: Sequence[LanguagePackageRow]) -> int:
         """一次追加整包原件，不覆盖任何现有条目。"""
         with write_transaction(self._path, operation="memory.language.save_package") as connection:
-            return connection.executemany(
+            added = connection.executemany(
                 """INSERT INTO language_package_rows VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(digest) DO NOTHING""",
                 (
@@ -1173,6 +1195,8 @@ class LanguageStore:
                     for row in rows
                 ),
             ).rowcount
+            identify_workbench_ids(connection, kind, (f"package:{row.digest}" for row in rows))
+            return added
 
     def package_recall_count(self, kind: LanguageKind, rows: Sequence[LanguagePackageRow]) -> int:
         """统计包中不同条目的复用资格，不修改原件；已有条目以当前状态为准。"""
@@ -1263,6 +1287,7 @@ class LanguageStore:
                                detail = excluded.detail, example = excluded.example""",
                             (entry.entry_key, content.text, content.detail, content.example),
                         )
+                        identify_workbench_ids(connection, kind, (entry.entry_key,))
                         added += 1
                     continue
                 identifier = (
@@ -1301,6 +1326,7 @@ class LanguageStore:
                         "INSERT INTO learning_workbench_metadata VALUES (?, ?, NULL, ?)",
                         (kind, key, recorded_at.timestamp()),
                     )
+                identify_workbench_ids(connection, kind, (key,))
                 added += 1
             return added
         return 0

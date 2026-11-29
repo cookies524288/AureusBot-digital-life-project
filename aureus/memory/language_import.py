@@ -9,6 +9,7 @@ from sqlite3 import Connection
 from typing import Literal
 
 from aureus.memory.language_matching import JargonStatus, LanguageEntry, TermFrequency, normalize
+from aureus.memory.learning_workbench_ids import identify as identify_workbench_ids
 
 EXPRESSION_TABLE = "expressions"
 JARGON_TABLE = "jargons"
@@ -132,6 +133,7 @@ def publish_rows(
 
     counts = {table: Counter[str]() for table in LANGUAGE_TABLES}
     reasons = {table: Counter[str]() for table in LANGUAGE_TABLES}
+    workbench_keys: dict[str, set[str]] = {}
     for row in rows:
         status = row.status
         if previous is None:
@@ -152,12 +154,22 @@ def publish_rows(
                     _encode(row.evidence),
                 ),
             )
+            if row.table == EXPRESSION_TABLE:
+                workbench_keys.setdefault("expression", set()).add(
+                    import_entry_key(row.table, instance, row.key)
+                )
+            elif row.table == JARGON_TABLE:
+                workbench_keys.setdefault("jargon", set()).add(
+                    import_entry_key(row.table, instance, row.key)
+                )
         elif row.status == "received" and not _promote_legacy_row(connection, instance, row):
             status = "already_exists"
         counts[row.table][status] += 1
         counts[row.table]["unresolved_evidence"] += row.unresolved
         if row.reason:
             reasons[row.table][row.reason] += 1
+    for kind, keys in workbench_keys.items():
+        identify_workbench_ids(connection, kind, keys)
     tables: dict[str, object] = {}
     for table, count in counts.items():
         source = source_counts.get(table, 0)

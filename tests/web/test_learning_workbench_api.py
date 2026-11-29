@@ -296,7 +296,7 @@ def test_expression_list_filters_and_pages_all_authoritative_sources_in_sql(
     endpoint = "/api/webui/expression/list"
     with client:
         pages = []
-        for page_number, expected_writes in enumerate((1, 0, 0), start=1):
+        for page_number in range(1, 4):
             statements.clear()
             pages.append(
                 client.get(
@@ -307,10 +307,9 @@ def test_expression_list_filters_and_pages_all_authoritative_sources_in_sql(
             )
             assert any("SELECT count(*) FROM matched" in query for query in statements)
             assert any(f"LIMIT 2 OFFSET {2 * (page_number - 1)}" in query for query in statements)
-            assert statements.count("BEGIN IMMEDIATE") == expected_writes
-            assert sum("INSERT INTO learning_workbench_ids" in query for query in statements) == (
-                expected_writes
-            )
+            # 列表读取只开只读事务，编号在入库时已经分配（D208 第二条）。
+            assert "BEGIN" in statements and "BEGIN IMMEDIATE" not in statements
+            assert not any("INSERT INTO learning_workbench_ids" in query for query in statements)
         assert [page["total"] for page in pages] == [6, 6, 6]
         assert [len(page["data"]) for page in pages] == [2, 2, 2]
         rows = [row for page in pages for row in page["data"]]
