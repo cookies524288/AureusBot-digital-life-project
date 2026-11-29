@@ -2,14 +2,16 @@
 
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from sqlite3 import OperationalError, connect
+from sqlite3 import Connection, OperationalError, connect
+from threading import Barrier
 
 import pytest
 
+import aureus.memory.language as language_module
 from aureus.common import ManualClock
 from aureus.common.sqlite import WriteGateTimeoutError, open_connection, write_transaction
 from aureus.memory import (
@@ -578,6 +580,117 @@ def test_observing_existing_expression_keeps_example_and_counts_unique_messages(
     assert entry.count == 2
     assert entry.evidence_ids == (1, 2)
     assert entry.speakers == {"person:1", "person:2"}
+
+
+def test_observe_prechecks_outside_gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """存在性预查在写门闩外的只读连接上完成。"""
+    path = tmp_path / "language.sqlite"
+    store = LanguageStore(path)
+    store.open()
+    gate_depth = 0
+    prechecked_in_gate: list[bool] = []
+    observation = LanguageStore._observation
+
+    @contextmanager
+    def trace(database: Path, *, operation: str) -> Iterator[Connection]:
+        nonlocal gate_depth
+        gate_depth += 1
+        try:
+            with write_transaction(database, operation=operation) as connection:
+                yield connection
+        finally:
+            gate_depth -= 1
+
+    def spy(
+        self: LanguageStore, connection: Connection, sample: LanguageSample
+    ) -> tuple[str, int | None] | None:
+        prechecked_in_gate.append(gate_depth > 0)
+        return observation(self, connection, sample)
+
+    monkeypatch.setattr(language_module, "write_transaction", trace)
+    monkeypatch.setattr(LanguageStore, "_observation", spy)
+    sample = LanguageSample("timeline:77", 77, "person:1", "门闩外预查")
+    store.observe([sample], [])
+    store.observe_extraction(
+        LanguageKind.EXPRESSION,
+        "synthetic-scope",
+        [sample],
+        {77: "门闩外预查"},
+        [],
+    )
+    assert prechecked_in_gate == [False, False]
+
+
+def test_observe_concurrent_duplicate_is_ignored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """两个观察并发处理同一样本时只有一次生效。"""
+    path = tmp_path / "language.sqlite"
+    store = LanguageStore(path)
+    store.open()
+    barrier = Barrier(2)
+    observation = LanguageStore._observation
+
+    def wait_at_precheck(
+        self: LanguageStore, connection: Connection, sample: LanguageSample
+    ) -> tuple[str, int | None] | None:
+        result = observation(self, connection, sample)
+        barrier.wait(timeout=10)
+        return result
+
+    monkeypatch.setattr(LanguageStore, "_observation", wait_at_precheck)
+    sample = LanguageSample("timeline:88", 88, "person:1", "并发去重")
+    proposal = LanguageProposal(LanguageKind.EXPRESSION, "并发去重", "并发场景", (88,))
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [executor.submit(store.observe, [sample], [proposal]) for _ in range(2)]
+        for future in futures:
+            future.result(timeout=10)
+
+    with closing(open_connection(path, read_only=True)) as connection:
+        assert connection.execute("SELECT count(*) FROM language_observations").fetchone()[0] == 1
+        assert connection.execute("SELECT count(*) FROM language_entries").fetchone()[0] == 1
+        assert connection.execute("SELECT count(*) FROM language_evidence").fetchone()[0] == 1
+
+
+def test_language_queries_use_indexes(tmp_path: Path) -> None:
+    """预查和提案写入的关键查询都走索引，没有全表 SCAN。"""
+    path = tmp_path / "language.sqlite"
+    LanguageStore(path).open()
+    queries = {
+        "observations_by_source": (
+            "SELECT record_id FROM language_observations WHERE source_key = ?",
+            ("timeline:1",),
+        ),
+        "entries_by_kind": (
+            "SELECT id, text_key FROM language_entries WHERE kind = ?",
+            (LanguageKind.EXPRESSION,),
+        ),
+        "received_imports": (
+            "SELECT instance, source_key, text FROM language_import_rows "
+            "WHERE table_name = ? AND status = 'received'",
+            (EXPRESSION_TABLE,),
+        ),
+        "entry_by_content": (
+            "SELECT id FROM language_entries WHERE (kind, text_key, detail_key) = (?, ?, ?)",
+            (LanguageKind.EXPRESSION, "a", "b"),
+        ),
+        "extraction_by_source": (
+            "SELECT 1 FROM language_extractions WHERE kind = ? AND source_key = ?",
+            (LanguageKind.EXPRESSION, "timeline:1"),
+        ),
+        "evidence_by_entry": (
+            "SELECT 1 FROM language_evidence WHERE entry_id = ? AND source_key = ?",
+            (1, "timeline:1"),
+        ),
+    }
+    with closing(open_connection(path, read_only=True)) as connection:
+        for name, (query, parameters) in queries.items():
+            details = [
+                row["detail"]
+                for row in connection.execute("EXPLAIN QUERY PLAN " + query, parameters)
+            ]
+            assert details, name
+            assert not any(detail.startswith("SCAN") for detail in details), (name, details)
 
 
 def test_presented_evidence_must_be_a_prefix_of_the_original(tmp_path: Path) -> None:

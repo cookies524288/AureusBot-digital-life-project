@@ -585,6 +585,19 @@ class LanguageStore:
                 if self._observation(connection, sample) is None
             ]
 
+    def _pending_observations(self, samples: Sequence[LanguageSample]) -> list[LanguageSample]:
+        """门闩外用只读连接预查；结果只表示“可能需要写”。
+
+        是否真的写入仍以门闩内 INSERT OR IGNORE 的 rowcount 为准（D210 第三条），
+        两个观察并发处理同一样本时也只会有一条生效。
+        """
+        with closing(open_connection(self._path, read_only=True)) as connection:
+            return [
+                sample
+                for sample in samples
+                if _is_learnable(sample) and self._observation(connection, sample) is None
+            ]
+
     def observe(
         self,
         samples: Sequence[LanguageSample],
@@ -593,13 +606,14 @@ class LanguageStore:
         presented_content: Mapping[int, str] | None = None,
     ) -> None:
         """一次事务记录原文观察；提议只从本轮展示的原文前缀取证。"""
+        pending = self._pending_observations(samples)
+        if not pending:
+            return
         with write_transaction(
             self._path, operation="memory.language.observe_samples"
         ) as connection:
             accepted: dict[int, LanguageSample] = {}
-            for sample in samples:
-                if not _is_learnable(sample) or self._observation(connection, sample) is not None:
-                    continue
+            for sample in pending:
                 cursor = connection.execute(
                     "INSERT OR IGNORE INTO language_observations VALUES (?, ?, ?)",
                     (sample.source_key, sample.record_id, sample.speaker),
@@ -638,23 +652,18 @@ class LanguageStore:
                 is None
             ]
 
-    def observe_extraction(
+    def _pending_extractions(
         self,
-        kind: LanguageKind,
-        scope: str,
         samples: Sequence[LanguageSample],
         presented: Mapping[int, str],
-        proposals: Sequence[LanguageProposal],
-        *,
-        quality: Mapping[LanguageProposal, ExpressionQualityDecision] | None = None,
-    ) -> list[JargonInference]:
-        """独立消费成功的抽取，并返回本轮达到门槛的黑话候选。"""
-        with write_transaction(
-            self._path, operation="memory.language.observe_extractions"
-        ) as connection:
-            if not self.learning_source_allowed(scope):
-                return []
-            accepted: dict[int, tuple[str, str]] = {}
+    ) -> list[tuple[int, str, str]]:
+        """门闩外预查本条提取路可能需要的写入。
+
+        返回（record_id、观察来源键、展示片段）；是否真的写入仍以门闩内
+        INSERT OR IGNORE 的 rowcount 为准（D210 第三条）。
+        """
+        with closing(open_connection(self._path, read_only=True)) as connection:
+            prepared: list[tuple[int, str, str]] = []
             for sample in samples:
                 fragment = presented.get(sample.record_id, "")
                 if (
@@ -666,12 +675,35 @@ class LanguageStore:
                 observation = self._observation(connection, sample)
                 if observation is None or observation[1] != sample.record_id:
                     continue
-                source_key = observation[0]
+                prepared.append((sample.record_id, observation[0], fragment))
+            return prepared
+
+    def observe_extraction(
+        self,
+        kind: LanguageKind,
+        scope: str,
+        samples: Sequence[LanguageSample],
+        presented: Mapping[int, str],
+        proposals: Sequence[LanguageProposal],
+        *,
+        quality: Mapping[LanguageProposal, ExpressionQualityDecision] | None = None,
+    ) -> list[JargonInference]:
+        """独立消费成功的抽取，并返回本轮达到门槛的黑话候选。"""
+        if not self.learning_source_allowed(scope):
+            return []
+        pending = self._pending_extractions(samples, presented)
+        if not pending:
+            return []
+        with write_transaction(
+            self._path, operation="memory.language.observe_extractions"
+        ) as connection:
+            accepted: dict[int, tuple[str, str]] = {}
+            for record_id, source_key, fragment in pending:
                 changed = connection.execute(
                     "INSERT OR IGNORE INTO language_extractions VALUES (?, ?)", (kind, source_key)
                 )
                 if changed.rowcount:
-                    accepted[sample.record_id] = (source_key, fragment)
+                    accepted[record_id] = (source_key, fragment)
             if kind == LanguageKind.EXPRESSION:
                 self._save_expressions(connection, scope, accepted, proposals, quality)
                 return []
