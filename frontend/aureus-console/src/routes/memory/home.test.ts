@@ -1,9 +1,11 @@
 import { expect, test } from 'vitest'
 
-import { resolveRootBookmark } from '../../lib/bookmarks'
-import { PICTURE_MEMORY_PATH } from './paths'
+import { resolveAuthNext, resolveRootBookmark } from '../../lib/bookmarks'
+import { MEMORY_HOME_PATH, PICTURE_MEMORY_PATH } from './paths'
 
-test('主页候选不替换旧书签，旧图片书签仍直达图片', () => {
-  expect(resolveRootBookmark('#memory')).toBe('/legacy#memory')
+test('记忆主页接管自身书签，旧图片书签仍直达图片', () => {
+  expect(MEMORY_HOME_PATH).toBe('/memory')
+  expect(resolveRootBookmark('#memory')).toBe(MEMORY_HOME_PATH)
   expect(resolveRootBookmark('#images')).toBe(PICTURE_MEMORY_PATH)
+  expect(resolveAuthNext(MEMORY_HOME_PATH)).toBe(MEMORY_HOME_PATH)
 })

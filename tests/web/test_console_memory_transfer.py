@@ -113,7 +113,7 @@ def test_console_transfer_archive_cancels_reads_and_imports_only_current_file(
             + f"const valid = {_payload(package)}; const empty = {_payload(empty)};"
             + """
 await wait(() => heading('导入导出'), '直接进入新页');
-if (!link('/legacy#memory') || document.documentElement.scrollWidth > innerWidth)
+if (!link('/memory') || document.documentElement.scrollWidth > innerWidth)
   throw Error('缺少旧入口或手机溢出');
 window.transferHold = '旧.jsonl';
 select(archive, '旧.jsonl', empty);

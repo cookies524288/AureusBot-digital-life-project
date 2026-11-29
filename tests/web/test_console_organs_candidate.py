@@ -248,7 +248,7 @@ const jump = async (kind, key, group) => {
 await jump('本地表达', 'language.recall_enabled', '语言学习');
 await jump('表情描述', 'heartbeat.qq_emoji_visual_enabled', 'QQ 设置');
 for (const path of ['/config', '/inbox', '/prompts', '/keys', '/memory/transfer',
-  '/memory/text', '/memory/graph', '/legacy#memory']) {
+  '/memory/text', '/memory/graph', '/memory']) {
   if (!link(path)) throw Error(`入口丢失：${path}`);
 }
 link('/models').click();

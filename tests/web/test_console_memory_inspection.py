@@ -63,7 +63,7 @@ return performance.now();
         _evaluate(
             browser,
             """
-if (inspections.length || !link('/legacy#memory')) throw Error('只读检修抢跑或旧入口消失');
+if (inspections.length || !link('/memory')) throw Error('只读检修抢跑或主页入口消失');
 button('只读检修').click();
 await wait(() => text('未检查任何原件'), '真实空报告');
 if (inspections.join() !== 'GET') throw Error('应仅查询一次');

@@ -340,8 +340,8 @@ def test_console_browser_old_bookmark_and_launcher_exit(
         _console_browser(tmp_path / "chrome", service.origin, 390, 844) as browser,
         _receipt_server() as (port, checked, exited),
     ):
-        _navigate(browser, "/#models", location="/legacy")
-        assert browser.evaluate("location.hash === '#models'")
+        _navigate(browser, "/#learning", location="/legacy")
+        assert browser.evaluate("location.hash === '#learning'")
         assert browser.evaluate("document.getElementById('legacy-target') !== null")
         browser.command(
             "Page.addScriptToEvaluateOnNewDocument",

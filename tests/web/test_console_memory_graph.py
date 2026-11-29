@@ -52,7 +52,7 @@ def test_console_graph_text_handoff_routes_auth_and_navigation(
                 + """
 await wait(() => heading('关系图') && plot()?.querySelector('.memory-graph-edge'), '图谱首屏');
 if (document.documentElement.scrollWidth > innerWidth + 1) throw Error('手机整页溢出');
-if (!link('/legacy#memory') || !link('/memory/images') || !link('/keys') || !link('/prompts'))
+if (!link('/memory') || !link('/memory/images') || !link('/keys') || !link('/prompts'))
   throw Error('其它入口被替换');
 return performance.now();
 """,

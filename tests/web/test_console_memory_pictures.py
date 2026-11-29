@@ -484,7 +484,7 @@ def test_console_picture_bookmark_filters_and_cached_navigation(
             + INPUT
             + """
 if (location.hash || !link('/memory/images')) throw Error('旧书签未落到生产图片入口');
-if (!link('/legacy#memory') || !link('/monitor')) throw Error('其他页面入口被替换');
+if (!link('/memory') || !link('/monitor')) throw Error('其他页面入口被替换');
 document.querySelector('.console-legacy-nav').open = true;
 await availability('reference');
 if (!tiles().every(tile => tile.innerText.includes('合成引用会话'))) {

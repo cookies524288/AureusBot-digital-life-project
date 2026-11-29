@@ -12,7 +12,7 @@ test('旧总览/时间线进入新路由；未迁书签保留完整旧哈希', (
   expect(resolveRootBookmark('#chat')).toBe('/chat')
   expect(resolveRootBookmark('#people')).toBe('/people')
   expect(resolveRootBookmark('#memory/profiles')).toBe('/memory/profiles')
-  expect(resolveRootBookmark('#memory')).toBe('/legacy#memory')
+  expect(resolveRootBookmark('#memory')).toBe('/memory')
   expect(resolveRootBookmark('#memory/text')).toBe('/memory/text')
   expect(resolveRootBookmark('#memory/graph')).toBe('/memory/graph')
   expect(resolveRootBookmark('#memory/transfer')).toBe('/memory/transfer')
@@ -46,18 +46,18 @@ test('401 在新页面挂载期间保留最新目的地，登录路由加载期�
   expect(resolveAuthNext('/auth', next)).toBe('/timeline')
   expect(resolveAuthNext('/chat')).toBe('/chat')
   expect(resolveAuthNext('/auth', '/chat')).toBe('/chat')
-  for (const destination of ['/people', '/memory/profiles', '/memory/images', '/memory/text', '/memory/graph',
+  for (const destination of ['/people', '/memory', '/memory/profiles', '/memory/images', '/memory/text', '/memory/graph',
     '/monitor', '/monitor/logs', '/inbox', '/config', '/persona', '/keys', '/prompts', '/models', '/organs']) {
     expect(resolveAuthNext(destination)).toBe(destination)
     expect(resolveAuthNext('/auth', destination)).toBe(destination)
   }
-  expect(resolveAuthNext('/memory')).toBe('/overview')
+  expect(resolveAuthNext('/auth', '/memory')).toBe('/memory')
   expect(resolveAuthNext('/auth', 'https://example.invalid')).toBe('/overview')
 })
 
 test('两页与认证使用按需组件，壳配置路由错误边界和未知路由', () => {
   const router = createConsoleRouter(createMemoryHistory({ initialEntries: ['/overview'] }))
-  for (const path of ['/overview', '/timeline', '/chat', '/people', '/memory/profiles', '/memory/images',
+  for (const path of ['/overview', '/timeline', '/chat', '/people', '/memory', '/memory/profiles', '/memory/images',
     '/memory/text', '/memory/graph', '/auth/', '/monitor', '/monitor/logs', '/inbox', '/config', '/persona', '/keys', '/prompts', '/models', '/organs']) {
     const route = Object.values(router.routesById).find(route => route.fullPath === path)
     expect(route?.options.component).toHaveProperty('preload')
