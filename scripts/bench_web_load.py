@@ -48,6 +48,7 @@ from aureus.memory import (
     LanguageKind,
     LanguageStore,
 )
+from aureus.memory.emoji import emoji_media_type
 from aureus.memory.expression_index import fingerprint
 from aureus.memory.language import LanguageEntry, LanguageSample
 from aureus.memory.workbench_id_backfill import (
@@ -338,6 +339,7 @@ def _seed_emojis(database: Path, memory_dir: Path, clock: Clock, scale: Scale) -
                     None,
                     "[]",
                     json.dumps([f"合成组 {number % 10}"], ensure_ascii=False),
+                    emoji_media_type(data),
                 )
             )
         for digest, data in files:
@@ -346,8 +348,8 @@ def _seed_emojis(database: Path, memory_dir: Path, clock: Clock, scale: Scale) -
             connection.executemany(
                 """INSERT INTO emoji_assets (digest, description, tags, is_registered,
                        is_banned, collection_count, use_count, first_collected_at,
-                       last_used_at, emotion_tags, content_tags)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       last_used_at, emotion_tags, content_tags, media_type)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 rows,
             )
 
@@ -776,6 +778,8 @@ async def run_bench(
             targets = await resolve_emoji_targets(
                 client, min(TARGET_EMOJI_COUNT, environment.emoji_count)
             )
+            if not environment.emojis.catalog_format_counts().get("png"):
+                raise RuntimeError("假数据没有 PNG 格式记录；请换一个 --workdir 重新生成。")
             await asyncio.to_thread(prewarm_hit_thumbnails, environment.emojis, targets)
             endpoints = _endpoints(environment, targets)
             add_write_timing_observer(write_stats.record)
