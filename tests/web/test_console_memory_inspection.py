@@ -51,10 +51,18 @@ def test_console_memory_inspection_click_only_and_focused_destinations(
         )
         browser.command("Page.addScriptToEvaluateOnNewDocument", source=MONITOR)
         _navigate(browser, "/memory/inspection")
-        _evaluate(
+        first_paint = _evaluate(
             browser,
             """
 await wait(() => heading('记忆检修'), '检修页面');
+await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+return performance.now();
+""",
+        )
+        assert isinstance(first_paint, (int, float)) and first_paint <= 1000
+        _evaluate(
+            browser,
+            """
 if (inspections.length || !link('/legacy#memory')) throw Error('只读检修抢跑或旧入口消失');
 button('只读检修').click();
 await wait(() => text('未检查任何原件'), '真实空报告');
@@ -129,3 +137,26 @@ await wait(() => heading('记忆检修'), '重登回到检修');
 if (inspections.length !== 6) throw Error('重登不自动执行');
 """,
         )
+        cached_p95 = _evaluate(
+            browser,
+            """
+document.querySelector('nav summary').parentElement.open = true;
+const paint = () => new Promise(resolve => {
+  requestAnimationFrame(() => requestAnimationFrame(resolve));
+});
+const samples = [];
+for (let attempt = 0; attempt < 21; attempt++) {
+  document.querySelector('main a[href="/memory/text"]').click();
+  await wait(() => location.pathname === '/memory/text' && document.activeElement.type === 'search',
+    '文字缓存页');
+  const start = performance.now();
+  link('/memory/inspection').click();
+  await wait(() => heading('记忆检修'), '检修缓存页'); await paint();
+  if (attempt) samples.push(performance.now() - start);
+}
+if (inspections.length !== 6) throw Error('缓存切页触发检修读取');
+return samples.sort((left, right) => left - right)[18];
+""",
+        )
+        assert isinstance(cached_p95, (int, float)) and cached_p95 <= 300
+        print(f"记忆检修 {width}px：首屏 {first_paint:.1f} ms，缓存切页 p95 {cached_p95:.1f} ms")

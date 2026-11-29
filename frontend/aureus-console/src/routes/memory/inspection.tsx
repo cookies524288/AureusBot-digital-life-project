@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 
 import { apiData } from '../../lib/api'
+import { CorpusMaintenance } from './corpus'
 import { PROFILE_MAINTENANCE_PATH, TEXT_MEMORY_PATH } from './paths'
 import './audit.css'
 
@@ -53,5 +54,6 @@ export default function MemoryInspectionView() {
       </>}
     </div>
     {result.state === 'failed' && <p role="alert">{result.error}</p>}
+    <CorpusMaintenance />
   </section>
 }

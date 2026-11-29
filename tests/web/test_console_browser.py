@@ -23,6 +23,8 @@ from websockets.sync.client import connect
 from aureus.channels import WebChannel
 from aureus.common import ManualClock, WebConfig
 from aureus.heartbeat.live import LiveEventHub
+from aureus.memory import EmojiStore
+from aureus.memory.language import LanguageStore
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
 from aureus.web.server import INDEX_PAGE, SESSION_COOKIE
@@ -82,6 +84,8 @@ def _console_service(
     ready_password: bool,
     incremental_updates: bool = True,
     allow_shutdown: bool = False,
+    resource_language: LanguageStore | None = None,
+    resource_emojis: EmojiStore | None = None,
 ) -> Iterator[ConsoleService]:
     config = WebConfig(incremental_updates_enabled=incremental_updates)
     clock = ManualClock(NOW)
@@ -110,6 +114,8 @@ def _console_service(
             clock=clock,
             live_events=live,
             request_shutdown=shutdown_requested.set if allow_shutdown else None,
+            resource_language=resource_language,
+            resource_emojis=resource_emojis,
         )
 
         @app.get("/legacy", include_in_schema=False)
