@@ -354,8 +354,10 @@ def latest_profile_summaries(
     """每人一条最新可用的已发布画像摘要；没有时不在结果里（3.131 概览口径）。
 
     与详情页的 ``platform_profiles`` 刻意不同：概览每个关联组只取修订时间最新的一条，
-    不按平台合并正文和别名；详情页仍按平台展示全部（D192）。``groups`` 给出组根到
-    组成员的映射时按组选，返回的键是组根；不给时每人自成一组。
+    不按平台合并正文和别名；详情页仍按平台展示全部（D192）。被选中的那条如果带有
+    本机正文覆盖（``local_profile_content.anchor`` 指向它），用 ``COALESCE`` 取覆盖后的
+    摘要；覆盖的 ``person_key`` 与来源记录的 ``subject_key`` 对应，不是 ``source_key``。
+    ``groups`` 给出组根到组成员的映射时按组选，返回的键是组根；不给时每人自成一组。
 
     Args:
         conn: 调用方的只读快照连接。
@@ -383,7 +385,7 @@ def latest_profile_summaries(
         WITH members(person_id, root_id) AS (VALUES {pairs}),
              candidates AS (
                  SELECT members.root_id AS root_id,
-                        {summary} AS summary,
+                        COALESCE(local.summary, {summary}) AS summary,
                         ROW_NUMBER() OVER (
                             PARTITION BY members.root_id
                             ORDER BY
@@ -397,11 +399,15 @@ def latest_profile_summaries(
                         ) AS revision
                  FROM people_history history
                  JOIN members ON members.person_id = history.person_id
+                 LEFT JOIN local_profile_content local
+                        ON local.instance = history.instance
+                       AND local.person_key = json_extract(history.record, '$.subject_key')
+                       AND local.anchor = history.id
                  WHERE history.kind IN ('person_profile_snapshots',
                                         'person_profile_overrides')
                      AND {_EDITABLE_PROFILE}
-                     AND json_type(history.record, '$.summary') = 'text'
-                     AND {summary} <> ''
+                     AND COALESCE(local.summary, {summary}) IS NOT NULL
+                     AND COALESCE(local.summary, {summary}) <> ''
                      AND (
                          history.kind = 'person_profile_overrides'
                          OR (

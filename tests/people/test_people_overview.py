@@ -28,6 +28,7 @@ from aureus.people import (
     describe_affinity,
 )
 from aureus.people.history import latest_profile_summaries
+from aureus.people.profile_maintenance import ProfileEdit, ProfileSource
 from aureus.web.people_api import register_people_routes
 from aureus.web.server import create_app
 from tests.web.test_server import GOOD, FakeHeartbeat, Rig, login, set_password
@@ -142,6 +143,83 @@ def test_latest_profile_summaries_keeps_newest_valid_snapshot(
         assert latest_profile_summaries(conn, [first.id], NOW.timestamp()) == {
             first.id: "新摘要"
         }
+
+
+def test_overview_profile_summary_applies_local_override(
+    directory: PeopleDirectory, tmp_path: Path
+) -> None:
+    directory.publish_history(
+        [_info("first", "qq"), _snapshot("first", "source", version=1)]
+    )
+    first = directory.find("qq", "first")
+    assert first is not None
+    source = ProfileSource(
+        "synthetic", HistoricalKind.PROFILE_SNAPSHOT.value, "source"
+    )
+    planned = directory.preview_profile(
+        source, ProfileEdit(summary="本机摘要"), lambda: True
+    )
+    assert planned is not None
+    plan_id = planned["plan_id"]
+    assert isinstance(plan_id, str)
+    assert directory.change_profile(plan_id, lambda: True, undo=False)
+    with closing(open_connection(tmp_path / "aureus.db", read_only=True)) as conn:
+        assert latest_profile_summaries(conn, [first.id], NOW.timestamp()) == {
+            first.id: "本机摘要"
+        }
+    # 详情页走完整分平台合并，概览与它对同一条记录取同一个本机摘要。
+    assert directory.platform_profiles(first.id)[0].summary == "本机摘要"
+
+
+def test_overview_profile_summary_ignores_mismatched_anchor(
+    directory: PeopleDirectory, tmp_path: Path
+) -> None:
+    directory.publish_history(
+        [_info("first", "qq"), _snapshot("first", "source", version=1)]
+    )
+    first = directory.find("qq", "first")
+    assert first is not None
+    with write_transaction(tmp_path / "aureus.db", operation="test.local_anchor") as conn:
+        conn.execute(
+            "INSERT INTO local_profile_content"
+            "(instance, person_key, summary, anchor) "
+            "VALUES ('synthetic', 'first', '错配摘要', -1)"
+        )
+    with closing(open_connection(tmp_path / "aureus.db", read_only=True)) as conn:
+        assert latest_profile_summaries(conn, [first.id], NOW.timestamp()) == {
+            first.id: "source"
+        }
+
+
+def test_latest_profile_summaries_uses_one_query_for_many_people(
+    tmp_path: Path,
+) -> None:
+    people, book = _seed_many(tmp_path, 500)
+    try:
+        with write_transaction(tmp_path / "aureus.db", operation="test.local_500") as conn:
+            conn.execute(
+                "INSERT INTO local_profile_content"
+                "(instance, person_key, summary, anchor) "
+                "SELECT 'synthetic', 'subject2', '本机五百人', id "
+                "FROM people_history WHERE source_key = 'profile-2'"
+            )
+        statements: list[str] = []
+        with closing(open_connection(tmp_path / "aureus.db", read_only=True)) as conn:
+            conn.set_trace_callback(statements.append)
+            result = latest_profile_summaries(
+                conn, list(range(2, 502)), NOW.timestamp()
+            )
+        assert len(result) == 500
+        assert result[2] == "本机五百人"
+        selected = [
+            sql
+            for sql in statements
+            if sql.lstrip().upper().startswith(("SELECT", "WITH"))
+        ]
+        assert len(selected) == 1
+    finally:
+        book.close()
+        people.close()
 
 
 class OverviewEnv:
