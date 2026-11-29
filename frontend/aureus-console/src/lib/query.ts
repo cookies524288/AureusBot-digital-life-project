@@ -6,6 +6,7 @@ export const queryKeys = {
   overview: ['overview'],
   timeline: ['timeline'],
   profiles: ['memory', 'profiles'],
+  pictures: ['memory', 'pictures'],
 } as const
 
 export function createConsoleQueryClient() {

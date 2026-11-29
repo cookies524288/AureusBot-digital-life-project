@@ -56,12 +56,12 @@ test('资源 403 只清对应查询数据，并保留明确错误', async () => 
   client.clear()
 })
 
-test.each(['resources', 'resync'])('画像 %s 仅后台刷新活动页，未显示变体保持数据并标过期', async topic => {
+test.each(['resources', 'resync'].flatMap(topic => ['profiles', 'pictures'].map(resource => [topic, resource])))('%s 仅后台刷新活动 %s 页，未显示变体保持数据并标过期', async (topic, resource) => {
   vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] })
   vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }))
   const client = createConsoleQueryClient()
-  const activeKey = ['memory', 'profiles', { page: 0 }]
-  const cachedKey = ['memory', 'profiles', { page: 1 }]
+  const activeKey = ['memory', resource, { page: 0 }]
+  const cachedKey = ['memory', resource, { page: 1 }]
   client.setQueryData(activeKey, { items: ['旧首页'] })
   client.setQueryData(cachedKey, { items: ['缓存次页'] })
   const queryFn = vi.fn().mockResolvedValue({ items: ['新首页'] })
