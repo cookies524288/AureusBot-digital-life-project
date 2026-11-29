@@ -226,6 +226,25 @@ def test_warmup_prefetches_people_and_memory_first_page() -> None:
     )
 
 
+def test_warmup_preloads_learning_workbench() -> None:
+    run_page_script(
+        SETUP
+        + """
+        let loads = 0;
+        window.preloadLearningWorkbench = async () => { loads += 1; };
+        await PAGE_PREFETCH.learning();
+        assert.equal(loads, 0);
+        const results = await warmUpPages(['learning']);
+        assert.ok(results[0].ok);
+        assert.equal(loads, 1);
+        window.preloadLearningWorkbench = async () => { throw new Error('样式加载失败（500）。'); };
+        const failed = await warmUpPages(['learning']);
+        assert.equal(failed[0].ok, false);
+        assert.equal(failed[0].error, '样式加载失败（500）。');
+        """
+    )
+
+
 def test_warmup_disabled_by_prefetch_switch() -> None:
     run_page_script(
         SETUP
@@ -251,7 +270,7 @@ def test_warmup_covers_all_nav_pages() -> None:
         SETUP
         + f"""
         const nav = {repr(nav).replace("'", '"')};
-        assert.ok(WARMUP_PAGES.every(name => nav.includes(name)));
+        assert.deepEqual(WARMUP_PAGES, nav);
         assert.ok(WARMUP_PAGES.every(name => typeof PAGE_PREFETCH[name] === 'function'));
         assert.deepEqual(Object.keys(WARMUP_LABELS), WARMUP_PAGES);
         """

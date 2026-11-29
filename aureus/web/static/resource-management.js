@@ -1381,46 +1381,67 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
   }
   window.__aureusWorkbenchApplyTheme = applyLearningWorkbenchTheme;
 
-  function loadLearningWorkbench() {
-    if (workbench.mounted) { window.dispatchEvent(new Event('aureus-learning-enter')); return Promise.resolve(); }
-    if (workbench.loading) return workbench.loading;
+  async function mountLearningWorkbench() {
     const host = $('learning-workbench-host');
     const status = $('learning-workbench-status');
-    const errorBox = $('learning-workbench-error');
     status.classList.remove('hidden');
-    errorBox.classList.add('hidden');
-    workbench.loading = (async () => {
-      const response = await fetch('/learning-workbench/workbench.css', {cache:'no-store'});
-      if (!response.ok) throw new Error('样式加载失败（' + response.status + '）。');
-      // <style> 里不能带 @charset，Vite 为中文样式加在开头的这一行先去掉。
-      const css = (await response.text()).replace(/^@charset\s+"[^"]*";\s*/, '');
-      const shadow = host.shadowRoot ?? host.attachShadow({mode:'open'});
-      shadow.replaceChildren();
-      const style = document.createElement('style');
-      style.textContent = css;
-      const root = document.createElement('div');
-      root.id = 'root';
-      shadow.append(style, root);
-      window.__aureusWorkbenchGlobalScope = true;
-      window.__aureusWorkbenchHost = root;
-      applyLearningWorkbenchTheme(document.documentElement.dataset.theme);
-      workbench.attempt += 1;
-      await import('/learning-workbench/workbench.js' + (workbench.attempt > 1 ? '?retry=' + workbench.attempt : ''));
-      workbench.mounted = true;
-      status.classList.add('hidden');
-    })().catch(error => {
-      workbench.mounted = false;
-      host.shadowRoot?.replaceChildren();
-      status.classList.add('hidden');
-      errorBox.classList.remove('hidden');
-      $('learning-workbench-error-text').textContent =
-        '学习工作台加载失败：' + (error instanceof Error ? error.message : String(error));
-      console.error(error);
-    }).finally(() => {
-      workbench.loading = null;
-    });
+    $('learning-workbench-error').classList.add('hidden');
+    const response = await fetch('/learning-workbench/workbench.css', {cache:'no-store'});
+    if (!response.ok) throw new Error('样式加载失败（' + response.status + '）。');
+    // <style> 里不能带 @charset，Vite 为中文样式加在开头的这一行先去掉。
+    const css = (await response.text()).replace(/^@charset\s+"[^"]*";\s*/, '');
+    const shadow = host.shadowRoot ?? host.attachShadow({mode:'open'});
+    shadow.replaceChildren();
+    const style = document.createElement('style');
+    style.textContent = css;
+    const root = document.createElement('div');
+    root.id = 'root';
+    shadow.append(style, root);
+    window.__aureusWorkbenchGlobalScope = true;
+    window.__aureusWorkbenchHost = root;
+    applyLearningWorkbenchTheme(document.documentElement.dataset.theme);
+    workbench.attempt += 1;
+    await import('/learning-workbench/workbench.js' + (workbench.attempt > 1 ? '?retry=' + workbench.attempt : ''));
+    workbench.mounted = true;
+    status.classList.add('hidden');
+  }
+
+  // 进入学习页和启动预热共用同一次挂载；失败时保留原始错误，由调用者决定呈现方式（D206）。
+  function ensureLearningWorkbench() {
+    if (workbench.mounted) return Promise.resolve();
+    if (!workbench.loading) {
+      workbench.loading = mountLearningWorkbench().catch(error => {
+        workbench.mounted = false;
+        $('learning-workbench-host').shadowRoot?.replaceChildren();
+        $('learning-workbench-status').classList.add('hidden');
+        $('learning-workbench-error').classList.remove('hidden');
+        $('learning-workbench-error-text').textContent =
+          '学习工作台加载失败：' + (error instanceof Error ? error.message : String(error));
+        console.error(error);
+        throw error;
+      }).finally(() => {
+        workbench.loading = null;
+      });
+    }
     return workbench.loading;
   }
+
+  function loadLearningWorkbench() {
+    if (workbench.mounted) { window.dispatchEvent(new Event('aureus-learning-enter')); return Promise.resolve(); }
+    // 页内错误卡片已经展示原因，这里只保持原来"进入学习页不弹全局提示"的行为。
+    return ensureLearningWorkbench().catch(() => {});
+  }
+
+  // 启动预热（D206）：先挂载隐藏的工作台，再把三个页签的默认首页和表情统计放进缓存。
+  function preloadLearningWorkbench() {
+    return ensureLearningWorkbench().then(() => {
+      if (typeof window.__aureusLearningPrefetchDefaults !== 'function') {
+        throw new Error('学习工作台没有提供默认首页预取入口。');
+      }
+      return window.__aureusLearningPrefetchDefaults();
+    });
+  }
+  window.preloadLearningWorkbench = preloadLearningWorkbench;
   $('learning-workbench-retry').addEventListener('click', loadLearningWorkbench);
   PAGES.learning = {load:loadLearningWorkbench,
     leave() { window.dispatchEvent(new Event('aureus-learning-leave')); },
@@ -1430,8 +1451,7 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
         workbench.mounted = false;
         $('learning-workbench-host').shadowRoot?.replaceChildren();
       };
-      if (workbench.loading) workbench.loading.then(() => {
-        dispose();
+      if (workbench.loading) workbench.loading.then(dispose, dispose).then(() => {
         if (state.loggedIn && state.page === 'learning') loadLearningWorkbench();
       });
       else if (workbench.mounted) dispose();

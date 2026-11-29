@@ -8762,6 +8762,14 @@ const PAGE_PREFETCH = {
     }
     return window.prefetchMemoryFirstPage(warm);
   },
+  learning(warm = false) {
+    // 工作台资源较大，只在启动预热时加载；悬停和空闲预取不触发（D129、D206）。
+    if (!warm) return Promise.resolve();
+    if (typeof window.preloadLearningWorkbench !== 'function') {
+      return Promise.reject(new Error('学习工作台没有提供预载入口。'));
+    }
+    return window.preloadLearningWorkbench();
+  },
   persona: warm => prefetchInto('/api/settings', 'settings', CONFIG_CACHE_TTL_MS, warm),
   models: warm => prefetchInto('/api/models', 'models', CONFIG_CACHE_TTL_MS, warm),
   keys: warm => prefetchInto('/api/keys', 'keys', CONFIG_CACHE_TTL_MS, warm),
@@ -8809,10 +8817,10 @@ window.__aureusSetPagePrefetch = enabled => {
 const WARMUP_CONCURRENCY = 3;   // 同时预取的页面数上限，D206 第一条。
 const WARMUP_FADE_MS = 230;     // 与 --dur-fast 一致，沿用现有动效时长。
 const WARMUP_PAGES = ['overview', 'chat', 'monitor', 'timeline', 'inbox', 'people',
-  'memory', 'persona', 'models', 'organs', 'keys', 'prompts', 'config'];
+  'learning', 'memory', 'persona', 'models', 'organs', 'keys', 'prompts', 'config'];
 const WARMUP_LABELS = {overview:'总览', chat:'私聊', monitor:'观察', timeline:'时间线', inbox:'平台',
-  people:'人际', memory:'长期记忆', persona:'人设', models:'模型', organs:'器官', keys:'密钥',
-  prompts:'Prompt 管理', config:'设置'};
+  people:'人际', learning:'学习', memory:'长期记忆', persona:'人设', models:'模型', organs:'器官',
+  keys:'密钥', prompts:'Prompt 管理', config:'设置'};
 // 每次开始、取消或重新预热都换一代，晚到的结果不再改动遮罩。
 let warmupGeneration = 0;
 let warmupChoice = null;
