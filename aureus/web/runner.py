@@ -288,10 +288,12 @@ class WebServer:
         loop.call_soon_threadsafe(request_exit)
 
     def join(self, timeout: float = STOP_JOIN_SECONDS) -> bool:
-        """等待网页线程结束；超时返回 False。"""
-        if self._thread is None:
+        """等待网页线程真正结束；超时返回 False。"""
+        thread = self._thread
+        if thread is None:
             return True
-        return self._finished.wait(timeout)
+        thread.join(timeout)
+        return not thread.is_alive()
 
     def stop(self, timeout: float = STOP_JOIN_SECONDS) -> bool:
         """停止接收请求，等待网页线程结束；返回是否在超时前结束。"""
