@@ -89,6 +89,7 @@ internal static class WindowsLauncher
                     {
                         // 不能留下不受 Job 托管的 Python 进程。
                         KillProcessTree(started);
+                        started.Dispose();
                         throw;
                     }
                     using (started)
