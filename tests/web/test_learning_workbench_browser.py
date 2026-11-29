@@ -106,6 +106,8 @@ WORKBENCH_RESPONSES = """(() => {
     }]);
     if (path.endsWith('/groups')) return result([]);
     switch (path) {
+      case '/workbench-ids/status':
+        return Response.json({done:0, total:0, finished:true, error:null});
       case '/expression/list': {
         const response = listing([expression(page)], 160);
         if (control.handoffPage === page) {

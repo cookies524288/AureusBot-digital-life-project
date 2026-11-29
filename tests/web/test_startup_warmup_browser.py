@@ -23,6 +23,9 @@ API_RESPONSES = """(() => {
     }
     requests.push({path: url.pathname, query: Object.fromEntries(url.searchParams),
       method: options.method || 'GET'});
+    if (url.pathname === '/api/webui/workbench-ids/status') {
+      return json({done: 0, total: 0, finished: true, error: null});
+    }
     if (url.pathname === '/api/history') return json([]);
     if (url.pathname === '/api/timeline') {
       return json({records: [], summary: {}, next_before_id: null});

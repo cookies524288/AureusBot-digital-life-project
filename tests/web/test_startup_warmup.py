@@ -20,6 +20,17 @@ const waitFor = async (predicate, label) => {
 const stubAll = factory => {
   for (const name of WARMUP_PAGES) PAGE_PREFETCH[name] = factory(name);
 };
+// 预热先等学习资料编号整理；默认已完成，需要等待或失败时逐条追加状态。
+const workbenchStatuses = [];
+const workbenchRequests = [];
+fetch = async path => {
+  workbenchRequests.push(path);
+  if (path === '/api/webui/workbench-ids/status') {
+    return reply(200, workbenchStatuses.shift()
+      || {done:0, total:0, finished:true, error:null});
+  }
+  return reply(401, {detail:'请先登录。'});
+};
 """
 
 
@@ -36,6 +47,7 @@ def test_warmup_overlay_progress_and_enter() -> None:
         assert.equal($('warmup-progress').textContent, `正在准备 0/${WARMUP_PAGES.length}`);
         assert.equal($('app').inert, true);
         await settle();
+        assert.deepEqual(workbenchRequests, ['/api/webui/workbench-ids/status']);
         assert.equal(releases.size, 3);
         releases.get(WARMUP_PAGES[0])();
         await settle();
@@ -49,6 +61,58 @@ def test_warmup_overlay_progress_and_enter() -> None:
         assert.equal(await pending, 'ready');
         assert.equal($('warmup-overlay').classList.contains('hidden'), true);
         assert.equal($('app').inert, false);
+        assert.equal(state.page, 'overview');
+        """
+    )
+
+
+def test_warmup_waits_for_workbench_ids() -> None:
+    run_page_script(
+        SETUP
+        + """
+        workbenchStatuses.push(
+          {done:0, total:2, finished:false, error:null},
+          {done:1, total:2, finished:false, error:null},
+          {done:2, total:2, finished:true, error:null});
+        const started = [];
+        stubAll(name => async () => { started.push(name); });
+        PAGES.overview = {load: async () => {}};
+        const pending = runStartupWarmup('#overview');
+        await settle();
+        assert.equal(started.length, 0, '整理完成前不应开始学习页预取');
+        assert.equal($('warmup-current').textContent, '正在整理学习资料 0/2');
+        timers.pop()();
+        await settle();
+        assert.equal($('warmup-current').textContent, '正在整理学习资料 1/2');
+        timers.pop()();
+        await waitFor(() => started.length === WARMUP_PAGES.length, '整理完成后没有开始预热');
+        assert.equal(await pending, 'ready');
+        assert.equal(state.page, 'overview');
+        """
+    )
+
+
+def test_warmup_lists_backfill_failure_and_retry_only_rechecks_status() -> None:
+    run_page_script(
+        SETUP
+        + """
+        const failure = {done:1, total:2, finished:false, error:'数据库只读'};
+        workbenchStatuses.push({...failure}, {...failure});
+        let pageCalls = 0;
+        stubAll(() => async () => { pageCalls += 1; });
+        PAGES.overview = {load: async () => {}};
+        const pending = runStartupWarmup('#overview');
+        await waitFor(() => !$('warmup-retry').classList.contains('hidden'), '没有列出整理失败');
+        const item = $('warmup-failures').children[0];
+        assert.equal(item.children[0].textContent, '学习资料整理');
+        assert.equal(item.children[1].textContent,
+          '整理学习资料失败：数据库只读（后台任务不会自动重试，请重启 Aureus 后再试）');
+        assert.equal(pageCalls, 0, '整理失败时不应继续页面预取');
+        $('warmup-retry').listeners.click[0]();
+        await waitFor(() => !$('warmup-retry').classList.contains('hidden'), '重试后没有再次列出');
+        assert.equal(pageCalls, 0);
+        $('warmup-enter').listeners.click[0]();
+        assert.equal(await pending, 'entered');
         assert.equal(state.page, 'overview');
         """
     )
@@ -243,6 +307,17 @@ def test_warmup_preloads_learning_workbench() -> None:
         const failed = await warmUpPages(['learning']);
         assert.equal(failed[0].ok, false);
         assert.equal(failed[0].error, '样式加载失败（500）。');
+        """
+    )
+
+
+def test_warmup_status_poll_reads_finished() -> None:
+    run_page_script(
+        SETUP
+        + """
+        const result = await waitForWorkbenchIds(warmupGeneration);
+        assert.equal(result.ok, true);
+        assert.equal(result.status, 200);
         """
     )
 

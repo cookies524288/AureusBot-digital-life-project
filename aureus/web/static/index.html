@@ -8967,6 +8967,34 @@ function warmupWaitTick() {
   warmupWaitTimer = setTimeout(warmupWaitTick, 1000);
 }
 
+// 学习资料编号的后台整理（D208 第三、四条）：完成前学习页各项不算就绪。
+// 每秒查询一次只读状态；整理失败作为一项列出，重试只重新请求状态，后台任务不会自己重跑。
+const WARMUP_BACKFILL_ITEM = 'workbench-ids';
+const WARMUP_BACKFILL_LABEL = '学习资料整理';
+
+async function waitForWorkbenchIds(generation) {
+  while (generation === warmupGeneration && state.loggedIn) {
+    const res = await prefetchRequest('/api/webui/workbench-ids/status');
+    if (generation !== warmupGeneration || !state.loggedIn) return null;
+    if (!res.ok) {
+      const error = new Error(errorText(res) || '请求没有成功。');
+      return {name:WARMUP_BACKFILL_ITEM, ok:false, error:error.message, status:res.status};
+    }
+    const status = res.data || {};
+    if (status.error) {
+      return {name:WARMUP_BACKFILL_ITEM, ok:false, status:200,
+        error:`整理学习资料失败：${status.error}（后台任务不会自动重试，请重启 Aureus 后再试）`};
+    }
+    if (status.finished) {
+      return {name:WARMUP_BACKFILL_ITEM, ok:true, error:'', status:200};
+    }
+    $('warmup-current').textContent =
+      `正在整理学习资料 ${Number(status.done) || 0}/${Number(status.total) || 0}`;
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+  return null;
+}
+
 function showWarmupOverlay(total) {
   stopWarmupWait();
   const overlay = $('warmup-overlay');
@@ -9011,7 +9039,8 @@ function showWarmupFailures(failures, total, done) {
   $('warmup-current').textContent = '';
   const box = $('warmup-failures');
   box.replaceChildren(...[...failures.values()].map(result => el('div', {class:'warmup-failure'},
-    el('strong', {text:WARMUP_LABELS[result.name] || result.name}),
+    el('strong', {text:WARMUP_LABELS[result.name]
+      || (result.name === WARMUP_BACKFILL_ITEM ? WARMUP_BACKFILL_LABEL : result.name)}),
     el('span', {text:result.error || '请求没有成功。'}))));
   box.classList.remove('hidden');
   $('warmup-retry').classList.remove('hidden');
@@ -9080,30 +9109,51 @@ async function runStartupWarmup(enterPage) {
   let done = 0, current = '';
   showWarmupOverlay(total);
   let pending = WARMUP_PAGES.slice();
-  while (pending.length) {
+  let waitingForIds = true;
+  while (waitingForIds || pending.length) {
     const update = () => {
       if (generation !== warmupGeneration) return;
       setWarmupProgress(done, total, current);
     };
     update();
-    const results = await warmUpPages(pending,
-      name => { current = name; beginWarmupItem(name); update(); },
-      result => {
-        endWarmupItem(result.name);
-        if (result.ok) {
-          failures.delete(result.name);
-          if (!succeeded.has(result.name)) { succeeded.add(result.name); done += 1; }
-        } else failures.set(result.name, result);
-        update();
-      });
-    if (session !== state.loaded || generation !== warmupGeneration || !state.loggedIn) return 'cancelled';
-    const authFailure = results.find(result => !result.ok && [401, 403].includes(result.status));
-    if (authFailure) {
-      await hideWarmupOverlay(false);
-      showAuth('login', authFailure.error);
-      return 'cancelled';
+    if (waitingForIds) {
+      // 先等后台整理，学习页各项在整理完成前不算就绪（D208 第四条）。
+      const result = await waitForWorkbenchIds(generation);
+      if (session !== state.loaded || generation !== warmupGeneration || !state.loggedIn) return 'cancelled';
+      if (result === null) return 'cancelled';
+      waitingForIds = false;
+      if (result.ok) {
+        failures.delete(WARMUP_BACKFILL_ITEM);
+        pending = WARMUP_PAGES.filter(name => !succeeded.has(name));
+      } else failures.set(WARMUP_BACKFILL_ITEM, result);
+      if (!result.ok && [401, 403].includes(result.status)) {
+        await hideWarmupOverlay(false);
+        showAuth('login', result.error);
+        return 'cancelled';
+      }
+      update();
+    } else {
+      const results = await warmUpPages(pending,
+        name => { current = name; beginWarmupItem(name); update(); },
+        result => {
+          endWarmupItem(result.name);
+          if (result.ok) {
+            failures.delete(result.name);
+            if (!succeeded.has(result.name)) { succeeded.add(result.name); done += 1; }
+          } else failures.set(result.name, result);
+          update();
+        });
+      if (session !== state.loaded || generation !== warmupGeneration || !state.loggedIn) return 'cancelled';
+      const authFailure = results.find(result => !result.ok && [401, 403].includes(result.status));
+      if (authFailure) {
+        await hideWarmupOverlay(false);
+        showAuth('login', authFailure.error);
+        return 'cancelled';
+      }
+      if (!failures.size) break;
     }
-    if (!failures.size) break;
+    // 整理成功、还没有开始页面时直接进入下一轮，不显示空的失败列表。
+    if (!failures.size) continue;
     showWarmupFailures(failures, total, done);
     const choice = await waitWarmupChoice();
     if (choice !== 'retry') {
@@ -9114,7 +9164,11 @@ async function runStartupWarmup(enterPage) {
       }
       return 'cancelled';
     }
-    pending = [...failures.keys()];
+    // 整理失败时“重试失败项”只重新请求状态，后台任务不会自己重跑；
+    // 页面失败时才重新预取失败的那些页面。
+    waitingForIds = failures.has(WARMUP_BACKFILL_ITEM);
+    pending = [...failures.keys()].filter(name => name !== WARMUP_BACKFILL_ITEM);
+    if (waitingForIds) failures.delete(WARMUP_BACKFILL_ITEM);
     current = '';
     $('warmup-title').textContent = '正在准备';
     $('warmup-failures').replaceChildren();

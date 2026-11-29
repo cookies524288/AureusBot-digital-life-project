@@ -10,8 +10,9 @@ from tests.web.test_live_foreground import foreground_clock as foreground_clock
 from tests.web.test_page_script import run_page_script
 
 
-def _api_responses(timeline_delay_ms: int = 0, save_delay_ms: int = 0,
-                   save_status: int = 200) -> str:
+def _api_responses(
+    timeline_delay_ms: int = 0, save_delay_ms: int = 0, save_status: int = 200
+) -> str:
     """合成只读页面与保存接口；延迟由测试控制，不连真实后端。"""
     return f"""(() => {{
   if (location.pathname !== '/') return;
@@ -27,6 +28,9 @@ def _api_responses(timeline_delay_ms: int = 0, save_delay_ms: int = 0,
     const url = new URL(input, location.href);
     if (!url.pathname.startsWith('/api/')) return native(input, options);
     if (url.pathname === '/api/status') return native(input, options);
+    if (url.pathname === '/api/webui/workbench-ids/status') {{
+      return json({{done: 0, total: 0, finished: true, error: null}});
+    }}
     if (url.pathname === '/api/timeline') {{
       control.timelineStartedAt = performance.now();
       options.signal?.addEventListener('abort', () => {{ control.timelineAborted = true; }});
@@ -67,11 +71,15 @@ WAIT_FOR = """const wait = async (predicate, message) => {
 @pytest.mark.browser
 def test_slow_get_not_aborted_after_10s(tmp_path: Path) -> None:
     with _open_browser(tmp_path) as browser:
-        browser.command("Page.addScriptToEvaluateOnNewDocument",
-                        source=_api_responses(timeline_delay_ms=12000))
+        browser.command(
+            "Page.addScriptToEvaluateOnNewDocument", source=_api_responses(timeline_delay_ms=12000)
+        )
         browser.open("timeline", width=1280, height=900)
-        result = browser.evaluate("""(async () => {
-          """ + WAIT_FOR + """
+        result = browser.evaluate(
+            """(async () => {
+          """
+            + WAIT_FOR
+            + """
           await wait(() => window.__waitTest?.timelineStartedAt > 0, '没有开始读取时间线');
           await wait(() => document.getElementById('tl-list').textContent
             .includes('慢请求最终渲染'), '12 秒后没有渲染时间线');
@@ -82,18 +90,23 @@ def test_slow_get_not_aborted_after_10s(tmp_path: Path) -> None:
             throw Error('出现了超时提示');
           }
           return {elapsed: Math.round(elapsed)};
-        })()""")
+        })()"""
+        )
         assert result["elapsed"] >= 11000
 
 
 @pytest.mark.browser
 def test_slow_page_read_shows_waiting_seconds(tmp_path: Path) -> None:
     with _open_browser(tmp_path) as browser:
-        browser.command("Page.addScriptToEvaluateOnNewDocument",
-                        source=_api_responses(timeline_delay_ms=3500))
+        browser.command(
+            "Page.addScriptToEvaluateOnNewDocument", source=_api_responses(timeline_delay_ms=3500)
+        )
         browser.open("timeline", width=1280, height=900)
-        result = browser.evaluate("""(async () => {
-          """ + WAIT_FOR + """
+        result = browser.evaluate(
+            """(async () => {
+          """
+            + WAIT_FOR
+            + """
           await wait(() => window.__waitTest?.timelineStartedAt > 0, '没有开始读取时间线');
           await wait(() => {
             const status = document.getElementById('page-wait-status');
@@ -105,7 +118,8 @@ def test_slow_page_read_shows_waiting_seconds(tmp_path: Path) -> None:
           await wait(() => document.getElementById('page-wait-status')
             .classList.contains('hidden'), '读取完成后等待状态没有消失');
           return {text};
-        })()""")
+        })()"""
+        )
         assert re.fullmatch(r"后端忙，仍在加载（已 [3-9]\d* 秒）", result["text"])
 
 
@@ -177,11 +191,15 @@ def test_logout_clears_waiting_notice(foreground_clock: None) -> None:
 @pytest.mark.browser
 def test_slow_save_shows_progress_then_result(tmp_path: Path) -> None:
     with _open_browser(tmp_path) as browser:
-        browser.command("Page.addScriptToEvaluateOnNewDocument",
-                        source=_api_responses(save_delay_ms=3500))
+        browser.command(
+            "Page.addScriptToEvaluateOnNewDocument", source=_api_responses(save_delay_ms=3500)
+        )
         browser.open("overview", width=1280, height=900)
-        result = browser.evaluate("""(async () => {
-          """ + WAIT_FOR + """
+        result = browser.evaluate(
+            """(async () => {
+          """
+            + WAIT_FOR
+            + """
           await wait(() => typeof state !== 'undefined' && state.loggedIn
             && state.page === 'overview', '没有进入总览');
           const button = document.createElement('button');
@@ -220,10 +238,10 @@ def test_slow_save_shows_progress_then_result(tmp_path: Path) -> None:
           }
           if (document.querySelector('.save-wait')) throw Error('失败后进度没有消失');
           return {waitingText, outcomes};
-        })()""")
+        })()"""
+        )
         assert re.fullmatch(r"正在保存（已 [3-9]\d* 秒）", result["waitingText"])
-        assert result["outcomes"] == [{"ok": True, "status": 200},
-                                      {"ok": False, "status": 503}]
+        assert result["outcomes"] == [{"ok": True, "status": 200}, {"ok": False, "status": 503}]
 
 
 @pytest.mark.browser
@@ -231,8 +249,11 @@ def test_warmup_item_shows_waiting_seconds(tmp_path: Path) -> None:
     with _open_browser(tmp_path) as browser:
         browser.command("Page.addScriptToEvaluateOnNewDocument", source=_api_responses())
         browser.open("overview", width=1280, height=900)
-        result = browser.evaluate("""(async () => {
-          """ + WAIT_FOR + """
+        result = browser.evaluate(
+            """(async () => {
+          """
+            + WAIT_FOR
+            + """
           await wait(() => typeof state !== 'undefined' && state.loggedIn
             && state.page === 'overview', '没有进入总览');
           pagePrefetchEnabled = true;
@@ -245,7 +266,8 @@ def test_warmup_item_shows_waiting_seconds(tmp_path: Path) -> None:
           const text = document.getElementById('warmup-current').textContent;
           await running;
           return {text};
-        })()""")
+        })()"""
+        )
         assert re.fullmatch(r"学习（已 [3-9]\d* 秒）", result["text"])
 
 
