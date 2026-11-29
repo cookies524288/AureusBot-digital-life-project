@@ -2,7 +2,7 @@
 
 import asyncio
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 
@@ -52,12 +52,21 @@ def scripted_input(*lines: str, end: BaseException | None = None) -> Iterator[st
 
 
 class Terminal:
-    def __init__(self, *lines: str, accepting: bool = True, end: BaseException | None = None):
+    def __init__(
+        self,
+        *lines: str,
+        accepting: bool = True,
+        end: BaseException | None = None,
+        request_stop: Callable[[], None] | None = None,
+    ):
         self.heartbeat = FakeHeartbeat(accepting)
         self.output: list[str] = []
         source = scripted_input(*lines, end=end)
         self.channel = TerminalChannel(
-            self.heartbeat, read_line=lambda: next(source), write_line=self.output.append
+            self.heartbeat,
+            read_line=lambda: next(source),
+            write_line=self.output.append,
+            request_stop=request_stop,
         )
 
 
@@ -104,6 +113,16 @@ def test_quit_commands_request_a_stop(command: str) -> None:
     terminal.channel.handle_line(command)
 
     assert terminal.heartbeat.stop_requests == 1
+
+
+def test_quit_uses_the_request_stop_callback() -> None:
+    stops: list[bool] = []
+    terminal = Terminal(request_stop=lambda: stops.append(True))
+
+    terminal.channel.handle_line("/quit")
+
+    assert stops == [True]
+    assert terminal.heartbeat.stop_requests == 0
 
 
 def test_help_and_unknown_commands() -> None:

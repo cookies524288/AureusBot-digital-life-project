@@ -138,32 +138,59 @@ def run_chat_command(
         asyncio.get_running_loop().set_exception_handler(loop_exception_handler)
         terminal: TerminalChannel | None = None
         clock = SystemClock()
+        stopping = False
         try:
             while True:
                 restarting = False
+                stopping = False
                 with open_core(
                     paths, fake_organs=args.fake, qq_test_group=getattr(args, "qq_test_group", None)
                 ) as core:
 
                     def request_restart() -> None:
-                        nonlocal restarting
+                        nonlocal restarting, stopping
                         restarting = True
+                        stopping = True
+                        core.heartbeat.request_stop()
+
+                    def request_stop() -> None:
+                        nonlocal stopping
+                        stopping = True
                         core.heartbeat.request_stop()
 
                     first = terminal is None
                     if terminal is None:
                         terminal = TerminalChannel(
-                            core.heartbeat, read_line, write_line, request_restart=request_restart
+                            core.heartbeat,
+                            read_line,
+                            write_line,
+                            request_restart=request_restart,
+                            request_stop=request_stop,
                         )
-                    with open_web(core, clock, request_restart=request_restart) as web:
+                    with open_web(
+                        core,
+                        clock,
+                        request_restart=request_restart,
+                        request_shutdown=request_stop,
+                    ) as web:
                         await _chat(core, web, terminal, write_line, first=first)
                 if not restarting:
                     return
         except (KeyboardInterrupt, SystemExit):
             raise
-        except (ConfigError, VaultError, IdentityError, OSError):
+        except (ConfigError, VaultError, IdentityError, OSError) as error:
+            if stopping:
+                logger.opt(exception=(type(error), error, error.__traceback__)).error(
+                    "关闭时出错，已按维护者要求退出"
+                )
+                return
             raise
         except BaseException as error:
+            if stopping:
+                logger.opt(exception=(type(error), error, error.__traceback__)).error(
+                    "关闭时出错，已按维护者要求退出"
+                )
+                return
             # 在核心的日志配置还没撤掉时写摘要，异常链才能进 aureus.log（D205）。
             raise record_crash_exit(
                 logger,

@@ -212,6 +212,50 @@ def test_unexpected_launch_error_writes_summary_and_returns_abnormal(
     assert raised.value.summary_line.startswith(CRASH_SUMMARY_MARKER)
 
 
+def test_requested_quit_survives_a_shutdown_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = AureusPaths(tmp_path)
+    paths.ensure_directories()
+    error = synthetic_exception()
+
+    @contextmanager
+    def fake_core(*args: object, **kwargs: object) -> Iterator[object]:
+        yield SimpleNamespace(heartbeat=SimpleNamespace(request_stop=lambda: None))
+
+    @contextmanager
+    def fake_web(*args: object, **kwargs: object) -> Iterator[object]:
+        kwargs["request_shutdown"]()  # type: ignore[operator]
+        yield object()
+
+    class FakeTerminal:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        async def open(self) -> None:
+            return None
+
+        async def close(self) -> None:
+            return None
+
+    def fail_run(coroutine: object) -> None:
+        coroutine.close()  # type: ignore[attr-defined]
+        raise error
+
+    monkeypatch.setattr(windows_launcher, "_open_running_web", lambda *a, **k: False)
+    monkeypatch.setattr(windows_launcher, "open_core", fake_core)
+    monkeypatch.setattr(windows_launcher, "open_web", fake_web)
+    monkeypatch.setattr(windows_launcher, "WindowsTerminal", FakeTerminal)
+    monkeypatch.setattr(windows_launcher.asyncio, "run", fail_run)
+
+    assert (
+        windows_launcher._launch(paths, fake=True, tray=True, opening_browser=False, owner_pid=None)
+        is False
+    )
+    # 维护者已经要求退出：收尾出错也只记日志，不写崩溃摘要、不让启动器自动重启。
+    assert read_crash_summary(crash_summary_path(paths.log_dir)) is None
+
+
 def test_web_task_exception_is_marked_for_crash_report() -> None:
     error = synthetic_exception()
 
@@ -252,6 +296,7 @@ def test_web_task_exception_is_marked_for_crash_report() -> None:
                 core,  # type: ignore[arg-type]
                 FakeWeb(),  # type: ignore[arg-type]
                 FakeTerminal(),  # type: ignore[arg-type]
+                lambda: None,
                 lambda: None,
                 tray=False,
                 opening_browser=False,

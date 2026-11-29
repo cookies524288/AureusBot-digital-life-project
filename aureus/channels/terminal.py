@@ -90,6 +90,7 @@ class TerminalChannel:
         *,
         close_on_interrupt: bool = True,
         request_restart: Callable[[], None] | None = None,
+        request_stop: Callable[[], None] | None = None,
     ) -> None:
         """创建终端通道。
 
@@ -99,12 +100,14 @@ class TerminalChannel:
             write_line: 打印一行的函数，默认是 print，测试时传假的。
             close_on_interrupt: 结束输入或 Ctrl+C 是否关闭 Aureus。
             request_restart: 请求关闭当前实例并重新启动。
+            request_stop: 维护者要求退出时调用；不给就直接请心跳停下。
         """
         self._heartbeat = heartbeat
         self._read_line = read_line
         self._write_line = write_line
         self._close_on_interrupt = close_on_interrupt
         self._restart = request_restart
+        self._stop = request_stop
         self._restart_finished = threading.Event()
         self._input_ended = False
         self._reader: threading.Thread | None = None
@@ -204,7 +207,10 @@ class TerminalChannel:
         if not self._stop_requested:
             self._stop_requested = True
             self._write_line(announcement)
-        self._heartbeat.request_stop()
+        if self._stop is not None:
+            self._stop()
+        else:
+            self._heartbeat.request_stop()
 
     def start(self) -> None:
         """开始在后台线程里读键盘。要在事件循环里调用。

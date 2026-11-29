@@ -16,12 +16,18 @@ from aureus.heartbeat import Heartbeat
 class WindowsTerminal:
     """管理可重复打开的终端窗口。窗口关闭后，心跳继续运行。"""
 
-    def __init__(self, heartbeat: Heartbeat, request_restart: Callable[[], None]) -> None:
+    def __init__(
+        self,
+        heartbeat: Heartbeat,
+        request_restart: Callable[[], None],
+        request_stop: Callable[[], None] | None = None,
+    ) -> None:
         self._channel = TerminalChannel(
             heartbeat,
             write_line=self._write,
             close_on_interrupt=False,
             request_restart=request_restart,
+            request_stop=request_stop,
         )
         heartbeat.attach_channel(CHANNEL_NAME, self._channel.show)
         self._opening = asyncio.Lock()

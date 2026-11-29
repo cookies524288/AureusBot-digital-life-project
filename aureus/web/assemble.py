@@ -30,6 +30,7 @@ def open_web(
     *,
     open_terminal: Callable[[], Awaitable[None]] | None = None,
     request_restart: Callable[[], None] | None = None,
+    request_shutdown: Callable[[], None] | None = None,
 ) -> Iterator[WebServer | None]:
     """组装网页服务；退出 with 块时关闭它用到的数据库连接。
 
@@ -41,6 +42,7 @@ def open_web(
         clock: 时钟，要和核心用的是同一个。
         open_terminal: 启动器提供的本机终端打开操作。
         request_restart: 启动入口提供的正常重启请求。
+        request_shutdown: 启动入口提供的正常退出请求；不给就直接请心跳停下。
 
     Yields:
         网页服务，或者 None。
@@ -95,7 +97,7 @@ def open_web(
             prompt_identity=lambda: core.heartbeat.identity,
             planner_tool_definitions=core.heartbeat.planner_tool_definitions,
             open_terminal=open_terminal,
-            request_shutdown=core.heartbeat.request_stop,
+            request_shutdown=request_shutdown or core.heartbeat.request_stop,
             request_restart=request_restart,
             maintenance_paused=lambda: core.heartbeat.maintenance_paused,
             set_maintenance_paused=core.heartbeat.set_maintenance_paused,

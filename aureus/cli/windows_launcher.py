@@ -201,6 +201,7 @@ async def _run_web(
     web: WebServer,
     terminal: WindowsTerminal,
     request_restart: Callable[[], None],
+    request_stop: Callable[[], None],
     *,
     tray: bool,
     opening_browser: bool,
@@ -219,9 +220,7 @@ async def _run_web(
             # 启动器发 R 请求重启，关闭管道请求退出。
             command = os.read(sys.stdin.fileno(), 1)
             if not loop.is_closed():
-                loop.call_soon_threadsafe(
-                    request_restart if command == b"R" else core.heartbeat.request_stop
-                )
+                loop.call_soon_threadsafe(request_restart if command == b"R" else request_stop)
 
         Thread(target=wait_for_tray_exit, daemon=True).start()
 
@@ -277,21 +276,34 @@ def _launch(
         if _open_running_web(paths, tray=tray):
             return False
         ready = False
+        stopping = False
         try:
             with open_core(paths, fake_organs=fake, clock=the_clock, to_console=False) as core:
 
                 def request_restart() -> None:
-                    nonlocal restarting
+                    nonlocal restarting, stopping
                     restarting = True
+                    stopping = True
+                    core.heartbeat.request_stop()
+
+                def request_stop() -> None:
+                    nonlocal stopping
+                    stopping = True
                     core.heartbeat.request_stop()
 
                 def mark_ready() -> None:
                     nonlocal ready
                     ready = True
 
-                terminal = WindowsTerminal(core.heartbeat, request_restart)
+                terminal = WindowsTerminal(
+                    core.heartbeat, request_restart, request_stop=request_stop
+                )
                 with open_web(
-                    core, the_clock, open_terminal=terminal.open, request_restart=request_restart
+                    core,
+                    the_clock,
+                    open_terminal=terminal.open,
+                    request_restart=request_restart,
+                    request_shutdown=request_stop,
                 ) as web:
                     if web is None:
                         raise ConfigError(
@@ -304,6 +316,7 @@ def _launch(
                                 web,
                                 terminal,
                                 request_restart,
+                                request_stop,
                                 tray=tray,
                                 opening_browser=opening_browser,
                                 owner_pid=owner_pid,
@@ -327,11 +340,22 @@ def _launch(
         except (KeyboardInterrupt, SystemExit):
             raise
         except (ConfigError, HomePathError, VaultError, IdentityError, OSError) as error:
+            if stopping:
+                # 维护者已经要求退出或重启：收尾再出错也按请求的退出码走，不算崩溃（D205）。
+                logger.opt(exception=(type(error), error, error.__traceback__)).error(
+                    "关闭时出错，已按维护者要求退出"
+                )
+                return restarting
             if not ready:
                 # 启动阶段就失败：没有进入过就绪，启动器不自动重启（D205）。
                 raise
             raise _record_crash(paths, the_clock, error) from error
         except BaseException as error:
+            if stopping:
+                logger.opt(exception=(type(error), error, error.__traceback__)).error(
+                    "关闭时出错，已按维护者要求退出"
+                )
+                return restarting
             raise _record_crash(paths, the_clock, error) from error
 
 
