@@ -3,6 +3,7 @@
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import pytest
 from PIL import Image
@@ -29,7 +30,7 @@ def test_cleanup_keeps_files_it_cannot_delete(
     blocked = tmp_path / "emoji_thumbnails" / f"{first_digest}.webp"
     original_unlink = Path.unlink
 
-    def unlink(path: Path, *args: object, **kwargs: object) -> None:
+    def unlink(path: Path, *args: Any, **kwargs: Any) -> None:
         if path == blocked:
             raise PermissionError("文件正在发送")
         original_unlink(path, *args, **kwargs)

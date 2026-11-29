@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import pytest
 from PIL import Image
@@ -85,7 +86,7 @@ def test_emoji_format_counts_read_no_media(tmp_path: Path, monkeypatch: pytest.M
     original_open = Path.open
     opened: list[str] = []
 
-    def counted_open(path: Path, *args: object, **kwargs: object) -> object:
+    def counted_open(path: Path, *args: Any, **kwargs: Any) -> Any:
         opened.append(str(path))
         return original_open(path, *args, **kwargs)
 
@@ -110,7 +111,7 @@ def test_candidate_count_without_file_access(
     original_open = Path.open
     opened: list[str] = []
 
-    def counted_open(path: Path, *args: object, **kwargs: object) -> object:
+    def counted_open(path: Path, *args: Any, **kwargs: Any) -> Any:
         opened.append(str(path))
         return original_open(path, *args, **kwargs)
 

@@ -136,7 +136,11 @@ class EmojiThumbnailCache:
             executor.shutdown(wait=False, cancel_futures=True)
 
     def render(self, digest: str, source: bytes) -> tuple[bytes, bool]:
-        """沿用原版首帧、模式转换、Lanczos 和 WebP 参数。"""
+        """沿用原版首帧、模式转换、Lanczos 和 WebP 参数。
+
+        图片处理在锁外进行；锁只保护缓存文件的检查和写入，避免后台生成期间
+        挡住其它表情的命中读取（3.123）。
+        """
         if not _DIGEST.fullmatch(digest):
             raise ValueError("表情编号无效。")
         with self._lock:
@@ -145,15 +149,20 @@ class EmojiThumbnailCache:
             cached = self._cached_bytes(path)
             if cached is not None:
                 return cached, False
-            with Image.open(BytesIO(source)) as image, BytesIO() as output:
-                if image.width * image.height > _MAX_FRAME_PIXELS:
-                    raise ValueError("表情尺寸过大，不能生成缩略图。")
-                image.seek(0)
-                mode = "RGBA" if image.mode in ("P", "PA", "LA", "RGBA") else "RGB"
-                with image.convert(mode) as thumbnail:
-                    thumbnail.thumbnail(_SIZE, Image.Resampling.LANCZOS)
-                    thumbnail.save(output, "WEBP", quality=_QUALITY, method=6)
-                data = output.getvalue()
+        with Image.open(BytesIO(source)) as image, BytesIO() as output:
+            if image.width * image.height > _MAX_FRAME_PIXELS:
+                raise ValueError("表情尺寸过大，不能生成缩略图。")
+            image.seek(0)
+            mode = "RGBA" if image.mode in ("P", "PA", "LA", "RGBA") else "RGB"
+            with image.convert(mode) as thumbnail:
+                thumbnail.thumbnail(_SIZE, Image.Resampling.LANCZOS)
+                thumbnail.save(output, "WEBP", quality=_QUALITY, method=6)
+            data = output.getvalue()
+        with self._lock:
+            directory = self._usable_directory()
+            cached = self._cached_bytes(path)
+            if cached is not None:
+                return cached, False
             files = self._files()
             size = sum(length for _, length in files.values()) + len(data)
             for _, (old, length) in sorted(
@@ -172,7 +181,7 @@ class EmojiThumbnailCache:
                     temporary.replace(path)
                 finally:
                     temporary.unlink(missing_ok=True)
-            return data, True
+        return data, True
 
     def statistics(self) -> dict[str, int | float | str]:
         """统计真实缓存文件及当前未移除资源的覆盖率。"""
