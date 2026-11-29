@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.round_timing import RoundCall, RoundTiming
 from aureus.organs import OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError, SafetyGateway
@@ -15,6 +16,28 @@ from aureus.timeline import VisibilityScope
 CURRENT_TRACE: ContextVar[Any | None] = ContextVar("aureus_current_round_trace", default=None)
 
 BackgroundImageStatus = Literal["running", "completed", "failed", "cancelled"]
+
+
+@dataclass(frozen=True)
+class SuggestionSnapshot:
+    """只保留已验证规划中用于展示的回复建议。"""
+
+    should_reply: bool
+    intent: str
+    reason: str
+    reply_reference: str
+    length: str | None
+
+    @classmethod
+    def from_plan(cls, plan: Plan) -> "SuggestionSnapshot":
+        """不携带原始器官响应、提示词或动作参数。"""
+        return cls(
+            plan.should_reply,
+            plan.intent,
+            plan.reason,
+            plan.reply_reference,
+            plan.length.value if plan.length is not None else None,
+        )
 
 
 @dataclass(frozen=True)

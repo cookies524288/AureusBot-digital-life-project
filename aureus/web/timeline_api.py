@@ -438,6 +438,7 @@ def register_timeline_routes(
                 "conversation": background["conversation"],
                 "calls": [],
                 "tools": [],
+                "suggestion": None,
                 "stage_timings": {},
                 "total_first_token_ms": None,
                 "background_only": True,

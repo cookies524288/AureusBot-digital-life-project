@@ -1,6 +1,7 @@
 """3.76 live-round API只暴露安全快照。"""
 
 import json
+from pathlib import Path
 
 from tests.web.test_timeline_api import Rig
 
@@ -37,6 +38,45 @@ def test_live_round_without_filter_authorizes_snapshot_conversation(tmp_path) ->
 
         assert response.status_code == 200
         assert response.json() == {"active": True, "round": rig.heartbeat.live_round_snapshot()}
+    finally:
+        rig.close()
+
+
+def test_live_round_returns_safe_suggestion_for_authorized_route(tmp_path: Path) -> None:
+    authorized = True
+    route = {
+        "platform": "qq",
+        "account_id": "account-1",
+        "kind": "group",
+        "recipient_id": "group-1",
+        "temporary_group_id": None,
+    }
+    suggestion = {
+        "should_reply": True,
+        "intent": "确认收到",
+        "reason": "对方在等确认",
+        "reply_reference": "先确认收到\n再问下一步",
+        "length": "短",
+    }
+    rig = Rig(tmp_path, allows=lambda key: authorized and key.recipient_id == "group-1")
+    try:
+        rig.heartbeat.live_round_snapshot = lambda conversation=None: {
+            "id": 17,
+            "conversation": route,
+            "calls": [],
+            "tools": [],
+            "suggestion": suggestion,
+        }
+        path = "/api/live-round"
+        params = {"conversation": json.dumps(route)}
+        assert rig.client.get(path, params=params).status_code == 401
+        rig.log_in()
+        result = rig.client.get(path, params=params).raise_for_status().json()
+        assert result["active"] is True and result["round"]["suggestion"] == suggestion
+
+        authorized = False
+        assert rig.client.get(path, params=params).status_code == 404
+        assert rig.client.get(path).json() == {"active": False, "round": None}
     finally:
         rig.close()
 
@@ -128,6 +168,7 @@ def test_live_round_returns_only_running_background_for_requested_conversation(t
         assert snapshot["id"] == background["round_id"]
         assert snapshot["background_images"] == background
         assert snapshot["calls"] == snapshot["tools"] == []
+        assert snapshot["suggestion"] is None
     finally:
         rig.close()
 

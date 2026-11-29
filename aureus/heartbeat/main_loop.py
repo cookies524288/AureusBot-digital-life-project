@@ -2931,7 +2931,7 @@ class Heartbeat:
     def live_round_snapshot(
         self, conversation: ConversationKey | None = None
     ) -> dict[str, Any] | None:
-        """返回当前对话轮次的器官/工具耗时，不泄露提示词或工具参数。"""
+        """返回当前对话轮次的耗时和已验证建议，不暴露提示词或工具参数。"""
         thought = self._thought
         trace = thought.round_trace if thought is not None else None
         if thought is None or trace is None or trace.timing is None:
@@ -2946,6 +2946,7 @@ class Heartbeat:
             "conversation": asdict(route) if route is not None else None,
             "calls": timing.calls_snapshot(),
             "tools": timing.tools_snapshot(),
+            "suggestion": asdict(trace.suggestion) if trace.suggestion is not None else None,
             "stage_timings": timing.metadata(),
             "total_first_token_ms": timing.total_first_token_ms(),
         }

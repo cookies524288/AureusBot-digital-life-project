@@ -1,5 +1,6 @@
 """阶段计时基于单调时钟，且只在收到真实投递回执后记投递用时。"""
 
+import asyncio
 from dataclasses import replace
 from datetime import timedelta
 
@@ -18,8 +19,9 @@ from aureus.heartbeat.events import EVENT_REPLY_DELIVERED
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import VisibilityScope
-from tests.heartbeat.test_main_loop import Factory, ScriptedOrgans
+from tests.heartbeat.test_main_loop import Factory, ScriptedOrgans, said
 from tests.heartbeat.test_thought_deadline import factory as factory
+from tests.planner_fixtures import plan_response
 
 
 @pytest.mark.asyncio
@@ -96,6 +98,120 @@ async def test_stage_timings_present_and_monotonic(
         "last_delivery_ms": 6500,
     }
     assert harness.records(EVENT_REPLY_REFERENCE)[0].metadata["stage_timings"] == before_delivery
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancel", [False, True], ids=["complete", "cancel"])
+async def test_live_snapshot_includes_suggestion_before_reply_finishes(
+    factory: Factory, cancel: bool
+) -> None:
+    planner_started = asyncio.Event()
+    allow_planning = asyncio.Event()
+    replyer_started = asyncio.Event()
+    allow_reply = asyncio.Event()
+    suggestion = {
+        "should_reply": True,
+        "intent": "简短回应",
+        "reason": "对方在等确认",
+        "reply_reference": "先确认收到 再问下一步",
+        "length": "短",
+    }
+
+    class WaitingOrgans(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.context.get("task") == "plan":
+                planner_started.set()
+                await allow_planning.wait()
+                return plan_response(
+                    request,
+                    {
+                        "reply": True,
+                        "intent": suggestion["intent"],
+                        "reason": suggestion["reason"],
+                        "reply_reference": "先确认收到\n再问下一步",
+                        "length": suggestion["length"],
+                    },
+                )
+            if request.organ_id == "replyer":
+                replyer_started.set()
+                await allow_reply.wait()
+            return await super().call(request)
+
+    harness = factory.make(WaitingOrgans("合成回复"))
+    heartbeat = harness.heartbeat
+    heartbeat.wake_up()
+    assert heartbeat.submit(said("只作为规划输入，不出现在建议"))
+    await heartbeat.beat()
+    try:
+        await asyncio.wait_for(planner_started.wait(), 2)
+        before = heartbeat.live_round_snapshot()
+        assert before is not None and before["suggestion"] is None
+        allow_planning.set()
+        await asyncio.wait_for(replyer_started.wait(), 2)
+        current = heartbeat.live_round_snapshot()
+        assert current is not None and current["id"] == before["id"]
+        assert current["suggestion"] == suggestion
+        assert harness.records(EVENT_REPLY_REFERENCE) == []
+        assert harness.sent == []
+        if cancel:
+            heartbeat.set_maintenance_paused(True)
+        else:
+            allow_reply.set()
+            await heartbeat.wait_for_thought()
+        await heartbeat.beat()
+        assert heartbeat.live_round_snapshot() is None
+        if cancel:
+            assert harness.sent == [] and harness.records(EVENT_REPLY_REFERENCE) == []
+        else:
+            [record] = harness.records(EVENT_REPLY_REFERENCE)
+            assert record.content == "建议回复：简短回应\n依据：对方在等确认\n建议篇幅：短"
+            assert any(
+                action.get("reference") == suggestion["reply_reference"]
+                for action in record.metadata["actions"]
+            )
+
+        planner_started.clear()
+        allow_planning.clear()
+        if cancel:
+            heartbeat.set_maintenance_paused(False)
+        assert heartbeat.submit(said("下一轮合成来信"))
+        await heartbeat.beat()
+        await asyncio.wait_for(planner_started.wait(), 2)
+        following = heartbeat.live_round_snapshot()
+        assert following is not None and following["suggestion"] is None
+    finally:
+        allow_planning.set()
+        allow_reply.set()
+        await heartbeat.wait_for_thought()
+
+
+@pytest.mark.asyncio
+async def test_silence_suggestion_is_distinct_from_no_plan(factory: Factory) -> None:
+    class SilentOrgans(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            assert request.organ_id != "replyer"
+            if request.context.get("task") == "plan":
+                return plan_response(request, {"reply": False})
+            return await super().call(request)
+
+    harness = factory.make(SilentOrgans())
+    heartbeat = harness.heartbeat
+    heartbeat.wake_up()
+    assert heartbeat.submit(said("不要求回复的合成来信"))
+    await heartbeat.beat()
+    await heartbeat.wait_for_thought()
+    current = heartbeat.live_round_snapshot()
+    assert current is not None and current["suggestion"] == {
+        "should_reply": False,
+        "intent": "",
+        "reason": "",
+        "reply_reference": "",
+        "length": None,
+    }
+    await heartbeat.beat()
+    [record] = harness.records(EVENT_REPLY_REFERENCE)
+    assert record.content == "建议不回复"
+    assert harness.sent == [] and heartbeat.live_round_snapshot() is None
 
 
 def test_round_wait_reports_only_debounce_window_not_later_queue_time(

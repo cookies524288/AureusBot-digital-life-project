@@ -109,7 +109,7 @@ from aureus.heartbeat.reply_outbox import EmojiReplyPart
 from aureus.heartbeat.reply_segments import ReplyDraft, prepare_reply, strip_terminal_period
 from aureus.heartbeat.reply_strategy import ReplyStrategy, judge_allowed
 from aureus.heartbeat.round_timing import Phase, RoundTiming, timing_now
-from aureus.heartbeat.round_trace import CURRENT_TRACE
+from aureus.heartbeat.round_trace import CURRENT_TRACE, SuggestionSnapshot
 from aureus.heartbeat.vision_selection import SelectedImage, select_vision_images, visible_images
 from aureus.hormones import (
     HormoneEffects,
@@ -374,6 +374,7 @@ class _RoundTrace:
     timing: RoundTiming | None = None
     started_at: datetime | None = None
     record_ids: tuple[int, ...] = ()
+    suggestion: SuggestionSnapshot | None = None
 
     def attention_metadata(self) -> dict[str, object]:
         """仅公开本轮实际使用的截止时间和摘要，不序列化内部路由。"""
@@ -1335,6 +1336,8 @@ class ConversationFlow:
                 plan, recalled = await self._plan(job, recall)
             if job.planner_run is not None and job.planner_run.restart_requested:
                 return _ThoughtOutcome(declined=True)
+            if job.round_trace is not None and plan is not None:
+                job.round_trace.suggestion = SuggestionSnapshot.from_plan(plan)
             outcome = (
                 await self._reply_with_review(job, plan, recall, recalled, register_judgment)
                 if plan is not None and plan.should_reply
@@ -1595,6 +1598,8 @@ class ConversationFlow:
                 revised, recalled = await self._plan(job, recall, review_reason=reason)
         except CallRejectedError:
             return _ThoughtOutcome(declined=True)
+        if job.round_trace is not None and revised is not None:
+            job.round_trace.suggestion = SuggestionSnapshot.from_plan(revised)
         if revised is None or not revised.should_reply:
             return _ThoughtOutcome(declined=True, reference_plan=revised)
         outcome = await reply(revised, recalled)

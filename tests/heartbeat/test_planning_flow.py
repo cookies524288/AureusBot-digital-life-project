@@ -242,11 +242,26 @@ def review_reply(form: str) -> Callable[[OrganRequest], str]:
 async def test_review_reason_returns_only_to_planner_then_sends_rewrite(
     made: list[Rig], tmp_path: Path, closing_prefix: str
 ) -> None:
+    suggestions = []
+    reject = review_reply("<{sentinel}>{reason}" + closing_prefix + "</{sentinel}>")
+
+    def initial(request: OrganRequest) -> str:
+        snapshot = rig.heartbeat.live_round_snapshot()
+        assert snapshot is not None
+        suggestions.append(snapshot["suggestion"])
+        return reject(request)
+
+    def revised(request: OrganRequest) -> str:
+        snapshot = rig.heartbeat.live_round_snapshot()
+        assert snapshot is not None
+        suggestions.append(snapshot["suggestion"])
+        return "后来呢"
+
     rig = make_rig(
         made,
         tmp_path,
         planner=[PLAN, REVISED_PLAN],
-        replyer=[review_reply("<{sentinel}>{reason}" + closing_prefix + "</{sentinel}>"), "后来呢"],
+        replyer=[initial, revised],
     )
     await rig.exchange("今天面试被拒了")
 
@@ -265,6 +280,10 @@ async def test_review_reason_returns_only_to_planner_then_sends_rewrite(
     assert record.metadata["plan"]["intent"] == "自然地问后来呢"
     assert [(item.kind, item.content) for item in rig.sent] == [(MessageKind.REPLY, "后来呢")]
     [planning] = rig.records(EVENT_REPLY_REFERENCE)
+    assert [item["intent"] for item in suggestions] == ["安慰一下，问问细节", "自然地问后来呢"]
+    assert suggestions[-1]["reason"] == "还有话想聊"
+    assert suggestions[-1]["reply_reference"] == "自然地问后来呢"
+    assert REVIEW_REASON not in str(suggestions)
     [delivered] = rig.records(EVENT_REPLY_DELIVERED)
     assert planning.metadata["round_id"] == delivered.metadata["round_id"]
     assert delivered.metadata["segment"] == 1
