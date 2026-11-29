@@ -6,8 +6,9 @@ import sqlite3
 import threading
 import time
 from _thread import LockType
-from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager, suppress
+from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock, current_thread
 
@@ -28,6 +29,40 @@ _SYNCHRONOUS_LEVELS = {"OFF": 0, "NORMAL": 1, "FULL": 2, "EXTRA": 3}
 _write_gates: dict[str, LockType] = {}
 _write_gates_lock = Lock()
 _active_write_paths = threading.local()
+_write_timing_observers: list[Callable[["WriteTiming"], None]] = []
+
+
+@dataclass(frozen=True)
+class WriteTiming:
+    """一次写事务或写连接的耗时；供压测统计，不进入正式日志（D207）。"""
+
+    operation: str
+    database: Path
+    waited_seconds: float
+    held_seconds: float
+    result: str
+
+
+def add_write_timing_observer(observer: Callable[[WriteTiming], None]) -> None:
+    """注册每次写事务结束时的观察回调；压测用来汇总最长等待和最长持有。"""
+    _write_timing_observers.append(observer)
+
+
+def remove_write_timing_observer(observer: Callable[[WriteTiming], None]) -> None:
+    """注销观察回调；没注册过时什么也不做。"""
+    with suppress(ValueError):
+        _write_timing_observers.remove(observer)
+
+
+def _notify_write_timing(
+    operation: str, database: Path, waited: float, held: float, result: str
+) -> None:
+    """把耗时交给观察者；正式日志格式不受影响。"""
+    if not _write_timing_observers:
+        return
+    timing = WriteTiming(operation, database, waited, held, result)
+    for observer in tuple(_write_timing_observers):
+        observer(timing)
 
 
 class WriteGateTimeoutError(TimeoutError):
@@ -79,6 +114,7 @@ def write_transaction(
             database,
             waited * 1000,
         )
+        _notify_write_timing(operation, database, waited, 0.0, "gate_timeout")
         raise error
 
     waited = time.monotonic() - wait_started
@@ -113,6 +149,7 @@ def write_transaction(
                 held * 1000,
                 outcome,
             )
+        _notify_write_timing(operation, database, waited, held, outcome)
 
 
 @contextmanager
@@ -137,6 +174,7 @@ def write_connection(db_path: Path, *, operation: str) -> Iterator[sqlite3.Conne
             database,
             waited * 1000,
         )
+        _notify_write_timing(operation, database, waited, 0.0, "gate_timeout")
         raise error
 
     waited = time.monotonic() - wait_started
@@ -172,6 +210,7 @@ def write_connection(db_path: Path, *, operation: str) -> Iterator[sqlite3.Conne
                 held * 1000,
                 outcome,
             )
+        _notify_write_timing(operation, database, waited, held, outcome)
 
 
 def open_connection(

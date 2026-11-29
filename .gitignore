@@ -16,6 +16,9 @@ dist/
 .import_linter_cache/
 /.pytest-tmp-*/
 
+# 3.119 压测脚本生成的假数据根目录
+.bench/
+
 # 它的"家"：运行数据，见 docs/02-architecture.md 第 8 节
 data/
 
