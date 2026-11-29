@@ -257,6 +257,8 @@ DAILY_RESET_HOUR = 4
 - 实验性的改动开分支做；
 - `.env`、`secrets.vault`、`secrets.key` 和 `data/` 永远不提交。
 
+在本机向 GitHub 推送时必须使用代理 `http://127.0.0.1:7897`。验收通过并获得推送授权后，执行 `git -c http.proxy=http://127.0.0.1:7897 push origin main`。推送后用同一代理执行 `git -c http.proxy=http://127.0.0.1:7897 ls-remote --exit-code origin refs/heads/main`，将返回的提交号与待发布提交号核对。`-c` 只对当次命令生效，无需改全局配置；代理不可用时不要改走直连。
+
 ### 4.4 省钱
 
 - 开发和调试时，优先用假器官和便宜模型；
