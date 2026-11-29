@@ -4081,15 +4081,16 @@ async function readTimeline(more, switching = false, force = false, live = false
   const list = $('tl-list');
   const replacesFilter = !more && base !== timelineQuery;
   const request = ++timelineRequest, session = state.loaded, generation = timelineGeneration;
-  let shownFromCache = false;
+  let shownFromCache = false, alreadyRendered = false;
   if (!more) {
     const cached = force ? null : cacheRead('timeline:' + base, TIMELINE_CACHE_MS);
     if (cached) {
-      // 页面上的列表就是这份缓存渲染的，且缓存没过期，直接显示，不重新生成 DOM（D129）。
-      if (cached.fresh && !replacesFilter && cached.data === timelineRendered && list.childElementCount) return;
+      // 页面上的列表已经是这个筛选的内容，直接保留，过期也先不重绘，位置不动（D129、D201）。
+      alreadyRendered = !replacesFilter && timelineQuery === base && list.children.length > 0;
+      if (cached.fresh && alreadyRendered) return;
       timelineQuery = base;
       $('tl-missing').classList.add('hidden');
-      applyTimelineData(cached.data, {scroll: switching ? 'preserve' : 'latest'});
+      if (!alreadyRendered) applyTimelineData(cached.data, {scroll: switching ? 'preserve' : 'latest'});
       shownFromCache = true;
       if (cached.fresh) return;
     }
@@ -4128,7 +4129,8 @@ async function readTimeline(more, switching = false, force = false, live = false
   }
   if (!more) cacheWrite('timeline:' + base, res.data, TIMELINE_CACHE_MS);
   timelineQuery = base;
-  applyTimelineData(res.data, {more, scroll: live && timelineRendered && !replacesFilter ? 'live' :
+  // 缓存先显示后的后台刷新也是内容更新：贴底才跟随，阅读中保持位置（D197、D201）。
+  applyTimelineData(res.data, {more, scroll: (live || shownFromCache) && timelineRendered && !replacesFilter ? 'live' :
     more || shownFromCache || switching ? 'preserve' : 'latest'});
 }
 
