@@ -56,7 +56,7 @@ test('资源 403 只清对应查询数据，并保留明确错误', async () => 
   client.clear()
 })
 
-test.each(['resources', 'resync'].flatMap(topic => ['profiles', 'pictures'].map(resource => [topic, resource])))('%s 仅后台刷新活动 %s 页，未显示变体保持数据并标过期', async (topic, resource) => {
+test.each(['resources', 'resync'].flatMap(topic => ['profiles', 'pictures', 'text'].map(resource => [topic, resource])))('%s 仅后台刷新活动 %s 页，未显示变体保持数据并标过期', async (topic, resource) => {
   vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] })
   vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }))
   const client = createConsoleQueryClient()

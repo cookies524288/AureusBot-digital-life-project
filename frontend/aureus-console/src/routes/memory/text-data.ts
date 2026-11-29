@@ -1,0 +1,101 @@
+import { apiData, jsonPost } from '../../lib/api'
+import { queryKeys } from '../../lib/query'
+
+const root = '/api/resources/memory'
+const maintenance = `${root}/maintenance`
+export const textMemoryKey = queryKeys.textMemory
+export const textCatalogKey = [...textMemoryKey, 'records'] as const
+export const textPageSize = 12
+export const historyPageSize = 20
+export const categories = { paragraphs: '段落', relations: '关系', fact_claims: '事实', episodes: '情景记忆', experiences: '其他经历' } as const
+export type Category = keyof typeof categories
+type SourceKeyPart = string | number | Record<string, string>
+
+export interface MemorySource { instance: string; role: string; table: string; key: SourceKeyPart[] }
+interface Evidence { kind: string; reference?: string; source?: MemorySource | null; status?: string | null }
+interface MemoryState { is_enabled: boolean; is_removed: boolean; is_frozen?: boolean; is_protected?: boolean }
+export interface TextMemory extends MemoryState {
+  kind: 'history' | 'live' | 'summary'
+  entry_id: number
+  labels: [Category]
+  text: string
+  original_text?: string | null
+  actor_label?: string | null
+  person_key?: string | null
+  recorded_at?: string | null
+  source?: MemorySource | null
+  status?: string
+  evidence?: Evidence[]
+  is_recallable: boolean
+}
+
+export interface TextSelection { search: string; category: Category | ''; showDisabled: boolean; removed: boolean; page: number }
+interface TextPage { enabled: boolean; items: TextMemory[]; total: number; counts: Partial<Record<Category, number>>; next_offset: number | null }
+export const lifecycleLabels = {
+  correct: '修正正文', enable: '恢复召回', disable: '停用召回', freeze: '冻结关系',
+  unfreeze: '解除冻结', protect: '保护关系', unprotect: '解除保护', remove: '移除', restore: '恢复',
+} as const
+export type LifecycleAction = keyof typeof lifecycleLabels
+export interface LifecyclePlan {
+  plan_id: string
+  original_version: string
+  before_text: string
+  after_text: string
+  before: MemoryState
+  state: MemoryState
+  expires_at: string
+}
+interface LifecycleOperation { plan_id: string; action: LifecycleAction; applied_at: string; undone_at: string | null; can_undo: boolean }
+
+export function browseText({ search, category, showDisabled, removed, page }: TextSelection, signal: AbortSignal) {
+  const query = new URLSearchParams({ q: search.trim(), kind: 'all', category, removed: String(removed),
+    recall: removed || showDisabled ? '' : 'enabled', offset: String(page * textPageSize), limit: String(textPageSize) })
+  return apiData<TextPage>(`${root}?${query}`, { signal })
+}
+
+export function sourceKey({ instance, role, table, key }: MemorySource) {
+  return JSON.stringify([instance, role, table, key])
+}
+
+export function memoryId({ kind, entry_id }: TextMemory) { return `${kind}-${entry_id}` }
+export function isGuided(item: TextMemory) {
+  return item.kind === 'summary' || ['fact_claims', 'relations', 'episodes'].includes(item.source?.table ?? '')
+}
+
+export function displayText(text?: string | null) {
+  return text?.replace(/^(?:statement|paragraph):[0-9a-f]{32,}:\s*/i, '') ?? ''
+}
+
+export function sourceLabel(source?: MemorySource | null) {
+  return source ? [source.instance, source.role, source.table, source.key.map(part => typeof part === 'object' ? JSON.stringify(part) : part).join(' / ')].join(' · ') : '本地经历'
+}
+
+export function factHash(value?: string | null) { return value && /^[0-9a-f]{32,}$/i.test(value) ? value : null }
+export function readSummary(source: MemorySource, signal: AbortSignal) {
+  return apiData<Partial<TextMemory>>(`${root}/facts/detail?${new URLSearchParams({ source: sourceKey(source) })}`, { signal })
+}
+
+function ordinaryTarget(item: TextMemory) { return { kind: item.kind, entry_id: item.entry_id } }
+
+export function updateText(item: TextMemory, edit: { text: string } | { is_enabled: boolean }, signal: AbortSignal) {
+  return apiData<{ ok: boolean }>(root, { ...jsonPost({ ...ordinaryTarget(item), ...edit }), method: 'PATCH', signal })
+}
+
+export function setTextRemoved(items: TextMemory[], removed: boolean, signal: AbortSignal) {
+  return apiData<{ changed: number }>(`${root}/batch`, {
+    ...jsonPost({ targets: items.map(ordinaryTarget), removed }), method: 'PATCH', signal,
+  })
+}
+
+export function previewLifecycle(source: MemorySource, action: LifecycleAction, text: string | undefined, signal: AbortSignal) {
+  return apiData<LifecyclePlan>(`${maintenance}/preview`, { ...jsonPost({ source: sourceKey(source), action, text }), signal })
+}
+
+export function lifecycleHistory(source: MemorySource, offset: number, signal: AbortSignal) {
+  const query = new URLSearchParams({ source: sourceKey(source), offset: String(offset), limit: String(historyPageSize) })
+  return apiData<{ items: LifecycleOperation[]; total: number }>(`${maintenance}/history?${query}`, { signal })
+}
+
+export function changeLifecycle(plan: string, operation: 'apply' | 'undo', signal: AbortSignal) {
+  return apiData<{ status: 'applied' | 'undone' }>(`${maintenance}/${encodeURIComponent(plan)}/${operation}`, { method: 'POST', signal })
+}

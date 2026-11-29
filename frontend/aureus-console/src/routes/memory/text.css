@@ -1,0 +1,14 @@
+.console-text-memory, .console-text-stack { display: grid; gap: 0.75rem; min-width: 0; }
+.console-text-controls { display: flex; gap: 0.65rem; align-items: end; flex-wrap: wrap; }
+.console-text-controls label { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; max-width: 100%; }
+.console-text-controls input[type='search'] { max-width: 100%; }
+.console-text-controls input[inputmode='numeric'] { width: 5.5rem; }
+.console-text-list { display: grid; gap: 0.5rem; max-height: min(35rem, 65dvh); overflow-y: auto; overscroll-behavior: contain; }
+.console-text-list article { padding: 0.75rem; border: 1px solid hsl(var(--border)); border-radius: var(--radius); background: hsl(var(--card)); overflow-wrap: anywhere; }
+.console-text-list article p { margin: 0.45rem 0; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.console-text-list small, .console-text-fields dt { color: hsl(var(--muted-foreground)); }
+.console-text-dialog { width: min(46rem, calc(100% - 2rem)); max-height: 90dvh; padding: 1rem; overflow: auto; border: 1px solid hsl(var(--border)); border-radius: var(--radius); background: hsl(var(--card)); color: hsl(var(--card-foreground)); }
+.console-text-dialog::backdrop { background: hsl(var(--foreground) / 0.3); }
+.console-text-fields dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.console-text-stack label { display: grid; gap: 0.3rem; }
+.console-text-stack textarea { width: 100%; resize: vertical; }
