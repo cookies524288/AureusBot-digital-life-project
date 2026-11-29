@@ -7,7 +7,7 @@
 """
 
 import sqlite3
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
@@ -18,6 +18,7 @@ from typing import Literal
 from aureus.common import Clock
 from aureus.common.sqlite import open_connection, write_transaction
 from aureus.people import bundle_profiles, history, profile_aliases
+from aureus.people.affinity import AffinityBook
 from aureus.people.history import (
     HistoricalEntry,
     HistoricalKind,
@@ -85,6 +86,26 @@ class Person:
     def is_user(self) -> bool:
         """是不是用户本人。"""
         return self.kind is PersonKind.USER
+
+
+@dataclass(frozen=True)
+class PersonOverview:
+    """人物概览一行需要的资料；不包含完整分平台画像（3.131）。
+
+    ``affinity`` 与旧卡片一致：用户没有变化时是用户初值，联系人没有变化时是陌生人
+    初值；``affinity_recorded`` 只表示该联系人有没有真实的好感变化记录，用来决定
+    是否进入「其他用户」分组。``linked_accounts`` 是关联组内全部账号的并集，
+    只用于计算账号数和平台数，不把别人的字段带到卡片上。
+    """
+
+    person: Person
+    accounts: tuple[tuple[str, str], ...]
+    linked_accounts: tuple[tuple[str, str], ...]
+    profile_summary: str
+    has_history: bool
+    affinity: float | None
+    affinity_recorded: bool
+    robot: RobotMark | None
 
 
 class PeopleDirectory:
@@ -785,6 +806,235 @@ class PeopleDirectory:
             .fetchone()
             is not None
         )
+
+    def overview(
+        self,
+        *,
+        limit: int = 500,
+        extra_ids: Iterable[int] = (),
+        affinity: AffinityBook | None = None,
+    ) -> list[PersonOverview]:
+        """一个只读快照内批量读取概览；查询条数与人数无关（3.131）。
+
+        Args:
+            limit: 常规联系人上限；仍按主人优先、首次记录倒序。
+            extra_ids: 特别关心等必须出现、但可能不在前 ``limit`` 名里的人物编号。
+            affinity: 好感账；为 None 时不读好感，概览保持「好感记录未启用」。
+
+        Returns:
+            按人物列表顺序排列的概览行。
+        """
+        self._require_open()
+        extras = tuple(dict.fromkeys(int(person_id) for person_id in extra_ids))
+        now = self._clock.now().timestamp()
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            conn.execute("BEGIN")
+            people = self._overview_people(conn, limit, extras)
+            if not people:
+                return []
+            root_of, members_by_root = self._overview_link_groups(conn)
+            person_ids = [person.id for person, _ in people]
+            member_ids = set(person_ids)
+            for person_id in person_ids:
+                root = root_of.get(person_id, person_id)
+                member_ids.update(members_by_root.get(root, ()))
+            accounts = self._overview_accounts(conn, sorted(member_ids))
+            with_history = self._overview_history(conn, person_ids)
+            summaries = self._overview_summaries(
+                conn, person_ids, root_of, members_by_root, now
+            )
+            affinities, recorded = self._overview_affinity(conn, people, affinity)
+            result: list[PersonOverview] = []
+            for person, robot in people:
+                root = root_of.get(person.id, person.id)
+                linked: set[tuple[str, str]] = set()
+                for member in members_by_root.get(root, (person.id,)):
+                    linked.update(accounts.get(member, ()))
+                result.append(
+                    PersonOverview(
+                        person=person,
+                        accounts=accounts.get(person.id, ()),
+                        linked_accounts=tuple(sorted(linked)),
+                        profile_summary=summaries.get(person.id, ""),
+                        has_history=person.id in with_history,
+                        affinity=affinities.get(person.id),
+                        affinity_recorded=person.id in recorded,
+                        robot=robot,
+                    )
+                )
+            return result
+
+    @staticmethod
+    def _overview_people(
+        conn: sqlite3.Connection, limit: int, extra_ids: Sequence[int]
+    ) -> list[tuple[Person, RobotMark | None]]:
+        placeholders = ", ".join("?" for _ in extra_ids)
+        rows = conn.execute(
+            f"""
+            WITH top AS (
+                SELECT id FROM people
+                ORDER BY kind='user' DESC, first_seen DESC, id DESC
+                LIMIT ?
+            )
+            SELECT people.id, people.kind, people.name, people.first_seen,
+                   mark.marked_at, mark.marked_by, mark.verified, mark.reason
+            FROM (
+                SELECT id, 0 AS extra FROM top
+                UNION ALL
+                SELECT person_id, 1 FROM robot_marks
+                WHERE person_id NOT IN (SELECT id FROM top)
+                UNION ALL
+                SELECT id, 2 FROM people
+                WHERE id IN ({placeholders})
+                  AND id NOT IN (SELECT id FROM top)
+                  AND id NOT IN (SELECT person_id FROM robot_marks)
+            ) chosen
+            JOIN people ON people.id = chosen.id
+            LEFT JOIN robot_marks mark ON mark.person_id = people.id
+            ORDER BY chosen.extra, people.kind='user' DESC, people.first_seen DESC,
+                     people.id DESC
+            """,
+            (limit, *extra_ids),
+        ).fetchall()
+        result: list[tuple[Person, RobotMark | None]] = []
+        for row in rows:
+            mark = (
+                RobotMark(
+                    int(row["id"]),
+                    datetime.fromisoformat(row["marked_at"]),
+                    str(row["marked_by"]),
+                    bool(row["verified"]),
+                    str(row["reason"]),
+                )
+                if row["marked_at"] is not None
+                else None
+            )
+            result.append(
+                (
+                    Person(
+                        id=int(row["id"]),
+                        kind=PersonKind(row["kind"]),
+                        name=str(row["name"]),
+                        first_seen=datetime.fromisoformat(row["first_seen"]),
+                    ),
+                    mark,
+                )
+            )
+        return result
+
+    @staticmethod
+    def _overview_link_groups(
+        conn: sqlite3.Connection,
+    ) -> tuple[dict[int, int], dict[int, tuple[int, ...]]]:
+        """一次读关联边，用并查集还原双向、传递、去重的联系人关联组。"""
+        parent: dict[int, int] = {}
+
+        def find(node: int) -> int:
+            parent.setdefault(node, node)
+            root = node
+            while parent[root] != root:
+                root = parent[root]
+            while parent[node] != root:
+                parent[node], node = root, parent[node]
+            return root
+
+        rows = conn.execute(
+            """
+            SELECT link.target_person_id, account.person_id
+            FROM person_account_links link
+            JOIN accounts account USING (platform, account_id)
+            JOIN people target ON target.id = link.target_person_id AND target.kind = 'contact'
+            JOIN people owner ON owner.id = account.person_id AND owner.kind = 'contact'
+            """
+        ).fetchall()
+        for target, owner in rows:
+            left, right = find(int(target)), find(int(owner))
+            if left != right:
+                parent[right] = left
+        grouped: dict[int, list[int]] = {}
+        for node in parent:
+            grouped.setdefault(find(node), []).append(node)
+        root_of = {node: find(node) for node in parent}
+        return root_of, {root: tuple(sorted(nodes)) for root, nodes in grouped.items()}
+
+    @staticmethod
+    def _overview_accounts(
+        conn: sqlite3.Connection, person_ids: Sequence[int]
+    ) -> dict[int, tuple[tuple[str, str], ...]]:
+        if not person_ids:
+            return {}
+        placeholders = ", ".join("?" for _ in person_ids)
+        rows = conn.execute(
+            "SELECT person_id, platform, account_id FROM accounts "
+            f"WHERE person_id IN ({placeholders}) ORDER BY person_id, platform, account_id",
+            tuple(person_ids),
+        ).fetchall()
+        grouped: dict[int, list[tuple[str, str]]] = {}
+        for row in rows:
+            grouped.setdefault(int(row["person_id"]), []).append(
+                (str(row["platform"]), str(row["account_id"]))
+            )
+        return {person_id: tuple(values) for person_id, values in grouped.items()}
+
+    @staticmethod
+    def _overview_history(conn: sqlite3.Connection, person_ids: Sequence[int]) -> set[int]:
+        if not person_ids:
+            return set()
+        placeholders = ", ".join("?" for _ in person_ids)
+        rows = conn.execute(
+            f"""
+            SELECT person_id AS hit FROM people_history
+            WHERE person_id IN ({placeholders})
+              AND pending_reason IS NULL AND NOT bundle_disabled
+            UNION
+            SELECT other_person_id FROM people_history
+            WHERE other_person_id IN ({placeholders})
+              AND pending_reason IS NULL AND NOT bundle_disabled
+            """,
+            (*person_ids, *person_ids),
+        ).fetchall()
+        return {int(row["hit"]) for row in rows}
+
+    def _overview_summaries(
+        self,
+        conn: sqlite3.Connection,
+        person_ids: Sequence[int],
+        root_of: Mapping[int, int],
+        members_by_root: Mapping[int, tuple[int, ...]],
+        now: float,
+    ) -> dict[int, str]:
+        groups: dict[int, tuple[int, ...]] = {}
+        for person_id in person_ids:
+            root = root_of.get(person_id, person_id)
+            groups.setdefault(root, members_by_root.get(root, (person_id,)))
+        latest = history.latest_profile_summaries(conn, tuple(groups), now, groups=groups)
+        return {
+            person_id: latest.get(root_of.get(person_id, person_id), "")
+            for person_id in person_ids
+        }
+
+    @staticmethod
+    def _overview_affinity(
+        conn: sqlite3.Connection,
+        people: Sequence[tuple[Person, RobotMark | None]],
+        affinity: AffinityBook | None,
+    ) -> tuple[dict[int, float], set[int]]:
+        if affinity is None:
+            return {}, set()
+        values = affinity.current_many(conn, [person.id for person, _ in people])
+        user_ids = {person.id for person, _ in people if person.is_user}
+        recorded = set(values) - user_ids
+        filled: dict[int, float] = {}
+        for person, _ in people:
+            value = values.get(person.id)
+            if value is None:
+                value = (
+                    affinity.config.user_initial_affinity
+                    if person.is_user
+                    else affinity.config.stranger_affinity
+                )
+            filled[person.id] = value
+        return filled, recorded
 
     def visible_profile_sections(self, person_id: int) -> list[str]:
         """按长期记忆人物维护的同一读模型取生效摘要，绝不回传原件或证据。"""

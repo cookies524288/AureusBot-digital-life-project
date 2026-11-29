@@ -205,10 +205,13 @@ def test_people_routes_authentication_groups_and_special_updates(
                 return (PersonPlatformProfile("qq", "已失权的结果", (), 1, person_id, 1, 1),)
 
             monkeypatch.setattr(people, "platform_profiles", revoked)
-            for endpoint in endpoints:
-                login(client, GOOD)
-                response = client.get(endpoint)
-                assert response.status_code == 401 and "已失权" not in response.text
+            response = client.get(f"/api/people/{contact.id}")
+            assert response.status_code == 401 and "已失权" not in response.text
+            # 概览不再逐人读画像；撤销登录后请求在重查询之前就返回 401。
+            login(client, GOOD)
+            rig.sessions.revoke_all()
+            response = client.get("/api/people/overview")
+            assert response.status_code == 401 and "已失权" not in response.text
     finally:
         people.close()
         rig.close()

@@ -201,6 +201,7 @@ def test_unopened_book_raises(tmp_path: Path) -> None:
 
 def test_describe_affinity() -> None:
     assert "你对用户的好感：80.0 / 100" in describe_affinity(80.0, is_user=True)
+    assert "你对这个人的好感：30.5 / 100" in describe_affinity(30.5, is_user=False)
 
 
 def test_current_many_matches_current_with_one_query(env: Env) -> None:
@@ -229,5 +230,7 @@ def test_current_many_is_constant_across_people(env: Env) -> None:
         )
     assert small == {}
     assert large[env.user.id] == env.book.current(env.user.id)
-    assert len([sql for sql in statements if sql.lstrip().upper().startswith(("SELECT", "WITH"))]) == 1
-    assert "你对这个人的好感：30.5 / 100" in describe_affinity(30.5, is_user=False)
+    selected = [
+        sql for sql in statements if sql.lstrip().upper().startswith(("SELECT", "WITH"))
+    ]
+    assert len(selected) == 1

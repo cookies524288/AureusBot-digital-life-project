@@ -72,20 +72,16 @@ def register_people_routes(
             if related_id != person_id and (related := directory.get(related_id)) is not None
         ]
 
-    def cards(
-        directory: PeopleDirectory,
+    def card_fields(
         person: Person,
         accounts: list[tuple[str, str]],
         *,
         special: bool,
-        robots: dict[int, RobotMark],
-        include_profile_details: bool = False,
+        mark: RobotMark | None,
+        value: float | None,
+        profile_summary: str,
     ) -> dict[str, Any]:
-        value = affinity.current(person.id) if affinity else None
-        mark = robots.get(person.id)
-        profiles = directory.platform_profiles(person.id)
-        sections = [profile.summary for profile in profiles if profile.summary]
-        item: dict[str, Any] = {
+        return {
             "person_id": person.id,
             "name": person.name,
             "accounts": accounts,
@@ -99,8 +95,29 @@ def register_people_routes(
             "affinity_text": describe_affinity(value, is_user=person.is_user)
             if value is not None
             else "好感记录未启用",
-            "profile_summary": next(iter(sections), ""),
+            "profile_summary": profile_summary,
         }
+
+    def cards(
+        directory: PeopleDirectory,
+        person: Person,
+        accounts: list[tuple[str, str]],
+        *,
+        special: bool,
+        robots: dict[int, RobotMark],
+        include_profile_details: bool = False,
+    ) -> dict[str, Any]:
+        value = affinity.current(person.id) if affinity else None
+        profiles = directory.platform_profiles(person.id)
+        sections = [profile.summary for profile in profiles if profile.summary]
+        item = card_fields(
+            person,
+            accounts,
+            special=special,
+            mark=robots.get(person.id),
+            value=value,
+            profile_summary=next(iter(sections), ""),
+        )
         if include_profile_details:
             item["profile_sections"] = sections
             item["profile_platforms"] = [
@@ -112,43 +129,43 @@ def register_people_routes(
 
     @app.get("/api/people/overview")
     def overview(_token: Annotated[str, Depends(require_ready)]) -> dict[str, Any]:
+        # 先验证登录，再读概览；撤销会话也在此刻被挡下（3.131 第 9 条）。
+        if not active(_token):
+            raise HTTPException(401, "请先登录。")
         groups: dict[str, list[dict[str, Any]]] = {"special": [], "robots": [], "others": []}
         if people is None:
             return {"enabled": False, **groups}
-        robots = people.robot_marks()
         attention_service = attention
         special = (
             bridge.run_sync(attention_service.special_ids, name="attention.special_ids")
             if attention_service is not None
             else frozenset()
         )
-        known = affinity.known_person_ids() if affinity else set()
-        candidates = {person.id: (person, accounts) for person, accounts in people.browse_people()}
-        for person_id in (special | robots.keys()) - candidates.keys():
-            if (person := people.get(person_id)) is not None:
-                candidates[person_id] = (person, people.accounts_of(person_id))
-        for person, accounts in candidates.values():
+        for item in people.overview(limit=500, extra_ids=special, affinity=affinity):
+            person = item.person
             if person.is_user or person.id in special:
                 group = "special"
-            elif person.id in robots:
+            elif item.robot is not None:
                 group = "robots"
-            elif person.id in known or people.has_profile_or_history(person.id):
+            elif item.affinity_recorded or item.has_history:
                 group = "others"
             else:
                 continue
-            item = cards(people, person, accounts, special=group == "special", robots=robots)
-            group_accounts = set(accounts)
-            for related_id in people.linked_person_ids(person.id):
-                if related_id != person.id:
-                    group_accounts.update(people.accounts_of(related_id))
-            item["account_count"] = len(group_accounts)
-            item["platform_count"] = len({platform for platform, _ in group_accounts})
-            groups[group].append(item)
+            card = card_fields(
+                person,
+                list(item.accounts),
+                special=group == "special",
+                mark=item.robot,
+                value=item.affinity,
+                profile_summary=item.profile_summary,
+            )
+            group_accounts = set(item.linked_accounts)
+            card["account_count"] = len(group_accounts)
+            card["platform_count"] = len({platform for platform, _ in group_accounts})
+            groups[group].append(card)
         groups["others"].sort(
             key=lambda item: (item["affinity"] or 0, item["first_seen"]), reverse=True
         )
-        if not active(_token):
-            raise HTTPException(401, "请先登录。")
         return {"enabled": True, "can_change_special": attention is not None, **groups}
 
     @app.get("/api/people/{person_id}")
