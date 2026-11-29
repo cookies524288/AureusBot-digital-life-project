@@ -16,6 +16,7 @@ _CONSOLE_PAGES = (
     "/timeline",
     "/chat",
     "/people",
+    "/memory",
     "/memory/profiles",
     "/memory/images",
     "/memory/text",

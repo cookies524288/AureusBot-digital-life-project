@@ -5,7 +5,7 @@ import {
 import { ConsoleShell, WaitStatus } from './Shell'
 import { refreshAuth, useAuth } from './lib/auth'
 import { consoleDestinations, resolveAuthNext } from './lib/bookmarks'
-import { GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_INSPECTION_PATH, MEMORY_OPERATIONS_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from './routes/memory/paths'
+import { GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_HOME_PATH, MEMORY_INSPECTION_PATH, MEMORY_OPERATIONS_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from './routes/memory/paths'
 
 type Destination = typeof consoleDestinations[number]
 
@@ -108,6 +108,11 @@ const profilesRoute = createRoute({
   path: '/memory/profiles',
   component: lazyRouteComponent(() => import('./routes/memory/profiles')),
 })
+const memoryHomeRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: MEMORY_HOME_PATH,
+  component: lazyRouteComponent(() => import('./routes/memory/home')),
+})
 const picturesRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: PICTURE_MEMORY_PATH,
@@ -199,7 +204,7 @@ const indexRoute = createRoute({
 export function createConsoleRouter(history?: RouterHistory) {
   return createRouter({
     routeTree: rootRoute.addChildren([indexRoute, authRoute.addChildren([authFormRoute]), protectedRoute.addChildren([
-      overviewRoute, timelineRoute, chatRoute, peopleRoute, profilesRoute, picturesRoute, memoryTextRoute, memoryGraphRoute,
+      overviewRoute, timelineRoute, chatRoute, peopleRoute, profilesRoute, memoryHomeRoute, picturesRoute, memoryTextRoute, memoryGraphRoute,
       memoryTransferRoute, memoryFlowRoute, memoryOperationsRoute, memoryInspectionRoute,
       monitorRoute, monitorLogsRoute, inboxRoute, configRoute, personaRoute, keysRoute, promptsRoute, modelsRoute, organsRoute,
     ])]),

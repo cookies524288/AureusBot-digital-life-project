@@ -9,7 +9,7 @@ import { queryClient } from './lib/query'
 import { getWaitMessage, runActiveRequest, subscribeWait } from './lib/wait'
 import type { LiveStatus } from './lib/ws'
 import { ChatProvider } from './routes/chat/chat-context'
-import { GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_INSPECTION_PATH, MEMORY_OPERATIONS_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from './routes/memory/paths'
+import { GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_HOME_PATH, MEMORY_INSPECTION_PATH, MEMORY_OPERATIONS_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from './routes/memory/paths'
 
 const THEME_KEY = 'aureus-theme'
 
@@ -93,6 +93,7 @@ export function ConsoleShell() {
         <details className="console-legacy-nav">
           <summary>更多页面</summary>
           <div className="console-legacy-links">
+            <Link to={MEMORY_HOME_PATH}>长期记忆</Link>
             <Link to={PICTURE_MEMORY_PATH}>图片记忆</Link>
             <Link to={TEXT_MEMORY_PATH}>文字记忆</Link>
             <Link to={GRAPH_MEMORY_PATH}>关系图</Link>
