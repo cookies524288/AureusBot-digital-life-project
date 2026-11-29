@@ -61,3 +61,29 @@ def test_status_markup(pages: dict[str, str], mode: str) -> None:
         assert "合成错误 <script> & 摘要\n请检查网页服务。" in page.text
         assert "可以关闭这个标签页，然后重新打开 Aureus.exe。" in page.text
         assert "use" not in tags
+
+
+@pytest.mark.parametrize("mode", ["waiting", "crashloop"])
+def test_supervisor_status_markup(pages: dict[str, str], mode: str) -> None:
+    page = Page(pages[mode])
+    tags = [tag for tag, _ in page.elements]
+    assert ("main", {"class": mode}) in page.elements
+    assert tags.count("svg") == 1
+    assert not {"script", "img", "iframe", "object"}.intersection(tags)
+    links = [link for tag, attrs in page.elements if tag == "a" and (link := attrs.get("href"))]
+    assert len(links) == 2
+    assert all(link.startswith("http://127.0.0.1:9/action/") for link in links)
+    text = "".join(page.text)
+    assert "RuntimeError" in text
+    assert "aureus-heartbeat" in text
+    assert "aureus.log" in text
+    refresh = [
+        attrs["content"] for _, attrs in page.elements if attrs.get("http-equiv") == "refresh"
+    ]
+    if mode == "waiting":
+        assert refresh == ["1"]
+        assert "立即重启" in text and "停止" in text
+    else:
+        assert refresh == []
+        assert "连续崩溃，已停止自动重启" in text
+        assert "重试" in text and "停止" in text

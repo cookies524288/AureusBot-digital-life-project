@@ -1,11 +1,13 @@
 // Windows GUI entry point. The Python environment lives next to the launcher.
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Text;
 using System.Threading;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 internal static class WindowsLauncher
@@ -15,6 +17,10 @@ internal static class WindowsLauncher
     private const int RestartGraceSeconds = 180;
     // 退出宽限要覆盖默认的 shutdown_grace_seconds=60，不能再是 30 秒（D186）。
     private const int ExitGraceSeconds = 180;
+    // Python 在异常退出时打印的摘要行；后面是 base64 的小段 JSON（D205）。
+    private const string CrashSummaryPrefix = "AUREUS_CRASH_SUMMARY=";
+    // 等待重启期间界面每秒刷新一次，状态也按这个节奏更新。
+    private const int SupervisorPollMilliseconds = 100;
 
     [STAThread]
     private static int Main(string[] args)
@@ -76,8 +82,11 @@ internal static class WindowsLauncher
             using (var control = new LauncherControl(root, requests.Post))
             {
                 control.Start();
+                var policy = new SupervisorPolicy();
+                var supervisorClock = Stopwatch.StartNew();
                 while (true)
                 {
+                    policy.Started(supervisorClock.Elapsed.TotalSeconds);
                     Process started = Process.Start(info);
                     if (started == null)
                         throw new InvalidOperationException("无法启动 Python 进程。");
@@ -115,22 +124,63 @@ internal static class WindowsLauncher
                             }
                             return 0;
                         }
-                        if (status.KilledForExit)
+                        bool ready = Volatile.Read(ref status.Url) != null;
+                        bool requestedRestart = status.KilledForRestart
+                            || started.ExitCode == RestartExitCode;
+                        bool requestedExit = status.KilledForExit
+                            || (!requestedRestart && started.ExitCode == 0);
+                        SupervisorDecision decision = policy.RecordExit(
+                            supervisorClock.Elapsed.TotalSeconds,
+                            started.ExitCode,
+                            ready,
+                            requestedExit,
+                            requestedRestart
+                        );
+                        if (decision.Action == SupervisorAction.Restart)
                         {
+                            if (decision.DelaySeconds > 0)
+                            {
+                                window.ShowWaiting(CrashDetails(status), decision.DelaySeconds, true);
+                                string action = WaitForSupervisorAction(
+                                    window,
+                                    supervisorClock,
+                                    decision.DelaySeconds
+                                );
+                                if (action == "stop")
+                                {
+                                    window.Exited();
+                                    return 0;
+                                }
+                            }
+                            window.Starting();
+                            info.Arguments = arguments + " --restarted";
+                            continue;
+                        }
+                        if (decision.CrashLoop)
+                        {
+                            window.ShowCrashLoop(CrashDetails(status), true);
+                            string action = WaitForSupervisorAction(window, supervisorClock, null);
+                            if (action == "retry")
+                            {
+                                policy.Retry();
+                                window.Starting();
+                                info.Arguments = arguments + " --restarted";
+                                continue;
+                            }
                             window.Exited();
                             return 0;
                         }
-                        if (started.ExitCode != 0 && started.ExitCode != RestartExitCode && status.Url == null
-                            && !status.KilledForRestart)
-                            window.Failure(status.Error ?? ("网页服务启动失败，退出码 " + started.ExitCode + "。"));
-                        if (started.ExitCode != RestartExitCode && !status.KilledForRestart)
+                        if (!ready && !requestedExit)
                         {
-                            if (started.ExitCode == 0 || status.Url != null)
-                                window.Exited();
-                            return started.ExitCode;
+                            window.Failure(
+                                status.Error
+                                    ?? ("网页服务启动失败，退出码 " + started.ExitCode + "。")
+                            );
+                            return started.ExitCode == 0 ? 1 : started.ExitCode;
                         }
+                        window.Exited();
+                        return requestedExit ? 0 : started.ExitCode;
                     }
-                    info.Arguments = arguments + " --restarted";
                 }
             }
         }
@@ -141,6 +191,47 @@ internal static class WindowsLauncher
         }
     }
 
+    /// <summary>等待倒计时或连续崩溃停止：处理网页按钮和托盘菜单，返回 null 表示倒计时结束。</summary>
+    private static string WaitForSupervisorAction(
+        LauncherWindow window,
+        Stopwatch clock,
+        int? seconds
+    )
+    {
+        double deadline = seconds.HasValue
+            ? clock.Elapsed.TotalSeconds + seconds.Value
+            : double.MaxValue;
+        int shown = -1;
+        while (true)
+        {
+            Application.DoEvents();
+            string action;
+            if (window.TryTakeAction(out action))
+                return action;
+            if (seconds.HasValue)
+            {
+                int remaining = (int)Math.Ceiling(deadline - clock.Elapsed.TotalSeconds);
+                if (remaining <= 0)
+                    return null;
+                if (remaining != shown)
+                {
+                    window.UpdateWaiting(remaining);
+                    shown = remaining;
+                }
+            }
+            Thread.Sleep(SupervisorPollMilliseconds);
+        }
+    }
+
+    private static string CrashDetails(ChildStatus status)
+    {
+        if (status.Crash != null)
+            return status.Crash.Describe();
+        if (status.CrashError != null)
+            return status.CrashError;
+        return status.Error ?? "原因没有记录，请查看日志。";
+    }
+
     private sealed class ChildStatus
     {
         public string Url;
@@ -149,6 +240,58 @@ internal static class WindowsLauncher
         public bool Attached;
         public bool KilledForRestart;
         public bool KilledForExit;
+        public CrashSummary Crash;
+        public string CrashError;
+    }
+
+    /// <summary>Python 写的崩溃摘要；只有时间、类型、位置、任务名和日志路径。</summary>
+    private sealed class CrashSummary
+    {
+        public string Time;
+        public string ExceptionType;
+        public string Location;
+        public string TaskName;
+        public string LogFile;
+
+        public static CrashSummary Parse(string encoded)
+        {
+            string json = Encoding.UTF8.GetString(Convert.FromBase64String(encoded));
+            Dictionary<string, object> data =
+                new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
+            return new CrashSummary
+            {
+                Time = Text(data, "time"),
+                ExceptionType = Text(data, "exception_type"),
+                Location = Text(data, "location"),
+                TaskName = Text(data, "task_name"),
+                LogFile = Text(data, "log_file")
+            };
+        }
+
+        public string Describe()
+        {
+            return "时间：" + FormatTime(Time)
+                + "\n异常：" + ExceptionType
+                + "\n位置：" + Location
+                + "\n任务：" + TaskName
+                + "\n日志：" + LogFile;
+        }
+
+        private static string Text(Dictionary<string, object> data, string key)
+        {
+            object value;
+            return data != null && data.TryGetValue(key, out value) && value is string
+                ? (string)value
+                : "";
+        }
+
+        private static string FormatTime(string value)
+        {
+            DateTimeOffset parsed;
+            return DateTimeOffset.TryParse(value, out parsed)
+                ? parsed.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss")
+                : (value ?? "");
+        }
     }
 
     /// <summary>把托盘菜单和命名管道的请求汇到同一条路径，并保证同一时间只有一个生命周期请求。</summary>
@@ -315,6 +458,18 @@ internal static class WindowsLauncher
                 }
                 else if (value.StartsWith(errorPrefix, StringComparison.Ordinal))
                     status.Error = Encoding.UTF8.GetString(Convert.FromBase64String(value.Substring(errorPrefix.Length)));
+                else if (value.StartsWith(CrashSummaryPrefix, StringComparison.Ordinal))
+                {
+                    try
+                    {
+                        status.Crash = CrashSummary.Parse(value.Substring(CrashSummaryPrefix.Length));
+                    }
+                    catch (Exception)
+                    {
+                        // 摘要只是显示用；读不懂时仍显示固定的异常文案和日志提示。
+                        status.CrashError = "崩溃摘要读取失败，请查看日志。";
+                    }
+                }
             };
             process.BeginOutputReadLine();
             timer.Tick += delegate

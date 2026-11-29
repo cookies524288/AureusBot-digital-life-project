@@ -23,7 +23,11 @@ h1{font-size:clamp(26px,4vw,36px);line-height:1.25;margin:0 0 12px}p{margin:0;wh
 @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
 @keyframes twinkle{0%,100%{opacity:1}50%{opacity:.35}}
 @keyframes signal{0%,40%{background:var(--gold)}41%,100%{background:var(--empty)}}
-.failed .scene{fill:var(--alert)}.failed .hint{font-weight:600}
+.failed .scene,.crashloop .scene{fill:var(--alert)}.failed .hint{font-weight:600}
+.actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:20px}
+.actions a{display:inline-block;padding:8px 16px;border:2px solid var(--edge);color:inherit;
+  text-decoration:none;background:var(--paper);cursor:pointer}
+.actions a:hover{background:var(--pale)}
 @media(prefers-reduced-motion:reduce){.loading .mascot,.loading .spark,.loading .segments i{animation:none}}";
 
     private const string Mascot = @"
@@ -48,6 +52,36 @@ h1{font-size:clamp(26px,4vw,36px);line-height:1.25;margin:0 0 12px}p{margin:0;wh
     internal static string Build(string title, string text, string refresh, string mode, string iconUrl)
     {
         bool failed = mode == "failed";
+        string hint = failed ? "可以关闭这个标签页，然后重新打开 Aureus.exe。"
+            : mode == "loading" ? "首次启动可能需要十几秒。" : null;
+        return Render(title, text, refresh, mode, iconUrl, null, hint);
+    }
+
+    /// <summary>带“立即重启/停止/重试”链接的状态页；链接由启动器本地控制通道处理。</summary>
+    internal static string BuildWithActions(
+        string title,
+        string text,
+        string refresh,
+        string mode,
+        string iconUrl,
+        string actions,
+        string hint
+    )
+    {
+        return Render(title, text, refresh, mode, iconUrl, actions, hint);
+    }
+
+    private static string Render(
+        string title,
+        string text,
+        string refresh,
+        string mode,
+        string iconUrl,
+        string actions,
+        string hint
+    )
+    {
+        bool broken = mode == "failed" || mode == "crashloop";
         var progress = new StringBuilder();
         if (mode == "loading" || mode == "ready")
         {
@@ -56,8 +90,6 @@ h1{font-size:clamp(26px,4vw,36px);line-height:1.25;margin:0 0 12px}p{margin:0;wh
                 progress.Append("<i style='--index:").Append(index).Append("'></i>");
             progress.Append("</div>");
         }
-        string hint = failed ? "可以关闭这个标签页，然后重新打开 Aureus.exe。"
-            : mode == "loading" ? "首次启动可能需要十几秒。" : null;
         string heading = WebUtility.HtmlEncode(title);
         return "<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>"
             + "<meta name='viewport' content='width=device-width,initial-scale=1'><title>" + heading + "</title>"
@@ -65,7 +97,10 @@ h1{font-size:clamp(26px,4vw,36px);line-height:1.25;margin:0 0 12px}p{margin:0;wh
             + (refresh == null ? "" : "<meta http-equiv='refresh' content='" + WebUtility.HtmlEncode(refresh) + "'>")
             + "<style>" + Styles + "</style></head><body><main class='" + mode + "'>"
             + "<svg class='scene' aria-hidden='true' viewBox='0 0 64 64' shape-rendering='crispEdges'>"
-            + (failed ? BrokenRing : Mascot) + "</svg><h1>" + heading + "</h1><p>" + WebUtility.HtmlEncode(text) + "</p>"
-            + progress + (hint == null ? "" : "<p class='hint'>" + hint + "</p>") + "</main></body></html>";
+            + (broken ? BrokenRing : Mascot) + "</svg><h1>" + heading + "</h1><p>" + WebUtility.HtmlEncode(text) + "</p>"
+            + progress
+            + (actions == null ? "" : "<div class='actions'>" + actions + "</div>")
+            + (hint == null ? "" : "<p class='hint'>" + WebUtility.HtmlEncode(hint) + "</p>")
+            + "</main></body></html>";
     }
 }
