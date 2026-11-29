@@ -551,22 +551,11 @@ def _endpoints(
     cold_targets = emoji_targets[max(1, emoji_count // 2) :] or hit_targets
 
     def list_request(
-        kind: str, page_size: int
+        kind: str, page_size: int, **filters: str
     ) -> Callable[[httpx.AsyncClient, int], Awaitable[int]]:
         async def request(client: httpx.AsyncClient, _worker: int) -> int:
             response = await client.get(
-                f"/api/webui/{kind}/list", params={"page": 1, "page_size": page_size}
-            )
-            return response.status_code
-
-        return request
-
-    def emoji_list_request(
-        page_size: int,
-    ) -> Callable[[httpx.AsyncClient, int], Awaitable[int]]:
-        async def request(client: httpx.AsyncClient, _worker: int) -> int:
-            response = await client.get(
-                "/api/webui/emoji/list", params={"page": 1, "page_size": page_size}
+                f"/api/webui/{kind}/list", params={"page": 1, "page_size": page_size, **filters}
             )
             return response.status_code
 
@@ -620,10 +609,14 @@ def _endpoints(
         for size in (24, 48, 96)
     ]
     endpoints.extend(
-        [
-            Endpoint(f"emoji_list_{size}", LIST_CONCURRENCY, emoji_list_request(size))
-            for size in (24, 48, 96)
-        ]
+        Endpoint(f"emoji_list_{size}", LIST_CONCURRENCY, list_request("emoji", size))
+        for size in (24, 48, 96)
+    )
+    endpoints.extend(
+        Endpoint(
+            f"emoji_list_format_{size}", LIST_CONCURRENCY, list_request("emoji", size, format="png")
+        )
+        for size in (24, 48, 96)
     )
     endpoints.extend(
         [
@@ -762,7 +755,7 @@ def _timeline_writer(timeline: TimelineDatabase) -> Callable[[], object]:
 
 
 async def run_bench(
-    environment: BenchEnvironment, duration: float
+    environment: BenchEnvironment, duration: float, *, no_writers: bool = False
 ) -> tuple[RequestStats, WriteStats]:
     """同时跑请求和后台写入，收集两张表的数据。"""
     stats = RequestStats()
@@ -790,19 +783,21 @@ async def run_bench(
 
             deadline = time.perf_counter() + duration
             stop = asyncio.Event()
-            background = [
-                (INBOX_WRITE_INTERVAL, _inbox_writer(environment.inbox)),
-                (LANGUAGE_OBSERVE_INTERVAL, _language_writer(environment.language)),
-                (
-                    EXPRESSION_PUBLISH_INTERVAL,
-                    _publish_writer(
-                        environment.index,
-                        environment.vector_entries,
-                        environment.vector_values,
+            background = []
+            if not no_writers:
+                background = [
+                    (INBOX_WRITE_INTERVAL, _inbox_writer(environment.inbox)),
+                    (LANGUAGE_OBSERVE_INTERVAL, _language_writer(environment.language)),
+                    (
+                        EXPRESSION_PUBLISH_INTERVAL,
+                        _publish_writer(
+                            environment.index,
+                            environment.vector_entries,
+                            environment.vector_values,
+                        ),
                     ),
-                ),
-                (TIMELINE_WRITE_INTERVAL, _timeline_writer(environment.timeline)),
-            ]
+                    (TIMELINE_WRITE_INTERVAL, _timeline_writer(environment.timeline)),
+                ]
             async with asyncio.TaskGroup() as group:
                 for endpoint in endpoints:
                     for worker in range(endpoint.concurrency):
@@ -863,6 +858,7 @@ def parse_args(arguments: list[str] | None = None) -> argparse.Namespace:
         "--workdir", type=Path, default=DEFAULT_WORKDIR, help="假数据根目录，默认项目下 .bench/"
     )
     parser.add_argument("--duration", type=float, default=DEFAULT_DURATION_SECONDS, help="压测秒数")
+    parser.add_argument("--no-writers", action="store_true", help="不运行后台写入，保留请求负载")
     parser.add_argument(
         "--expressions", type=int, default=DEFAULT_EXPRESSION_COUNT, help="合成表达条数"
     )
@@ -908,7 +904,9 @@ def main(arguments: list[str] | None = None) -> int:
             f"表情 {environment.emoji_count} 张。",
             flush=True,
         )
-        stats, write_stats = asyncio.run(run_bench(environment, args.duration))
+        stats, write_stats = asyncio.run(
+            run_bench(environment, args.duration, no_writers=args.no_writers)
+        )
     print_report(stats, write_stats)
     return 0
 
