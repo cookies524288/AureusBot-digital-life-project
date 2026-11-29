@@ -5052,6 +5052,33 @@ async function refreshInboxLive(pending = null) {
   }
 }
 
+// 本地已显示的最近一条消息（按 key 里的来源和编号）；没有可比较的行时返回 null。
+function inboxNewestVisibleMessage() {
+  const list = $('inbox-messages');
+  for (let index = list.children.length - 1; index >= 0; index -= 1) {
+    const key = list.children[index].dataset?.keyedChild;
+    if (key === undefined) continue;
+    const match = /^([^:]+):(\d+)$/.exec(key);
+    return match ? {source:match[1], id:Number(match[2])} : null;
+  }
+  return null;
+}
+
+// 增量刷新只拿最新一页。返回整页但最旧一条仍比本地最新一条新，说明中间漏了；
+// 判断不了（缺字段、跨来源）也按有缺口处理，宁可重载也不漏消息（D202 一）。
+function inboxHasGap(messages) {
+  if (!Array.isArray(messages) || messages.length < INBOX_PAGE_SIZE) return false;
+  const newest = inboxNewestVisibleMessage();
+  if (!newest) return false;
+  const comparable = messages.every(message =>
+    Number.isSafeInteger(message?.id) && typeof message?.source === 'string');
+  if (!comparable) return true;
+  const oldest = messages[messages.length - 1];
+  if (oldest.source === newest.source) return oldest.id > newest.id;
+  // 原件和旧时间线各自编号，不能直接比大小：完整最新页却不含本地最新一条，按缺口重载。
+  return !messages.some(message => message.source === newest.source && message.id === newest.id);
+}
+
 async function refreshInboxMessages() {
   if (!inbox.selected || state.page !== 'inbox') return;
   const request = ++inbox.latestRequest;
@@ -5079,6 +5106,11 @@ async function refreshInboxMessages() {
     list.removeAttribute('aria-busy');
     const emptyText = '没有可查看的消息。';
     if ($('inbox-message-status').textContent !== emptyText) inboxStatus('inbox-message-status', emptyText);
+    return;
+  }
+  if (inboxHasGap(messages)) {
+    // 丢弃本地拼接，重新加载该会话最新页；滚动规则沿用 D197（停在原位置附近）。
+    await loadInboxMessages();
     return;
   }
   appendInboxMessages(messages || []);
