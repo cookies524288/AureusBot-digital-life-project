@@ -16,13 +16,15 @@ const base: ModelsConfig = { config_version: 1, providers: [provider], models: [
   fixture: { models: ['before'], strategy: 'sequential', temperature: null, max_tokens: null, reasoning_effort: null },
 }, circuit_breaker: { enabled: true, failure_threshold: 3, cooldown_seconds: 60 } }
 
-function controlled() {
-  let disk = structuredClone(base)
+function controlled(config = base) {
+  let disk = structuredClone(config)
   let denyReads = false
   const puts: { draft: ModelsConfig; reply: (status?: number) => void }[] = []
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   vi.stubGlobal('fetch', vi.fn((_path, options: RequestInit) => {
-    if (options.method !== 'PUT') return Promise.resolve(denyReads ? Response.json({}, { status: 500 }) : Response.json({ config: disk }))
+    if (options.method !== 'PUT') return Promise.resolve(denyReads ? Response.json({}, { status: 500 }) : Response.json({
+      config: disk, builtin_organs: ['planner'], defaults: { organs: { temperature: 0.2 } },
+    }))
     const { config } = JSON.parse(String(options.body)) as { config: ModelsConfig }
     return new Promise<Response>(resolve => puts.push({ draft: config, reply: (status = 200) => {
       if (status === 200) disk = config
@@ -74,4 +76,18 @@ test('重命名保留引用顺序，删除不会悄悄改绑，旧首包缺省�
   const removed = removeModelEntry('providers', updated.config.providers[0])(renamed.config)
   expect(removed.config.models).toEqual([])
   expect(removed.config.organs.fixture.models).toEqual(['after'])
+})
+
+test('空映射可按服务端默认值首次绑定已注册器官，任意拼写不可新建', async () => {
+  const empty = { ...base, organs: {} }
+  const { client, puts } = controlled(empty)
+  await expect(queueModelsEdit(client, empty, bindOrgan('planer', organ => organ))).rejects.toBeInstanceOf(ModelsConflict)
+  expect(puts).toHaveLength(0)
+  const first = queueModelsEdit(client, empty, bindOrgan('planner', organ => ({ ...organ, models: ['before'] })))
+  await vi.waitFor(() => expect(puts).toHaveLength(1))
+  expect(puts[0].draft.organs.planner).toEqual({ models: ['before'], strategy: 'sequential', temperature: 0.2, max_tokens: null, reasoning_effort: null })
+  puts[0].reply()
+  const { data } = await first
+  expect(data.config.organs.planner).toEqual(puts[0].draft.organs.planner)
+  client.clear()
 })

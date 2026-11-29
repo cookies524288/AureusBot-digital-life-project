@@ -30,7 +30,7 @@ export interface ModelsView {
   organ_connections: unknown; planner_organ?: string
 }
 export type Rename = ['providers' | 'models', string, string]
-export type ModelsEdit = (current: ModelsConfig) => { config: ModelsConfig; rename?: Rename }
+export type ModelsEdit = (current: ModelsConfig, registered?: Pick<ModelsView, 'builtin_organs' | 'defaults'>) => { config: ModelsConfig; rename?: Rename }
 interface WriteReply { ok: true; restart_required: boolean; warnings: string[] }
 export const modelsKey = ['models', 'config'] as const
 export const modelsOptions = queryOptions({ queryKey: modelsKey, queryFn: ({ signal }) =>
@@ -71,7 +71,7 @@ export function queueModelsEdit(client: QueryClient, base: ModelsConfig, edit: M
       const fresh = await reread()
       checkSession()
       if (!sameModelsValue(fresh.config, current.expected)) throw new ModelsConflict()
-      const { config, rename } = edit(structuredClone(fresh.config))
+      const { config, rename } = edit(structuredClone(fresh.config), fresh)
       const reply = await apiData<WriteReply>('/api/models', { ...jsonPost({ config, rename }), method: 'PUT' })
       checkSession()
       try {
@@ -141,10 +141,12 @@ export function removeModelEntry(section: 'providers' | 'models', before: Provid
 }
 
 export function bindOrgan(name: string, change: (organ: Organ) => Organ): ModelsEdit {
-  return config => {
-    const current = config.organs[name]
-    if (!current) throw new ModelsConflict('找不到要绑定的器官。')
-    config.organs[name] = change(current)
+  return (config, registered) => {
+    const current = Object.hasOwn(config.organs, name) ? config.organs[name] : undefined
+    if (!current && !registered?.builtin_organs.includes(name)) throw new ModelsConflict('找不到要绑定的器官。')
+    const defaults = registered?.defaults.organs
+    const organ: Organ = current ?? { models: [], strategy: 'sequential', temperature: null, max_tokens: null, reasoning_effort: null, ...defaults }
+    config.organs[name] = change(organ)
     return { config }
   }
 }
