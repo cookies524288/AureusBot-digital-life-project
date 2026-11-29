@@ -100,16 +100,43 @@ internal sealed class LauncherControl : IDisposable
         {
             while (!stopping.IsCancellationRequested)
             {
-                using (NamedPipeServerStream server = CreateServer())
+                // 创建失败是服务启动失败，不能静默退出；交给外层提示维护者。
+                NamedPipeServerStream server = CreateServer();
+                try
                 {
-                    await server.WaitForConnectionAsync(stopping.Token).ConfigureAwait(false);
-                    await HandleClientAsync(server).ConfigureAwait(false);
+                    try
+                    {
+                        await server.WaitForConnectionAsync(stopping.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return;
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        if (stopping.IsCancellationRequested)
+                            return;
+                        throw;
+                    }
+                    try
+                    {
+                        await HandleClientAsync(server).ConfigureAwait(false);
+                    }
+                    catch (IOException)
+                    {
+                        // 单个客户端中途断开或写响应失败：只结束这一次处理，继续接受下一个连接。
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        // 单个连接的管道已关闭，同样不影响下一次连接。
+                    }
+                }
+                finally
+                {
+                    server.Dispose();
                 }
             }
         }
-        catch (OperationCanceledException) { }
-        catch (ObjectDisposedException) { }
-        catch (IOException) { }
         catch (Exception error)
         {
             // 控制通道不是启动器的生命线：托盘和看门狗仍然工作；但失败必须让维护者看见。
