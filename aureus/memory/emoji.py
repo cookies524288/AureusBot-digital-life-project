@@ -5,13 +5,14 @@ import logging
 import math
 import re
 from collections.abc import Callable, Iterable, Sequence
-from contextlib import closing, nullcontext
+from contextlib import closing, nullcontext, suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from sqlite3 import Connection, Row
+from stat import S_ISREG
 from tempfile import NamedTemporaryFile
 from typing import Literal
 
@@ -1069,6 +1070,7 @@ class EmojiStore:
         review: EmojiReview | Literal[""] = "",
         is_registered: bool | None = None,
         is_banned: bool | None = None,
+        check_files: bool = True,
     ) -> tuple[list[EmojiRecord], int]:
         """按数据库登记的格式筛选和计数，只投影当前页。"""
         format_filter = "AND media_type = ?" if image_format else ""
@@ -1110,7 +1112,12 @@ class EmojiStore:
                 f"{filtered} SELECT * FROM filtered {order} LIMIT ? OFFSET ?",
                 (*params, limit, offset),
             ).fetchall()
-        return [self._catalog_record(row, removed) for row in rows], total
+        attachments = None
+        if rows and check_files:
+            resolved = self._attachments.resolve()
+            if resolved.is_relative_to(self._memory_dir.resolve()):
+                attachments = resolved
+        return [self._catalog_record(row, removed, attachments) for row in rows], total
 
     def catalog_entry(self, entry_key: str, *, removed: bool = False) -> EmojiRecord | None:
         """按稳定目录键读取一条表情；不接收文件路径。"""
@@ -1125,7 +1132,7 @@ class EmojiStore:
             ).fetchall()
         if not rows:
             return None
-        entry = self._catalog_record(rows[0], removed)
+        entry = replace(self._record(rows[0]), is_removed=removed)
         media_type = _file_media_type(self._attachment(entry.digest)) if entry.has_file else None
         return replace(entry, has_file=media_type is not None, media_type=media_type)
 
@@ -1144,9 +1151,14 @@ class EmojiStore:
             ).fetchone()
         return dict(row)
 
-    def _catalog_record(self, row: Row, removed: bool) -> EmojiRecord:
+    def _catalog_record(self, row: Row, removed: bool, attachments: Path | None) -> EmojiRecord:
         """映射目录行；格式取入库字段，文件仅检查是否仍存在。"""
-        return replace(self._record(row), is_removed=removed, media_type=row["media_type"])
+        digest = row["digest"]
+        has_file = False
+        if attachments is not None and digest is not None and _DIGEST.fullmatch(digest):
+            with suppress(FileNotFoundError, NotADirectoryError):
+                has_file = S_ISREG((attachments / digest).lstat().st_mode)
+        return self._record(row, has_file=has_file, removed=removed, media_type=row["media_type"])
 
     def catalog_format_counts(self) -> dict[str, int]:
         """按入库时记录的格式列分组计数，不打开附件；移除与审批状态不改变全库口径。
@@ -1547,8 +1559,17 @@ class EmojiStore:
             return None
         return description, EmojiTags(emotion, content)
 
-    def _record(self, row: Row) -> EmojiRecord:
-        path = self._attachment(row["digest"])
+    def _record(
+        self,
+        row: Row,
+        *,
+        has_file: bool | None = None,
+        removed: bool = False,
+        media_type: str | None = None,
+    ) -> EmojiRecord:
+        if has_file is None:
+            path = self._attachment(row["digest"])
+            has_file = path is not None and path.is_file()
         return EmojiRecord(
             row["digest"],
             row["description"],
@@ -1557,13 +1578,15 @@ class EmojiStore:
             bool(row["is_banned"]),
             row["collection_count"],
             row["use_count"],
-            path is not None and path.is_file(),
+            has_file,
             row["source"],
             review=row["review"],
             collected_at=row["first_collected_at"],
             last_used_at=row["last_used_at"],
             emotion_tags=tuple(json.loads(row["emotion_tags"])),
             content_tags=tuple(json.loads(row["content_tags"])),
+            is_removed=removed,
+            media_type=media_type,
         )
 
     def _attachment(self, digest: str | None) -> Path | None:

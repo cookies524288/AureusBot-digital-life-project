@@ -76,9 +76,9 @@ def test_emoji_format_filter_paginates_in_sql(
     original = EmojiStore._catalog_record
     hydrated: list[str] = []
 
-    def record(store: EmojiStore, row: Any, removed: bool) -> Any:
+    def record(store: EmojiStore, row: Any, removed: bool, attachments: Path | None) -> Any:
         hydrated.append(row["digest"])
-        return original(store, row, removed)
+        return original(store, row, removed, attachments)
 
     monkeypatch.setattr(EmojiStore, "_catalog_record", record)
     rows, total = store.browse_page("", 2, 2, image_format="png")

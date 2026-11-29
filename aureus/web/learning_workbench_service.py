@@ -455,7 +455,7 @@ class LearningWorkbench:
         is_registered: bool | None = None,
         is_banned: bool | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
-        """按数据库筛选与分页只映射当前页，文件格式来自固定长度文件头。"""
+        """按数据库筛选与分页只映射当前页，文件格式来自入库记录。"""
         if self.emojis is None:
             raise ValueError("表情库当前关闭。")
         status_filter: EmojiStatus = ""
@@ -485,6 +485,7 @@ class LearningWorkbench:
             review=review_filter,
             is_registered=is_registered,
             is_banned=is_banned,
+            check_files=False,
         )
         identifiers = self.emojis.workbench_ids(entry.entry_key for entry in entries)
         missing = sum(entry.entry_key not in identifiers for entry in entries)

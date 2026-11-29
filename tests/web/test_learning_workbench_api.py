@@ -838,6 +838,31 @@ def test_emoji_review_filter_is_independent_from_sendable_status(tmp_path: Path)
         assert rejected.json()["data"] == []
 
 
+def test_emoji_workbench_list_does_not_check_attachment_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, service, _scopes = _client(tmp_path)
+    assert service.emojis is not None
+    with Image.new("RGB", (8, 8), "green") as image, BytesIO() as image_bytes:
+        image.save(image_bytes, "PNG")
+        service.emojis.upload(image_bytes.getvalue(), registration_description="合成表情")
+    original_lstat = Path.lstat
+
+    def lstat(path: Path):
+        if "attachments" in path.parts:
+            pytest.fail("工作台列表不展示文件存在性，不应检查附件。")
+        return original_lstat(path)
+
+    with client, monkeypatch.context() as patch:
+        patch.setattr(Path, "lstat", lstat)
+        result = client.get("/api/webui/emoji/list", params={"format": "png"}).raise_for_status()
+        assert result.json()["total"] == 1
+        [item] = result.json()["data"]
+        assert item["format"] == "png"
+    [entry] = service.emojis.browse_page("", 0, 20)[0]
+    assert entry.has_file and "has_file" not in item
+
+
 def test_emoji_stats_reads_no_media(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client, service, _scopes = _client(tmp_path)
     store = service.emojis
