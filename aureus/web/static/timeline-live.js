@@ -12,7 +12,10 @@ function fetchTimelineDelta(query, cursor, current, apply, onError = fail) {
 }
 
 const LIVE_ROUND_REFRESH_MS = 1000;
-const LIVE_ROUND_TIMEOUT_MS = 1000;
+// 单次读取最多等 5 秒；上一次没结束不发下一次（D202 五）。
+const LIVE_ROUND_TIMEOUT_MS = 5000;
+// 连续失败 3 次才显示"实时读取失败"，成功后立即清除（D202 五）。
+const LIVE_ROUND_FAILURE_THRESHOLD = 3;
 let liveRoundPolling = null;
 
 function stopLiveRoundPolling(session = liveRoundPolling) {
@@ -72,6 +75,7 @@ function followLiveCalls(page, active, conversation = null) {
     conversationKey,
     signature:null,
     round:null,
+    failures:0,
     failed:false,
     controller: null,
     timer: null,
@@ -94,8 +98,13 @@ function followLiveCalls(page, active, conversation = null) {
       Array.isArray(round.calls) && round.calls.every(call => call && typeof call.organ === 'string') &&
       Array.isArray(round.tools) && round.tools.every(tool => tool && typeof tool.action === 'string') &&
       (!conversation || sameInboxKey(round.conversation, conversation));
-    if (valid) session.round = round;
-    session.failed = !valid;
+    if (valid) {
+      session.round = round;
+      session.failures = 0;
+    } else {
+      session.failures += 1;
+    }
+    session.failed = session.failures >= LIVE_ROUND_FAILURE_THRESHOLD;
     const signature = JSON.stringify([session.round, session.failed]);
     if (signature !== session.signature) {
       session.signature = signature;

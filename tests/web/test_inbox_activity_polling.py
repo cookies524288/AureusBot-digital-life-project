@@ -30,17 +30,65 @@ def test_live_calls_poll_after_completion_and_cancel_on_leave() -> None:
         await advance(999); assert.equal(reads, 1);
         await advance(1); assert.equal(reads, 2); resolveRead(frame()); await advance(0);
         assert.ok(text().includes('轮次 #12'));
-        await advance(1000); await advance(1000); assert.equal(signal.aborted, true);
+        // 单飞：上一次没结束不发下一次。
+        await advance(999); assert.equal(reads, 2);
+        await advance(1); assert.equal(reads, 3);
+        // 超时 5 秒；连续失败 3 次才提示。
+        await advance(4999); assert.equal(signal.aborted, false);
+        await advance(1); assert.equal(signal.aborted, true);
+        assert.ok(!text().includes('实时读取失败'));
+        await advance(1000); assert.equal(reads, 4);
+        await advance(5000); assert.ok(!text().includes('实时读取失败'));
+        await advance(1000); assert.equal(reads, 5);
+        await advance(5000); assert.ok(text().includes('实时读取失败'));
         assert.equal($('toasts').children.length, 0);
-        assert.ok(text().includes('轮次 #12'));
-        assert.ok(text().includes('实时读取失败'));
-        await advance(999); assert.equal(reads, 3);
-        await advance(1); assert.equal(reads, 4); assert.equal(signal.aborted, false);
+        await advance(999); assert.equal(reads, 5);
+        await advance(1); assert.equal(reads, 6); assert.equal(signal.aborted, false);
         PAGES.persona.load = async () => {};
         await showPage('persona'); assert.equal(signal.aborted, true);
         const stopped = reads; await advance(3000); assert.equal(reads, stopped);
         assert.ok(!text().includes('轮次 #12'));
         assert.ok(!text().includes('实时读取失败'));
+        """,
+        include_resource_pages=False,
+    )
+
+
+def test_live_round_timeout_and_failure_threshold() -> None:
+    run_page_script(
+        """
+        state.loggedIn = true; state.page = 'overview';
+        let reads = 0, resolveRead, signal;
+        fetch = (path, options) => {
+          assert.equal(path, '/api/live-round'); reads++; signal = options.signal;
+          return new Promise((resolve, reject) => {
+            resolveRead = resolve; signal.addEventListener('abort', () => reject(Error('abort')));
+          });
+        };
+        const frame = () => reply(200, {active:true,
+          round:{id:12, calls:[], tools:[]}});
+        const text = () => {
+          const node = $('ov-activity-flow');
+          const descendants = item => [item, ...item.children.flatMap(descendants)];
+          return descendants(node).map(item => item.textContent).join('|');
+        };
+        showOverviewSignal({thinking:true});
+        assert.equal(reads, 1);
+        await advance(5000); await advance(0);
+        assert.ok(!text().includes('实时读取失败'));
+        await advance(1000);
+        assert.equal(reads, 2);
+        await advance(5000); await advance(0);
+        assert.ok(!text().includes('实时读取失败'));
+        await advance(1000);
+        assert.equal(reads, 3);
+        await advance(5000); await advance(0);
+        assert.ok(text().includes('实时读取失败'));
+        await advance(1000);
+        assert.equal(reads, 4);
+        resolveRead(frame()); await advance(0);
+        assert.ok(!text().includes('实时读取失败'));
+        assert.ok(text().includes('轮次 #12'));
         """,
         include_resource_pages=False,
     )
