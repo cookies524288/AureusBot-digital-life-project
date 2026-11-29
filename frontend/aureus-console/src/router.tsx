@@ -5,7 +5,7 @@ import {
 import { ConsoleShell, WaitStatus } from './Shell'
 import { refreshAuth, useAuth } from './lib/auth'
 import { consoleDestinations, resolveAuthNext } from './lib/bookmarks'
-import { PICTURE_MEMORY_PATH } from './routes/memory/paths'
+import { GRAPH_MEMORY_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from './routes/memory/paths'
 
 type Destination = typeof consoleDestinations[number]
 
@@ -113,6 +113,16 @@ const picturesRoute = createRoute({
   path: PICTURE_MEMORY_PATH,
   component: lazyRouteComponent(() => import('./routes/memory/pictures')),
 })
+const memoryTextRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: TEXT_MEMORY_PATH,
+  component: lazyRouteComponent(() => import('./routes/memory/text-route')),
+})
+const memoryGraphRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: GRAPH_MEMORY_PATH,
+  component: lazyRouteComponent(() => import('./routes/memory/graph-route')),
+})
 const monitorRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/monitor',
@@ -157,7 +167,8 @@ const indexRoute = createRoute({
 export function createConsoleRouter(history?: RouterHistory) {
   return createRouter({
     routeTree: rootRoute.addChildren([indexRoute, authRoute.addChildren([authFormRoute]), protectedRoute.addChildren([
-      overviewRoute, timelineRoute, chatRoute, peopleRoute, profilesRoute, picturesRoute, monitorRoute, monitorLogsRoute, inboxRoute, configRoute, personaRoute, keysRoute, promptsRoute,
+      overviewRoute, timelineRoute, chatRoute, peopleRoute, profilesRoute, picturesRoute, memoryTextRoute, memoryGraphRoute,
+      monitorRoute, monitorLogsRoute, inboxRoute, configRoute, personaRoute, keysRoute, promptsRoute,
     ])]),
     history,
     defaultPendingComponent: PendingPage,

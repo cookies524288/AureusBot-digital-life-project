@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 
 import { ApiError } from '../../lib/api'
+import type { ConsoleLive } from '../../lib/console-live'
 import {
-  browseGraph, graphAccessInterval, graphGrantChannel, pageSources, readGraphDetail, readGraphRevision,
+  browseGraph, graphAccessInterval, graphGrantChannel, graphPageSize, pageSources, readGraphDetail, readGraphRevision,
   type GraphItem, type GraphSelection,
 } from './graph-data'
 
@@ -11,9 +12,10 @@ type Reading = { loading?: boolean; snapshot?: Snapshot; error?: string; detail?
 const empty: Reading = {}
 const message = (error: unknown) => error instanceof Error ? error.message : '暂时无法读取图谱。'
 
-export function useGraphReading(selection: GraphSelection, enabled: boolean, resetAnchor: () => void) {
+export function useGraphReading(selection: GraphSelection, enabled: boolean, resetAnchor: () => void,
+  clampOffset: (offset: number) => void, live?: ConsoleLive) {
   const [reading, setReading] = useState<Reading>(empty)
-  const effect = useRef<{ refresh(): void; open(source: string): void; close(): void }>(null)
+  const effect = useRef<{ open(source: string): void; close(): void }>(null)
 
   useLayoutEffect(() => {
     if (!enabled) { setReading(empty); return }
@@ -24,6 +26,7 @@ export function useGraphReading(selection: GraphSelection, enabled: boolean, res
     let access: AbortController | undefined
     let snapshot: Snapshot | undefined
     let sources = new Set<string>()
+    let refreshQueued = false
 
     function clear() {
       window.clearTimeout(timer)
@@ -31,6 +34,7 @@ export function useGraphReading(selection: GraphSelection, enabled: boolean, res
       page = detail = access = undefined
       snapshot = undefined
       sources = new Set()
+      refreshQueued = false
       setReading(empty)
     }
 
@@ -43,16 +47,20 @@ export function useGraphReading(selection: GraphSelection, enabled: boolean, res
       try {
         const current = await browseGraph(selection, request.signal)
         if (page !== request) return
+        if (current.data.covered && selection.offset > 0 && selection.offset >= current.data.total) {
+          clampOffset(Math.max(0, Math.ceil(current.data.total / graphPageSize) - 1) * graphPageSize)
+          return
+        }
         snapshot = current
         sources = pageSources(current.data.items)
         setReading({ snapshot: current })
-        timer = window.setTimeout(checkAccess, graphAccessInterval)
+        timer = window.setTimeout(verifyAccess, graphAccessInterval)
       } catch (error) {
         if (page !== request) return
         if (selection.anchor && error instanceof ApiError && [403, 409].includes(error.status)) resetAnchor()
         else setReading({ error: message(error) })
       } finally {
-        if (page === request) page = undefined
+        if (page === request) { page = undefined; finishRefresh() }
       }
     }
 
@@ -63,7 +71,7 @@ export function useGraphReading(selection: GraphSelection, enabled: boolean, res
       else void load()
     }
 
-    async function checkAccess() {
+    async function checkAccess(reload: boolean) {
       if (!snapshot || access) return
       window.clearTimeout(timer)
       const request = new AbortController()
@@ -72,15 +80,31 @@ export function useGraphReading(selection: GraphSelection, enabled: boolean, res
         const revision = await readGraphRevision(request.signal)
         if (access !== request) return
         if (revision !== snapshot?.revision) accessChanged()
-        else timer = window.setTimeout(checkAccess, graphAccessInterval)
+        else if (reload) void load()
+        else timer = window.setTimeout(verifyAccess, graphAccessInterval)
       } catch (error) {
         if (access !== request) return
         clear()
         if (selection.anchor) resetAnchor()
         else setReading({ error: message(error) })
       } finally {
-        if (access === request) access = undefined
+        if (access === request) { access = undefined; finishRefresh() }
       }
+    }
+
+    function verifyAccess() { void checkAccess(false) }
+
+    function refresh() {
+      if (hidden) return
+      if (page || access) { refreshQueued = true; return }
+      if (snapshot) void checkAccess(true)
+      else void load()
+    }
+
+    function finishRefresh() {
+      if (!refreshQueued || page || access) return
+      refreshQueued = false
+      refresh()
     }
 
     function close() {
@@ -117,26 +141,29 @@ export function useGraphReading(selection: GraphSelection, enabled: boolean, res
 
     const updates = new BroadcastChannel(graphGrantChannel)
     updates.addEventListener('message', accessChanged)
+    const unsubscribe = live?.subscribe({ onEvent(event) {
+      if (event.topic === 'resources' || event.topic === 'resync') refresh()
+    } })
     document.addEventListener('visibilitychange', visibility)
     window.addEventListener('pagehide', suspend)
     window.addEventListener('pageshow', resume)
-    window.addEventListener('focus', checkAccess)
-    effect.current = { refresh: accessChanged, open: source => { void open(source) }, close }
+    window.addEventListener('focus', verifyAccess)
+    effect.current = { open: source => { void open(source) }, close }
     void load()
     return () => {
       effect.current = null
+      unsubscribe?.()
       updates.close()
       document.removeEventListener('visibilitychange', visibility)
       window.removeEventListener('pagehide', suspend)
       window.removeEventListener('pageshow', resume)
-      window.removeEventListener('focus', checkAccess)
+      window.removeEventListener('focus', verifyAccess)
       clear()
     }
-  }, [selection, enabled, resetAnchor])
+  }, [selection, enabled, resetAnchor, clampOffset, live])
 
   return {
     ...reading,
-    refresh: () => effect.current?.refresh(),
     open: (source: string) => effect.current?.open(source),
     close: () => effect.current?.close(),
   }

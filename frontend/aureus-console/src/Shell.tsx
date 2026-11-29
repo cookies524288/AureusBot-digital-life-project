@@ -9,7 +9,7 @@ import { queryClient } from './lib/query'
 import { getWaitMessage, runActiveRequest, subscribeWait } from './lib/wait'
 import type { LiveStatus } from './lib/ws'
 import { ChatProvider } from './routes/chat/chat-context'
-import { PICTURE_MEMORY_PATH } from './routes/memory/paths'
+import { GRAPH_MEMORY_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from './routes/memory/paths'
 
 const THEME_KEY = 'aureus-theme'
 
@@ -94,6 +94,8 @@ export function ConsoleShell() {
           <summary>更多页面</summary>
           <div className="console-legacy-links">
             <Link to={PICTURE_MEMORY_PATH}>图片记忆</Link>
+            <Link to={TEXT_MEMORY_PATH}>文字记忆</Link>
+            <Link to={GRAPH_MEMORY_PATH}>关系图</Link>
             {legacyPages.map(([page, title]) => <a key={page} href={`/legacy#${page}`}>{title}</a>)}
             <Link to="/prompts">Prompt 管理</Link>
             <a href="/legacy">旧版首页</a>

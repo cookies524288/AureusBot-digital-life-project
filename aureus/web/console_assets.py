@@ -18,6 +18,8 @@ _CONSOLE_PAGES = (
     "/people",
     "/memory/profiles",
     "/memory/images",
+    "/memory/text",
+    "/memory/graph",
     "/monitor",
     "/monitor/logs",
     "/inbox",

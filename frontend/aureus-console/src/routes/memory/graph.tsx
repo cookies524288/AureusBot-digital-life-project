@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
+import type { ConsoleLive } from '../../lib/console-live'
 import { useInitialReadWait } from '../../lib/wait'
 import { GraphCanvas } from './graph-canvas'
 import { graphLabel, graphPageSize, graphSourceLabel, type GraphItem, type GraphSelection } from './graph-data'
@@ -36,10 +37,11 @@ function GraphDetail({ item, close, browse, open }: {
 
 interface GraphViewProps {
   initialQuery?: string
+  live?: ConsoleLive
   onReturnToText?: () => void
 }
 
-export default function GraphMemoryView({ initialQuery = '', onReturnToText }: GraphViewProps) {
+export default function GraphMemoryView({ initialQuery = '', live, onReturnToText }: GraphViewProps) {
   const [draft, setDraft] = useState(initialQuery)
   const [selection, setSelection] = useState<GraphSelection>({ query: initialQuery, anchor: null, offset: 0 })
   const [jump, setJump] = useState('')
@@ -49,7 +51,11 @@ export default function GraphMemoryView({ initialQuery = '', onReturnToText }: G
     setJump('')
     setSelection({ query: '', anchor: null, offset: 0 })
   }, [])
-  const reading = useGraphReading(selection, !saving, resetAnchor)
+  const clampOffset = useCallback((offset: number) => {
+    setJump('')
+    setSelection(current => ({ ...current, offset }))
+  }, [])
+  const reading = useGraphReading(selection, !saving, resetAnchor, clampOffset, live)
   const grantState = useCallback((pending: boolean) => {
     if (!pending) resetAnchor()
     setSaving(pending)

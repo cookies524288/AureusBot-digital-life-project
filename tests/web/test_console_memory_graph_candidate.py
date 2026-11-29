@@ -15,7 +15,9 @@ import uvicorn
 from starlette.staticfiles import StaticFiles
 
 from aureus.channels import WebChannel
+from aureus.heartbeat.live import LiveEventHub
 from aureus.memory import HistoricalMemory, MemoryGraphSource, MemoryIndex, MemorySource
+from aureus.timeline import ActorType
 from aureus.web import create_app
 from aureus.web.server import SESSION_COOKIE
 from tests.web.test_console_browser import (
@@ -97,7 +99,9 @@ def _publish_paged(memory: MemoryIndex) -> None:
 
 
 @contextmanager
-def _graph_service(tmp_path: Path, assets: Path) -> Iterator[str]:
+def _graph_service(
+    tmp_path: Path, assets: Path | None, live: LiveEventHub | None = None
+) -> Iterator[str]:
     rig = Rig(tmp_path)
     memory = MemoryIndex(tmp_path / "aureus.db", rig.timeline, rig.clock)
     memory.open()
@@ -105,17 +109,32 @@ def _graph_service(tmp_path: Path, assets: Path) -> Iterator[str]:
         set_password(rig)
         _publish_trusted(memory)
         _publish_paged(memory)
+        memory.publish(
+            [
+                HistoricalMemory(
+                    MemorySource("当前实例", "memory", "paragraphs", (1,)),
+                    "合成文字图谱入口",
+                    actor_label="合成关系 别名",
+                    recorded_at=rig.clock.now(),
+                )
+            ]
+        )
+        rig.timeline.append("woke_up", "图谱合成总览", ActorType.SYSTEM)
+        heartbeat = FakeHeartbeat()
         app = create_app(
             config=rig.config,
             auth=rig.auth,
             sessions=rig.sessions,
-            channel=WebChannel(FakeHeartbeat()),
+            channel=WebChannel(heartbeat),
             timeline=rig.timeline,
+            heartbeat=heartbeat,
             resource_memory=memory,
             memory_graph_display=memory.graph_display,
+            live_events=live,
         )
-        app.mount("/__graph", StaticFiles(directory=assets))
-        app.router.routes.insert(0, app.router.routes.pop())
+        if assets is not None:
+            app.mount("/__graph", StaticFiles(directory=assets))
+            app.router.routes.insert(0, app.router.routes.pop())
         with socket.socket() as listener:
             _bind_browser_listener(listener)
             listener.listen()
@@ -230,6 +249,18 @@ await wait(() => text('第 2 / 2 页') && sources().length === 5 && plot(), '真
 const jump = document.querySelector('input[type=number]');
 fill(jump, '1'); jump.form.requestSubmit();
 await wait(() => text('第 1 / 2 页') && sources().length === 16 && plot(), '跳页');
+button('下一页').click();
+await wait(() => text('第 2 / 2 页') && sources().length === 5, '撤回前第二页');
+""",
+        )
+        _grant(client, origin, "分页批次", [])
+        _evaluate(
+            browser,
+            CLIENT
+            + """
+changed();
+await wait(() => text('共 3 项可见资料') && sources().length === 3 && plot(), '页数收缩');
+if (text('分页实体') || button('下一页')) throw Error('仍停留在旧授权的第二页');
 """,
         )
 
