@@ -3,11 +3,11 @@ import { PICTURE_MEMORY_PATH } from '../routes/memory/paths'
 export const legacyPages = [
   ['memory', '长期记忆'], ['learning', '学习'],
   ['persona', '人设'], ['models', '模型'], ['organs', '器官'], ['keys', '密钥'],
-  ['prompts', 'Prompt 管理'], ['config', '设置'],
+  ['prompts', 'Prompt 管理'],
 ] as const
 
 const legacyBookmarks = new Set<string>(legacyPages.map(([id]) => id))
-export const consoleDestinations = ['/overview', '/timeline', '/chat', '/people', '/memory/profiles', PICTURE_MEMORY_PATH, '/monitor', '/monitor/logs', '/inbox'] as const
+export const consoleDestinations = ['/overview', '/timeline', '/chat', '/people', '/memory/profiles', PICTURE_MEMORY_PATH, '/monitor', '/monitor/logs', '/inbox', '/config'] as const
 
 export function resolveRootBookmark(hash: string) {
   const page = hash.replace(/^#/, '')
