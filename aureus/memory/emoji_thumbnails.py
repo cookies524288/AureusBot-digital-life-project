@@ -1,13 +1,20 @@
 """MaiBot 062d45c 缩略图服务（GPL-3.0），使用宿主内容地址和数据目录。"""
 
+import logging
 import re
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
 
 from PIL import Image
+
+logger = logging.getLogger(__name__)
+
+# 未命中时最多两个线程后台生成；同一张只排队一次（D211 第三条）。
+THUMBNAIL_WORKERS = 2
 
 _DIGEST = re.compile(r"[a-f0-9]{64}")
 _SIZE = (200, 200)
@@ -25,6 +32,9 @@ class EmojiThumbnailCache:
         self._directory = root / "emoji_thumbnails"
         self._digests = digests
         self._lock = Lock()
+        self._pending: set[str] = set()
+        self._executor: ThreadPoolExecutor | None = None
+        self._closed = False
 
     def _usable_directory(self) -> Path:
         directory = self._directory
@@ -59,6 +69,71 @@ class EmojiThumbnailCache:
             raise ValueError("表情编号无效。")
         with self._lock:
             return self._cached_bytes(self._usable_directory() / f"{digest}.webp")
+
+    @staticmethod
+    def _is_thumbnail(path: Path) -> bool:
+        """只读文件头和大小确认缓存文件可用，不算内容哈希。"""
+        if path.is_symlink() or not path.is_file():
+            return False
+        try:
+            if not 0 < path.stat().st_size <= _MAX_THUMBNAIL_BYTES:
+                return False
+            with path.open("rb") as stream:
+                header = stream.read(12)
+        except OSError:
+            return False
+        return header[:4] == b"RIFF" and header[8:12] == b"WEBP"
+
+    def cached_path(self, digest: str) -> Path | None:
+        """命中缓存时返回缓存文件路径，供路由直接发文件；外部删掉即视为未命中。"""
+        if not _DIGEST.fullmatch(digest):
+            raise ValueError("表情编号无效。")
+        with self._lock:
+            path = self._usable_directory() / f"{digest}.webp"
+            return path if self._is_thumbnail(path) else None
+
+    def schedule(self, digest: str, source: Callable[[], bytes | None]) -> None:
+        """未命中时提交后台生成；同一表情正在生成时不重复提交（D211 第三条）。"""
+        if not _DIGEST.fullmatch(digest):
+            raise ValueError("表情编号无效。")
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("缩略图缓存已经关闭。")
+            if digest in self._pending:
+                return
+            self._pending.add(digest)
+            if self._executor is None:
+                self._executor = ThreadPoolExecutor(
+                    max_workers=THUMBNAIL_WORKERS, thread_name_prefix="aureus-thumbnail"
+                )
+            self._executor.submit(self._generate, digest, source)
+
+    def _generate(self, digest: str, source: Callable[[], bytes | None]) -> None:
+        """后台生成一张；失败只记指纹前 12 位和异常类型，下次请求重新提交。"""
+        try:
+            data = source()
+            if data is None:
+                raise ValueError("找不到可用的表情原件")
+            self.render(digest, data)
+        except Exception as error:
+            logger.warning(
+                "表情缩略图生成失败：%s（%s）", digest[:12], type(error).__name__
+            )
+        finally:
+            with self._lock:
+                self._pending.discard(digest)
+
+    def close(self) -> None:
+        """关停后台池，不等待正在生成的图片，避免卡住网页关停（D211 第三条）。"""
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            executor = self._executor
+            self._executor = None
+            self._pending.clear()
+        if executor is not None:
+            executor.shutdown(wait=False, cancel_futures=True)
 
     def render(self, digest: str, source: bytes) -> tuple[bytes, bool]:
         """沿用原版首帧、模式转换、Lanczos 和 WebP 参数。"""
@@ -115,11 +190,19 @@ class EmojiThumbnailCache:
             }
 
     def cleanup(self, *, clear: bool = False) -> tuple[int, int]:
-        """按目录原件保留缩略图，清空时仅删受管派生文件。"""
+        """按目录原件保留缩略图，清空时仅删受管派生文件。
+
+        Windows 上正在发送的文件可能删不掉；删失败的留在缓存里并计入保留数，
+        不把没删掉的算成已清理（3.123 的坑）。
+        """
         with self._lock:
             files = self._files()
             valid = set() if clear else self._digests()
-            removed = files.keys() - valid
-            for digest in removed:
-                files[digest][0].unlink(missing_ok=True)
-            return len(removed), len(files) - len(removed)
+            removed = 0
+            for digest in files.keys() - valid:
+                try:
+                    files[digest][0].unlink(missing_ok=True)
+                except OSError:
+                    continue
+                removed += 1
+            return removed, len(files) - removed

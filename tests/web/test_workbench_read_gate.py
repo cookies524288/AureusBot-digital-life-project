@@ -144,7 +144,8 @@ def test_workbench_reads_never_take_write_gate(
     with client:
         for path in requests:
             response = client.get(path)
-            assert response.status_code == 200, (path, response.text)
+            expected = 202 if path.endswith("/thumbnail") else 200
+            assert response.status_code == expected, (path, response.text)
         clusters = client.get("/api/webui/expression/clusters").json()
         assert clusters["total_clusters"] == 1
         [member] = client.get(

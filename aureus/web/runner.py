@@ -122,9 +122,11 @@ class WebServer:
         home: Path | None = None,
         bridge: CoreBridge | None = None,
         core_loop: asyncio.AbstractEventLoop | None = None,
+        on_stop: Callable[[], None] | None = None,
     ) -> None:
         self._app = app
         self._config = config
+        self._on_stop = on_stop
         self._port = config.port
         self._address_name = (
             _address_name(home) if home is not None and sys.platform == "win32" else None
@@ -294,6 +296,9 @@ class WebServer:
         return not thread.is_alive()
 
     def stop(self, timeout: float = STOP_JOIN_SECONDS) -> bool:
-        """停止接收请求，等待网页线程结束；返回是否在超时前结束。"""
+        """停止接收请求，等待网页线程结束，再执行关停回调；返回是否按时结束。"""
         self.request_stop()
-        return self.join(timeout)
+        joined = self.join(timeout)
+        if self._on_stop is not None:
+            self._on_stop()
+        return joined

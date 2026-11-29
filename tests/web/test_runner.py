@@ -44,3 +44,10 @@ def test_stopping_before_starting_is_harmless_and_repeatable() -> None:
     assert server.started is False
     server.request_stop()
     server.request_stop()
+
+
+def test_stop_runs_the_shutdown_callback() -> None:
+    stopped: list[bool] = []
+    server = WebServer(FastAPI(), WebConfig(), on_stop=lambda: stopped.append(True))
+    assert server.stop(timeout=0) is True
+    assert stopped == [True]

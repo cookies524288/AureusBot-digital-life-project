@@ -10,6 +10,8 @@ import sqlite3
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import datetime, timedelta
 from hashlib import sha256
+from os import stat_result
+from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
@@ -24,7 +26,7 @@ from fastapi import (
     Request,
     UploadFile,
 )
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.datastructures import UploadFile as MultipartFile
 from starlette.formparsers import MultiPartException, MultiPartParser
@@ -49,6 +51,17 @@ def _etag_matches(header: str | None, etag: str) -> bool:
         return False
     values = {value.strip() for value in header.split(",")}
     return "*" in values or etag in values or f"W/{etag}" in values
+
+
+def _thumbnail_metadata(path: Path) -> tuple[dict[str, str], stat_result] | None:
+    """按缓存文件名、大小和修改时间生成 ETag；文件已消失时返回 None。"""
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    value = f"{path.name}:{stat.st_size}:{stat.st_mtime_ns}".encode()
+    headers = {"Cache-Control": "private, no-cache", "ETag": f'"{sha256(value).hexdigest()}"'}
+    return headers, stat
 
 
 class LegacyMapping(BaseModel):
@@ -1010,34 +1023,40 @@ def register_learning_workbench_routes(
         }
 
     @router.get("/emoji/{identifier}/thumbnail")
-    async def media(
-        identifier: int,
-        request: Request,
-        token: Annotated[str, Depends(authenticated)],
-        original: bool = False,
-    ) -> Response:
+    async def media(identifier: int, request: Request, original: bool = False) -> Response:
+        emojis = service.emojis
+        assert emojis is not None
         entry = await run(service.emoji_target, identifier)
-        assert service.emojis is not None
-        if not await asyncio.to_thread(session_is_active, token):
-            raise HTTPException(401, "请先登录。")
         if entry.digest is None or not entry.has_file:
             raise HTTPException(404, "原件不存在。")
-        data = None
-        media_type = entry.media_type
-        if not original:
-            data = await run(service.emojis.thumbnails.cached, entry.digest)
-            media_type = "image/webp"
-        if data is None:
-            data = await run(service.emojis.read_catalog_media, entry.digest)
+        digest = entry.digest
+        if original:
+            data = await run(emojis.read_catalog_media, digest)
             if data is None:
                 raise HTTPException(404, "原件不存在。")
-            if not original:
-                data, _ = await run(service.emojis.thumbnails.render, entry.digest, data)
-                media_type = "image/webp"
-        etag = f'"{sha256(data).hexdigest()}"'
-        headers = {"Cache-Control": "private, no-cache", "ETag": etag}
-        if _etag_matches(request.headers.get("if-none-match"), etag):
+            etag = f'"{sha256(data).hexdigest()}"'
+            headers = {"Cache-Control": "private, no-cache", "ETag": etag}
+            if _etag_matches(request.headers.get("if-none-match"), etag):
+                return Response(status_code=304, headers=headers)
+            return Response(data, media_type=entry.media_type, headers=headers)
+        path = await run(emojis.thumbnails.cached_path, digest)
+        metadata = (
+            await asyncio.to_thread(_thumbnail_metadata, path) if path is not None else None
+        )
+        if metadata is None:
+            # 未命中（或被外部删掉）时交给后台池生成，前端按 Retry-After 重试（D211 第三条）。
+            await run(
+                emojis.thumbnails.schedule,
+                digest,
+                lambda: emojis.read_catalog_media(digest),
+            )
+            return Response(status_code=202, headers={"Retry-After": "1"})
+        assert path is not None
+        headers, stat = metadata
+        if _etag_matches(request.headers.get("if-none-match"), headers["ETag"]):
             return Response(status_code=304, headers=headers)
-        return Response(data, media_type=media_type, headers=headers)
+        return FileResponse(
+            path, media_type="image/webp", headers=headers, stat_result=stat
+        )
 
     app.include_router(router)

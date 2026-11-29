@@ -1,6 +1,7 @@
 """原工作台契约通过同一资料库进入真实语言与表情读侧。"""
 
 import json
+import time
 from collections.abc import Callable
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
@@ -639,7 +640,14 @@ def test_emoji_review_is_independent_and_persistent(tmp_path: Path) -> None:
         ).is_success
         assert reopened.read_sendable(digest) == data
         thumbnail = f"/api/webui/emoji/{identifier}/thumbnail"
-        with Image.open(BytesIO(client.get(thumbnail).raise_for_status().content)) as preview:
+        response = client.get(thumbnail)
+        for _ in range(100):
+            if response.status_code != 202:
+                break
+            time.sleep(0.01)
+            response = client.get(thumbnail)
+        assert response.status_code == 200
+        with Image.open(BytesIO(response.content)) as preview:
             assert preview.format == "WEBP" and preview.size == (8, 8)
         assert client.get(thumbnail, params={"original": True}).content == data
 
@@ -751,7 +759,13 @@ def test_emoji_upload_register_ban_remove_stats_and_cache_contract(tmp_path: Pat
         assert client.post(f"/api/webui/emoji/{identifier}/ban").is_success
         assert service.emojis is not None and service.emojis.read_sendable(digest) is None
         assert client.post(f"/api/webui/emoji/{identifier}/register").status_code == 422
-        assert client.get(f"/api/webui/emoji/{identifier}/thumbnail").is_success
+        cache_path = f"/api/webui/emoji/{identifier}/thumbnail"
+        assert client.get(cache_path).status_code == 202
+        for _ in range(100):
+            if client.get(cache_path).status_code == 200:
+                break
+            time.sleep(0.01)
+        assert client.get(cache_path).status_code == 200
         assert client.post(
             "/api/webui/emoji/batch/delete", json={"emoji_ids": [identifier]}
         ).is_success

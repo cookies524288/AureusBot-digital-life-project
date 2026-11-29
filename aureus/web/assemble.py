@@ -181,6 +181,9 @@ def open_web(
             home=core.paths.home,
             bridge=core_bridge,
             core_loop=core_loop,
+            on_stop=(
+                core.emoji_store.thumbnails.close if core.emoji_store is not None else None
+            ),
         )
     finally:
         sessions.close()
