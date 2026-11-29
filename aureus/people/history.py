@@ -797,9 +797,7 @@ def recall_group(
         _recall_profiles(profiles, info),
         key=lambda profile: current_platform is None or profile.platform != current_platform,
     )
-    if limit > 0:
-        material = material[:limit]
-    remaining = limit - len(material) if limit > 0 else -1
+    remaining = max(0, limit - len(material)) if limit > 0 else -1
     placeholders = ",".join("?" for _ in person_ids)
     others = conn.execute(
         f"""WITH candidates AS (

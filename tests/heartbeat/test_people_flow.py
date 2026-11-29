@@ -14,7 +14,7 @@ import pytest
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
-from aureus.common import HeartbeatConfig, ManualClock
+from aureus.common import HeartbeatConfig, ManualClock, PeopleConfig
 from aureus.heartbeat import (
     EVENT_MESSAGE,
     Heartbeat,
@@ -24,6 +24,7 @@ from aureus.heartbeat import (
     TrustLevel,
 )
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
+from aureus.heartbeat.people_context import format_people_context_group
 from aureus.identity import Identity
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
@@ -109,7 +110,13 @@ def made() -> Iterator[list[Rig]]:
         rig.timeline.close()
 
 
-def make_rig(made: list[Rig], tmp_path: Path, *, with_people: bool = True) -> Rig:
+def make_rig(
+    made: list[Rig],
+    tmp_path: Path,
+    *,
+    with_people: bool = True,
+    people_config: PeopleConfig | None = None,
+) -> Rig:
     clock = ManualClock(NOW)
     db_path = tmp_path / "aureus.db"
     timeline = TimelineDatabase(db_path, clock)
@@ -135,6 +142,7 @@ def make_rig(made: list[Rig], tmp_path: Path, *, with_people: bool = True) -> Ri
         emergency_stop=emergency_stop,
         timezone=UTC,
         people=people if with_people else None,
+        people_config=people_config,
     )
     rig = Rig(timeline, people, organs, heartbeat)
     made.append(rig)
@@ -282,13 +290,15 @@ async def test_local_profile_aliases_reach_only_the_exact_accounts_reply(
 async def test_reply_uses_linked_profiles_until_the_link_is_split(
     made: list[Rig], tmp_path: Path
 ) -> None:
-    rig = make_rig(made, tmp_path)
+    rig = make_rig(made, tmp_path, people_config=PeopleConfig(history_in_reply_limit=2))
     rig.people.publish_history(
         [
             entry
             for platform, account, name in (
                 (CHANNEL, STRANGER, "甲"),
                 ("wechat", "202", "乙"),
+                ("matrix", "404", "丙"),
+                ("other", "505", "丁"),
                 ("forum", "303", "外人"),
             )
             for entry in (
@@ -317,20 +327,49 @@ async def test_reply_uses_linked_profiles_until_the_link_is_split(
     person = rig.people.find(CHANNEL, STRANGER)
     assert person is not None
     assert rig.people.link_person_account(person.id, "wechat", "202")
-    limited = rig.people.recall_group(person.id, limit=1, current_platform=CHANNEL)
-    assert [profile.platform for profile in limited.platforms] == [CHANNEL]
+    assert rig.people.link_person_account(person.id, "matrix", "404")
+    assert rig.people.link_person_account(person.id, "other", "505")
+    rig.people.publish_history(
+        [
+            HistoricalRecord(
+                instance="fixture",
+                kind=HistoricalKind.EVENT,
+                source_key=f"event-{number}",
+                subject_key=STRANGER,
+                summary=f"仅计入剩余名额的事件{number}",
+            )
+            for number in (1, 2)
+        ]
+    )
+    limited = rig.people.recall_group(person.id, limit=2, current_platform=CHANNEL)
+    assert limited.platforms[0].platform == CHANNEL
+    assert {profile.platform for profile in limited.platforms} == {
+        CHANNEL,
+        "wechat",
+        "matrix",
+        "other",
+    }
     assert not limited.others
+    with_event = rig.people.recall_group(person.id, limit=5, current_platform=CHANNEL)
+    assert [entry.record.summary for entry in with_event.others] == ["仅计入剩余名额的事件2"]
+    full = format_people_context_group(limited, person.id, 900)
+    first_platform = "\n".join(full.splitlines()[:3])
+    assert "甲的独立画像" in first_platform and first_platform != full
+    assert format_people_context_group(limited, person.id, len(first_platform)) == first_platform
     rig.say(STRANGER, "合成问候", TrustLevel.VERIFIED_CONTACT)
     await rig.settle()
     prompt = dialogue_text(rig.organs.requests[-1])
     assert prompt.count("[人物公共资料]") == 1
-    assert "称呼：甲／乙" in prompt and prompt.count("合成别名") == 1
+    assert prompt.count("合成别名") == 1
     assert prompt.index(f"[平台 {CHANNEL}") < prompt.index("[平台 wechat")
-    for marker in ("甲的独立画像", "乙的独立画像", "乙的印象", "乙的记忆点"):
-        assert marker in prompt
+    for name in ("甲", "乙", "丙", "丁"):
+        assert all(f"{name}{marker}" in prompt for marker in ("的独立画像", "的印象", "的记忆点"))
     assert "外人的独立画像" not in prompt
+    assert "仅计入剩余名额的事件" not in prompt
 
     assert rig.people.unlink_person_account(person.id, "wechat", "202")
+    assert rig.people.unlink_person_account(person.id, "matrix", "404")
+    assert rig.people.unlink_person_account(person.id, "other", "505")
     rig.say(STRANGER, "继续合成问候", TrustLevel.VERIFIED_CONTACT)
     await rig.settle()
     prompt = dialogue_text(rig.organs.requests[-1])
