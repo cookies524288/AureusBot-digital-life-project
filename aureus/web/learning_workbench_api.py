@@ -1040,9 +1040,7 @@ def register_learning_workbench_routes(
                 return Response(status_code=304, headers=headers)
             return Response(data, media_type=entry.media_type, headers=headers)
         path = await run(emojis.thumbnails.cached_path, digest)
-        metadata = (
-            await asyncio.to_thread(_thumbnail_metadata, path) if path is not None else None
-        )
+        metadata = await asyncio.to_thread(_thumbnail_metadata, path) if path is not None else None
         if metadata is None:
             # 未命中（或被外部删掉）时交给后台池生成，前端按 Retry-After 重试（D211 第三条）。
             await run(
@@ -1055,8 +1053,6 @@ def register_learning_workbench_routes(
         headers, stat = metadata
         if _etag_matches(request.headers.get("if-none-match"), headers["ETag"]):
             return Response(status_code=304, headers=headers)
-        return FileResponse(
-            path, media_type="image/webp", headers=headers, stat_result=stat
-        )
+        return FileResponse(path, media_type="image/webp", headers=headers, stat_result=stat)
 
     app.include_router(router)

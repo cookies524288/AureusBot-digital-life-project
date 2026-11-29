@@ -1172,9 +1172,7 @@ class EmojiStore:
                     GROUP BY media_type"""
             ).fetchall()
         return dict(
-            sorted(
-                (row["media_type"].removeprefix("image/"), int(row["total"])) for row in rows
-            )
+            sorted((row["media_type"].removeprefix("image/"), int(row["total"])) for row in rows)
         )
 
     def preview_integrity(self, limit: int) -> EmojiIntegrityPreview:

@@ -116,9 +116,7 @@ class EmojiThumbnailCache:
                 raise ValueError("找不到可用的表情原件")
             self.render(digest, data)
         except Exception as error:
-            logger.warning(
-                "表情缩略图生成失败：%s（%s）", digest[:12], type(error).__name__
-            )
+            logger.warning("表情缩略图生成失败：%s（%s）", digest[:12], type(error).__name__)
         finally:
             with self._lock:
                 self._pending.discard(digest)

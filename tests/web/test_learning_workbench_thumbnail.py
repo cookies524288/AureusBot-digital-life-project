@@ -49,15 +49,11 @@ def _client(
     return client, service
 
 
-def _upload(
-    service: LearningWorkbench, color: str, description: str
-) -> tuple[EmojiRecord, str]:
+def _upload(service: LearningWorkbench, color: str, description: str) -> tuple[EmojiRecord, str]:
     assert service.emojis is not None
     with Image.new("RGB", (8, 8), color) as image, BytesIO() as buffer:
         image.save(buffer, "PNG")
-        digest, _ = service.emojis.upload(
-            buffer.getvalue(), registration_description=description
-        )
+        digest, _ = service.emojis.upload(buffer.getvalue(), registration_description=description)
     entry = service.emojis.catalog_entry(f"asset:{digest}")
     assert entry is not None
     identifier = service.emojis.workbench_ids((entry.entry_key,))[entry.entry_key]
