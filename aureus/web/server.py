@@ -133,6 +133,7 @@ from .monitor_api import register_monitor_routes
 from .people_api import register_people_routes
 from .prompt_api import register_prompt_routes
 from .recall_feedback_api import register_recall_feedback_routes
+from .request_timing import RequestTimingMiddleware
 from .resource_api import register_resource_routes
 from .session import SessionStore
 from .settings import SettingsService
@@ -602,6 +603,8 @@ def create_app(
     bridge = bridge if bridge is not None else SameLoopBridge()
     # 接口文档会把所有接口列给没登录的人看，关掉。
     app = FastAPI(title="AureusBot", docs_url=None, redoc_url=None, openapi_url=None)
+    # 慢请求只记方法、路由模板、状态码和毫秒数，不含实际编号和查询串（D207）。
+    app.add_middleware(RequestTimingMiddleware)
     app.add_exception_handler(CoreBusy, _core_busy)
     app.add_exception_handler(CoreNotRunning, _core_not_running)
     app.add_exception_handler(CoreTimeout, _core_timeout)
