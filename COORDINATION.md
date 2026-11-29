@@ -17,7 +17,7 @@
 | 3.131 人物概览批量查询 | UI 流畅度主会话（已合入） | `aureus/people/*`、`aureus/web/people_api.py`、`tests/people/*`、`tests/web/test_people_api.py` | 已合入 main（`dbc8f9f2`） | 500 人 p95 123ms，1 连接/6 SELECT；本机画像覆盖已补齐 |
 | 3.132 页面优先进入与学习工作台按需加载 | UI 流畅度主会话（已合入） | 旧壳 `index.html`、`resource-management.js`、学习工作台按需加载 | 已合入 main（临时补丁） | 不再扩展旧壳；新壳迁移后由 3.137/3.138 取代 |
 | 3.133 后台等待状态 | UI 流畅度主会话（暂停） | 旧壳等待状态 | 暂停（并入新壳） | 不在旧壳实现；需求转入 3.137–3.139，旧壳不再改 |
-| 3.134 性能基线 | UI 流畅度主会话（部分保留） | `scripts/bench_web_load.py` 后端压测；新前端浏览器基线 | 部分保留 | 后端压测保留；旧壳浏览器基线暂停，浏览器基线改为新前端（3.137/3.138） |
+| 3.134 性能基线 | UI 流畅度主会话（部分保留） | `scripts/bench_web_load.py` 后端压测；新前端浏览器基线 | 部分保留 | 后端任务单 `docs/tasks/3.134-backend-load-and-write-gates.md`；旧壳浏览器基线暂停，浏览器基线改为新前端（3.137/3.138） |
 | 3.135 只读连接池与核心状态快照 | UI 流畅度主会话（待开始） | `aureus/common/sqlite.py`、核心状态快照、`timeline_api.py`、相关测试 | 后端保留，待写任务单 | 与前端框架无关；迁移后仍有效；快照需写明来源/开关/回退 |
 | 3.136 专用写队列与短事务护栏 | UI 流畅度主会话（待开始） | `aureus/common/sqlite.py`、写调用点、相关测试 | 后端保留，待写任务单 | 与前端框架无关；不裸删写门闩；按用户操作/前台/后台排优先级 |
 | 3.137 React 新壳垂直切片 | UI 流畅度主会话（规划中） | `frontend/aureus-console/`、`aureus/web/static/console/`、登录/总览/代表页 | 待确认后开工 | React 19 + Vite + TanStack Router/Query；旧入口保留 |

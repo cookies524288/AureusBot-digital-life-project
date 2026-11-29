@@ -256,7 +256,9 @@
 - 核心桥/网页线程：`aureus/web/core_bridge.py`、`aureus/web/runner.py`、`aureus/web/server.py`。
 - 数据层：`aureus/common/sqlite.py`、各子系统 store。
 - 决定：D220–D225（总目标、后端批次、读路径、前端迁移、测量）；相关 D129、D187、D201、D206、D208、D213、D214、D218。
-- 任务：`docs/tasks/3.132-3.137-web-smoothness-plan.md`、`3.132`、`3.133`、`3.134`、`3.131`、`3.126`。
+- 迁移任务：`docs/tasks/3.137-3.139-react-migration-plan.md`、`3.137-react-shell-vertical-slice.md`、`3.138-page-migration-and-parity.md`、`3.139-plugin-ui-extension-points.md`。
+- 后端任务：`3.131`、`3.126`、`3.135`/`3.136`、`3.134-backend-load-and-write-gates.md`。
+- 旧壳任务已归档到 `docs/archive/tasks/`，不再作为入口。
 
 ---
 

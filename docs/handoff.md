@@ -24,7 +24,7 @@
 - [3.137 React 新壳垂直切片](tasks/3.137-react-shell-vertical-slice.md)
 - [3.138 逐页迁移与 parity](tasks/3.138-page-migration-and-parity.md)
 - [3.139 插件 UI 扩展点](tasks/3.139-plugin-ui-extension-points.md)
-- 旧总清单 [3.132–3.138](tasks/3.132-3.137-web-smoothness-plan.md) 已标部分作废；3.133/3.134 任务单已标暂停/部分保留。
+- 旧壳总清单、3.133、3.134 旧壳浏览器部分已归档到 `docs/archive/tasks/`；3.134 的后端压测保留在 [3.134 后端压测与写事务门禁](tasks/3.134-backend-load-and-write-gates.md)。
 
 ## 下一步
 
@@ -34,7 +34,7 @@
 2. 3.126 黑话分页/表情投影：Codex 已完成/收尾，不重复。
 3. 3.135 只读连接池 + 核心状态快照：等 3.131 合入后写任务单/实现。
 4. 3.136 专用写队列 + 短事务护栏：同上；不裸删写门闩。
-5. 3.134 后端压测保留；旧壳浏览器基线暂停。
+5. [3.134 后端压测与写事务门禁](tasks/3.134-backend-load-and-write-gates.md) 保留；旧壳浏览器基线暂停。
 
 ### 前端迁移（等维护者确认后从 3.137 开始）
 
