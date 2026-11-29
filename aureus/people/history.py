@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from enum import StrEnum
@@ -342,6 +342,90 @@ def _snapshot_is_current(record: HistoricalRecord, now: float) -> bool:
         and not isinstance(updated, bool)
         and now < updated + _AUTOMATIC_PROFILE_TTL_SECONDS
     )
+
+
+def latest_profile_summaries(
+    conn: sqlite3.Connection,
+    person_ids: Sequence[int],
+    now: float,
+    *,
+    groups: Mapping[int, Sequence[int]] | None = None,
+) -> dict[int, str]:
+    """每人一条最新可用的已发布画像摘要；没有时不在结果里（3.131 概览口径）。
+
+    与详情页的 ``platform_profiles`` 刻意不同：概览每个关联组只取修订时间最新的一条，
+    不按平台合并正文和别名；详情页仍按平台展示全部（D192）。``groups`` 给出组根到
+    组成员的映射时按组选，返回的键是组根；不给时每人自成一组。
+
+    Args:
+        conn: 调用方的只读快照连接。
+        person_ids: 人物编号；``groups`` 为 None 时每个人自成一组。
+        now: 当前时间戳，用来排除过期快照。
+        groups: 关联组；键是返回时使用的组编号。
+
+    Returns:
+        组编号到摘要的映射；没有可用摘要的组不在结果里。
+    """
+    if groups is None:
+        groups = {int(person_id): (int(person_id),) for person_id in person_ids}
+    members = sorted(
+        {(int(member), int(root)) for root, group in groups.items() for member in group}
+    )
+    if not members:
+        return {}
+    pairs = ", ".join("(?, ?)" for _ in members)
+    summary = "json_extract(history.record, '$.summary')"
+    version = "json_extract(history.record, '$.profile_version')"
+    occurred = "json_extract(history.record, '$.occurred_at')"
+    expires = "json_extract(history.record, '$.expires_at')"
+    rows = conn.execute(
+        f"""
+        WITH members(person_id, root_id) AS (VALUES {pairs}),
+             candidates AS (
+                 SELECT members.root_id AS root_id,
+                        {summary} AS summary,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY members.root_id
+                            ORDER BY
+                                CASE WHEN json_type(history.record, '$.profile_version')
+                                          IN ('integer', 'real')
+                                     THEN {version} END DESC,
+                                CASE WHEN json_type(history.record, '$.occurred_at')
+                                          IN ('integer', 'real')
+                                     THEN {occurred} END DESC,
+                                history.id DESC
+                        ) AS revision
+                 FROM people_history history
+                 JOIN members ON members.person_id = history.person_id
+                 WHERE history.kind IN ('person_profile_snapshots',
+                                        'person_profile_overrides')
+                     AND {_EDITABLE_PROFILE}
+                     AND json_type(history.record, '$.summary') = 'text'
+                     AND {summary} <> ''
+                     AND (
+                         history.kind = 'person_profile_overrides'
+                         OR (
+                             json_type(history.record, '$.expires_at') IN ('integer', 'real')
+                             AND ? < {expires}
+                         )
+                         OR (
+                             (json_type(history.record, '$.expires_at') IS NULL
+                              OR json_type(history.record, '$.expires_at') = 'null')
+                             AND json_type(history.record, '$.occurred_at') IN ('integer', 'real')
+                             AND ? < {occurred} + ?
+                         )
+                     )
+             )
+        SELECT root_id, summary FROM candidates WHERE revision = 1
+        """,
+        (
+            *(value for pair in members for value in pair),
+            now,
+            now,
+            _AUTOMATIC_PROFILE_TTL_SECONDS,
+        ),
+    ).fetchall()
+    return {int(row["root_id"]): str(row["summary"]) for row in rows}
 
 
 def _latest_profiles(
