@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass, field
-from datetime import datetime
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from threading import Lock
@@ -33,6 +33,7 @@ from aureus.common.sqlite import (
     WriteTiming,
     add_write_timing_observer,
     remove_write_timing_observer,
+    write_transaction,
 )
 from aureus.heartbeat import (
     MessageRoute,
@@ -44,10 +45,10 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.memory import (
     EmojiStore,
     ExpressionVectorIndex,
-    LanguageContent,
     LanguageKind,
     LanguageStore,
 )
+from aureus.memory.expression_index import fingerprint
 from aureus.memory.language import LanguageEntry, LanguageSample
 from aureus.timeline import ActorType, TimelineDatabase
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
@@ -82,6 +83,10 @@ MESSAGE_PAGE_LIMIT = 50
 VECTOR_DIMENSION = 32
 INDEX_SPACE = "bench.expression"
 INDEX_BATCH_SIZE = 20
+# 直接写库的批次上限；短事务之间释放写门闩（D210 的同一原则）。
+SEED_BATCH_SIZE = 200
+# 审批和缩略图用的表情样本数；首次读取会给这些条目分配工作台编号。
+TARGET_EMOJI_COUNT = 24
 
 BENCH_PASSWORD = "-".join(("bench", "password", "123"))
 BENCH_ORIGIN = "http://bench.local"
@@ -149,8 +154,7 @@ class BenchEnvironment:
     inbox: InboxStore
     index: ExpressionVectorIndex
     app: FastAPI
-    emoji_targets: list[tuple[int, str]]
-    hit_count: int
+    emoji_count: int
     vector_entries: list[LanguageEntry]
     vector_values: list[tuple[float, ...]]
     first_conversation: ConversationKey
@@ -209,26 +213,12 @@ def open_environment(workdir: Path, scale: Scale) -> Iterator[BenchEnvironment]:
         first_conversation = _conversation_key(0)
         if state_file.exists():
             state = json.loads(state_file.read_text(encoding="utf-8"))
-            emoji_targets = [
-                (int(item["id"]), str(item["digest"])) for item in state["emoji_targets"]
-            ]
-            hit_count = int(state["hit_count"])
+            emoji_count = int(state["emoji_count"])
             print(f"沿用 {paths.home} 里的假数据。", flush=True)
         else:
-            emoji_targets, hit_count = _seed(
-                paths, clock, language, emojis, inbox, index, first_conversation, scale
-            )
+            emoji_count = _seed(paths, clock, language, scale)
             state_file.write_text(
-                json.dumps(
-                    {
-                        "emoji_targets": [
-                            {"id": key, "digest": digest} for key, digest in emoji_targets
-                        ],
-                        "hit_count": hit_count,
-                    },
-                    ensure_ascii=False,
-                    indent=2,
-                ),
+                json.dumps({"seeded": True, "emoji_count": emoji_count}, ensure_ascii=False),
                 encoding="utf-8",
                 newline="\n",
             )
@@ -245,8 +235,7 @@ def open_environment(workdir: Path, scale: Scale) -> Iterator[BenchEnvironment]:
             inbox,
             index,
             app,
-            emoji_targets,
-            hit_count,
+            emoji_count,
             vector_entries,
             vector_values,
             first_conversation,
@@ -267,99 +256,171 @@ def _conversation_key(index: int) -> ConversationKey:
     return ConversationKey(INBOX_PLATFORM, INBOX_ACCOUNT, "group", f"bench-group-{index}")
 
 
-def _seed(
-    paths: AureusPaths,
-    clock: Clock,
-    language: LanguageStore,
-    emojis: EmojiStore,
-    inbox: InboxStore,
-    index: ExpressionVectorIndex,
-    first_conversation: ConversationKey,
-    scale: Scale,
-) -> tuple[list[tuple[int, str]], int]:
-    """生成语言、表情、收件箱和向量假数据；返回表情编号、摘要和已预热的张数。"""
+def _seed(paths: AureusPaths, clock: Clock, language: LanguageStore, scale: Scale) -> int:
+    """生成语言、表情、收件箱和向量假数据，返回表情张数。
+
+    基础行直接按 200 行一批写入数据库，是为了让基准生成时间可控、可重复；工作台
+    编号留空，由网页读接口在首次读取时分配——这正是本批要测的场景（D207）。
+    """
     print(f"生成假数据：表达 {scale.expressions}、黑话 {scale.jargons}…", flush=True)
-    _seed_language(language, first_conversation.language_scope_key(), scale, clock.now())
+    _seed_language(paths.database_file, scale)
     print(f"生成表情 {scale.emojis} 张…", flush=True)
-    emoji_targets, hit_count = _seed_emojis(emojis, scale)
+    _seed_emojis(paths.database_file, paths.memory_dir, clock, scale)
     print(f"生成收件箱 {scale.inbox_messages} 条…", flush=True)
-    _seed_inbox(inbox, scale)
+    _seed_inbox(paths.database_file, clock, scale)
     print(f"生成表达索引向量 {scale.vectors} 条…", flush=True)
-    _publish_vectors(language, index, scale)
-    return emoji_targets, hit_count
+    _seed_vectors(paths.database_file, language, scale)
+    return scale.emojis
 
 
-def _seed_language(language: LanguageStore, scope: str, scale: Scale, now: datetime) -> None:
-    """写入可重复的合成表达和黑话，来源是假群聊。"""
+def _seed_language(database: Path, scale: Scale) -> None:
+    """直接写入合成表达和黑话；编号表留空，首次读取时再分配。"""
+    next_id = 1
     for count, kind, label in (
         (scale.expressions, LanguageKind.EXPRESSION, "合成表达"),
         (scale.jargons, LanguageKind.JARGON, "合成黑话"),
     ):
-        for number in range(count):
-            language.add_entry(
-                kind,
-                LanguageContent(text=f"{label} {number}", detail=f"合成释义 {number}"),
-                origin_scope=scope,
-                recorded_at=now,
+        for start in range(0, count, SEED_BATCH_SIZE):
+            rows = [
+                (next_id + number, kind.value, f"{label} {number}", f"合成释义 {number}", "")
+                for number in range(start, min(start + SEED_BATCH_SIZE, count))
+            ]
+            with write_transaction(database, operation="bench.seed_language") as connection:
+                connection.executemany(
+                    """INSERT INTO language_manual (id, kind, text, detail, example)
+                       VALUES (?, ?, ?, ?, ?)""",
+                    rows,
+                )
+        next_id += count
+
+
+def _seed_emojis(database: Path, memory_dir: Path, clock: Clock, scale: Scale) -> None:
+    """直接写入表情目录和原件文件；缩略图在压测开始前按目标集预热。"""
+    randomizer = random.Random(scale.seed)
+    attachments = memory_dir / "attachments"
+    attachments.mkdir(parents=True, exist_ok=True)
+    collected = clock.now().timestamp()
+    for start in range(0, scale.emojis, SEED_BATCH_SIZE):
+        rows = []
+        files = []
+        for number in range(start, min(start + SEED_BATCH_SIZE, scale.emojis)):
+            color = (
+                randomizer.randrange(256),
+                randomizer.randrange(256),
+                randomizer.randrange(256),
+            )
+            data = _emoji_image(number, color)
+            digest = sha256(data).hexdigest()
+            files.append((digest, data))
+            rows.append(
+                (
+                    digest,
+                    f"合成表情 {number}",
+                    "[]",
+                    int(number < 500),
+                    0,
+                    1,
+                    number % 5,
+                    collected + number,
+                    None,
+                    "[]",
+                    json.dumps([f"合成组 {number % 10}"], ensure_ascii=False),
+                )
+            )
+        for digest, data in files:
+            (attachments / digest).write_bytes(data)
+        with write_transaction(database, operation="bench.seed_emoji") as connection:
+            connection.executemany(
+                """INSERT INTO emoji_assets (digest, description, tags, is_registered,
+                       is_banned, collection_count, use_count, first_collected_at,
+                       last_used_at, emotion_tags, content_tags)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                rows,
             )
 
 
-def _seed_emojis(emojis: EmojiStore, scale: Scale) -> tuple[list[tuple[int, str]], int]:
-    """用 Pillow 生成小 PNG/GIF，存入表情库并预热前一半缩略图。"""
-    randomizer = random.Random(scale.seed)
-    digests: list[str] = []
-    for number in range(scale.emojis):
-        color = (randomizer.randrange(256), randomizer.randrange(256), randomizer.randrange(256))
-        data = _emoji_image(number, color)
-        digest, _created = emojis.upload(
-            data,
-            registration_description=f"合成表情 {number}",
-            tags=(f"合成组 {number % 10}",),
-        )
-        digests.append(digest)
-        if number % 2 == 0:
-            emojis.thumbnails.render(digest, data)
-    keys = [f"asset:{digest}" for digest in digests]
-    identifiers = emojis.workbench_ids(keys)
-    targets = [(identifiers[key], digest) for key, digest in zip(keys, digests, strict=True)]
-    return targets, max(1, len(targets) // 2)
-
-
 def _emoji_image(number: int, color: tuple[int, int, int]) -> bytes:
-    """生成一张 24×24 的小图：偶数 PNG、奇数 GIF，内容随序号变化。"""
+    """生成一张 24×24 的小图：偶数 PNG、奇数 GIF，像素里带序号保证不重复。"""
     is_png = number % 2 == 0
+    pixel = (number % 256, (number // 256) % 256, color[2], 255)
     with (
         Image.new("RGBA", (24, 24), (*color, 255))
         if is_png
         else Image.new("RGB", (24, 24), color) as image,
         BytesIO() as output,
     ):
+        image.putpixel((0, 0), pixel)
         image.save(output, "PNG" if is_png else "GIF")
         return output.getvalue()
 
 
-def _seed_inbox(inbox: InboxStore, scale: Scale) -> None:
-    """按固定次序写入合成消息，每个群分到大致相同的条数。"""
-    for number in range(scale.inbox_messages):
-        conversation = number % INBOX_CONVERSATION_COUNT
-        key = _conversation_key(conversation)
-        inbox.add(
-            Perception(
-                channel=INBOX_PLATFORM,
-                sender_id=f"bench-sender-{number % 97}",
-                content=f"合成消息 {number}",
-                visibility=VisibilityScope.USER_ONLY,
-                trust=TrustLevel.VERIFIED_CONTACT,
-                route=MessageRoute(
-                    account_id=key.account_id,
-                    kind=key.kind,
-                    recipient_id=key.recipient_id,
-                    message_id=f"bench-message-{number}",
-                ),
-            ),
-            sender_name=f"合成用户 {number % 97}",
-            conversation_name=f"合成群 {conversation}",
+def _seed_inbox(database: Path, clock: Clock, scale: Scale) -> None:
+    """直接写入合成群和消息；序号由显式 id 推进，后台写入接着往后编号。"""
+    conversations = [
+        (
+            INBOX_PLATFORM,
+            INBOX_ACCOUNT,
+            "group",
+            f"bench-group-{number}",
+            "",
+            f"合成群 {number}",
         )
+        for number in range(INBOX_CONVERSATION_COUNT)
+    ]
+    with write_transaction(database, operation="bench.seed_inbox") as connection:
+        connection.executemany(
+            """INSERT INTO inbox_conversations
+                   (platform, account_id, kind, recipient_id, temporary_group_id, name)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT (platform, account_id, kind, recipient_id, temporary_group_id)
+               DO UPDATE SET name = excluded.name""",
+            conversations,
+        )
+        identifiers = {
+            row["recipient_id"]: row["id"]
+            for row in connection.execute(
+                """SELECT id, recipient_id FROM inbox_conversations
+                   WHERE platform = ? AND account_id = ?""",
+                (INBOX_PLATFORM, INBOX_ACCOUNT),
+            )
+        }
+
+    stamp = clock.now().isoformat()
+    for start in range(0, scale.inbox_messages, SEED_BATCH_SIZE):
+        rows = []
+        for number in range(start, min(start + SEED_BATCH_SIZE, scale.inbox_messages)):
+            conversation = number % INBOX_CONVERSATION_COUNT
+            key = _conversation_key(conversation)
+            rows.append(
+                (
+                    number + 1,
+                    identifiers[key.recipient_id],
+                    f"bench-message-{number}",
+                    f"bench-sender-{number % 97}",
+                    f"合成用户 {number % 97}",
+                    f"合成消息 {number}",
+                    VisibilityScope.USER_ONLY.value,
+                    TrustLevel.VERIFIED_CONTACT.value,
+                    0,
+                    None,
+                    None,
+                    f"bench-source-{number}",
+                    stamp,
+                    stamp,
+                    "[]",
+                    "incoming",
+                    "[]",
+                )
+            )
+        with write_transaction(database, operation="bench.seed_inbox") as connection:
+            connection.executemany(
+                """INSERT INTO inbox_messages (id, conversation_id, message_id, sender_id,
+                       sender_name, content, visibility, trust, mentioned, quoted_message_id,
+                       source_timestamp, source_message_id, timestamp, received_at,
+                       attachments, direction, components)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                rows,
+            )
 
 
 def _vector_values(seed: int, count: int) -> list[tuple[float, ...]]:
@@ -370,12 +431,32 @@ def _vector_values(seed: int, count: int) -> list[tuple[float, ...]]:
     ]
 
 
-def _publish_vectors(language: LanguageStore, index: ExpressionVectorIndex, scale: Scale) -> None:
-    """把前 N 条表达发布成索引向量，作为后台发布的初始快照。"""
+def _seed_vectors(database: Path, language: LanguageStore, scale: Scale) -> None:
+    """直接写入向量初始快照；分簇留给后台的真实发布路径计算。"""
     entries = _expression_entries(language, scale.vectors)
-    if not entries:
-        return
-    index.publish(INDEX_SPACE, entries, _vector_values(scale.seed, len(entries)))
+    values = _vector_values(scale.seed, len(entries))
+    for start in range(0, len(entries), SEED_BATCH_SIZE):
+        rows = [
+            (
+                INDEX_SPACE,
+                entry.entry_key,
+                fingerprint(entry),
+                json.dumps(values[start + offset]),
+                VECTOR_DIMENSION,
+                0,
+            )
+            for offset, entry in enumerate(entries[start : start + SEED_BATCH_SIZE])
+        ]
+        with write_transaction(database, operation="bench.seed_vectors") as connection:
+            connection.executemany(
+                """INSERT INTO expression_runtime_vectors
+                       (space, entry_key, fingerprint, vector, dimension, cluster)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT (space, entry_key) DO UPDATE SET
+                       fingerprint = excluded.fingerprint, vector = excluded.vector,
+                       dimension = excluded.dimension, cluster = excluded.cluster""",
+                rows,
+            )
 
 
 def _load_vectors(
@@ -421,11 +502,41 @@ def _build_app(
     )
 
 
-def _endpoints(environment: BenchEnvironment) -> list[Endpoint]:
+async def resolve_emoji_targets(client: httpx.AsyncClient, count: int) -> list[tuple[int, str]]:
+    """用一次真实的列表读取分配编号，取审批和缩略图要用的少量表情。
+
+    这次读取发生在计时开始前，只给 count 个条目分配编号；其余条目仍留给压测中的
+    列表请求首次分配，正好复现「读接口在写门闩里补编号」的场景。
+    """
+    response = await client.get(
+        "/api/webui/emoji/list", params={"page": 1, "page_size": count, "sort_by": "recent"}
+    )
+    if response.status_code != 200:
+        raise RuntimeError(f"读取压测表情失败：status={response.status_code} {response.text}")
+    targets = [(int(item["id"]), str(item["emoji_hash"])) for item in response.json()["data"]]
+    if len(targets) < 2:
+        raise RuntimeError(f"假数据里的表情不足 2 张（只有 {len(targets)} 张）。")
+    return targets
+
+
+def prewarm_hit_thumbnails(emojis: EmojiStore, targets: list[tuple[int, str]]) -> None:
+    """把命中组的缩略图在计时开始前生成好；未命中组由压测请求自己走冷路径。"""
+    for _identifier, digest in targets[: max(1, len(targets) // 2)]:
+        if emojis.thumbnails.cached(digest) is not None:
+            continue
+        data = emojis.read_catalog_media(digest)
+        if data is None:
+            raise RuntimeError(f"假表情缺少原件：{digest}")
+        emojis.thumbnails.render(digest, data)
+
+
+def _endpoints(
+    environment: BenchEnvironment, emoji_targets: list[tuple[int, str]]
+) -> list[Endpoint]:
     """真实前端会同时做的读请求，以及一张表情的审批。"""
-    emoji_count = len(environment.emoji_targets)
-    hit_targets = environment.emoji_targets[: environment.hit_count]
-    cold_targets = environment.emoji_targets[environment.hit_count :] or hit_targets
+    emoji_count = len(emoji_targets)
+    hit_targets = emoji_targets[: max(1, emoji_count // 2)]
+    cold_targets = emoji_targets[max(1, emoji_count // 2) :] or hit_targets
 
     def list_request(
         kind: str, page_size: int
@@ -454,7 +565,7 @@ def _endpoints(environment: BenchEnvironment) -> list[Endpoint]:
         return response.status_code
 
     async def approval(client: httpx.AsyncClient, worker: int) -> int:
-        identifier = environment.emoji_targets[worker % emoji_count][0]
+        identifier = emoji_targets[worker % emoji_count][0]
         response = await client.patch(
             f"/api/webui/emoji/{identifier}/review", json={"verdict": "approved"}
         )
@@ -642,10 +753,9 @@ async def run_bench(
     environment: BenchEnvironment, duration: float
 ) -> tuple[RequestStats, WriteStats]:
     """同时跑请求和后台写入，收集两张表的数据。"""
-    endpoints = _endpoints(environment)
     stats = RequestStats()
     write_stats = WriteStats()
-    add_write_timing_observer(write_stats.record)
+    observing = False
     try:
         transport = httpx.ASGITransport(app=environment.app)
         async with httpx.AsyncClient(
@@ -656,6 +766,15 @@ async def run_bench(
             login = await client.post("/api/login", json={"password": BENCH_PASSWORD})
             if login.status_code != 200:
                 raise RuntimeError(f"压测登录失败：status={login.status_code} {login.text}")
+
+            # 目标解析和缩略图预热属于准备工作，不计入耗时表和写事务表。
+            targets = await resolve_emoji_targets(
+                client, min(TARGET_EMOJI_COUNT, environment.emoji_count)
+            )
+            await asyncio.to_thread(prewarm_hit_thumbnails, environment.emojis, targets)
+            endpoints = _endpoints(environment, targets)
+            add_write_timing_observer(write_stats.record)
+            observing = True
 
             deadline = time.perf_counter() + duration
             stop = asyncio.Event()
@@ -684,7 +803,8 @@ async def run_bench(
                 # 让在途请求自己跑完，避免取消把最后一条误记成 500；写门闩上限保证不会无限等。
                 stop.set()
     finally:
-        remove_write_timing_observer(write_stats.record)
+        if observing:
+            remove_write_timing_observer(write_stats.record)
     return stats, write_stats
 
 
@@ -773,7 +893,7 @@ def main(arguments: list[str] | None = None) -> int:
     with open_environment(args.workdir, scale) as environment:
         print(
             f"压测 {args.duration:.0f} 秒，workdir={environment.paths.home}，"
-            f"表情 {len(environment.emoji_targets)} 张。",
+            f"表情 {environment.emoji_count} 张。",
             flush=True,
         )
         stats, write_stats = asyncio.run(run_bench(environment, args.duration))
