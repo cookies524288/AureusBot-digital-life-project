@@ -27,6 +27,13 @@ from .session import SessionStore
 from .settings import SettingsService
 
 
+def _start_workbench_ids(core: Core) -> None:
+    """升级前的资料在工作线程里分批补编号，不阻塞心跳启动（D208 第三条）。"""
+    backfill = core.workbench_id_backfill
+    if backfill is not None:
+        Thread(target=backfill.run, name="aureus-workbench-ids", daemon=True).start()
+
+
 @contextmanager
 def open_web(
     core: Core,
@@ -57,14 +64,8 @@ def open_web(
         ConfigError: 局域网开放而密码还是默认的 admin（D63 第 6 条）。
     """
     config = core.settings.runtime.web
-    if core.workbench_id_backfill is not None:
-        # 升级前的资料在工作线程里分批补编号，不阻塞心跳启动（D208 第三条）。
-        Thread(
-            target=core.workbench_id_backfill.run,
-            name="aureus-workbench-ids",
-            daemon=True,
-        ).start()
     if not config.enabled:
+        _start_workbench_ids(core)
         yield None
         return
     try:
@@ -77,6 +78,7 @@ def open_web(
     passwords = PasswordStore(core.paths.web_password_file)
     # 先检查再打开任何东西：不能启动时不留下半个状态。
     check_can_start(config, password_is_default=passwords.is_default())
+    _start_workbench_ids(core)
     sessions = SessionStore(core.paths.database_file, clock, config.session_days)
     sessions.open()
     try:
