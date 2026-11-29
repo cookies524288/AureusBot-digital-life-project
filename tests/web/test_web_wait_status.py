@@ -137,6 +137,43 @@ def test_page_switch_clears_waiting_notice(foreground_clock: None) -> None:
     )
 
 
+def test_background_polling_does_not_show_waiting_notice(foreground_clock: None) -> None:
+    """预取和后台轮询不是用户在等的读取，不显示状态行（D213）。"""
+    run_page_script(
+        r"""
+        state.loggedIn = true;
+        state.page = 'chat';
+        fetch = (path, options) => new Promise((resolve, reject) => {
+          options.signal.addEventListener('abort', () => reject(new Error('aborted')));
+        });
+        api('/api/history', undefined, undefined, {}, undefined, true);
+        api('/api/chat/typing', undefined, undefined, {}, undefined, false, null, true);
+        await advance(3100);
+        assert.equal($('page-wait-status').classList.contains('hidden'), true);
+        """
+    )
+
+
+def test_logout_clears_waiting_notice(foreground_clock: None) -> None:
+    """退出登录后丢弃等待显示并停止每秒刷新。"""
+    run_page_script(
+        r"""
+        state.loggedIn = true;
+        state.page = 'timeline';
+        fetch = (path, options) => new Promise((resolve, reject) => {
+          options.signal.addEventListener('abort', () => reject(new Error('aborted')));
+        });
+        api('/api/timeline?hours=1&limit=100');
+        await advance(3100);
+        assert.equal($('page-wait-status').classList.contains('hidden'), false);
+        showAuth('login');
+        assert.equal($('page-wait-status').classList.contains('hidden'), true);
+        await advance(10000);
+        assert.equal($('page-wait-status').classList.contains('hidden'), true);
+        """
+    )
+
+
 @pytest.mark.browser
 def test_slow_save_shows_progress_then_result(tmp_path: Path) -> None:
     with _open_browser(tmp_path) as browser:
@@ -247,6 +284,7 @@ def test_503_shows_server_detail() -> None:
         assert.equal($('page-wait-status').classList.contains('hidden'), true);
         """
     )
+
 
 
 

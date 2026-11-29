@@ -1797,6 +1797,16 @@ function clearWaitDisplay() {
   node.classList.add('hidden');
 }
 
+// 退出登录时丢弃等待显示；请求本身不取消，晚到的结果由会话代号丢弃。
+function resetWaitTracking() {
+  pendingRequests.clear();
+  if (waitTicker !== null) {
+    clearTimeout(waitTicker);
+    waitTicker = null;
+  }
+  clearWaitDisplay();
+}
+
 // 后端的 detail 已经是中文、不含密码，原样显示；429 补上要等多久。
 // 被切页或调用方取消的请求没有提示（D121）。
 function errorText(res) {
@@ -2197,6 +2207,7 @@ function showAuth(view, message) {
   catalogs.clear();
   state.loaded = {};
   resetPageCache();
+  resetWaitTracking();
   clearInboxMediaCache();
   clearInboxView();
   clearPeopleView();
@@ -4686,7 +4697,7 @@ function followConversationTyping(immediate = true) {
     const controller = current.controller = new AbortController();
     // 后台轮询：单次最多等一个刷新间隔，失败后按原节奏再试；不是用户在等的读取（D213）。
     current.timer = setTimeout(() => controller.abort(), interval);
-    const result = await api(path, undefined, undefined, {}, controller.signal);
+    const result = await api(path, undefined, undefined, {}, controller.signal, false, null, true);
     if (typingSession !== current) return;
     clearTimeout(current.timer);
     if (state.incrementalUpdates && liveSocketOpen() && liveRound) return;
@@ -4829,7 +4840,7 @@ function startInboxActivity(conversation) {
     // 后台轮询：单次最多等 5 秒，超时后静默重试，不让等待提示打断看会话的人（D202 五、D213）。
     current.timer = setTimeout(() => controller.abort(), INBOX_ACTIVITY_TIMEOUT_MS);
     const res = await api(`/api/timeline?${inboxActivityQuery(conversation)}`,
-      undefined, undefined, {}, controller.signal);
+      undefined, undefined, {}, controller.signal, false, null, true);
     if (inboxActivitySession !== current) return;
     clearTimeout(current.timer);
     if (res.ok && Array.isArray(res.data?.records)) {
@@ -8915,7 +8926,7 @@ const WARMUP_LABELS = {overview:'总览', chat:'私聊', monitor:'观察', timel
 let warmupGeneration = 0;
 let warmupChoice = null;
 
-// 预热项超过 3 秒时在遮罩当前行显示已等秒数；只影响显示，不设请求超时（D213 第七条）。
+// 预热项超过 3 秒时在遮罩当前行显示已等秒数；只影响显示，不设前端超时（D213 第七条）。
 const warmupStartedAt = new Map();
 let warmupWaitTimer = null;
 
