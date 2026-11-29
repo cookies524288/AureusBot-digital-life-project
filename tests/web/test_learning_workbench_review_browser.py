@@ -308,3 +308,30 @@ def test_review_does_not_refetch_list(tmp_path: Path) -> None:
           check(text('合成表情 1'), '待审核筛选下审批后的卡片应留在原位');
         """,
         )
+
+
+def test_workbench_slow_list_shows_waiting_seconds(tmp_path: Path) -> None:
+    with _open_browser(tmp_path) as browser:
+        browser.command("Page.addScriptToEvaluateOnNewDocument", source=FIXTURES)
+        browser.command(
+            "Page.addScriptToEvaluateOnNewDocument",
+            source="window.fixture.holdExpression = true;",
+        )
+        browser.open("learning", width=1440, height=1000)
+        _run(
+            browser,
+            """
+          const shown = () => {
+            const match = host.getElementById('root')?.innerText
+              .match(/后端忙，仍在加载（已 (\\d+) 秒）/);
+            return match ? Number(match[1]) : 0;
+          };
+          await wait(() => shown() >= 3, '三秒后没有显示等待秒数');
+          const first = shown();
+          await new Promise(resolve => setTimeout(resolve, 1100));
+          check(shown() > first, '等待秒数没有每秒更新');
+          control.release('expression');
+          await wait(() => text('合成情境 1'), '列表返回后没有结束等待提示');
+          check(!text('后端忙，仍在加载'), '列表返回后仍在显示等待提示');
+        """,
+        )

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DataPagination } from '@/components/ui/data-pagination'
 import { DataPanel, PageFrame } from '@/components/ui/surface'
+import { SlowLoadingNotice } from '@/components/slow-loading-notice'
 import { ThinkingIllustration } from '@/components/ui/thinking-illustration'
 import {
   Table,
@@ -121,6 +122,7 @@ export function ExpressionList({
                   className="text-muted-foreground py-8 text-center"
                 >
                   <ThinkingIllustration size="sm" className="mx-auto" />
+                  <SlowLoadingNotice />
                 </TableCell>
               </TableRow>
             ) : expressions.length === 0 ? (
@@ -210,6 +212,7 @@ export function ExpressionList({
         {loading ? (
           <div className="text-muted-foreground py-8 text-center">
             <ThinkingIllustration size="sm" className="mx-auto" />
+            <SlowLoadingNotice />
           </div>
         ) : expressions.length === 0 ? (
           <div className="text-muted-foreground py-8 text-center">暂无数据</div>

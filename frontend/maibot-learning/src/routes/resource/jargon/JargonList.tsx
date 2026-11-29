@@ -1,6 +1,7 @@
 import { Check, Edit, Eye, EyeOff, Globe, HelpCircle, Trash2, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 
+import { SlowLoadingNotice } from '@/components/slow-loading-notice'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -173,6 +174,7 @@ export function JargonList({
                   className="text-muted-foreground py-8 text-center"
                 >
                   <ThinkingIllustration size="sm" className="mx-auto" />
+                  <SlowLoadingNotice />
                 </TableCell>
               </TableRow>
             ) : jargons.length === 0 ? (
@@ -275,6 +277,7 @@ export function JargonList({
         {loading ? (
           <div className="text-muted-foreground py-8 text-center">
             <ThinkingIllustration size="sm" className="mx-auto" />
+            <SlowLoadingNotice />
           </div>
         ) : jargons.length === 0 ? (
           <div className="text-muted-foreground py-8 text-center">暂无数据</div>

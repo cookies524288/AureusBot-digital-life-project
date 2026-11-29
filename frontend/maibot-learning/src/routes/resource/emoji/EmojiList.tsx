@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Ban, CheckCircle2, Edit, Trash2 } from 'lucide-react'
 import { EmojiApproval } from './EmojiApproval'
 
+import { SlowLoadingNotice } from '@/components/slow-loading-notice'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -53,6 +54,7 @@ export function EmojiList({
     return (
       <div role="status" className="text-muted-foreground py-12 text-center text-sm">
         正在加载表情包…
+        <SlowLoadingNotice />
       </div>
     )
   if (emojiList.length === 0)
