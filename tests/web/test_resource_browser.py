@@ -3268,82 +3268,193 @@ def test_memory_graph_grant_editor_and_late_response_at_390px(browser: Browser) 
     )
 
 
+CLUSTER_WORKBENCH = r"""
+      await waitFor(() => root()?.id === 'page-learning' &&
+        document.querySelector('#learning-workbench-host')?.shadowRoot, '内联学习页就绪');
+      const shadow = document.querySelector('#learning-workbench-host').shadowRoot;
+      const workbench = shadow.getElementById('root');
+      const within = (selector, parent = shadow) =>
+        [...(parent?.querySelectorAll(selector) ?? [])].filter(visible);
+      const named = (label, parent = shadow) => within('button', parent)
+        .find(node => (node.getAttribute('aria-label') || node.textContent.trim()) === label);
+      const activateTab = async label => {
+        const tab = within('[role=tab]').find(node => node.textContent.trim() === label);
+        check(tab, `找不到${label}页签`);
+        tab.dispatchEvent(new MouseEvent('mousedown', {bubbles:true, button:0}));
+        await waitFor(() => tab.getAttribute('aria-selected') === 'true', `${label}没有激活`);
+      };
+      const openClusters = async () => {
+        await waitFor(() => named('更多操作'), '表达页缺少更多操作');
+        named('更多操作').dispatchEvent(new PointerEvent('pointerdown', {bubbles:true, button:0}));
+        const option = () => within('[role=menuitem]')
+          .find(node => node.textContent.trim() === '聚类');
+        await waitFor(option, '表达页缺少聚类入口');
+        option().click();
+        await waitFor(() => within('input[placeholder="搜索表达簇"]').length === 1, '聚类页未打开');
+      };
+      const pagination = () => within('nav[aria-label="数据分页"]');
+      const listNav = () => pagination()[0];
+      const detailNav = () => pagination()[1];
+      const listPanel = () => listNav()?.parentElement;
+      const detailPanel = () => listPanel()?.nextElementSibling;
+      const hasMember = label => within('[title]', detailPanel())
+        .some(node => node.title === label);
+      const cluster = id => within('button', listPanel()).find(node =>
+        [...node.querySelectorAll('span')].some(span => span.textContent.trim() === String(id)));
+      const status = nav => nav?.querySelector('[aria-live="polite"]')?.textContent.trim();
+      const setSearch = value => {
+        const input = within('input[placeholder="搜索表达簇"]')[0];
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+        input.dispatchEvent(new Event('input', {bubbles:true}));
+      };
+      const frames = () => new Promise(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const path = '/api/webui/expression/clusters';
+      const realFetch = window.fetch;
+      const sample = (id, situation, style = '合成表达方式') => ({
+        id, situation, style, count:1, chat_id:null, chat_name:null, checked:false, modified_by:null
+      });
+      const mockClusters = groups => {
+        const requests = [];
+        const held = new Map();
+        const state = {groups, hold:new Set(), requests, held};
+        window.fetch = async (resource, options) => {
+          const url = new URL(resource, location.origin);
+          const endpoint = url.pathname;
+          if (endpoint === '/api/webui/expression/stats/summary') {
+            return Response.json({success:true, data:{
+              total:0,recent_7days:0,chat_count:0,top_chats:{}}});
+          }
+          if (endpoint === '/api/webui/expression/list' || endpoint === '/api/webui/jargon/list') {
+            return Response.json({success:true, data:[], total:0, page:1, page_size:20});
+          }
+          const match = endpoint.match(/^\/api\/webui\/expression\/clusters\/(\d+)\/members$/);
+          if (endpoint !== path && !match) return realFetch(resource, options);
+          check(url.origin === location.origin && (!options?.method || options.method === 'GET'),
+            '表达簇只发同源读请求');
+          const offset = Number(url.searchParams.get('offset'));
+          const limit = Number(url.searchParams.get('limit'));
+          const search = url.searchParams.get('search') ?? '';
+          const marker = url.searchParams.get('profile_marker');
+          const id = match ? Number(match[1]) : null;
+          check(url.searchParams.has('offset') && offset >= 0 && limit === (match ? 100 : 50),
+            `表达簇分页参数不符：${url.search}`);
+          const request = {id, offset, limit, search, marker, read:false};
+          requests.push(request);
+          const summary = ({id, marker, members}) => ({
+            cluster_id:id, embedding_profile_marker:marker, size:members.length, members:[]
+          });
+          const next = total => offset + limit < total ? offset + limit : null;
+          let response;
+          if (match) {
+            const group = state.groups.find(group => group.id === id && group.marker === marker);
+            if (group) {
+              const data = group.members.slice(offset, offset + limit);
+              response = Response.json({success:true, cluster:{...summary(group), members:data},
+                data, total_members:group.members.length, offset, limit,
+                next_offset:next(group.members.length)});
+            } else {
+              response = Response.json({detail:'找不到这个表达簇。'}, {status:404});
+            }
+          } else {
+            const filtered = state.groups.filter(group => !search
+              || String(group.id).includes(search)
+              || group.members.some(member => [member.situation, member.style]
+                .some(value => value.includes(search))));
+            response = Response.json({success:true, index_exists:state.groups.length > 0,
+              clusters:filtered.slice(offset, offset + limit).map(summary),
+              sample_count:filtered.reduce((total, group) => total + group.members.length, 0),
+              total_clusters:filtered.length, offset, limit, next_offset:next(filtered.length)});
+          }
+          request.status = response.status;
+          const key = id === null ? `list:${search}:${offset}` : `members:${id}:${offset}`;
+          if (state.hold.delete(key)) {
+            const read = response.text.bind(response);
+            response.text = async () => {
+              const body = await read();
+              request.read = true;
+              return body;
+            };
+            await new Promise(resolve => held.set(key, resolve));
+          }
+          return response;
+        };
+        return state;
+      };
+      const release = async (fixture, key, request) => {
+        fixture.held.get(key)();
+        fixture.held.delete(key);
+        await waitFor(() => request.read, '迟到响应未被实际读取');
+        await frames();
+      };
+"""
+
+
 def test_expression_clusters_paginate_and_discard_stale_results_at_390px(browser: Browser) -> None:
     browser.open("learning", 390, 740)
     _run(
         browser,
-        r"""
-      await waitFor(() => find('#learning-expression-list')?.querySelector('.resource-record'),
-        '学习页就绪');
-      const path = '/api/resources/learning/clusters';
-      let granted = true, size = 0, delay = '', resume;
-      const realFetch = window.fetch;
-      window.fetch = (resource, options) => {
-        const url = new URL(resource, location.origin);
-        if (![path, path + '/detail'].includes(url.pathname)) return realFetch(resource, options);
-        check(!options?.method || options.method === 'GET', '仅发出读请求');
-        let result, status = 200;
-        if (url.pathname.endsWith('/detail')) {
-          status = granted ? 200 : 404;
-          result = granted ? {total:1, offset:0, limit:3, next_offset:null,
-            members:[{text:'合成成员' + '长'.repeat(80), detail:'合成成员情景'}]}
-            : {detail:'找不到这个表达簇。'};
-        } else {
-          const offset = Number(url.searchParams.get('offset'));
-          size = Number(url.searchParams.get('limit'));
-          const total = granted ? size * 2 + 1 : 0;
-          result = {total, next_offset:offset + size < total ? offset + size : null,
-            items:Array.from({length:Math.max(0, Math.min(size, total - offset))}, (_, index) => ({
-              location:String(offset + index), number:offset + index + 1, count:1,
-              title:`合成簇${offset + index}`
-            }))};
-        }
-        const response = Response.json(result, {status});
-        if (delay === url.pathname) {
-          delay = '';
-          return new Promise(resolve => { resume = () => resolve(response); });
-        }
-        return Promise.resolve(response);
-      };
-      press('表达簇');
-      await waitFor(() => page() === '第 1 / 3 页' && text('合成簇0'), '首屏表达簇');
-      check(text(`共 ${size * 2 + 1} 个可见表达簇`), '正确可见总数');
-      check(innerWidth === 390 && root().scrollWidth <= innerWidth, '窄屏列表不横向溢出');
-      press('下一页');
-      await waitFor(() => page() === '第 2 / 3 页', '第二页');
-      press('下一页');
-      await waitFor(() => page() === '第 3 / 3 页' && button('下一页').disabled, '末页');
-      press('刷新');
-      await waitFor(() => text('合成簇0'), '刷新回到首屏');
-      const panel = find('#learning-panel-clusters');
-      const memberButton = () => panel.querySelector('.resource-record button');
-      const detail = () => document.querySelector('[data-cluster-detail]');
-      memberButton().click();
-      const dialog = document.querySelector('#editor-dialog');
-      await waitFor(() => dialog?.open && detail()?.textContent.includes('合成成员情景'),
-        '显示成员详情');
-      check(detail().scrollWidth <= detail().clientWidth + 1, '长成员文本可换行');
-      dialog.close();
-      delay = path + '/detail';
-      memberButton().click();
-      await waitFor(() => resume, '旧详情已发起');
-      const oldDetail = resume;
-      dialog.close();
-      resume = null;
-      delay = path;
-      press('刷新');
-      await waitFor(() => resume, '旧列表已发起');
-      const oldList = resume;
-      granted = false;
-      press('黑话');
-      check(!button('表达簇'), '黑话页不显示表达子页');
-      press('表达方式');
-      await waitFor(() => text('当前没有可见的表达簇') && page() === '第 0 / 0 页', '撤权空态');
-      oldDetail();
-      oldList();
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      check(!dialog.open && !detail(), '旧详情未重现');
-      check(!panel.textContent.includes('合成簇0') && page() === '第 0 / 0 页', '旧列表未重现');
+        CLUSTER_WORKBENCH
+        + r"""
+      const longStyle = '合成成员' + '长'.repeat(80);
+      const marker = 'a'.repeat(64);
+      const fixture = mockClusters(Array.from({length:101}, (_, index) => ({
+        id:1000 + index, marker, members:[sample(index + 1, `合成成员情景 ${index}`, longStyle)]
+      })));
+      await openClusters();
+      await waitFor(() => status(listNav()) === '101 条 · 第 1/3 页' && cluster(1000),
+        '首屏表达簇');
+      check(!cluster(1050) && named('上一页', listNav()).disabled, '组列表首页有界');
+      check(innerWidth === 390 && root().scrollWidth <= root().clientWidth + 1 &&
+        workbench.scrollWidth <= workbench.clientWidth + 1 &&
+        listPanel().scrollWidth <= listPanel().clientWidth + 1, '窄屏簇列表不横向溢出');
+      named('下一页', listNav()).click();
+      await waitFor(() => status(listNav()) === '101 条 · 第 2/3 页' && cluster(1050), '第二页');
+      check(!cluster(1000) && !cluster(1100), '组列表第二页仅显示当前范围');
+      named('下一页', listNav()).click();
+      await waitFor(() => status(listNav()) === '101 条 · 第 3/3 页' && cluster(1100) &&
+        named('下一页', listNav()).disabled && hasMember('合成成员情景 100'), '末页和对应详情');
+      check(!cluster(1050) && !named('上一页', listNav()).disabled, '组列表末页有界');
+      check(fixture.requests.filter(request => request.id === null).map(request => request.offset)
+        .join(',') === '0,50,100', '三个组页分别发出有界服务端请求');
+      const style = within('[title]', detailPanel()).find(node => node.title === longStyle);
+      check(style.clientWidth > 0 && style.scrollWidth <= style.clientWidth + 1,
+        '长成员文本可换行而不横向溢出');
+
+      fixture.hold.add('list::100');
+      fixture.hold.add('members:1100:0');
+      named('刷新').click();
+      await waitFor(() => fixture.held.has('list::100') && fixture.held.has('members:1100:0'),
+        '手动刷新重读当前组页及其成员');
+      const oldList = fixture.requests.filter(request => request.id === null).at(-1);
+      const oldDetail = fixture.requests.filter(request => request.id === 1100).at(-1);
+      setSearch('合成成员情景 100');
+      await waitFor(() => status(listNav()) === '1 条 · 第 1/1 页' && cluster(1100),
+        '查找成员情景，按筛选后总数回到组列表首页');
+      check(fixture.requests.some(request =>
+        request.search === '合成成员情景 100' && request.offset === 0),
+        '搜索由服务端在第一页应用');
+      fixture.groups = [];
+      setSearch('合成无匹配表达');
+      const empty = () => status(listNav()) === '0 条 · 第 0/0 页' &&
+        listPanel().textContent.includes('暂无向量索引') &&
+        detailPanel().textContent.includes('未选择聚类');
+      await waitFor(empty, '撤权后列表及详情清空');
+      check(!detailNav() && !hasMember(longStyle) && !cluster(1100) &&
+        named('上一页', listNav()).disabled && named('下一页', listNav()).disabled,
+        '撤权不保留旧操作');
+      await release(fixture, 'members:1100:0', oldDetail);
+      await release(fixture, 'list::100', oldList);
+      check(empty() && !detailNav() && !hasMember(longStyle) && !cluster(1100),
+        '迟到的旧列表和详情未复活');
+      await activateTab('黑话');
+      check(!within('input[placeholder="搜索表达簇"]').length && !named('返回表达') &&
+        !within('[role=menuitem]').some(node => node.textContent.trim() === '聚类'),
+        '黑话没有表达簇子页及详情操作');
+      await activateTab('表达方式');
+      await openClusters();
+      await waitFor(empty, '切回表达簇仍为撤权空态');
+      check(!detailNav() && !hasMember(longStyle) && !cluster(1100), '切回未恢复旧快照');
     """,
     )
 
@@ -3352,79 +3463,73 @@ def test_expression_cluster_members_paginate_at_390px(browser: Browser) -> None:
     browser.open("learning", 390, 740)
     _run(
         browser,
-        r"""
-      await waitFor(() => find('#learning-expression-list')?.querySelector('.resource-record'),
-        '学习页就绪');
-      const path = '/api/resources/learning/clusters';
-      const rows = Array.from({length:8}, (_, index) => ({
-        text:`合成分页成员${index}`, detail:'合成情景'
-      }));
-      let release, current = 'first';
-      const realFetch = window.fetch;
-      window.fetch = (resource, options) => {
-        const url = new URL(resource, location.origin);
-        if (url.pathname === path) return Promise.resolve(Response.json({total:2, next_offset:null,
-          items:[{location:current, number:1, count:8, title:'合成分页簇'},
-            {location:'other', number:2, count:1, title:'另一簇'}]}));
-        if (url.pathname !== path + '/detail') return realFetch(resource, options);
-        const offset = Number(url.searchParams.get('offset') ?? 0);
-        const limit = Number(url.searchParams.get('limit') ?? rows.length);
-        const clusterKey = url.searchParams.get('location');
-        if (clusterKey !== current && clusterKey !== 'other') {
-          return Promise.resolve(Response.json({detail:'找不到这个表达簇。'}, {status:404}));
-        }
-        const visible = clusterKey === 'other' ? [{text:'另一簇成员', detail:'合成情景'}] : rows;
-        const response = Response.json({members:visible.slice(offset, offset + limit),
-          total:visible.length, offset, limit,
-          next_offset:offset + limit < visible.length ? offset + limit : null});
-        if (offset === 3) return new Promise(resolve => { release = () => resolve(response); });
-        return Promise.resolve(response);
-      };
-      const dialog = () => document.querySelector('#editor-dialog');
-      const details = () => dialog()?.querySelector('[data-cluster-detail]');
-      const has = value => details()?.textContent.includes(value);
-      const nav = label => [...dialog().querySelectorAll('button')]
-        .find(node => node.textContent.trim() === label);
-      const pageStatus = value => dialog()?.textContent.includes(value);
-      const select = index => find('#learning-panel-clusters')
-        .querySelectorAll('.resource-record button')[index].click();
-      press('表达簇');
-      await waitFor(() => text('合成分页簇'), '簇列表');
-      select(0);
-      await waitFor(() => dialog()?.open && has('合成分页成员0'), '簇成员首页');
-      check(pageStatus('第 1 / 3 页'), '详情显示当前页和总页数');
-      check(!has('合成分页成员3') && nav('上一页').disabled, '首页有界');
-      const body = dialog().querySelector('.dialog-body');
-      check(body.scrollHeight <= body.clientHeight + 1, '大簇的详情不形成长滚动');
+        CLUSTER_WORKBENCH
+        + r"""
+      const first = {id:1000, marker:'a'.repeat(64), members:Array.from({length:201}, (_, index) =>
+        sample(index + 1, `合成分页成员 ${index}`))};
+      const other = {id:1001, marker:'b'.repeat(64), members:[sample(202, '另一簇成员')]};
+      const fixture = mockClusters([first, other]);
+      const nav = label => named(label, detailNav());
+      const memberCount = () => within('[aria-label="查看表达"]', detailPanel()).length;
+      await openClusters();
+      await waitFor(() => hasMember('合成分页成员 0') && memberCount() === 100, '簇成员首页');
+      check(status(detailNav()) === '201 条 · 第 1/3 页' && nav('上一页').disabled &&
+        !hasMember('合成分页成员 100'), '首页有界且显示当前页及总页数');
+      const viewport = within('[data-dashboard-scrollbar-viewport]', detailPanel())[0];
+      check(innerWidth === 390 && viewport.scrollWidth <= viewport.clientWidth + 1 &&
+        detailNav().scrollWidth <= detailNav().clientWidth + 1, '成员和分页不横向溢出');
+      nav('下一页').scrollIntoView({block:'nearest'});
+      const bounds = nav('下一页').getBoundingClientRect();
+      check(bounds.bottom > 0 && bounds.top < innerHeight && bounds.right <= innerWidth,
+        '成员列表外可滚动到达详情分页');
+      fixture.hold.add('members:1000:100');
       nav('下一页').click();
-      await waitFor(() => release, '第二页请求已发出');
-      check(!nav('上一页').disabled && !nav('下一页').disabled && !has('合成分页成员0'),
+      await waitFor(() => fixture.held.has('members:1000:100') && memberCount() === 0,
+        '第二页请求已发出');
+      check(status(detailNav()) === '201 条 · 第 2/3 页' &&
+        !nav('上一页').disabled && !nav('下一页').disabled && !hasMember('合成分页成员 0'),
         '成员加载期间清除旧成员，但仍可翻页');
-      const delayedSecond = release;
-      const jump = dialog().querySelector('.resource-page-jump');
+      const delayedSecond = fixture.requests.at(-1);
+      const jump = detailNav().querySelector('input[aria-label="跳转页码"]');
       jump.value = '3';
-      jump.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', cancelable:true}));
-      await waitFor(() => pageStatus('第 3 / 3 页') && has('合成分页成员7'), '详情末页');
-      delayedSecond();
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      check(nav('下一页').disabled && !nav('上一页').disabled && !has('合成分页成员3'), '末页有界');
-      release = null;
+      jump.form.requestSubmit();
+      await waitFor(() => status(detailNav()) === '201 条 · 第 3/3 页' &&
+        hasMember('合成分页成员 200'), '详情末页');
+      await release(fixture, 'members:1000:100', delayedSecond);
+      check(memberCount() === 1 && nav('下一页').disabled && !nav('上一页').disabled &&
+        !hasMember('合成分页成员 100'), '末页有界，迟到第二页不能覆盖');
+      check(fixture.requests.filter(request => request.id === first.id)
+        .map(request => `${request.marker}:${request.offset}`).join(',') ===
+        [0,100,200].map(offset => `${first.marker}:${offset}`).join(','),
+        '成员按快照标记服务端分页');
+
+      fixture.hold.add('members:1000:100');
       nav('上一页').click();
-      await waitFor(() => release, '关闭前仍有成员页在读取');
-      const old = release;
-      dialog().close();
-      select(1);
-      await waitFor(() => dialog().open && has('另一簇成员'), '切换簇');
-      old();
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      check(pageStatus('第 1 / 1 页') && !has('合成分页成员3'), '旧成员页不覆盖新簇');
-      dialog().close();
-      select(0);
-      await waitFor(() => has('合成分页成员0'), '再次进入旧快照');
-      current = 'replacement';
+      await waitFor(() => fixture.held.has('members:1000:100'), '换簇前有旧成员页在途');
+      const old = fixture.requests.at(-1);
+      cluster(other.id).click();
+      await waitFor(() => hasMember('另一簇成员'), '切换簇后显示新簇首页');
+      await release(fixture, 'members:1000:100', old);
+      check(status(detailNav()) === '1 条 · 第 1/1 页' && memberCount() === 1 &&
+        hasMember('另一簇成员') && !hasMember('合成分页成员 100'), '旧成员页不覆盖新簇');
+      check(fixture.requests.some(request => request.id === other.id &&
+        request.marker === other.marker && request.offset === 0), '换簇按新标记重置成员页');
+
+      cluster(first.id).click();
+      await waitFor(() => hasMember('合成分页成员 100'), '换回时显示旧快照当前页');
+      nav('上一页').click();
+      await waitFor(() => hasMember('合成分页成员 0'), '再次进入旧快照首页');
+      fixture.groups = [other];
       nav('下一页').click();
-      await waitFor(() => !dialog().open && text('合成分页簇'), '快照替换关闭旧详情');
-      check(!has('合成分页成员0'), '快照替换不保留旧页');
+      await waitFor(() => fixture.requests.some(request =>
+        request.id === first.id && request.status === 404),
+        '原快照成员请求返回 404');
+      await waitFor(() => !detailNav() && detailPanel().textContent.includes('未选择聚类'),
+        '404 清除已失效簇详情与分页');
+      check(!detailPanel().textContent.includes('聚类 1000') &&
+        !detailPanel().textContent.includes('201') && memberCount() === 0 &&
+        !hasMember('合成分页成员 0') && !hasMember('合成分页成员 100'),
+        '404 移除已失效簇的标题、大小和成员');
     """,
     )
 

@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { getExpressionClusterMembers, getExpressionClusters } from '@/lib/expression-api'
+import { ApiError } from '@/lib/http/errors'
 import { cn } from '@/lib/utils'
 
 import type { ExpressionClusterMember, ExpressionClusterSummary } from '@/types/expression'
@@ -106,10 +107,10 @@ export function ExpressionClusterBrowser({ onOpenExpression }: ExpressionCluster
 
   const clusters = clusterQuery.data?.clusters
   const filteredClusters = clusters ?? []
-  const activeCluster =
-    filteredClusters.find((cluster) => getClusterKey(cluster) === selectedClusterKey) ??
-    filteredClusters[0] ??
-    null
+  const selectedCluster = filteredClusters.find(
+    (cluster) => getClusterKey(cluster) === selectedClusterKey
+  )
+  const activeCluster = selectedCluster ?? filteredClusters[0] ?? null
   const activeKey = activeCluster ? getClusterKey(activeCluster) : ''
   const page = memberPage.key === activeKey ? memberPage.page : 1
 
@@ -132,6 +133,9 @@ export function ExpressionClusterBrowser({ onOpenExpression }: ExpressionCluster
       : skipToken,
   })
 
+  const activeClusterMissing = memberQuery.isError && memberQuery.error instanceof ApiError &&
+    memberQuery.error.status === 404
+  const visibleCluster = activeClusterMissing ? null : activeCluster
   const members = memberQuery.data?.data ?? []
   const indexExists = clusterQuery.data?.index_exists ?? false
 
@@ -252,25 +256,32 @@ export function ExpressionClusterBrowser({ onOpenExpression }: ExpressionCluster
               <div className="flex items-center gap-2">
                 <Hash className="h-4 w-4 text-muted-foreground" />
                 <span className="font-semibold">
-                  {activeCluster ? `聚类 ${activeCluster.cluster_id}` : '未选择聚类'}
+                  {visibleCluster ? `聚类 ${visibleCluster.cluster_id}` : '未选择聚类'}
                 </span>
-                {activeCluster && (
+                {visibleCluster && (
                   <Badge variant="secondary" className="tabular-nums">
-                    {activeCluster.size}
+                    {visibleCluster.size}
                   </Badge>
                 )}
               </div>
-              {activeCluster && (
+              {visibleCluster && (
                 <div className="mt-1 truncate font-mono text-xs text-muted-foreground">
-                  {getProfileLabel(activeCluster.embedding_profile_marker)}
+                  {getProfileLabel(visibleCluster.embedding_profile_marker)}
                 </div>
               )}
             </div>
-            {activeCluster && <div className="text-sm text-muted-foreground tabular-nums">本页 {members.length} 个成员</div>}
+            {visibleCluster && <div className="text-sm text-muted-foreground tabular-nums">本页 {members.length} 个成员</div>}
           </div>
           <ScrollArea className="min-h-0 flex-1">
-            {!activeCluster ? (
-              <div className="px-4 py-12 text-center text-sm text-muted-foreground">暂无聚类</div>
+            {!visibleCluster ? (
+              <div className="px-4 py-12 text-center text-sm text-muted-foreground">
+                {activeClusterMissing ? (
+                  <>
+                    <p>已选聚类已失效，请重新选择。</p>
+                    <p role="alert" className="mt-2 text-destructive">{memberQuery.error.message}</p>
+                  </>
+                ) : '暂无聚类'}
+              </div>
             ) : memberQuery.isError ? (
               <p role="alert" className="p-4 text-sm text-destructive">{memberQuery.error.message}</p>
             ) : memberQuery.isPending ? (
@@ -300,7 +311,7 @@ export function ExpressionClusterBrowser({ onOpenExpression }: ExpressionCluster
               </div>
             )}
           </ScrollArea>
-          {activeCluster && <DataPagination total={activeCluster.size} page={page} pageSize={MEMBER_PAGE_SIZE}
+          {visibleCluster && <DataPagination total={visibleCluster.size} page={page} pageSize={MEMBER_PAGE_SIZE}
             onPageChange={nextPage => setMemberPage({ key: activeKey, page: nextPage })} />}
         </div>
       </div>
