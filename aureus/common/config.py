@@ -520,6 +520,17 @@ class WebConfig(BaseModel):
     qq_avatars_enabled: bool = True
     incremental_updates_enabled: bool = True
     inbound_queue_limit: int = Field(default=DEFAULT_WEB_INBOUND_QUEUE_LIMIT, ge=0, le=5000)
+    # 事件循环超过这么多秒没有响应时记录调用栈；0 关闭看门狗（D203 第 6 条）。
+    # 两个循环共用这个值：网页线程和心跳所在的循环。
+    loop_stall_log_seconds: float = Field(default=0.5, ge=0, le=10)
+
+    @field_validator("loop_stall_log_seconds")
+    @classmethod
+    def check_loop_stall_log_seconds(cls, seconds: float) -> float:
+        """只允许关闭或设置至少 0.1 秒；太小的值会把正常调度也记成卡顿。"""
+        if 0 < seconds < 0.1:
+            raise ValueError("loop_stall_log_seconds 须为 0 或 0.1 到 10")
+        return seconds
 
     @field_validator("inbound_queue_limit")
     @classmethod

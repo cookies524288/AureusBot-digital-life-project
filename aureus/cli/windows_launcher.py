@@ -26,6 +26,7 @@ from aureus.common import (
     SystemClock,
     home_is_default,
     resolve_home,
+    watch_loop,
 )
 from aureus.common.async_cleanup import finish_after
 from aureus.common.logging_setup import LOG_FILE_NAME
@@ -244,20 +245,25 @@ async def _run_web(
         finally:
             core.heartbeat.request_stop()
 
-    async with (
-        finish_after(core.heartbeat.finalize_shutdown),
-        finish_after(terminal.close),
-        core.qq or nullcontext(),
+    with watch_loop(
+        asyncio.get_running_loop(),
+        name="core",
+        stall_seconds=core.settings.runtime.web.loop_stall_log_seconds,
     ):
-        serving = asyncio.create_task(serve(), name="aureus-web")
-        async with finish_after(lambda: web.stop(serving)):
-            try:
-                await core.heartbeat.run(finalize=False)
-            except asyncio.CancelledError:
-                raise
-            except BaseException as error:
-                mark_crash_task(error, "aureus-heartbeat")
-                raise
+        async with (
+            finish_after(core.heartbeat.finalize_shutdown),
+            finish_after(terminal.close),
+            core.qq or nullcontext(),
+        ):
+            serving = asyncio.create_task(serve(), name="aureus-web")
+            async with finish_after(lambda: web.stop(serving)):
+                try:
+                    await core.heartbeat.run(finalize=False)
+                except asyncio.CancelledError:
+                    raise
+                except BaseException as error:
+                    mark_crash_task(error, "aureus-heartbeat")
+                    raise
 
 
 def _launch(

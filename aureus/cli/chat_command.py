@@ -13,7 +13,7 @@ from loguru import logger
 
 from aureus.channels import CHANNEL_NAME, TerminalChannel
 from aureus.channels.onebot import account_id
-from aureus.common import AureusPaths, ConfigError, SystemClock, WebConfig
+from aureus.common import AureusPaths, ConfigError, SystemClock, WebConfig, watch_loop
 from aureus.common.async_cleanup import finish_after
 from aureus.common.logging_setup import LOG_FILE_NAME
 from aureus.common.vault import VaultError
@@ -90,28 +90,33 @@ async def _chat(
             heartbeat.request_stop()
             raise
 
-    async with finish_after(heartbeat.finalize_shutdown), core.qq or nullcontext():
-        beating = asyncio.create_task(heartbeat.run(finalize=False), name="aureus-heartbeat")
-        async with finish_after(stop_web):
-            try:
-                await asyncio.sleep(0)
-                if heartbeat.downtime is not None:
-                    write_line(f"{heartbeat.bot_pronoun}醒来了。{heartbeat.downtime.describe()}")
-                if web is not None:
-                    serving = asyncio.create_task(serve(web), name="aureus-web")
-                if first:
-                    terminal.start()
-            except BaseException:
-                heartbeat.request_stop()
-                async with finish_after(lambda: beating):
+    with watch_loop(
+        asyncio.get_running_loop(),
+        name="core",
+        stall_seconds=core.settings.runtime.web.loop_stall_log_seconds,
+    ):
+        async with finish_after(heartbeat.finalize_shutdown), core.qq or nullcontext():
+            beating = asyncio.create_task(heartbeat.run(finalize=False), name="aureus-heartbeat")
+            async with finish_after(stop_web):
+                try:
+                    await asyncio.sleep(0)
+                    if heartbeat.downtime is not None:
+                        write_line(f"{heartbeat.bot_pronoun}醒来了。{heartbeat.downtime.describe()}")
+                    if web is not None:
+                        serving = asyncio.create_task(serve(web), name="aureus-web")
+                    if first:
+                        terminal.start()
+                except BaseException:
+                    heartbeat.request_stop()
+                    async with finish_after(lambda: beating):
+                        raise
+                try:
+                    await beating
+                except asyncio.CancelledError:
                     raise
-            try:
-                await beating
-            except asyncio.CancelledError:
-                raise
-            except BaseException as error:
-                mark_crash_task(error, "aureus-heartbeat")
-                raise
+                except BaseException as error:
+                    mark_crash_task(error, "aureus-heartbeat")
+                    raise
 
 
 def run_chat_command(

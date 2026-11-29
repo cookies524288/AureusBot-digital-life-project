@@ -38,6 +38,7 @@ from aureus.common.config import (
     validate_runtime_config,
 )
 from aureus.common.logging_setup import configure_logging, shutdown_logging
+from aureus.common.loop_watchdog import LoopWatchdog, watch_loop
 from aureus.common.paths import AureusPaths, HomePathError, home_is_default, resolve_home
 from aureus.common.toml_edit import apply_toml_edit
 
@@ -62,6 +63,7 @@ __all__ = [
     "InterestsConfig",
     "JudgeConfig",
     "LanguageConfig",
+    "LoopWatchdog",
     "ManualClock",
     "MemoryConfig",
     "MoodConfig",
@@ -85,4 +87,5 @@ __all__ = [
     "resolve_home",
     "shutdown_logging",
     "validate_runtime_config",
+    "watch_loop",
 ]
