@@ -466,8 +466,11 @@ def build_prompt_scenes(
             "working_memory_summary",
             "工作记忆摘要",
             build_working_memory_summary_request(
-                "〔本分区旧摘要〕",
-                [sample(1, ActorType.PERSON, "〔本分区新增经历〕")],
+                "〔上一条滚动摘要〕",
+                [
+                    sample(1, ActorType.USER, "〔第一条新增经历〕"),
+                    sample(2, ActorType.PERSON, "〔第二条新增经历〕"),
+                ],
                 ModelPreference.PREFERRED,
             ),
         )
