@@ -618,9 +618,7 @@ class PeopleDirectory:
             )
             return (person, entries[0]) if entries else None
 
-    def contact_ids_for_accounts(
-        self, platform: str, account_ids: Sequence[str]
-    ) -> dict[str, int]:
+    def contact_ids_for_accounts(self, platform: str, account_ids: Sequence[str]) -> dict[str, int]:
         """按真实平台账号复核当前联系人归属，不读取画像或展开关联。"""
         if not account_ids:
             return {}
