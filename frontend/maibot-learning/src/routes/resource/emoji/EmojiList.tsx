@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Ban, CheckCircle2, Edit, Trash2 } from 'lucide-react'
+import { Ban, CheckCircle2, Edit, RotateCcw, Trash2 } from 'lucide-react'
 import { EmojiApproval } from './EmojiApproval'
 
 import { SlowLoadingNotice } from '@/components/slow-loading-notice'
@@ -28,6 +28,7 @@ interface EmojiListProps {
   onViewDetail: (emoji: Emoji) => void
   onRegister: (emoji: Emoji) => void
   onBan: (emoji: Emoji) => void
+  onRestore: (emoji: Emoji) => void
   onDelete: (emoji: Emoji) => void
   /** 审批成功：由页面合并刷新统计，不重新拉取列表。 */
   onApproved: () => void
@@ -46,6 +47,7 @@ export function EmojiList({
   onViewDetail,
   onRegister,
   onBan,
+  onRestore,
   onDelete,
   onApproved,
   renderThumbnail,
@@ -125,7 +127,7 @@ export function EmojiList({
                 >
                   <Edit />
                 </Button>
-                {emoji.status !== 'adopted' && !emoji.waiting_registration && (
+                {!emoji.is_banned && !emoji.is_registered && !emoji.waiting_registration && (
                   <Button
                     variant="ghost"
                     size="icon-xs"
@@ -136,7 +138,17 @@ export function EmojiList({
                     <CheckCircle2 />
                   </Button>
                 )}
-                {emoji.status !== 'discarded' && (
+                {emoji.is_banned ? (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    title="恢复"
+                    aria-label="恢复"
+                    onClick={() => onRestore(emoji)}
+                  >
+                    <RotateCcw />
+                  </Button>
+                ) : (
                   <Button
                     variant="ghost"
                     size="icon-xs"

@@ -10,7 +10,7 @@
  * queryFn 由页面在调用处适配各自的 API 形状，统一返回 { items, total }。
  * 失败沿用请求客户端的 throw 契约（ApiError），由 useQuery 暴露为 error。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -22,6 +22,8 @@ export interface DataListQueryParams<TFilters> {
   search: string
   filters: TFilters
 }
+
+export type DataListView<TFilters> = Omit<DataListQueryParams<TFilters>, 'signal'>
 
 export interface UseDataListConfig<TItem, TFilters, TId> {
   /** queryKey 前缀，也是 invalidate 的范围（覆盖同领域的兄弟查询，如统计） */
@@ -40,6 +42,7 @@ export interface UseDataListConfig<TItem, TFilters, TId> {
   queryOptions?: { enabled?: boolean; staleTime?: number; refetchInterval?: number | false }
   /** 参数变化时是否保留选中项，默认 false 表示清空选中。 */
   preserveSelectionOnParamsChange?: boolean
+  retainedView?: RefObject<DataListView<TFilters> | undefined>
 }
 
 export interface UseDataListResult<TItem, TFilters, TId> {
@@ -88,13 +91,14 @@ export function useDataList<TItem, TFilters, TId = string>(
     initialPageSize = 20,
     preserveSelectionOnParamsChange = false,
     searchDebounceMs = 250,
+    retainedView,
   } = config
 
-  const [page, setPageRaw] = useState(1)
-  const [pageSize, setPageSizeRaw] = useState(initialPageSize)
-  const [searchInput, setSearchInputRaw] = useState('')
-  const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [filters, setFilters] = useState<TFilters>(config.initialFilters)
+  const [page, setPageRaw] = useState(() => retainedView?.current?.page ?? 1)
+  const [pageSize, setPageSizeRaw] = useState(() => retainedView?.current?.pageSize ?? initialPageSize)
+  const [searchInput, setSearchInputRaw] = useState(() => retainedView?.current?.search ?? '')
+  const [debouncedSearch, setDebouncedSearch] = useState(searchInput)
+  const [filters, setFilters] = useState(() => retainedView?.current?.filters ?? config.initialFilters)
   const [selectedIds, setSelectedIds] = useState<Set<TId>>(() => new Set())
 
   // 初始筛选只取首次值，避免页面传入内联对象导致的重置抖动
@@ -112,6 +116,10 @@ export function useDataList<TItem, TFilters, TId = string>(
     return () => clearTimeout(timer)
   }, [searchInput, debouncedSearch, searchDebounceMs])
   const search = searchDebounceMs > 0 ? debouncedSearch : searchInput
+
+  useLayoutEffect(() => {
+    if (retainedView) retainedView.current = { page, pageSize, search, filters }
+  }, [retainedView, page, pageSize, search, filters])
 
   // 参数变化时清空选中：仅在非空时新建 Set，避免空集反复重建触发渲染
   const clearSelection = useCallback(() => {

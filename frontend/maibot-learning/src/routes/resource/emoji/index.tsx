@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowUpDown, Plus, Search, SlidersHorizontal, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -48,6 +48,7 @@ import {
   getEmojiStats,
   getEmojiVectorCoverage,
   registerEmoji,
+  updateEmoji,
 } from '@/lib/emoji-api'
 import { usePortalContainer } from '@/lib/portal-container'
 import { cn } from '@/lib/utils'
@@ -138,6 +139,7 @@ export function EmojiManagementPage({
   const pollingActive = useEmojiPollingActive(isActive)
 
   const { toast } = useToast()
+  const queryClient = useQueryClient()
   const scheduleStatsRefresh = useDebouncedInvalidate(EMOJI_STATS_KEY, STATS_REFRESH_DELAY_MS)
 
   // 表情包列表：分页/搜索/筛选/排序/多选统一由 useDataList 承载，
@@ -208,6 +210,10 @@ export function EmojiManagementPage({
     list.invalidateCurrent()
     void statsQuery.refetch()
   }
+  const refreshAfterMaintenance = () => {
+    void queryClient.invalidateQueries({ queryKey: ['emoji', 'list'] })
+    void statsQuery.refetch()
+  }
 
   // 多选时页头标题换成已选数量，底部换成批量操作栏
   useMobileTitleOverride(selecting ? `已选择 ${list.selectedCount} 项` : null)
@@ -250,7 +256,7 @@ export function EmojiManagementPage({
       if (list.isSelected(emoji.id)) {
         list.toggle(emoji.id)
       }
-      refreshData()
+      refreshAfterMaintenance()
     },
   })
 
@@ -269,7 +275,7 @@ export function EmojiManagementPage({
         title: '成功',
         description: '表情包已注册',
       })
-      refreshData()
+      refreshAfterMaintenance()
     },
   })
 
@@ -287,13 +293,23 @@ export function EmojiManagementPage({
         title: '成功',
         description: '表情包已封禁',
       })
-      refreshData()
+      refreshAfterMaintenance()
     },
   })
 
   // 快速封禁
   const handleBan = (emoji: Emoji) => {
     banMutation.mutate(emoji)
+  }
+
+  const restoreMutation = useMutation({
+    mutationFn: (emoji: Emoji) => updateEmoji(emoji.id, { is_banned: false }),
+    meta: { errorTitle: '恢复失败' },
+    onSuccess: refreshAfterMaintenance,
+  })
+
+  const handleRestore = (emoji: Emoji) => {
+    restoreMutation.mutate(emoji)
   }
 
   // 批量删除（失败由全局 mutation 错误 toast 呈现）
@@ -308,7 +324,7 @@ export function EmojiManagementPage({
       list.clearSelection()
       setMobileSelecting(false)
       setBatchDeleteDialogOpen(false)
-      refreshData()
+      refreshAfterMaintenance()
     },
   })
 
@@ -325,7 +341,7 @@ export function EmojiManagementPage({
         description: `已${action === 'register' ? '注册' : '封禁'} ${ids.length} 个表情包`,
       })
       exitMobileSelecting()
-      refreshData()
+      refreshAfterMaintenance()
     },
   })
 
@@ -379,6 +395,7 @@ export function EmojiManagementPage({
           onViewDetail={handleViewDetail}
           onRegister={handleRegister}
           onBan={handleBan}
+          onRestore={handleRestore}
           onDelete={handleDelete}
           onUpload={openUpload}
           onRefresh={refreshData}
@@ -506,7 +523,7 @@ export function EmojiManagementPage({
               >
                 编辑
               </Button>
-              {selectedEmoji.status !== 'adopted' ? (
+              {!selectedEmoji.is_banned && !selectedEmoji.is_registered && (
                 <Button
                   variant="outline"
                   onClick={() => {
@@ -515,6 +532,17 @@ export function EmojiManagementPage({
                   }}
                 >
                   注册
+                </Button>
+              )}
+              {selectedEmoji.is_banned ? (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setDetailDialogOpen(false)
+                    handleRestore(selectedEmoji)
+                  }}
+                >
+                  恢复
                 </Button>
               ) : (
                 <Button
@@ -547,7 +575,7 @@ export function EmojiManagementPage({
         emoji={selectedEmoji}
         open={editDialogOpen}
         onOpenChange={setEditDialogOpen}
-        onSuccess={refreshData}
+        onSuccess={refreshAfterMaintenance}
       />
 
       {/* 上传对话框 */}
@@ -555,7 +583,7 @@ export function EmojiManagementPage({
         open={uploadDialogOpen}
         restoreFocus={() => uploadTrigger.current?.focus()}
         onOpenChange={setUploadDialogOpen}
-        onSuccess={refreshData}
+        onSuccess={refreshAfterMaintenance}
       />
 
       {/* 手机页头右上角：多选时为全选 / 完成，平时为筛选与新增 */}
@@ -774,7 +802,7 @@ export function EmojiManagementPage({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>确认删除</DialogTitle>
-            <DialogDescription>确定要删除这个表情包吗?此操作无法撤销。</DialogDescription>
+            <DialogDescription>确定要从表情库移除这张表情包吗？原件会保留。</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteDialogOpen(false)}>

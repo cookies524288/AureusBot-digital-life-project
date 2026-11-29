@@ -221,6 +221,7 @@ export function EmojiEditDialog({
   onOpenChange: (open: boolean) => void
   onSuccess: () => void
 }) {
+  const [description, setDescription] = useState('')
   const [emotionInput, setEmotionInput] = useState('')
   const [status, setStatus] = useState<EmojiStatus>('known')
   const [saving, setSaving] = useState(false)
@@ -229,6 +230,7 @@ export function EmojiEditDialog({
 
   useEffect(() => {
     if (emoji) {
+      setDescription(emoji.description || '')
       setEmotionInput(emoji.emotion || '')
       setStatus(emoji.status)
     }
@@ -245,12 +247,16 @@ export function EmojiEditDialog({
         .map((s) => s.trim())
         .filter(Boolean)
         .join(',')
-      const finalEmotion = status === 'unknown' ? '' : emotionString
+      const statusChanged = status !== emoji.status
+      const finalEmotion = statusChanged && status === 'unknown' ? '' : emotionString
 
       await updateEmoji(emoji.id, {
+        ...(description !== emoji.description && { description }),
         emotion: finalEmotion,
-        is_registered: status === 'adopted',
-        is_banned: status === 'discarded',
+        ...(statusChanged && {
+          ...(status !== 'discarded' && { is_registered: status === 'adopted' }),
+          is_banned: status === 'discarded',
+        }),
       })
 
       toast({
@@ -278,13 +284,24 @@ export function EmojiEditDialog({
       <DialogContent className="max-w-2xl" confirmOnEnter>
         <DialogHeader>
           <DialogTitle>编辑表情包</DialogTitle>
-          <DialogDescription>修改表情包的情绪和状态信息</DialogDescription>
+          <DialogDescription>修改表情包的描述、标签和状态</DialogDescription>
         </DialogHeader>
         <DialogBody>
         <div className="space-y-4">
           <div>
-            <Label>情绪</Label>
+            <Label htmlFor="emoji-edit-description">描述</Label>
             <Textarea
+              id="emoji-edit-description"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              rows={2}
+              className="mt-1"
+            />
+          </div>
+          <div>
+            <Label htmlFor="emoji-edit-emotion">情绪标签</Label>
+            <Textarea
+              id="emoji-edit-emotion"
               value={emotionInput}
               onChange={(e) => setEmotionInput(e.target.value)}
               placeholder="输入情绪描述..."
@@ -297,9 +314,9 @@ export function EmojiEditDialog({
           </div>
 
           <div className="space-y-2">
-            <Label>表情包状态</Label>
+            <Label htmlFor="emoji-edit-status">表情包状态</Label>
             <Select value={status} onValueChange={(value) => setStatus(value as EmojiStatus)}>
-              <SelectTrigger>
+              <SelectTrigger id="emoji-edit-status">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

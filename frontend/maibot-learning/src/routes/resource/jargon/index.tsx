@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Check, ChevronDown, Download, MoreHorizontal, Plus, Trash2, Upload, X } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, type RefObject, useState } from 'react'
 
 import { ChatScopeFilterPanel } from '@/components/chat-scope-filter-panel'
 import { LearningCreateDialog } from '@/components/learning-create-dialog'
@@ -21,7 +21,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { useDataList } from '@/hooks/useDataList'
+import { type DataListView, useDataList } from '@/hooks/useDataList'
 import { useToast } from '@/hooks/use-toast'
 import { formatChatDisplayName, formatChatTargetLabel } from '@/lib/chat-display'
 import { cn } from '@/lib/utils'
@@ -54,7 +54,7 @@ import type { Jargon, JargonChatInfo } from '@/types/jargon'
 import type { JargonExportScope } from './JargonDialogs'
 import type { StatsData } from './types'
 
-interface JargonFilters {
+export interface JargonFilters {
   sortBy: 'time' | 'time_asc' | 'created' | 'created_asc'
   summary: JargonSummaryTab
   chatId: string
@@ -68,7 +68,10 @@ type JargonSummaryTab = 'total' | JargonStatusFilter | 'global_count' | 'complet
 /**
  * 黑话管理主页面
  */
-export function JargonManagementPage({ browserHeader }: { browserHeader?: ReactNode }) {
+export function JargonManagementPage({ browserHeader, retainedView }: {
+  browserHeader?: ReactNode
+  retainedView: RefObject<DataListView<JargonFilters> | undefined>
+}) {
   const [selectedJargon, setSelectedJargon] = useState<Jargon | null>(null)
   const [isDetailDialogOpen, setIsDetailDialogOpen] = useState(false)
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
@@ -96,6 +99,7 @@ export function JargonManagementPage({ browserHeader }: { browserHeader?: ReactN
     domain: 'jargon',
     getId: (jargon) => jargon.id,
     initialFilters: { summary: 'total', chatId: 'all', browseMode: 'all', groupIndex: null, sortBy: 'time' },
+    retainedView,
     preserveSelectionOnParamsChange: true,
     queryFn: async ({ page, pageSize, search, filters, signal }) => {
       const summaryStatus: JargonStatusFilter | undefined = [

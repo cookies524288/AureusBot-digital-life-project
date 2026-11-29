@@ -767,7 +767,7 @@ def register_learning_workbench_routes(
     async def ban_emoji(identifier: int) -> dict[str, Any]:
         entry = await run(service.find_emoji, identifier)
         assert service.emojis is not None and entry.digest is not None
-        await run(service.emojis.update_catalog, entry.digest, is_registered=False, is_banned=True)
+        await run(service.emojis.update_catalog, entry.digest, is_banned=True)
         return {**await emoji(identifier), "message": "表情包已封禁。"}
 
     @router.post("/emoji/batch/delete")

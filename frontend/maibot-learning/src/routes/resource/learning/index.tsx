@@ -1,19 +1,22 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { type KeyboardEvent, useEffect, useState } from 'react'
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useMediaQuery } from '@/hooks/use-media-query'
+import type { DataListView } from '@/hooks/useDataList'
 
 import { EmojiManagementPage } from '../emoji'
-import { ExpressionManagementPage } from '../expression'
-import { JargonManagementPage } from '../jargon'
+import { ExpressionManagementPage, type ExpressionFilters } from '../expression'
+import { JargonManagementPage, type JargonFilters } from '../jargon'
 
 export function LearningPage() {
   const { t } = useTranslation()
   const { tab } = useSearch({ from: '/protected/' })
   const navigate = useNavigate({ from: '/' })
   const isMobile = useMediaQuery('(max-width: 1023.98px)')
+  const expressionView = useRef<DataListView<ExpressionFilters> | undefined>(undefined)
+  const jargonView = useRef<DataListView<JargonFilters> | undefined>(undefined)
   const [emojiVisited, setEmojiVisited] = useState(tab === 'emoji')
   useEffect(() => {
     if (tab === 'emoji') setEmojiVisited(true)
@@ -67,10 +70,16 @@ export function LearningPage() {
         <div className="shrink-0 overflow-x-auto px-3 pt-3 sm:px-4">{browserHeader}</div>
       )}
       <TabsContent value="expression" className="mt-0 min-h-0 flex-1 overflow-hidden">
-        <ExpressionManagementPage browserHeader={isMobile ? undefined : browserHeader} />
+        <ExpressionManagementPage
+          browserHeader={isMobile ? undefined : browserHeader}
+          retainedView={expressionView}
+        />
       </TabsContent>
       <TabsContent value="jargon" className="mt-0 min-h-0 flex-1 overflow-hidden">
-        <JargonManagementPage browserHeader={isMobile ? undefined : browserHeader} />
+        <JargonManagementPage
+          browserHeader={isMobile ? undefined : browserHeader}
+          retainedView={jargonView}
+        />
       </TabsContent>
       {(emojiVisited || tab === 'emoji') && (
         <TabsContent

@@ -8,7 +8,7 @@ import {
   Upload,
   X,
 } from 'lucide-react'
-import { type ReactNode, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, useRef, useState } from 'react'
 
 import { useQuery } from '@tanstack/react-query'
 
@@ -30,7 +30,7 @@ import {
 import { MOBILE_GLASS_CLASS } from '@/components/layout/mobile-glass'
 import { MobileHeaderActions } from '@/components/layout/MobileHeaderActions'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { useDataList } from '@/hooks/useDataList'
+import { type DataListView, useDataList } from '@/hooks/useDataList'
 import { useToast } from '@/hooks/use-toast'
 import { formatChatDisplayName, formatChatTargetLabel } from '@/lib/chat-display'
 import { cn } from '@/lib/utils'
@@ -70,7 +70,7 @@ type IndicatorStatus = 'on' | 'off' | 'mixed'
 type BrowseMode = 'chat' | 'group' | 'all'
 
 /** useDataList 的筛选袋：来源范围和排序。 */
-interface ExpressionFilters {
+export interface ExpressionFilters {
   browseMode: BrowseMode
   selectedChatId: string
   selectedGroupIndex: number | null
@@ -95,7 +95,10 @@ const DEFAULT_STATS: StatsData = {
 /**
  * 表达方式管理主页面
  */
-export function ExpressionManagementPage({ browserHeader }: { browserHeader?: ReactNode }) {
+export function ExpressionManagementPage({ browserHeader, retainedView }: {
+  browserHeader?: ReactNode
+  retainedView: RefObject<DataListView<ExpressionFilters> | undefined>
+}) {
   const { toast } = useToast()
   const importInputRef = useRef<HTMLInputElement>(null)
 
@@ -120,6 +123,7 @@ export function ExpressionManagementPage({ browserHeader }: { browserHeader?: Re
     domain: 'expression',
     getId: (expression) => expression.id,
     initialFilters: INITIAL_FILTERS,
+    retainedView,
     preserveSelectionOnParamsChange: true,
     queryFn: async ({ page, pageSize, search, filters, signal }) => {
       // 按共享组浏览时取该组的 chat_ids（全局组传 undefined，让后端返回全部）

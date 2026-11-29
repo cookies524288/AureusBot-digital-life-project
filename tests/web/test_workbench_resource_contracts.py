@@ -240,24 +240,51 @@ def test_emoji_access_denial_and_retry_use_same_applied_page(tmp_path: Path) -> 
           emoji.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true}));
           await wait(()=>find('button[aria-label^="表情审批"]'),'手机表情卡');
           const search=find('input[aria-label^="搜索"]'); input(search,'合成筛选');
-          await wait(()=>find('[data-mobile-emoji-grid]') && fixture.requests.some(row=>
-            row.path==='/emoji/list' && row.search==='合成筛选'),'应用查询');
-          window.denyList=true; input(search,'合成拒绝');
-          await wait(()=>button('重试') && root().getElementById('root').innerText
-            .includes('合成拒绝读取'),'显示真实拒绝');
+          await wait(()=>fixture.requests.some(row=>row.path==='/emoji/list' &&
+            row.page===1 && row.search==='合成筛选'),'应用查询');
+          const pageTwo=()=>find('[aria-label="第 2 页"]');
+          (await wait(pageTwo,'第二页按钮')).click();
+          const secondPage=()=>pageTwo()?.getAttribute('aria-current')==='page' &&
+            find('[data-mobile-emoji-tile][aria-label="合成表情 2"]');
+          await wait(secondPage,'筛选后的第二页卡片');
+          const reads=window.listReads;
+          const applied=reads.findLast(row=>row.query.get('page')==='2');
+          check(applied.query.get('search')==='合成筛选' &&
+            applied.query.get('page_size')==='24' && applied.query.get('status')==='adopted' &&
+            applied.query.get('sort_by')==='recent' && applied.query.get('sort_order')==='desc' &&
+            applied.method==='GET' && applied.credentials==='same-origin','第二页应用参数');
+
+          window.denyList=true;
+          const refreshAt=reads.length;
+          (await wait(()=>button('刷新'),'刷新当前页')).click();
+          const retry=await wait(()=>root().getElementById('root').innerText
+            .includes('合成拒绝读取') && button('重试'),'显示真实拒绝');
+          const denied=reads[refreshAt];
+          check(denied.denied && denied.raw===applied.raw && denied.method===applied.method &&
+            denied.credentials===applied.credentials,'当前页以原参数收到 403');
           check(!find('[data-mobile-emoji-grid]') && !find('button[aria-label^="表情审批"]'),
             '未授权时不可操作旧卡片');
-          const denied=window.listReads.at(-1); window.denyList=false; button('重试').click();
-          await wait(()=>find('button[aria-label^="表情审批"]'),'重新授权显示卡片');
-          check(window.listReads.at(-1)===denied,'同一已应用筛选和页码重试');
+
+          window.denyList=false;
+          const retryAt=reads.length;
+          retry.click();
+          await wait(()=>reads[retryAt],'点击重试后发出请求');
+          const retried=reads[retryAt];
+          check(retried.raw===denied.raw && retried.method===denied.method &&
+            retried.credentials===denied.credentials,
+            `同一已应用筛选和页码重试：${denied.raw} → ${retried.raw}`);
+          await wait(()=>secondPage() && find('button[aria-label^="表情审批"]'),
+            '重新授权在第二页显示卡片和审批');
         """,
             """(() => {
           const native=window.fetch;window.listReads=[];
           window.fetch=(requested,options)=>{
             const url=new URL(requested,location.href);
             if(url.pathname==='/api/webui/emoji/list'){
-              window.listReads.push(url.search);
-              if(window.denyList)return Promise.resolve(Response.json({detail:'合成拒绝读取'},
+              const denied=window.denyList && url.searchParams.get('page')==='2';
+              window.listReads.push({raw:url.search,query:url.searchParams,denied,
+                method:options.method,credentials:options.credentials});
+              if(denied)return Promise.resolve(Response.json({detail:'合成拒绝读取'},
                 {status:403}));
             }
             return native(requested,options);
