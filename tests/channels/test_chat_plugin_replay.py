@@ -13,7 +13,7 @@ from aureus.channels.onebot_transport import OneBotError
 from aureus.common import ManualClock
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
-from aureus.timeline import TimelineQuery
+from aureus.timeline import TimelineQuery, VisibilityScope
 from tests.channels import test_qq_behavior_replay as scenarios
 from tests.channels.test_native_chat_actions import ActionPeer, choose, png, settle
 from tests.channels.test_qq_behavior_replay import START, Replay, open_replay
@@ -425,6 +425,7 @@ async def test_owner_nudge_survives_silence_and_rejection_until_real_receipt(
         await replay.receive(event(5500, 2511, "一起商量截止时间", group=GROUP))
         await replay.step()
         topic = "私下约定的蓝色门牌提示"
+        reference = f"参考主人叮嘱：{topic}；只回答当前群聊的问题。"
         saved = await query_from_chat(
             replay,
             monkeypatch,
@@ -435,14 +436,18 @@ async def test_owner_nudge_survives_silence_and_rejection_until_real_receipt(
             target_kind="group",
             target_id=str(GROUP),
         )
-        assert "已登记" in saved
+        assert "已登记" in saved and topic not in saved
+        previous_rounds = len(replay.records("reply_reference"))
         seen = []
 
         async def decide(request: OrganRequest) -> OrganResponse:
             seen.append(topic in dialogue_text(request))
             reply = len(seen) in (2, 3)
             return plan_response(
-                request, {"reply": reply, "intent": topic} if reply else {"reply": False}
+                request,
+                {"reply": True, "intent": topic, "reply_reference": reference}
+                if reply
+                else {"reply": False},
             )
 
         monkeypatch.setattr(replay.planner, "process", decide)
@@ -452,10 +457,8 @@ async def test_owner_nudge_survives_silence_and_rejection_until_real_receipt(
             await replay.step()
             if number in (1, 2):
                 sent = await asyncio.wait_for(replay.fake.messages.get(), 2)
-                assert (
-                    sent["group_id"] == str(GROUP)
-                    and sent["message"][0]["data"]["text"] == "收到。"
-                )
+                assert sent["group_id"] == str(GROUP)
+                assert sent["message"] == [{"type": "text", "data": {"text": "收到。"}}]
                 await asyncio.gather(*channel._sending)
         assert seen == [True, True, True, False]
         assert (
@@ -463,7 +466,22 @@ async def test_owner_nudge_survives_silence_and_rejection_until_real_receipt(
             == len(replay.records("reply_delivery_failed"))
             == 1
         )
-        assert all(
-            topic not in str(row.metadata) for row in replay.core.timeline.query(TimelineQuery())
-        )
+        rounds = replay.records("reply_reference")[previous_rounds:]
+        assert [
+            [action["reference"] for action in row.metadata["actions"] if "reference" in action]
+            for row in rounds
+        ] == [[], [reference], [reference], []]
+        recorded_reply_ids = {row.id for row in rounds[1:3]}
+        for row in replay.core.timeline.query(TimelineQuery()):
+            metadata = row.metadata.copy()
+            if row.id in recorded_reply_ids:
+                assert row.visibility == VisibilityScope.GROUP
+                assert metadata["recipient_id"] == str(GROUP)
+                for action in metadata.pop("actions", []):
+                    evidence = action.copy()
+                    if (evidence.get("action"), evidence.get("status")) == ("reply", "completed"):
+                        evidence.pop("reference", None)
+                    assert topic not in str(evidence)
+            assert topic not in str(metadata)
+            assert topic not in row.content
         assert replay.fake.messages.empty()
