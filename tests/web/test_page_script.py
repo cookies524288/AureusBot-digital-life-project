@@ -169,6 +169,10 @@ const context = vm.createContext({
         ? event => { previous(event); callback(event); }
         : callback;
     },
+    dispatchEvent(event) {
+      const callback = this.listeners[event.type];
+      if (typeof callback === 'function') callback(event);
+    },
   },
   localStorage: { getItem: () => null },
   location: { protocol: 'http:', host: 'localhost', hash: '' },
