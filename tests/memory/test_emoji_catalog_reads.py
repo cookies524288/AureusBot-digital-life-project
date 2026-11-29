@@ -82,7 +82,39 @@ def test_emoji_single_entry_reads_one_header(
 def test_emoji_format_counts_read_no_media(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     store = _store(tmp_path)
     full_reads, header_reads = _count_reads(monkeypatch)
+    original_open = Path.open
+    opened: list[str] = []
+
+    def counted_open(path: Path, *args: object, **kwargs: object) -> object:
+        opened.append(str(path))
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", counted_open)
 
     assert store.catalog_format_counts() == {"png": 5}
     assert full_reads == []
-    assert len(header_reads) == 5
+    assert header_reads == []
+    assert opened == []
+
+
+def test_candidate_count_without_file_access(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _store(tmp_path)
+    [missing] = store.candidates()[:1]
+    assert missing.digest is not None
+    (tmp_path / "media" / "attachments" / missing.digest).unlink()
+    store.refresh_sendable_pool()
+    assert store.candidate_count() == 4
+
+    original_open = Path.open
+    opened: list[str] = []
+
+    def counted_open(path: Path, *args: object, **kwargs: object) -> object:
+        opened.append(str(path))
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", counted_open)
+
+    assert store.candidate_count() == 4
+    assert opened == []

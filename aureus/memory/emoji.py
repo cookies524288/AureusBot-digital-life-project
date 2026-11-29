@@ -3,7 +3,6 @@
 import json
 import math
 import re
-from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import closing, nullcontext
 from dataclasses import dataclass, replace
@@ -71,7 +70,7 @@ _CATALOG = f"""WITH entries AS (
         coalesce(json_extract(original, '$.is_registered') IN (1, '1', 'True'), 0),
         coalesce(json_extract(original, '$.is_banned') IN (1, '1', 'True'), 0), 1,
         max(0, coalesce(CAST(json_extract(original, '$.query_count') AS INTEGER), 0)),
-        NULL, NULL, '[]', '[]', source_key, 'unreviewed'
+        NULL, NULL, '[]', '[]', NULL, source_key, 'unreviewed'
     FROM emoji_sources WHERE digest IS NULL
 ), catalog AS (
     SELECT *, EXISTS (SELECT 1 FROM emoji_removed WHERE entry_key =
@@ -368,6 +367,9 @@ class EmojiStore:
                 connection.execute(
                     "ALTER TABLE emoji_assets ADD COLUMN content_tags TEXT NOT NULL DEFAULT '[]'"
                 )
+            if "media_type" not in columns:
+                # 写入原件时按文件头填写；升级前的行由启动整理任务分批补齐（D211 第一条）。
+                connection.execute("ALTER TABLE emoji_assets ADD COLUMN media_type TEXT")
             if migrate_legacy_tags:
                 connection.execute("UPDATE emoji_assets SET content_tags = tags")
             initialize_workbench_ids(connection)
@@ -413,7 +415,8 @@ class EmojiStore:
         register: bool = False,
     ) -> EmojiRecord:
         """按内容收集图片，确认描述时可登记本次收集的表情。"""
-        if emoji_media_type(data) is None:
+        media_type = emoji_media_type(data)
+        if media_type is None:
             raise ValueError("该文件格式不能作为表情收集。")
         digest = sha256(data).hexdigest()
         self._write_media(digest, data)
@@ -428,8 +431,8 @@ class EmojiStore:
             row = connection.execute(
                 f"""INSERT INTO emoji_assets
                    (digest, description, tags, is_registered, is_banned, collection_count,
-                    use_count, first_collected_at, last_used_at)
-                   VALUES (?, ?, ?, ?, 0, 1, 0, ?, NULL)
+                    use_count, first_collected_at, last_used_at, media_type)
+                   VALUES (?, ?, ?, ?, 0, 1, 0, ?, NULL, ?)
                    ON CONFLICT(digest) DO UPDATE SET collection_count = collection_count + ?,
                        is_registered = is_registered OR (
                            excluded.is_registered AND NOT is_banned AND description = ''
@@ -447,6 +450,7 @@ class EmojiStore:
                     json.dumps(tags, ensure_ascii=False),
                     can_register,
                     self._clock.now().timestamp(),
+                    media_type,
                     int(not register),
                     digest,
                     digest,
@@ -629,6 +633,7 @@ class EmojiStore:
         if registered and not description:
             raise ValueError(_REGISTRATION_DESCRIPTION_REQUIRED)
         _validate_image(data)
+        media_type = emoji_media_type(data)
         digest = sha256(data).hexdigest()
         with write_transaction(self._database_file, operation="memory.emoji.upload") as connection:
             if not allowed():
@@ -638,8 +643,8 @@ class EmojiStore:
             created = connection.execute(
                 """INSERT INTO emoji_assets
                    (digest, description, tags, is_registered, is_banned, collection_count,
-                    use_count, first_collected_at, last_used_at)
-                   VALUES (?, ?, ?, ?, 0, 0, 0, ?, NULL)
+                    use_count, first_collected_at, last_used_at, media_type)
+                   VALUES (?, ?, ?, ?, 0, 0, 0, ?, NULL, ?)
                    ON CONFLICT(digest) DO NOTHING""",
                 (
                     digest,
@@ -647,6 +652,7 @@ class EmojiStore:
                     json.dumps(tags, ensure_ascii=False),
                     registered,
                     self._clock.now().timestamp(),
+                    media_type,
                 ),
             ).rowcount
             identify_workbench_ids(connection, "emoji", (f"asset:{digest}",))
@@ -888,13 +894,15 @@ class EmojiStore:
                     connection.execute(
                         """INSERT INTO emoji_assets
                            (digest, description, tags, is_registered, is_banned,
-                            collection_count, use_count, first_collected_at, last_used_at)
-                           VALUES (?, ?, '[]', ?, 0, 0, 0, ?, NULL)""",
+                            collection_count, use_count, first_collected_at, last_used_at,
+                            media_type)
+                           VALUES (?, ?, '[]', ?, 0, 0, 0, ?, NULL, ?)""",
                         (
                             material.digest,
                             material.description,
                             can_register,
                             self._clock.now().timestamp(),
+                            emoji_media_type(material.data),
                         ),
                     )
                     source = MemorySource("aureus", "main", "emoji_materials", (material.digest,))
@@ -1118,15 +1126,22 @@ class EmojiStore:
         )
 
     def catalog_format_counts(self) -> dict[str, int]:
-        """按文件头统计格式，不读取原图全文；移除与审批状态不改变全库口径。"""
-        with closing(open_connection(self._database_file)) as connection:
-            rows = connection.execute(f"{_CATALOG} SELECT digest FROM catalog").fetchall()
-        counts = Counter(
-            media_type.removeprefix("image/")
-            for row in rows
-            if (media_type := _file_media_type(self._attachment(row["digest"]))) is not None
+        """按入库时记录的格式列分组计数，不打开附件；移除与审批状态不改变全库口径。
+
+        `media_type` 为 NULL 的行（格式未知或原件缺失）不归入任何格式（D211 第一条）。
+        """
+        with closing(open_connection(self._database_file, read_only=True)) as connection:
+            rows = connection.execute(
+                f"""{_CATALOG}
+                    SELECT media_type, count(*) AS total FROM catalog
+                    WHERE media_type IS NOT NULL
+                    GROUP BY media_type"""
+            ).fetchall()
+        return dict(
+            sorted(
+                (row["media_type"].removeprefix("image/"), int(row["total"])) for row in rows
+            )
         )
-        return dict(sorted(counts.items()))
 
     def preview_integrity(self, limit: int) -> EmojiIntegrityPreview:
         """核对活跃登记条目的原件，不改变登记状态或媒体。"""
@@ -1172,8 +1187,22 @@ class EmojiStore:
         ]
 
     def candidate_count(self) -> int:
-        """按与选择器相同的本地原件及审批条件统计。"""
-        return len(self.candidates())
+        """按数据库发送条件和格式列计数，减去内存里已知不可用的指纹（D211 第二条）。
+
+        选择器 `candidates()` 的发送前原件检查不变；这里只用于统计，不读文件。
+        """
+        unavailable = tuple(sorted(self._unavailable_digests))
+        exclusion = (
+            f" AND digest NOT IN ({','.join('?' for _ in unavailable)})" if unavailable else ""
+        )
+        with closing(open_connection(self._database_file, read_only=True)) as connection:
+            return int(
+                connection.execute(
+                    f"""SELECT count(*) FROM emoji_assets
+                        WHERE {_SENDABLE} AND media_type IS NOT NULL{exclusion}""",
+                    unavailable,
+                ).fetchone()[0]
+            )
 
     def record_vector_retry(
         self,
