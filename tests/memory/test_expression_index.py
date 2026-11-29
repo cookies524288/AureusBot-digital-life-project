@@ -59,6 +59,14 @@ def _snapshot(path: Path, space: str = SPACE) -> list[tuple[str, str, str, int, 
         ]
 
 
+def _generation(path: Path, space: str = SPACE) -> int:
+    with closing(open_connection(path, read_only=True)) as connection:
+        row = connection.execute(
+            "SELECT generation FROM expression_runtime_generations WHERE space = ?", (space,)
+        ).fetchone()
+    return 0 if row is None else row["generation"]
+
+
 @pytest.fixture
 def vector_index(tmp_path: Path) -> tuple[Path, ExpressionVectorIndex]:
     path = tmp_path / "index.sqlite"
@@ -233,6 +241,55 @@ def test_readers_see_complete_old_then_new_snapshot(
     assert _snapshot(path, OTHER_SPACE) == other
 
 
+def test_publication_succeeds_when_generation_unchanged(
+    vector_index: tuple[Path, ExpressionVectorIndex],
+) -> None:
+    """没有别的发布者改动同一空间时代号只由本次发布递增。"""
+    path, index = vector_index
+    assert _generation(path) == 0
+
+    index.publish(SPACE, [_entry(1), _entry(2)], [(1.0, 0.0), (0.0, 1.0)])
+    assert _generation(path) == 1
+
+    index.publish(SPACE, [_entry(1), _entry(2)], [(0.0, 1.0), (-1.0, 0.0)])
+    assert _generation(path) == 2
+    [first, second] = index.indexed(SPACE, [_entry(1), _entry(2)])
+    assert first.vector == (0.0, 1.0)
+    assert second.vector == (-1.0, 0.0)
+
+
+def test_publication_conflict_detected_by_generation(
+    vector_index: tuple[Path, ExpressionVectorIndex], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """准备期间代号变化时拒绝发布，不覆盖对方的改动。"""
+    path, index = vector_index
+    index.publish(SPACE, [_entry(1)], [(1.0, 0.0)])
+    before = _snapshot(path)
+    assert _generation(path) == 1
+    fitting = Event()
+    release_fit = Event()
+    fit = expression_index._fit_clusters
+
+    def pause_fit(vectors: Sequence[Vector], count: int) -> tuple[list[int], list[Vector]]:
+        fitting.set()
+        assert release_fit.wait(10)
+        return fit(vectors, count)
+
+    monkeypatch.setattr(expression_index, "_fit_clusters", pause_fit)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        publish = pool.submit(index.publish, SPACE, [_entry(1)], [(0.0, 1.0)])
+        try:
+            assert fitting.wait(5)
+            with write_transaction(path, operation="test.other_publisher") as connection:
+                index._bump_generation(connection, SPACE)
+        finally:
+            release_fit.set()
+        with pytest.raises(ExpressionIndexConflictError):
+            publish.result(timeout=5)
+    assert _snapshot(path) == before
+    assert _generation(path) == 2
+
+
 def test_publication_rolls_back_dimension_cleanup_on_insert_error(
     vector_index: tuple[Path, ExpressionVectorIndex],
 ) -> None:
@@ -253,7 +310,7 @@ def test_publication_rolls_back_dimension_cleanup_on_insert_error(
 def test_external_process_change_is_rejected_without_losing_its_row(
     vector_index: tuple[Path, ExpressionVectorIndex],
 ) -> None:
-    """真实跨进程 WAL 写者不能被准备中的发布覆盖。"""
+    """真实跨进程发布者递增代号后，准备中的发布不能覆盖它的行。"""
     path, index = vector_index
     index.publish(SPACE, [_entry(1)], [(1.0, 0.0)])
     before = _snapshot(path)
@@ -306,6 +363,11 @@ else:
                 "UPDATE expression_runtime_vectors SET fingerprint = ?, vector = ? "
                 "WHERE space = ? AND entry_key = ?",
                 ("external-change", "[0.0, 1.0]", SPACE, "synthetic:01"),
+            )
+            connection.execute(
+                "UPDATE expression_runtime_generations SET generation = generation + 1 "
+                "WHERE space = ?",
+                (SPACE,),
             )
             connection.commit()
         release.write_text("release", encoding="utf-8")

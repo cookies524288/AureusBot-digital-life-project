@@ -95,6 +95,12 @@ class ExpressionVectorIndex:
                     PRIMARY KEY (space, entry_key)
                 )
             """)
+            # 发布代号让门闩内只比较一个整数（D210 第二条）；旧库没有这一行时视为 0。
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS expression_runtime_generations (
+                    space TEXT PRIMARY KEY, generation INTEGER NOT NULL
+                )
+            """)
 
     def missing(self, space: str, entries: Sequence[LanguageEntry]) -> list[LanguageEntry]:
         """只取未索引或内容已变化的候选，不反复嵌入已知内容。"""
@@ -119,6 +125,8 @@ class ExpressionVectorIndex:
                 "DELETE FROM expression_runtime_vectors WHERE space = ? AND dimension != ?",
                 (space, dimension),
             )
+            # 淘汰也是一种发布：准备中的发布必须据此发现自己读到的快照已过时（D210）。
+            self._bump_generation(connection, space)
 
     def publish(
         self, space: str, entries: Sequence[LanguageEntry], raw_vectors: Sequence[Vector]
@@ -129,7 +137,7 @@ class ExpressionVectorIndex:
             raise ValueError("表达向量数量或维度无效。")
         dimension = len(vectors[0])
         with _mutation_lock(self._path, space):
-            previous = self._read_snapshot(space)
+            generation, previous = self._read_snapshot(space)
             current = {
                 key: (mark, encoded, vector)
                 for key, (mark, encoded, _, _) in previous.items()
@@ -143,11 +151,31 @@ class ExpressionVectorIndex:
             labels, _ = _fit_clusters(
                 [vector for _, (_, _, vector) in items], min(_MAX_CLUSTERS, len(items))
             )
-            self._commit_publication(space, dimension, previous, current, labels)
+            self._commit_publication(space, dimension, generation, previous, current, labels)
 
-    def _read_snapshot(self, space: str) -> dict[str, _StoredVector]:
+    def _read_snapshot(self, space: str) -> tuple[int, dict[str, _StoredVector]]:
         with closing(open_connection(self._path, read_only=True)) as connection:
-            return self._read_snapshot_from_connection(connection, space)
+            return (
+                self._read_generation(connection, space),
+                self._read_snapshot_from_connection(connection, space),
+            )
+
+    @staticmethod
+    def _read_generation(connection: Connection, space: str) -> int:
+        """读取发布代号；旧库的该空间还没有代号时视为 0（D210 第二条）。"""
+        row = connection.execute(
+            "SELECT generation FROM expression_runtime_generations WHERE space = ?", (space,)
+        ).fetchone()
+        return 0 if row is None else row["generation"]
+
+    @staticmethod
+    def _bump_generation(connection: Connection, space: str) -> None:
+        """在一个已开启的写事务里递增发布代号。"""
+        connection.execute(
+            "INSERT INTO expression_runtime_generations (space, generation) VALUES (?, 1) "
+            "ON CONFLICT(space) DO UPDATE SET generation = generation + 1",
+            (space,),
+        )
 
     @staticmethod
     def _read_snapshot_from_connection(
@@ -166,6 +194,7 @@ class ExpressionVectorIndex:
         self,
         space: str,
         dimension: int,
+        generation: int,
         previous: dict[str, _StoredVector],
         current: dict[str, tuple[str, str, Vector]],
         labels: list[int],
@@ -186,7 +215,8 @@ class ExpressionVectorIndex:
         with write_transaction(
             self._path, operation="memory.expression_index_publish"
         ) as connection:
-            if self._read_snapshot_from_connection(connection, space) != previous:
+            # 只比较代号，不再在门闩内重读整张快照（D210 第二条）。
+            if self._read_generation(connection, space) != generation:
                 raise ExpressionIndexConflictError(space)
             connection.executemany(
                 "DELETE FROM expression_runtime_vectors WHERE space = ? AND entry_key = ?", removed
@@ -205,6 +235,7 @@ class ExpressionVectorIndex:
                 """,
                 changed,
             )
+            self._bump_generation(connection, space)
 
     def indexed(self, space: str, entries: Sequence[LanguageEntry]) -> list[IndexedExpression]:
         """必须同时匹配当前候选键、实时文本指纹和当前模型空间。"""
