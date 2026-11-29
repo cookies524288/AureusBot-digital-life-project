@@ -1,0 +1,62 @@
+import { afterEach, expect, test, vi } from 'vitest'
+import { allowedEfforts, availableModels, embeddingOrgan, missingBindings, moveBinding, organConnections, organNames, readIndex, readTools } from './organ-data'
+import { flowCable } from './flow-board'
+import type { Model, ModelsConfig, ModelsView, Provider } from '../models/models-data'
+
+afterEach(() => vi.unstubAllGlobals())
+
+const provider: Provider = { name: 'fixture', protocol: 'openai', base_url: null, api_key_env: null, api_key_ref: null,
+  timeout_seconds: 30, max_retry: 0 }
+const model = (name: string, kind: Model['kind'], reasoning_levels: string[] = []): Model => ({ name, provider: 'fixture',
+  identifier: name, kind, vision: kind === 'llm', enabled: true, price_in: null, price_out: null, price_cache_in: null,
+  price_periods: [], temperature: null, max_tokens: null, reasoning_levels, web_search: false, extra_params: {} })
+const config: ModelsConfig = { config_version: 1, providers: [provider], models: [model('chat', 'llm', ['low', 'medium']),
+  model('vectors', 'embedding')], organs: { planner: { models: ['chat', 'deleted'], strategy: 'sequential', temperature: null,
+    max_tokens: null, reasoning_effort: 'max' } }, circuit_breaker: { enabled: true, failure_threshold: 3, cooldown_seconds: 60 } }
+const view = { config, builtin_organs: ['planner', 'text_embedding'], planner_organ: 'planner',
+  defaults: { organs: { temperature: 0.3 } }, choices: { reasoning_levels: ['default', 'low', 'medium', 'high'],
+    reasoning_off: { openai: { hostname: 'api.openai.com', identifiers: [] } } } } as unknown as ModelsView
+
+test('organ cards include only saved, builtin and configured planner names', () => {
+  expect(organNames(view)).toEqual(['planner', 'text_embedding'])
+})
+
+test('compatibility search retains broken model references and offers only unused models', () => {
+  const organ = config.organs.planner
+  expect(missingBindings(config, organ)).toEqual(['deleted'])
+  expect(availableModels(view, 'text_embedding', { ...organ, models: [] }, '')[0].models.map(item => item.name)).toEqual(['vectors'])
+  expect(availableModels(view, 'planner', organ, '').flatMap(group => group.models)).toEqual([])
+})
+
+test('thinking level is the enabled bindings intersection and optional embedding is explicit', () => {
+  expect(allowedEfforts(view, config.organs.planner)).toEqual(['low', 'medium'])
+  expect(embeddingOrgan('text_embedding')).toBe(true)
+  expect(embeddingOrgan('planner')).toBe(false)
+})
+
+test('moves ordered bindings without modifying their original and ignores invalid edges', () => {
+  expect(moveBinding(['a', 'b', 'c'], 2, 0)).toEqual(['c', 'a', 'b'])
+  expect(moveBinding(['a'], -1, 0)).toEqual(['a'])
+  expect(organConnections([{ source: 'planner', target: null, kind: 'call', label: 'dispatch' },
+    { source: 'bad', target: null, kind: 'other', label: 'bad' }])).toEqual([
+    { source: 'planner', target: null, kind: 'call', label: 'dispatch' },
+  ])
+})
+
+test('logical cables are deterministic geometry and distinguish a self route', () => {
+  expect(flowCable([100, 80], [200, 160], [72, 30], false, false)).toMatch(/^M .* Q .*$/)
+  expect(flowCable([100, 80], [100, 80], [72, 30], false, true)).toContain(' c ')
+})
+
+test('index progress and planner tools use same-origin API paths and abort signals', async () => {
+  const paths: string[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    paths.push(String(input))
+    expect(init?.signal).toBeInstanceOf(AbortSignal)
+    return Response.json(paths.at(-1)?.includes('planner-tools') ? { tools: [] } : { items: [] })
+  })
+  const controller = new AbortController()
+  await expect(readIndex('text_embedding', controller.signal)).resolves.toEqual({ items: [] })
+  await expect(readTools('planner', controller.signal)).resolves.toEqual({ tools: [] })
+  expect(paths).toEqual(['/api/organs/text_embedding/index-progress', '/api/organs/planner/planner-tools'])
+})
