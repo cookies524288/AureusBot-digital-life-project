@@ -8821,7 +8821,7 @@ const WARMUP_PAGES = ['overview', 'chat', 'monitor', 'timeline', 'inbox', 'peopl
 const WARMUP_LABELS = {overview:'总览', chat:'私聊', monitor:'观察', timeline:'时间线', inbox:'平台',
   people:'人际', learning:'学习', memory:'长期记忆', persona:'人设', models:'模型', organs:'器官',
   keys:'密钥', prompts:'Prompt 管理', config:'设置'};
-// 每次开始、取消或重新预热都换一代，晚到的结果不再改动遮罩。
+// 每次开始或取消都换一代，晚到的结果不再改动遮罩。
 let warmupGeneration = 0;
 let warmupChoice = null;
 

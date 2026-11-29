@@ -94,6 +94,9 @@ WARMUP = """(async () => {
   }
   const memory = window.__warmupRequests.find(row => row.path === '/api/resources/memory');
   if (memory.query.offset !== '0') throw Error('长期记忆预热不是默认第一页');
+  if (window.fixture.requests.some(row => row.method !== 'GET')) {
+    throw Error('学习工作台预取发了非 GET');
+  }
   const webui = path => window.fixture.requests
     .some(row => row.path === path && row.page === 1);
   for (const path of ['/expression/list', '/jargon/list', '/emoji/list']) {

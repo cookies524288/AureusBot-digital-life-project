@@ -520,6 +520,49 @@ def test_preload_learning_workbench_mounts_hidden_and_reuses_assets(tmp_path: Pa
         )
 
 
+def test_preload_learning_workbench_rejects_original_error(tmp_path: Path) -> None:
+    failing = """(() => {
+      const native = window.fetch;
+      window.fetch = (input, options) => {
+        const url = new URL(input, location.href);
+        if (url.pathname === '/learning-workbench/workbench.css') {
+          return Promise.resolve(new Response('x', {status:500}));
+        }
+        return native(input, options);
+      };
+    })()"""
+    with _open_browser(tmp_path) as browser:
+        browser.command("Page.addScriptToEvaluateOnNewDocument", source=WORKBENCH_RESPONSES)
+        browser.command("Page.addScriptToEvaluateOnNewDocument", source=failing)
+        browser.open("overview", width=1280, height=900)
+        assert (
+            browser.evaluate("""(async () => {
+          const wait = async (predicate, message) => {
+            const deadline = performance.now() + 5000;
+            while (performance.now() < deadline) {
+              if (predicate()) return;
+              await new Promise(resolve => setTimeout(resolve, 25));
+            }
+            throw Error(message);
+          };
+          await wait(() => typeof window.preloadLearningWorkbench === 'function'
+            && !document.getElementById('app').classList.contains('hidden'),
+            '登录后没有预载入口');
+          let message = '';
+          try {
+            await preloadLearningWorkbench();
+          } catch (error) {
+            message = error.message;
+          }
+          const shown = document.getElementById('learning-workbench-error-text').textContent;
+          return {message, shown};
+        })()""")
+        ) == {
+            "message": "样式加载失败（500）。",
+            "shown": "学习工作台加载失败：样式加载失败（500）。",
+        }
+
+
 def test_learning_workbench_pauses_polling_when_hidden(tmp_path: Path) -> None:
     with _open_browser(tmp_path) as browser:
         browser.command("Page.addScriptToEvaluateOnNewDocument", source=WORKBENCH_RESPONSES)

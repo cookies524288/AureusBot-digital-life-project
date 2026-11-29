@@ -189,7 +189,6 @@ def test_warmup_respects_stale_marks() -> None:
             cacheWrite('timeline:probe', {sample:'预热数据'}, TIMELINE_CACHE_MS);
             return;
           }
-          PAGE_PREFETCH[name] = PAGE_PREFETCH[name];
           if (name === 'inbox') await new Promise(resolve => { releaseInbox = resolve; });
         });
         PAGES.overview = {load: async () => {}};
