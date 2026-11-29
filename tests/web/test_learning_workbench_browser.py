@@ -259,21 +259,18 @@ INTERACTION = """(async () => {
     control.requests.filter(item => item.path === '/emoji/stats/summary').length;
   const approvalMarker = control.requests.length;
   (await wait(() => button('通过'), '缺少通过操作')).click();
-  await wait(() => find('[aria-label^="表情审批 · 已通过"]'), '未重新读取审批结果');
-  await wait(() => control.requests.filter(item => item.path === '/emoji/list').length
-    > listBeforeApprove
-    && control.requests.filter(item => item.path === '/emoji/stats/summary').length
-    > statsBeforeApprove, '审批成功后未刷新当前页和统计');
+  await wait(() => find('[aria-label^="表情审批 · 已通过"]'), '未显示审批结果');
+  await wait(() => control.requests.filter(item => item.path === '/emoji/stats/summary').length
+    > statsBeforeApprove, '审批成功后未刷新统计');
   const approvalRequests = control.requests.slice(approvalMarker).filter(item =>
     ['/emoji/1/review', '/emoji/list', '/emoji/stats/summary'].includes(item.path));
   check(approvalRequests.filter(item => item.path === '/emoji/1/review').length === 1,
     '一次审批应只发一个审批请求');
-  check(approvalRequests.filter(item => item.path === '/emoji/list').length === 1
-    && approvalRequests.find(item => item.path === '/emoji/list')?.page === 1,
-    '一次审批只应刷新当前页列表');
+  check(approvalRequests.filter(item => item.path === '/emoji/list').length === 0,
+    '审批成功后不应重新拉取列表');
   check(approvalRequests.filter(item => item.path === '/emoji/stats/summary').length === 1,
     '一次审批应只刷新一次统计');
-  check(approvalRequests.length === 3, '一次审批最多三个请求');
+  check(approvalRequests.length === 2, '一次审批最多两个请求');
   check(control.requests.filter(item => item.path === '/emoji/1/review').length === 2,
     '审批请求数不符');
   check(!control.requests.some(item => item.path === '/emoji/1/register'), '审批不应登记');
