@@ -175,6 +175,11 @@ const start = performance.now();
 (await wait(card, '总览人设卡')).click();
 await wait(ready, '完整人设首屏');
 const first = performance.now() - start;
+if (document.documentElement.scrollWidth > innerWidth) throw Error('人设横向溢出');
+for (const entry of document.querySelectorAll('.console-native-nav a')) {
+  const range = document.createRange(); range.selectNodeContents(entry);
+  if (range.getClientRects().length !== 1) throw Error('导航标签被折成竖排');
+}
 const cached = [];
 for (let index = 0; index < 20; index++) {
   link('/overview').click();
@@ -191,6 +196,11 @@ return {first, p95: cached[18]};
         assert isinstance(metrics, dict)
         assert metrics["first"] <= 1000 and metrics["p95"] <= 300, metrics
         assert faults.read_count == 1
+        screenshot = tmp_path / f"published-persona-{width}.png"
+        screenshot.write_bytes(base64.b64decode(browser.command("Page.captureScreenshot")["data"]))
+        (tmp_path / "published-persona-metrics.json").write_text(
+            json.dumps(metrics), encoding="utf-8"
+        )
         print(
             f"人设 {width}px：首屏 {metrics['first']:.1f} ms，缓存 p95 {metrics['p95']:.1f} ms，"
             "20 次无额外设置读取"

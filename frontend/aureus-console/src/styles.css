@@ -159,6 +159,7 @@ button.console-primary:not(:disabled):hover { color: hsl(var(--foreground)); bac
   .console-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
   .console-header { padding-inline: 0.75rem; }
   .console-nav { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.5rem; border-right: 0; border-bottom: 1px solid hsl(var(--border)); }
-  .console-native-nav { display: flex; gap: 0.5rem; }
+  .console-native-nav { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .console-native-nav a { white-space: nowrap; }
   .console-legacy-nav { margin: 0; }
 }
