@@ -44,8 +44,9 @@ const dialog = () => [...document.querySelectorAll('dialog[open]')].at(-1);
 const field = (label, root = dialog() ?? document) => [...root.querySelectorAll('label')]
   .find(node => node.textContent.trim().startsWith(label))?.control;
 const change = (control, value) => {
-  const prototype = control instanceof HTMLSelectElement ? HTMLSelectElement.prototype :
-    HTMLInputElement.prototype;
+  const prototype = control instanceof HTMLSelectElement ? HTMLSelectElement.prototype
+    : control instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
+    : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(prototype, 'value').set.call(control, value);
   const event = control.tagName === 'SELECT' ? 'change' : 'input';
   control.dispatchEvent(new Event(event, {bubbles:true}));
@@ -67,6 +68,10 @@ class Trace:
     hold_key: bool = False
     key_written: Event = field(default_factory=Event)
     release_key: Event = field(default_factory=Event)
+    hold_probe: bool = False
+    probing: Event = field(default_factory=Event)
+    release_probe: Event = field(default_factory=Event)
+    probe_failure: str = ""
 
 
 @pytest.fixture(scope="module")
@@ -120,25 +125,34 @@ def models_service(
             assert request.cookies.get("aureus_session")
             _, saved = rig.service.read_models()
             name = (await request.json())["model"]
-            assert any(model.name == name for model in saved.models)
+            selected = next(model for model in saved.models if model.name == name)
+            if trace.hold_probe:
+                trace.probing.set()
+                assert await asyncio.to_thread(trace.release_probe.wait, 8)
+            if trace.probe_failure:
+                return JSONResponse({"detail": trace.probe_failure}, status_code=422)
             return JSONResponse(
                 {
+                    "model": selected.name,
+                    "provider": selected.provider,
+                    "kind": selected.kind,
+                    "latency_ms": 12,
                     "checks": [
                         {
                             "capability": "text",
-                            "input": {},
+                            "input": {"messages": [{"content": "合成发送内容"}]},
                             "sent": True,
                             "reply": "合成测速回复",
                             "latency_ms": 12,
                         },
                         {
                             "capability": "tools",
-                            "input": {},
+                            "input": {"tools": [{"function": {"name": "fixture_tool"}}]},
                             "sent": False,
                             "reply": "",
                             "error": "合成工具失败",
                         },
-                    ]
+                    ],
                 }
             )
         if path == "/api/models":
@@ -183,6 +197,7 @@ def models_service(
                 yield origin, rig, trace
             finally:
                 trace.release_key.set()
+                trace.release_probe.set()
                 server.should_exit = True
                 thread.join(timeout=5)
                 assert not thread.is_alive()
@@ -253,7 +268,7 @@ await press('保存厂商');
 await wait(() => !dialog() && text('厂商已添加。'), '厂商读回');
 change(document.querySelector('[aria-label="按厂商筛选"]'), '合成厂商');
 await press('测试服务商网络');
-await wait(() => text('服务商网络测试：'), '厂商网络回执');
+await wait(() => text('服务商网络测试'), '厂商网络回执');
 await press('添加模型');
 await wait(dialog, '模型草稿');
 dialog().querySelector('details').open = true;
@@ -265,7 +280,12 @@ change(catalog, 'fixture-model');
 await press('保存模型');
 await wait(() => !dialog() && text('模型已添加。'), '模型读回');
 await press('测试模型');
+await wait(() => text('模型测试 1/2 通过'), '模型探测摘要');
+await press('查看详情');
 await wait(() => text('合成测速回复') && text('合成工具失败'), '模型探测结果');
+check(dialog().innerText.includes('合成发送内容') && dialog().innerText.includes('fixture_tool'),
+  '输入详情');
+await press('关闭详情');
 await press('编辑模型');
 await wait(dialog, '重开模型');
 change(field('模型名称'), '改名后的模型');
@@ -341,6 +361,163 @@ await wait(() => !dialog() && text('配置已保存并重新读取。'), '只重
 """,
         )
         assert trace.writes == 2
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_extra_params_visual_json_transaction(
+    tmp_path: Path, models_bundle: Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    with (
+        models_service(tmp_path, models_bundle, monkeypatch) as (origin, rig, trace),
+        _console_browser(tmp_path / "chrome", origin, width, 800) as browser,
+    ):
+        _navigate(browser, "/models-candidate")
+        _form(browser, GOOD)
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await press('添加厂商'); await wait(dialog, '厂商');
+change(field('厂商名称'), '参数夹具'); await press('保存厂商');
+await wait(() => !dialog() && text('厂商已添加。'), '厂商读回');
+await press('添加模型'); await wait(dialog, '模型草稿');
+change(field('模型名称'), '参数模型'); change(field('模型标识符'), 'fixture-model');
+await press('保存模型'); await wait(() => !dialog() && text('模型已添加。'), '保存初始模型');
+await press('编辑模型');
+await press('编辑额外参数');
+await wait(() => dialog()?.classList.contains('models-extra-editor'), '参数弹框');
+const json = () => dialog().querySelector('textarea');
+await press('JSON 编辑'); change(json(), '{"ignored":1}');
+await press('取消参数修改'); await press('编辑额外参数');
+await press('JSON 编辑'); check(json().value === '{}', '取消不应用');
+change(json(), '{invalid');
+await wait(() => dialog().querySelector('[role=alert]'), '非法 JSON');
+check(!button('应用额外参数'), '非法内容不许应用');
+await press('可视化编辑'); check(json()?.value === '{invalid', '非法 JSON 不许切走');
+document.querySelector('.models-editor form').requestSubmit();
+check(dialog().classList.contains('models-extra-editor'), '不提交未应用的参数');
+change(json(), '{"nested":{"items":["a",true,null]},"temperature":0.25}');
+await press('可视化编辑');
+const items = document.querySelector('[data-parameter="items"]');
+const rows = items.querySelector('[aria-label="数组参数"]');
+const name = items.querySelector('[aria-label="参数名"]');
+name.focus(); change(name, 'renamed'); name.blur();
+await wait(() => document.querySelector('[data-parameter="renamed"]'), '嵌套键重命名');
+const editedSelector = '[data-parameter="renamed"] [aria-label="数组参数"]';
+const edited = () => document.querySelector(editedSelector);
+check(!rows.isConnected, '更新了嵌套键');
+const first = edited().querySelector('[aria-label="参数类型"]');
+change(first, 'number');
+change(edited().querySelector('input[aria-label="参数值"]'), '7');
+edited().querySelector('[aria-label="删除第 2 项"]').click();
+await wait(() => edited().querySelectorAll('.models-extra-row').length === 2, '删除数组项');
+[...edited().querySelectorAll('button')].find(node => node.textContent === '添加项').click();
+await wait(() => edited().querySelectorAll('.models-extra-row').length === 3, '添加数组项');
+const values = edited().querySelectorAll('[aria-label="参数值"]');
+change(values[values.length - 1], 'new');
+await press('JSON 编辑');
+const value = JSON.parse(json().value);
+check(JSON.stringify(value.nested.renamed) === '[7,null,"new"]',
+  `可视化改动进入 JSON: ${JSON.stringify(value)}`);
+change(json(), '{"nested":{"constructor":1}}');
+await wait(() => dialog().querySelector('[role=alert]')?.textContent.includes('保留字段名'),
+  '嵌套保留键错误');
+check(!button('应用额外参数'), '嵌套保留键禁止应用');
+change(json(), JSON.stringify(value));
+await wait(() => button('应用额外参数'), '有效 JSON 可以应用');
+await press('应用额外参数'); await wait(() => !json(), '参数已应用');
+""",
+        )
+        assert trace.writes == 2 and rig.service.read_models()[1].models[0].extra_params == {}
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await press('保存模型');
+await wait(() => dialog()?.querySelector('[role=alert]')?.textContent.includes('TOML'),
+  '含 null 的配置被后端拒绝');
+check(dialog().querySelector('pre').textContent.includes('null'), '失败后保留原草稿');
+""",
+        )
+        assert trace.writes == 3 and rig.service.read_models()[1].models[0].extra_params == {}
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await press('编辑额外参数'); await press('JSON 编辑');
+const json = dialog().querySelector('textarea');
+const correction = JSON.parse(json.value);
+check(correction.nested.renamed[1] === null, '重新打开保留失败的 null');
+correction.nested.renamed[1] = false;
+change(json, JSON.stringify(correction)); await press('应用额外参数');
+await press('保存模型');
+await wait(() => !dialog() && text('模型已保存。'), '修正后模型读回');
+await press('编辑模型'); await press('编辑额外参数'); await press('JSON 编辑');
+const saved = JSON.parse(dialog().querySelector('textarea').value);
+check(JSON.stringify(saved.nested.renamed) === '[7,false,"new"]' && !('ignored' in saved),
+  '重读后内容有效且没有取消草稿');
+""",
+        )
+        assert trace.writes == 4
+
+
+def test_probe_cards_expire_close_individually_and_suppress_duplicate_requests(
+    tmp_path: Path, models_bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with (
+        models_service(tmp_path, models_bundle, monkeypatch) as (origin, _rig, trace),
+        _console_browser(tmp_path / "chrome", origin, 1280, 800) as browser,
+    ):
+        _navigate(browser, "/models-candidate")
+        _form(browser, GOOD)
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await press('添加厂商'); await wait(dialog, '厂商');
+change(field('厂商名称'), '测速厂商'); change(field('请求地址'), 'https://fixture.invalid/v1');
+await press('保存厂商'); await wait(() => !dialog(), '厂商读回');
+await press('添加模型'); await wait(dialog, '模型');
+change(field('模型名称'), '测速模型'); change(field('模型标识符'), 'fixture-model');
+await press('保存模型'); await wait(() => !dialog(), '模型读回');
+change(document.querySelector('[aria-label="按厂商筛选"]'), '测速厂商');
+await press('测试服务商网络');
+await wait(() => text('服务商网络测试 ·'), '成功结果');
+""",
+        )
+        trace.hold_probe = True
+        trace.probe_failure = "第一条合成错误"
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+const probe = await wait(() => button('测试模型'), '模型测试按钮');
+probe.click(); probe.click();
+await wait(() => probe.disabled && probe.getAttribute('aria-busy') === 'true', '禁用重复请求');
+""",
+        )
+        assert trace.probing.wait(5)
+        assert trace.probes.count("/api/models/test") == 1
+        trace.release_probe.set()
+        _evaluate(browser, CONTROLS + "await wait(() => text('第一条合成错误'), '第一张错误卡');")
+        trace.probe_failure = "第二条合成错误"
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await press('测试模型'); await wait(() => text('第二条合成错误'), '第二张错误卡');
+const results = document.querySelector('[aria-label="测试结果"]');
+await wait(() => !results.querySelector('[role=status]'), '成功卡自动过期');
+const errors = [...results.querySelectorAll('[role=alert]')];
+check(errors.length === 2, '所有错误卡保留');
+errors[0].querySelector('button').click();
+await wait(() => !text('第一条合成错误'), '仅关闭第一张');
+check(text('第二条合成错误'), '第二张错误仍在');
+errors[1].querySelector('button').click();
+await wait(() => !document.querySelector('[aria-label="测试结果"]'), '全部手动关闭');
+""",
+        )
+        assert trace.probes.count("/api/models/test") == 2
 
 
 def test_late_key_receipt_never_changes_a_reopened_provider(
