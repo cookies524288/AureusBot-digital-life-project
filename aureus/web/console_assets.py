@@ -17,6 +17,7 @@ _CONSOLE_PAGES = (
     "/chat",
     "/people",
     "/memory/profiles",
+    "/memory/images",
     "/monitor",
     "/monitor/logs",
     "/inbox",

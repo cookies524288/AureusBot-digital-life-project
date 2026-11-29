@@ -13,6 +13,7 @@ from io import BytesIO
 from pathlib import Path
 from threading import Thread
 from time import monotonic, sleep
+from typing import cast
 
 import httpx
 import pytest
@@ -29,15 +30,18 @@ from aureus.heartbeat.perception import MediaReference, MessageRoute, Perception
 from aureus.memory import MemoryIndex
 from aureus.memory.history import HistoricalMemory, MemoryEvidence, MemorySource
 from aureus.organs import OrganRequest, OrganResponse
-from aureus.timeline import TimelineDatabase, VisibilityScope
+from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
 from aureus.web.server import SESSION_COOKIE
 from tests.web.test_console_browser import (
     _bind_browser_listener,
     _console_browser,
     _evaluate,
+    _form,
     _navigate,
+    _wait_for_reload,
 )
+from tests.web.test_console_browser import built_console as built_console
 from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
 
 pytestmark = pytest.mark.browser
@@ -74,7 +78,7 @@ class PictureService:
 
 
 @contextmanager
-def _picture_service(tmp_path: Path, assets: Path) -> Iterator[PictureService]:
+def _picture_service(tmp_path: Path, assets: Path | None) -> Iterator[PictureService]:
     clock = ManualClock(NOW)
     database = tmp_path / "pictures.sqlite"
     config = WebConfig()
@@ -87,6 +91,9 @@ def _picture_service(tmp_path: Path, assets: Path) -> Iterator[PictureService]:
     timeline.open()
     memory.open()
     try:
+        timeline.append(
+            "woke_up", "图片切页合成记录", ActorType.SYSTEM, visibility=VisibilityScope.USER_ONLY
+        )
         with BytesIO() as output:
             Image.new("RGB", (40, 30), "#876b12").save(output, format="PNG")
             image = output.getvalue()
@@ -141,8 +148,9 @@ def _picture_service(tmp_path: Path, assets: Path) -> Iterator[PictureService]:
             clock=clock,
             live_events=live,
         )
-        app.mount("/__pictures", StaticFiles(directory=assets))
-        app.router.routes.insert(0, app.router.routes.pop())
+        if assets is not None:
+            app.mount("/__pictures", StaticFiles(directory=assets))
+            app.router.routes.insert(0, app.router.routes.pop())
         with socket.socket() as listener:
             _bind_browser_listener(listener)
             listener.listen()
@@ -434,5 +442,158 @@ if (dialog().querySelector('img') || !dialog().innerText.includes('原图未归�
             """
 await wait(() => !document.querySelector('dialog[open]') &&
   !text('移除归档引用后的合成图片'), '正常200目录撤下后关闭旧详情');
+""",
+        )
+
+
+PICTURES_READY = """
+const ready = () => heading('图片记忆') && document.querySelector('.console-picture-tile');
+await wait(ready, '图片页面可操作');
+"""
+
+
+@pytest.mark.parametrize(("width", "dark"), [(1280, False), (390, True)])
+def test_console_picture_bookmark_filters_and_cached_navigation(
+    tmp_path: Path, built_console: None, width: int, dark: bool
+) -> None:
+    with (
+        _picture_service(tmp_path, None) as service,
+        _console_browser(tmp_path / "chrome", service.origin, width, 844) as browser,
+        httpx.Client(base_url=service.origin, trust_env=False) as client,
+    ):
+        assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+        browser.command(
+            "Network.setCookie",
+            url=service.origin,
+            name=SESSION_COOKIE,
+            value=client.cookies[SESSION_COOKIE],
+            httpOnly=True,
+            sameSite="Strict",
+        )
+        browser.command("Page.addScriptToEvaluateOnNewDocument", source=CONTROL)
+        _navigate(browser, "/#images", location="/memory/images")
+        first = cast(float, _evaluate(browser, PICTURES_READY + "return performance.now();"))
+        assert first <= 1000, f"{width}px 图片旧书签打开 {first:.1f}ms"
+        browser.command("Page.reload")
+        _wait_for_reload(browser)
+        elapsed = cast(float, _evaluate(browser, PICTURES_READY + "return performance.now();"))
+        assert elapsed <= 1000, f"{width}px 图片刷新首屏 {elapsed:.1f}ms"
+        _evaluate(
+            browser,
+            PICTURES_READY
+            + INPUT
+            + """
+if (location.hash || !link('/memory/images')) throw Error('旧书签未落到生产图片入口');
+if (!link('/legacy#memory') || !link('/monitor')) throw Error('其他页面入口被替换');
+document.querySelector('.console-legacy-nav').open = true;
+await availability('reference');
+if (!tiles().every(tile => tile.innerText.includes('合成引用会话'))) {
+  throw Error('生产入口原图筛选未生效');
+}
+await availability('archived');
+if (!tiles().every(tile => tile.innerText.includes('合成归档图片'))) {
+  throw Error('生产入口归档筛选未生效');
+}
+window.readCount = pictureRequests.length;
+""",
+        )
+        service.memory.publish(
+            [
+                HistoricalMemory(
+                    MemorySource("aureus", "memory", "image_assets", ("live-production",)),
+                    "生产入口更新图片",
+                    recorded_at=NOW.replace(year=2027),
+                    evidence=(
+                        MemoryEvidence("attachment_archived", f"attachments/{service.digest}"),
+                    ),
+                )
+            ]
+        )
+        service.live.publish(LiveEvent("resources", {"resource": "images"}))
+        _evaluate(
+            browser,
+            """
+await wait(() => text('生产入口更新图片') && pictureRequests.length > readCount, '生产资源事件');
+const request = new URL(pictureRequests.at(-1), location.origin);
+if (request.searchParams.get('availability') !== 'archived') throw Error('实时刷新丢筛选');
+if (!document.getElementById('console-wait-status').hidden) throw Error('后台资源刷新显示等待');
+""",
+        )
+        metrics = cast(
+            dict[str, float],
+            _evaluate(
+                browser,
+                PICTURES_READY
+                + """
+const go = async (path, predicate) => {
+  const start = performance.now();
+  link(path).click();
+  await wait(() => location.pathname === path && predicate(), path);
+  await new Promise(requestAnimationFrame);
+  return performance.now() - start;
+};
+const picture = () => ready() && text('生产入口更新图片');
+const overview = () => heading('总览') && text('测试状态');
+await go('/overview', overview);
+await go('/memory/images', picture);
+const before = pictureRequests.length;
+const samples = [];
+for (let index = 0; index < 20; index++) {
+  await go('/overview', overview);
+  samples.push(await go('/memory/images', picture));
+}
+samples.sort((left, right) => left - right);
+return {
+  p95: samples[Math.ceil(samples.length * .95) - 1],
+  requests: pictureRequests.length - before,
+};
+""",
+            ),
+        )
+        assert metrics["requests"] == 0
+        assert metrics["p95"] <= 300, f"{width}px 图片缓存切页 p95 {metrics['p95']:.1f}ms"
+        if dark:
+            _evaluate(browser, "document.querySelector('[aria-label=深色主题]').click();")
+        _evaluate(
+            browser,
+            """
+if (document.documentElement.scrollWidth > innerWidth + 1) throw Error('生产图片页横向溢出');
+""",
+        )
+        screenshot = tmp_path / f"console-pictures-{width}.png"
+        screenshot.write_bytes(base64.b64decode(browser.command("Page.captureScreenshot")["data"]))
+        print(
+            f"{width}px 图片：书签 {first:.1f}ms；刷新 {elapsed:.1f}ms；"
+            f"缓存返回 p95 {metrics['p95']:.1f}ms；截图 {screenshot}"
+        )
+
+
+def test_console_picture_bookmark_and_401_return_to_picture_view(
+    tmp_path: Path, built_console: None
+) -> None:
+    with (
+        _picture_service(tmp_path, None) as service,
+        _console_browser(tmp_path / "chrome", service.origin, 390, 844) as browser,
+    ):
+        _navigate(browser, "/#images", location="/auth")
+        login = """
+await wait(() => heading('登录 Aureus') &&
+  new URLSearchParams(location.search).get('next') === '/memory/images', '图片认证返回路径');
+if (document.querySelector('.console-picture-tile, .console-picture-dialog')) {
+  throw Error('登录页残留图片内容');
+}
+"""
+        _evaluate(browser, login)
+        _form(browser, GOOD)
+        _evaluate(browser, PICTURES_READY)
+        service.sessions.revoke_all()
+        _evaluate(browser, "button('搜索').click();")
+        _evaluate(browser, login)
+        _form(browser, GOOD)
+        _evaluate(
+            browser,
+            PICTURES_READY
+            + """
+if (location.pathname !== '/memory/images') throw Error('401 重登没有回图片页');
 """,
         )
