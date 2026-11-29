@@ -97,6 +97,7 @@ def test_console_entry_revalidates_on_every_known_page(
         "/memory/profiles",
         "/monitor",
         "/monitor/logs",
+        "/inbox",
     ]
     if console_default:
         pages.append("/")
@@ -184,6 +185,7 @@ def test_console_does_not_replace_http_or_websocket_routes(client: TestClient) -
         "/timeline/unknown",
         "/chat/unknown",
         "/people/unknown",
+        "/inbox/unknown",
         "/memory",
         "/memory/unknown",
         "/memory/profiles/unknown",

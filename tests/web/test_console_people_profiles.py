@@ -125,8 +125,9 @@ def test_people_details_open_profiles_and_cached_routes_meet_budget(
 if (document.querySelector('dialog[open]')) throw Error('离页残留详情');
 if (document.documentElement.scrollWidth > innerWidth + 1) throw Error('画像横向溢出');
 const oldLinks = [...document.querySelectorAll('nav a')].map(link => link.getAttribute('href'));
-for (const destination of ['/legacy#memory','/legacy#inbox']) {
-  if (!oldLinks.includes(destination)) throw Error('接管未迁页面');
+if (!oldLinks.includes('/legacy#memory')) throw Error('接管未迁页面');
+if (!oldLinks.includes('/inbox') || oldLinks.includes('/legacy#inbox')) {
+  throw Error('平台导航未迁移');
 }
 if (oldLinks.includes('/legacy#people')) throw Error('人际导航仍指向旧版');
 """,

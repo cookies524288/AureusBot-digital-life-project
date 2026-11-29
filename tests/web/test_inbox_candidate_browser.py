@@ -1,0 +1,811 @@
+"""用真实控制台登录及合成平台会话 API 验证候选入口。"""
+
+import base64
+import json
+import socket
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from threading import Thread
+from time import monotonic, sleep
+from typing import TypedDict, cast
+
+import httpx
+import pytest
+import uvicorn
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, Response
+
+from aureus.channels import WebChannel
+from aureus.common import AureusPaths, ManualClock, WebConfig
+from aureus.heartbeat.live import LiveEvent, LiveEventHub
+from aureus.people import AccountLink, PeopleDirectory
+from aureus.timeline import TimelineDatabase
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web.config_files import ConfigService
+from aureus.web.server import SESSION_COOKIE
+from tests.web.test_console_browser import (
+    _bind_browser_listener,
+    _console_browser,
+    _evaluate,
+    _form,
+    _navigate,
+    _wait_head,
+)
+from tests.web.test_console_browser import built_console as built_console
+from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
+
+pytestmark = pytest.mark.browser
+
+GROUP = {
+    "platform": "qq",
+    "account_id": "synthetic",
+    "kind": "group",
+    "recipient_id": "g",
+    "temporary_group_id": None,
+}
+PRIVATE = {
+    "platform": "qq",
+    "account_id": "synthetic",
+    "kind": "private",
+    "recipient_id": "p",
+    "temporary_group_id": None,
+}
+PIXEL = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aP1sAAAAASUVORK5CYII="
+)
+
+
+class Fixture:
+    def __init__(self) -> None:
+        self.group_allowed = True
+        self.cleaned = False
+        self.posts: list[dict] = []
+        self.media: list[dict] = []
+        self.paths: list[tuple[str, dict]] = []
+        self.live = LiveEventHub()
+        self.config_writes: list[tuple[str, dict]] = []
+        self.folder_requests = 0
+        self.links: AccountLink | None = None
+        self.service: ConfigService | None = None
+
+    def attach(self, app: FastAPI) -> None:
+        def install(path: str, methods: list[str], endpoint) -> None:
+            app.add_api_route(path, endpoint, methods=methods)
+            app.router.routes.insert(0, app.router.routes.pop())
+
+        def message(identifier: int, key: dict, content: str, image: bool = False) -> dict:
+            return {
+                "source": "inbox",
+                "id": identifier,
+                "platform": "qq",
+                "conversation": key,
+                "timestamp": NOW.isoformat(),
+                "sender_id": None,
+                "sender_name": "合成发件者",
+                "direction": "incoming",
+                "platform_message_id": None,
+                "visibility": "user_only",
+                "content": content,
+                "components": [
+                    {"kind": "text", "text": content},
+                    {"kind": "image", "attachment_index": 0},
+                ]
+                if image
+                else [],
+                "attachments": [{"kind": "image"}] if image else [],
+            }
+
+        async def catalog(request: Request):
+            self.paths.append((request.url.path, dict(request.query_params)))
+            conversations = []
+            for scope, title in ((GROUP, "合成群聊"), (PRIVATE, "合成私聊")):
+                if scope is GROUP and not self.group_allowed:
+                    continue
+                conversations.append(
+                    {
+                        "key": scope,
+                        "name": title,
+                        "unread_count": 1,
+                        "last_message_id": 100,
+                        "last_timestamp": NOW.isoformat(),
+                    }
+                )
+            return {"enabled": True, "conversations": conversations}
+
+        async def messages(request: Request):
+            params = dict(request.query_params)
+            self.paths.append((request.url.path, params))
+            if params["recipient_id"] == "g" and not self.group_allowed:
+                raise HTTPException(403, "合成会话撤权。")
+            if params.get("page") == "2":
+                return {"messages": [], "next_before_id": None}
+            if params["recipient_id"] == "g":
+                rows = [
+                    message(
+                        100,
+                        GROUP,
+                        "已确认清理后的原件" if self.cleaned else "群聊合成正文",
+                        not self.cleaned,
+                    )
+                ]
+            else:
+                rows = [message(101, PRIVATE, "私聊合成正文")]
+            return {"messages": rows, "next_before_id": None}
+
+        async def image(identifier: int, position: int, request: Request):
+            params = dict(request.query_params)
+            self.media.append(params)
+            if (
+                not self.group_allowed
+                or identifier != 100
+                or position != 0
+                or params.get("recipient_id") != "g"
+            ):
+                raise HTTPException(404, "合成图无权读取。")
+            if params.get("view") == "description":
+                return {"description": "合成说明", "source": "vlm", "reason": None}
+            return Response(PIXEL, media_type="image/png")
+
+        async def retention(request: Request):
+            if request.method == "POST":
+                data = await request.json()
+                self.posts.append(data)
+                if data != {"proposal_id": "a" * 32, "password": GOOD}:
+                    raise HTTPException(403, "密码不对。")
+                self.cleaned = True
+                return {"completed": True}
+            scoped_group = request.query_params.get("recipient_id") == "g"
+            return {
+                "preview": {
+                    "id": "a" * 32,
+                    "conversation": GROUP,
+                    "cutoff": NOW.isoformat(),
+                    "expires_at": NOW.isoformat(),
+                    "originals": 2,
+                    "timeline_only": 1,
+                    "image_vectors": 1,
+                    "read_water": 12,
+                    "inbox_water": 10,
+                    "timeline_water": 11,
+                }
+                if scoped_group and not self.cleaned
+                else None
+            }
+
+        async def legacy():
+            return HTMLResponse('<h1 id="legacy-target">合成旧入口落点</h1>')
+
+        async def folder():
+            self.folder_requests += 1
+            return {"ok": True}
+
+        install("/api/inbox/conversations", ["GET"], catalog)
+        install("/api/inbox/messages", ["GET"], messages)
+        install("/api/inbox/messages/{identifier}/images/{position}", ["GET"], image)
+        install("/api/inbox/history-cleanup", ["GET", "POST"], retention)
+        install("/legacy", ["GET"], legacy)
+        install("/api/open-config-folder", ["POST"], folder)
+
+
+@contextmanager
+def app_fixture(tmp_path: Path) -> Iterator[tuple[str, Fixture, SessionStore]]:
+    fixture = Fixture()
+    config = WebConfig(incremental_updates_enabled=False)
+    clock = ManualClock(NOW)
+    passwords = PasswordStore(tmp_path / "synthetic.argon2", FAST_HASHER)
+    passwords.set_password(GOOD)
+    sessions = SessionStore(tmp_path / "synthetic.db", clock, config.session_days)
+    timeline = TimelineDatabase(tmp_path / "synthetic.db", clock)
+    paths = AureusPaths(tmp_path / "settings")
+    paths.ensure_directories()
+    paths.runtime_config_file.write_text(
+        'log_level = "DEBUG"\n[qq]\nenabled = true\naccount_id = "9000"\n'
+        'endpoint = "wss://synthetic.invalid"\nallowed_group_id = "1000"\n'
+        "[heartbeat]\nqq_emoji_followup_enabled = false\nchat_assets_enabled = false\n",
+        encoding="utf-8",
+    )
+    fixture.service = ConfigService(paths)
+    people = PeopleDirectory(tmp_path / "synthetic.db", clock)
+    people.open()
+    people.ensure_user("合成人物", [("web", "local")])
+    fixture.links = AccountLink(people, clock, ("web", "local"), "qq", "9000")
+    sessions.open()
+    timeline.open()
+    heartbeat = FakeHeartbeat()
+    app = create_app(
+        config=config,
+        auth=WebAuth(passwords, sessions, LoginLimiter(config, clock)),
+        sessions=sessions,
+        channel=WebChannel(heartbeat),
+        timeline=timeline,
+        heartbeat=heartbeat,
+        clock=clock,
+        live_events=fixture.live,
+        allows_inbox_conversation=lambda key: key.recipient_id == "p" or fixture.group_allowed,
+        config_files=fixture.service,
+        qq_link=fixture.links,
+    )
+    fixture.attach(app)
+
+    @app.middleware("http")
+    async def synthetic_session(request: Request, call_next):
+        if request.url.path.startswith("/api/config") and request.method != "GET":
+            fixture.config_writes.append((request.url.path, await request.json()))
+        if request.url.path.startswith("/api/inbox/") and not await sessions.touch(
+            request.cookies.get(SESSION_COOKIE, "")
+        ):
+            return Response(
+                '{"detail":"请先登录。"}', status_code=401, media_type="application/json"
+            )
+        return await call_next(request)
+
+    try:
+        with socket.socket() as listener:
+            _bind_browser_listener(listener)
+            listener.listen()
+            origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
+            server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
+            thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+            thread.start()
+            try:
+                deadline = monotonic() + 5
+                while not server.started:
+                    assert thread.is_alive() and monotonic() < deadline
+                    sleep(0.02)
+                yield origin, fixture, sessions
+            finally:
+                server.should_exit = True
+                thread.join(timeout=5)
+                assert not thread.is_alive()
+    finally:
+        sessions.close()
+        timeline.close()
+        people.close()
+
+
+def activate(browser, label: str) -> None:
+    _evaluate(
+        browser,
+        f"const title = {json.dumps(label, ensure_ascii=False)};"
+        "(await wait(() => button(title), 'button missing')).click();",
+    )
+
+
+def settings_value(browser, label: str, value: str | bool) -> None:
+    _evaluate(
+        browser,
+        f"""
+const name = {json.dumps(label, ensure_ascii=False)};
+const field = await wait(() => [...document.querySelectorAll('input,select')].find(input =>
+  input.getAttribute('aria-label') === name ||
+  input.closest('label')?.childNodes[0]?.textContent.trim() === name), 'setting control');
+const value = {json.dumps(value, ensure_ascii=False)};
+if (field.type === 'checkbox') {{ if (field.checked !== value) field.click(); }}
+else {{
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, value);
+  field.dispatchEvent(new Event('input', {{bubbles:true}}));
+}}
+""",
+    )
+
+
+def platform_position(browser) -> dict[str, float]:
+    _evaluate(
+        browser,
+        "const selector = 'button[aria-label=\"进入 QQ 会话\"]';"
+        "(await wait(() => document.querySelector(selector), 'QQ tile'))"
+        ".scrollIntoView({block:'center'});",
+    )
+    position = browser.evaluate(
+        "(() => {const selector = 'button[aria-label=\"进入 QQ 会话\"]';"
+        "const box = document.querySelector(selector).getBoundingClientRect();"
+        "return {x:box.x+box.width/2,y:box.y+box.height/2};})()"
+    )
+    assert isinstance(position, dict)
+    return position
+
+
+def open_settings(browser, width: int) -> None:
+    position = platform_position(browser)
+    if width < 500:
+        browser.command("Input.dispatchTouchEvent", type="touchStart", touchPoints=[position])
+        sleep(0.55)
+        browser.command("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+        _wait_head(browser, "QQ 设置")
+    else:
+        browser.command(
+            "Input.dispatchMouseEvent",
+            type="mousePressed",
+            button="right",
+            buttons=2,
+            clickCount=1,
+            **position,
+        )
+        browser.command(
+            "Input.dispatchMouseEvent",
+            type="mouseReleased",
+            button="right",
+            buttons=0,
+            clickCount=1,
+            **position,
+        )
+        _wait_head(browser, "QQ 设置")
+
+
+@pytest.mark.parametrize("width", [375, 1280])
+def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, width: int) -> None:
+    with app_fixture(tmp_path) as (origin, fixture, sessions):
+        assert fixture.links is not None and fixture.service is not None
+        with _console_browser(tmp_path / "browser", origin, width, 820) as browser:
+            _navigate(browser, "/inbox")
+            _form(browser, GOOD)
+            _wait_head(browser, "平台桌面")
+            if width < 500:
+                position = platform_position(browser)
+                browser.command(
+                    "Input.dispatchTouchEvent", type="touchStart", touchPoints=[position]
+                )
+                browser.command("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+                _wait_head(browser, "QQ 会话")
+                _evaluate(
+                    browser, "await wait(() => text('群聊合成正文'), 'short tap opens thread');"
+                )
+                assert not browser.evaluate("!!document.querySelector('.qq-settings-fields')")
+                assert fixture.config_writes == [] and fixture.folder_requests == 0
+                activate(browser, "返回平台桌面")
+                _wait_head(browser, "平台桌面")
+            open_settings(browser, width)
+            _evaluate(
+                browser,
+                "await wait(() => text('未保存 0 项') && text('启用 QQ 通道'), 'real config');",
+            )
+            assert browser.evaluate("location.pathname") == "/inbox"
+            assert fixture.folder_requests == 0
+            assert browser.evaluate(
+                "document.querySelector('[aria-label=\"QQ 网关地址\"]').disabled"
+            )
+            assert browser.evaluate("document.querySelectorAll('.qq-settings-group').length") == 6
+            settings_value(browser, "搜索 QQ 设置", "补发")
+            activate(browser, "正文后补发表情 · 表情")
+            assert (
+                browser.evaluate("document.activeElement.getAttribute('aria-label')")
+                == "正文后补发表情"
+            )
+            settings_value(browser, "正文后补发表情", True)
+            settings_value(browser, "戳一戳冷却（秒）", "42")
+            settings_value(browser, "平台会话 QQ 头像", False)
+            settings_value(browser, "随机贴表情白名单", "01")
+            _evaluate(browser, "await wait(() => text('每个表情 ID 须为'), 'ID validation');")
+            assert browser.evaluate(
+                "[...document.querySelectorAll('button')].find(node=>node.textContent==='保存设置').disabled"
+            )
+            settings_value(browser, "随机贴表情白名单", "76, 66")
+            settings_value(browser, "当前网页密码", "synthetic-wrong-password")
+            activate(browser, "保存设置")
+            _evaluate(
+                browser,
+                "await wait(() => text('密码不对。'), 'wrong-password remains operation error');",
+            )
+            assert browser.evaluate("!!document.querySelector('.qq-settings-fields')")
+            assert browser.evaluate(
+                "document.querySelector('[aria-label=\"正文后补发表情\"]').checked"
+            )
+            assert (
+                fixture.service.view_runtime()["config"]["heartbeat"]["qq_emoji_followup_enabled"]
+                is False
+            )
+            settings_value(browser, "当前网页密码", GOOD)
+            activate(browser, "保存设置")
+            _evaluate(
+                browser,
+                "await wait(() => text('配置已保存（改了 4 项）') && text('未保存 0 项'),"
+                "'cross-section save');",
+            )
+            assert fixture.config_writes[-1][1]["changes"] == {
+                "qq": {"poke_cooldown_seconds": 42},
+                "heartbeat": {
+                    "qq_emoji_followup_enabled": True,
+                    "qq_reaction_allowed_ids": ["76", "66"],
+                },
+                "web": {"qq_avatars_enabled": False},
+            }
+            settings_value(browser, "当前网页密码", GOOD)
+            _evaluate(
+                browser,
+                "document.querySelector('button[aria-label=\"恢复平台会话 QQ 头像默认值\"]')"
+                ".click(); await wait(() => text('已恢复默认，重启后生效。'), 'field restore');",
+            )
+            assert fixture.service.view_runtime()["config"]["web"]["qq_avatars_enabled"] is True
+            activate(browser, "打开配置文件夹")
+            _evaluate(
+                browser, "await wait(() => text('已打开配置文件夹。'), 'fixed folder operation');"
+            )
+            assert fixture.folder_requests == 1
+            settings_value(browser, "本人的 QQ 号", "123456")
+            activate(browser, "生成验证码")
+            command = _evaluate(
+                browser,
+                "return await wait(() => document.querySelector("
+                "'.qq-settings-link input[readonly]')?.value, 'challenge command');",
+            )
+            assert isinstance(command, str)
+            assert command.startswith("/aureus-link ")
+            activate(browser, "返回平台桌面")
+            _wait_head(browser, "平台桌面")
+            open_settings(browser, width)
+            assert (
+                browser.evaluate(
+                    "document.querySelector('.qq-settings-link input[readonly]').value"
+                )
+                == command
+            )
+            assert fixture.links.receive("123456", command, is_direct=True)
+            activate(browser, "确认已发送")
+            _evaluate(
+                browser,
+                "await wait(() => text('已绑定 QQ 账号 123456') && !document.querySelector("
+                "'.qq-settings-link input[readonly]'), 'confirmed link');",
+            )
+            settings_value(browser, "本人的 QQ 号", "654321")
+            activate(browser, "生成验证码")
+            _evaluate(
+                browser,
+                "await wait(() => document.querySelector('.qq-settings-link input[readonly]'),"
+                "'second challenge');",
+            )
+            activate(browser, "撤销验证码")
+            _evaluate(browser, "await wait(() => text('验证码已撤销。'), 'revoke');")
+            settings_value(browser, "正文后补发表情", False)
+            observed = len(fixture.config_writes)
+            _evaluate(browser, "window.confirm = () => false; button('放弃修改').click();")
+            assert browser.evaluate("document.body.innerText.includes('未保存 1 项')")
+            _evaluate(browser, "window.confirm = () => true; button('放弃修改').click();")
+            _evaluate(browser, "await wait(() => text('未保存 0 项'), 'discard confirmed');")
+            assert len(fixture.config_writes) == observed
+            settings_value(browser, "正文后补发表情", False)
+            observed = len(fixture.config_writes)
+            activate(browser, "恢复全部默认设置")
+            _evaluate(
+                browser,
+                "await wait(() => document.querySelector('dialog[open]') && text('范围不限于 QQ'),"
+                "'full restore scope');",
+            )
+            activate(browser, "取消")
+            assert len(fixture.config_writes) == observed
+            assert (
+                browser.evaluate(
+                    "document.querySelector('[aria-label=\"正文后补发表情\"]').checked"
+                )
+                is False
+            )
+            _evaluate(browser, "localStorage.setItem('aureus-font','system');")
+            activate(browser, "恢复全部默认设置")
+            _form(browser, GOOD)
+            _evaluate(
+                browser,
+                "await wait(() => !document.querySelector('dialog[open]') && "
+                "text('已恢复全部可恢复运行设置'), 'confirmed full restore');",
+            )
+            result = fixture.service.view_runtime()["config"]
+            assert result["log_level"] == "INFO"
+            assert result["qq"]["account_id"] == "9000"
+            assert result["qq"]["allowed_group_id"] == "1000"
+            assert browser.evaluate("localStorage.getItem('aureus-font')") is None
+            assert browser.evaluate("document.documentElement.dataset.font") == "pixel"
+            assert browser.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            screenshot = browser.command("Page.captureScreenshot", format="png")
+            (tmp_path / f"qq-settings-{width}.png").write_bytes(
+                base64.b64decode(screenshot["data"])
+            )
+            activate(browser, "深色")
+            _evaluate(
+                browser,
+                "window.scrollTo(0,document.documentElement.scrollHeight);"
+                "await wait(() => document.documentElement.dataset.theme === 'dark', 'dark');",
+            )
+            assert browser.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert browser.evaluate(
+                "document.querySelector('.qq-settings-group:last-child').getBoundingClientRect()"
+                ".bottom <= document.querySelector('.qq-settings-save').getBoundingClientRect().top"
+            )
+            screenshot = browser.command("Page.captureScreenshot", format="png")
+            (tmp_path / f"qq-settings-dark-{width}.png").write_bytes(
+                base64.b64decode(screenshot["data"])
+            )
+            sessions.revoke_all()
+            _evaluate(
+                browser,
+                "document.querySelector('button[aria-label=\"恢复戳一戳冷却（秒）默认值\"]').click();",
+            )
+            _evaluate(
+                browser,
+                "await wait(() => location.pathname === '/auth' && "
+                "location.search.includes('inbox'), 'settings 401 returns to entry');",
+            )
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_real_inbox_candidate(tmp_path: Path, built_console: None, width: int) -> None:
+    with app_fixture(tmp_path) as (origin, fixture, sessions):
+        assert fixture.group_allowed
+        with _console_browser(tmp_path / "browser", origin, width, 820) as browser:
+            _navigate(browser, "/inbox")
+            _form(browser, GOOD)
+            _wait_head(browser, "平台桌面")
+            _evaluate(browser, "await wait(() => button('QQ'), 'platform tile');")
+            screenshot = browser.command("Page.captureScreenshot", format="png")
+            (tmp_path / f"inbox-platform-{width}.png").write_bytes(
+                base64.b64decode(screenshot["data"])
+            )
+            activate(browser, "QQ")
+            _evaluate(browser, "await wait(() => text('群聊合成正文'), 'group message');")
+            if width == 390:
+                assert (
+                    browser.evaluate(
+                        "getComputedStyle(document.querySelector('.inbox-catalog-list')).display"
+                    )
+                    == "none"
+                )
+            _evaluate(
+                browser,
+                "await wait(() => {const img = document.querySelector('figure img');"
+                "return img?.complete && img.naturalWidth;}, 'image');",
+            )
+            activate(browser, "查看图片说明")
+            _evaluate(browser, "await wait(() => text('合成说明'), 'description');")
+            assert fixture.media[0]["account_id"] == "synthetic"
+            screenshot = browser.command("Page.captureScreenshot", format="png")
+            (tmp_path / f"inbox-thread-{width}.png").write_bytes(
+                base64.b64decode(screenshot["data"])
+            )
+            _evaluate(
+                browser,
+                "const input = await wait(() => document.querySelector("
+                "'.inbox-retention input'), 'cleanup preview');"
+                f"input.value = {json.dumps(GOOD)};",
+            )
+            activate(browser, "返回会话列表")
+            if width == 390:
+                assert (
+                    browser.evaluate(
+                        "getComputedStyle(document.querySelector('.inbox-catalog-list')).display"
+                    )
+                    != "none"
+                )
+            _evaluate(
+                browser,
+                "(await wait(() => [...document.querySelectorAll('.inbox-catalog-list button')]"
+                ".find(node => node.innerText.includes('合成私聊')), 'private')).click();",
+            )
+            _evaluate(
+                browser,
+                "await wait(() => text('私聊合成正文') && !text('群聊合成正文'),"
+                "'switch without old body');",
+            )
+            assert fixture.posts == []
+            activate(browser, "返回会话列表")
+            _evaluate(
+                browser,
+                "(await wait(() => [...document.querySelectorAll('.inbox-catalog-list button')]"
+                ".find(node => node.innerText.includes('合成群聊')), 'group')).click();",
+            )
+            _evaluate(
+                browser,
+                "const input = await wait(() => document.querySelector('.inbox-retention input'),"
+                "'cleanup preview'); if (input.value) throw Error('stale password');"
+                f"input.value = {json.dumps(GOOD)}; input.form.requestSubmit();",
+            )
+            _evaluate(
+                browser,
+                "await wait(() => text('已确认清理后的原件') && "
+                "!document.querySelector('figure img'), 'confirmed and refetched');",
+            )
+            assert len(fixture.posts) == 1
+            deadline = monotonic() + 5
+            while not fixture.live.subscriber_count:
+                assert monotonic() < deadline
+                sleep(0.02)
+            observed = len(fixture.paths)
+            fixture.live.publish(
+                LiveEvent("timeline", {"event_type": "reply_delivered", "id": 101})
+            )
+            deadline = monotonic() + 5
+            while not any(path == "/api/inbox/messages" for path, _ in fixture.paths[observed:]):
+                assert monotonic() < deadline
+                sleep(0.03)
+            fixture.cleaned = False
+            fixture.live.publish(LiveEvent("resync"))
+            _evaluate(
+                browser,
+                "await wait(() => {const img = document.querySelector('figure img');"
+                "return img?.complete && img.naturalWidth;}, 'authorized media again');",
+            )
+            activate(browser, "查看图片说明")
+            _evaluate(
+                browser, "await wait(() => text('合成说明'), 'authorized description again');"
+            )
+            fixture.group_allowed = False
+            fixture.live.publish(LiveEvent("resync"))
+            _wait_head(browser, "平台桌面")
+            assert not browser.evaluate(
+                "document.body.textContent.includes('群聊合成正文') || "
+                "document.body.textContent.includes('合成说明') || "
+                "!!document.querySelector('figure img')"
+            )
+            sessions.revoke_all()
+            fixture.live.publish(LiveEvent("resync"))
+            _evaluate(
+                browser,
+                "await wait(() => location.pathname === '/auth' && "
+                "location.search.includes('inbox'), 'API 401 redirects back to inbox login');",
+            )
+            _form(browser, GOOD)
+            _wait_head(browser, "平台桌面")
+            _evaluate(
+                browser,
+                "document.querySelector('.console-legacy-nav').open = true;"
+                "link('/legacy').click();",
+            )
+            _wait_head(browser, "合成旧入口落点")
+
+
+FETCH_METRICS = r"""
+window.inboxReads = [];
+window.inboxFailures = [];
+window.inboxCancellations = [];
+const originalFetch = window.fetch;
+window.fetch = (input, init) => {
+  const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+  if (!path.startsWith('/api/')) return originalFetch(input, init);
+  const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+  if (method.toUpperCase() === 'GET') inboxReads.push(path);
+  return originalFetch(input, init).then(response => {
+    if (!response.ok) inboxFailures.push([path, response.status]);
+    return response;
+  }, error => {
+    (error.name === 'AbortError' ? inboxCancellations : inboxFailures).push([path, String(error)]);
+    throw error;
+  });
+};
+"""
+PLATFORM_READY = """
+const platformReady = () => location.pathname === '/inbox' && heading('平台桌面') &&
+  document.querySelector('button[aria-label="进入 QQ 会话"]')?.getClientRects().length;
+const painted = () => new Promise(resolve =>
+  requestAnimationFrame(() => requestAnimationFrame(resolve)));
+"""
+
+
+class InboxMetrics(TypedDict):
+    p95: float
+    min: float
+    max: float
+    thread: float
+    cached_gets: list[str]
+    cancelled_background_reads: int
+
+
+@pytest.mark.parametrize("width", [375, 1280])
+def test_inbox_first_paint_and_twenty_cached_returns(
+    tmp_path: Path, built_console: None, width: int
+) -> None:
+    with (
+        app_fixture(tmp_path) as (origin, fixture, _sessions),
+        _console_browser(tmp_path / "browser", origin, width, 820) as browser,
+        httpx.Client(base_url=origin, trust_env=False) as client,
+    ):
+        assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+        browser.command(
+            "Network.setCookie",
+            url=origin,
+            name=SESSION_COOKIE,
+            value=client.cookies[SESSION_COOKIE],
+            httpOnly=True,
+            sameSite="Strict",
+        )
+        browser.command("Network.enable")
+        browser.command("Network.setCacheDisabled", cacheDisabled=True)
+        browser.command("Page.addScriptToEvaluateOnNewDocument", source=FETCH_METRICS)
+        _navigate(browser, "/#inbox", location="/inbox")
+        first_reads: list[float] = []
+        for index in range(5):
+            if index:
+                previous_origin = browser.evaluate("performance.timeOrigin")
+                browser.command("Page.reload", ignoreCache=True)
+                deadline = monotonic() + 5
+                while monotonic() < deadline:
+                    try:
+                        if browser.evaluate(
+                            f"performance.timeOrigin !== {previous_origin} && "
+                            "document.readyState !== 'loading'"
+                        ):
+                            break
+                    except AssertionError as error:
+                        if "Inspected target navigated or closed" not in str(error):
+                            raise
+                    sleep(0.02)
+                else:
+                    pytest.fail("平台首屏未真正重载文档")
+            first_reads.append(
+                cast(
+                    float,
+                    _evaluate(
+                        browser,
+                        PLATFORM_READY
+                        + r"""
+await wait(platformReady, '平台首屏');
+await painted();
+if (inboxReads.filter(path => path === '/api/inbox/conversations').length !== 1) {
+  throw Error('首屏未恰好读取一次真实会话目录');
+}
+if (!performance.getEntriesByType('resource').some(entry =>
+    /\/console\/assets\/inbox-[\w-]+\.js$/.test(new URL(entry.name).pathname))) {
+  throw Error('未发现平台会话懒加载产物');
+}
+if (inboxFailures.length) throw Error(JSON.stringify(inboxFailures));
+return performance.now();
+""",
+                    ),
+                )
+            )
+        browser.command("Network.setCacheDisabled", cacheDisabled=False)
+        metrics = cast(
+            InboxMetrics,
+            _evaluate(
+                browser,
+                PLATFORM_READY
+                + """
+const overviewReady = () => location.pathname === '/overview' && heading('总览');
+const navigate = async (path, ready) => {
+  const started = performance.now();
+  link(path).click();
+  await wait(ready, path);
+  await painted();
+  return performance.now() - started;
+};
+await navigate('/overview', overviewReady);
+await wait(() => !text('正在读取运行状态') && !text('正在读取活动') && !text('正在读取动态'),
+  '总览缓存热身');
+await navigate('/inbox', platformReady);
+const requests = inboxReads.length;
+const cancellations = inboxCancellations.length;
+const samples = [];
+for (let index = 0; index < 20; index++) {
+  await navigate('/overview', overviewReady);
+  samples.push(await navigate('/inbox', platformReady));
+}
+samples.sort((left, right) => left - right);
+const cached_gets = inboxReads.slice(requests);
+const cancelled_background_reads = inboxCancellations.length - cancellations;
+const threadStart = performance.now();
+document.querySelector('button[aria-label="进入 QQ 会话"]').click();
+await wait(() => text('群聊合成正文'), '首个会话真实正文');
+await painted();
+if (inboxFailures.length) throw Error(JSON.stringify(inboxFailures));
+return {p95: samples[Math.ceil(samples.length * .95) - 1], min: samples[0],
+  max: samples.at(-1), thread: performance.now() - threadStart,
+  cached_gets, cancelled_background_reads};
+""",
+            ),
+        )
+        assert max(first_reads) <= 1000, first_reads
+        assert metrics["p95"] <= 300 and not metrics["cached_gets"], metrics
+        assert metrics["thread"] <= 1000, metrics
+        assert sum(path == "/api/inbox/conversations" for path, _ in fixture.paths) == 5
+        assert any(path == "/api/inbox/messages" for path, _ in fixture.paths)
+        report = {
+            "width": width,
+            "first_paint_ms": first_reads,
+            "cached_returns": 20,
+            "cached_p95_ms": metrics["p95"],
+            "cached_min_ms": metrics["min"],
+            "cached_max_ms": metrics["max"],
+            "cached_catalog_gets": metrics["cached_gets"].count("/api/inbox/conversations"),
+            "cached_all_api_gets": len(metrics["cached_gets"]),
+            "cached_api_paths": metrics["cached_gets"],
+            "open_thread_ms": metrics["thread"],
+            "cancelled_background_reads": metrics["cancelled_background_reads"],
+        }
+        (tmp_path / "inbox-metrics.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+        print(json.dumps(report))
