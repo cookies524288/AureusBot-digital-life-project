@@ -40,6 +40,7 @@ export interface UseDataListConfig<TItem, TFilters, TId> {
   queryFn: (params: DataListQueryParams<TFilters>) => Promise<{ items: TItem[]; total: number }>
   /** 透传给底层 useQuery 的部分选项（如条件列表的 enabled、覆盖 staleTime） */
   queryOptions?: { enabled?: boolean; staleTime?: number; refetchInterval?: number | false }
+  enabledForFilters?: (filters: TFilters) => boolean
   /** 参数变化时是否保留选中项，默认 false 表示清空选中。 */
   preserveSelectionOnParamsChange?: boolean
   retainedView?: RefObject<DataListView<TFilters> | undefined>
@@ -52,6 +53,7 @@ export interface UseDataListResult<TItem, TFilters, TId> {
   totalPages: number
   isPending: boolean
   isFetching: boolean
+  isPlaceholderData: boolean
   isError: boolean
   error: Error | null
   refetch: () => void
@@ -134,11 +136,13 @@ export function useDataList<TItem, TFilters, TId = string>(
     queryFn: ({signal}: {signal: AbortSignal}) => fetchList.current({page:target, pageSize, search, filters, signal}),
     staleTime: 60_000,
   }), [domain, pageSize, search, filters])
+  const enabled = config.queryOptions?.enabled !== false && (config.enabledForFilters?.(filters) ?? true)
   const query = useQuery({
     ...optionsFor(page),
     // 翻页/改参时保留上一页数据（含 total）直到新页落定：稳住分页钳制、避免骨架屏闪烁
     placeholderData: keepPreviousData,
     ...config.queryOptions,
+    enabled,
   })
 
   // useMemo 稳定空数组引用，避免 query 无数据时 items 每次渲染换引用、波及 toggleAll 依赖
@@ -148,7 +152,7 @@ export function useDataList<TItem, TFilters, TId = string>(
   const enqueue = useRef<(target: number) => void>(() => {})
   const prefetchPage = useCallback((target: number) => enqueue.current(target), [])
   useEffect(() => {
-    if (!query.isSuccess || query.isPlaceholderData || !total) return
+    if (!enabled || !query.isSuccess || query.isPlaceholderData || !total) return
     let active = true
     let fetching: number | null = null
     const queue = new Set<number>()
@@ -190,7 +194,7 @@ export function useDataList<TItem, TFilters, TId = string>(
       window.removeEventListener('aureus-learning-leave', stop)
       window.removeEventListener('aureus-learning-enter', around)
     }
-  }, [page, total, totalPages, optionsFor, domain, queryClient, query.isSuccess, query.isPlaceholderData])
+  }, [page, total, totalPages, optionsFor, domain, queryClient, enabled, query.isSuccess, query.isPlaceholderData])
 
   const goToPage = useCallback(
     (n: number) => {
@@ -299,6 +303,7 @@ export function useDataList<TItem, TFilters, TId = string>(
     totalPages,
     isPending: query.isPending,
     isFetching: query.isFetching,
+    isPlaceholderData: query.isPlaceholderData,
     isError: query.isError,
     error: query.error,
     refetch: query.refetch,

@@ -4,6 +4,7 @@ import { type ReactNode, type RefObject, useState } from 'react'
 
 import { ChatScopeFilterPanel } from '@/components/chat-scope-filter-panel'
 import { LearningCreateDialog } from '@/components/learning-create-dialog'
+import { LearningSourceFilter } from '@/components/learning-source-filter'
 import { Button } from '@/components/ui/button'
 import {
   DataBrowserHeader,
@@ -92,6 +93,21 @@ export function JargonManagementPage({ browserHeader, retainedView }: {
   })
   const groups = groupsQuery.data?.data ?? []
 
+  const chatListQuery = useQuery({
+    queryKey: ['jargon', 'chats'],
+    queryFn: async ({ signal }) => {
+      const [sidebarResponse, formResponse] = await Promise.all([
+        getJargonChatList({}, signal),
+        getJargonChatList({ include_empty: true }, signal),
+      ])
+      return { sidebar: sidebarResponse.data, form: formResponse.data }
+    },
+  })
+  const chatList: JargonChatInfo[] = chatListQuery.data?.sidebar ?? []
+  const formChatList: JargonChatInfo[] = chatListQuery.data?.form ?? []
+  const sourceReady = chatListQuery.isSuccess && !chatListQuery.isFetching
+  const sourceAvailable = (source: string) => sourceReady && chatList.some(chat => chat.session_id === source)
+
   // 黑话列表：分页/搜索/筛选/多选统一由 useDataList 承载，黑话页跨分页与筛选保留选中
   // 搜索防抖内建（searchDebounceMs），不再需要手写防抖 useEffect；
   // 请求竞态由内部 useQuery 处理（queryKey 变化时旧请求结果被丢弃）
@@ -101,6 +117,7 @@ export function JargonManagementPage({ browserHeader, retainedView }: {
     initialFilters: { summary: 'total', chatId: 'all', browseMode: 'all', groupIndex: null, sortBy: 'time' },
     retainedView,
     preserveSelectionOnParamsChange: true,
+    enabledForFilters: ({ chatId }) => !workbenchGlobalScope || chatId === 'all' || sourceAvailable(chatId),
     queryFn: async ({ page, pageSize, search, filters, signal }) => {
       const summaryStatus: JargonStatusFilter | undefined = [
         'confirmed_jargon',
@@ -125,8 +142,7 @@ export function JargonManagementPage({ browserHeader, retainedView }: {
         page_size: pageSize,
         search: search || undefined,
         session_id:
-          filters.browseMode === 'chat' &&
-          filters.summary !== 'global_count' &&
+          (workbenchGlobalScope || (filters.browseMode === 'chat' && filters.summary !== 'global_count')) &&
           filters.chatId !== 'all'
             ? filters.chatId
             : undefined,
@@ -148,9 +164,15 @@ export function JargonManagementPage({ browserHeader, retainedView }: {
   const filterChatId = list.filters.chatId
   const { browseMode, groupIndex } = list.filters
   const selectedIds = list.selectedIds
+  const awaitingSource = workbenchGlobalScope && filterChatId !== 'all' && !sourceAvailable(filterChatId)
+  const showingCurrentRows = !awaitingSource && !list.isError && (!workbenchGlobalScope || !list.isPlaceholderData)
+  if (awaitingSource && !chatListQuery.isFetching && (sourceReady || chatListQuery.isError)) {
+    list.clearSelection()
+    list.setFilter('chatId', 'all')
+  }
 
   // 删除末页最后一项后同步实际查询页，避免分页显示与返回的数据错位。
-  if (!list.isPending && !list.isFetching && !list.isError && list.page > list.totalPages) {
+  if (!awaitingSource && !list.isPending && !list.isFetching && !list.isError && list.page > list.totalPages) {
     list.goToPage(list.totalPages)
   }
 
@@ -171,22 +193,6 @@ export function JargonManagementPage({ browserHeader, retainedView }: {
   }
 
   // 聊天列表：侧边栏（仅有记录的聊天）与表单（含空聊天）各取一份
-  const chatListQuery = useQuery({
-    queryKey: ['jargon', 'chats'],
-    queryFn: async () => {
-      const [sidebarResponse, formResponse] = await Promise.all([
-        getJargonChatList(),
-        getJargonChatList({ include_empty: true }),
-      ])
-      return {
-        sidebar: sidebarResponse.data,
-        form: formResponse.data,
-      }
-    },
-  })
-  const chatList: JargonChatInfo[] = chatListQuery.data?.sidebar ?? []
-  const formChatList: JargonChatInfo[] = chatListQuery.data?.form ?? []
-
   // 任何写操作成功后，按 'jargon' 前缀整体失效（列表 + 统计 + 聊天列表）
   const invalidateJargon = () => list.invalidate()
 
@@ -417,6 +423,14 @@ export function JargonManagementPage({ browserHeader, retainedView }: {
       placeholder="搜索黑话内容..."
       actions={
         <>
+          {workbenchGlobalScope && <LearningSourceFilter
+            label="黑话来源"
+            selected={filterChatId === 'all' ? '' : filterChatId}
+            sources={chatList.map(chat => ({ ...chat, id: chat.session_id }))}
+            loading={chatListQuery.isPending || chatListQuery.isFetching}
+            failed={chatListQuery.isError}
+            onChange={(source) => { list.clearSelection(); list.setFilter('chatId', source || 'all') }}
+          />}
           <Select
             value={list.filters.sortBy}
             onValueChange={(value: JargonFilters['sortBy']) => list.setFilter('sortBy', value)}
@@ -492,7 +506,7 @@ export function JargonManagementPage({ browserHeader, retainedView }: {
       }
     >
       {/* 跨页选择保留，批量操作与搜索共用窗口内部的工具栏。 */}
-      {selectedIds.size > 0 && (
+      {selectedIds.size > 0 && showingCurrentRows && (
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
           <span className="text-muted-foreground mr-auto text-xs">
             已选择 {selectedIds.size} 个
@@ -626,8 +640,8 @@ export function JargonManagementPage({ browserHeader, retainedView }: {
             <JargonList
               className="min-h-0"
               toolbar={toolbar}
-              jargons={jargons}
-              loading={loading}
+              jargons={showingCurrentRows ? jargons : []}
+              loading={loading || awaitingSource || (workbenchGlobalScope && list.isPlaceholderData)}
               total={total}
               page={page}
               pageSize={pageSize}

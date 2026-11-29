@@ -30,6 +30,18 @@ def run_contract(
           const check=(condition,label)=>{if(!condition)throw Error(label)};
           const input=(node,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,
             'value').set.call(node,value);node.dispatchEvent(new Event('input',{bubbles:true}));};
+          const contractTab=async label=>{
+            const trigger=await wait(()=>nodes('[role=tab]').find(item=>
+              item.textContent.trim()===label),label);
+            trigger.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true}));
+            await wait(()=>nodes('[role=tab][aria-selected=true]').some(item=>
+              item.textContent.trim()===label),label+'未激活');};
+          const contractSelectOption=async (label,choice)=>{
+            const selector=`button[aria-label="${label}"]:not(:disabled)`;
+            const trigger=await wait(()=>find(selector),label);
+            trigger.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+            (await wait(()=>nodes('[role=option]').find(item=>item.textContent.trim()===choice),
+              choice)).click();};
           const more=async label=>{
             const trigger=await wait(()=>find('[aria-label="更多操作"]'),'更多操作');
             trigger.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));

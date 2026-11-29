@@ -64,8 +64,9 @@ export function getExpressionVectorBuildProgress(): Promise<ExpressionVectorBuil
 /**
  * 获取聊天列表
  */
-export async function getChatList(params: { include_legacy?: boolean } = {}): Promise<ChatInfo[]> {
+export async function getChatList(params: { include_legacy?: boolean } = {}, signal?: AbortSignal): Promise<ChatInfo[]> {
   const data = await backendApi.get<ChatListResponse>(`${API_BASE}/chats`, {
+    signal,
     query: { include_legacy: params.include_legacy ? true : undefined },
     errorMessage: '获取聊天列表失败',
   })

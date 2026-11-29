@@ -1360,159 +1360,174 @@ def test_learning_pagination_and_category_switch(browser: Browser, width: int, h
     )
 
 
+LEARNING_SOURCE_RESPONSES = """(() => {
+  const native = window.fetch;
+  const sources = [
+    ['group-10', '同名群', '10', true], ['group-20', '同名群', '20', true],
+    ['private-10', '空来源', '10', false],
+  ].map(([id, name, target, group]) => ({chat_id:id, session_id:id, chat_name:name,
+    target_id:target, is_group:group, platform:'qq'}));
+  const control = fixture.sourceTest = {sources, calls:[], catalogs:[], holdCatalog:false,
+    holdSource:null, failSearch:null, resolveList:null};
+  const catalog = data => Response.json({success:true, data});
+  window.fetch = async (input, options={}) => {
+    const url = new URL(input, location.href);
+    const [, api, prefix, kind, action] = url.pathname.split('/');
+    control.calls.push({path:url.pathname, method:options.method || 'GET',
+      params:Object.fromEntries(url.searchParams)});
+    if (api !== 'api' || prefix !== 'webui' || !['expression','jargon'].includes(kind) ||
+        !['list','chats'].includes(action)) return native(input, options);
+    if (action === 'chats') {
+      if (kind === 'jargon' && control.holdCatalog) {
+        return new Promise(resolve => control.catalogs.push({signal:options.signal,
+          succeed:choices => resolve(catalog(choices)),
+          fail:() => resolve(Response.json({detail:'合成来源读取失败'}, {status:503})),
+        }));
+      }
+      return catalog(sources);
+    }
+    const query = url.searchParams;
+    const page = Number(query.get('page'));
+    const pageSize = Number(query.get('page_size'));
+    const search = query.get('search') || '';
+    const source = query.get(kind === 'jargon' ? 'session_id' : 'chat_id') || 'all';
+    if (search && search === control.failSearch) {
+      return Response.json({detail:'合成黑话列表不可用'}, {status:503});
+    }
+    const name = kind === 'jargon' ? '黑话' : '表达';
+    const label = `${name}/${source}/${page}`;
+    const row = kind === 'jargon'
+      ? {id:page, content:label, meaning:'合成释义', session_id:source, session_ids:[source],
+         is_complete:true, is_jargon:true, count:1, created_by:'ai', chat_names:[]}
+      : {id:page, situation:'合成情境', style:label, chat_id:source, last_active_time:1};
+    const total = source === 'private-10' ? 0 : source === 'all' ? pageSize * 3 : 1;
+    const listing = () => Response.json({success:true, total, page, page_size:pageSize,
+      data:total ? [row] : []});
+    if (source === control.holdSource) {
+      return new Promise(resolve => { control.resolveList = () => resolve(listing()); });
+    }
+    return listing();
+  };
+})()"""
+
+
 def test_learning_conversation_filter_replaces_pages_and_ignores_stale_responses(
     browser: Browser,
 ) -> None:
-    browser.open("learning", 390, 740)
-    _run(
+    from tests.web.workbench_contracts import run_contract
+
+    run_contract(
         browser,
         """
-      const scope = () => find('select[name="origin_conversation_key"]');
-      const authorized = () => find('select[name="authorized_conversation_key"]');
-      const result = () => find('#learning-jargon-result');
-      function select(key) {
-        scope().value = key;
-        scope().dispatchEvent(new Event('change', {bubbles:true}));
-      }
-      await waitFor(() => find('[data-learning-tab="jargon"]'), '学习页就绪');
-      click('[data-learning-tab="jargon"]');
-      await waitFor(() => scope() && !scope().disabled && !authorized().disabled &&
-        button('合成黑话000'), '会话就绪');
-      check(scope().labels[0].textContent.includes('来自会话') &&
-        authorized().labels[0].textContent.includes('授权会话'), '来源和授权标签独立');
+      const control = fixture.sourceTest;
+      const scope = () => find('[aria-label="黑话来源"]');
+      const text = label => root().getElementById('root').innerText.includes(label);
+      const pager = () => find('[aria-label="数据分页"]');
+      const next = () => pager()?.querySelector('[aria-label="下一页"]');
+      await contractTab('黑话');
+      await wait(() => text('黑话/all/1') && scope()?.textContent.includes('全部来源'), '默认全部');
+      check(scope().title === '仅筛选维护列表，不改变召回范围', '来源不是召回授权');
       check(document.documentElement.scrollWidth <= innerWidth && innerWidth === 390,
         '窄屏无横向溢出');
-      const capacity = result().childElementCount;
-      const allPages = Math.ceil(320 / capacity);
-      const groupPages = Math.ceil(24 / capacity);
-      check(scope().value === '' && scope().selectedOptions[0].textContent === '全部资料',
-        '默认全部');
-      check([...scope().options].slice(1, 3).map(option => option.textContent).join('|') ===
-        '同名群 · 群聊 10|同名群 · 群聊 20', '同名群可区分');
-      check(text('不改变实际召回范围'), '说明浏览与召回的区别');
-      press('下一页');
-      await waitFor(() => page() === `第 2 / ${allPages} 页`, '先翻到全部资料第二页');
-      select('group-10');
-      await waitFor(() => page() === `第 1 / ${groupPages} 页` && button('合成黑话000'),
-        '群筛选回首页');
-      const nativeFetch = window.fetch;
-      let delayed, finished = false;
-      window.fetch = (url, options) => {
-        const parsed = new URL(url, location.href);
-        if (parsed.pathname === '/api/resources/learning' &&
-            parsed.searchParams.get('origin_conversation_key') === 'group-20') {
-          return new Promise(resolve => {
-            delayed = () => nativeFetch(url, {...options, signal:undefined}).then(response => {
-              resolve(response); finished = true;
-            });
-          });
-        }
-        return nativeFetch(url, options);
-      };
-      try {
-        select('group-20');
-        await waitFor(() => delayed, '拦住旧会话请求');
-        select('private-10');
-        await waitFor(() => page() === '第 0 / 0 页' &&
-          text('该会话没有符合条件的资料'), '空结果');
-        delayed();
-        await waitFor(() => finished, '旧请求返回');
-        await new Promise(resolve => setTimeout(resolve, 150));
-        check(page() === '第 0 / 0 页' && !button('合成黑话024'), '旧请求不能覆盖私聊选择');
-      } finally { window.fetch = nativeFetch; }
-      select('group-20');
-      await waitFor(() => button('合成黑话023') && button('合成黑话024'), '另一个同名群可独立筛选');
-      authorized().value = 'group-10';
-      authorized().dispatchEvent(new Event('change', {bubbles:true}));
-      await waitFor(() => page() === '第 0 / 0 页' && !button('合成黑话024'), '两种筛选取交集');
-      check(scope().value === 'group-20', '设置授权不覆盖来源选择');
-      select('');
-      await waitFor(() => page() === '第 1 / 1 页' && button('合成黑话025'), '清空来源保留授权');
-      authorized().value = '';
-      authorized().dispatchEvent(new Event('change', {bubbles:true}));
-      await waitFor(() => page() === `第 1 / ${allPages} 页` && button('合成黑话000'),
-        '清空恢复原首页');
-      click('[data-learning-tab="expression"]');
-      await waitFor(() => scope() && !scope().disabled && text('合成表达000'), '表达会话就绪');
-      check(scope().value === '', '表达默认全部');
-      select('group-20');
-      await waitFor(() => page() === '第 1 / 1 页' && text('合成表达024') &&
-        !text('合成表达000'), '表达筛选');
+      next().click();
+      await wait(() => text('黑话/all/2') && !text('黑话/all/1'), '全局列表第二页');
+      await contractSelectOption('黑话来源', '同名群 · 群号 10');
+      await wait(() => text('黑话/group-10/1') && next().disabled, '来源筛选重新分页');
+      control.holdSource = 'group-20';
+      await contractSelectOption('黑话来源', '同名群 · 群号 20');
+      await wait(() => control.resolveList, '已发出第二个同名群的列表读取');
+      check(!find('[aria-label="删除黑话"]'), '查询新来源时不能操作上一来源的卡片');
+      await contractSelectOption('黑话来源', '空来源 · 用户 10');
+      await wait(() => pager()?.textContent.includes('第 0/0 页'), '新来源为空');
+      control.holdSource = null;
+      control.resolveList();
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      check(!text('黑话/group-20/1') && pager().textContent.includes('第 0/0 页') &&
+        scope().textContent.includes('空来源'), '已返回的旧页不能覆盖当前来源');
+      await contractSelectOption('黑话来源', '同名群 · 群号 20');
+      await wait(() => text('黑话/group-20/1'), '另一个同名群可独立筛选');
+      await contractSelectOption('黑话来源', '全部来源');
+      await wait(() => text('黑话/all/1') && !text('黑话/group-20/1'), '清空返回全局首页');
+      await contractTab('表达方式');
+      await wait(() => text('表达/all/1'), '表达的默认选择独立');
+      await contractSelectOption('表达来源', '同名群 · 群号 20');
+      await wait(() => text('表达/group-20/1') && !text('表达/all/1'), '表达实际按同源筛选');
+      check(control.calls.some(({path, params}) => path.endsWith('/expression/list') &&
+        params.chat_id === 'group-20' && params.page === '1'), '表达使用只读来源参数');
+      check(control.calls.some(({path, params}) => path.endsWith('/jargon/list') &&
+        params.session_id === 'group-20' && params.page === '1'), '黑话使用只读来源参数');
+      check(control.calls.every(({path, method, params}) => method === 'GET' &&
+        !path.startsWith('/api/resources/learning/scope') &&
+        !('authorized_conversation_key' in params) && !('origin_conversation_key' in params)),
+        '来源筛选从不设置旧会话授权');
     """,
+        LEARNING_SOURCE_RESPONSES,
     )
 
 
 @pytest.mark.parametrize("outcome", ["failure", "stale"])
 def test_learning_scope_reload_disables_unconfirmed_choices(browser: Browser, outcome: str) -> None:
-    browser.open("learning", 390, 740)
-    _run(
+    from tests.web.workbench_contracts import run_contract
+
+    run_contract(
         browser,
         """
-      const scope = () => find('select[name="origin_conversation_key"]');
-      const hint = () => find('#learning-scope-hint-jargon');
-      const select = key => {
-        scope().value = key;
-        scope().dispatchEvent(new Event('change', {bubbles:true}));
-      };
-      await waitFor(() => find('[data-learning-tab="jargon"]'), '学习页就绪');
-      click('[data-learning-tab="jargon"]');
-      await waitFor(() => scope() && !scope().disabled && button('合成黑话000'), '首次会话就绪');
-      select('group-20');
-      await waitFor(() => button('合成黑话024') && !button('合成黑话000'), '首次会话筛选');
-      const nativeFetch = window.fetch;
-      const pending = [];
-      const queries = [];
-      window.fetch = (url, options) => {
-        const parsed = new URL(url, location.href);
-        if (parsed.pathname === '/api/resources/learning/origins') {
-          return new Promise(resolve => pending.push(resolve));
-        }
-        if (parsed.pathname === '/api/resources/learning' &&
-            parsed.searchParams.get('kind') === 'jargon') {
-          queries.push(parsed.searchParams.get('origin_conversation_key'));
-        }
-        return nativeFetch(url, options);
-      };
-      try {
-        click('[data-learning-tab="expression"]');
-        await waitFor(() => pending.length === 1, '表达页请求已拦截');
-        click('[data-learning-tab="jargon"]');
-        await waitFor(() => pending.length === 2, '黑话再次确认会话');
-        check(scope().disabled, '第二次读取完成前旧会话选项不可操作');
-        check(scope().value === '' && scope().options.length === 1, '只保留全部资料');
-        await waitFor(() => button('合成黑话000') && !button('合成黑话024'), '仍可浏览全部');
-        check(queries.length > 0 && queries.every(key => !key), '不查询未经确认的旧会话');
-        if (OUTCOME === 'failure') {
-          pending[1](new Response('{}', {status:503}));
-          await waitFor(() => hint().textContent.includes('会话列表读取失败'), '失败有明确提示');
-          check(scope().disabled && scope().options.length === 1, '失败后旧选项不可用');
-          press('下一页');
-          await waitFor(() => page().startsWith('第 2 /'), '失败不妨碍全部资料翻页');
-        } else {
-          click('[data-learning-tab="expression"]');
-          await waitFor(() => pending.length === 3, '再次离开');
-          click('[data-learning-tab="jargon"]');
-          await waitFor(() => pending.length === 4, '新一轮确认');
-          pending[3](new Response(JSON.stringify({items:[
-            {key:'group-10', label:'最新群 · 群聊 10'}
-          ]})));
-          await waitFor(() => !scope().disabled && scope().options.length === 2, '新列表生效');
-          select('group-10');
-          await waitFor(() => button('合成黑话000'), '新选择的结果');
-          const currentPage = page();
-          pending[1](new Response(JSON.stringify({items:[
-            {key:'group-20', label:'过期群 · 群聊 20'}
-          ]})));
-          await new Promise(resolve => setTimeout(resolve, 150));
-          check(scope().value === 'group-10' && scope().options[1].textContent.includes('最新群'),
-            '迟到会话列表不能覆盖新选项');
-          check(page() === currentPage && !button('合成黑话024'), '迟到列表不能覆盖新结果');
-        }
-      } finally {
-        window.fetch = nativeFetch;
-        for (const resolve of pending) resolve(new Response('{"items":[]}'));
+      const control = fixture.sourceTest;
+      const scope = () => find('[aria-label="黑话来源"]');
+      const text = label => root().getElementById('root').innerText.includes(label);
+      await contractTab('黑话');
+      await wait(() => text('黑话/all/1'), '首次读到全局黑话');
+      if (OUTCOME === 'failure') {
+        find('[aria-label="选择黑话：黑话/all/1"]').click();
+        await wait(() => button('标记为黑话') && button('批量删除'), '选中后可批量维护');
+        const term = '合成失败关键词';
+        control.failSearch = term;
+        input(find('input[placeholder="搜索黑话内容..."]'), term);
+        await wait(() => text('合成黑话列表不可用'), '现行列表失败有具体错误');
+        check(!find('[aria-label="删除黑话"]') && !button('标记为黑话') &&
+          !button('批量删除'), '列表失败后旧卡片和批量写入不可操作');
+        control.failSearch = null;
+        button('重试').click();
+        await wait(() => text('黑话/all/1'), '同一查询重试成功');
+        check(control.calls.filter(({path, params}) => path.endsWith('/jargon/list') &&
+          params.search === term && params.page === '1').length === 2, '重试不重置查询');
       }
+      await contractSelectOption('黑话来源', '同名群 · 群号 20');
+      await wait(() => text('黑话/group-20/1'), '首次来源筛选');
+      control.holdCatalog = true;
+      const callStart = control.calls.length;
+      await contractTab('表达方式');
+      await contractTab('黑话');
+      await wait(() => control.catalogs.length === 2 && scope()?.disabled, '来源重新核实');
+      check(!text('黑话/group-20/1') && !find('[aria-label="删除黑话"]'), '旧来源记录不可操作');
+      if (OUTCOME === 'failure') {
+        control.catalogs.forEach(request => request.fail());
+        await wait(() => scope().disabled && scope().textContent.includes('来源读取失败'),
+          '来源失败保留明确提示和禁用选择');
+        await wait(() => text('黑话/all/1'), '来源失败仍可浏览全局');
+        find('[aria-label="下一页"]').click();
+        await wait(() => text('黑话/all/2'), '来源失败不阻止全局翻页');
+      } else {
+        await contractTab('表达方式');
+        await wait(() => control.catalogs.slice(0,2).every(request => request.signal.aborted),
+          '卸载时取消旧来源请求');
+        await contractTab('黑话');
+        await wait(() => control.catalogs.length === 4, '新一轮来源重新核实');
+        control.catalogs.slice(2).forEach(request => request.succeed([control.sources[0]]));
+        await wait(() => !scope().disabled && text('黑话/all/1'), '失效来源回到全局');
+        await contractSelectOption('黑话来源', '同名群 · 群号 10');
+        await wait(() => text('黑话/group-10/1'), '新来源可以独立筛选');
+        control.catalogs.slice(0,2).forEach(request => request.succeed([control.sources[1]]));
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        scope().dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
+        await wait(() => nodes('[role=option]').length > 0, '查看当前来源选择');
+        check(nodes('[role=option]').map(item => item.textContent.trim()).join('|') ===
+          '全部来源|同名群 · 群号 10' && text('黑话/group-10/1'), '迟到目录不能恢复撤下的来源');
+      }
+      check(!control.calls.slice(callStart).some(({path,params}) => path.endsWith('/jargon/list') &&
+        params.session_id === 'group-20'), '没有读取未经核实的旧来源');
     """.replace("OUTCOME", json.dumps(outcome)),
+        LEARNING_SOURCE_RESPONSES,
     )
 
 
@@ -1545,51 +1560,29 @@ def test_language_pages_have_no_manual_approval_controls(browser: Browser) -> No
 
 
 def test_learning_scope_shows_preview_and_cancel_never_confirms(browser: Browser) -> None:
-    browser.open("learning", 1280, 900)
-    _run(
+    from tests.web.workbench_contracts import run_contract
+
+    run_contract(
         browser,
         """
-      const nativeFetch = window.fetch;
-      await waitFor(() => find('[data-learning-tab="jargon"]'), '学习页就绪');
-      click('[data-learning-tab="jargon"]');
-      await waitFor(() => find('#learning-panel-jargon input[name="disabled"]'), '黑话页已就绪');
-      const calls = [];
-      const response = value => Promise.resolve(new Response(JSON.stringify(value)));
-      window.fetch = (url, options) => {
-        const path = String(url);
-        if (path.includes('/api/resources/learning?')) {
-          return response({enabled:true, total:1, items:[{
-            entry_key:'package:one', text:'合成词', detail:'合成释义', example:'', count:2,
-            speakers:[], source_refs:[], evidence_ids:[], pending_scope:true,
-            scope_keys:[], package_source:'原群', is_enabled:false,
-          }]});
-        }
-        if (path.endsWith('/api/resources/learning/scope')) {
-          if (options.method !== 'POST') return response({items:[{key:'known', label:'合成甲群'}]});
-          const payload = JSON.parse(options.body);
-          calls.push(payload);
-          return response({before:[], after:['合成甲群'], confirmed:payload.confirm});
-        }
-        return nativeFetch(url, options);
-      };
-      const disabled = find('#learning-panel-jargon input[name="disabled"]');
-      disabled.click();
-      await waitFor(() => button('合成词 · 待映射'), '待映射条目可见');
-      press('合成词 · 待映射');
-      const dialog = document.querySelector('#editor-dialog');
-      const dialogButton = label => [...dialog.querySelectorAll('button')]
-        .find(node => node.textContent.trim() === label);
-      check(dialogButton('设置生效会话'), '待映射详情提供范围维护：' + dialog.innerText);
-      dialogButton('设置生效会话').click();
-      await waitFor(() => dialogButton('预览范围'), '会话选项载入');
-      dialog.querySelector('input[value="known"]').click();
-      dialogButton('预览范围').click();
-      await waitFor(() => dialogButton('确认范围') &&
-        dialog.innerText.includes('确认后授权：合成甲群'), '确认前展示影响范围');
-      dialogButton('取消').click();
-      check(!dialog.open && calls.length === 1 && calls[0].confirm === false &&
-        calls[0].conversation_keys.join() === 'known', '取消只提交过预览');
+      const control = fixture.sourceTest;
+      await contractTab('黑话');
+      await contractSelectOption('黑话来源', '同名群 · 群号 10');
+      await wait(() => find('[aria-label="选择黑话：黑话/group-10/1"]'), '来源条目可维护');
+      check(!button('批量删除'), '未选择条目时不显示批量删除');
+      find('[aria-label="删除黑话"]').click();
+      const dialog = await wait(() => find('[role=alertdialog]'), '单条删除先确认');
+      check(dialog.textContent.includes('黑话/group-10/1') && button('删除'),
+        '确认前展示受影响条目');
+      button('取消').click();
+      await wait(() => !find('[role=alertdialog]'), '关闭确认');
+      check(find('[aria-label="选择黑话：黑话/group-10/1"]') &&
+        control.calls.every(call => call.method === 'GET' &&
+          !call.path.startsWith('/api/resources/learning/scope')), '取消不发送确认或设置授权');
     """,
+        LEARNING_SOURCE_RESPONSES,
+        width=1280,
+        height=900,
     )
 
 

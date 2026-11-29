@@ -34,9 +34,11 @@ export async function getJargonGroups(): Promise<JargonGroupListResponse> {
  * 获取聊天列表（有黑话记录的聊天）
  */
 export async function getJargonChatList(
-  params: { include_empty?: boolean } = {}
+  params: { include_empty?: boolean } = {},
+  signal?: AbortSignal,
 ): Promise<JargonChatListResponse> {
   return backendApi.get<JargonChatListResponse>(`${API_BASE}/chats`, {
+    signal,
     query: { include_empty: params.include_empty },
     errorMessage: '获取聊天列表失败',
   })

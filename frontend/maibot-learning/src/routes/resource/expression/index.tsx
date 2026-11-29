@@ -14,6 +14,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { ChatScopeFilterPanel } from '@/components/chat-scope-filter-panel'
 import { LearningCreateDialog } from '@/components/learning-create-dialog'
+import { LearningSourceFilter } from '@/components/learning-source-filter'
 import { Button } from '@/components/ui/button'
 import {
   DataBrowserHeader,
@@ -118,6 +119,14 @@ export function ExpressionManagementPage({ browserHeader, retainedView }: {
   // 兄弟读：聊天流 / 共享组 / 统计统一以 'expression' 前缀分层，
   // list.invalidate() 失效 ['expression'] 前缀时一并刷新（读失败局部呈现，不弹全局 toast）
 
+  const chatListQuery = useQuery({
+    queryKey: ['expression', 'chats', { include_legacy: true }],
+    queryFn: ({ signal }) => getChatList({ include_legacy: true }, signal),
+  })
+  const chatList: ChatInfo[] = chatListQuery.data ?? []
+  const sourceReady = chatListQuery.isSuccess && !chatListQuery.isFetching
+  const sourceAvailable = (source: string) => sourceReady && chatList.some(chat => chat.chat_id === source)
+
   // 列表：分页/搜索/筛选/多选统一由 useDataList 承载，保留跨页选中。
   const list = useDataList<Expression, ExpressionFilters, number>({
     domain: 'expression',
@@ -125,6 +134,7 @@ export function ExpressionManagementPage({ browserHeader, retainedView }: {
     initialFilters: INITIAL_FILTERS,
     retainedView,
     preserveSelectionOnParamsChange: true,
+    enabledForFilters: ({ selectedChatId }) => !workbenchGlobalScope || !selectedChatId || sourceAvailable(selectedChatId),
     queryFn: async ({ page, pageSize, search, filters, signal }) => {
       // 按共享组浏览时取该组的 chat_ids（全局组传 undefined，让后端返回全部）
       const selectedGroup =
@@ -139,7 +149,8 @@ export function ExpressionManagementPage({ browserHeader, retainedView }: {
         page,
         page_size: pageSize,
         search: search || undefined,
-        chat_id: filters.browseMode === 'chat' ? filters.selectedChatId || undefined : undefined,
+        chat_id: workbenchGlobalScope || filters.browseMode === 'chat'
+          ? filters.selectedChatId || undefined : undefined,
         chat_ids: selectedGroup && !selectedGroup.is_global ? selectedGroup.chat_ids : undefined,
         include_legacy: true,
         sort_by: filters.sortBy,
@@ -150,6 +161,12 @@ export function ExpressionManagementPage({ browserHeader, retainedView }: {
 
   const filters = list.filters
   const { browseMode, selectedChatId, selectedGroupIndex } = filters
+  const awaitingSource = workbenchGlobalScope && !!selectedChatId && !sourceAvailable(selectedChatId)
+  const showingCurrentRows = !awaitingSource && !list.isError && (!workbenchGlobalScope || !list.isPlaceholderData)
+  if (awaitingSource && !chatListQuery.isFetching && (sourceReady || chatListQuery.isError)) {
+    list.clearSelection()
+    list.setFilter('selectedChatId', '')
+  }
 
   // 统计：失败时保持占位数值，不打断页面；与列表同领域，list.invalidate() 会一并失效
   const statsQuery = useQuery({
@@ -159,11 +176,6 @@ export function ExpressionManagementPage({ browserHeader, retainedView }: {
   const stats: StatsData = statsQuery.data ?? DEFAULT_STATS
 
   // 聊天流列表包含历史及非当前账号的数据，由条目标签区分。
-  const chatListQuery = useQuery({
-    queryKey: ['expression', 'chats', { include_legacy: true }],
-    queryFn: () => getChatList({ include_legacy: true }),
-  })
-  const chatList: ChatInfo[] = chatListQuery.data ?? []
   const chatTargetsQuery = useQuery({
     queryKey: ['expression', 'chat-targets'],
     queryFn: () => getExpressionChatTargets(),
@@ -190,7 +202,7 @@ export function ExpressionManagementPage({ browserHeader, retainedView }: {
   }
 
   // 删除末页最后一项后同步实际查询页，避免分页数字与空列表指向不同的页。
-  if (!list.isPending && !list.isFetching && !list.isError && list.page > list.totalPages) {
+  if (!awaitingSource && !list.isPending && !list.isFetching && !list.isError && list.page > list.totalPages) {
     list.goToPage(list.totalPages)
   }
 
@@ -470,6 +482,14 @@ export function ExpressionManagementPage({ browserHeader, retainedView }: {
                 placeholder="搜索情境、风格或上下文..."
                 actions={
                   <>
+                    {workbenchGlobalScope && <LearningSourceFilter
+                      label="表达来源"
+                      selected={selectedChatId}
+                      sources={chatList.map(chat => ({ ...chat, id: chat.chat_id }))}
+                      loading={chatListQuery.isPending || chatListQuery.isFetching}
+                      failed={chatListQuery.isError}
+                      onChange={(source) => { list.clearSelection(); handleChatChange(source) }}
+                    />}
                     <Select
                       value={filters.sortBy}
                       onValueChange={(value: ExpressionFilters['sortBy']) => list.setFilter('sortBy', value)}
@@ -565,7 +585,7 @@ export function ExpressionManagementPage({ browserHeader, retainedView }: {
                 }
               >
                 {/* 多选后的操作留在窗口工具栏里，不挤出第二个外框。 */}
-                {list.selectedCount > 0 && (
+                {list.selectedCount > 0 && showingCurrentRows && (
                   <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
                     <span className="text-muted-foreground mr-auto text-xs">
                       已选择 {list.selectedCount} 个表达方式
@@ -585,8 +605,8 @@ export function ExpressionManagementPage({ browserHeader, retainedView }: {
                 )}
               </DataToolbar>
             }
-            expressions={list.items}
-            loading={list.isPending}
+            expressions={showingCurrentRows ? list.items : []}
+            loading={list.isPending || awaitingSource || (workbenchGlobalScope && list.isPlaceholderData)}
             total={list.total}
             page={list.page}
             pageSize={list.pageSize}

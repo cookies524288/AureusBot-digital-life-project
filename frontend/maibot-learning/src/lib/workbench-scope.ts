@@ -1,5 +1,5 @@
 /**
- * 主页面以内联方式加载工作台时，只使用全局范围：
- * 不显示聊天范围面板，列表和导入导出固定走全局数据。
+ * 主页面以内联方式加载工作台时使用全局语料：
+ * 不显示旧的聊天权限面板；来源仅筛选维护列表。
  */
 export const workbenchGlobalScope = window.__aureusWorkbenchGlobalScope === true
