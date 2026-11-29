@@ -1840,6 +1840,7 @@ def test_emoji_card_review_keeps_latest_filter_and_reports_failure(tmp_path: Pat
     store = EmojiStore(tmp_path / "aureus.db", tmp_path / "media", clock)
     store.open()
     descriptions = {0: "旧页表情", 1: "已通过对照", 24: "审批目标"}
+    target_key = None
     for index in range(25):
         description = descriptions.get(index, f"表情{index}")
         with Image.new("RGB", (8, 8), (index, 100, 200)) as image, BytesIO() as stream:
@@ -1847,8 +1848,10 @@ def test_emoji_card_review_keeps_latest_filter_and_reports_failure(tmp_path: Pat
             entry = store.collect(stream.getvalue(), description=description, register=True)
         if index == 1:
             assert entry.digest is not None and store.review_catalog(entry.digest, "approved")
+        if index == 24:
+            target_key = entry.entry_key
         clock.advance(timedelta(seconds=1))
-    target = entry
+    assert target_key is not None
     writes: list[tuple[str, str, int, dict[str, object]]] = []
 
     with _open_emoji_workbench_browser(tmp_path, store, writes=writes) as browser:
@@ -1952,11 +1955,11 @@ def test_emoji_card_review_keeps_latest_filter_and_reports_failure(tmp_path: Pat
             })()"""
         )
 
-    identifier = store.workbench_ids((target.entry_key,))[target.entry_key]
+    identifier = store.workbench_ids((target_key,))[target_key]
     assert [(method, path, status) for method, path, status, _ in writes] == [
         ("PATCH", f"/api/webui/emoji/{identifier}/review", 200)
     ]
-    saved = store.catalog_entry(target.entry_key)
+    saved = store.catalog_entry(target_key)
     assert saved is not None and saved.review == "rejected" and saved.is_registered
 
 
