@@ -12,3 +12,10 @@
 .models-editor input:not([type=checkbox]), .models-editor select, .models-editor textarea { width: 100%; min-width: 0; }
 .models-editor textarea { font: inherit; color: inherit; background: hsl(var(--background)); border: 1px solid hsl(var(--border)); border-radius: .55rem; padding: .45rem .75rem; }
 .models-editor details p { margin-block: .5rem; }
+.models-editor pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.models-extra-node { display: grid; gap: .4rem; padding: .4rem; border-inline-start: 1px solid hsl(var(--border)); min-width: 0; }
+.models-extra-node > button { justify-self: start; }
+.models-extra-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: .35rem; }
+.models-extra-row > .models-extra-node, .models-extra-row > [role=alert] { grid-column: 1 / -1; }
+.models-extra-row > button { justify-self: end; }
+.models-probes { display: grid; gap: .5rem; }

@@ -3,10 +3,10 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { apiData, jsonPost } from '../../lib/api'
 import { runActiveRequest } from '../../lib/wait'
 import { Editor, type EditorProps } from './editor'
+import { ExtraParamsEditor, type JsonObject } from './extra-params'
 import { saveModel, type Model, type ModelKind, type ModelsView, type Provider } from './models-data'
 
 const reasoningKeys = ['reasoning_effort', 'reasoning', 'thinking', 'thinking_config', 'thinkingConfig']
-const lockedKeys = ['model', 'messages', 'tools', 'stream', 'stream_options', 'timeout', 'num_retries', 'api_base', 'api_key', '__proto__', 'constructor', 'prototype']
 
 export function withoutReasoning(params: Record<string, unknown>) {
   const result = { ...params }
@@ -29,19 +29,6 @@ export function allowsReasoningOff(data: ModelsView, provider: Provider | undefi
   catch { return false }
 }
 
-function readExtra(input: string, levels: string[]): Record<string, unknown> {
-  if (new TextEncoder().encode(input).length > 8192) throw new Error('额外参数最多 8 KB。')
-  const value: unknown = JSON.parse(input)
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('额外参数必须是 JSON 对象。')
-  const next = value as Record<string, unknown>
-  if (Object.keys(next).some(key => lockedKeys.includes(key))) throw new Error('额外参数不能覆盖核心请求字段。')
-  if (next.reasoning_effort === '' || next.reasoning_effort === null) delete next.reasoning_effort
-  if (next.reasoning_effort !== undefined && (typeof next.reasoning_effort !== 'string' || !levels.includes(next.reasoning_effort))) {
-    throw new Error('请选择有效的思考等级。')
-  }
-  return next
-}
-
 const prices = { price_in: '输入价', price_out: '输出价', price_cache_in: '缓存输入价' } as const
 const priceKeys = Object.keys(prices) as (keyof typeof prices)[]
 const kinds = { llm: '语言模型', embedding: '文本嵌入', image_embedding: '图片嵌入', transcription: '语音转录' }
@@ -54,8 +41,7 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
   const [kind, setKind] = useState<ModelKind>(before?.kind ?? defaults.kind ?? 'llm')
   const [levels, setLevels] = useState(before?.reasoning_levels ?? defaults.reasoning_levels ?? [])
   const [extra, setExtra] = useState(before?.extra_params ?? {})
-  const [raw, setRaw] = useState(JSON.stringify(extra, null, 2))
-  const [rawError, setRawError] = useState('')
+  const [extraOpen, setExtraOpen] = useState(false)
   const [periods, setPeriods] = useState(() => (before?.price_periods ?? []).map((period, id) => ({ ...period, id })))
   const [hasTemperature, setHasTemperature] = useState(before?.temperature != null)
   const [hasTokens, setHasTokens] = useState(before?.max_tokens != null)
@@ -84,15 +70,12 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
     }
   }
 
-  function applyExtra() {
-    try {
-      const next = readExtra(raw, data.choices.reasoning_levels)
-      setExtra(next)
-      setRaw(JSON.stringify(next, null, 2))
-      const level = next.reasoning_effort
-      if (typeof level === 'string' && level !== 'default' && (level !== 'none' || off)) setLevels(current => [...new Set([...current, level])])
-      setRawError('')
-    } catch (error) { setRawError(error instanceof Error ? error.message : '额外参数无效。') }
+  function applyExtra(next: JsonObject) {
+    if (next.reasoning_effort === '' || next.reasoning_effort === null) delete next.reasoning_effort
+    setExtra(next)
+    const level = next.reasoning_effort
+    if (typeof level === 'string' && level !== 'default' && (level !== 'none' || off)) setLevels(current => [...new Set([...current, level])])
+    setExtraOpen(false)
   }
 
   function save(event: FormEvent<HTMLFormElement>) {
@@ -100,7 +83,7 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
     const fields = new FormData(event.currentTarget)
     const number = (key: string) => fields.get(key) == null || fields.get(key) === '' ? null : Number(fields.get(key))
     if (!identifier.trim()) { editor.onError('请填写模型标识符。'); return }
-    if (rawError || JSON.stringify(extra, null, 2) !== raw) {
+    if (extraOpen) {
       editor.onError('请先应用额外参数，或放弃未应用的参数修改。'); return
     }
     editor.onSave(saveModel(before, {
@@ -114,7 +97,7 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
     }), before ? '模型已保存。' : '模型已添加。')
   }
 
-  return <Editor {...editor} title={before ? '编辑模型' : '添加模型'}><form onSubmit={save}>
+  return <><Editor {...editor} title={before ? '编辑模型' : '添加模型'}><form onSubmit={save}>
     <fieldset disabled={editor.busy}>
       <label>模型名称<input autoFocus value={name} onChange={event => setName(event.target.value)} placeholder={`[${providerName}]${identifier}`} /></label>
       <label>API 提供商<select value={providerName} onChange={event => {
@@ -156,7 +139,7 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
           const next = withoutReasoning(extra)
           if (level) next.reasoning_effort = level
           if (level) setLevels(current => Array.from(new Set([...current, level])))
-          setExtra(next); setRaw(JSON.stringify(next, null, 2)); setRawError('')
+          setExtra(next)
         }}><option value="">模型默认（不发送思考参数）</option>
           {off && <option value="none">关闭</option>}
           {effort === 'none' && !off && <option value="none" disabled>旧配置：关闭（此型号未验证）</option>}
@@ -170,12 +153,10 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
             setLevels(current => checked ? [...new Set([...current, level])] : current.filter(item => item !== level))
           }} />{level}</label>)}</details>
       </section>}
-      <details><summary>额外参数</summary>
-        <label>额外参数 JSON<textarea value={raw} rows={8} onChange={event => setRaw(event.target.value)} /></label>
-        {rawError && <p role="alert">{rawError}</p>}
-        <button type="button" onClick={applyExtra}>应用额外参数</button>
-        <button type="button" onClick={() => { setRaw(JSON.stringify(extra, null, 2)); setRawError('') }}>放弃参数修改</button>
-      </details>
+      <section aria-label="已应用额外参数">
+        <button type="button" onClick={() => setExtraOpen(true)}>编辑额外参数</button>
+        <pre>{JSON.stringify(extra, null, 2)}</pre>
+      </section>
       <label><input type="checkbox" checked={hasTemperature} onChange={event => setHasTemperature(event.target.checked)} />自定义模型温度</label>
       {hasTemperature && <label>模型温度<input name="temperature" type="number" min="0" step="any" defaultValue={before?.temperature ?? 0.7} required /></label>}
       <label><input type="checkbox" checked={hasTokens} onChange={event => setHasTokens(event.target.checked)} />自定义最大 Token</label>
@@ -185,4 +166,6 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
     <div className="models-actions"><button type="button" disabled={editor.busy} onClick={editor.onClose}>取消</button>
       <button type="submit" className="console-primary" disabled={editor.busy || editor.readback}>保存模型</button></div>
   </form></Editor>
+    {extraOpen && <ExtraParamsEditor initial={extra} levels={data.choices.reasoning_levels} onClose={() => setExtraOpen(false)} onApply={applyExtra} />}
+  </>
 }
