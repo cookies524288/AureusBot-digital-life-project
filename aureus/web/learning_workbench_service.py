@@ -514,9 +514,7 @@ class LearningWorkbench:
         counts = await asyncio.to_thread(self.emoji_counts)
         formats = await asyncio.to_thread(self.emoji_format_counts)
         candidate_count = (
-            await asyncio.to_thread(self.emojis.candidate_count)
-            if self.emojis is not None
-            else 0
+            await asyncio.to_thread(self.emojis.candidate_count) if self.emojis is not None else 0
         )
         return {**counts, "formats": formats, "candidate_count": candidate_count}
 
