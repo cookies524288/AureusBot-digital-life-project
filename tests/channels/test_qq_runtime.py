@@ -442,7 +442,7 @@ token_key = "{TOKEN_ENV}"
             reply = await fake.messages.get()
             assert reply == {
                 "message_type": "private",
-                "message": [{"type": "text", "data": {"text": "收到。"}}],
+                "message": [{"type": "text", "data": {"text": "收到"}}],
                 "user_id": "2200",
             }
 
