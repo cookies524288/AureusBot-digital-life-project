@@ -38,7 +38,11 @@ def compile_fixture(
     assert window.count(external_browser) == 1
     window_path = root / "LauncherWindow.cs"
     window_path.write_text(
-        window.replace(external_browser, 'File.WriteAllText("fixture-status-url.txt", url);'),
+        window.replace(
+            external_browser,
+            'File.WriteAllText("fixture-status-url.txt", url);\n'
+            '        File.AppendAllText("fixture-openings.txt", url + Environment.NewLine);',
+        ),
         encoding="utf-8",
     )
     shared = [
@@ -87,6 +91,7 @@ def test_launcher_stops_after_five_crashes_and_retry_recovers(tmp_path: Path) ->
         [str(launcher), "--fake"], cwd=tmp_path, creationflags=subprocess.CREATE_NO_WINDOW
     )
     status_path = tmp_path / "fixture-status-url.txt"
+    openings = tmp_path / "fixture-openings.txt"
     error_path = tmp_path / "fixture-error.txt"
 
     def url() -> str:
@@ -135,6 +140,24 @@ def test_launcher_stops_after_five_crashes_and_retry_recovers(tmp_path: Path) ->
                 (tmp_path / f"child-{generation}.exit").touch()
                 return released
 
+            def reopen_during_countdown(generation: int) -> None:
+                address = url()
+                assert openings.read_text(encoding="utf-8").splitlines() == [address]
+                activation = subprocess.run(
+                    [str(launcher), "--fake"],
+                    cwd=tmp_path,
+                    timeout=5,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                )
+                assert activation.returncode == 0
+                deadline = monotonic() + 2
+                while openings.read_text(encoding="utf-8").splitlines() == [address]:
+                    assert monotonic() < deadline, "二次打开收到回执但未打开状态页"
+                    sleep(0.025)
+                assert openings.read_text(encoding="utf-8").splitlines() == [address, address]
+                page_in("waiting", f"SyntheticFault{generation}")
+                assert not (tmp_path / f"child-{generation + 1}.started").exists()
+
             released = release(1)
             for generation, delay in enumerate((1, 2, 4, 8), start=1):
                 page = page_in("waiting", f"SyntheticFault{generation}")
@@ -142,6 +165,8 @@ def test_launcher_stops_after_five_crashes_and_retry_recovers(tmp_path: Path) ->
                 assert f"{delay} 秒后自动重启" in details
                 assert "fixture.py:42" in details and "supervisor-test" in details
                 assert "synthetic.log" in details
+                if delay == 8:
+                    reopen_during_countdown(generation)
                 restarted = release(generation + 1)
                 assert restarted - released >= delay
                 released = restarted
@@ -169,6 +194,8 @@ def test_launcher_stops_after_five_crashes_and_retry_recovers(tmp_path: Path) ->
             release(7)
             assert process.wait(timeout=10) == 0
             assert len(list(tmp_path.glob("child-*.started"))) == 7
+            original, reopened = openings.read_text(encoding="utf-8").splitlines()
+            assert original == reopened
             assert not error_path.exists()
     finally:
         if process.poll() is None:
