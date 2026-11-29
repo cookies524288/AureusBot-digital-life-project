@@ -4,7 +4,7 @@ import { offerGraphQuery } from './graph-handoff'
 import { GRAPH_MEMORY_PATH } from './paths'
 import TextMemoryView from './text'
 
-export default function TextMemoryRoute() {
+export default function TextMemoryRoute({ embedded = false }: { embedded?: boolean } = {}) {
   const router = useRouter()
   const navigate = useNavigate()
 
@@ -15,5 +15,5 @@ export default function TextMemoryRoute() {
     void navigate({ to: GRAPH_MEMORY_PATH }).catch(clear)
   }
 
-  return <TextMemoryView openGraph={openGraph} />
+  return <TextMemoryView focusSearch={!embedded} nestedHeading={embedded} openGraph={openGraph} />
 }

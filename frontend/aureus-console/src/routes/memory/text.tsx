@@ -16,7 +16,9 @@ export { TEXT_MEMORY_PATH } from './paths'
 
 const initialSelection: TextSelection = { search: '', category: '', showDisabled: false, removed: false, page: 0 }
 
-export default function TextMemoryView({ focusSearch = true, openGraph }: { focusSearch?: boolean; openGraph?: (search: string) => void }) {
+export default function TextMemoryView({ focusSearch = true, nestedHeading = false, openGraph }: {
+  focusSearch?: boolean; nestedHeading?: boolean; openGraph?: (search: string) => void
+}) {
   const client = useQueryClient()
   const searchInput = useRef<HTMLInputElement>(null)
   const selectAll = useRef<HTMLInputElement>(null)
@@ -69,8 +71,9 @@ export default function TextMemoryView({ focusSearch = true, openGraph }: { focu
     select({ ...selection, search: draft.trim(), page: 0, ...changes })
   }
 
+  const Heading = nestedHeading ? 'h2' : 'h1'
   return <section className="console-text-memory" aria-labelledby="console-text-title">
-    <h1 id="console-text-title">文字记忆</h1>
+    <Heading id="console-text-title">文字记忆</Heading>
     <form className="console-text-controls" onSubmit={event => { event.preventDefault(); search() }}>
       <label>搜索文字记忆<input ref={searchInput} value={draft} type="search" maxLength={200}
         placeholder="搜索内容、名称、关系、事实、情节或 ID" onChange={event => setDraft(event.currentTarget.value)} /></label>
