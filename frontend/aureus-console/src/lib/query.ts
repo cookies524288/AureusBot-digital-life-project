@@ -8,6 +8,7 @@ export const queryKeys = {
   profiles: ['memory', 'profiles'],
   pictures: ['memory', 'pictures'],
   textMemory: ['memory', 'text'],
+  memoryFlow: ['memory', 'flow'],
 } as const
 
 export function createConsoleQueryClient() {

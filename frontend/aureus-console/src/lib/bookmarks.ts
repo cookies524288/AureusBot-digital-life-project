@@ -1,4 +1,4 @@
-import { GRAPH_MEMORY_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from '../routes/memory/paths'
+import { GRAPH_MEMORY_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from '../routes/memory/paths'
 
 export const legacyPages = [
   ['memory', '长期记忆'], ['learning', '学习'],
@@ -7,7 +7,8 @@ export const legacyPages = [
 
 const legacyBookmarks = new Set<string>(legacyPages.map(([id]) => id))
 export const consoleDestinations = [
-  '/overview', '/timeline', '/chat', '/people', '/memory/profiles', PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH, GRAPH_MEMORY_PATH,
+  '/overview', '/timeline', '/chat', '/people', '/memory/profiles', PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH,
+  GRAPH_MEMORY_PATH, MEMORY_TRANSFER_PATH,
   '/monitor', '/monitor/logs', '/inbox', '/config', '/persona', '/keys', '/prompts',
 ] as const
 

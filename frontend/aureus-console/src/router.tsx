@@ -5,7 +5,7 @@ import {
 import { ConsoleShell, WaitStatus } from './Shell'
 import { refreshAuth, useAuth } from './lib/auth'
 import { consoleDestinations, resolveAuthNext } from './lib/bookmarks'
-import { GRAPH_MEMORY_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from './routes/memory/paths'
+import { GRAPH_MEMORY_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from './routes/memory/paths'
 
 type Destination = typeof consoleDestinations[number]
 
@@ -123,6 +123,11 @@ const memoryGraphRoute = createRoute({
   path: GRAPH_MEMORY_PATH,
   component: lazyRouteComponent(() => import('./routes/memory/graph-route')),
 })
+const memoryTransferRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: MEMORY_TRANSFER_PATH,
+  component: lazyRouteComponent(() => import('./routes/memory/transfer')),
+})
 const monitorRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/monitor',
@@ -167,7 +172,7 @@ const indexRoute = createRoute({
 export function createConsoleRouter(history?: RouterHistory) {
   return createRouter({
     routeTree: rootRoute.addChildren([indexRoute, authRoute.addChildren([authFormRoute]), protectedRoute.addChildren([
-      overviewRoute, timelineRoute, chatRoute, peopleRoute, profilesRoute, picturesRoute, memoryTextRoute, memoryGraphRoute,
+      overviewRoute, timelineRoute, chatRoute, peopleRoute, profilesRoute, picturesRoute, memoryTextRoute, memoryGraphRoute, memoryTransferRoute,
       monitorRoute, monitorLogsRoute, inboxRoute, configRoute, personaRoute, keysRoute, promptsRoute,
     ])]),
     history,

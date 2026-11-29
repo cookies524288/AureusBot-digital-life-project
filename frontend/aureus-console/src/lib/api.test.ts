@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
-import { advanceApiSession, api, apiData, setUnauthorizedHandler } from './api'
+import { advanceApiSession, api, apiData, apiFile, setUnauthorizedHandler } from './api'
 
 afterEach(() => {
   setUnauthorizedHandler(() => {})
@@ -66,5 +66,29 @@ describe('现有同源 JSON API 合同', () => {
     controller.abort()
     fetch.mockRejectedValueOnce(controller.signal.reason)
     await expect(apiData('/api/timeline', { signal: controller.signal })).rejects.toBe(controller.signal.reason)
+  })
+
+  test('下载保留二进制响应，只有当前会话 401 触发认证回跳', async () => {
+    const unauthorized = vi.fn()
+    setUnauthorizedHandler(unauthorized)
+    let settle!: (response: Response) => void
+    const bytes = new Uint8Array([80, 75, 3, 4])
+    vi.stubGlobal('fetch', vi.fn()
+      .mockImplementationOnce(() => new Promise(resolve => { settle = resolve }))
+      .mockResolvedValueOnce(new Response(bytes, { headers: { 'Content-Type': 'application/zip' } }))
+      .mockResolvedValueOnce(Response.json({ detail: '范围已变更' }, { status: 409 }))
+      .mockResolvedValueOnce(Response.json({ detail: '登录失效' }, { status: 401 })))
+    const previous = apiFile('/api/resources/memory/bundles/export')
+    const rejected = expect(previous).rejects.toMatchObject({ status: 401 })
+    advanceApiSession()
+    settle(Response.json({ detail: '旧会话失效' }, { status: 401 }))
+    await rejected
+    expect(unauthorized).not.toHaveBeenCalled()
+    const bundle = await apiFile('/api/resources/memory/bundles/export')
+    expect(bundle.type).toBe('application/zip')
+    expect(new Uint8Array(await bundle.arrayBuffer())).toEqual(bytes)
+    await expect(apiFile('/api/resources/memory/bundles/export')).rejects.toMatchObject({ status: 409, message: '范围已变更' })
+    await expect(apiFile('/api/resources/memory/bundles/export')).rejects.toMatchObject({ status: 401, message: '登录失效' })
+    expect(unauthorized).toHaveBeenCalledOnce()
   })
 })

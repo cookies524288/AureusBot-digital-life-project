@@ -28,7 +28,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<Data>(path: string, options: ApiOptions = {}): Promise<ApiResponse<Data>> {
+async function requestApi(path: string, options: ApiOptions) {
   if (!path.startsWith('/api/')) throw new TypeError('仅允许同源 /api/ 请求。')
   const { ignoreUnauthorized, readHeaders, ...init } = options
   const generation = sessionGeneration
@@ -37,26 +37,48 @@ export async function api<Data>(path: string, options: ApiOptions = {}): Promise
     response = await fetch(path, { ...init, credentials: 'same-origin', mode: 'same-origin', cache: 'no-store' })
   } catch (error) {
     if (init.signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error
-    return { ok: false, status: 0, data: null, retryAfter: null }
+    return null
   }
   if (response.status === 401 && generation === sessionGeneration && !ignoreUnauthorized && !init.signal?.aborted) {
     onUnauthorized()
   }
-  const { ok, status } = response
   readHeaders?.(response.headers)
+  return response
+}
+
+export async function api<Data>(path: string, options: ApiOptions = {}): Promise<ApiResponse<Data>> {
+  const response = await requestApi(path, options)
+  if (!response) return { ok: false, status: 0, data: null, retryAfter: null }
+  const { ok, status } = response
   const retryAfter = response.headers.get('Retry-After')
   let data: Data | null = null
-  if (status !== 204 && init.method?.toUpperCase() !== 'HEAD') {
+  if (status !== 204 && options.method?.toUpperCase() !== 'HEAD') {
     try {
       data = await response.json() as Data
     } catch (error) {
-      if (init.signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error
+      if (options.signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error
       if (ok || !(error instanceof SyntaxError)) {
         throw new ApiError(status, '服务返回的内容无法读取。', retryAfter, { cause: error })
       }
     }
   }
   return { ok, status, data, retryAfter }
+}
+
+export async function apiFile(path: string, options: RequestInit = {}) {
+  const response = await requestApi(path, options)
+  if (!response) throw apiFailure({ ok: false, status: 0, data: null, retryAfter: null })
+  if (!response.ok) {
+    const retryAfter = response.headers.get('Retry-After')
+    let data: unknown
+    try {
+      data = await response.json()
+    } catch (error) {
+      if (options.signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error
+    }
+    throw apiFailure({ ok: false, status: response.status, data, retryAfter })
+  }
+  return response.blob()
 }
 
 export function apiFailure(response: ApiResponse<unknown>): ApiError {
