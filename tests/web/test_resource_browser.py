@@ -1899,41 +1899,60 @@ def test_emoji_upload_edit_search_and_status_maintenance(browser: Browser) -> No
     )
 
 
-def test_emoji_single_upload_can_register_on_narrow_screen(browser: Browser) -> None:
-    browser.open("learning", 390, 740)
-    with BytesIO() as stream:
-        Image.new("RGB", (8, 8), "teal").save(stream, format="PNG")
-        image_data = base64.b64encode(stream.getvalue()).decode("ascii")
-    _run(
-        browser,
-        f"""
-      await waitFor(() => find('[data-learning-tab="emoji"]'), '学习页可切换到表情');
-      click('[data-learning-tab="emoji"]');
-      await waitFor(() => button('上传表情') && !button('上传表情').disabled, '表情列表加载');
-      press('上传表情');
-      const dialog = document.querySelector('#editor-dialog');
-      const form = dialog.querySelector('form');
-      const register = form.querySelector('input[type="checkbox"]');
-      const description = form.querySelector('textarea');
-      check(register && !register.checked, '单张默认不登记');
-      check(!description.getClientRects().length, '默认不显示描述');
-      const input = form.querySelector('input[type="file"]');
-      const transfer = new DataTransfer();
-      const imageBytes = Uint8Array.from(atob('{image_data}'), byte => byte.charCodeAt(0));
-      transfer.items.add(new File([imageBytes], 'fixture.png', {{type:'image/png'}}));
-      input.files = transfer.files; input.dispatchEvent(new Event('change', {{bubbles:true}}));
-      register.click();
-      check(description.getClientRects().length && description.required && !form.checkValidity(),
-        '勾选后显示必填描述');
-      register.click();
-      check(form.checkValidity(), '取消勾选不要求描述');
-      register.click();
-      description.value = '海兔打招呼 🐰';
-      check(form.scrollWidth <= dialog.clientWidth, '窄屏表单不横向溢出');
-      form.requestSubmit();
-      await waitFor(() => !dialog.open && button('已登记 · 海兔打招呼 🐰'), '直接登记并刷新');
-    """,
-    )
+def test_emoji_single_upload_can_register_on_narrow_screen(
+    tmp_path: Path,
+) -> None:
+    from tests.web.test_learning_workbench_browser import _open_browser
+    from tests.web.workbench_contracts import run_contract
+
+    with _open_browser(tmp_path) as workbench:
+        run_contract(
+            workbench,
+            """
+          const emoji=nodes('[role=tab]').find(tab=>tab.textContent.includes('表情'));
+          emoji.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true}));
+          const trigger=await wait(()=>find('button[aria-label="新增表情包"]'),
+            '手机新增表情入口');
+          check(getComputedStyle(trigger).width==='44px','窄屏新建按钮实际可见且有触控面积');
+          trigger.click();
+          const dialog=await wait(()=>find('[role=dialog]'),'单图上传弹窗');
+          const inputFile=await wait(()=>dialog.querySelector('input[type=file]'),'选择图片');
+          const transfer=new DataTransfer();
+          const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ'+
+            'AAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=='),ch=>ch.charCodeAt(0));
+          transfer.items.add(new File([bytes], 'mobile.png', {type:'image/png'}));
+          inputFile.files=transfer.files;
+          inputFile.dispatchEvent(new Event('change',{bubbles:true}));
+          (await wait(()=>find('.uppy-StatusBar-actionBtn--upload'),'进入单图编辑')).click();
+          const label=await wait(()=>find('input[placeholder="输入一个标签"]'),'必填标签');
+          const upload=()=>nodes('[role=dialog] button').find(node=>
+            node.textContent.trim()==='上传');
+          check(!label.disabled && upload().disabled,'手机入口显示单图编辑且未填标签不能提交');
+          check(dialog.textContent.includes('上传不会自动登记'),'手机显示上传与登记分离');
+          check(dialog.getBoundingClientRect().width<=innerWidth,'手机上传弹窗不超出视口');
+          input(label,'窄屏兔子');
+          await wait(()=>!upload().disabled,'标签完成后可上传');
+          upload().click();
+          await wait(()=>find('[role=dialog] [role=status]')?.textContent==='上传成功','单图回执');
+          check(JSON.stringify(fixtureUploads)==='[["file","description"]]',
+            '上传请求只含原图和标签');
+          check(fixture.requests.filter(row=>/register|review/.test(row.path)).length===0,
+            '成功上传后未自动登记或审批');
+          check(dialog.getBoundingClientRect().width<=innerWidth,'回执状态手机仍可见');
+        """,
+            """(() => {
+          const native=window.fetch;window.fixtureUploads=[];
+          window.fetch=(resource,options={})=>{
+            const url=new URL(resource,location.href);
+            if(url.pathname!=='/api/webui/emoji/upload') return native(resource,options);
+            const file=options.body.get('file');
+            fixtureUploads.push([...options.body.keys()]);
+            return Promise.resolve(Response.json({success:true,digest:'mobile-synthetic',
+              created:true,registered:false}));
+          };
+        })()""",
+            width=390,
+        )
 
 
 def test_emoji_batch_upload_cancel_mixed_results_and_filter_persistence(browser: Browser) -> None:
