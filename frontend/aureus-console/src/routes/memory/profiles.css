@@ -1,0 +1,17 @@
+.console-profiles { display: grid; gap: 0.75rem; min-width: 0; }
+.console-profile-controls, .console-profile-actions { display: flex; gap: 0.75rem; align-items: end; flex-wrap: wrap; }
+.console-profile-controls label { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.console-profile-controls input[type='search'] { max-width: 100%; }
+.console-profile-controls input[inputmode='numeric'] { width: 5.5rem; }
+.console-profile-list { display: grid; gap: 0.5rem; max-height: min(35rem, 65dvh); overflow-y: auto; overscroll-behavior: contain; }
+.console-profile-list article, .console-profile-preview section { padding: 0.75rem; border: 1px solid hsl(var(--border)); border-radius: var(--radius); background: hsl(var(--card)); overflow-wrap: anywhere; }
+.console-profile-list article p { margin: 0.45rem 0; white-space: pre-wrap; }
+.console-profile-list article small, .console-profile-fields dt { color: hsl(var(--muted-foreground)); }
+.console-profile-dialog { width: min(46rem, calc(100% - 2rem)); max-height: 90dvh; padding: 1rem; overflow: auto; border: 1px solid hsl(var(--border)); border-radius: var(--radius); background: hsl(var(--card)); color: hsl(var(--card-foreground)); }
+.console-profile-dialog::backdrop { background: hsl(var(--foreground) / 0.3); }
+.console-profile-fields, .console-profile-form { display: grid; gap: 0.65rem; }
+.console-profile-fields dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.console-profile-form label { display: grid; gap: 0.3rem; }
+.console-profile-form label:has(> input[type='checkbox']) { display: flex; align-items: baseline; }
+.console-profile-form textarea { width: 100%; resize: vertical; }
+.console-profile-preview { display: grid; gap: 0.75rem; margin-block: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }

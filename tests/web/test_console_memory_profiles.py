@@ -1,0 +1,249 @@
+"""画像候选使用独立 Chromium、真实登录与合成人物资料。"""
+
+import json
+import shutil
+import socket
+import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from threading import Thread
+from time import monotonic, sleep
+
+import httpx
+import pytest
+import uvicorn
+from fastapi.staticfiles import StaticFiles
+
+from aureus.channels import WebChannel
+from aureus.common import ManualClock, WebConfig
+from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
+from aureus.timeline import TimelineDatabase
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web.server import SESSION_COOKIE
+from tests.web.test_console_browser import _console_browser, _evaluate, _navigate
+from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
+
+pytestmark = pytest.mark.browser
+CONSOLE = Path(__file__).resolve().parents[2] / "frontend" / "aureus-console"
+FIXTURE = "/__profiles/src/routes/memory/profile-fixture.html"
+
+
+@pytest.fixture(scope="module")
+def profile_assets(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    node = shutil.which("node")
+    assert node and (CONSOLE / "node_modules" / "vite").is_dir(), "先离线 npm ci"
+    output = tmp_path_factory.mktemp("profile-assets")
+    subprocess.run(
+        [
+            node,
+            "--input-type=module",
+            "-e",
+            "import {build} from 'vite'; await build({base:'/__profiles/',build:"
+            f"{{outDir:{json.dumps(output.as_posix())},"
+            "rollupOptions:{input:'src/routes/memory/profile-fixture.html'}}});",
+        ],
+        cwd=CONSOLE,
+        check=True,
+        timeout=30,
+    )
+    return output
+
+
+def _publish(people: PeopleDirectory) -> None:
+    records = [
+        HistoricalRecord(
+            instance="synthetic",
+            kind=HistoricalKind.PROFILE,
+            source_key=f"person-{index}",
+            subject_key=f"person-{index}",
+            name="合成画像甲" if index == 0 else f"合成人物 {index:02}",
+            account=("qq", f"synthetic-{index}"),
+        )
+        for index in range(14)
+    ]
+    records.extend(
+        HistoricalRecord(
+            instance="synthetic",
+            kind=HistoricalKind.PROFILE_SNAPSHOT,
+            source_key=f"snapshot-{version}",
+            subject_key="person-0",
+            account=("qq", "synthetic-0"),
+            name="合成画像甲",
+            group_cardname="合成群名片",
+            summary=f"合成画像版本 {version}",
+            aliases=["合成来源别名"],
+            evidence=["合成证据甲", "合成证据乙"],
+            profile_version=version,
+            occurred_at=NOW.timestamp() + version,
+            expires_at=NOW.timestamp() + 3600,
+        )
+        for version in (1, 2)
+    )
+    people.publish_history(records)
+
+
+@contextmanager
+def _profiles_service(tmp_path: Path, assets: Path) -> Iterator[tuple[str, SessionStore]]:
+    database = tmp_path / "profiles.sqlite"
+    clock = ManualClock(NOW)
+    config = WebConfig()
+    people = PeopleDirectory(database, clock)
+    sessions = SessionStore(database, clock, config.session_days)
+    timeline = TimelineDatabase(database, clock)
+    passwords = PasswordStore(tmp_path / "profiles.argon2", FAST_HASHER)
+    passwords.set_password(GOOD)
+    people.open()
+    sessions.open()
+    timeline.open()
+    try:
+        _publish(people)
+        heartbeat = FakeHeartbeat()
+        app = create_app(
+            config=config,
+            auth=WebAuth(passwords, sessions, LoginLimiter(config, clock)),
+            channel=WebChannel(heartbeat),
+            timeline=timeline,
+            sessions=sessions,
+            heartbeat=heartbeat,
+            resource_people=people,
+            clock=clock,
+        )
+        app.mount("/__profiles", StaticFiles(directory=assets))
+        app.router.routes.insert(0, app.router.routes.pop())
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
+            server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
+            thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+            thread.start()
+            try:
+                deadline = monotonic() + 5
+                while not server.started:
+                    assert thread.is_alive() and monotonic() < deadline
+                    sleep(0.01)
+                yield origin, sessions
+            finally:
+                server.should_exit = True
+                thread.join(timeout=5)
+                assert not thread.is_alive()
+    finally:
+        sessions.close()
+        timeline.close()
+        people.close()
+
+
+INPUT = """
+const set = (input, value) => {
+  const proto = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
+  Object.getOwnPropertyDescriptor(proto.prototype, 'value').set.call(input, value);
+  input.dispatchEvent(new Event('input', {bubbles:true}));
+};
+const search = () => document.querySelector('input[type=search]');
+const versions = () => document.querySelector('input[type=checkbox]');
+"""
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_profile_candidate_search_versions_paging_and_permission(
+    tmp_path: Path, profile_assets: Path, width: int
+) -> None:
+    with (
+        _profiles_service(tmp_path, profile_assets) as (origin, sessions),
+        _console_browser(tmp_path / "chrome", origin, width, 844) as browser,
+        httpx.Client(base_url=origin, trust_env=False) as client,
+    ):
+        assert client.get("/api/resources/profiles").status_code == 401
+        assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+        browser.command(
+            "Network.setCookie",
+            url=origin,
+            name=SESSION_COOKIE,
+            value=client.cookies[SESSION_COOKIE],
+        )
+        _navigate(browser, FIXTURE)
+        _evaluate(
+            browser,
+            INPUT
+            + """
+await wait(() => heading('维护人物画像') && button('下一页'), '首读缺少分页');
+if (document.activeElement !== search()) throw Error('直接打开未聚焦搜索');
+if (versions().checked || text('合成画像版本 1')) throw Error('默认错误展示历史');
+button('下一页').click();
+await wait(() => text('第 2 / 2 页'), '下一页未读取');
+const jump = document.querySelector('[inputmode=numeric]');
+set(jump, '1'); await sleep(16); jump.form.requestSubmit();
+await wait(() => text('第 1 / 2 页'), '跳页没有生效');
+set(search(), '合成群名片'); await sleep(16); search().form.requestSubmit();
+await wait(() => text('合成画像版本 2') && text('第 1 / 1 页'), '未按群名片查询');
+versions().click();
+await wait(() => text('合成画像版本 1'), '历史版本未返回');
+if (document.documentElement.scrollWidth > innerWidth + 1) throw Error('手机内容横向溢出');
+""",
+        )
+        sessions.revoke_all()
+        _evaluate(
+            browser,
+            INPUT
+            + """
+set(search(), '权限失效后'); await sleep(16); search().form.requestSubmit();
+await wait(() => text('需要登录'), '401 未清掉私有内容');
+if (text('合成画像版本')) throw Error('401 后画像仍显示');
+""",
+        )
+
+
+def test_profile_candidate_alias_and_previews_use_real_operations(
+    tmp_path: Path, profile_assets: Path
+) -> None:
+    with (
+        _profiles_service(tmp_path, profile_assets) as (origin, _sessions),
+        _console_browser(tmp_path / "chrome", origin, 390, 844) as browser,
+        httpx.Client(base_url=origin, trust_env=False) as client,
+    ):
+        assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+        browser.command(
+            "Network.setCookie",
+            url=origin,
+            name=SESSION_COOKIE,
+            value=client.cookies[SESSION_COOKIE],
+        )
+        _navigate(browser, FIXTURE)
+        _evaluate(
+            browser,
+            INPUT
+            + """
+await wait(() => text('合成画像版本 2'), '未读取最新画像');
+set(search(), '合成群名片'); await sleep(16); search().form.requestSubmit();
+await wait(() => text('合成画像版本 2') && text('第 1 / 1 页'), '画像筛选');
+document.querySelector('.console-profile-list article button').click();
+await wait(() => button('维护别名') && button('检修画像'), '可维护操作未显示');
+button('维护别名').click();
+await wait(() => button('保存别名'), '未读取真实别名');
+set(document.querySelector('textarea'), '合成覆盖别名'); await sleep(16);
+button('保存别名').click();
+await wait(() => text('已保存别名') && text('合成覆盖别名'), '别名未保存');
+button('撤销本机别名').click();
+await wait(() => text('已撤销本机别名') && text('合成来源别名'), '别名未撤销');
+button('返回画像').click();
+(await wait(() => button('检修画像'), '检修入口')).click();
+await wait(() => button('生成预览'), '检修表单未读取');
+set(document.querySelector('textarea'), '合成修正画像'); await sleep(16);
+button('生成预览').click();
+await wait(() => button('确认应用') && text('合成修正画像'), '生成真实预览');
+if (!text('旧画像') || !text('新画像')) throw Error('没有对照');
+""",
+        )
+        assert not client.get("/api/resources/profiles", params={"q": "合成修正画像"}).json()[
+            "items"
+        ]
+        _evaluate(
+            browser,
+            """
+button('确认应用').click();
+await wait(() => button('撤销此操作') && text('画像检修已应用'), '未实际应用');
+button('撤销此操作').click();
+await wait(() => text('画像检修已撤销') && text('撤销日期'), '未实际撤销');
+""",
+        )
