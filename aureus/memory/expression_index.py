@@ -29,6 +29,9 @@ from aureus.memory.language_matching import LanguageEntry, format_language, norm
 
 MIN_INDEXED_EXPRESSIONS = 10
 EXPRESSION_BACKFILL_BATCH = 200
+# 一次发布里每个写事务最多写入的向量行数（D210 第二条）。单行向量是几十 KB 的
+# JSON 文本，按行数限制；若压测仍有单批超过 1 秒，再调小这个常量。
+EXPRESSION_PUBLISH_BATCH_SIZE = 200
 # 硬上限（D119）；实际候选数由 [language] expression_vector_candidates 给出。
 MAX_VECTOR_CANDIDATES = 50
 _CLUSTER_POOL_SIZE = 16
@@ -212,6 +215,34 @@ class ExpressionVectorIndex:
         if not (removed or changed or relabelled):
             return
 
+        # 向量按行数拆成多个短事务；删除、重新分簇和代号递增随最后一批提交，
+        # 这样小于等于一批的发布仍是一个原子事务（D210 第二条）。
+        batches = [
+            changed[start : start + EXPRESSION_PUBLISH_BATCH_SIZE]
+            for start in range(0, len(changed), EXPRESSION_PUBLISH_BATCH_SIZE)
+        ] or [[]]
+        for batch in batches[:-1]:
+            self._write_publication_batch(space, generation, batch)
+        self._write_publication_batch(
+            space,
+            generation,
+            batches[-1],
+            removed=removed,
+            relabelled=relabelled,
+            bump=True,
+        )
+
+    def _write_publication_batch(
+        self,
+        space: str,
+        generation: int,
+        changed: Sequence[tuple[str, str, str, str, int, int]],
+        *,
+        removed: Sequence[tuple[str, str]] = (),
+        relabelled: Sequence[tuple[int, str, str]] = (),
+        bump: bool = False,
+    ) -> None:
+        """一个短写事务；每批开头核对代号，中途冲突时已提交的批次原样保留。"""
         with write_transaction(
             self._path, operation="memory.expression_index_publish"
         ) as connection:
@@ -235,7 +266,8 @@ class ExpressionVectorIndex:
                 """,
                 changed,
             )
-            self._bump_generation(connection, space)
+            if bump:
+                self._bump_generation(connection, space)
 
     def indexed(self, space: str, entries: Sequence[LanguageEntry]) -> list[IndexedExpression]:
         """必须同时匹配当前候选键、实时文本指纹和当前模型空间。"""

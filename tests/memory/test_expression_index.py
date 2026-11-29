@@ -20,6 +20,7 @@ from aureus.common import BudgetCalendar, ManualClock, sqlite
 from aureus.common.sqlite import enable_wal, open_connection, write_transaction
 from aureus.memory import expression_index
 from aureus.memory.expression_index import (
+    EXPRESSION_PUBLISH_BATCH_SIZE,
     MAX_VECTOR_CANDIDATES,
     ExpressionIndexConflictError,
     ExpressionVectorIndex,
@@ -57,6 +58,26 @@ def _snapshot(path: Path, space: str = SPACE) -> list[tuple[str, str, str, int, 
                 (space,),
             )
         ]
+
+
+BATCH_ENTRY_COUNT = EXPRESSION_PUBLISH_BATCH_SIZE * 2 + 50
+
+
+def _numbered_entry(number: int, *, text_prefix: str = "说法") -> LanguageEntry:
+    """编号固定三位，条目键的字典序与数字顺序一致，批次边界可预测。"""
+    return LanguageEntry(
+        f"{text_prefix}{number:03}",
+        f"场景{number:03}",
+        "",
+        1,
+        (number,),
+        frozenset(),
+        entry_key=f"numbered:{number:03}",
+    )
+
+
+def _numbered_vector(number: int, *, offset: float = 0.0) -> tuple[float, float]:
+    return (1.0 + number, 1.0 + offset)
 
 
 def _generation(path: Path, space: str = SPACE) -> int:
@@ -287,6 +308,119 @@ def test_publication_conflict_detected_by_generation(
         with pytest.raises(ExpressionIndexConflictError):
             publish.result(timeout=5)
     assert _snapshot(path) == before
+    assert _generation(path) == 2
+
+
+def test_publication_writes_in_batches(
+    vector_index: tuple[Path, ExpressionVectorIndex], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """超过一批的发布按 200 行一个短事务写入，最后一个事务带上代号。"""
+    path, index = vector_index
+    entries = [_numbered_entry(number) for number in range(BATCH_ENTRY_COUNT)]
+    vectors = [_numbered_vector(number) for number in range(BATCH_ENTRY_COUNT)]
+    sizes: list[int] = []
+
+    @contextmanager
+    def trace(database: Path, *, operation: str) -> Iterator[Connection]:
+        with write_transaction(database, operation=operation) as connection:
+            yield connection
+            sizes.append(connection.total_changes)
+
+    monkeypatch.setattr(expression_index, "write_transaction", trace)
+    assert EXPRESSION_PUBLISH_BATCH_SIZE == 200
+    index.publish(SPACE, entries, vectors)
+    # 前两个事务各 200 行；最后一个事务写入剩下的 50 行和 1 行发布代号。
+    assert sizes == [200, 200, 51]
+    assert _generation(path) == 1
+    assert len(_snapshot(path)) == BATCH_ENTRY_COUNT
+
+
+def test_indexed_during_partial_publication_matches_fingerprints(
+    vector_index: tuple[Path, ExpressionVectorIndex], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """第一批提交后、发布完成前，读者只拿到新指纹匹配的行。"""
+    _path, index = vector_index
+    old_entries = [_numbered_entry(number) for number in range(BATCH_ENTRY_COUNT)]
+    old_vectors = [_numbered_vector(number) for number in range(BATCH_ENTRY_COUNT)]
+    index.publish(SPACE, old_entries, old_vectors)
+    new_entries = [
+        _numbered_entry(number, text_prefix="新说法") for number in range(BATCH_ENTRY_COUNT)
+    ]
+    new_vectors = [_numbered_vector(number, offset=1.0) for number in range(BATCH_ENTRY_COUNT)]
+    first_batch_done = Event()
+    release = Event()
+    calls = 0
+
+    @contextmanager
+    def trace(database: Path, *, operation: str) -> Iterator[Connection]:
+        nonlocal calls
+        calls += 1
+        with write_transaction(database, operation=operation) as connection:
+            yield connection
+        if calls == 1:
+            first_batch_done.set()
+            assert release.wait(10)
+
+    monkeypatch.setattr(expression_index, "write_transaction", trace)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        publish = pool.submit(index.publish, SPACE, new_entries, new_vectors)
+        try:
+            assert first_batch_done.wait(5)
+            during = {
+                item.entry.entry_key: item.vector for item in index.indexed(SPACE, new_entries)
+            }
+        finally:
+            release.set()
+        publish.result(timeout=5)
+
+    written = {entry.entry_key for entry in new_entries[:EXPRESSION_PUBLISH_BATCH_SIZE]}
+    expected = {
+        entry.entry_key: expression_index._unit(vector, label="测试向量")
+        for entry, vector in zip(new_entries, new_vectors, strict=True)
+    }
+    assert set(during) == written
+    assert during == {key: expected[key] for key in written}
+    assert {item.entry.entry_key for item in index.indexed(SPACE, new_entries)} == {
+        entry.entry_key for entry in new_entries
+    }
+
+
+def test_conflict_midway_keeps_written_rows_consistent(
+    vector_index: tuple[Path, ExpressionVectorIndex], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """中途冲突时先提交的批次保留，且每行的指纹与向量属于同一版内容。"""
+    path, index = vector_index
+    old_entries = [_numbered_entry(number) for number in range(BATCH_ENTRY_COUNT)]
+    old_vectors = [_numbered_vector(number) for number in range(BATCH_ENTRY_COUNT)]
+    index.publish(SPACE, old_entries, old_vectors)
+    new_entries = [
+        _numbered_entry(number, text_prefix="新说法") for number in range(BATCH_ENTRY_COUNT)
+    ]
+    new_vectors = [_numbered_vector(number, offset=1.0) for number in range(BATCH_ENTRY_COUNT)]
+    calls = 0
+
+    @contextmanager
+    def trace(database: Path, *, operation: str) -> Iterator[Connection]:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            with write_transaction(database, operation="test.other_publisher") as connection:
+                index._bump_generation(connection, SPACE)
+        with write_transaction(database, operation=operation) as connection:
+            yield connection
+
+    monkeypatch.setattr(expression_index, "write_transaction", trace)
+    with pytest.raises(ExpressionIndexConflictError):
+        index.publish(SPACE, new_entries, new_vectors)
+
+    written = {entry.entry_key for entry in new_entries[:EXPRESSION_PUBLISH_BATCH_SIZE]}
+    marks = {entry.entry_key: expression_index.fingerprint(entry) for entry in new_entries}
+    rows = _snapshot(path)
+    assert len(rows) == BATCH_ENTRY_COUNT
+    assert {key: mark for key, mark, *_ in rows if key in written} == {
+        key: marks[key] for key in written
+    }
+    assert {item.entry.entry_key for item in index.indexed(SPACE, new_entries)} == written
     assert _generation(path) == 2
 
 
