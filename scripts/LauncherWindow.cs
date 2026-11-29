@@ -95,6 +95,8 @@ internal sealed class LauncherWindow : IDisposable
     public void Starting()
     {
         waiting = false;
+        string ignored;
+        while (supervisorActions.TryDequeue(out ignored)) { }
         CloseSupervisorTray();
         Status("Aureus 正在启动", "正在等待网页服务就绪。", "1");
     }
