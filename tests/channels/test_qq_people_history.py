@@ -1,4 +1,4 @@
-"""在隔离库验证先迁入后绑定，跟踪两轮真实 QQ 入口的器官请求。"""
+"""在隔离库验证先迁入后绑定、QQ 重启回放与共享召回额度。"""
 
 import asyncio
 import json
@@ -12,6 +12,7 @@ from websockets.asyncio.server import serve
 from aureus.cli.main import main
 from aureus.common import AureusPaths, ManualClock
 from aureus.core.runtime import open_core
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.memory import HistoricalMemory, MemorySource
 from aureus.people import HistoricalKind, PeopleDirectory
 from aureus.web import PasswordStore
@@ -28,6 +29,12 @@ from tests.channels.test_qq_runtime import (
 from tests.cli.test_maibot_migration import SOURCE_ARGS, create_source, run_command
 from tests.cli.test_maibot_people import _publish
 from tests.heartbeat.test_judging_flow import NOW
+
+QUESTION = "我说过 信物？"
+OWNER_FACT = "重要信物放在青铜匣。"
+CONTACT_FACT = "纪念信物收在白玉瓶。"
+SHARED_BUDGET = 900
+RECALL_HEADING = "【启发式记忆·内部参考】"
 
 
 def stage_people(tmp_path: Path) -> Path:
@@ -77,7 +84,10 @@ def stage_people(tmp_path: Path) -> Path:
 
 
 @pytest.mark.asyncio
-async def test_verified_qq_recalls_imported_person_after_restart(tmp_path: Path) -> None:
+@pytest.mark.parametrize("focus_full", [True, False], ids=["default-full", "room-for-recall"])
+async def test_verified_qq_recalls_imported_person_after_restart(
+    tmp_path: Path, focus_full: bool
+) -> None:
     paths = AureusPaths(tmp_path / "home")
     paths.ensure_directories()
     paths.identity_file.write_bytes(IDENTITY)
@@ -127,8 +137,8 @@ async def test_verified_qq_recalls_imported_person_after_restart(tmp_path: Path)
                         person_key=f"aureus:{person.id}",
                     )
                     for account, person, fact in (
-                        ("alpha", user, "重要信物放在青铜匣。"),
-                        ("beta", other, "纪念信物收在白玉瓶。"),
+                        ("alpha", user, OWNER_FACT),
+                        ("beta", other, CONTACT_FACT),
                     )
                 ]
             )
@@ -136,15 +146,18 @@ async def test_verified_qq_recalls_imported_person_after_restart(tmp_path: Path)
         )
     fake = FakeOneBot()
     fake.reply_with.clear()
+    fake.receipt_ids[:] = [6011, 6012, 6013]
     url = f"http://127.0.0.1:{available_port()}"
     headers = {"Origin": url}
     log = tmp_path / "requests.jsonl"
+    focus_setting = "" if focus_full else "working_memory_retain = 2\n"
     async with asyncio.timeout(60), serve(fake.handle, "127.0.0.1", 0) as server:
         port = server.sockets[0].getsockname()[1]
         paths.runtime_config_file.write_text(
             f"[web]\nport = {url.rsplit(':', 1)[1]}\n"
             "[heartbeat]\nplanning_enabled = true\nsplit_reply_enabled = false\n"
-            "tick_interval_seconds = 1\n[body]\nsleep_enabled = false\n"
+            f"tick_interval_seconds = 1\n{focus_setting}"
+            "[body]\nsleep_enabled = false\n"
             "[judge]\nenabled = false\n[diary]\nenabled = false\n"
             "[memory]\nenabled = true\nrecall_enabled = true\nheuristic_recall_enabled = true\n"
             f'[qq]\nenabled = true\naccount_id = "{ACCOUNT}"\n'
@@ -167,7 +180,7 @@ async def test_verified_qq_recalls_imported_person_after_restart(tmp_path: Path)
                 ).status_code == 409:
                     await asyncio.sleep(0.02)
             assert confirmed.json() == {"account_id": "2100"}
-            await fake.send(remote, **event(11, 2100, "我说过 信物？"))
+            await fake.send(remote, **event(11, 2100, QUESTION))
             first_reply = await fake.messages.get()
             assert first_reply["user_id"] == "2100"
             assert first_reply["message"] == [{"type": "text", "data": {"text": "收到"}}]
@@ -175,7 +188,7 @@ async def test_verified_qq_recalls_imported_person_after_restart(tmp_path: Path)
         async with run_chat(paths, request_log=log, browse_inbox=True):
             remote = await fake.connections.get()
             for number, sender in [(13, 2200), (12, 2100)]:
-                message = event(number, sender, "我说过 信物？")
+                message = event(number, sender, QUESTION)
                 message["sender"] = {"nickname": "同名"}
                 await fake.send(remote, **message)
             for sender in (2100, 2200):
@@ -185,20 +198,63 @@ async def test_verified_qq_recalls_imported_person_after_restart(tmp_path: Path)
     requests = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
     turns = [item for item in requests if item["task"] in ("plan", "reply")]
     assert [item["task"] for item in turns] == ["plan", "reply"] * 3
-    for turn, (plan, reply) in enumerate(zip(turns[::2], turns[1::2], strict=True)):
-        assert plan["in_reply_to"] == reply["in_reply_to"]
-        assert f"消息 {(11, 12, 13)[turn]}]" in reply["prompt"]
-        prompt = reply["prompt"]
-        assert ("善于辨音" in prompt) == (turn < 2)
-        assert ("一起修过铜钟" in prompt) == (turn < 2)
-        assert ("喜欢观星" in prompt) == (turn == 2)
-        assert ("一起绘过星图" in prompt) == (turn == 2)
-        for text in (plan["prompt"], prompt):
-            assert "mai_messages/" not in text
-            assert "信物藏在青铜匣" not in text and "信物藏在白玉瓶" not in text
-        assert ("重要信物放在青铜匣" in prompt) == (turn < 2)
-        assert ("纪念信物收在白玉瓶" in prompt) == (turn == 2)
-        assert "孤立画像" not in prompt and command not in prompt
+    with open_core(paths, fake_organs=True, clock=ManualClock(NOW), to_console=False) as core:
+        inbox = core.inbox_store
+        assert inbox is not None
+        for number, sender, plan, reply in zip(
+            (11, 12, 13), (2100, 2100, 2200), turns[::2], turns[1::2], strict=True
+        ):
+            conversation = ConversationKey("qq", str(ACCOUNT), "private", str(sender))
+            incoming = inbox.find_platform_message(conversation, str(number))
+            assert incoming is not None and incoming.direction == "incoming"
+            assert incoming.perception.sender_id == str(sender)
+            assert incoming.perception.content == QUESTION
+            outgoing = inbox.find_platform_message(conversation, str(6000 + number))
+            assert outgoing is not None and outgoing.direction == "outgoing"
+            assert outgoing.perception.content == "收到"
+
+            [candidate_id] = plan["in_reply_to"]
+            assert reply["in_reply_to"] == [candidate_id]
+            candidate = core.timeline.get(candidate_id)
+            assert candidate is not None and candidate.metadata["inbox_message_id"] == incoming.id
+            assert f"候选记录 {candidate_id} [" in plan["prompt"]
+            is_contact = sender == 2200
+            prompt = reply["prompt"]
+            assert ("善于辨音" in prompt) == (not is_contact)
+            assert ("一起修过铜钟" in prompt) == (not is_contact)
+            assert ("喜欢观星" in prompt) is is_contact
+            assert ("一起绘过星图" in prompt) is is_contact
+            assert "【回复信息参考】\n回应消息\n" in prompt
+            for text in (plan["prompt"], prompt):
+                assert any(
+                    f"消息 {number}]" in line and f"账号 {sender}" in line and QUESTION in line
+                    for line in text.splitlines()
+                )
+                assert "mai_messages/" not in text
+                assert "信物藏在青铜匣" not in text and "信物藏在白玉瓶" not in text
+                assert "孤立画像" not in text and command not in text
+                assert (OWNER_FACT in text) == (not is_contact)
+                assert (CONTACT_FACT in text) == (is_contact and not focus_full)
+                if is_contact:
+                    heading, focus_json = text[text.index("【工作记忆】") :].splitlines()[:2]
+                    working_context = f"{heading}\n{focus_json}"
+                    focus = json.loads(focus_json)["近期焦点"]
+                    assert focus
+                    if focus_full:
+                        assert len(working_context) >= SHARED_BUDGET
+                        assert RECALL_HEADING not in text
+                        qq_focus = [item for item in focus if item["source"] == "qq"]
+                        assert [item["content"] for item in qq_focus] == [
+                            QUESTION,
+                            "收到",
+                            QUESTION,
+                            "收到",
+                        ]
+                        assert len({item["id"] for item in qq_focus}) == len(qq_focus)
+                    else:
+                        recall = text[text.index(RECALL_HEADING) :].split("\n\n", 1)[0]
+                        assert CONTACT_FACT in recall
+                        assert len(working_context) + len(recall) <= SHARED_BUDGET
     people.open()
     try:
         bound = people.find("qq", "2100")
