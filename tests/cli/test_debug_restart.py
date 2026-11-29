@@ -414,6 +414,39 @@ def test_send_control_surfaces_pipe_timeout(monkeypatch: pytest.MonkeyPatch) -> 
         debug_restart._send_control(make_chain(), "shutdown")
 
 
+class BrokenWriteHandle:
+    def write(self, payload: bytes) -> int:
+        raise OSError("synthetic broken pipe")
+
+    def close(self) -> None:
+        return None
+
+
+class EmptyReadHandle:
+    def write(self, payload: bytes) -> int:
+        return len(payload)
+
+    def read(self, size: int) -> bytes:
+        return b""
+
+    def close(self) -> None:
+        return None
+
+
+def test_exchange_pipe_converts_write_error_to_control_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(debug_restart, "_connect_pipe", lambda name, timeout: BrokenWriteHandle())
+    with pytest.raises(debug_restart.ControlError):
+        debug_restart._exchange_pipe("\\\\.\\pipe\\test", b"{}\n", 1.0)
+
+
+def test_exchange_pipe_reports_empty_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(debug_restart, "_connect_pipe", lambda name, timeout: EmptyReadHandle())
+    with pytest.raises(debug_restart.ControlError):
+        debug_restart._exchange_pipe("\\\\.\\pipe\\test", b"{}\n", 1.0)
+
+
 # ---------------------------------------------------------------------------
 # 进程存在性核对。
 # ---------------------------------------------------------------------------

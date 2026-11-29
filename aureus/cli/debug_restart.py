@@ -1,6 +1,7 @@
 """本地调试入口：默认打开网页；重启和关闭只经核对过的 Windows 进程链与 C# 启动器管道。"""
 
 import argparse
+import contextlib
 import ctypes
 import hashlib
 import io
@@ -353,10 +354,13 @@ def _pipe_exists(pipe_name: str) -> bool:
     """管道存在且至少有一个空闲实例时返回 True；ERROR_PIPE_BUSY 也算存在。"""
     if sys.platform != "win32":
         return False
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    if kernel32.WaitNamedPipeW(ctypes.c_wchar_p(pipe_name), 0):
-        return True
-    return ctypes.get_last_error() == _ERROR_PIPE_BUSY
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        if kernel32.WaitNamedPipeW(ctypes.c_wchar_p(pipe_name), 0):
+            return True
+        return ctypes.get_last_error() == _ERROR_PIPE_BUSY
+    except OSError:
+        return False
 
 
 def _wait_for_pipe(chain: InstanceChain) -> bool:
@@ -402,7 +406,10 @@ def _exchange_pipe(pipe_name: str, payload: bytes, timeout: float) -> bytes:
     """写一次请求并读一行响应；读取放在线程里，保证命令行不会被无响应管道卡死。"""
     handle = _connect_pipe(pipe_name, timeout)
     try:
-        handle.write(payload)
+        try:
+            handle.write(payload)
+        except OSError as error:
+            raise ControlError("控制通道写入失败。") from error
         result: list[bytes] = []
         errors: list[Exception] = []
 
@@ -421,7 +428,8 @@ def _exchange_pipe(pipe_name: str, payload: bytes, timeout: float) -> bytes:
             raise ControlError("控制通道读取失败。")
         return result[0]
     finally:
-        handle.close()
+        with contextlib.suppress(OSError):
+            handle.close()
 
 
 def _send_control(chain: InstanceChain, command: str) -> None:
