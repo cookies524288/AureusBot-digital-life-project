@@ -1,0 +1,77 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useLocation, useRouter } from '@tanstack/react-router'
+import { useEffect, useSyncExternalStore } from 'react'
+
+import { getWaitMessage, runActiveRequest, subscribeWait, useInitialReadWait } from '../../lib/wait'
+import { errorMessage, initialIssueFilter, issueLevels, issueNotices, issueSources, MONITOR_SAMPLE_MS,
+  monitorKeys, permissionDenied, readIssues, readMonitorStatus, type IssueFilter } from './monitor-data'
+import { IssueCard, StatusView } from './monitor-view'
+import { MONITOR_LOGS_PATH, MONITOR_STATUS_PATH } from './paths'
+import '../console-pages.css'
+import './monitor.css'
+
+function StatusPanel() {
+  const query = useQuery({ queryKey: monitorKeys.status, queryFn: ({ signal }) => readMonitorStatus(signal),
+    staleTime: MONITOR_SAMPLE_MS,
+    refetchInterval: query => permissionDenied(query.state.error) ? false : MONITOR_SAMPLE_MS })
+  const data = permissionDenied(query.error) ? undefined : query.data
+  useInitialReadWait(query.isFetching, data !== undefined)
+  return <div id="monitor-status-panel" role="tabpanel" aria-labelledby="monitor-status-tab">
+    <button type="button" disabled={query.isFetching}
+      onClick={() => void runActiveRequest(() => query.refetch())}>刷新状态</button>
+    {query.isPending && <p role="status">正在读取状态…</p>}
+    {query.error && <p role="alert" className="monitor-error">{errorMessage(query.error)}</p>}
+    {data && <StatusView status={data} />}
+  </div>
+}
+
+function LogsPanel() {
+  const client = useQueryClient()
+  const { data: filter } = useQuery({ queryKey: monitorKeys.filter, queryFn: () => initialIssueFilter,
+    enabled: false, initialData: initialIssueFilter, gcTime: Infinity })
+  const query = useQuery({ queryKey: monitorKeys.logs(filter), queryFn: ({ signal }) => readIssues(filter, signal),
+    staleTime: MONITOR_SAMPLE_MS,
+    refetchInterval: query => permissionDenied(query.state.error) ? false : MONITOR_SAMPLE_MS })
+  const data = permissionDenied(query.error) ? undefined : query.data
+  useInitialReadWait(query.isFetching, data !== undefined)
+  useEffect(() => {
+    if (permissionDenied(query.error)) client.removeQueries({ queryKey: monitorKeys.issues, type: 'inactive' })
+  }, [client, query.error])
+  const update = (patch: Partial<IssueFilter>) => client.setQueryData(monitorKeys.filter, { ...filter, ...patch })
+  return <div id="monitor-logs-panel" role="tabpanel" aria-labelledby="monitor-logs-tab">
+    <div className="monitor-filters">
+      <label>时间范围<select value={filter.hours} onChange={event => update({ hours: Number(event.target.value) as IssueFilter['hours'] })}>
+        <option value={1}>1 小时</option><option value={24}>24 小时</option><option value={168}>7 天</option>
+      </select></label>
+      <label>级别<select value={filter.level} onChange={event => update({ level: event.target.value as IssueFilter['level'] })}>
+        <option value="">全部</option>{Object.entries(issueLevels).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
+      </select></label>
+      <label>来源<select value={filter.source} onChange={event => update({ source: event.target.value as IssueFilter['source'] })}>
+        <option value="">全部</option>{Object.entries(issueSources).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
+      </select></label>
+      <button type="button" disabled={query.isFetching}
+        onClick={() => void runActiveRequest(() => query.refetch())}>刷新日志</button>
+    </div>
+    {query.isPending && <p role="status">正在读取日志…</p>}
+    {query.error && <p role="alert" className="monitor-error">日志刷新失败。{errorMessage(query.error)}</p>}
+    {data && <><p role="status">{issueNotices(data)}</p>
+      <div className="monitor-issues">{data.items.map(issue => <IssueCard key={issue.key} issue={issue} />)}</div></>}
+  </div>
+}
+
+export default function MonitorPage() {
+  const pathname = useLocation({ select: location => location.pathname })
+  const router = useRouter()
+  const logs = pathname === MONITOR_LOGS_PATH
+  const wait = useSyncExternalStore(subscribeWait, getWaitMessage)
+  return <section className="monitor-page" aria-labelledby="monitor-heading">
+    <h1 id="monitor-heading">观察</h1>
+    <div className="monitor-tabs" role="tablist" aria-label="观察视图">
+      {[['status', '状态', MONITOR_STATUS_PATH], ['logs', '日志', MONITOR_LOGS_PATH]].map(([id, title, path]) =>
+        <button key={id} id={`monitor-${id}-tab`} role="tab" type="button" aria-controls={`monitor-${id}-panel`}
+          aria-selected={logs === (id === 'logs')} onClick={() => void router.navigate({ href: path })}>{title}</button>)}
+    </div>
+    {wait && <p className="monitor-wait" role="status">{wait}</p>}
+    {logs ? <LogsPanel /> : <StatusPanel />}
+  </section>
+}
