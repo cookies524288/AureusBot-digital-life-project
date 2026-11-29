@@ -233,6 +233,8 @@ textarea{resize:vertical;min-height:96px;line-height:1.6}
 /* 连接中断状态条：断线超过 5 秒才出现，恢复后自动消失（D202）。 */
 .conn-notice{position:fixed;z-index:45;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translateX(-50%);padding:8px 16px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--warn-soft);color:var(--ink-warn,var(--warn));font:14px 'Ark Pixel',var(--font);box-shadow:4px 4px 0 var(--border);text-align:center;pointer-events:none}
 .conn-notice.hidden{display:none}
+/* 当前页读取超过 3 秒时的等待状态行：只占内容区顶部一小行，不遮挡页面内容（D213）。 */
+#page-wait-status{position:absolute;z-index:6;left:50%;top:2px;transform:translateX(-50%);font-size:12px;white-space:nowrap;pointer-events:none}
 .banner.danger{background:var(--danger-soft);color:var(--ink-danger,var(--danger))}
 .banner.info{background:var(--accent-soft);color:var(--ink-accent,var(--accent-strong))}
 .empty{padding:28px 16px;text-align:center;color:var(--ink-secondary,var(--text-2));border:1px dashed var(--border);border-radius:var(--radius)}
@@ -1133,6 +1135,7 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 </div>
 </nav>
 <main id="pages">
+<div id="page-wait-status" class="muted hidden" role="status" aria-live="polite"></div>
 <section id="page-overview" class="page" tabindex="-1" aria-label="总览">
 <div class="page-head ov-head"><div><h2>总览</h2><div class="ov-meta"><b>AUREUS <span id="ov-version" class="mono"></span></b><time id="ov-date"></time></div></div><div class="row"><button id="ov-power" type="button" class="btn small hidden" aria-label="关机" title="关机"><svg class="ico" aria-hidden="true"><use href="#i-power"/></svg></button><button id="theme-btn" type="button" class="btn small" aria-label="切换主题" title="切换主题"><svg class="ico" aria-hidden="true"><use href="#i-theme"/></svg></button></div></div>
 <div class="page-body stack"><div id="ov-restart" class="banner hidden">配置已修改，重启后生效。</div><div id="ov-last-crash" class="banner hidden"></div><div id="ov-missing" class="empty hidden"></div>
@@ -1586,6 +1589,7 @@ let pageAbort = new AbortController();
 function abortPageRequests() {
   pageAbort.abort();
   pageAbort = new AbortController();
+  clearWaitDisplay();
   // 已中止的请求不能让新页面复用；预取请求不绑页面，继续留在去重表里（D129）。
   for (const [path, entry] of inFlightGets) if (!entry.detached) inFlightGets.delete(path);
 }
@@ -1646,6 +1650,7 @@ async function apiRequest(path, method, body, headers, signal, detached, timeout
   background = false) {
   const session = state.loaded;
   const controller = new AbortController();
+  const waitEntry = registerWait(method, detached, background);
   let timer = null;
   if (timeoutMs !== null) timer = setTimeout(() => controller.abort(), timeoutMs);
   const cancel = () => controller.abort();
@@ -1659,6 +1664,7 @@ async function apiRequest(path, method, body, headers, signal, detached, timeout
     if (timer !== null) clearTimeout(timer);
     signal?.removeEventListener?.('abort', cancel);
     if (!detached) pageSignal.removeEventListener('abort', cancel);
+    finishWait(waitEntry);
   }
   if (path.startsWith('/api/inbox/operations/file?') && method === 'POST' && body instanceof Blob) {
     opt.body = body;
@@ -1689,6 +1695,68 @@ async function apiRequest(path, method, body, headers, signal, detached, timeout
   }
   return { ok: r.ok, status: r.status, data, retryAfter: r.headers.get('Retry-After'),
     graphRevision:r.headers.get('X-Aureus-Graph-Revision'), aborted: false };
+}
+
+// 当前页读取超过 3 秒就在内容区顶部原地显示已等秒数，每秒更新；不设前端超时（D213）。
+const SLOW_NOTICE_MS = 3000;
+const pendingRequests = new Set();
+let waitTicker = null;
+
+// 只登记用户正在等的请求；预取（detached）和后台探测（background）不显示等待状态。
+function registerWait(method, detached, background) {
+  if (detached || background) return null;
+  const entry = {method:(method || 'GET').toUpperCase(), page:state.page,
+    startedAt:performance.now()};
+  pendingRequests.add(entry);
+  scheduleWaitTick();
+  return entry;
+}
+
+function finishWait(entry) {
+  if (!entry || !pendingRequests.delete(entry)) return;
+  if (!pendingRequests.size && waitTicker !== null) {
+    clearTimeout(waitTicker);
+    waitTicker = null;
+  }
+  renderWaitStatus();
+}
+
+// 用一个每秒触发一次的定时器同时驱动页面状态行；没有在途请求时停止。
+function scheduleWaitTick() {
+  if (waitTicker === null) waitTicker = setTimeout(waitTick, 1000);
+}
+
+function waitTick() {
+  waitTicker = null;
+  renderWaitStatus();
+  if (pendingRequests.size) scheduleWaitTick();
+}
+
+function renderWaitStatus() {
+  const now = performance.now();
+  const reads = [...pendingRequests].filter(entry =>
+    entry.method === 'GET' && entry.page === state.page);
+  const node = $('page-wait-status');
+  if (!reads.length) {
+    node.textContent = '';
+    node.classList.add('hidden');
+    return;
+  }
+  const elapsed = now - Math.min(...reads.map(entry => entry.startedAt));
+  if (elapsed < SLOW_NOTICE_MS) {
+    node.textContent = '';
+    node.classList.add('hidden');
+    return;
+  }
+  node.textContent = `后端忙，仍在加载（已 ${Math.floor(elapsed / 1000)} 秒）`;
+  node.classList.remove('hidden');
+}
+
+// 切页时先清掉上一页的显示；在途请求随后由 abort 的完成回调退出登记（D121、D213）。
+function clearWaitDisplay() {
+  const node = $('page-wait-status');
+  node.textContent = '';
+  node.classList.add('hidden');
 }
 
 // 后端的 detail 已经是中文、不含密码，原样显示；429 补上要等多久。

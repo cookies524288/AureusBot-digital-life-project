@@ -1,10 +1,13 @@
 """D213：主网页请求不设前端超时，等待时原地显示明确状态。"""
 
+import re
 from pathlib import Path
 
 import pytest
 
 from tests.web.test_learning_workbench_browser import _open_browser
+from tests.web.test_live_foreground import foreground_clock as foreground_clock
+from tests.web.test_page_script import run_page_script
 
 
 def _api_responses(timeline_delay_ms: int = 0) -> str:
@@ -71,3 +74,55 @@ def test_slow_get_not_aborted_after_10s(tmp_path: Path) -> None:
           return {elapsed: Math.round(elapsed)};
         })()""")
         assert result["elapsed"] >= 11000
+
+
+@pytest.mark.browser
+def test_slow_page_read_shows_waiting_seconds(tmp_path: Path) -> None:
+    with _open_browser(tmp_path) as browser:
+        browser.command("Page.addScriptToEvaluateOnNewDocument",
+                        source=_api_responses(timeline_delay_ms=3500))
+        browser.open("timeline", width=1280, height=900)
+        result = browser.evaluate("""(async () => {
+          """ + WAIT_FOR + """
+          await wait(() => window.__waitTest?.timelineStartedAt > 0, '没有开始读取时间线');
+          await wait(() => {
+            const status = document.getElementById('page-wait-status');
+            return status && !status.classList.contains('hidden');
+          }, '没有显示页面等待状态');
+          const text = document.getElementById('page-wait-status').textContent;
+          await wait(() => document.getElementById('tl-list').textContent
+            .includes('慢请求最终渲染'), '时间线没有渲染');
+          await wait(() => document.getElementById('page-wait-status')
+            .classList.contains('hidden'), '读取完成后等待状态没有消失');
+          return {text};
+        })()""")
+        assert re.fullmatch(r"后端忙，仍在加载（已 [3-9]\d* 秒）", result["text"])
+
+
+def test_page_switch_clears_waiting_notice(foreground_clock: None) -> None:
+    """切页仍取消上一页的读取，状态行随之清除（D121、D213 第六条）。"""
+    run_page_script(
+        r"""
+        state.loggedIn = true;
+        state.page = 'timeline';
+        let aborted = false;
+        fetch = (path, options) => new Promise((resolve, reject) => {
+          options.signal.addEventListener('abort', () => {
+            aborted = true;
+            reject(new Error('aborted'));
+          });
+        });
+        const pending = api('/api/timeline?hours=1&limit=100');
+        await advance(3100);
+        assert.equal($('page-wait-status').classList.contains('hidden'), false);
+        PAGES.overview = {load: async () => {}};
+        const leaving = showPage('overview');
+        assert.equal($('page-wait-status').classList.contains('hidden'), true);
+        await leaving;
+        const res = await pending;
+        assert.equal(res.aborted, true);
+        assert.equal(aborted, true);
+        assert.equal($('page-wait-status').classList.contains('hidden'), true);
+        """
+    )
+
