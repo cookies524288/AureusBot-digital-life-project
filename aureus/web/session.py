@@ -120,6 +120,18 @@ class SessionStore:
                 (_hash_token(token),),
             ).fetchone()
 
+    def is_revoked(self, token: str) -> bool:
+        """只查内存里的退出标记，不读库（D203：事件循环里不做同步数据库读）。
+
+        网页在真正操作 QQ 前已经在工作线程里核对过完整登录状态；这里用于操作中途
+        由核心循环回调的复核，只能发现「刚退出登录 / 退出所有设备」这类内存变化。
+        """
+        if not token or len(token) > MAX_TOKEN_LENGTH:
+            return True
+        digest = _hash_token(token)
+        with self._cache_lock:
+            return self._revoking_all or digest in self._revoked_tokens
+
     def is_active(self, token: str) -> bool:
         """只核对登录有效期，不续期、不清理过期状态。"""
         if not token or len(token) > MAX_TOKEN_LENGTH:

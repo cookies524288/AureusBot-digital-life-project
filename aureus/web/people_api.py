@@ -12,6 +12,8 @@ from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.people import AffinityBook, PeopleDirectory, PeopleError, Person, describe_affinity
 from aureus.people.directory import RobotMark
 
+from .core_bridge import Bridge, SameLoopBridge
+
 
 class SpecialChange(BaseModel):
     """显式设置目标值，而非猜测按钮点击前的状态。"""
@@ -54,8 +56,10 @@ def register_people_routes(
     people: PeopleDirectory | None,
     affinity: AffinityBook | None,
     attention: InboxAttention | None,
+    bridge: Bridge | None = None,
 ) -> None:
     """复用已登录维护者和同源检查；不创建独立的名单。"""
+    bridge = bridge if bridge is not None else SameLoopBridge()
 
     def linked_contacts(directory: PeopleDirectory, person_id: int) -> list[dict[str, Any]]:
         return [
@@ -224,8 +228,11 @@ def register_people_routes(
             raise HTTPException(403, "需要同源请求。")
         if attention is None:
             raise HTTPException(409, "特别关心当前关闭。")
-        if not await attention.set_special(
-            person_id, body.special, by="maintainer", reason="维护者在人际页调整"
+        if not await bridge.call(
+            lambda: attention.set_special(
+                person_id, body.special, by="maintainer", reason="维护者在人际页调整"
+            ),
+            name="attention.set_special",
         ):
             raise HTTPException(409, "该人物不能这样调整，或状态未变化。")
         return {"changed": True, "reason": "已更新特别关心。"}
@@ -237,13 +244,16 @@ def register_people_routes(
             raise HTTPException(403, "需要同源请求。")
         if attention is None:
             raise HTTPException(409, "人物操作当前关闭。")
-        if not await attention.set_robot(
-            target,
-            robot,
-            by="maintainer",
-            verified=verified,
-            reason="维护者调整",
-            active=lambda: active(token),
+        if not await bridge.call(
+            lambda: attention.set_robot(
+                target,
+                robot,
+                by="maintainer",
+                verified=verified,
+                reason="维护者调整",
+                active=lambda: active(token),
+            ),
+            name="attention.set_robot",
         ):
             raise HTTPException(409, "不能调整主人、重复或无效的标记。")
         return {"changed": True, "reason": "已更新机器人标记。"}

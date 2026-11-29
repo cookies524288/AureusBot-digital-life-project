@@ -94,6 +94,7 @@ from .auth import (
 )
 from .config_api import register_config_routes
 from .config_files import ConfigService
+from .core_bridge import Bridge, CoreBusy, CoreNotRunning, CoreTimeout, SameLoopBridge
 from .expression_cluster_api import (
     ExpressionClusterGrants,
     register_expression_cluster_grants,
@@ -265,6 +266,26 @@ def _same_http_origin(request: Request) -> bool:
     return request.headers.get("origin") == f"{request.url.scheme}://{request.url.netloc}"
 
 
+CORE_BUSY_DETAIL = "核心正忙，未开始执行，可以稍后重试"
+CORE_NOT_RUNNING_DETAIL = "核心没有运行，暂时无法处理这个请求"
+CORE_TIMEOUT_DETAIL = "已提交，结果未确认，请稍后查看"
+
+
+async def _core_busy(_request: Request, _error: CoreBusy) -> JSONResponse:
+    """核心循环被卡住、请求还没开始执行：可以重试（D203）。"""
+    return JSONResponse({"detail": CORE_BUSY_DETAIL}, status_code=503)
+
+
+async def _core_not_running(_request: Request, _error: CoreNotRunning) -> JSONResponse:
+    """核心循环没有运行或已关闭：明确报错，不在网页循环里退回直接调用（D78）。"""
+    return JSONResponse({"detail": CORE_NOT_RUNNING_DETAIL}, status_code=503)
+
+
+async def _core_timeout(_request: Request, _error: CoreTimeout) -> JSONResponse:
+    """核心已经开始执行但结果未知：不能当失败重试（D203）。"""
+    return JSONResponse({"detail": CORE_TIMEOUT_DETAIL}, status_code=504)
+
+
 def _http_error(error: Exception) -> HTTPException:
     """把登录和密码的错误换成 HTTP 错误；消息都是中文，不回显密码。"""
     if isinstance(error, LoginLockedError):
@@ -308,6 +329,7 @@ async def _push(
     allows_conversation: Callable[[ConversationKey], bool] | None,
     live_outbox: _LiveOutbox,
     events_subscribed: bool,
+    bridge: Bridge,
 ) -> None:
     """把心跳交回的消息和实时事件推给这个网页；登录失效了就把它踢下线。
 
@@ -370,14 +392,18 @@ async def _push(
                     }
                 )
                 if item.confirm_delivery is not None:
-                    item.confirm_delivery()
+                    await bridge.run(item.confirm_delivery, name="chat.confirm_delivery")
     except Exception:
         # 连接已经断了或发不出去：这个网页的推送结束，不影响别的网页和心跳。
         logger.debug("网页连接的推送结束", exc_info=True)
 
 
 async def _listen(
-    socket: WebSocket, channel: WebChannel, sessions: SessionStore, token: str
+    socket: WebSocket,
+    channel: WebChannel,
+    sessions: SessionStore,
+    token: str,
+    bridge: Bridge,
 ) -> None:
     """收网页来信；带请求号的新页面收对应入队确认，旧页面只收拒绝原因。"""
     while True:
@@ -404,7 +430,12 @@ async def _listen(
             continue
         message_key = f"web:{uuid4().hex}" if request_id is not None else None
         try:
-            accepted = channel.send_from_user(text, source_message_id=message_key)
+            accepted = await bridge.run(
+                lambda text=text, message_key=message_key: channel.send_from_user(
+                    text, source_message_id=message_key
+                ),
+                name="web.submit",
+            )
         except InboundQueueFullError as error:
             await _send_error(socket, str(error), request_id, code="inbound_queue_full")
             continue
@@ -474,10 +505,19 @@ def create_app(
     crash_summary_path: Path | None = None,
     people_affinity: AffinityBook | None = None,
     people_attention: InboxAttention | None = None,
+    bridge: Bridge | None = None,
 ) -> FastAPI:
-    """建网页服务的 FastAPI 应用。依赖都由核心组装时传进来，这里不自己打开任何东西。"""
+    """建网页服务的 FastAPI 应用。依赖都由核心组装时传进来，这里不自己打开任何东西。
+
+    `bridge` 是网页访问核心对象的唯一入口；生产由 assemble 传 CoreBridge，
+    单接口测试可以省略，默认用同循环实现。
+    """
+    bridge = bridge if bridge is not None else SameLoopBridge()
     # 接口文档会把所有接口列给没登录的人看，关掉。
     app = FastAPI(title="AureusBot", docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_exception_handler(CoreBusy, _core_busy)
+    app.add_exception_handler(CoreNotRunning, _core_not_running)
+    app.add_exception_handler(CoreTimeout, _core_timeout)
     max_age = config.session_days * SECONDS_PER_DAY
     instance = uuid4().hex
     live = live_events if live_events is not None else LiveEventHub()
@@ -517,6 +557,8 @@ def create_app(
             )
 
     timeline.add_append_listener(publish_timeline_event)
+    # 网页服务在独立线程时，钩子必须回到核心循环执行（D203）；同循环测试不改变原行为。
+    bridge.add_bind_listener(timeline.bind_listener_loop)
 
     # 同步依赖会被 FastAPI 放进工作线程，不能和事件循环并发使用同一个 SQLite 连接。
     async def require_session(request: Request) -> str:
@@ -584,7 +626,7 @@ def create_app(
     ) -> dict[str, bool]:
         await asyncio.to_thread(sessions.revoke, token)
         if qq_link is not None:
-            qq_link.revoke(token)
+            await bridge.run(lambda: qq_link.revoke(token), name="qq_link.revoke")
         response.delete_cookie(SESSION_COOKIE, path="/")
         return {"ok": True}
 
@@ -594,7 +636,7 @@ def create_app(
     ) -> dict[str, bool | str | None]:
         response.headers["Cache-Control"] = "no-store"
         return (
-            qq_status()
+            await bridge.run(qq_status, name="qq.status")
             if qq_status is not None
             else {"enabled": False, "connected": False, "last_error": None}
         )
@@ -607,7 +649,7 @@ def create_app(
         ) -> dict[str, bool]:
             if not _same_http_origin(request):
                 raise HTTPException(403, detail="请在当前网页上确认退出。")
-            request_shutdown()
+            await bridge.run(request_shutdown, name="core.request_shutdown")
             return {"ok": True}
 
     if qq_link is not None:
@@ -627,7 +669,9 @@ def create_app(
             response: Response,
         ) -> dict[str, str | int]:
             try:
-                code = links.issue(token, body.account_id)
+                code = await bridge.run(
+                    lambda: links.issue(token, body.account_id), name="qq_link.issue"
+                )
             except PeopleError as error:
                 raise HTTPException(409, detail=str(error)) from None
             response.headers["Cache-Control"] = "no-store"
@@ -641,15 +685,18 @@ def create_app(
             token: Annotated[str, Depends(require_link_session)],
         ) -> dict[str, str]:
             try:
-                account_id = await links.confirm(token)
+                account_id = await bridge.call(lambda: links.confirm(token), name="qq_link.confirm")
             except PeopleError as error:
                 raise HTTPException(409, detail=str(error)) from None
-            await timeline.async_append(
-                "account_linked",
-                "已通过网页会话和 QQ 私聊验证关联账号。",
-                ActorType.USER,
-                visibility=VisibilityScope.USER_ONLY,
-                metadata={"platform": "qq", "account_id": account_id},
+            await bridge.call(
+                lambda: timeline.async_append(
+                    "account_linked",
+                    "已通过网页会话和 QQ 私聊验证关联账号。",
+                    ActorType.USER,
+                    visibility=VisibilityScope.USER_ONLY,
+                    metadata={"platform": "qq", "account_id": account_id},
+                ),
+                name="timeline.append",
             )
             return {"account_id": account_id}
 
@@ -657,7 +704,7 @@ def create_app(
         async def revoke_link(
             token: Annotated[str, Depends(require_link_session)],
         ) -> dict[str, bool]:
-            links.revoke(token)
+            await bridge.run(lambda: links.revoke(token), name="qq_link.revoke")
             return {"ok": True}
 
     if request_restart is not None:
@@ -668,7 +715,7 @@ def create_app(
         ) -> dict[str, str]:
             if not _same_http_origin(request):
                 raise HTTPException(403, detail="请在当前网页上确认重启。")
-            request_restart()
+            await bridge.run(request_restart, name="core.request_restart")
             return {"instance": instance}
 
     @app.get("/api/status")
@@ -680,7 +727,10 @@ def create_app(
         if not must_change_password:
             result["incremental_updates"] = config.incremental_updates_enabled
         if settings is not None and not auth.password_is_default:
-            result["bot_pronoun"] = settings.heartbeat.identity.facts.pronoun
+            result["bot_pronoun"] = await bridge.run(
+                lambda: settings.heartbeat.identity.facts.pronoun,
+                name="heartbeat.pronoun",
+            )
         if qq_link is not None and not auth.password_is_default:
             result["qq_link"] = True
         if request_restart is not None and not auth.password_is_default:
@@ -788,7 +838,10 @@ def create_app(
         return JSONResponse(
             {
                 "typing": heartbeat is not None
-                and heartbeat.is_replying_to(web_visibility=channel.user_visibility)
+                and await bridge.run(
+                    lambda: heartbeat.is_replying_to(web_visibility=channel.user_visibility),
+                    name="heartbeat.is_replying_to",
+                )
             },
             headers={"Cache-Control": "no-store"},
         )
@@ -819,10 +872,11 @@ def create_app(
                 allows_inbox_conversation,
                 live_outbox,
                 events_subscribed,
+                bridge,
             )
         )
         try:
-            await _listen(socket, channel, sessions, token)
+            await _listen(socket, channel, sessions, token, bridge)
         except (WebSocketDisconnect, RuntimeError):
             pass  # 网页断开，或者已经被踢下线
         finally:
@@ -851,6 +905,7 @@ def create_app(
         is_replying=(lambda key: heartbeat.is_replying_to(conversation=key)) if heartbeat else None,
         vlm_configured=(lambda: "vlm" in model_runtime.available_organs) if model_runtime else None,
         clock=clock,
+        bridge=bridge,
     )
     register_inbox_operations(
         app,
@@ -861,6 +916,8 @@ def create_app(
         qq_desktop,
         clock,
         allows_qq_delivery,
+        sessions.is_revoked,
+        bridge=bridge,
     )
     register_inbox_retention_routes(
         app,
@@ -978,6 +1035,7 @@ def create_app(
         sessions.is_active,
         embedding_progress,
         expression_recall,
+        bridge=bridge,
     )
     register_memory_inspection_routes(
         app, require_inspection_access, resource_memory, channel.user_visibility
@@ -1011,6 +1069,7 @@ def create_app(
         can_show_summary=can_show_summary,
         suggest_emoji_replacement=suggest_emoji_replacement,
         emoji_vector_coverage=embedding_progress.emoji_coverage if embedding_progress else None,
+        bridge=bridge,
     )
 
     register_learning_workbench_routes(
@@ -1021,7 +1080,7 @@ def create_app(
         sessions.is_active,
     )
     register_text_learning_routes(
-        app, require_ready, _same_http_origin, sessions.is_active, learning_call
+        app, require_ready, _same_http_origin, sessions.is_active, learning_call, bridge=bridge
     )
     register_memory_lifecycle_routes(
         app, require_ready, resource_memory, _same_http_origin, sessions.is_active, can_show_summary
@@ -1040,8 +1099,15 @@ def create_app(
                 raise HTTPException(403, detail="请在当前网页上操作开关机。")
             if action not in ("start", "stop"):
                 raise HTTPException(404, detail="未知的开关机操作。")
-            set_maintenance_paused(action == "stop")
-            return {"maintenance_paused": maintenance_paused()}
+            await bridge.run(
+                lambda: set_maintenance_paused(action == "stop"),
+                name="heartbeat.set_maintenance_paused",
+            )
+            return {
+                "maintenance_paused": await bridge.run(
+                    maintenance_paused, name="heartbeat.maintenance_paused"
+                )
+            }
 
     if heartbeat is not None and clock is not None:
         register_timeline_routes(
@@ -1055,6 +1121,7 @@ def create_app(
             maintenance_paused=maintenance_paused,
             recall_feedback_enabled=recall_feedback_enabled,
             allows_conversation=allows_inbox_conversation,
+            bridge=bridge,
         )
         register_recall_feedback_routes(
             app, timeline, require_ready, _same_http_origin, enabled=recall_feedback_enabled
@@ -1070,7 +1137,7 @@ def create_app(
             if not _local_terminal_request(request) or not _same_http_origin(request):
                 raise HTTPException(403, detail="请从本机网页打开配置文件夹。")
             try:
-                os.startfile(config_files.paths.config_dir)
+                await asyncio.to_thread(os.startfile, config_files.paths.config_dir)
             except OSError as error:
                 logger.warning("打开配置文件夹失败（%s）", type(error).__name__)
                 raise HTTPException(500, detail="无法打开配置文件夹，请查看日志。") from None
@@ -1085,6 +1152,7 @@ def create_app(
             run_model_test,
             planner_tool_definitions=planner_tool_definitions,
             require_active=require_inspection_access,
+            bridge=bridge,
         )
         if (
             model_runtime is not None
@@ -1100,6 +1168,7 @@ def create_app(
                 identity=prompt_identity,
                 clock=clock,
                 require_ready=require_ready,
+                bridge=bridge,
             )
 
     # ---------- 网页本身 ----------
@@ -1120,6 +1189,7 @@ def create_app(
         resource_people,
         people_affinity,
         people_attention,
+        bridge=bridge,
     )
     register_learning_assets(app, require_ready)
     index_html = INDEX_PAGE.read_bytes()

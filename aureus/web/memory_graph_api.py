@@ -108,15 +108,15 @@ def register_memory_graph_routes(
         ).encode("ascii")
         return {**_NO_STORE, _REVISION_HEADER: hmac.digest(revision_key, payload, "sha256").hex()}
 
-    def ensure_active(token: str) -> None:
-        if not session_is_active(token):
+    async def ensure_active(token: str) -> None:
+        if not await asyncio.to_thread(session_is_active, token):
             raise HTTPException(401, "请先登录。", headers=_NO_STORE)
 
     @app.get("/api/resources/memory/graph/access")
     async def graph_access(token: Annotated[str, Depends(require_ready)]) -> JSONResponse:
         """只核对当前会话与授权范围的版本，不读取记忆。"""
         original = await snapshot(token)
-        ensure_active(token)
+        await ensure_active(token)
         return JSONResponse({}, headers=revision_headers(token, original))
 
     @app.get("/api/resources/memory/graph")
@@ -144,7 +144,7 @@ def register_memory_graph_routes(
                 raise HTTPException(503, _UNAVAILABLE, headers=_NO_STORE) from None
             if original != await snapshot(token):
                 raise HTTPException(409, _PAGE_CHANGED, headers=_NO_STORE)
-        ensure_active(token)
+        await ensure_active(token)
         return JSONResponse(
             {
                 "covered": result.covered,
@@ -171,7 +171,7 @@ def register_memory_graph_routes(
             except sqlite3.Error:
                 raise HTTPException(503, _UNAVAILABLE, headers=_NO_STORE) from None
             current = await snapshot(token)
-            ensure_active(token)
+            await ensure_active(token)
             if result is not None and original == current:
                 return JSONResponse(_item(result), headers=revision_headers(token, original))
         raise HTTPException(404, _MISSING, headers=_NO_STORE)
@@ -194,7 +194,7 @@ def register_memory_graph_grant_routes(
             batches = await asyncio.to_thread(display.list_batches) if display is not None else []
         except sqlite3.Error:
             raise HTTPException(503, _UNAVAILABLE, headers=_NO_STORE) from None
-        if not session_is_active(token):
+        if not await asyncio.to_thread(session_is_active, token):
             raise HTTPException(401, "请先登录。", headers=_NO_STORE)
         return JSONResponse(
             {"enabled": display is not None, "items": [asdict(batch) for batch in batches]},
@@ -211,10 +211,12 @@ def register_memory_graph_grant_routes(
         if display is None:
             raise HTTPException(503, "没有接入图谱展示授权。", headers=_NO_STORE)
         password, categories = _grant_request(await _read_grant_request(request))
-        if not session_is_active(token) or auth.password_is_default:
+        if not await asyncio.to_thread(session_is_active, token) or auth.password_is_default:
             raise HTTPException(401, "请先登录。", headers=_NO_STORE)
         try:
-            auth.confirm_password(password, request.client.host if request.client else "")
+            await asyncio.to_thread(
+                auth.confirm_password, password, request.client.host if request.client else ""
+            )
         except LoginRejectedError:
             raise HTTPException(403, "密码不对。", headers=_NO_STORE) from None
         except LoginLockedError as error:

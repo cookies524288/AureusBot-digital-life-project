@@ -210,15 +210,27 @@ class TimelineDatabase:
             END
         """)
 
-    def add_append_listener(self, listener: Callable[[TimelineRecord], None]) -> Callable[[], None]:
+    def add_append_listener(
+        self,
+        listener: Callable[[TimelineRecord], None],
+        *,
+        loop: asyncio.AbstractEventLoop | None = None,
+    ) -> Callable[[], None]:
         """登记追加钩子：每次成功追加后收到刚写入的那条记录。
 
         钩子只读：记录已经提交，时间线只追加、不能改（D11）。钩子用来通知别的子系统
         （比如网页实时推送），它出错只记日志，不影响追加本身。
 
+        Args:
+            listener: 追加后调用的钩子。
+            loop: 钩子要在哪个事件循环上派发；不传时沿用原来的「黏附首个运行循环」
+                行为。网页服务挪到独立线程后必须显式传核心循环（D203）。
+
         Returns:
             取消登记的函数；重复调用没有影响。
         """
+        if loop is not None:
+            self.bind_listener_loop(loop)
         self._append_listeners.append(listener)
 
         def remove() -> None:
@@ -285,6 +297,10 @@ class TimelineDatabase:
             visibility,
             metadata,
         )
+
+    def bind_listener_loop(self, loop: asyncio.AbstractEventLoop) -> None:
+        """显式指定追加钩子派发到哪个循环（D203）；之后不再黏附首个调用循环。"""
+        self._listener_loop = loop
 
     def _get_listener_loop(
         self, current_loop: asyncio.AbstractEventLoop | None

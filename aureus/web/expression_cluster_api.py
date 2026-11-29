@@ -90,7 +90,7 @@ def register_expression_cluster_routes(
         return dict.fromkeys(grants(token), "") if grants is not None else {}
 
     async def browse(token: str, *, detail: bool = False) -> tuple[VisibleExpressionCluster, ...]:
-        if not session_is_active(token):
+        if not await asyncio.to_thread(session_is_active, token):
             raise HTTPException(401, "请先登录。", headers=_NO_STORE)
         if language is None or store is None:
             return ()
@@ -109,7 +109,7 @@ def register_expression_cluster_routes(
             current = await allowed_entries(token)
         except sqlite3.Error:
             raise HTTPException(503, "暂时无法读取表达簇。", headers=_NO_STORE) from None
-        if not session_is_active(token):
+        if not await asyncio.to_thread(session_is_active, token):
             raise HTTPException(401, "请先登录。", headers=_NO_STORE)
         if allowed != current:
             if detail:
@@ -335,6 +335,9 @@ def register_expression_cluster_grants(
     def active(token: str) -> bool:
         return session_is_active(token) and not auth.password_is_default
 
+    async def is_active(token: str) -> bool:
+        return await asyncio.to_thread(active, token)
+
     @app.get(_PATH + "/grants")
     async def selection(
         token: Annotated[str, Depends(require_ready)],
@@ -348,7 +351,7 @@ def register_expression_cluster_grants(
             current = await scopes()
         except sqlite3.Error:
             raise HTTPException(503, "暂时无法读取表达展示授权。", headers=_NO_STORE) from None
-        if not active(token):
+        if not await is_active(token):
             raise HTTPException(401, "请先登录。", headers=_NO_STORE)
         if not original <= current:
             raise HTTPException(409, "来源范围已变更，请重新选择。", headers=_NO_STORE)
@@ -368,11 +371,13 @@ def register_expression_cluster_grants(
             body = ClusterGrant.model_validate(await request.json())
         except (ValidationError, ValueError, RecursionError):
             raise HTTPException(422, "请选择表达并确认密码。", headers=_NO_STORE) from None
-        if not active(token):
+        if not await is_active(token):
             raise HTTPException(401, "请先登录。", headers=_NO_STORE)
         try:
-            auth.confirm_password(
-                body.password.get_secret_value(), request.client.host if request.client else ""
+            await asyncio.to_thread(
+                auth.confirm_password,
+                body.password.get_secret_value(),
+                request.client.host if request.client else "",
             )
         except LoginRejectedError:
             raise HTTPException(403, "密码不对。", headers=_NO_STORE) from None
@@ -388,7 +393,7 @@ def register_expression_cluster_grants(
             )
         except sqlite3.Error:
             raise HTTPException(503, "暂时无法保存表达展示授权。", headers=_NO_STORE) from None
-        if not active(token):
+        if not await is_active(token):
             raise HTTPException(401, "请先登录。", headers=_NO_STORE)
         if not applied:
             raise HTTPException(409, "表达版本或来源已变更，请重新选择。", headers=_NO_STORE)

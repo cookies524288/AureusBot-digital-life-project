@@ -4,6 +4,7 @@
 核心和别的子系统都不 import 本包（import-linter 检查）。
 """
 
+import asyncio
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 
@@ -16,6 +17,7 @@ from aureus.organs import OrganCallError, OrganRequest, OrganResponse
 
 from .auth import LoginLimiter, PasswordStore, WebAuth
 from .config_files import ConfigService
+from .core_bridge import CoreBridge
 from .expression_cluster_grants import ExpressionClusterDisplay
 from .runner import WebServer, check_can_start
 from .server import create_app
@@ -54,6 +56,12 @@ def open_web(
     if not config.enabled:
         yield None
         return
+    try:
+        core_loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+    except RuntimeError:
+        # Windows 启动器在 asyncio.run 之前组装；核心循环开始后由 WebServer 登记（D203）。
+        core_loop = None
+    bridge = CoreBridge(core_loop)
     passwords = PasswordStore(core.paths.web_password_file)
     # 先检查再打开任何东西：不能启动时不留下半个状态。
     check_can_start(config, password_is_default=passwords.is_default())
@@ -79,6 +87,7 @@ def open_web(
             history=core.identity_history,
             heartbeat=core.heartbeat,
             auth=auth,
+            bridge=bridge,
         )
         app = create_app(
             config=config,
@@ -148,7 +157,8 @@ def open_web(
                 and core.embedding_progress.expression_index is not None
                 else None
             ),
+            bridge=bridge,
         )
-        yield WebServer(app, config, home=core.paths.home)
+        yield WebServer(app, config, home=core.paths.home, bridge=bridge, core_loop=core_loop)
     finally:
         sessions.close()

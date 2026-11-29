@@ -4,6 +4,7 @@
 改用 Aureus 器官网关；候选只有维护者确认导入时才落入语言库。
 """
 
+import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable
@@ -15,6 +16,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from aureus.memory import LanguageKind
 from aureus.organs import CallPurpose, OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError
+
+from .core_bridge import Bridge, SameLoopBridge
 
 MAX_SOURCE_LENGTH = 200_000
 CHUNK_LENGTH = 4500
@@ -163,13 +166,16 @@ def register_text_learning_routes(
     same_origin: Callable[[Request], bool],
     session_is_active: Callable[[str], bool],
     call: Callable[[OrganRequest], Awaitable[OrganResponse]] | None,
+    *,
+    bridge: Bridge | None = None,
 ) -> None:
     """同源鉴权、失败不采纳、每段独立提取，便于页面继续失败段。"""
+    bridge = bridge if bridge is not None else SameLoopBridge()
 
     async def authorize(request: Request, token: Annotated[str, Depends(require_ready)]) -> str:
         if not same_origin(request):
             raise HTTPException(403, "请从当前网页执行长文学习。")
-        if not session_is_active(token):
+        if not await asyncio.to_thread(session_is_active, token):
             raise HTTPException(401, "请先登录。")
         return token
 
@@ -192,13 +198,20 @@ def register_text_learning_routes(
             raise HTTPException(400, "学习文段不能为空。")
         if call is None:
             raise HTTPException(409, "尚未配置可用的学习器官。")
+
+        async def bridged(request: OrganRequest) -> OrganResponse:
+            return await bridge.call(
+                lambda: call(request),
+                name="gateway.text_learning",  # type: ignore[misc]
+            )
+
         try:
-            candidates = await extract_candidates(body, call)
+            candidates = await extract_candidates(body, bridged)
         except CallRejectedError:
             raise HTTPException(409, "学习调用被预算或安全网关拒绝。") from None
         except (OrganCallError, ValueError):
             raise HTTPException(502, "本段提取失败，请重试当前段。") from None
-        if not session_is_active(token):
+        if not await asyncio.to_thread(session_is_active, token):
             raise HTTPException(401, "登录已失效，本段结果未采纳。")
         return {"candidates": candidates}
 

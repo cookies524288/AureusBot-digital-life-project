@@ -12,6 +12,7 @@ from aureus.channels import DesktopError, QQDesktop
 from aureus.common import Clock
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 
+from .core_bridge import Bridge, SameLoopBridge
 from .inbox_api import _conversation_key
 from .inbox_upload import read_upload
 
@@ -47,24 +48,37 @@ def register_inbox_operations(
     desktop: QQDesktop | None,
     clock: Clock | None,
     allows_delivery: Callable[[], bool] | None,
+    is_revoked: Callable[[str], bool] | None = None,
+    *,
+    bridge: Bridge | None = None,
 ) -> None:
     """注册有限桌面操作，沿用心跳实际投递前的急停与维护暂停检查。"""
+    bridge = bridge if bridge is not None else SameLoopBridge()
     in_flight = False
     last_operation: datetime | None = None
 
-    def authorize(token: str) -> None:
-        if not is_active(token):
+    async def authorize(token: str) -> None:
+        if not await asyncio.to_thread(is_active, token):
             raise HTTPException(401, "登录已失效，没有发送。")
+        if allows_delivery is None or not await bridge.run(
+            allows_delivery, name="heartbeat.allows_delivery"
+        ):
+            raise HTTPException(403, "急停、维护暂停或停止中，当前不允许操作 QQ。")
+
+    def recheck_revoked(token: str) -> None:
+        """操作中途在核心循环上的复核：查内存里的退出标记和急停/维护暂停，不读库。"""
+        if is_revoked is not None and is_revoked(token):
+            raise HTTPException(401, "登录已失效；该操作已经发出，请先检查 QQ。")
         if allows_delivery is None or not allows_delivery():
             raise HTTPException(403, "急停、维护暂停或停止中，当前不允许操作 QQ。")
 
     async def known_conversation(key: ConversationKey) -> QQDesktop:
         if desktop is None or store is None or clock is None:
             raise HTTPException(503, "当前运行未接入 QQ 桌面操作。")
-        desktop.ready(key)
+        await bridge.run(lambda: desktop.ready(key), name="qq.ready")
         if not await asyncio.to_thread(store.list_messages, key, limit=1, visible_to_user=True):
             raise HTTPException(404, "当前没有这段会话的可见 QQ 原件。")
-        desktop.ready(key)
+        await bridge.run(lambda: desktop.ready(key), name="qq.ready")
         return desktop
 
     async def read_entry(key: ConversationKey, identifier: int | None) -> InboxMessage | None:
@@ -85,7 +99,7 @@ def register_inbox_operations(
         nonlocal in_flight, last_operation
         if not same_origin(request):
             raise HTTPException(403, "只能在当前登录的 Aureus 页面操作 QQ。")
-        authorize(token)
+        await authorize(token)
         if in_flight:
             raise HTTPException(429, "上一项 QQ 操作尚未完成。")
         if (
@@ -99,10 +113,13 @@ def register_inbox_operations(
             connection = await known_conversation(key)
             assert clock is not None
             last_operation = clock.now()
-            result = await operation(connection, lambda: authorize(token))
-            if not is_active(token):
+            result = await bridge.call(
+                lambda: operation(connection, lambda: recheck_revoked(token)),
+                name="qq.operation",
+            )
+            if not await asyncio.to_thread(is_active, token):
                 raise HTTPException(401, "登录已失效；该操作已经发出，请先检查 QQ。")
-            connection.check_scope(key)
+            await bridge.run(lambda: connection.check_scope(key), name="qq.check_scope")
             return result
         except DesktopError as error:
             raise HTTPException(error.status, error.detail) from None
@@ -115,9 +132,9 @@ def register_inbox_operations(
         key: Annotated[ConversationKey, Depends(_conversation_key)],
     ) -> dict[str, bool | str]:
         try:
-            authorize(token)
+            await authorize(token)
             await known_conversation(key)
-            authorize(token)
+            await authorize(token)
         except (HTTPException, DesktopError) as error:
             return {"enabled": False, "reason": error.detail}
         return {"enabled": True}
@@ -162,8 +179,9 @@ def register_inbox_operations(
         name: Annotated[str, Query(min_length=1, max_length=120)],
         confirmed: Annotated[Literal["yes"], Query()],
     ) -> dict[str, str]:
+        data = await read_upload(request, name)
+
         async def operation(connection: QQDesktop, check: Callable[[], None]) -> str:
-            data = await read_upload(request, name)
             return await connection.upload_file(key, name, data, check)
 
         return {"file_id": await execute(request, token, key, operation)}

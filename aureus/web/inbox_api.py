@@ -17,6 +17,7 @@ from aureus.memory import EmojiStore
 from aureus.memory.imported_messages import ImportedPlatformHistory
 from aureus.timeline.platform_history import LegacyPlatformHistory, LegacyRoute
 
+from .core_bridge import Bridge, SameLoopBridge
 from .inbox_history import imported_message, inbox_message, timeline_message, timeline_page
 
 DEFAULT_PAGE_SIZE = 50
@@ -65,8 +66,10 @@ def register_inbox_routes(
     is_replying: Callable[[ConversationKey], bool] | None = None,
     vlm_configured: Callable[[], bool] | None = None,
     clock: Clock | None = None,
+    bridge: Bridge | None = None,
 ) -> None:
     """注册只读查询；收件箱存储每次查询打开独立的数据库连接。"""
+    bridge = bridge if bridge is not None else SameLoopBridge()
     route_clock = clock or SystemClock()
     route_cache: tuple[datetime, RouteList] | None = None
 
@@ -88,7 +91,7 @@ def register_inbox_routes(
                 and allows_conversation is not None
                 and allows_conversation(key)
                 and is_replying is not None
-                and is_replying(key)
+                and await bridge.run(lambda: is_replying(key), name="heartbeat.is_replying_to")
             },
             headers={"Cache-Control": "no-store"},
         )
@@ -188,19 +191,19 @@ def register_inbox_routes(
         position: Annotated[int, Path(ge=0)],
         view: Literal["image", "description"] = "image",
     ) -> Response:
-        def authorized() -> bool:
+        async def authorized() -> bool:
             return (
                 is_active is not None
-                and is_active(token)
+                and await asyncio.to_thread(is_active, token)
                 and allows_conversation is not None
                 and allows_conversation(key)
             )
 
         unavailable = HTTPException(404, "这个会话中的图片暂不可读取。", headers=_MEDIA_UNAVAILABLE)
-        if store is None or not authorized():
+        if store is None or not await authorized():
             raise unavailable
         image = await asyncio.to_thread(store.get_visible_image, key, identifier, position)
-        if image is None or not authorized():
+        if image is None or not await authorized():
             raise unavailable
         perception, attachment, note = image
         if view == "description":
@@ -216,7 +219,7 @@ def register_inbox_routes(
                     description = "，".join(tags) or None
                 reason = None if description else "failed"
             current = await asyncio.to_thread(store.get_visible_image, key, identifier, position)
-            if current != image or not authorized():
+            if current != image or not await authorized():
                 raise unavailable
             result: dict[str, str | bool | None] = {
                 "description": description,
@@ -224,15 +227,19 @@ def register_inbox_routes(
                 "reason": reason,
             }
             if description is None and vlm_configured is not None:
-                result["vlm_available"] = vlm_configured()
+                result["vlm_available"] = await bridge.run(
+                    vlm_configured, name="model_runtime.vlm_configured"
+                )
             return JSONResponse(result, headers={"Cache-Control": "no-store"})
         if read_attachment is None:
             raise unavailable
-        media = await read_attachment(perception, attachment)
-        if media is None or media[1] not in IMAGE_TYPES or not authorized():
+        media = await bridge.call(
+            lambda: read_attachment(perception, attachment), name="qq.read_attachment"
+        )
+        if media is None or media[1] not in IMAGE_TYPES or not await authorized():
             raise unavailable
         current = await asyncio.to_thread(store.get_visible_image, key, identifier, position)
-        if current is None or current[:2] != image[:2] or not authorized():
+        if current is None or current[:2] != image[:2] or not await authorized():
             raise unavailable
         return Response(media[0], media_type=media[1], headers=_MEDIA_HEADERS)
 
@@ -244,6 +251,7 @@ def register_inbox_routes(
         identifier: Annotated[int, Path(gt=0, le=2**63 - 1)],
     ) -> Response:
         def authorized() -> bool:
+            # 供头像读取在工作线程里同步复核；数据库读不发生在事件循环上。
             return (
                 allows_conversation is not None
                 and allows_conversation(key)
@@ -258,11 +266,19 @@ def register_inbox_routes(
             request.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none")
             or avatars is None
             or store is None
-            or not authorized()
+            or not await asyncio.to_thread(authorized)
         ):
             raise unavailable
         message = await asyncio.to_thread(store.get_visible_message, key, identifier)
-        if message is None or (avatar := await avatars.read(message, authorized)) is None:
+        if (
+            message is None
+            or (
+                avatar := await bridge.call(
+                    lambda: avatars.read(message, authorized), name="qq.avatar"
+                )
+            )
+            is None
+        ):
             raise unavailable
         return Response(avatar[0], media_type=avatar[1], headers=_MEDIA_HEADERS)
 

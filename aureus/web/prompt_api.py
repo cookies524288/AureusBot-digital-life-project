@@ -21,6 +21,7 @@ from aureus.organs import (
 )
 
 from .config_files import ConfigService
+from .core_bridge import Bridge, SameLoopBridge
 
 
 class PromptUpdate(BaseModel):
@@ -47,8 +48,10 @@ def register_prompt_routes(
     identity: Callable[[], Identity],
     clock: Clock,
     require_ready: Callable[..., Awaitable[str]],
+    bridge: Bridge | None = None,
 ) -> None:
     """提示词接口继承高级配置的会话及密码状态检查。"""
+    bridge = bridge if bridge is not None else SameLoopBridge()
     guard = [Depends(require_ready)]
 
     async def organs() -> dict[str, set[str]]:
@@ -111,7 +114,7 @@ def register_prompt_routes(
         scenes = build_prompt_scenes(
             organ,
             registered[organ],
-            identity(),
+            await bridge.run(identity, name="identity.read"),
             clock.now(),
             roleplay=runtime.heartbeat.roleplay_mode,
             judge_state_enabled=runtime.judge.state_context_enabled,

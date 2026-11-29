@@ -98,7 +98,7 @@ def register_expression_quality_routes(
             else ([], 0)
         )
         current = await asyncio.to_thread(conversations)
-        if not session_is_active(token):
+        if not await asyncio.to_thread(session_is_active, token):
             raise HTTPException(401, "请先登录。", headers=_NO_STORE)
         if scopes.keys() != current.keys():
             raise HTTPException(409, "来源范围已变更，请刷新。", headers=_NO_STORE)
@@ -135,7 +135,7 @@ def register_expression_quality_routes(
             review_clock.now(),
             version=body.version,
         )
-        if not session_is_active(token):
+        if not await asyncio.to_thread(session_is_active, token):
             raise HTTPException(401, "请先登录。", headers=_NO_STORE)
         if result is None:
             raise HTTPException(409, "记录不可操作或已变更，请刷新后重新预览。", headers=_NO_STORE)

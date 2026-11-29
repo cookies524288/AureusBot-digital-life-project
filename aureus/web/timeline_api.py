@@ -15,6 +15,7 @@ from aureus.heartbeat.events import EVENT_BACKGROUND_IMAGES, EVENT_REPLY_DELIVER
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.timeline import TimelineDatabase, TimelineQuery, TimelineRecord, VisibilityScope
+from aureus.web.core_bridge import Bridge, SameLoopBridge
 from aureus.web.recall_feedback_api import feedback_available
 
 DEFAULT_HOURS = 24
@@ -256,8 +257,10 @@ def register_timeline_routes(
     maintenance_paused: Callable[[], bool] | None = None,
     recall_feedback_enabled: bool = False,
     allows_conversation: Callable[[ConversationKey], bool] | None = None,
+    bridge: Bridge | None = None,
 ) -> None:
     """注册时间线和总览；核心时钟、用户可见范围和登录依赖由组装方传入。"""
+    bridge = bridge if bridge is not None else SameLoopBridge()
 
     @app.get("/api/timeline")
     async def view_timeline(
@@ -306,9 +309,13 @@ def register_timeline_routes(
         records, items, cursor, has_more = await timeline.async_read(
             _read_timeline_page, timeline, query, scope, recall_feedback_enabled
         )
-        focus = await heartbeat.working_memory_focus()
+        focus = await bridge.call(
+            heartbeat.working_memory_focus, name="heartbeat.working_memory_focus"
+        )
         if focus is None:
-            message_limit = heartbeat.context_message_limit()
+            message_limit = await bridge.run(
+                heartbeat.context_message_limit, name="heartbeat.context_message_limit"
+            )
             context = await timeline.async_read(
                 recent_dialogue, timeline, visibility=visibility, limit=message_limit
             )
@@ -318,9 +325,18 @@ def register_timeline_routes(
         if key is not None and (allows_conversation is None or not allows_conversation(key)):
             raise HTTPException(404, detail="会话不可用。")
         items = [item for item in items if _timeline_item_allowed(item, key, allows_conversation)]
-        background = heartbeat.live_background_image_snapshot(key) if key is not None else None
+        background = (
+            await bridge.run(
+                lambda: heartbeat.live_background_image_snapshot(key),
+                name="heartbeat.live_background",
+            )
+            if key is not None
+            else None
+        )
         return {
-            "summary": heartbeat.working_memory_summaries(),
+            "summary": await bridge.run(
+                heartbeat.working_memory_summaries, name="heartbeat.summaries"
+            ),
             "records": items,
             "next_before_id": (
                 records[0].id if after is None and len(records) == bounded_limit else None
@@ -345,8 +361,12 @@ def register_timeline_routes(
             TimelineQuery(event_type=EVENT_REPLY_REFERENCE, latest=True, limit=1)
         )
         reference = references[0] if references else None
-        state = heartbeat.cognitive_state
-        background = heartbeat.live_background_image_snapshot()
+        state = await bridge.run(
+            lambda: heartbeat.cognitive_state, name="heartbeat.cognitive_state"
+        )
+        background = await bridge.run(
+            heartbeat.live_background_image_snapshot, name="heartbeat.live_background"
+        )
         background_key = _snapshot_conversation(background)
         background_running = (
             background_key is not None
@@ -355,13 +375,19 @@ def register_timeline_routes(
         )
         return {
             "version": __version__,
-            "state_text": await heartbeat.async_describe_state(),
-            "thinking": heartbeat.is_thinking,
+            "state_text": await bridge.call(
+                heartbeat.async_describe_state, name="heartbeat.describe_state"
+            ),
+            "thinking": await bridge.run(
+                lambda: heartbeat.is_thinking, name="heartbeat.is_thinking"
+            ),
             **({"background_images_running": True} if background_running else {}),
             "energy_level": state.energy_level if state else None,
             "energy_tier": state.energy_state if state else "",
             "current_task": state.current_task if state else "",
-            "working_memory_capacity": heartbeat.working_memory_capacity(),
+            "working_memory_capacity": await bridge.run(
+                heartbeat.working_memory_capacity, name="heartbeat.working_memory_capacity"
+            ),
             "reply_reference": (
                 {
                     "content": reference.content,
@@ -373,7 +399,15 @@ def register_timeline_routes(
                 else None
             ),
             "restart_required": restart_required() if restart_required else False,
-            **({"maintenance_paused": maintenance_paused()} if maintenance_paused else {}),
+            **(
+                {
+                    "maintenance_paused": await bridge.run(
+                        maintenance_paused, name="heartbeat.maintenance_paused"
+                    )
+                }
+                if maintenance_paused
+                else {}
+            ),
         }
 
     @app.get("/api/live-round")
@@ -383,8 +417,12 @@ def register_timeline_routes(
         key = _conversation_key(conversation) if conversation is not None else None
         if key is not None and (allows_conversation is None or not allows_conversation(key)):
             raise HTTPException(404, detail="会话不可用。")
-        snapshot = heartbeat.live_round_snapshot(key)
-        background = heartbeat.live_background_image_snapshot(key)
+        snapshot = await bridge.run(
+            lambda: heartbeat.live_round_snapshot(key), name="heartbeat.live_round"
+        )
+        background = await bridge.run(
+            lambda: heartbeat.live_background_image_snapshot(key), name="heartbeat.live_background"
+        )
         background_key = _snapshot_conversation(background)
         if (
             background_key is None

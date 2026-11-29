@@ -38,12 +38,12 @@ def register_inbox_retention_routes(
 ) -> None:
     """展示已发表提议；必须通过同源和当前密码核验才能确认。"""
 
-    def permitted(key: ConversationKey, token: str) -> bool:
+    async def permitted(key: ConversationKey, token: str) -> bool:
         return (
             key.platform == "qq"
             and allows is not None
             and allows(key)
-            and session_is_active(token)
+            and await asyncio.to_thread(session_is_active, token)
             and not auth.password_is_default
         )
 
@@ -61,7 +61,7 @@ def register_inbox_retention_routes(
         token: Annotated[str, Depends(require_ready)],
     ) -> JSONResponse:
         preview = current_preview(key)
-        if retention is None or not permitted(key, token):
+        if retention is None or not await permitted(key, token):
             return JSONResponse({"preview": None}, headers=_NO_STORE)
         return JSONResponse(
             {
@@ -86,7 +86,7 @@ def register_inbox_retention_routes(
         if not same_origin(request) or retention is None:
             raise HTTPException(403, "当前会话没有历史清理权限。", headers=_NO_STORE)
         preview = current_preview(key)
-        if not permitted(key, token):
+        if not await permitted(key, token):
             raise HTTPException(403, "当前会话没有历史清理权限。", headers=_NO_STORE)
         if (
             preview is None
@@ -95,7 +95,11 @@ def register_inbox_retention_routes(
         ):
             raise HTTPException(409, "没有可确认的预览，请让助手重新预览。", headers=_NO_STORE)
         try:
-            auth.confirm_password(body.password, request.client.host if request.client else "")
+            await asyncio.to_thread(
+                auth.confirm_password,
+                body.password,
+                request.client.host if request.client else "",
+            )
         except LoginRejectedError:
             raise HTTPException(403, "密码不对。", headers=_NO_STORE) from None
         except LoginLockedError as error:

@@ -20,6 +20,8 @@ from fastapi import FastAPI
 from aureus.common import ConfigError, WebConfig
 from aureus.common.async_cleanup import wait_for_cleanup
 
+from .core_bridge import CoreBridge
+
 # 默认只监听本机；allow_remote 打开后监听所有网卡，局域网里的手机才连得上（D53 第 5 条）。
 LOOPBACK_HOST = "127.0.0.1"
 ALL_INTERFACES_HOST = "0.0.0.0"
@@ -99,8 +101,18 @@ class _EmbeddedServer(uvicorn.Server):
 class WebServer:
     """网页服务。用法：asyncio.create_task(server.run())，要停时调用 request_stop()。"""
 
-    def __init__(self, app: FastAPI, config: WebConfig, *, home: Path | None = None) -> None:
+    def __init__(
+        self,
+        app: FastAPI,
+        config: WebConfig,
+        *,
+        home: Path | None = None,
+        bridge: "CoreBridge | None" = None,
+        core_loop: asyncio.AbstractEventLoop | None = None,
+    ) -> None:
         self._port = config.port
+        self._bridge = bridge
+        self._core_loop = core_loop
         self._address_name = (
             _address_name(home) if home is not None and sys.platform == "win32" else None
         )
@@ -166,6 +178,12 @@ class WebServer:
         if self._address is not None:
             self._address.close()
             self._address = None
+
+    def bind_core_loop(self, loop: asyncio.AbstractEventLoop) -> None:
+        """登记核心循环；启动器在 asyncio.run 开始后调用（D203）。"""
+        self._core_loop = loop
+        if self._bridge is not None:
+            self._bridge.bind_core_loop(loop)
 
     def request_stop(self) -> None:
         """请服务停下来；可以重复调用。"""

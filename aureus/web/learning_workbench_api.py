@@ -195,7 +195,7 @@ def register_learning_workbench_routes(
             raise HTTPException(403, "请从当前网页访问学习资料。")
         if request.method != "GET" and not same_origin(request):
             raise HTTPException(403, "请从当前网页维护学习资料。")
-        if not session_is_active(token):
+        if not await asyncio.to_thread(session_is_active, token):
             raise HTTPException(401, "请先登录。")
         return token
 
@@ -499,11 +499,15 @@ def register_learning_workbench_routes(
         except sqlite3.Error:
             raise HTTPException(422, "无法读取上传的旧版表达数据库。") from None
         labels = await run(service.scopes)
-        if not session_is_active(token):
+        if not await asyncio.to_thread(session_is_active, token):
             raise HTTPException(401, "请先登录。")
         now = workbench_clock.now()
         for identifier, (owner, deadline, _) in tuple(previews.items()):
-            if deadline <= now or owner == token or not session_is_active(owner):
+            if (
+                deadline <= now
+                or owner == token
+                or not await asyncio.to_thread(session_is_active, owner)
+            ):
                 del previews[identifier]
         if len(previews) >= 4:
             raise HTTPException(429, "其他旧版导入预览尚未完成。")
@@ -838,7 +842,7 @@ def register_learning_workbench_routes(
             details = []
             for file in files:
                 assert isinstance(file, MultipartFile)
-                if not session_is_active(token):
+                if not await asyncio.to_thread(session_is_active, token):
                     raise HTTPException(401, "请先登录。")
                 filename = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
                 try:
@@ -906,7 +910,7 @@ def register_learning_workbench_routes(
         digests = await run(service.emojis.thumbnail_digests)
         generated = skipped = failed = 0
         for digest in sorted(digests)[:limit]:
-            if not session_is_active(token):
+            if not await asyncio.to_thread(session_is_active, token):
                 raise HTTPException(401, "请先登录。")
             try:
                 cached = await run(service.emojis.thumbnails.cached, digest)
@@ -997,7 +1001,7 @@ def register_learning_workbench_routes(
     ) -> Response:
         entry = await run(service.emoji_target, identifier)
         assert service.emojis is not None
-        if not session_is_active(token):
+        if not await asyncio.to_thread(session_is_active, token):
             raise HTTPException(401, "请先登录。")
         if entry.digest is None or not entry.has_file:
             raise HTTPException(404, "原件不存在。")

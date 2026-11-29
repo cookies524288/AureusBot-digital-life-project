@@ -40,10 +40,19 @@ from .config_files import (
     models_require_password,
     runtime_field_names,
 )
+from .core_bridge import Bridge, SameLoopBridge
 
 # 无实测依据：远超常见密钥长度，只为挡住超大的录入请求（D84）。
 MAX_KEY_CHARS = MAX_SECRET_CHARS
 LOCAL_KEYS_ONLY = "密钥只能在本机的网页上录入。其他设备请到本机的网页，或用 aureus keys set。"
+# 与前端 PROBE_TIMEOUT_MARGIN_MS 对齐的余量：服务商超时之后还要留出排队和收尾时间。
+PROBE_TIMEOUT_MARGIN_SECONDS = 30.0
+
+
+def probe_bridge_timeout(provider: Any) -> float:
+    """一次模型探测的过桥超时：按服务商超时、重试次数和前端余量计算（D203）。"""
+    attempts = max(int(getattr(provider, "max_retry", 0)), 0) + 1
+    return float(provider.timeout_seconds) * attempts + PROBE_TIMEOUT_MARGIN_SECONDS
 
 
 @contextmanager
@@ -78,10 +87,12 @@ async def _body(request: Request) -> dict[str, Any]:
     return raw
 
 
-def _confirm(auth: WebAuth, body: dict[str, Any], request: Request) -> None:
+async def _confirm(auth: WebAuth, body: dict[str, Any], request: Request) -> None:
     password = body.get("password")
-    auth.confirm_password(
-        password if isinstance(password, str) else "", request.client.host if request.client else ""
+    await asyncio.to_thread(
+        auth.confirm_password,
+        password if isinstance(password, str) else "",
+        request.client.host if request.client else "",
     )
 
 
@@ -130,7 +141,7 @@ def _check_hidden_runtime_fields(names: list[str]) -> None:
         raise HTTPException(403, detail="这项旧设置不能在网页中修改。")
 
 
-def _confirm_runtime_edit(
+async def _confirm_runtime_edit(
     names: list[str], auth: WebAuth, body: dict[str, Any], request: Request
 ) -> None:
     check_biochemical_write(names)
@@ -141,7 +152,7 @@ def _confirm_runtime_edit(
             detail="这一项只能在本机直接编辑 config/aureus.toml。",
         )
     if any(name.split(".")[0] in PASSWORD_SECTIONS for name in names):
-        _confirm(auth, body, request)
+        await _confirm(auth, body, request)
 
 
 def _model_rename(
@@ -171,8 +182,10 @@ def register_config_routes(
     *,
     require_active: Callable[..., Awaitable[str]],
     planner_tool_definitions: Callable[[], tuple[ToolDefinition, ...]] | None = None,
+    bridge: Bridge | None = None,
 ) -> None:
     """注册配置接口；统一要求已登录且已修改默认密码。"""
+    bridge = bridge if bridge is not None else SameLoopBridge()
     if model_runtime is not None:
         service.key_resolver = model_runtime.key_resolver
 
@@ -190,7 +203,7 @@ def register_config_routes(
     ) -> dict[str, tuple[ToolDefinition, ...]]:
         if planner_tool_definitions is None or organ != service.runtime.heartbeat.plan_organ:
             raise HTTPException(404, detail="该器官不负责会话规划。")
-        return {"tools": planner_tool_definitions()}
+        return {"tools": await bridge.run(planner_tool_definitions, name="planner_tools")}
 
     @app.post("/api/models/catalog")
     async def catalog(
@@ -224,7 +237,13 @@ def register_config_routes(
     ) -> dict[str, Any]:
         if request.headers.get("origin") != f"{request.url.scheme}://{request.url.netloc}":
             raise HTTPException(403, detail="请从当前网页发起模型测试。")
-        if model_runtime is None or not model_runtime.can_test_models or run_model_test is None:
+        if (
+            model_runtime is None
+            or not await bridge.run(
+                lambda: model_runtime.can_test_models, name="model_runtime.can_test_models"
+            )
+            or run_model_test is None
+        ):
             raise HTTPException(403, detail="当前运行模式不可调用真实模型。")
         with _translate_errors(service):
             name = (await _body(request)).get("model")
@@ -242,15 +261,19 @@ def register_config_routes(
                     "sent": False,
                 }
                 try:
-                    result = await run_model_test(
-                        partial(
-                            probe_model,
-                            model,
-                            provider,
-                            model_runtime.key_resolver,
-                            capability,
-                            clock=model_runtime.clock,
-                        )
+                    result = await bridge.call(
+                        lambda capability=capability: run_model_test(
+                            partial(
+                                probe_model,
+                                model,
+                                provider,
+                                model_runtime.key_resolver,
+                                capability,
+                                clock=model_runtime.clock,
+                            )
+                        ),
+                        timeout=probe_bridge_timeout(provider),
+                        name="gateway.test_model",
                     )
                 except OrganCallError as error:
                     row.update(error="；".join(error.failures), sent=bool(error.attempts))
@@ -310,7 +333,9 @@ def register_config_routes(
                     else:
                         await asyncio.to_thread(service.write_models, submitted, rename)
                     if model_runtime is not None and prepared is not None:
-                        model_runtime.apply(prepared)
+                        await bridge.run(
+                            lambda: model_runtime.apply(prepared), name="model_runtime.apply"
+                        )
             return {
                 "ok": True,
                 "restart_required": service.restart_required,
@@ -329,7 +354,7 @@ def register_config_routes(
         _require_local(request)
         with _translate_errors(service):
             body = await _body(request)
-            _confirm(auth, body, request)
+            await _confirm(auth, body, request)
             name = _key_name(body)
             value = body.get("value")
             if (
@@ -349,7 +374,7 @@ def register_config_routes(
         _require_local(request)
         with _translate_errors(service):
             body = await _body(request)
-            _confirm(auth, body, request)
+            await _confirm(auth, body, request)
             name, kind, value = body.get("name"), body.get("kind"), body.get("value")
             if not isinstance(name, str) or not isinstance(kind, str):
                 raise HTTPException(422, detail="请填写密钥名称并选择类型。")
@@ -366,7 +391,7 @@ def register_config_routes(
         _require_local(request)
         with _translate_errors(service):
             body = await _body(request)
-            _confirm(auth, body, request)
+            await _confirm(auth, body, request)
             entry_id, name = _entry_id(body), body.get("name")
             if not isinstance(name, str):
                 raise HTTPException(422, detail="请填写密钥名称。")
@@ -383,7 +408,7 @@ def register_config_routes(
         _require_local(request)
         with _translate_errors(service):
             body = await _body(request)
-            _confirm(auth, body, request)
+            await _confirm(auth, body, request)
             entry_id, value = _entry_id(body), body.get("value")
             if not isinstance(value, str) or not value or len(value) > MAX_KEY_CHARS:
                 raise HTTPException(422, detail=f"密钥不能为空，且最多 {MAX_KEY_CHARS} 个字。")
@@ -408,7 +433,7 @@ def register_config_routes(
             async with service.write_lock:
                 changed = await asyncio.to_thread(service.changed_runtime, changes)
                 names = runtime_field_names(changed)
-                _confirm_runtime_edit(names, auth, body, request)
+                await _confirm_runtime_edit(names, auth, body, request)
                 if changed:
                     await asyncio.to_thread(service.write_runtime, changed)
             return {"ok": True, "changed": names, "restart_required": service.restart_required}
@@ -423,7 +448,7 @@ def register_config_routes(
             if not isinstance(field, str):
                 raise HTTPException(422, detail="需要指定一项要恢复默认的设置。")
             async with service.write_lock:
-                _confirm_runtime_edit([field], auth, body, request)
+                await _confirm_runtime_edit([field], auth, body, request)
                 value, changed = await asyncio.to_thread(service.restore_runtime, field)
             return {
                 "value": value,
@@ -438,7 +463,7 @@ def register_config_routes(
         with _translate_errors(service):
             body = await _body(request)
             async with service.write_lock:
-                _confirm(auth, body, request)
+                await _confirm(auth, body, request)
                 config, changed = await asyncio.to_thread(service.restore_all_runtime)
             return {
                 "config": config,
@@ -453,7 +478,7 @@ def register_config_routes(
         _require_local(request)
         with _translate_errors(service):
             body = await _body(request)
-            _confirm(auth, body, request)
+            await _confirm(auth, body, request)
             by_id = "id" in body
             name = _entry_id(body) if by_id else _key_name(body)
             async with service.write_lock:

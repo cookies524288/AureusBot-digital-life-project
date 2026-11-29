@@ -1038,3 +1038,26 @@ def test_chat_recovery_pages_confirmed_user_visible_segments_in_cursor_order(rig
     first_page = client.get(query + str(logged[0].id)).json()
     second_page = client.get(query + str(first_page[-1]["id"])).json()
     assert [item["delivery_key"] for item in first_page + second_page] == ["32:2", "32:3", "32:4"]
+
+
+@pytest.mark.asyncio
+async def test_session_check_not_on_loop(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """sessions.is_active 的数据库读在 Worker 线程，不堵事件循环（D203）。"""
+    set_password(rig)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=rig.app), base_url="http://testserver"
+    ) as client:
+        assert (await client.post("/api/login", json={"password": GOOD})).status_code == 200
+        threads: list[int] = []
+        original = rig.sessions.is_active
+
+        def is_active(token: str) -> bool:
+            threads.append(get_ident())
+            return original(token)
+
+        monkeypatch.setattr(rig.sessions, "is_active", is_active)
+        response = await client.get("/api/organs/text_embedding/index-progress")
+        assert response.status_code == 503  # 没有接入嵌入统计，但登录检查已经走过
+    loop_thread = get_ident()
+    assert threads
+    assert loop_thread not in threads

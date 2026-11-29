@@ -1,6 +1,7 @@
 # 设置页接口的测试：登录要求、密码确认、保存（路线图 1.10，D63 第 1、2、4 条）。
 # 身份写回、版本历史和密码都是真的，心跳是假的，不开真实端口。
 
+import threading
 import tomllib
 from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
@@ -90,8 +91,9 @@ class Rig:
         self.timeline = TimelineDatabase(tmp_path / "aureus.db", clock)
         self.timeline.open()
         auth = WebAuth(passwords, self.sessions, LoginLimiter(config, clock))
+        self.editor = IdentityEditor(self.identity_file, self.history)
         settings = SettingsService(
-            editor=IdentityEditor(self.identity_file, self.history),
+            editor=self.editor,
             history=self.history,
             heartbeat=self.heartbeat,
             auth=auth,
@@ -468,3 +470,31 @@ def test_the_index_page_opens_without_logging_in_and_holds_no_data(rig: Rig) -> 
     assert response.headers["cache-control"] == "no-store"
     assert "小绿" not in response.text  # 页面本身没有数据，不能写死示例内容
     assert "阿明" not in response.text
+
+
+def test_settings_apply_off_loop(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """保存设定时，argon2 核对和文件/版本写入都在工作线程，不堵事件循环（D203）。"""
+    rig.log_in()
+    loop_thread = threading.get_ident()
+    threads: list[tuple[str, int]] = []
+    original_apply = rig.editor.apply
+
+    def record_apply(edit: object) -> object:
+        threads.append(("editor", threading.get_ident()))
+        return original_apply(edit)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(rig.editor, "apply", record_apply)
+
+    async def record_touch(token: str) -> bool:
+        nonlocal loop_thread
+        loop_thread = threading.get_ident()
+        return await SessionStore.touch(rig.sessions, token)
+
+    monkeypatch.setattr(rig.sessions, "touch", record_touch)
+    response = rig.client.put(
+        "/api/settings",
+        json={"text": {"mutable": "改了一点。"}},
+    )
+    assert response.status_code == 200
+    assert [name for name, _ident in threads] == ["editor"]
+    assert threads[0][1] != loop_thread

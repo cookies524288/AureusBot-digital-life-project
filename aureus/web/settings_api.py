@@ -168,14 +168,14 @@ def register_settings_routes(
 
     @app.get("/api/settings")
     async def view(_token: Annotated[str, Depends(require_ready)]) -> dict[str, Any]:
-        return service.view()
+        return await service.view()
 
     @app.put("/api/settings")
     async def edit(
         body: EditRequest, request: Request, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, Any]:
         try:
-            result = service.apply(
+            result = await service.apply(
                 body.to_edit(), password=body.password, remote_addr=_remote_address(request)
             )
         except errors as error:
@@ -189,7 +189,7 @@ def register_settings_routes(
         _token: Annotated[str, Depends(require_ready)],
     ) -> dict[str, Any]:
         try:
-            result = service.roll_back(
+            result = await service.roll_back(
                 body.layer, body.version_id, remote_addr=_remote_address(request)
             )
         except errors as error:
@@ -201,7 +201,7 @@ def register_settings_routes(
         body: RestoreLockRequest, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, bool]:
         try:
-            result = service.apply(
+            result = await service.apply(
                 IdentityEdit(restore_lock=body.layer), password=None, remote_addr=""
             )
         except errors as error:
