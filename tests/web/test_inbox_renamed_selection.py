@@ -98,12 +98,11 @@ def test_late_list_cannot_undo_rename_and_removed_selection_still_switches() -> 
         assert.deepEqual(labels(), [other.name, latest.name]);
         assert.deepEqual(requests, ['GET ' + listPath, 'GET ' + listPath]);
         await refresh(other);
-        assert.equal(inbox.selected.key.account_id, other.key.account_id);
-        assert.equal(title.textContent, other.name);
-        assert.notEqual(history.firstElementChild, row);
-        const reads = requests.filter(path => path.startsWith('GET /api/inbox/messages?'));
-        assert.equal(reads.length, 1);
-        assert.equal(new URLSearchParams(reads[0].split('?')[1]).get('account_id'), '2');
-        assert.ok(requests.every(path => path.startsWith('GET ')));
+        // 保留的会话已不在服务端列表：回到平台桌面并提示（D201）。
+        assert.equal(inbox.view, null);
+        assert.equal(inbox.selected, null);
+        assert.equal(title.textContent, '选择会话');
+        assert.equal($('inbox-heading').textContent, '平台桌面');
+        assert.deepEqual(requests, ['GET ' + listPath, 'GET ' + listPath, 'GET ' + listPath]);
     """
     )

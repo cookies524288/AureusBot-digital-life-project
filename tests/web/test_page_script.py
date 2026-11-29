@@ -261,6 +261,11 @@ def test_platform_desktop_prefetches_by_cursor_and_loads_older_on_scroll() -> No
           assert.match(path, /^\/api\/inbox\/messages\?/);
           const query = new URLSearchParams(path.split('?')[1]);
           requests.push(Object.fromEntries(query));
+          if (query.get('page') === '2') return reply(200, {messages:[
+            message(11, 'incoming', '来件 3'),
+            message(9, 'outgoing', '发件 2'),
+            message(7, 'incoming', '来件 2'),
+          ], next_before_id:6});
           if (!query.has('before_id')) return reply(200, {messages:[
             message(13, 'outgoing', '发件 3', {attachments:[
               {kind:'image', file_id:'https://invalid.test/private'},
@@ -268,11 +273,6 @@ def test_platform_desktop_prefetches_by_cursor_and_loads_older_on_scroll() -> No
             ]}),
             message(11, 'incoming', '来件 3'),
           ], next_before_id:10});
-          if (query.get('before_id') === '10') return reply(200, {messages:[
-            message(11, 'incoming', '来件 3'),
-            message(9, 'outgoing', '发件 2'),
-            message(7, 'incoming', '来件 2'),
-          ], next_before_id:6});
           if (query.get('before_id') === '6') {
             if (olderFails) { olderFails = false; return reply(500, {detail:'旧消息读取失败。'}); }
             return reply(200, {messages:[message(5, 'incoming', '来件 1')], next_before_id:null});
@@ -293,7 +293,7 @@ def test_platform_desktop_prefetches_by_cursor_and_loads_older_on_scroll() -> No
         assert.deepEqual(requests, [
           {platform:'qq', account_id:'14', kind:'group', recipient_id:'62', limit:'50'},
           {platform:'qq', account_id:'14', kind:'group', recipient_id:'62',
-            limit:'50', before_id:'10'},
+            limit:'50', page:'2'},
         ]);
         const list = $('inbox-messages');
         assert.deepEqual(Array.from(list.children, node => node.className), [

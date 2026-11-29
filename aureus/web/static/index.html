@@ -1510,6 +1510,48 @@ function el(tag, props, ...kids) {
   return node;
 }
 
+// 按 key 对齐容器的子节点（D201）：数据没变的节点原样复用，变化的行原位替换，
+// 新行插入，消失的行移除；原本在容器里的键盘焦点跟着同一个 key 走。
+// 消息列表和会话列表共用；签名由调用方给，必须包含渲染所依赖的字段。
+function alignKeyedChildren(container, items, keyOf, create, signatureOf = item => JSON.stringify(item)) {
+  const active = document.activeElement;
+  const activeKey = active && container.contains(active) ? active.dataset?.keyedChild : undefined;
+  const previous = new Map();
+  for (const node of [...container.children]) {
+    const key = node.dataset?.keyedChild;
+    if (key !== undefined) previous.set(key, node);
+  }
+  const seen = new Set();
+  const desired = [];
+  for (const item of items) {
+    const key = keyOf(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const signature = signatureOf(item);
+    const existing = previous.get(key);
+    let node = existing;
+    if (!node || node.dataset.keyedSignature !== signature) {
+      node = create(item);
+      node.dataset.keyedChild = key;
+      node.dataset.keyedSignature = signature;
+      if (existing) existing.replaceWith(node);
+    }
+    desired.push(node);
+  }
+  for (const [key, node] of previous) if (!seen.has(key)) node.remove();
+  let next = null;
+  for (let index = desired.length - 1; index >= 0; index -= 1) {
+    const node = desired[index];
+    if (node.parentElement !== container || node.nextElementSibling !== next) container.insertBefore(node, next);
+    next = node;
+  }
+  if (activeKey !== undefined) {
+    const focused = desired.find(node => node.dataset?.keyedChild === activeKey);
+    if (focused && document.activeElement !== focused) focused.focus({preventScroll:true});
+  }
+  return desired;
+}
+
 // 请求默认最多等这么久。切页时下面这个控制器整页取消，晚到的响应不再影响新页面（D121）。
 // 模型测速等少数请求会传入更长的 timeoutMs（D135）。
 const API_TIMEOUT_MS = 10000;
@@ -4102,7 +4144,7 @@ const INBOX_OLDER_THRESHOLD = 120;
 const inbox = {view:null, enabled:false, conversations:[], archives:[], selected:null,
   conversationRequest:0, messageRequest:0, olderRequest:0, latestRequest:0,
   nextBefore:null, nextBeforeSource:null, loadingOlder:false, historyError:false,
-  messageKeys:new Set()};
+  messageKeys:new Set(), renderedKey:null};
 const inboxKey = conversation => conversation.archive || JSON.stringify(conversation.key);
 const inboxScope = key => new URLSearchParams(Object.entries(key).filter(([, value]) => value !== null));
 
@@ -4307,8 +4349,12 @@ function clearTyping() {
   removeInboxTypingBubble();
 }
 
+function inboxTypingNode(list = $('inbox-messages')) {
+  return list?.children.find(node => node.classList?.contains('inbox-typing')) ?? null;
+}
+
 function removeInboxTypingBubble() {
-  $('inbox-messages')?.querySelector(':scope > .inbox-typing')?.remove();
+  inboxTypingNode()?.remove();
 }
 
 // 平台会话的输入中气泡放在消息列表末尾，和 Bot 已发出的回复同款（3.47）；私聊页仍用原来的小方框。
@@ -4322,7 +4368,7 @@ function typingIndicator(chat) {
 
 function showInboxTypingBubble() {
   const list = $('inbox-messages');
-  if (!list || list.querySelector(':scope > .inbox-typing')) return;
+  if (!list || inboxTypingNode(list)) return;
   const stick = isNearBottom(list) && !selectionTouches(list);
   list.append(typingIndicator(false));
   if (stick) list.scrollTop = list.scrollHeight;
@@ -4412,6 +4458,7 @@ function clearInboxThread() {
   inbox.loadingOlder = false;
   inbox.historyError = false;
   inbox.messageKeys.clear();
+  inbox.renderedKey = null;
   inboxHistoryStatus('');
   $('inbox-thread-name').textContent = '选择会话';
   $('inbox-messages').replaceChildren();
@@ -4437,8 +4484,10 @@ function selectInboxConversation(conversation) {
   if (changed) followConversationTyping();
   if (changed) showInboxThreadPane();
   const selected = inboxKey(conversation);
-  for (const button of $('inbox-conversations').querySelectorAll('button')) {
-    button.setAttribute('aria-pressed', String(button.dataset.conversation === selected));
+  for (const button of $('inbox-conversations').children) {
+    if (button.dataset?.conversation !== undefined) {
+      button.setAttribute('aria-pressed', String(button.dataset.conversation === selected));
+    }
   }
   $('inbox-thread-name').textContent = conversation.name;
   if (changed || !inboxActivitySession) startInboxActivity(conversation);
@@ -4749,6 +4798,16 @@ window.addEventListener('offline', () => {
 });
 window.addEventListener('online', followInboxActivity);
 
+function inboxConversationButton(item, selectedKey) {
+  return el('button', {
+    type:'button', class:'btn inbox-conversation', 'aria-pressed':String(inboxKey(item) === selectedKey),
+    'data-conversation':inboxKey(item), onclick:() => { showInboxThreadPane(); return selectInboxConversation(item); },
+  }, el('span', {text:item.name}), item.unread_count ? el('span', {
+    class:'inbox-unread', text:item.unread_count > 99 ? '99+' : String(item.unread_count),
+    'aria-label':item.unread_count + ' 条未读消息',
+  }) : null);
+}
+
 function renderInboxView({keepSelection = false} = {}) {
   const isDesktop = !inbox.view;
   const entries = isDesktop ? [] : inbox.view === 'archive' ? inbox.archives :
@@ -4761,22 +4820,35 @@ function renderInboxView({keepSelection = false} = {}) {
   inboxStatus('inbox-empty', isDesktop || entries.length ? '' : inbox.view === 'qq' && !inbox.enabled
     ? 'QQ 收件箱未启用。可返回平台桌面，右键 QQ 图标打开平台设置。' : '暂无可查看的消息。');
   const list = $('inbox-conversations');
-  list.replaceChildren();
   const groups = inbox.view === 'archive' ? [['原件', entries]] : [
     ['群聊', entries.filter(item => item.key.kind === 'group')],
     ['私聊', entries.filter(item => item.key.kind !== 'group')],
   ];
+  const rows = [];
   for (const [label, items] of groups) {
     if (!items.length) continue;
-    list.append(el('h4', {text:label}), ...items.map(item => el('button', {
-      type:'button', class:'btn inbox-conversation', 'aria-pressed':String(inbox.selected && inboxKey(inbox.selected) === inboxKey(item) || false),
-      'data-conversation':inboxKey(item), onclick:() => { showInboxThreadPane(); return selectInboxConversation(item); },
-    }, el('span', {text:item.name}), item.unread_count ? el('span', {
-      class:'inbox-unread', text:item.unread_count > 99 ? '99+' : String(item.unread_count),
-      'aria-label':item.unread_count + ' 条未读消息',
-    }) : null)));
+    rows.push({heading:label});
+    for (const item of items) rows.push({item});
+  }
+  const selectedKey = inbox.selected ? inboxKey(inbox.selected) : null;
+  // 按路由键增量更新：未变化的会话行不重建，名称、未读数变了才原位替换（D201）。
+  alignKeyedChildren(list, rows,
+    row => row.heading !== undefined ? 'heading:' + row.heading : 'conversation:' + inboxKey(row.item),
+    row => row.heading !== undefined ? el('h4', {text:row.heading}) : inboxConversationButton(row.item, selectedKey),
+    row => row.heading !== undefined ? row.heading : JSON.stringify(row.item));
+  for (const node of list.children) {
+    if (node.dataset?.conversation !== undefined) {
+      node.setAttribute('aria-pressed', String(node.dataset.conversation === selectedKey));
+    }
   }
   const selectedEntry = inbox.selected && entries.find(item => inboxKey(item) === inboxKey(inbox.selected));
+  // 保留的会话已经不在服务端列表里：回到平台桌面并明确提示（D201）。
+  if (keepSelection && inbox.selected && !selectedEntry) {
+    inbox.view = null;
+    clearInboxThread();
+    toast('原来的平台会话已不存在，已返回平台桌面。');
+    return renderInboxView();
+  }
   if (entries.length) {
     // 同一路由的名称和未读数可以变化，但不需要重开消息、输入状态或活动（D129）。
     if (keepSelection && selectedEntry) {
@@ -4792,8 +4864,13 @@ function renderInboxView({keepSelection = false} = {}) {
 
 const INBOX_CACHE_MS = 15000;
 const INBOX_MESSAGE_CACHE_MS = 10000;
-async function loadInbox() {
+// refreshMessages=true 用于进入页面：保留的会话要先显示，再按消息缓存刷新（D201）。
+async function loadInbox(refreshMessages = false) {
   const request = ++inbox.conversationRequest, session = state.loaded, generation = inboxListGeneration;
+  const messageRequest = inbox.messageRequest;
+  // 列表渲染如果换了会话，selectInboxConversation 已经加载消息，不再重复请求。
+  const refreshRetainedMessages = () => refreshMessages && inbox.selected && inbox.messageRequest === messageRequest
+    ? loadInboxMessages() : null;
   const cached = cacheRead('inbox-conversations', INBOX_CACHE_MS);
   let refresh = null;
   if (cached) {
@@ -4801,7 +4878,10 @@ async function loadInbox() {
     inbox.conversations = cached.data.conversations;
     inbox.archives = cached.data.archives || [];
     const rendered = renderInboxView({keepSelection: true});
-    if (cached.fresh) return rendered;
+    if (cached.fresh) {
+      const messages = refreshRetainedMessages();
+      return messages ? Promise.all([rendered, messages]) : rendered;
+    }
     // 会话列表和缓存里的消息同时刷新，不互相等待（D129）。
     refresh = api('/api/inbox/conversations');
     await rendered;
@@ -4819,6 +4899,8 @@ async function loadInbox() {
   clearInboxPagePrefetch();
   cacheWrite('inbox-conversations', res.data, INBOX_CACHE_MS);
   await renderInboxView({keepSelection: true});
+  const messages = refreshRetainedMessages();
+  if (messages) await messages;
 }
 
 // 收到 inbox 事件：先刷新会话列表，再只取当前会话最新一页并追加新消息（3.43、3.47）。
@@ -4850,7 +4932,7 @@ async function refreshInboxMessages() {
     const list = $('inbox-messages');
     if (inbox.messageKeys.size) {
       resetInboxMedia();
-      const typing = list.querySelector(':scope > .inbox-typing');
+      const typing = inboxTypingNode(list);
       list.replaceChildren(...(typing ? [typing] : []));
       inbox.messageKeys.clear();
     }
@@ -4865,17 +4947,30 @@ async function refreshInboxMessages() {
   appendInboxMessages(messages || []);
 }
 
-// 只追加没见过的消息；第一条 Bot 回复原地替换输入中气泡，多段回复依次接在后面（3.47）。
+// 增量合并最新一页：新消息追加，已有消息内容变了原位替换（D201）；
+// 第一条 Bot 回复原地替换输入中气泡，多段回复依次接在后面（3.47）。
 function appendInboxMessages(messages) {
   const list = $('inbox-messages');
   const stick = isNearBottom(list);
-  let typing = list.querySelector(':scope > .inbox-typing');
-  let replaced = false, added = 0;
+  let typing = inboxTypingNode(list);
+  let replaced = false, changed = 0;
   for (const message of messages.slice().reverse()) {
-    const key = inboxMessageKey(message);
-    if (inbox.messageKeys.has(key)) continue;
-    inbox.messageKeys.add(key);
+    const key = inboxMessageKey(message), signature = JSON.stringify(message);
+    const existing = list.children.find(node => node.dataset?.keyedChild === key);
+    if (existing) {
+      if (existing.dataset.keyedSignature === signature) continue;
+      const node = renderInboxMessage(message);
+      node.dataset.keyedChild = key;
+      node.dataset.keyedSignature = signature;
+      if (existing === typing) typing = null;
+      existing.replaceWith(node);
+      changed += 1;
+      continue;
+    }
     const node = renderInboxMessage(message);
+    node.dataset.keyedChild = key;
+    node.dataset.keyedSignature = signature;
+    inbox.messageKeys.add(key);
     if (typing && !replaced && message.direction === 'outgoing') {
       typing.replaceWith(node);
       typing = null;
@@ -4883,13 +4978,14 @@ function appendInboxMessages(messages) {
     } else {
       list.append(node);
     }
-    added += 1;
+    changed += 1;
   }
-  if (!added) return;
+  if (!changed) return;
   if (typing) list.append(typing);   // 新的来信追加后，输入中气泡仍在末尾
   if (typingSession && replaced) typingSession.bubbleReplaced = true;
   inboxStatus('inbox-message-status', '');
-  pageCache.delete('inbox-messages:' + inboxKey(inbox.selected));
+  // 旧快照先保留，下次进入再刷新；实时追加已经更新了页面（D201）。
+  cacheMarkStale('inbox-messages:' + inboxKey(inbox.selected));
   if (stick && !selectionTouches(list)) scrollInboxToLatest();
 }
 
@@ -5097,9 +5193,10 @@ function inboxMessageQuery() {
   query.set('limit', String(INBOX_PAGE_SIZE));
   return query;
 }
-function inboxPageQuery(before, source) {
+function inboxPageQuery(before, source, page = null) {
   const query = inboxMessageQuery();
-  if (before !== null) {
+  if (page !== null) query.set('page', String(page));
+  else if (before !== null) {
     query.set('before_id', String(before));
     if (!inbox.selected.archive && source) query.set('before_source', source);
   }
@@ -5113,24 +5210,28 @@ function inboxHistoryStatus(text, retry = false) {
 
 function renderInboxMessages(pages, before, source, failure) {
   const list = $('inbox-messages');
-  const stick = (!list.childElementCount || isNearBottom(list)) && !selectionTouches(list);
+  const stick = (!list.children.length || isNearBottom(list)) && !selectionTouches(list);
   const top = list.scrollTop;
-  const rendered = [];
+  const messages = [];
   inbox.messageKeys.clear();
   for (const page of pages.slice().reverse()) {
     for (const message of page.slice().reverse()) {
       const key = inboxMessageKey(message);
       if (inbox.messageKeys.has(key)) continue;
       inbox.messageKeys.add(key);
-      rendered.push(renderInboxMessage(message));
+      messages.push(message);
     }
   }
   inbox.nextBefore = before;
   inbox.nextBeforeSource = source;
-  list.replaceChildren(...rendered);
+  // 未变化的行原样保留，已显示的头像和图片不重新请求（D201）。
+  const typing = inboxTypingNode(list);
+  if (typing) typing.remove();
+  alignKeyedChildren(list, messages, inboxMessageKey, renderInboxMessage);
+  if (typing) list.append(typing);
   if (stick) scrollInboxToLatest();
   else list.scrollTop = top;
-  inboxStatus('inbox-message-status', rendered.length ? '' : '没有可查看的消息。');
+  inboxStatus('inbox-message-status', messages.length ? '' : '没有可查看的消息。');
   if (failure) {
     inbox.historyError = true;
     inboxHistoryStatus(errorText(failure) || '加载更早的消息失败。', true);
@@ -5139,23 +5240,29 @@ function renderInboxMessages(pages, before, source, failure) {
   }
 }
 
-// 进入会话先取最新一页，再向前预取一页；两页合起来直接渲染，首屏停在最新处（批次 2）。
+// 进入会话先渲染缓存，再并发取最新两页；无缓存时才显示加载状态（D201、批次 2）。
 async function loadInboxMessages() {
   if (!inbox.selected) return;
   clearInboxPagePrefetch();
   const request = ++inbox.messageRequest, session = state.loaded;
   ++inbox.olderRequest;
   ++inbox.latestRequest;
-  resetInboxMedia();
+  const threadKey = inboxKey(inbox.selected);
+  const switched = inbox.renderedKey !== threadKey;
+  const list = $('inbox-messages');
+  if (switched) {
+    // 换会话时旧消息不属于新会话；同一会话离开再回来则保留，交给按 key 更新。
+    inbox.renderedKey = threadKey;
+    resetInboxMedia();
+    inbox.messageKeys.clear();
+    inbox.nextBefore = null;
+    inbox.nextBeforeSource = null;
+    list.replaceChildren();
+  }
   inbox.loadingOlder = false;
   inbox.historyError = false;
-  inbox.nextBefore = null;
-  inbox.nextBeforeSource = null;
-  inbox.messageKeys.clear();
   inboxHistoryStatus('');
-  const list = $('inbox-messages');
-  list.replaceChildren();
-  const cacheKey = 'inbox-messages:' + inboxKey(inbox.selected);
+  const cacheKey = 'inbox-messages:' + threadKey;
   const cached = cacheRead(cacheKey, INBOX_MESSAGE_CACHE_MS);
   if (cached) {
     list.removeAttribute('aria-busy');
@@ -5165,18 +5272,16 @@ async function loadInboxMessages() {
     list.setAttribute('aria-busy', 'true');
     inboxStatus('inbox-message-status', '正在加载消息…');
   }
-  const pages = [];
-  let before = null, source = null, failure = null;
-  for (let index = 0; index < INBOX_PREFETCH_PAGES; ++index) {
-    const res = await api(`${inboxMessageURL()}?${inboxPageQuery(before, source)}`);
-    if (request !== inbox.messageRequest || session !== state.loaded) return;
-    if (!res.ok) { failure = res; break; }
-    pages.push(res.data.messages || []);
-    before = res.data.next_before_id ?? null;
-    source = res.data.next_before_source || null;
-    if (before === null) break;
-  }
+  // 两页互不依赖：第二页用页码取同样的每页条数，和第一页同时发出（D121、D201）。
+  const [first, second] = await Promise.all([
+    api(`${inboxMessageURL()}?${inboxPageQuery(null, null)}`),
+    api(`${inboxMessageURL()}?${inboxPageQuery(null, null, 2)}`),
+  ]);
+  if (request !== inbox.messageRequest || session !== state.loaded) return;
   list.removeAttribute('aria-busy');
+  const failure = first.ok ? (second.ok ? null : second) : first;
+  const pages = first.ok ? [first.data.messages || []] : [];
+  if (first.ok && second.ok) pages.push(second.data.messages || []);
   // 已有缓存时，两页预取全部成功才替换；重试从最新页开始，而不是续读旧游标。
   if (cached && failure) {
     inbox.historyError = 'refresh';
@@ -5187,6 +5292,9 @@ async function loadInboxMessages() {
     inboxStatus('inbox-message-status', errorText(failure));
     return;
   }
+  const last = first.ok && second.ok ? second.data : first.data;
+  const before = last.next_before_id ?? null;
+  const source = last.next_before_source || null;
   cacheWrite(cacheKey, {pages, nextBefore: before, nextBeforeSource: source}, INBOX_MESSAGE_CACHE_MS);
   renderInboxMessages(pages, before, source, failure);
 }
@@ -5333,7 +5441,7 @@ $('inbox-history-retry').addEventListener('click', () => {
   inbox.historyError = false;
   loadOlderInboxMessages();
 });
-PAGES.inbox = {load:loadInbox, leave() {
+PAGES.inbox = {load: () => loadInbox(true), leave() {
   // 离开只取消在途请求、停止定时器和活动轮询；会话列表、选中项和消息视图保留，
   // 回来先显示再刷新（D201）。
   clearInboxPagePrefetch();

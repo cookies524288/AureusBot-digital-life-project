@@ -32,10 +32,12 @@ const page = (ids, next = null) => reply(200, {messages:ids.map(id => ({
   id, source:'imported', content:String(id), attachments:[],
 })), next_before_id:next});
 const error = reply(500, {detail:'历史暂不可用'});
-const answers = [], cursors = [];
+const answers = [], cursors = [], queries = [];
 fetch = async path => {
   if (path === '/api/status') return reply(401, {});
-  cursors.push(new URLSearchParams(path.split('?')[1]).get('before_id'));
+  const query = new URLSearchParams(path.split('?')[1]);
+  queries.push(query);
+  cursors.push(query.get('before_id'));
   return answers.shift();
 };
 const rows = () => Array.from($('inbox-messages').children,
@@ -54,7 +56,8 @@ const seed = async () => {
 @pytest.mark.parametrize("first_page_failed", [True, False])
 def test_cached_refresh_retries_from_latest(first_page_failed: bool) -> None:
     failure = (
-        "answers.push(error);" if first_page_failed else "answers.push(page([6,5], 5), error);"
+        "answers.push(error, error);" if first_page_failed
+        else "answers.push(page([6,5], 5), error);"
     )
     run_page_script(
         SETUP
@@ -66,14 +69,14 @@ def test_cached_refresh_retries_from_latest(first_page_failed: bool) -> None:
         assert.equal(pageCache.get(key).at, 0);
         assert.equal(retry.classList.contains('hidden'), false);
         assert.match($('inbox-history-text').textContent, /历史暂不可用/);
-        answers.push(error);
+        answers.push(error, error);
         cursors.length = 0;
         await loadInboxMessages();
-        assert.deepEqual(cursors, [null]);
+        assert.deepEqual(cursors, [null, null]);
         answers.push(page([6,5], 5), page([4,3]));
         retry.click();
         await new Promise(setImmediate);
-        assert.deepEqual(cursors, [null, null, '5']);
+        assert.deepEqual(cursors, [null, null, null, null]);
         assert.equal(rows(), '3,4,5,6');
         assert.equal(pageCache.get(key).at, now);
         assert.ok(retry.classList.contains('hidden'));
@@ -92,7 +95,7 @@ def test_cold_partial_retry_uses_history_cursor() -> None:
         answers.push(page([2,1]));
         retry.click();
         await new Promise(setImmediate);
-        assert.deepEqual(cursors, [null, '3', '3']);
+        assert.deepEqual(cursors, [null, null, '3']);
         assert.equal(rows(), '1,2,3,4');
     """
     )
@@ -103,7 +106,7 @@ def test_expired_session_does_not_restore_cached_messages() -> None:
         SETUP
         + """
         await seed();
-        answers.push(page([6,5], 5), reply(401, {}));
+        answers.push(reply(401, {}), reply(401, {}), reply(401, {}), reply(401, {}));
         await loadInboxMessages();
         assert.equal(state.loggedIn, false);
         assert.equal(pageCache.has(key), false);
@@ -122,7 +125,7 @@ def test_late_failure_does_not_change_new_thread() -> None:
         const old = loadInboxMessages();
         await new Promise(setImmediate);
         inbox.selected = {archive:'other'};
-        answers.push(page([9]));
+        answers.push(page([9]), page([]));
         await loadInboxMessages();
         finish(error);
         await old;
@@ -154,7 +157,7 @@ def test_inbox_refresh_follows_only_when_already_near_bottom(top: int) -> None:
         await seed();
         assert.equal(list.scrollTop, 600);
         let finish;
-        answers.push(new Promise(resolve => { finish = resolve; }));
+        answers.push(new Promise(resolve => { finish = resolve; }), page([]));
         const refresh = loadInboxMessages();
         assert.equal(rows(), '1,2,3,4');
         list.scrollTop = TOP;

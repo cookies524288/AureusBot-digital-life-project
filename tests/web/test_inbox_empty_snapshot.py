@@ -60,7 +60,10 @@ def test_late_history_cannot_restore_empty_snapshot(pending: str) -> None:
         + f"const pending = {pending}();"
         + """
         await new Promise(setImmediate);
-        assert.notEqual(cursors.at(-1), null);
+    """
+        + ("assert.notEqual(cursors.at(-1), null);" if pending == "loadOlderInboxMessages"
+           else "assert.ok(queries.some(query => query.get('page') === '2'));")
+        + """
         answers.push(page([]));
         await refreshInboxMessages();
         finish(page([8]));
@@ -87,7 +90,7 @@ def test_empty_history_and_late_latest_leave_messages_alone() -> None:
         answers.push(new Promise(resolve => { finish = resolve; }));
         const pending = refreshInboxMessages();
         inbox.selected = {archive:'other'};
-        answers.push(page([9]));
+        answers.push(page([9]), page([]));
         await loadInboxMessages();
         finish(page([]));
         await pending;

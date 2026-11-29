@@ -67,6 +67,10 @@ def test_inbox_list_snapshot(event: str, old_first: bool) -> None:
         const key = {kind:'group', platform:'qq', account_id:'10', recipient_id:'1'};
         let release;
         fetch = async (path, {method}) => {
+          if (path.startsWith('/api/inbox/messages?')) {
+            assert.equal(method, 'GET');
+            return reply(200, {messages:[], next_before_id:null});
+          }
           paths.push(path); assert.equal(method, 'GET');
           if (path === '/api/status') return reply(200, {});
           assert.equal(path, url);
