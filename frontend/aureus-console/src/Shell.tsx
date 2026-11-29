@@ -100,6 +100,8 @@ export function ConsoleShell() {
             <Link to={MEMORY_FLOW_PATH}>记忆流</Link>
             <Link to={MEMORY_OPERATIONS_PATH}>记忆移除</Link>
             {legacyPages.map(([page, title]) => <a key={page} href={`/legacy#${page}`}>{title}</a>)}
+            <Link to="/models">模型</Link>
+            <Link to="/organs">器官</Link>
             <Link to="/prompts">Prompt 管理</Link>
             <a href="/legacy">旧版首页</a>
           </div>

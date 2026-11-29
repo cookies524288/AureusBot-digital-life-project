@@ -2,14 +2,13 @@ import { GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_OPERATIONS_PATH, MEMORY_TRA
 
 export const legacyPages = [
   ['memory', '长期记忆'], ['learning', '学习'],
-  ['models', '模型'], ['organs', '器官'],
 ] as const
 
 const legacyBookmarks = new Set<string>(legacyPages.map(([id]) => id))
 export const consoleDestinations = [
   '/overview', '/timeline', '/chat', '/people', '/memory/profiles', PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH,
   GRAPH_MEMORY_PATH, MEMORY_TRANSFER_PATH, MEMORY_FLOW_PATH, MEMORY_OPERATIONS_PATH,
-  '/monitor', '/monitor/logs', '/inbox', '/config', '/persona', '/keys', '/prompts',
+  '/monitor', '/monitor/logs', '/inbox', '/config', '/persona', '/keys', '/prompts', '/models', '/organs',
 ] as const
 
 export function resolveRootBookmark(hash: string) {
