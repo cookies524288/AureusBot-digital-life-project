@@ -50,6 +50,11 @@ from aureus.memory import (
 )
 from aureus.memory.expression_index import fingerprint
 from aureus.memory.language import LanguageEntry, LanguageSample
+from aureus.memory.workbench_id_backfill import (
+    EmojiWorkbenchIdSource,
+    LanguageWorkbenchIdSource,
+    WorkbenchIdBackfill,
+)
 from aureus.timeline import ActorType, TimelineDatabase
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
 
@@ -85,7 +90,7 @@ INDEX_SPACE = "bench.expression"
 INDEX_BATCH_SIZE = 20
 # 直接写库的批次上限；短事务之间释放写门闩（D210 的同一原则）。
 SEED_BATCH_SIZE = 200
-# 审批和缩略图用的表情样本数；首次读取会给这些条目分配工作台编号。
+# 审批和缩略图用的表情样本数。
 TARGET_EMOJI_COUNT = 24
 
 BENCH_PASSWORD = "-".join(("bench", "password", "123"))
@@ -223,6 +228,14 @@ def open_environment(workdir: Path, scale: Scale) -> Iterator[BenchEnvironment]:
                 newline="\n",
             )
 
+        # 直接写入的假数据没有工作台编号，先按启动整理任务补齐（不计入压测），
+        # 让读接口在真实状态下只读查询（D208）。
+        WorkbenchIdBackfill(
+            [
+                *(LanguageWorkbenchIdSource(language, kind) for kind in LanguageKind),
+                EmojiWorkbenchIdSource(emojis),
+            ]
+        ).run()
         vector_entries, vector_values = _load_vectors(language, scale)
         app = _build_app(paths, clock, timeline, sessions, language, emojis, inbox)
         yield BenchEnvironment(
@@ -260,7 +273,7 @@ def _seed(paths: AureusPaths, clock: Clock, language: LanguageStore, scale: Scal
     """生成语言、表情、收件箱和向量假数据，返回表情张数。
 
     基础行直接按 200 行一批写入数据库，是为了让基准生成时间可控、可重复；工作台
-    编号留空，由网页读接口在首次读取时分配——这正是本批要测的场景（D207）。
+    编号随后由启动整理任务补齐（D208），列表读取本身不写库。
     """
     print(f"生成假数据：表达 {scale.expressions}、黑话 {scale.jargons}…", flush=True)
     _seed_language(paths.database_file, scale)
@@ -274,7 +287,7 @@ def _seed(paths: AureusPaths, clock: Clock, language: LanguageStore, scale: Scal
 
 
 def _seed_language(database: Path, scale: Scale) -> None:
-    """直接写入合成表达和黑话；编号表留空，首次读取时再分配。"""
+    """直接写入合成表达和黑话；编号由启动整理任务随后补齐。"""
     next_id = 1
     for count, kind, label in (
         (scale.expressions, LanguageKind.EXPRESSION, "合成表达"),
@@ -503,10 +516,9 @@ def _build_app(
 
 
 async def resolve_emoji_targets(client: httpx.AsyncClient, count: int) -> list[tuple[int, str]]:
-    """用一次真实的列表读取分配编号，取审批和缩略图要用的少量表情。
+    """用一次真实的列表读取取审批和缩略图要用的少量表情。
 
-    这次读取发生在计时开始前，只给 count 个条目分配编号；其余条目仍留给压测中的
-    列表请求首次分配，正好复现「读接口在写门闩里补编号」的场景。
+    编号已经在启动整理任务里补齐，这次读取只按编号取前几条，发生在计时开始前。
     """
     response = await client.get(
         "/api/webui/emoji/list", params={"page": 1, "page_size": count, "sort_by": "recent"}
