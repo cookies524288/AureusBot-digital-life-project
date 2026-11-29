@@ -34,7 +34,7 @@ export function getAuth() {
   return state
 }
 
-function subscribeAuth(listener: () => void) {
+export function subscribeAuth(listener: () => void) {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
 }

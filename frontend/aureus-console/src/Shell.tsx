@@ -3,10 +3,11 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 
 import { logout, refreshAuth, requestPasswordChange, shutdown } from './lib/auth'
 import { legacyPages } from './lib/bookmarks'
+import { ConsoleLiveContext, createConsoleLive } from './lib/console-live'
 import { createLiveQueryUpdates } from './lib/live-query'
 import { queryClient } from './lib/query'
 import { getWaitMessage, runActiveRequest, subscribeWait } from './lib/wait'
-import { connectLive, type LiveStatus } from './lib/ws'
+import type { LiveStatus } from './lib/ws'
 
 const THEME_KEY = 'aureus-theme'
 
@@ -35,18 +36,19 @@ export function WaitStatus() {
 
 export function ConsoleShell() {
   const [live, setLive] = useState<LiveStatus>('connecting')
+  const [liveSession] = useState(createConsoleLive)
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
 
   useEffect(() => {
     const updates = createLiveQueryUpdates(queryClient)
-    const stop = connectLive({
+    const stop = liveSession.start({
       onStatus: setLive,
       onEvent: updates.onEvent,
       onPasswordRequired: () => { void refreshAuth() },
     })
     return () => { stop(); updates.stop() }
-  }, [])
+  }, [liveSession])
 
   async function perform(action: () => Promise<void>) {
     setError('')
@@ -92,7 +94,7 @@ export function ConsoleShell() {
         {live === 'reconnecting' && <p className="console-notice" role="status">连接中断，正在重连…</p>}
         {live === 'unavailable' && <p className="console-notice" role="status">实时连接不可用，请刷新页面重试。</p>}
         <WaitStatus />
-        <Outlet />
+        <ConsoleLiveContext.Provider value={liveSession.live}><Outlet /></ConsoleLiveContext.Provider>
       </main>
     </div>
   )
