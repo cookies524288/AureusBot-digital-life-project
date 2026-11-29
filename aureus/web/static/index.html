@@ -1109,7 +1109,7 @@ dialog[open]::backdrop{animation:backdrop-in var(--dur-reveal) var(--ease)}
 <main id="pages">
 <section id="page-overview" class="page" tabindex="-1" aria-label="总览">
 <div class="page-head ov-head"><div><h2>总览</h2><div class="ov-meta"><b>AUREUS <span id="ov-version" class="mono"></span></b><time id="ov-date"></time></div></div><div class="row"><button id="ov-power" type="button" class="btn small hidden" aria-label="关机" title="关机"><svg class="ico" aria-hidden="true"><use href="#i-power"/></svg></button><button id="theme-btn" type="button" class="btn small" aria-label="切换主题" title="切换主题"><svg class="ico" aria-hidden="true"><use href="#i-theme"/></svg></button></div></div>
-<div class="page-body stack"><div id="ov-restart" class="banner hidden">配置已修改，重启后生效。</div><div id="ov-missing" class="empty hidden"></div>
+<div class="page-body stack"><div id="ov-restart" class="banner hidden">配置已修改，重启后生效。</div><div id="ov-last-crash" class="banner hidden"></div><div id="ov-missing" class="empty hidden"></div>
 <div id="ov-content" class="ov-grid hidden">
 <article class="ov-slot"><div class="ov-face"><div class="ov-status-body">
 <svg id="ov-emitter" class="ov-emitter" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
@@ -1747,6 +1747,28 @@ function showBanner(id, text) {
   box.classList.toggle('hidden', !text);
 }
 
+// 上次异常退出的提示只在首页出现；确认后把摘要改名为已确认，不再提示（D205）。
+function showLastCrash(crash) {
+  const box = $('ov-last-crash');
+  if (!crash) {
+    box.classList.add('hidden');
+    box.replaceChildren();
+    return;
+  }
+  const close = el('button', {type:'button', class:'btn small', 'aria-label':'关闭上次异常退出提示',
+    text:'关闭', onclick:async () => {
+      const res = await api('/api/crash/ack', 'POST');
+      if (!res.ok) { fail(res); return; }
+      showLastCrash(null);
+    }});
+  box.replaceChildren(
+    el('span', {text:`上次于 ${fmtTime(crash.time, true)} 异常退出（${crash.exception_type}），已自动重启。`}),
+    el('a', {class:'btn small', href:'#monitor/logs', text:'查看日志'}),
+    close,
+  );
+  box.classList.remove('hidden');
+}
+
 function fmtTime(iso, full) {
   const d = new Date(iso);
   if (isNaN(d)) return iso || '';
@@ -2063,6 +2085,7 @@ async function enter() {
     return;
   }
   state.loggedIn = true;
+  showLastCrash(res.data?.last_crash);
   state.incrementalUpdates = res.data?.incremental_updates !== false;
   setBotPronoun(res.data?.bot_pronoun);
   state.qqLink = Boolean(res.data?.qq_link);

@@ -34,6 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from aureus.channels import WEB_CHANNEL_NAME, QQAvatars, QQDesktop, WebChannel
 from aureus.common import Clock, LanguageConfig, SystemClock, WebConfig
+from aureus.core.crash_report import acknowledge_crash_summary, read_crash_summary
 from aureus.core.embedding_progress import EmbeddingProgress
 from aureus.core.model_runtime import ModelRuntime
 from aureus.heartbeat import EVENT_MESSAGE, InboundQueueFullError, OutgoingMessage
@@ -393,6 +394,7 @@ def create_app(
     live_events: LiveEventHub | None = None,
     ledger: Ledger | None = None,
     log_dir: Path | None = None,
+    crash_summary_path: Path | None = None,
     people_affinity: AffinityBook | None = None,
     people_attention: InboxAttention | None = None,
 ) -> FastAPI:
@@ -595,9 +597,9 @@ def create_app(
     @app.get("/api/status")
     async def status(
         request: Request, _token: Annotated[str, Depends(require_session)]
-    ) -> dict[str, bool | str]:
+    ) -> dict[str, Any]:
         must_change_password = auth.password_is_default
-        result: dict[str, bool | str] = {"must_change_password": must_change_password}
+        result: dict[str, Any] = {"must_change_password": must_change_password}
         if not must_change_password:
             result["incremental_updates"] = config.incremental_updates_enabled
         if settings is not None and not auth.password_is_default:
@@ -608,7 +610,22 @@ def create_app(
             result["restart_instance"] = instance
         if open_terminal is not None and not auth.password_is_default:
             result["can_open_terminal"] = _local_terminal_request(request)
+        if crash_summary_path is not None and not auth.password_is_default:
+            summary = await asyncio.to_thread(read_crash_summary, crash_summary_path)
+            if summary is not None:
+                result["last_crash"] = summary.as_dict()
         return result
+
+    if crash_summary_path is not None:
+
+        @app.post("/api/crash/ack")
+        async def acknowledge_crash(
+            request: Request, _token: Annotated[str, Depends(require_ready)]
+        ) -> dict[str, bool]:
+            if not _same_http_origin(request):
+                raise HTTPException(403, detail="请在当前网页上确认。")
+            await asyncio.to_thread(acknowledge_crash_summary, crash_summary_path)
+            return {"ok": True}
 
     if open_terminal is not None:
 

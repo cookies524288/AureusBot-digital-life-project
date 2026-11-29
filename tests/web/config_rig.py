@@ -40,6 +40,7 @@ class ConfigRig:
         emoji_store: EmojiStore | None = None,
         runtime: RuntimeConfig | None = None,
         planner_tool_definitions: Callable[[], tuple[ToolDefinition, ...]] | None = None,
+        crash_summary_path: Path | None = None,
     ) -> None:
         self.paths = AureusPaths(tmp_path)
         self.paths.ensure_directories()
@@ -91,6 +92,7 @@ class ConfigRig:
             qq_status=qq_status,
             resource_emojis=emoji_store,
             resource_database=self.paths.database_file,
+            crash_summary_path=crash_summary_path,
         )
         self.client = TestClient(self.app, client=("127.0.0.1", 50000))
 

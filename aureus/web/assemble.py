@@ -9,6 +9,7 @@ from contextlib import contextmanager
 
 from aureus.channels import WEB_CHANNEL_NAME, QQAvatars, WebChannel
 from aureus.common import Clock
+from aureus.core.crash_report import crash_summary_path
 from aureus.core.runtime import Core
 from aureus.identity import IdentityEditor
 from aureus.organs import OrganCallError, OrganRequest, OrganResponse
@@ -85,6 +86,7 @@ def open_web(
             timeline=core.timeline,
             ledger=core.ledger,
             log_dir=core.paths.log_dir,
+            crash_summary_path=crash_summary_path(core.paths.log_dir),
             settings=settings,
             heartbeat=core.heartbeat,
             clock=clock,
