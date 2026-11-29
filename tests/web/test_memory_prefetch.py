@@ -36,3 +36,34 @@ def test_memory_pager_prefetch_cache_bounds_and_revocation(tmp_path: Path) -> No
           if(requests.some(key=>key.endsWith('4')))return false;
           pager.hide(); list.remove(); return !cacheRead('synthetic:b:0:1');
         })()""")
+
+
+def test_memory_first_page_prefetch_is_reused_on_entry(tmp_path: Path) -> None:
+    with _open_browser(tmp_path) as browser:
+        browser.open("overview", 1280, 850)
+        assert browser.evaluate("""(async () => {
+          const wait = async (predicate, label) => {
+            for(let index=0;index<200;index++) {if(predicate())return;
+              await new Promise(done=>setTimeout(done,20));} throw Error(label);
+          };
+          await wait(()=>typeof window.prefetchMemoryFirstPage==='function' &&
+            !document.getElementById('app').classList.contains('hidden'),
+            '登录后没有预热入口');
+          const original = window.fetch;
+          let firstPageReads = 0;
+          window.fetch = (input, options) => {
+            const url = new URL(input, location.href);
+            if (url.pathname === '/api/resources/memory'
+                && url.searchParams.get('offset') === '0') {
+              firstPageReads += 1;
+            }
+            return original(input, options);
+          };
+          await prefetchMemoryFirstPage(true);
+          if (firstPageReads !== 1) throw Error('预热请求数 ' + firstPageReads);
+          await showPage('memory');
+          const list = document.getElementById('memory-result');
+          await wait(()=>list.children.length>0, '记忆列表没有渲染');
+          if (firstPageReads !== 1) throw Error('进入页面又读取了默认第一页');
+          return {rows:list.children.length, text:list.textContent.includes('合成记忆000')};
+        })()""") == {"rows": 4, "text": True}

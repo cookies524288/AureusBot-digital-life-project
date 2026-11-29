@@ -190,18 +190,25 @@ function createPagedResource({el, list, label = '分页', request, render, measu
   };
 }
 
+// 列表一屏能放多少行：可见时按实际高度；预热时页面还没显示，
+// 有固定高度的列表（长期记忆）用计算后的高度得到与进入页面时一致的分页键（D206）。
+function resourceListCapacity(list, grid = false) {
+  const style = getComputedStyle(list);
+  const gap = parseFloat(style.rowGap);
+  const row = parseFloat(style.getPropertyValue(grid ? '--resource-tile' : '--resource-row'));
+  const height = list.clientHeight || parseFloat(style.height);
+  const rows = Math.max(1, Math.floor((height + gap) / (row + gap)));
+  const columns = grid ? Math.max(1, Math.floor((list.clientWidth + gap) / (row + gap))) : 1;
+  return Math.min(100, rows * columns);
+}
+
 function createResourcePager({el, panel, id, grid = false, ...options}) {
   const list = el('div', {id:id + '-result', class:'resource-list' + (grid ? ' resource-grid' : ''), 'aria-live':'polite'});
   const pager = createPagedResource({...options, el, list, measure});
   panel.append(list, pager.navigation);
 
   function measure() {
-    const style = getComputedStyle(list);
-    const gap = parseFloat(style.rowGap);
-    const row = parseFloat(style.getPropertyValue(grid ? '--resource-tile' : '--resource-row'));
-    const rows = Math.max(1, Math.floor((list.clientHeight + gap) / (row + gap)));
-    const columns = grid ? Math.max(1, Math.floor((list.clientWidth + gap) / (row + gap))) : 1;
-    return Math.min(100, rows * columns);
+    return resourceListCapacity(list, grid);
   }
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(pager.resize).observe(list);
   if (grid) {
@@ -676,6 +683,11 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
       detail('会话总结事实', body);
     }, box);
   }
+  // 默认筛选的查询参数与页面表单同源，预热和进入页面使用同一个分页键（D206）。
+  function memoryQueryParams(fields) {
+    return {q:fields.q.value, kind:'all', category:fields.type.value, removed:fields.removed.checked,
+      recall:fields.removed.checked || fields.disabled.checked ? '' : 'enabled'};
+  }
   const counts = $('memory-counts');
   const memory = searchable({panel:$('memory-query-text'), id:'memory', cachePrefix:'memory', render:renderMemory,
     cleared:() => { counts.textContent = ''; }, prepare:() => {
@@ -695,9 +707,28 @@ function installResourcePages({$, api, el, fail, fmtTime, openEditor, toast, PAG
     removedView = fields.removed.checked;
     fields.disabled.disabled = removedView;
     toggleRemoved.textContent = removedView ? '恢复所选' : '移除所选';
-    return {q:fields.q.value, kind:'all', category:fields.type.value, removed:removedView,
-      recall:removedView || fields.disabled.checked ? '' : 'enabled'};
+    return memoryQueryParams(fields);
   });
+  // 预热长期记忆默认筛选的第一页；只读请求，失败时把原始状态交给启动遮罩（D206）。
+  const MEMORY_PREFETCH_TTL_MS = 60000;   // 与 createPagedResource 的默认 cacheTtl 相同。
+  async function prefetchMemoryFirstPage(warm = false) {
+    const query = new URLSearchParams({...memoryQueryParams($('memory-search').elements),
+      offset:0, limit:resourceListCapacity(memory.list)});
+    const key = 'memory:' + query;
+    if (cacheRead(key, MEMORY_PREFETCH_TTL_MS)?.fresh) return;
+    const session = state.loaded;
+    const response = await api('/api/resources/memory?' + query, 'GET', undefined, {}, undefined, true);
+    if (session !== state.loaded) return;
+    if (!response.ok) {
+      if (!warm || response.aborted) return;
+      const error = new Error(response.timeout ? API_TIMEOUT_TEXT
+        : (errorText(response) || '请求没有成功。'));
+      error.status = response.status;
+      throw error;
+    }
+    cacheWrite(key, response.data, MEMORY_PREFETCH_TTL_MS);
+  }
+  window.prefetchMemoryFirstPage = prefetchMemoryFirstPage;
   $('memory-refresh').addEventListener('click', memory.apply);
   correct.addEventListener('click', () => editMemories([...selected.values()]));
   toggleRemoved.addEventListener('click', () => confirmRemoval([...selected.values()], !removedView));

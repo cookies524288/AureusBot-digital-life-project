@@ -8616,8 +8616,9 @@ function renderPeople(data) {
     return section;
   }));
 }
+const PEOPLE_CACHE_MS = 15000;
 async function loadPeople(force = false) {
-  const cached = cacheRead('people',15000);
+  const cached = cacheRead('people',PEOPLE_CACHE_MS);
   // 过期缓存也先渲染：离开再回来时列表和搜索词立即出现，再在后台刷新（D201）。
   if (!force && cached) {
     renderPeople(cached.data);
@@ -8627,7 +8628,7 @@ async function loadPeople(force = false) {
   const response = await api('/api/people/overview');
   if (request !== peopleRequest || state.page !== 'people' || !state.loggedIn) return;
   if (!response.ok) { if ([401,403].includes(response.status)) { clearPageCache('people'); $('people-sections').replaceChildren(); } fail(response); return; }
-  cacheWrite('people',response.data,15000); renderPeople(response.data);
+  cacheWrite('people',response.data,PEOPLE_CACHE_MS); renderPeople(response.data);
 }
 // 离开只让在途请求作废，列表和搜索词保留，回来先显示再刷新（D201）。
 PAGES.people = {load:loadPeople, leave:() => { peopleRequest++; personRequest++; }};
@@ -8754,6 +8755,13 @@ const PAGE_PREFETCH = {
     cacheWrite('inbox-conversations', res.data, INBOX_CACHE_MS);
     if (stale) cacheMarkStale('inbox-conversations');
   },
+  people: warm => prefetchInto('/api/people/overview', 'people', PEOPLE_CACHE_MS, warm),
+  memory(warm = false) {
+    if (typeof window.prefetchMemoryFirstPage !== 'function') {
+      return warm ? Promise.reject(new Error('长期记忆没有提供预取入口。')) : Promise.resolve();
+    }
+    return window.prefetchMemoryFirstPage(warm);
+  },
   persona: warm => prefetchInto('/api/settings', 'settings', CONFIG_CACHE_TTL_MS, warm),
   models: warm => prefetchInto('/api/models', 'models', CONFIG_CACHE_TTL_MS, warm),
   keys: warm => prefetchInto('/api/keys', 'keys', CONFIG_CACHE_TTL_MS, warm),
@@ -8800,10 +8808,11 @@ window.__aureusSetPagePrefetch = enabled => {
 // 预热只调用 PAGE_PREFETCH 的只读路径，不切页、不改筛选和滚动；失败逐项列出，由维护者决定重试或进入。
 const WARMUP_CONCURRENCY = 3;   // 同时预取的页面数上限，D206 第一条。
 const WARMUP_FADE_MS = 230;     // 与 --dur-fast 一致，沿用现有动效时长。
-const WARMUP_PAGES = ['overview', 'chat', 'monitor', 'timeline', 'inbox',
-  'persona', 'models', 'organs', 'keys', 'prompts', 'config'];
+const WARMUP_PAGES = ['overview', 'chat', 'monitor', 'timeline', 'inbox', 'people',
+  'memory', 'persona', 'models', 'organs', 'keys', 'prompts', 'config'];
 const WARMUP_LABELS = {overview:'总览', chat:'私聊', monitor:'观察', timeline:'时间线', inbox:'平台',
-  persona:'人设', models:'模型', organs:'器官', keys:'密钥', prompts:'Prompt 管理', config:'设置'};
+  people:'人际', memory:'长期记忆', persona:'人设', models:'模型', organs:'器官', keys:'密钥',
+  prompts:'Prompt 管理', config:'设置'};
 // 每次开始、取消或重新预热都换一代，晚到的结果不再改动遮罩。
 let warmupGeneration = 0;
 let warmupChoice = null;

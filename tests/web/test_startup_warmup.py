@@ -206,6 +206,26 @@ def test_warmup_respects_stale_marks() -> None:
     )
 
 
+def test_warmup_prefetches_people_and_memory_first_page() -> None:
+    run_page_script(
+        SETUP
+        + """
+        const requests = [];
+        fetch = async (path, options) => {
+          requests.push([path, options.method]);
+          return reply(200, {enabled:true, special:[], robots:[], others:[], items:[], total:0});
+        };
+        let memoryWarm = null;
+        window.prefetchMemoryFirstPage = async warm => { memoryWarm = warm; };
+        const results = await warmUpPages(['people', 'memory']);
+        assert.ok(results.every(result => result.ok));
+        assert.deepEqual(requests, [['/api/people/overview', 'GET']]);
+        assert.equal(cacheRead('people', PEOPLE_CACHE_MS).fresh, true);
+        assert.equal(memoryWarm, true);
+        """
+    )
+
+
 def test_warmup_disabled_by_prefetch_switch() -> None:
     run_page_script(
         SETUP
