@@ -473,7 +473,7 @@ class LearningWorkbench:
             format_filter = _PAGE_FORMATS.get(format.lower(), "")
             if not format_filter:
                 return [], 0
-        entries, total = self.emojis.browse_page(
+        entries, total = self.emojis.workbench_page(
             search,
             (page - 1) * page_size,
             page_size,
@@ -485,16 +485,8 @@ class LearningWorkbench:
             review=review_filter,
             is_registered=is_registered,
             is_banned=is_banned,
-            check_files=False,
         )
-        identifiers = self.emojis.workbench_ids(entry.entry_key for entry in entries)
-        missing = sum(entry.entry_key not in identifiers for entry in entries)
-        report_missing("emoji", missing)
-        return [
-            self._emoji_payload(entry, identifiers[entry.entry_key])
-            for entry in entries
-            if entry.entry_key in identifiers
-        ], total - missing
+        return [self._emoji_payload(entry, identifier) for identifier, entry in entries], total
 
     def emoji_payload(self, identifier: int) -> dict[str, Any]:
         """按稳定编号读取并映射单条表情。"""

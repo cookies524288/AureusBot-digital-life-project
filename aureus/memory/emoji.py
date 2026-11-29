@@ -26,6 +26,7 @@ from aureus.memory.history import MemorySource
 from aureus.memory.learning_workbench_ids import identify as identify_workbench_ids
 from aureus.memory.learning_workbench_ids import initialize as initialize_workbench_ids
 from aureus.memory.learning_workbench_ids import lookup as lookup_workbench_ids
+from aureus.memory.learning_workbench_ids import report_missing
 from aureus.memory.learning_workbench_ids import resolve as resolve_workbench_ids
 from aureus.memory.sqlite import execute_script
 
@@ -1070,9 +1071,85 @@ class EmojiStore:
         review: EmojiReview | Literal[""] = "",
         is_registered: bool | None = None,
         is_banned: bool | None = None,
-        check_files: bool = True,
     ) -> tuple[list[EmojiRecord], int]:
         """按数据库登记的格式筛选和计数，只投影当前页。"""
+        rows, total = self._browse_catalog_page(
+            query,
+            offset,
+            limit,
+            status,
+            removed=removed,
+            image_format=image_format,
+            sort=sort,
+            ascending=ascending,
+            review=review,
+            is_registered=is_registered,
+            is_banned=is_banned,
+            include_id=False,
+        )
+        attachments = None
+        if rows:
+            resolved = self._attachments.resolve()
+            if resolved.is_relative_to(self._memory_dir.resolve()):
+                attachments = resolved
+        return [self._catalog_record(row, removed, attachments) for row in rows], total
+
+    def workbench_page(
+        self,
+        query: str,
+        offset: int,
+        limit: int,
+        status: EmojiStatus,
+        *,
+        removed: bool,
+        image_format: EmojiFormat,
+        sort: EmojiSort,
+        ascending: bool,
+        review: EmojiReview | Literal[""],
+        is_registered: bool | None,
+        is_banned: bool | None,
+    ) -> tuple[list[tuple[int, EmojiRecord]], int]:
+        """在同一个只读快照分页并查询编号，不探测附件。"""
+        rows, total = self._browse_catalog_page(
+            query,
+            offset,
+            limit,
+            status,
+            removed=removed,
+            image_format=image_format,
+            sort=sort,
+            ascending=ascending,
+            review=review,
+            is_registered=is_registered,
+            is_banned=is_banned,
+            include_id=True,
+        )
+        entries = [
+            (row["id"], self._catalog_record(row, removed, None))
+            for row in rows
+            if row["id"] is not None
+        ]
+        missing = len(rows) - len(entries)
+        report_missing("emoji", missing)
+        return entries, total - missing
+
+    def _browse_catalog_page(
+        self,
+        query: str,
+        offset: int,
+        limit: int,
+        status: EmojiStatus,
+        *,
+        removed: bool,
+        image_format: EmojiFormat,
+        sort: EmojiSort,
+        ascending: bool,
+        review: EmojiReview | Literal[""],
+        is_registered: bool | None,
+        is_banned: bool | None,
+        include_id: bool,
+    ) -> tuple[list[Row], int]:
+        """共享表情目录筛选；如需编号，在分页后连接编号表。"""
         format_filter = "AND media_type = ?" if image_format else ""
         filtered = f"""{_CATALOG}, filtered AS (SELECT * FROM catalog
             WHERE (instr(lower(description), lower(?)) > 0
@@ -1103,21 +1180,23 @@ class EmojiStore:
         column = _SORT_COLUMNS[sort]
         direction = "ASC" if ascending else "DESC"
         order = f"ORDER BY {column} IS NULL, {column} {direction}, digest, source"
+        page = f"SELECT * FROM filtered {order} LIMIT ? OFFSET ?"
+        if include_id:
+            page = f"""SELECT page.*, identifier.id FROM ({page}) AS page
+                LEFT JOIN learning_workbench_ids AS identifier ON identifier.kind = 'emoji'
+                AND identifier.entry_key = coalesce(
+                    'asset:' || page.digest, 'source:' || page.source)
+                {order}"""
         with closing(open_connection(self._database_file, read_only=True)) as connection:
             connection.execute("BEGIN")
             total = connection.execute(
                 f"{filtered} SELECT count(*) FROM filtered", params
             ).fetchone()[0]
             rows = connection.execute(
-                f"{filtered} SELECT * FROM filtered {order} LIMIT ? OFFSET ?",
+                f"{filtered} {page}",
                 (*params, limit, offset),
             ).fetchall()
-        attachments = None
-        if rows and check_files:
-            resolved = self._attachments.resolve()
-            if resolved.is_relative_to(self._memory_dir.resolve()):
-                attachments = resolved
-        return [self._catalog_record(row, removed, attachments) for row in rows], total
+        return rows, total
 
     def catalog_entry(self, entry_key: str, *, removed: bool = False) -> EmojiRecord | None:
         """按稳定目录键读取一条表情；不接收文件路径。"""

@@ -853,8 +853,12 @@ def test_emoji_workbench_list_does_not_check_attachment_paths(
             pytest.fail("工作台列表不展示文件存在性，不应检查附件。")
         return original_lstat(path)
 
+    def lookup(*args):
+        pytest.fail("工作台列表应在分页查询中取编号。")
+
     with client, monkeypatch.context() as patch:
         patch.setattr(Path, "lstat", lstat)
+        patch.setattr(service.emojis, "workbench_ids", lookup)
         result = client.get("/api/webui/emoji/list", params={"format": "png"}).raise_for_status()
         assert result.json()["total"] == 1
         [item] = result.json()["data"]
