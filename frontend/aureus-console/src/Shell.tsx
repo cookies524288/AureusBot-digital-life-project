@@ -95,6 +95,7 @@ export function ConsoleShell() {
           <div className="console-legacy-links">
             <Link to={PICTURE_MEMORY_PATH}>图片记忆</Link>
             {legacyPages.map(([page, title]) => <a key={page} href={`/legacy#${page}`}>{title}</a>)}
+            <Link to="/prompts">Prompt 管理</Link>
             <a href="/legacy">旧版首页</a>
           </div>
         </details>

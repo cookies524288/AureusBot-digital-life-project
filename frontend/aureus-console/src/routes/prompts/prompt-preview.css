@@ -1,0 +1,7 @@
+.prompts-dialog { width: min(54rem, calc(100% - 2rem)); max-height: 90dvh; padding: 1rem; color: inherit;
+  background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: var(--radius); }
+.prompts-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.prompts-dialog h2 { margin: 0; font-size: 1.15rem; }
+.prompts-dialog label { display: grid; gap: .35rem; }
+.prompts-preview-body { max-height: 60dvh; overflow: auto; }
+.prompts-preview-body pre { white-space: pre-wrap; overflow-wrap: anywhere; }

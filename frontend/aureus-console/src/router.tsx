@@ -143,6 +143,11 @@ const keysRoute = createRoute({
   path: '/keys',
   component: lazyRouteComponent(() => import('./routes/keys')),
 })
+const promptsRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: '/prompts',
+  component: lazyRouteComponent(() => import('./routes/prompts')),
+})
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
@@ -152,7 +157,7 @@ const indexRoute = createRoute({
 export function createConsoleRouter(history?: RouterHistory) {
   return createRouter({
     routeTree: rootRoute.addChildren([indexRoute, authRoute.addChildren([authFormRoute]), protectedRoute.addChildren([
-      overviewRoute, timelineRoute, chatRoute, peopleRoute, profilesRoute, picturesRoute, monitorRoute, monitorLogsRoute, inboxRoute, configRoute, personaRoute, keysRoute,
+      overviewRoute, timelineRoute, chatRoute, peopleRoute, profilesRoute, picturesRoute, monitorRoute, monitorLogsRoute, inboxRoute, configRoute, personaRoute, keysRoute, promptsRoute,
     ])]),
     history,
     defaultPendingComponent: PendingPage,
