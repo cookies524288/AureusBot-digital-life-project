@@ -1833,90 +1833,131 @@ def test_emoji_filters_sort_and_keep_global_counts_on_narrow_screen(tmp_path: Pa
         )
 
 
-def test_emoji_card_review_keeps_latest_filter_and_reports_failure(browser: Browser) -> None:
-    browser.open("learning", 390, 740)
-    _run(
-        browser,
-        """
-      await waitFor(() => find('[data-learning-tab="emoji"]'), '可切换到表情');
-      click('[data-learning-tab="emoji"]');
-      const review = () => find('button[aria-label="表情审批 · 未人工审核 · 合成表情000"]');
-      await waitFor(review, '表情卡有审批入口');
-      press('小');
-      await document.fonts.ready;
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      await waitFor(() => find('#learning-emoji-result')?.dataset.size === 'small' &&
-        find('#learning-emoji-result')?.getAttribute('aria-busy') === 'false' && review(),
-        '小号缩略图已载入');
-      const frame = review().parentElement.getBoundingClientRect();
-      const spot = review().getBoundingClientRect();
-      check(spot.right <= frame.right && frame.right - spot.right <= 5 &&
-        spot.bottom <= frame.bottom && frame.bottom - spot.bottom <= 5 &&
-        document.documentElement.scrollWidth <= innerWidth, '小屏右下角内可点击');
-      review().focus();
-    """,
-    )
-    for event_type in ("keyDown", "keyUp"):
-        browser.command(
-            "Input.dispatchKeyEvent",
-            type=event_type,
-            key="Enter",
-            code="Enter",
-            text="\r" if event_type == "keyDown" else "",
-            windowsVirtualKeyCode=13,
+def test_emoji_card_review_keeps_latest_filter_and_reports_failure(tmp_path: Path) -> None:
+    from tests.web.workbench_contracts import run_contract
+
+    clock = ManualClock(START)
+    store = EmojiStore(tmp_path / "aureus.db", tmp_path / "media", clock)
+    store.open()
+    descriptions = {0: "旧页表情", 1: "已通过对照", 24: "审批目标"}
+    for index in range(25):
+        description = descriptions.get(index, f"表情{index}")
+        with Image.new("RGB", (8, 8), (index, 100, 200)) as image, BytesIO() as stream:
+            image.save(stream, format="PNG")
+            entry = store.collect(stream.getvalue(), description=description, register=True)
+        if index == 1:
+            assert entry.digest is not None and store.review_catalog(entry.digest, "approved")
+        clock.advance(timedelta(seconds=1))
+    target = entry
+    writes: list[tuple[str, str, int, dict[str, object]]] = []
+
+    with _open_emoji_workbench_browser(tmp_path, store, writes=writes) as browser:
+        run_contract(
+            browser,
+            """
+          const card=label=>find(`[data-mobile-emoji-tile][aria-label="${label}"]`);
+          const approval=(status,label)=>find(`[aria-label="表情审批 · ${status} · ${label}"]`);
+          const chooseReview=async selection=>{
+            (await wait(()=>find('[aria-label="筛选与排序"]'),'手机筛选')).click();
+            await contractSelectOption('审批状态',selection);
+            (await wait(()=>button('完成'),'关闭筛选')).click();
+          };
+          const reject=()=>button('拒绝');
+          await contractTab('表情包');
+          const initial=await wait(()=>approval('未审','审批目标'),'未审核的已登记表情');
+          await document.fonts.ready;
+          const frame=initial.parentElement.getBoundingClientRect();
+          const spot=initial.getBoundingClientRect();
+          check(spot.right<=frame.right && frame.right-spot.right<=5 &&
+            spot.bottom<=frame.bottom && frame.bottom-spot.bottom<=5 &&
+            document.documentElement.scrollWidth<=innerWidth,'窄屏审批在卡片右下角');
+          initial.click();
+          (await wait(reject,'已有独立审批操作')).click();
+          await wait(()=>find('[role=alert]')?.textContent.includes('审批失败：合成审批失败') &&
+            approval('未审','审批目标') && reject()?.disabled===false,'失败回滚并允许重试');
+          check(!nodes('[role=status]').some(node=>node.textContent.includes('已拒绝')),
+            '失败不报告审批成功');
+
+          reject().click();
+          await wait(()=>fixture.saveReview && reject()?.disabled,'同一张审批仍在途，不重复提交');
+          (await wait(()=>approval('已拒绝','审批目标'),'当前卡先回显审批')).click();
+          (await wait(()=>find('[aria-label="第 2 页"]'),'旧条件第二页')).click();
+          await wait(()=>fixture.releasePage,'旧页响应在途');
+          await chooseReview('已通过');
+          await wait(()=>approval('已通过','已通过对照') && !card('审批目标'),
+            '当前审批筛选返回已通过表情');
+          check(emojiReads.some(({query,body})=>query.review==='approved' && query.page==='1' &&
+            query.status==='adopted' && body.total===1),'筛选独立使用 review 条件');
+          const beforeSave=emojiReads.length;
+          await Promise.all([fixture.saveReview(), fixture.releasePage()]);
+          await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+          check(approval('已通过','已通过对照') && !card('审批目标') && !card('旧页表情') &&
+            emojiReads.length===beforeSave,'迟到审批和翻页不覆盖筛选或触发列表重查');
+
+          await chooseReview('已拒绝');
+          const reviewed=await wait(()=>approval('已拒绝','审批目标'),'拒绝筛选回读已保存结果');
+          check(emojiReads.some(({query,body})=>query.review==='rejected' && query.page==='1' &&
+            query.status==='adopted' && body.data[0]?.is_registered), '拒绝未改登记');
+          await wait(()=>!find('[role=dialog]'),'筛选浮层已关闭');
+          reviewed.focus();
+          await wait(()=>root().activeElement===reviewed,'审批按钮可以取得键盘焦点');
+        """,
+            EMOJI_WORKBENCH_FETCH
+            + """;(() => {
+          const original=window.fetch;
+          let attempts=0;
+          window.fetch=(input,options)=>{
+            const url=new URL(input,location.href);
+            if(url.pathname.endsWith('/review') && options?.method==='PATCH'){
+              if(JSON.parse(options.body).verdict!=='rejected') throw Error('发送独立审批结论');
+              if(++attempts===1) return Promise.resolve(Response.json({detail:'合成审批失败'},
+                {status:503}));
+              return new Promise(resolve=>{fixture.saveReview=async()=>{
+                const response=await original(input,options);
+                if(!response.ok) throw Error('真实审批保存失败');
+                resolve(response);
+              };});
+            }
+            if(url.pathname==='/api/webui/emoji/list' && url.searchParams.get('page')==='2'){
+              const response=window.emojiNativeFetch(input,{...options,signal:undefined});
+              return new Promise(resolve=>{fixture.releasePage=async()=>{
+                const page=await response;
+                const body=await page.clone().json();
+                if(body.data[0]?.description!=='旧页表情') throw Error('未读取预期的旧页');
+                resolve(page);
+              };});
+            }
+            return original(input,options);
+          };
+        })()""",
         )
-    _run(
-        browser,
-        """
-      const dialog = document.querySelector('#editor-dialog');
-      const reject = () => [...dialog.querySelectorAll('button')]
-        .find(node => node.textContent === '拒绝审批');
-      await waitFor(() => dialog.open && reject(), '键盘直接打开审批而不是详情');
-      const original = window.fetch;
-      let save, oldPage, writes = 0;
-      window.fetch = (url, options) => {
-        const path = new URL(url, location.href);
-        if (path.pathname.endsWith('/review') && options.method === 'PATCH') {
-          check(JSON.parse(options.body).verdict === 'rejected', '发送独立审批结论');
-          if (++writes === 1) {
-            return Promise.resolve(Response.json({detail:'合成审批失败'}, {status:503}));
-          }
-          return new Promise(resolve => { save = () => resolve(original(url, options)); });
-        }
-        if (path.pathname === '/api/resources/media' &&
-          Number(path.searchParams.get('offset')) > 0) {
-          return new Promise(resolve => { oldPage = resolve; });
-        }
-        return original(url, options);
-      };
-      try {
-        reject().click();
-        await waitFor(() => dialog.innerText.includes('合成审批失败') &&
-          !reject().matches(':disabled'),
-          '失败保留审批操作，可重试');
-        check(!document.querySelector('#toasts').textContent.includes('表情审批：已拒绝'),
-          '失败不报告保存成功');
-        reject().click();
-        await waitFor(() => save && reject().matches(':disabled'), '同一份审批不能重复提交');
-        document.querySelector('#editor-close').click();
-        press('下一页');
-        await waitFor(() => oldPage, '保存未完成时可抢先翻页');
-        const filter = find('select[name="review"]');
-        filter.value = 'rejected';
-        filter.dispatchEvent(new Event('change', {bubbles:true}));
-        await waitFor(() => page() === '第 0 / 0 页', '拒绝筛选先返回空结果');
-        save();
-        await waitFor(() => page() === '第 1 / 1 页' &&
-          find('button[aria-label="表情审批 · 已拒绝 · 合成表情000"]'), '保存刷新当前筛选并回显');
-        oldPage(Response.json({enabled:true, total:320, items:[{
-          text:'迟到的合成表情', media_kind:'emoji', is_registered:true,
-        }]}));
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        check(page() === '第 1 / 1 页' && button('已登记 · 合成表情000') && !text('迟到的合成表情'),
-          '审批不改登记，迟到的翻页不覆盖筛选');
-      } finally { window.fetch = original; }
-    """,
-    )
+        for event_type in ("rawKeyDown", "keyUp"):
+            browser.command(
+                "Input.dispatchKeyEvent",
+                type=event_type,
+                key=" ",
+                code="Space",
+                windowsVirtualKeyCode=32,
+                nativeVirtualKeyCode=32,
+            )
+        assert browser.evaluate(
+            """(async () => {
+              const shadow=document.getElementById('learning-workbench-host').shadowRoot;
+              for(let turn=0;turn<30;turn++) {
+                if([...shadow.querySelectorAll('[role=dialog][data-state=open]')].some(node=>
+                  node.textContent.includes('审批独立于登记与禁用'))) return true;
+                await new Promise(done=>requestAnimationFrame(done));
+              }
+              return false;
+            })()"""
+        )
+
+    identifier = store.workbench_ids((target.entry_key,))[target.entry_key]
+    assert [(method, path, status) for method, path, status, _ in writes] == [
+        ("PATCH", f"/api/webui/emoji/{identifier}/review", 200)
+    ]
+    saved = store.catalog_entry(target.entry_key)
+    assert saved is not None and saved.review == "rejected" and saved.is_registered
 
 
 def test_emoji_material_preview_and_cancel_on_narrow_screen(browser: Browser) -> None:
