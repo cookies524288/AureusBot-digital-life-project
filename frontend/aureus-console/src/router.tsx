@@ -117,6 +117,11 @@ const monitorLogsRoute = createRoute({
   path: '/monitor/logs',
   component: lazyRouteComponent(() => import('./routes/monitor')),
 })
+const inboxRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: '/inbox',
+  component: lazyRouteComponent(() => import('./routes/inbox'), 'InboxBrowserCandidate'),
+})
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
@@ -126,7 +131,7 @@ const indexRoute = createRoute({
 export function createConsoleRouter(history?: RouterHistory) {
   return createRouter({
     routeTree: rootRoute.addChildren([indexRoute, authRoute.addChildren([authFormRoute]), protectedRoute.addChildren([
-      overviewRoute, timelineRoute, chatRoute, peopleRoute, profilesRoute, monitorRoute, monitorLogsRoute,
+      overviewRoute, timelineRoute, chatRoute, peopleRoute, profilesRoute, monitorRoute, monitorLogsRoute, inboxRoute,
     ])]),
     history,
     defaultPendingComponent: PendingPage,

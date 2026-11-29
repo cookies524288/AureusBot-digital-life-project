@@ -1,11 +1,11 @@
 export const legacyPages = [
-  ['inbox', '平台'], ['memory', '长期记忆'], ['learning', '学习'],
+  ['memory', '长期记忆'], ['learning', '学习'],
   ['persona', '人设'], ['models', '模型'], ['organs', '器官'], ['keys', '密钥'],
   ['prompts', 'Prompt 管理'], ['config', '设置'],
 ] as const
 
 const legacyBookmarks = new Set<string>([...legacyPages.map(([id]) => id), 'images'])
-export const consoleDestinations = ['/overview', '/timeline', '/chat', '/people', '/memory/profiles', '/monitor', '/monitor/logs'] as const
+export const consoleDestinations = ['/overview', '/timeline', '/chat', '/people', '/memory/profiles', '/monitor', '/monitor/logs', '/inbox'] as const
 
 export function resolveRootBookmark(hash: string) {
   const page = hash.replace(/^#/, '')
