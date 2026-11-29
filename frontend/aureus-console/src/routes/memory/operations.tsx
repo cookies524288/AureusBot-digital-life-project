@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 
@@ -11,11 +11,18 @@ import { TEXT_MEMORY_PATH } from './paths'
 import { profileTime } from './profile-data'
 
 export default function MemoryOperationsView() {
+  const client = useQueryClient()
   const [page, setPage] = useState(0)
-  const result = useQuery({ queryKey: [...queryKeys.memoryOperations, page], queryFn: ({ signal }) => readRemovals(page, signal) })
+  const key = [...queryKeys.memoryOperations, page] as const
+  const result = useQuery({ queryKey: key, queryFn: ({ signal }) => readRemovals(page, signal) })
   const denied = result.error instanceof ApiError && [401, 403].includes(result.error.status)
   const data = denied ? undefined : result.data
   useInitialReadWait(result.isFetching, data !== undefined)
+  useEffect(() => {
+    if (!denied) return
+    const active = client.getQueryCache().find({ queryKey: key, exact: true })
+    client.removeQueries({ queryKey: queryKeys.memoryOperations, predicate: query => query !== active })
+  }, [client, denied, result.error])
   useEffect(() => {
     if (data && page > 0 && page * auditPageSize >= data.total) setPage(Math.max(0, Math.ceil(data.total / auditPageSize) - 1))
   }, [data, page])

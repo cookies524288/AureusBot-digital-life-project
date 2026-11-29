@@ -36,12 +36,19 @@ export default function MemoryFlowView() {
   const revision = useRef(0)
   const presetGeneration = useRef(0)
   const { filters, page } = selection
-  const result = useQuery({ queryKey: preset ? [...flowKey(filters, page), 'preset', preset.generation] : flowKey(filters, page),
+  const key = preset ? [...flowKey(filters, page), 'preset', preset.generation] : flowKey(filters, page)
+  const result = useQuery({ queryKey: key,
     queryFn: ({ signal }) => readFlow(filters, page, signal, preset?.hours), gcTime: preset ? 0 : undefined })
   const denied = result.error instanceof ApiError && [401, 403].includes(result.error.status)
   const data = denied ? undefined : result.data
   const current = data?.items.find(item => eventKey(item) === opened)
   useInitialReadWait(result.isFetching, data !== undefined)
+  useEffect(() => {
+    if (!denied) return
+    setOpened(undefined)
+    const active = client.getQueryCache().find({ queryKey: key, exact: true })
+    client.removeQueries({ queryKey: queryKeys.memoryFlow, predicate: query => query !== active })
+  }, [client, denied, result.error])
 
   useEffect(() => {
     if (!data) return
