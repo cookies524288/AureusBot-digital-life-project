@@ -2078,7 +2078,8 @@ def test_emoji_integrity_completion_does_not_enable_actions_during_list_reload(
         if (path === '/api/webui/emoji/list') {
           const result = description => Response.json({success:true, total:1, page:1, page_size:24,
             data:[{id:42, emoji_hash:'fixture', description, format:'png', is_registered:true,
-              is_banned:false, usage_count:0, query_count:0, status:'adopted', review:'unreviewed'}]});
+              is_banned:false, usage_count:0, query_count:0, status:'adopted',
+              review:'unreviewed'}]});
           if (searchParams.get('search') === '新筛选') {
             return new Promise(resolve => { finishList = () => resolve(result('新筛选表情')); });
           }
@@ -2097,18 +2098,21 @@ def test_emoji_integrity_completion_does_not_enable_actions_during_list_reload(
           .find(tab => tab.textContent.includes('表情'));
         await waitFor(emojiTab, '工作台表情页签');
         emojiTab().dispatchEvent(new MouseEvent('mousedown', {button:0, bubbles:true}));
-        const card = label => workbench().querySelector(`[data-mobile-emoji-tile][aria-label="${label}"]`);
+        const card = label => workbench()
+          .querySelector(`[data-mobile-emoji-tile][aria-label="${label}"]`);
         const approval = () => workbench().querySelector('button[aria-label^="表情审批"]');
         await waitFor(() => card('旧表情') && approval(), '旧列表已读取');
         const search = workbench().querySelector('input[aria-label^="搜索"]');
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, '新筛选');
+        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        setValue.call(search, '新筛选');
         search.dispatchEvent(new Event('input', {bubbles:true}));
         await waitFor(() => finishList, '拦住新筛选的列表请求');
         const beforeReceipt = [card('旧表情'), approval(), approval()?.disabled];
         finishPreview(Response.json({checked:1, unavailable:0, examples:['已关闭的检查结果']}));
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        check(!dialog.open && !dialog.innerText.includes('已关闭的检查结果') && !card('新筛选表情') &&
-          card('旧表情') === beforeReceipt[0] && approval() === beforeReceipt[1] &&
+        check(!dialog.open && !dialog.innerText.includes('已关闭的检查结果') &&
+          !card('新筛选表情') && card('旧表情') === beforeReceipt[0] &&
+          approval() === beforeReceipt[1] &&
           approval()?.disabled === beforeReceipt[2], '旧检查回执不打开弹窗或改变列表和卡片操作');
         finishList();
         await waitFor(() => card('新筛选表情') && approval(), '仅新列表回执更新卡片');
