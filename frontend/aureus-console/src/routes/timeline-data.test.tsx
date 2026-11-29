@@ -6,7 +6,7 @@ import { ApiError } from '../lib/api';
 import { accessRevoked, eventName, mergeTimelinePages, readTimeline, refreshTimeline, summarySource, timelineFilters } from './timeline-data';
 import type { TimelinePage, TimelineRecord } from './timeline-data';
 import { appendOlderTimeline, timelineOptions } from './timeline-query';
-import { latestRound } from './overview';
+import { latestRound, readLiveRound, RoundFlow } from './overview';
 import { TimelineItem } from './timeline-item';
 
 function record(id: number, eventType = 'message', extra: Partial<TimelineRecord> = {}): TimelineRecord {
@@ -25,7 +25,10 @@ function deferredResponse() {
   return { promise, resolve };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe('时间线真实接口与显示合同', () => {
   test('筛选与游标按服务端字段传送，保留 all 摘要', async () => {
@@ -100,6 +103,33 @@ describe('时间线真实接口与显示合同', () => {
     expect(round?.id).toBe(10);
     expect(round?.messages.map(item => item.id)).toEqual([10, 11]);
     expect(latestRound([...records, record(20)], null)?.messages.map(item => item.id)).toEqual([20]);
+  });
+
+  test('总览调用详情保留已完成的并行图片耗时与失败原因', () => {
+    const records = [record(10), record(11, 'reply_delivered', { round_id: 10 }),
+      record(12, 'background_images', { round_id: 10, metadata: { background_images: {
+        status: 'failed', image_count: 2, duration_ms: 1500, reason: '合成图像器官失败',
+      } } })];
+    const html = renderToStaticMarkup(<RoundFlow records={records} live={null} />);
+    expect(html).toContain('后台图片描述（并行）');
+    expect(html).toContain('1.50 秒');
+    expect(html).toContain('合成图像器官失败');
+    expect(html).toContain('2');
+  });
+
+  test('实时详情轮询只受自己的五秒上限限制，离页可取消', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn((_path, init: RequestInit) => new Promise((_resolve, reject) => {
+      init.signal!.addEventListener('abort', () => reject(init.signal!.reason), { once: true });
+    })));
+    const controller = new AbortController();
+    const timed = readLiveRound(controller.signal).catch(error => error);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await timed).toMatchObject({ message: '实时读取超时。' });
+    const leaving = readLiveRound(controller.signal).catch(error => error);
+    controller.abort(new Error('合成离页'));
+    expect(await leaving).toMatchObject({ message: '合成离页' });
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

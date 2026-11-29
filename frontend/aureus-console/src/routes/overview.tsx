@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { apiData } from '../lib/api';
@@ -29,8 +29,10 @@ interface LiveRound {
   tools: Record<string, unknown>[];
   total_first_token_ms: number | null;
   background_only?: boolean;
-  background_images?: { status: string; image_count: number; calls?: Record<string, unknown>[] };
+  background_images?: BackgroundTrace;
 }
+
+interface BackgroundTrace { status: string; image_count: number; duration_ms?: number; reason?: string }
 
 const snapshotKey = [...queryKeys.overview, 'snapshot'] as const;
 const recentKey = [...queryKeys.timeline, 'overview-recent'] as const;
@@ -38,6 +40,22 @@ const roundKey = [...queryKeys.overview, 'live-round'] as const;
 const overviewSampleMs = 10_000;
 const liveRoundSampleMs = 1000;
 const recentLimit = 60;
+const liveRoundTimeoutMs = 5000;
+const liveRoundFailureThreshold = 3;
+
+export async function readLiveRound(signal: AbortSignal) {
+  const controller = new AbortController();
+  const stop = () => controller.abort(signal.reason);
+  signal.addEventListener('abort', stop, { once: true });
+  if (signal.aborted) stop();
+  const timeout = setTimeout(() => controller.abort(new Error('实时读取超时。')), liveRoundTimeoutMs);
+  try {
+    return await apiData<{ active: boolean; round: LiveRound | null }>('/api/live-round', { signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+    signal.removeEventListener('abort', stop);
+  }
+}
 
 export function latestRound(records: TimelineRecord[], live: LiveRound | null) {
   const incoming = records.filter(record => record.event_type === 'message' && record.actor !== 'me');
@@ -75,12 +93,22 @@ function CallRow({ call, tool = false }: { call: Record<string, unknown>; tool?:
     {typeof call.reason === 'string' && call.reason && `：${call.reason}`}</p>;
 }
 
-function RoundFlow({ records, live }: { records: TimelineRecord[]; live: LiveRound | null }) {
+function BackgroundImages({ trace }: { trace: BackgroundTrace | undefined }) {
+  if (!trace?.image_count) return null;
+  const statuses: Record<string, string> = { running: '进行中', completed: '已完成', failed: '失败', cancelled: '已取消' };
+  return <section className="console-flow-background"><h3>后台图片描述（并行）</h3>
+    <p>{trace.image_count} 张 · {statuses[trace.status] ?? '状态未知'}
+      {typeof trace.duration_ms === 'number' && ` · ${durationText(trace.duration_ms)}`}</p>
+    {trace.reason && <p>{trace.reason}</p>}
+  </section>;
+}
+
+export function RoundFlow({ records, live }: { records: TimelineRecord[]; live: LiveRound | null }) {
   const round = latestRound(records, live);
   const background = live?.background_images;
   if (!round) return <>
     <p className="console-page-muted">待机中</p>
-    {background && <p>并行描述：{callStatus(background.status)} · {background.image_count} 张图片</p>}
+    <BackgroundImages trace={background} />
   </>;
   const judgments = round.events.filter(record => record.event_type === 'judgment');
   const plans = round.events.filter(record => ['reply_reference', 'reply_declined', 'planning_interrupted'].includes(record.event_type));
@@ -115,6 +143,9 @@ function RoundFlow({ records, live }: { records: TimelineRecord[]; live: LiveRou
   const ongoing = Math.max(-1, ...runningCalls.map(stage), tools.some(tool => ['running', 'requested'].includes(String(tool.status))) ? 2 : -1);
   const active = terminal ? -1 : ongoing >= 0 ? ongoing : Math.min(lastStarted + 1, 4);
   const total = liveDetail?.total_first_token_ms ?? measured?.total_first_token_ms;
+  const completedBackground = [...round.events].reverse().find(record => record.event_type === 'background_images')?.metadata.background_images;
+  const backgroundTrace = completedBackground && typeof completedBackground === 'object'
+    ? completedBackground as BackgroundTrace : background;
   const failed = deliveries.some(record => record.event_type === 'reply_delivery_failed');
   return <>
     <p className="console-page-muted">{round.id ? `轮次 #${round.id}` : '当前来信'}</p>
@@ -136,13 +167,14 @@ function RoundFlow({ records, live }: { records: TimelineRecord[]; live: LiveRou
     {terminal && !calls.length && !tools.length && <p className="console-page-muted">没有调用记录</p>}
     <p className="console-flow-total">本轮总用时 · {failed ? '未送达' : typeof total === 'number' ? durationText(total)
       : !terminal && (liveDetail || !round.events.length) ? '进行中' : '—'}</p>
-    {background && <p>并行描述：{callStatus(background.status)} · {background.image_count} 张图片</p>}
+    <BackgroundImages trace={backgroundTrace} />
   </>;
 }
 
 export default function Overview() {
   const client = useQueryClient();
   const [powerNotice, setPowerNotice] = useState('');
+  const [liveFailures, setLiveFailures] = useState(0);
   const snapshot = useQuery({ queryKey: snapshotKey, queryFn: ({ signal }) => apiData<OverviewSnapshot>('/api/overview', { signal }),
     refetchInterval: overviewSampleMs });
   const recent = useQuery({ queryKey: recentKey, queryFn: async ({ signal }) => {
@@ -155,8 +187,18 @@ export default function Overview() {
   useInitialReadWait(snapshot.isFetching || recent.isFetching, data !== undefined && recent.data !== undefined);
   const traceActive = Boolean(data && !data.maintenance_paused && (data.thinking || data.background_images_running));
   const live = useQuery({ queryKey: roundKey,
-    queryFn: ({ signal }) => apiData<{ active: boolean; round: LiveRound | null }>('/api/live-round', { signal }),
-    enabled: traceActive, refetchInterval: traceActive ? liveRoundSampleMs : false, staleTime: 0 });
+    queryFn: ({ signal }) => readLiveRound(signal), enabled: traceActive, staleTime: 0,
+    refetchInterval: query => traceActive && !accessRevoked(query.state.error) && query.state.data?.active !== false
+      ? liveRoundSampleMs : false });
+  useEffect(() => {
+    setLiveFailures(previous => live.error ? previous + 1 : 0);
+  }, [live.errorUpdatedAt, live.dataUpdatedAt, live.error]);
+  useEffect(() => {
+    if (!traceActive) {
+      setLiveFailures(0);
+      void client.cancelQueries({ queryKey: roundKey, exact: true });
+    }
+  }, [client, traceActive]);
   const power = useMutation({
     mutationFn: (paused: boolean) => runActiveRequest(() => apiData<{ maintenance_paused: boolean }>(
       `/api/power/${paused ? 'start' : 'stop'}`, { method: 'POST' }), 'save'),
@@ -220,7 +262,8 @@ export default function Overview() {
         <span className="console-page-muted">最新一轮</span></div>
         {recent.isPending && <p role="status">正在读取活动…</p>}
         {recent.error && <p role="alert">{displayError(recent.error)}</p>}
-        {traceActive && live.error && <p role="alert">调用详情暂时无法更新：{displayError(live.error)}</p>}
+        {traceActive && live.error && (accessRevoked(live.error) || liveFailures >= liveRoundFailureThreshold)
+          && <p role="alert">调用详情暂时无法更新：{displayError(live.error)}</p>}
         {records && <RoundFlow records={records} live={traceActive && !accessRevoked(live.error) && live.data?.active ? live.data.round : null} />}
       </article>
       <article className="console-page-card"><div className="console-page-card-heading"><h2>最近动态</h2><span className="console-page-muted">近 24 小时</span></div>
