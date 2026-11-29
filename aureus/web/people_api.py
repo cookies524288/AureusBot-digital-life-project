@@ -116,7 +116,12 @@ def register_people_routes(
         if people is None:
             return {"enabled": False, **groups}
         robots = people.robot_marks()
-        special = attention.special_ids() if attention else frozenset()
+        attention_service = attention
+        special = (
+            bridge.run_sync(attention_service.special_ids, name="attention.special_ids")
+            if attention_service is not None
+            else frozenset()
+        )
         known = affinity.known_person_ids() if affinity else set()
         candidates = {person.id: (person, accounts) for person, accounts in people.browse_people()}
         for person_id in (special | robots.keys()) - candidates.keys():
@@ -152,11 +157,18 @@ def register_people_routes(
             raise HTTPException(409, "人物资料当前关闭。")
         if (person := people.get(person_id)) is None:
             raise HTTPException(404, "未找到人物。")
+        attention_service = attention
+        # 整个请求只取一次快照；核心循环里的 set 由 asyncio 锁保护（D203）。
+        special_ids = (
+            bridge.run_sync(attention_service.special_ids, name="attention.special_ids")
+            if attention_service is not None
+            else frozenset()
+        )
         item = cards(
             people,
             person,
             people.accounts_of(person_id),
-            special=person.is_user or bool(attention and person_id in attention.special_ids()),
+            special=person.is_user or person_id in special_ids,
             robots=people.robot_marks(),
             include_profile_details=True,
         )

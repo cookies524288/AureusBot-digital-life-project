@@ -3,6 +3,10 @@
 选 AST 检查而不是 import-linter：路由模块会合法地 import 心跳的数据类型（会话键、
 可见范围等），import 层规则会把它们一起挡掉；真正要管的是「有没有拿核心对象的
 属性或调用它的方法」。白名单只放逐项确认线程安全的成员，并在这里写明理由。
+
+已知局限：检查按变量根名判断，别名（例如 `self._attention = attention` 后再访问
+`self._attention`）不会被发现，函数参数改名也会绕过；它挡的是常见的直接写法，
+不能当作线程安全的证明，复审仍要按 D203 的白名单逐项核对。
 """
 
 import ast
@@ -35,7 +39,7 @@ ALLOWED_MEMBERS = {
     ("live", "publish"),
     ("live", "subscribe"),
     ("live", "unsubscribe"),
-    # 只读的 QQ 会话授权判断来自启动后不变的配置。
+    # available_organs 是只读的 frozenset；热切换整体替换引用，允许短暂看到旧值。
     ("model_runtime", "available_organs"),
     # 下面三项只在 create_app 组装时或安装阶段读取，之后网页线程不再使用。
     ("model_runtime", "key_resolver"),
@@ -44,8 +48,6 @@ ALLOWED_MEMBERS = {
     ("model_runtime", "prepare"),
     # 这个判断由 inbox_api 包在 bridge.run 里调用；在此登记便于静态检查。
     ("heartbeat", "is_replying_to"),
-    # InboxAttention.special_ids 是只读 SQLite 查询，走自己的连接。
-    ("attention", "special_ids"),
 }
 
 # 组装层和桥本身当然可以持有核心对象；这不是路由。
