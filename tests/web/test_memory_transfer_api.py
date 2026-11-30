@@ -5,6 +5,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
+from sqlite3 import Connection, ProgrammingError
 from zipfile import ZipFile
 
 import pytest
@@ -13,7 +14,16 @@ from fastapi.testclient import TestClient
 
 from aureus.channels import WebChannel
 from aureus.common import ManualClock
-from aureus.memory import HistoricalMemory, MemoryEntry, MemoryEvidence, MemoryIndex, MemorySource
+from aureus.memory import (
+    HistoricalMemory,
+    MemoryEntry,
+    MemoryEvent,
+    MemoryEventType,
+    MemoryEvidence,
+    MemoryIndex,
+    MemorySource,
+)
+from aureus.memory import index as memory_index
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
 from aureus.timeline import ActorType, TimelineDatabase
 from aureus.web import create_app
@@ -128,6 +138,75 @@ def _client(
     )
     register_resource_routes(app, require_ready, None, memory, same_origin=same_origin)
     return TestClient(app)
+
+
+def test_memory_web_reads_reuse_sqlite_without_reusing_read_transactions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
+    timeline, memory = _open_memory(tmp_path / "pool.db", clock)
+    source = MemorySource("origin", "memory", "paragraphs", (1,))
+    snapshot = ("origin", "synthetic-fingerprint")
+    memory.publish([HistoricalMemory(source, "合成只读连接池记录")], snapshot=snapshot)
+    memory.publish_events(
+        [MemoryEvent("profile_created", clock.now(), "合成只读连接池记录", source=source)],
+        snapshot,
+    )
+    original_browse = memory_index.browse_flow
+    connections: list[Connection] = []
+
+    def observe_connection(
+        connection: Connection,
+        offset: int,
+        limit: int,
+        *,
+        event_type: MemoryEventType | None,
+        conversation: str,
+        start: datetime | None,
+        end: datetime | None,
+    ) -> tuple[list[MemoryEvent], list[str], int]:
+        connections.append(connection)
+        return original_browse(
+            connection,
+            offset,
+            limit,
+            event_type=event_type,
+            conversation=conversation,
+            start=start,
+            end=end,
+        )
+
+    monkeypatch.setattr(memory_index, "browse_flow", observe_connection)
+    try:
+        with _client(memory, clock) as client:
+            client.cookies.set("session", "test")
+            flow = client.get(FLOW)
+            assert flow.status_code == 200, flow.text
+            assert flow.json()["total"] == 1
+            assert len(connections) == 1
+
+            newer = MemorySource("origin", "memory", "paragraphs", (2,))
+            memory.publish_events(
+                [MemoryEvent("profile_updated", clock.now(), "下一次读取可见", source=newer)],
+                snapshot,
+            )
+
+            exported = client.get(TRANSFER)
+            assert exported.status_code == 200, exported.text
+
+            imported = client.post(TRANSFER, content=exported.content, headers=HEADERS)
+            assert imported.status_code == 200, imported.text
+            assert imported.json() == {"added": 0, "skipped": 1}
+
+            reread = client.get(FLOW)
+            assert reread.status_code == 200, reread.text
+            assert reread.json()["total"] == 2
+            assert len(connections) == 2 and connections[0] is connections[1]
+    finally:
+        memory.close()
+        timeline.close()
+    with pytest.raises(ProgrammingError, match="closed"):
+        connections[0].execute("SELECT 1")
 
 
 def test_maibot_bundle_installs_in_recall_and_uninstalls_only_exclusive_material(

@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from threading import Lock, current_thread
+from threading import Condition, Lock, current_thread
 
 logger = logging.getLogger(__name__)
 
@@ -251,6 +251,109 @@ def open_connection(
         connection.close()
         raise
     return connection
+
+
+class ReadOnlyConnectionPool:
+    """为一个 SQLite 文件复用数量有上限的只读连接。"""
+
+    def __init__(self, db_path: Path, *, max_connections: int) -> None:
+        if max_connections < 1:
+            raise ValueError("只读连接池至少需要一个连接")
+        self._db_path = db_path.resolve()
+        self._max_connections = max_connections
+        self._condition = Condition()
+        self._available: list[sqlite3.Connection] = []
+        self._connection_count = 0
+        self._in_use = 0
+        self._opened = False
+
+    def open(self) -> None:
+        """启用连接池；连接按需打开。"""
+        with self._condition:
+            if self._opened:
+                return
+            if self._in_use:
+                raise RuntimeError("只读连接池关闭尚未完成")
+            self._opened = True
+            self._condition.notify_all()
+
+    def close(self) -> None:
+        """拒绝新租借，等待当前租借归还后关闭全部连接。"""
+        with self._condition:
+            if self._opened:
+                self._opened = False
+                available, self._available = self._available, []
+                self._connection_count -= len(available)
+                for connection in available:
+                    connection.close()
+                self._condition.notify_all()
+            while self._in_use:
+                self._condition.wait()
+
+    @contextmanager
+    def connection(self) -> Iterator[sqlite3.Connection]:
+        """租借一条只读连接；错误连接丢弃，成功连接归还前结束事务。"""
+        connection = self._acquire()
+        try:
+            yield connection
+        except BaseException:
+            self._discard(connection)
+            raise
+        else:
+            try:
+                if connection.in_transaction:
+                    connection.rollback()
+            except BaseException:
+                self._discard(connection)
+                raise
+            self._release(connection)
+
+    def _acquire(self) -> sqlite3.Connection:
+        with self._condition:
+            while True:
+                if not self._opened:
+                    raise RuntimeError("只读连接池还没有打开")
+                if self._available:
+                    self._in_use += 1
+                    return self._available.pop()
+                if self._connection_count < self._max_connections:
+                    self._connection_count += 1
+                    self._in_use += 1
+                    break
+                self._condition.wait()
+
+        try:
+            connection = open_connection(self._db_path, read_only=True)
+        except BaseException:
+            with self._condition:
+                self._connection_count -= 1
+                self._in_use -= 1
+                self._condition.notify_all()
+            raise
+
+        with self._condition:
+            if self._opened:
+                return connection
+        self._discard(connection)
+        raise RuntimeError("只读连接池已关闭")
+
+    def _release(self, connection: sqlite3.Connection) -> None:
+        with self._condition:
+            if self._opened:
+                self._in_use -= 1
+                self._available.append(connection)
+                self._condition.notify_all()
+                return
+        self._discard(connection)
+
+    def _discard(self, connection: sqlite3.Connection) -> None:
+        try:
+            connection.close()
+        finally:
+            with self._condition:
+                self._connection_count -= 1
+                self._in_use -= 1
+                self._condition.notify_all()
 
 
 def _set_synchronous(connection: sqlite3.Connection) -> None:

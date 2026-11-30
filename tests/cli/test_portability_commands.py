@@ -1,10 +1,13 @@
 # export 和 import 命令的测试：走命令行入口 main，临时数据根目录，不含任何真实数据。
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from aureus.cli.main import main
 from aureus.common import AureusPaths
+from aureus.common.sqlite import ReadOnlyConnectionPool
 from aureus.identity import IdentityService
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery
 
@@ -90,6 +93,37 @@ def test_import_is_refused_while_an_instance_runs(tmp_path: Path, capsys: Captur
         assert main(["--home", str(target.home), "import", str(archive)]) == 1
     assert "另一个" in capsys.readouterr().err
     assert not target.database_file.exists()
+
+
+def test_cli_online_backup_does_not_drain_running_read_pool(tmp_path: Path) -> None:
+    source = make_home(tmp_path / "source")
+    archive = tmp_path / "running.zip"
+    command = [sys.executable, "-m", "aureus", "--home", str(source.home)]
+    pool = ReadOnlyConnectionPool(source.database_file, max_connections=1)
+    pool.open()
+    try:
+        with IdentityService(source).acquire_lock(), pool.connection() as connection:
+            connection.execute("BEGIN")
+            assert connection.execute("SELECT content FROM timeline").fetchone()[0] == RECORD
+            exported = subprocess.run(
+                [*command, "export", str(archive)], capture_output=True, timeout=20, check=False
+            )
+            assert exported.returncode == 0, exported.stderr
+            rejected = subprocess.run(
+                [*command, "import", str(archive), "--force"],
+                capture_output=True,
+                timeout=20,
+                check=False,
+            )
+            assert rejected.returncode == 1, rejected.stderr
+            assert connection.execute("SELECT content FROM timeline").fetchone()[0] == RECORD
+        with pool.connection() as reused:
+            assert reused is connection
+        target = AureusPaths(tmp_path / "restored")
+        assert main(["--home", str(target.home), "import", str(archive)]) == 0
+        assert records(target) == [RECORD]
+    finally:
+        pool.close()
 
 
 def test_import_missing_file_fails_with_one_line(tmp_path: Path, capsys: Capture) -> None:

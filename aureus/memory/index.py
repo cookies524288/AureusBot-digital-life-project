@@ -10,7 +10,12 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from aureus.common import Clock, MemoryConfig, SystemClock
-from aureus.common.sqlite import open_connection, write_connection, write_transaction
+from aureus.common.sqlite import (
+    ReadOnlyConnectionPool,
+    open_connection,
+    write_connection,
+    write_transaction,
+)
 from aureus.memory import bundles
 from aureus.memory.bundle_closure import BundleProfileSource
 from aureus.memory.bundle_export import export_knowledge, generate_bundle
@@ -120,6 +125,7 @@ from aureus.timeline import TimelineDatabase, TimelineQuery, TimelineRecord, Vis
 # D80 第 4 条：单条记忆交给回复器时的正文上限。
 MAX_HIT_CHARS = 180
 _MAX_GRAPH_REPLY_HITS = 2
+_READ_CONNECTION_LIMIT = 2
 _LIVE_INDEX_SCHEMA = """
     CREATE VIRTUAL TABLE IF NOT EXISTS memory_index USING fts5(
         content, actor_label UNINDEXED, record_id UNINDEXED,
@@ -266,6 +272,7 @@ class MemoryIndex:
         bundle_attachment_root: Path | None = None,
     ) -> None:
         self._db_path, self._timeline = db_path, timeline
+        self._read_pool = ReadOnlyConnectionPool(db_path, max_connections=_READ_CONNECTION_LIMIT)
         self._clock = clock if clock is not None else SystemClock()
         self._config = config or MemoryConfig()
         self._bundle_attachment_root = bundle_attachment_root
@@ -291,13 +298,22 @@ class MemoryIndex:
             open_summaries(conn)
             open_lifecycle(conn)
             open_flow(conn)
-        self._conn = open_connection(self._db_path, read_only=True)
+        connection = open_connection(self._db_path, read_only=True)
+        try:
+            self._read_pool.open()
+        except BaseException:
+            connection.close()
+            raise
+        self._conn = connection
 
     def close(self) -> None:
-        """关闭常驻的记忆原件只读连接。"""
-        if self._conn is not None:
-            self._conn.close()
-            self._conn = None
+        """关闭本实例的只读连接池和常驻的记忆原件连接。"""
+        try:
+            self._read_pool.close()
+        finally:
+            if self._conn is not None:
+                self._conn.close()
+                self._conn = None
 
     def index_more(
         self, limit: int, describe: Callable[[TimelineRecord], MemoryEntry | None]
@@ -492,7 +508,7 @@ class MemoryIndex:
         omit_image_type: str = "",
     ) -> tuple[list[HistoricalMemory], int]:
         """返回历史原件当前页和筛选后的总条数。"""
-        with closing(open_connection(self._db_path)) as conn:
+        with self._read_pool.connection() as conn:
             return browse_history(
                 conn,
                 query,
@@ -507,7 +523,7 @@ class MemoryIndex:
 
     def count_history_sources(self) -> dict[str, int]:
         """按原来源统计已迁入的记忆。"""
-        with closing(open_connection(self._db_path)) as conn:
+        with self._read_pool.connection() as conn:
             return count_history_sources(conn)
 
     def inspect_live(self, visibility: VisibilityScope) -> LiveMemoryInspection:
@@ -527,7 +543,7 @@ class MemoryIndex:
         can_show_summary: ScopeCheck | None = None,
     ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
         """浏览同一目录下的新旧文字原件，保留各自的维护定位键。"""
-        with closing(open_connection(self._db_path)) as conn:
+        with self._read_pool.connection() as conn:
             return browse_text_resources(
                 conn,
                 query,
@@ -545,7 +561,7 @@ class MemoryIndex:
         """取维护接口可展示的已绑定迁入事实；不走正文搜索或召回。"""
         if not subjects:
             return []
-        with closing(open_connection(self._db_path, read_only=True)) as conn:
+        with self._read_pool.connection() as conn:
             return migrated_person_clues(conn, subjects, self._clock.now())
 
     def _summary_access(
@@ -563,7 +579,7 @@ class MemoryIndex:
         access = self._summary_access(can_show_summary)
         if access is None:
             return None
-        with closing(open_connection(self._db_path)) as conn:
+        with self._read_pool.connection() as conn:
             conn.execute("BEGIN")
             return summary_detail(conn, source, *access)
 
@@ -595,7 +611,7 @@ class MemoryIndex:
         limit: int,
     ) -> tuple[list[LifecycleOperation], int] | None:
         """查询可追溯的检修历史，不公开已替代正文。"""
-        with closing(open_connection(self._db_path)) as conn:
+        with self._read_pool.connection() as conn:
             return operation_history(
                 conn,
                 source,
@@ -699,7 +715,7 @@ class MemoryIndex:
         end: datetime | None = None,
     ) -> tuple[list[MemoryEvent], list[str], int]:
         """返回记忆流当前页、会话选项和筛选后的总条数。"""
-        with closing(open_connection(self._db_path)) as conn:
+        with self._read_pool.connection() as conn:
             return browse_flow(
                 conn,
                 offset,
@@ -716,7 +732,7 @@ class MemoryIndex:
 
     def preview_bundle(self, file: BinaryIO, people: BundlePeople | None = None) -> dict[str, Any]:
         """校验上传包并检查当前安装条件。"""
-        with closing(open_connection(self._db_path)) as connection:
+        with self._read_pool.connection() as connection:
             return bundles.preview_bundle(connection, file, people)
 
     def install_bundle(
@@ -727,12 +743,12 @@ class MemoryIndex:
 
     def read_bundle_image(self, digest: str) -> tuple[bytes, str] | None:
         """按摘要读取当前仍有有效包归属的图片。"""
-        with closing(open_connection(self._db_path, read_only=True)) as connection:
+        with self._read_pool.connection() as connection:
             return read_bundle_image(connection, digest)
 
     def list_bundles(self, offset: int, limit: int) -> list[dict[str, Any]]:
         """浏览包安装记录。"""
-        with closing(open_connection(self._db_path)) as connection:
+        with self._read_pool.connection() as connection:
             return bundles.list_bundles(connection, offset, limit)
 
     def set_bundle_installed(
@@ -755,7 +771,7 @@ class MemoryIndex:
 
     def list_bundle_sources(self) -> list[BundleSource]:
         """列出已可信登记、可供明确选择的资料包来源。"""
-        with closing(open_connection(self._db_path, read_only=True)) as connection:
+        with self._read_pool.connection() as connection:
             return list_bundle_sources(connection)
 
     def generate_bundle(
@@ -797,7 +813,7 @@ class MemoryIndex:
         self, query: str, offset: int, limit: int, *, recall: str = ""
     ) -> tuple[list[MemoryHit], int]:
         """浏览已索引的本地经历，返回时间线来源和筛选总条数。"""
-        with closing(open_connection(self._db_path)) as conn:
+        with self._read_pool.connection() as conn:
             conn.execute("BEGIN")
             filtered = f"""FROM memory_index
                    LEFT JOIN memory_edits AS edit
