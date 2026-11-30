@@ -3,6 +3,8 @@
 import asyncio
 import json
 import sqlite3
+import threading
+import tomllib
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -10,12 +12,14 @@ from typing import Any
 import pytest
 import pytest_asyncio
 
-from aureus.common import DiaryConfig, HeartbeatConfig, PersonaGrowthConfig
+from aureus.common import DiaryConfig, HeartbeatConfig, PersonaGrowthConfig, WebConfig
 from aureus.heartbeat import Heartbeat, Perception, TrustLevel
 from aureus.heartbeat.persona_growth_runner import PersonaGrowthTracker
 from aureus.identity import (
     IdentityEdit,
+    IdentityEditError,
     IdentityEditor,
+    IdentityEditResult,
     IdentityHistory,
     IdentityLayer,
     PersonaLocks,
@@ -24,13 +28,17 @@ from aureus.identity import (
 from aureus.organs import CallPurpose, OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineQuery, TimelineRecord, VisibilityScope
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
+from aureus.web.settings import SettingsService
 from tests.heartbeat.test_diary_flow import DiaryEnv, DiaryOrgans
-from tests.web.test_settings import ORIGINAL
+from tests.web.test_settings import LOCAL, ORIGINAL
 
 pytestmark = pytest.mark.asyncio
 OLD = "说话简洁，认真听用户说话。"
 NEW = "说话简洁，认真听用户说话，多体谅。"
+MANUAL = "说话简洁，认真听用户说话，多解释。"
 LAYER = IdentityLayer.EXPRESSION_STYLE
+OTHER = IdentityLayer.BEHAVIOR_STYLE
 
 
 class GrowthOrgans(DiaryOrgans):
@@ -60,6 +68,9 @@ class GrowthEnv(DiaryEnv):
         self.organs = self.summary
         self.history = IdentityHistory(path / "aureus.db", self.clock)
         self.history.open()
+        self.identity_path = path / "identity.toml"
+        self.identity_path.write_text(ORIGINAL.replace("句子短。", OLD), encoding="utf-8")
+        self.editor = IdentityEditor(self.identity_path, self.history)
         original = self.build_identity()
         self.from_file = original.model_copy(
             update={"persona": original.persona.model_copy(update={"expression_style": OLD})}
@@ -110,6 +121,26 @@ class GrowthEnv(DiaryEnv):
         return self.timeline.append(
             "message", "请多体谅我的感受", ActorType.USER, visibility=VisibilityScope.USER_ONLY
         ).id
+
+    def settings(self, heartbeat: Heartbeat) -> SettingsService:
+        config = WebConfig()
+        auth = WebAuth(
+            PasswordStore(self.path / "web_password.argon2"),
+            SessionStore(self.path / "aureus.db", self.clock, config.session_days),
+            LoginLimiter(config, self.clock),
+        )
+        return SettingsService(self.editor, self.history, heartbeat, auth)
+
+    async def edit(self, heartbeat: Heartbeat, edit: IdentityEdit) -> IdentityEditResult:
+        return await self.settings(heartbeat).apply(edit, password=None, remote_addr=LOCAL)
+
+    async def start_blocked_review(self, heartbeat: Heartbeat) -> asyncio.Event:
+        release = self.summary.growth_block = asyncio.Event()
+        self.suggest([self.user_material()])
+        self.hour(17, 22)
+        await heartbeat.beat()
+        await asyncio.wait_for(self.summary.growth_entered.wait(), timeout=5)
+        return release
 
 
 @pytest_asyncio.fixture
@@ -205,29 +236,188 @@ async def test_stranger_and_group_induction_evidence_is_rejected(
     assert env.history.latest_self_change(LAYER) is None
 
 
-@pytest.mark.parametrize("blocked", ["locked", "cooldown"])
+@pytest.mark.parametrize("blocked", ["locked", "cooldown", "stale", "stale_after_undo"])
 async def test_current_lock_and_cooldown_are_rechecked(env: GrowthEnv, blocked: str) -> None:
     rig = env.growth()
-    env.suggest([env.user_material()])
-    env.summary.growth_block = asyncio.Event()
-    env.hour(17, 22)
-    await rig.beat()
-    await env.summary.growth_entered.wait()
+    release = await env.start_blocked_review(rig)
+    initial = env.history.versions(LAYER, limit=1)[0]
     if blocked == "locked":
-        changed = rig.identity.model_copy(
-            update={
-                "persona": rig.identity.persona.model_copy(
-                    update={"locks": PersonaLocks(expression_style=True)}
-                )
-            }
-        )
-        rig.apply_identity_edit(changed, (), up_to_version_id=0, via="web")
-    else:
+        await env.edit(rig, IdentityEdit(locks=PersonaLocks(expression_style=True)))
+    elif blocked == "cooldown":
         env.history.record_self_change(LAYER, OLD)
-    env.summary.growth_block.set()
+    else:
+        await env.edit(rig, IdentityEdit(text={LAYER: MANUAL}))
+        if blocked == "stale_after_undo":
+            await env.settings(rig).roll_back(LAYER, initial.id, remote_addr=LOCAL)
+    release.set()
     await env.finish(rig)
-    assert env.records("persona_unchanged")[-1].metadata["rejected"] == blocked
-    assert rig.identity.persona.expression_style == OLD
+    reason = "stale" if blocked == "stale_after_undo" else blocked
+    assert env.records("persona_unchanged")[-1].metadata["rejected"] == reason
+    assert rig.identity.persona.expression_style == (MANUAL if blocked == "stale" else OLD)
+    assert not env.records("persona_changed")
+    assert (env.history.latest_self_change(LAYER) is not None) == (blocked == "cooldown")
+
+
+async def test_edit_of_another_layer_is_preserved_by_later_growth(env: GrowthEnv) -> None:
+    rig = env.growth()
+    release = await env.start_blocked_review(rig)
+    await env.edit(rig, IdentityEdit(text={OTHER: MANUAL}))
+    release.set()
+    await env.finish(rig)
+
+    assert rig.identity.persona.behavior_style == MANUAL
+    assert rig.identity.persona.expression_style == NEW
+    [version] = env.history.versions(LAYER, limit=1)
+    assert version.source is VersionSource.SELF
+
+
+def gate_editor(
+    env: GrowthEnv, monkeypatch: pytest.MonkeyPatch
+) -> tuple[asyncio.Event, threading.Event]:
+    entered, release = asyncio.Event(), threading.Event()
+    loop = asyncio.get_running_loop()
+    original = env.editor.apply
+
+    def apply(edit: IdentityEdit) -> IdentityEditResult:
+        assert threading.get_ident() != loop_thread
+        if LAYER in edit.text:
+            loop.call_soon_threadsafe(entered.set)
+            assert release.wait(timeout=5)
+        return original(edit)
+
+    loop_thread = threading.get_ident()
+    monkeypatch.setattr(env.editor, "apply", apply)
+    return entered, release
+
+
+async def test_web_edits_serialize_without_losing_other_fields(
+    env: GrowthEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = env.growth(enabled=False)
+    entered, release = gate_editor(env, monkeypatch)
+    first = asyncio.create_task(env.edit(rig, IdentityEdit(text={LAYER: MANUAL})))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        second = asyncio.create_task(env.edit(rig, IdentityEdit(text={OTHER: "待保存。"})))
+        await asyncio.sleep(0)
+        assert not second.done() and rig.identity.persona.expression_style == OLD
+        assert env.history.latest_user_change_id(OTHER) is None
+    finally:
+        release.set()
+    await asyncio.gather(first, second)
+
+    saved = tomllib.loads(env.identity_path.read_text(encoding="utf-8"))["persona"]
+    assert saved["expression_style"].strip() == rig.identity.persona.expression_style == MANUAL
+    assert saved["behavior_style"].strip() == rig.identity.persona.behavior_style == "待保存。"
+    assert [record.metadata["layers"] for record in env.records("identity_changed")] == [
+        [LAYER.value],
+        [OTHER.value],
+    ]
+
+
+async def test_cancel_waiting_edit_and_finish_started_edit_before_shutdown(
+    env: GrowthEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = env.growth(enabled=False)
+    entered, release = gate_editor(env, monkeypatch)
+    first = asyncio.create_task(env.edit(rig, IdentityEdit(text={LAYER: MANUAL})))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        waiting = asyncio.create_task(env.edit(rig, IdentityEdit(text={OTHER: "不应写入。"})))
+        await asyncio.sleep(0)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+        for reason in ("first", "second"):
+            first.cancel(reason)
+            await asyncio.sleep(0)
+        assert not first.done()
+        shutdown = asyncio.create_task(rig.shut_down())
+        await asyncio.sleep(0)
+        assert not shutdown.done()
+    finally:
+        release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    await shutdown
+    with pytest.raises(IdentityEditError, match="已经关闭"):
+        await env.edit(rig, IdentityEdit(text={OTHER: "也不应写入。"}))
+
+    assert env.history.latest_user_change_id(OTHER) is None
+    assert rig.identity.persona.expression_style == MANUAL
+    [changed] = env.records("identity_changed")
+    [closed] = env.records("shut_down")
+    assert changed.id < closed.id
+
+
+async def test_cancelled_growth_finishes_publication_before_a_waiting_edit(
+    env: GrowthEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = env.growth()
+    release_review = await env.start_blocked_review(rig)
+    entered, release_write = asyncio.Event(), threading.Event()
+    loop = asyncio.get_running_loop()
+    original = env.history.record_self_change
+
+    def write_version(layer: IdentityLayer, content: str) -> None:
+        loop.call_soon_threadsafe(entered.set)
+        assert release_write.wait(timeout=5)
+        original(layer, content)
+
+    monkeypatch.setattr(env.history, "record_self_change", write_version)
+    release_review.set()
+    await rig.wait_for_thought()
+    beat = asyncio.create_task(rig.beat())
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        assert rig.identity.persona.expression_style == OLD
+        edit = asyncio.create_task(env.edit(rig, IdentityEdit(text={LAYER: MANUAL})))
+        for reason in ("first", "second"):
+            beat.cancel(reason)
+            await asyncio.sleep(0)
+        assert not edit.done() and not beat.done()
+        assert env.history.latest_user_change_id(LAYER) is None
+    finally:
+        release_write.set()
+    with pytest.raises(asyncio.CancelledError):
+        await beat
+    await edit
+    assert rig.identity.persona.expression_style == MANUAL
+    changes = env.history.versions(LAYER, limit=2)
+    assert [(version.source, version.content) for version in changes] == [
+        (VersionSource.SELF, NEW),
+        (VersionSource.USER_FILE, MANUAL),
+    ]
+
+
+@pytest.mark.parametrize("failed", ["file", "history", "timeline"])
+async def test_web_edit_failure_preserves_write_order(
+    env: GrowthEnv, monkeypatch: pytest.MonkeyPatch, failed: str
+) -> None:
+    rig = env.growth(enabled=False)
+
+    def broken(*_args: object, **_kwargs: object) -> IdentityEditResult:
+        raise sqlite3.OperationalError("合成写入失败")
+
+    async def broken_append(*_args: object, **_kwargs: object) -> TimelineRecord:
+        raise sqlite3.OperationalError("合成审计写入失败")
+
+    if failed == "file":
+        env.identity_path.rename(env.identity_path.with_suffix(".bak"))
+    if failed == "history":
+        monkeypatch.setattr(env.history, "sync_from_file", broken)
+    if failed == "timeline":
+        monkeypatch.setattr(env.timeline, "async_append", broken_append)
+    error_type = IdentityEditError if failed == "file" else sqlite3.OperationalError
+    with pytest.raises(error_type):
+        await env.edit(rig, IdentityEdit(text={LAYER: MANUAL}))
+    monkeypatch.undo()
+
+    assert rig.identity.persona.expression_style == (MANUAL if failed == "timeline" else OLD)
+    assert (env.history.latest_user_change_id(LAYER) is not None) == (failed == "timeline")
+    if failed != "file":
+        assert MANUAL in env.identity_path.read_text(encoding="utf-8")
+    assert not env.records("identity_changed")
 
 
 @pytest.mark.parametrize(
@@ -277,14 +467,14 @@ async def test_failed_write_keeps_identity_and_does_not_retry(
     rig = env.growth()
     env.suggest([env.user_material()])
     if fail_at == "timeline":
-        original = env.timeline.append
+        original = env.timeline.async_append
 
-        def broken(*args: Any, **kwargs: Any) -> TimelineRecord:
+        async def broken(*args: Any, **kwargs: Any) -> TimelineRecord:
             if args and args[0] == "persona_changed":
                 raise sqlite3.OperationalError("假写失败")
-            return original(*args, **kwargs)
+            return await original(*args, **kwargs)
 
-        monkeypatch.setattr(env.timeline, "append", broken)
+        monkeypatch.setattr(env.timeline, "async_append", broken)
     else:
 
         def fail_version(*_args: object) -> None:
@@ -374,12 +564,8 @@ async def test_editor_restore_reaches_real_heartbeat(env: GrowthEnv) -> None:
     env.from_file = original
     env.history.record_self_change(LAYER, NEW)
     rig = env.growth(enabled=False)
-    path = env.path / "identity.toml"
-    path.write_text(ORIGINAL, encoding="utf-8")
-    result = IdentityEditor(path, env.history).apply(IdentityEdit(text={LAYER: "句子短。"}))
-    rig.apply_identity_edit(
-        result.identity, result.changed_layers, up_to_version_id=result.up_to_version_id, via="web"
-    )
+    env.identity_path.write_text(ORIGINAL, encoding="utf-8")
+    result = await env.edit(rig, IdentityEdit(text={LAYER: "句子短。"}))
     assert result.changed_layers == (LAYER,)
     assert rig.identity.persona.expression_style == "句子短。"
     version = env.history.get(result.up_to_version_id)

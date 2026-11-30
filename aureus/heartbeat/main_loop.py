@@ -198,7 +198,13 @@ from aureus.hormones import (
     RetaliationMode,
     kind_enabled,
 )
-from aureus.identity import Identity, IdentityHistory, IdentityLayer
+from aureus.identity import (
+    Identity,
+    IdentityEditError,
+    IdentityEditResult,
+    IdentityHistory,
+    IdentityLayer,
+)
 from aureus.memory import (
     DiaryBook,
     EmojiStore,
@@ -1336,43 +1342,37 @@ class Heartbeat:
         if not delivered:
             in_flight.discard(key)
 
-    def apply_identity_edit(
-        self,
-        identity: Identity,
-        layers: Sequence[IdentityLayer],
-        *,
-        up_to_version_id: int,
-        via: str,
-    ) -> None:
-        """用户在运行中改了设定（网页设置页，D63 第 4 条）：下一次回复就用新设定。
+    async def apply_identity_edit(
+        self, persist: Callable[[], IdentityEditResult], *, via: str
+    ) -> IdentityEditResult:
+        """在共享拍锁内串行写身份文件、版本和生效身份（D241）。"""
+        async with self._beat_lock:
+            if self._phase is not _Phase.RUNNING or self._stop_requested:
+                raise IdentityEditError("心跳已经关闭，设定没有修改。")
 
-        要在事件循环里调用（网页服务和心跳在同一个循环里）。内容真的变了的层记一条时间线，
-        metadata 带 via，并写明记到了哪个版本，下次醒来就不会重复通知；只切换了锁定开关时
-        layers 是空的，只换身份，不记。先换身份再记时间线：记不进去时，设定照样生效。
+            async def commit() -> IdentityEditResult:
+                result = await asyncio.to_thread(persist)
+                self._identity = result.identity
+                if not result.changed_layers:
+                    return result
+                names = "、".join(layer.describe() for layer in result.changed_layers)
+                self._live_identity_changes = list(result.changed_layers)
+                await self._timeline.async_append(
+                    event_type=EVENT_IDENTITY_CHANGED,
+                    content=f"用户修改了我的设定：{names}。",
+                    actor_type=ActorType.USER,
+                    visibility=VisibilityScope.PRIVATE,
+                    metadata={
+                        "layers": [layer.value for layer in result.changed_layers],
+                        "up_to_version_id": result.up_to_version_id,
+                        "via": via,
+                    },
+                )
+                logger.info("用户通过 %s 修改了设定：%s", via, names)
+                return result
 
-        Args:
-            identity: 改完之后生效的身份。
-            layers: 内容真的变了的层。
-            up_to_version_id: 记到了哪个版本。
-            via: 从哪里改的，比如 web。
-        """
-        self._identity = identity
-        if not layers:
-            return
-        names = "、".join(layer.describe() for layer in layers)
-        self._live_identity_changes = list(layers)
-        self._timeline.append(
-            event_type=EVENT_IDENTITY_CHANGED,
-            content=f"用户修改了我的设定：{names}。",
-            actor_type=ActorType.USER,
-            visibility=VisibilityScope.PRIVATE,
-            metadata={
-                "layers": [layer.value for layer in layers],
-                "up_to_version_id": up_to_version_id,
-                "via": via,
-            },
-        )
-        logger.info("用户通过 %s 修改了设定：%s", via, names)
+            task = asyncio.create_task(commit(), name="aureus-identity-edit")
+            return await wait_for_cleanup(task)
 
     def halt(self, reason: str = "") -> bool:
         """设急停，并叫醒心跳尽快跳一拍。
@@ -1869,7 +1869,7 @@ class Heartbeat:
         await self._maybe_start_exploration()
         self._maybe_start_diary()
         if not diary_running:
-            self._maybe_start_persona_review()
+            await self._maybe_start_persona_review()
         self._maybe_consolidate_memory()
         if self._emoji_maintenance is not None:
             self._emoji_maintenance.maybe_start(self._clock.now())
@@ -2086,8 +2086,11 @@ class Heartbeat:
                 self.live_events.publish(LiveEvent(TOPIC_RESOURCES, {"resource": RESOURCE_MEMORY}))
             return
         if isinstance(outcome, growth.PersonaReviewOutcome):
-            assert self._persona_growth is not None
-            self._identity = self._persona_growth.finish(outcome, self._identity) or self._identity
+            await wait_for_cleanup(
+                asyncio.create_task(
+                    self._finish_persona_review(outcome), name="aureus-persona-finish"
+                )
+            )
             return
         if isinstance(outcome, DiaryOutcome):
             assert self._diary is not None
@@ -4079,12 +4082,18 @@ class Heartbeat:
             task.add_done_callback(self._on_thought_done)
             self._thought = _Thought(task, (), self._current_strategy())
 
-    def _maybe_start_persona_review(self) -> None:
+    async def _finish_persona_review(self, outcome: growth.PersonaReviewOutcome) -> None:
+        assert self._persona_growth is not None
+        identity = await self._persona_growth.finish(outcome, self._identity)
+        if identity is not None:
+            self._identity = identity
+
+    async def _maybe_start_persona_review(self) -> None:
         """日记收尾后的下一个空闲拍才回顾（D81），共用思考槽。"""
         tracker = self._persona_growth
         if tracker is None:
             return
-        job = tracker.prepare(
+        job = await tracker.prepare(
             self._clock.now(),
             self._identity,
             diary_attempted_today=self._diary is not None
@@ -4093,7 +4102,7 @@ class Heartbeat:
             halted=self._halt_status.halted,
             busy=bool(self._stop_requested or self._thought or self._unanswered or self._pending),
         )
-        if job is not None:
+        if job is not None and not (self._stop_requested or self._maintenance_paused):
             task = asyncio.create_task(
                 growth.review_persona(job, self._call_organ), name="aureus-persona-review"
             )

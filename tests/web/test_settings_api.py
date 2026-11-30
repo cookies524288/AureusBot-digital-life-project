@@ -1,9 +1,10 @@
 # 设置页接口的测试：登录要求、密码确认、保存（路线图 1.10，D63 第 1、2、4 条）。
 # 身份写回、版本历史和密码都是真的，心跳是假的，不开真实端口。
 
+import asyncio
 import threading
 import tomllib
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -13,7 +14,13 @@ from fastapi.testclient import TestClient
 
 from aureus.channels import WebChannel
 from aureus.common import ManualClock, WebConfig
-from aureus.identity import Identity, IdentityEditor, IdentityHistory, IdentityLayer
+from aureus.identity import (
+    Identity,
+    IdentityEditor,
+    IdentityEditResult,
+    IdentityHistory,
+    IdentityLayer,
+)
 from aureus.timeline import TimelineDatabase
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
 from aureus.web.settings import SettingsService
@@ -52,16 +59,13 @@ class FakeHeartbeat(TimelineHeartbeat):
         self.identity = identity
         self.applied: list[tuple[tuple[IdentityLayer, ...], str]] = []
 
-    def apply_identity_edit(
-        self,
-        identity: Identity,
-        layers: Sequence[IdentityLayer],
-        *,
-        up_to_version_id: int,
-        via: str,
-    ) -> None:
-        self.identity = identity
-        self.applied.append((tuple(layers), via))
+    async def apply_identity_edit(
+        self, persist: Callable[[], IdentityEditResult], *, via: str
+    ) -> IdentityEditResult:
+        result = await asyncio.to_thread(persist)
+        self.identity = result.identity
+        self.applied.append((result.changed_layers, via))
+        return result
 
 
 class Rig:

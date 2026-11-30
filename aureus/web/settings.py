@@ -3,11 +3,12 @@
 不碰 HTTP：接口层把请求变成 IdentityEdit 交给这里。顺序是先核对密码（改身份事实和
 不变人格要再输一次），再写回 identity.toml 并记版本（IdentityEditor），最后让心跳换上
 新设定、记时间线（Heartbeat.apply_identity_edit）。前两步任何一步失败，心跳都不动。
-密码核对（argon2）和文件写入都在工作线程里做，不堵事件循环（D203）。
+密码核对（argon2）和文件写入都在工作线程里做，不堵事件循环（D203）；写入与
+人设成长收尾共用心跳拍锁（D241）。
 """
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -39,14 +40,9 @@ class HeartbeatHandle(Protocol):
         """此刻生效的身份。"""
         ...
 
-    def apply_identity_edit(
-        self,
-        identity: Identity,
-        layers: Sequence[IdentityLayer],
-        *,
-        up_to_version_id: int,
-        via: str,
-    ) -> None:
+    async def apply_identity_edit(
+        self, persist: Callable[[], IdentityEditResult], *, via: str
+    ) -> IdentityEditResult:
         """用户在运行中改了设定，下一次回复就用新设定。"""
         ...
 
@@ -117,17 +113,13 @@ class SettingsService:
         """
         if edit.requires_password():
             await asyncio.to_thread(self.auth.confirm_password, password or "", remote_addr)
-        result = await asyncio.to_thread(self.editor.apply, edit)
-        await self.bridge.run(
-            lambda: self.heartbeat.apply_identity_edit(
-                result.identity,
-                result.changed_layers,
-                up_to_version_id=result.up_to_version_id,
-                via=VIA_WEB,
-            ),
+        return await self._apply(lambda: self.editor.apply(edit))
+
+    async def _apply(self, persist: Callable[[], IdentityEditResult]) -> IdentityEditResult:
+        return await self.bridge.call(
+            lambda: self.heartbeat.apply_identity_edit(persist, via=VIA_WEB),
             name="heartbeat.apply_identity_edit",
         )
-        return result
 
     async def roll_back(
         self, layer: IdentityLayer, version_id: int, *, remote_addr: str
@@ -141,9 +133,12 @@ class SettingsService:
         """
         if layer not in PERSONA_LAYERS:
             raise IdentityEditError(f"{layer.describe()}不能在这里回退。")
-        recent = await asyncio.to_thread(self.history.versions, layer, limit=ROLLBACK_CHOICES)
-        chosen = next((version for version in recent if version.id == version_id), None)
-        if chosen is None:
-            raise IdentityEditError("只能回退到最近的几个版本。")
-        edit = IdentityEdit(text={layer: chosen.content})
-        return await self.apply(edit, password=None, remote_addr=remote_addr)
+
+        def persist() -> IdentityEditResult:
+            recent = self.history.versions(layer, limit=ROLLBACK_CHOICES)
+            chosen = next((version for version in recent if version.id == version_id), None)
+            if chosen is None:
+                raise IdentityEditError("只能回退到最近的几个版本。")
+            return self.editor.apply(IdentityEdit(text={layer: chosen.content}))
+
+        return await self._apply(persist)

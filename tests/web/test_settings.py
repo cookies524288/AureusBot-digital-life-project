@@ -1,7 +1,8 @@
 """设置页服务层的测试：密码确认、写回、热更新心跳、回退（路线图 1.10，D63 第 1、2、4、5 条）。"""
 
+import asyncio
 import tomllib
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from aureus.identity import (
     IdentityEdit,
     IdentityEditError,
     IdentityEditor,
+    IdentityEditResult,
     IdentityHistory,
     IdentityLayer,
     PersonaLocks,
@@ -72,16 +74,13 @@ class FakeHeartbeat:
         self.identity = identity
         self.applied: list[tuple[tuple[IdentityLayer, ...], int, str]] = []
 
-    def apply_identity_edit(
-        self,
-        identity: Identity,
-        layers: Sequence[IdentityLayer],
-        *,
-        up_to_version_id: int,
-        via: str,
-    ) -> None:
-        self.identity = identity
-        self.applied.append((tuple(layers), up_to_version_id, via))
+    async def apply_identity_edit(
+        self, persist: Callable[[], IdentityEditResult], *, via: str
+    ) -> IdentityEditResult:
+        result = await asyncio.to_thread(persist)
+        self.identity = result.identity
+        self.applied.append((result.changed_layers, result.up_to_version_id, via))
+        return result
 
 
 class Rig:

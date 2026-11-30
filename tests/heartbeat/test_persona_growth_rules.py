@@ -67,6 +67,8 @@ def test_each_rejection(rejection: PersonaRejection) -> None:
         suggestion = replace(BASE, layer=IdentityLayer.FACTS)
     elif rejection is PersonaRejection.LOCKED:
         options["locks"] = PersonaLocks(expression_style=True)
+    elif rejection is PersonaRejection.STALE:
+        options["user_version_matches"] = False
     elif rejection is PersonaRejection.COOLDOWN:
         options["last_self_change_at"] = NOW - timedelta(days=6)
     elif rejection is PersonaRejection.UNCHANGED:

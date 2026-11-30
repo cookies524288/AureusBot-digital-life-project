@@ -22,7 +22,7 @@ async def finish_after(finish: Callable[[], Awaitable[None]] | None) -> AsyncIte
             await finish()
 
 
-async def wait_for_cleanup(task: asyncio.Task[None]) -> None:
+async def wait_for_cleanup[T](task: asyncio.Task[T]) -> T:
     """取消等待方时仍等已经开始的有界收尾，并保留收尾自己的异常。"""
     cancellation: asyncio.CancelledError | None = None
     while not task.done():
@@ -35,13 +35,16 @@ async def wait_for_cleanup(task: asyncio.Task[None]) -> None:
                 cancellation = error
         except BaseException as error:
             if cancellation is not None:
-                raise BaseExceptionGroup("等待收尾时取消且收尾失败", [cancellation, error]) from None
+                raise BaseExceptionGroup(
+                    "等待收尾时取消且收尾失败", [cancellation, error]
+                ) from None
             raise
     try:
-        task.result()
+        result = task.result()
     except BaseException as error:
         if cancellation is not None:
             raise BaseExceptionGroup("等待收尾时取消且收尾失败", [cancellation, error]) from None
         raise
     if cancellation is not None:
         raise cancellation
+    return result

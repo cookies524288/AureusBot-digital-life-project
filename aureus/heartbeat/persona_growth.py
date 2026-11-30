@@ -64,6 +64,7 @@ class PersonaRejection(StrEnum):
 
     BAD_LAYER = "bad_layer"
     LOCKED = "locked"
+    STALE = "stale"
     COOLDOWN = "cooldown"
     UNCHANGED = "unchanged"
     TOO_DIFFERENT = "too_different"
@@ -187,13 +188,16 @@ def check_suggestion(
     now: datetime,
     material_ids: frozenset[int],
     config: PersonaGrowthConfig,
+    user_version_matches: bool = True,
 ) -> PersonaRejection | None:
-    """按层、锁定、冷却、幅度、长度、理由与证据顺序检查，全部通过返回 None。"""
+    """复核层、锁定、人工版本和 D81 的冷却、内容及证据，全部通过返回 None。"""
     layer, content = suggestion.layer, suggestion.content
     if layer not in PERSONA_LAYERS:
         return PersonaRejection.BAD_LAYER
     if getattr(locks, layer.value):
         return PersonaRejection.LOCKED
+    if not user_version_matches:
+        return PersonaRejection.STALE
     if last_self_change_at is not None and now - last_self_change_at < timedelta(
         days=config.layer_cooldown_days
     ):

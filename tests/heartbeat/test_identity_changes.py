@@ -16,7 +16,7 @@ from aureus.heartbeat import (
     Perception,
     TrustLevel,
 )
-from aureus.identity import Identity, IdentityHistory, IdentityLayer
+from aureus.identity import Identity, IdentityEditResult, IdentityHistory, IdentityLayer
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
@@ -198,16 +198,17 @@ NEW_STYLE = "多用语气词。"
 STYLE = IdentityLayer.EXPRESSION_STYLE
 
 
-def edit_live(heartbeat: Heartbeat, rig: Rig, layers: list[IdentityLayer]) -> Identity:
+async def edit_live(heartbeat: Heartbeat, rig: Rig, layers: list[IdentityLayer]) -> None:
     new = make_identity(expression_style=NEW_STYLE)
     version = rig.history.versions(None, limit=1)[0].id
-    heartbeat.apply_identity_edit(new, layers, up_to_version_id=version, via="web")
-    return new
+    await heartbeat.apply_identity_edit(
+        lambda: IdentityEditResult(new, tuple(layers), version), via="web"
+    )
 
 
 async def test_a_live_edit_takes_effect_on_the_next_reply(rig: Rig) -> None:
     heartbeat = rig.start(make_identity())
-    edit_live(heartbeat, rig, [STYLE])
+    await edit_live(heartbeat, rig, [STYLE])
 
     context = await rig.ask(heartbeat)
 
@@ -218,7 +219,7 @@ async def test_a_live_edit_takes_effect_on_the_next_reply(rig: Rig) -> None:
 
 async def test_a_live_edit_is_mentioned_only_in_the_next_reply(rig: Rig) -> None:
     heartbeat = rig.start(make_identity())
-    edit_live(heartbeat, rig, [STYLE])
+    await edit_live(heartbeat, rig, [STYLE])
     await rig.ask(heartbeat)
 
     second = await rig.ask(heartbeat)
@@ -229,7 +230,7 @@ async def test_a_live_edit_is_mentioned_only_in_the_next_reply(rig: Rig) -> None
 
 async def test_a_live_edit_is_recorded_with_where_it_came_from(rig: Rig) -> None:
     heartbeat = rig.start(make_identity())
-    edit_live(heartbeat, rig, [STYLE])
+    await edit_live(heartbeat, rig, [STYLE])
 
     record = rig.changes()[-1]
     assert record.content == "用户修改了我的设定：表达风格。"
@@ -243,7 +244,7 @@ async def test_the_switch_keeps_a_live_edit_out_of_the_context_but_not_the_timel
     rig: Rig,
 ) -> None:
     heartbeat = rig.start(make_identity(), identity_changes_in_prompt=False)
-    edit_live(heartbeat, rig, [STYLE])
+    await edit_live(heartbeat, rig, [STYLE])
 
     context = await rig.ask(heartbeat)
 
@@ -254,7 +255,7 @@ async def test_the_switch_keeps_a_live_edit_out_of_the_context_but_not_the_timel
 
 async def test_a_lock_only_edit_changes_the_identity_but_records_nothing(rig: Rig) -> None:
     heartbeat = rig.start(make_identity())
-    edit_live(heartbeat, rig, [])
+    await edit_live(heartbeat, rig, [])
 
     context = await rig.ask(heartbeat)
 
@@ -265,9 +266,13 @@ async def test_a_lock_only_edit_changes_the_identity_but_records_nothing(rig: Ri
 async def test_a_live_edit_is_not_announced_again_on_the_next_start(rig: Rig) -> None:
     heartbeat = rig.start(make_identity())
     new = make_identity(expression_style=NEW_STYLE)
-    rig.history.sync_from_file(new)  # 网页写回文件、记了版本，就是这一步
-    version = rig.history.versions(None, limit=1)[0].id
-    heartbeat.apply_identity_edit(new, [STYLE], up_to_version_id=version, via="web")
+
+    def persist() -> IdentityEditResult:
+        rig.history.sync_from_file(new)
+        version = rig.history.versions(None, limit=1)[0].id
+        return IdentityEditResult(new, (STYLE,), version)
+
+    await heartbeat.apply_identity_edit(persist, via="web")
     await heartbeat.shut_down()
 
     restarted = rig.start(new)

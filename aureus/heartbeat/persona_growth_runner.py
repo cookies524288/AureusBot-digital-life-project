@@ -1,5 +1,6 @@
 """人设成长的每日状态、后台建议与拍内落地（D81）；失败只少做，不补记。"""
 
+import asyncio
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable
@@ -18,7 +19,13 @@ from aureus.heartbeat.persona_growth import (
     read_material,
     should_review,
 )
-from aureus.identity import Identity, IdentityHistory, IdentityHistoryError
+from aureus.identity import (
+    PERSONA_LAYERS,
+    Identity,
+    IdentityHistory,
+    IdentityHistoryError,
+    IdentityLayer,
+)
 from aureus.organs import CallPurpose, OrganRequest, OrganResponse
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
 
@@ -37,6 +44,7 @@ class PersonaReviewJob:
     day: date
     request: OrganRequest
     material_ids: frozenset[int]
+    user_versions: tuple[tuple[IdentityLayer, int | None], ...]
 
 
 @dataclass(frozen=True)
@@ -46,6 +54,7 @@ class PersonaReviewOutcome:
     day: date
     suggestion: PersonaSuggestion | None = None
     failure: str | None = None
+    user_versions: tuple[tuple[IdentityLayer, int | None], ...] = ()
 
 
 class PersonaGrowthTracker:
@@ -89,7 +98,7 @@ class PersonaGrowthTracker:
             self.attempted_day = day
             logger.exception("人设回顾历史读不了，今天不再回顾")
 
-    def prepare(
+    async def prepare(
         self,
         now: datetime,
         identity: Identity,
@@ -116,11 +125,14 @@ class PersonaGrowthTracker:
             return None
         self.attempted_day = day
         try:
-            material = read_material(self.timeline, self.calendar, now, self.config.max_input_chars)
+            material = await asyncio.to_thread(
+                read_material, self.timeline, self.calendar, now, self.config.max_input_chars
+            )
             if not material:
-                self._record(events.EVENT_PERSONA_UNCHANGED, day, "今天没有和用户的经历")
+                await self._record(events.EVENT_PERSONA_UNCHANGED, day, "今天没有和用户的经历")
                 return None
             self._material_ids = frozenset(line.record_id for line in material)
+            user_versions = await asyncio.to_thread(self._user_versions)
             request = OrganRequest(
                 self.config.organ,
                 build_prompt(material, identity),
@@ -128,15 +140,18 @@ class PersonaGrowthTracker:
                 purpose=CallPurpose.OPTIONAL,
                 context={"task": "persona_review"},
             )
-            return PersonaReviewJob(day, request, self._material_ids)
+            return PersonaReviewJob(day, request, self._material_ids, user_versions)
         except sqlite3.Error:
             logger.exception("人设回顾材料读不了，今天不再回顾")
             return None
 
-    def _record(self, event: str, day: date, message: str, **metadata: object) -> bool:
-        """留痕成功才允许后续改版本；写失败只记日志。"""
+    def _user_versions(self) -> tuple[tuple[IdentityLayer, int | None], ...]:
+        return tuple((layer, self.history.latest_user_change_id(layer)) for layer in PERSONA_LAYERS)
+
+    async def _record(self, event: str, day: date, message: str, **metadata: object) -> bool:
+        """在时间线写线程留痕；失败保持成长建议不生效。"""
         try:
-            self.timeline.append(
+            await self.timeline.async_append(
                 event,
                 message,
                 ActorType.ME,
@@ -148,19 +163,23 @@ class PersonaGrowthTracker:
             return False
         return True
 
-    def finish(self, outcome: PersonaReviewOutcome, identity: Identity) -> Identity | None:
+    async def finish(self, outcome: PersonaReviewOutcome, identity: Identity) -> Identity | None:
         """用此刻身份重新把关，先留痕再记版本；中途失败不改变生效身份。"""
         day, suggestion = outcome.day, outcome.suggestion
         if outcome.failure is not None:
-            self._record(
+            await self._record(
                 events.EVENT_PERSONA_REVIEW_FAILED, day, "人设回顾失败", failure=outcome.failure
             )
             return None
         if suggestion is None:
-            self._record(events.EVENT_PERSONA_UNCHANGED, day, "今天的人设不变")
+            await self._record(events.EVENT_PERSONA_UNCHANGED, day, "今天的人设不变")
             return None
         try:
-            previous = self.history.latest_self_change(suggestion.layer)
+            previous = await asyncio.to_thread(self.history.latest_self_change, suggestion.layer)
+            expected_versions = dict(outcome.user_versions)
+            current_version = await asyncio.to_thread(
+                self.history.latest_user_change_id, suggestion.layer
+            )
             rejected = check_suggestion(
                 suggestion,
                 current=identity,
@@ -169,9 +188,10 @@ class PersonaGrowthTracker:
                 now=self.clock.now(),
                 material_ids=self._material_ids,
                 config=self.config,
+                user_version_matches=expected_versions.get(suggestion.layer) == current_version,
             )
             if rejected is not None:
-                self._record(
+                await self._record(
                     events.EVENT_PERSONA_UNCHANGED,
                     day,
                     "这次人设建议没有采纳",
@@ -179,7 +199,7 @@ class PersonaGrowthTracker:
                     layer=suggestion.layer.value,
                 )
                 return None
-            if not self._record(
+            if not await self._record(
                 events.EVENT_PERSONA_CHANGED,
                 day,
                 f"我变了：{suggestion.layer.describe()}。因为{suggestion.reason}",
@@ -189,7 +209,9 @@ class PersonaGrowthTracker:
                 evidence=list(suggestion.evidence),
             ):
                 return None
-            self.history.record_self_change(suggestion.layer, suggestion.content)
+            await asyncio.to_thread(
+                self.history.record_self_change, suggestion.layer, suggestion.content
+            )
         except (IdentityHistoryError, sqlite3.Error):
             logger.exception("人设版本写失败或历史读不了，不改人设、不补记")
             return None
@@ -206,8 +228,10 @@ async def review_persona(
         response = await call(job.request)
     except Exception:
         logger.exception("人设回顾器官调用失败")
-        return PersonaReviewOutcome(job.day, failure="organ_failed")
+        return PersonaReviewOutcome(
+            job.day, failure="organ_failed", user_versions=job.user_versions
+        )
     suggestion = parse_suggestion(response.suggestion)
     if suggestion == "bad":
-        return PersonaReviewOutcome(job.day, failure="bad_output")
-    return PersonaReviewOutcome(job.day, suggestion)
+        return PersonaReviewOutcome(job.day, failure="bad_output", user_versions=job.user_versions)
+    return PersonaReviewOutcome(job.day, suggestion, user_versions=job.user_versions)

@@ -296,6 +296,19 @@ class IdentityHistory:
         )
         return None if row is None else _version_of(row)
 
+    def latest_user_change_id(self, layer: IdentityLayer) -> int | None:
+        """取这一层最新的人工版本号；它自己的成长不算人工修改（D241）。"""
+        row = (
+            self._require_open()
+            .execute(
+                "SELECT id FROM identity_versions WHERE layer = ? AND source = ? "
+                "ORDER BY id DESC LIMIT 1",
+                (layer.value, VersionSource.USER_FILE.value),
+            )
+            .fetchone()
+        )
+        return None if row is None else int(row["id"])
+
     def versions(self, layer: IdentityLayer | None = None, *, limit: int) -> list[IdentityVersion]:
         """最新的几个版本，从早到晚；不给 layer 就是所有层混在一起。"""
         conn = self._require_open()
