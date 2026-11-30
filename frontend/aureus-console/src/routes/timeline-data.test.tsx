@@ -211,6 +211,23 @@ describe('时间线真实接口与显示合同', () => {
     expect(html).not.toContain('<li data-state="done"><strong>规划</strong><div></div>');
   });
 
+  test('只按完整的历史参考字段去重，不因意图包含参考而隐藏它', () => {
+    const suggestion = record(11, 'reply_reference', {
+      round_id: 10,
+      content: '建议回复：这本书很好\n依据：读过书评\n回复信息参考：已收录\n第二行\n建议篇幅：短',
+      metadata: { actions: [
+        { action: 'reply', status: 'completed', reference: '好' },
+        { action: 'review', status: 'completed', reference: '已收录\n第二行' },
+        { action: 'review', status: 'completed', reference: '新参考\n补充细节' },
+      ] },
+    });
+    const html = renderToStaticMarkup(<RoundFlow records={[record(10), suggestion]} live={null} />);
+    expect(html).toContain('<p>回复信息参考：好</p>');
+    expect(html.match(/回复信息参考：已收录/g)).toHaveLength(1);
+    expect(html).toContain('<p>第二行</p>');
+    expect(html).toContain('<p>回复信息参考：新参考\n补充细节</p>');
+  });
+
   test('实时详情轮询只受自己的五秒上限限制，离页可取消', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('fetch', vi.fn((_path, init: RequestInit) => new Promise((_resolve, reject) => {

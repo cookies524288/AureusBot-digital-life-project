@@ -18,6 +18,7 @@ from fastapi.responses import HTMLResponse, Response
 
 from aureus.channels import WebChannel
 from aureus.common import AureusPaths, ManualClock, WebConfig
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.live import LiveEvent, LiveEventHub
 from aureus.people import AccountLink, PeopleDirectory
 from aureus.timeline import TimelineDatabase
@@ -189,7 +190,9 @@ class Fixture:
 
 
 @contextmanager
-def app_fixture(tmp_path: Path) -> Iterator[tuple[str, Fixture, SessionStore]]:
+def app_fixture(
+    tmp_path: Path, *, heartbeat: FakeHeartbeat | None = None
+) -> Iterator[tuple[str, Fixture, SessionStore]]:
     fixture = Fixture()
     config = WebConfig(incremental_updates_enabled=False)
     clock = ManualClock(NOW)
@@ -212,7 +215,7 @@ def app_fixture(tmp_path: Path) -> Iterator[tuple[str, Fixture, SessionStore]]:
     fixture.links = AccountLink(people, clock, ("web", "local"), "qq", "9000")
     sessions.open()
     timeline.open()
-    heartbeat = FakeHeartbeat()
+    heartbeat = heartbeat if heartbeat is not None else FakeHeartbeat()
     app = create_app(
         config=config,
         auth=WebAuth(passwords, sessions, LoginLimiter(config, clock)),
@@ -771,6 +774,59 @@ def test_real_inbox_candidate(tmp_path: Path, built_console: None, width: int) -
                 "link('/legacy').click();",
             )
             _wait_head(browser, "合成旧入口落点")
+
+
+class InboxSuggestionHeartbeat(FakeHeartbeat):
+    def live_round_snapshot(self, conversation: ConversationKey | None = None) -> dict | None:
+        if conversation != ConversationKey(**GROUP):
+            return None
+        return {
+            "id": 100,
+            "conversation": GROUP,
+            "calls": [{"organ": "replyer", "status": "running", "duration_ms": 830}],
+            "tools": [],
+            "total_first_token_ms": None,
+            "suggestion": {
+                "should_reply": True,
+                "intent": "先问对方读了哪一本",
+                "reason": "合成依据",
+                "reply_reference": "只在这条群会话显示的参考",
+                "length": "短",
+            },
+        }
+
+
+def test_inbox_shows_live_suggestion_in_selected_conversation(
+    tmp_path: Path, built_console: None
+) -> None:
+    with (
+        app_fixture(tmp_path, heartbeat=InboxSuggestionHeartbeat()) as (origin, fixture, _),
+        _console_browser(tmp_path / "browser", origin, 390, 844) as browser,
+    ):
+        _navigate(browser, "/inbox")
+        _form(browser, GOOD)
+        _wait_head(browser, "平台桌面")
+        activate(browser, "QQ")
+        _evaluate(browser, "await wait(() => text('待机中'), 'group activity ready');")
+        deadline = monotonic() + 5
+        while not fixture.live.subscriber_count:
+            assert monotonic() < deadline
+            sleep(0.02)
+        fixture.live.publish(LiveEvent("round", {"active": True, "conversation": GROUP}))
+        _evaluate(
+            browser,
+            """
+const activity = document.querySelector('[aria-label="Bot 活动"]');
+await wait(() => activity?.textContent.includes('建议回复：先问对方读了哪一本'),
+  'selected group live suggestion');
+if (!activity.textContent.includes('回复信息参考：只在这条群会话显示的参考')) {
+  throw Error('scoped reply reference missing');
+}
+if (!activity.querySelector('.console-flow-call-timer .console-flow-cursor')) {
+  throw Error('replyer should still be running');
+}
+""",
+        )
 
 
 FETCH_METRICS = r"""

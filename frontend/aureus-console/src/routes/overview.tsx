@@ -149,6 +149,26 @@ function BackgroundImages({ trace }: { trace: BackgroundTrace | undefined }) {
   </section>;
 }
 
+const referencePrefix = '回复信息参考：';
+const suggestionField = /^(?:建议回复：|建议不回复$|依据：|回复信息参考：|建议篇幅：)/;
+
+function historicalSuggestion(record: TimelineRecord) {
+  const lines = record.content.split('\n');
+  const shown = new Set(lines.flatMap((line, index) => {
+    if (!line.startsWith(referencePrefix)) return [];
+    const nextField = lines.findIndex((candidate, position) => position > index && suggestionField.test(candidate));
+    return [lines.slice(index, nextField < 0 ? undefined : nextField).join('\n')];
+  }));
+  for (const action of objectEntries(record.metadata.actions)) {
+    if (typeof action.reference !== 'string' || !action.reference) continue;
+    const field = `${referencePrefix}${action.reference}`;
+    if (shown.has(field)) continue;
+    shown.add(field);
+    lines.push(field);
+  }
+  return lines.map((line, index) => <p key={`${record.id}-${index}`}>{line}</p>);
+}
+
 export function RoundFlow({ records, live }: { records: TimelineRecord[]; live: LiveRound | null }) {
   const round = latestRound(records, live);
   const background = live?.background_images;
@@ -195,13 +215,7 @@ export function RoundFlow({ records, live }: { records: TimelineRecord[]; live: 
       ...(liveSuggestion.reply_reference ? [<p key="reference">回复信息参考：{liveSuggestion.reply_reference}</p>] : []),
       ...(liveSuggestion.length ? [<p key="length">建议篇幅：{liveSuggestion.length}</p>] : []),
     ]
-    : suggestions.slice(-1).flatMap(record => [
-      ...record.content.split('\n').map((line, index) => <p key={`${record.id}-line-${index}`}>{line}</p>),
-      ...[...new Set(objectEntries(record.metadata.actions).flatMap(action =>
-        typeof action.reference === 'string' && action.reference && !record.content.includes(action.reference)
-          ? [action.reference] : []))].map((reference, index) =>
-        <p key={`${record.id}-reference-${index}`}>回复信息参考：{reference}</p>),
-    ]);
+    : suggestions.slice(-1).flatMap(historicalSuggestion);
   const contents = [eventContents[0], eventContents[1], eventContents[2], suggestionContent,
     eventContents[4], eventContents[5], eventContents[6], eventContents[7], eventContents[8]];
   const lastContent = contents.reduce((latest, content, index) => content.length ? index : latest, -1);
