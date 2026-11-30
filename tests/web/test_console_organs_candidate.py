@@ -34,6 +34,7 @@ from tests.web.test_console_browser import (
     _form,
     _navigate,
 )
+from tests.web.test_console_browser import built_console as built_console
 from tests.web.test_console_models_candidate import CONTROLS, enter_synthetic_key
 from tests.web.test_prompt_api import IDENTITY
 from tests.web.test_timeline_api import GOOD
@@ -192,6 +193,49 @@ def _service(tmp_path: Path, bundle: Path | None) -> Iterator[tuple[str, ConfigR
         rig.close()
 
 
+@pytest.mark.parametrize(("width", "height"), [(390, 844), (1280, 800)])
+def test_organ_connection_motion_matches_original(
+    tmp_path: Path, built_console: None, width: int, height: int
+) -> None:
+    with (
+        _service(tmp_path, None) as (origin, _, _),
+        _console_browser(tmp_path / "chrome", origin, width, height) as browser,
+    ):
+        _navigate(browser, "/organs")
+        _form(browser, GOOD)
+        samples = []
+        for path in ["/legacy#organs", "/organs"]:
+            _navigate(browser, path)
+            values = []
+            for motion in ["no-preference", "reduce"]:
+                browser.command(
+                    "Emulation.setEmulatedMedia",
+                    features=[{"name": "prefers-reduced-motion", "value": motion}],
+                )
+                values.append(
+                    _evaluate(
+                        browser,
+                        """
+const pulses = await wait(() => {
+  const paths = [...document.querySelectorAll('.og-pulse,.organ-pulse')];
+  return paths.length && paths;
+}, '真实拓扑脉冲');
+return pulses.map(pulse => {
+  const style = getComputedStyle(pulse);
+  const wire = pulse.previousElementSibling;
+  if (pulse.getAttribute('d') !== wire.getAttribute('d')) throw Error('脉冲不在线缆上');
+  const motion = pulse.getAnimations().find(a => a.animationName === 'organ-flow');
+  return [style.display,!!motion,style.strokeDasharray,style.strokeWidth,
+    style.display === 'none' ? null : [style.animationDuration,style.animationTimingFunction,
+    style.animationDelay,style.animationIterationCount]];
+});
+""",
+                    )
+                )
+            samples.append(values)
+        assert samples[0] == samples[1]
+
+
 @pytest.mark.parametrize("width", [390, 1280])
 def test_published_models_organs_shared_lane_bookmarks_and_focus(
     tmp_path: Path, width: int
@@ -342,7 +386,7 @@ def test_organs_index_targets_performance_and_preview(
             JS
             + """
 const ready = () => heading('器官') && card('text_embedding') &&
-  document.querySelector('.organ-flow-wires > path');
+  document.querySelector('.organ-flow-wires .organ-wire');
 await wait(ready, '器官冷首屏');
 const first = performance.now();
 if (document.documentElement.scrollWidth > innerWidth) throw Error('器官页横向溢出');

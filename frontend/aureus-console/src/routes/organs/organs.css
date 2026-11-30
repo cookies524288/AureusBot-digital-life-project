@@ -5,7 +5,8 @@
 .organ-heartbeat li>section{border-inline-start:3px solid hsl(var(--primary));padding-inline-start:12px}
 .organ-heartbeat li>section[data-conditional=true]{border-inline-start-style:dashed}
 .organ-missing{color:hsl(var(--destructive));overflow-wrap:anywhere}
-.organ-flow{--organ-call:hsl(var(--primary));--organ-return:hsl(var(--chart-2, 160 45% 40%));--organ-relay:hsl(var(--chart-3, 260 25% 55%));overflow:hidden;padding:0}
+.organ-flow{--organ-call:#a77e2f;--organ-return:#4e847a;--organ-relay:#817499;overflow:hidden;padding:0}
+:root[data-theme=dark] .organ-flow{--organ-call:#d3b65e;--organ-return:#86b8a8;--organ-relay:#ad9ac6}
 .organ-flow>.console-page-card-heading,.organ-flow>p,.organ-flow-legend,.organ-flow>details{margin:14px 18px}
 .organ-flow-legend span{padding-inline-start:8px;border-inline-start:3px solid var(--organ-call);font-size:.8rem}
 .organ-flow-legend span[data-flow=return]{border-color:var(--organ-return)}
@@ -13,12 +14,16 @@
 .organ-flow-stage{position:relative;isolation:isolate;min-width:0;overflow:hidden;background-color:hsl(var(--background));
   background-image:radial-gradient(circle,hsl(var(--muted-foreground)/.2) 1px,transparent 1px);background-size:16px 16px}
 .organ-flow-wires{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
-.organ-flow-wires path[data-flow]{fill:none;stroke:var(--organ-call);stroke-width:1.7;stroke-linecap:round}
-.organ-flow-wires marker path[data-flow=call]{fill:var(--organ-call)}
-.organ-flow-wires path[data-flow=return]{stroke:var(--organ-return)}
-.organ-flow-wires path[data-flow=relay]{stroke:var(--organ-relay);stroke-dasharray:4 4}
-.organ-flow-wires marker path[data-flow=return]{fill:var(--organ-return)}
-.organ-flow-wires marker path[data-flow=relay]{fill:var(--organ-relay);stroke:none}
+.organ-flow-wires [data-flow=call]{color:var(--organ-call)}
+.organ-flow-wires [data-flow=return]{color:var(--organ-return)}
+.organ-flow-wires [data-flow=relay]{color:var(--organ-relay)}
+.organ-flow-wires marker path{fill:currentColor}
+.organ-flow-wires g{fill:none;stroke:currentColor;stroke-linecap:round;transition:opacity .4s}
+.organ-wire{pointer-events:stroke;stroke-width:1.6;stroke-opacity:.73}
+.organ-flow-wires [data-flow=relay] .organ-wire{stroke-dasharray:4 4}
+.organ-pulse{stroke-width:3;stroke-dasharray:2 98;animation:organ-flow 4s linear infinite}
+@keyframes organ-flow{to{stroke-dashoffset:-100}}
+@media(prefers-reduced-motion:reduce){.organ-pulse{display:none;animation:none}.organ-flow-wires g{transition:none}}
 .organ-flow-node{position:absolute;z-index:1;min-height:52px;max-width:32%;transform:translate(-50%,-50%);display:grid;align-content:center;gap:3px;
   padding:8px 10px;border:1px solid hsl(var(--border));border-radius:var(--visual-radius-sm,10px);background:hsl(var(--card));color:hsl(var(--foreground));
   text-align:center;box-shadow:0 3px 10px hsl(var(--foreground)/.12);touch-action:none;overflow:hidden}

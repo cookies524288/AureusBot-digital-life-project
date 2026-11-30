@@ -100,12 +100,16 @@ export function FlowBoard({ nodes, edges, core, layoutKey, onOpen }: {
       <svg className="organ-flow-wires" aria-hidden="true">
         <defs>{[...new Set(links.map(edge => edge.kind))].map(kind => <marker key={kind} id={`${markerId}-${kind}`}
           viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">
-          <path data-flow={kind} d="M 0 0 L 8 4 L 0 8 Z" />
+          <path data-flow={kind} d="M0 0 L8 4 L0 8 L2 4 Z" />
         </marker>)}</defs>
-        {links.map((edge, index) => <path key={index} data-flow={edge.kind}
-          opacity={active !== undefined && edge.source !== active && edge.target !== active ? .23 : 1}
-          d={flowCable(center(edge.source), center(edge.target), radius, edge.kind === 'relay', edge.source === edge.target)}
-          markerEnd={`url(#${markerId}-${edge.kind})`} />)}
+        {links.map((edge, index) => {
+          const path = flowCable(center(edge.source), center(edge.target), radius, edge.kind === 'relay', edge.source === edge.target)
+          return <g key={index} data-flow={edge.kind} opacity={active !== undefined && edge.source !== active && edge.target !== active ? .21 : 1}>
+            <title>{known.get(edge.source)?.label} → {known.get(edge.target)?.label} · {edge.label}</title>
+            <path className="organ-wire" d={path} markerEnd={`url(#${markerId}-${edge.kind})`} />
+            <path className="organ-pulse" d={path} pathLength={100} style={{ animationDelay: `${-index * .47}s` }} />
+          </g>
+        })}
       </svg>
       {[core, ...nodes].map(node => {
         const [left, top] = center(node.id)
