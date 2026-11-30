@@ -60,6 +60,12 @@ const list = await wait(() => document.querySelector({selector!r}), '列表');
 await wait(() => list.querySelector('article')?.innerText.includes('合成'), '合成人物');
 await document.fonts.ready;
 const card = list.querySelector('article');
+const panel = list.closest('#memory-query-profiles, .console-profiles');
+const filter = panel.querySelector('form');
+const pager = panel.querySelector('.resource-pagination, .console-profile-pagination');
+const parts = [filter, ...filter.children, pager, ...pager.children];
+const controls = parts.map(el => [el.offsetHeight, el.getBoundingClientRect().y
+  - el.closest('form, .resource-pagination').getBoundingClientRect().y]);
 const opener = card.querySelector('button');
 opener.focus(); opener.click();
 const dialog = await wait(() => document.querySelector('dialog[open]'), '画像详情');
@@ -68,7 +74,7 @@ const body = dialog.querySelector('.dialog-body, .console-profile-dialog-body');
 const bounds = element => ['x','y','width','height'].map(key =>
   element.getBoundingClientRect()[key]);
 const geometry = [list.clientHeight,card.getBoundingClientRect().height,
-  bounds(dialog),bounds(head),bounds(body)];
+  bounds(dialog),bounds(head),bounds(body),controls];
 body.scrollTop = body.scrollHeight;
 if (!body.scrollTop || head.getBoundingClientRect().y !== geometry[3][1])
   throw Error('详情正文未独立滚动');

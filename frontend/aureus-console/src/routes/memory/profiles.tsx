@@ -43,12 +43,12 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
 
   return <section className="console-profiles" aria-labelledby="console-profiles-title">
     <h1 id="console-profiles-title">维护人物画像</h1>
-    <form className="console-profile-controls" onSubmit={event => {
+    <form className="console-profile-controls console-profile-filter" onSubmit={event => {
       event.preventDefault()
       select(draft, selection.includeVersions, 0)
     }}>
-      <label>搜索人物画像<input ref={input} value={draft} type="search" maxLength={200}
-        placeholder="搜索名称、群名片或人物 ID" onChange={event => setDraft(event.currentTarget.value)} /></label>
+      <input ref={input} value={draft} type="search" maxLength={200} aria-label="搜索人物画像"
+        placeholder="搜索名称、群名片或人物 ID" onChange={event => setDraft(event.currentTarget.value)} />
       <label><input type="checkbox" checked={selection.includeVersions} onChange={event => {
         select(draft, event.currentTarget.checked, 0)
       }} />显示历史版本</label>
@@ -78,7 +78,7 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
         </article>
       })}
     </div>
-    {data?.enabled && <form className="console-profile-controls" aria-label="人物画像分页" onSubmit={event => {
+    {data?.enabled && <form className="console-profile-controls console-profile-pagination" aria-label="人物画像分页" onSubmit={event => {
       event.preventDefault()
       if (/^\d+$/.test(jump.trim()) && Number(jump) >= 1 && Number(jump) <= pages) {
         select(selection.search, selection.includeVersions, Number(jump) - 1)
