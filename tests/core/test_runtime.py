@@ -55,6 +55,11 @@ async def test_assembles_with_fake_organs_and_closes_cleanly(paths: AureusPaths)
     with open_core(paths, fake_organs=True, clock=ManualClock(START), to_console=False) as core:
         assert core.identity.facts.name == "测试助手"
         assert core.heartbeat.downtime is None  # 组装好了，但还没有醒来
+        assert core.memory is not None
+        read_pool = core.memory._read_pool
+        with read_pool.connection() as connection:
+            assert connection.execute("SELECT 1").fetchone()[0] == 1
+        assert read_pool._connection_count == 1
         core.heartbeat.wake_up()
         await core.heartbeat.shut_down()
         assert [record.event_type for record in core.timeline.query(TimelineQuery())] == [
@@ -62,6 +67,9 @@ async def test_assembles_with_fake_organs_and_closes_cleanly(paths: AureusPaths)
             EVENT_WOKE_UP,
             EVENT_SHUT_DOWN,
         ]
+    assert read_pool._connection_count == 0
+    with pytest.raises(RuntimeError, match="只读连接池还没有打开"), read_pool.connection():
+        pass
     # 退出 with 块后数据库已经关掉：Windows 上文件没被锁住，能删掉。
     paths.database_file.unlink()
 
