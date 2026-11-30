@@ -2,6 +2,7 @@ import { type FormEvent, useState } from 'react'
 
 import { cancelPasswordChange, changePassword, login, logout, useAuth } from '../lib/auth'
 import { runActiveRequest } from '../lib/wait'
+import { BrandMark, LoginMark } from '../shell-icons'
 
 export default function AuthPage() {
   const state = useAuth()
@@ -34,8 +35,7 @@ export default function AuthPage() {
 
   return (
     <section className="console-auth-card" aria-labelledby="auth-heading">
-      <p className="console-wordmark" aria-hidden="true">AUREUS</p>
-      <h1 id="auth-heading">{changing ? '修改密码' : '登录 Aureus'}</h1>
+      <h1 id="auth-heading">{changing ? <BrandMark /> : <LoginMark />}{changing ? '修改密码' : '登录 Aureus'}</h1>
       {state.mode === 'change' && state.mandatory && <p>现在使用的是默认密码，请先修改密码。</p>}
       {state.mode === 'login' && state.message && <p role="status">{state.message}</p>}
       <form onSubmit={submit} key={state.mode}>
