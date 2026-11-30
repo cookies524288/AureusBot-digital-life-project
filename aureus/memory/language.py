@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from collections import Counter
@@ -18,6 +19,7 @@ from typing import Any
 
 from aureus.common.clock import Clock, SystemClock
 from aureus.common.sqlite import open_connection, write_transaction
+from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.memory.expression_quality import (
     QUALITY_SCHEMA,
     ExpressionQualityAction,
@@ -370,10 +372,12 @@ class LanguageStore:
         *,
         old_source_scope: Callable[[int, str], str | None] | None = None,
         clock: Clock | None = None,
+        write_queue: DatabaseWriteQueue | None = None,
     ) -> None:
         self._path = path
         self._old_source_scope = old_source_scope
         self._clock = clock or SystemClock()
+        self._write_queue = write_queue
         self._allows_learning_source: Callable[[str], bool] | None = None
         self.learning_evidence_available: Callable[[str, str, int, Connection], bool] | None = None
         self.learning_evidence_current: Callable[[str, int, Connection], bool] | None = None
@@ -640,12 +644,33 @@ class LanguageStore:
         presented_content: Mapping[int, str] | None = None,
     ) -> None:
         """一次事务记录原文观察；提议只从本轮展示的原文前缀取证。"""
+        change = self._prepare_observations(samples, proposals, presented_content)
+        if change is not None:
+            self._write_observation("memory.language.observe_samples", change)
+
+    async def observe_learning_samples(
+        self, samples: Sequence[LanguageSample], scope: str | None
+    ) -> bool:
+        """后台学习观察原文；等待期间被撤权时返回未处理。"""
+        change = await asyncio.to_thread(self._prepare_observations, samples, (), None, scope)
+        if change is None:
+            return scope is None or self.learning_source_allowed(scope)
+        return await self._async_write_observation("memory.language.observe_samples", change)
+
+    def _prepare_observations(
+        self,
+        samples: Sequence[LanguageSample],
+        proposals: Sequence[LanguageProposal],
+        presented_content: Mapping[int, str] | None,
+        scope: str | None = None,
+    ) -> Callable[[Connection], bool] | None:
         pending = self._pending_observations(samples)
         if not pending:
-            return
-        with write_transaction(
-            self._path, operation="memory.language.observe_samples"
-        ) as connection:
+            return None
+
+        def observe(connection: Connection) -> bool:
+            if scope is not None and not self.learning_source_allowed(scope):
+                return False
             accepted: dict[int, LanguageSample] = {}
             for sample in pending:
                 cursor = connection.execute(
@@ -656,14 +681,40 @@ class LanguageStore:
                     accepted[sample.record_id] = sample
             if accepted:
                 self._observe_existing(connection, accepted)
-                if presented_content is not None:
-                    presented_content = {
+                supported = (
+                    {
                         record_id: content
                         for record_id, content in presented_content.items()
                         if record_id in accepted and accepted[record_id].content.startswith(content)
                     }
+                    if presented_content is not None
+                    else None
+                )
                 for proposal in proposals:
-                    self._save_proposal(connection, proposal, accepted, presented_content)
+                    self._save_proposal(connection, proposal, accepted, supported)
+            return True
+
+        return observe
+
+    def _write_observation[Result](
+        self, operation: str, change: Callable[[Connection], Result]
+    ) -> Result:
+        if self._write_queue is not None:
+            return self._write_queue.submit(operation, WritePriority.BACKGROUND, change).result()
+        with write_transaction(self._path, operation=operation) as connection:
+            return change(connection)
+
+    async def _async_write_observation[Result](
+        self, operation: str, change: Callable[[Connection], Result]
+    ) -> Result:
+        if self._write_queue is None:
+            return await asyncio.to_thread(self._write_observation, operation, change)
+        receipt = self._write_queue.submit(operation, WritePriority.BACKGROUND, change)
+        try:
+            return await asyncio.wrap_future(receipt)
+        except asyncio.CancelledError:
+            receipt.cancel()
+            raise
 
     def pending_extraction(
         self, kind: LanguageKind, samples: Sequence[LanguageSample]
@@ -723,14 +774,48 @@ class LanguageStore:
         quality: Mapping[LanguageProposal, ExpressionQualityDecision] | None = None,
     ) -> list[JargonInference]:
         """独立消费成功的抽取，并返回本轮达到门槛的黑话候选。"""
-        if not self.learning_source_allowed(scope):
+        change = self._prepare_extractions(kind, scope, samples, presented, proposals, quality)
+        if change is None:
             return []
+        attempts, _ = self._write_observation("memory.language.observe_extractions", change)
+        return attempts
+
+    async def observe_learning_extraction(
+        self,
+        kind: LanguageKind,
+        scope: str,
+        samples: Sequence[LanguageSample],
+        presented: Mapping[int, str],
+        proposals: Sequence[LanguageProposal],
+        *,
+        quality: Mapping[LanguageProposal, ExpressionQualityDecision] | None = None,
+    ) -> tuple[list[JargonInference], bool]:
+        """后台保存抽取；等待期间被撤权时返回未处理。"""
+        change = await asyncio.to_thread(
+            self._prepare_extractions, kind, scope, samples, presented, proposals, quality
+        )
+        if change is None:
+            return [], self.learning_source_allowed(scope)
+        return await self._async_write_observation("memory.language.observe_extractions", change)
+
+    def _prepare_extractions(
+        self,
+        kind: LanguageKind,
+        scope: str,
+        samples: Sequence[LanguageSample],
+        presented: Mapping[int, str],
+        proposals: Sequence[LanguageProposal],
+        quality: Mapping[LanguageProposal, ExpressionQualityDecision] | None,
+    ) -> Callable[[Connection], tuple[list[JargonInference], bool]] | None:
+        if not self.learning_source_allowed(scope):
+            return None
         pending = self._pending_extractions(samples, presented)
         if not pending:
-            return []
-        with write_transaction(
-            self._path, operation="memory.language.observe_extractions"
-        ) as connection:
+            return None
+
+        def observe(connection: Connection) -> tuple[list[JargonInference], bool]:
+            if not self.learning_source_allowed(scope):
+                return [], False
             accepted: dict[int, tuple[str, str]] = {}
             for record_id, source_key, fragment in pending:
                 changed = connection.execute(
@@ -740,8 +825,10 @@ class LanguageStore:
                     accepted[record_id] = (source_key, fragment)
             if kind == LanguageKind.EXPRESSION:
                 self._save_expressions(connection, scope, accepted, proposals, quality)
-                return []
-            return self._save_jargons(connection, scope, accepted, proposals)
+                return [], True
+            return self._save_jargons(connection, scope, accepted, proposals), True
+
+        return observe
 
     @staticmethod
     def _save_expressions(

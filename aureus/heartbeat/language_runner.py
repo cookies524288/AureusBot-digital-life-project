@@ -411,7 +411,8 @@ async def learn_language(
             )
             if len(samples) < minimum:
                 return False
-        await asyncio.to_thread(store.observe, samples, ())
+        if not await store.observe_learning_samples(samples, conversation_key):
+            return False
         if conversation_key is None:
             return True
 
@@ -478,8 +479,7 @@ async def _extract(
         if expression_quality is not None
         else None
     )
-    attempts = await asyncio.to_thread(
-        store.observe_extraction,
+    return await store.observe_learning_extraction(
         kind,
         scope,
         fresh,
@@ -487,7 +487,6 @@ async def _extract(
         proposals,
         quality=quality,
     )
-    return attempts, True
 
 
 async def _ask(call: OrganCall, request: OrganRequest) -> tuple[Any, bool]:

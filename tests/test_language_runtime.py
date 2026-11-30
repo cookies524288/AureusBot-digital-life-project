@@ -3,15 +3,26 @@
 import asyncio
 import contextlib
 import json
+from collections.abc import Callable
+from concurrent.futures import Future
 from datetime import timedelta
 from pathlib import Path
-from typing import TypedDict
+from sqlite3 import Connection, OperationalError
+from threading import Event, current_thread
+from typing import TypedDict, cast
 
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from aureus.common import ManualClock
+from aureus.common.sqlite import (
+    WriteTiming,
+    add_write_timing_observer,
+    open_connection,
+    remove_write_timing_observer,
+)
+from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.core import runtime
 from aureus.core.model_runtime import ModelRuntime
 from aureus.heartbeat import MessageRoute, Perception, TrustLevel, language_runner
@@ -105,6 +116,155 @@ class LearningSample(TypedDict):
 def learning_samples(request: OrganRequest) -> list[LearningSample]:
     """读取假器官实际看到的编号与文本。"""
     return [json.loads(content) for role, content in request.preceding_messages if role == "user"]
+
+
+@pytest.mark.asyncio
+async def test_assembled_language_observes_and_extracts_on_the_background_queue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = _paths(tmp_path)
+    writes: list[tuple[str, str, str]] = []
+    priorities: list[WritePriority] = []
+    original_submit = DatabaseWriteQueue.submit
+
+    def submit[Result](
+        queue: DatabaseWriteQueue,
+        operation: str,
+        priority: WritePriority,
+        change: Callable[[Connection], Result],
+    ) -> Future[Result]:
+        priorities.append(priority)
+        return original_submit(queue, operation, priority, change)
+
+    def observe(timing: WriteTiming) -> None:
+        if timing.operation.startswith("memory.language.observe_"):
+            writes.append((timing.operation, current_thread().name, timing.result))
+
+    monkeypatch.setattr(DatabaseWriteQueue, "submit", submit)
+    requests: list[OrganRequest] = []
+    organ = LanguageOrgan("synthetic", requests)
+    scope = '["terminal","local"]'
+    with runtime.open_core(
+        paths, fake_organs=True, clock=ManualClock(NOW), to_console=False
+    ) as core:
+        store = core.language
+        assert store is not None
+        original = core.timeline.append(
+            "message",
+            "跑步庆祝时说月兔冲线",
+            ActorType.USER,
+            actor_id="local",
+            visibility=VisibilityScope.USER_ONLY,
+            metadata={"channel": "terminal", "trust": TrustLevel.VERIFIED_USER},
+        )
+        first = language_runner.language_sample(original, None, scope)
+        duplicate = LanguageSample(first.source_key, first.record_id + 1, "other", "重复内容")
+        add_write_timing_observer(observe)
+        try:
+            for samples in ((first, duplicate), (first, duplicate)):
+                assert await learn_language(
+                    store,
+                    organ.organ_id,
+                    organ.process,
+                    samples,
+                    conversation_key=scope,
+                    kinds=(LanguageKind.EXPRESSION,),
+                )
+        finally:
+            remove_write_timing_observer(observe)
+        assert priorities == [WritePriority.BACKGROUND] * 2
+        assert writes == [
+            ("memory.language.observe_samples", "aureus-db-writes", "committed"),
+            ("memory.language.observe_extractions", "aureus-db-writes", "committed"),
+        ]
+        assert len(requests) == 1 and requests[0].context["task"] == "learn_style"
+        [entry] = store.entries(LanguageKind.EXPRESSION)
+        assert entry.text == "月兔冲线" and entry.evidence_ids == (first.record_id,)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["cancelled", "revoked", "failed", "started"])
+async def test_assembled_language_observation_never_succeeds_without_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    paths = _paths(tmp_path)
+    release = Event()
+    started = Event()
+    submitted = asyncio.Event()
+    receipt: Future[bool] | None = None
+    original_submit = DatabaseWriteQueue.submit
+    allowed = True
+    sample = LanguageSample("synthetic:1", 101, "person:1", "合成观察")
+    scope = '["terminal","local"]'
+
+    def hold(_connection: Connection) -> None:
+        assert release.wait(timeout=5)
+
+    def submit[Result](
+        queue: DatabaseWriteQueue,
+        operation: str,
+        priority: WritePriority,
+        change: Callable[[Connection], Result],
+    ) -> Future[Result]:
+        nonlocal receipt
+        if outcome in ("cancelled", "revoked"):
+            original_submit(queue, "synthetic.hold", WritePriority.USER, hold)
+        actual = original_submit(queue, operation, priority, change)
+        receipt = cast(Future[bool], actual)
+        submitted.set()
+        return actual
+
+    original_observe = LanguageStore._observe_existing
+
+    def observe(connection: Connection, accepted: dict[int, LanguageSample]) -> None:
+        if outcome == "failed":
+            raise OperationalError("synthetic observation error")
+        started.set()
+        assert release.wait(timeout=5)
+        original_observe(connection, accepted)
+
+    async def unexpected_organ(_request: OrganRequest) -> OrganResponse:
+        pytest.fail("未落地的观察不能调用器官")
+
+    monkeypatch.setattr(DatabaseWriteQueue, "submit", submit)
+    if outcome in ("failed", "started"):
+        monkeypatch.setattr(LanguageStore, "_observe_existing", staticmethod(observe))
+    with runtime.open_core(
+        paths, fake_organs=True, clock=ManualClock(NOW), to_console=False
+    ) as core:
+        store = core.language
+        assert store is not None
+        store.set_learning_source_filter(lambda _scope: allowed)
+        task = asyncio.create_task(
+            learn_language(store, "synthetic", unexpected_organ, (sample,), conversation_key=scope)
+        )
+        try:
+            await asyncio.wait_for(submitted.wait(), timeout=5)
+            assert receipt is not None
+            if outcome in ("cancelled", "started"):
+                if outcome == "started":
+                    assert await asyncio.to_thread(started.wait, 5)
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+                assert receipt.cancelled() == (outcome == "cancelled")
+                if outcome == "started":
+                    release.set()
+                    assert await asyncio.wrap_future(receipt)
+            elif outcome == "revoked":
+                allowed = False
+                release.set()
+                assert not await task
+                assert receipt.result() is False
+            else:
+                assert not await task
+                with pytest.raises(OperationalError, match="synthetic observation error"):
+                    receipt.result()
+        finally:
+            release.set()
+    with contextlib.closing(open_connection(paths.database_file, read_only=True)) as connection:
+        count = connection.execute("SELECT count(*) FROM language_observations").fetchone()[0]
+        assert count == (1 if outcome == "started" else 0)
 
 
 @pytest.mark.asyncio

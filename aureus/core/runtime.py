@@ -335,12 +335,15 @@ def open_core(
         if roleplay:
             exploration = exploration.model_copy(update={"enabled": False})
             persona_growth = persona_growth.model_copy(update={"enabled": False})
+        write_queue = DatabaseWriteQueue(paths.database_file)
+        stack.callback(write_queue.close)
         language: LanguageStore | None = None
         try:
             language = LanguageStore(
                 paths.database_file,
                 old_source_scope=partial(previous_language_scope, timeline),
                 clock=the_clock,
+                write_queue=write_queue,
             )
             language.open()
         except sqlite3.Error:
@@ -353,8 +356,6 @@ def open_core(
                 expression_index = ExpressionVectorIndex(paths.database_file)
             except sqlite3.Error:
                 logger.exception("表达向量索引打不开，本次运行使用普通表达候选")
-        write_queue = DatabaseWriteQueue(paths.database_file)
-        stack.callback(write_queue.close)
         inbox_store = (
             InboxStore(paths.database_file, the_clock, write_queue=write_queue)
             if runtime.qq.enabled
