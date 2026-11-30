@@ -27,7 +27,14 @@ from aureus.actions.web import WebReader
 from aureus.agenda import AgendaStore, describe_agenda
 from aureus.agenda.findings import FindingStore
 from aureus.agenda.interests import InterestStore
-from aureus.attention import Inbox, Priority, SummaryOutcome, WorkingMemory, summarize
+from aureus.attention import (
+    Inbox,
+    PeopleAttention,
+    Priority,
+    SummaryOutcome,
+    WorkingMemory,
+    summarize,
+)
 from aureus.attention.working_memory import ORGAN as WORKING_MEMORY_ORGAN
 from aureus.attention.working_memory import TASK as WORKING_MEMORY_TASK
 from aureus.body import Body, BodyReading, BodySampleStore, EnergyTier, sample_from_reading
@@ -161,7 +168,13 @@ from aureus.heartbeat.perception import (
     TrustLevel,
 )
 from aureus.heartbeat.planner_tools import planner_tools
-from aureus.heartbeat.planning import EmojiIntent, InitiativePlan, Plan, parse_initiative_plan
+from aureus.heartbeat.planning import (
+    EmojiIntent,
+    InitiativePlan,
+    Plan,
+    parse_initiative_plan,
+    robot_reason,
+)
 from aureus.heartbeat.platform_history import PlatformHistory
 from aureus.heartbeat.qq_social import QQSocialReceipts
 from aureus.heartbeat.recall import MemoryTracker
@@ -420,6 +433,15 @@ class Heartbeat:
         self._timezone = timezone
         self._body = body
         self._people = people
+        self._people_attention = (
+            PeopleAttention(
+                people,
+                timeline,
+                special_enabled=config.inbox_attention_enabled and not config.roleplay_mode,
+            )
+            if people is not None
+            else None
+        )
         self._platform_inbox = (
             InboxAttention(
                 inbox_store,
@@ -431,6 +453,7 @@ class Heartbeat:
                 clock=clock,
                 residence_seconds=config.inbox_residence_seconds,
                 mention_pull_enabled=config.mention_pull_enabled,
+                people_attention=self._people_attention,
             )
             if inbox_store is not None
             else None
@@ -723,7 +746,7 @@ class Heartbeat:
             emoji=self._platform_inbox is not None,
             inbox=self._inbox_attention_enabled(),
             special_contact=self._people is not None,
-            robot_marks=self._people is not None and self._platform_inbox is not None,
+            robot_marks=self._people_attention is not None,
             stay_in_conversation=self._platform_inbox is not None,
             quote_source=bool(self._quote_routes),
             platform_history=True,
@@ -1695,6 +1718,8 @@ class Heartbeat:
         self._initiative.restore(self._clock.now())
         if self._platform_inbox is not None:
             self._platform_inbox.restore()
+        elif self._people_attention is not None:
+            self._people_attention.restore()
         if self._diary is not None:
             self._diary.restore(now)
         if self._persona_growth is not None:
@@ -2156,6 +2181,23 @@ class Heartbeat:
                 residence = inbox.residence
                 if was_active and inbox.active_conversation is None:
                     self._release_residence_batches(residence)
+        elif (
+            self._people_attention is not None
+            and outcome.plan is not None
+            and outcome.plan.robot is not None
+            and outcome.plan.robot_target is not None
+            and target.trust is not TrustLevel.UNVERIFIED
+            and target.route is None
+            and not self._halt_status.halted
+        ):
+            await self._people_attention.set_robot(
+                outcome.plan.robot_target,
+                outcome.plan.robot,
+                by="planner",
+                verified=False,
+                reason=robot_reason(outcome.plan.reason),
+                source_record_id=selected.record.id,
+            )
         await self._flush_deferred_records()
         await self._record_reply_reference(thought, outcome.reference_plan, target)
         if self._bound_arrivals != bound_arrivals:

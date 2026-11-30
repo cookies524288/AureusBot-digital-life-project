@@ -13,6 +13,7 @@ from typing import Any, NoReturn
 import pytest
 from PIL import Image
 
+from aureus.channels import WEB_CHANNEL_NAME, WebChannel
 from aureus.common import (
     AcceleratedClock,
     BudgetCalendar,
@@ -38,6 +39,7 @@ from aureus.heartbeat import (
 )
 from aureus.heartbeat.emoji_maintenance import EmojiMaintenance
 from aureus.heartbeat.main_loop import SHUTDOWN_INTERRUPTED, TASK_IDLE, TASK_REPLYING
+from aureus.heartbeat.perception import MessageRoute
 from aureus.identity import Identity
 from aureus.memory import EmojiStore
 from aureus.organs import (
@@ -47,7 +49,9 @@ from aureus.organs import (
     OrganCallError,
     OrganRequest,
     OrganResponse,
+    ToolCall,
 )
+from aureus.people import PeopleDirectory
 from aureus.safety import (
     EVENT_CALL_REJECTED,
     BudgetExceededError,
@@ -123,6 +127,35 @@ class ScriptedOrgans:
         return OrganResponse(organ_id=request.organ_id, suggestion=outcome)
 
 
+class RobotMarkOrgans(ScriptedOrgans):
+    def __init__(self, *targets: tuple[bool, str, str]) -> None:
+        super().__init__()
+        self.targets = list(targets)
+
+    async def call(self, request: OrganRequest) -> OrganResponse:
+        self.requests.append(request)
+        if request.context.get("task") != "plan":
+            return OrganResponse(request.organ_id, suggestion="收到。")
+        assert any(tool.name == "robot_mark" for tool in request.tools)
+        robot, platform, account_id = self.targets.pop(0)
+        return OrganResponse(
+            request.organ_id,
+            "",
+            tool_calls=(
+                ToolCall(
+                    "robot_mark",
+                    f"robot-mark-{len(self.requests)}",
+                    {
+                        "is_robot": robot,
+                        "platform": platform,
+                        "account_id": account_id,
+                        "reason": "收到身份说明",
+                    },
+                ),
+            ),
+        )
+
+
 @dataclass
 class Harness:
     clock: ManualClock
@@ -156,7 +189,11 @@ class Factory:
         self.timelines: list[TimelineDatabase] = []
 
     def make(
-        self, organs: ScriptedOrgans | None = None, clock: Any = None, **config: Any
+        self,
+        organs: ScriptedOrgans | None = None,
+        clock: Any = None,
+        people: PeopleDirectory | None = None,
+        **config: Any,
     ) -> Harness:
         clock = clock or self.clock
         config.setdefault("split_reply_enabled", False)
@@ -171,6 +208,7 @@ class Factory:
             organs=organs,
             identity=make_identity(),
             config=HeartbeatConfig(**config),
+            people=people,
             permissions=PermissionChecker(emergency_stop),
             emergency_stop=emergency_stop,
             timezone=CHINA,
@@ -963,3 +1001,105 @@ async def test_a_halt_set_from_another_process_is_noticed(harness: Harness) -> N
 
     assert harness.organs.requests == []
     assert len(harness.records(EVENT_EMERGENCY_STOP)) == 1
+
+
+async def test_local_source_can_mark_explicit_robot_without_qq_write_component(
+    factory: Factory,
+) -> None:
+    people = PeopleDirectory(factory.database_file, factory.clock)
+    people.open()
+    try:
+        owner = people.ensure_user("维护者", [("terminal", "local"), ("web", "user")])
+        organs = RobotMarkOrgans(
+            (True, "matrix", "special-bot"),
+            (False, "matrix", "special-bot"),
+            (True, "matrix", "explicit-bot"),
+            (True, "matrix", "web-bot"),
+            (True, "terminal", "local"),
+        )
+        harness = factory.make(organs=organs, people=people)
+        harness.heartbeat.update_available_organs(frozenset({"planner", "chatter"}))
+        harness.heartbeat.wake_up()
+        people_attention = harness.heartbeat._people_attention
+        assert people_attention is not None
+        web = WebChannel(harness.heartbeat)
+        harness.heartbeat.attach_channel(WEB_CHANNEL_NAME, web.show)
+
+        marked_contact = people.meet("matrix", "special-bot")
+        assert await people_attention.set_special(
+            marked_contact.id,
+            True,
+            by="maintainer",
+            reason="合成特别关心",
+        )
+
+        await harness.exchange("终端用户明确说明 matrix 账号 special-bot 是机器人")
+
+        assert harness.heartbeat._platform_inbox is None
+        assert people.is_robot(marked_contact.id)
+        [marked] = harness.records("robot_mark_changed")
+        assert marked.metadata["by"] == "planner"
+        assert marked.metadata["source_record_id"] is not None
+        assert marked.metadata["reason"] == "收到身份说明"
+        assert not people_attention.special_ids()
+        assert len(harness.records("special_contact_changed")) == 2
+
+        await harness.exchange("终端用户明确取消此前对 special-bot 的机器人标记")
+        assert not people.is_robot(marked_contact.id)
+
+        await harness.exchange("终端用户明确说明 matrix 账号 explicit-bot 是机器人")
+        person = people.find("matrix", "explicit-bot")
+        assert person is not None and people.is_robot(person.id)
+
+        assert web.send_from_user("网页登录用户明确说明 matrix 账号 web-bot 是机器人")
+        await harness.heartbeat.beat()
+        await harness.heartbeat.wait_for_thought()
+        await harness.heartbeat.beat()
+        web_person = people.find("matrix", "web-bot")
+        assert web_person is not None and people.is_robot(web_person.id)
+
+        await harness.exchange("终端输入明确主人账号不可标记")
+        assert not people.is_robot(owner.id)
+        assert len(harness.records("robot_mark_changed")) == 5
+        rejected = harness.records("robot_mark_changed")[-1]
+        assert rejected.metadata["changed"] is False
+        assert "主人" in rejected.content
+    finally:
+        people.close()
+
+
+async def test_routed_source_without_inbox_component_does_not_declare_robot_tool(
+    factory: Factory,
+) -> None:
+    people = PeopleDirectory(factory.database_file, factory.clock)
+    people.open()
+    try:
+        people.ensure_user("维护者", [("qq", "owner")])
+        organs = ScriptedOrgans()
+        harness = factory.make(organs=organs, people=people)
+        harness.heartbeat.update_available_organs(frozenset({"planner", "chatter"}))
+        harness.heartbeat.wake_up()
+        harness.heartbeat.attach_channel("qq", harness.sent.append)
+        assert harness.heartbeat._platform_inbox is None
+        assert harness.heartbeat.submit(
+            Perception(
+                "qq",
+                "contact",
+                "收到身份说明",
+                VisibilityScope.PRIVATE,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "private", "contact", "message-1"),
+            )
+        )
+
+        await harness.heartbeat.beat()
+        await harness.heartbeat.wait_for_thought()
+        await harness.heartbeat.beat()
+
+        plan_request = next(
+            request for request in organs.requests if request.context.get("task") == "plan"
+        )
+        assert all(tool.name != "robot_mark" for tool in plan_request.tools)
+        assert harness.records("robot_mark_changed") == []
+    finally:
+        people.close()

@@ -288,6 +288,8 @@ class _ReplyJob:
         None
     )
     recall_key: PrefetchKey | None = None
+    has_inbound_source: bool = False
+    has_platform_source: bool = False
 
     def quote_distance(self, target: TimelineRecord, *, now: datetime) -> QuoteDistance:
         """按本轮冻结的 history/messages 计算最终目标距离。"""
@@ -549,6 +551,10 @@ async def _reply_job(
         job,
         residence=batch[-1].residence,
         target_candidates=candidates,
+        has_inbound_source=bool(
+            records and all(record.event_type == EVENT_MESSAGE for record in records)
+        ),
+        has_platform_source=any(heard.perception.route is not None for heard in batch),
         target_builder=partial(build, frozen_history=job) if mixed else None,
         recall_key=last.recall_key(),
     )
@@ -2219,7 +2225,11 @@ class ConversationFlow:
             interests=job.with_interests,
             emoji=job.emoji_history is not None,
             inbox=job.inbox_attention,
-            robot_marks=bool(self._people and self.inbox_store and job.messages),
+            robot_marks=bool(
+                self._people
+                and job.has_inbound_source
+                and (not job.has_platform_source or self.inbox_store is not None)
+            ),
             special_contact=bool(
                 known_sender and sender and self._people and not self._people.is_robot(sender.id)
             ),
