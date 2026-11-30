@@ -208,6 +208,12 @@ def test_d232_new_config_save_and_single_restore_survive_reload(rig: ConfigRig) 
     data = rig.client.get("/api/config").json()
     assert data["config"]["heartbeat"]["qq_emoji_followup_cooldown_seconds"] == 60.0
     assert data["config"]["heartbeat"]["qq_emoji_duel_cooldown_seconds"] == 180.0
+    defaults = rig.client.post("/api/config/restore-defaults", json={"password": GOOD})
+    assert defaults.status_code == 200 and defaults.json()["changed"] == []
+    assert not path.exists()
+    reloaded = load_runtime_config(rig.paths).heartbeat
+    assert reloaded.qq_emoji_followup_cooldown_seconds == 60.0
+    assert reloaded.effective_qq_emoji_duel_cooldown_seconds == 180.0
 
     no_op = rig.client.post(
         "/api/config/restore-default",
@@ -247,6 +253,41 @@ def test_d232_new_config_save_and_single_restore_survive_reload(rig: ConfigRig) 
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
     assert "qq_emoji_followup_cooldown_seconds" not in raw["heartbeat"]
     assert "qq_emoji_duel_cooldown_seconds" not in raw["heartbeat"]
+    reloaded = load_runtime_config(rig.paths).heartbeat
+    assert reloaded.qq_emoji_followup_cooldown_seconds == 60.0
+    assert reloaded.effective_qq_emoji_duel_cooldown_seconds == 180.0
+    restored_all = rig.client.post("/api/config/restore-defaults", json={"password": GOOD})
+    assert restored_all.status_code == 200
+    assert restored_all.json()["changed"] == []
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    assert "qq_emoji_followup_cooldown_seconds" not in raw.get("heartbeat", {})
+    assert "qq_emoji_duel_cooldown_seconds" not in raw.get("heartbeat", {})
+    reloaded = load_runtime_config(rig.paths).heartbeat
+    assert reloaded.qq_emoji_followup_cooldown_seconds == 60.0
+    assert reloaded.effective_qq_emoji_duel_cooldown_seconds == 180.0
+
+
+def test_d232_restore_all_discards_old_shared_cooldown(rig: ConfigRig) -> None:
+    path = rig.paths.runtime_config_file
+    path.write_text(
+        "[heartbeat]\nqq_emoji_followup_cooldown_seconds = 75.0\n",
+        encoding="utf-8",
+    )
+    assert (
+        rig.client.get("/api/config").json()["config"]["heartbeat"][
+            "qq_emoji_duel_cooldown_seconds"
+        ]
+        == 75.0
+    )
+    restored = rig.client.post("/api/config/restore-defaults", json={"password": GOOD})
+    assert restored.status_code == 200
+    values = restored.json()["config"]["heartbeat"]
+    assert values["qq_emoji_followup_cooldown_seconds"] == 60.0
+    assert values["qq_emoji_duel_cooldown_seconds"] == 180.0
+    assert restored.json()["changed"] == ["heartbeat.qq_emoji_followup_cooldown_seconds"]
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    assert "qq_emoji_followup_cooldown_seconds" not in raw.get("heartbeat", {})
+    assert "qq_emoji_duel_cooldown_seconds" not in raw.get("heartbeat", {})
     reloaded = load_runtime_config(rig.paths).heartbeat
     assert reloaded.qq_emoji_followup_cooldown_seconds == 60.0
     assert reloaded.effective_qq_emoji_duel_cooldown_seconds == 180.0
