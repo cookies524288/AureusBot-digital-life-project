@@ -213,10 +213,14 @@ export function ProfileEditor({ item, close, changed }: { item: ProfileEntry; cl
       : item.entry_type === 'profile' && mode === 'maintenance' ? <MaintenanceEditor item={item} {...props} />
       : <ProfileDetails item={item} choose={choose} />
   }
-  return <dialog className="console-profile-dialog" aria-labelledby="console-profile-editor-title"
+  return <dialog className="console-profile-dialog" data-drawer={mode === 'details' || undefined}
+    {...{ closedby: busy ? 'closerequest' : 'any' }} aria-labelledby="console-profile-editor-title"
     ref={dialog} onClose={close} onCancel={event => { if (busy) event.preventDefault() }}>
-    <h2 id="console-profile-editor-title">{unavailable ? '画像维护不可用' : mode === 'aliases' ? '维护人物别名'
+    <header className="console-profile-dialog-head"><h2 id="console-profile-editor-title">{unavailable ? '画像维护不可用' : mode === 'aliases' ? '维护人物别名'
       : mode === 'maintenance' ? '检修人物画像' : item.entry_type === 'person' ? '人物档案' : profileTitle(item)}</h2>
+      <form method="dialog"><button aria-label="关闭编辑" disabled={busy}><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 2h1v1h1v1h1v1h1v1h2V5h1V4h1V3h1V2h2v2h-1v1h-1v1h-1v1h-1v2h1v1h1v1h1v1h1v2h-2v-1h-1v-1h-1v-1H9v-1H7v1H6v1H5v1H4v1H2v-2h1v-1h1v-1h1V9h1V7H5V6H4V5H3V4H2V2z" /></svg></button></form>
+    </header>
+    <div className="console-profile-dialog-body" key={mode}>
     {busy && <p role="status">正在处理…</p>}
     {error && <p role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
@@ -224,6 +228,7 @@ export function ProfileEditor({ item, close, changed }: { item: ProfileEntry; cl
     <div className="console-profile-actions">
       {!unavailable && mode !== 'details' && <button type="button" disabled={busy} onClick={() => choose('details')}>返回画像</button>}
       <form method="dialog"><button disabled={busy}>关闭</button></form>
+    </div>
     </div>
   </dialog>
 }

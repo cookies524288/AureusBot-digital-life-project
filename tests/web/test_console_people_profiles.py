@@ -59,9 +59,39 @@ document.documentElement.dataset.theme = {theme!r};
 const list = await wait(() => document.querySelector({selector!r}), '列表');
 await wait(() => list.querySelector('article')?.innerText.includes('合成'), '合成人物');
 await document.fonts.ready;
-return [list.clientHeight,list.querySelector('article').getBoundingClientRect().height];
+const card = list.querySelector('article');
+const opener = card.querySelector('button');
+opener.focus(); opener.click();
+const dialog = await wait(() => document.querySelector('dialog[open]'), '画像详情');
+const head = dialog.querySelector('header');
+const body = dialog.querySelector('.dialog-body, .console-profile-dialog-body');
+const bounds = element => ['x','y','width','height'].map(key =>
+  element.getBoundingClientRect()[key]);
+const geometry = [list.clientHeight,card.getBoundingClientRect().height,
+  bounds(dialog),bounds(head),bounds(body)];
+body.scrollTop = body.scrollHeight;
+if (!body.scrollTop || head.getBoundingClientRect().y !== geometry[3][1])
+  throw Error('详情正文未独立滚动');
+return geometry;
 """,
                 )
+            )
+            browser.command(
+                "Input.dispatchKeyEvent",
+                type="keyDown",
+                key="Escape",
+                code="Escape",
+                windowsVirtualKeyCode=27,
+            )
+            browser.command(
+                "Input.dispatchKeyEvent",
+                type="keyUp",
+                key="Escape",
+                code="Escape",
+                windowsVirtualKeyCode=27,
+            )
+            _evaluate(
+                browser, "await wait(() => !document.querySelector('dialog[open]'), '键盘关闭');"
             )
         assert samples[0] == samples[1]
 
