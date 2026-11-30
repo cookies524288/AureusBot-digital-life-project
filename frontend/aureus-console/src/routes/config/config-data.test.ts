@@ -27,3 +27,27 @@ test('补图阈值由schema控制；通用与QQ分区可共同搜索，写回真
   expect(nestedChanges({ log_level: 'DEBUG', [threshold.key]: 0.7 }))
     .toEqual({ log_level: 'DEBUG', heartbeat: { qq_emoji_followup_threshold: 0.7 } })
 })
+
+test('QQ 补图与斗图冷却分别显示有效值，并按真实配置键保存', () => {
+  const cooldown = { type: 'number', minimum: 0, maximum: 86400 }
+  const data: ConfigData = {
+    exists: true, readonly: [], password_sections: [], no_default: [],
+    config: { heartbeat: { qq_emoji_followup_cooldown_seconds: 75, qq_emoji_duel_cooldown_seconds: 75 } },
+    schema: { properties: { heartbeat: { $ref: '#/$defs/HeartbeatConfig' } }, $defs: { HeartbeatConfig: { properties: {
+      qq_emoji_followup_cooldown_seconds: { ...cooldown, default: 60 },
+      qq_emoji_duel_cooldown_seconds: { ...cooldown, default: 180 },
+    } } } },
+  }
+  for (const full of [false, true]) {
+    const fields = configFields(data, full)
+    const followup = fields.find(field => field.key === 'heartbeat.qq_emoji_followup_cooldown_seconds')!
+    const duel = fields.find(field => field.key === 'heartbeat.qq_emoji_duel_cooldown_seconds')!
+    expect(followup).toMatchObject({ title: '正文补图冷却（秒）', original: 75, defaultValue: 60, tab: 'qq', readonly: false, canRestore: true })
+    expect(duel).toMatchObject({ title: '自动斗图冷却（秒）', original: 75, defaultValue: 180, tab: 'qq', readonly: false, canRestore: true })
+    expect(parseConfigValue(duel, '86401').error).toBeTruthy()
+    expect(nestedChanges({ [followup.key]: parseConfigValue(followup, '0').value }))
+      .toEqual({ heartbeat: { qq_emoji_followup_cooldown_seconds: 0 } })
+    expect(nestedChanges({ [duel.key]: parseConfigValue(duel, '210.5').value }))
+      .toEqual({ heartbeat: { qq_emoji_duel_cooldown_seconds: 210.5 } })
+  }
+})

@@ -18,6 +18,7 @@ from fastapi.responses import HTMLResponse, Response
 
 from aureus.channels import WebChannel
 from aureus.common import AureusPaths, ManualClock, WebConfig
+from aureus.common.config import load_runtime_config
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.live import LiveEvent, LiveEventHub
 from aureus.people import AccountLink, PeopleDirectory
@@ -653,6 +654,81 @@ return {first, p95: durations.sort((left, right) => left - right)[18],
             )
             _form(browser, GOOD)
             _wait_head(browser, "设置")
+
+
+def test_qq_cooldowns_keep_legacy_value_and_save_and_restore_independently(
+    tmp_path: Path, built_console: None
+) -> None:
+    followup_title = "正文补图冷却（秒）"
+    duel_title = "自动斗图冷却（秒）"
+    followup_field = "qq_emoji_followup_cooldown_seconds"
+    duel_field = "qq_emoji_duel_cooldown_seconds"
+
+    with app_fixture(tmp_path) as (origin, fixture, _sessions):
+        assert fixture.service is not None
+        paths = fixture.service.paths
+        paths.runtime_config_file.write_text(
+            f"[heartbeat]\n{followup_field} = 75.0\n", encoding="utf-8"
+        )
+        with _console_browser(tmp_path / "browser", origin, 1280, 820) as browser:
+
+            def open_qq_settings() -> None:
+                _navigate(browser, "/config")
+                activate(browser, "QQ 设置")
+
+            def check_values(followup: float, duel: float) -> None:
+                _evaluate(
+                    browser,
+                    f"""
+const names = [{json.dumps(followup_title)}, {json.dumps(duel_title)}];
+const values = [{followup}, {duel}];
+await wait(() => names.every((name, index) => {{
+  const field = document.querySelector(`input[type=number][aria-label="${{name}}"]`);
+  return field && !field.disabled && field.value !== '' && Number(field.value) === values[index];
+}}), 'QQ cooldown values');
+""",
+                )
+                loaded = load_runtime_config(paths).heartbeat
+                assert loaded.qq_emoji_followup_cooldown_seconds == followup
+                assert loaded.effective_qq_emoji_duel_cooldown_seconds == duel
+
+            _navigate(browser, "/auth?next=/config", location="/auth")
+            _form(browser, GOOD)
+            _wait_head(browser, "设置")
+            activate(browser, "QQ 设置")
+            check_values(75, 75)
+            for title, field, value, expected in (
+                (followup_title, followup_field, 30, (30, 75)),
+                (duel_title, duel_field, 210, (30, 210)),
+            ):
+                settings_value(browser, title, str(value))
+                activate(browser, "保存设置")
+                _evaluate(
+                    browser, "await wait(() => text('配置已保存（改了 1 项）'), 'cooldown save');"
+                )
+                assert fixture.config_writes[-1] == (
+                    "/api/config",
+                    {"changes": {"heartbeat": {field: value}}},
+                )
+                open_qq_settings()
+                check_values(*expected)
+
+            for title, field, expected in (
+                (followup_title, followup_field, (60, 210)),
+                (duel_title, duel_field, (60, 180)),
+            ):
+                activate(browser, f"恢复{title}默认值")
+                _evaluate(
+                    browser,
+                    "await wait(() => text('已恢复默认，重启后生效。'), 'cooldown restoration');",
+                )
+                assert fixture.config_writes[-1] == (
+                    "/api/config/restore-default",
+                    {"field": f"heartbeat.{field}"},
+                )
+                check_values(*expected)
+                open_qq_settings()
+                check_values(*expected)
 
 
 @pytest.mark.parametrize("width", [390, 1280])
