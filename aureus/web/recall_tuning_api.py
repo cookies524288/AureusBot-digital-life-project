@@ -8,12 +8,13 @@ import sqlite3
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from aureus.common import ConfigError, RuntimeConfig
 from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.memory import MemoryIndex, MemorySource, SummaryScope
+from aureus.memory.summary_store import SummaryVisibilityChangedError
 
 from .config_files import ConfigService
 
@@ -120,12 +121,49 @@ def register_recall_tuning_routes(
     path = "/api/resources/memory/recall-tuning"
     revision_key = secrets.token_bytes(32)
 
-    def ready(request: Request) -> tuple[MemoryIndex, ConfigService]:
-        if not same_origin(request):
-            raise HTTPException(403, "请在当前网页上操作。", headers=_NO_STORE)
+    def ready() -> tuple[MemoryIndex, ConfigService]:
         if memory is None or service is None:
             raise HTTPException(409, "长期记忆或设置服务当前未启用。", headers=_NO_STORE)
         return memory, service
+
+    def require_origin(request: Request) -> None:
+        if not same_origin(request):
+            raise HTTPException(403, "请在当前网页上操作。", headers=_NO_STORE)
+
+    @app.get(path + "/samples")
+    async def browse_samples(
+        response: Response,
+        token: Annotated[str, Depends(require_inspection_access)],
+        q: Annotated[str, Query(max_length=100)] = "",
+        offset: Annotated[int, Query(ge=0)] = 0,
+        limit: Annotated[int, Query(ge=1, le=20)] = 12,
+    ) -> dict[str, object]:
+        index, _ = ready()
+        try:
+            rows, total, _ = await asyncio.to_thread(
+                index.browse_text_resources,
+                q.strip(),
+                "fact_claims",
+                "active",
+                "enabled",
+                offset,
+                limit,
+                can_show_summary=can_show_summary,
+                summary_only=True,
+            )
+        except SummaryVisibilityChangedError:
+            raise HTTPException(409, "资料的展示授权已变化，请刷新。", headers=_NO_STORE) from None
+        except (sqlite3.Error, OSError):
+            raise HTTPException(503, "暂时无法读取调优样本。", headers=_NO_STORE) from None
+        if not await asyncio.to_thread(active_session, token):
+            raise HTTPException(401, "请先登录。", headers=_NO_STORE)
+        response.headers.update(_NO_STORE)
+        return {
+            "items": [
+                {"key": MemorySource(**row["source"]).encode(), "text": row["text"]} for row in rows
+            ],
+            "total": total,
+        }
 
     def evaluate(
         index: MemoryIndex, config: ConfigService, token: str, sample: TuningSample
@@ -173,7 +211,8 @@ def register_recall_tuning_routes(
         body: TuningSample,
         token: Annotated[str, Depends(require_inspection_access)],
     ) -> dict[str, object]:
-        index, config = ready(request)
+        require_origin(request)
+        index, config = ready()
         running, saved, results, _, revision = await asyncio.to_thread(
             evaluate, index, config, token, body
         )
@@ -193,7 +232,8 @@ def register_recall_tuning_routes(
         body: TuningApply,
         token: Annotated[str, Depends(require_inspection_access)],
     ) -> dict[str, object]:
-        index, config = ready(request)
+        require_origin(request)
+        index, config = ready()
         _, saved, _, versions, revision = await asyncio.to_thread(
             evaluate, index, config, token, body.sample
         )

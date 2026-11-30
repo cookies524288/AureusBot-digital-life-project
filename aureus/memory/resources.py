@@ -96,6 +96,7 @@ _MATCHING = (
 , matching AS (
     SELECT * FROM catalog
     WHERE category IS NOT NULL AND (:category = '' OR category = :category)
+      AND (:summary_only = 0 OR kind = 'summary')
       AND is_removed = :removed
       AND (:status = '' OR status = :status)
       AND (:recall = '' OR is_recallable = (:recall = 'enabled'))
@@ -144,6 +145,7 @@ def browse_text_resources(
     *,
     removed: bool = False,
     summary_access: tuple[ScopeCheck, EvidenceCheck] | None = None,
+    summary_only: bool = False,
 ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
     """同一数据库快照返回文字目录、准确总数和当前匹配的类型计数。"""
     params = {
@@ -155,14 +157,18 @@ def browse_text_resources(
         "limit": limit,
         "now": now.timestamp(),
         "removed": removed,
+        "summary_only": summary_only,
     }
     with connection:
         connection.execute("BEGIN")
         access = summary_access if category in ("", "fact_claims") else None
         scopes = authorized_summary_scopes(connection, access[0]) if access else set()
-        params["summaries"] = json.dumps(
-            summary_catalog(connection, scopes, access[1]) if access else []
+        summaries = (
+            summary_catalog(connection, scopes, access[1], recallable_only=summary_only)
+            if access
+            else []
         )
+        params["summaries"] = json.dumps(summaries)
         counts = dict(
             connection.execute(
                 _MATCHING + "SELECT category, count(*) FROM matching GROUP BY category", params
@@ -182,6 +188,11 @@ def browse_text_resources(
         if access and (
             len(resources) != len(rows)
             or authorized_summary_scopes(connection, access[0]) != scopes
+            or (
+                summary_only
+                and summary_catalog(connection, scopes, access[1], recallable_only=True)
+                != summaries
+            )
         ):
             raise SummaryVisibilityChangedError
         return resources, sum(counts.values()), counts

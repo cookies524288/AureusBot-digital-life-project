@@ -109,19 +109,31 @@ def authorized_summary_scopes(connection: Connection, allows: ScopeCheck) -> set
 
 _RESOURCE_ROWS = """SELECT fact.*, delta.route, delta.visibility, delta.recorded_at,
     edit.edited_content, coalesce(edit.is_enabled, 1) AS is_enabled,
-    coalesce(edit.is_removed, 0) AS is_removed
+    coalesce(edit.is_removed, 0) AS is_removed,
+    coalesce(edit.is_bundle_removed, 0) AS is_bundle_removed
     FROM memory_summary_facts fact JOIN memory_summary_deltas delta ON delta.id=fact.delta_id
     LEFT JOIN memory_edits edit ON edit.kind='summary' AND edit.entry_id=fact.id"""
 
 
 def summary_catalog(
-    connection: Connection, scopes: set[SummaryScope], check: EvidenceCheck
+    connection: Connection,
+    scopes: set[SummaryScope],
+    check: EvidenceCheck,
+    *,
+    recallable_only: bool = False,
 ) -> list[tuple[int, str]]:
     """列出当前管理者可知的键与状态；授权范围外不返回键或计数。"""
     return [
-        (row["id"], _resource_status(connection, row, check))
+        (row["id"], status)
         for row in connection.execute(_RESOURCE_ROWS)
         if _scope(row) in scopes
+        and (
+            not recallable_only
+            or (row["is_enabled"] and not row["is_removed"] and not row["is_bundle_removed"])
+        )
+        and (
+            (status := _resource_status(connection, row, check)) == "active" or not recallable_only
+        )
     ]
 
 

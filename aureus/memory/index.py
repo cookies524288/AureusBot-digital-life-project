@@ -542,6 +542,7 @@ class MemoryIndex:
         *,
         removed: bool = False,
         can_show_summary: ScopeCheck | None = None,
+        summary_only: bool = False,
     ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
         """浏览同一目录下的新旧文字原件，保留各自的维护定位键。"""
         with self._read_pool.connection() as conn:
@@ -556,6 +557,7 @@ class MemoryIndex:
                 self._clock.now(),
                 removed=removed,
                 summary_access=self._summary_access(can_show_summary),
+                summary_only=summary_only,
             )
 
     def migrated_person_clues(self, subjects: Sequence[tuple[str, str]]) -> list[str]:

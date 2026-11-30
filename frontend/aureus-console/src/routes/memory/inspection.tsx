@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { apiData } from '../../lib/api'
 import { CorpusMaintenance } from './corpus'
 import { PROFILE_MAINTENANCE_PATH, TEXT_MEMORY_PATH } from './paths'
+import { RecallTuning } from './recall-tuning'
 import './audit.css'
 
 interface InspectionReport {
@@ -18,8 +19,14 @@ type Inspection = { state: 'idle' | 'running' }
 
 export default function MemoryInspectionView() {
   const [result, setResult] = useState<Inspection>({ state: 'idle' })
+  const [tuning, setTuning] = useState(false)
+  const tuningButton = useRef<HTMLButtonElement>(null)
+  const returning = useRef(false)
   const pending = useRef<AbortController>(null)
   useEffect(() => () => pending.current?.abort(), [])
+  useEffect(() => {
+    if (!tuning && returning.current) { returning.current = false; tuningButton.current?.focus() }
+  }, [tuning])
 
   async function inspect() {
     if (pending.current) return
@@ -36,11 +43,14 @@ export default function MemoryInspectionView() {
     }
   }
 
+  if (tuning) return <RecallTuning back={() => { returning.current = true; setTuning(false) }} />
+
   return <section className="console-audit" aria-labelledby="inspection-title">
     <h1 id="inspection-title">记忆检修</h1>
     <p>核对本地文字索引；内容、召回状态和人物别名在对应记录上维护。</p>
     <div className="console-audit-actions" role="group" aria-label="检修操作">
       <button type="button" disabled={result.state === 'running'} onClick={() => { void inspect() }}>只读检修</button>
+      <button type="button" ref={tuningButton} onClick={() => setTuning(true)}>检索调优</button>
       <Link to={TEXT_MEMORY_PATH}>维护文字记录</Link>
       <Link to={PROFILE_MAINTENANCE_PATH}>维护人物画像</Link>
     </div>
