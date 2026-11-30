@@ -11,6 +11,7 @@ from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Condition, Lock, current_thread
+from time import monotonic
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +21,7 @@ SQLITE_BUSY_TIMEOUT_SECONDS = 1.0
 WRITE_GATE_TIMEOUT_SECONDS = 30.0
 SLOW_WRITE_WARNING_SECONDS = 0.25
 SLOW_WRITE_ERROR_SECONDS = 1.0
+QUEUED_WRITE_HOLD_LIMIT_SECONDS = 0.25
 # 每个连接的提交刷盘级别（D209，学 MaiBot）：WAL 下 NORMAL 程序崩溃不丢已提交数据、
 # 库不损坏，只在整机断电或蓝屏时可能丢最后一两秒已提交的写入；换来每次提交少一次刷盘等待。
 SQLITE_SYNCHRONOUS = "NORMAL"
@@ -34,13 +36,14 @@ _write_timing_observers: list[Callable[["WriteTiming"], None]] = []
 
 @dataclass(frozen=True)
 class WriteTiming:
-    """一次写事务或写连接的耗时；供压测统计，不进入正式日志（D207）。"""
+    """专用队列等候、门闩等候和持有；未迁写者沿用门闩持有的统计口径。"""
 
     operation: str
     database: Path
     waited_seconds: float
     held_seconds: float
     result: str
+    queue_waited_seconds: float = 0.0
 
 
 def add_write_timing_observer(observer: Callable[[WriteTiming], None]) -> None:
@@ -54,13 +57,8 @@ def remove_write_timing_observer(observer: Callable[[WriteTiming], None]) -> Non
         _write_timing_observers.remove(observer)
 
 
-def _notify_write_timing(
-    operation: str, database: Path, waited: float, held: float, result: str
-) -> None:
+def _notify_write_timing(timing: WriteTiming) -> None:
     """把耗时交给观察者；正式日志格式不受影响。"""
-    if not _write_timing_observers:
-        return
-    timing = WriteTiming(operation, database, waited, held, result)
     for observer in tuple(_write_timing_observers):
         observer(timing)
 
@@ -93,6 +91,7 @@ def write_transaction(
     operation: str,
     busy_timeout: float | None = None,
     create: bool = True,
+    queue_waited_seconds: float | None = None,
 ) -> Iterator[sqlite3.Connection]:
     """按规范化数据库路径串行执行一次原子写事务，create=False 不创建目标。"""
     database = db_path.resolve()
@@ -102,9 +101,9 @@ def write_transaction(
         raise RuntimeError(f"SQLite 写事务不可嵌套：操作={operation}，数据库={database}")
 
     gate = _write_gate(key)
-    wait_started = time.monotonic()
+    wait_started = monotonic()
     if not gate.acquire(timeout=WRITE_GATE_TIMEOUT_SECONDS):
-        waited = time.monotonic() - wait_started
+        waited = monotonic() - wait_started
         error = WriteGateTimeoutError(operation, database, waited)
         logger.error(
             "SQLite 写门闩等待超时 operation=%s thread=%s database=%s "
@@ -114,30 +113,44 @@ def write_transaction(
             database,
             waited * 1000,
         )
-        _notify_write_timing(operation, database, waited, 0.0, "gate_timeout")
+        _notify_write_timing(
+            WriteTiming(
+                operation, database, waited, 0.0, "gate_timeout", queue_waited_seconds or 0.0
+            )
+        )
         raise error
 
-    waited = time.monotonic() - wait_started
+    waited = monotonic() - wait_started
     active_paths.add(key)
     _active_write_paths.paths = active_paths
-    started = time.monotonic()
+    gate_acquired_at = monotonic()
+    started: float | None = None
+    held = 0.0
     outcome = "error"
     try:
-        with (
-            closing(
-                open_connection(database, busy_timeout=busy_timeout, create=create)
-            ) as connection,
-            connection,
-        ):
-            connection.execute("BEGIN IMMEDIATE")
-            yield connection
+        with closing(
+            open_connection(database, busy_timeout=busy_timeout, create=create)
+        ) as connection:
+            try:
+                with connection:
+                    connection.execute("BEGIN IMMEDIATE")
+                    started = monotonic()
+                    yield connection
+            finally:
+                if started is not None:
+                    held = monotonic() - started
         outcome = "committed"
     finally:
-        held = time.monotonic() - started
+        if queue_waited_seconds is None:
+            held = monotonic() - gate_acquired_at
         active_paths.remove(key)
         gate.release()
-        elapsed = max(waited, held)
-        if elapsed >= SLOW_WRITE_WARNING_SECONDS:
+        timing = WriteTiming(
+            operation, database, waited, held, outcome, queue_waited_seconds or 0.0
+        )
+        if queue_waited_seconds is not None:
+            _log_queued_write(timing)
+        elif (elapsed := max(waited, held)) >= SLOW_WRITE_WARNING_SECONDS:
             log = logger.error if elapsed >= SLOW_WRITE_ERROR_SECONDS else logger.warning
             log(
                 "SQLite 写事务耗时 operation=%s thread=%s database=%s "
@@ -149,7 +162,27 @@ def write_transaction(
                 held * 1000,
                 outcome,
             )
-        _notify_write_timing(operation, database, waited, held, outcome)
+        _notify_write_timing(timing)
+
+
+def _log_queued_write(timing: WriteTiming) -> None:
+    if timing.held_seconds > QUEUED_WRITE_HOLD_LIMIT_SECONDS:
+        log = logger.error
+    elif max(timing.queue_waited_seconds, timing.waited_seconds) >= SLOW_WRITE_WARNING_SECONDS:
+        log = logger.warning
+    else:
+        return
+    log(
+        "SQLite 队列写事务耗时 operation=%s thread=%s database=%s "
+        "queue_waited_ms=%.1f gate_waited_ms=%.1f held_ms=%.1f result=%s",
+        timing.operation,
+        current_thread().name,
+        timing.database,
+        timing.queue_waited_seconds * 1000,
+        timing.waited_seconds * 1000,
+        timing.held_seconds * 1000,
+        timing.result,
+    )
 
 
 @contextmanager
@@ -174,7 +207,7 @@ def write_connection(db_path: Path, *, operation: str) -> Iterator[sqlite3.Conne
             database,
             waited * 1000,
         )
-        _notify_write_timing(operation, database, waited, 0.0, "gate_timeout")
+        _notify_write_timing(WriteTiming(operation, database, waited, 0.0, "gate_timeout"))
         raise error
 
     waited = time.monotonic() - wait_started
@@ -210,7 +243,7 @@ def write_connection(db_path: Path, *, operation: str) -> Iterator[sqlite3.Conne
                 held * 1000,
                 outcome,
             )
-        _notify_write_timing(operation, database, waited, held, outcome)
+        _notify_write_timing(WriteTiming(operation, database, waited, held, outcome))
 
 
 def open_connection(

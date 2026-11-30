@@ -8,6 +8,7 @@ from pathlib import Path
 from queue import PriorityQueue
 from sqlite3 import Connection
 from threading import Lock, Thread
+from time import monotonic
 
 from aureus.common.sqlite import write_transaction
 
@@ -45,7 +46,11 @@ class DatabaseWriteQueue:
             if not receipt.set_running_or_notify_cancel():
                 return
             try:
-                with write_transaction(self._database, operation=operation) as connection:
+                with write_transaction(
+                    self._database,
+                    operation=operation,
+                    queue_waited_seconds=monotonic() - queued_at,
+                ) as connection:
                     result = change(connection)
             except BaseException as error:
                 receipt.set_exception(error)
@@ -55,6 +60,7 @@ class DatabaseWriteQueue:
         with self._lock:
             if self._closed:
                 raise RuntimeError("数据库写队列已关闭。")
+            queued_at = monotonic()
             self._pending.put((priority, next(self._order), write))
         return receipt
 
