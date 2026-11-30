@@ -70,7 +70,7 @@ class Fixture:
         self.links: AccountLink | None = None
         self.service: ConfigService | None = None
 
-    def attach(self, app: FastAPI) -> None:
+    def attach(self, app: FastAPI, *, original_page: bool = False) -> None:
         def install(path: str, methods: list[str], endpoint) -> None:
             app.add_api_route(path, endpoint, methods=methods)
             app.router.routes.insert(0, app.router.routes.pop())
@@ -185,13 +185,14 @@ class Fixture:
         install("/api/inbox/messages", ["GET"], messages)
         install("/api/inbox/messages/{identifier}/images/{position}", ["GET"], image)
         install("/api/inbox/history-cleanup", ["GET", "POST"], retention)
-        install("/legacy", ["GET"], legacy)
+        if not original_page:
+            install("/legacy", ["GET"], legacy)
         install("/api/open-config-folder", ["POST"], folder)
 
 
 @contextmanager
 def app_fixture(
-    tmp_path: Path, *, heartbeat: FakeHeartbeat | None = None
+    tmp_path: Path, *, heartbeat: FakeHeartbeat | None = None, original_page: bool = False
 ) -> Iterator[tuple[str, Fixture, SessionStore]]:
     fixture = Fixture()
     config = WebConfig(incremental_updates_enabled=False)
@@ -229,7 +230,7 @@ def app_fixture(
         config_files=fixture.service,
         qq_link=fixture.links,
     )
-    fixture.attach(app)
+    fixture.attach(app, original_page=original_page)
 
     @app.middleware("http")
     async def synthetic_session(request: Request, call_next):
@@ -504,10 +505,10 @@ def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, 
             (tmp_path / f"qq-settings-{width}.png").write_bytes(
                 base64.b64decode(screenshot["data"])
             )
-            activate(browser, "深色")
+            _evaluate(browser, "document.querySelector('button[aria-label=深色主题]').click();")
             _evaluate(
                 browser,
-                "window.scrollTo(0,document.documentElement.scrollHeight);"
+                "const route=document.querySelector('.console-route'); route.scrollTop=route.scrollHeight;"
                 "await wait(() => document.documentElement.dataset.theme === 'dark', 'dark');",
             )
             assert browser.evaluate("document.documentElement.scrollWidth <= innerWidth")
