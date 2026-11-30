@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from contextlib import closing
 from datetime import UTC, datetime
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 from sqlite3 import Connection, connect
 from threading import Event, Thread, current_thread
@@ -15,9 +16,15 @@ import pytest
 from argon2 import PasswordHasher
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from aureus.channels import WEB_CHANNEL_NAME
 from aureus.common import AureusPaths, ConfigError, ManualClock, shutdown_logging
+from aureus.common.sqlite import (
+    WriteTiming,
+    add_write_timing_observer,
+    remove_write_timing_observer,
+)
 from aureus.core.runtime import open_core
 from aureus.heartbeat import EVENT_MESSAGE
 from aureus.memory import (
@@ -285,6 +292,65 @@ def test_web_connections_share_the_inbound_limit_and_only_record_accepted_messag
                 records = core.timeline.query(TimelineQuery(event_type=EVENT_MESSAGE, limit=25))
                 assert {record.content for record in records} == accepted.keys()
                 assert not set(rejected).intersection(accepted)
+
+
+def test_normal_web_emoji_approval_writes_on_the_dedicated_queue(paths: AureusPaths) -> None:
+    password = "correct horse"
+    PasswordStore(paths.web_password_file, FAST_HASHER).set_password(password)
+    clock = ManualClock(START)
+    with Image.new("RGB", (8, 8), "red") as image, BytesIO() as buffer:
+        image.save(buffer, format="PNG")
+        data = buffer.getvalue()
+    observed: list[tuple[str, str]] = []
+
+    def observe(timing: WriteTiming) -> None:
+        if timing.operation == "memory.emoji.review_catalog":
+            observed.append((current_thread().name, timing.result))
+
+    with (
+        open_core(paths, fake_organs=True, clock=clock, to_console=False) as core,
+        open_web(core, clock) as server,
+    ):
+        assert server is not None and core.emoji_store is not None
+        store = core.emoji_store
+        digest, _ = store.upload(data, registration_description="合成审批")
+        app = server.app
+        assert isinstance(app, FastAPI)
+        with TestClient(app, client=("127.0.0.1", 50000)) as client:
+            bind_bridge(server, client)
+            assert client.post("/api/login", json={"password": password}).status_code == 200
+            headers = {"Origin": "http://testserver"}
+            [row] = client.get("/api/webui/emoji/list").json()["data"]
+            identifier = row["id"]
+            add_write_timing_observer(observe)
+            try:
+                rejected = client.patch(
+                    f"/api/resources/emoji/{digest}/review",
+                    json={"verdict": "rejected"},
+                    headers=headers,
+                )
+                assert rejected.status_code == 200
+                assert rejected.json() == {
+                    "review": "rejected",
+                    "is_registered": True,
+                    "reason": None,
+                }
+                assert store.read_sendable(digest) is None
+                approved = client.patch(
+                    f"/api/webui/emoji/{identifier}/review",
+                    json={"verdict": "approved"},
+                    headers=headers,
+                )
+                assert approved.status_code == 200
+                assert approved.json()["data"]["review"] == "approved"
+                assert approved.json()["data"]["is_registered"]
+                assert store.read_sendable(digest) == data
+            finally:
+                remove_write_timing_observer(observe)
+        assert observed == [("aureus-db-writes", "committed")] * 2
+    with open_core(paths, fake_organs=True, clock=clock, to_console=False) as reopened:
+        assert reopened.emoji_store is not None
+        assert reopened.emoji_store.read_sendable(digest) == data
 
 
 def test_normal_web_connects_published_graph_display_grants(paths: AureusPaths) -> None:

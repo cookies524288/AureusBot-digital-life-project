@@ -43,6 +43,7 @@ from aureus.common import (
     shutdown_logging,
 )
 from aureus.common.vault import SecretVault
+from aureus.common.write_queue import DatabaseWriteQueue
 from aureus.core.embedding_progress import EmbeddingProgress
 from aureus.core.model_runtime import ModelRuntime
 from aureus.core.snapshots import BYTES_PER_MEGABYTE, prune_snapshots
@@ -358,12 +359,15 @@ def open_core(
                 learning_evidence_available, timeline, inbox_store
             )
             language.learning_evidence_current = learning_evidence_current
+        write_queue = DatabaseWriteQueue(paths.database_file)
+        stack.callback(write_queue.close)
         emoji_store = EmojiStore(
             paths.database_file,
             paths.memory_dir,
             the_clock,
             registration_limit=heartbeat_config.qq_emoji_registration_limit,
             review_auto_register=heartbeat_config.qq_emoji_review_auto_register,
+            write_queue=write_queue,
         )
         emoji_store.open()
         backfill_sources = [

@@ -21,6 +21,7 @@ from PIL import Image, ImageSequence
 from aureus.common import Clock
 from aureus.common.config import DEFAULT_EMOJI_REGISTRATION_LIMIT
 from aureus.common.sqlite import open_connection, write_transaction
+from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.memory.emoji_thumbnails import EmojiThumbnailCache
 from aureus.memory.history import MemorySource
 from aureus.memory.learning_workbench_ids import identify as identify_workbench_ids
@@ -347,6 +348,7 @@ class EmojiStore:
         *,
         registration_limit: int = DEFAULT_EMOJI_REGISTRATION_LIMIT,
         review_auto_register: bool = True,
+        write_queue: DatabaseWriteQueue | None = None,
     ) -> None:
         self._database_file = database_file
         self._memory_dir = memory_dir
@@ -355,6 +357,7 @@ class EmojiStore:
         self._clock = clock
         self.registration_limit = registration_limit
         self._review_auto_register = review_auto_register
+        self._write_queue = write_queue
         self._unavailable_digests: frozenset[str] = frozenset()
 
     def open(self) -> None:
@@ -774,9 +777,9 @@ class EmojiStore:
         data = self.read_media(digest) if verdict == "approved" else None
         if data is not None:
             _validate_image(data)
-        with write_transaction(
-            self._database_file, operation="memory.emoji.review_catalog"
-        ) as connection:
+        operation = "memory.emoji.review_catalog"
+
+        def review(connection: Connection) -> EmojiReviewResult | None:
             row = connection.execute(
                 """SELECT description, is_registered, is_banned FROM emoji_assets
                    WHERE digest = ? AND NOT EXISTS (
@@ -811,7 +814,12 @@ class EmojiStore:
                     registered = True
             if changed and registered == bool(row["is_registered"]):
                 _version(connection, digest)
-        return EmojiReviewResult(verdict, registered, reason)
+            return EmojiReviewResult(verdict, registered, reason)
+
+        if self._write_queue is not None:
+            return self._write_queue.submit(operation, WritePriority.USER, review).result()
+        with write_transaction(self._database_file, operation=operation) as connection:
+            return review(connection)
 
     def set_status(self, digest: str, *, is_registered: bool, is_banned: bool) -> None:
         """设置表情当前的登记、禁用状态。"""
