@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import { apiData, ApiError } from '../../lib/api'
 import { refreshAuth } from '../../lib/auth'
+import { ShellIcon } from '../../shell-icons'
 import { conversationScope, entryMatches, queryErrorMessage } from './inbox-data'
 import type { ConversationEntry, ThreadMessage } from './inbox-data'
 
@@ -73,6 +74,7 @@ export function InboxMedia({ path, kind, label, media, onDenied }: {
 }) {
   const target = useRef<HTMLElement>(null)
   const picture = useRef<HTMLDialogElement>(null)
+  const pictureTitle = useId()
   const [near, setNear] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [url, setUrl] = useState('')
@@ -137,6 +139,9 @@ export function InboxMedia({ path, kind, label, media, onDenied }: {
       description.description && description.source && ['vlm', 'emoji_catalog'].includes(description.source)
         ? `来源：${description.source === 'vlm' ? '视觉模型（VLM）' : '表情资料库'}\n${description.description}`
         : '没有已保存的图片说明。'}</p>}
-    {url && <dialog ref={picture} aria-label={label}><img src={url} alt={label} /><form method="dialog"><button>关闭</button></form></dialog>}
+    {url && <dialog className="inbox-picture-dialog" ref={picture} aria-labelledby={pictureTitle} {...{ closedby: 'any' }}>
+      <header><h3 id={pictureTitle}>{label}</h3><form method="dialog"><button aria-label="关闭图片预览"><ShellIcon name="close" /></button></form></header>
+      <div className="inbox-picture-body"><img src={url} alt={label} /></div>
+    </dialog>}
   </figure>
 }

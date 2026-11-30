@@ -1,4 +1,5 @@
 const paths = {
+  close: 'M3 2h1v1h1v1h1v1h1v1h2V5h1V4h1V3h1V2h2v2h-1v1h-1v1h-1v1h-1v2h1v1h1v1h1v1h1v2h-2v-1h-1v-1h-1v-1H9v-1H7v1H6v1H5v1H4v1H2v-2h1v-1h1v-1h1V9h1V7H5V6H4V5H3V4H2V2z',
   zap: 'M9 1h3v2h-1v2h-1v2h4v2h-2v2h-2v2H8v2H5v-2h1v-2h1V9H2V7h2V5h2V3h3z',
   callDetail: 'M1 2h14v12H1zm2 2v8h10V4zm1 1h2v1h1v1H6v1H4V7h1V6H4zm4 4h4v1H8z',
   power: 'M7 1h2v7H7zM4 3h2v2H4v2H3v4h1v2h2v1h4v-1h2v-2h1V7h-1V5h-2V3h2v1h2v2h1v6h-1v2h-2v1H4v-1H2v-2H1V6h1V4h2z',

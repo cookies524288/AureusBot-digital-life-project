@@ -119,3 +119,84 @@ return keys.map(key => {{const rect = document.querySelector(key).getBoundingCli
             )
         (tmp_path / "thread-geometry.json").write_text(json.dumps(samples), encoding="utf-8")
         assert samples[0] == samples[1]
+
+
+@pytest.mark.parametrize(("width", "height"), [(390, 844), (1280, 800)])
+def test_image_preview_matches_original_modal_and_close_behaviour(
+    tmp_path: Path, built_console: None, width: int, height: int
+) -> None:
+    with (
+        app_fixture(tmp_path, original_page=True) as (origin, _, _),
+        _console_browser(tmp_path / "browser", origin, width, height) as browser,
+    ):
+        _navigate(browser, "/inbox")
+        _form(browser, GOOD)
+        _wait_head(browser, "平台桌面")
+        browser.command(
+            "Emulation.setEmulatedMedia",
+            features=[{"name": "prefers-reduced-motion", "value": "reduce"}],
+        )
+        geometries = []
+        for path in ["/legacy#inbox", "/inbox"]:
+            _navigate(browser, path)
+            geometries.append(
+                _evaluate(
+                    browser,
+                    """
+(await wait(() => document.querySelector('button[aria-label="进入 QQ 会话"]'), 'QQ')).click();
+const opener = await wait(() => document.querySelector(
+  location.pathname === '/legacy' ? '#inbox-messages img[role=button]' :
+    '.inbox-message-scroll button[aria-label^="查看图片"]'), '可放大原图');
+opener.focus(); opener.click();
+const dialog = await wait(() => document.querySelector('dialog[open]'), '原图预览');
+const close = dialog.querySelector('header button');
+await wait(() => dialog.querySelector('img')?.naturalWidth, '预览图已解码');
+await wait(() => document.activeElement === close, '关闭按钮获得焦点');
+if (dialog.querySelector('h3')?.innerText !== '图片 1') throw Error('预览标题错误');
+const rect = dialog.getBoundingClientRect();
+return [rect.x,rect.y,rect.width,rect.height];
+""",
+                )
+            )
+            browser.command("Input.dispatchMouseEvent", type="mouseMoved", x=4, y=height / 2)
+            browser.command(
+                "Input.dispatchMouseEvent",
+                type="mousePressed",
+                x=4,
+                y=height / 2,
+                button="left",
+                buttons=1,
+                clickCount=1,
+            )
+            browser.command(
+                "Input.dispatchMouseEvent",
+                type="mouseReleased",
+                x=4,
+                y=height / 2,
+                button="left",
+                buttons=0,
+                clickCount=1,
+            )
+            restored = """
+await wait(() => !document.querySelector('dialog[open]'), '关闭预览');
+const opener = document.querySelector(location.pathname === '/legacy'
+  ? '#inbox-messages img[role=button]' : '.inbox-message-scroll button[aria-label^="查看图片"]');
+if (document.activeElement !== opener) throw Error('未恢复缩略图焦点');
+"""
+            _evaluate(browser, restored + "opener.click();")
+            browser.command(
+                "Input.dispatchKeyEvent",
+                type="keyDown",
+                key="Escape",
+                code="Escape",
+                windowsVirtualKeyCode=27,
+            )
+            browser.command(
+                "Input.dispatchKeyEvent",
+                type="keyUp",
+                key="Escape",
+                code="Escape",
+                windowsVirtualKeyCode=27,
+            )
+            _evaluate(browser, restored)
+        assert geometries[0] == geometries[1]
