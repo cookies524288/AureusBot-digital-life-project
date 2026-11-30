@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { ThemeToggle } from '../Shell';
+import { ShellIcon } from '../shell-icons';
+import { OverviewTile, StatusEmitter, useOverviewTilt } from './overview-motion';
 import { apiData } from '../lib/api';
 import { queryKeys } from '../lib/query';
 import { runActiveRequest, useInitialReadWait } from '../lib/wait';
@@ -8,6 +11,7 @@ import { accessRevoked, displayError, eventName, formatRecordTime, readTimeline,
 import type { TimelinePage, TimelineRecord } from './timeline-data';
 import { callStatus, durationText, objectEntries, plannerAction } from './timeline-item';
 import './console-pages.css';
+import './overview.css';
 
 interface OverviewSnapshot {
   version: string;
@@ -257,6 +261,8 @@ export function RoundFlow({ records, live }: { records: TimelineRecord[]; live: 
 }
 
 export default function Overview() {
+  const page = useRef<HTMLElement>(null);
+  useOverviewTilt(page);
   const client = useQueryClient();
   const [powerNotice, setPowerNotice] = useState('');
   const [liveFailures, setLiveFailures] = useState(0);
@@ -304,66 +310,70 @@ export default function Overview() {
   });
   const visible = accessRevoked(power.error) ? undefined : data;
   const records = accessRevoked(recent.error) ? undefined : recent.data?.records;
-  const state = visible?.maintenance_paused ? '已关机' : visible?.thinking ? '正在想' : visible ? '空闲' : '状态未知';
+  const signal = visible?.maintenance_paused ? 'paused' : visible?.thinking === true ? 'thinking' : visible?.thinking === false ? 'idle' : 'unknown';
+  const state = { paused: '已关机', thinking: '正在想', idle: '空闲', unknown: '状态未知' }[signal];
+  const powerLabel = visible?.maintenance_paused ? '开机' : '关机';
   const stateLines = visible?.state_text.split('\n').map(line => line.trim()).filter(Boolean) ?? [];
   const percent = visible?.energy_level === null ? null : visible?.energy_level === undefined ? undefined : Math.round(visible.energy_level * 100);
   function refresh() {
     void runActiveRequest(() => Promise.all([snapshot.refetch(), recent.refetch()]));
   }
-  return <section className="console-overview-page" aria-labelledby="console-overview-title">
-    <header className="console-page-header"><div><h1 id="console-overview-title">总览</h1>
-      {visible?.version && <span className="console-page-muted">V{visible.version}</span>}</div>
-      <button className="console-page-button" type="button" onClick={refresh} disabled={snapshot.isFetching}>刷新总览</button>
+  return <section ref={page} className="console-overview-page" aria-labelledby="console-overview-title">
+    <header className="ov-head"><div><h1 id="console-overview-title">总览</h1>
+      <div className="ov-meta"><b>AUREUS <span>{visible?.version && `V${visible.version}`}</span></b>
+        {visible && <time>{new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })}</time>}
+      </div></div>
+      <div className="ov-controls">{typeof visible?.maintenance_paused === 'boolean' && <button type="button" title={powerLabel} aria-label={powerLabel}
+        disabled={power.isPending} onClick={() => power.mutate(visible.maintenance_paused!)}><ShellIcon name="power" /></button>}
+        <ThemeToggle /></div>
     </header>
     {visible?.restart_required && <p className="console-page-banner">配置已修改，重启后生效。</p>}
     {Boolean(snapshot.error || power.error) && <div className="console-page-error" role="alert">
       <p>{displayError(power.error ?? snapshot.error)}</p><button className="console-page-button" type="button" onClick={refresh}>重试</button>
     </div>}
-    <div className="console-overview-grid">
-      <article className="console-page-card console-overview-status"><h2>运行状态</h2>
-        <div className="console-overview-readout" data-state={visible?.thinking ? 'thinking' : 'idle'} role="status">{state}</div>
-        <p>当前任务 <strong>{visible?.maintenance_paused ? '—' : visible ? visible.current_task || '待机' : '—'}</strong></p>
-        {typeof visible?.maintenance_paused === 'boolean' && <button className="console-page-button" type="button"
-          disabled={power.isPending} onClick={() => power.mutate(visible.maintenance_paused!)}>
-          {power.isPending ? '正在操作…' : visible.maintenance_paused ? '开机' : '关机'}</button>}
+    <div className="ov-grid">
+      <OverviewTile><div className="ov-status-body"><StatusEmitter state={signal} /><div><h2 className="ov-label">运行状态</h2>
+        <div className="ov-readout" role="status" aria-atomic="true">{state}</div></div></div>
+        <div className="ov-task"><span>当前任务</span><strong>{visible?.maintenance_paused ? '—' : visible ? visible.current_task || '待机' : '—'}</strong></div>
         {powerNotice && <p role="status">{powerNotice}</p>}
         {snapshot.isPending && <p role="status">正在读取运行状态…</p>}
-      </article>
+      </OverviewTile>
       {visible && <>
-        <article className="console-page-card"><h2>精力</h2>
-          <div className="console-overview-readout">{percent === null ? '不限' : `${percent}%`}</div>
-          {visible.energy_tier && percent !== null && <p>{visible.energy_tier}档</p>}
-          {percent !== null && percent !== undefined && <meter className="console-overview-energy" min={0} max={100} value={percent}
-            aria-label="精力">{percent}%</meter>}
-        </article>
-        <article className="console-page-card"><h2>状态摘要</h2>
-          {stateLines.slice(0, 3).map((line, index) => <p className="console-record-content" key={index}>{line}</p>)}
-          {!stateLines.length && <p className="console-page-muted">暂无状态记录</p>}
+        <OverviewTile className="ov-energy"><h2 className="ov-label"><ShellIcon name="zap" />精力</h2>
+          <div className="ov-energy-line"><strong className="ov-readout">{percent == null ? '不限' : `${percent}%`}</strong>
+            {visible.energy_tier && percent != null && <span className="ov-period">{visible.energy_tier}档</span>}</div>
+          <div className={percent == null ? 'ov-gauge unlimited' : 'ov-gauge'} role={percent == null ? undefined : 'meter'}
+            aria-hidden={percent == null || undefined} aria-label="精力" aria-valuenow={percent ?? undefined} aria-valuemin={0} aria-valuemax={100}>
+            <div className="ov-cells"><i style={{ width: `${percent ?? 0}%` }} /></div></div>
+        </OverviewTile>
+        <OverviewTile><div className="ov-card-head"><h2 className="ov-label"><ShellIcon name="pulse" />状态摘要</h2></div>
+          <div className="ov-state">{stateLines.slice(0, 3).map((line, index) => <p key={index}>{line}</p>)}
+          {!stateLines.length && <p className="ov-empty">暂无状态记录</p>}
           {stateLines.length > 3 && <details><summary>更多状态（{stateLines.length - 3}）</summary>
-            {stateLines.slice(3).map((line, index) => <p key={index}>{line}</p>)}</details>}
-        </article>
+            {stateLines.slice(3).map((line, index) => <p key={index}>{line}</p>)}</details>}</div>
+        </OverviewTile>
       </>}
-      <article className="console-page-card console-overview-calls"><div className="console-page-card-heading"><h2>调用详情</h2>
-        <span className="console-page-muted">最新一轮</span></div>
+      <OverviewTile><div className="ov-card-head"><h2 className="ov-label"><ShellIcon name="callDetail" />调用详情</h2>
+        <span className="ov-period">最新一轮</span></div><div className="ov-call-body">
         {recent.isPending && <p role="status">正在读取活动…</p>}
         {recent.error && <p role="alert">{displayError(recent.error)}</p>}
         {traceActive && live.error && (accessRevoked(live.error) || liveFailures >= liveRoundFailureThreshold)
           && <p role="alert">调用详情暂时无法更新：{displayError(live.error)}</p>}
         {records && <RoundFlow records={records} live={traceActive && !accessRevoked(live.error) && live.data?.active ? live.data.round : null} />}
-      </article>
-      <article className="console-page-card"><div className="console-page-card-heading"><h2>最近动态</h2><span className="console-page-muted">近 24 小时</span></div>
+      </div></OverviewTile>
+      <OverviewTile><div className="ov-card-head"><h2 className="ov-label"><ShellIcon name="timeline" />最近动态</h2><span className="ov-period">近 24 小时
+        <button className="ov-refresh" type="button" aria-label="刷新总览" title="刷新总览" onClick={refresh} disabled={snapshot.isFetching}><ShellIcon name="refresh" /></button></span></div>
         {recent.isPending && <p role="status">正在读取动态…</p>}
         {recent.error && <p role="alert">{displayError(recent.error)}</p>}
-        {records && (records.length ? <ul className="console-overview-recent">{records.slice(-3).reverse().map(record => <li key={record.id}>
+        {records && (records.length ? <ul className="ov-activity">{records.slice(-3).reverse().map(record => <li key={record.id}>
           <span>{eventName(record)}</span><time dateTime={record.time}>{formatRecordTime(record.time)}</time>
-        </li>)}</ul> : <p className="console-page-muted">近 24 小时没有动态</p>)}
-      </article>
+        </li>)}</ul> : <p className="ov-empty">近 24 小时没有动态</p>)}
+      </OverviewTile>
+      <nav className="ov-links" aria-label="常用页面">
+        {([['/chat', 'chat', '私聊'], ['/monitor', 'pulse', '内部状态'], ['/timeline', 'timeline', '时间线'], ['/persona', 'persona', '人设']] as const)
+          .map(([to, icon, label]) => <Link key={to} className="ov-slot ov-link" to={to}><span className="ov-face"><ShellIcon name={icon} />{label}
+            <svg className="ov-arrow" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 5h5V3h2v2h2v2H9v2H7V7H2z" /></svg></span></Link>)}
+      </nav>
     </div>
-    <nav className="console-overview-links" aria-label="常用页面">
-      <Link className="console-page-card" to="/chat">私聊 <span aria-hidden="true">→</span></Link>
-      <Link className="console-page-card" to="/monitor">内部状态 <span aria-hidden="true">→</span></Link>
-      <Link className="console-page-card" to="/timeline">时间线 <span aria-hidden="true">→</span></Link>
-      <Link className="console-page-card" to="/persona">人设 <span aria-hidden="true">→</span></Link>
-    </nav>
   </section>;
 }
