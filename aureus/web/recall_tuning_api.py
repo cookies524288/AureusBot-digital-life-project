@@ -72,9 +72,7 @@ def _summary_key(key: str) -> MemorySource:
     raise HTTPException(404, _MISSING, headers=_NO_STORE)
 
 
-def _results(
-    sample: TuningSample, rankings: list[list[str]], running: int
-) -> list[dict[str, Any]]:
+def _results(sample: TuningSample, rankings: list[list[str]], running: int) -> list[dict[str, Any]]:
     results = []
     for limit in dict.fromkeys([running, *sample.candidates]):
         cases = []
@@ -105,9 +103,7 @@ def _results(
     baseline = next(item for item in results if item["is_running"])
     for result in results:
         result["found_delta"] = result["found_total"] - baseline["found_total"]
-        result["result_count_delta"] = (
-            result["result_count_total"] - baseline["result_count_total"]
-        )
+        result["result_count_delta"] = result["result_count_total"] - baseline["result_count_total"]
     return results
 
 
@@ -157,8 +153,14 @@ def register_recall_tuning_routes(
             raise HTTPException(404, _MISSING, headers=_NO_STORE)
         rankings, versions = compared
         payload = json.dumps(
-            [token, sample.model_dump(), running, saved.model_dump_json(), rankings,
-             [(source.encode(), version) for source, version in versions.items()]],
+            [
+                token,
+                sample.model_dump(),
+                running,
+                saved.model_dump_json(),
+                rankings,
+                [(source.encode(), version) for source, version in versions.items()],
+            ],
             ensure_ascii=True,
         ).encode("ascii")
         revision = hmac.digest(revision_key, payload, "sha256").hex()
@@ -199,6 +201,7 @@ def register_recall_tuning_routes(
             revision, body.revision
         ):
             raise HTTPException(409, _CHANGED, headers=_NO_STORE)
+
         def check_current(current: RuntimeConfig) -> None:
             if not active_session(token):
                 raise HTTPException(401, "请先登录。", headers=_NO_STORE)

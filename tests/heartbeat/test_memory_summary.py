@@ -420,9 +420,10 @@ def test_tuning_compares_and_applies_only_current_authorized_summary_facts(
             }
             forbidden_response = client.post(path + "/compare", json=forbidden, headers=origin)
             assert forbidden_response.status_code == 404
-            assert forbidden_response.json() == client.post(
-                path + "/compare", json=absent, headers=origin
-            ).json()
+            assert (
+                forbidden_response.json()
+                == client.post(path + "/compare", json=absent, headers=origin).json()
+            )
             comparison = client.post(path + "/compare", json=body, headers=origin)
             assert comparison.status_code == 200, comparison.text
             assert comparison.headers["cache-control"] == "no-store"
@@ -434,11 +435,11 @@ def test_tuning_compares_and_applies_only_current_authorized_summary_facts(
                 assert [item["found_delta"] for item in result["results"]] == [0, 0, 0]
             else:
                 assert [item["found_delta"] for item in result["results"]] == [0, 1, 2]
-            assert result["results"][1]["cases"][0]["found"] == [
-                {"key": middle, "rank": 2}
-            ] if change != "no_improvement" else result["results"][1]["cases"][0]["found"] == [
-                {"key": newest, "rank": 1}
-            ]
+            assert (
+                result["results"][1]["cases"][0]["found"] == [{"key": middle, "rank": 2}]
+                if change != "no_improvement"
+                else result["results"][1]["cases"][0]["found"] == [{"key": newest, "rank": 1}]
+            )
             assert not paths.runtime_config_file.exists()
             application = {"sample": body, "candidate": 2, "revision": result["revision"]}
             assert client.post(path + "/apply", json=application).status_code == 403
