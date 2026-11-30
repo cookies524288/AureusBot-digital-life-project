@@ -1,1 +1,0 @@
-import{a5 as o,j as e}from"./index-DIBiWBhB.js";import{R as r}from"./settings-D9PaUAo9.js";import"./useQuery-TMeEJ6RZ.js";import"./queryOptions-C9woPjwX.js";import"./qq-fields-y-SS3att.js";function c(){const t=o({strict:!1,select:s=>s.focus});return e.jsx(r,{focusField:t})}export{c as default};
