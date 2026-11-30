@@ -1,7 +1,9 @@
 """用合成语言包验证预览、去重、原件保护和运行召回。"""
 
+import json
 from contextlib import closing
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from sqlite3 import connect
 
@@ -12,6 +14,7 @@ from fastapi.testclient import TestClient
 from aureus.common import ManualClock
 from aureus.memory.language import LanguageContent, LanguageKind, LanguagePackageRow, LanguageStore
 from aureus.memory.language_matching import ExpressionReviewStatus, JargonStatus
+from aureus.memory.language_package import read_package
 from aureus.web.language_package_api import register_language_package_routes
 from aureus.web.resource_api import register_resource_routes
 
@@ -20,7 +23,7 @@ LEARNING = "/api/resources/learning"
 NOW = datetime(2026, 11, 23, tzinfo=UTC)
 
 
-def _client(store: LanguageStore) -> TestClient:
+def _client(store: LanguageStore, *, raise_server_exceptions: bool = True) -> TestClient:
     async def require_ready() -> str:
         return "test"
 
@@ -31,7 +34,7 @@ def _client(store: LanguageStore) -> TestClient:
     clock = ManualClock(NOW)
     register_language_package_routes(app, require_ready, same_origin, store, clock)
     register_resource_routes(app, require_ready, store, None, same_origin=same_origin, clock=clock)
-    return TestClient(app)
+    return TestClient(app, raise_server_exceptions=raise_server_exceptions)
 
 
 def test_legacy_expression_reviews_do_not_gate_candidates_or_export(tmp_path: Path) -> None:
@@ -188,6 +191,102 @@ def test_language_package_preview_round_trip_and_deduplication(
             destination.package_originals(kind).values()
         )
         assert len(destination.entries(kind)) == 2 * can_recall
+
+
+@pytest.mark.parametrize("kind", list(LanguageKind))
+def test_package_write_receipt_survives_recall_count_sqlite_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: LanguageKind
+) -> None:
+    path = tmp_path / "language.db"
+    store = LanguageStore(path)
+    store.open()
+    spelling = "jargons" if kind == LanguageKind.JARGON else "expressions"
+    raw_entries = (
+        [
+            {"content": "重复条目", "meaning": "重复释义", "count": 1},
+            {"content": "新增条目", "meaning": "新增释义", "count": 2},
+        ]
+        if kind == LanguageKind.JARGON
+        else [
+            {"situation": "重复释义", "style": "重复条目", "count": 1},
+            {"situation": "新增释义", "style": "新增条目", "count": 2},
+        ]
+    )
+    package = {
+        "type": f"maibot.{kind}.export",
+        "version": 1,
+        "exported_at": NOW.isoformat(),
+        "count": len(raw_entries),
+        spelling: raw_entries,
+        **(
+            {"include_chat_info": True}
+            if kind == LanguageKind.JARGON
+            else {"source_chat_name": "合成会话"}
+        ),
+    }
+    data = json.dumps(package, ensure_ascii=False).encode()
+    rows = read_package(kind, data)
+    assert store.save_package(kind, rows[:1]) == 1
+    endpoint = f"{LEARNING}/package/{kind}"
+    with _client(store) as client:
+        headers = {**ORIGIN, "Content-Type": "application/json"}
+        preview = client.post(endpoint, content=data, headers=headers).json()
+        assert preview["can_save"] == 2
+
+        original_recall_count = store.package_recall_count
+
+        def fail_recall_count(
+            failed_kind: LanguageKind, failed_rows: list[LanguagePackageRow]
+        ) -> int:
+            with closing(connect(path, autocommit=True)) as connection:
+                table = (
+                    "language_jargon_reviews"
+                    if failed_kind == LanguageKind.JARGON
+                    else "language_expression_reviews"
+                )
+                connection.execute(f"DROP TABLE {table}")
+            return original_recall_count(failed_kind, failed_rows)
+
+        monkeypatch.setattr(store, "package_recall_count", fail_recall_count)
+        imported = client.post(
+            endpoint,
+            content=data,
+            headers=headers,
+            params={"confirmed": preview["digest"]},
+        )
+
+    assert imported.status_code == 200
+    assert imported.json() == {"added": 1, "skipped": 1, "can_recall": None}
+    assert {original for _, original in store.package_originals(kind).values()} == {
+        row.original for row in rows
+    }
+
+
+def test_language_package_write_failure_still_fails(tmp_path: Path) -> None:
+    path = tmp_path / "language.db"
+    store = LanguageStore(path)
+    store.open()
+    package = {
+        "type": "maibot.expression.export",
+        "version": 1,
+        "exported_at": NOW.isoformat(),
+        "count": 1,
+        "source_chat_name": "合成会话",
+        "expressions": [{"situation": "合成情境", "style": "合成表达", "count": 1}],
+    }
+    data = json.dumps(package, ensure_ascii=False).encode()
+    with closing(connect(path, autocommit=True)) as connection:
+        connection.execute("DROP TABLE language_package_rows")
+
+    with _client(store, raise_server_exceptions=False) as client:
+        response = client.post(
+            f"{LEARNING}/package/expression",
+            content=data,
+            headers={**ORIGIN, "Content-Type": "application/json"},
+            params={"confirmed": sha256(data).hexdigest()},
+        )
+
+    assert response.status_code == 500
 
 
 def test_legacy_jargon_classification_survives_package_without_gating_meaning(

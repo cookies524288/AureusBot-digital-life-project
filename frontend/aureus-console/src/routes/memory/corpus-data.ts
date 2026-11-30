@@ -4,7 +4,7 @@ export type LanguageCorpus = 'expression' | 'jargon'
 export type CorpusKind = LanguageCorpus | 'emoji'
 
 export interface LanguagePreview { digest: string; can_save: number; can_recall: number }
-interface LanguageReceipt { added: number; skipped: number; can_recall: number }
+interface LanguageReceipt { added: number; skipped: number; can_recall: number | null }
 export interface MaterialReport {
   digest: string; added: number; registered: number; skipped: number
   capacity_blocked: number; missing_description: number
@@ -31,7 +31,9 @@ export async function importCorpus(kind: CorpusKind, file: File, register: boole
   const result = await sendPackage<LanguageReceipt | MaterialReport>(kind, file, register, signal, digest)
   const receipt = kind === 'emoji' && 'registered' in result && result.digest === digest
     ? [result.added, result.skipped, result.registered]
-    : kind !== 'emoji' && 'can_recall' in result ? [result.added, result.skipped, result.can_recall] : []
+    : kind !== 'emoji' && 'can_recall' in result
+      ? [result.added, result.skipped, ...(result.can_recall === null ? [] : [result.can_recall])]
+      : []
   if (!receipt.length || !receipt.every(count => Number.isSafeInteger(count) && count >= 0)) {
     throw new Error('服务未返回有效的导入回执。')
   }

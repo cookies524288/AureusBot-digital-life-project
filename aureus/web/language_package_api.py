@@ -1,6 +1,7 @@
 """学习页的语言包下载、无写入预览和确认导入。"""
 
 import asyncio
+import sqlite3
 from collections.abc import Awaitable, Callable
 from hashlib import sha256
 from typing import Annotated
@@ -50,7 +51,7 @@ def register_language_package_routes(
         request: Request,
         _token: Annotated[str, Depends(require_ready)],
         confirmed: Annotated[str | None, Query(pattern="^[0-9a-f]{64}$")] = None,
-    ) -> dict[str, str | int]:
+    ) -> dict[str, str | int | None]:
         if not same_origin(request):
             raise HTTPException(403, "请从当前网页导入语言包。")
         if language is None:
@@ -73,5 +74,8 @@ def register_language_package_routes(
             can_recall = await asyncio.to_thread(language.package_recall_count, kind, rows)
             return {"digest": digest, "can_save": len(rows), "can_recall": can_recall}
         added = await asyncio.to_thread(language.save_package, kind, rows)
-        can_recall = await asyncio.to_thread(language.package_recall_count, kind, rows)
+        try:
+            can_recall = await asyncio.to_thread(language.package_recall_count, kind, rows)
+        except sqlite3.Error:
+            can_recall = None
         return {"added": added, "skipped": len(rows) - added, "can_recall": can_recall}

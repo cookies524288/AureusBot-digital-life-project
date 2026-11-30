@@ -31,6 +31,7 @@ const corpusFetch = window.fetch;
 window.corpusCalls = [];
 window.corpusHold = '';
 window.corpusNoReceipt = false;
+window.corpusUnavailableStats = false;
 window.fetch = async (input, options) => {
   const url = new URL(input, location.origin);
   const corpusPath = /\/(package\/(expression|jargon)|materials\/import|integrity-preview)$/;
@@ -46,6 +47,8 @@ window.fetch = async (input, options) => {
   }
   if (call.confirmed && corpusNoReceipt && response.ok)
     return Response.json({}, {status:200});
+  if (call.confirmed && corpusUnavailableStats && response.ok && call.path.includes('/package/'))
+    return Response.json({...await response.json(), can_recall:null});
   return response;
 };
 """
@@ -156,11 +159,21 @@ cancel();
 button('导入黑话').click(); await wait(() => field(), '黑话表单');
 select('黑话.json', jargon); preview();
 await wait(() => text('可参与召回 1 条') && button('确认导入'), '黑话预检');
+window.corpusUnavailableStats = true; button('确认导入').click();
+await wait(
+  () => text('导入完成：新增 1 条，跳过 0 条。') && text('复用资格暂时无法统计。'),
+  '写入成功且统计不可用'
+);
+if (writes().length !== 2) throw Error('统计失败不得重发');
+window.corpusUnavailableStats = false; cancel();
+button('导入黑话').click(); await wait(() => field(), '再次选择黑话包');
+select('重复.json', jargon); preview();
+await wait(() => text('可参与召回 1 条') && button('确认导入'), '重复包预检');
 window.corpusNoReceipt = true; button('确认导入').click();
 await wait(() => text('无法确认是否已导入'), '已写但回执不可验证');
 if (button('确认导入') || !button('预检') || text('导入完成')) throw Error('错误确认状态');
 await sleep(100);
-if (writes().length !== 2) throw Error('自动补发');
+if (writes().length !== 3) throw Error('自动补发');
 window.corpusNoReceipt = false; cancel();
 """,
         )

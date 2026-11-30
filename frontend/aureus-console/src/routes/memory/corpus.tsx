@@ -77,7 +77,9 @@ function ImportDialog({ kind, close }: { kind: CorpusKind; close: () => void }) 
         setFile(undefined)
         const message = 'registered' in receipt
           ? `导入完成：新增 ${receipt.added} 张，登记 ${receipt.registered} 张，跳过 ${receipt.skipped} 张。`
-          : `导入完成：新增 ${receipt.added} 条，跳过 ${receipt.skipped} 条，可参与召回 ${receipt.can_recall} 条。`
+          : receipt.can_recall === null
+            ? `导入完成：新增 ${receipt.added} 条，跳过 ${receipt.skipped} 条。复用资格暂时无法统计。`
+            : `导入完成：新增 ${receipt.added} 条，跳过 ${receipt.skipped} 条，可参与召回 ${receipt.can_recall} 条。`
         setState({ phase: 'idle', message })
       }
     } catch (error) {

@@ -132,7 +132,9 @@
       preview.disabled = true;
       status.textContent = material
         ? `导入完成：新增 ${data.added} 张，登记 ${data.registered} 张，跳过 ${data.skipped} 张。`
-        : `导入完成：新增 ${data.added} 条，跳过 ${data.skipped} 条，可参与召回 ${data.can_recall} 条。`;
+        : data.can_recall === null
+          ? `导入完成：新增 ${data.added} 条，跳过 ${data.skipped} 条。复用资格暂时无法统计。`
+          : `导入完成：新增 ${data.added} 条，跳过 ${data.skipped} 条，可参与召回 ${data.can_recall} 条。`;
     });
     openEditor(title, form, false, [cancel, confirm]);
   }
