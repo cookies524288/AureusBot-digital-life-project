@@ -7,28 +7,49 @@
 import asyncio
 import json
 from collections.abc import Iterator
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Event
+from typing import Any
 
 import pytest
 
-from aureus.agenda import AgendaStore, ItemStatus
+from aureus.agenda import AgendaItem, AgendaStore, ItemStatus
+from aureus.agenda.interests import InterestStore
 from aureus.body import Body
 from aureus.common import (
     AgendaConfig,
     BodyConfig,
     FeedbackConfig,
     HeartbeatConfig,
+    InterestsConfig,
     ManualClock,
 )
 from aureus.common.sqlite import write_transaction
 from aureus.feedback import COMMITMENT_KEPT, FeedbackStore, Outcome
-from aureus.heartbeat import Heartbeat
+from aureus.heartbeat import Heartbeat, Perception, TrustLevel
+from aureus.heartbeat.conversation import _Heard, _Thought, _ThoughtOutcome
+from aureus.heartbeat.events import (
+    EVENT_AGENDA_ADDED,
+    EVENT_AGENDA_CLOSED,
+    EVENT_INTEREST_CHANGED,
+    EVENT_RECALL_REPLY_DELIVERED,
+    EVENT_REPLY_DELIVERED,
+)
+from aureus.heartbeat.perception import MessageRoute, QQChatAction
+from aureus.heartbeat.planning import Commitment, InterestAction, InterestChange, Plan
+from aureus.heartbeat.reply_outbox import EmojiReplyPart
 from aureus.identity import Identity
+from aureus.organs import OrganResponse
 from aureus.people import PeopleDirectory
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
-from aureus.timeline import TimelineDatabase
+from aureus.timeline import (
+    ActorType,
+    TimelineDatabase,
+    TimelineQuery,
+    TimelineRecord,
+    VisibilityScope,
+)
 from tests.heartbeat.test_hormones_behavior import PlanOrgans
 from tests.heartbeat.test_judging_flow import CALENDAR, CHANNEL, MONTHLY_LIMIT, NOW, Rig
 
@@ -52,7 +73,7 @@ DECLINE_WITH_COMMIT = json.dumps(
 
 
 # 测试里打开、最后要关上的几种存储。
-Store = Ledger | TimelineDatabase | PeopleDirectory | FeedbackStore | AgendaStore
+Store = Ledger | TimelineDatabase | PeopleDirectory | FeedbackStore | AgendaStore | InterestStore
 
 
 class Env:
@@ -149,6 +170,202 @@ async def test_a_promise_is_recorded_with_feedback_expectation(env: Env) -> None
     assert expectation is not None and expectation.category == COMMITMENT_KEPT
     assert expectation.expected == 0.5  # 还没有历史，用先验
     assert item.source_record_id == rig.records("message")[-1].id  # 来源是它说出口的那句
+
+
+async def test_agenda_resolution_preserves_close_audit_feedback_order(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig, agenda, feedback = env.build([])
+    assert agenda is not None
+    feedback_id = feedback.record_expectation(COMMITMENT_KEPT, 0.5)
+    item = agenda.add(1, "合成待办", due_at=None, source_record_id=None, feedback_id=feedback_id)
+    assert item is not None
+    writes: list[str] = []
+    finish_item = agenda.finish
+    append = rig.timeline.append
+    record_outcome = feedback.record_outcome
+
+    def finish_agenda(item_id: int, status: ItemStatus, reason: str = "") -> AgendaItem | None:
+        writes.append("agenda")
+        return finish_item(item_id, status, reason)
+
+    def append_event(*args: Any, **kwargs: Any) -> TimelineRecord:
+        event_type = kwargs.get("event_type", args[0] if args else None)
+        if event_type == EVENT_AGENDA_CLOSED:
+            writes.append("agenda_closed")
+        return append(*args, **kwargs)
+
+    def record_result(record_id: int, outcome: Outcome) -> None:
+        writes.append("feedback_result")
+        record_outcome(record_id, outcome)
+
+    monkeypatch.setattr(agenda, "finish", finish_agenda)
+    monkeypatch.setattr(rig.timeline, "append", append_event)
+    monkeypatch.setattr(feedback, "record_outcome", record_result)
+    plan = _plan(resolve=[{"id": item.id, "result": "done", "reason": "已完成"}])
+    organs = env.organs
+    organs.plans = [plan]
+    await rig.exchange("已经处理好了")
+
+    assert writes == ["agenda", "agenda_closed", "feedback_result"]
+    finished = agenda.get(item.id)
+    outcome = feedback.get(feedback_id)
+    assert finished is not None and finished.status is ItemStatus.DONE
+    assert outcome is not None and outcome.outcome is Outcome.SUCCESS
+
+
+@pytest.mark.parametrize("kind", ["text", "sticker", "action"])
+async def test_platform_receipt_serializes_reply_side_effects(
+    env: Env, kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig, agenda, feedback = env.build([])
+    assert agenda is not None
+    interests = InterestStore(env.tmp_path / "aureus.db", env.clock, InterestsConfig(enabled=True))
+    interests.open()
+    env.closers.append(interests)
+    heartbeat = rig.heartbeat
+    heartbeat._interests = interests
+    heartbeat.attach_channel("qq", rig.sent.append)
+    target = Perception(
+        "qq",
+        "6101",
+        "合成来信",
+        VisibilityScope.USER_ONLY,
+        TrustLevel.VERIFIED_USER,
+        route=MessageRoute("1000", "private", "6101", "7101"),
+    )
+    source = rig.timeline.append(
+        "message",
+        target.content,
+        ActorType.USER,
+        visibility=target.visibility,
+        metadata={"person_id": 1},
+    )
+    plan = Plan(
+        True,
+        "回应",
+        None,
+        "测试",
+        commit=Commitment("合成约定", None),
+        interest=InterestChange(InterestAction.ADD, "天文", None, "聊天里谈到"),
+    )
+    writes: list[str] = []
+    if kind == "text":
+        record_expectation = feedback.record_expectation
+        agenda_add = agenda.add
+        interest_add = interests.add
+        timeline_append = rig.timeline.append
+        timeline_async_append = rig.timeline.async_append
+
+        def record_expected(
+            category: str, expected: float | None, source_id: int | None = None
+        ) -> int:
+            writes.append("expectation")
+            return record_expectation(category, expected, source_id)
+
+        def add_agenda(
+            person_id: int,
+            content: str,
+            *,
+            due_at: datetime | None,
+            source_record_id: int | None,
+            feedback_id: int | None,
+        ) -> AgendaItem | None:
+            writes.append("agenda")
+            return agenda_add(
+                person_id,
+                content,
+                due_at=due_at,
+                source_record_id=source_record_id,
+                feedback_id=feedback_id,
+            )
+
+        def add_interest(text: str, origin: str, source_record_id: int | None = None) -> Any:
+            writes.append("interest")
+            return interest_add(text, origin, source_record_id)
+
+        def append(*args: Any, **kwargs: Any) -> TimelineRecord:
+            event_type = kwargs.get("event_type", args[0] if args else None)
+            if event_type in {EVENT_AGENDA_ADDED, EVENT_INTEREST_CHANGED}:
+                writes.append(str(event_type))
+            return timeline_append(*args, **kwargs)
+
+        async def async_append(*args: Any, **kwargs: Any) -> TimelineRecord:
+            event_type = kwargs.get("event_type", args[0] if args else None)
+            if event_type in {EVENT_REPLY_DELIVERED, EVENT_RECALL_REPLY_DELIVERED}:
+                writes.append(str(event_type))
+            return await timeline_async_append(*args, **kwargs)
+
+        monkeypatch.setattr(feedback, "record_expectation", record_expected)
+        monkeypatch.setattr(agenda, "add", add_agenda)
+        monkeypatch.setattr(interests, "add", add_interest)
+        monkeypatch.setattr(rig.timeline, "append", append)
+        monkeypatch.setattr(rig.timeline, "async_append", async_append)
+
+    async def make_outcome() -> _ThoughtOutcome:
+        return _ThoughtOutcome(
+            response=OrganResponse("replyer", "合成回复") if kind == "text" else None,
+            plan=plan,
+            reply_segments=("合成回复",) if kind == "text" else (),
+            recall_feedback_refs=("memory:1",),
+            emoji=EmojiReplyPart("synthetic") if kind == "sticker" else None,
+            qq_action=QQChatAction("poke", target_id="6101") if kind == "action" else None,
+        )
+
+    task = asyncio.create_task(make_outcome())
+    await task
+    heartbeat._thought = _Thought(
+        task, [_Heard(target, source, True)], heartbeat._current_strategy()
+    )
+    await heartbeat.beat()
+    [sent] = rig.sent
+    assert heartbeat._last_conversation_at is None
+    assert not agenda.open_items() and not interests.active()
+    assert not rig.records(EVENT_REPLY_DELIVERED)
+
+    env.clock.advance(timedelta(seconds=1))
+    assert sent.confirm_platform_delivery is not None
+    sent.confirm_platform_delivery("8101")
+    sent.confirm_platform_delivery("8101")
+    await heartbeat.flush_channel_records()
+    assert heartbeat._last_conversation_at == env.clock.now()
+    events = [
+        record.event_type
+        for record in rig.timeline.query(TimelineQuery(limit=100))
+        if record.event_type
+        in {
+            EVENT_REPLY_DELIVERED,
+            EVENT_AGENDA_ADDED,
+            EVENT_INTEREST_CHANGED,
+            EVENT_RECALL_REPLY_DELIVERED,
+        }
+    ]
+    if kind != "text":
+        assert events == [EVENT_REPLY_DELIVERED]
+        assert not agenda.open_items() and not interests.active()
+        return
+    assert events == [
+        EVENT_REPLY_DELIVERED,
+        EVENT_AGENDA_ADDED,
+        EVENT_INTEREST_CHANGED,
+        EVENT_RECALL_REPLY_DELIVERED,
+    ]
+    assert writes == [
+        EVENT_REPLY_DELIVERED,
+        "expectation",
+        "agenda",
+        EVENT_AGENDA_ADDED,
+        "interest",
+        EVENT_INTEREST_CHANGED,
+        EVENT_RECALL_REPLY_DELIVERED,
+    ]
+    [item] = agenda.open_items()
+    [interest] = interests.active()
+    assert interest.text == "天文"
+    assert item.feedback_id is not None
+    expectation = feedback.get(item.feedback_id)
+    assert expectation is not None and expectation.source_id == sent.timeline_id
+    assert item.source_record_id == sent.timeline_id
 
 
 async def test_due_item_is_noticed_once_and_shows_up_next_time(env: Env) -> None:

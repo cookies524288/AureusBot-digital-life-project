@@ -400,6 +400,48 @@ async def test_user_answer_records_success_and_resets_waiting(env: Env) -> None:
     assert rig.heartbeat._last_conversation_at == env.clock.now()
 
 
+async def test_fast_answer_settles_feedback_before_platform_acknowledges(env: Env) -> None:
+    rig = env.build()
+    rig.heartbeat.attach_channel("web", rig.sent.append)
+    env.organs.normal_plans = [DECLINE, DECLINE]
+    submit(rig, channel="web")
+    await rig.heartbeat.beat()
+    await finish(rig)
+    rig.sent.clear()
+
+    await consider(env, rig)
+    [sent] = rig.sent
+    assert sent.channel == "web" and sent.confirm_platform_delivery is not None
+    [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
+    assert considered.metadata["sent"] is True
+    feedback_id = considered.metadata["feedback_id"]
+    expectation = env.feedback.get(feedback_id)
+    assert expectation is not None and expectation.outcome is Outcome.UNKNOWN
+    message_id = considered.metadata["message_id"]
+    assert message_id == sent.timeline_id
+    assert all(
+        row.metadata.get("reply_id") != message_id for row in rig.records(EVENT_REPLY_DELIVERED)
+    )
+
+    submit(rig, channel="web")
+    await rig.heartbeat.beat()
+    await finish(rig)
+    [result] = rig.records(EVENT_INITIATIVE_RESULT)
+    assert result.metadata == {"answered": True, "message_id": message_id}
+    settled = env.feedback.get(feedback_id)
+    assert settled is not None and settled.outcome is Outcome.SUCCESS
+
+    sent.confirm_platform_delivery("8101")
+    await rig.heartbeat.flush_channel_records()
+    [receipt] = [
+        row
+        for row in rig.records(EVENT_REPLY_DELIVERED)
+        if row.metadata.get("reply_id") == message_id
+    ]
+    assert considered.id < result.id < receipt.id
+    assert rig.records(EVENT_INITIATIVE_RESULT) == [result]
+
+
 async def test_answer_at_the_window_boundary_is_failure_but_resets_backoff(env: Env) -> None:
     rig = env.build()
     await rig.exchange("你好")
