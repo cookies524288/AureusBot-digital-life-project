@@ -93,6 +93,8 @@ HIDDEN_CONFIG = frozenset(
     }
 )
 NO_DEFAULT_CONFIG = frozenset({"exploration.search_endpoint"})
+FOLLOWUP_COOLDOWN = "qq_emoji_followup_cooldown_seconds"
+DUEL_COOLDOWN = "qq_emoji_duel_cooldown_seconds"
 MODEL_ENTRY_TYPES = {"providers": ProviderConfig, "models": ModelConfig, "organs": OrganConfig}
 ModelRename = tuple[str, str, str]
 
@@ -154,6 +156,7 @@ def _runtime_restore_fields() -> set[str]:
 
 def _visible_runtime_values(config: RuntimeConfig) -> dict[str, Any]:
     values = config.model_dump(mode="json", exclude={"heartbeat": {"chat_meme_glossary"}})
+    values["heartbeat"][DUEL_COOLDOWN] = config.heartbeat.effective_qq_emoji_duel_cooldown_seconds
     for key in HIDDEN_CONFIG:
         section, _, field = key.partition(".")
         values[section].pop(field, None)
@@ -455,7 +458,7 @@ class ConfigService:
     def changed_runtime(self, changes: dict[str, Any]) -> dict[str, Any]:
         """按当前文件的有效值去掉没变的字段；布尔不能冒充整数。"""
         _, config = self.read_runtime()
-        current = config.model_dump(mode="json")
+        current = _visible_runtime_values(config)
         changed: dict[str, Any] = {}
 
         def same(before: Any, after: Any) -> bool:
@@ -478,7 +481,7 @@ class ConfigService:
         return changed
 
     def write_runtime(self, changes: dict[str, Any]) -> None:
-        """只修改提交的字段，保留其他内容和注释；成功后只记字段名并提示重启。"""
+        """写入提交的覆盖并保留其它设置的有效值；成功后记录字段名并提示重启。"""
         check_biochemical_write(changes)
 
         def edit(document: TOMLDocument) -> None:
@@ -486,8 +489,17 @@ class ConfigService:
                 if isinstance(value, dict):
                     if not isinstance(document.get(name), Mapping):
                         document[name] = tomlkit.table()
+                    table = document[name]
+                    if (
+                        name == "heartbeat"
+                        and FOLLOWUP_COOLDOWN in value
+                        and DUEL_COOLDOWN not in value
+                        and DUEL_COOLDOWN not in table
+                    ):
+                        default = RuntimeConfig().heartbeat.qq_emoji_duel_cooldown_seconds
+                        table[DUEL_COOLDOWN] = table.get(FOLLOWUP_COOLDOWN, default)
                     for field, item in value.items():
-                        document[name][field] = item
+                        table[field] = item
                 else:
                     document[name] = value
 
@@ -500,35 +512,55 @@ class ConfigService:
         logger.info("网页修改运行配置：%s", "、".join(runtime_field_names(changes)))
 
     def restore_runtime(self, key: str) -> tuple[Any, bool]:
-        """仅删除一个运行配置覆盖，返回有效值和覆盖是否存在。"""
+        """恢复单项运行配置，返回有效值及文件是否有改动。"""
         check_biochemical_write([key])
         if key not in _runtime_restore_fields():
             raise ConfigError("这项设置没有可恢复的默认值。")
         section, separator, field = key.rpartition(".")
-        config, removed = self._restore_runtime_fields({key})
-        return (config[section] if separator else config)[field], bool(removed)
+        config, changed = self._restore_runtime_fields({key})
+        return (config[section] if separator else config)[field], bool(changed)
 
     def restore_all_runtime(self) -> tuple[dict[str, Any], list[str]]:
         """一次移除设置页可恢复的运行覆盖，返回页面有效值与实际移除的字段。"""
         return self._restore_runtime_fields(_runtime_restore_fields())
 
     def _restore_runtime_fields(self, keys: set[str]) -> tuple[dict[str, Any], list[str]]:
-        removed: list[str] = []
+        changed: list[str] = []
+        default = RuntimeConfig().heartbeat.qq_emoji_duel_cooldown_seconds
 
         def edit(document: TOMLDocument) -> None:
             for key in sorted(keys):
                 section, _, field = key.rpartition(".")
                 table = document.get(section) if section else document
-                if isinstance(table, MutableMapping) and field in table:
+                if not isinstance(table, MutableMapping):
+                    continue
+                if (
+                    key == f"heartbeat.{DUEL_COOLDOWN}"
+                    and f"heartbeat.{FOLLOWUP_COOLDOWN}" not in keys
+                    and table.get(FOLLOWUP_COOLDOWN, default) != default
+                ):
+                    if table.get(DUEL_COOLDOWN) != default:
+                        table[DUEL_COOLDOWN] = default
+                        changed.append(key)
+                    continue
+                if field in table:
+                    if (
+                        key == f"heartbeat.{FOLLOWUP_COOLDOWN}"
+                        and f"heartbeat.{DUEL_COOLDOWN}" not in keys
+                    ):
+                        if DUEL_COOLDOWN not in table and table[field] != default:
+                            table[DUEL_COOLDOWN] = table[field]
+                        elif table.get(DUEL_COOLDOWN) == default:
+                            del table[DUEL_COOLDOWN]
                     del table[field]
-                    removed.append(key)
+                    changed.append(key)
 
         config = apply_toml_edit(
             self.paths.runtime_config_file,
             edit,
             lambda raw: validate_runtime_config(raw, "恢复默认后的配置"),
         )
-        if removed:
+        if changed:
             self.restart_required = True
-            logger.info("网页恢复运行配置：%s", "、".join(removed))
-        return _visible_runtime_values(config), removed
+            logger.info("网页恢复运行配置：%s", "、".join(changed))
+        return _visible_runtime_values(config), changed

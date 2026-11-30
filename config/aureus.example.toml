@@ -90,7 +90,8 @@ config_version = 1
 # qq_emoji_followup_threshold = 0.25
 # qq_emoji_followup_quiet_seconds = 4.0
 # qq_emoji_followup_round_window_seconds = 90.0
-# qq_emoji_followup_cooldown_seconds = 180.0
+# 补图和自动斗图共用上次成功时间；只写补图冷却键时，斗图兼容沿用该值。
+# qq_emoji_followup_cooldown_seconds = 60.0
 # qq_emoji_had_emoji_window_seconds = 15.0
 # 允许按回复计划在群友斗图或确实复读时接一次；不把普通私聊变成复读。
 # qq_emoji_play_enabled = true
@@ -99,6 +100,7 @@ config_version = 1
 # qq_emoji_duel_threshold = 2
 # qq_emoji_duel_probability = 0.4
 # qq_emoji_duel_window_seconds = 120.0
+# qq_emoji_duel_cooldown_seconds = 180.0
 # 群聊随机贴原生表情：跳过自身消息，冷却独立于图片表情；空白名单不发送。
 # qq_reaction_enabled = true
 # qq_reaction_probability = 0.04

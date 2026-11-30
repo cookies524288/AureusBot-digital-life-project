@@ -178,6 +178,12 @@ async def test_followup_waits_for_all_text_receipts_and_valid_original(
             if not delivered
             else ["7101", "7102", "7103"]
         )
+        if delivered and not explicit:
+            state = heart._social_receipts.get(HERE)
+            assert state.image_cooldown_at == clock.now()
+            assert not state.image_ready(clock.now() + timedelta(seconds=59), 60.0)
+            assert state.image_ready(clock.now() + timedelta(seconds=60), 60.0)
+            assert not state.image_ready(clock.now() + timedelta(seconds=60), 180.0)
         if stop in ("unmatched", "sticker_rejected"):
             clock.advance(timedelta(seconds=1))
             await heart.beat()

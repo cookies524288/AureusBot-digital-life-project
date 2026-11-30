@@ -183,6 +183,8 @@ async def test_duel_uses_image_vectors_and_shares_only_image_cooldown(
         embeddings: list[OrganRequest] = []
 
         async def embed(request: OrganRequest) -> OrganResponse:
+            if request.context.get("task") == "emoji":
+                return OrganResponse(request.organ_id, '{"selected":1}')
             assert request.organ_id == "image_embedding"
             embeddings.append(request)
             return OrganResponse(
@@ -221,7 +223,15 @@ async def test_duel_uses_image_vectors_and_shares_only_image_cooldown(
         )
         state = heart._social_receipts.get(KEY)
         assert state.image_cooldown_at == clock.now() and state.reaction_cooldown_at is None
-        assert not state.image_ready(clock.now(), 180.0)
+        assert not state.image_ready(clock.now(), heart._config.qq_emoji_followup_cooldown_seconds)
+        assert not state.image_ready(
+            clock.now(), heart._config.effective_qq_emoji_duel_cooldown_seconds
+        )
+        after_one_minute = clock.now() + timedelta(seconds=60)
+        assert state.image_ready(after_one_minute, heart._config.qq_emoji_followup_cooldown_seconds)
+        assert not state.image_ready(
+            after_one_minute, heart._config.effective_qq_emoji_duel_cooldown_seconds
+        )
         outgoing = await replay.wait_for_archived()
         assert outgoing.direction == "outgoing" and outgoing.conversation == KEY
         assert outgoing.perception.route is not None
@@ -241,11 +251,15 @@ async def test_duel_uses_image_vectors_and_shares_only_image_cooldown(
         ]
         assert len(reaction_delivered) == 1
         assert heart._social_receipts.get(KEY).reaction_cooldown_at == clock.now()
+        assert heart._social_receipts.get(KEY).image_cooldown_at == START
         clock.advance(timedelta(seconds=20))
+        mention_id = 125
 
         async def plan(request: OrganRequest) -> OrganResponse:
             target = next(
-                row.id for row in replay.records() if row.metadata.get("message_id") == "125"
+                row.id
+                for row in replay.records()
+                if row.metadata.get("message_id") == str(mention_id)
             )
             assert target in request.context["in_reply_to"]
             return plan_response(
@@ -269,3 +283,40 @@ async def test_duel_uses_image_vectors_and_shares_only_image_cooldown(
             "reaction",
             None,
         ]
+
+        clock.advance(timedelta(seconds=32))
+        mention_id = 126
+        await ask(replay, mention_id)
+        await replay.step()
+        await settle(replay)
+        clock.advance(timedelta(seconds=4))
+        await heart.beat()
+        await heart._sticker_followups.wait()
+        await heart.beat()
+        await settle(replay)
+        assert peer.writes[-1][1]["message"][0]["type"] == "image"
+        last_success = START + timedelta(seconds=60)
+        assert heart._social_receipts.get(KEY).image_cooldown_at == last_success
+
+        clock.advance(timedelta(seconds=179))
+        writes_before_duel = len(peer.writes)
+        await notify(replay, 127, 2291, [sticker])
+        await notify(replay, 128, 2292, [sticker])
+        await settle_social(replay)
+        assert len(peer.writes) == writes_before_duel and len(embeddings) == 1
+
+        clock.advance(timedelta(seconds=1))
+        peer.failure = "reject"
+        await notify(replay, 129, 2291, [sticker])
+        await settle_social(replay)
+        assert len(peer.writes) == writes_before_duel + 1 and len(embeddings) == 2
+        assert heart._social_receipts.get(KEY).image_cooldown_at == last_success
+        await heart.beat()
+        await settle_social(replay)
+        assert len(peer.writes) == writes_before_duel + 1
+
+        peer.failure = ""
+        await notify(replay, 130, 2292, [sticker])
+        await settle_social(replay)
+        assert len(peer.writes) == writes_before_duel + 2 and len(embeddings) == 3
+        assert heart._social_receipts.get(KEY).image_cooldown_at == clock.now()

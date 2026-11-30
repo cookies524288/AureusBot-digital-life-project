@@ -43,6 +43,7 @@ class QQSocialReceipts:
                 config.qq_emoji_followup_quiet_seconds,
                 config.qq_emoji_had_emoji_window_seconds,
                 config.qq_emoji_followup_cooldown_seconds,
+                config.effective_qq_emoji_duel_cooldown_seconds,
                 config.qq_emoji_duel_window_seconds,
                 config.qq_reaction_cooldown_seconds,
             )

@@ -8,7 +8,7 @@ from aureus.heartbeat.inbox_store import ConversationKey
 
 NOW = datetime(2026, 11, 28, tzinfo=UTC)
 CONVERSATION = ConversationKey("qq", "bot", "group", "123")
-POLICY = FollowupPolicy(True, 4, 180, 90, 15)
+POLICY = FollowupPolicy(True, 4, 60, 90, 15)
 
 
 def context(**changes: object) -> FollowupContext:
@@ -37,8 +37,8 @@ def test_followup_policy_rejects_disabled_and_empty_text() -> None:
 
 def test_followup_skipped_when_emoji_already_sent() -> None:
     assert not POLICY.consider(context(had_emoji=True))
-    assert not POLICY.consider(context(last_emoji_at=NOW - timedelta(seconds=179)))
-    assert POLICY.consider(context(last_emoji_at=NOW - timedelta(seconds=180)))
+    assert not POLICY.consider(context(last_emoji_at=NOW - timedelta(seconds=59)))
+    assert POLICY.consider(context(last_emoji_at=NOW - timedelta(seconds=60)))
 
 
 def test_followup_policy_requires_quiet_and_open_round() -> None:

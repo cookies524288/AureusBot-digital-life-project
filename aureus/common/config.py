@@ -115,7 +115,8 @@ class HeartbeatConfig(BaseModel):
     qq_emoji_followup_threshold: float = Field(default=0.25, ge=0, le=1)
     qq_emoji_followup_quiet_seconds: float = Field(default=4.0, ge=0, le=120)
     qq_emoji_followup_round_window_seconds: float = Field(default=90.0, gt=0, le=120)
-    qq_emoji_followup_cooldown_seconds: float = Field(default=180.0, ge=0, le=86400)
+    qq_emoji_followup_cooldown_seconds: float = Field(default=60.0, ge=0, le=86400)
+    qq_emoji_duel_cooldown_seconds: float = Field(default=180.0, ge=0, le=86400)
     qq_emoji_had_emoji_window_seconds: float = Field(default=15.0, ge=0, le=120)
     qq_emoji_play_enabled: bool = True
     qq_emoji_duel_enabled: bool = True
@@ -240,6 +241,15 @@ class HeartbeatConfig(BaseModel):
     working_memory_capacity: int = Field(default=50, ge=2, le=300)
     # 每次整理后保留的近期原文条数；默认值随 D146 从 25 改为 20。
     working_memory_retain: int = Field(default=20, ge=1)
+
+    @property
+    def effective_qq_emoji_duel_cooldown_seconds(self) -> float:
+        """旧配置显式设置共享冷却时，斗图继续沿用该值（D232）。"""
+        if "qq_emoji_duel_cooldown_seconds" in self.model_fields_set:
+            return self.qq_emoji_duel_cooldown_seconds
+        if "qq_emoji_followup_cooldown_seconds" in self.model_fields_set:
+            return self.qq_emoji_followup_cooldown_seconds
+        return self.qq_emoji_duel_cooldown_seconds
 
     @field_validator("thought_deadline_seconds")
     @classmethod

@@ -1201,6 +1201,31 @@ def test_config_without_probability_loads(tmp_path: Path) -> None:
     assert heartbeat.qq_emoji_semantic_threshold == 0.30
 
 
+def test_d232_image_cooldown_defaults_and_legacy_override(tmp_path: Path) -> None:
+    defaults = HeartbeatConfig()
+    assert defaults.qq_emoji_followup_cooldown_seconds == 60.0
+    assert defaults.effective_qq_emoji_duel_cooldown_seconds == 180.0
+
+    paths = AureusPaths(tmp_path)
+    write_runtime_config(
+        paths,
+        "[heartbeat]\nqq_emoji_followup_cooldown_seconds = 75.0\n",
+    )
+    legacy = load_runtime_config(paths).heartbeat
+    assert legacy.qq_emoji_followup_cooldown_seconds == 75.0
+    assert legacy.effective_qq_emoji_duel_cooldown_seconds == 75.0
+
+    write_runtime_config(
+        paths,
+        "[heartbeat]\n"
+        "qq_emoji_followup_cooldown_seconds = 75.0\n"
+        "qq_emoji_duel_cooldown_seconds = 210.0\n",
+    )
+    separated = load_runtime_config(paths).heartbeat
+    assert separated.qq_emoji_followup_cooldown_seconds == 75.0
+    assert separated.effective_qq_emoji_duel_cooldown_seconds == 210.0
+
+
 def test_expression_vector_candidates_default_and_bounds(tmp_path: Path) -> None:
     """表达向量候选默认 20，范围 1–50（D119、D184）。"""
     assert LanguageConfig().expression_vector_candidates == 20

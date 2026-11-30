@@ -1089,7 +1089,7 @@ class Heartbeat:
             and key not in self._random_reactions_in_flight
             and (key, "duel") not in self._pending_social
             and self._social_receipts.get(key).image_ready(
-                self._clock.now(), config.qq_emoji_followup_cooldown_seconds
+                self._clock.now(), config.effective_qq_emoji_duel_cooldown_seconds
             )
             and not perception.mentioned
             and duel_image(perception) is not None
@@ -1206,7 +1206,7 @@ class Heartbeat:
                 self._social_route_current(source)
                 and self._social_receipts.get(key).latest_incoming <= source.id
                 and self._social_receipts.get(key).image_ready(
-                    self._clock.now(), config.qq_emoji_followup_cooldown_seconds
+                    self._clock.now(), config.effective_qq_emoji_duel_cooldown_seconds
                 )
             )
 
