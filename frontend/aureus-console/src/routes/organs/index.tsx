@@ -83,20 +83,17 @@ export default function OrgansPage() {
 
   const names = data ? organNames(data) : []
   const edges = data ? organConnections(data.organ_connections) : []
-  const core = { id: null, label: 'CORE', content: <><strong>CORE</strong><span>查看逻辑连线</span></> }
+  const core = { id: null, label: 'CORE', content: <strong>CORE</strong> }
 
   return <section className="organ-page" aria-labelledby="organs-title">
     <header className="console-page-header"><h1 id="organs-title">器官</h1>
       <button type="button" disabled={models.isFetching} onClick={() => void runActiveRequest(() => models.refetch())}>刷新器官</button></header>
-    <p className="console-page-muted">编辑器官调用的模型及优先顺序。服务商密钥原文不会在此显示。</p>
     {models.isPending && <p role="status">正在读取模型与器官配置…</p>}
     {models.error && <div role="alert" className="console-page-error">{organError(models.error)}
       <button type="button" disabled={models.isFetching} onClick={() => void runActiveRequest(() => models.refetch())}>重新读取配置</button></div>}
     {receipt && !dialog && <Receipt {...receipt} />}
     {data && <>
-      <div className="console-page-controls organ-actions"><Link to="/config" search={{ focus: 'exploration.search_provider' }}>配置网页搜索（WEB_SEARCH）</Link></div>
       {!data.exists && <p role="status">模型配置文件尚未生成；下列为服务端当前生效的器官默认值。</p>}
-      {data.warnings.map(warning => <p className="console-page-banner" role="status" key={warning}>{warning}</p>)}
       {names.length ? <FlowBoard nodes={names.map(name => {
           const organ = asOrgan(data, name)
           const missing = missingBindings(data.config, organ)
@@ -104,7 +101,9 @@ export default function OrgansPage() {
             <span className={missing.length ? 'organ-missing' : undefined}>{missing.length ? '模型引用失效'
               : organ.models.join(' → ') || '未配置模型'}</span></> }
         })}
-        edges={edges} core={core} layoutKey="aureus.organ-layout.v1" onOpen={openOrgan} /> : <p>没有可显示的器官。</p>}
+        edges={edges} core={core} layoutKey="aureus.organ-layout.v1" onOpen={openOrgan}
+        settings={<Link to="/config" search={{ focus: 'exploration.search_provider' }}>配置网页搜索（WEB_SEARCH）</Link>} /> : <p>没有可显示的器官。</p>}
+      {data.warnings.map(warning => <p className="console-page-banner" role="status" key={warning}>{warning}</p>)}
       <HeartbeatFlow />
       {dialog && <OrganEditor key={dialog.name} view={data} dialog={dialog} receipt={receipt?.name === dialog.name ? receipt : undefined}
         close={() => setDialog(undefined)} change={update => void save(update)} reread={() => void reread()}

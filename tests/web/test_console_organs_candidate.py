@@ -220,7 +220,8 @@ const pulses = await wait(() => {
   const paths = [...document.querySelectorAll('.og-pulse,.organ-pulse')];
   return paths.length && paths;
 }, '真实拓扑脉冲');
-return pulses.map(pulse => {
+const stage = document.querySelector('#og-grid, .organ-flow-stage').getBoundingClientRect();
+return [[stage.x,stage.y,stage.width,stage.height], pulses.map(pulse => {
   const style = getComputedStyle(pulse);
   const wire = pulse.previousElementSibling;
   if (pulse.getAttribute('d') !== wire.getAttribute('d')) throw Error('脉冲不在线缆上');
@@ -228,7 +229,7 @@ return pulses.map(pulse => {
   return [style.display,!!motion,style.strokeDasharray,style.strokeWidth,
     style.display === 'none' ? null : [style.animationDuration,style.animationTimingFunction,
     style.animationDelay,style.animationIterationCount]];
-});
+})];
 """,
                     )
                 )

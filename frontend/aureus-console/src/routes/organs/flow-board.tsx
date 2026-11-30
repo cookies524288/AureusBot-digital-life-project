@@ -27,8 +27,9 @@ export function flowCable(start: Point, end: Point, radius: Point, relay: boolea
   return `M ${startX + dx * inset} ${startY + dy * inset} Q ${startX + dx / 2 - dy * bow / length} ${startY + dy / 2 + dx * bow / length} ${end[0] - dx * inset} ${end[1] - dy * inset}`
 }
 
-export function FlowBoard({ nodes, edges, core, layoutKey, onOpen }: {
+export function FlowBoard({ nodes, edges, core, layoutKey, onOpen, settings }: {
   nodes: FlowNode[]; edges: FlowEdge[]; core: FlowNode; layoutKey: string; onOpen: (id: string) => void
+  settings: ReactNode
 }) {
   const [positions, setPositions] = useState(() => readLayout(layoutKey))
   const [size, setSize] = useState<Point>([640, 440])
@@ -39,7 +40,7 @@ export function FlowBoard({ nodes, edges, core, layoutKey, onOpen }: {
   const drag = useRef<{ id: NodeId; pointer: number; start: Point; origin: Point; next: Point; moved: boolean }>(undefined)
   const suppressClick = useRef(false)
   const rows = Math.ceil(nodes.length / 2)
-  const height = Math.max(410, rows * 112 + 70)
+  const height = Math.max(410, rows * 152 + 88)
   const width = size[0]
   const tileWidth = Math.min(148, width * .31)
   const radius: Point = [tileWidth / 2, 30]
@@ -90,13 +91,12 @@ export function FlowBoard({ nodes, edges, core, layoutKey, onOpen }: {
     if (gesture.moved) reposition(gesture.id, gesture.next, true)
   }
 
-  return <div className="organ-flow console-page-card">
-    <div className="console-page-card-heading"><h2>器官逻辑流向</h2>
-      <button type="button" onClick={() => { const reset = new Map<NodeId, Point>(); setPositions(reset); persist(reset) }}>复位布局</button></div>
-    <p className="console-page-muted">仅显示逻辑流向，不代表正在调用。拖动卡片或按方向键调整布局。</p>
-    <div className="console-page-controls organ-flow-legend" aria-label="逻辑流向图例">
+  return <div className="organ-flow">
+    <div className="organ-board-head"><h2>器官配置与调用关系</h2>{settings}</div>
+    <div className="organ-board-tools"><div className="organ-flow-legend" aria-label="逻辑流向图例">
       <span data-flow="call">核心调用</span><span data-flow="return">器官返回</span><span data-flow="relay">经 CORE 衔接</span></div>
-    <div ref={stage} className="organ-flow-stage" style={{ height }}>
+      <button type="button" onClick={() => { const reset = new Map<NodeId, Point>(); setPositions(reset); persist(reset) }}>复位布局</button></div>
+    <div ref={stage} className="organ-flow-stage" role="group" aria-label="器官逻辑流向" style={{ height }}>
       <svg className="organ-flow-wires" aria-hidden="true">
         <defs>{[...new Set(links.map(edge => edge.kind))].map(kind => <marker key={kind} id={`${markerId}-${kind}`}
           viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">
@@ -140,6 +140,7 @@ export function FlowBoard({ nodes, edges, core, layoutKey, onOpen }: {
           }}>{node.content}</button>
       })}
     </div>
+    <p className="organ-board-help">拖动模块调整布局，也可聚焦后用方向键移动。点击器官配置模型。</p>
     <details ref={routes}><summary>查看逻辑连线</summary>
       <ul className="organ-flow-routes">{links.map((edge, index) => <li key={index} data-flow={edge.kind}>
         <strong>{known.get(edge.source)?.label} → {known.get(edge.target)?.label}</strong><span>{edge.label}</span></li>)}</ul>
