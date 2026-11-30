@@ -1,12 +1,16 @@
 """D142：消息防抖按 steady 档等待，整批最多 8 秒，@或提及最多 1 秒。"""
 
 import asyncio
+import json
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from sqlite3 import connect
 from typing import Literal
 
 import pytest
 
+from aureus.attention import WorkingMemory
 from aureus.common import HeartbeatConfig, ManualClock, MemoryConfig
 from aureus.heartbeat import (
     Heartbeat,
@@ -380,6 +384,207 @@ async def test_ready_prefetch_only_uses_profiles_of_current_contacts(
         assert stable_profile in text and stable_memory in text and stable_fact in text
         assert (rebinding_profile in text) is not bind_before_consumption
         assert loaded_batches == [(rebinding_profile, stable_profile)]
+    finally:
+        await heart.shut_down()
+        people.close()
+        timeline.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["none", "unlink", "disable", "relationship", "budget"])
+async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    clock = ManualClock(datetime(2026, 11, 26, 10, tzinfo=UTC))
+    database = tmp_path / "synthetic.db"
+    timeline = TimelineDatabase(database, clock)
+    timeline.open()
+    people = PeopleDirectory(database, clock)
+    people.open()
+    store = InboxStore(database, clock)
+    stop = EmergencyStop(tmp_path / "halt.json", clock)
+
+    class ReplyOrgans(Organs):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.context["task"] != "plan":
+                return await super().call(request)
+            self.requests.append(request)
+            return plan_response(
+                request,
+                {
+                    "reply": True,
+                    "target_record_id": request.context["in_reply_to"][0],
+                    "reply_reference": "实际回复参考",
+                },
+            )
+
+    organs = ReplyOrgans()
+    sent = []
+    config = HeartbeatConfig(split_reply_enabled=False)
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=organs,
+        identity=Identity.model_validate(_IDENTITY),
+        config=config,
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        memory_config=MemoryConfig(heuristic_profile_max_results=5),
+        inbox_store=store,
+        people=people,
+        working_memory=WorkingMemory(timeline, config),
+    )
+    heart.attach_channel("qq", sent.append)
+    heart.set_inbox_route_filter(lambda _key: True)
+    heart.wake_up()
+    focus_text = "用于合成预算回放的近期经历，仍保留原件。" * 18
+    focus_records = []
+    if change == "budget":
+        for number in range(3):
+            focus_records.append(
+                timeline.append("message", f"{number} {focus_text}", ActorType.USER)
+            )
+    own = "当前平台最新画像保留完整正文" * 2
+    linked = "关联平台当前画像保留完整正文" * 2
+    stable = "同批第二人只有关系状态"
+    previous = "当前平台较旧的版本"
+    unrelated = "同名但未关联的其他平台画像"
+    third = "同批第三人超过名额"
+    owner = "主人不能占用画像名额"
+    accounts = (
+        ("qq", "2000", own),
+        ("qq", "2001", previous),
+        ("wechat", "3000", linked),
+        ("matrix", "4000", unrelated),
+        ("qq", "2003", third),
+        ("qq", "owner", owner),
+    )
+    people.ensure_user("维护者", [("qq", "owner")])
+    for platform, account, summary in accounts:
+        people.meet(platform, account, "合成同名")
+        people.publish_history(
+            [
+                HistoricalRecord(
+                    instance="fixture",
+                    kind=HistoricalKind.PROFILE,
+                    source_key=account,
+                    subject_key=account,
+                    account=(platform, account),
+                    name="合成同名",
+                ),
+                HistoricalRecord(
+                    instance="fixture",
+                    kind=HistoricalKind.PROFILE_SNAPSHOT,
+                    source_key=f"profile-{account}",
+                    subject_key=account,
+                    summary=summary,
+                    profile_version=1 if account == "2001" else 2,
+                    occurred_at=clock.now().timestamp(),
+                ),
+            ]
+        )
+    people.publish_history(
+        [
+            HistoricalRecord(
+                instance="fixture",
+                kind=HistoricalKind.PROFILE,
+                source_key="2002",
+                subject_key="2002",
+                account=("qq", "2002"),
+                relationship_state=stable,
+            )
+        ]
+    )
+    person = people.find("qq", "2000")
+    assert person is not None
+    assert people.link_person_account(person.id, "qq", "2001")
+    assert people.link_person_account(person.id, "wechat", "3000")
+    ready = asyncio.Event()
+    loaded_batches: list[tuple[str, ...]] = []
+    load = heart._conversation._load_heuristic
+
+    async def observe_load(words, records, *scope):
+        result = await load(words, records, *scope)
+        if len(records) == 4:
+            loaded_batches.append(tuple(profile.text for profile in result.profiles))
+            ready.set()
+        return result
+
+    monkeypatch.setattr(heart._conversation, "_load_heuristic", observe_load)
+    try:
+        messages = []
+        for account in ("2000", "2001", "2002", "2003"):
+            message = store.add(
+                Perception(
+                    "qq",
+                    account,
+                    "讨论合成话题",
+                    VisibilityScope.GROUP,
+                    TrustLevel.VERIFIED_CONTACT,
+                    route=MessageRoute("bot", "group", "busy", f"message-{account}"),
+                )
+            )
+            assert message is not None
+            heart.on_inbox_message(message)
+            messages.append(message)
+
+        heart._submit_inbox(messages)
+        await heart.beat()
+        await asyncio.wait_for(ready.wait(), timeout=3)
+        assert loaded_batches == [(f"{own}；{linked}", stable)]
+        assert not organs.requests
+
+        consume = heart._conversation._heuristic_for_plan
+
+        async def change_then_consume(job, originals):
+            if change == "unlink":
+                assert people.unlink_person_account(person.id, "wechat", "3000")
+            elif change in {"disable", "relationship"}:
+                source_key = "profile-3000" if change == "disable" else "2002"
+                with closing(connect(database, autocommit=True)) as connection:
+                    connection.execute(
+                        "UPDATE people_history SET bundle_disabled=1 WHERE source_key=?",
+                        (source_key,),
+                    )
+            return await consume(job, originals)
+
+        monkeypatch.setattr(heart._conversation, "_heuristic_for_plan", change_then_consume)
+        clock.advance(timedelta(seconds=8))
+        await heart.beat()
+        await asyncio.wait_for(heart.wait_for_thought(), timeout=3)
+        await heart.beat()
+        [planner] = [request for request in organs.requests if request.context["task"] == "plan"]
+        text = dialogue_text(planner)
+        assert (own in text) is (change != "budget")
+        assert (linked in text) is (change in {"none", "relationship"})
+        assert (stable in text) is (change not in {"budget", "relationship"})
+        if change == "none":
+            assert text.index(own) < text.index(linked)
+        assert all(marker not in text for marker in (previous, unrelated, third, owner))
+        assert loaded_batches == [(f"{own}；{linked}", stable)]
+        [reply] = [request for request in organs.requests if request.context["task"] == "reply"]
+        reply_text = dialogue_text(reply)
+        assert "实际回复参考" in reply_text
+        assert "人物画像（简略）" not in reply_text
+        assert unrelated not in reply_text and owner not in reply_text
+        assert (linked in reply_text) is (change not in {"unlink", "disable"})
+        assert own in reply_text and previous not in reply_text
+        if change == "budget":
+            heading, focus_json = text[text.index("【工作记忆】") :].splitlines()[:2]
+            assert len(f"{heading}\n{focus_json}") >= 900
+            assert {record.content for record in focus_records} <= {
+                item["content"] for item in json.loads(focus_json)["近期焦点"]
+            }
+            assert all(timeline.get(record.id) == record for record in focus_records)
+            assert "人物画像（简略）" not in text
+        assert sent
+        for account in ("2000", "2001", "3000", "4000"):
+            original = people.historical_record(
+                "fixture", HistoricalKind.PROFILE_SNAPSHOT, f"profile-{account}"
+            )
+            assert original is not None and original.record.summary
+        relationship = people.historical_record("fixture", HistoricalKind.PROFILE, "2002")
+        assert relationship is not None and relationship.record.relationship_state == stable
     finally:
         await heart.shut_down()
         people.close()

@@ -130,7 +130,7 @@ from aureus.memory import (
 )
 from aureus.mood import MoodReading
 from aureus.organs import CallPurpose, OrganCallError, OrganRequest, OrganResponse, join_prompt
-from aureus.people import AffinityBook, HistoricalKind, PeopleDirectory, PersonRecallGroup
+from aureus.people import AffinityBook, PeopleDirectory, Person, PersonRecallGroup
 from aureus.safety import (
     CallRejectedError,
 )
@@ -147,6 +147,7 @@ logger = logging.getLogger(__name__)
 _DEFAULT_STRANGER_AFFINITY = PeopleConfig().stranger_affinity
 _REVIEW_SENTINEL_PREFIX = "reply_review_"
 _MAX_REVIEW_REASON_CHARS = 500
+_PREFETCH_PROFILE_LIMIT = 2
 type _Recall = tuple[tuple[str, ...], Sequence[MemoryHit]]
 type _Recalled = tuple[_Recall, ...]
 
@@ -743,68 +744,74 @@ class ConversationFlow:
             ):
                 continue
             try:
-                result = self._people.profile_for_account(
-                    key[0].platform,
-                    record.actor_id,
-                    use_local_aliases=self._people_config.profile_alias_maintenance_in_reply_enabled,
-                    use_local_content=self._people_config.profile_content_maintenance_in_reply_enabled,
-                )
+                result = self._profile_group_for_account(key[0].platform, record.actor_id)
             except Exception as error:
                 logger.warning("启发式画像读取失败，原因类型：%s", type(error).__name__)
                 continue
             if result is None or result[0].id != person_id:
                 continue
-            person, entry = result
-            profile = entry.record
-            if profile.kind in (
-                HistoricalKind.PROFILE_SNAPSHOT,
-                HistoricalKind.PROFILE_OVERRIDE,
-                HistoricalKind.LOCAL_PROFILE_OVERRIDE,
-            ):
-                summary = profile.summary or ""
-            elif profile.kind.is_profile:
-                summary = "；".join(
-                    part
-                    for part in (profile.impression, profile.relationship_state)
-                    if isinstance(part, str) and part
-                )
-            else:
-                continue
-            text = " ".join(summary.split()).replace("【", "［").replace("】", "］")
-            if not text:
-                continue
-            limit = self._memory_config.heuristic_profile_chars
-            if len(text) > limit:
-                text = text[: limit - 1] + "…"
+            person, group = result
             name = " ".join(person.name.split()).replace("【", "［").replace("】", "］")[:48]
-            summaries.append(
-                PersonProfileSummary(person_id, record.actor_id, name or "联系人", text)
+            summary = PersonProfileSummary(
+                person_id,
+                record.actor_id,
+                name or "联系人",
+                group.platforms,
+                group.common.get("relationship_state", ""),
+                self._memory_config.heuristic_profile_chars,
             )
-            seen.add(person_id)
-            if len(summaries) >= self._memory_config.heuristic_profile_max_results:
+            if not summary.text:
+                continue
+            summaries.append(summary)
+            seen.update(group.person_ids)
+            if len(summaries) >= min(
+                _PREFETCH_PROFILE_LIMIT, self._memory_config.heuristic_profile_max_results
+            ):
                 break
         return tuple(summaries)
 
-    async def _verified_profile_summaries(
-        self, key: PrefetchKey | None, profiles: tuple[PersonProfileSummary, ...]
-    ) -> tuple[PersonProfileSummary, ...]:
-        """规划消费时过滤已不属于原联系人的账号，保留其余预取材料。"""
-        if not profiles or self._people is None or key is None:
-            return ()
-        try:
-            current_ids = await asyncio.to_thread(
-                self._people.contact_ids_for_accounts,
-                key[0].platform,
-                tuple(profile.account_id for profile in profiles),
-            )
-        except sqlite3.Error as error:
-            logger.warning("启发式画像归属复核失败，原因类型：%s", type(error).__name__)
-            return ()
-        return tuple(
-            profile
-            for profile in profiles
-            if current_ids.get(profile.account_id) == profile.person_id
+    def _profile_group_for_account(
+        self, platform: str, account_id: str
+    ) -> tuple[Person, PersonRecallGroup] | None:
+        if self._people is None:
+            return None
+        return self._people.recall_group_for_account(
+            platform,
+            account_id,
+            use_local_aliases=self._people_config.profile_alias_maintenance_in_reply_enabled,
+            use_local_content=self._people_config.profile_content_maintenance_in_reply_enabled,
         )
+
+    def _current_profile_summaries(
+        self, key: PrefetchKey, profiles: tuple[PersonProfileSummary, ...]
+    ) -> tuple[PersonProfileSummary, ...]:
+        """消费前复核已预取的账号和平台原件；绝不借机加入新材料。"""
+        verified: list[PersonProfileSummary] = []
+        seen: set[int] = set()
+        for profile in profiles:
+            if profile.person_id in seen:
+                continue
+            try:
+                current = self._profile_group_for_account(key[0].platform, profile.account_id)
+            except sqlite3.Error as error:
+                logger.warning("启发式画像归属复核失败，原因类型：%s", type(error).__name__)
+                continue
+            if current is None or current[0].id != profile.person_id:
+                continue
+            _, group = current
+            platforms = tuple(item for item in profile.platforms if item in group.platforms)
+            relationship_state = group.common.get("relationship_state", "")
+            summary = replace(
+                profile,
+                platforms=platforms,
+                relationship_state=relationship_state
+                if relationship_state == profile.relationship_state
+                else "",
+            )
+            if summary.text:
+                seen.update(group.person_ids)
+                verified.append(summary)
+        return tuple(verified)
 
     async def _load_heuristic(
         self,
@@ -2264,7 +2271,14 @@ class ConversationFlow:
             except Exception as error:
                 logger.warning("启发式事实复核失败，原因类型：%s", type(error).__name__)
                 facts = ()
-            profiles = await self._verified_profile_summaries(job.recall_key, heuristic.profiles)
+            recall_key = job.recall_key
+            profiles = ()
+            if recall_key is not None and heuristic.profiles and self._can_recall_profiles():
+                verified = await asyncio.to_thread(
+                    self._current_profile_summaries, recall_key, heuristic.profiles
+                )
+                if self._route_allowed_for_recall(recall_key):
+                    profiles = verified
             heuristic_recall, memories, shown_facts = format_heuristic_recall(
                 heuristic.words,
                 HeuristicRecallPayload(heuristic.memories, profiles, tuple(facts)),

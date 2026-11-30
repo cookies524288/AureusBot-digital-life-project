@@ -1130,3 +1130,30 @@ class PeopleDirectory:
                     )
                 ),
             )
+
+    def recall_group_for_account(
+        self,
+        platform: str,
+        account_id: str,
+        *,
+        use_local_aliases: bool = True,
+        use_local_content: bool = True,
+    ) -> tuple[Person, history.PersonRecallGroup] | None:
+        """在同一只读快照中核对联系人账号并读取其当前授权画像组。"""
+        self._require_open()
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            conn.execute("BEGIN")
+            person = self.find(platform, account_id, connection=conn)
+            if person is None or person.is_user:
+                return None
+            person_ids = self.linked_person_ids(person.id, connection=conn)
+            return person, history.recall_group(
+                conn,
+                person.id,
+                person_ids,
+                1,
+                self._clock.now().timestamp(),
+                current_platform=platform,
+                use_local_aliases=use_local_aliases,
+                use_local_content=use_local_content,
+            )
