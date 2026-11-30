@@ -24,7 +24,8 @@ SELECTORS = {
 }
 
 
-@pytest.mark.parametrize(("width", "height", "theme"), [(1280, 800, "light"), (390, 844, "dark")])
+@pytest.mark.parametrize(("width", "height"), [(1280, 800), (390, 844)])
+@pytest.mark.parametrize("theme", ["light", "dark"])
 def test_console_stream_appearance(
     tmp_path: Path, built_console: None, width: int, height: int, theme: str
 ) -> None:
@@ -42,15 +43,21 @@ def test_console_stream_appearance(
             samples = []
             for index, page in enumerate((f"/legacy#{route}", f"/{route}")):
                 _navigate(browser, page)
+                scroll_selectors = (
+                    ("#chat-log", ".console-chat-log")
+                    if route == "chat"
+                    else ("#tl-scroll", ".console-timeline-scroll")
+                )
                 sample = _evaluate(
                     browser,
                     f"""
 document.documentElement.dataset.theme = {theme!r};
 const selectors = {json.dumps({key: pair[index] for key, pair in selectors.items()})};
 const node = key => document.querySelector(selectors[key]);
-await wait(() => Object.keys(selectors).every(key => node(key)?.getClientRects().length), '页面数据');
+await wait(() => Object.keys(selectors).every(key => node(key)?.getClientRects().length),
+  '页面数据');
 await document.fonts.ready;
-const scroll = document.querySelector({(['#chat-log', '.console-chat-log'] if route == 'chat' else ['#tl-scroll', '.console-timeline-scroll'])[index]!r});
+const scroll = document.querySelector({scroll_selectors[index]!r});
 scroll.scrollTop = scroll.scrollHeight;
 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 return Object.fromEntries(Object.keys(selectors).map(key => {{
@@ -62,11 +69,19 @@ return Object.fromEntries(Object.keys(selectors).map(key => {{
                 samples.append(cast(dict[str, list], sample))
                 name = f"{route}-{'legacy' if index == 0 else 'console'}-{width}-{theme}"
                 (tmp_path / f"{name}.png").write_bytes(
-                    base64.b64decode(browser.command("Page.captureScreenshot", format="png")["data"])
+                    base64.b64decode(
+                        browser.command("Page.captureScreenshot", format="png")["data"]
+                    )
                 )
             (tmp_path / f"{route}-geometry.json").write_text(json.dumps(samples), encoding="utf-8")
             for key, before in samples[0].items():
                 after = samples[1][key]
-                if any(abs(left - right) > 2 for left, right in zip(before[:4], after[:4], strict=True)) or before[4:] != after[4:]:
+                if (
+                    any(
+                        abs(left - right) > 2
+                        for left, right in zip(before[:4], after[:4], strict=True)
+                    )
+                    or before[4:] != after[4:]
+                ):
                     mismatches.append((route, key, before, after))
         assert not mismatches, mismatches
