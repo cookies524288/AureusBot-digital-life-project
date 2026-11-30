@@ -1,6 +1,11 @@
 """新壳密钥的真实回环合同：只写临时 vault，不记录输入或回包。"""
 
+# The browser scripts intentionally stay readable as JavaScript snippets.
+# ruff: noqa: E501
+
 import asyncio
+import base64
+import json
 import secrets
 import socket
 from collections.abc import Iterator
@@ -36,7 +41,7 @@ DIALOG = """
 const dialog = () => document.querySelector('dialog[open]');
 const field = name => dialog()?.querySelector(`[name=${name}]`);
 const press = async label => (await wait(() => button(label), `按钮：${label}`)).click();
-const action = label => document.querySelector(`[aria-label="${label}"]`).click();
+const action = label => { const node=document.querySelector(`[aria-label="${label}"]`); if(!node) throw Error(`missing action ${label}`); node.click(); };
 const submit = () => dialog().querySelector('form').requestSubmit();
 """
 SENSITIVE_EMPTY = (
@@ -121,6 +126,89 @@ def input_fields(browser: Browser, **fields: str) -> None:
     assert "exceptionDetails" not in updated, "合成输入控件不可用"
 
 
+@pytest.mark.parametrize(("width", "height"), [(390, 844), (1280, 800)])
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_key_editor_appearance(
+    tmp_path: Path, built_console: None, width: int, height: int, theme: str
+) -> None:
+    with (
+        keys_service(tmp_path) as (origin, _, trace),
+        _console_browser(tmp_path / "chrome", origin, width, height) as browser,
+    ):
+        enter_keys(browser)
+        browser.command(
+            "Emulation.setEmulatedMedia",
+            features=[{"name": "prefers-reduced-motion", "value": "reduce"}],
+        )
+        samples = []
+        for legacy in (True, False):
+            _navigate(browser, "/legacy#keys" if legacy else "/keys")
+            samples.append(
+                _evaluate(
+                    browser,
+                    f"""
+document.documentElement.dataset.theme = {theme!r};
+const add = await wait(() => document.querySelector('{"#ky-add" if legacy else ".key-add"}:not(:disabled)'), '可添加');
+await document.fonts.ready;
+const box = node => {{ const {{x, y, width, height}} = node.getBoundingClientRect(); return [x,y,width,height]; }};
+const style = node => {{ if (!node) return null; const value = getComputedStyle(node); const canvas=document.createElement('canvas'), context=canvas.getContext('2d');
+  const color = item => {{ context.fillStyle=item; const parsed=context.fillStyle;
+    const match=parsed.match(/^color\\(srgb ([0-9.]+) ([0-9.]+) ([0-9.]+)(?: *\\/ *([0-9.]+))?\\)$/);
+    if (!match) return parsed;
+    const channels=match.slice(1,4).map(channel => Math.round(Number(channel)*255));
+    return match[4] ? `rgba(${{channels.join(', ') }}, ${{Number(match[4])}})` : `#${{channels.map(channel => channel.toString(16).padStart(2,'0')).join('')}}`;
+  }};
+  return [color(value.color),color(value.backgroundColor),color(value.borderColor),value.borderRadius,value.boxShadow,value.fontFamily,value.fontSize,value.animationName,value.animationDuration,value.appearance,value.backgroundImage,value.backgroundPosition,value.backgroundRepeat,value.paddingRight]; }};
+const opener = box(add);
+const icon = add.querySelector('svg');
+const path = icon.querySelector('path') || document.querySelector(icon.querySelector('use').getAttribute('href') + ' path');
+add.focus(); add.click();
+const dialog = await wait(() => document.querySelector('dialog[open]'), '表单');
+const fields = [...dialog.querySelectorAll('input,select')];
+return {{ opener, openerStyle:style(add), icon:box(icon).slice(2), path:path.getAttribute('d'), dialog:box(dialog), dialogStyle:style(dialog),
+    titleStyle:style(dialog.querySelector('h2,h3')),bodyStyle:style(dialog.querySelector('input,select')),
+    selectStyle:style(dialog.querySelector('select')),
+    actionStyle:style([...dialog.querySelectorAll('button')].find(button => button.textContent==='保存密钥')),
+    title:box(dialog.querySelector('h2,h3')), close:box(dialog.querySelector('header button')),
+    save:box([...dialog.querySelectorAll('button')].find(button => button.textContent==='保存密钥')),
+    initialFocus:document.activeElement.getAttribute('aria-label') }};
+""",
+                )
+            )
+            image_name = f"key-{'legacy' if legacy else 'console'}-{width}-{theme}.png"
+            (tmp_path / image_name).write_bytes(
+                base64.b64decode(browser.command("Page.captureScreenshot", format="png")["data"])
+            )
+            browser.command(
+                "Input.dispatchKeyEvent",
+                type="keyDown",
+                key="Escape",
+                code="Escape",
+                windowsVirtualKeyCode=27,
+            )
+            browser.command(
+                "Input.dispatchKeyEvent",
+                type="keyUp",
+                key="Escape",
+                code="Escape",
+                windowsVirtualKeyCode=27,
+            )
+            _evaluate(
+                browser, "await wait(() => !document.querySelector('dialog[open]'), '退出编辑');"
+            )
+            samples[-1]["restoredFocus"] = _evaluate(
+                browser,
+                f"return {{focused: document.activeElement === document.querySelector('{'#ky-add' if legacy else '.key-add'}')}};",
+            )["focused"]
+        (tmp_path / "key-geometry.json").write_text(
+            json.dumps(samples, ensure_ascii=False), encoding="utf-8"
+        )
+        assert samples[0] == samples[1]
+        assert samples[0]["initialFocus"] == "关闭编辑"
+        assert samples[0]["restoredFocus"] is True
+        assert not trace.paths
+
+
 @pytest.mark.parametrize("width", [390, 1280])
 def test_keys_metadata_crud_masking_and_cache(
     tmp_path: Path, built_console: None, width: int
@@ -160,7 +248,7 @@ return {first, p95:samples.sort((left, right) => left - right)[18]};
             + """
 const old = field('value'), password = field('password');
 if (old.type !== 'password') throw Error('密钥未遮蔽');
-await press('取消');
+action('关闭编辑');
 await wait(() => !dialog(), '已关闭');
 if (old.value || password.value) throw Error('取消后保留了敏感输入');
 await press('添加密钥');
@@ -218,7 +306,11 @@ await wait(() => field('value')?.tagName === 'TEXTAREA', '其他类型支持多�
             DIALOG
             + "submit(); await wait(() => text('密钥值已更新。') && button('删除'), '改值回执');",
         )
-        _evaluate(browser, DIALOG + "action('删除：合成改名后'); await press('取消');")
+        _evaluate(
+            browser,
+            DIALOG
+            + "action('删除：合成改名后'); await wait(() => dialog()?.querySelector('[aria-label=\"关闭编辑\"]'), '删除弹窗'); action('关闭编辑');",
+        )
         assert len(rig.service.view_keys()["entries"]) == 1
         _evaluate(browser, DIALOG + "action('删除：合成改名后');")
         input_fields(browser, password=GOOD)

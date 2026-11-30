@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom'
 
+import { ShellIcon } from '../../shell-icons'
 import { clearKeyInputs, keyTypes, type KeyAction, type KeyKind } from './keys-data'
 import './keys.css'
 
@@ -22,6 +23,7 @@ export function KeyDialog({ action, busy, error, apiKeyOnly, onClose, onSubmit }
   const id = useId()
   const dialog = useRef<HTMLDialogElement>(null)
   const form = useRef<HTMLFormElement>(null)
+  const returnFocus = useRef<HTMLElement | null>(null)
   const valueField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
   const [kind, setKind] = useState<KeyKind>(action.type === 'create' ? 'api_key' : action.entry.kind)
   const [title, submit] = keyActions[action.type]
@@ -32,10 +34,12 @@ export function KeyDialog({ action, busy, error, apiKeyOnly, onClose, onSubmit }
   useEffect(() => {
     const element = dialog.current
     const fields = form.current
+    returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     element?.showModal()
     return () => {
       if (fields) clearKeyInputs(fields)
       element?.close()
+      if (returnFocus.current?.isConnected) returnFocus.current.focus()
     }
   }, [])
 
@@ -51,14 +55,16 @@ export function KeyDialog({ action, busy, error, apiKeyOnly, onClose, onSubmit }
   }
 
   const assignValue = (element: HTMLInputElement | HTMLTextAreaElement | null) => { valueField.current = element }
-  return <dialog className="key-dialog" ref={dialog} aria-labelledby={`${id}-title`} onCancel={event => { event.preventDefault(); close() }}>
-    <h2 id={`${id}-title`}>{apiKeyOnly && action.type === 'create' ? '新增 API 密钥'
+  return <dialog className="key-dialog" ref={dialog} aria-labelledby={`${id}-title`} closedby={busy ? 'closerequest' : 'any'} onCancel={event => { event.preventDefault(); close() }}>
+    <div className="key-dialog-shell"><header className="key-dialog-head"><h2 id={`${id}-title`}>{apiKeyOnly && action.type === 'create' ? '新增 API 密钥'
       : action.type === 'update' || action.type === 'remove' ? `${title} · ${action.entry.name}` : title}</h2>
-    <form ref={form} onSubmit={submitForm}>
-      {action.type === 'remove' && <p>删除后，使用此密钥的功能将无法再引用它。</p>}
-      <fieldset disabled={busy}>
+      <button type="button" aria-label="关闭编辑" disabled={busy} onClick={close} autoFocus={!apiKeyOnly}><ShellIcon name="close" /></button></header>
+    <form ref={form} onSubmit={submitForm} className="key-dialog-form">
+      <div className="key-dialog-body">
+        {action.type === 'remove' && <p>删除后，使用此密钥的功能将无法再引用它。</p>}
+        <fieldset disabled={busy}>
         {(action.type === 'create' || action.type === 'rename') && <label>名称
-          <input name="name" required maxLength={128} defaultValue={action.type === 'rename' ? action.entry.name : ''} autoFocus />
+          <input name="name" required maxLength={128} defaultValue={action.type === 'rename' ? action.entry.name : ''} autoFocus={apiKeyOnly} />
         </label>}
         {action.type === 'create' && <label>类型<select name="kind" value={kind} onChange={event => {
           const next = event.target.value as KeyKind
@@ -72,14 +78,14 @@ export function KeyDialog({ action, busy, error, apiKeyOnly, onClose, onSubmit }
         {wantsValue && <label htmlFor={fieldProps.id}>{action.type === 'update' ? '新密钥值' : '密钥原文'}
           {kind === 'other' ? <textarea {...fieldProps} ref={assignValue} rows={5} /> : <input {...fieldProps} ref={assignValue} type="password" />}
         </label>}
-        <label>当前密码<input type="password" data-key-sensitive name="password" autoComplete="off" required
-          autoFocus={action.type === 'update'} /></label>
-      </fieldset>
+        <label>当前密码<input type="password" data-key-sensitive name="password" autoComplete="off" required /></label>
+        </fieldset>
       {error && <p role="alert" className="console-error">{error}</p>}
-      <div className="key-actions">
-        <button type="button" disabled={busy} onClick={close} autoFocus={action.type === 'remove'}>取消</button>
+      </div><div className="key-actions key-dialog-actions">
         <button type="submit" disabled={busy} className={action.type === 'remove' ? 'key-danger' : 'console-primary'}>{submit}</button>
+        {apiKeyOnly && <button type="button" disabled={busy} onClick={close}>取消</button>}
       </div>
     </form>
+    </div>
   </dialog>
 }

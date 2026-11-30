@@ -5,6 +5,7 @@ import { getAuth } from '../../lib/auth'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { KeyDialog, keyActions } from './key-dialog'
 import { keyAccessDenied, keysKey, keysOptions, keysWriteKey, keyTypes, submitKey, type KeyAction } from './keys-data'
+import { ShellIcon } from '../../shell-icons'
 import './keys.css'
 
 function errorMessage(error: unknown) {
@@ -68,8 +69,8 @@ export default function KeysPage() {
   }
 
   return <section className="key-page" aria-labelledby="keys-title">
-    <header><h1 id="keys-title">密钥库</h1><button type="button" className="console-primary" disabled={!writable}
-      onClick={() => open({ type: 'create' })}>添加密钥</button></header>
+    <header><h1 id="keys-title">密钥库</h1><button type="button" className="console-primary key-add" disabled={!writable}
+      onClick={() => open({ type: 'create' })}><ShellIcon name="plus" />添加密钥</button></header>
     <p>这里仅显示名称和类型，不显示密钥原文。修改需要在本机操作并确认当前网页登录密码。</p>
     {list.isPending && <p role="status">正在读取密钥库…</p>}
     {(readError || list.error) && <div role="alert" className="console-error">
