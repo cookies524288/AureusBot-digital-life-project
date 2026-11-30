@@ -42,10 +42,15 @@ export function startRouteEntrance(page: HTMLElement) {
     }
   }
   const frame = requestAnimationFrame(scan)
+  function onHistoryPage(event: MouseEvent) {
+    if (event.target instanceof Element && event.target.closest('.console-chat-pages button')) cancelAnimationFrame(frame)
+  }
+  page.addEventListener('click', onHistoryPage, true)
   play(page, [{ opacity: 0 }, { opacity: 1 }], { duration: 520 / speed, easing: 'ease-out' })
   preference.addEventListener('change', stop)
   function stop() {
     preference.removeEventListener('change', stop)
+    page.removeEventListener('click', onHistoryPage, true)
     cancelAnimationFrame(frame)
     for (const animation of animations) animation.cancel()
     animations.clear()

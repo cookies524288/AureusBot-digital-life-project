@@ -5,6 +5,7 @@ import { mergeEntries, type ChatEntry } from './chat-state';
 import { useChatHistory } from './use-chat-history';
 import { useChatScroll } from './use-chat-scroll';
 import { useChatTyping } from './use-chat-typing';
+import '../timeline-chat-controls.css';
 import './chat.css';
 
 const actors: Record<string, string> = { user: '你', person: '对方', system: '系统' };
@@ -26,7 +27,7 @@ function Messages({ entries, pronoun }: { entries: ChatEntry[]; pronoun: string 
         <p className="console-chat-bubble">{entry.content}</p>
         <div className="console-chat-meta">
           <span>{sender} · {entry.channel || '未标通道'}</span>
-          {valid && <time dateTime={entry.time}>{formatTime.format(instant)}</time>}
+          {valid && <> · <time dateTime={entry.time}>{formatTime.format(instant)}</time></>}
         </div>
       </article>
     </Fragment>;
@@ -51,7 +52,7 @@ export default function ChatPage() {
     const box = text.current;
     if (!box) return;
     box.style.height = 'auto';
-    box.style.height = `${Math.min(box.scrollHeight, 160)}px`;
+    if (state.draft) box.style.height = `${Math.min(box.scrollHeight, 160)}px`;
   }, [state.draft]);
 
   const canSend = Boolean(history.data && state.connected && !readingOlder && !state.pending && state.draft.trim());
@@ -73,11 +74,14 @@ export default function ChatPage() {
       <h1 id="console-chat-title">私聊</h1>
       <span className="console-chat-connection" data-connected={state.connected}>{state.connected ? '已连接' : '未连接'}</span>
     </header>
+    {(history.data?.hasOlder || readingOlder) && <div className="console-chat-pages">
+      {history.data?.hasOlder && <button type="button" disabled={history.paging}
+        onClick={() => { scroll.recordPosition(); void history.loadOlder(); }}>更早的消息</button>}
+      {readingOlder && <button type="button" disabled={history.paging} onClick={showLatest}>返回最新消息</button>}
+    </div>}
     <div className="console-chat-log" ref={scroll.log} onScroll={scroll.recordPosition} tabIndex={0}
       role="region" aria-label="私聊消息" aria-live="polite">
       <div className="console-chat-content" ref={scroll.contents}>
-        {history.data?.hasOlder && <button type="button" className="console-chat-older" disabled={history.paging}
-          onClick={() => { scroll.recordPosition(); void history.loadOlder(); }}>更早的消息</button>}
         {history.pending && <p role="status">正在读取聊天记录…</p>}
         {Boolean(history.error) && <div role="alert" className="console-chat-error">
           <p>{error}</p><button type="button" onClick={history.retry}>重新读取</button>
@@ -86,9 +90,8 @@ export default function ChatPage() {
         <Messages entries={entries} pronoun={pronoun} />
       </div>
     </div>
-    {readingOlder && <div className="console-chat-latest"><button type="button" disabled={history.paging}
-      onClick={showLatest}>返回最新消息</button></div>}
-    {typing && !readingOlder && <div className="console-chat-typing" role="status">{pronoun}正在输入…</div>}
+    {typing && !readingOlder && <div className="console-chat-typing" role="status"><span className="console-chat-label">{pronoun}正在输入…</span>
+      <span aria-hidden="true">输入中<span className="console-chat-dots" /></span></div>}
     {state.failure && !history.denied && <div className="console-chat-error" role="alert">
       <p>{state.failure.reason}</p>
       {state.failure.text && <p>{state.failure.text}</p>}
@@ -99,7 +102,7 @@ export default function ChatPage() {
     </div>}
     <form className="console-chat-compose" onSubmit={send}>
       <label className="console-chat-label" htmlFor="console-chat-text">私聊消息</label>
-      <textarea id="console-chat-text" ref={text} rows={1} placeholder="说点什么" value={state.draft}
+      <textarea id="console-chat-text" ref={text} rows={1} placeholder="说点什么（Enter 发送，Shift+Enter 换行）" value={state.draft}
         aria-describedby="console-chat-help" disabled={history.denied}
         onChange={event => channel.setDraft(event.currentTarget.value)} onKeyDown={event => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -108,8 +111,9 @@ export default function ChatPage() {
           }
         }} />
       <button className="console-primary" type="submit" disabled={!canSend}>
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor" fillRule="evenodd" shapeRendering="crispEdges"><path d="M12 1h3v3h-1v3h-1v3h-1v3h-1v2H9v-2H8v-2H7v-1H5V9H3V8H1V6h3V5h3V4h2V3h3zm0 3h-1v1h-2v1H6v1H4v1h3v1h1V8h1V7h1V6h1V5h1zm-2 5H9v2h1v-1h1V8h-1z" /></svg>
         {state.pending ? '等待入队确认…' : '发送'}</button>
-      <p id="console-chat-help">{readingOlder ? '正在查看早期记录，返回最新消息后可发送。' : 'Enter 发送，Shift+Enter 换行'}</p>
+      <p id="console-chat-help" className={readingOlder ? 'console-chat-hint' : 'console-chat-label'}>{readingOlder ? '正在查看早期记录，返回最新消息后可发送。' : 'Enter 发送，Shift+Enter 换行'}</p>
     </form>
   </section>;
 }

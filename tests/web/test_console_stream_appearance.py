@@ -14,6 +14,14 @@ from tests.web.test_console_chat import _chat_service, _open_chat
 pytestmark = pytest.mark.browser
 
 SELECTORS = {
+    "chat": {
+        "heading": [".chat-head h2", ".console-chat-header h1"],
+        "pages": ["#chat-pages", ".console-chat-pages"],
+        "composer": [".composer", ".console-chat-compose"],
+        "field": ["#chat-text", "#console-chat-text"],
+        "send": ["#chat-send", ".console-chat-compose button"],
+        "bubble": ["#chat-log .msg:last-child .bubble", "[data-chat-entry]:last-child p"],
+    },
     "timeline": {
         "heading": ["#page-timeline h2", "#console-timeline-title"],
         "summary": ["#page-timeline .summary-card", ".console-summary-card"],
