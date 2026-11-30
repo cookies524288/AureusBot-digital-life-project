@@ -23,6 +23,49 @@ from tests.web.test_timeline_api import GOOD, NOW
 
 pytestmark = pytest.mark.browser
 
+
+@pytest.mark.parametrize(("width", "height"), [(390, 844), (1280, 800)])
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_profiles_list_preserves_original_density(
+    tmp_path: Path, built_console: None, width: int, height: int, theme: str
+) -> None:
+    with (
+        _profiles_service(tmp_path, None) as service,
+        _console_browser(tmp_path / "browser", service.origin, width, height) as browser,
+    ):
+        _navigate(browser, "/memory/profiles")
+        _form(browser, GOOD)
+        browser.command(
+            "Emulation.setEmulatedMedia",
+            features=[{"name": "prefers-reduced-motion", "value": "reduce"}],
+        )
+        samples = []
+        for path, selector in [
+            ("/legacy#memory", "#memory-query-profiles .resource-list"),
+            ("/memory/profiles", ".console-profile-list"),
+        ]:
+            _navigate(browser, path)
+            if path.startswith("/legacy"):
+                _evaluate(
+                    browser,
+                    "(await wait(() => document.querySelector('[data-memory-query=profiles]'),"
+                    "'画像')).click();",
+                )
+            samples.append(
+                _evaluate(
+                    browser,
+                    f"""
+document.documentElement.dataset.theme = {theme!r};
+const list = await wait(() => document.querySelector({selector!r}), '列表');
+await wait(() => list.querySelector('article')?.innerText.includes('合成'), '合成人物');
+await document.fonts.ready;
+return [list.clientHeight,list.querySelector('article').getBoundingClientRect().height];
+""",
+                )
+            )
+        assert samples[0] == samples[1]
+
+
 CONTROL = r"""
 window.profileReads = [];
 window.profileFrames = [];

@@ -3,9 +3,20 @@
 .console-profile-controls label { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .console-profile-controls input[type='search'] { max-width: 100%; }
 .console-profile-controls input[inputmode='numeric'] { width: 5.5rem; }
-.console-profile-list { display: grid; gap: 0.5rem; max-height: min(35rem, 65dvh); overflow-y: auto; overscroll-behavior: contain; }
+.console-profile-list { display:grid;align-content:start;gap:6px;height:440px;max-height:60dvh;padding-right:2px;overflow-y:auto;overscroll-behavior:contain;contain:size; }
 .console-profile-list article, .console-profile-preview section { padding: 0.75rem; border: 1px solid hsl(var(--border)); border-radius: var(--radius); background: hsl(var(--card)); overflow-wrap: anywhere; }
-.console-profile-list article p { margin: 0.45rem 0; white-space: pre-wrap; }
+.console-profile-list article {display:grid;gap:5px;min-width:0;padding:11px 14px;transition:background .23s var(--shell-ease),border-color .23s var(--shell-ease)}
+.console-profile-list article:hover {border-color:color-mix(in srgb,var(--gold) 42%,var(--rule));background:color-mix(in srgb,var(--gold-soft) 26%,var(--surface))}
+.console-profile-actions {align-items:center;gap:6px 8px}
+.console-profile-list .console-profile-actions button {min-height:0;padding:0;border:0;border-radius:0;background:none;color:var(--text);font:inherit;font-weight:700;text-align:left;overflow-wrap:anywhere}
+.console-profile-list .console-profile-actions button:is(:hover,:focus-visible) {color:var(--gold);text-decoration:underline}
+.console-profile-type {--badge:var(--text-2);padding:1px 8px;border:1px solid color-mix(in srgb,var(--badge) 34%,var(--rule));border-radius:999px;background:color-mix(in srgb,var(--badge) 13%,transparent);color:var(--badge);font-size:12px;line-height:1.55}
+.console-profile-type[data-type=profile] {--badge:var(--gold)}
+.console-profile-actions span:not(.console-profile-type) {font-size:12px;color:#aa3e12}
+.console-profile-list article p {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;margin:0;color:var(--text-2);font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.console-profile-list article small {display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px;font-size:12px;line-height:1.5}
+.console-profile-tag {max-width:100%;padding:0 8px;border:1px solid var(--rule);border-radius:999px;background:var(--surface-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:640px) {.console-profile-list article {padding:10px 12px}.console-profile-list article small {gap:4px 8px}}
 .console-profile-list article small, .console-profile-fields dt { color: hsl(var(--muted-foreground)); }
 .console-profile-dialog { width: min(46rem, calc(100% - 2rem)); max-height: 90dvh; padding: 1rem; overflow: auto; border: 1px solid hsl(var(--border)); border-radius: var(--radius); background: hsl(var(--card)); color: hsl(var(--card-foreground)); }
 .console-profile-dialog::backdrop { background: hsl(var(--foreground) / 0.3); }

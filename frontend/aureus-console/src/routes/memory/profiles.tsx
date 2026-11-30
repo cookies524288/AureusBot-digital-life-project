@@ -66,14 +66,14 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
         const card = profile?.group_cardname ?? profile?.original?.group_cardname
         return <article key={item.entry_type === 'profile' ? `profile-${item.id}` : `person-${item.person_id}`}>
           <div className="console-profile-actions">
-            <span>{profile ? '画像' : '人物'}</span>
+            <span className="console-profile-type" data-type={item.entry_type}>{profile ? '画像' : '人物'}</span>
             <button type="button" onClick={() => setEditing(item)}>{profileTitle(item)}</button>
             {item.entry_type === 'person' ? <span>暂无画像</span> : item.pending_reason && <span>待关联</span>}
           </div>
           <p>{profile ? profile.summary || profile.impression || '暂无画像正文' : '人物档案已建立，画像会在聊天整理后出现。'}</p>
-          <small>{item.entry_type === 'person' ? `人物档案 · ${profileTime(item.first_seen)}` : <>
-            {profile?.profile_version == null ? '版本暂无' : `v${profile.profile_version}`} · 更新 {profileTime(profile?.occurred_at)}
-            {card != null && card !== '' && <> · 群名片 {readableProfile(card)}</>}
+          <small>{item.entry_type === 'person' ? <><span className="console-profile-tag">人物档案</span>{item.first_seen && <time dateTime={item.first_seen}>{profileTime(item.first_seen)}</time>}</> : <>
+            <span className="console-profile-tag">{profile?.profile_version == null ? '版本暂无' : `v${profile.profile_version}`}</span><span>更新 {profileTime(profile?.occurred_at)}</span>
+            {card != null && card !== '' && <span className="console-profile-tag">群名片 {readableProfile(card)}</span>}
           </>}</small>
         </article>
       })}
