@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiData } from '../../lib/api'
 import type { ConsoleLive } from '../../lib/console-live'
 import { RoundFlow } from '../overview'
+import { ShellIcon } from '../../shell-icons'
 import type { TimelinePage } from '../timeline-data'
 import { conversationId, conversationScope, isAccessDenied, scopeId } from './inbox-data'
 import type { Conversation } from './inbox-data'
@@ -63,10 +64,11 @@ export function InboxActivity({ entry, live, setTyping, onDenied }: {
   }, [client, identity, live])
   if (accessError) return null
   return <section className="inbox-activity" aria-label="Bot 活动">
-    <h3>调用详情</h3>
+    <header className="inbox-activity-head"><h3><ShellIcon name="callDetail" />调用详情</h3>
+      <span className="inbox-activity-state" role="status">{activity.error ? '重试中' : activity.isPending ? '同步中' : '实时'}</span></header>
     {activity.isPending && <p role="status">正在读取活动…</p>}
     {failureCount >= 3 && <p role="alert">实时读取失败。</p>}
-    {activity.data && <RoundFlow records={activity.data.records}
+    {activity.data && <RoundFlow records={activity.data.records} idle={<div className="inbox-activity-idle"><span aria-hidden="true"><i/><i/><i/><i/></span>待机中<b aria-hidden="true"/></div>}
       live={sampleRound && round.data?.active ? round.data.round : null} />}
   </section>
 }

@@ -97,7 +97,7 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
   return <section className="inbox-catalog" aria-labelledby="inbox-catalog-title">
     <header className="inbox-catalog-header">
       <h1 id="inbox-catalog-title" ref={heading} tabIndex={-1}>{titles[showing]}</h1>
-      {showing !== 'desktop' && <button type="button" onClick={() => enter('desktop')}>返回平台桌面</button>}
+      {showing !== 'desktop' && <button className="inbox-home" type="button" aria-label="返回平台桌面" title="返回平台桌面" onClick={() => enter('desktop')}><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" shapeRendering="crispEdges" aria-hidden="true"><path transform="rotate(-90 8 8)" d="M7 2h2v1h1v1h1v1h1v1h1v2h-2V7h-1V6H9v8H7V6H6v1H5v1H3V6h1V5h1V4h1V3h1z"/></svg></button>}
     </header>
     {query.isPending && <p role="status">正在读取平台会话…</p>}
     {query.error && <div role="alert"><p>{queryErrorMessage(query.error)}</p>

@@ -60,15 +60,13 @@ export function InboxRetention({ entry, refreshThread }: { entry: Conversation; 
       <p>QQ 账号 {entry.key.account_id} · {entry.key.kind === 'group' ? '群' : '私聊'} {entry.key.recipient_id}
         {entry.key.temporary_group_id && `（临时群 ${entry.key.temporary_group_id}）`} · {preview.cutoff.slice(0, 10)} 之前（不含当天）</p>
       <p>可删除：{preview.originals} 条本地收发原件、{preview.image_vectors} 项关联图片向量。</p>
-      <p>其他原件仍在使用的媒体不会删除。</p>
-      <p>仅从本会话视图移除 {preview.timeline_only} 条旧时间线记录；时间线和迁入备份仍保留，不撤回 QQ 服务器消息。</p>
-      <p>近期收到的消息，以及只有平台时间、没有本地收录日期的记录，不会清理。</p>
-      <p>已读水位 {preview.read_water} · 原件水位 {preview.inbox_water} · 旧来源水位 {preview.timeline_water}。</p>
+      <p>仅从本会话平台视图移除：{preview.timeline_only} 条旧时间线记录。时间线与迁入备份仍保留，不撤回 QQ 服务器消息。其他原件仍使用的媒体不删除。</p>
+      <p className="inbox-muted">会话已读水位 {preview.read_water} · 原件水位 {preview.inbox_water} · 旧来源水位 {preview.timeline_water}。近期收到及只有平台时间、无法确认本地收录日期的记录不清理。</p>
       {preview.originals + preview.timeline_only > 0 && blocked !== preview.id ? <form onSubmit={event => void confirm(event)}>
-        <label>当前网页密码<input name="password" type="password" autoComplete="current-password" required maxLength={256} /></label>
+        <input aria-label="确认清理的当前网页密码" name="password" type="password" autoComplete="current-password" required maxLength={256} />
         <button type="submit" disabled={pending}>确认清理本地旧历史</button>
       </form> : preview.originals + preview.timeline_only === 0 && <p>没有符合范围的历史，不需要确认。</p>}
     </>}
-    {status && <p role="status">{status}</p>}
+    <p role="status" className="inbox-muted">{status}</p>
   </section>
 }

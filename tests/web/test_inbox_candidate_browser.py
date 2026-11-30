@@ -272,7 +272,9 @@ def activate(browser, label: str) -> None:
     _evaluate(
         browser,
         f"const title = {json.dumps(label, ensure_ascii=False)};"
-        "(await wait(() => button(title), 'button missing')).click();",
+        "(await wait(() => button(title) || [...document.querySelectorAll('button:enabled')].find("
+        "node => node.getAttribute('aria-label') === title && node.getClientRects().length),"
+        "'button missing')).click();",
     )
 
 
@@ -508,7 +510,8 @@ def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, 
             _evaluate(browser, "document.querySelector('button[aria-label=深色主题]').click();")
             _evaluate(
                 browser,
-                "const route=document.querySelector('.console-route'); route.scrollTop=route.scrollHeight;"
+                "const route=document.querySelector('.console-route');"
+                "route.scrollTop=route.scrollHeight;"
                 "await wait(() => document.documentElement.dataset.theme === 'dark', 'dark');",
             )
             assert browser.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -810,6 +813,23 @@ def test_inbox_shows_live_suggestion_in_selected_conversation(
         _wait_head(browser, "平台桌面")
         activate(browser, "QQ")
         _evaluate(browser, "await wait(() => text('待机中'), 'group activity ready');")
+        assert (
+            browser.evaluate(
+                "getComputedStyle(document.querySelector('.inbox-activity-idle i'))"
+                ".animationDuration"
+            )
+            == "1.2s"
+        )
+        browser.command(
+            "Emulation.setEmulatedMedia",
+            features=[{"name": "prefers-reduced-motion", "value": "reduce"}],
+        )
+        assert (
+            browser.evaluate(
+                "getComputedStyle(document.querySelector('.inbox-activity-idle i')).animationName"
+            )
+            == "none"
+        )
         deadline = monotonic() + 5
         while not fixture.live.subscriber_count:
             assert monotonic() < deadline
@@ -827,6 +847,7 @@ if (!activity.textContent.includes('回复信息参考：只在这条群会话�
 if (!activity.querySelector('.console-flow-call-timer .console-flow-cursor')) {
   throw Error('replyer should still be running');
 }
+if (activity.querySelector('.inbox-activity-idle')) throw Error('待机动画仍在真实轮次中播放');
 """,
         )
 

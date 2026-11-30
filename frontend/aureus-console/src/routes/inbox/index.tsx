@@ -93,7 +93,10 @@ export function InboxThread({ entry, backToList, live }: {
     } else {
       const selection = document.getSelection()
       const selecting = selection && !selection.isCollapsed && (list.contains(selection.anchorNode) || list.contains(selection.focusNode))
-      if (!position.current || (position.current.nearLatest && !selecting && !list.contains(document.activeElement))) list.scrollTop = list.scrollHeight
+      if (!position.current) {
+        const latestRow = list.querySelector('[data-message-key]:last-of-type')
+        if (latestRow) list.scrollTop += latestRow.getBoundingClientRect().top - list.getBoundingClientRect().top
+      } else if (position.current.nearLatest && !selecting && !list.contains(document.activeElement)) list.scrollTop = list.scrollHeight
       else list.scrollTop = position.current.top
     }
     position.current = { top: list.scrollTop, nearLatest: list.scrollHeight - list.clientHeight - list.scrollTop <= latestThreshold }

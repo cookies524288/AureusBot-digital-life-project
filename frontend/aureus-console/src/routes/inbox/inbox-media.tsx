@@ -127,10 +127,10 @@ export function InboxMedia({ path, kind, label, media, onDenied }: {
     {url && !error ? <img src={url} alt="" decoding="async" referrerPolicy="no-referrer" /> : '•'}
   </span>
   return <figure className="inbox-private-image" ref={target} aria-label={label}>
-    {url && !error ? <button type="button" onClick={() => picture.current?.showModal()} aria-label={`查看${label}`}>
+    <div className="inbox-image-preview">{url && !error ? <button type="button" onClick={() => picture.current?.showModal()} aria-label={`查看${label}`}>
       <img src={url} alt={label} decoding="async" referrerPolicy="no-referrer" />
     </button> : <p role="status">{error || `${label} · 等待加载`}</p>}
-    {error && <button type="button" onClick={() => { setError(''); setAttempt(previous => previous + 1) }}>重试图片</button>}
+    {error && <button type="button" onClick={() => { setError(''); setAttempt(previous => previous + 1) }}>重试图片</button>}</div>
     <button type="button" aria-expanded={showDescription} onClick={() => { setDescription(null); setShowDescription(value => !value) }}>
       {showDescription ? '收起图片说明' : '查看图片说明'}</button>
     {showDescription && <p role="status">{description instanceof Error ? description.message : !description ? '正在读取说明…' :

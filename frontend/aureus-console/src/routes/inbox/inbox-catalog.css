@@ -2,6 +2,7 @@
 .inbox-catalog-header {position:relative;display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:16px;margin-bottom:20px}
 .inbox-catalog-header::after {content:'';position:absolute;inset-inline:0;bottom:-8px;height:2px;pointer-events:none;background:linear-gradient(90deg,var(--shell-stitch) 16px,transparent 16px 19px,var(--shell-stitch) 19px) left bottom/22px 2px no-repeat,linear-gradient(90deg,var(--rule),transparent 85%) left bottom/100% 1px no-repeat}
 .inbox-catalog-header h1 {font-size:22px;margin:0}
+.inbox-catalog .inbox-home {display:grid;place-items:center;width:31px;height:31px;min-height:0;padding:0;border-radius:11px;box-shadow:0 2px 0 var(--rule),inset 0 1px 0 rgb(255 255 255 / 35%)}
 .inbox-catalog-tiles {display:flex;flex-wrap:wrap;align-items:start;gap:16px}
 .inbox-catalog-tiles p {width:100%;margin:0;color:var(--text-2)}
 .inbox-catalog .inbox-catalog-tiles button {display:grid;justify-items:center;align-content:center;gap:8px;min-height:112px;min-width:min(160px,100%);padding:8px 16px;border:1px solid var(--rule);border-radius:11px;background:var(--surface);box-shadow:0 2px 0 var(--rule),inset 0 1px 0 rgb(255 255 255 / 35%);transition:background .23s,border-color .23s,opacity .23s,transform .23s var(--shell-ease),box-shadow .4s}

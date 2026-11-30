@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ThemeToggle } from '../Shell';
@@ -173,11 +173,11 @@ function historicalSuggestion(record: TimelineRecord) {
   return lines.map((line, index) => <p key={`${record.id}-${index}`}>{line}</p>);
 }
 
-export function RoundFlow({ records, live }: { records: TimelineRecord[]; live: LiveRound | null }) {
+export function RoundFlow({ records, live, idle }: { records: TimelineRecord[]; live: LiveRound | null; idle?: ReactNode }) {
   const round = latestRound(records, live);
   const background = live?.background_images;
   if (!round) return <>
-    <p className="console-page-muted">待机中</p>
+    {idle ?? <p className="console-page-muted">待机中</p>}
     <BackgroundImages trace={background} />
   </>;
   const judgments = round.events.filter(record => record.event_type === 'judgment');
