@@ -11,6 +11,7 @@ import type { LiveStatus } from './lib/ws'
 import { ChatProvider } from './routes/chat/chat-context'
 import { BrandMark, ShellIcon } from './shell-icons'
 import { startRouteEntrance } from './shell-motion'
+import { trackScrollbarEdge } from './shell-scrollbar'
 import { GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_HOME_PATH, MEMORY_INSPECTION_PATH, MEMORY_OPERATIONS_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from './routes/memory/paths'
 
 const THEME_KEY = 'aureus-theme'
@@ -53,6 +54,8 @@ export function ConsoleShell() {
   const pathname = useRouterState({ select: state => state.location.pathname })
   const routeRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDetailsElement>(null)
+
+  useEffect(trackScrollbarEdge, [pathname])
 
   useEffect(() => {
     if (menuRef.current) menuRef.current.open = false

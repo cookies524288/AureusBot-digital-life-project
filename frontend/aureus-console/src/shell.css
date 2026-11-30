@@ -30,6 +30,18 @@
 .console-nav:is(:hover,:has(:focus-visible),:has(details[open])) .shell-brand-link,.shell-trigger:hover + .console-nav .shell-brand-link { transform:translateX(calc(-50% - 4px)); }
 .shell-scroll { display:flex; flex:1; min-height:0; flex-direction:column; gap:2px; overflow-x:hidden; overflow-y:auto; scrollbar-width:none; }
 .shell-scroll::-webkit-scrollbar { display:none; }
+@media not all and (forced-colors:active) {
+  :where(.console-nav,.console-nav *,.console-route:not([data-page='people']),.console-route:not([data-page='people']) *) {
+    @supports selector(::-webkit-scrollbar) {
+      &::-webkit-scrollbar { width:12px; height:12px; }
+      &::-webkit-scrollbar-track,&::-webkit-scrollbar-corner { background:transparent; }
+      &::-webkit-scrollbar-thumb { background-color:var(--text-2); border:3px solid transparent; border-radius:999px; background-clip:content-box; }
+      &.scrollbar-edge::-webkit-scrollbar-thumb { border-width:1px; }
+      &::-webkit-scrollbar-thumb:hover,&::-webkit-scrollbar-thumb:active { border-width:0; background-color:var(--text); }
+    }
+    @supports not selector(::-webkit-scrollbar) { scrollbar-width:thin; scrollbar-color:var(--text-2) transparent; }
+  }
+}
 .shell-group { position:relative; display:flex; justify-content:center; align-items:center; flex:none; height:34px; margin:10px 0 6px; padding:0 10px; font-size:12px; letter-spacing:.5px; white-space:nowrap; }
 .shell-group::before,.shell-group::after { content:''; position:absolute; left:12px; right:12px; height:1px; background:var(--rule); transition:opacity .23s,top .4s var(--shell-ease); }
 .shell-group::before { top:50%; } .shell-group::after { bottom:0; opacity:0; }
