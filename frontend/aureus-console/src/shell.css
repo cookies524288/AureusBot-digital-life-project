@@ -54,7 +54,9 @@ button.shell-theme:active { transform:translateY(2px); box-shadow:none; }
 .console-layout > .console-main,.console-auth { --crossing:conic-gradient(at 4px 1px,transparent 75%,var(--shell-glint) 0); background-image:var(--crossing),var(--crossing),linear-gradient(90deg,var(--shell-warp) 1px,transparent 1px),linear-gradient(var(--shell-weft) 1px,transparent 1px); background-size:12px 12px,12px 12px,6px 6px,6px 6px; background-position:0 0,6px 6px,0 0,0 0; }
 .console-route { flex:1; min-height:0; overflow:auto; padding:28px 152px 40px 200px; }
 .console-route > :first-child { width:100%; max-width:960px; margin-inline:auto; }
-.console-route:is([data-page='inbox'],[data-page='people'],[data-page='memory'],[data-page='monitor'],[data-page='models'],[data-page='organs'],[data-page='prompts']) > :first-child { max-width:1240px; }
+.console-route:is([data-page='inbox'],[data-page='memory'],[data-page='monitor'],[data-page='models'],[data-page='organs'],[data-page='prompts']) > :first-child { max-width:1240px; }
+.console-route[data-page='people'] { padding:clamp(1rem,3vw,2rem); font-size:1rem; line-height:1.55; }
+.console-route[data-page='people'] > :first-child { max-width:none; }
 .console-route:is([data-page='chat'],[data-page='timeline']) { padding:0; display:flex; flex-direction:column; }
 .console-route:is([data-page='chat'],[data-page='timeline'],[data-page='learning']) > :first-child { max-width:none; }
 .console-route[data-page='learning'] { padding:28px 12px 12px 236px; }

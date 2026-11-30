@@ -398,12 +398,14 @@ window.fetch = async (input, options) => {
   return response;
 };
 window.confirm = () => false;
-button('退出程序').click();
+const exitButton = document.querySelector('nav button[aria-label="退出程序"]');
+if (!exitButton || !exitButton.getClientRects().length) throw Error('主导航缺少退出按钮');
+exitButton.click();
 await new Promise(requestAnimationFrame);
 if (shutdownRequests.length) throw Error('取消确认仍发送退出请求');
 if (!heading('总览')) throw Error('取消确认仍离开了应用');
 window.confirm = () => true;
-button('退出程序').click();
+exitButton.click();
 await wait(() => window.shutdownResponses.length === 1, '退出程序没有等待真实响应');
 if (shutdownRequests.join() !== 'POST') throw Error('确认后应只发送一次 POST');
 """,

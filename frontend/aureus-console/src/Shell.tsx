@@ -53,13 +53,12 @@ export function ConsoleShell() {
   const pathname = useRouterState({ select: state => state.location.pathname })
   const routeRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDetailsElement>(null)
-  const railRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
     if (menuRef.current) menuRef.current.open = false
     if (routeRef.current) {
       routeRef.current.scrollTop = 0
-      return startRouteEntrance(routeRef.current)
+      if (pathname !== '/people') return startRouteEntrance(routeRef.current)
     }
   }, [pathname])
 
@@ -97,7 +96,7 @@ export function ConsoleShell() {
     <div className="console-layout">
       <a href="#main-content" className="console-skip">跳到主要内容</a>
       <div className="shell-trigger" aria-hidden="true" />
-      <nav className="console-nav" ref={railRef} aria-label="主导航">
+      <nav className="console-nav" aria-label="主导航">
         <div className="shell-brand"><Link to="/overview" className="shell-brand-link" aria-label="Aureus 首页"><BrandMark /><span className="shell-label">AureusBot</span></Link></div>
         <div className="shell-scroll">
           {sections.map(([group, items]) => <Fragment key={group}>
