@@ -692,8 +692,8 @@ def test_real_inbox_candidate(tmp_path: Path, built_console: None, width: int) -
                 "'.inbox-retention input'), 'cleanup preview');"
                 f"input.value = {json.dumps(GOOD)};",
             )
-            activate(browser, "返回会话列表")
             if width == 390:
+                activate(browser, "返回会话列表")
                 assert (
                     browser.evaluate(
                         "getComputedStyle(document.querySelector('.inbox-catalog-list')).display"
@@ -711,7 +711,8 @@ def test_real_inbox_candidate(tmp_path: Path, built_console: None, width: int) -
                 "'switch without old body');",
             )
             assert fixture.posts == []
-            activate(browser, "返回会话列表")
+            if width == 390:
+                activate(browser, "返回会话列表")
             _evaluate(
                 browser,
                 "(await wait(() => [...document.querySelectorAll('.inbox-catalog-list button')]"
