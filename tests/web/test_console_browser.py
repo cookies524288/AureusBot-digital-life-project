@@ -502,6 +502,87 @@ await wait(() => text('合成慢后台事件'), '后台刷新未显示真实追�
         )
 
 
+@pytest.mark.parametrize(("width", "height"), [(390, 844), (1280, 800)])
+def test_console_browser_activity_flow_grouping_and_live_suggestion(
+    tmp_path: Path, built_console: None, width: int, height: int
+) -> None:
+    with (
+        _console_service(tmp_path, ready_password=True) as service,
+        _console_browser(tmp_path / "chrome", service.origin, width, height) as browser,
+        httpx.Client(base_url=service.origin, trust_env=False) as login_client,
+    ):
+        assert login_client.post("/api/login", json={"password": GOOD}).status_code == 200
+        browser.command(
+            "Network.setCookie",
+            url=service.origin,
+            name=SESSION_COOKIE,
+            value=login_client.cookies[SESSION_COOKIE],
+            httpOnly=True,
+            sameSite="Strict",
+        )
+        browser.command(
+            "Page.addScriptToEvaluateOnNewDocument",
+            source=f"""
+const nativeFetch = window.fetch;
+window.fetch = async (input, options) => {{
+  const url = new URL(input, location.href);
+  if (url.pathname === '/api/overview') return Response.json({{
+    version:'synthetic', state_text:'合成状态', thinking:true, energy_level:null,
+    energy_tier:'', current_task:'合成任务', working_memory_capacity:null,
+    reply_reference:null, restart_required:false
+  }});
+  if (url.pathname === '/api/timeline' && url.searchParams.get('limit') === '60') return Response.json({{
+    records:[
+      {{id:10,time:'2026-11-29T12:00:00+08:00',actor:'person',actor_id:'合成联系人',
+        event_type:'message',content:'合成来信',visibility:'user_only',channel:'qq',metadata:{{sender_name:'合成好友'}}}},
+      {{id:11,time:'2026-11-29T12:00:01+08:00',actor:'system',actor_id:'',round_id:10,
+        event_type:'reply_delivery_failed',content:'合成未送达',visibility:'user_only',channel:'qq',metadata:{{in_reply_to:[10]}}}}
+    ],
+    since_id:10,next_before_id:null,summary:{{all:''}},has_more:false,
+    context:{{message_limit:5,boundary_id:null,working_memory:false}}
+  }});
+  if (url.pathname === '/api/live-round') return Response.json({{
+    active:true,round:{{id:10,calls:[
+      {{organ:'judge',label:'判断',model:'判定模型',status:'completed',duration_ms:120}},
+      {{organ:'planner',label:'规划',model:'规划模型',status:'completed',duration_ms:60}},
+      {{organ:'text_embedding',label:'文本向量',model:'向量模型',status:'completed',duration_ms:20}},
+      {{organ:'fast_model',label:'表达选择',model:'快速模型',status:'completed',duration_ms:30}},
+      {{organ:'replyer',label:'回复器',model:'回复模型',status:'running',duration_ms:830}},
+      {{organ:'other',label:'合成其它',model:'其它模型',status:'completed',duration_ms:80}}
+    ],tools:[{{action:'query_memory',status:'completed',duration_ms:90}}],
+    suggestion:{{should_reply:true,intent:'安慰并追问',reason:'合成依据',
+      reply_reference:'合成参考',length:'短'}},total_first_token_ms:null}}
+  }});
+  return nativeFetch(input, options);
+}};
+""",
+        )
+        _navigate(browser, "/", location="/overview")
+        _wait_head(browser, "总览")
+        _evaluate(
+            browser,
+            """
+await wait(() => document.querySelectorAll('.console-overview-flow>li').length === 9,
+  '九个活动阶段未渲染');
+const flow = document.querySelector('.console-overview-flow');
+const labels = [...flow.querySelectorAll(':scope > li > strong')].map(node => node.innerText);
+const expected = ['收到消息','判断','规划','回复建议','向量召回','表达选择','生成回复','其它','投递'];
+if (JSON.stringify(labels) !== JSON.stringify(expected)) throw Error('活动阶段顺序不符：' + labels);
+const detail = flow.innerText;
+for (const value of ['建议回复：安慰并追问','依据：合成依据','回复信息参考：合成参考',
+  '建议篇幅：短','查询记忆','0.8 秒','合成其它']) {
+  if (!detail.includes(value)) throw Error('调用详情缺少：' + value);
+}
+if (detail.includes('完成')) throw Error('调用行不应展示完成状态词');
+if (document.documentElement.scrollWidth > innerWidth) throw Error('调用详情导致横向溢出');
+const running = flow.querySelector('.console-flow-call-timer .console-flow-cursor');
+if (!running) throw Error('运行调用计时后没有光标');
+if (!flow.querySelector('li[data-state="failed"]')) throw Error('投递失败状态被隐藏');
+return true;
+""",
+        )
+
+
 @pytest.mark.parametrize(
     ("width", "height", "dark"),
     [(1280, 800, False), (1280, 800, True), (390, 844, False), (390, 844, True)],

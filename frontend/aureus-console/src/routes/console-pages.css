@@ -38,6 +38,13 @@
 .console-overview-flow p{font-size:.875rem;margin:0 0 7px;white-space:pre-wrap}
 .console-overview-flow>li>strong{font-size:.875rem;padding-top:2px}
 .console-flow-call,.console-flow-total{color:hsl(var(--muted-foreground))}
+.console-flow-call{margin:0 0 8px}
+.console-flow-call p{margin:0;line-height:1.45}
+.console-flow-call-title{color:hsl(var(--foreground));font-size:.875rem}
+.console-flow-call-timer{font-variant-numeric:tabular-nums;white-space:pre-wrap}
+.console-flow-cursor{display:inline-block;margin-left:3px;color:hsl(var(--primary));animation:console-flow-blink 1s steps(2,start) infinite}
+@keyframes console-flow-blink{50%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.console-flow-cursor{animation:none}}
 .console-flow-total{border-top:1px solid hsl(var(--border));padding-top:12px;font-size:.875rem}
 .console-timeline-page{display:flex;flex-direction:column;height:calc(100dvh - 112px);min-height:350px}
 .console-timeline-page .console-page-header{flex:none;margin-bottom:14px}

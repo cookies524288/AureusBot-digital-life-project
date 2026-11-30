@@ -138,6 +138,79 @@ describe('时间线真实接口与显示合同', () => {
     expect(html).toContain('2');
   });
 
+  test('总览和收件箱共享九类调用分组并优先显示实时建议', () => {
+    const records = [record(10), record(11, 'reply_reference', {
+      round_id: 10,
+      metadata: { actions: [{ action: 'reply', status: 'completed', reference: '历史参考' }] },
+    })];
+    const html = renderToStaticMarkup(<RoundFlow records={records} live={{
+      id: 10,
+      calls: [
+        { organ: 'judge', label: '判断', model: '判定模型', status: 'completed', duration_ms: 120 },
+        { organ: 'text_embedding', label: '文本向量', model: '向量模型', status: 'running', duration_ms: 830 },
+        { organ: 'fast_model', label: '表达选择', model: '快速模型', status: 'completed', duration_ms: 45 },
+        { organ: 'replyer', label: '回复器', model: '回复模型', status: 'failed', duration_ms: 250, reason: '合成失败' },
+        { organ: 'unknown_organ', label: '其它器官', model: '', status: 'completed', duration_ms: 0 },
+        { organ: 'fast_model', label: '分段', model: '回复模型', status: 'completed', duration_ms: 90 },
+        { organ: 'image_embedding', label: '图片向量', model: '向量模型', status: 'completed', duration_ms: 10 },
+      ],
+      tools: [{ action: 'query_memory', status: 'completed', duration_ms: 31 }],
+      suggestion: { should_reply: true, intent: '安慰并追问', reason: '对方正在倾诉', reply_reference: '先回应情绪', length: '短' },
+      total_first_token_ms: null,
+    }} />);
+    expect(html).toContain('向量召回');
+    expect(html).toContain('表达选择');
+    expect(html).toContain('生成回复');
+    expect(html).toContain('<strong>其它</strong>');
+    expect(html).toContain('建议回复：安慰并追问');
+    expect(html).toContain('依据：对方正在倾诉');
+    expect(html).toContain('回复信息参考：先回应情绪');
+    expect(html).toContain('0.8 秒<span class="console-flow-cursor"');
+    expect(html).toContain('失败 · 0.3 秒 · 合成失败');
+    expect(html).not.toContain('完成 ·');
+    expect(html).not.toContain('历史参考');
+  });
+
+  test('总览调用详情隐藏空步骤、终态状态词并保留运行光标', () => {
+    const html = renderToStaticMarkup(<RoundFlow records={[record(10)]} live={{
+      id: 10,
+      calls: [{ organ: 'judge', label: '判断', model: '', status: 'running', duration_ms: 0 }],
+      tools: [],
+      suggestion: null,
+      total_first_token_ms: null,
+    }} />);
+    expect(html).toContain('<strong>判断</strong>');
+    expect(html).toContain('&lt;0.1 秒');
+    expect(html).toContain('console-flow-cursor');
+    expect(html).not.toContain('<strong>规划</strong>');
+    expect(html).not.toContain('完成');
+  });
+
+  test('历史建议按行恢复一次；规划中断不混入建议，空规划不生成阶段', () => {
+    const suggestion = record(11, 'reply_reference', {
+      round_id: 10,
+      content: '建议回复：历史意图\n依据：历史依据\n建议篇幅：短',
+      metadata: { actions: [
+        { action: 'reply', status: 'completed', reference: '历史参考' },
+        { action: 'review', status: 'completed', reference: '历史参考' },
+        { action: 'planner', status: 'completed', reference: '历史依据' },
+      ] },
+    });
+    const interrupted = record(12, 'planning_interrupted', {
+      round_id: 10,
+      content: '规划中断：合成原因',
+    });
+    const html = renderToStaticMarkup(<RoundFlow records={[record(10), suggestion, interrupted]} live={null} />);
+    const advice = html.slice(html.indexOf('<strong>回复建议</strong>'), html.indexOf('<strong>向量召回</strong>'));
+    expect(advice).toContain('建议回复：历史意图');
+    expect(advice).toContain('依据：历史依据');
+    expect(advice).toContain('回复信息参考：历史参考');
+    expect(advice.match(/历史参考/g)).toHaveLength(1);
+    expect(advice).not.toContain('规划中断');
+    expect(html).toContain('规划中断：合成原因');
+    expect(html).not.toContain('<li data-state="done"><strong>规划</strong><div></div>');
+  });
+
   test('实时详情轮询只受自己的五秒上限限制，离页可取消', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('fetch', vi.fn((_path, init: RequestInit) => new Promise((_resolve, reject) => {
