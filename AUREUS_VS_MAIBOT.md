@@ -145,6 +145,8 @@
 
 ## 4. 迁移与平台化路线（后续大改指导）
 
+> 2026-11-30 执行顺序细化（D246–D249）：迁移框架（Alembic + raw SQL）→ 后台读模型/任务调度（同库、最终一致）→ host/worker（host 监管 worker，所有入口统一）→ 插件后端/市场 → 可观测性与发布门禁。下面阶段按此顺序理解。
+
 ### 阶段 A：React 新壳垂直切片（3.137，下一步）
 
 **目标**：React 19 + Vite + TypeScript + TanStack Router/Query 新壳；新壳占 `/`、旧壳 `/legacy`；新壳自带登录页；登录 + 总览 + 时间线代表页；视觉沿用 Aureus 现有视觉/学习工作台 token；预留 PluginHost 接口/空注册表。验证认证、API 客户端、WebSocket、路由、缓存、构建产物、错误处理和旧哈希 fallback。

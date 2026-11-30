@@ -53,6 +53,14 @@
 
 **设计问题已清**：D229–D245 已覆盖当前待设计项；3.140 仍是条件备选，不提前实施。
 
+**架构硬化（D246–D249，待实现）**
+
+- 3.143 Alembic 迁移框架：Alembic + raw SQL，baseline 现有 `aureus.db`，迁移前备份，增量/降级拒绝。
+- 3.144 后台读模型 + 任务调度：同库物化表、最终一致、优先级/恢复/取消；先统计/总览。
+- 3.145 host/worker：host 静态/反代并监管 worker；worker 独占核心/DB/迁移/后台任务/插件后端；所有入口统一。
+- 3.146 可观测性与发布门禁：健康/状态/指标；D244 后端+新壳基线合并。
+- 顺序：3.135/3.136 → 3.143 → 3.144 → 3.145 → 3.141/3.142 → 3.146；3.139 可并行。
+
 
 | 任务 | 执行者 / 分支 | 主要文件范围 | 状态 | 备注 |
 |---|---|---|---|---|
@@ -71,8 +79,12 @@
 | 3.137 React 新壳垂直切片 | UI 流畅度主会话（规划中） | `frontend/aureus-console/`、`aureus/web/static/console/`、登录/总览/时间线 | 待确认后开工 | 新壳 `/`、旧壳 `/legacy`；未迁页自动跳；新壳自带登录；时间线代表页；视觉沿用 Aureus；PluginHost 占位 |
 | 3.138 逐页迁移与 parity | UI 流畅度主会话（规划中） | 新壳各页、浏览器合同测试 | 待 3.137 后 | 新壳 `/` 默认、旧壳 `/legacy`；常用页先迁；全部 parity 后删旧壳 |
 | 3.139 插件 UI 宿主与扩展点 | UI 流畅度主会话（规划中） | 新壳 `src/plugins/**`、后端本地插件目录/API | 待 3.138 后 | 同进程 React + iframe 预留；运行时 ESM；UI-only；单 Bot |
-| 3.141 插件后端能力与权限 | UI 流畅度主会话（规划中） | 插件后端宿主/manifest backend/permissions | 待 3.139 后 | 后端能力另立；市场 UI 不在本任务 |
-| 3.142 插件市场 UI | UI 流畅度主会话（规划中） | 市场页/安装/更新/版本兼容 | 待 3.141 后 | 官方/受信任先做；第三方后续 |
+| 3.141 插件后端能力与权限 | Codex（规划中） | 插件后端宿主/manifest backend/permissions | 待 3.145 后 | 后端运行在 worker；市场 UI 不在本任务 |
+| 3.142 插件市场 UI | Codex（规划中） | 市场页/安装/更新/版本兼容 | 待 3.141 后 | 市场 UI 由 host/新壳服务；官方/受信任先做 |
+| 3.143 Alembic 迁移框架 | Codex（规划中） | `alembic.ini`、`migrations/`、`aureus/core/migrations.py`、启动/CLI | 待实现 | D246；baseline 现有库、备份、增量、降级拒绝 |
+| 3.144 后台读模型与任务调度 | Codex（规划中） | `aureus/background/**`、`background_jobs`/`read_models`、读接口 | 待 3.143 | D247；同库最终一致；先 stats/overview |
+| 3.145 host/worker | Codex（规划中） | `aureus/host/**`、web runner/assemble、C# 启动器、chat | 待 3.144 | D248；host 监管 worker；所有入口统一 |
+| 3.146 可观测性与发布门禁 | Codex（规划中） | health/status、`scripts/release_gate.py`、docs | 待 3.141/3.142 | D244/D249 |
 | 3.140 独立读库/存储替换 | UI 流畅度主会话（备用） | 存储层 | 备用 | 只有 3.135/3.136 测量仍不够才做 |
 
 ## 文件边界（硬规则）
@@ -81,6 +93,7 @@
 - 旧壳 `aureus/web/static/index.html`、`resource-management.js` 已冻结：只允许最小 bug/安全修复；3.133/3.137 的旧壳架构工作取消。
 - 新壳 `frontend/aureus-console/`、`aureus/web/static/console/`、`/` 入口由 3.137 起独占；旧壳 `/legacy` 只换入口 HTML，旧资源仍在根路径。学习工作台 `frontend/maibot-learning` 已合入，不再参与迁移构建，除非单独任务。
 - 插件 UI 宿主/注册表在 `frontend/aureus-console/src/plugins/`，本地插件目录/后端服务在 3.139 定；3.141/3.142 不提前改壳。
+- 架构硬化文件边界：`aureus/common/sqlite.py`/启动入口按 3.136→3.143→3.145 串行；3.144 新包不与 3.145 混改；3.143–3.146 每步单独 rebase/合入。
 - 主工作区当前有别人未提交的改动：`CLAUDE.md`、`tests/web/test_resource_browser.py`、`tests/web/test_workbench_resource_contracts.py`、`tests/heartbeat/*`、`docs/handoff.md`、`docs/tasks/3.101-*`。不要提交、回退或覆盖它们。
 - 每个执行者只 `git add` 自己任务的文件；不要 `git add -A`。
 - 合并前先 rebase 最新 `main`；有冲突停下并在本文件登记。
@@ -92,7 +105,7 @@
 3. 3.135/3.136（后端）继续；与前端框架无关，迁移后仍有效。
 4. 3.137 React 新壳垂直切片；等维护者确认后开工。
 5. 3.138 逐页迁移/parity；新壳 `/`、旧壳 `/legacy`，全部 parity 后删 `/legacy`。
-6. 3.139 插件宿主/扩展点；3.141 插件后端能力；3.142 市场 UI。3.140 独立读库备用。
+6. 3.143 迁移 → 3.144 读模型/任务 → 3.145 host/worker → 3.141 插件后端 → 3.142 市场 → 3.146 观测/门禁；3.139 可并行。3.140 独立读库备用。
 7. 旧壳 3.133/3.137 架构工作取消/归档；3.132 作为最小临时补丁保留。
 
 ## 进度日志
@@ -124,3 +137,4 @@
 - 2026-11-30 UI 流畅度主会话：维护者拍板 D237–D240（3.102 过载先测量/大快照暂存版本/跨进程单实例锁、3.138 /legacy 稳定版本后退役）；任务单与 handoff 索引已同步。
 - 2026-11-30 UI 流畅度主会话：维护者拍板 D241–D244（3.102 身份/回执/探索、3.134 合并门禁）；3.102/3.134 任务单与 handoff 索引已同步。
 - 2026-11-30 UI 流畅度主会话：维护者拍板 D245（3.136 未开始/已开始写的取消与停机）；当前待设计项已清，3.140 仅条件备选。
+- 2026-11-30 UI 流畅度主会话：写入 D246–D249 与 3.143–3.146 架构硬化任务文档（迁移/读模型/host-worker/观测）；Codex 可按顺序执行，未开工。
