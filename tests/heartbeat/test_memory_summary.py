@@ -12,7 +12,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from aureus.common import ManualClock, MemoryConfig
+from aureus.channels import WebChannel
+from aureus.common import AureusPaths, ManualClock, MemoryConfig, RuntimeConfig, WebConfig
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.memory_consolidation import MemoryConsolidator, summary_material
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource, summary_scope_for
@@ -29,8 +30,13 @@ from aureus.memory import (
 )
 from aureus.organs import ModelPreference, OrganCallError, OrganRequest, OrganResponse
 from aureus.timeline import TimelineDatabase, VisibilityScope
+from aureus.web import create_app
+from aureus.web.auth import LoginLimiter, PasswordStore, WebAuth
+from aureus.web.config_files import ConfigService
 from aureus.web.memory_lifecycle_api import register_memory_lifecycle_routes
 from aureus.web.resource_api import register_resource_routes
+from aureus.web.session import SessionStore
+from tests.web.test_server import FAST_HASHER, GOOD, FakeHeartbeat
 
 _EMPTY = '{"summary":"","entities":[],"relations":[],"facts":[]}'
 _SCOPE = VisibilityScope.GROUP
@@ -323,6 +329,171 @@ def test_authorized_cross_scope_recall_keeps_platform_text_private(rig: Rig) -> 
         unavailable = client.get(detail, params=location).json()
         assert unavailable["status"] == "missing"
         assert unavailable["text"] == "" and unavailable["evidence"] == []
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "sample",
+        "candidate",
+        "session",
+        "revoke",
+        "edit",
+        "config",
+        "final_config",
+        "none",
+        "no_improvement",
+        "final_source",
+    ],
+)
+def test_tuning_compares_and_applies_only_current_authorized_summary_facts(
+    rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    litellm = pytest.importorskip("litellm")
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise AssertionError("检索调优不得调用模型")
+
+    for name in ("completion", "acompletion", "embedding", "aembedding"):
+        monkeypatch.setattr(litellm, name, refuse, raising=False)
+    allowed: set[ConversationKey] = set()
+    rig.source.allows = lambda candidate: candidate in allowed
+    rig.index.summary_scope_allowed = rig.source.allows_scope
+    locations: list[str] = []
+    for index, recipient in enumerate(("301", "302", "303", "304"), start=1):
+        key = ConversationKey("qq", "100", "group", recipient)
+        allowed.add(key)
+        message = f"tuning-{index}"
+        excerpt = "原始对话仅用于证据：我住在晴桂巷。"
+        rig.add(message, excerpt, recipient=recipient)
+        rig.add(f"context-{index}", "这是另一条合成上下文。", recipient=recipient)
+        window = rig.window()
+        delta = parse_delta(_answer("晴桂巷", excerpt, message=message), window)
+        assert rig.index.commit_summary(window, delta, rig.source.check_window)
+        [hit] = rig.index.search(["晴桂巷"], (), 1, summary_scope=window.scope)
+        assert hit.source is not None
+        locations.append(hit.source.encode())
+        rig.clock.advance(timedelta(seconds=1))
+    oldest, middle, newest, unauthorized = locations
+    denied = ConversationKey("qq", "100", "group", "304")
+    allowed.remove(denied)
+    runtime = RuntimeConfig(memory=MemoryConfig(query_default_limit=1, max_results=6))
+    web = WebConfig()
+    paths = AureusPaths(tmp_path / "tuning-home")
+    paths.ensure_directories()
+    service = ConfigService(paths, runtime)
+    timeline = TimelineDatabase(rig.path, rig.clock)
+    timeline.open()
+    sessions = SessionStore(rig.path, rig.clock, web.session_days)
+    sessions.open()
+    passwords = PasswordStore(tmp_path / "tuning-password", FAST_HASHER)
+    passwords.set_password(GOOD)
+    app = create_app(
+        config=web,
+        auth=WebAuth(passwords, sessions, LoginLimiter(web, rig.clock)),
+        sessions=sessions,
+        channel=WebChannel(FakeHeartbeat()),
+        timeline=timeline,
+        inbox_store=rig.inbox,
+        allows_inbox_conversation=lambda candidate: candidate in allowed and candidate != denied,
+        resource_memory=rig.index,
+        config_files=service,
+    )
+    path = "/api/resources/memory/recall-tuning"
+    origin = {"Origin": "http://testserver"}
+    expected = [newest] if change == "no_improvement" else [middle, oldest]
+    body = {"cases": [{"keywords": ["晴桂巷"], "expected": expected}], "candidates": [2, 3]}
+    try:
+        with TestClient(app, client=("127.0.0.1", 50000)) as client:
+            assert client.post(path + "/compare", json=body, headers=origin).status_code == 401
+            assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+            assert client.post(path + "/compare", json=body).status_code == 403
+            forbidden = {**body, "cases": [{"keywords": ["晴桂巷"], "expected": [unauthorized]}]}
+            absent = {
+                **body,
+                "cases": [
+                    {
+                        "keywords": ["晴桂巷"],
+                        "expected": ['["aureus","memory","summary_facts",[99]]'],
+                    }
+                ],
+            }
+            forbidden_response = client.post(path + "/compare", json=forbidden, headers=origin)
+            assert forbidden_response.status_code == 404
+            assert forbidden_response.json() == client.post(
+                path + "/compare", json=absent, headers=origin
+            ).json()
+            comparison = client.post(path + "/compare", json=body, headers=origin)
+            assert comparison.status_code == 200, comparison.text
+            assert comparison.headers["cache-control"] == "no-store"
+            assert "晴桂巷" not in comparison.text and "原始对话仅用于证据" not in comparison.text
+            result = comparison.json()
+            assert (result["running"], result["saved"]) == (1, 8)
+            assert [item["cases"][0]["result_count"] for item in result["results"]] == [1, 2, 3]
+            if change == "no_improvement":
+                assert [item["found_delta"] for item in result["results"]] == [0, 0, 0]
+            else:
+                assert [item["found_delta"] for item in result["results"]] == [0, 1, 2]
+            assert result["results"][1]["cases"][0]["found"] == [
+                {"key": middle, "rank": 2}
+            ] if change != "no_improvement" else result["results"][1]["cases"][0]["found"] == [
+                {"key": newest, "rank": 1}
+            ]
+            assert not paths.runtime_config_file.exists()
+            application = {"sample": body, "candidate": 2, "revision": result["revision"]}
+            assert client.post(path + "/apply", json=application).status_code == 403
+            expected_status = 409
+            if change == "sample":
+                body["cases"][0]["expected"] = [oldest]
+            elif change == "candidate":
+                application["candidate"] = 4
+            elif change == "session":
+                assert client.post("/api/logout").status_code == 200
+                assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+            elif change == "revoke":
+                allowed.remove(ConversationKey("qq", "100", "group", "301"))
+                expected_status = 404
+            elif change == "edit":
+                with sqlite3.connect(rig.path) as conn:
+                    conn.execute(
+                        "INSERT INTO memory_edits(kind, entry_id, revision) "
+                        "VALUES ('summary', 1, 1)"
+                    )
+            elif change == "config":
+                service.write_runtime({"memory": {"max_results": 7}})
+            elif change == "final_config":
+                original = service.write_runtime
+
+                def change_before_edit(changes, *, check_current=None):
+                    original({"memory": {"max_results": 7}})
+                    original(changes, check_current=check_current)
+
+                monkeypatch.setattr(service, "write_runtime", change_before_edit)
+            elif change == "final_source":
+                expected_status = 404
+                original = service.write_runtime
+
+                def revoke_before_edit(changes, *, check_current=None):
+                    allowed.remove(ConversationKey("qq", "100", "group", "301"))
+                    original(changes, check_current=check_current)
+
+                monkeypatch.setattr(service, "write_runtime", revoke_before_edit)
+            else:
+                expected_status = 200
+            applied = client.post(path + "/apply", json=application, headers=origin)
+            assert applied.status_code == expected_status, applied.text
+            saved = service.read_runtime()[1]
+            if change in {"none", "no_improvement"}:
+                assert applied.json() == {"ok": True, "saved": 2, "restart_required": True}
+                assert saved.memory == MemoryConfig(query_default_limit=2)
+            elif change in {"config", "final_config"}:
+                assert saved.memory == MemoryConfig(max_results=7)
+            else:
+                assert not paths.runtime_config_file.exists()
+            assert service.runtime.memory.query_default_limit == 1
+    finally:
+        sessions.close()
+        timeline.close()
 
 
 @pytest.mark.parametrize(

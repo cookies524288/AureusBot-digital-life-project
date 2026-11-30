@@ -88,6 +88,7 @@ from aureus.memory.lifecycle import (
     open_lifecycle,
     operation_history,
     preview_change,
+    recallable_summary_versions,
 )
 from aureus.memory.message_boundary import (
     MESSAGE_EVENT_TYPE,
@@ -582,6 +583,54 @@ class MemoryIndex:
         with self._read_pool.connection() as conn:
             conn.execute("BEGIN")
             return summary_detail(conn, source, *access)
+
+    def compare_summary_recall(
+        self,
+        cases: Sequence[tuple[Sequence[str], Sequence[MemorySource]]],
+        limit: int,
+        permission: ScopeCheck,
+    ) -> tuple[list[list[str]], dict[MemorySource, str]] | None:
+        """只比较管理域中当前获准的派生事实，不返回证据或正文。"""
+        access = self._summary_access(permission)
+        if access is None:
+            return None
+        with self._read_pool.connection() as conn:
+            conn.execute("BEGIN")
+            expected = tuple(dict.fromkeys(source for _, sources in cases for source in sources))
+            if recallable_summary_versions(conn, expected, self._clock.now(), access) is None:
+                return None
+            allows, check = access
+            rankings = [
+                [
+                    hit.source
+                    for hit in search_authorized_summaries(
+                        conn, terms, check, allows, limit, since=None, before=None
+                    )
+                ]
+                for terms, _ in cases
+            ]
+            sources = tuple(dict.fromkeys([*expected, *(item for row in rankings for item in row)]))
+            versions = recallable_summary_versions(conn, sources, self._clock.now(), access)
+            if versions is None:
+                return None
+            return (
+                [[source.encode() for source in row] for row in rankings],
+                dict(zip(sources, versions, strict=True)),
+            )
+
+    def confirm_summary_recall(
+        self,
+        versions: dict[MemorySource, str],
+        permission: ScopeCheck,
+    ) -> bool:
+        """通过现有只读检修规则，重新核对授权会话事实及原件版本。"""
+        access = self._summary_access(permission)
+        if access is None:
+            return False
+        with self._read_pool.connection() as conn:
+            conn.execute("BEGIN")
+            current = recallable_summary_versions(conn, tuple(versions), self._clock.now(), access)
+            return current == tuple(versions.values())
 
     def preview_lifecycle(
         self,

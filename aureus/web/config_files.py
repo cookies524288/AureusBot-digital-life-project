@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import tomllib
-from collections.abc import Iterable, Mapping, MutableMapping
+from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from pathlib import Path
 from typing import Any, get_args
 
@@ -480,11 +480,18 @@ class ConfigService:
                 changed[name] = value
         return changed
 
-    def write_runtime(self, changes: dict[str, Any]) -> None:
+    def write_runtime(
+        self,
+        changes: dict[str, Any],
+        *,
+        check_current: Callable[[RuntimeConfig], None] | None = None,
+    ) -> None:
         """写入提交的覆盖并保留其它设置的有效值；成功后记录字段名并提示重启。"""
         check_biochemical_write(changes)
 
         def edit(document: TOMLDocument) -> None:
+            if check_current is not None:
+                check_current(validate_runtime_config(document.unwrap(), "aureus.toml"))
             for name, value in changes.items():
                 if isinstance(value, dict):
                     if not isinstance(document.get(name), Mapping):

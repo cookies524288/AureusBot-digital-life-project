@@ -135,6 +135,7 @@ from .monitor_api import register_monitor_routes
 from .people_api import register_people_routes
 from .prompt_api import register_prompt_routes
 from .recall_feedback_api import register_recall_feedback_routes
+from .recall_tuning_api import register_recall_tuning_routes
 from .request_timing import RequestTimingMiddleware
 from .resource_api import register_resource_routes
 from .session import SessionStore
@@ -1211,6 +1212,15 @@ def create_app(
     )
     register_memory_lifecycle_routes(
         app, require_ready, resource_memory, _same_http_origin, sessions.is_active, can_show_summary
+    )
+    register_recall_tuning_routes(
+        app,
+        require_inspection_access,
+        _same_http_origin,
+        sessions.is_active,
+        resource_memory,
+        config_files,
+        can_show_summary,
     )
     register_profile_lifecycle_routes(
         app, require_ready, resource_people, _same_http_origin, sessions.is_active

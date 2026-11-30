@@ -1,7 +1,7 @@
 """事实与非图形关系的版本化检修；保留来源、覆盖与操作记录。"""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from hashlib import sha256
@@ -176,6 +176,21 @@ def _propose(
     if proposed == state:
         raise LifecycleConflictError("资料已处于目标状态。")
     return proposed
+
+
+def recallable_summary_versions(
+    connection: Connection, sources: Sequence[MemorySource], now: datetime, access: SummaryAccess
+) -> tuple[str, ...] | None:
+    """复用检修的来源授权、有效性和版本；不可召回的资料等同不存在。"""
+    versions: list[str] = []
+    for source in sources:
+        if source.table != "summary_facts":
+            return None
+        target = _target(connection, source, now, access)
+        if target is None or not target.state.is_enabled or target.state.is_removed:
+            return None
+        versions.append(target.version)
+    return tuple(versions)
 
 
 def _view(plan: object, source: MemorySource, state: LifecycleState) -> dict[str, object]:
