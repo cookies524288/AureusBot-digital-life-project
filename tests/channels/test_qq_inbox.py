@@ -1,15 +1,27 @@
 """QQ 入站收件箱的持久化、范围与名称。"""
 
 import asyncio
+from collections.abc import Callable
+from concurrent.futures import Future
 from datetime import UTC, datetime
 from pathlib import Path
+from sqlite3 import Connection
+from threading import current_thread
 
 import pytest
 from websockets.asyncio.server import serve
 
 from aureus.channels.qq import QQChannel
-from aureus.common import ManualClock, QQConfig
+from aureus.common import AureusPaths, ManualClock, QQConfig
+from aureus.common.sqlite import (
+    WriteTiming,
+    add_write_timing_observer,
+    remove_write_timing_observer,
+)
+from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
+from aureus.core.runtime import open_core
 from aureus.heartbeat import (
+    EVENT_MESSAGE,
     MessageKind,
     MessageRoute,
     OutgoingMessage,
@@ -18,7 +30,9 @@ from aureus.heartbeat import (
     VisibilityScope,
 )
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
-from tests.channels.test_qq_runtime import ACCOUNT, GROUP, FakeOneBot, event
+from aureus.heartbeat.live import TOPIC_INBOX, LiveEvent
+from aureus.timeline import TimelineQuery
+from tests.channels.test_qq_runtime import ACCOUNT, GROUP, IDENTITY, FakeOneBot, event
 
 pytestmark = pytest.mark.qq_integration
 
@@ -26,6 +40,103 @@ pytestmark = pytest.mark.qq_integration
 class Receiver:
     def submit(self, perception: Perception) -> bool:
         pytest.fail("持久化收件时，通道没有直接提交到旧心跳收件队列")
+
+
+@pytest.mark.asyncio
+async def test_assembled_qq_inbox_queues_commit_before_notification_and_timeline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    paths.ensure_directories()
+    paths.identity_file.write_bytes(
+        IDENTITY.replace(
+            b"[persona]", b'accounts = [{ platform = "qq", id = "2100" }]\n\n[persona]'
+        )
+    )
+    paths.runtime_config_file.write_text(
+        f'[qq]\nenabled = true\naccount_id = "{ACCOUNT}"\nallowed_group_id = "{GROUP}"\n'
+        'endpoint = "ws://127.0.0.1:1"\n',
+        encoding="utf-8",
+    )
+    clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
+    key = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
+    first = event(31, 2100, "合成甲", group=GROUP)
+    second = event(32, 2100, "合成乙", group=GROUP)
+    notifications: list[int] = []
+    writes: list[tuple[str, str]] = []
+    priorities: list[WritePriority] = []
+    query = TimelineQuery(event_type=EVENT_MESSAGE)
+    original_submit = DatabaseWriteQueue.submit
+
+    def submit[Result](
+        queue: DatabaseWriteQueue,
+        operation: str,
+        priority: WritePriority,
+        change: Callable[[Connection], Result],
+    ) -> Future[Result]:
+        if operation == "inbox.add":
+            priorities.append(priority)
+        return original_submit(queue, operation, priority, change)
+
+    monkeypatch.setattr(DatabaseWriteQueue, "submit", submit)
+
+    def observe(timing: WriteTiming) -> None:
+        if timing.operation == "inbox.add":
+            writes.append((current_thread().name, timing.result))
+
+    with open_core(paths, fake_organs=True, clock=clock, to_console=False) as core:
+        assert core.qq is not None and core.inbox_store is not None
+        store = core.inbox_store
+        assert core.qq.allows_inbox_conversation(key)
+        assert core.heartbeat._platform_inbox is not None
+        assert core.heartbeat._platform_inbox.allows(key)
+
+        def notify(update: LiveEvent) -> None:
+            if update.topic == TOPIC_INBOX:
+                identifier = update.data["id"]
+                assert isinstance(identifier, int)
+                assert store.get_visible_message(key, identifier) is not None
+                notifications.append(identifier)
+
+        core.heartbeat.wake_up()
+        core.heartbeat.live_events.resume()
+        core.heartbeat.live_events.subscribe(notify)
+        add_write_timing_observer(observe)
+        try:
+            await core.qq._receive(first)
+            await core.qq._receive(first)
+            await core.qq._receive(second)
+            assert len(store.list_messages(key)) == 2
+            assert writes == [("aureus-db-writes", "committed")] * 2
+            assert priorities == [WritePriority.FOREGROUND] * 2
+            assert notifications == [1, 2]
+            assert writes == [("aureus-db-writes", "committed")] * 2
+            assert core.timeline.query(query) == []
+            await core.heartbeat.beat()
+            assert [
+                (record.content, record.metadata["inbox_message_id"])
+                for record in core.timeline.query(query)
+            ] == [("合成甲", 1), ("合成乙", 2)]
+        finally:
+            remove_write_timing_observer(observe)
+            await core.heartbeat.shut_down()
+
+    with open_core(paths, fake_organs=True, clock=clock, to_console=False) as reopened:
+        assert reopened.qq is not None and reopened.inbox_store is not None
+        duplicate_notifications: list[int] = []
+        reopened.heartbeat.wake_up()
+        reopened.heartbeat.live_events.resume()
+        reopened.heartbeat.live_events.subscribe(
+            lambda update: (
+                duplicate_notifications.append(update.data["id"])
+                if update.topic == TOPIC_INBOX and isinstance(update.data["id"], int)
+                else None
+            )
+        )
+        await reopened.qq._receive(first)
+        assert duplicate_notifications == []
+        assert len(reopened.inbox_store.list_messages(key)) == 2
+        assert [record.content for record in reopened.timeline.query(query)] == ["合成甲", "合成乙"]
 
 
 @pytest.mark.asyncio

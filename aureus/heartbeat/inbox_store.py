@@ -14,6 +14,7 @@ from typing import Literal
 
 from aureus.common import Clock
 from aureus.common.sqlite import open_connection, write_transaction
+from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 
 from .perception import (
     MediaReference,
@@ -330,11 +331,14 @@ def _advance_read_range(database: Connection, conversation_id: int, confirmed: s
 
 
 class InboxStore:
-    """每次操作在调用线程独立开关连接；写入经过同库写门闩。"""
+    """每次操作独立开关连接；收件箱新增经前台队列，其余写入经同库门闩。"""
 
-    def __init__(self, path: Path, clock: Clock) -> None:
+    def __init__(
+        self, path: Path, clock: Clock, *, write_queue: DatabaseWriteQueue | None = None
+    ) -> None:
         self._path = path
         self._clock = clock
+        self._write_queue = write_queue
         with write_transaction(path, operation="inbox.schema") as database:
             _execute_script(database, _SCHEMA)
             columns = {
@@ -504,12 +508,16 @@ class InboxStore:
             except (OSError, OverflowError, ValueError):
                 source_timestamp = None
         fallback = f"群 {key.recipient_id}" if key.kind == "group" else key.recipient_id
-        with write_transaction(self._path, operation="inbox.add") as database:
+        scope = key.language_scope_key()
+        attachments = json.dumps([_attachment_data(item) for item in perception.attachments])
+        operation = "inbox.add"
+
+        def insert(database: Connection) -> InboxMessage | None:
             if (
                 database.execute(
                     "SELECT 1 FROM inbox_history_exclusions "
                     "WHERE scope=? AND source IN ('platform','recalled') AND source_key=?",
-                    (key.language_scope_key(), route.message_id),
+                    (scope, route.message_id),
                 ).fetchone()
                 is not None
             ):
@@ -545,7 +553,7 @@ class InboxStore:
                     perception.source_message_id,
                     timestamp.isoformat(),
                     received_at.isoformat(),
-                    json.dumps([_attachment_data(item) for item in perception.attachments]),
+                    attachments,
                     direction,
                     json.dumps(_resolve_components(database, conversation_id, perception)),
                 ),
@@ -555,6 +563,11 @@ class InboxStore:
             row = database.execute(f"{_MESSAGES} WHERE m.id = ?", (added["id"],)).fetchone()
             assert row is not None
             return _message(row)
+
+        if self._write_queue is not None:
+            return self._write_queue.submit(operation, WritePriority.FOREGROUND, insert).result()
+        with write_transaction(self._path, operation=operation) as database:
+            return insert(database)
 
     def rename(self, conversation: ConversationKey, name: str) -> None:
         """更新已经列入收件箱的会话名。"""

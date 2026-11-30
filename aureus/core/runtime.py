@@ -353,14 +353,18 @@ def open_core(
                 expression_index = ExpressionVectorIndex(paths.database_file)
             except sqlite3.Error:
                 logger.exception("表达向量索引打不开，本次运行使用普通表达候选")
-        inbox_store = InboxStore(paths.database_file, the_clock) if runtime.qq.enabled else None
+        write_queue = DatabaseWriteQueue(paths.database_file)
+        stack.callback(write_queue.close)
+        inbox_store = (
+            InboxStore(paths.database_file, the_clock, write_queue=write_queue)
+            if runtime.qq.enabled
+            else None
+        )
         if language is not None:
             language.learning_evidence_available = partial(
                 learning_evidence_available, timeline, inbox_store
             )
             language.learning_evidence_current = learning_evidence_current
-        write_queue = DatabaseWriteQueue(paths.database_file)
-        stack.callback(write_queue.close)
         emoji_store = EmojiStore(
             paths.database_file,
             paths.memory_dir,
