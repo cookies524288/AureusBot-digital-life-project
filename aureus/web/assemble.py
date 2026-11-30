@@ -182,6 +182,7 @@ def open_web(
             ),
             workbench_id_backfill=core.workbench_id_backfill,
             bridge=bridge,
+            plugins_dir=core.paths.plugins_dir,
         )
         core_bridge = bridge if isinstance(bridge, CoreBridge) else None
         yield WebServer(

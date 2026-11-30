@@ -105,6 +105,7 @@ class AureusPaths:
     skills_dir: Path = field(init=False)  # 技能
     chat_assets_dir: Path = field(init=False)
     snapshots_dir: Path = field(init=False)  # 定期快照
+    plugins_dir: Path = field(init=False)  # 本地 UI 插件目录（D229）
 
     def __post_init__(self) -> None:
         _require_absolute(self.home, "调用方")
@@ -129,6 +130,7 @@ class AureusPaths:
             "skills_dir": data_dir / "skills",
             "chat_assets_dir": data_dir / "chat_assets",
             "snapshots_dir": data_dir / "snapshots",
+            "plugins_dir": self.home / "plugins",
         }
         # 语法：frozen=True 的类不能直接给属性赋值，这里用 object.__setattr__ 填一次，
         # 填完之后就再也改不了。
