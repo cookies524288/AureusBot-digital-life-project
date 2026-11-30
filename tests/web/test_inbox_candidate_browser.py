@@ -756,6 +756,13 @@ def test_real_inbox_candidate(tmp_path: Path, built_console: None, width: int) -
             _evaluate(
                 browser, "await wait(() => text('合成说明'), 'authorized description again');"
             )
+            _evaluate(
+                browser,
+                "document.querySelector('.inbox-image-preview button').click();"
+                "await wait(() => document.querySelector('dialog[open] img')?.naturalWidth,"
+                "'撤权前打开原图');"
+                "window.previewURL = document.querySelector('dialog[open] img').src;",
+            )
             fixture.group_allowed = False
             fixture.live.publish(LiveEvent("resync"))
             _wait_head(browser, "平台桌面")
@@ -763,6 +770,12 @@ def test_real_inbox_candidate(tmp_path: Path, built_console: None, width: int) -
                 "document.body.textContent.includes('群聊合成正文') || "
                 "document.body.textContent.includes('合成说明') || "
                 "!!document.querySelector('figure img')"
+            )
+            _evaluate(
+                browser,
+                "if (document.querySelector('dialog[open]')) throw Error('撤权仍打开预览');"
+                "if (await fetch(previewURL).then(() => true, () => false)) "
+                "throw Error('撤权未释放原图 URL');",
             )
             sessions.revoke_all()
             fixture.live.publish(LiveEvent("resync"))

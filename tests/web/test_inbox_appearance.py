@@ -121,7 +121,7 @@ return keys.map(key => {{const rect = document.querySelector(key).getBoundingCli
         assert samples[0] == samples[1]
 
 
-@pytest.mark.parametrize(("width", "height"), [(390, 844), (1280, 800)])
+@pytest.mark.parametrize(("width", "height"), [(390, 820), (1280, 800)])
 def test_image_preview_matches_original_modal_and_close_behaviour(
     tmp_path: Path, built_console: None, width: int, height: int
 ) -> None:
@@ -158,6 +158,23 @@ return [rect.x,rect.y,rect.width,rect.height];
 """,
                 )
             )
+            if width == 390:
+                for next_width, next_height in [(height, width), (width, height)]:
+                    browser.command(
+                        "Emulation.setDeviceMetricsOverride",
+                        width=next_width,
+                        height=next_height,
+                        deviceScaleFactor=1,
+                        mobile=True,
+                    )
+                    _evaluate(
+                        browser,
+                        """
+await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+const img = document.querySelector('dialog[open] img');
+if (!img?.naturalWidth || !img.complete) throw Error('旋转屏幕后原图预览丢失');
+""",
+                    )
             browser.command("Input.dispatchMouseEvent", type="mouseMoved", x=4, y=height / 2)
             browser.command(
                 "Input.dispatchMouseEvent",

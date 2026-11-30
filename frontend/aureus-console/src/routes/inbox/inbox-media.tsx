@@ -76,6 +76,8 @@ export function InboxMedia({ path, kind, label, media, onDenied }: {
   const picture = useRef<HTMLDialogElement>(null)
   const pictureTitle = useId()
   const [near, setNear] = useState(false)
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const needsImage = near || previewOpen
   const [attempt, setAttempt] = useState(0)
   const [url, setUrl] = useState('')
   const [error, setError] = useState('')
@@ -90,7 +92,7 @@ export function InboxMedia({ path, kind, label, media, onDenied }: {
   }, [])
 
   useEffect(() => {
-    if (!near) return
+    if (!needsImage) return
     const controller = new AbortController()
     let objectUrl = ''
     let expiry: ReturnType<typeof setTimeout> | undefined
@@ -102,6 +104,7 @@ export function InboxMedia({ path, kind, label, media, onDenied }: {
       expiry = setTimeout(() => setAttempt(previous => previous + 1), Math.max(0, expires - performance.now()))
     }).catch(reason => {
       if (controller.signal.aborted) return
+      picture.current?.close()
       if (reason instanceof ApiError && (reason.status === 401 || reason.status === 403)) onDenied(reason)
       setError(queryErrorMessage(reason))
     })
@@ -110,7 +113,7 @@ export function InboxMedia({ path, kind, label, media, onDenied }: {
       if (objectUrl) URL.revokeObjectURL(objectUrl)
       setUrl('')
     }
-  }, [near, attempt, path, kind, media, onDenied])
+  }, [needsImage, attempt, path, kind, media, onDenied])
 
   useEffect(() => {
     if (!showDescription) return
@@ -129,7 +132,7 @@ export function InboxMedia({ path, kind, label, media, onDenied }: {
     {url && !error ? <img src={url} alt="" decoding="async" referrerPolicy="no-referrer" /> : '•'}
   </span>
   return <figure className="inbox-private-image" ref={target} aria-label={label}>
-    <div className="inbox-image-preview">{url && !error ? <button type="button" onClick={() => picture.current?.showModal()} aria-label={`查看${label}`}>
+    <div className="inbox-image-preview">{url && !error ? <button type="button" onClick={() => { picture.current?.showModal(); setPreviewOpen(true) }} aria-label={`查看${label}`}>
       <img src={url} alt={label} decoding="async" referrerPolicy="no-referrer" />
     </button> : <p role="status">{error || `${label} · 等待加载`}</p>}
     {error && <button type="button" onClick={() => { setError(''); setAttempt(previous => previous + 1) }}>重试图片</button>}</div>
@@ -139,9 +142,9 @@ export function InboxMedia({ path, kind, label, media, onDenied }: {
       description.description && description.source && ['vlm', 'emoji_catalog'].includes(description.source)
         ? `来源：${description.source === 'vlm' ? '视觉模型（VLM）' : '表情资料库'}\n${description.description}`
         : '没有已保存的图片说明。'}</p>}
-    {url && <dialog className="inbox-picture-dialog" ref={picture} aria-labelledby={pictureTitle} {...{ closedby: 'any' }}>
+    {(url || previewOpen) && <dialog className="inbox-picture-dialog" ref={picture} onClose={() => setPreviewOpen(false)} aria-labelledby={pictureTitle} {...{ closedby: 'any' }}>
       <header><h3 id={pictureTitle}>{label}</h3><form method="dialog"><button aria-label="关闭图片预览"><ShellIcon name="close" /></button></form></header>
-      <div className="inbox-picture-body"><img src={url} alt={label} /></div>
+      <div className="inbox-picture-body">{url && <img src={url} alt={label} />}</div>
     </dialog>}
   </figure>
 }
