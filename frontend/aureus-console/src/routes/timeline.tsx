@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { runActiveRequest, useInitialReadWait } from '../lib/wait';
 import { accessRevoked, displayError, summarySource, timelineFilters } from './timeline-data';
@@ -7,6 +7,8 @@ import { TimelineItem } from './timeline-item';
 import { appendOlderTimeline, timelineOptions } from './timeline-query';
 import type { TimelineSelection } from './timeline-query';
 import './console-pages.css';
+import './timeline-chat-controls.css';
+import './timeline.css';
 
 const nearLatestPixels = 64;
 const ranges = [[1, '最近 1 小时'], [6, '最近 6 小时'], [24, '最近 24 小时'],
@@ -42,22 +44,32 @@ function TimelineRecords({ data }: { data: TimelinePage }) {
   const { boundary_id: boundary, message_limit: limit, working_memory: workingMemory } = data.context;
   const feedback = new Set<number>();
   const rounds = new Set<number>();
-  return data.records.map((record, index) => {
+  const groups = new Map<string, ReactNode[]>();
+  const rows: ReactNode[] = [];
+  data.records.forEach((record, index) => {
     const context = boundary !== null && record.id >= boundary;
     const divider = context && index > 0 && boundary !== null && data.records[index - 1].id < boundary;
-    const roundHeading = record.round_id !== undefined && !rounds.has(record.round_id);
-    if (record.round_id !== undefined) rounds.add(record.round_id);
     const feedbackId = record.recall_feedback_reply_id ?? (record.recall_feedback_available ? record.id : null);
     const showFeedback = feedbackId !== null && !feedback.has(feedbackId);
     if (feedbackId !== null) feedback.add(feedbackId);
-    return <Fragment key={record.id}>
-      {divider && <p className="console-timeline-boundary">{workingMemory
+    if (divider) rows.push(<p key="boundary" className="console-timeline-boundary">{workingMemory
         ? `↑ 较早经历  ↓ 近期焦点（最多 ${limit} 条经历）`
-        : `↑ 历史（不会带上）  ↓ 当前上下文（回复时会带上最近 ${limit} 条对话）`}</p>}
-      {roundHeading && <h2 className="console-timeline-round">对话轮次 #{record.round_id}</h2>}
-      <TimelineItem record={record} inContext={context} feedbackId={showFeedback ? feedbackId : null} />
-    </Fragment>;
+        : `↑ 历史（不会带上）  ↓ 当前上下文（回复时会带上最近 ${limit} 条对话）`}</p>);
+    const item = <TimelineItem key={record.id} record={record} inContext={context} feedbackId={showFeedback ? feedbackId : null} />;
+    if (!record.round_id) { rows.push(item); return; }
+    const key = `round-${record.round_id}-${context}`;
+    let group = groups.get(key);
+    if (!group) {
+      const title = `对话轮次 #${record.round_id}`;
+      group = [];
+      if (!rounds.has(record.round_id)) group.push(<h2 key="title">{title}</h2>);
+      rounds.add(record.round_id);
+      groups.set(key, group);
+      rows.push(<section key={key} className="console-timeline-round-group" aria-label={title}>{group}</section>);
+    }
+    group.push(item);
   });
+  return rows;
 }
 
 export default function Timeline() {
@@ -178,15 +190,15 @@ export default function Timeline() {
         </section>
       </>}
     </div>
-    <div className="console-timeline-toolbar">
-      <label><span className="console-visually-hidden">时间范围</span><select value={selection.hours} aria-label="时间范围"
+    <div className="console-timeline-toolbar"><div className="console-timeline-toolbar-inner">
+      <select value={selection.hours} aria-label="时间范围"
         onChange={event => select({ ...selection, hours: Number(event.target.value) })}>
         {ranges.map(([hours, label]) => <option value={hours} key={hours}>{label}</option>)}
-      </select></label>
+      </select>
       <div className="console-page-controls" role="group" aria-label="事件筛选">
         {timelineFilters.map(([label, types]) => <button className="console-page-button console-filter" type="button"
           key={label} aria-pressed={types === selection.types} onClick={() => select({ ...selection, types })}>{label}</button>)}
-      </div>
+      </div></div>
     </div>
   </section>;
 }

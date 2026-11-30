@@ -137,13 +137,12 @@ export function TimelineItem({ record, inContext, feedbackId }: {
     <div className="console-record-header">
       <strong>{eventName(record)}</strong>
       <span className="console-record-visibility">{visibility[record.visibility] ?? record.visibility}</span>
-    </div>
     <div className="console-record-meta">
       <time dateTime={record.time}>{formatRecordTime(record.time)}</time>
       <span>{actor}{record.actor_id && `（${record.actor_id}）`}</span>
       {record.channel && <span>{channelNames[record.channel] ?? record.channel}</span>}
       <span>#{record.id}</span>
-    </div>
+    </div></div>
     <p className="console-record-content" id={`console-record-${record.id}`}>
       {expanded || !truncated ? content : `${preview}…`}
     </p>
