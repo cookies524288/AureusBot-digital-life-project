@@ -1,4 +1,14 @@
 .console-profiles { display: grid; gap: 10px; min-width: 0; }
+.console-profiles-head {position:relative;margin-bottom:10px}
+.console-profiles-head h1 {margin:0;font-size:22px;line-height:1.6}
+.console-profiles-head::after {content:'';position:absolute;inset-inline:0;bottom:-8px;height:2px;pointer-events:none;background:linear-gradient(90deg,var(--shell-stitch) 16px,transparent 16px 19px,var(--shell-stitch) 19px) left bottom/22px 2px no-repeat,linear-gradient(90deg,var(--rule),transparent 85%) left bottom/100% 1px no-repeat}
+.console-profiles-workbench,.console-profiles-subnav,.console-profiles-workbench div {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.console-profiles-workbench div {margin-inline-start:auto;padding-inline-start:8px;border-inline-start:1px solid var(--shell-stitch)}
+.console-profiles-subnav a:last-child {margin-inline-start:auto;box-shadow:0 2px 0 var(--rule),inset 0 1px 0 rgb(255 255 255 / 35%)}
+.console-profiles :is(.console-profiles-workbench,.console-profiles-subnav) :is(a,span) {display:inline-flex;align-items:center;padding:4px 10px;border:1px solid var(--rule);border-radius:11px;background:var(--surface);color:var(--text);font-size:13px;line-height:1.6;text-decoration:none;white-space:nowrap}
+.console-profiles :is(.console-profiles-workbench,.console-profiles-subnav) .current {background:var(--gold);border-color:var(--gold);color:var(--bg);font-weight:600}
+.console-profiles :is(.console-profiles-workbench,.console-profiles-subnav) a:not(.current):hover {background:var(--surface-2)}
+@media(max-width:820px) {.console-profiles-head h1 {font-size:19px}.console-profiles-workbench div {flex-basis:100%;margin:0;padding:0;border:0}}
 .console-profile-controls, .console-profile-actions { display: flex; gap: 0.75rem; align-items: end; flex-wrap: wrap; }
 .console-profile-filter {gap:10px 12px}
 .console-profile-controls label {display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text)}

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 
 import { ApiError } from '../../lib/api'
 import { useInitialReadWait } from '../../lib/wait'
 import { ProfileEditor } from './profile-editor'
+import { GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_HOME_PATH, MEMORY_INSPECTION_PATH, MEMORY_OPERATIONS_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from './paths'
 import { browseProfiles, profilePageSize, profileQueryKey, profileTime, profileTitle, readableProfile, type ProfileEntry } from './profile-data'
 import './profiles.css'
 
@@ -42,7 +44,20 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
   }
 
   return <section className="console-profiles" aria-labelledby="console-profiles-title">
-    <h1 id="console-profiles-title">维护人物画像</h1>
+    <header className="console-profiles-head"><h1 id="console-profiles-title">维护人物画像</h1></header>
+    <nav className="console-profiles-workbench" aria-label="长期记忆工作台">
+      <Link preload={false} to={MEMORY_HOME_PATH} className="current">记忆查询</Link>
+      <Link preload={false} to={PICTURE_MEMORY_PATH}>图片记忆</Link>
+      <Link preload={false} to={MEMORY_FLOW_PATH}>记忆流</Link>
+      <Link preload={false} to={MEMORY_TRANSFER_PATH}>导入导出</Link>
+      <div role="group" aria-label="记忆维护"><Link preload={false} to={MEMORY_INSPECTION_PATH}>记忆检修</Link>
+        <Link preload={false} to={MEMORY_OPERATIONS_PATH}>记忆移除</Link></div>
+    </nav>
+    <nav className="console-profiles-subnav" aria-label="查询内容">
+      <Link preload={false} to={TEXT_MEMORY_PATH}>文字记录</Link>
+      <span aria-current="page" className="current">人物画像</span>
+      <Link preload={false} to={GRAPH_MEMORY_PATH}>关系图</Link>
+    </nav>
     <form className="console-profile-controls console-profile-filter" onSubmit={event => {
       event.preventDefault()
       select(draft, selection.includeVersions, 0)

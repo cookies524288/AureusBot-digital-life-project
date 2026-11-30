@@ -66,6 +66,8 @@ const pager = panel.querySelector('.resource-pagination, .console-profile-pagina
 const parts = [filter, ...filter.children, pager, ...pager.children];
 const controls = parts.map(el => [el.offsetHeight, el.getBoundingClientRect().y
   - el.closest('form, .resource-pagination').getBoundingClientRect().y]);
+const frames = [filter,list,pager].map(el => ['x','y','width','height'].map(key =>
+  el.getBoundingClientRect()[key]));
 const opener = card.querySelector('button');
 opener.focus(); opener.click();
 const dialog = await wait(() => document.querySelector('dialog[open]'), '画像详情');
@@ -74,7 +76,7 @@ const body = dialog.querySelector('.dialog-body, .console-profile-dialog-body');
 const bounds = element => ['x','y','width','height'].map(key =>
   element.getBoundingClientRect()[key]);
 const geometry = [list.clientHeight,card.getBoundingClientRect().height,
-  bounds(dialog),bounds(head),bounds(body),controls];
+  bounds(dialog),bounds(head),bounds(body),controls,frames];
 body.scrollTop = body.scrollHeight;
 if (!body.scrollTop || head.getBoundingClientRect().y !== geometry[3][1])
   throw Error('详情正文未独立滚动');
