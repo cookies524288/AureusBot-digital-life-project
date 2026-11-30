@@ -68,6 +68,8 @@ config_version = 1
 # inbox_residence_seconds = 300
 # 其他会话有人 @ 或提及时，是否在规划器上下文中提示；不改变抢占规则（D148）。
 # mention_pull_enabled = true
+# 当前群空闲时，是否在本轮结束后让给其他会话的优先来信（D250）。
+# idle_priority_handoff_enabled = true
 # 消息防抖档位：off / fast / natural / steady。合并同一会话连续来信；
 # 沉稳档安静 4 秒、活跃 7 秒、同人续发 4 秒、换人 2 秒；裸图至少 4 秒、整批最多 8 秒、@或提及最多 1 秒。
 # message_debounce_mode = "steady"

@@ -134,6 +134,7 @@ class InboxAttention:
         clock: Clock,
         residence_seconds: float,
         mention_pull_enabled: bool,
+        idle_priority_handoff_enabled: bool = True,
         people_attention: PeopleAttention | None = None,
     ) -> None:
         self.store = store
@@ -145,6 +146,7 @@ class InboxAttention:
         self.read_limit = read_limit
         self._residence_window = timedelta(seconds=residence_seconds) if residence_seconds else None
         self._mention_pull_enabled = mention_pull_enabled
+        self._idle_priority_handoff_enabled = idle_priority_handoff_enabled
         self._people_attention = people_attention or (
             PeopleAttention(people, timeline, special_enabled=enabled)
             if people is not None
@@ -275,6 +277,15 @@ class InboxAttention:
                 not self._mention_pull_enabled
                 or not (perception.mentioned or self.is_special(perception))
             )
+            and self.is_priority(perception)
+        )
+
+    def is_idle_handoff_candidate(self, perception: Perception) -> bool:
+        """判断独立空闲交接是否应让给这条优先来信。"""
+        return (
+            self._idle_priority_handoff_enabled
+            and perception.route is not None
+            and self.allows(ConversationKey.from_perception(perception))
             and self.is_priority(perception)
         )
 

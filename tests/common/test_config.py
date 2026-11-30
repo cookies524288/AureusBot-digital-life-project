@@ -437,6 +437,7 @@ def test_heartbeat_defaults_when_section_is_missing(tmp_path: Path) -> None:
     assert heartbeat.inbox_read_limit == 15  # D145
     assert heartbeat.inbox_residence_seconds == 300
     assert heartbeat.mention_pull_enabled is True
+    assert heartbeat.idle_priority_handoff_enabled is True
     assert (heartbeat.working_memory_capacity, heartbeat.working_memory_retain) == (50, 20)  # D146
 
 
@@ -653,6 +654,8 @@ def test_heartbeat_integer_seconds_are_accepted(tmp_path: Path) -> None:
         ("inbox_residence_seconds", '"300"'),
         ("mention_pull_enabled", "1"),
         ("mention_pull_enabled", '"true"'),
+        ("idle_priority_handoff_enabled", "1"),
+        ("idle_priority_handoff_enabled", '"true"'),
     ],
 )
 def test_heartbeat_rejects_bad_values(tmp_path: Path, field: str, text: str) -> None:

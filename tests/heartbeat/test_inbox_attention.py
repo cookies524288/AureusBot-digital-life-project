@@ -1587,8 +1587,12 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
 
 
 @pytest.mark.asyncio
-async def test_idle_residence_makes_room_for_a_mention_in_another_group(tmp_path: Path) -> None:
-    """关闭提及摘要后，空闲驻留仍按 D137/D140 让给别群提及。"""
+@pytest.mark.parametrize("mention_pull_enabled", [False, True])
+@pytest.mark.parametrize("idle_priority_handoff_enabled", [False, True])
+async def test_idle_residence_hands_off_priority_mention_independently_of_summary(
+    tmp_path: Path, mention_pull_enabled: bool, idle_priority_handoff_enabled: bool
+) -> None:
+    """摘要只影响提示词；空闲交接由独立开关控制。"""
     clock = ManualClock(datetime(2026, 11, 23, 10, tzinfo=UTC))
     database = tmp_path / "aureus.db"
     timeline = TimelineDatabase(database, clock)
@@ -1608,7 +1612,11 @@ async def test_idle_residence_makes_room_for_a_mention_in_another_group(tmp_path
                 "persona": {"immutable": "温和。"},
             }
         ),
-        config=HeartbeatConfig(split_reply_enabled=False, mention_pull_enabled=False),
+        config=HeartbeatConfig(
+            split_reply_enabled=False,
+            mention_pull_enabled=mention_pull_enabled,
+            idle_priority_handoff_enabled=idle_priority_handoff_enabled,
+        ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         inbox_store=store,
@@ -1648,12 +1656,20 @@ async def test_idle_residence_makes_room_for_a_mention_in_another_group(tmp_path
 
         receive("在吗", group="two", mentioned=True)
         await heart.beat()
-        clock.advance(timedelta(seconds=4))
-        await heart.beat()
+        if idle_priority_handoff_enabled:
+            assert heart.is_thinking
+        else:
+            assert not heart.is_thinking
+            clock.advance(timedelta(seconds=4))
+            await heart.beat()
         await heart.wait_for_thought()
         await heart.beat()
-        assert sent[-1].route is not None and sent[-1].route.recipient_id == "two"
-        assert inbox.active_conversation == ConversationKey("qq", "bot", "group", "two")
+        expected_group = "two" if idle_priority_handoff_enabled else "one"
+        assert sent[-1].route is not None and sent[-1].route.recipient_id == expected_group
+        if idle_priority_handoff_enabled:
+            assert inbox.active_conversation == ConversationKey("qq", "bot", "group", "two")
+        else:
+            assert inbox.active_conversation == ConversationKey("qq", "bot", "group", "one")
     finally:
         await heart.shut_down()
         timeline.close()

@@ -459,6 +459,7 @@ class Heartbeat:
                 clock=clock,
                 residence_seconds=config.inbox_residence_seconds,
                 mention_pull_enabled=config.mention_pull_enabled,
+                idle_priority_handoff_enabled=config.idle_priority_handoff_enabled,
                 people_attention=self._people_attention,
             )
             if inbox_store is not None
@@ -3698,12 +3699,12 @@ class Heartbeat:
         if not permission.allowed:
             self._decline_unanswered(permission.reason)
             return
-        if await self._batch_wait_remaining() > 0:
-            return  # 疲劳偏高：再等等，攒几条一起回（到点后下一拍会开始）
         inbox = self._platform_inbox
         active = inbox.active_conversation if inbox is not None else None
+        handed_off = False
         if (
             inbox is not None
+            and self._config.idle_priority_handoff_enabled
             and active is not None
             and not self._peek_reply_batch(active)
             and not self._residence_waiting_for_delivery()
@@ -3712,22 +3713,28 @@ class Heartbeat:
                 (
                     heard
                     for heard in self._unanswered
-                    if _platform_key(heard) not in (None, active)
-                    and inbox.yields_to_when_idle(heard.perception)
+                    if (key := _platform_key(heard)) is not None
+                    and key != active
+                    and inbox.is_idle_handoff_candidate(heard.perception)
                 ),
                 None,
             )
             if waiting is not None:
-                # 驻留会话空闲、也没有分段在打字：结束驻留，让别的会话的优先来信开始（D137、D138）。
-                self._conversation.heuristic_prefetch.cancel_route(active)
-                inbox.interrupt()
+                self._interrupt_inbox(
+                    inbox,
+                    "当前群空闲驻留让位给其他会话的优先来信",
+                    preserve_queued=True,
+                )
                 active = None
+                handed_off = True
+        if not handed_off and await self._batch_wait_remaining() > 0:
+            return  # 疲劳偏高：再等等，攒几条一起回（到点后下一拍会开始）
         queued = self._peek_reply_batch(active)
         unique: dict[int, _Heard] = {}
         for heard in queued:
             unique.setdefault(heard.record.id, heard)
         batch = list(unique.values())
-        if not batch or self._debounce_remaining(batch) > 0:
+        if not batch or (not handed_off and self._debounce_remaining(batch) > 0):
             return
         residence = batch[-1].residence
         key = _platform_key(batch[-1])
