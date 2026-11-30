@@ -32,3 +32,37 @@
 .inbox-qq-settings dialog form>div {display:flex;flex-wrap:wrap;gap:.5rem}
 @media(max-width:1100px) {.qq-settings-grid {grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:no-preference) {.qq-setting-row:focus-within {outline:2px solid hsl(var(--ring));outline-offset:.25rem}}
+
+.qq-settings-page {min-width:0;padding:8px 20px;border:1px solid var(--rule);border-radius:11px;background:var(--surface)}
+.qq-settings-page .qq-settings-group {padding:14px 0;border:0;border-top:1px solid var(--rule);border-radius:0;background:transparent}
+.qq-settings-page .qq-settings-group:first-child {border-top:0}
+.qq-settings-page .qq-settings-group>h2 {font-size:18px}
+.qq-settings-page .qq-settings-group>p {color:var(--text-2);font-size:13px}
+.qq-settings-page .qq-settings-grid {gap:0 20px;margin-top:0}
+.qq-settings-page .qq-setting-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,220px);align-items:center;gap:4px 16px;padding:10px 0;border-top:1px solid var(--rule);overflow-wrap:anywhere}
+.qq-settings-page .qq-setting-row:first-child {border-top:0}
+.qq-settings-page .qq-setting-name {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;min-width:0}
+.qq-settings-page .qq-setting-name>label {display:inline;min-width:0;font-size:14px;font-weight:600}
+.qq-settings-page .qq-setting-name>code {grid-column:1/-1;color:var(--text-2);font:12px/1.5 var(--console-mono-font,monospace);overflow-wrap:anywhere}
+.qq-settings-page .qq-setting-tag {justify-self:end;padding:1px 9px;border-radius:999px;background:var(--surface-2);color:var(--text-2);font-size:12px;line-height:1.5;white-space:nowrap}
+.qq-settings-page .qq-setting-hint {display:none}
+.qq-settings-page .qq-setting-control {margin-top:0;flex-wrap:wrap;align-items:center}
+.qq-settings-page .qq-setting-control>input:not([type=checkbox]),.qq-settings-page .qq-setting-control>select {width:auto;max-width:100%;min-width:0}
+.qq-settings-page .qq-config-switch {position:relative;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;min-width:44px;cursor:pointer}
+.qq-settings-page .qq-config-switch input {position:absolute;width:1px;height:1px;min-height:0;margin:0;opacity:0}
+.qq-settings-page .qq-config-track {position:relative;display:block;flex:none;width:40px;height:22px;border-radius:999px;background:var(--rule);transition:background .23s}
+.qq-settings-page .qq-config-track::after {position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .23s;content:''}
+.qq-settings-page .qq-config-switch input:checked+.qq-config-track {background:var(--qq-switch-accent,#b58900)}
+[data-theme="dark"] .qq-settings-page .qq-config-switch input:checked+.qq-config-track {--qq-switch-accent:#edd400}
+.qq-settings-page .qq-config-switch input:checked+.qq-config-track::after {transform:translateX(18px)}
+.qq-settings-page .qq-config-switch input:focus-visible+.qq-config-track {outline:2px solid var(--gold);outline-offset:2px}
+.qq-settings-page .qq-config-switch input:disabled+.qq-config-track {opacity:.5}
+.qq-settings-page .qq-setting-term {position:relative;cursor:help;text-decoration:underline dotted var(--rule);text-underline-offset:4px}
+.qq-settings-page .qq-setting-help {position:absolute;z-index:8;left:0;bottom:100%;display:none;align-items:baseline;gap:7px;width:max-content;max-width:min(270px,68vw);padding:8px 11px;border:1px solid var(--rule);border-radius:6px;background:var(--surface);box-shadow:0 3px 9px #0002;color:var(--text);font-size:13px;font-weight:400;line-height:1.5}
+.qq-settings-page .qq-setting-term:is(:hover,:focus)>.qq-setting-help {display:flex}
+.qq-settings-page .qq-setting-help b {font-family:serif}
+.qq-settings-page .qq-setting-restore {min-height:0;padding:4px 10px;font-size:13px}
+.qq-settings-save {border:0;border-top:1px solid var(--rule);border-radius:0;background:var(--surface)}
+@media(min-width:1101px) {.qq-settings-page .qq-settings-grid {grid-template-columns:repeat(2,minmax(0,1fr))}.qq-settings-page .qq-setting-row {grid-template-columns:minmax(0,1fr);align-content:start}}
+@media(max-width:820px) {.qq-settings-page {padding-inline:12px}.qq-settings-page .qq-setting-row {grid-template-columns:minmax(0,1fr)}.qq-settings-page .qq-setting-control :is(input:not([type=checkbox]),select,button) {min-height:44px}.qq-settings-page .qq-setting-restore {min-width:44px}}
+@media(prefers-reduced-motion:reduce) {.qq-settings-page .qq-config-track,.qq-settings-page .qq-config-track::after {transition:none}}

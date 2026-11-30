@@ -18,13 +18,18 @@ interface Draft { raw: Record<string, string | boolean>; values: Record<string, 
 const emptyDraft = (): Draft => ({ raw: {}, values: {}, errors: {} })
 interface Challenge { command: string; expires_in: number }
 
-function FieldControl({ field, raw, onChange }: {
+function FieldControl({ field, raw, onChange, isQQ }: {
   field: ConfigField; raw: string | boolean | undefined; onChange: (raw: string | boolean) => void
+  isQQ: boolean
 }) {
   const id = fieldId(field.key)
-  const attributes = { id: field.readonly ? undefined : id, 'aria-label': field.title, 'aria-describedby': `${id}-hint`, disabled: field.readonly }
-  if (field.schema.type === 'boolean') return <input {...attributes} type="checkbox"
-    checked={typeof raw === 'boolean' ? raw : field.original === true} onChange={event => onChange(event.target.checked)} />
+  const attributes = { id: field.readonly ? undefined : id, 'aria-label': field.title,
+    'aria-describedby': isQQ ? `${id}-help` : `${id}-hint`, disabled: field.readonly }
+  if (field.schema.type === 'boolean') {
+    const input = <input {...attributes} type="checkbox"
+      checked={typeof raw === 'boolean' ? raw : field.original === true} onChange={event => onChange(event.target.checked)} />
+    return isQQ ? <label className="qq-config-switch">{input}<span className="qq-config-track" aria-hidden="true" /></label> : input
+  }
   const choices = field.schema.enum ?? (field.schema.const !== undefined ? [field.schema.const] : undefined)
   if (choices) return <select {...attributes} value={String(raw ?? field.original ?? '')} onChange={event => onChange(event.target.value)}>
     {choices.map(choice => <option key={choice} value={choice}>{choiceLabels[field.key]?.[choice] ?? choice}</option>)}
@@ -235,18 +240,30 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
 
   function renderField(field: ConfigField) {
     const id = fieldId(field.key)
-    return <div key={field.key} className="qq-setting-row">
-      <div><label htmlFor={field.readonly ? undefined : id}>{field.title}</label><small>{field.readonly ? '只读' : '重启后生效'}</small>
+    const isQQ = field.tab === 'qq'
+    const effect = field.readonly ? '只读' : '重启后生效'
+    const control = <div className="qq-setting-control">{field.key === 'heartbeat.chat_meme_glossary'
+      ? <p id={id} tabIndex={-1}>自定义 {data?.chat_meme_glossary_count ?? '条数未知'} 条 · 在数据目录的 config/aureus.toml 中编辑</p>
+      : field.source ? <div id={id} tabIndex={-1}><span>{String(field.original)}</span>
+        <p>开发默认值 {String(field.defaultValue)} · 来源：{field.source}</p></div>
+      : field.readonly ? <div id={id} tabIndex={-1}><FieldControl field={field} raw={undefined} isQQ={isQQ} onChange={() => undefined} /></div>
+      : <FieldControl field={field} raw={draft.raw[field.key]} isQQ={isQQ} onChange={raw => updateField(field, raw)} />}
+      {draft.errors[field.key] && <p role="alert">{draft.errors[field.key]}</p>}
+      {field.canRestore && <button className={isQQ ? 'qq-setting-restore' : undefined} type="button" aria-label={`恢复${field.title}默认值`} onClick={() => void perform(() => restoreField(field))}>恢复默认</button>}
+    </div>
+    if (!isQQ) return <div key={field.key} className="qq-setting-row">
+      <div><label htmlFor={field.readonly ? undefined : id}>{field.title}</label><small>{effect}</small>
         <p id={`${id}-hint`}>{field.hint}</p><code>{field.key}</code></div>
-      <div className="qq-setting-control">{field.key === 'heartbeat.chat_meme_glossary'
-        ? <p id={id} tabIndex={-1}>自定义 {data?.chat_meme_glossary_count ?? '条数未知'} 条 · 在数据目录的 config/aureus.toml 中编辑</p>
-        : field.source ? <div id={id} tabIndex={-1}><span>{String(field.original)}</span>
-          <p>开发默认值 {String(field.defaultValue)} · 来源：{field.source}</p></div>
-        : field.readonly ? <div id={id} tabIndex={-1}><FieldControl field={field} raw={undefined} onChange={() => undefined} /></div>
-        : <FieldControl field={field} raw={draft.raw[field.key]} onChange={raw => updateField(field, raw)} />}
-        {draft.errors[field.key] && <p role="alert">{draft.errors[field.key]}</p>}
-        {field.canRestore && <button type="button" aria-label={`恢复${field.title}默认值`} onClick={() => void perform(() => restoreField(field))}>恢复默认</button>}
-      </div></div>
+      {control}
+    </div>
+    return <div key={field.key} className="qq-setting-row cfg-field">
+      <div className="qq-setting-name">
+        <label className="qq-setting-term" htmlFor={field.readonly ? undefined : id} tabIndex={0}
+          aria-describedby={`${id}-help`}>{field.title}
+          <span className="qq-setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {effect}。</span>
+        </label><span className="qq-setting-tag">{effect}</span>
+        <span className="qq-setting-hint" id={`${id}-hint`}>{field.hint}</span><code>{field.key}</code></div>
+      {control}</div>
   }
 
   return <section className="inbox-qq-settings" aria-labelledby="inbox-qq-settings-title">
@@ -308,7 +325,9 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
             {fields.filter(field => field.tab === selected).map(renderField)}
           </div>
         </section>}
-        {selected === 'qq' && qqGroups.map(([group, title, description]) => <section key={group} className="qq-settings-group" aria-label={title}>
+        {selected === 'qq' && <section className="qq-settings-page">
+        {qqGroups.map(([group, title, description]) => <section key={group} className="qq-settings-group"
+          data-qq-group={group} aria-label={title}>
           <h2>{title}</h2><p>{description}</p>
           <div className="qq-settings-grid">{fields.filter(field => field.tab === 'qq' && qqGroup(field.key) === group).map(renderField)}</div>
           {group === 'connection' && <section className="qq-settings-link" aria-label="QQ 账号关联">
@@ -325,6 +344,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
             </> : !session.isPending && !session.error && <p>当前会话未开放 QQ 账号关联。</p>}
           </section>}
         </section>)}
+        </section>}
       </fieldset>
       <footer className="qq-settings-save"><span role="status">未保存 {count} 项</span>
         {needsPassword && <label>当前网页密码<input type="password" ref={password} autoComplete="current-password" disabled={busy} /></label>}
