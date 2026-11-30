@@ -1,5 +1,6 @@
 """探索状态和只读探索流程；写入只在心跳中完成（D79）。"""
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
@@ -179,13 +180,17 @@ class ExplorationTracker:
         self.last_explored[interest_id] = now
         return record
 
-    def finish(self, started: TimelineRecord, outcome: ExplorationOutcome) -> None:
+    async def finish(self, started: TimelineRecord, outcome: ExplorationOutcome) -> None:
         """心跳保存一句收获和结果，任一写入失败都不补记。"""
         finding_id = None
         if outcome.outcome is rules.ExplorationResult.FOUND:
             try:
-                finding = cast(FindingStore, self.findings).add(
-                    started.metadata["interest_id"], outcome.finding, outcome.title, outcome.url
+                finding = await asyncio.to_thread(
+                    cast(FindingStore, self.findings).add,
+                    started.metadata["interest_id"],
+                    outcome.finding,
+                    outcome.title,
+                    outcome.url,
                 )
                 finding_id = finding.id
             except Exception:
@@ -193,7 +198,7 @@ class ExplorationTracker:
                 outcome = replace(outcome, outcome=rules.ExplorationResult.RECORD_FAILED)
                 logger.exception("收获写失败，本次运行停止探索")
         try:
-            self.timeline.append(
+            await self.timeline.async_append(
                 events.EVENT_EXPLORATION_RESULT,
                 f"探索结果：{outcome.outcome.value}",
                 ActorType.ME,

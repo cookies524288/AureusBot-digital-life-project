@@ -2,6 +2,7 @@
 
 import asyncio
 import sqlite3
+import threading
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -402,16 +403,16 @@ async def test_timeline_failure_keeps_file_and_restart_reports_file_exists(
 ) -> None:
     rig = env.diary()
     env.hour(17, 22)
-    original = env.timeline.append
+    original = env.timeline.async_append
 
-    def broken(event_type: str, *args: Any, **kwargs: Any) -> TimelineRecord:
+    async def broken(event_type: str, *args: Any, **kwargs: Any) -> TimelineRecord:
         if event_type == "diary_written":
             raise sqlite3.OperationalError("假留痕故障")
-        return original(event_type, *args, **kwargs)
+        return await original(event_type, *args, **kwargs)
 
     await rig.beat()
     with monkeypatch.context() as patch:
-        patch.setattr(env.timeline, "append", broken)
+        patch.setattr(env.timeline, "async_append", broken)
         await env.finish(rig)
     await rig.beat()
     assert len(env.calls()) == 1 and not env.records("diary_written")
@@ -446,6 +447,53 @@ async def test_cancelled_diary_has_no_result_and_restart_can_try(env: DiaryEnv) 
     await restarted.beat()
     await env.finish(restarted)
     assert len(env.calls()) == 2 and env.records("diary_written")
+
+
+async def test_shutdown_cancellation_finishes_started_diary_writes(
+    env: DiaryEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = env.diary()
+    env.hour(17, 22)
+    await rig.beat()
+    await env.summary.entered.wait()
+    await rig.wait_for_thought()
+
+    file_started, allow_file = threading.Event(), threading.Event()
+    original_write = env.book.write
+
+    def blocked_write(*args, **kwargs):
+        file_started.set()
+        assert allow_file.wait(timeout=3)
+        return original_write(*args, **kwargs)
+
+    timeline_started, allow_timeline = asyncio.Event(), asyncio.Event()
+    original_append = env.timeline.async_append
+
+    async def blocked_append(event_type, *args, **kwargs):
+        if event_type == "diary_written":
+            timeline_started.set()
+            await allow_timeline.wait()
+        return await original_append(event_type, *args, **kwargs)
+
+    monkeypatch.setattr(env.book, "write", blocked_write)
+    monkeypatch.setattr(env.timeline, "async_append", blocked_append)
+    stopping = asyncio.create_task(rig.shut_down())
+    assert await asyncio.to_thread(file_started.wait, 3)
+    stopping.cancel("日记文件写入期间取消")
+    await asyncio.sleep(0)
+    assert not stopping.done()
+    allow_file.set()
+    await asyncio.wait_for(timeline_started.wait(), timeout=3)
+    stopping.cancel("时间线留痕期间再次取消")
+    await asyncio.sleep(0)
+    assert not stopping.done()
+    allow_timeline.set()
+    with pytest.raises(asyncio.CancelledError):
+        await stopping
+
+    [record] = env.records("diary_written")
+    assert record.metadata["file_name"] == "2026-11-17.md"
+    assert (env.path / "diary" / "2026-11-17.md").read_text(encoding="utf-8") == env.summary.text
 
 
 @pytest.mark.parametrize("day, hour, expected", [(17, 23, False), (18, 2, True)])

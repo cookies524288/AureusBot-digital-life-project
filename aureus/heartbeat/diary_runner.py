@@ -1,5 +1,6 @@
 """每日日记的把关、材料和收结果；器官只提正文建议（D80）。"""
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -222,13 +223,13 @@ class DiaryTracker:
             logger.exception("日记材料读不了，今天不写日记")
             return None
 
-    def finish(self, outcome: DiaryOutcome) -> None:
+    async def finish(self, outcome: DiaryOutcome) -> None:
         """主线程先写文件再留痕，任何失败都不补写。"""
         failure = outcome.failure
         name = ""
         if outcome.text is not None and failure is None:
             try:
-                name = self.book.write(outcome.day, outcome.text)
+                name = await asyncio.to_thread(self.book.write, outcome.day, outcome.text)
             except FileExistsError:
                 failure = DiaryFailure.FILE_EXISTS
                 logger.warning("当天日记文件已存在，不覆盖")
@@ -241,7 +242,7 @@ class DiaryTracker:
         else:
             metadata.update(file_name=name, organ=self.config.organ)
         try:
-            self.timeline.append(
+            await self.timeline.async_append(
                 events.EVENT_DIARY_FAILED if failure is not None else events.EVENT_DIARY_WRITTEN,
                 f"日记失败：{failure.value}" if failure is not None else outcome.text or "",
                 ActorType.ME,

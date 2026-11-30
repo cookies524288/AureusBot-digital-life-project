@@ -48,7 +48,7 @@ from aureus.common import (
     PersonaGrowthConfig,
     VisionConfig,
 )
-from aureus.common.async_cleanup import finish_after
+from aureus.common.async_cleanup import finish_after, wait_for_cleanup
 from aureus.common.config import DEFAULT_WEB_INBOUND_QUEUE_LIMIT, CortisolConfig
 from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
@@ -2066,10 +2066,17 @@ class Heartbeat:
             return
         if isinstance(outcome, DiaryOutcome):
             assert self._diary is not None
-            self._diary.finish(outcome)
+            await wait_for_cleanup(
+                asyncio.create_task(self._diary.finish(outcome), name="aureus-diary-finish")
+            )
             return
         if isinstance(outcome, exploration_runner.ExplorationOutcome):
-            self._exploration.finish(cast(TimelineRecord, thought.exploration), outcome)
+            await wait_for_cleanup(
+                asyncio.create_task(
+                    self._exploration.finish(cast(TimelineRecord, thought.exploration), outcome),
+                    name="aureus-exploration-finish",
+                )
+            )
             return
         if thought.initiative is not None:
             self._collect_initiative(thought, outcome)

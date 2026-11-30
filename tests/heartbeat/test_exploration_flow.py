@@ -3,6 +3,7 @@
 import asyncio
 import json
 import sqlite3
+import threading
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from pathlib import Path
@@ -253,6 +254,7 @@ async def test_write_failure_stops_exploration_for_this_run(
     rig = env.exploring()
     tracker = rig.heartbeat._exploration
     original = rig.timeline.append
+    original_async_append = rig.timeline.async_append
 
     def append(event_type, *args, **kwargs):
         if event_type == ("exploration_started" if failing == "start" else "exploration_result"):
@@ -262,10 +264,17 @@ async def test_write_failure_stops_exploration_for_this_run(
     def broken(*args, **kwargs):
         raise sqlite3.OperationalError("假写入故障")
 
+    async def broken_async(event_type, *args, **kwargs):
+        if event_type == "exploration_result":
+            raise sqlite3.OperationalError("假写入故障")
+        return await original_async_append(event_type, *args, **kwargs)
+
     with monkeypatch.context() as patch:
         if failing == "finding":
             assert tracker.findings is not None
             patch.setattr(tracker.findings, "add", broken)
+        elif failing == "result":
+            patch.setattr(rig.timeline, "async_append", broken_async)
         else:
             patch.setattr(rig.timeline, "append", append)
         await rig.heartbeat.beat()
@@ -407,6 +416,54 @@ async def test_shutdown_cancels_exploration_without_result_or_notice(env: Explor
     await rig.heartbeat.shut_down()
     assert len(rig.records("exploration_started")) == 1
     assert not rig.records("exploration_result") and not rig.sent
+
+
+async def test_shutdown_cancellation_finishes_started_exploration_writes(
+    env: ExplorationEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = env.exploring()
+    tracker = rig.heartbeat._exploration
+    await rig.heartbeat.beat()
+    await rig.heartbeat.wait_for_thought()
+    assert tracker.findings is not None
+
+    add_started, allow_add = threading.Event(), threading.Event()
+    original_add = tracker.findings.add
+
+    def blocked_add(*args, **kwargs):
+        add_started.set()
+        assert allow_add.wait(timeout=3)
+        return original_add(*args, **kwargs)
+
+    timeline_started, allow_timeline = asyncio.Event(), asyncio.Event()
+    original_append = rig.timeline.async_append
+
+    async def blocked_append(event_type, *args, **kwargs):
+        if event_type == "exploration_result":
+            timeline_started.set()
+            await allow_timeline.wait()
+        return await original_append(event_type, *args, **kwargs)
+
+    monkeypatch.setattr(tracker.findings, "add", blocked_add)
+    monkeypatch.setattr(rig.timeline, "async_append", blocked_append)
+    stopping = asyncio.create_task(rig.heartbeat.shut_down())
+    assert await asyncio.to_thread(add_started.wait, 3)
+    stopping.cancel("收获写入期间取消")
+    await asyncio.sleep(0)
+    assert not stopping.done()
+    allow_add.set()
+    await asyncio.wait_for(timeline_started.wait(), timeout=3)
+    stopping.cancel("结果留痕期间再次取消")
+    await asyncio.sleep(0)
+    assert not stopping.done()
+    allow_timeline.set()
+    with pytest.raises(asyncio.CancelledError):
+        await stopping
+
+    [result] = rig.records("exploration_result")
+    assert result.metadata["finding_id"] == 1
+    [finding] = tracker.findings.recent(1)
+    assert finding.text == FINDING
 
 
 @pytest.mark.parametrize("missing", ["search", "organ"])
