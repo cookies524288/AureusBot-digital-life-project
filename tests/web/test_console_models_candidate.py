@@ -809,7 +809,7 @@ return Object.fromEntries(Object.entries({json.dumps(selectors)}).map(([name, se
             {
                 "route": ".console-route",
                 "page": ".models-page",
-                "library": ".models-page > section.models-card",
+                "library": ".models-page .models-library",
                 "vendors": ".models-page .models-vendors",
                 "main": ".models-page .models-main",
                 "toolbar": ".models-page .models-toolbar",
