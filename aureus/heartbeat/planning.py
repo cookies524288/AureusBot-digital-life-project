@@ -190,6 +190,8 @@ class Plan:
             "reason": self.reason,
             "quote_source": self.quote_mode,
         }
+        if self.addressed_to_me is not None:
+            metadata["addressed_to_me"] = self.addressed_to_me
         if self.commit is not None:
             metadata["commit"] = self.commit.to_metadata()
         if self.resolutions:

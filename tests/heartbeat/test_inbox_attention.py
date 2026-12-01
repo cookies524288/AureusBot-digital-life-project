@@ -29,7 +29,7 @@ from aureus.heartbeat.inbox_attention import InboxAttention, InboxSelection, sel
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.main_loop import _Heard
 from aureus.heartbeat.perception import MessageRoute
-from aureus.heartbeat.planning import Plan
+from aureus.heartbeat.planning import Plan, ReplyLength
 from aureus.identity import Identity
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.people import PeopleDirectory
@@ -320,6 +320,142 @@ async def test_active_conversation_reads_all_new_unread_not_entry_count(tmp_path
         "fourth",
     ]
     assert store.list_unread(key) == []
+
+
+@pytest.mark.asyncio
+async def test_residence_started_at_tracks_entry_not_renewal_or_exit(tmp_path: Path) -> None:
+    clock = ManualClock(datetime(2026, 11, 26, tzinfo=UTC))
+    store = InboxStore(tmp_path / "aureus.db", clock)
+    timeline = TimelineDatabase(tmp_path / "aureus.db", clock)
+    timeline.open()
+    attention = InboxAttention(
+        store,
+        timeline,
+        None,
+        [],
+        enabled=True,
+        read_limit=5,
+        clock=clock,
+        residence_seconds=300,
+        mention_pull_enabled=True,
+    )
+    key = ConversationKey("qq", "bot", "group", "active")
+
+    def save(message_id: str) -> None:
+        assert (
+            store.add(
+                Perception(
+                    "qq",
+                    "visitor",
+                    message_id,
+                    VisibilityScope.GROUP,
+                    TrustLevel.VERIFIED_CONTACT,
+                    route=MessageRoute("bot", "group", "active", message_id),
+                )
+            )
+            is not None
+        )
+
+    save("first")
+    started_at = clock.now()
+    await attention.read_selection(InboxSelection(key, 1), now=started_at)
+    assert attention.residence_started_at == started_at
+    clock.advance(timedelta(seconds=100))
+    attention.renew(clock.now())
+    assert attention.residence_started_at == started_at
+    attention._leave()
+    assert attention.residence_started_at is None
+    await attention.apply_plan(
+        Plan(True, "回应", ReplyLength.SHORT, "原因", stay_in_conversation=True),
+        Perception(
+            "qq",
+            "visitor",
+            "回来",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("bot", "group", "active", "re-enter"),
+        ),
+        timeline.append("message", "合成", ActorType.USER),
+        now=clock.now(),
+    )
+    assert attention.residence_started_at == clock.now()
+
+
+def test_direct_contact_requires_verified_mention_or_bot_quote(tmp_path: Path) -> None:
+    clock = ManualClock(datetime(2026, 11, 26, tzinfo=UTC))
+    store = InboxStore(tmp_path / "aureus.db", clock)
+    timeline = TimelineDatabase(tmp_path / "aureus.db", clock)
+    attention = InboxAttention(
+        store,
+        timeline,
+        None,
+        [],
+        enabled=True,
+        read_limit=5,
+        clock=clock,
+        residence_seconds=300,
+        mention_pull_enabled=True,
+    )
+    route = MessageRoute("bot", "group", "group-a", "message-id")
+    store.add_delivered(
+        Perception(
+            "qq",
+            "bot",
+            "bot reply",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("bot", "group", "group-a", "bot-reply"),
+        ),
+        sender_name="bot",
+    )
+    assert attention.is_direct_contact(
+        Perception(
+            "qq",
+            "visitor",
+            "@bot",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=route,
+            mentioned=True,
+        )
+    )
+    assert attention.is_direct_contact(
+        Perception(
+            "qq",
+            "visitor",
+            "quoted bot",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=route,
+            quoted_message_id="bot-reply",
+        )
+    )
+    assert not attention.is_direct_contact(
+        Perception(
+            "qq",
+            "visitor",
+            "@bot",
+            VisibilityScope.GROUP,
+            TrustLevel.UNVERIFIED,
+            route=route,
+            mentioned=True,
+        )
+    )
+    assert not attention.is_direct_contact(
+        Perception(
+            "qq",
+            "visitor",
+            "quoted elsewhere",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=route,
+            quoted_message_id="other-message",
+        )
+    )
+    ordinary = Perception(
+        "qq", "visitor", "ordinary", VisibilityScope.GROUP, TrustLevel.VERIFIED_CONTACT, route=route
+    )
+    assert not attention.is_direct_contact(ordinary)
 
 
 @pytest.mark.asyncio

@@ -123,6 +123,18 @@ def test_metadata_is_plain_json() -> None:
     json.dumps(metadata, ensure_ascii=False)
 
 
+@pytest.mark.parametrize("addressed_to_me", ["yes", "no", "uncertain"])
+def test_metadata_includes_addressed_to_me_when_known(addressed_to_me: str) -> None:
+    metadata = Plan(
+        True, "回应", ReplyLength.SHORT, "原因", addressed_to_me=addressed_to_me
+    ).to_metadata()
+    assert metadata["addressed_to_me"] == addressed_to_me
+
+
+def test_metadata_omits_addressed_to_me_when_unknown() -> None:
+    assert "addressed_to_me" not in FULL_PLAN.to_metadata()
+
+
 @pytest.mark.parametrize(
     ("value", "mode"),
     [

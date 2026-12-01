@@ -156,6 +156,7 @@ class InboxAttention:
         self._wants_to_read = False
         self.residence: InboxResidence | None = None
         self._residence_deadline: datetime | None = None
+        self._residence_started_at: datetime | None = None
         self._staying = False
         self.allows: Callable[[ConversationKey], bool] = lambda _conversation: True
 
@@ -168,6 +169,11 @@ class InboxAttention:
     def deadline(self) -> datetime | None:
         """当前驻留窗口的截止时间；没有计时窗口时为 None。"""
         return self._residence_deadline
+
+    @property
+    def residence_started_at(self) -> datetime | None:
+        """当前驻留开始时间；同一驻留的续期不改变它。"""
+        return self._residence_started_at if self._staying else None
 
     def renew(self, now: datetime) -> None:
         """从最近一次活动重新计时，不改变驻留身份（D148）。"""
@@ -214,6 +220,7 @@ class InboxAttention:
         """不再接新消息，保留本轮的投递资格。"""
         self._staying = False
         self._residence_deadline = None
+        self._residence_started_at = None
 
     def permits(self, residence: InboxResidence) -> bool:
         """仅当前未被抢占且仍获授权的驻留可处理或投递。"""
@@ -234,6 +241,25 @@ class InboxAttention:
         if perception.trust is TrustLevel.UNVERIFIED:
             return False
         if perception.mentioned or self.preempts(perception) or self.is_special(perception):
+            return True
+        if perception.route is None or not perception.quoted_message_id:
+            return False
+        key = ConversationKey.from_perception(perception)
+        if not self.allows(key):
+            return False
+        original = self.store.find_platform_message(key, perception.quoted_message_id)
+        return (
+            original is not None
+            and original.direction == "outgoing"
+            and original.perception.sender_id == key.account_id
+            and original.perception.visibility is perception.visibility
+        )
+
+    def is_direct_contact(self, perception: Perception) -> bool:
+        """判断来信是否直接回应本账号，不把普通私聊或特别关心算作互动。"""
+        if perception.trust is TrustLevel.UNVERIFIED:
+            return False
+        if perception.mentioned:
             return True
         if perception.route is None or not perception.quoted_message_id:
             return False
@@ -411,6 +437,7 @@ class InboxAttention:
             return []
         self.residence = InboxResidence(key, selection.count)
         self._staying = True
+        self._residence_started_at = now
         self.renew(now)
         return messages
 
@@ -482,8 +509,11 @@ class InboxAttention:
         if target.route is not None and plan.stay_in_conversation is not None:
             key = ConversationKey.from_perception(target)
             if plan.stay_in_conversation and self.allows(key):
-                if self.residence is None or self.residence.conversation != key:
+                new_residence = self.residence is None or self.residence.conversation != key
+                if new_residence:
                     self.residence = InboxResidence(key, self.read_limit)
+                if new_residence or not self._staying:
+                    self._residence_started_at = now
                 self._staying = True
                 self.renew(now)
             elif key == self.active_conversation:
