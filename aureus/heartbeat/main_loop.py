@@ -65,6 +65,7 @@ from aureus.heartbeat import exploration_runner, interest_changes, language_runn
 from aureus.heartbeat import persona_growth_runner as growth
 from aureus.heartbeat.agenda_hooks import AgendaHooks
 from aureus.heartbeat.background_tasks import IndexBatch, IndexKind, IndexSupervisor
+from aureus.heartbeat.boredom import ConversationBoredomTracker
 from aureus.heartbeat.chat_play import duel_image, duel_streak, has_reaction_keyword, reaction_text
 from aureus.heartbeat.chat_plugins import AssetNames, ChatPluginTools, GroupReader
 from aureus.heartbeat.context import (
@@ -465,6 +466,8 @@ class Heartbeat:
             if inbox_store is not None
             else None
         )
+        self._boredom = ConversationBoredomTracker(config)
+        self._boredom_stay: tuple[InboxResidence, datetime] | None = None
         self._identity_history = identity_history
         self._samples = samples
         self._last_sample_at: datetime | None = None  # 上一次记样本的时刻
@@ -1828,6 +1831,7 @@ class Heartbeat:
         await self._watch_emergency_stop()
         inbox = self._platform_inbox
         if inbox is not None:
+            self._sync_conversation_boredom(inbox)
             await self._take_inbox_priority(inbox)
         # D76：先收下已到的来信，不能把发送前排队的消息算作发送后的回应。
         await self._take_in_perceptions()
@@ -1855,6 +1859,7 @@ class Heartbeat:
         await self._maybe_recheck_chat()
         if inbox is not None:
             await self._maybe_select_inbox(inbox, had_thought=had_thought and not expired)
+            self._sync_conversation_boredom(inbox)
         thought = self._thought
         if (
             self._unanswered
@@ -1883,6 +1888,24 @@ class Heartbeat:
         self._publish_round_state()
         await self._broadcast_cognitive_state()
         await self._record_body_sample()
+
+    def _sync_conversation_boredom(self, inbox: InboxAttention) -> None:
+        conversation = inbox.active_conversation
+        residence = inbox.residence
+        started_at = inbox.residence_started_at
+        if not self._config.conversation_boredom_enabled:
+            return
+        if (
+            residence is None
+            or conversation is None
+            or conversation.kind != "group"
+            or started_at is None
+        ):
+            self._boredom.leave()
+            self._boredom_stay = None
+        elif self._boredom_stay != (residence, started_at):
+            self._boredom.enter(conversation, started_at)
+            self._boredom_stay = (residence, started_at)
 
     async def wait_for_thought(self) -> None:
         """等进行中的想法有结果（结果由下一拍处理）。没有在想就立即返回。"""
@@ -2181,6 +2204,7 @@ class Heartbeat:
                 plan = replace(plan, stay_in_conversation=False)
             was_active = inbox.active_conversation == target_key and target_key is not None
             await inbox.apply_plan(plan, target, selected.record, now=self._clock.now())
+            self._sync_conversation_boredom(inbox)
             if inbox.residence is not None and inbox.residence.conversation == target_key:
                 residence = inbox.residence
                 if was_active and inbox.active_conversation is None:
@@ -2202,6 +2226,7 @@ class Heartbeat:
                 reason=robot_reason(outcome.plan.reason),
                 source_record_id=selected.record.id,
             )
+        sample_stay = self._boredom_stay
         await self._flush_deferred_records()
         await self._record_reply_reference(thought, outcome.reference_plan, target)
         if self._bound_arrivals != bound_arrivals:
@@ -2370,6 +2395,17 @@ class Heartbeat:
             if not acknowledged:
                 acknowledged = True
                 self._after_reply_delivery(selected, outcome.plan, person_id, reply_record)
+                if (
+                    sample_stay is not None
+                    and self._boredom_stay is sample_stay
+                    and inbox is not None
+                    and inbox.residence is sample_stay[0]
+                    and inbox.residence_started_at == sample_stay[1]
+                    and sample_stay[0].conversation == target_key
+                    and outcome.plan is not None
+                    and outcome.plan.addressed_to_me is not None
+                ):
+                    self._boredom.record_reply(outcome.plan.addressed_to_me)
             chat = self._conversation.chat_plugins
             if chat is not None and target_key is not None:
                 nudge_target = target_key
@@ -3258,6 +3294,7 @@ class Heartbeat:
         ):
             self._cancel_background_images()
         inbox.interrupt()
+        self._sync_conversation_boredom(inbox)
         self._invalidate_judgments(residence=residence)
         if preserve_queued:
             self._release_residence_batches(residence)
@@ -3514,6 +3551,26 @@ class Heartbeat:
                     "收到来自 %s 上未确认身份的账号的消息：只记录，不回复", perception.channel
                 )
                 continue
+            if (
+                self._config.conversation_boredom_enabled
+                and inbox is not None
+                and (key := _reply_route(perception)) is not None
+                and key.kind == "group"
+                and key == inbox.active_conversation
+                and inbox.allows(key)
+                and (perception.mentioned or perception.quoted_message_id)
+                and not any(part.kind == "reaction" for part in perception.components)
+            ):
+                self._sync_conversation_boredom(inbox)
+                direct_stay = self._boredom_stay
+                if (
+                    await asyncio.to_thread(inbox.is_direct_contact, perception)
+                    and direct_stay is not None
+                    and self._boredom_stay is direct_stay
+                    and inbox.residence is direct_stay[0]
+                    and inbox.residence_started_at == direct_stay[1]
+                ):
+                    self._boredom.note_direct_contact()
             heard = _Heard(
                 perception,
                 record,
@@ -3691,6 +3748,7 @@ class Heartbeat:
         ):
             return False
         self._discard_residence_batches(residence, "会话驻留到期，未开始这批规划。")
+        self._sync_conversation_boredom(inbox)
         return True
 
     async def _maybe_start_thought(self) -> None:
@@ -3742,6 +3800,7 @@ class Heartbeat:
         ):
             self._conversation.heuristic_prefetch.cancel_route(active)
             inbox.interrupt()
+            self._sync_conversation_boredom(inbox)
             active = None
         queued = self._peek_reply_batch(active, candidate=waiting if handed_off else None)
         unique: dict[int, _Heard] = {}
