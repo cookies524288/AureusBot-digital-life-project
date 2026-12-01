@@ -2,7 +2,8 @@
 
 import json
 from collections.abc import Awaitable, Callable, Sequence
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Protocol
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -22,8 +23,55 @@ DEFAULT_HOURS = 24
 MAX_HOURS = 720
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 300
+CORE_OVERVIEW_CACHE_SECONDS = 5
 CONVERSATION_FIELDS = ("platform", "account_id", "kind", "recipient_id")
 type ConversationMetadata = dict[str, str | None]
+
+
+@dataclass(frozen=True)
+class _OverviewCoreSnapshot:
+    """仅允许跨请求短暂缓存的非敏感总览运行状态。"""
+
+    built_at: datetime
+    values: dict[str, Any]
+
+
+class _OverviewCoreSnapshotCache:
+    """有界期缓存总览的批准字段，不保存会话或原件信息。"""
+
+    def __init__(self) -> None:
+        self._snapshot: _OverviewCoreSnapshot | None = None
+
+    @staticmethod
+    def _approved_values(values: dict[str, Any]) -> dict[str, Any]:
+        return {
+            key: values[key]
+            for key in (
+                "state_text",
+                "thinking",
+                "energy_level",
+                "energy_tier",
+                "current_task",
+                "working_memory_capacity",
+            )
+        }
+
+    def get(self, now: datetime) -> _OverviewCoreSnapshot | None:
+        snapshot = self._snapshot
+        age = now - snapshot.built_at if snapshot is not None else None
+        if (
+            snapshot is None
+            or age is None
+            or age < timedelta(0)
+            or age >= timedelta(seconds=CORE_OVERVIEW_CACHE_SECONDS)
+        ):
+            return None
+        return snapshot
+
+    def publish(self, now: datetime, values: dict[str, Any]) -> _OverviewCoreSnapshot:
+        snapshot = _OverviewCoreSnapshot(now, self._approved_values(values))
+        self._snapshot = snapshot
+        return snapshot
 
 
 def _conversation_key(value: str) -> ConversationKey:
@@ -258,9 +306,11 @@ def register_timeline_routes(
     recall_feedback_enabled: bool = False,
     allows_conversation: Callable[[ConversationKey], bool] | None = None,
     bridge: Bridge | None = None,
+    overview_snapshot_cache_enabled: bool = False,
 ) -> None:
     """注册时间线和总览；核心时钟、用户可见范围和登录依赖由组装方传入。"""
     bridge = bridge if bridge is not None else SameLoopBridge()
+    overview_cache = _OverviewCoreSnapshotCache()
 
     @app.get("/api/timeline")
     async def view_timeline(
@@ -363,21 +413,48 @@ def register_timeline_routes(
         )
         reference = references[0] if references else None
 
-        async def read_core() -> tuple[dict[str, Any], ConversationKey | None]:
+        async def read_core() -> tuple[dict[str, Any], ConversationKey | None, bool]:
             state_text = await heartbeat.async_describe_state()
             state = heartbeat.cognitive_state
             background_key = _snapshot_conversation(heartbeat.live_background_image_snapshot())
-            return {
-                "state_text": state_text,
-                "thinking": heartbeat.is_thinking,
-                "energy_level": state.energy_level if state else None,
-                "energy_tier": state.energy_state if state else "",
-                "current_task": state.current_task if state else "",
-                "working_memory_capacity": heartbeat.working_memory_capacity(),
-                **({"maintenance_paused": maintenance_paused()} if maintenance_paused else {}),
-            }, background_key
+            return (
+                {
+                    "state_text": state_text,
+                    "thinking": heartbeat.is_thinking,
+                    "energy_level": state.energy_level if state else None,
+                    "energy_tier": state.energy_state if state else "",
+                    "current_task": state.current_task if state else "",
+                    "working_memory_capacity": heartbeat.working_memory_capacity(),
+                },
+                background_key,
+                maintenance_paused() if maintenance_paused else False,
+            )
 
-        snapshot, background_key = await bridge.call(read_core, name="overview.read_core")
+        cached = overview_cache.get(clock.now()) if overview_snapshot_cache_enabled else None
+        reused = cached is not None
+        if cached is None:
+            snapshot, background_key, paused = await bridge.call(
+                read_core, name="overview.read_core"
+            )
+            built_at = clock.now()
+            if overview_snapshot_cache_enabled:
+                cached = overview_cache.publish(built_at, snapshot)
+            else:
+                cached = _OverviewCoreSnapshot(built_at, overview_cache._approved_values(snapshot))
+        else:
+            background_key, paused = await bridge.run(
+                lambda: (
+                    heartbeat.live_background_image_snapshot(),
+                    maintenance_paused() if maintenance_paused else False,
+                ),
+                name="overview.read_uncached_core",
+            )
+            background_key = _snapshot_conversation(background_key)
+        current_fields = {
+            "maintenance_paused": paused,
+            "restart_required": restart_required() if restart_required else False,
+        }
+        snapshot = cached.values
         background_running = (
             background_key is not None
             and allows_conversation is not None
@@ -386,6 +463,9 @@ def register_timeline_routes(
         return {
             "version": __version__,
             **snapshot,
+            **current_fields,
+            "built_at": cached.built_at.isoformat(),
+            "stale": reused,
             **({"background_images_running": True} if background_running else {}),
             "reply_reference": (
                 {
@@ -397,7 +477,6 @@ def register_timeline_routes(
                 if reference is not None
                 else None
             ),
-            "restart_required": restart_required() if restart_required else False,
         }
 
     @app.get("/api/live-round")

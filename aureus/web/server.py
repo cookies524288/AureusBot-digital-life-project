@@ -599,6 +599,7 @@ def create_app(
     people_attention: InboxAttention | None = None,
     workbench_id_backfill: WorkbenchIdBackfill | None = None,
     bridge: Bridge | None = None,
+    overview_snapshot_cache_enabled: bool = False,
     console_default: bool = True,
     plugins_dir: Path | None = None,
 ) -> FastAPI:
@@ -1261,6 +1262,7 @@ def create_app(
             recall_feedback_enabled=recall_feedback_enabled,
             allows_conversation=allows_inbox_conversation,
             bridge=bridge,
+            overview_snapshot_cache_enabled=overview_snapshot_cache_enabled,
         )
         register_recall_feedback_routes(
             app, timeline, require_ready, _same_http_origin, enabled=recall_feedback_enabled

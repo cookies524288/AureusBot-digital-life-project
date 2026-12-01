@@ -131,6 +131,7 @@ class Rig:
         scope_checker: bool = True,
         qq_link: AccountLink | None = None,
         bridge: Bridge | None = None,
+        overview_snapshot_cache_enabled: bool = False,
     ) -> None:
         self.clock = ManualClock(NOW)
         self.heartbeat = FakeHeartbeat()
@@ -157,6 +158,7 @@ class Rig:
             recall_feedback_enabled=recall_feedback_enabled,
             qq_link=qq_link,
             bridge=bridge,
+            overview_snapshot_cache_enabled=overview_snapshot_cache_enabled,
             allows_inbox_conversation=(
                 (allows if allows is not None else lambda _key: True) if scope_checker else None
             ),
@@ -225,6 +227,89 @@ def test_timeline_routes_read_core_once_per_request(
             assert body["state_text"] == "测试状态"
             assert body["reply_reference"]["content"] == reference.content
         assert len(bridge.reads) == 1
+    finally:
+        rig.close()
+
+
+def test_overview_snapshot_cache_reuses_only_approved_fields_and_rechecks_background(
+    tmp_path: Path,
+) -> None:
+    bridge = CountingBridge()
+    rig = Rig(tmp_path, bridge=bridge, overview_snapshot_cache_enabled=True)
+    try:
+        rig.log_in()
+        rig.heartbeat.is_thinking = True
+        first = rig.client.get("/api/overview")
+        assert first.status_code == 200
+        first_body = first.json()
+        assert first_body["thinking"] is True
+        assert first_body["stale"] is False
+        assert first_body["built_at"] == NOW.isoformat()
+        assert bridge.reads == ["overview.read_core"]
+
+        rig.heartbeat.is_thinking = False
+        rig.clock.advance(timedelta(seconds=4))
+        second = rig.client.get("/api/overview")
+        assert second.status_code == 200
+        second_body = second.json()
+        assert second_body["thinking"] is True
+        assert second_body["built_at"] == first_body["built_at"]
+        assert second_body["stale"] is True
+        assert bridge.reads == ["overview.read_core", "overview.read_uncached_core"]
+    finally:
+        rig.close()
+
+
+def test_overview_snapshot_cache_expires_at_five_seconds(tmp_path: Path) -> None:
+    bridge = CountingBridge()
+    rig = Rig(tmp_path, bridge=bridge, overview_snapshot_cache_enabled=True)
+    try:
+        rig.log_in()
+        rig.heartbeat.is_thinking = True
+        first = rig.client.get("/api/overview").json()
+        rig.clock.advance(timedelta(seconds=5))
+        rig.heartbeat.is_thinking = False
+        second = rig.client.get("/api/overview").json()
+        assert first["thinking"] is True and second["thinking"] is False
+        assert second["built_at"] == (NOW + timedelta(seconds=5)).isoformat()
+        assert bridge.reads == ["overview.read_core", "overview.read_core"]
+    finally:
+        rig.close()
+
+
+def test_overview_snapshot_cache_disabled_reads_every_request(tmp_path: Path) -> None:
+    bridge = CountingBridge()
+    rig = Rig(tmp_path, bridge=bridge, overview_snapshot_cache_enabled=False)
+    try:
+        rig.log_in()
+        rig.heartbeat.is_thinking = True
+        first = rig.client.get("/api/overview").json()
+        rig.heartbeat.is_thinking = False
+        rig.clock.advance(timedelta(seconds=1))
+        second = rig.client.get("/api/overview").json()
+        assert first["thinking"] is True and second["thinking"] is False
+        assert first["built_at"] != second["built_at"]
+        assert first["stale"] is second["stale"] is False
+        assert bridge.reads == ["overview.read_core", "overview.read_core"]
+    finally:
+        rig.close()
+
+
+def test_overview_snapshot_cache_does_not_hide_uncached_bridge_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bridge = CountingBridge()
+    rig = Rig(tmp_path, bridge=bridge, overview_snapshot_cache_enabled=True)
+    try:
+        rig.log_in()
+        assert rig.client.get("/api/overview").status_code == 200
+
+        def fail_background(_conversation: ConversationKey | None = None) -> dict[str, object]:
+            raise RuntimeError("合成未缓存核心错误")
+
+        monkeypatch.setattr(rig.heartbeat, "live_background_image_snapshot", fail_background)
+        with pytest.raises(RuntimeError, match="合成未缓存核心错误"):
+            rig.client.get("/api/overview")
     finally:
         rig.close()
 
@@ -920,6 +1005,8 @@ def test_overview_before_and_after_the_first_beat(rig: Rig) -> None:
         "reply_reference": None,
         "restart_required": False,
         "maintenance_paused": False,
+        "built_at": NOW.isoformat(),
+        "stale": False,
     }
     rig.heartbeat.cognitive_state = CognitiveState(
         energy_level=0.2, energy_state="低电量", current_task="回复用户"
