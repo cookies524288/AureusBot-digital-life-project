@@ -91,13 +91,19 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   const destination = full && focusField ? fields.find(field => field.key === focusField) : undefined
   const destinationKey = destination?.key
   const destinationTab = destination?.tab
+  const tabs = configSections.filter(([key]) => key === '' || fields.some(field => field.tab === key))
   useEffect(() => {
     if (appliedFocus.current !== focusField) appliedFocus.current = undefined
+    if (full && focusField && configSections.some(([key]) => key === focusField)
+      && appliedFocus.current !== focusField) {
+      appliedFocus.current = focusField
+      setSelected(focusField)
+      return
+    }
     if (!destinationKey || destinationTab === undefined || busy || appliedFocus.current === destinationKey) return
     appliedFocus.current = destinationKey
     locate({ key: destinationKey, tab: destinationTab })
-  }, [focusField, destinationKey, destinationTab, busy])
-  const tabs = configSections.filter(([key]) => key === '' || fields.some(field => field.tab === key))
+  }, [full, focusField, destinationKey, destinationTab, busy])
   const section = tabs.find(([key]) => key === selected)
   const matches = searchConfig(full ? [fontField, ...fields] : fields, search, full)
   const count = Object.keys(draft.raw).length
@@ -266,19 +272,31 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
       {control}</div>
   }
 
-  return <section className="inbox-qq-settings" aria-labelledby="inbox-qq-settings-title">
-    <header><h1 id="inbox-qq-settings-title" tabIndex={-1} ref={heading}>{full ? '设置' : 'QQ 设置'}</h1>
+  return <section className={`inbox-qq-settings${full ? ' full-config-settings' : ''}`} aria-labelledby="inbox-qq-settings-title">
+    {full && <div className="full-config-head-row"><header className="full-config-heading"><h1 id="inbox-qq-settings-title" tabIndex={-1} ref={heading}>设置</h1></header>
+      <div className="qq-settings-toolbar config-toolbar"><button type="button" disabled={busy} onClick={() => void perform(async () => {
+        await apiData('/api/open-config-folder', { method: 'POST' }); setMessage('已打开配置文件夹。')
+      })}>打开配置文件夹</button>
+        <button type="button" disabled={busy} onClick={() => { setError(''); setRestoreAll(true) }}>恢复全部默认设置</button>
+        <span role="status">未保存 {count} 项</span>
+        {full && needsPassword && <label>当前网页密码<input type="password" ref={password} autoComplete="current-password" disabled={busy} /></label>}
+        <button type="button" disabled={busy || !count} onClick={discard}>放弃修改</button>
+        <button type="button" className="console-primary" disabled={busy || invalid || !Object.keys(draft.values).length} onClick={() => void perform(save)}>保存</button></div>
+    </div>}
+    {!full && <header><h1 id="inbox-qq-settings-title" tabIndex={-1} ref={heading}>QQ 设置</h1>
       {onBack && <button type="button" onClick={onBack} disabled={busy}>返回平台桌面</button>}</header>
+    }
     {!full && <p>连接、会话范围、聊天动作、表情与聊天工具。</p>}
     {query.isPending && <p role="status">正在读取设置…</p>}
     {query.error && <div role="alert">{configError(query.error)} <button type="button" disabled={busy || query.isFetching} onClick={() => void runActiveRequest(() => query.refetch())}>重试读取设置</button></div>}
     {data && <>
       {!data.exists && <p role="status">配置文件尚未生成；下列为服务端当前生效的配置默认值。</p>}
-      <div className="qq-settings-toolbar"><button type="button" disabled={busy} onClick={() => void perform(async () => {
+      {!full && <div className="qq-settings-toolbar"><button type="button" disabled={busy} onClick={() => void perform(async () => {
         await apiData('/api/open-config-folder', { method: 'POST' }); setMessage('已打开配置文件夹。')
       })}>打开配置文件夹</button>
-        <button type="button" disabled={busy} onClick={() => { setError(''); setRestoreAll(true) }}>恢复全部默认设置</button></div>
-      <div onKeyDown={event => {
+        <button type="button" disabled={busy} onClick={() => { setError(''); setRestoreAll(true) }}>恢复全部默认设置</button></div>}
+      <div className={full ? 'full-config-workarea' : 'qq-settings-workarea'}>
+      <aside className="config-sidebar"><div className="qq-settings-search-area" onKeyDown={event => {
         if (event.nativeEvent.isComposing) return
         const buttons = Array.from(results.current?.querySelectorAll<HTMLButtonElement>('button[data-result]') ?? [])
         const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
@@ -302,6 +320,8 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
           return <button type="button" key={key} aria-current={selected === key} disabled={busy} onClick={() => setSelected(key)}>{title}{drafts ? ` · 改了 ${drafts} 项` : ''}</button>
         })}
       </nav>}
+      </aside>
+      <div className="qq-settings-detail-column">
       {selected === 'qq' && <section className="qq-settings-status" aria-label="QQ 通道状态"><h2>通道状态</h2>
         <p>配置开关：{qqConfig?.enabled ? '已开启' : '未开启'} · 连接状态：{status.data && !status.error
           ? status.data.connected ? '已连接' : status.data.enabled ? '未连接' : '未开启' : '未提供实时信息'}</p>
@@ -346,10 +366,12 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
         </section>)}
         </section>}
       </fieldset>
-      <footer className="qq-settings-save"><span role="status">未保存 {count} 项</span>
-        {needsPassword && <label>当前网页密码<input type="password" ref={password} autoComplete="current-password" disabled={busy} /></label>}
+      {(!full || selected === 'qq') && <footer className="qq-settings-save"><span role="status">未保存 {count} 项</span>
+        {!full && needsPassword && <label>当前网页密码<input type="password" ref={password} autoComplete="current-password" disabled={busy} /></label>}
         <button type="button" disabled={busy || !count} onClick={discard}>放弃修改</button>
-        <button type="button" disabled={busy || invalid || !Object.keys(draft.values).length} onClick={() => void perform(save)}>保存设置</button></footer>
+        <button type="button" disabled={busy || invalid || !Object.keys(draft.values).length} onClick={() => void perform(save)}>{full ? '保存' : '保存设置'}</button></footer>}
+      </div>
+      </div>
     </>}
     <div className="config-feedback">
       {restart && <p role="status">配置已写入；重启程序后生效。</p>}
