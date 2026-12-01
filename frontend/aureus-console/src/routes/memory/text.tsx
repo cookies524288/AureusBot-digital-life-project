@@ -150,15 +150,19 @@ function TextCard({ item, checked, select, open }: { item: TextMemory; checked: 
   const actor = fact && factHash(item.actor_label) ? null : item.actor_label
   const text = displayText(item.text)
   const summary = (fact && factHash(text) ? '' : text) || (fact ? item.status === 'superseded' ? '已更正的事实' : '没有证据的事实' : '空文本')
-  return <article data-memory-id={memoryId(item)}>
-    <div className="console-text-controls">
+  const source = item.source ? `${item.source.instance} · ${categories[item.source.table as keyof typeof categories] ?? item.source.table}` : '本地经历'
+  const time = item.recorded_at ? new Date(item.recorded_at).toLocaleString('zh-CN', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : ''
+  return <article data-memory-id={memoryId(item)} data-removed={item.is_removed || undefined}>
       <input type="checkbox" aria-label={`选择${type}`} disabled={isGuided(item)} checked={checked}
         title={isGuided(item) ? '此类型在详情中修正或移除' : undefined} onChange={event => select(event.currentTarget.checked)} />
-      <span>{type}</span>
-      <button type="button" onClick={open}>{actor || type}</button>
-      {item.is_removed ? <span>已移除</span> : !item.is_recallable && <span>未参与召回</span>}
-    </div>
-    <p>{summary}</p>
-    <small>{sourceLabel(item.source)}{item.recorded_at && <> · <time dateTime={item.recorded_at}>{profileTime(item.recorded_at)}</time></>}</small>
+      <div className="console-text-card-main">
+        <div className="console-text-card-head">
+          <span className="console-text-type" data-type={category}>{type}</span>
+          <button type="button" onClick={open}>{actor || type}</button>
+          {item.is_removed ? <span className="console-text-card-status">已移除</span> : !item.is_recallable && <span className="console-text-card-status">未参与召回</span>}
+        </div>
+        <p>{summary}</p>
+        <small><span className="console-text-source" title={sourceLabel(item.source)}>{source}</span>{item.recorded_at && <time dateTime={item.recorded_at} title={profileTime(item.recorded_at)}>{time}</time>}</small>
+      </div>
   </article>
 }

@@ -3,12 +3,43 @@
 .console-text-controls label { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; max-width: 100%; }
 .console-text-controls input[type='search'] { max-width: 100%; }
 .console-text-controls input[inputmode='numeric'] { width: 5.5rem; }
-.console-text-list { display: grid; gap: 0.5rem; max-height: min(35rem, 65dvh); overflow-y: auto; overscroll-behavior: contain; }
-.console-text-list article { padding: 0.75rem; border: 1px solid hsl(var(--border)); border-radius: var(--radius); background: hsl(var(--card)); overflow-wrap: anywhere; }
-.console-text-list article p { margin: 0.45rem 0; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.console-text-list small, .console-text-fields dt { color: hsl(var(--muted-foreground)); }
+.console-text-list { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:6px; flex:none; height:440px; max-height:60dvh; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding-right:2px; contain:size; }
+.console-text-list article { box-sizing:border-box; width:100%; display:flex; align-items:flex-start; gap:10px; min-width:0; padding:11px 14px; border:1px solid var(--rule); border-radius:16px; background:var(--surface); transition:border-color .23s var(--shell-ease),background .23s var(--shell-ease); }
+.console-text-list article:hover { border-color:color-mix(in srgb,var(--gold) 42%,var(--rule)); background:color-mix(in srgb,var(--gold-soft) 26%,var(--surface)); }
+.console-text-list article[data-removed] {opacity:.68}
+.console-text-list article>input {flex:none;margin:4px 0 0}
+.console-text-card-main {display:grid;flex:1;min-width:0;gap:5px}
+.console-text-card-head {display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.console-text-list .console-text-card-head button {min-width:0;min-height:0;padding:0;border:0;border-radius:0;box-shadow:none;background:none;color:var(--text);font:inherit;font-weight:700;text-align:left;overflow-wrap:anywhere}
+.console-text-list .console-text-card-head button:is(:hover,:focus-visible) {color:var(--gold);text-decoration:underline}
+.console-text-type {--badge:var(--text-2);flex:none;padding:1px 8px;border:1px solid color-mix(in srgb,var(--badge) 34%,var(--rule));border-radius:999px;background:color-mix(in srgb,var(--badge) 13%,transparent);color:var(--badge);font-size:12px;line-height:1.55;white-space:nowrap}
+.console-text-type[data-type=paragraphs] {--badge:var(--gold)}
+.console-text-type[data-type=relations] {--badge:#cb4b16}
+.console-text-type[data-type=fact_claims] {--badge:#728300}
+.console-text-type[data-type=episodes] {--badge:#dc322f}
+[data-theme=dark] .console-text-type[data-type=relations] {--badge:#fcaf3e}
+[data-theme=dark] .console-text-type[data-type=fact_claims] {--badge:#8ae234}
+[data-theme=dark] .console-text-type[data-type=episodes] {--badge:#ef7676}
+.console-text-type[data-type=experiences] {--badge:var(--text-2)}
+.console-text-type[data-type=paragraphs] {--badge:#8f6c00}
+[data-theme=dark] .console-text-type[data-type=paragraphs] {--badge:#edd400}
+.console-text-card-status {flex:none;font-size:12px;color:#cb4b16}
+[data-theme=dark] .console-text-card-status {color:#fcaf3e}
+.console-text-list article p {margin:0;color:var(--text-2);font-size:13px;line-height:1.55;display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.console-text-list article small {display:flex;align-items:center;gap:5px 12px;flex-wrap:wrap;font-size:12px;line-height:1.5}
+.console-text-source {max-width:100%;color:var(--text-2);padding:0 8px;border:1px solid var(--rule);border-radius:999px;background:var(--surface-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.console-text-list small, .console-text-fields dt { color: var(--text-2); }
+.console-text-list article small {color:#6b7f85}
+[data-theme=dark] .console-text-list article small {color:#babdb6}
+.console-text-list article[data-removed] p,.console-text-list article[data-removed] .console-text-source {color:#000}
+[data-theme=dark] .console-text-list article[data-removed] p,[data-theme=dark] .console-text-list article[data-removed] .console-text-source {color:#fff}
 .console-text-dialog { width: min(46rem, calc(100% - 2rem)); max-height: 90dvh; padding: 1rem; overflow: auto; border: 1px solid hsl(var(--border)); border-radius: var(--radius); background: hsl(var(--card)); color: hsl(var(--card-foreground)); }
 .console-text-dialog::backdrop { background: hsl(var(--foreground) / 0.3); }
 .console-text-fields dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .console-text-stack label { display: grid; gap: 0.3rem; }
 .console-text-stack textarea { width: 100%; resize: vertical; }
+@media(max-width:640px) {
+  .console-text-list article {padding:10px 12px}
+  .console-text-list article small {gap:4px 8px}
+}
+@media(prefers-reduced-motion:reduce) {.console-text-list article {transition:none}}
