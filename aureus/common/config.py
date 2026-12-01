@@ -96,6 +96,11 @@ class HeartbeatConfig(BaseModel):
     inbox_residence_seconds: float = Field(default=300.0, ge=0, le=3600)
     mention_pull_enabled: bool = True
     idle_priority_handoff_enabled: bool = True
+    conversation_boredom_enabled: bool = True
+    conversation_boredom_window_seconds: int = Field(default=600, ge=60, le=3600)
+    conversation_boredom_reply_window: int = Field(default=5, ge=2, le=20)
+    conversation_boredom_min_samples: int = Field(default=2, ge=2, le=20)
+    conversation_boredom_high_at: float = Field(default=0.6, ge=0, le=1)
     # 消息防抖档位（D142）：off 不等待；fast/natural/steady 的等待规则见 heartbeat/debounce.py。
     # 群聊和私聊共用一个档位。
     message_debounce_mode: Literal["off", "fast", "natural", "steady"] = "steady"
@@ -320,6 +325,15 @@ class HeartbeatConfig(BaseModel):
         """保留的近期焦点必须比工作记忆容量小。"""
         if self.working_memory_retain >= self.working_memory_capacity:
             raise ValueError("working_memory_retain 必须小于 working_memory_capacity")
+        return self
+
+    @model_validator(mode="after")
+    def validate_conversation_boredom_samples(self) -> Self:
+        """无聊值最少样本数不能超过纳入计算的回复窗口。"""
+        if self.conversation_boredom_min_samples > self.conversation_boredom_reply_window:
+            raise ValueError(
+                "conversation_boredom_min_samples 不能超过 conversation_boredom_reply_window"
+            )
         return self
 
 

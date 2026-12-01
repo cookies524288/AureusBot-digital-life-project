@@ -68,6 +68,16 @@ config_version = 1
 # inbox_residence_seconds = 300
 # 其他会话有人 @ 或提及时，是否在规划器上下文中提示；不改变抢占规则（D148）。
 # mention_pull_enabled = true
+# 是否计算群聊会话无聊值；关闭后不追踪此临时状态（D250）。
+# conversation_boredom_enabled = true
+# 群聊驻留多久时间项达到满分，范围 60–3600 秒。
+# conversation_boredom_window_seconds = 600
+# 计算冷落比例时最多参考最近几次已交付回复，范围 2–20。
+# conversation_boredom_reply_window = 5
+# 冷落比例至少需要的已交付回复样本数，范围 2–reply_window。
+# conversation_boredom_min_samples = 2
+# 无聊值达到此阈值时提示规划器考虑结束本轮驻留，范围 0–1。
+# conversation_boredom_high_at = 0.6
 # 当前群空闲时，是否在本轮结束后让给其他会话的优先来信（D250）。
 # idle_priority_handoff_enabled = true
 # 消息防抖档位：off / fast / natural / steady。合并同一会话连续来信；
