@@ -350,7 +350,8 @@ def test_persona_confirmation_history_locks_and_readback(
             + """
 await wait(() => heading('人设') && field('不变人格')?.value === '温和。', '五层信息');
 if (field('性别').value || !field('Ta怎么称呼你')) throw Error('旧性别未保留');
-const history = [...document.querySelectorAll('.persona-layer:first-child .persona-version')];
+const mutableLayer = document.querySelector('#persona-mutable').closest('.persona-layer');
+const history = [...mutableLayer.querySelectorAll('.persona-version')];
 const read = history[1].querySelector('details');
 if (history.length !== 3 || !history[0].innerText.includes('（空）')) {
   throw Error('历史条数或空历史');
@@ -399,7 +400,7 @@ await wait(() => text('已恢复默认') && !field('锁定可变人格').matches
 if (field('锁定可变人格').checked || !field('锁定行为风格').checked || !button('保存锁定')) {
   throw Error('恢复影响其他锁');
 }
-const old = [...document.querySelectorAll('.persona-layer:first-child .persona-version')]
+const old = [...mutableLayer.querySelectorAll('.persona-version')]
   .find(row => row.querySelector('details p')?.textContent.endsWith('历史末尾乙'));
 old.querySelector('button').click(); await press('确认');
 await wait(() => text('已回退') && field('可变人格').value.endsWith('历史末尾乙') &&
