@@ -1,12 +1,16 @@
 """维护者只对已实际投递的回复所用的召回依据追加评价。"""
 
+import asyncio
+from asyncio import Lock
 from collections.abc import Awaitable, Callable, Iterator
 from hashlib import sha256
 from typing import Annotated, Literal
+from weakref import WeakValueDictionary
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.heartbeat.events import (
     EVENT_MESSAGE,
     EVENT_RECALL_FEEDBACK,
@@ -87,6 +91,7 @@ def register_recall_feedback_routes(
     enabled: bool,
 ) -> None:
     """查询与写入共用投递、证据绑定及可见性校验。"""
+    feedback_locks: WeakValueDictionary[tuple[int, str], Lock] = WeakValueDictionary()
 
     def eligible(reply_id: int) -> tuple[TimelineRecord, dict[str, str]]:
         if not enabled:
@@ -119,13 +124,18 @@ def register_recall_feedback_routes(
         key = body.evidence_key
         if key not in references:
             raise HTTPException(404, "该依据不属于这条回复。")
-        if _rating(timeline, reply, key) != body.rating:
-            description = {"useful": "标为有用", "not_useful": "标为无用", None: "撤销评价"}
-            timeline.append(
-                EVENT_RECALL_FEEDBACK,
-                "召回依据：" + description[body.rating] + "。",
-                ActorType.USER,
-                visibility=reply.visibility,
-                metadata={"reply_id": reply.id, "evidence_key": key, "rating": body.rating},
-            )
+        lock = feedback_locks.setdefault((reply.id, key), Lock())
+        async with lock:
+            if _rating(timeline, reply, key) != body.rating:
+                description = {"useful": "标为有用", "not_useful": "标为无用", None: "撤销评价"}
+                write = asyncio.create_task(
+                    timeline.async_append(
+                        EVENT_RECALL_FEEDBACK,
+                        "召回依据：" + description[body.rating] + "。",
+                        ActorType.USER,
+                        visibility=reply.visibility,
+                        metadata={"reply_id": reply.id, "evidence_key": key, "rating": body.rating},
+                    )
+                )
+                await wait_for_cleanup(write)
         return {"rating": body.rating}
