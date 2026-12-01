@@ -47,9 +47,13 @@ export interface LifecyclePlan {
 }
 interface LifecycleOperation { plan_id: string; action: LifecycleAction; applied_at: string; undone_at: string | null; can_undo: boolean }
 
-export function browseText({ search, category, showDisabled, removed, page }: TextSelection, signal: AbortSignal) {
+export function browseText(
+  { search, category, showDisabled, removed, page }: TextSelection,
+  signal: AbortSignal,
+  pageSize = textPageSize,
+) {
   const query = new URLSearchParams({ q: search.trim(), kind: 'all', category, removed: String(removed),
-    recall: removed || showDisabled ? '' : 'enabled', offset: String(page * textPageSize), limit: String(textPageSize) })
+    recall: removed || showDisabled ? '' : 'enabled', offset: String(page * pageSize), limit: String(pageSize) })
   return apiData<TextPage>(`${root}?${query}`, { signal })
 }
 

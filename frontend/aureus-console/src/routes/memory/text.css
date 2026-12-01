@@ -3,7 +3,7 @@
 .console-text-controls label { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; max-width: 100%; }
 .console-text-controls input[type='search'] { max-width: 100%; }
 .console-text-controls input[inputmode='numeric'] { width: 5.5rem; }
-.console-text-list { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:6px; flex:none; height:440px; max-height:60dvh; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding-right:2px; contain:size; }
+.console-text-list { --console-text-row:104px; display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:6px; flex:none; height:440px; max-height:60dvh; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding-right:2px; contain:size; }
 .console-text-list article { box-sizing:border-box; width:100%; display:flex; align-items:flex-start; gap:10px; min-width:0; padding:11px 14px; border:1px solid var(--rule); border-radius:16px; background:var(--surface); transition:border-color .23s var(--shell-ease),background .23s var(--shell-ease); }
 .console-text-list article:hover { border-color:color-mix(in srgb,var(--gold) 42%,var(--rule)); background:color-mix(in srgb,var(--gold-soft) 26%,var(--surface)); }
 .console-text-list article[data-removed] {opacity:.68}

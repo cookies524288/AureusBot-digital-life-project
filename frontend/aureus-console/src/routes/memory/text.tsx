@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
@@ -7,7 +7,7 @@ import { useInitialReadWait } from '../../lib/wait'
 import { profileTime } from './profile-data'
 import { TextEditor, type TextEditorTarget } from './text-editor'
 import {
-  browseText, categories, displayText, factHash, isGuided, memoryId, sourceLabel, textCatalogKey, textMemoryKey, textPageSize,
+  browseText, categories, displayText, factHash, isGuided, memoryId, sourceLabel, textCatalogKey, textMemoryKey,
   type TextMemory, type TextSelection,
 } from './text-data'
 import './text.css'
@@ -23,25 +23,46 @@ export default function TextMemoryView({ focusSearch = true, nestedHeading = fal
   const searchInput = useRef<HTMLInputElement>(null)
   const selectAll = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
+  const pageCapacity = useRef(4)
   const [draft, setDraft] = useState('')
   const [selection, setSelection] = useState(initialSelection)
+  const [pageSize, setPageSize] = useState(4)
   const [checked, setChecked] = useState<string[]>([])
   const [jump, setJump] = useState('')
   const [target, setTarget] = useState<TextEditorTarget>()
   const [planReceipt, setPlanReceipt] = useState(false)
   const [receipt, setReceipt] = useState('')
-  const queryKey = [...textCatalogKey, selection] as const
-  const result = useQuery({ queryKey, queryFn: ({ signal }) => browseText(selection, signal) })
+  const queryKey = [...textCatalogKey, selection, pageSize] as const
+  const result = useQuery({ queryKey, queryFn: ({ signal }) => browseText(selection, signal, pageSize) })
   const denied = result.error instanceof ApiError && [401, 403, 409].includes(result.error.status)
   const data = denied ? undefined : result.data
   const items = data?.items ?? []
   const selectable = items.filter(item => !isGuided(item))
   const selected = selectable.filter(item => checked.includes(memoryId(item)))
   const current = target?.kind === 'detail' ? items.find(item => memoryId(item) === target.id) : undefined
-  const pages = Math.ceil((data?.total ?? 0) / textPageSize)
+  const pages = Math.ceil((data?.total ?? 0) / pageSize)
   useInitialReadWait(result.isFetching, data !== undefined)
 
   useEffect(() => { if (focusSearch) searchInput.current?.focus() }, [focusSearch])
+  const updateCapacity = useCallback(() => {
+    const node = list.current
+    if (!node?.clientHeight) return
+    const gap = Number.parseFloat(getComputedStyle(node).rowGap) || 0
+    const rowHeight = Number.parseFloat(getComputedStyle(node).getPropertyValue('--console-text-row')) || 104
+    const next = Math.max(1, Math.min(100, Math.floor((node.clientHeight + gap) / (rowHeight + gap))))
+    if (next === pageCapacity.current) return
+    pageCapacity.current = next
+    setPageSize(next)
+    setSelection(previous => ({ ...previous, page: 0 }))
+  }, [])
+  useEffect(() => {
+    const node = list.current
+    if (!node) return
+    const observer = new ResizeObserver(updateCapacity)
+    observer.observe(node)
+    const frame = requestAnimationFrame(updateCapacity)
+    return () => { observer.disconnect(); cancelAnimationFrame(frame) }
+  }, [updateCapacity])
   useEffect(() => {
     if (selectAll.current) selectAll.current.indeterminate = selected.length > 0 && selected.length < selectable.length
   }, [selected.length, selectable.length])
@@ -54,6 +75,10 @@ export default function TextMemoryView({ focusSearch = true, nestedHeading = fal
     active?.setState({ data: undefined, dataUpdatedAt: 0 })
   }, [client, denied, result.error])
   useEffect(() => { if (target?.kind === 'detail' && !current && !planReceipt) setTarget(undefined) }, [target, current, planReceipt])
+  useEffect(() => {
+    if (!data || selection.page < pages) return
+    setSelection(previous => ({ ...previous, page: Math.max(0, pages - 1) }))
+  }, [data?.total, pageSize, pages, selection.page])
 
   function select(next: TextSelection) {
     setTarget(undefined)

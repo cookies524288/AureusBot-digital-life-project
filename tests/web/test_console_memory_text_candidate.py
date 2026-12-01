@@ -120,7 +120,7 @@ def test_text_candidate_real_edit_lifecycle_and_graph_callback(
             + """
 await wait(ready, '文字目录');
 await wait(() => document.activeElement === search(), '聚焦搜索');
-button('下一页').click(); await wait(() => text('第 2 / 2 页'), '下一页');
+button('下一页').click(); await wait(() => text('第 2 / 5 页'), '下一页');
 const jump = document.querySelector('[inputmode=numeric]');
 fill(jump, '1'); await sleep(16); jump.form.requestSubmit(); await wait(ready, '页码回车');
 row('段落原文 00').querySelector('button').click();
