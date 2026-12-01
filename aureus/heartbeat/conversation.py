@@ -290,6 +290,7 @@ class _ReplyJob:
     recall_key: PrefetchKey | None = None
     has_inbound_source: bool = False
     has_platform_source: bool = False
+    boredom_state: str = ""
 
     def quote_distance(self, target: TimelineRecord, *, now: datetime) -> QuoteDistance:
         """按本轮冻结的 history/messages 计算最终目标距离。"""
@@ -994,6 +995,7 @@ class ConversationFlow:
         read_mood: Callable[[datetime, Sequence[HormoneTrigger]], MoodReading] | None,
         agenda_for_context: Callable[[int | None], Awaitable[str]],
         initiative_note: str = "",
+        boredom_state: str = "",
         mood_state: str | None = None,
         agenda_state: str | None = None,
         inbox_attention: bool = False,
@@ -1064,7 +1066,11 @@ class ConversationFlow:
         )
 
         def context(
-            *, include_behavior_style: bool, hormone_state: str = "", mood_summary: str = ""
+            *,
+            include_behavior_style: bool,
+            hormone_state: str = "",
+            mood_summary: str = "",
+            boredom_state: str = "",
         ) -> str:
             return build_system_context(
                 identity,
@@ -1077,6 +1083,7 @@ class ConversationFlow:
                 identity_changes=identity_changes,
                 identity_changes_live=live_changes,
                 hormone_state=hormone_state,
+                boredom_state=boredom_state,
                 affinity_state=affinity_state,
                 mood_state=mood_summary,
                 agenda_state=agenda_state,
@@ -1089,7 +1096,12 @@ class ConversationFlow:
         ) -> tuple[str, str]:
             summary = mood_summary if mood_summary is not None else mood_state or ""
             return (
-                context(include_behavior_style=True, hormone_state=full_text, mood_summary=summary),
+                context(
+                    include_behavior_style=True,
+                    hormone_state=full_text,
+                    mood_summary=summary,
+                    boredom_state=boredom_state,
+                ),
                 context(
                     include_behavior_style=False, hormone_state=replyer_text, mood_summary=summary
                 ),
@@ -1150,6 +1162,7 @@ class ConversationFlow:
             can_quote=can_quote,
             history_route=history_route,
             history_visibility=target.visibility,
+            boredom_state=boredom_state,
             language_scope_key=route_key or local_language_scope(target),
             summary_scope=summary_scope_for(
                 target.channel,

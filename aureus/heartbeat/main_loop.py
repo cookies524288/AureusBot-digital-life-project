@@ -4810,9 +4810,25 @@ class Heartbeat:
 
     async def _reply_job(self, batch: Sequence[_Heard]) -> _ReplyJob:
         changes = tuple(self._live_identity_changes)
+        inbox = self._platform_inbox
+        boredom_state = ""
+        if inbox is not None and self._config.conversation_boredom_enabled:
+            self._sync_conversation_boredom(inbox)
+            residence = batch[-1].residence
+            if (
+                residence is not None
+                and residence is inbox.residence
+                and residence.conversation.kind == "group"
+                and residence.conversation == inbox.active_conversation
+                and inbox.residence_started_at is not None
+                and self._boredom.conversation == residence.conversation
+            ):
+                boredom_state = self._boredom.prompt_text(self._clock.now())
 
         async def build(*args: Any, **kwargs: Any) -> _ReplyJob:
-            return await self._conversation_job(*args, **kwargs, live_changes=changes)
+            return await self._conversation_job(
+                *args, **kwargs, live_changes=changes, boredom_state=boredom_state
+            )
 
         job = await _reply_job(batch, build)
         if changes == tuple(self._live_identity_changes):
@@ -4842,6 +4858,7 @@ class Heartbeat:
         mood_state: str | None = None,
         agenda_state: str | None = None,
         live_changes: Sequence[IdentityLayer] | None = None,
+        boredom_state: str = "",
         frozen_history: _ReplyJob | None = None,
     ) -> _ReplyJob:
         return await self._conversation._conversation_job(
@@ -4850,6 +4867,7 @@ class Heartbeat:
             person_id,
             viewer_is_user=viewer_is_user,
             initiative_note=initiative_note,
+            boredom_state=boredom_state,
             mood_state=mood_state,
             agenda_state=agenda_state,
             frozen_history=frozen_history,
