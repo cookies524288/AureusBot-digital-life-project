@@ -361,7 +361,8 @@ async def test_mention_pull_summary_has_no_content(tmp_path: Path, enabled: bool
 @pytest.mark.asyncio
 async def test_mention_pull_planner_can_leave_or_stay(tmp_path: Path) -> None:
     organs = Organs()
-    async with running_heart(tmp_path, immediate_config(), organs) as (heart, store, _, sent):
+    config = immediate_config(idle_priority_handoff_enabled=False)
+    async with running_heart(tmp_path, config, organs) as (heart, store, _, sent):
         current = save(store, "current", "入场", mentioned=True)
         heart.on_inbox_message(current)
         await finish_round(heart)
@@ -394,11 +395,16 @@ async def test_mention_pull_planner_can_leave_or_stay(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("summary", [True, False])
+@pytest.mark.parametrize("handoff", [True, False])
 async def test_special_contact_and_mention_cannot_preempt_even_without_window(
-    tmp_path: Path, summary: bool
+    tmp_path: Path, summary: bool, handoff: bool
 ) -> None:
     organs = Organs()
-    config = immediate_config(mention_pull_enabled=summary, inbox_residence_seconds=0)
+    config = immediate_config(
+        mention_pull_enabled=summary,
+        idle_priority_handoff_enabled=handoff,
+        inbox_residence_seconds=0,
+    )
     async with running_heart(tmp_path, config, organs, special_contact=True) as (
         heart,
         store,
@@ -446,10 +452,18 @@ async def test_special_contact_and_mention_cannot_preempt_even_without_window(
             assert "特别关心正文" not in prompt and "两种条件都满足" not in prompt
             assert "friend" not in prompt
             await heart.beat()
-            assert inbox.residence is residence
-            organs.stay = False
-            heart.on_inbox_message(save(store, "current", "让出注意力"))
-            await finish_round(heart)
+            if handoff:
+                assert not inbox.permits(residence)
+                assert heart._thought is not None
+                assert heart._thought.replying_to[-1].perception.route is not None
+                assert (
+                    heart._thought.replying_to[-1].perception.route.recipient_id == "mention-first"
+                )
+            else:
+                assert inbox.residence is residence
+                organs.stay = False
+                heart.on_inbox_message(save(store, "current", "让出注意力"))
+                await finish_round(heart)
         await finish_round(heart)
         waiting_replies = [
             message.route.recipient_id

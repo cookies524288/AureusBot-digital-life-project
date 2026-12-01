@@ -31,7 +31,7 @@ from aureus.heartbeat.main_loop import _Heard
 from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.planning import Plan, ReplyLength
 from aureus.identity import Identity
-from aureus.organs import ModelPreference, OrganRequest, OrganResponse
+from aureus.organs import CallAttempt, ModelPreference, OrganRequest, OrganResponse
 from aureus.people import PeopleDirectory
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
@@ -1725,14 +1725,22 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mention_pull_enabled", [False, True])
 @pytest.mark.parametrize("idle_priority_handoff_enabled", [False, True])
+@pytest.mark.parametrize("current_kind", ["group", "private"])
+@pytest.mark.parametrize("fatigued", [False, True])
 async def test_idle_residence_hands_off_priority_mention_independently_of_summary(
-    tmp_path: Path, mention_pull_enabled: bool, idle_priority_handoff_enabled: bool
+    tmp_path: Path,
+    mention_pull_enabled: bool,
+    idle_priority_handoff_enabled: bool,
+    current_kind: str,
+    fatigued: bool,
 ) -> None:
-    """摘要只影响提示词；空闲交接由独立开关控制。"""
+    """群聊快速交接独立于摘要，关闭开关和私聊保留旧等待规则。"""
     clock = ManualClock(datetime(2026, 11, 23, 10, tzinfo=UTC))
     database = tmp_path / "aureus.db"
     timeline = TimelineDatabase(database, clock)
     timeline.open()
+    ledger = Ledger(database, clock, calendar=BudgetCalendar(UTC))
+    ledger.open()
     store = InboxStore(database, clock)
     stop = EmergencyStop(tmp_path / "halt.json", clock)
     organs = Organs()
@@ -1756,22 +1764,28 @@ async def test_idle_residence_hands_off_priority_mention_independently_of_summar
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         inbox_store=store,
+        body=Body(BodyConfig(stress_enabled=False), None, ledger, clock, BudgetCalendar(UTC)),
     )
     sent: list[OutgoingMessage] = []
     heart.attach_channel("qq", sent.append)
     heart.wake_up()
 
     def receive(
-        text: str, *, sender: str = "visitor", group: str = "one", mentioned: bool = False
+        text: str,
+        *,
+        sender: str = "visitor",
+        group: str = "one",
+        kind: str = "group",
+        mentioned: bool = False,
     ) -> None:
         message = store.add(
             Perception(
                 "qq",
                 sender,
                 text,
-                VisibilityScope.GROUP,
+                VisibilityScope.PRIVATE if kind == "private" else VisibilityScope.GROUP,
                 TrustLevel.VERIFIED_USER if sender == "owner" else TrustLevel.VERIFIED_CONTACT,
-                route=MessageRoute("bot", "group", group, text),
+                route=MessageRoute("bot", kind, group, text),
                 mentioned=mentioned,
             )
         )
@@ -1779,7 +1793,7 @@ async def test_idle_residence_hands_off_priority_mention_independently_of_summar
         heart.on_inbox_message(message)
 
     try:
-        receive("暖场", sender="owner", group="one")
+        receive("暖场", sender="owner", group="one", kind=current_kind)
         await heart.beat()
         clock.advance(timedelta(seconds=4))
         await heart.beat()
@@ -1788,24 +1802,133 @@ async def test_idle_residence_hands_off_priority_mention_independently_of_summar
         inbox = heart._platform_inbox
         assert inbox is not None
         assert sent[-1].route is not None and sent[-1].route.recipient_id == "one"
-        assert inbox.active_conversation == ConversationKey("qq", "bot", "group", "one")
+        original_key = ConversationKey("qq", "bot", current_kind, "one")
+        assert inbox.active_conversation == original_key
 
+        if fatigued:
+            attempt = CallAttempt(
+                model="m", provider="p", prompt_tokens=10, completion_tokens=5, succeeded=True
+            )
+            for _ in range(90):
+                ledger.record("replyer", [attempt])
+
+        receive("普通来信", group="three")
         receive("在吗", group="two", mentioned=True)
         await heart.beat()
-        if idle_priority_handoff_enabled:
+        fast_handoff = idle_priority_handoff_enabled and current_kind == "group"
+        should_handoff = fast_handoff or not mention_pull_enabled
+        if fast_handoff:
             assert heart.is_thinking
         else:
             assert not heart.is_thinking
-            clock.advance(timedelta(seconds=4))
+            if fatigued:
+                assert inbox.active_conversation == original_key
+                clock.advance(timedelta(seconds=4))
+                await heart.beat()
+                assert not heart.is_thinking
+                assert inbox.active_conversation == original_key
+                clock.advance(timedelta(seconds=16))
+            else:
+                clock.advance(timedelta(seconds=4))
             await heart.beat()
         await heart.wait_for_thought()
         await heart.beat()
-        expected_group = "two" if idle_priority_handoff_enabled else "one"
+        expected_group = "two" if should_handoff else "one"
         assert sent[-1].route is not None and sent[-1].route.recipient_id == expected_group
-        if idle_priority_handoff_enabled:
+        if should_handoff:
             assert inbox.active_conversation == ConversationKey("qq", "bot", "group", "two")
         else:
-            assert inbox.active_conversation == ConversationKey("qq", "bot", "group", "one")
+            assert inbox.active_conversation == original_key
+    finally:
+        await heart.shut_down()
+        ledger.close()
+        timeline.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("competitor", ["ordinary", "denied"])
+async def test_idle_handoff_selects_authorized_priority_batch(
+    tmp_path: Path, competitor: str
+) -> None:
+    """过期特别关心优先级或已撤权批次不能借别群提及跳过等待。"""
+    clock = ManualClock(datetime(2026, 11, 23, 10, tzinfo=UTC))
+    database = tmp_path / "aureus.db"
+    timeline = TimelineDatabase(database, clock)
+    timeline.open()
+    store = InboxStore(database, clock)
+    stop = EmergencyStop(tmp_path / "halt.json", clock)
+    organs = Organs()
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=organs,
+        identity=Identity.model_validate(
+            {
+                "facts": {"name": "测试助手", "birthday": "2026-11-23"},
+                "user": {"name": "维护者"},
+                "persona": {"immutable": "温和。"},
+            }
+        ),
+        config=HeartbeatConfig(split_reply_enabled=False),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+    )
+    heart.attach_channel("qq", lambda _message: None)
+    heart.wake_up()
+    inbox = heart._platform_inbox
+    assert inbox is not None
+    active = ConversationKey("qq", "bot", "group", "active")
+    try:
+        seed = store.add(
+            Perception(
+                "qq",
+                "visitor",
+                "暖场",
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "group", "active", "seed"),
+            )
+        )
+        assert seed is not None
+        inbox.allows = lambda key: key.recipient_id != "denied"
+        await inbox.read_selection(InboxSelection(active, 1), now=clock.now())
+        assert inbox.active_conversation == active
+        selected_ids = []
+        for recipient, mentioned in (
+            (competitor, competitor == "denied"),
+            ("priority-first", True),
+            ("priority-second", True),
+        ):
+            perception = Perception(
+                "qq",
+                "visitor",
+                recipient,
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "group", recipient, recipient),
+                mentioned=mentioned,
+            )
+            record = timeline.append(
+                "message",
+                recipient,
+                ActorType.PERSON,
+                "visitor",
+                VisibilityScope.GROUP,
+                metadata={"inbox_message_id": len(selected_ids) + 2},
+            )
+            heart._enqueue_reply(_Heard(perception, record, False), Priority.MENTION)
+            selected_ids.append(record.id)
+        await heart._maybe_start_thought()
+        assert heart.is_thinking
+        await heart.wait_for_thought()
+        thought = heart._thought
+        assert thought is not None
+        assert [heard.record.id for heard in thought.replying_to] == [selected_ids[1]]
+        assert [heard.record.id for heard in heart._unanswered] == [
+            selected_ids[0],
+            selected_ids[2],
+        ]
     finally:
         await heart.shut_down()
         timeline.close()

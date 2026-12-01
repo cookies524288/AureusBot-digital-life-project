@@ -3564,9 +3564,11 @@ class Heartbeat:
                 [item for item in self._unanswered if item.recall_key() == prefetch_key]
             )
 
-    def _peek_reply_batch(self, conversation: ConversationKey | None = None) -> list[_Heard]:
+    def _peek_reply_batch(
+        self, conversation: ConversationKey | None = None, *, candidate: _Heard | None = None
+    ) -> list[_Heard]:
         """优先级选会话和可见范围；同一平台批次按到达顺序聚合，不受入队地址影响（D175）。"""
-        first = self._unanswered.peek_first(
+        first = candidate or self._unanswered.peek_first(
             None
             if conversation is None
             else lambda heard: _reply_route(heard.perception) == conversation
@@ -3702,22 +3704,20 @@ class Heartbeat:
         inbox = self._platform_inbox
         active = inbox.active_conversation if inbox is not None else None
         handed_off = False
+        waiting = None
         if (
             inbox is not None
             and self._config.idle_priority_handoff_enabled
             and active is not None
+            and active.kind == "group"
             and not self._peek_reply_batch(active)
             and not self._residence_waiting_for_delivery()
         ):
-            waiting = next(
-                (
-                    heard
-                    for heard in self._unanswered
-                    if (key := _platform_key(heard)) is not None
-                    and key != active
+            waiting = self._unanswered.peek_first(
+                lambda heard: (
+                    _platform_key(heard) not in (None, active)
                     and inbox.is_idle_handoff_candidate(heard.perception)
-                ),
-                None,
+                )
             )
             if waiting is not None:
                 self._interrupt_inbox(
@@ -3729,7 +3729,21 @@ class Heartbeat:
                 handed_off = True
         if not handed_off and await self._batch_wait_remaining() > 0:
             return  # 疲劳偏高：再等等，攒几条一起回（到点后下一拍会开始）
-        queued = self._peek_reply_batch(active)
+        if (
+            inbox is not None
+            and active is not None
+            and not self._peek_reply_batch(active)
+            and not self._residence_waiting_for_delivery()
+            and any(
+                _platform_key(heard) not in (None, active)
+                and inbox.yields_to_when_idle(heard.perception)
+                for heard in self._unanswered
+            )
+        ):
+            self._conversation.heuristic_prefetch.cancel_route(active)
+            inbox.interrupt()
+            active = None
+        queued = self._peek_reply_batch(active, candidate=waiting if handed_off else None)
         unique: dict[int, _Heard] = {}
         for heard in queued:
             unique.setdefault(heard.record.id, heard)
