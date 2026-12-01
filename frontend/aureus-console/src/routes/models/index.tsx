@@ -14,6 +14,12 @@ import './models.css'
 
 type Draft = { view: ModelsView } & ({ type: 'provider'; before?: Provider } | { type: 'model'; before?: Model })
 
+const kindLabels = { llm: '语言模型', embedding: '文本嵌入', image_embedding: '图片嵌入', transcription: '语音转写' }
+
+function AddIcon() {
+  return <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M7 2h2v5h5v2H9v5H7V9H2V7h5z" /></svg>
+}
+
 export default function ModelsPage() {
   const client = useQueryClient()
   const resource = useQuery(modelsOptions)
@@ -38,14 +44,12 @@ export default function ModelsPage() {
   const open = (next: Draft) => { setError(''); setDraft(next) }
   const provider = data?.config.providers.find(entry => entry.name === selected)
   const activeFilter = provider ? selected : ''
-  const models = data?.config.models.filter(model => (!activeFilter || model.provider === activeFilter)
-    && (!kind || model.kind === kind)
-    && `${model.name} ${model.identifier} ${model.provider}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())) ?? []
-  const visibleProviders = data?.config.providers.filter(entry => !search.trim()
-    || `${entry.name} ${entry.base_url ?? ''}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())) ?? []
-  const providerCount = (name: string) => data?.config.models.filter(model => model.provider === name
-    && (!kind || model.kind === kind)
-    && `${model.name} ${model.identifier} ${model.provider}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).length ?? 0
+  const query = search.trim().toLocaleLowerCase()
+  const matching = data?.config.models.filter(model => (!kind || model.kind === kind)
+    && `${model.name} ${model.identifier} ${model.provider}`.toLocaleLowerCase().includes(query)) ?? []
+  const counts = new Map<string, number>()
+  for (const model of matching) counts.set(model.provider, (counts.get(model.provider) ?? 0) + 1)
+  const models = activeFilter ? matching.filter(model => model.provider === activeFilter) : matching
   const message = (failure: unknown) => failure instanceof Error ? failure.message : '请求失败。'
 
   async function refresh() {
@@ -90,38 +94,36 @@ export default function ModelsPage() {
     {notice && <p role="status">{notice}</p>}
     {data && <>
       <ProbeNotices notices={notices} dismiss={dismiss} />
-      <div className={`models-library${data.config.providers.length ? '' : ' is-empty'}`} aria-label="服务商与模型">
+      <div className="models-library" aria-label="服务商与模型">
         <aside className="models-vendors" aria-label="模型厂商">
           <div className="models-vendors-head"><h2>模型厂商</h2>
             <button type="button" className="models-add-provider" aria-label="添加厂商" title="添加厂商"
-              disabled={saving || readback} onClick={() => open({ type: 'provider', view: data })}>添加厂商</button>
+              disabled={saving || readback} onClick={() => open({ type: 'provider', view: data })}><AddIcon /><span className="models-sr-only">添加厂商</span></button>
           </div>
           <div className="models-provider-list">
             <button type="button" className={`models-provider${!activeFilter ? ' is-active' : ''}`} aria-pressed={!activeFilter}
-              onClick={() => setSelected('')}><span>全部</span><span>{models.length}</span></button>
-            {visibleProviders.map(entry => <button type="button" key={entry.name}
+              onClick={() => setSelected('')}><strong>全部</strong><span>{matching.length}</span></button>
+            {data.config.providers.map(entry => <button type="button" key={entry.name}
               className={`models-provider${activeFilter === entry.name ? ' is-active' : ''}`} aria-pressed={activeFilter === entry.name}
               onClick={() => setSelected(entry.name)}><strong>{entry.name}</strong>
-              <small>{entry.base_url || '默认地址'}</small><span>{providerCount(entry.name)}</span></button>)}
+              {entry.base_url != null && <small>{entry.base_url || '默认地址'}</small>}<span>{counts.get(entry.name) ?? 0}</span></button>)}
           </div>
         </aside>
         <div className="models-main">
           <div className="models-toolbar">
-            <label className="models-search">搜索模型<input type="search" aria-label="搜索模型" placeholder="搜索模型名称、标识符或提供商..."
-              value={search} onChange={event => setSearch(event.target.value)} /></label>
-            <label className="models-kind">模型类型<select aria-label="按类型筛选" value={kind} onChange={event => setKind(event.target.value)}>
-              <option value="">全部类型</option>{data.choices.kinds.map(value => <option key={value} value={value}>{value}</option>)}
-            </select></label>
+            <div className="models-search"><input type="search" aria-label="搜索模型" placeholder="搜索模型名称、标识符或提供商..."
+              value={search} onChange={event => setSearch(event.target.value)} /></div>
+            <span className="models-count" role="status">{query && `找到 ${models.length} 个结果`}</span>
+            <select aria-label="按类型筛选" value={kind} onChange={event => setKind(event.target.value)}>
+              <option value="">全部类型</option>{data.choices.kinds.map(value => <option key={value} value={value}>{kindLabels[value]}</option>)}
+            </select>
             <div className="models-toolbar-actions">
-              {provider && <>
-                <button type="button" disabled={saving || readback || isPending('provider', provider.name)} aria-busy={isPending('provider', provider.name)}
-                  onClick={() => void probe('provider', provider.name)}>网络测速</button>
-                <button type="button" disabled={saving || readback} onClick={() => open({ type: 'provider', before: provider, view: data })}>编辑厂商</button>
-              </>}
+              <button type="button" disabled={!provider || saving || readback || isPending('provider', activeFilter)} aria-busy={isPending('provider', activeFilter)}
+                onClick={() => provider && void probe('provider', provider.name)}>网络测速</button>
+              <button type="button" disabled={!provider || saving || readback} onClick={() => provider && open({ type: 'provider', before: provider, view: data })}>编辑厂商</button>
               <button type="button" className="models-add-model" disabled={saving || readback || !data.config.providers.length}
-                onClick={() => open({ type: 'model', view: data })}>添加模型</button>
+                onClick={() => open({ type: 'model', view: data })}><AddIcon />添加模型</button>
             </div>
-            <span className="models-count" role="status">找到 {models.length} 个模型</span>
           </div>
           <div className="models-table-wrap"><table className="models-table" aria-label="模型列表">
             <thead><tr><th>使用</th><th>模型名称</th><th>模型标识符</th><th>提供商</th><th>视觉</th><th>默认输入</th><th>默认输出</th><th>操作</th></tr></thead>
@@ -129,8 +131,9 @@ export default function ModelsPage() {
               <td className="models-center"><input type="checkbox" aria-label={`启用模型 ${model.name}`} checked={model.enabled}
                 disabled={saving || readback} onChange={event => void save(data, saveModel(model, { ...model, enabled: event.target.checked }),
                   event.target.checked ? '模型已启用。' : '模型已停用。')} /></td>
-              <td><strong>{model.name}</strong>{!model.enabled && <small>已停用</small>}</td>
-              <td className="models-identifier" title={model.identifier}>{model.identifier}</td><td>{model.provider}</td>
+              <td><div className="models-row-name" title={model.name}>{model.name}{!model.enabled && <small>已停用</small>}</div>
+                {model.price_periods.length > 0 && <small>{model.price_periods.length} 个价格时段</small>}</td>
+              <td className="models-identifier" title={model.identifier}>{model.identifier}</td><td className="models-row-provider" title={model.provider}>{model.provider}</td>
               <td className="models-center"><span className={`models-vision${model.vision ? ' is-enabled' : ''}`}
                 role="img" aria-label={model.vision ? '视觉已开启' : '视觉未开启'} /></td>
               <td className="models-price">{model.price_in == null ? '未知' : `¥${model.price_in}/M`}</td>
@@ -147,7 +150,7 @@ export default function ModelsPage() {
             <div className="models-model-card-head"><h3>{model.name}</h3><label><input type="checkbox" aria-label={`启用模型 ${model.name}`} checked={model.enabled}
               disabled={saving || readback} onChange={event => void save(data, saveModel(model, { ...model, enabled: event.target.checked }),
                 event.target.checked ? '模型已启用。' : '模型已停用。')} /> 使用</label></div>
-            <p>{model.provider} · {model.identifier}</p><div className="models-model-meta">{model.kind}<span>{model.vision ? '视觉已开启' : '视觉未开启'}</span></div>
+            <p>{model.provider} · {model.identifier}</p><div className="models-model-meta">{kindLabels[model.kind]}<span className="models-vision-status">视觉<span className={`models-vision${model.vision ? ' is-enabled' : ''}`} role="img" aria-label={model.vision ? '视觉已开启' : '视觉未开启'} /></span>{!model.enabled && <span>已停用</span>}</div>
             <div className="models-model-prices"><span>输入 {model.price_in == null ? '未知' : `¥${model.price_in}/M`}</span>
               <span>输出 {model.price_out == null ? '未知' : `¥${model.price_out}/M`}</span></div>
             <div className="models-icon-actions">
@@ -158,7 +161,7 @@ export default function ModelsPage() {
             </div>
           </article>)}</div>
           {!models.length && <div className="models-empty">{data.config.providers.length
-            ? '没有匹配的模型。先添加厂商，再添加模型。'
+            ? '没有匹配的模型。'
             : '还没有配置厂商，请先添加厂商。'}</div>}
         </div>
       </div>

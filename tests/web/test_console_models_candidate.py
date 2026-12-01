@@ -27,7 +27,6 @@ from starlette.responses import Response
 
 from aureus.organs.model_catalog import list_provider_models, probe_provider
 from aureus.web import config_api
-from aureus.web.console_assets import register_console_assets
 from tests.web.config_rig import ConfigRig
 from tests.web.test_console_browser import (
     _bind_browser_listener,
@@ -41,7 +40,6 @@ from tests.web.test_timeline_api import GOOD
 
 pytestmark = pytest.mark.browser
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend" / "aureus-console"
-LEGACY_STATIC = Path(__file__).resolve().parents[2] / "aureus" / "web" / "static"
 HTML_FILE = "src/routes/models/browser-fixture.html"
 CONTROLS = r"""
 const dialog = () => [...document.querySelectorAll('dialog[open]')].at(-1);
@@ -56,8 +54,15 @@ const change = (control, value) => {
   control.dispatchEvent(new Event(event, {bubbles:true}));
 };
 const press = async label => (await wait(() => button(label), `按钮：${label}`)).click();
-const action = verb => [...document.querySelectorAll(`.models-icon-action[aria-label^="${verb}模型 "]`)]
-  .find(node => node.getBoundingClientRect().width > 0 && node.getBoundingClientRect().height > 0);
+const action = verb => [...document.querySelectorAll('.models-icon-action')]
+  .find(node => node.ariaLabel.startsWith(`${verb}模型 `) && node.checkVisibility());
+const selectProvider = async name => {
+  const target = await wait(() => [...document.querySelectorAll('button.models-provider')]
+    .find(node => node.checkVisibility() && node.querySelector('strong')?.textContent === name),
+    '厂商入口');
+  target.click();
+  await wait(() => target.ariaPressed === 'true', '选中指定厂商');
+};
 const invoke = async verb => (await wait(() => {
   const target = action(verb);
   return target && !target.disabled ? target : null;
@@ -108,8 +113,6 @@ def models_service(
     tmp_path: Path,
     bundle: Path | None,
     monkeypatch: pytest.MonkeyPatch,
-    *,
-    use_shell: bool = False,
 ) -> Iterator[tuple[str, ConfigRig, Trace]]:
     rig = ConfigRig(tmp_path / "temporary-models")
     app = cast(FastAPI, rig.client.app)
@@ -199,13 +202,6 @@ def models_service(
         app.add_api_route("/models-candidate", fixture, methods=["GET"], include_in_schema=False)
         app.mount("/models-fixture", StaticFiles(directory=bundle))
 
-        async def legacy() -> HTMLResponse:
-            return HTMLResponse((LEGACY_STATIC / "index.html").read_text(encoding="utf-8"))
-
-        app.add_api_route("/legacy", legacy, methods=["GET"], include_in_schema=False)
-        app.mount("/assets", StaticFiles(directory=LEGACY_STATIC), name="legacy-assets")
-    elif use_shell:
-        register_console_assets(app, LEGACY_STATIC / "console", default=True)
     try:
         with socket.socket() as listener:
             _bind_browser_listener(listener)
@@ -460,12 +456,8 @@ check(field('厂商名称').value === '合成厂商' &&
 check(field('密钥来源').selectedOptions[0].text === '合成密钥名称', '成功后选中该密钥');
 await press('保存厂商');
 await wait(() => !dialog() && text('厂商已添加。'), '厂商读回');
-      const provider = [...document.querySelectorAll('.models-provider')]
-        .find(node => node.getAttribute('aria-pressed') === 'false' && node.textContent.includes('合成厂商'));
-      check(provider && provider.getAttribute('aria-pressed') === 'false', '合成厂商可选择');
-      provider.click();
-      await wait(() => provider.getAttribute('aria-pressed') === 'true', '厂商筛选已选中');
-      await press('网络测速');
+await selectProvider('合成厂商');
+await press('网络测速');
 await wait(() => text('服务商网络测试'), '厂商网络回执');
 await press('添加模型');
 await wait(dialog, '模型草稿');
@@ -680,10 +672,7 @@ await press('保存厂商'); await wait(() => !dialog(), '厂商读回');
 await press('添加模型'); await wait(dialog, '模型');
 change(field('模型名称'), '测速模型'); change(field('模型标识符'), 'fixture-model');
 await press('保存模型'); await wait(() => !dialog(), '模型读回');
-const provider = [...document.querySelectorAll('.models-provider')]
-  .find(node => node.getAttribute('aria-pressed') === 'false' && node.textContent.includes('测速厂商'));
-check(provider, '测速厂商可选择'); provider.click();
-await wait(() => provider.getAttribute('aria-pressed') === 'true', '测速厂商筛选已选中');
+await selectProvider('测速厂商');
 await press('网络测速');
 await wait(() => text('服务商网络测试 ·'), '成功结果');
 """,
@@ -731,11 +720,13 @@ def test_models_legacy_page_visual_baseline(
     dark: bool,
 ) -> None:
     with (
-        models_service(tmp_path, None, monkeypatch, use_shell=True) as (origin, rig, _trace),
-        _console_browser(tmp_path / "chrome", origin, width, 844 if width == 390 else 800) as browser,
+        models_service(tmp_path, None, monkeypatch) as (origin, rig, _trace),
+        _console_browser(
+            tmp_path / "chrome", origin, width, 844 if width == 390 else 800
+        ) as browser,
     ):
         rig.paths.models_config_file.write_text(
-            '''[[providers]]
+            """[[providers]]
 name = "fixture-provider"
 protocol = "openai"
 base_url = "https://fixture.invalid/v1"
@@ -747,7 +738,7 @@ identifier = "manual-model"
 vision = true
 price_in = 2.5
 price_out = 7.0
-''',
+""",
             encoding="utf-8",
         )
         _navigate(browser, "/legacy#models", location="/legacy")
@@ -761,29 +752,36 @@ document.getElementById('login-btn').click();
         )
         _evaluate(
             browser,
-            """
-await wait(() => document.querySelector('#page-models:not(.hidden) #md-content:not(.hidden)'), 'legacy models page');
-""",
+            "await wait(() => document.querySelector("
+            + json.dumps(
+                "#page-models.active .model-compact"
+                if width == 390
+                else "#page-models.active #md-models tr"
+            )
+            + ")?.checkVisibility(), '旧版首条模型可见');",
         )
 
-        def measure(selectors: dict[str, str]) -> dict[str, object]:
+        def measure(selectors: dict[str, str]) -> dict[str, dict[str, float]]:
             return cast(
-                dict[str, object],
+                dict[str, dict[str, float]],
                 _evaluate(
                     browser,
                     f"""
-document.documentElement.dataset.theme = {json.dumps('dark' if dark else 'light')};
-await new Promise(requestAnimationFrame);
+document.documentElement.dataset.theme = {json.dumps("dark" if dark else "light")};
+await document.fonts.ready;
+await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+const finite = document.getAnimations().filter(animation =>
+  Number.isFinite(animation.effect?.getComputedTiming().endTime));
+await Promise.all(finite.map(animation => animation.finished));
 const rect = selector => {{
   const node = document.querySelector(selector);
-  if (!node) return null;
+  if (!node) throw Error(`未找到待测节点：${{selector}}`);
   const value = node.getBoundingClientRect();
-  const style = getComputedStyle(node);
-  return {{x:value.x,y:value.y,width:value.width,height:value.height,
-    background:style.backgroundColor,color:style.color,borderRadius:style.borderRadius,
-    fontSize:style.fontSize}};
+  return {{x:value.x,y:value.y,width:value.width,height:value.height}};
 }};
-return Object.fromEntries(Object.entries({json.dumps(selectors)}).map(([name, selector]) => [name,rect(selector)]));
+const selectors = {json.dumps(selectors)};
+const entries = Object.entries(selectors).map(([name, selector]) => [name, rect(selector)]);
+return Object.fromEntries(entries);
 """,
                 ),
             )
@@ -798,13 +796,21 @@ return Object.fromEntries(Object.entries({json.dumps(selectors)}).map(([name, se
                 "list": "#page-models .model-table-wrap",
                 "row": "#page-models #md-models tr",
                 "card": "#page-models .model-compact",
-                "mobile_card": "#page-models .model-compact",
             }
         )
         old_image = tmp_path / f"models-legacy-{width}-{'dark' if dark else 'light'}.png"
         old_image.write_bytes(base64.b64decode(browser.command("Page.captureScreenshot")["data"]))
         _navigate(browser, "/models")
-        _evaluate(browser, "await wait(() => document.querySelector('.console-route .models-page h1'), 'React models page');")
+        _evaluate(
+            browser,
+            "await wait(() => document.querySelector("
+            + json.dumps(
+                ".console-route .models-model-card"
+                if width == 390
+                else ".console-route .models-table tbody tr"
+            )
+            + ")?.checkVisibility(), '新壳首条模型可见');",
+        )
         current = measure(
             {
                 "route": ".console-route",
@@ -813,20 +819,85 @@ return Object.fromEntries(Object.entries({json.dumps(selectors)}).map(([name, se
                 "vendors": ".models-page .models-vendors",
                 "main": ".models-page .models-main",
                 "toolbar": ".models-page .models-toolbar",
-                "list": ".models-page .models-table",
+                "list": ".models-page .models-table-wrap",
                 "row": ".models-page .models-table tbody tr",
                 "card": ".models-page .models-model-card",
-                "mobile_card": ".models-page .models-model-card",
             }
         )
         new_image = tmp_path / f"models-react-{width}-{'dark' if dark else 'light'}.png"
         new_image.write_bytes(base64.b64decode(browser.command("Page.captureScreenshot")["data"]))
-        report = {"width": width, "dark": dark, "legacy": legacy, "react": current,
-                  "old_image": str(old_image), "new_image": str(new_image)}
+        report = {
+            "width": width,
+            "dark": dark,
+            "legacy": legacy,
+            "react": current,
+            "old_image": str(old_image),
+            "new_image": str(new_image),
+        }
         (tmp_path / f"models-parity-{width}-{'dark' if dark else 'light'}.json").write_text(
             json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
         )
-        print(report)
+        for name in ("library", "vendors", "main", "toolbar", "list", "row", "card"):
+            for dimension in ("x", "y", "width", "height"):
+                assert current[name][dimension] == pytest.approx(
+                    legacy[name][dimension], abs=1.0
+                ), (name, dimension, legacy[name], current[name])
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_models_search_and_provider_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    with (
+        models_service(tmp_path, None, monkeypatch) as (origin, rig, trace),
+        _console_browser(tmp_path / "chrome", origin, width, 800) as browser,
+    ):
+        rig.paths.models_config_file.write_text(
+            """[[providers]]
+name = "North"
+protocol = "openai"
+[[providers]]
+name = "South"
+protocol = "openai"
+[[models]]
+name = "First"
+provider = "North"
+identifier = "unique-id"
+[[models]]
+name = "Second"
+provider = "South"
+identifier = "other-id"
+""",
+            encoding="utf-8",
+        )
+        _navigate(browser, "/models", location="/auth")
+        _form(browser, GOOD)
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+const directory = await wait(() => document.querySelector('.models-provider-list'), '厂商目录');
+const counts = () => [...directory.querySelectorAll('button')]
+  .map(node => [node.firstElementChild.textContent, node.lastElementChild.textContent].join(':'))
+  .join(';');
+const search = document.querySelector('input[type=search]');
+const empty = () => document.querySelector('.models-empty');
+check(counts() === '全部:2;North:1;South:1', '初始目录计数');
+await selectProvider('South');
+check(counts() === '全部:2;North:1;South:1', '选择单个厂商不改变全部计数');
+change(search, 'UNIQUE-ID');
+await wait(() => counts() === '全部:1;North:1;South:0', '唯一标识匹配，不隐藏零结果厂商');
+check(empty()?.checkVisibility() && empty().textContent === '没有匹配的模型。', '选中厂商为空');
+await selectProvider('North');
+const row = document.querySelector('.models-table tbody tr');
+const card = document.querySelector('.models-model-card');
+check((row.checkVisibility() ? row : card).innerText.includes('First'), '按厂商显示真实匹配项');
+change(search, 'no-such-model');
+await wait(() => counts() === '全部:0;North:0;South:0', '无匹配仍保留所有厂商');
+check(empty()?.checkVisibility() && empty().textContent === '没有匹配的模型。', '零结果提示可见');
+""",
+        )
+        assert trace.writes == 0 and trace.probes == []
 
 
 def test_late_key_receipt_never_changes_a_reopened_provider(
