@@ -1,14 +1,29 @@
-.console-transfer { display: grid; gap: 1rem; min-width: 0; }
-.console-transfer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr)); align-items: start; gap: 1rem; }
-.console-transfer-controls { display: grid; gap: 0.55rem; min-width: 0; }
+.console-transfer { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.console-transfer-heading { display: flex; flex-direction: column; gap: 2px; }
+.console-transfer-heading h3 { margin: 0; font-size: 17px; }
+.console-transfer-heading p { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.6; }
+.console-transfer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: 12px; }
+.console-transfer-controls { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .console-transfer-actions, .console-transfer-installation { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-.console-transfer-card { display: grid; align-content: start; gap: 0.75rem; min-width: 0; padding: 1rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); }
-.console-transfer-card h2, .console-transfer-card p { margin-block: 0; }
-.console-transfer-card label:not(.row) { display: grid; gap: 0.35rem; }
+.console-transfer-card { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; min-width: 0; padding: 18px 20px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shell-shadow); }
+.console-transfer-card :is(h3, h4) { margin: 0; font-size: 15px; }
+.console-transfer-card p { margin: 0; font-size: 13px; line-height: 1.65; }
+.console-transfer-card label:not(.row) { display: flex; align-items: center; gap: 0.35rem; max-width: 100%; }
 .console-transfer-card input[type=file] { max-width: 100%; }
 .console-transfer-card .row { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
 .console-transfer-report { padding: 0.75rem; border: 1px solid var(--rule); border-radius: 0.5rem; overflow-wrap: anywhere; }
 .console-transfer-report ul { margin-block: 0.5rem; padding-inline-start: 1.35rem; }
 .console-transfer-download, .console-transfer-card button { width: fit-content; max-width: 100%; }
+.console-transfer-card :is(button, a[download]) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: auto; padding: 4px 10px; border: 1px solid var(--rule); border-radius: 11px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; text-decoration: none; white-space: nowrap; box-shadow: 0 2px 0 var(--rule), inset 0 1px 0 rgb(255 255 255 / 35%); }
+.console-transfer-card a.console-transfer-download { padding: 8px 16px; font-size: 15px; }
+.console-transfer-card button.transfer-confirm { color: var(--bg); background: var(--gold); border-color: var(--gold); font-weight: 600; box-shadow: 0 2px 0 var(--gold), inset 0 1px 0 rgb(255 255 255 / 35%); }
+.console-transfer-card :is(button:not(:disabled), a[download]):hover { background: var(--surface-2); }
+.console-transfer-card button.transfer-confirm:not(:disabled):hover { background: var(--shell-active); border-color: var(--shell-active); }
+[data-theme=dark] .console-transfer-card button.transfer-confirm:not(:disabled):hover { background: #d9c200; border-color: #d9c200; }
+.console-transfer-card button:disabled { opacity: .5; cursor: not-allowed; }
+.console-transfer-card :is(button, a[download]):focus-visible { outline: 2px solid var(--shell-accent); outline-offset: 1px; }
 .console-transfer-installation { justify-content: space-between; padding-block: 0.55rem; border-top: 1px solid var(--rule); }
-@media (max-width: 560px) { .console-transfer-installation { justify-content: flex-start; } }
+@media (max-width: 640px) {
+  .console-transfer-installation { justify-content: flex-start; }
+  .console-transfer-card { padding: 16px; }
+}

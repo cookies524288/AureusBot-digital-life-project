@@ -1,0 +1,15 @@
+.console-memory-home { display: flex; flex-direction: column; min-width: 0; min-height: 100%; }
+.console-memory-home > .console-page-header { flex: none; margin: 0 0 20px; }
+.console-memory-home > .console-page-header :is(h1, h2) { margin-block: 0; font-size: 22px; font-weight: 700; }
+.console-memory-home-tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.console-memory-home-tabs > .console-memory-home-tabs { border-inline-start: 1px solid var(--shell-stitch); padding-inline-start: 8px; }
+.console-memory-home-tabs a { min-height: 0; padding: 4px 10px; border-radius: 8px; font-size: 13px; }
+.console-memory-home-tabs a[aria-current] { background: var(--gold); color: var(--bg); }
+.console-memory-home > #memory-home-query { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.console-memory-home-subtabs { margin-bottom: 10px; }
+.console-memory-home-subtabs a { border: 1px solid var(--rule); background: var(--surface); color: var(--text-2); }
+.console-memory-home-subtabs a[aria-current] { background: var(--gold); color: var(--bg); }
+@media (max-width: 640px) {
+  .console-memory-home > .console-page-header { margin-bottom: 16px; }
+  .console-memory-home-tabs > .console-memory-home-tabs { flex-basis: 100%; border-inline-start: 0; padding-inline-start: 0; }
+}

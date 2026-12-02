@@ -12,9 +12,8 @@ import pytest
 from aureus.common import ManualClock
 from aureus.memory import HistoricalMemory, MemorySource
 from aureus.web.server import SESSION_COOKIE
+from tests.web.memory_transfer_target import transfer_target
 from tests.web.test_console_browser import _console_browser, _evaluate, _form, _navigate
-from tests.web.test_console_browser import built_console as built_console
-from tests.web.test_console_memory_pictures import _picture_service
 from tests.web.test_memory_transfer_api import BUNDLES, TRANSFER, _maibot_bundle, _open_memory
 from tests.web.test_timeline_api import GOOD, NOW
 
@@ -87,21 +86,21 @@ def _download(path: Path) -> bytes:
 
 
 def test_console_transfer_archive_cancels_reads_and_imports_only_current_file(
-    tmp_path: Path, built_console: None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source = MemorySource("合成交换", "memory", "episodes", (1,))
     original = HistoricalMemory(source, "不可在预检显示的合成原件")
     package = _archive(tmp_path, original)
     empty = b'{"format":"aureus-memory","version":1}\n{"records":0}\n'
     with (
-        _picture_service(tmp_path, None) as service,
-        _console_browser(tmp_path / "chrome", service.origin, 375, 844) as browser,
+        transfer_target(tmp_path, monkeypatch) as (service, origin),
         httpx.Client(base_url=service.origin, trust_env=False) as client,
+        _console_browser(tmp_path / "chrome", origin, 375, 844) as browser,
     ):
         assert client.post("/api/login", json={"password": GOOD}).is_success
         browser.command(
             "Network.setCookie",
-            url=service.origin,
+            url=origin,
             name=SESSION_COOKIE,
             value=client.cookies[SESSION_COOKIE],
         )
@@ -112,7 +111,8 @@ def test_console_transfer_archive_cancels_reads_and_imports_only_current_file(
             UPLOAD
             + f"const valid = {_payload(package)}; const empty = {_payload(empty)};"
             + """
-await wait(() => heading('导入导出'), '直接进入新页');
+await wait(() => document.querySelector('#transfer-title')?.innerText === '导入导出',
+  '直接进入新页');
 if (!link('/memory') || document.documentElement.scrollWidth > innerWidth)
   throw Error('缺少旧入口或手机溢出');
 window.transferHold = '旧.jsonl';
@@ -168,7 +168,8 @@ if (new URLSearchParams(location.search).get('next') !== '/memory/transfer') thr
             browser,
             UPLOAD
             + """
-await wait(() => location.pathname === '/memory/transfer' && heading('导入导出'), '原页恢复');
+await wait(() => location.pathname === '/memory/transfer' &&
+  document.querySelector('#transfer-title')?.innerText === '导入导出', '原页恢复');
 if (document.querySelector(archive).files.length || button('确认追加导入'))
   throw Error('文件跨会话');
 """,
@@ -176,7 +177,7 @@ if (document.querySelector(archive).files.length || button('确认追加导入')
 
 
 def test_console_transfer_bundles_preview_merge_uninstall_and_export(
-    tmp_path: Path, built_console: None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     original = HistoricalMemory(
         MemorySource("可信合成来源", "memory", "paragraphs", ("p",)), "明确选择后导出的合成段落"
@@ -185,15 +186,15 @@ def test_console_transfer_bundles_preview_merge_uninstall_and_export(
     broken = _maibot_bundle("malformed-vector", unsupported_member=True)
     second = _maibot_bundle("synthetic-leave")
     with (
-        _picture_service(tmp_path, None) as service,
-        _console_browser(tmp_path / "chrome", service.origin, 1280, 844) as browser,
+        transfer_target(tmp_path, monkeypatch) as (service, origin),
         httpx.Client(base_url=service.origin, trust_env=False) as client,
+        _console_browser(tmp_path / "chrome", origin, 1280, 844) as browser,
     ):
         service.memory.publish([original], snapshot=("可信合成来源", "合成指纹"))
         assert client.post("/api/login", json={"password": GOOD}).is_success
         browser.command(
             "Network.setCookie",
-            url=service.origin,
+            url=origin,
             name=SESSION_COOKIE,
             value=client.cookies[SESSION_COOKIE],
         )
@@ -308,7 +309,8 @@ button('确认合并').click();
 await wait(() => transferRelease && text('正在安装'), '离页前写入在途');
 link('/overview').click(); await wait(() => heading('总览'), '离开交换页');
 transferRelease(); transferRelease = null;
-link('/memory/transfer').click(); await wait(() => heading('导入导出'), '重新进入');
+link('/memory/transfer').click();
+await wait(() => document.querySelector('#transfer-title')?.innerText === '导入导出', '重新进入');
 if (text('安装成功') || text('已取消，未安装。') || document.querySelector(bundle).files.length)
   throw Error('上一页回执污染新页面');
 await wait(() => button('刷新安装记录'), '可手动读实际结果');

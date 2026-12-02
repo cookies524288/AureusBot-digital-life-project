@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
@@ -11,6 +12,7 @@ import {
   type BundleExportPreview, type BundleExportSelection, type BundleInstallation,
 } from './transfer-data'
 import { transferError, useTransferUpload } from './transfer-upload'
+import './home.css'
 import './transfer.css'
 
 const levelNames = { knowledge: '知识包', full: '完整包' }
@@ -33,14 +35,11 @@ function invalidateMemory(bundle: boolean, signal: AbortSignal) {
   }
 }
 
-function ArchiveCard() {
+function ArchiveControls() {
   const { input, state, choose, cancel, confirm } = useTransferUpload(previewArchive, '正在检视记忆包…',
     () => '检视通过，请确认是否追加导入。', '已取消，未导入。')
   const writing = state.phase === 'writing'
-  return <section className="console-transfer-card" aria-labelledby="archive-title">
-    <h2 id="archive-title">文字记忆包</h2>
-    <p>文字记忆包包含原件、来源、证据和网页维护的修订及召回设置。已移除项留在本机，不随包导出；图片附件、媒体资产和本地时间线经历也不随包传输。</p>
-    <a className="console-transfer-download" href={archivePath} download>导出文字记忆包</a>
+  return <>
     <label>选择记忆包<input ref={input} type="file" accept=".jsonl,application/x-ndjson" disabled={writing}
       onChange={event => { void choose(event.currentTarget.files?.[0]) }} /></label>
     {state.phase === 'approved' && <div className="console-transfer-report">
@@ -51,14 +50,14 @@ function ArchiveCard() {
     {'status' in state && <p role="status">{state.status}</p>}
     {state.phase === 'error' && <p role="alert">{state.error}</p>}
     <div className="console-transfer-actions">
-      <button type="button" disabled={state.phase !== 'approved'} onClick={() => { void confirm(async (file, signal) => {
+      <button type="button" className="transfer-confirm" disabled={state.phase !== 'approved'} onClick={() => { void confirm(async (file, signal) => {
         const result = await importArchive(file, signal)
         invalidateMemory(false, signal)
         return `新增 ${result.added} 条，跳过相同记录 ${result.skipped} 条。`
       }, '导入中…') }}>确认追加导入</button>
       <button type="button" disabled={writing || !input.current?.files?.length} onClick={cancel}>取消</button>
     </div>
-  </section>
+  </>
 }
 
 function BundleImportCard() {
@@ -255,16 +254,36 @@ function BundleExportCard() {
 }
 
 export default function MemoryTransferView() {
-  return <section className="console-transfer" aria-labelledby="transfer-title">
-    <h1 id="transfer-title">导入导出</h1>
-    <p>文字记忆包与 MaiBot 知识包都只在全局范围内导入或导出；确认预检结果后才写入。</p>
-    <div className="console-transfer-grid">
-      <ArchiveCard />
-      <section className="console-transfer-card" aria-labelledby="bundle-title">
-        <h2 id="bundle-title">MaiBot 知识包与完整包</h2>
-        <BundleExportCard />
-        <BundleImportCard />
-      </section>
-    </div>
+  return <section className="console-memory-home console-transfer-page" aria-labelledby="transfer-title">
+    <header className="console-page-header"><h2 id="memory-home-title">长期记忆</h2></header>
+    <nav aria-label="长期记忆工作台" className="console-memory-home-tabs">
+      <Link preload={false} className="console-page-button" to="/memory">记忆查询</Link>
+      <Link preload={false} className="console-page-button" to="/memory/images">图片记忆</Link>
+      <Link preload={false} className="console-page-button" to="/memory/flow">记忆流</Link>
+      <Link preload={false} className="console-page-button" aria-current="location" to="/memory/transfer">导入导出</Link>
+      <div role="group" aria-label="记忆维护" className="console-memory-home-tabs">
+        <Link preload={false} className="console-page-button" to="/memory/inspection">记忆检修</Link>
+        <Link preload={false} className="console-page-button" to="/memory/operations">记忆移除</Link>
+      </div>
+    </nav>
+    <section className="console-transfer" aria-labelledby="transfer-title">
+      <header className="console-transfer-heading">
+        <h3 id="transfer-title">导入导出</h3>
+        <p>文字记忆包与 MaiBot 知识包都只在全局范围内导入或导出；确认预检结果后才写入。</p>
+      </header>
+      <div className="console-transfer-grid">
+        <section className="console-transfer-card" aria-labelledby="archive-title">
+          <h4 id="archive-title">文字记忆包</h4>
+          <p>文字记忆包包含原件、来源、证据和网页维护的修订及召回设置。已移除项留在本机，不随包导出；图片附件、媒体资产和本地时间线经历也不随包传输。</p>
+          <a className="console-transfer-download" href={archivePath} download>导出文字记忆包</a>
+          <ArchiveControls />
+        </section>
+        <section className="console-transfer-card" aria-labelledby="bundle-title">
+          <h4 id="bundle-title">MaiBot 知识包与完整包</h4>
+          <BundleExportCard />
+          <BundleImportCard />
+        </section>
+      </div>
+    </section>
   </section>
 }
