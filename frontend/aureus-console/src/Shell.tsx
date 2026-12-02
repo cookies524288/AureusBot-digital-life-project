@@ -38,7 +38,7 @@ const sections = [
   ['', [['/overview', '总览', 'home'], ['/chat', '私聊', 'chat'], ['/monitor', '观察', 'pulse'], ['/timeline', '时间线', 'timeline'], ['/inbox', '平台', 'inbox'], ['/people', '人际', 'people']]],
   ['资源管理', [['/learning', '学习', 'learning'], [MEMORY_HOME_PATH, '长期记忆', 'memory']]],
   ['配置', [['/persona', '人设', 'persona'], ['/models', '模型', 'model'], ['/organs', '器官', 'organ'], ['/keys', '密钥', 'key']]],
-  ['高级管理', [['/prompts', 'Prompt 管理', 'prompt'], ['/config', '设置', 'sliders']]],
+  ['高级管理', [['/prompts', 'Prompt 管理', 'prompt'], ['/plugins', '插件', 'more'], ['/config', '设置', 'sliders']]],
 ] as const
 
 export function WaitStatus() {

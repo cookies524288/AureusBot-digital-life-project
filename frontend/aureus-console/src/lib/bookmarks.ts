@@ -6,7 +6,7 @@ const legacyBookmarks = new Set<string>(legacyPages.map(([id]) => id))
 export const consoleDestinations = [
   '/overview', '/timeline', '/chat', '/people', MEMORY_HOME_PATH, '/memory/profiles', PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH,
   GRAPH_MEMORY_PATH, MEMORY_TRANSFER_PATH, MEMORY_FLOW_PATH, MEMORY_OPERATIONS_PATH, MEMORY_INSPECTION_PATH,
-  '/monitor', '/monitor/logs', '/inbox', '/config', '/persona', '/keys', '/prompts', '/models', '/organs', '/learning',
+  '/monitor', '/monitor/logs', '/inbox', '/config', '/persona', '/keys', '/prompts', '/models', '/organs', '/learning', '/plugins',
 ] as const
 
 export function resolveRootBookmark(hash: string) {
