@@ -613,6 +613,74 @@ def test_failed_restore_reports_both_errors_and_preserves_backup(
         pass
 
 
+def test_restore_interrupted_after_copying_wal_database_page(
+    tmp_path: Path,
+    legacy_database: AureusPaths,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_path = legacy_database.database_file
+    with closing(sqlite3.connect(database_path)) as database:
+        assert database.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+    before = _database_snapshot(database_path)
+    original_version = current_version(legacy_database)
+    _add_incremental_revision(tmp_path, monkeypatch, fail_after_ddl=OperationalError)
+    connect = sqlite3.connect
+    restore = migrations._restore_database
+    interruption = sqlite3.OperationalError("synthetic interruption during backup")
+    attempts: list[tuple[Path, bytes]] = []
+    progress: list[tuple[int, int, int]] = []
+
+    def interrupt(status: int, remaining: int, total: int) -> None:
+        progress.append((status, remaining, total))
+        with pytest.raises(DatabaseOperationBusyError), database_operation_lock(database_path):
+            pytest.fail("复制恢复页时必须持有阶段锁")
+        raise interruption
+
+    class InterruptedBackupSource(sqlite3.Connection):
+        def backup(self, target: sqlite3.Connection, **_options: Any) -> None:
+            assert target.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+            super().backup(target, pages=1, progress=interrupt)
+
+    def restore_with_interrupt(backup_path: Path, target_path: Path) -> None:
+        attempts.append((backup_path, backup_path.read_bytes()))
+        source_uri = f"{backup_path.as_uri()}?mode=ro"
+
+        def connect_restore(database: str | Path, *args: Any, **kwargs: Any) -> sqlite3.Connection:
+            if database == source_uri:
+                return connect(database, *args, factory=InterruptedBackupSource, **kwargs)
+            return connect(database, *args, **kwargs)
+
+        with monkeypatch.context() as restore_patch:
+            restore_patch.setattr(sqlite3, "connect", connect_restore)
+            restore(backup_path, target_path)
+
+    monkeypatch.setattr(migrations, "_restore_database", restore_with_interrupt)
+    with pytest.raises(MigrationError, match="恢复迁移前备份失败") as raised:
+        prepare_database(legacy_database, ManualClock(NOW))
+
+    ((status, remaining, total),) = progress
+    assert status == sqlite3.SQLITE_OK and remaining == total - 1 and remaining > 0
+    ((backup_path, backup_bytes),) = attempts
+    message = str(raised.value)
+    assert str(backup_path) in message
+    assert "已从迁移前备份恢复" not in message
+    assert str(interruption) not in message
+    assert raised.value.__cause__ is interruption
+    assert backup_path.read_bytes() == backup_bytes
+    assert _database_snapshot(backup_path) == before
+    with closing(connect(backup_path)) as backup:
+        assert backup.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert backup.execute("SELECT content FROM timeline").fetchall() == [("keep row",)]
+    with database_operation_lock(database_path), closing(connect(database_path)) as database:
+        assert database.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert database.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+        assert database.execute("SELECT content, migrated_flag FROM timeline").fetchall() == [
+            ("keep row", 1)
+        ]
+        assert ("index", "timeline_migrated_flag") in _database_snapshot(database_path)
+        assert current_version(legacy_database) == (original_version or "0001_baseline")
+
+
 def test_prepare_database_rejects_invalid_schema_without_backup_or_ddl(tmp_path: Path) -> None:
     paths = AureusPaths(tmp_path / "home")
     with closing(_database(paths)) as database, database:
