@@ -56,17 +56,16 @@ async def test_missing_considered_record_does_not_bypass_daily_limit(
         policy=policy, body=BodyConfig(sleep_enabled=False, social_need_time_constant_hours=0.1)
     )
     await rig.exchange("你好")
-    original = rig.timeline.append
+    original = rig.timeline.async_append
 
-    def broken(*args: Any, **kwargs: Any) -> TimelineRecord:
-        # 投递确认等调用方用位置参数传事件类型，两种写法都要认。
+    async def broken(*args: Any, **kwargs: Any) -> TimelineRecord:
         event_type = args[0] if args else kwargs.get("event_type")
         if event_type == EVENT_INITIATIVE_CONSIDERED:
             raise sqlite3.OperationalError("测试考虑记录写不进去")
-        return original(*args, **kwargs)
+        return await original(*args, **kwargs)
 
     with monkeypatch.context() as patch:
-        patch.setattr(rig.timeline, "append", broken)
+        patch.setattr(rig.timeline, "async_append", broken)
         await consider(env, rig)
     [message] = [record for record in rig.records("message") if record.metadata.get("initiative")]
     assert message.metadata["reasons"] and message.metadata["social_need"] > 0.7
@@ -92,16 +91,16 @@ async def test_answer_settlement_survives_restart(
     await rig.exchange("你好")
     await consider(env, rig)
     [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
-    original = rig.timeline.append
+    original = rig.timeline.async_append
 
-    def broken(*args: Any, **kwargs: Any) -> TimelineRecord:
+    async def broken(*args: Any, **kwargs: Any) -> TimelineRecord:
         event_type = args[0] if args else kwargs.get("event_type")
         if event_type == EVENT_INITIATIVE_RESULT:
             raise sqlite3.OperationalError("测试回应结果写不进去")
-        return original(*args, **kwargs)
+        return await original(*args, **kwargs)
 
     with monkeypatch.context() as patch:
-        patch.setattr(rig.timeline, "append", broken)
+        patch.setattr(rig.timeline, "async_append", broken)
         env.clock.advance(timedelta(hours=answer_hours))
         await rig.exchange("我在")
     assert rig.heartbeat._initiative.state.pending_since is None
@@ -147,16 +146,16 @@ async def test_message_record_failure_prevents_delivery(
     rig = env.build()
     await rig.exchange("你好")
     rig.sent.clear()
-    original = rig.timeline.append
+    original = rig.timeline.async_append
 
-    def broken(*args: Any, **kwargs: Any) -> TimelineRecord:
+    async def broken(*args: Any, **kwargs: Any) -> TimelineRecord:
         event_type = args[0] if args else kwargs.get("event_type")
         if event_type == "message":
             raise sqlite3.OperationalError("测试消息写不进去")
-        return original(*args, **kwargs)
+        return await original(*args, **kwargs)
 
     with monkeypatch.context() as patch:
-        patch.setattr(rig.timeline, "append", broken)
+        patch.setattr(rig.timeline, "async_append", broken)
         await consider(env, rig)
     [record] = rig.records(EVENT_INITIATIVE_CONSIDERED)
     assert record.metadata["decided"] == "failed" and record.metadata["sent"] is False

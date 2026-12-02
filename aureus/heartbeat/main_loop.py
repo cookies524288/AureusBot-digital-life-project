@@ -2051,7 +2051,7 @@ class Heartbeat:
             reason = thought.inbox_discard_reason or "会话已失去阅读权限，未投递。"
             self._record_interrupted_round(thought, reason)
             if thought.initiative is not None:
-                self._collect_initiative(thought, _ThoughtOutcome(notice=reason))
+                await self._collect_initiative(thought, _ThoughtOutcome(notice=reason))
             if (
                 thought.preserve_inbox_batch
                 and not lost_permission
@@ -2137,7 +2137,7 @@ class Heartbeat:
             )
             return
         if thought.initiative is not None:
-            self._collect_initiative(thought, outcome)
+            await self._collect_initiative(thought, outcome)
             return
         selected = thought.replying_to[-1]
         if outcome.target_record_id is not None:
@@ -3601,7 +3601,7 @@ class Heartbeat:
             self._enqueue_reply(heard, priority)
             if priority is Priority.USER and perception.trust is TrustLevel.VERIFIED_USER:
                 self._last_user_contact = perception
-                self._initiative.note_user_message(record.timestamp)
+                await self._initiative.note_user_message_async(record.timestamp)
         if received_for_residence and inbox is not None and inbox.residence is residence:
             inbox.renew(self._clock.now())
 
@@ -4046,7 +4046,7 @@ class Heartbeat:
         """只在这里读取主动需要的材料；失败就跳过这一拍（D78）。"""
         now = self._clock.now()
         tracker = self._initiative
-        tracker.settle_timeout(now)
+        await tracker.settle_timeout(now)
         if not tracker.can_consider or self._stop_requested:
             return
         if (
@@ -4542,7 +4542,7 @@ class Heartbeat:
                 initiative_plan=plan, notice=f"器官调用失败：{type(error).__name__}"
             )
 
-    def _collect_initiative(self, thought: _Thought, outcome: _ThoughtOutcome) -> None:
+    async def _collect_initiative(self, thought: _Thought, outcome: _ThoughtOutcome) -> None:
         """核实当前权限和通道，再由 tracker 记录建议并调用发送。"""
         job = thought.initiative
         if job is None:
@@ -4551,6 +4551,7 @@ class Heartbeat:
         permission = self._permissions.check(ACTION_REPLY_TO_USER)
         if target is not None and target.channel not in self._sinks:
             target = None
+        was_stopping = self._stop_requested
 
         def send(
             destination: Perception,
@@ -4558,25 +4559,32 @@ class Heartbeat:
             after_delivery: Callable[[], None],
             after_failure: Callable[[], None],
         ) -> None:
+            if self._stop_requested and not was_stopping:
+                after_failure()
+                return
             self._deliver_reply(
                 destination, record, outcome.reply_segments, after_delivery, after_failure
             )
 
-        message_id = self._initiative.complete(
-            {
-                "reasons": list(job.reasons),
-                "social_need": job.social_need,
-                "due_item_ids": list(job.due_item_ids),
-            },
-            outcome.initiative_plan,
-            outcome.response,
-            target,
-            outcome.reply_segments,
-            send,
-            outcome.notice or (permission.reason if not permission.allowed else ""),
-        )
-        if job.finding_id is not None and message_id is not None:
-            self._exploration.mark_shared(job.finding_id, message_id, self._clock.now())
+        async def finish() -> None:
+            message_id = await self._initiative.complete(
+                {
+                    "reasons": list(job.reasons),
+                    "social_need": job.social_need,
+                    "due_item_ids": list(job.due_item_ids),
+                },
+                outcome.initiative_plan,
+                outcome.response,
+                target,
+                outcome.reply_segments,
+                send,
+                outcome.notice or (permission.reason if not permission.allowed else ""),
+                self._defer_record,
+            )
+            if job.finding_id is not None and message_id is not None:
+                self._exploration.mark_shared(job.finding_id, message_id, self._clock.now())
+
+        await wait_for_cleanup(asyncio.create_task(finish(), name="aureus-initiative-finish"))
 
     def _decline_unanswered(self, reason: str) -> None:
         """不允许调用器官时（急停中）：没回复的消息已经在时间线里，这里只通知，之后也不补回复。
@@ -5005,7 +5013,7 @@ class Heartbeat:
         if thought.task.get_name() in ("aureus-memory-consolidation", WORKING_MEMORY_TASK):
             return
         if thought.initiative is not None:
-            self._collect_initiative(
+            await self._collect_initiative(
                 thought, _ThoughtOutcome(notice="急停时取消" if halted else "关闭时取消")
             )
             return

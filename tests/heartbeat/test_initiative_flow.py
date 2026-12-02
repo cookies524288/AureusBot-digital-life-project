@@ -5,6 +5,7 @@ import sqlite3
 from collections.abc import AsyncIterator
 from datetime import UTC, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 import pytest_asyncio
@@ -36,7 +37,7 @@ from aureus.mood import Mood
 from aureus.organs import CallAttempt, CallPurpose, OrganRequest, OrganResponse
 from aureus.people import PeopleDirectory
 from aureus.safety import CallRejectedError, EmergencyStop, Ledger, PermissionChecker
-from aureus.timeline import TimelineDatabase, VisibilityScope
+from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord, VisibilityScope
 from tests.heartbeat.test_agenda_flow import Store
 from tests.heartbeat.test_judging_flow import (
     CALENDAR,
@@ -400,6 +401,54 @@ async def test_user_answer_records_success_and_resets_waiting(env: Env) -> None:
     assert rig.heartbeat._last_conversation_at == env.clock.now()
 
 
+async def test_initiative_result_finishes_after_repeated_beat_cancellation(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = env.build()
+    await rig.exchange("你好")
+    await consider(env, rig)
+    [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
+    started = asyncio.Event()
+    release = asyncio.Event()
+    original = rig.timeline.async_append
+
+    async def blocked(*args: Any, **kwargs: Any) -> TimelineRecord:
+        event_type = args[0] if args else kwargs.get("event_type")
+        if event_type == EVENT_INITIATIVE_RESULT:
+            started.set()
+            await release.wait()
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(rig.timeline, "async_append", blocked)
+    submit(rig)
+    beat = asyncio.create_task(rig.heartbeat.beat())
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        beat.cancel()
+        await asyncio.sleep(0)
+        beat.cancel()
+        await asyncio.sleep(0)
+        assert not beat.done()
+        assert rig.heartbeat._initiative.state.pending_since is not None
+    finally:
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await beat
+
+    [result] = rig.records(EVENT_INITIATIVE_RESULT)
+    assert result.metadata == {"answered": True, "message_id": considered.metadata["message_id"]}
+    [user_message] = [
+        record
+        for record in rig.records("message")
+        if record.actor_type is ActorType.USER and record.content == "在吗"
+    ]
+    assert user_message.id < result.id
+    feedback = env.feedback.find_by_source(PROACTIVE_CONTACT, considered.metadata["message_id"])
+    assert feedback is not None and feedback.outcome is Outcome.SUCCESS
+    state = rig.heartbeat._initiative.state
+    assert state.pending_since is None and state.unanswered_streak == 0
+
+
 async def test_fast_answer_settles_feedback_before_platform_acknowledges(env: Env) -> None:
     rig = env.build()
     rig.heartbeat.attach_channel("web", rig.sent.append)
@@ -440,6 +489,80 @@ async def test_fast_answer_settles_feedback_before_platform_acknowledges(env: En
     ]
     assert considered.id < result.id < receipt.id
     assert rig.records(EVENT_INITIATIVE_RESULT) == [result]
+
+
+async def test_stop_while_recording_initiative_does_not_start_delivery(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = env.build()
+    await rig.exchange("你好")
+    rig.sent.clear()
+    started = asyncio.Event()
+    release = asyncio.Event()
+    original = rig.timeline.async_append
+
+    async def blocked(*args: Any, **kwargs: Any) -> TimelineRecord:
+        if (kwargs.get("metadata") or {}).get("initiative") is True:
+            started.set()
+            await release.wait()
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(rig.timeline, "async_append", blocked)
+    collecting = asyncio.create_task(consider(env, rig))
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        assert rig.heartbeat._initiative.state.contacts_today == 0
+        rig.heartbeat.request_stop()
+    finally:
+        release.set()
+        await collecting
+
+    [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
+    assert not rig.sent and considered.metadata["sent"] is False
+    assert rig.heartbeat._initiative.state.contacts_today == 1
+    assert env.feedback.find_by_source(PROACTIVE_CONTACT, considered.metadata["message_id"]) is None
+
+
+async def test_initiative_handoff_finishes_after_repeated_beat_cancellation(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = env.build()
+    await rig.exchange("你好")
+    rig.sent.clear()
+    started = asyncio.Event()
+    release = asyncio.Event()
+    original = rig.timeline.async_append
+
+    async def blocked(*args: Any, **kwargs: Any) -> TimelineRecord:
+        if (args[0] if args else kwargs.get("event_type")) == EVENT_INITIATIVE_CONSIDERED:
+            started.set()
+            await release.wait()
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(rig.timeline, "async_append", blocked)
+    collecting = asyncio.create_task(consider(env, rig))
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        [sent] = rig.sent
+        assert sent.timeline_id is not None
+        assert rig.timeline.get(sent.timeline_id) is not None
+        assert env.feedback.find_by_source(PROACTIVE_CONTACT, sent.timeline_id) is not None
+        assert not rig.records(EVENT_INITIATIVE_CONSIDERED)
+        collecting.cancel()
+        await asyncio.sleep(0)
+        collecting.cancel()
+        await asyncio.sleep(0)
+        assert not collecting.done()
+    finally:
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await collecting
+
+    [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
+    assert considered.metadata["sent"] is True
+    assert considered.metadata["message_id"] == sent.timeline_id
+    assert sent.timeline_id < considered.id
+    assert rig.sent == [sent]
 
 
 async def test_answer_at_the_window_boundary_is_failure_but_resets_backoff(env: Env) -> None:
