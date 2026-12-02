@@ -190,7 +190,7 @@ def test_import_rejects_unknown_database_revision_before_backup_or_replacement(
     )
     backup_count = len(list(target.snapshots_dir.glob("before-import-*.zip")))
 
-    with pytest.raises(PortabilityError, match="数据库无法导入.*版本比当前软件新"):
+    with pytest.raises(PortabilityError, match="future_revision"):
         import_data(target, archive, CLOCK, force=True)
 
     assert target.database_file.read_bytes() == database_before
