@@ -1,6 +1,5 @@
-import type { LocalPluginPackage } from './loader'
-import { validatePluginManifest } from './loader'
-import type { PluginManifest } from './plugin-types'
+import type { LocalPluginPackage } from './plugin-manifest'
+import { validatePluginManifest } from './plugin-manifest'
 import { apiData } from '../lib/api'
 
 export interface PluginListError {
@@ -43,7 +42,7 @@ function parsePluginEntry(value: unknown): LocalPluginPackage {
     throw new Error('插件状态字段无效。')
   }
 
-  const manifest = value.manifest as PluginManifest
+  const manifest = value.manifest
   validatePluginManifest(manifest)
   return {
     manifest,
