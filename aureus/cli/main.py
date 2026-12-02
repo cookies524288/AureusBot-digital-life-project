@@ -8,6 +8,7 @@ from pathlib import Path
 
 from aureus.cli.agenda_command import DEFAULT_AGENDA_LIMIT, run_agenda_command
 from aureus.cli.chat_command import qq_group_argument, run_chat_command
+from aureus.cli.db_command import run_db_command
 from aureus.cli.halt_command import run_halt_command, run_resume_command
 from aureus.cli.init_command import run_init_command
 from aureus.cli.inspect_commands import (
@@ -141,6 +142,10 @@ def build_parser() -> argparse.ArgumentParser:
     remove_parser = actions.add_parser("remove", help="删除一条密钥")
     remove_parser.add_argument("name", type=key_name_argument, metavar="密钥名")
     actions.add_parser("migrate", help="把 .env 里的明文密钥搬进密钥库（不删除 .env）")
+    database = commands.add_parser("db", help="查看或升级数据库版本")
+    database_actions = database.add_subparsers(dest="action", required=True, metavar="操作")
+    database_actions.add_parser("current", help="只读查看当前和目标数据库版本")
+    database_actions.add_parser("upgrade", help="备份并升级数据库")
     return parser
 
 
@@ -220,6 +225,10 @@ def main(
         return run_export_command(args, paths)
     if args.command == "import":
         return run_import_command(args, paths)
+    if args.command == "db":
+        return run_db_command(
+            args, paths, write_error=lambda message: print(message, file=sys.stderr)
+        )
     try:
         return run_keys_command(args, paths, read_secret)
     except (EOFError, KeyboardInterrupt):
