@@ -678,6 +678,7 @@ class Heartbeat:
         self._shutdown_reason: str | None = None
         self._stop_requested = False
         self._maintenance_paused = False
+        self._initiative_handoff_generation = 0
         self._maintenance_task: asyncio.Task[Any] | None = None
         self._downtime: Downtime | None = None
         self._cognitive_state: CognitiveState | None = None
@@ -1395,6 +1396,7 @@ class Heartbeat:
         """
         engaged = self._emergency_stop.engage(reason)
         if engaged:
+            self._initiative_handoff_generation += 1
             self._cancel_language_maintenance()
             self._cancel_emoji_label()
             # 先停推送，再清理：取消分段时写的记录也不该推给网页。
@@ -1663,6 +1665,7 @@ class Heartbeat:
         # 先停推送，再取消进行中的回复：取消时写的记录也不该推给网页。
         self._update_live_pause()
         if paused:
+            self._initiative_handoff_generation += 1
             self._conversation.heuristic_prefetch.cancel_all()
             self._cancel_background_images()
             self._cancel_language_maintenance()
@@ -4552,6 +4555,7 @@ class Heartbeat:
         if target is not None and target.channel not in self._sinks:
             target = None
         was_stopping = self._stop_requested
+        handoff_generation = self._initiative_handoff_generation
 
         def send(
             destination: Perception,
@@ -4562,8 +4566,14 @@ class Heartbeat:
             if self._stop_requested and not was_stopping:
                 after_failure()
                 return
+            interrupted = self._initiative_handoff_generation != handoff_generation
             self._deliver_reply(
-                destination, record, outcome.reply_segments, after_delivery, after_failure
+                destination,
+                record,
+                outcome.reply_segments,
+                after_delivery,
+                after_failure,
+                can_deliver=(lambda: False) if interrupted else None,
             )
 
         async def finish() -> None:

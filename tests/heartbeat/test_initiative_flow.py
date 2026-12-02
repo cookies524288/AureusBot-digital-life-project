@@ -523,6 +523,57 @@ async def test_stop_while_recording_initiative_does_not_start_delivery(
     assert env.feedback.find_by_source(PROACTIVE_CONTACT, considered.metadata["message_id"]) is None
 
 
+@pytest.mark.parametrize("interruption", ["maintenance", "halt"])
+async def test_resumed_lifecycle_does_not_handoff_old_initiative(
+    env: Env, monkeypatch: pytest.MonkeyPatch, interruption: str
+) -> None:
+    rig = env.build()
+    await rig.exchange("你好")
+    rig.sent.clear()
+    started = asyncio.Event()
+    release = asyncio.Event()
+    original = rig.timeline.async_append
+
+    async def blocked(*args: Any, **kwargs: Any) -> TimelineRecord:
+        record = await original(*args, **kwargs)
+        if record.metadata.get("initiative") is True:
+            started.set()
+            await release.wait()
+        return record
+
+    monkeypatch.setattr(rig.timeline, "async_append", blocked)
+    collecting = asyncio.create_task(consider(env, rig))
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        [message] = [
+            record for record in rig.records("message") if record.metadata.get("initiative")
+        ]
+        if interruption == "maintenance":
+            rig.heartbeat.set_maintenance_paused(True)
+            rig.heartbeat.set_maintenance_paused(False)
+        else:
+            assert rig.heartbeat.halt("合成测试急停")
+            assert rig.heartbeat.resume()
+    finally:
+        release.set()
+        await collecting
+
+    [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
+    assert considered.metadata["sent"] is False
+    assert considered.metadata["message_id"] == message.id
+    assert not rig.sent
+    assert env.feedback.find_by_source(PROACTIVE_CONTACT, message.id) is None
+
+    monkeypatch.setattr(rig.timeline, "async_append", original)
+    await rig.exchange("解除后新一轮")
+    assert all(outgoing.timeline_id != message.id for outgoing in rig.sent)
+    rig.sent.clear()
+    await consider(env, rig)
+    assert len(rig.sent) == 1
+    assert rig.sent[0].timeline_id != message.id
+    assert env.feedback.find_by_source(PROACTIVE_CONTACT, message.id) is None
+
+
 async def test_initiative_handoff_finishes_after_repeated_beat_cancellation(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
