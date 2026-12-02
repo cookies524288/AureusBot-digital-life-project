@@ -3,7 +3,7 @@
 import argparse
 from collections.abc import Callable
 
-from aureus.common import AureusPaths, SystemClock
+from aureus.common import AureusPaths, ConfigError, SystemClock, load_runtime_config
 from aureus.core.migrations import (
     DatabaseVersionError,
     MigrationError,
@@ -11,6 +11,7 @@ from aureus.core.migrations import (
     prepare_database,
     target_version,
 )
+from aureus.core.snapshots import BYTES_PER_MEGABYTE
 from aureus.identity import IdentityService, SingleInstanceLockError
 
 EXIT_OK = 0
@@ -34,7 +35,14 @@ def run_db_command(
             return EXIT_OK
 
         with IdentityService(paths).acquire_lock():
-            result = prepare_database(paths, SystemClock())
+            runtime_config = load_runtime_config(paths)
+            result = prepare_database(
+                paths,
+                SystemClock(),
+                max_snapshot_bytes=(
+                    runtime_config.snapshots.max_total_megabytes * BYTES_PER_MEGABYTE
+                ),
+            )
     except DatabaseVersionError as error:
         report_error(f"数据库版本不兼容：{error}")
         return EXIT_FAILURE
@@ -43,6 +51,9 @@ def run_db_command(
         return EXIT_FAILURE
     except SingleInstanceLockError as error:
         report_error(f"错误：{error}")
+        return EXIT_FAILURE
+    except ConfigError as error:
+        report_error(f"配置错误，数据库未升级：{error}")
         return EXIT_FAILURE
 
     write(f"原版本：{result.from_version or '未初始化'}")

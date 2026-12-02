@@ -48,13 +48,19 @@ def test_db_current_reports_existing_version_without_mutation(paths: AureusPaths
 def test_db_upgrade_baselines_synthetic_database_and_reports_backup(
     paths: AureusPaths, capsys, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def prepare_under_lock(database_paths: AureusPaths, clock: Clock) -> MigrationResult:
+    def prepare_under_lock(
+        database_paths: AureusPaths, clock: Clock, *, max_snapshot_bytes: int
+    ) -> MigrationResult:
+        assert clock is not None
+        assert max_snapshot_bytes == 1024 * 1024
         with pytest.raises(SingleInstanceLockError), IdentityService(database_paths).acquire_lock():
             pytest.fail("迁移必须持有实例锁")
-        return prepare_database(database_paths, clock)
+        return prepare_database(database_paths, clock, max_snapshot_bytes=max_snapshot_bytes)
 
     monkeypatch.setattr(db_command, "prepare_database", prepare_under_lock)
     monkeypatch.setattr(db_command, "SystemClock", lambda: ManualClock(NOW))
+    paths.config_dir.mkdir(parents=True)
+    paths.runtime_config_file.write_text("[snapshots]\nmax_total_megabytes = 1\n", encoding="utf-8")
     assert main(["--home", str(paths.home), "db", "upgrade"]) == 0
     output = capsys.readouterr().out
     with IdentityService(paths).acquire_lock() as lock:
@@ -130,3 +136,27 @@ def test_db_upgrade_reports_busy_when_export_holds_database_operation_lock(
     assert "数据库迁移失败" in error_output
     assert "数据库正忙" in error_output
     assert not paths.snapshots_dir.exists()
+
+
+def test_db_upgrade_rejects_invalid_config_without_backing_up(paths: AureusPaths, capsys) -> None:
+    paths.config_dir.mkdir(parents=True)
+    paths.runtime_config_file.write_text("[snapshots]\nmax_total_megabytes = 0\n", encoding="utf-8")
+
+    assert main(["--home", str(paths.home), "db", "upgrade"]) == 1
+    assert "max_total_megabytes" in capsys.readouterr().err
+    assert not paths.snapshots_dir.exists()
+
+
+def test_db_upgrade_uses_default_snapshot_budget(paths: AureusPaths, capsys, monkeypatch) -> None:
+    captured: list[int] = []
+
+    def prepare_with_default_budget(
+        database_paths: AureusPaths, clock: Clock, *, max_snapshot_bytes: int
+    ) -> MigrationResult:
+        captured.append(max_snapshot_bytes)
+        return prepare_database(database_paths, clock, max_snapshot_bytes=max_snapshot_bytes)
+
+    monkeypatch.setattr(db_command, "prepare_database", prepare_with_default_budget)
+    assert main(["--home", str(paths.home), "db", "upgrade"]) == 0
+    assert captured == [1024 * 1024 * 1024]
+    assert "备份路径：" in capsys.readouterr().out
