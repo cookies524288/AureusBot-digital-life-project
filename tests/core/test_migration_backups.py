@@ -112,6 +112,25 @@ def test_same_time_migration_backups_sort_numeric_suffixes(tmp_path: Path) -> No
     assert all(path.exists() for path in backups[1:])
 
 
+def test_migration_backups_use_generated_time_when_file_mtimes_are_reversed(
+    tmp_path: Path,
+) -> None:
+    older = make_backup(tmp_path, "aureus-before-migration-20261201-000001-000000.db", 100, 7)
+    newer = make_backup(tmp_path, "aureus-before-migration-20261201-000002-000000.db", 100, 1)
+    newer_collision = make_backup(
+        tmp_path, "aureus-before-migration-20261201-000002-000000-1.db", 100, 0
+    )
+    later = make_backup(tmp_path, "aureus-before-migration-20261201-000003-000000.db", 100, 6)
+    latest = make_backup(tmp_path, "aureus-before-migration-20261201-000004-000000.db", 100, 2)
+    newest = make_backup(tmp_path, "aureus-before-migration-20261201-000005-000000.db", 100, 3)
+
+    removed, total = prune_migration_backups(tmp_path, 500)
+
+    assert removed == [older]
+    assert total == 500
+    assert all(path.exists() for path in (newer, newer_collision, later, latest, newest))
+
+
 def test_successful_migration_prunes_only_old_backups_with_injected_budget(
     tmp_path: Path,
 ) -> None:

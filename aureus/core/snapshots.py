@@ -99,7 +99,7 @@ def prune_migration_backups(snapshots_dir: Path, max_total_bytes: int) -> tuple[
         if S_ISREG(info.st_mode):
             timestamp, suffix = name.groups()
             backups.append((path, info.st_mtime_ns, timestamp, int(suffix or "0"), info.st_size))
-    backups.sort(key=lambda item: item[1:4])
+    backups.sort(key=lambda item: (item[2], item[3], item[1]))
 
     total = sum(item[-1] for item in backups)
     removed: list[Path] = []
