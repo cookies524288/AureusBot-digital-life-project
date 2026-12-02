@@ -182,25 +182,25 @@ async def test_agenda_resolution_preserves_close_audit_feedback_order(
     assert item is not None
     writes: list[str] = []
     finish_item = agenda.finish
-    append = rig.timeline.append
+    async_append = rig.timeline.async_append
     record_outcome = feedback.record_outcome
 
     def finish_agenda(item_id: int, status: ItemStatus, reason: str = "") -> AgendaItem | None:
         writes.append("agenda")
         return finish_item(item_id, status, reason)
 
-    def append_event(*args: Any, **kwargs: Any) -> TimelineRecord:
+    async def append_event(*args: Any, **kwargs: Any) -> TimelineRecord:
         event_type = kwargs.get("event_type", args[0] if args else None)
         if event_type == EVENT_AGENDA_CLOSED:
             writes.append("agenda_closed")
-        return append(*args, **kwargs)
+        return await async_append(*args, **kwargs)
 
     def record_result(record_id: int, outcome: Outcome) -> None:
         writes.append("feedback_result")
         record_outcome(record_id, outcome)
 
     monkeypatch.setattr(agenda, "finish", finish_agenda)
-    monkeypatch.setattr(rig.timeline, "append", append_event)
+    monkeypatch.setattr(rig.timeline, "async_append", append_event)
     monkeypatch.setattr(feedback, "record_outcome", record_result)
     plan = _plan(resolve=[{"id": item.id, "result": "done", "reason": "已完成"}])
     organs = env.organs
@@ -292,7 +292,12 @@ async def test_platform_receipt_serializes_reply_side_effects(
 
         async def async_append(*args: Any, **kwargs: Any) -> TimelineRecord:
             event_type = kwargs.get("event_type", args[0] if args else None)
-            if event_type in {EVENT_REPLY_DELIVERED, EVENT_RECALL_REPLY_DELIVERED}:
+            if event_type in {
+                EVENT_REPLY_DELIVERED,
+                EVENT_RECALL_REPLY_DELIVERED,
+                EVENT_AGENDA_ADDED,
+                EVENT_INTEREST_CHANGED,
+            }:
                 writes.append(str(event_type))
             return await timeline_async_append(*args, **kwargs)
 
@@ -366,6 +371,100 @@ async def test_platform_receipt_serializes_reply_side_effects(
     expectation = feedback.get(item.feedback_id)
     assert expectation is not None and expectation.source_id == sent.timeline_id
     assert item.source_record_id == sent.timeline_id
+
+
+@pytest.mark.parametrize("stop_before_receipt", [False, True])
+async def test_receipt_tail_respects_shutdown_boundary(
+    env: Env, monkeypatch: pytest.MonkeyPatch, stop_before_receipt: bool
+) -> None:
+    rig, agenda, _ = env.build([])
+    assert agenda is not None
+    heartbeat = rig.heartbeat
+    interests = InterestStore(env.tmp_path / "aureus.db", env.clock, InterestsConfig(enabled=True))
+    interests.open()
+    env.closers.append(interests)
+    heartbeat._interests = interests
+    target = Perception(
+        "qq",
+        "synthetic",
+        "合成来信",
+        VisibilityScope.USER_ONLY,
+        TrustLevel.VERIFIED_USER,
+        route=MessageRoute("1000", "private", "synthetic", "synthetic"),
+    )
+    source = rig.timeline.append(
+        "message",
+        target.content,
+        ActorType.USER,
+        visibility=target.visibility,
+        metadata={"person_id": 1},
+    )
+    plan = Plan(
+        True,
+        "回应",
+        None,
+        "测试",
+        commit=Commitment("合成约定", None),
+        interest=InterestChange(InterestAction.ADD, "天文", None, "合成原因"),
+    )
+
+    async def make_outcome() -> _ThoughtOutcome:
+        return _ThoughtOutcome(
+            response=OrganResponse("replyer", "合成回复"),
+            plan=plan,
+            reply_segments=("合成回复",),
+            recall_feedback_refs=("memory:synthetic",),
+        )
+
+    task = asyncio.create_task(make_outcome())
+    await task
+    heartbeat._thought = _Thought(
+        task,
+        [_Heard(target, source, True)],
+        heartbeat._current_strategy(),
+    )
+    heartbeat.attach_channel("qq", rig.sent.append)
+    original_add = agenda.add
+    started = Event()
+    release = Event()
+
+    def blocked_add(*args: Any, **kwargs: Any) -> AgendaItem | None:
+        started.set()
+        assert release.wait(timeout=5), "回执收尾屏障未释放"
+        return original_add(*args, **kwargs)
+
+    monkeypatch.setattr(agenda, "add", blocked_add)
+    await heartbeat.beat()
+    [sent] = rig.sent
+    assert sent.confirm_platform_delivery is not None
+    if stop_before_receipt:
+        heartbeat.request_stop()
+    sent.confirm_platform_delivery("synthetic-ack")
+    if stop_before_receipt:
+        await heartbeat.shut_down()
+        [delivered] = rig.records(EVENT_REPLY_DELIVERED)
+        assert delivered.metadata["message_id"] == "synthetic-ack"
+        assert not started.is_set() and not agenda.open_items() and not interests.active()
+        return
+
+    flushing = asyncio.create_task(heartbeat.flush_channel_records())
+    try:
+        assert await asyncio.to_thread(started.wait, 5), "未进入日程写入"
+        heartbeat.request_stop()
+        flushing.cancel()
+        await asyncio.sleep(0)
+        flushing.cancel()
+        assert not flushing.done()
+    finally:
+        release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await flushing
+
+    assert [item.content for item in agenda.open_items()] == ["合成约定"]
+    assert [item.text for item in interests.active()] == ["天文"]
+    events = [record.event_type for record in rig.timeline.query(TimelineQuery(limit=100))]
+    assert events.index(EVENT_AGENDA_ADDED) < events.index(EVENT_INTEREST_CHANGED)
+    assert events.index(EVENT_INTEREST_CHANGED) < events.index(EVENT_RECALL_REPLY_DELIVERED)
 
 
 async def test_due_item_is_noticed_once_and_shows_up_next_time(env: Env) -> None:

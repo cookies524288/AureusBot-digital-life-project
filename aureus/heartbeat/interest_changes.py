@@ -1,5 +1,6 @@
 """用户私聊中的兴趣建议和上下文；身份由心跳确认（D79）。"""
 
+import asyncio
 import logging
 from datetime import datetime, tzinfo
 
@@ -47,7 +48,7 @@ def interest_context(
         return ""
 
 
-def apply_interest(
+async def apply_interest(
     store: InterestStore | None,
     timeline: TimelineDatabase,
     calendar: BudgetCalendar,
@@ -55,7 +56,7 @@ def apply_interest(
     source: TimelineRecord,
     now: datetime,
 ) -> None:
-    """只在已确认用户的私聊应用建议；表或留痕失败只记日志，不补记。"""
+    """回执收尾逐笔异步写，失败仍沿用 D79 的记录并继续语义。"""
     if store is None or not store.config.enabled:
         return
     limit = store.config.max_changes_per_day
@@ -68,18 +69,22 @@ def apply_interest(
             latest=True,
             limit=limit,
         )
-        records = timeline.query(query)
-        changes = sum(calendar.day_of(r.timestamp) == calendar.day_of(now) for r in records)
+        records = await timeline.async_query(query)
+        changes = sum(
+            calendar.day_of(record.timestamp) == calendar.day_of(now) for record in records
+        )
         if changes >= limit:
             return
         if change.action is InterestAction.ADD:
-            item = store.add(change.text or "", "self", source.id)
+            item = await asyncio.to_thread(store.add, change.text or "", "self", source.id)
         elif change.action is InterestAction.REMOVE:
-            item = store.remove(change.interest_id or 0, "self_removed")
+            item = await asyncio.to_thread(store.remove, change.interest_id or 0, "self_removed")
         else:
-            item = store.replace(change.interest_id or 0, change.text or "", source.id)
+            item = await asyncio.to_thread(
+                store.replace, change.interest_id or 0, change.text or "", source.id
+            )
         if item is not None:
-            timeline.append(
+            await timeline.async_append(
                 events.EVENT_INTEREST_CHANGED,
                 f"兴趣改动：{item.text}",
                 ActorType.ME,

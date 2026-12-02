@@ -1,5 +1,6 @@
 """从主循环搬来的日程接线；显式接收日程、反馈和时间线（D80）。"""
 
+import asyncio
 import logging
 import sqlite3
 from datetime import tzinfo
@@ -62,45 +63,46 @@ class AgendaHooks:
         self._agenda, self._timeline, self._clock = agenda, timeline, clock
         self._feedback, self._timezone = feedback, timezone
 
-    def _apply_agenda(self, plan: Plan, person_id: int, source: TimelineRecord) -> None:
-        """按规划器的建议记下答应的事、结束做完或做不了的约定（D74 第 3、6 条）。
-
-        器官只提建议，代码校验后写入；写不进去只记日志，不影响已经说出口的回复。
-        """
+    async def _apply_agenda(self, plan: Plan, person_id: int, source: TimelineRecord) -> None:
+        """回执收尾逐笔异步写；保留 D74 的日程失败处理合同。"""
         agenda = self._agenda
         if agenda is None:
             return
         try:
             for resolution in plan.resolutions:
-                item = agenda.get(resolution.item_id)
+                item = await asyncio.to_thread(agenda.get, resolution.item_id)
                 if item is None or item.person_id != person_id:
-                    continue  # 只认这个人名下的条目
+                    continue
                 status = (
                     ItemStatus.DONE
                     if resolution.result is ResolutionResult.DONE
                     else ItemStatus.DROPPED
                 )
-                self._finish_item(item, status, resolution.reason)
+                await self._finish_item_after_receipt(item, status, resolution.reason)
             if plan.commit is not None:
-                self._add_item(person_id, plan.commit.what, plan.commit.due_text, source)
+                await self._add_item(person_id, plan.commit.what, plan.commit.due_text, source)
         except sqlite3.Error:
             logger.exception("日程写不进去，这次的约定没有记下")
 
-    def _add_item(
+    async def _add_item(
         self, person_id: int, what: str, due_text: str | None, source: TimelineRecord
     ) -> None:
         agenda = self._agenda
         assert agenda is not None
-        now = self._clock.now()
-        due = parse_due(due_text, now, self._timezone, agenda.config.max_due_days)
-        feedback_id = self._expect_commitment(source.id)
-        item = agenda.add(
-            person_id, what, due_at=due, source_record_id=source.id, feedback_id=feedback_id
+        due = parse_due(due_text, self._clock.now(), self._timezone, agenda.config.max_due_days)
+        feedback_id = await self._expect_commitment(source.id)
+        item = await asyncio.to_thread(
+            agenda.add,
+            person_id,
+            what,
+            due_at=due,
+            source_record_id=source.id,
+            feedback_id=feedback_id,
         )
         if item is None:
             logger.warning("这个人名下未完成的约定已满，新的没有记下")
             return
-        self._timeline.append(
+        await self._timeline.async_append(
             event_type=EVENT_AGENDA_ADDED,
             content=f"记下了答应的事 #{item.id}：{item.content}",
             actor_type=ActorType.ME,
@@ -108,18 +110,43 @@ class AgendaHooks:
             metadata=_item_metadata(item),
         )
 
-    def _expect_commitment(self, source_id: int) -> int | None:
-        """记一条承诺的反馈预期，把握取这一类当前的自信（没有数据时用先验，D74 第 6 条）。"""
+    async def _expect_commitment(self, source_id: int) -> int | None:
         feedback = self._feedback
         if feedback is None:
             return None
         try:
-            confidence = feedback.confidence(COMMITMENT_KEPT).value
-            expected = PRIOR_CONFIDENCE if confidence is None else confidence
-            return feedback.record_expectation(COMMITMENT_KEPT, expected, source_id)
+            confidence = await asyncio.to_thread(feedback.confidence, COMMITMENT_KEPT)
+            expected = PRIOR_CONFIDENCE if confidence.value is None else confidence.value
+            return await asyncio.to_thread(
+                feedback.record_expectation, COMMITMENT_KEPT, expected, source_id
+            )
         except (FeedbackError, sqlite3.Error):
             logger.exception("承诺的反馈预期没记上")
             return None
+
+    async def _finish_item_after_receipt(
+        self, item: AgendaItem, status: ItemStatus, reason: str
+    ) -> None:
+        agenda = self._agenda
+        assert agenda is not None
+        finished = await asyncio.to_thread(agenda.finish, item.id, status, reason)
+        if finished is None:
+            return
+        await self._timeline.async_append(
+            event_type=EVENT_AGENDA_CLOSED,
+            content=f"约定 #{item.id}「{item.content}」{_STATUS_WORDS[status]}"
+            + (f"：{finished.reason}" if finished.reason else ""),
+            actor_type=ActorType.ME,
+            visibility=VisibilityScope.PRIVATE,
+            metadata=_item_metadata(finished),
+        )
+        if self._feedback is None or item.feedback_id is None or status is ItemStatus.CANCELLED:
+            return
+        outcome = Outcome.SUCCESS if status is ItemStatus.DONE else Outcome.FAILURE
+        try:
+            await asyncio.to_thread(self._feedback.record_outcome, item.feedback_id, outcome)
+        except (FeedbackError, sqlite3.Error):
+            logger.exception("承诺 #%s 的反馈结果没补上", item.id)
 
     def _finish_item(self, item: AgendaItem, status: ItemStatus, reason: str) -> None:
         """结束一条约定，记时间线；有反馈预期的补写结果（取消的不算成败）。"""

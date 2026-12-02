@@ -179,7 +179,13 @@ from aureus.heartbeat.planning import (
 from aureus.heartbeat.platform_history import PlatformHistory
 from aureus.heartbeat.qq_social import QQSocialReceipts
 from aureus.heartbeat.recall import MemoryTracker
-from aureus.heartbeat.reply_outbox import AtReplyPart, EmojiReplyPart, PartReceipt, ReplyOutbox
+from aureus.heartbeat.reply_outbox import (
+    AtReplyPart,
+    EmojiReplyPart,
+    PartReceipt,
+    ReceiptTail,
+    ReplyOutbox,
+)
 from aureus.heartbeat.reply_records import (
     INTERNAL_REPLY_RECORD,
     PLANNED_REPLY_EMOJI,
@@ -1611,7 +1617,7 @@ class Heartbeat:
                     except asyncio.CancelledError:
                         self.request_stop()
                         if not beat.cancelled():
-                            async with finish_after(lambda beat=beat: beat):
+                            async with finish_after(lambda beat=beat: wait_for_cleanup(beat)):
                                 raise
                         raise
                     if not self._stop_requested:
@@ -2376,12 +2382,13 @@ class Heartbeat:
 
         confirmed_segments: set[int] = set()
 
-        def after_receipt(segment: int | None, accepted: bool) -> None:
+        def after_receipt(segment: int | None, accepted: bool) -> ReceiptTail | None:
             nonlocal acknowledged
+            tail = None
             if receipt is not None:
                 receipt(segment, accepted)
             if not accepted:
-                return
+                return None
             if segment is None:
                 if (
                     isinstance(outcome.emoji, EmojiReplyPart)
@@ -2390,11 +2397,11 @@ class Heartbeat:
                     emoji_selector.record_sent(outcome.emoji.digest)
                 if not segments and target.trust is TrustLevel.VERIFIED_USER:
                     self._last_conversation_at = self._clock.now()
-                return
+                return None
             confirmed_segments.add(segment)
             if not acknowledged:
                 acknowledged = True
-                self._after_reply_delivery(selected, outcome.plan, person_id, reply_record)
+                tail = self._after_reply_delivery(selected, outcome.plan, person_id, reply_record)
                 if (
                     sample_stay is not None
                     and self._boredom_stay is sample_stay
@@ -2415,6 +2422,7 @@ class Heartbeat:
                     seconds := metadata.get("followup_seconds")
                 ):
                     self._defer_record(lambda: chat.recheck("followup", target, seconds))
+            return tail
 
         if self._bound_arrivals != bound_arrivals:
             self._record_interrupted_round(thought, "绑定用户的来信抢占了注意力，未投递。")
@@ -2609,7 +2617,7 @@ class Heartbeat:
             else None
         )
 
-        def confirmed() -> None:
+        async def confirmed() -> None:
             if key is not None:
                 self._social_receipts.note(
                     key,
@@ -2618,7 +2626,13 @@ class Heartbeat:
                     or (action is not None and action.kind in {"react", "face"}),
                 )
             if on_receipt is not None:
-                on_receipt(segment, True)
+                tail = on_receipt(segment, True)
+                if tail is not None:
+                    await tail()
+
+        def failed() -> None:
+            if on_receipt is not None:
+                on_receipt(segment, False)
 
         confirm, fail = delivery_callbacks(
             self._timeline,
@@ -2626,7 +2640,7 @@ class Heartbeat:
             content,
             segment,
             on_confirm=confirmed,
-            on_failure=(lambda: on_receipt(segment, False)) if on_receipt else None,
+            on_failure=failed if on_receipt else None,
             timing=timing,
             defer=self._defer_record,
         )
@@ -2675,14 +2689,17 @@ class Heartbeat:
         plan: Plan | None,
         person_id: int | None,
         reply_record: TimelineRecord,
-    ) -> None:
+    ) -> ReceiptTail | None:
         if heard.perception.trust is TrustLevel.VERIFIED_USER:
             self._last_conversation_at = self._clock.now()
-        if plan is not None and person_id is not None:
-            # 说出口了才算答应（D74 第 3 条）：规划器决定不回、或者没说出口时不记。
-            self._agenda_hooks._apply_agenda(plan, person_id, reply_record)
+        if self._stop_requested or plan is None or person_id is None:
+            return None
+
+        async def finish() -> None:
+            # 收尾开始后由原回执项等待；仅数据库操作离开事件循环。
+            await self._agenda_hooks._apply_agenda(plan, person_id, reply_record)
             if plan.interest is not None and heard.is_user:
-                interest_changes.apply_interest(
+                await interest_changes.apply_interest(
                     self._interests,
                     self._timeline,
                     self._exploration.calendar,
@@ -2690,6 +2707,8 @@ class Heartbeat:
                     heard.record,
                     self._clock.now(),
                 )
+
+        return finish
 
     def _record_discarded_reply(self, record: TimelineRecord, segment: int | None) -> None:
         _, fail = delivery_callbacks(self._timeline, record, "", segment, defer=self._defer_record)

@@ -16,7 +16,8 @@ from aureus.timeline import TimelineRecord
 type _Address = ConversationKey | tuple[str, str]
 type _Part = str | EmojiReplyPart | QQChatAction | AtReplyPart
 type _DeliveryGuard = Callable[[], bool]
-type PartReceipt = Callable[[int | None, bool], None]
+type ReceiptTail = Callable[[], Awaitable[None]]
+type PartReceipt = Callable[[int | None, bool], ReceiptTail | None]
 type _Send = Callable[
     [
         Perception,
@@ -232,11 +233,12 @@ class ReplyOutbox:
         )
 
     def _segment_receipt(self, reply: _Reply) -> PartReceipt:
-        def receipt(segment: int | None, accepted: bool) -> None:
+        def receipt(segment: int | None, accepted: bool) -> ReceiptTail | None:
             reply.segment_confirmed = accepted
             self._wake()
             if reply.on_receipt is not None:
-                reply.on_receipt(segment, accepted)
+                return reply.on_receipt(segment, accepted)
+            return None
 
         return receipt
 
@@ -246,7 +248,7 @@ class ReplyOutbox:
         """交给通道不等于发完；实际回执才能释放驻留投递。"""
         self._awaiting_receipt[address] = self._awaiting_receipt.get(address, 0) + 1
 
-        def receipt(segment: int | None, accepted: bool) -> None:
+        def receipt(segment: int | None, accepted: bool) -> ReceiptTail | None:
             remaining = self._awaiting_receipt[address] - 1
             if remaining:
                 self._awaiting_receipt[address] = remaining
@@ -256,7 +258,8 @@ class ReplyOutbox:
                 reply.on_activity()
             self._wake()
             if notify is not None:
-                notify(segment, accepted)
+                return notify(segment, accepted)
+            return None
 
         return receipt
 

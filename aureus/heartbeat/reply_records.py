@@ -1,9 +1,11 @@
 """将通道逐段投递的事实追加到时间线（3.15），不改写已存在的回复记录。"""
 
+import asyncio
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime
 from typing import Any, Protocol
 
+from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.heartbeat.events import (
     EVENT_MESSAGE,
     EVENT_RECALL_REPLY_DELIVERED,
@@ -130,12 +132,14 @@ def delivery_callbacks(
     content: str,
     segment: int | None,
     *,
-    on_confirm: Callable[[], None] | None = None,
+    on_confirm: Callable[[], Awaitable[None]] | None = None,
     on_failure: Callable[[], None] | None = None,
     timing: RoundTiming | None = None,
     defer: Callable[[Callable[[], Awaitable[None]]], None] | None = None,
 ) -> tuple[DeliveryConfirm, Callable[[str], None]]:
     """最多保留一个投递结果；网页同一条发给多个连接时不重复记录。"""
+    if on_confirm is not None and defer is None:
+        raise ValueError("异步回执收尾必须通过心跳回执队列提交。")
     fields = _delivery_metadata(reply)
     if segment is not None:
         fields["segment"] = segment
@@ -143,23 +147,26 @@ def delivery_callbacks(
     settled = False
 
     async def record_confirmed(details: dict[str, Any]) -> None:
-        await timeline.async_append(
-            EVENT_REPLY_DELIVERED,
-            content,
-            ActorType.ME,
-            visibility=reply.visibility,
-            metadata=details,
-        )
-        if on_confirm is not None:
-            on_confirm()
-        if segment is not None and reply.metadata.get("recall_feedback_refs"):
+        async def finish() -> None:
             await timeline.async_append(
-                EVENT_RECALL_REPLY_DELIVERED,
-                "一段带召回参考的回复已投递。",
-                ActorType.SYSTEM,
+                EVENT_REPLY_DELIVERED,
+                content,
+                ActorType.ME,
                 visibility=reply.visibility,
-                metadata={"reply_id": reply.id, "segment": segment},
+                metadata=details,
             )
+            if on_confirm is not None:
+                await on_confirm()
+            if segment is not None and reply.metadata.get("recall_feedback_refs"):
+                await timeline.async_append(
+                    EVENT_RECALL_REPLY_DELIVERED,
+                    "一段带召回参考的回复已投递。",
+                    ActorType.SYSTEM,
+                    visibility=reply.visibility,
+                    metadata={"reply_id": reply.id, "segment": segment},
+                )
+
+        await wait_for_cleanup(asyncio.create_task(finish(), name="aureus-reply-receipt"))
 
     async def record_failed(reason: str) -> None:
         await timeline.async_append(
@@ -200,8 +207,6 @@ def delivery_callbacks(
             metadata=details,
         )
         settled = True
-        if on_confirm is not None:
-            on_confirm()
         if segment is not None and reply.metadata.get("recall_feedback_refs"):
             timeline.append(
                 EVENT_RECALL_REPLY_DELIVERED,
