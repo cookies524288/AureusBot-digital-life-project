@@ -14,6 +14,7 @@ from sqlalchemy.engine import URL
 from sqlalchemy.pool import NullPool
 
 from aureus.common import AureusPaths, Clock
+from aureus.core.database_operation import DatabaseOperationBusyError, database_operation_lock
 from aureus.core.migration_schema import validate_schema
 
 _BASELINE_REVISION = "0001_baseline"
@@ -39,10 +40,17 @@ class MigrationResult:
 
 def prepare_database(paths: AureusPaths, clock: Clock) -> MigrationResult:
     """备份数据库，按需标记现有基线，再升级到目标版本。"""
-    database = paths.database_file
-    existed = database.is_file()
     paths.data_dir.mkdir(parents=True, exist_ok=True)
-    if not existed:
+    try:
+        with database_operation_lock(paths.database_file):
+            return _prepare_database(paths, clock)
+    except DatabaseOperationBusyError as error:
+        raise MigrationError(str(error)) from error
+
+
+def _prepare_database(paths: AureusPaths, clock: Clock) -> MigrationResult:
+    database = paths.database_file
+    if not database.is_file():
         with closing(sqlite3.connect(database)):
             pass
 

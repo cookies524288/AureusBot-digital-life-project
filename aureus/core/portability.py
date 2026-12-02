@@ -18,6 +18,7 @@ from pathlib import Path
 
 from aureus import __version__
 from aureus.common import AureusPaths, Clock
+from aureus.core.database_operation import DatabaseOperationBusyError, database_operation_lock
 from aureus.core.migrations import DatabaseVersionError, MigrationError, current_version
 from aureus.identity import IdentityService, SingleInstanceLockError
 
@@ -57,22 +58,23 @@ def _database_copy(database_file: Path) -> bytes:
     内存里的副本会带着 WAL 标记，导出包必须仍是可移植的 DELETE（D121）。
     临时文件用完即删，不往数据根目录之外写（D38）。
     """
-    handle, name = tempfile.mkstemp(prefix=".export-", suffix=".db", dir=database_file.parent)
-    os.close(handle)
-    copy_path = Path(name)
-    try:
-        uri = f"{database_file.as_uri()}?mode=ro"
-        with (
-            closing(sqlite3.connect(uri, uri=True)) as source,
-            closing(sqlite3.connect(copy_path)) as copy,
-        ):
-            source.backup(copy)
-            row = copy.execute("PRAGMA journal_mode = DELETE").fetchone()
-            if row is None or str(row[0]).lower() != "delete":
-                raise sqlite3.OperationalError("导出副本没有切换到 DELETE 日志模式")
-        return copy_path.read_bytes()
-    finally:
-        copy_path.unlink(missing_ok=True)
+    with database_operation_lock(database_file):
+        handle, name = tempfile.mkstemp(prefix=".export-", suffix=".db", dir=database_file.parent)
+        os.close(handle)
+        copy_path = Path(name)
+        try:
+            uri = f"{database_file.as_uri()}?mode=ro"
+            with (
+                closing(sqlite3.connect(uri, uri=True)) as source,
+                closing(sqlite3.connect(copy_path)) as copy,
+            ):
+                source.backup(copy)
+                row = copy.execute("PRAGMA journal_mode = DELETE").fetchone()
+                if row is None or str(row[0]).lower() != "delete":
+                    raise sqlite3.OperationalError("导出副本没有切换到 DELETE 日志模式")
+            return copy_path.read_bytes()
+        finally:
+            copy_path.unlink(missing_ok=True)
 
 
 def _files_under(folder: Path) -> list[Path]:
@@ -120,6 +122,7 @@ def collect_export_files(paths: AureusPaths, *, include_logs: bool) -> dict[str,
     Raises:
         OSError: 读文件失败。
         sqlite3.Error: 备份数据库失败（比如文件不是数据库）。
+        DatabaseOperationBusyError: 另一个数据库导出或迁移正在进行。
     """
     files: dict[str, bytes] = {}
     for path in exportable_paths(paths, include_logs=include_logs):
@@ -167,6 +170,8 @@ def export_data(
         raise PortabilityError(f"{archive} 已经存在，不覆盖；请换一个文件名。")
     try:
         files = collect_export_files(paths, include_logs=include_logs)
+    except DatabaseOperationBusyError as error:
+        raise PortabilityError(str(error)) from error
     except (OSError, sqlite3.Error) as error:
         raise PortabilityError(f"读取数据时出错（{type(error).__name__}）：{error}") from error
     manifest = build_manifest(files, clock, include_logs=include_logs)
