@@ -4,19 +4,27 @@ import logging
 import os
 import textwrap
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from aureus.attention.working_memory import CHECKPOINT
-from aureus.common import AureusPaths, ConfigError, ManualClock, shutdown_logging
+from aureus.common import AureusPaths, ConfigError, ManualClock, RuntimeConfig, shutdown_logging
 from aureus.common.logging_setup import LOG_FILE_NAME
 from aureus.common.vault import VaultError
+from aureus.core import migrations
+from aureus.core import runtime as runtime_module
 from aureus.core.runtime import open_core
 from aureus.heartbeat import EVENT_IDENTITY_CHANGED, EVENT_SHUT_DOWN, EVENT_WOKE_UP
-from aureus.identity import IdentityFileNotFoundError, IdentityLayer, SingleInstanceLockError
-from aureus.timeline import TimelineQuery
+from aureus.identity import (
+    IdentityFileNotFoundError,
+    IdentityLayer,
+    IdentityService,
+    SingleInstanceLockError,
+)
+from aureus.timeline import TimelineDatabase, TimelineQuery
 
 START = datetime(2026, 11, 17, 8, 0, tzinfo=UTC)
 FAKE_SECRET = "sk-fake-runtime-0001"
@@ -72,6 +80,76 @@ async def test_assembles_with_fake_organs_and_closes_cleanly(paths: AureusPaths)
         pass
     # 退出 with 块后数据库已经关掉：Windows 上文件没被锁住，能删掉。
     paths.database_file.unlink()
+
+
+def test_database_migration_runs_after_lock_before_first_store(
+    paths: AureusPaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events: list[str] = []
+    acquire_lock = IdentityService.acquire_lock
+    timeline_open = TimelineDatabase.open
+
+    @contextmanager
+    def tracked_lock(service: IdentityService) -> Iterator[None]:
+        with acquire_lock(service):
+            events.append("lock")
+            yield
+
+    load_config = runtime_module.load_runtime_config
+
+    def tracked_runtime_config(database_paths: AureusPaths) -> RuntimeConfig:
+        events.append("config")
+        return load_config(database_paths)
+
+    def tracked_migration(
+        database_paths: AureusPaths, clock: ManualClock, *, max_snapshot_bytes: int
+    ) -> None:
+        assert database_paths is paths
+        assert isinstance(clock, ManualClock)
+        assert max_snapshot_bytes == 1024 * 1024
+        events.append("migration")
+        paths.runtime_config_file.write_text(
+            "[snapshots]\nmax_total_megabytes = 2\n", encoding="utf-8"
+        )
+
+    def tracked_store_open(database: TimelineDatabase) -> None:
+        events.append("store")
+        timeline_open(database)
+
+    monkeypatch.setattr(IdentityService, "acquire_lock", tracked_lock)
+    monkeypatch.setattr(migrations, "prepare_database", tracked_migration)
+    monkeypatch.setattr(runtime_module, "load_runtime_config", tracked_runtime_config)
+    monkeypatch.setattr(TimelineDatabase, "open", tracked_store_open)
+    paths.runtime_config_file.write_text("[snapshots]\nmax_total_megabytes = 1\n", encoding="utf-8")
+
+    with open_core(paths, fake_organs=True, clock=ManualClock(START), to_console=False) as core:
+        assert events == ["lock", "config", "migration", "store"]
+        assert core.settings.runtime.snapshots.max_total_megabytes == 1
+
+
+def test_migration_failure_prevents_store_initialization_and_releases_instance_lock(
+    paths: AureusPaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail_migration(
+        database_paths: AureusPaths, clock: ManualClock, *, max_snapshot_bytes: int
+    ) -> None:
+        assert max_snapshot_bytes == 1024 * 1024 * 1024
+        raise migrations.MigrationError("合成迁移失败，已恢复备份")
+
+    def unexpected_store_open(database: TimelineDatabase) -> None:
+        pytest.fail("store opened after migration failure")
+
+    monkeypatch.setattr(migrations, "prepare_database", fail_migration)
+    monkeypatch.setattr(TimelineDatabase, "open", unexpected_store_open)
+
+    with (
+        pytest.raises(migrations.MigrationError, match="已恢复备份"),
+        open_core(paths, fake_organs=True, clock=ManualClock(START), to_console=False),
+    ):
+        pass
+
+    with IdentityService(paths).acquire_lock():
+        pass
 
 
 @pytest.mark.asyncio
