@@ -9,6 +9,7 @@ import pytest
 from aureus.cli import db_command
 from aureus.cli.main import main
 from aureus.common import AureusPaths, Clock, ManualClock
+from aureus.core.database_operation import database_operation_lock
 from aureus.core.migrations import MigrationResult, prepare_database, target_version
 from aureus.identity import IdentityService, SingleInstanceLockError
 
@@ -76,7 +77,7 @@ def test_db_current_rejects_unknown_revision_without_mutation(paths: AureusPaths
 
     before = paths.database_file.read_bytes()
     assert main(["--home", str(paths.home), "db", "current"]) == 1
-    assert "错误：" in capsys.readouterr().err
+    assert "数据库版本不兼容：" in capsys.readouterr().err
     assert paths.database_file.read_bytes() == before
     assert not paths.snapshots_dir.exists()
 
@@ -91,7 +92,7 @@ def test_db_upgrade_rejects_unknown_schema_without_mutation(paths: AureusPaths, 
     assert main(["--home", str(paths.home), "db", "upgrade"]) == 1
     with IdentityService(paths).acquire_lock() as lock:
         assert lock.is_locked
-    assert "错误：" in capsys.readouterr().err
+    assert "数据库迁移失败：" in capsys.readouterr().err
     assert paths.database_file.read_bytes() == before
     assert not paths.snapshots_dir.exists()
 
@@ -113,4 +114,19 @@ def test_db_upgrade_rejects_lock_conflict_before_migration(
         assert main(["--home", str(paths.home), "db", "upgrade"]) == 1
     assert "错误：另一个 Aureus 实例正在运行" in capsys.readouterr().err
     assert paths.database_file.read_bytes() == before
+    assert not paths.snapshots_dir.exists()
+
+
+def test_db_upgrade_reports_busy_when_export_holds_database_operation_lock(
+    paths: AureusPaths, capsys
+) -> None:
+    paths.data_dir.mkdir(parents=True)
+    with sqlite3.connect(paths.database_file) as connection:
+        connection.execute("CREATE TABLE synthetic_data (value TEXT)")
+    with database_operation_lock(paths.database_file):
+        assert main(["--home", str(paths.home), "db", "upgrade"]) == 1
+
+    error_output = capsys.readouterr().err
+    assert "数据库迁移失败" in error_output
+    assert "数据库正忙" in error_output
     assert not paths.snapshots_dir.exists()

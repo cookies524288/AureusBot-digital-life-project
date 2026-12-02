@@ -35,7 +35,13 @@ def run_db_command(
 
         with IdentityService(paths).acquire_lock():
             result = prepare_database(paths, SystemClock())
-    except (DatabaseVersionError, MigrationError, SingleInstanceLockError) as error:
+    except DatabaseVersionError as error:
+        report_error(f"数据库版本不兼容：{error}")
+        return EXIT_FAILURE
+    except MigrationError as error:
+        report_error(f"数据库迁移失败：{error}")
+        return EXIT_FAILURE
+    except SingleInstanceLockError as error:
         report_error(f"错误：{error}")
         return EXIT_FAILURE
 
