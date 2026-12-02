@@ -43,6 +43,7 @@ from aureus.core.crash_report import (
     mark_crash_task,
     record_crash_exit,
 )
+from aureus.core.migrations import DatabaseVersionError, MigrationError
 from aureus.core.runtime import Core, open_core
 from aureus.identity import IdentityError, SingleInstanceLockError
 from aureus.web.assemble import open_web
@@ -430,12 +431,26 @@ def main() -> int:
                 None, CRASH_SUMMARY_FALLBACK_MESSAGE, "Aureus 异常退出", 0x10
             )
         return ABNORMAL_EXIT_CODE
-    except (ConfigError, HomePathError, VaultError, IdentityError, OSError) as error:
+    except (
+        ConfigError,
+        DatabaseVersionError,
+        HomePathError,
+        MigrationError,
+        VaultError,
+        IdentityError,
+        OSError,
+    ) as error:
+        if isinstance(error, DatabaseVersionError):
+            message = f"数据库版本不兼容，启动已停止：{error}"
+        elif isinstance(error, MigrationError):
+            message = f"数据库迁移失败，启动已停止：{error}"
+        else:
+            message = str(error)
         if args.tray:
-            reason = base64.b64encode(str(error).encode("utf-8")).decode("ascii")
+            reason = base64.b64encode(message.encode("utf-8")).decode("ascii")
             print(f"AUREUS_WEB_ERROR={reason}", flush=True)
         else:
-            ctypes.windll.user32.MessageBoxW(None, str(error), "Aureus 启动失败", 0x10)
+            ctypes.windll.user32.MessageBoxW(None, message, "Aureus 启动失败", 0x10)
         return 1
     return 0
 

@@ -32,6 +32,7 @@ from aureus.core.crash_report import (
     read_crash_summary,
     write_crash_summary,
 )
+from aureus.core.migrations import DatabaseVersionError, MigrationError
 from aureus.safety import EmergencyStop
 
 NOW = datetime(2026, 11, 29, 3, 4, 5, tzinfo=UTC)
@@ -210,6 +211,43 @@ def test_unexpected_launch_error_writes_summary_and_returns_abnormal(
     assert summary.location.startswith("test_crash_handlers.py:")
     assert raised.value.summary_line is not None
     assert raised.value.summary_line.startswith(CRASH_SUMMARY_MARKER)
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (DatabaseVersionError("数据库版本 'newer' 比软件新"), "数据库版本不兼容"),
+        (MigrationError("迁移失败，已从迁移前备份恢复：合成错误"), "数据库迁移失败"),
+    ],
+)
+def test_migration_startup_error_uses_reasoned_launcher_dialog(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error: DatabaseVersionError | MigrationError,
+    message: str,
+) -> None:
+    received: list[tuple[object, ...]] = []
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(windows_launcher, "_launcher_home", lambda: tmp_path)
+    monkeypatch.setattr(sys, "argv", ["aureus"])
+
+    def fail_launch(*args: object, **kwargs: object) -> bool:
+        raise error
+
+    monkeypatch.setattr(windows_launcher, "_launch", fail_launch)
+    monkeypatch.setattr(
+        windows_launcher.ctypes,
+        "windll",
+        SimpleNamespace(user32=SimpleNamespace(MessageBoxW=lambda *args: received.append(args))),
+        raising=False,
+    )
+
+    assert windows_launcher.main() == 1
+    message_box_text = received[0][1]
+    assert isinstance(message_box_text, str)
+    assert message in message_box_text
+    assert str(error) in message_box_text
+    assert "启动已停止" in message_box_text
 
 
 def test_requested_quit_survives_a_shutdown_error(

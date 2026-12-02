@@ -27,6 +27,7 @@ from aureus.core.crash_report import (
     mark_crash_task,
     record_crash_exit,
 )
+from aureus.core.migrations import DatabaseVersionError, MigrationError
 from aureus.core.runtime import Core, open_core
 from aureus.identity.service import IdentityError
 from aureus.web.assemble import open_web
@@ -232,6 +233,12 @@ def run_chat_command(
     except (ConfigError, VaultError, IdentityError, OSError) as error:
         # 启动前就发现的问题：说清楚原因就退出，不带一大段追踪信息。
         print(f"错误：{error}", file=sys.stderr)
+        return EXIT_FAILURE
+    except DatabaseVersionError as error:
+        print(f"数据库版本不兼容，启动已停止：{error}", file=sys.stderr)
+        return EXIT_FAILURE
+    except MigrationError as error:
+        print(f"数据库迁移失败，启动已停止：{error}", file=sys.stderr)
         return EXIT_FAILURE
     except KeyboardInterrupt:
         # 心跳被取消时已经走完关闭流程（写了 shut_down），这里只是安静地退出。
