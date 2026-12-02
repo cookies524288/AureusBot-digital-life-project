@@ -4,7 +4,9 @@
 但它们是用户的后路，所以最新的一份永远保留。
 """
 
+import re
 from pathlib import Path
+from stat import S_ISREG
 
 from loguru import logger
 
@@ -12,7 +14,11 @@ BYTES_PER_MEGABYTE = 1024 * 1024
 SNAPSHOT_SUFFIX = ".zip"
 MIGRATION_BACKUP_PREFIX = "aureus-before-migration-"
 MIGRATION_BACKUP_SUFFIX = ".db"
-MIGRATION_BACKUP_MINIMUM = 5
+_MINIMUM_MIGRATION_BACKUPS = 5
+_MIGRATION_BACKUP_NAME = re.compile(
+    rf"{MIGRATION_BACKUP_PREFIX}([0-9]{{8}}-[0-9]{{6}}-[0-9]{{6}})"
+    rf"(?:-([1-9][0-9]*))?{re.escape(MIGRATION_BACKUP_SUFFIX)}"
+)
 
 
 def _list_snapshots(snapshots_dir: Path) -> list[tuple[Path, float, int]]:
@@ -75,20 +81,29 @@ def prune_migration_backups(snapshots_dir: Path, max_total_bytes: int) -> tuple[
     if not snapshots_dir.is_dir():
         return [], 0
 
-    backups = []
-    for path in snapshots_dir.glob(f"{MIGRATION_BACKUP_PREFIX}*{MIGRATION_BACKUP_SUFFIX}"):
+    backups: list[tuple[Path, int, str, int, int]] = []
+    try:
+        entries = list(snapshots_dir.iterdir())
+    except OSError as error:
+        logger.warning("迁移备份目录 {} 无法检查（{}）", snapshots_dir, type(error).__name__)
+        return [], 0
+    for path in entries:
+        name = _MIGRATION_BACKUP_NAME.fullmatch(path.name)
+        if name is None:
+            continue
         try:
-            if path.is_file():
-                stat = path.stat()
-                backups.append((path, stat.st_mtime, stat.st_size))
+            info = path.lstat()
         except OSError as error:
             logger.warning("迁移备份 {} 无法检查（{}），跳过", path.name, type(error).__name__)
-    backups.sort(key=lambda item: (item[1], item[0].name))
+            continue
+        if S_ISREG(info.st_mode):
+            timestamp, suffix = name.groups()
+            backups.append((path, info.st_mtime_ns, timestamp, int(suffix or "0"), info.st_size))
+    backups.sort(key=lambda item: item[1:4])
 
-    total = sum(size for _, _, size in backups)
-    removable = max(0, len(backups) - MIGRATION_BACKUP_MINIMUM)
+    total = sum(item[-1] for item in backups)
     removed: list[Path] = []
-    for path, _modified, size in backups[:removable]:
+    for path, _modified, _timestamp, _suffix, size in backups[:-_MINIMUM_MIGRATION_BACKUPS]:
         if total <= max_total_bytes:
             break
         try:
@@ -105,6 +120,6 @@ def prune_migration_backups(snapshots_dir: Path, max_total_bytes: int) -> tuple[
             "迁移备份仍超出空间预算（{} > {} 字节）；最新 {} 份备份保留",
             total,
             max_total_bytes,
-            min(len(backups), MIGRATION_BACKUP_MINIMUM),
+            min(len(backups), _MINIMUM_MIGRATION_BACKUPS),
         )
     return removed, total

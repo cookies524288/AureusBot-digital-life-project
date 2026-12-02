@@ -1,8 +1,12 @@
 """迁移备份预算规则只管理迁移器命名的合成数据库。"""
 
 import os
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
+
+import pytest
+from loguru import logger
 
 from aureus.common import AureusPaths, ManualClock
 from aureus.core.migrations import prepare_database
@@ -18,10 +22,13 @@ def make_backup(folder: Path, name: str, size: int, age_rank: int) -> Path:
     return path
 
 
+def migration_backup_name(index: int, *, suffix: str = "") -> str:
+    return f"aureus-before-migration-20261201-0000{index:02d}-000000{suffix}.db"
+
+
 def test_migration_backups_keep_latest_five_even_when_over_budget(tmp_path: Path) -> None:
     backups = [
-        make_backup(tmp_path, f"aureus-before-migration-{index}.db", 100, index)
-        for index in range(1, 7)
+        make_backup(tmp_path, migration_backup_name(index), 100, index) for index in range(1, 7)
     ]
     other_db = make_backup(tmp_path, "other.db", 1000, 0)
     archive = make_backup(tmp_path, "before-import.zip", 1000, 0)
@@ -37,8 +44,7 @@ def test_migration_backups_keep_latest_five_even_when_over_budget(tmp_path: Path
 
 def test_migration_backups_below_budget_are_untouched(tmp_path: Path) -> None:
     backups = [
-        make_backup(tmp_path, f"aureus-before-migration-{index}.db", 100, index)
-        for index in range(1, 8)
+        make_backup(tmp_path, migration_backup_name(index), 100, index) for index in range(1, 8)
     ]
 
     removed, total = prune_migration_backups(tmp_path, 1000)
@@ -50,19 +56,27 @@ def test_migration_backups_below_budget_are_untouched(tmp_path: Path) -> None:
 
 def test_migration_backups_report_excess_without_deleting_minimum(tmp_path: Path) -> None:
     backups = [
-        make_backup(tmp_path, f"aureus-before-migration-{index}.db", 100, index)
-        for index in range(1, 6)
+        make_backup(tmp_path, migration_backup_name(index), 100, index) for index in range(1, 6)
     ]
 
-    removed, total = prune_migration_backups(tmp_path, 250)
+    warnings: list[str] = []
+    handler = logger.add(warnings.append, level="WARNING")
+    try:
+        removed, total = prune_migration_backups(tmp_path, 250)
+    finally:
+        logger.remove(handler)
 
     assert removed == []
     assert total == 500
     assert all(path.exists() for path in backups)
+    assert any(
+        "迁移备份仍超出空间预算（500 > 250 字节）；最新 5 份备份保留" in line for line in warnings
+    )
 
 
 def test_non_matching_database_names_are_not_managed(tmp_path: Path) -> None:
     other_files = [
+        make_backup(tmp_path, "aureus-before-migration-other.db", 1000, 0),
         make_backup(tmp_path, "aureus-before-migration-not-a-db.txt", 1000, 0),
         make_backup(tmp_path, "aureus-before-migration-12.zip", 1000, 0),
         make_backup(tmp_path, "user-database.db", 1000, 0),
@@ -75,13 +89,36 @@ def test_non_matching_database_names_are_not_managed(tmp_path: Path) -> None:
     assert all(path.exists() for path in other_files)
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="验证 Windows 打开文件阻止删除")
+def test_migration_backup_open_in_windows_is_skipped(tmp_path: Path) -> None:
+    backups = [
+        make_backup(tmp_path, migration_backup_name(index), 100, index) for index in range(1, 8)
+    ]
+    with backups[0].open("rb"):
+        removed, total = prune_migration_backups(tmp_path, 250)
+    assert removed == [backups[1]]
+    assert total == 600
+    assert backups[0].exists() and all(path.exists() for path in backups[2:])
+
+
+def test_same_time_migration_backups_sort_numeric_suffixes(tmp_path: Path) -> None:
+    backups = [
+        make_backup(tmp_path, migration_backup_name(1, suffix=f"-{suffix}"), 100, 0)
+        for suffix in range(6, 12)
+    ]
+    removed, total = prune_migration_backups(tmp_path, 500)
+    assert removed == [backups[0]]
+    assert total == 500
+    assert all(path.exists() for path in backups[1:])
+
+
 def test_successful_migration_prunes_only_old_backups_with_injected_budget(
     tmp_path: Path,
 ) -> None:
     paths = AureusPaths(tmp_path / "home")
     paths.snapshots_dir.mkdir(parents=True)
     old_backups = [
-        make_backup(paths.snapshots_dir, f"aureus-before-migration-{index}.db", 100, index)
+        make_backup(paths.snapshots_dir, migration_backup_name(index), 100, index)
         for index in range(1, 6)
     ]
     other_db = make_backup(paths.snapshots_dir, "user-database.db", 1000, 0)

@@ -16,7 +16,11 @@ from sqlalchemy.pool import NullPool
 from aureus.common import AureusPaths, Clock
 from aureus.core.database_operation import DatabaseOperationBusyError, database_operation_lock
 from aureus.core.migration_schema import validate_schema
-from aureus.core.snapshots import prune_migration_backups
+from aureus.core.snapshots import (
+    MIGRATION_BACKUP_PREFIX,
+    MIGRATION_BACKUP_SUFFIX,
+    prune_migration_backups,
+)
 
 _BASELINE_REVISION = "0001_baseline"
 
@@ -131,7 +135,8 @@ def backup_database(paths: AureusPaths, clock: Clock) -> Path:
     if not source_path.is_file():
         raise MigrationError(f"迁移前数据库不存在，无法备份：{source_path}")
     stamp = clock.now().strftime("%Y%m%d-%H%M%S-%f")
-    backup_path = paths.snapshots_dir / f"aureus-before-migration-{stamp}.db"
+    backup_name = f"{MIGRATION_BACKUP_PREFIX}{stamp}"
+    backup_path = paths.snapshots_dir / f"{backup_name}{MIGRATION_BACKUP_SUFFIX}"
     created = False
     try:
         paths.snapshots_dir.mkdir(parents=True, exist_ok=True)
@@ -142,7 +147,9 @@ def backup_database(paths: AureusPaths, clock: Clock) -> Path:
                     created = True
                 break
             except FileExistsError:
-                backup_path = paths.snapshots_dir / f"aureus-before-migration-{stamp}-{suffix}.db"
+                backup_path = (
+                    paths.snapshots_dir / f"{backup_name}-{suffix}{MIGRATION_BACKUP_SUFFIX}"
+                )
                 suffix += 1
         with (
             closing(sqlite3.connect(f"{source_path.as_uri()}?mode=ro", uri=True)) as source,
