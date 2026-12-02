@@ -16,6 +16,7 @@ from sqlalchemy.engine import URL
 
 from aureus.common import AureusPaths, ManualClock
 from aureus.core import migrations
+from aureus.core.database_operation import DatabaseOperationBusyError, database_operation_lock
 from aureus.core.migration_schema import (
     CANONICAL_OBJECTS,
     OPTIONAL,
@@ -527,6 +528,60 @@ def test_incremental_migration_failure_restores_original_rows_and_revision(
     assert _database_snapshot(legacy_database.database_file) == before
     with closing(sqlite3.connect(legacy_database.database_file)) as database:
         assert database.execute("SELECT content FROM timeline").fetchall() == [("keep row",)]
+
+
+@pytest.mark.parametrize("restore_failure", [PermissionError, sqlite3.OperationalError])
+def test_failed_restore_reports_both_errors_and_preserves_backup(
+    tmp_path: Path,
+    legacy_database: AureusPaths,
+    monkeypatch: pytest.MonkeyPatch,
+    restore_failure: type[PermissionError] | type[sqlite3.OperationalError],
+) -> None:
+    original_version = current_version(legacy_database)
+    before = _database_snapshot(legacy_database.database_file)
+    _add_incremental_revision(tmp_path, monkeypatch, fail_after_ddl=RuntimeError)
+    connect = sqlite3.connect
+    restore = migrations._restore_database
+    failure = restore_failure("synthetic restore failure")
+    restore_attempts: list[Path] = []
+
+    def fail_restore_connection(backup_path: Path, database_path: Path) -> None:
+        def connect_with_restore_failure(
+            database: str | Path, *args: Any, **kwargs: Any
+        ) -> sqlite3.Connection:
+            if database == database_path:
+                raise failure
+            return connect(database, *args, **kwargs)
+
+        restore_attempts.append(backup_path)
+        with pytest.raises(DatabaseOperationBusyError), database_operation_lock(database_path):
+            pytest.fail("恢复数据库时必须持有阶段锁")
+        with monkeypatch.context() as restore_patch:
+            restore_patch.setattr(sqlite3, "connect", connect_with_restore_failure)
+            restore(backup_path, database_path)
+
+    monkeypatch.setattr(migrations, "_restore_database", fail_restore_connection)
+
+    with pytest.raises(MigrationError, match="恢复迁移前备份失败") as raised:
+        prepare_database(legacy_database, ManualClock(NOW), max_snapshot_bytes=1)
+
+    (backup_path,) = restore_attempts
+    message = str(raised.value)
+    assert str(backup_path) in message
+    assert f"{original_version or '未初始化'} → 0002_test_incremental" in message
+    assert "synthetic incremental failure" in message
+    assert "synthetic restore failure" in message
+    assert "已从迁移前备份恢复" not in message
+    assert raised.value.__cause__ is failure
+    assert isinstance(failure.__context__, RuntimeError)
+    assert str(failure.__context__) == "synthetic incremental failure"
+    assert _database_snapshot(backup_path) == before
+    with closing(connect(backup_path)) as backup:
+        assert backup.execute("SELECT content FROM timeline").fetchall() == [("keep row",)]
+    assert ("index", "timeline_migrated_flag") in _database_snapshot(legacy_database.database_file)
+    assert current_version(legacy_database) == (original_version or "0001_baseline")
+    with database_operation_lock(legacy_database.database_file):
+        pass
 
 
 def test_prepare_database_rejects_invalid_schema_without_backup_or_ddl(tmp_path: Path) -> None:

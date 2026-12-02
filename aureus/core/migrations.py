@@ -83,7 +83,12 @@ def _prepare_database(
         try:
             _restore_database(backup_path, database)
         except (OSError, sqlite3.Error) as restore_error:
-            raise MigrationError(f"数据库迁移失败，恢复迁移前备份失败：{restore_error}") from error
+            raise MigrationError(
+                f"数据库迁移失败（{version or '未初始化'} → {head}）：{error}\n"
+                f"恢复迁移前备份失败：{restore_error}\n"
+                f"迁移前备份路径：{backup_path}\n"
+                "请先核对当前数据库和迁移前备份，再启动 Aureus。"
+            ) from restore_error
         if isinstance(error, KeyboardInterrupt):
             raise
         raise MigrationError(f"数据库迁移失败，已从迁移前备份恢复：{error}") from error
