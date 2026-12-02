@@ -13,6 +13,7 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
+from sqlalchemy.exc import OperationalError
 
 from aureus.common import AureusPaths, ManualClock
 from aureus.core import migrations
@@ -39,6 +40,8 @@ from aureus.memory import MemoryEntry, MemoryIndex
 from aureus.timeline import ActorType, TimelineDatabase
 
 NOW = datetime(2026, 12, 1, tzinfo=UTC)
+SYNTHETIC_MIGRATION_PARAMETER = "synthetic private migration value"
+SYNTHETIC_MIGRATION_SQL = "INSERT INTO missing_migration_table VALUES (?)"
 
 
 def _database(paths: AureusPaths) -> sqlite3.Connection:
@@ -475,7 +478,12 @@ def _add_incremental_revision(
         '    op.execute("ALTER TABLE timeline ADD COLUMN migrated_flag INTEGER DEFAULT 1")\n'
         '    op.execute("CREATE INDEX timeline_migrated_flag ON timeline (migrated_flag)")\n'
     )
-    if fail_after_ddl is not None:
+    if fail_after_ddl is OperationalError:
+        revision += (
+            f"    op.get_bind().exec_driver_sql({SYNTHETIC_MIGRATION_SQL!r}, "
+            f"({SYNTHETIC_MIGRATION_PARAMETER!r},))\n"
+        )
+    elif fail_after_ddl is not None:
         revision += f"    raise {fail_after_ddl.__name__}('synthetic incremental failure')\n"
     (versions / "0002_test_incremental.py").write_text(revision, encoding="utf-8")
     config.set_main_option("script_location", str(test_script_dir))
@@ -503,10 +511,10 @@ def test_incremental_migration_preserves_rows(
 
 
 @pytest.mark.parametrize(
-    ("failure", "propagated_error", "message"),
+    ("failure", "propagated_error"),
     [
-        (RuntimeError, MigrationError, r"已从迁移前备份恢复.*synthetic incremental failure"),
-        (KeyboardInterrupt, KeyboardInterrupt, "synthetic incremental failure"),
+        (OperationalError, MigrationError),
+        (KeyboardInterrupt, KeyboardInterrupt),
     ],
 )
 def test_incremental_migration_failure_restores_original_rows_and_revision(
@@ -515,14 +523,30 @@ def test_incremental_migration_failure_restores_original_rows_and_revision(
     monkeypatch: pytest.MonkeyPatch,
     failure: type[Exception] | type[KeyboardInterrupt],
     propagated_error: type[Exception] | type[KeyboardInterrupt],
-    message: str,
 ) -> None:
     original_version = current_version(legacy_database)
     before = _database_snapshot(legacy_database.database_file)
     _add_incremental_revision(tmp_path, monkeypatch, fail_after_ddl=failure)
 
-    with pytest.raises(propagated_error, match=message):
+    with pytest.raises(propagated_error) as raised:
         prepare_database(legacy_database, ManualClock(NOW))
+
+    if failure is OperationalError:
+        (backup_path,) = legacy_database.snapshots_dir.glob("aureus-before-migration-*.db")
+        message = str(raised.value)
+        assert message == (
+            f"数据库迁移失败（{original_version or '未初始化'} → "
+            "0002_test_incremental，OperationalError），"
+            f"已从迁移前备份恢复：{backup_path}"
+        )
+        assert SYNTHETIC_MIGRATION_SQL not in message
+        assert SYNTHETIC_MIGRATION_PARAMETER not in message
+        cause = raised.value.__cause__
+        assert isinstance(cause, OperationalError)
+        assert cause.statement == SYNTHETIC_MIGRATION_SQL
+        assert cause.params == (SYNTHETIC_MIGRATION_PARAMETER,)
+    else:
+        assert str(raised.value) == "synthetic incremental failure"
 
     assert current_version(legacy_database) == original_version
     assert _database_snapshot(legacy_database.database_file) == before
@@ -539,7 +563,7 @@ def test_failed_restore_reports_both_errors_and_preserves_backup(
 ) -> None:
     original_version = current_version(legacy_database)
     before = _database_snapshot(legacy_database.database_file)
-    _add_incremental_revision(tmp_path, monkeypatch, fail_after_ddl=RuntimeError)
+    _add_incremental_revision(tmp_path, monkeypatch, fail_after_ddl=OperationalError)
     connect = sqlite3.connect
     restore = migrations._restore_database
     failure = restore_failure("synthetic restore failure")
@@ -569,12 +593,17 @@ def test_failed_restore_reports_both_errors_and_preserves_backup(
     message = str(raised.value)
     assert str(backup_path) in message
     assert f"{original_version or '未初始化'} → 0002_test_incremental" in message
-    assert "synthetic incremental failure" in message
-    assert "synthetic restore failure" in message
+    assert "0002_test_incremental，OperationalError" in message
+    assert f"恢复迁移前备份失败（{restore_failure.__name__}）" in message
+    assert SYNTHETIC_MIGRATION_SQL not in message
+    assert SYNTHETIC_MIGRATION_PARAMETER not in message
+    assert str(failure) not in message
     assert "已从迁移前备份恢复" not in message
     assert raised.value.__cause__ is failure
-    assert isinstance(failure.__context__, RuntimeError)
-    assert str(failure.__context__) == "synthetic incremental failure"
+    cause = failure.__context__
+    assert isinstance(cause, OperationalError)
+    assert cause.statement == SYNTHETIC_MIGRATION_SQL
+    assert cause.params == (SYNTHETIC_MIGRATION_PARAMETER,)
     assert _database_snapshot(backup_path) == before
     with closing(connect(backup_path)) as backup:
         assert backup.execute("SELECT content FROM timeline").fetchall() == [("keep row",)]
