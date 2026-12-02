@@ -3,7 +3,9 @@
 from contextlib import closing
 from datetime import UTC, datetime
 from io import BytesIO
+from json import JSONDecodeError
 from pathlib import Path
+from sqlite3 import OperationalError
 
 import pytest
 from PIL import Image
@@ -162,8 +164,12 @@ async def test_ordinary_image_enrichment_never_reads_or_calls_vlm(tmp_path: Path
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("collect_emojis", [True, False])
+@pytest.mark.parametrize("embedding_available", [True, False])
 async def test_exact_sendable_digest_reuses_catalog_without_embedding_or_collection(
     tmp_path: Path,
+    collect_emojis: bool,
+    embedding_available: bool,
 ) -> None:
     clock = ManualClock(NOW)
     emoji_store = EmojiStore(tmp_path / "emoji.db", tmp_path / "memory", clock)
@@ -186,8 +192,10 @@ async def test_exact_sendable_digest_reuses_catalog_without_embedding_or_collect
         return image, "image/png"
 
     matcher = EmojiImageMatcher(emoji_store, call, HeartbeatConfig(), lambda: ((1, "space"),))
-    flow = InboxMedia(call, emoji_store, inbox, image_matcher=matcher)
-    flow.available = frozenset({"image_embedding", "vlm"})
+    flow = InboxMedia(
+        call, emoji_store, inbox, image_matcher=matcher, collect_emojis=collect_emojis
+    )
+    flow.available = frozenset({"image_embedding", "vlm"} if embedding_available else {"vlm"})
     flow.read = read
     indexed: list[bytes] = []
 
@@ -203,6 +211,87 @@ async def test_exact_sendable_digest_reuses_catalog_without_embedding_or_collect
     assert requests == [] and indexed == []
     assert saved is not None and saved[2] == InboxImageNote("emoji_catalog", digest)
     assert emoji_store.candidates()[0].collection_count == before
+
+
+@pytest.mark.asyncio
+async def test_disabled_collection_does_not_register_vlm_recognition(tmp_path: Path) -> None:
+    clock = ManualClock(NOW)
+    emoji_store = EmojiStore(tmp_path / "emoji.db", tmp_path / "memory", clock)
+    emoji_store.open()
+    inbox = InboxStore(tmp_path / "inbox.db", clock)
+    source = _source(emoji=True)
+    message = inbox.add(source)
+    assert message is not None
+    image = BytesIO()
+    Image.new("RGB", (4, 4), "blue").save(image, "PNG")
+    incoming = image.getvalue()
+    organs: list[str] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        organs.append(request.organ_id)
+        return OrganResponse(request.organ_id, '{"emotion_tags":["开心"],"content_tags":["挥手"]}')
+
+    async def read(_source: Perception, _attachment: MediaReference) -> tuple[bytes, str]:
+        return incoming, "image/png"
+
+    flow = InboxMedia(call, emoji_store, inbox, collect_emojis=False)
+    flow.available = frozenset({"vlm"})
+    flow.read = read
+    [enriched] = await flow.enrich([_record(message.id)], [source], ModelPreference.PREFERRED)
+
+    assert enriched.content.endswith("[表情识别] 开心，挥手")
+    assert organs == ["vlm"]
+    assert emoji_store.browse("", 0, 10) == []
+    saved = inbox.get_visible_image(message.conversation, message.id, 0)
+    assert saved is not None and saved[2] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure", [OperationalError("目录读取失败"), JSONDecodeError("无效标签", "{", 0)]
+)
+async def test_exact_catalog_read_failure_falls_back_to_vlm(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failure: Exception,
+) -> None:
+    clock = ManualClock(NOW)
+    emoji_store = EmojiStore(tmp_path / "emoji.db", tmp_path / "memory", clock)
+    emoji_store.open()
+    inbox = InboxStore(tmp_path / "inbox.db", clock)
+    source = _source(emoji=True)
+    message = inbox.add(source)
+    assert message is not None
+    image = BytesIO()
+    Image.new("RGB", (4, 4), "blue").save(image, "PNG")
+    incoming = image.getvalue()
+    organs: list[str] = []
+
+    def broken_lookup(_digest: str) -> None:
+        raise failure
+
+    monkeypatch.setattr(emoji_store, "read_sendable_catalog_match", broken_lookup)
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        organs.append(request.organ_id)
+        return OrganResponse(request.organ_id, '{"emotion_tags":["开心"],"content_tags":["挥手"]}')
+
+    async def read(_source: Perception, _attachment: MediaReference) -> tuple[bytes, str]:
+        return incoming, "image/png"
+
+    matcher = EmojiImageMatcher(emoji_store, call, HeartbeatConfig(), lambda: ((1, "space"),))
+    flow = InboxMedia(call, emoji_store, inbox, image_matcher=matcher, collect_emojis=False)
+    flow.available = frozenset({"image_embedding", "vlm"})
+    flow.image_spaces = ((1, "space"),)
+    flow.read = read
+    with caplog.at_level("DEBUG", logger="aureus.heartbeat.inbox_media"):
+        [enriched] = await flow.enrich([_record(message.id)], [source], ModelPreference.PREFERRED)
+
+    assert enriched.content.endswith("[表情识别] 开心，挥手")
+    assert organs == ["vlm"]
+    assert emoji_store.browse("", 0, 10) == []
+    assert any(entry.exc_info and entry.exc_info[1] is failure for entry in caplog.records)
 
 
 @pytest.mark.asyncio

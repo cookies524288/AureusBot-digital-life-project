@@ -248,7 +248,6 @@ class InboxMedia:
                 )
                 else None
             )
-            collect = self._emoji_store if is_emoji else None
             if (
                 attachment.kind != "file"
                 and organ not in self.available
@@ -286,17 +285,21 @@ class InboxMedia:
                 match = None
                 digest = sha256(data).hexdigest()
                 if catalog is not None and matching_enabled:
-                    exact = await asyncio.to_thread(catalog.read_sendable_catalog_match, digest)
-                    if exact is not None:
-                        description, tags = exact
-                        match = EmojiMatch(
-                            digest,
-                            description,
-                            (*tags.emotion, *tags.content),
-                            1.0,
-                            "exact",
-                            None,
-                        )
+                    try:
+                        exact = await asyncio.to_thread(catalog.read_sendable_catalog_match, digest)
+                    except (sqlite3.Error, ValueError):
+                        logger.debug("入站表情精确目录读取失败，继续原识别流程", exc_info=True)
+                    else:
+                        if exact is not None:
+                            description, tags = exact
+                            match = EmojiMatch(
+                                digest,
+                                description,
+                                (*tags.emotion, *tags.content),
+                                1.0,
+                                "exact",
+                                None,
+                            )
                 if (
                     match is None
                     and catalog is not None
