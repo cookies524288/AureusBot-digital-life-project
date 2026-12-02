@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import { baselineFields, baselineWrite, editField, finishReceipt, type PersonaSettings } from './persona-data'
-import { LayerEditor } from './persona-editors'
+import { LayerEditor, LockEditor } from './persona-editors'
 
 const settings: PersonaSettings = {
   layers: { facts: { facts: { name: '合成名字', alias_names: ['甲', '乙'], gender: '旧自由文本', birthday: '2020-01-02' },
@@ -43,6 +43,21 @@ describe('人设数据契约', () => {
     expect(editField(drafts.locks, 'mutable', false, settings.locks)).toEqual({ behavior_style: false })
   })
 
+  it('锁定卡保留三个可访问的原生复选框和对应开关轨道', () => {
+    const noop = () => undefined
+    const html = renderToStaticMarkup(<LockEditor values={settings.locks} changed={false}
+      onChange={noop} onRestore={noop} onSave={noop} />)
+    expect(html.match(/<input[^>]+type="checkbox"/g)).toHaveLength(3)
+    expect(html).toContain('aria-label="锁定可变人格"')
+    expect(html).toContain('aria-label="锁定行为风格"')
+    expect(html).toContain('aria-label="锁定表达风格"')
+    expect(html.match(/class="switch"/g)).toHaveLength(3)
+    expect(html.match(/class="track" aria-hidden="true"/g)).toHaveLength(3)
+    expect(html.match(/checked=""/g)).toHaveLength(1)
+    expect(html).toContain('锁定行为风格')
+    expect(html).toContain('恢复默认')
+  })
+
   it('历史折叠保留完整正文、不把相同预览当同一版本，空版仍有回退入口', () => {
     const prefix = '共同'.repeat(30)
     const history = [`${prefix}\n\n末尾甲`, `${prefix}\n\n末尾乙`, ''].map((content, index) => ({
@@ -51,7 +66,7 @@ describe('人设数据契约', () => {
     const noop = () => undefined
     const html = renderToStaticMarkup(<LayerEditor layer="mutable" value="当前" changed={false} history={history}
       onChange={noop} onSave={noop} onRollback={noop} />)
-    expect(html.match(/<details>/g)).toHaveLength(2)
+    expect(html.match(/class="version-reading"/g)).toHaveLength(2)
     expect(html.split(`读全文：${prefix}`)).toHaveLength(3)
     expect(html).toContain('\n\n末尾甲')
     expect(html).toContain('\n\n末尾乙')

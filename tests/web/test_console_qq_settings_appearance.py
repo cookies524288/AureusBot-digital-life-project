@@ -4,24 +4,21 @@ import base64
 import json
 import os
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
-import httpx
 import pytest
-from fastapi import FastAPI, Request
-from fastapi.responses import Response
 
 from aureus.web import server as web_server
-from aureus.web.console_assets import _CONSOLE_PAGES, register_console_assets
+from tests.web import test_inbox_candidate_browser
+from tests.web.settings_console_target import settings_bundle as settings_bundle
+from tests.web.settings_console_target import settings_console as source_console
 from tests.web.test_console_browser import (
-    CONSOLE_ROOT,
     _console_browser,
     _evaluate,
     _form,
     _navigate,
-)
-from tests.web.test_console_browser import (
-    built_console as built_console,
 )
 from tests.web.test_inbox_candidate_browser import activate as activate_settings
 from tests.web.test_inbox_candidate_browser import (
@@ -36,41 +33,9 @@ from tests.web.test_timeline_api import GOOD
 pytestmark = pytest.mark.browser
 
 
-@pytest.fixture
-def current_qq_console(built_console: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    source_origin = os.environ.get("AUREUS_QQ_SOURCE_ORIGIN")
-    if source_origin:
-
-        def register_source(app: FastAPI, root: Path, *, default: bool) -> None:
-            async def source(request: Request) -> Response:
-                path = request.url.path if request.url.path.startswith("/console/") else "/console/"
-                async with httpx.AsyncClient() as client:
-                    result = await client.get(f"{source_origin}{path}", params=request.query_params)
-                return Response(
-                    result.content,
-                    status_code=result.status_code,
-                    headers={
-                        key: value for key, value in result.headers.items() if key == "content-type"
-                    },
-                )
-
-            for path in ("/", *_CONSOLE_PAGES) if default else _CONSOLE_PAGES:
-                app.add_api_route(path, source, methods=["GET", "HEAD"])
-            app.add_api_route("/console/{path:path}", source, methods=["GET", "HEAD"])
-
-        monkeypatch.setattr(web_server, "register_console_assets", register_source)
-        return
-    monkeypatch.setattr(
-        web_server,
-        "register_console_assets",
-        lambda app, root, *, default: register_console_assets(app, CONSOLE_ROOT, default=default),
-    )
-
-
 @pytest.mark.parametrize(("width", "height"), [(375, 820), (1280, 800)])
 def test_qq_controls_match_original(
     tmp_path: Path,
-    current_qq_console: None,
     monkeypatch: pytest.MonkeyPatch,
     width: int,
     height: int,
@@ -98,7 +63,8 @@ def test_qq_controls_match_original(
     monkeypatch.setattr(web_server, "INDEX_PAGE", reference_page)
     with (
         app_fixture(tmp_path, original_page=True) as (origin, fixture, _),
-        _console_browser(tmp_path / "browser", origin, width, height) as browser,
+        source_console(origin, tmp_path / "source") as source_origin,
+        _console_browser(tmp_path / "browser", source_origin, width, height) as browser,
     ):
         _navigate(browser, "/inbox")
         _form(browser, GOOD)
@@ -222,22 +188,42 @@ return {sidebar:rectangle(document.querySelector('.cfg-sidebar,.config-sidebar')
 @pytest.mark.parametrize("width", [375, 1280])
 def test_qq_real_write_receipts_preserved(
     tmp_path: Path,
-    current_qq_console: None,
+    monkeypatch: pytest.MonkeyPatch,
     width: int,
 ) -> None:
+    existing_app_fixture = test_inbox_candidate_browser.app_fixture
+
+    @contextmanager
+    def source_app_fixture(
+        fixture_path: Path, **kwargs: object
+    ) -> Iterator[tuple[str, object, object]]:
+        with (
+            existing_app_fixture(fixture_path, **kwargs) as (api_origin, fixture, sessions),
+            source_console(api_origin, fixture_path / "source") as source_origin,
+        ):
+            monkeypatch.setattr(
+                test_inbox_candidate_browser,
+                "_console_browser",
+                lambda profile, _origin, viewport_width, viewport_height: _console_browser(
+                    profile, source_origin, viewport_width, viewport_height
+                ),
+            )
+            yield api_origin, fixture, sessions
+
+    monkeypatch.setattr(test_inbox_candidate_browser, "app_fixture", source_app_fixture)
     existing_settings_flow(tmp_path, None, width)
 
 
 @pytest.mark.parametrize("width,height", [(375, 820), (1280, 800)])
 def test_full_config_qq_workflow_preserves_save_and_challenge(
     tmp_path: Path,
-    current_qq_console: None,
     width: int,
     height: int,
 ) -> None:
     with (
-        app_fixture(tmp_path) as (origin, fixture, _),
-        _console_browser(tmp_path / "browser", origin, width, height) as browser,
+        app_fixture(tmp_path, original_page=True) as (api_origin, fixture, _),
+        source_console(api_origin, tmp_path / "source") as source_origin,
+        _console_browser(tmp_path / "browser", source_origin, width, height) as browser,
     ):
         _navigate(browser, "/config")
         _form(browser, GOOD)
@@ -387,11 +373,11 @@ return {avatar:config.web.qq_avatars_enabled,followup:config.heartbeat.qq_emoji_
 
 def test_config_read_error_remains_visible_without_data(
     tmp_path: Path,
-    current_qq_console: None,
 ) -> None:
     with (
-        app_fixture(tmp_path) as (origin, _, _),
-        _console_browser(tmp_path / "browser", origin, 1280, 800) as browser,
+        app_fixture(tmp_path, original_page=True) as (api_origin, _, _),
+        source_console(api_origin, tmp_path / "source") as source_origin,
+        _console_browser(tmp_path / "browser", source_origin, 1280, 800) as browser,
     ):
         browser.command(
             "Page.addScriptToEvaluateOnNewDocument",
@@ -418,10 +404,11 @@ window.fetch=(input,init)=>{
         assert browser.evaluate("document.querySelector('.full-config-head-row') !== null")
 
 
-def test_non_qq_fields_keep_original_dom(tmp_path: Path, current_qq_console: None) -> None:
+def test_non_qq_fields_keep_original_dom(tmp_path: Path) -> None:
     with (
-        app_fixture(tmp_path) as (origin, _, _),
-        _console_browser(tmp_path / "browser", origin, 1280, 800) as browser,
+        app_fixture(tmp_path, original_page=True) as (api_origin, _, _),
+        source_console(api_origin, tmp_path / "source") as source_origin,
+        _console_browser(tmp_path / "browser", source_origin, 1280, 800) as browser,
     ):
         _navigate(browser, "/config")
         _form(browser, GOOD)

@@ -32,11 +32,15 @@ export function LockEditor({ values, changed, onChange, onRestore, onSave }: {
   values: Record<GrowthLayer, boolean>; changed: boolean
   onChange: (layer: GrowthLayer, checked: boolean) => void; onRestore: (layer: GrowthLayer) => void; onSave: () => void
 }) {
-  return <section className="console-page-card">
+  return <section className="console-page-card persona-lock-card">
     <h2>锁定</h2>
     {growthKeys.map(layer => <div className="persona-lock-row" key={layer}>
-      <label><input type="checkbox" checked={values[layer]} onChange={event => onChange(layer, event.target.checked)} /> 锁定{growthLayers[layer]}</label>
-      <button type="button" aria-label={`锁定${growthLayers[layer]}：恢复默认`} onClick={() => onRestore(layer)}>恢复默认</button>
+      <span className="persona-lock-label">锁定{growthLayers[layer]}</span>
+      <div className="persona-lock-controls">
+        <label className="switch"><input type="checkbox" aria-label={`锁定${growthLayers[layer]}`} checked={values[layer]} onChange={event => onChange(layer, event.target.checked)} />
+          <span className="track" aria-hidden="true" /></label>
+        <button type="button" className="btn small" aria-label={`锁定${growthLayers[layer]}：恢复默认`} onClick={() => onRestore(layer)}>恢复默认</button>
+      </div>
     </div>)}
     <div className="persona-actions"><button type="button" className="persona-save" disabled={!changed} onClick={onSave}>保存锁定</button></div>
   </section>
@@ -47,7 +51,7 @@ export function BaselineEditor({ fields, originalGender, pronoun, password, chan
   onChange: <Key extends keyof BaselineFields>(key: Key, value: BaselineFields[Key]) => void
   onPassword: (password: string) => void; onSave: (event: FormEvent<HTMLFormElement>) => void
 }) {
-  return <section className="console-page-card" aria-labelledby="persona-baseline-heading">
+  return <section className="console-page-card persona-baseline-card" aria-labelledby="persona-baseline-heading">
     <div className="console-page-card-heading"><h2 id="persona-baseline-heading">设定</h2><span>需要密码</span></div>
     <form className="persona-baseline" onSubmit={onSave}>
       <div className="persona-facts">
@@ -60,12 +64,16 @@ export function BaselineEditor({ fields, originalGender, pronoun, password, chan
         <label>生日<input placeholder="YYYY-MM-DD" value={fields.birthday} onChange={event => onChange('birthday', event.target.value)} /></label>
         <label>{pronoun}怎么称呼你<input autoComplete="off" value={fields.userName} onChange={event => onChange('userName', event.target.value)} /></label>
       </div>
-      <label>你的账号<textarea rows={3} aria-describedby="persona-accounts-hint" value={fields.accounts}
-        onChange={event => onChange('accounts', event.target.value)} /></label>
-      <p id="persona-accounts-hint" className="console-page-muted">每行一个，格式为 平台:账号（如 qq:10000）</p>
-      <label className="persona-immutable-field">不变人格<textarea rows={8} value={fields.immutable} onChange={event => onChange('immutable', event.target.value)} /></label>
-      <div className="persona-actions"><label>当前密码<input type="password" autoComplete="current-password" value={password}
-        onChange={event => onPassword(event.target.value)} /></label>
+      <div className="persona-account-field">
+        <div className="persona-field-label"><label htmlFor="persona-accounts">你的账号</label>
+          <span id="persona-accounts-hint" className="persona-field-hint">每行一个，格式为 平台:账号（如 qq:10000）</span></div>
+        <textarea id="persona-accounts" rows={3} aria-describedby="persona-accounts-hint" value={fields.accounts}
+          onChange={event => onChange('accounts', event.target.value)} />
+      </div>
+      <div className="persona-immutable-field"><label htmlFor="persona-immutable">不变人格</label>
+        <textarea id="persona-immutable" rows={8} value={fields.immutable} onChange={event => onChange('immutable', event.target.value)} /></div>
+      <div className="persona-actions"><input type="password" aria-label="当前密码" placeholder="当前密码" autoComplete="current-password" value={password}
+        onChange={event => onPassword(event.target.value)} />
       <button type="submit" className="persona-save" disabled={!changed}>保存设定</button></div>
     </form>
   </section>

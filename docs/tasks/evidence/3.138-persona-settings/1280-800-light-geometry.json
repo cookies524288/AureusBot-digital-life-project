@@ -1,0 +1,498 @@
+{
+  "legacy": {
+    "lock_card": {
+      "x": 257,
+      "y": 1711.75,
+      "width": 850,
+      "height": 257.984375
+    },
+    "lock_heading": {
+      "x": 278,
+      "y": 1730.75,
+      "width": 808,
+      "height": 25.59375
+    },
+    "lock_label": {
+      "x": 278,
+      "y": 1779.734375,
+      "width": 90,
+      "height": 24
+    },
+    "lock_switch": {
+      "x": 960,
+      "y": 1780.734375,
+      "width": 40,
+      "height": 22
+    },
+    "lock_track": {
+      "x": 960,
+      "y": 1780.734375,
+      "width": 40,
+      "height": 22
+    },
+    "lock_restore": {
+      "x": 1012,
+      "y": 1776.34375,
+      "width": 74,
+      "height": 30.796875
+    },
+    "lock_actions": {
+      "x": 278,
+      "y": 1908.734375,
+      "width": 808,
+      "height": 42
+    },
+    "baseline_card": {
+      "x": 257,
+      "y": 1985.734375,
+      "width": 850,
+      "height": 662.78125
+    },
+    "baseline_heading": {
+      "x": 278,
+      "y": 2004.734375,
+      "width": 808,
+      "height": 25.59375
+    },
+    "facts": {
+      "x": 278,
+      "y": 2042.328125,
+      "width": 808,
+      "height": 147.59375
+    },
+    "fact_1": {
+      "x": 278,
+      "y": 2042.328125,
+      "width": 260,
+      "height": 66.796875
+    },
+    "fact_2": {
+      "x": 552,
+      "y": 2042.328125,
+      "width": 260,
+      "height": 66.796875
+    },
+    "fact_3": {
+      "x": 826,
+      "y": 2042.328125,
+      "width": 260,
+      "height": 66.796875
+    },
+    "fact_4": {
+      "x": 278,
+      "y": 2123.125,
+      "width": 260,
+      "height": 66.796875
+    },
+    "fact_5": {
+      "x": 552,
+      "y": 2123.125,
+      "width": 260,
+      "height": 66.796875
+    },
+    "accounts_label": {
+      "x": 278,
+      "y": 2203.921875,
+      "width": 808,
+      "height": 20.796875
+    },
+    "accounts": {
+      "x": 278,
+      "y": 2228.71875,
+      "width": 808,
+      "height": 96
+    },
+    "hint": {
+      "x": 336,
+      "y": 2205.921875,
+      "width": 242,
+      "height": 16
+    },
+    "immutable_label": {
+      "x": 278,
+      "y": 2338.71875,
+      "width": 808,
+      "height": 20.796875
+    },
+    "immutable": {
+      "x": 278,
+      "y": 2363.515625,
+      "width": 808,
+      "height": 210
+    },
+    "baseline_actions": {
+      "x": 278,
+      "y": 2587.515625,
+      "width": 808,
+      "height": 42
+    },
+    "password": {
+      "x": 760,
+      "y": 2587.515625,
+      "width": 220,
+      "height": 42
+    },
+    "save": {
+      "x": 992,
+      "y": 2587.515625,
+      "width": 94,
+      "height": 42
+    },
+    "layer_1_card": {
+      "x": 257,
+      "y": 92.1875,
+      "width": 850,
+      "height": 427.1875
+    },
+    "layer_1_heading": {
+      "x": 278,
+      "y": 111.1875,
+      "width": 808,
+      "height": 25.59375
+    },
+    "layer_1_textarea": {
+      "x": 278,
+      "y": 148.78125,
+      "width": 808,
+      "height": 207
+    },
+    "layer_1_actions": {
+      "x": 278,
+      "y": 371.78125,
+      "width": 808,
+      "height": 42
+    },
+    "layer_1_history_heading": {
+      "x": 278,
+      "y": 425.78125,
+      "width": 808,
+      "height": 20.796875
+    },
+    "layer_1_history_first": {
+      "x": 278,
+      "y": 452.578125,
+      "width": 808,
+      "height": 47.796875
+    },
+    "layer_2_card": {
+      "x": 257,
+      "y": 535.375,
+      "width": 850,
+      "height": 565.1875
+    },
+    "layer_2_heading": {
+      "x": 278,
+      "y": 554.375,
+      "width": 808,
+      "height": 25.59375
+    },
+    "layer_2_textarea": {
+      "x": 278,
+      "y": 591.96875,
+      "width": 808,
+      "height": 345
+    },
+    "layer_2_actions": {
+      "x": 278,
+      "y": 952.96875,
+      "width": 808,
+      "height": 42
+    },
+    "layer_2_history_heading": {
+      "x": 278,
+      "y": 1006.96875,
+      "width": 808,
+      "height": 20.796875
+    },
+    "layer_2_history_first": {
+      "x": 278,
+      "y": 1033.765625,
+      "width": 808,
+      "height": 47.796875
+    },
+    "layer_3_card": {
+      "x": 257,
+      "y": 1116.5625,
+      "width": 850,
+      "height": 579.1875
+    },
+    "layer_3_heading": {
+      "x": 278,
+      "y": 1135.5625,
+      "width": 808,
+      "height": 25.59375
+    },
+    "layer_3_textarea": {
+      "x": 278,
+      "y": 1173.15625,
+      "width": 808,
+      "height": 345
+    },
+    "layer_3_actions": {
+      "x": 278,
+      "y": 1534.15625,
+      "width": 808,
+      "height": 42
+    },
+    "layer_3_history_heading": {
+      "x": 278,
+      "y": 1588.15625,
+      "width": 808,
+      "height": 20.796875
+    },
+    "layer_3_history_first": {
+      "x": 278,
+      "y": 1614.953125,
+      "width": 808,
+      "height": 61.796875
+    }
+  },
+  "source": {
+    "lock_card": {
+      "x": 257,
+      "y": 1712.5625,
+      "width": 850,
+      "height": 269.984375
+    },
+    "lock_heading": {
+      "x": 280,
+      "y": 1735.5625,
+      "width": 804,
+      "height": 25.59375
+    },
+    "lock_label": {
+      "x": 280,
+      "y": 1788.546875,
+      "width": 90,
+      "height": 24
+    },
+    "lock_switch": {
+      "x": 958,
+      "y": 1789.546875,
+      "width": 40,
+      "height": 22
+    },
+    "lock_track": {
+      "x": 958,
+      "y": 1789.546875,
+      "width": 40,
+      "height": 22
+    },
+    "lock_restore": {
+      "x": 1010,
+      "y": 1785.15625,
+      "width": 74,
+      "height": 30.796875
+    },
+    "lock_actions": {
+      "x": 280,
+      "y": 1917.546875,
+      "width": 804,
+      "height": 42
+    },
+    "baseline_card": {
+      "x": 257,
+      "y": 1998.546875,
+      "width": 850,
+      "height": 670.78125
+    },
+    "baseline_heading": {
+      "x": 280,
+      "y": 2021.546875,
+      "width": 804,
+      "height": 25.59375
+    },
+    "facts": {
+      "x": 280,
+      "y": 2059.140625,
+      "width": 804,
+      "height": 147.59375
+    },
+    "fact_1": {
+      "x": 280,
+      "y": 2059.140625,
+      "width": 258.65625,
+      "height": 66.796875
+    },
+    "fact_2": {
+      "x": 552.65625,
+      "y": 2059.140625,
+      "width": 258.671875,
+      "height": 66.796875
+    },
+    "fact_3": {
+      "x": 825.328125,
+      "y": 2059.140625,
+      "width": 258.65625,
+      "height": 66.796875
+    },
+    "fact_4": {
+      "x": 280,
+      "y": 2139.9375,
+      "width": 258.65625,
+      "height": 66.796875
+    },
+    "fact_5": {
+      "x": 552.65625,
+      "y": 2139.9375,
+      "width": 258.671875,
+      "height": 66.796875
+    },
+    "accounts_label": {
+      "x": 280,
+      "y": 2220.734375,
+      "width": 804,
+      "height": 20.796875
+    },
+    "accounts": {
+      "x": 280,
+      "y": 2245.53125,
+      "width": 804,
+      "height": 96
+    },
+    "hint": {
+      "x": 338,
+      "y": 2222.734375,
+      "width": 242,
+      "height": 16
+    },
+    "immutable_label": {
+      "x": 280,
+      "y": 2355.53125,
+      "width": 804,
+      "height": 20.796875
+    },
+    "immutable": {
+      "x": 280,
+      "y": 2380.328125,
+      "width": 804,
+      "height": 210
+    },
+    "baseline_actions": {
+      "x": 280,
+      "y": 2604.328125,
+      "width": 804,
+      "height": 42
+    },
+    "password": {
+      "x": 758,
+      "y": 2604.328125,
+      "width": 220,
+      "height": 42
+    },
+    "save": {
+      "x": 990,
+      "y": 2604.328125,
+      "width": 94,
+      "height": 42
+    },
+    "layer_1_card": {
+      "x": 257,
+      "y": 93,
+      "width": 850,
+      "height": 427.1875
+    },
+    "layer_1_heading": {
+      "x": 278,
+      "y": 112,
+      "width": 808,
+      "height": 25.59375
+    },
+    "layer_1_textarea": {
+      "x": 278,
+      "y": 149.59375,
+      "width": 808,
+      "height": 207
+    },
+    "layer_1_actions": {
+      "x": 278,
+      "y": 372.59375,
+      "width": 808,
+      "height": 42
+    },
+    "layer_1_history_heading": {
+      "x": 278,
+      "y": 435.59375,
+      "width": 808,
+      "height": 20.796875
+    },
+    "layer_1_history_first": {
+      "x": 278,
+      "y": 453.390625,
+      "width": 808,
+      "height": 47.796875
+    },
+    "layer_2_card": {
+      "x": 257,
+      "y": 536.1875,
+      "width": 850,
+      "height": 565.1875
+    },
+    "layer_2_heading": {
+      "x": 278,
+      "y": 555.1875,
+      "width": 808,
+      "height": 25.59375
+    },
+    "layer_2_textarea": {
+      "x": 278,
+      "y": 592.78125,
+      "width": 808,
+      "height": 345
+    },
+    "layer_2_actions": {
+      "x": 278,
+      "y": 953.78125,
+      "width": 808,
+      "height": 42
+    },
+    "layer_2_history_heading": {
+      "x": 278,
+      "y": 1011.78125,
+      "width": 808,
+      "height": 20.796875
+    },
+    "layer_2_history_first": {
+      "x": 278,
+      "y": 1034.578125,
+      "width": 808,
+      "height": 47.796875
+    },
+    "layer_3_card": {
+      "x": 257,
+      "y": 1117.375,
+      "width": 850,
+      "height": 579.1875
+    },
+    "layer_3_heading": {
+      "x": 278,
+      "y": 1136.375,
+      "width": 808,
+      "height": 25.59375
+    },
+    "layer_3_textarea": {
+      "x": 278,
+      "y": 1173.96875,
+      "width": 808,
+      "height": 345
+    },
+    "layer_3_actions": {
+      "x": 278,
+      "y": 1534.96875,
+      "width": 808,
+      "height": 42
+    },
+    "layer_3_history_heading": {
+      "x": 278,
+      "y": 1592.96875,
+      "width": 808,
+      "height": 20.796875
+    },
+    "layer_3_history_first": {
+      "x": 278,
+      "y": 1615.765625,
+      "width": 808,
+      "height": 61.796875
+    }
+  }
+}
