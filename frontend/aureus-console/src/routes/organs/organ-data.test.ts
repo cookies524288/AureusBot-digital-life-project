@@ -44,8 +44,10 @@ test('moves ordered bindings without modifying their original and ignores invali
 })
 
 test('logical cables are deterministic geometry and distinguish a self route', () => {
-  expect(flowCable([100, 80], [200, 160], [72, 30], false, false)).toMatch(/^M .* Q .*$/)
-  expect(flowCable([100, 80], [100, 80], [72, 30], false, true)).toContain(' c ')
+  const core = { center: [100, 200] as const, radius: [42, 42] as const }
+  const radius = [72, 28] as const
+  expect(flowCable([100, 80], [200, 160], radius, radius, false, core, false, 150)).toMatch(/^M .* C .*$/)
+  expect(flowCable([100, 80], [100, 80], radius, radius, false, core, true, 150)).toBe('M 172 75 C 214 48 217 114 172 85')
 })
 
 test('index progress and planner tools use same-origin API paths and abort signals', async () => {

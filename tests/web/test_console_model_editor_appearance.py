@@ -14,7 +14,12 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from tests.web.test_console_browser import _console_browser, _evaluate, _navigate
+from tests.web.test_console_browser import (
+    _bind_browser_listener,
+    _console_browser,
+    _evaluate,
+    _navigate,
+)
 from tests.web.test_console_models_candidate import CONTROLS, models_service
 from tests.web.test_resource_browser import Browser
 
@@ -26,7 +31,7 @@ SOURCE_COMMIT = "dc224ded"
 @contextmanager
 def source_console(origin: str, output: Path) -> Iterator[str]:
     with socket.socket() as reservation:
-        reservation.bind(("127.0.0.1", 0))
+        _bind_browser_listener(reservation)
         port = reservation.getsockname()[1]
     program = """
 import {createServer} from 'vite';
@@ -111,8 +116,12 @@ def click_element(browser: Browser, selector: str) -> None:
     point = browser.evaluate(expression)
     assert isinstance(point, dict)
     browser.command("Input.dispatchMouseEvent", type="mouseMoved", **point)
-    browser.command("Input.dispatchMouseEvent", type="mousePressed", **point, button="left", clickCount=1)
-    browser.command("Input.dispatchMouseEvent", type="mouseReleased", **point, button="left", clickCount=1)
+    browser.command(
+        "Input.dispatchMouseEvent", type="mousePressed", **point, button="left", clickCount=1
+    )
+    browser.command(
+        "Input.dispatchMouseEvent", type="mouseReleased", **point, button="left", clickCount=1
+    )
 
 
 def click_button_text(browser: Browser, text: str) -> str:
@@ -125,8 +134,12 @@ def click_button_text(browser: Browser, text: str) -> str:
     point = browser.evaluate(expression)
     assert isinstance(point, dict)
     browser.command("Input.dispatchMouseEvent", type="mouseMoved", **point)
-    browser.command("Input.dispatchMouseEvent", type="mousePressed", **point, button="left", clickCount=1)
-    browser.command("Input.dispatchMouseEvent", type="mouseReleased", **point, button="left", clickCount=1)
+    browser.command(
+        "Input.dispatchMouseEvent", type="mousePressed", **point, button="left", clickCount=1
+    )
+    browser.command(
+        "Input.dispatchMouseEvent", type="mouseReleased", **point, button="left", clickCount=1
+    )
     return "button[data-parity-trigger='true']"
 
 
@@ -140,13 +153,16 @@ def test_model_editor_source_matches_legacy(
             '[[providers]]\nname="fixture-provider"\nprotocol="openai"\n'
             'base_url="https://fixture.invalid/v1"\n\n[[models]]\n'
             'name="fixture-row"\nprovider="fixture-provider"\nidentifier="manual-model"\n'
-            'vision=true\nprice_in=2.5\nprice_out=7.0\n',
+            "vision=true\nprice_in=2.5\nprice_out=7.0\n",
             encoding="utf-8",
         )
         rig.log_in()
-        with source_console(api_origin, tmp_path) as origin, _console_browser(
-            tmp_path / "chrome", origin, width, 844 if width == 390 else 800
-        ) as browser:
+        with (
+            source_console(api_origin, tmp_path) as origin,
+            _console_browser(
+                tmp_path / "chrome", origin, width, 844 if width == 390 else 800
+            ) as browser,
+        ):
             browser.command("Network.enable")
             cookie = rig.client.cookies.get("aureus_session")
             assert isinstance(cookie, str)
@@ -156,11 +172,14 @@ def test_model_editor_source_matches_legacy(
                 browser,
                 f"""
 await wait(() => document.querySelector('#md-add-model:not(:disabled)'), '旧版模型');
-document.documentElement.dataset.theme = {json.dumps('dark' if dark else 'light')};
+document.documentElement.dataset.theme = {json.dumps("dark" if dark else "light")};
 """,
             )
             click_element(browser, "#md-add-model")
-            _evaluate(browser, "await wait(() => document.querySelector('#model-editor-dialog[open]'), '旧版模型弹窗');")
+            _evaluate(
+                browser,
+                "await wait(() => document.querySelector('#model-editor-dialog[open]'), '旧版模型弹窗');",
+            )
             metrics = {}
             source_trigger = ""
             for version in ["legacy", "source"]:
@@ -170,12 +189,15 @@ document.documentElement.dataset.theme = {json.dumps('dark' if dark else 'light'
                         browser,
                         f"""
 await wait(() => button('添加模型'), '源码模型页');
-document.documentElement.dataset.theme = {json.dumps('dark' if dark else 'light')};
+document.documentElement.dataset.theme = {json.dumps("dark" if dark else "light")};
 await wait(() => button('添加模型'), '源码模型按钮');
 """,
                     )
                     source_trigger = click_button_text(browser, "添加模型")
-                    _evaluate(browser, "await wait(() => document.querySelector('.models-model-dialog[open]'), '源码模型弹窗');")
+                    _evaluate(
+                        browser,
+                        "await wait(() => document.querySelector('.models-model-dialog[open]'), '源码模型弹窗');",
+                    )
                 metrics[version] = _evaluate(
                     browser,
                     """
@@ -216,11 +238,39 @@ if (document.activeElement !== name) throw Error('打开时焦点不在模型名
                 )
                 del interaction
                 browser.command("Input.dispatchMouseEvent", type="mouseMoved", x=8, y=8)
-                browser.command("Input.dispatchMouseEvent", type="mousePressed", x=8, y=8, button="left", clickCount=1)
-                browser.command("Input.dispatchMouseEvent", type="mouseReleased", x=8, y=8, button="left", clickCount=1)
-                assert browser.evaluate("document.querySelector('dialog[open]') !== null"), "点击遮罩不关闭编辑器"
-                browser.command("Input.dispatchKeyEvent", type="keyDown", key="Escape", code="Escape", windowsVirtualKeyCode=27)
-                browser.command("Input.dispatchKeyEvent", type="keyUp", key="Escape", code="Escape", windowsVirtualKeyCode=27)
+                browser.command(
+                    "Input.dispatchMouseEvent",
+                    type="mousePressed",
+                    x=8,
+                    y=8,
+                    button="left",
+                    clickCount=1,
+                )
+                browser.command(
+                    "Input.dispatchMouseEvent",
+                    type="mouseReleased",
+                    x=8,
+                    y=8,
+                    button="left",
+                    clickCount=1,
+                )
+                assert browser.evaluate("document.querySelector('dialog[open]') !== null"), (
+                    "点击遮罩不关闭编辑器"
+                )
+                browser.command(
+                    "Input.dispatchKeyEvent",
+                    type="keyDown",
+                    key="Escape",
+                    code="Escape",
+                    windowsVirtualKeyCode=27,
+                )
+                browser.command(
+                    "Input.dispatchKeyEvent",
+                    type="keyUp",
+                    key="Escape",
+                    code="Escape",
+                    windowsVirtualKeyCode=27,
+                )
                 returned = _evaluate(
                     browser,
                     f"""
@@ -231,7 +281,8 @@ return {{focusReturned:document.activeElement === trigger,active:document.active
                 )
                 assert isinstance(returned, dict) and returned["focusReturned"], (version, returned)
                 browser.command(
-                    "Emulation.setEmulatedMedia", media="",
+                    "Emulation.setEmulatedMedia",
+                    media="",
                     features=[{"name": "prefers-reduced-motion", "value": "reduce"}],
                 )
                 _evaluate(
@@ -250,7 +301,9 @@ if (getComputedStyle(dialog).animationName !== 'none') throw Error('减少动态
 if (getComputedStyle(dialog,'::backdrop').animationName !== 'none') throw Error('减少动态效果仍在运行遮罩动画');
 """,
                 )
-                close_selector = ".models-model-head button" if version == "source" else "#model-editor-close"
+                close_selector = (
+                    ".models-model-head button" if version == "source" else "#model-editor-close"
+                )
                 click_element(browser, close_selector)
                 closed_focus = browser.evaluate(
                     f"!document.querySelector('dialog[open]') && document.activeElement === document.querySelector({json.dumps(trigger)})"
@@ -261,9 +314,30 @@ if (getComputedStyle(dialog,'::backdrop').animationName !== 'none') throw Error(
                 json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8"
             )
             print(tmp_path)
-            for name in ["dialog", "head", "body", "foot", "name", "provider", "identifier", "kind", "price", "save"]:
-                assert metrics["source"][name] == pytest.approx(metrics["legacy"][name], abs=1.25), name
-            for name in ["focus", "surface", "border", "shadow", "radius", "backdrop", "bodyScroll"]:
+            for name in [
+                "dialog",
+                "head",
+                "body",
+                "foot",
+                "name",
+                "provider",
+                "identifier",
+                "kind",
+                "price",
+                "save",
+            ]:
+                assert metrics["source"][name] == pytest.approx(
+                    metrics["legacy"][name], abs=1.25
+                ), name
+            for name in [
+                "focus",
+                "surface",
+                "border",
+                "shadow",
+                "radius",
+                "backdrop",
+                "bodyScroll",
+            ]:
                 assert metrics["source"][name] == metrics["legacy"][name], name
             assert trace.writes == 0
 
@@ -278,7 +352,7 @@ def test_model_editor_preserves_enabled_on_save_readback(
             '[[providers]]\nname="fixture-provider"\nprotocol="openai"\n'
             'base_url="https://fixture.invalid/v1"\n\n[[models]]\n'
             'name="fixture-row"\nprovider="fixture-provider"\nidentifier="manual-model"\n'
-            'enabled=false\n',
+            "enabled=false\n",
             encoding="utf-8",
         )
         view_models = rig.service.view_models
@@ -290,43 +364,60 @@ def test_model_editor_preserves_enabled_on_save_readback(
 
         monkeypatch.setattr(rig.service, "view_models", view_with_default)
         rig.log_in()
-        with source_console(api_origin, tmp_path) as origin, _console_browser(
-            tmp_path / "chrome", origin, 1280, 800
-        ) as browser:
+        with (
+            source_console(api_origin, tmp_path) as origin,
+            _console_browser(tmp_path / "chrome", origin, 1280, 800) as browser,
+        ):
             browser.command("Network.enable")
             cookie = rig.client.cookies.get("aureus_session")
             assert isinstance(cookie, str)
             browser.command("Network.setCookie", name="aureus_session", value=cookie, url=origin)
             _navigate(browser, "/models")
-            _evaluate(browser, CONTROLS + """
+            _evaluate(
+                browser,
+                CONTROLS
+                + """
 await invoke('编辑');
 await wait(dialog, '编辑停用模型');
 change(field('模型标识符'), 'renamed-identifier');
-""")
+""",
+            )
             reads = trace.reads
-            _evaluate(browser, CONTROLS + """
+            _evaluate(
+                browser,
+                CONTROLS
+                + """
 await press('保存模型');
 await wait(() => !dialog() && text('模型已保存。'), '模型保存读回');
 check(!document.querySelector('[aria-label="启用模型 fixture-row"]').checked, '读回停用状态');
-""")
+""",
+            )
             assert trace.reads > reads
             assert trace.writes == 1
             edited = rig.service.read_models()[1].models[0]
             assert (edited.identifier, edited.enabled) == ("renamed-identifier", False)
 
-            _evaluate(browser, CONTROLS + """
+            _evaluate(
+                browser,
+                CONTROLS
+                + """
 await press('添加模型');
 await wait(dialog, '新增模型');
 change(field('模型名称'), 'fixture-new');
 change(field('模型标识符'), 'new-identifier');
-""")
+""",
+            )
             reads = trace.reads
-            _evaluate(browser, CONTROLS + f"""
+            _evaluate(
+                browser,
+                CONTROLS
+                + f"""
 await press('保存模型');
 await wait(() => !dialog() && text('模型已添加。'), '新增模型保存读回');
 check(document.querySelector('[aria-label="启用模型 fixture-new"]').checked === {json.dumps(default_enabled)},
   '读回新增模型的启用默认值');
-""")
+""",
+            )
             assert trace.reads > reads
             assert trace.writes == 2
             saved = {model.name: model.enabled for model in rig.service.read_models()[1].models}
