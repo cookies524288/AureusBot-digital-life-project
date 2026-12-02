@@ -16,6 +16,7 @@ from sqlalchemy.pool import NullPool
 from aureus.common import AureusPaths, Clock
 from aureus.core.database_operation import DatabaseOperationBusyError, database_operation_lock
 from aureus.core.migration_schema import validate_schema
+from aureus.core.snapshots import prune_migration_backups
 
 _BASELINE_REVISION = "0001_baseline"
 
@@ -38,17 +39,21 @@ class MigrationResult:
     fresh: bool
 
 
-def prepare_database(paths: AureusPaths, clock: Clock) -> MigrationResult:
+def prepare_database(
+    paths: AureusPaths, clock: Clock, *, max_snapshot_bytes: int | None = None
+) -> MigrationResult:
     """备份数据库，按需标记现有基线，再升级到目标版本。"""
     paths.data_dir.mkdir(parents=True, exist_ok=True)
     try:
         with database_operation_lock(paths.database_file):
-            return _prepare_database(paths, clock)
+            return _prepare_database(paths, clock, max_snapshot_bytes=max_snapshot_bytes)
     except DatabaseOperationBusyError as error:
         raise MigrationError(str(error)) from error
 
 
-def _prepare_database(paths: AureusPaths, clock: Clock) -> MigrationResult:
+def _prepare_database(
+    paths: AureusPaths, clock: Clock, *, max_snapshot_bytes: int | None
+) -> MigrationResult:
     database = paths.database_file
     if not database.is_file():
         with closing(sqlite3.connect(database)):
@@ -78,6 +83,8 @@ def _prepare_database(paths: AureusPaths, clock: Clock) -> MigrationResult:
         if isinstance(error, KeyboardInterrupt):
             raise
         raise MigrationError(f"数据库迁移失败，已从迁移前备份恢复：{error}") from error
+    if max_snapshot_bytes is not None:
+        prune_migration_backups(paths.snapshots_dir, max_snapshot_bytes)
     return MigrationResult(version, head, backup_path, fresh)
 
 

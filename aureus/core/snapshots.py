@@ -10,6 +10,9 @@ from loguru import logger
 
 BYTES_PER_MEGABYTE = 1024 * 1024
 SNAPSHOT_SUFFIX = ".zip"
+MIGRATION_BACKUP_PREFIX = "aureus-before-migration-"
+MIGRATION_BACKUP_SUFFIX = ".db"
+MIGRATION_BACKUP_MINIMUM = 5
 
 
 def _list_snapshots(snapshots_dir: Path) -> list[tuple[Path, float, int]]:
@@ -65,3 +68,43 @@ def prune_snapshots(snapshots_dir: Path, max_total_bytes: int) -> list[Path]:
         removed.append(snapshot)
         logger.info("快照总大小超过上限，已删除最旧的 {}（{} 字节）", snapshot.name, size)
     return removed
+
+
+def prune_migration_backups(snapshots_dir: Path, max_total_bytes: int) -> tuple[list[Path], int]:
+    """清理超出预算的旧迁移备份并返回剩余总大小。"""
+    if not snapshots_dir.is_dir():
+        return [], 0
+
+    backups = []
+    for path in snapshots_dir.glob(f"{MIGRATION_BACKUP_PREFIX}*{MIGRATION_BACKUP_SUFFIX}"):
+        try:
+            if path.is_file():
+                stat = path.stat()
+                backups.append((path, stat.st_mtime, stat.st_size))
+        except OSError as error:
+            logger.warning("迁移备份 {} 无法检查（{}），跳过", path.name, type(error).__name__)
+    backups.sort(key=lambda item: (item[1], item[0].name))
+
+    total = sum(size for _, _, size in backups)
+    removable = max(0, len(backups) - MIGRATION_BACKUP_MINIMUM)
+    removed: list[Path] = []
+    for path, _modified, size in backups[:removable]:
+        if total <= max_total_bytes:
+            break
+        try:
+            path.unlink()
+        except OSError as error:
+            logger.warning("迁移备份 {} 无法清理（{}），跳过", path.name, type(error).__name__)
+            continue
+        total -= size
+        removed.append(path)
+        logger.info("迁移备份超出空间预算，已删除较旧的 {}（{} 字节）", path.name, size)
+
+    if total > max_total_bytes:
+        logger.warning(
+            "迁移备份仍超出空间预算（{} > {} 字节）；最新 {} 份备份保留",
+            total,
+            max_total_bytes,
+            min(len(backups), MIGRATION_BACKUP_MINIMUM),
+        )
+    return removed, total
