@@ -1,0 +1,837 @@
+"""3.143 canonical database schema captured from synthetic configurations."""
+
+# SQL text is preserved from synthetic schema inventory.
+# ruff: noqa: E501
+import re
+from typing import Any
+
+SCHEMA_VERSION = 1
+
+# None marks SQLite FTS5 shadow tables. Creating their virtual parent creates them.
+CANONICAL_OBJECTS: dict[tuple[str, str], str | None] = {
+    (
+        "index",
+        "affinity_by_person",
+    ): "CREATE INDEX affinity_by_person ON affinity_changes(person_id, timestamp)",
+    ("index", "emoji_sources_digest"): "CREATE INDEX emoji_sources_digest ON emoji_sources(digest)",
+    (
+        "index",
+        "idx_agenda_person",
+    ): "CREATE INDEX idx_agenda_person ON agenda_items(person_id, status)",
+    (
+        "index",
+        "idx_body_samples_timestamp",
+    ): "CREATE INDEX idx_body_samples_timestamp ON body_samples(timestamp)",
+    (
+        "index",
+        "idx_feedback_category",
+    ): "CREATE INDEX idx_feedback_category ON feedback_records(category, id)",
+    (
+        "index",
+        "idx_feedback_category_outcome_at",
+    ): "CREATE INDEX idx_feedback_category_outcome_at ON feedback_records(category, outcome, outcome_at)",
+    (
+        "index",
+        "idx_feedback_source",
+    ): "CREATE INDEX idx_feedback_source ON feedback_records(category, source_id)",
+    (
+        "index",
+        "idx_identity_versions_layer",
+    ): "CREATE INDEX idx_identity_versions_layer ON identity_versions(layer, id)",
+    ("index", "idx_ledger_timestamp"): "CREATE INDEX idx_ledger_timestamp ON ledger(timestamp)",
+    (
+        "index",
+        "idx_timeline_event_type",
+    ): "CREATE INDEX idx_timeline_event_type ON timeline(event_type)",
+    (
+        "index",
+        "idx_timeline_message_inbox_id",
+    ): "CREATE INDEX idx_timeline_message_inbox_id\n            ON timeline(json_extract(metadata, '$.inbox_message_id'))\n            WHERE event_type = 'message'",
+    (
+        "index",
+        "idx_timeline_timestamp",
+    ): "CREATE INDEX idx_timeline_timestamp ON timeline(timestamp)",
+    (
+        "index",
+        "inbox_messages_by_conversation",
+    ): "CREATE INDEX inbox_messages_by_conversation\nON inbox_messages (conversation_id, id)",
+    (
+        "index",
+        "inbox_messages_conversation_visibility",
+    ): "CREATE INDEX inbox_messages_conversation_visibility\nON inbox_messages (conversation_id, id, direction, visibility)",
+    (
+        "index",
+        "inbox_messages_mentioned",
+    ): "CREATE INDEX inbox_messages_mentioned\nON inbox_messages (conversation_id, id) WHERE direction = 'incoming' AND mentioned = 1",
+    (
+        "index",
+        "language_expression_quality_scope",
+    ): "CREATE INDEX language_expression_quality_scope\n    ON language_expression_quality (scope, id)",
+    (
+        "index",
+        "language_expression_reviews_entry",
+    ): "CREATE INDEX language_expression_reviews_entry\n    ON language_expression_reviews (entry_key, id)",
+    (
+        "index",
+        "language_import_candidates",
+    ): "CREATE INDEX language_import_candidates\nON language_import_rows(table_name, status)",
+    (
+        "index",
+        "language_jargon_reviews_entry",
+    ): "CREATE INDEX language_jargon_reviews_entry ON language_jargon_reviews (entry_key, id)",
+    ("index", "language_manual_kind"): "CREATE INDEX language_manual_kind ON language_manual(kind)",
+    (
+        "index",
+        "language_package_kind",
+    ): "CREATE INDEX language_package_kind ON language_package_rows(kind)",
+    (
+        "index",
+        "memory_bundle_members_entry",
+    ): "CREATE INDEX memory_bundle_members_entry\n            ON memory_bundle_members (entry_id, installation_id)",
+    (
+        "index",
+        "memory_candidates_recency",
+    ): "CREATE INDEX memory_candidates_recency\n        ON memory_candidates(last_seen DESC, fingerprint)",
+    (
+        "index",
+        "memory_history_person_time",
+    ): "CREATE INDEX memory_history_person_time\n            ON memory_history(person_key, recorded_at)",
+    (
+        "index",
+        "memory_lifecycle_plan_source",
+    ): "CREATE INDEX memory_lifecycle_plan_source\n            ON memory_lifecycle_plans (source_key, created_at DESC)",
+    (
+        "index",
+        "memory_summary_delta_scope",
+    ): "CREATE INDEX memory_summary_delta_scope\n            ON memory_summary_deltas (route, visibility, id)",
+    (
+        "index",
+        "memory_summary_fact_delta",
+    ): "CREATE INDEX memory_summary_fact_delta\n            ON memory_summary_facts (delta_id, id)",
+    ("index", "one_user"): "CREATE UNIQUE INDEX one_user ON people(kind) WHERE kind = 'user'",
+    (
+        "index",
+        "people_bundles_profile",
+    ): "CREATE INDEX people_bundles_profile ON people_bundle_profiles(profile_id)",
+    (
+        "index",
+        "people_history_other",
+    ): "CREATE INDEX people_history_other ON people_history(other_person_id)",
+    (
+        "index",
+        "people_history_subject",
+    ): "CREATE INDEX people_history_subject ON people_history(person_id)",
+    (
+        "index",
+        "people_profile_plan_source",
+    ): "CREATE INDEX people_profile_plan_source\n        ON people_profile_plans(instance, person_key)",
+    (
+        "trigger",
+        "affinity_changes_no_delete",
+    ): "CREATE TRIGGER affinity_changes_no_delete\n                BEFORE DELETE ON affinity_changes\n                BEGIN SELECT RAISE(ABORT, '好感变化只能追加，不能修改或删除'); END",
+    (
+        "trigger",
+        "affinity_changes_no_update",
+    ): "CREATE TRIGGER affinity_changes_no_update\n                BEFORE UPDATE ON affinity_changes\n                BEGIN SELECT RAISE(ABORT, '好感变化只能追加，不能修改或删除'); END",
+    (
+        "trigger",
+        "emoji_registration_update",
+    ): "CREATE TRIGGER emoji_registration_update\nAFTER UPDATE OF description, tags, is_registered, is_banned ON emoji_assets\nWHEN (OLD.description, OLD.tags, OLD.is_registered, OLD.is_banned) IS NOT\n     (NEW.description, NEW.tags, NEW.is_registered, NEW.is_banned)\nBEGIN\n    INSERT INTO emoji_registration_versions VALUES (NEW.digest, 1)\n    ON CONFLICT(digest) DO UPDATE SET version = version + 1;\nEND",
+    (
+        "trigger",
+        "inbox_image_notes_changed",
+    ): "CREATE TRIGGER inbox_image_notes_changed AFTER UPDATE OF attachments ON inbox_messages\nWHEN OLD.attachments <> NEW.attachments\nBEGIN\n    UPDATE inbox_messages SET image_notes = (\n        SELECT json_group_object(note.key, json(note.value)) FROM json_each(OLD.image_notes) note\n        WHERE json_extract(OLD.attachments, '$[' || note.key || ']')\n            IS json_extract(NEW.attachments, '$[' || note.key || ']')\n    ) WHERE id = NEW.id;\nEND",
+    (
+        "trigger",
+        "inbox_message_advance_sequence",
+    ): "CREATE TRIGGER inbox_message_advance_sequence AFTER INSERT ON inbox_messages\nBEGIN\n    UPDATE inbox_message_sequence SET high_water = MAX(high_water, new.id) WHERE id = 1;\nEND",
+    (
+        "trigger",
+        "memory_edits_insert",
+    ): "CREATE TRIGGER memory_edits_insert AFTER INSERT ON memory_edits BEGIN\n                INSERT INTO memory_edits_fts(rowid, edited_content)\n                    VALUES (new.id, new.edited_content);\n            END",
+    (
+        "trigger",
+        "memory_edits_update",
+    ): "CREATE TRIGGER memory_edits_update\n            AFTER UPDATE OF edited_content ON memory_edits BEGIN\n                INSERT INTO memory_edits_fts(memory_edits_fts, rowid, edited_content)\n                    VALUES ('delete', old.id, old.edited_content);\n                INSERT INTO memory_edits_fts(rowid, edited_content)\n                    VALUES (new.id, new.edited_content);\n            END",
+    (
+        "trigger",
+        "memory_extracted_insert",
+    ): "CREATE TRIGGER memory_extracted_insert AFTER INSERT ON memory_candidates\n            WHEN new.kind IN ('fact', 'preference') BEGIN\n                INSERT INTO memory_extracted_fts(rowid, content) VALUES (new.rowid, new.content);\n            END",
+    (
+        "trigger",
+        "memory_history_insert",
+    ): "CREATE TRIGGER memory_history_insert AFTER INSERT ON memory_history\n            WHEN NOT (json_extract(new.source_key, '$[2]') IN ('mai_messages', 'messages')) BEGIN\n                INSERT INTO memory_history_fts(rowid, content) VALUES (new.id, new.content);\n            END",
+    (
+        "trigger",
+        "memory_history_update",
+    ): "CREATE TRIGGER memory_history_update AFTER UPDATE ON memory_history BEGIN\n                INSERT INTO memory_history_fts(memory_history_fts, rowid, content)\n                    SELECT 'delete', old.id, old.content\n                    WHERE NOT (json_extract(old.source_key, '$[2]') IN ('mai_messages', 'messages'));\n                INSERT INTO memory_history_fts(rowid, content)\n                    SELECT new.id, new.content WHERE NOT (json_extract(new.source_key, '$[2]') IN ('mai_messages', 'messages'));\n            END",
+    (
+        "trigger",
+        "no_delete_agenda_items",
+    ): "CREATE TRIGGER no_delete_agenda_items\n            BEFORE DELETE ON agenda_items\n            BEGIN\n                SELECT RAISE(ABORT, 'Agenda items cannot be deleted');\n            END",
+    (
+        "trigger",
+        "no_delete_feedback_records",
+    ): "CREATE TRIGGER no_delete_feedback_records\n            BEFORE DELETE ON feedback_records\n            BEGIN\n                SELECT RAISE(ABORT, 'Feedback records are immutable: DELETE is not allowed');\n            END",
+    (
+        "trigger",
+        "no_delete_findings",
+    ): "CREATE TRIGGER no_delete_findings BEFORE DELETE ON findings\n                BEGIN SELECT RAISE(ABORT, 'Findings cannot be deleted'); END",
+    (
+        "trigger",
+        "no_delete_identity_versions",
+    ): "CREATE TRIGGER no_delete_identity_versions\n                BEFORE DELETE ON identity_versions\n                BEGIN\n                    SELECT RAISE(ABORT, 'Identity versions are immutable: DELETE is not allowed');\n                END",
+    (
+        "trigger",
+        "no_delete_interests",
+    ): "CREATE TRIGGER no_delete_interests BEFORE DELETE ON interests\n                BEGIN SELECT RAISE(ABORT, 'Interests cannot be deleted'); END",
+    (
+        "trigger",
+        "no_delete_ledger",
+    ): "CREATE TRIGGER no_delete_ledger\n            BEFORE DELETE ON ledger\n            BEGIN\n                SELECT RAISE(ABORT, 'Ledger records are immutable: DELETE is not allowed');\n            END",
+    (
+        "trigger",
+        "no_delete_timeline",
+    ): "CREATE TRIGGER no_delete_timeline\n            BEFORE DELETE ON timeline\n            BEGIN\n                SELECT RAISE(ABORT, 'Timeline records are immutable: DELETE is not allowed');\n            END",
+    (
+        "trigger",
+        "no_replace_feedback_records",
+    ): "CREATE TRIGGER no_replace_feedback_records\n            BEFORE INSERT ON feedback_records\n            WHEN EXISTS (SELECT 1 FROM feedback_records WHERE id = NEW.id)\n            BEGIN\n                SELECT RAISE(ABORT, 'Feedback records are immutable: REPLACE is not allowed');\n            END",
+    (
+        "trigger",
+        "no_replace_findings",
+    ): "CREATE TRIGGER no_replace_findings BEFORE INSERT ON findings\n                WHEN EXISTS(SELECT 1 FROM findings WHERE id = NEW.id)\n                BEGIN SELECT RAISE(ABORT, 'Findings cannot be replaced'); END",
+    (
+        "trigger",
+        "no_replace_identity_versions",
+    ): "CREATE TRIGGER no_replace_identity_versions\n            BEFORE INSERT ON identity_versions\n            WHEN EXISTS (SELECT 1 FROM identity_versions WHERE id = NEW.id)\n            BEGIN\n                SELECT RAISE(ABORT, 'Identity versions are immutable: REPLACE is not allowed');\n            END",
+    (
+        "trigger",
+        "no_replace_interests",
+    ): "CREATE TRIGGER no_replace_interests BEFORE INSERT ON interests\n                WHEN EXISTS(SELECT 1 FROM interests WHERE id = NEW.id)\n                BEGIN SELECT RAISE(ABORT, 'Interests cannot be replaced'); END",
+    (
+        "trigger",
+        "no_replace_ledger",
+    ): "CREATE TRIGGER no_replace_ledger\n            BEFORE INSERT ON ledger\n            WHEN EXISTS (SELECT 1 FROM ledger WHERE id = NEW.id)\n            BEGIN\n                SELECT RAISE(ABORT, 'Ledger records are immutable: REPLACE is not allowed');\n            END",
+    (
+        "trigger",
+        "no_replace_timeline",
+    ): "CREATE TRIGGER no_replace_timeline\n            BEFORE INSERT ON timeline\n            WHEN EXISTS (SELECT 1 FROM timeline WHERE id = NEW.id)\n            BEGIN\n                SELECT RAISE(ABORT, 'Timeline records are immutable: REPLACE is not allowed');\n            END",
+    (
+        "trigger",
+        "no_rewrite_agenda_items",
+    ): "CREATE TRIGGER no_rewrite_agenda_items\n            BEFORE UPDATE ON agenda_items\n            WHEN OLD.id IS NOT NEW.id\n              OR OLD.person_id IS NOT NEW.person_id\n              OR OLD.content IS NOT NEW.content\n              OR OLD.created_at IS NOT NEW.created_at\n              OR OLD.due_at IS NOT NEW.due_at\n              OR OLD.source_record_id IS NOT NEW.source_record_id\n              OR OLD.feedback_id IS NOT NEW.feedback_id\n              OR (OLD.status != 'open' AND OLD.status IS NOT NEW.status)\n              OR (OLD.status != 'open' AND OLD.closed_at IS NOT NEW.closed_at)\n              OR (OLD.status != 'open' AND OLD.reason IS NOT NEW.reason)\n              OR (OLD.due_noticed = 1 AND NEW.due_noticed = 0)\n            BEGIN\n                SELECT RAISE(ABORT, 'Agenda items are immutable; status can change once');\n            END",
+    (
+        "trigger",
+        "no_rewrite_feedback_records",
+    ): "CREATE TRIGGER no_rewrite_feedback_records\n            BEFORE UPDATE ON feedback_records\n            WHEN OLD.category IS NOT NEW.category\n              OR OLD.expected IS NOT NEW.expected\n              OR OLD.expected_at IS NOT NEW.expected_at\n              OR OLD.source_id IS NOT NEW.source_id\n              OR OLD.id IS NOT NEW.id\n              OR OLD.outcome != 'unknown'\n              OR NEW.outcome = 'unknown'\n            BEGIN\n                SELECT RAISE(ABORT, 'Feedback expectations are immutable; outcome can be set once');\n            END",
+    (
+        "trigger",
+        "no_rewrite_findings",
+    ): "CREATE TRIGGER no_rewrite_findings BEFORE UPDATE ON findings\n                WHEN OLD.shared_at IS NOT NULL OR NEW.shared_at IS NULL\n                  OR OLD.id IS NOT NEW.id OR OLD.interest_id IS NOT NEW.interest_id\n                  OR OLD.text IS NOT NEW.text OR OLD.page_title IS NOT NEW.page_title\n                  OR OLD.page_url IS NOT NEW.page_url OR OLD.created_at IS NOT NEW.created_at\n                BEGIN SELECT RAISE(ABORT, 'Findings are immutable'); END",
+    (
+        "trigger",
+        "no_rewrite_interests",
+    ): "CREATE TRIGGER no_rewrite_interests BEFORE UPDATE ON interests\n                WHEN OLD.status != 'active' OR NEW.status != 'removed'\n                  OR OLD.id IS NOT NEW.id OR OLD.text IS NOT NEW.text\n                  OR OLD.origin IS NOT NEW.origin OR OLD.created_at IS NOT NEW.created_at\n                  OR OLD.source_record_id IS NOT NEW.source_record_id\n                BEGIN SELECT RAISE(ABORT, 'Interests are immutable'); END",
+    (
+        "trigger",
+        "no_update_identity_versions",
+    ): "CREATE TRIGGER no_update_identity_versions\n                BEFORE UPDATE ON identity_versions\n                BEGIN\n                    SELECT RAISE(ABORT, 'Identity versions are immutable: UPDATE is not allowed');\n                END",
+    (
+        "trigger",
+        "no_update_ledger",
+    ): "CREATE TRIGGER no_update_ledger\n            BEFORE UPDATE ON ledger\n            BEGIN\n                SELECT RAISE(ABORT, 'Ledger records are immutable: UPDATE is not allowed');\n            END",
+    (
+        "trigger",
+        "no_update_timeline",
+    ): "CREATE TRIGGER no_update_timeline\n            BEFORE UPDATE ON timeline\n            BEGIN\n                SELECT RAISE(ABORT, 'Timeline records are immutable: UPDATE is not allowed');\n            END",
+    (
+        "view",
+        "language_reusable_packages",
+    ): "CREATE VIEW language_reusable_packages AS\n    SELECT package.digest FROM language_package_rows AS package\n    LEFT JOIN language_edits AS edit ON edit.entry_key = 'package:' || package.digest\n    WHERE CASE package.kind\n      WHEN 'expression' THEN coalesce(\n        (SELECT status = 'approved' FROM language_expression_reviews AS review\n         WHERE review.entry_key = 'package:' || package.digest ORDER BY id DESC LIMIT 1),\n        CASE WHEN json_valid(package.original) THEN\n          json_type(package.original, '$.checked') = 'true' END\n      )\n      WHEN 'jargon' THEN length(trim(coalesce(edit.detail, package.detail))) > 0 AND coalesce(\n        (SELECT status = 'confirmed' FROM language_jargon_reviews AS review\n         WHERE review.entry_key = 'package:' || package.digest ORDER BY id DESC LIMIT 1),\n        CASE WHEN json_valid(package.original) THEN\n          json_type(package.original, '$.is_jargon') = 'true'\n          AND json_extract(package.original, '$.aureus_jargon_status') IS NOT 'candidate'\n        END\n      )\n    END",
+    (
+        "view",
+        "memory_history_indexable",
+    ): "CREATE VIEW memory_history_indexable AS\n                SELECT id, content FROM memory_history WHERE NOT (json_extract(source_key, '$[2]') IN ('mai_messages', 'messages'))",
+    (
+        "view",
+        "people_memory_events",
+    ): "CREATE VIEW people_memory_events AS\n        SELECT json_array(history.instance, 'memory', history.kind, json(source_key)) AS source,\n               CASE WHEN history.kind != 'person_profile_snapshots' THEN 'profile_override_set'\n                    WHEN json_extract(record, '$.profile_version') = 1 THEN 'profile_created'\n                    WHEN json_extract(record, '$.profile_version') > 1 THEN 'profile_updated'\n                    ELSE 'profile_snapshot' END AS event_type,\n               CASE WHEN json_type(record, '$.occurred_at') IN ('integer', 'real')\n                    THEN json_extract(record, '$.occurred_at') END AS happened,\n               coalesce(nullif(person.name, ''), json_extract(record, '$.subject_key'), '人物')\n                 || CASE WHEN history.kind != 'person_profile_snapshots' THEN ' · 手工维护画像'\n                         ELSE ' · 画像版本 '\n                              || coalesce(json_extract(record, '$.profile_version'), '未记录')\n                    END AS summary,\n               '[]' AS conversations\n        FROM people_history history LEFT JOIN people person ON person.id = history.person_id\n        WHERE history.kind IN ('person_profile_snapshots', 'person_profile_overrides',\n                       'person_profile_alias_overrides') AND json_valid(source_key)\n        UNION ALL\n        SELECT NULL, 'person_merged', happened, summary, '[]' FROM people_account_merges",
+    (
+        "table",
+        "accounts",
+    ): "CREATE TABLE accounts (\n                platform TEXT NOT NULL,\n                account_id TEXT NOT NULL,\n                person_id INTEGER NOT NULL REFERENCES people(id),\n                PRIMARY KEY (platform, account_id)\n            )",
+    (
+        "table",
+        "affinity_changes",
+    ): "CREATE TABLE affinity_changes (\n                id INTEGER PRIMARY KEY AUTOINCREMENT,\n                timestamp TEXT NOT NULL,\n                person_id INTEGER NOT NULL,\n                delta REAL NOT NULL,\n                value REAL NOT NULL CHECK (value > 0 AND value < 100),\n                reason TEXT NOT NULL\n                    CHECK (reason IN ('praise', 'offense', 'rejection', 'interaction')),\n                source_record_id INTEGER\n            )",
+    (
+        "table",
+        "agenda_items",
+    ): "CREATE TABLE agenda_items (\n                id INTEGER PRIMARY KEY AUTOINCREMENT,\n                person_id INTEGER NOT NULL,\n                content TEXT NOT NULL CHECK (length(content) > 0),\n                created_at TEXT NOT NULL,\n                due_at TEXT,\n                status TEXT NOT NULL CHECK (status IN ('open', 'done', 'dropped', 'expired', 'cancelled')),\n                closed_at TEXT,\n                reason TEXT NOT NULL DEFAULT '',\n                source_record_id INTEGER,\n                feedback_id INTEGER,\n                due_noticed INTEGER NOT NULL DEFAULT 0 CHECK (due_noticed IN (0, 1))\n            )",
+    (
+        "table",
+        "body_samples",
+    ): "CREATE TABLE body_samples (\n                id INTEGER PRIMARY KEY AUTOINCREMENT,\n                timestamp TEXT NOT NULL,\n                energy_tier TEXT NOT NULL,\n                energy_fraction REAL CHECK (energy_fraction BETWEEN 0 AND 1),\n                used_today INTEGER CHECK (used_today >= 0),\n                daily_quota INTEGER CHECK (daily_quota >= 0),\n                fatigue_level REAL CHECK (fatigue_level BETWEEN 0 AND 1),\n                stress_level REAL CHECK (stress_level BETWEEN 0 AND 1),\n                backlog INTEGER CHECK (backlog >= 0),\n                night INTEGER CHECK (night IN (0, 1)),\n                focus TEXT NOT NULL,\n                inbox_count INTEGER NOT NULL CHECK (inbox_count >= 0)\n            )",
+    (
+        "table",
+        "emoji_assets",
+    ): "CREATE TABLE emoji_assets (\n    digest TEXT PRIMARY KEY,\n    description TEXT NOT NULL,\n    tags TEXT NOT NULL,\n    is_registered INTEGER NOT NULL,\n    is_banned INTEGER NOT NULL,\n    collection_count INTEGER NOT NULL,\n    use_count INTEGER NOT NULL,\n    first_collected_at REAL,\n    last_used_at REAL,\n    emotion_tags TEXT NOT NULL DEFAULT '[]',\n    content_tags TEXT NOT NULL DEFAULT '[]'\n, media_type TEXT)",
+    (
+        "table",
+        "emoji_registration_versions",
+    ): "CREATE TABLE emoji_registration_versions (\n    digest TEXT PRIMARY KEY REFERENCES emoji_assets(digest), version INTEGER NOT NULL\n)",
+    ("table", "emoji_removed"): "CREATE TABLE emoji_removed (entry_key TEXT PRIMARY KEY)",
+    (
+        "table",
+        "emoji_reviews",
+    ): "CREATE TABLE emoji_reviews (\n    digest TEXT PRIMARY KEY REFERENCES emoji_assets(digest),\n    verdict TEXT NOT NULL CHECK (verdict IN ('approved', 'rejected'))\n)",
+    (
+        "table",
+        "emoji_sources",
+    ): "CREATE TABLE emoji_sources (\n    source_key TEXT PRIMARY KEY,\n    digest TEXT REFERENCES emoji_assets(digest),\n    original TEXT NOT NULL\n)",
+    (
+        "table",
+        "emoji_vector_retries",
+    ): "CREATE TABLE emoji_vector_retries (\n    digest TEXT NOT NULL,\n    kind TEXT NOT NULL,\n    axis TEXT NOT NULL,\n    space TEXT NOT NULL,\n    attempts INTEGER NOT NULL CHECK (attempts > 0),\n    retry_after TEXT NOT NULL,\n    reason TEXT NOT NULL,\n    PRIMARY KEY (digest, kind, axis, space)\n)",
+    (
+        "table",
+        "emoji_vectors",
+    ): "CREATE TABLE emoji_vectors (\n    digest TEXT NOT NULL REFERENCES emoji_assets(digest),\n    kind TEXT NOT NULL CHECK (kind IN ('tag', 'image')),\n    axis TEXT NOT NULL DEFAULT '' CHECK (axis IN ('', 'emotion', 'content')),\n    space TEXT NOT NULL,\n    vector TEXT NOT NULL,\n    model TEXT NOT NULL DEFAULT '',\n    updated_at REAL NOT NULL,\n    PRIMARY KEY (digest, kind, axis, space)\n)",
+    (
+        "table",
+        "expression_runtime_generations",
+    ): "CREATE TABLE expression_runtime_generations (\n                    space TEXT PRIMARY KEY, generation INTEGER NOT NULL\n                )",
+    (
+        "table",
+        "expression_runtime_vectors",
+    ): "CREATE TABLE expression_runtime_vectors (\n                    space TEXT NOT NULL, entry_key TEXT NOT NULL, fingerprint TEXT NOT NULL,\n                    vector TEXT NOT NULL, dimension INTEGER NOT NULL, cluster INTEGER NOT NULL,\n                    PRIMARY KEY (space, entry_key)\n                )",
+    (
+        "table",
+        "feedback_records",
+    ): "CREATE TABLE feedback_records (\n                id INTEGER PRIMARY KEY AUTOINCREMENT,\n                category TEXT NOT NULL,\n                expected REAL CHECK (expected BETWEEN 0 AND 1),\n                outcome TEXT NOT NULL CHECK (outcome IN ('unknown', 'success', 'failure')),\n                expected_at TEXT NOT NULL,\n                outcome_at TEXT,\n                source_id INTEGER\n            )",
+    (
+        "table",
+        "findings",
+    ): "CREATE TABLE findings (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT, interest_id INTEGER NOT NULL,\n                    text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 200),\n                    page_title TEXT NOT NULL CHECK(length(page_title) <= 200),\n                    page_url TEXT NOT NULL, created_at TEXT NOT NULL,\n                    shared_at TEXT, shared_record_id INTEGER,\n                    CHECK((shared_at IS NULL) = (shared_record_id IS NULL))\n                )",
+    (
+        "table",
+        "historical_person_keys",
+    ): "CREATE TABLE historical_person_keys (\n            instance TEXT NOT NULL,\n            person_key TEXT NOT NULL,\n            person_id INTEGER NOT NULL REFERENCES people(id),\n            PRIMARY KEY (instance, person_key)\n        )",
+    (
+        "table",
+        "identity_versions",
+    ): "CREATE TABLE identity_versions (\n                id INTEGER PRIMARY KEY AUTOINCREMENT,\n                layer TEXT NOT NULL CHECK (layer IN ('facts', 'immutable', 'mutable', 'behavior_style', 'expression_style')),\n                content TEXT NOT NULL,\n                source TEXT NOT NULL CHECK (source IN ('initial', 'user_file', 'self')),\n                created_at TEXT NOT NULL\n            )",
+    (
+        "table",
+        "inbox_conversations",
+    ): "CREATE TABLE inbox_conversations (\n    id INTEGER PRIMARY KEY, platform TEXT NOT NULL, account_id TEXT NOT NULL,\n    kind TEXT NOT NULL, recipient_id TEXT NOT NULL, temporary_group_id TEXT NOT NULL,\n    name TEXT NOT NULL, first_read_id INTEGER, last_read_id INTEGER,\n    UNIQUE (platform, account_id, kind, recipient_id, temporary_group_id)\n)",
+    (
+        "table",
+        "inbox_history_cleanup_audit",
+    ): "CREATE TABLE inbox_history_cleanup_audit (\n    proposal_id TEXT PRIMARY KEY, scope TEXT NOT NULL, visibility TEXT NOT NULL,\n    cutoff TEXT NOT NULL, read_water INTEGER NOT NULL, inbox_water INTEGER NOT NULL,\n    timeline_water INTEGER NOT NULL, originals INTEGER NOT NULL, timeline_only INTEGER NOT NULL,\n    image_vectors INTEGER NOT NULL, confirmed_at TEXT NOT NULL\n)",
+    (
+        "table",
+        "inbox_history_exclusions",
+    ): "CREATE TABLE inbox_history_exclusions (\n    scope TEXT NOT NULL, source TEXT NOT NULL, source_key TEXT NOT NULL,\n    PRIMARY KEY (scope, source, source_key)\n)",
+    (
+        "table",
+        "inbox_image_retries",
+    ): "CREATE TABLE inbox_image_retries (\n    message_id INTEGER NOT NULL REFERENCES inbox_messages(id),\n    attachment TEXT NOT NULL,\n    attempts INTEGER NOT NULL,\n    retry_after TEXT NOT NULL,\n    reason TEXT NOT NULL,\n    PRIMARY KEY (message_id, attachment)\n)",
+    (
+        "table",
+        "inbox_image_vectors",
+    ): "CREATE TABLE inbox_image_vectors (\n    id INTEGER PRIMARY KEY,\n    message_id INTEGER NOT NULL REFERENCES inbox_messages(id),\n    attachment TEXT NOT NULL,\n    space TEXT NOT NULL,\n    vector TEXT NOT NULL,\n    UNIQUE (message_id, attachment)\n)",
+    (
+        "table",
+        "inbox_message_sequence",
+    ): "CREATE TABLE inbox_message_sequence (\n    id INTEGER PRIMARY KEY CHECK (id = 1), high_water INTEGER NOT NULL\n)",
+    (
+        "table",
+        "inbox_messages",
+    ): "CREATE TABLE inbox_messages (\n    id INTEGER PRIMARY KEY, conversation_id INTEGER NOT NULL REFERENCES inbox_conversations(id),\n    message_id TEXT NOT NULL, sender_id TEXT NOT NULL, sender_name TEXT NOT NULL,\n    content TEXT NOT NULL, visibility TEXT NOT NULL, trust TEXT NOT NULL,\n    mentioned INTEGER NOT NULL, quoted_message_id TEXT, source_timestamp INTEGER,\n    source_message_id TEXT, timestamp TEXT NOT NULL, received_at TEXT,\n    attachments TEXT NOT NULL DEFAULT '[]',\n    components TEXT NOT NULL DEFAULT '[]',\n    direction TEXT NOT NULL DEFAULT 'incoming', image_notes TEXT NOT NULL DEFAULT '{}',\n    UNIQUE (conversation_id, message_id)\n)",
+    (
+        "table",
+        "interests",
+    ): "CREATE TABLE interests (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 30),\n                    origin TEXT NOT NULL CHECK(origin IN ('seed', 'self')),\n                    status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'removed')),\n                    created_at TEXT NOT NULL, ended_at TEXT, end_reason TEXT,\n                    replaced_by INTEGER, source_record_id INTEGER,\n                    CHECK(end_reason IS NULL OR end_reason IN\n                        ('user_removed', 'self_removed', 'replaced'))\n                )",
+    (
+        "table",
+        "language_edits",
+    ): "CREATE TABLE language_edits (\n    entry_key TEXT PRIMARY KEY,\n    text TEXT,\n    detail TEXT,\n    example TEXT,\n    is_enabled INTEGER\n)",
+    (
+        "table",
+        "language_entries",
+    ): "CREATE TABLE language_entries (\n    id INTEGER PRIMARY KEY,\n    kind TEXT NOT NULL,\n    text TEXT NOT NULL,\n    detail TEXT NOT NULL,\n    example TEXT NOT NULL,\n    text_key TEXT NOT NULL,\n    detail_key TEXT NOT NULL,\n    UNIQUE(kind, text_key, detail_key)\n)",
+    (
+        "table",
+        "language_evidence",
+    ): "CREATE TABLE language_evidence (\n    entry_id INTEGER NOT NULL REFERENCES language_entries(id),\n    source_key TEXT NOT NULL REFERENCES language_observations(source_key),\n    PRIMARY KEY(entry_id, source_key)\n)",
+    (
+        "table",
+        "language_expression_quality",
+    ): "CREATE TABLE language_expression_quality (\n    id INTEGER PRIMARY KEY,\n    scope TEXT NOT NULL,\n    source_key TEXT NOT NULL REFERENCES language_observations(source_key),\n    record_id INTEGER NOT NULL,\n    text TEXT NOT NULL,\n    detail TEXT NOT NULL,\n    status TEXT NOT NULL,\n    reason TEXT NOT NULL,\n    recorded_at TEXT NOT NULL,\n    UNIQUE (scope, source_key, text, detail)\n)",
+    (
+        "table",
+        "language_expression_quality_actions",
+    ): "CREATE TABLE language_expression_quality_actions (\n    id INTEGER PRIMARY KEY,\n    quality_id INTEGER NOT NULL REFERENCES language_expression_quality(id),\n    term_id INTEGER NOT NULL REFERENCES language_expression_quality_terms(term_id),\n    action TEXT NOT NULL,\n    recorded_at TEXT NOT NULL,\n    UNIQUE (quality_id, action)\n)",
+    (
+        "table",
+        "language_expression_quality_terms",
+    ): "CREATE TABLE language_expression_quality_terms (\n    term_id INTEGER PRIMARY KEY REFERENCES language_online_terms(id),\n    is_scoped INTEGER NOT NULL DEFAULT 0\n)",
+    (
+        "table",
+        "language_expression_reviews",
+    ): "CREATE TABLE language_expression_reviews (\n    id INTEGER PRIMARY KEY,\n    entry_key TEXT NOT NULL,\n    status TEXT NOT NULL,\n    reason TEXT NOT NULL,\n    recorded_at TEXT NOT NULL\n)",
+    (
+        "table",
+        "language_extractions",
+    ): "CREATE TABLE language_extractions (\n    kind TEXT NOT NULL,\n    source_key TEXT NOT NULL REFERENCES language_observations(source_key),\n    PRIMARY KEY(kind, source_key)\n)",
+    (
+        "table",
+        "language_frequency_terms",
+    ): "CREATE TABLE language_frequency_terms (\n    source_scope TEXT NOT NULL,\n    term_key TEXT NOT NULL,\n    term TEXT NOT NULL,\n    occurrence_count INTEGER NOT NULL,\n    message_count INTEGER NOT NULL,\n    PRIMARY KEY(source_scope, term_key)\n)",
+    (
+        "table",
+        "language_import_observations",
+    ): "CREATE TABLE language_import_observations (\n    instance TEXT NOT NULL,\n    table_name TEXT NOT NULL,\n    source_key TEXT NOT NULL,\n    observation_key TEXT NOT NULL REFERENCES language_observations(source_key),\n    FOREIGN KEY(instance, table_name, source_key)\n        REFERENCES language_import_rows(instance, table_name, source_key),\n    PRIMARY KEY (instance, table_name, source_key, observation_key)\n) WITHOUT ROWID",
+    (
+        "table",
+        "language_import_rows",
+    ): "CREATE TABLE language_import_rows (\n    instance TEXT NOT NULL REFERENCES language_imports(instance),\n    table_name TEXT NOT NULL,\n    source_key TEXT NOT NULL,\n    raw_values TEXT NOT NULL,\n    status TEXT NOT NULL,\n    reason TEXT NOT NULL,\n    text TEXT NOT NULL,\n    detail TEXT NOT NULL,\n    example TEXT NOT NULL,\n    count INTEGER NOT NULL,\n    rank INTEGER NOT NULL,\n    evidence TEXT NOT NULL,\n    PRIMARY KEY (instance, table_name, source_key)\n) WITHOUT ROWID",
+    (
+        "table",
+        "language_imports",
+    ): "CREATE TABLE language_imports (\n    instance TEXT PRIMARY KEY,\n    manifest TEXT NOT NULL\n)",
+    (
+        "table",
+        "language_jargon_decisions",
+    ): "CREATE TABLE language_jargon_decisions (\n    term_id INTEGER NOT NULL REFERENCES language_online_terms(id),\n    evidence_count INTEGER NOT NULL,\n    outcome TEXT NOT NULL,\n    meaning TEXT NOT NULL,\n    PRIMARY KEY(term_id, evidence_count)\n)",
+    (
+        "table",
+        "language_jargon_reviews",
+    ): "CREATE TABLE language_jargon_reviews (\n    id INTEGER PRIMARY KEY,\n    entry_key TEXT NOT NULL,\n    status TEXT NOT NULL,\n    recorded_at TEXT NOT NULL\n)",
+    (
+        "table",
+        "language_manual",
+    ): "CREATE TABLE language_manual (\n    id INTEGER PRIMARY KEY,\n    kind TEXT NOT NULL,\n    text TEXT NOT NULL,\n    detail TEXT NOT NULL,\n    example TEXT NOT NULL\n)",
+    (
+        "table",
+        "language_observations",
+    ): "CREATE TABLE language_observations (\n    source_key TEXT PRIMARY KEY,\n    record_id INTEGER NOT NULL,\n    speaker TEXT NOT NULL\n)",
+    (
+        "table",
+        "language_online_evidence",
+    ): "CREATE TABLE language_online_evidence (\n    term_id INTEGER NOT NULL REFERENCES language_online_terms(id),\n    source_key TEXT NOT NULL REFERENCES language_observations(source_key),\n    fragment TEXT NOT NULL,\n    PRIMARY KEY(term_id, source_key)\n)",
+    (
+        "table",
+        "language_online_terms",
+    ): "CREATE TABLE language_online_terms (\n    id INTEGER PRIMARY KEY,\n    kind TEXT NOT NULL,\n    scope TEXT NOT NULL,\n    text_key TEXT NOT NULL,\n    detail TEXT NOT NULL,\n    text TEXT NOT NULL,\n    UNIQUE(kind, scope, text_key, detail)\n)",
+    (
+        "table",
+        "language_package_rows",
+    ): "CREATE TABLE language_package_rows (\n    digest TEXT PRIMARY KEY,\n    kind TEXT NOT NULL,\n    text TEXT NOT NULL,\n    detail TEXT NOT NULL,\n    example TEXT NOT NULL,\n    count INTEGER NOT NULL,\n    source_chat_name TEXT NOT NULL,\n    original TEXT NOT NULL\n)",
+    (
+        "table",
+        "language_package_scopes",
+    ): "CREATE TABLE language_package_scopes (\n    digest TEXT NOT NULL REFERENCES language_package_rows(digest),\n    conversation_key TEXT NOT NULL,\n    PRIMARY KEY(digest, conversation_key)\n)",
+    ("table", "language_removed"): "CREATE TABLE language_removed (entry_key TEXT PRIMARY KEY)",
+    (
+        "table",
+        "language_usage",
+    ): "CREATE TABLE language_usage (\n    entry_key TEXT PRIMARY KEY,\n    first_used_at TEXT NOT NULL,\n    last_used_at TEXT NOT NULL,\n    use_count INTEGER NOT NULL CHECK (use_count >= 0),\n    restored_at TEXT\n)",
+    (
+        "table",
+        "learning_workbench_ids",
+    ): "CREATE TABLE learning_workbench_ids (\n    id INTEGER PRIMARY KEY,\n    kind TEXT NOT NULL,\n    entry_key TEXT NOT NULL,\n    UNIQUE (kind, entry_key)\n)",
+    (
+        "table",
+        "learning_workbench_metadata",
+    ): "CREATE TABLE learning_workbench_metadata (\n    kind TEXT NOT NULL,\n    entry_key TEXT NOT NULL,\n    origin_scope TEXT,\n    created_at REAL NOT NULL,\n    PRIMARY KEY (kind, entry_key)\n)",
+    (
+        "table",
+        "ledger",
+    ): "CREATE TABLE ledger (\n                id INTEGER PRIMARY KEY AUTOINCREMENT,\n                timestamp TEXT NOT NULL,\n                organ_id TEXT NOT NULL,\n                model TEXT NOT NULL,\n                provider TEXT NOT NULL,\n                prompt_tokens INTEGER NOT NULL CHECK (prompt_tokens >= 0),\n                completion_tokens INTEGER NOT NULL CHECK (completion_tokens >= 0),\n                cached_tokens INTEGER NOT NULL CHECK (cached_tokens >= 0),\n                estimated INTEGER NOT NULL CHECK (estimated IN (0, 1)),\n                succeeded INTEGER NOT NULL CHECK (succeeded IN (0, 1)),\n                failure_reason TEXT,\n                cost REAL\n            )",
+    (
+        "table",
+        "local_profile_aliases",
+    ): "CREATE TABLE local_profile_aliases (\n            instance TEXT NOT NULL,\n            person_key TEXT NOT NULL,\n            aliases_json TEXT NOT NULL,\n            PRIMARY KEY (instance, person_key),\n            FOREIGN KEY (instance, person_key) REFERENCES historical_person_keys\n        )",
+    (
+        "table",
+        "local_profile_content",
+    ): "CREATE TABLE local_profile_content (\n        instance TEXT NOT NULL,\n        person_key TEXT NOT NULL,\n        summary TEXT,\n        evidence TEXT,\n        anchor INTEGER,\n        PRIMARY KEY(instance, person_key),\n        FOREIGN KEY (instance, person_key) REFERENCES historical_person_keys\n    )",
+    (
+        "table",
+        "memory_bundle_image_owners",
+    ): "CREATE TABLE memory_bundle_image_owners (\n        installation_id TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY (installation_id, digest)\n    ) WITHOUT ROWID",
+    (
+        "table",
+        "memory_bundle_images",
+    ): "CREATE TABLE memory_bundle_images (\n        digest TEXT PRIMARY KEY, mime TEXT NOT NULL, content BLOB NOT NULL\n    )",
+    (
+        "table",
+        "memory_bundle_members",
+    ): "CREATE TABLE memory_bundle_members (\n                installation_id TEXT NOT NULL, entry_id INTEGER NOT NULL,\n                PRIMARY KEY (installation_id, entry_id)\n            ) WITHOUT ROWID",
+    (
+        "table",
+        "memory_bundle_originals",
+    ): "CREATE TABLE memory_bundle_originals (\n                installation_id TEXT PRIMARY KEY, archive BLOB NOT NULL\n            )",
+    (
+        "table",
+        "memory_bundle_origins",
+    ): "CREATE TABLE memory_bundle_origins (\n        instance TEXT PRIMARY KEY, origin TEXT NOT NULL\n    )",
+    (
+        "table",
+        "memory_bundle_owned",
+    ): "CREATE TABLE memory_bundle_owned (entry_id INTEGER PRIMARY KEY)",
+    (
+        "table",
+        "memory_bundle_sources",
+    ): "CREATE TABLE memory_bundle_sources (\n            instance TEXT NOT NULL, source_key TEXT NOT NULL, signature TEXT NOT NULL,\n            PRIMARY KEY (instance, source_key)\n        ) WITHOUT ROWID",
+    (
+        "table",
+        "memory_bundles",
+    ): "CREATE TABLE memory_bundles (\n                installation_id TEXT PRIMARY KEY, package_id TEXT NOT NULL, version TEXT NOT NULL,\n                name TEXT NOT NULL, content_level TEXT NOT NULL, digest TEXT NOT NULL,\n                installed_at TEXT NOT NULL, changed_at TEXT NOT NULL, installed INTEGER NOT NULL,\n                manifest TEXT NOT NULL, knowledge TEXT NOT NULL, state TEXT\n            )",
+    (
+        "table",
+        "memory_candidate_evidence",
+    ): "CREATE TABLE memory_candidate_evidence (\n            fingerprint TEXT NOT NULL, reference TEXT NOT NULL,\n            PRIMARY KEY(fingerprint, reference)\n        )",
+    (
+        "table",
+        "memory_candidates",
+    ): "CREATE TABLE memory_candidates (\n            fingerprint TEXT PRIMARY KEY,\n            kind TEXT NOT NULL, content TEXT NOT NULL, last_seen REAL NOT NULL\n        )",
+    (
+        "table",
+        "memory_consolidation_state",
+    ): "CREATE TABLE memory_consolidation_state (\n            id INTEGER PRIMARY KEY CHECK (id = 1),\n            history_cursor INTEGER NOT NULL, timeline_cursor INTEGER NOT NULL\n        )",
+    (
+        "table",
+        "memory_edits",
+    ): "CREATE TABLE memory_edits (\n                id INTEGER PRIMARY KEY,\n                kind TEXT NOT NULL,\n                entry_id INTEGER NOT NULL,\n                edited_content TEXT,\n                is_enabled INTEGER NOT NULL DEFAULT 1,\n                is_removed INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0, is_bundle_removed INTEGER NOT NULL DEFAULT 0,\n                UNIQUE(kind, entry_id)\n            )",
+    (
+        "table",
+        "memory_edits_fts",
+    ): "CREATE VIRTUAL TABLE memory_edits_fts USING fts5(\n                    edited_content, content = 'memory_edits', content_rowid = 'id',\n                    tokenize = 'trigram'\n                )",
+    (
+        "table",
+        "memory_extracted_fts",
+    ): "CREATE VIRTUAL TABLE memory_extracted_fts USING fts5(content, tokenize='trigram')",
+    (
+        "table",
+        "memory_graph_access_state",
+    ): "CREATE TABLE memory_graph_access_state (\n                id INTEGER PRIMARY KEY CHECK (id = 1), generation INTEGER NOT NULL\n            )",
+    (
+        "table",
+        "memory_graph_batch_members",
+    ): "CREATE TABLE memory_graph_batch_members (\n                batch_id TEXT NOT NULL, source_key TEXT NOT NULL, category TEXT NOT NULL,\n                signature TEXT NOT NULL, PRIMARY KEY (batch_id, source_key)\n            ) WITHOUT ROWID",
+    (
+        "table",
+        "memory_graph_batches",
+    ): "CREATE TABLE memory_graph_batches (\n                instance TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, batch_id TEXT UNIQUE NOT NULL,\n                entities INTEGER NOT NULL DEFAULT 0, relations INTEGER NOT NULL DEFAULT 0,\n                evidence INTEGER NOT NULL DEFAULT 0\n            )",
+    (
+        "table",
+        "memory_history",
+    ): "CREATE TABLE memory_history (\n                id INTEGER PRIMARY KEY,\n                source_key TEXT NOT NULL UNIQUE,\n                content TEXT NOT NULL,\n                actor_label TEXT NOT NULL,\n                person_key TEXT,\n                recorded_at REAL,\n                time_precision TEXT,\n                status TEXT NOT NULL,\n                valid_from REAL,\n                valid_to REAL,\n                evidence TEXT NOT NULL,\n                received_at REAL\n            )",
+    (
+        "table",
+        "memory_history_fts",
+    ): "CREATE VIRTUAL TABLE memory_history_fts USING fts5(\n                    content, content = 'memory_history_indexable',\n                    content_rowid = 'id', tokenize = 'trigram'\n                )",
+    (
+        "table",
+        "memory_history_snapshots",
+    ): "CREATE TABLE memory_history_snapshots (\n                instance TEXT PRIMARY KEY, fingerprint TEXT NOT NULL\n            )",
+    (
+        "table",
+        "memory_imported_events",
+    ): "CREATE TABLE memory_imported_events (\n                source TEXT NOT NULL,\n                event_type TEXT NOT NULL,\n                happened REAL,\n                summary TEXT NOT NULL,\n                conversations TEXT NOT NULL,\n                PRIMARY KEY (source, event_type)\n            )",
+    (
+        "table",
+        "memory_index",
+    ): "CREATE VIRTUAL TABLE memory_index USING fts5(\n        content, actor_label UNINDEXED, record_id UNINDEXED,\n        recorded_at UNINDEXED, visibility UNINDEXED, person_key UNINDEXED,\n        tokenize = 'trigram'\n    )",
+    (
+        "table",
+        "memory_index_state",
+    ): "CREATE TABLE memory_index_state (\n                    id INTEGER PRIMARY KEY CHECK (id = 1), indexed_through INTEGER NOT NULL,\n                    stable_rowid INTEGER NOT NULL DEFAULT 1\n                )",
+    (
+        "table",
+        "memory_lifecycle_plans",
+    ): "CREATE TABLE memory_lifecycle_plans (\n            id TEXT PRIMARY KEY, source_key TEXT NOT NULL, action TEXT NOT NULL,\n            created_at TEXT NOT NULL, expected TEXT NOT NULL, previous TEXT NOT NULL,\n            proposed TEXT NOT NULL, applied_at TEXT, applied_version TEXT, undone_at TEXT\n        )",
+    (
+        "table",
+        "memory_lifecycle_relations",
+    ): "CREATE TABLE memory_lifecycle_relations (\n            source_key TEXT PRIMARY KEY, is_frozen INTEGER NOT NULL, is_protected INTEGER NOT NULL\n        )",
+    (
+        "table",
+        "memory_removal_operations",
+    ): "CREATE TABLE memory_removal_operations (\n            id INTEGER PRIMARY KEY,\n            removed INTEGER NOT NULL CHECK (removed IN (0, 1)),\n            occurred_at REAL NOT NULL,\n            record_ids TEXT NOT NULL\n        )",
+    (
+        "table",
+        "memory_summary_cursors",
+    ): "CREATE TABLE memory_summary_cursors (\n            route TEXT NOT NULL, visibility TEXT NOT NULL, sequence INTEGER NOT NULL,\n            PRIMARY KEY (route, visibility)\n        )",
+    (
+        "table",
+        "memory_summary_deltas",
+    ): "CREATE TABLE memory_summary_deltas (\n            id INTEGER PRIMARY KEY, route TEXT NOT NULL, visibility TEXT NOT NULL,\n            summary TEXT NOT NULL, entities TEXT NOT NULL, relations TEXT NOT NULL,\n            recorded_at TEXT NOT NULL\n        )",
+    (
+        "table",
+        "memory_summary_facts",
+    ): "CREATE TABLE memory_summary_facts (\n            id INTEGER PRIMARY KEY, delta_id INTEGER NOT NULL, local_id TEXT NOT NULL,\n            text TEXT NOT NULL, predicate TEXT NOT NULL, value TEXT NOT NULL,\n            sender_id TEXT NOT NULL, evidence TEXT NOT NULL, superseded_by INTEGER\n        )",
+    (
+        "table",
+        "people",
+    ): "CREATE TABLE people (\n                id INTEGER PRIMARY KEY AUTOINCREMENT,\n                kind TEXT NOT NULL CHECK (kind IN ('user', 'contact')),\n                name TEXT NOT NULL DEFAULT '',\n                first_seen TEXT NOT NULL\n            )",
+    (
+        "table",
+        "people_account_merges",
+    ): "CREATE TABLE people_account_merges (\n            id INTEGER PRIMARY KEY,\n            happened REAL NOT NULL,\n            summary TEXT NOT NULL\n        )",
+    (
+        "table",
+        "people_bundle_profiles",
+    ): "CREATE TABLE people_bundle_profiles (\n            installation_id TEXT NOT NULL, profile_id INTEGER NOT NULL, installed INTEGER NOT NULL,\n            PRIMARY KEY (installation_id, profile_id)\n        ) WITHOUT ROWID",
+    (
+        "table",
+        "people_history",
+    ): "CREATE TABLE people_history (\n            id INTEGER PRIMARY KEY,\n            instance TEXT NOT NULL,\n            kind TEXT NOT NULL,\n            source_key TEXT NOT NULL,\n            record TEXT NOT NULL,\n            person_id INTEGER REFERENCES people(id),\n            other_person_id INTEGER REFERENCES people(id),\n            pending_reason TEXT, bundle_disabled INTEGER NOT NULL DEFAULT 0,\n            UNIQUE (instance, kind, source_key)\n        )",
+    (
+        "table",
+        "people_profile_plans",
+    ): "CREATE TABLE people_profile_plans (\n        id TEXT PRIMARY KEY, instance TEXT NOT NULL, kind TEXT NOT NULL, source_key TEXT NOT NULL,\n        person_key TEXT NOT NULL, created_at TEXT NOT NULL, expected TEXT NOT NULL,\n        previous TEXT NOT NULL, proposed TEXT NOT NULL, applied_version TEXT,\n        applied_at TEXT, undone_at TEXT\n    )",
+    (
+        "table",
+        "person_account_links",
+    ): "CREATE TABLE person_account_links (\n                target_person_id INTEGER NOT NULL REFERENCES people(id),\n                platform TEXT NOT NULL,\n                account_id TEXT NOT NULL,\n                linked_at TEXT NOT NULL,\n                linked_by TEXT NOT NULL CHECK (linked_by = 'maintainer'),\n                reason TEXT NOT NULL DEFAULT '',\n                PRIMARY KEY (target_person_id, platform, account_id),\n                FOREIGN KEY (platform, account_id) REFERENCES accounts(platform, account_id)\n            )",
+    (
+        "table",
+        "robot_marks",
+    ): "CREATE TABLE robot_marks (person_id INTEGER PRIMARY KEY REFERENCES people(id), marked_at TEXT NOT NULL, marked_by TEXT NOT NULL CHECK(marked_by IN ('planner','maintainer')), verified INTEGER NOT NULL CHECK(verified IN (0,1)), reason TEXT NOT NULL)",
+    (
+        "table",
+        "timeline",
+    ): "CREATE TABLE timeline (\n                id INTEGER PRIMARY KEY AUTOINCREMENT,\n                timestamp TEXT NOT NULL,\n                actor_type TEXT NOT NULL,\n                actor_id TEXT NOT NULL DEFAULT '',\n                event_type TEXT NOT NULL,\n                content TEXT NOT NULL DEFAULT '',\n                visibility TEXT NOT NULL,\n                metadata TEXT NOT NULL DEFAULT '{}'\n            )",
+    (
+        "table",
+        "web_sessions",
+    ): "CREATE TABLE web_sessions (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    token_hash TEXT NOT NULL UNIQUE,\n                    created_at TEXT NOT NULL,\n                    last_active_at TEXT NOT NULL\n                )",
+    (
+        "table",
+        "memory_graph_sources",
+    ): "CREATE TABLE memory_graph_sources (\n                    source_key TEXT PRIMARY KEY, kind TEXT NOT NULL, status TEXT NOT NULL,\n                    name TEXT NOT NULL, subject TEXT NOT NULL, predicate TEXT NOT NULL,\n                    object TEXT NOT NULL, subject_source TEXT, object_source TEXT,\n                    confidence REAL, evidence TEXT NOT NULL\n                )",
+    (
+        "table",
+        "expression_cluster_snapshots",
+    ): "CREATE TABLE expression_cluster_snapshots (\n    snapshot_id TEXT PRIMARY KEY NOT NULL,\n    embedding_space TEXT UNIQUE NOT NULL,\n    format_version INTEGER NOT NULL,\n    cluster_count INTEGER NOT NULL\n)",
+    (
+        "table",
+        "expression_cluster_members",
+    ): "CREATE TABLE expression_cluster_members (\n    snapshot_id TEXT NOT NULL\n        REFERENCES expression_cluster_snapshots(snapshot_id) ON DELETE CASCADE,\n    cluster_id INTEGER NOT NULL,\n    member_order INTEGER NOT NULL,\n    entry_key TEXT NOT NULL,\n    fingerprint TEXT NOT NULL,\n    PRIMARY KEY (snapshot_id, cluster_id, member_order)\n)",
+    (
+        "table",
+        "web_expression_cluster_grants",
+    ): "CREATE TABLE web_expression_cluster_grants (\n                    entry_key TEXT PRIMARY KEY NOT NULL,\n                    fingerprint TEXT NOT NULL\n                )",
+    (
+        "table",
+        "chat_pending",
+    ): "CREATE TABLE chat_pending (\n    id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, source TEXT NOT NULL,\n    message TEXT NOT NULL, actor TEXT NOT NULL, target TEXT NOT NULL, note TEXT NOT NULL,\n    due REAL NOT NULL, UNIQUE(kind, source, message)\n)",
+    (
+        "index",
+        "chat_pending_due",
+    ): "CREATE INDEX chat_pending_due ON chat_pending(due) WHERE kind <> 'nudge'",
+    (
+        "index",
+        "chat_pending_target",
+    ): "CREATE INDEX chat_pending_target ON chat_pending(target, kind)",
+    ("table", "memory_edits_fts_config"): None,
+    ("table", "memory_edits_fts_data"): None,
+    ("table", "memory_edits_fts_docsize"): None,
+    ("table", "memory_edits_fts_idx"): None,
+    ("table", "memory_extracted_fts_config"): None,
+    ("table", "memory_extracted_fts_content"): None,
+    ("table", "memory_extracted_fts_data"): None,
+    ("table", "memory_extracted_fts_docsize"): None,
+    ("table", "memory_extracted_fts_idx"): None,
+    ("table", "memory_history_fts_config"): None,
+    ("table", "memory_history_fts_data"): None,
+    ("table", "memory_history_fts_docsize"): None,
+    ("table", "memory_history_fts_idx"): None,
+    ("table", "memory_index_config"): None,
+    ("table", "memory_index_content"): None,
+    ("table", "memory_index_data"): None,
+    ("table", "memory_index_docsize"): None,
+    ("table", "memory_index_idx"): None,
+}
+
+_LEGACY_TABLE_DEFINITIONS = {
+    ("table", "inbox_messages"): tuple(
+        f"""CREATE TABLE inbox_messages (
+            id INTEGER PRIMARY KEY,
+            conversation_id INTEGER NOT NULL REFERENCES inbox_conversations(id),
+            message_id TEXT NOT NULL, sender_id TEXT NOT NULL, sender_name TEXT NOT NULL,
+            content TEXT NOT NULL, visibility TEXT NOT NULL, trust TEXT NOT NULL,
+            mentioned INTEGER NOT NULL, quoted_message_id TEXT, source_timestamp INTEGER,
+            source_message_id TEXT, timestamp TEXT NOT NULL,
+            attachments TEXT NOT NULL DEFAULT '[]', {appended_columns},
+            received_at TEXT, image_notes TEXT NOT NULL DEFAULT '{{}}',
+            UNIQUE (conversation_id, message_id)
+        )"""
+        for appended_columns in (
+            "components TEXT NOT NULL DEFAULT '[]', direction TEXT NOT NULL DEFAULT 'incoming'",
+            "direction TEXT NOT NULL DEFAULT 'incoming', components TEXT NOT NULL DEFAULT '[]'",
+        )
+    ),
+}
+
+OPTIONAL: dict[tuple[str, str], str] = {
+    **{
+        (kind, name): "feedback.enabled"
+        for kind, names in (
+            ("table", ("feedback_records",)),
+            (
+                "index",
+                (
+                    "idx_feedback_category",
+                    "idx_feedback_category_outcome_at",
+                    "idx_feedback_source",
+                ),
+            ),
+            (
+                "trigger",
+                (
+                    "no_delete_feedback_records",
+                    "no_replace_feedback_records",
+                    "no_rewrite_feedback_records",
+                ),
+            ),
+        )
+        for name in names
+    },
+    **{
+        (kind, name): "agenda.enabled and not heartbeat.roleplay_mode"
+        for kind, names in (
+            ("table", ("agenda_items",)),
+            ("index", ("idx_agenda_person",)),
+            ("trigger", ("no_delete_agenda_items", "no_rewrite_agenda_items")),
+        )
+        for name in names
+    },
+    **{
+        (kind, name): "people.affinity_enabled and not heartbeat.roleplay_mode"
+        for kind, names in (
+            ("table", ("affinity_changes",)),
+            ("index", ("affinity_by_person",)),
+            ("trigger", ("affinity_changes_no_delete", "affinity_changes_no_update")),
+        )
+        for name in names
+    },
+    **{
+        (kind, name): "not heartbeat.roleplay_mode"
+        for kind, names in (
+            ("table", ("body_samples",)),
+            ("index", ("idx_body_samples_timestamp",)),
+        )
+        for name in names
+    },
+    **{
+        (kind, name): "language.recall_enabled and not heartbeat.roleplay_mode"
+        for name in ("expression_runtime_generations", "expression_runtime_vectors")
+        for kind in ("table",)
+    },
+    **{
+        (kind, name): "memory.enabled"
+        for kind, name in CANONICAL_OBJECTS
+        if name.startswith("memory_") and not name.startswith("memory_graph_sources")
+    },
+    **{
+        (kind, name): "QQ-enabled chat/inbox construction"
+        for kind, name in CANONICAL_OBJECTS
+        if name.startswith(("chat_pending", "inbox_"))
+    },
+    **{
+        (kind, name): "web assembly"
+        for kind, name in CANONICAL_OBJECTS
+        if name in {"web_sessions", "web_expression_cluster_grants"}
+    },
+    **{
+        ("table", name): "first use / explicit store construction"
+        for name in (
+            "memory_graph_sources",
+            "expression_cluster_snapshots",
+            "expression_cluster_members",
+        )
+    },
+}
+REQUIRED = frozenset(CANONICAL_OBJECTS) - OPTIONAL.keys()
+FTS_DEPENDENCIES = {
+    "memory_edits_fts": frozenset(
+        ("table", f"memory_edits_fts_{suffix}") for suffix in ("config", "data", "docsize", "idx")
+    ),
+    "memory_extracted_fts": frozenset(
+        ("table", f"memory_extracted_fts_{suffix}")
+        for suffix in ("config", "content", "data", "docsize", "idx")
+    ),
+    "memory_history_fts": frozenset(
+        ("table", f"memory_history_fts_{suffix}") for suffix in ("config", "data", "docsize", "idx")
+    )
+    | {("view", "memory_history_indexable")},
+    "memory_index": frozenset(
+        ("table", f"memory_index_{suffix}")
+        for suffix in ("config", "content", "data", "docsize", "idx")
+    ),
+}
+
+
+def create_schema(connection: Any) -> None:
+    """Create each canonical object in dependency order."""
+    execute = getattr(connection, "exec_driver_sql", None)
+    if execute is None:
+        execute = connection.execute
+    virtual_tables = []
+    for (object_type, _name), statement in CANONICAL_OBJECTS.items():
+        if statement is None:
+            continue
+        if object_type == "table" and statement.lstrip().upper().startswith("CREATE VIRTUAL TABLE"):
+            virtual_tables.append(statement)
+        elif object_type in {"table", "view"}:
+            execute(statement)
+    for statement in virtual_tables:
+        execute(statement)
+    for (object_type, _name), statement in CANONICAL_OBJECTS.items():
+        if object_type in {"index", "trigger"} and statement is not None:
+            execute(statement)
+
+
+def validate_schema(connection: Any) -> None:
+    """Validate required schema and reject unknown objects without DDL."""
+    execute = getattr(connection, "exec_driver_sql", None)
+    if execute is None:
+        execute = connection.execute
+    rows = execute("SELECT type, name FROM sqlite_master WHERE name NOT GLOB 'sqlite_*'")
+    present = {(row[0], row[1]) for row in rows}
+    unknown = present - CANONICAL_OBJECTS.keys()
+    required = set(REQUIRED)
+    for parent, dependencies in FTS_DEPENDENCIES.items():
+        if ("table", parent) in present:
+            required.update(dependencies)
+    missing = required - present
+    if unknown:
+        raise ValueError(f"数据库包含未知 schema 对象：{sorted(unknown)}")
+    if missing:
+        raise ValueError(f"数据库缺少必需 schema 对象：{sorted(missing)}")
+    for key, expected_sql in CANONICAL_OBJECTS.items():
+        if key not in present or expected_sql is None:
+            continue
+        actual_sql = execute("SELECT sql FROM sqlite_master WHERE type = ? AND name = ?", key)
+        actual_sql = (
+            actual_sql.scalar_one()
+            if hasattr(actual_sql, "scalar_one")
+            else actual_sql.fetchone()[0]
+        )
+        supported_sql = (expected_sql, *_LEGACY_TABLE_DEFINITIONS.get(key, ()))
+        if _normalize_sql(actual_sql) not in map(_normalize_sql, supported_sql):
+            raise ValueError(f"数据库 schema 定义与基线不匹配：{key}")
+
+
+def _normalize_sql(statement: str | None) -> str:
+    parts = re.split(r"('(?:''|[^'])*')", statement or "")
+    for offset in range(0, len(parts), 2):
+        normalized = re.sub(r"\s+", " ", parts[offset]).casefold()
+        parts[offset] = re.sub(r"\s*([(),])\s*", r"\1", normalized)
+    return "".join(parts).strip().rstrip("; ")

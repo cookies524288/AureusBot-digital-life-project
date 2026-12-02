@@ -155,7 +155,6 @@ def _open_live_index(conn: sqlite3.Connection) -> None:
                     stable_rowid INTEGER NOT NULL DEFAULT 1
                 )
             """)
-            conn.execute("INSERT INTO memory_index_state(id, indexed_through) VALUES (1, 0)")
         elif "stable_rowid" not in state_columns:
             conn.execute("ALTER TABLE memory_index RENAME TO memory_index_previous")
             conn.execute(_LIVE_INDEX_SCHEMA)
@@ -169,6 +168,10 @@ def _open_live_index(conn: sqlite3.Connection) -> None:
             conn.execute(
                 "ALTER TABLE memory_index_state ADD COLUMN stable_rowid INTEGER NOT NULL DEFAULT 1"
             )
+        conn.execute(
+            "INSERT INTO memory_index_state(id, indexed_through) VALUES (1, 0) "
+            "ON CONFLICT(id) DO NOTHING"
+        )
 
 
 @dataclass(frozen=True)

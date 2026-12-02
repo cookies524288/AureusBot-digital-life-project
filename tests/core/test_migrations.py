@@ -1,0 +1,760 @@
+"""迁移基础只读版本表并在合成 SQLite 库上验证在线备份。"""
+
+import shutil
+import sqlite3
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from sqlalchemy import create_engine
+from sqlalchemy.engine import URL
+
+from aureus.common import AureusPaths, ManualClock
+from aureus.core import migrations
+from aureus.core.migration_schema import (
+    CANONICAL_OBJECTS,
+    OPTIONAL,
+    REQUIRED,
+    _normalize_sql,
+    create_schema,
+    validate_schema,
+)
+from aureus.core.migrations import (
+    DatabaseVersionError,
+    MigrationError,
+    backup_database,
+    current_version,
+    prepare_database,
+    stamp_baseline,
+)
+from aureus.core.portability import export_data, import_data
+from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
+from aureus.memory import MemoryEntry, MemoryIndex
+from aureus.timeline import ActorType, TimelineDatabase
+
+NOW = datetime(2026, 12, 1, tzinfo=UTC)
+
+
+def _database(paths: AureusPaths) -> sqlite3.Connection:
+    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    return sqlite3.connect(paths.database_file)
+
+
+def test_current_version_returns_none_without_database_or_version_table(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    assert current_version(paths) is None
+    with closing(_database(paths)) as connection, connection:
+        connection.execute("CREATE TABLE synthetic (value TEXT)")
+    assert current_version(paths) is None
+
+
+def test_current_version_rejects_unknown_and_multiple_revisions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    revision_dir = _revision_directory(tmp_path)
+    monkeypatch.setattr(
+        migrations,
+        "_alembic_config",
+        lambda: Config(str(revision_dir / "alembic.ini")),
+    )
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as connection, connection:
+        connection.execute("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)")
+        connection.execute("INSERT INTO alembic_version VALUES ('unknown_revision')")
+    with pytest.raises(DatabaseVersionError, match="无法识别"):
+        current_version(paths)
+
+    with closing(sqlite3.connect(paths.database_file)) as connection, connection:
+        connection.execute("DELETE FROM alembic_version")
+        connection.executemany("INSERT INTO alembic_version VALUES (?)", [("first",), ("second",)])
+    with pytest.raises(DatabaseVersionError, match="多个版本"):
+        current_version(paths)
+
+
+@pytest.mark.parametrize("revision", ["abc", "head"])
+def test_current_version_rejects_revision_aliases_and_prefixes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, revision: str
+) -> None:
+    revision_dir = _revision_directory(tmp_path)
+    monkeypatch.setattr(
+        migrations,
+        "_alembic_config",
+        lambda: Config(str(revision_dir / "alembic.ini")),
+    )
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as connection, connection:
+        connection.execute("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)")
+        connection.execute("INSERT INTO alembic_version VALUES (?)", (revision,))
+    with pytest.raises(DatabaseVersionError, match="无法识别"):
+        current_version(paths)
+
+
+def test_alembic_config_resolves_migrations_from_another_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = migrations._alembic_config()
+    monkeypatch.chdir(tmp_path)
+    script_location = config.get_main_option("script_location")
+    assert script_location is not None and Path(script_location).is_absolute()
+    assert ScriptDirectory.from_config(config).dir == str(
+        Path(migrations.__file__).resolve().parents[2] / "migrations"
+    )
+
+
+@pytest.mark.parametrize("revision", ["baseline", "incremental"])
+def test_current_version_accepts_head_and_historical_revisions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, revision: str
+) -> None:
+    revision_dir = _revision_directory(tmp_path)
+    monkeypatch.setattr(
+        migrations,
+        "_alembic_config",
+        lambda: Config(str(revision_dir / "alembic.ini")),
+    )
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as connection, connection:
+        connection.execute("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)")
+        connection.execute("INSERT INTO alembic_version VALUES (?)", (revision,))
+    assert current_version(paths) == revision
+
+
+def test_backup_database_uses_sqlite_online_backup_and_unique_names(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as connection, connection:
+        assert connection.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+        connection.execute("CREATE TABLE synthetic (value TEXT NOT NULL)")
+        connection.execute("INSERT INTO synthetic VALUES ('preserved')")
+        connection.commit()
+        assert paths.database_file.with_suffix(".db-wal").stat().st_size > 0
+        first = backup_database(paths, ManualClock(NOW))
+        second = backup_database(paths, ManualClock(NOW))
+    assert first.is_file() and second.is_file() and first != second
+    with closing(sqlite3.connect(first)) as connection:
+        assert connection.execute("SELECT value FROM synthetic").fetchone() == ("preserved",)
+
+
+def test_backup_database_requires_existing_source_database(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with pytest.raises(MigrationError, match="不存在"):
+        backup_database(paths, ManualClock(NOW))
+
+
+@pytest.mark.parametrize("entry", ["environment", "connection", "transaction"])
+def test_online_env_executes_revisions_with_explicit_database_or_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: str
+) -> None:
+    config = _online_revision_config(tmp_path)
+    database = tmp_path / "explicit # database.db"
+    if entry == "environment":
+        monkeypatch.setenv("AUREUS_DB_PATH", str(database))
+        command.upgrade(config, "head")
+    else:
+        monkeypatch.delenv("AUREUS_DB_PATH", raising=False)
+        engine = create_engine(URL.create("sqlite", database=str(database)))
+        try:
+            with engine.connect() as connection:
+                if entry == "transaction":
+                    with connection.begin():
+                        config.attributes["connection"] = connection
+                        command.upgrade(config, "head")
+                        assert connection.in_transaction()
+                else:
+                    config.attributes["connection"] = connection
+                    command.upgrade(config, "head")
+                    assert not connection.in_transaction()
+        finally:
+            engine.dispose()
+    with closing(sqlite3.connect(database)) as connection:
+        assert connection.execute("SELECT value FROM synthetic").fetchall() == [
+            ("preserved",),
+            ("incremental",),
+        ]
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (
+            "incremental",
+        )
+
+
+def test_current_version_encodes_path_and_closes_read_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = AureusPaths(tmp_path / "home # encoded % directory")
+    revision_dir = _revision_directory(tmp_path)
+    monkeypatch.setattr(
+        migrations, "_alembic_config", lambda: Config(str(revision_dir / "alembic.ini"))
+    )
+    with closing(_database(paths)) as connection, connection:
+        connection.execute("CREATE TABLE alembic_version (version_num TEXT)")
+        connection.execute("INSERT INTO alembic_version VALUES ('baseline')")
+    connections = _track_connections(monkeypatch)
+    assert current_version(paths) == "baseline"
+    assert len(connections) == 1
+    _assert_closed(connections)
+
+
+def test_backup_uses_readonly_source_and_closes_both_connections(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = AureusPaths(tmp_path / "home # backup")
+    with closing(_database(paths)) as connection, connection:
+        connection.execute("CREATE TABLE synthetic (value TEXT)")
+        connection.execute("INSERT INTO synthetic VALUES ('preserved')")
+    connections = _track_connections(monkeypatch)
+    backup = backup_database(paths, ManualClock(NOW))
+    assert backup.is_file()
+    assert len(connections) == 2
+    _assert_closed(connections)
+
+
+def test_backup_collision_keeps_other_file_and_uses_exclusive_next_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as connection, connection:
+        connection.execute("CREATE TABLE synthetic (value TEXT)")
+    original_open = Path.open
+    occupied: list[Path] = []
+
+    def collide(path: Path, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+        if mode == "xb" and not occupied:
+            occupied.append(path)
+            with original_open(path, "wb") as other_file:
+                other_file.write(b"other process snapshot")
+        return original_open(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", collide)
+    backup = backup_database(paths, ManualClock(NOW))
+    assert backup != occupied[0]
+    assert occupied[0].read_bytes() == b"other process snapshot"
+
+
+def test_backup_directory_failure_is_reported_with_original_cause(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)):
+        pass
+    original_mkdir = Path.mkdir
+    failure = PermissionError("synthetic unwritable snapshots")
+
+    def denied(path: Path, *args: Any, **kwargs: Any) -> None:
+        if path == paths.snapshots_dir:
+            raise failure
+        original_mkdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", denied)
+    with pytest.raises(MigrationError) as captured:
+        backup_database(paths, ManualClock(NOW))
+    assert captured.value.__cause__ is failure
+
+
+def test_canonical_baseline_creates_full_schema(tmp_path: Path) -> None:
+    database = tmp_path / "canonical.db"
+    with closing(sqlite3.connect(database)) as connection:
+        create_schema(connection)
+        validate_schema(connection)
+        actual = {
+            (row[0], row[1])
+            for row in connection.execute(
+                "SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
+            )
+        }
+    assert actual == set(CANONICAL_OBJECTS)
+    assert REQUIRED | OPTIONAL.keys() == CANONICAL_OBJECTS.keys()
+
+
+def test_alembic_upgrade_head_builds_canonical_schema(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = tmp_path / "fresh.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(database))
+    command.upgrade(migrations._alembic_config(), "head")
+    with closing(sqlite3.connect(database)) as connection:
+        actual = {
+            (row[0], row[1])
+            for row in connection.execute(
+                "SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' "
+                "AND name <> 'alembic_version'"
+            )
+        }
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (
+            "0001_baseline",
+        )
+    assert actual == set(CANONICAL_OBJECTS)
+
+
+def test_wheel_configuration_includes_alembic_script_assets() -> None:
+    root = Path(__file__).resolve().parents[2]
+    config = (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert (
+        'force-include = { "alembic.ini" = "alembic.ini", "migrations" = "migrations" }' in config
+    )
+    assert (root / "alembic.ini").is_file()
+    assert (root / "migrations" / "env.py").is_file()
+    assert (root / "migrations" / "script.py.mako").is_file()
+    assert (root / "migrations" / "versions" / "0001_baseline.py").is_file()
+
+
+def test_prepare_database_builds_fresh_schema_after_backup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    original = migrations.command.upgrade
+
+    def assert_backup_precedes_upgrade(config: Config, revision: str) -> None:
+        assert list(paths.snapshots_dir.glob("aureus-before-migration-*.db"))
+        original(config, revision)
+
+    monkeypatch.setattr(migrations.command, "upgrade", assert_backup_precedes_upgrade)
+    result = prepare_database(paths, ManualClock(NOW))
+    assert result.fresh
+    assert result.from_version is None
+    assert result.to_version == "0001_baseline"
+    assert result.backup_path is not None and result.backup_path.is_file()
+    with closing(sqlite3.connect(paths.database_file)) as database:
+        objects = {
+            (row[0], row[1])
+            for row in database.execute(
+                "SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' "
+                "AND name <> 'alembic_version'"
+            )
+        }
+    assert objects == set(CANONICAL_OBJECTS)
+    with closing(sqlite3.connect(result.backup_path)) as backup:
+        assert backup.execute("SELECT name FROM sqlite_master").fetchall() == []
+
+
+def test_prepare_database_stamps_existing_rows_unchanged(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as database, database:
+        create_schema(database)
+        database.execute(
+            "INSERT INTO timeline(timestamp, actor_type, actor_id, event_type, content, visibility)"
+            " VALUES ('now', 'user', 'synthetic', 'message', 'keep row', 'user_only')"
+        )
+    before = _database_snapshot(paths.database_file)
+    result = prepare_database(paths, ManualClock(NOW))
+    assert result.from_version is None
+    assert result.to_version == "0001_baseline"
+    assert result.backup_path is not None
+    with closing(sqlite3.connect(paths.database_file)) as database:
+        assert database.execute("SELECT content FROM timeline").fetchone() == ("keep row",)
+        assert database.execute("SELECT version_num FROM alembic_version").fetchone() == (
+            "0001_baseline",
+        )
+    after = _database_snapshot(paths.database_file)
+    assert {key: sql for key, sql in after.items() if key != ("table", "alembic_version")} == before
+    assert ("table", "alembic_version") in after
+
+
+@pytest.mark.parametrize(
+    ("already_has_components", "has_unique_constraint"),
+    [(True, True), (False, True), (True, False)],
+)
+def test_existing_inbox_altered_by_store_survives_import_and_baseline(
+    tmp_path: Path, already_has_components: bool, has_unique_constraint: bool
+) -> None:
+    paths = AureusPaths(tmp_path / "old")
+    clock = ManualClock(NOW)
+    with closing(_database(paths)) as database, database:
+        create_schema(database)
+        database.execute("DROP TABLE inbox_messages")
+        components_sql = "components TEXT NOT NULL DEFAULT '[]'," if already_has_components else ""
+        unique_sql = ", UNIQUE (conversation_id, message_id)" if has_unique_constraint else ""
+        database.execute(f"""
+            CREATE TABLE inbox_messages (
+                id INTEGER PRIMARY KEY,
+                conversation_id INTEGER NOT NULL REFERENCES inbox_conversations(id),
+                message_id TEXT NOT NULL, sender_id TEXT NOT NULL, sender_name TEXT NOT NULL,
+                content TEXT NOT NULL, visibility TEXT NOT NULL, trust TEXT NOT NULL,
+                mentioned INTEGER NOT NULL, quoted_message_id TEXT, source_timestamp INTEGER,
+                source_message_id TEXT, timestamp TEXT NOT NULL,
+                attachments TEXT NOT NULL DEFAULT '[]',
+                {components_sql}
+                direction TEXT NOT NULL DEFAULT 'incoming'{unique_sql}
+            )
+        """)
+        database.execute("""
+            INSERT INTO inbox_conversations (
+                id, platform, account_id, kind, recipient_id, temporary_group_id, name
+            ) VALUES (1, 'qq', 'receiver', 'group', 'group-id', '', 'Synthetic')
+        """)
+        database.execute("""
+            INSERT INTO inbox_messages (
+                id, conversation_id, message_id, sender_id, sender_name, content,
+                visibility, trust, mentioned, timestamp
+            ) VALUES (1, 1, 'message-id', 'sender-id', 'Sender', '旧收件箱消息',
+                      'group', 'unverified', 0, '2026-01-02T00:00:00+00:00')
+        """)
+    inbox = InboxStore(paths.database_file, clock)
+    conversation = ConversationKey("qq", "receiver", "group", "group-id", "")
+    before = inbox.list_messages(conversation)
+    assert [message.perception.content for message in before] == ["旧收件箱消息"]
+    archive = tmp_path / "old.zip"
+    export_data(paths, archive, clock)
+    imported = AureusPaths(tmp_path / "imported")
+    import_data(imported, archive, clock)
+    assert current_version(imported) is None
+    original_sql = _database_snapshot(imported.database_file)
+    if not has_unique_constraint:
+        with pytest.raises(MigrationError, match=r"基线不匹配.*inbox_messages"):
+            prepare_database(imported, clock)
+        assert not imported.snapshots_dir.exists()
+        return
+
+    result = prepare_database(imported, clock)
+    assert result.to_version == current_version(imported) == "0001_baseline"
+    assert result.backup_path is not None
+    upgraded_sql = _database_snapshot(imported.database_file)
+    upgraded_sql.pop(("table", "alembic_version"))
+    assert original_sql == upgraded_sql
+    assert InboxStore(imported.database_file, clock).list_messages(conversation) == before
+
+
+def test_fresh_database_indexes_timeline_and_reopens_without_resetting_cursor(
+    tmp_path: Path,
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    clock = ManualClock(NOW)
+    prepare_database(paths, clock)
+    timeline = TimelineDatabase(paths.database_file, clock)
+    index = MemoryIndex(paths.database_file, timeline, clock)
+    timeline.open()
+    try:
+        index.open()
+        entry = timeline.append("diary_written", "木卫二有冰下海洋", ActorType.USER)
+        assert index.index_more(10, lambda record: MemoryEntry("用户", record.content)) == 1
+        assert [hit.record_id for hit in index.search(["冰下海洋"], (), 5)] == [entry.id]
+        index.close()
+        index.open()
+        assert index.index_more(10, lambda record: MemoryEntry("用户", record.content)) == 0
+    finally:
+        index.close()
+        timeline.close()
+
+
+@pytest.fixture(params=[None, "0001_baseline"], ids=["unversioned", "stamped"])
+def legacy_database(tmp_path: Path, request: pytest.FixtureRequest) -> AureusPaths:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as database, database:
+        create_schema(database)
+        database.execute(
+            "INSERT INTO timeline(timestamp, actor_type, actor_id, event_type, content, visibility)"
+            " VALUES ('now', 'user', 'synthetic', 'message', 'keep row', 'user_only')"
+        )
+    if request.param == "0001_baseline":
+        stamp_baseline(paths)
+    return paths
+
+
+def _add_incremental_revision(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    fail_after_ddl: type[Exception] | type[KeyboardInterrupt] | None = None,
+) -> None:
+    config = migrations._alembic_config()
+    script_location = config.get_main_option("script_location")
+    assert script_location is not None
+    script_dir = Path(script_location)
+    test_script_dir = tmp_path / "migration_scripts"
+    versions = test_script_dir / "versions"
+    versions.mkdir(parents=True)
+    shutil.copyfile(script_dir / "env.py", test_script_dir / "env.py")
+    shutil.copyfile(script_dir / "versions" / "0001_baseline.py", versions / "0001_baseline.py")
+    revision = (
+        "from alembic import op\n"
+        "revision = '0002_test_incremental'\n"
+        "down_revision = '0001_baseline'\n"
+        "def upgrade():\n"
+        '    op.execute("ALTER TABLE timeline ADD COLUMN migrated_flag INTEGER DEFAULT 1")\n'
+        '    op.execute("CREATE INDEX timeline_migrated_flag ON timeline (migrated_flag)")\n'
+    )
+    if fail_after_ddl is not None:
+        revision += f"    raise {fail_after_ddl.__name__}('synthetic incremental failure')\n"
+    (versions / "0002_test_incremental.py").write_text(revision, encoding="utf-8")
+    config.set_main_option("script_location", str(test_script_dir))
+    monkeypatch.setattr(migrations, "_alembic_config", lambda: config)
+
+
+def test_incremental_migration_preserves_rows(
+    tmp_path: Path, legacy_database: AureusPaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original_version = current_version(legacy_database)
+    _add_incremental_revision(tmp_path, monkeypatch)
+
+    result = prepare_database(legacy_database, ManualClock(NOW))
+
+    assert result.from_version == original_version
+    assert result.to_version == current_version(legacy_database) == "0002_test_incremental"
+    assert result.backup_path is not None
+    with closing(sqlite3.connect(result.backup_path)) as backup:
+        assert backup.execute("SELECT content FROM timeline").fetchall() == [("keep row",)]
+    with closing(sqlite3.connect(legacy_database.database_file)) as database:
+        assert database.execute("SELECT content, migrated_flag FROM timeline").fetchall() == [
+            ("keep row", 1)
+        ]
+    assert ("index", "timeline_migrated_flag") in _database_snapshot(legacy_database.database_file)
+
+
+@pytest.mark.parametrize(
+    ("failure", "propagated_error", "message"),
+    [
+        (RuntimeError, MigrationError, r"已从迁移前备份恢复.*synthetic incremental failure"),
+        (KeyboardInterrupt, KeyboardInterrupt, "synthetic incremental failure"),
+    ],
+)
+def test_incremental_migration_failure_restores_original_rows_and_revision(
+    tmp_path: Path,
+    legacy_database: AureusPaths,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: type[Exception] | type[KeyboardInterrupt],
+    propagated_error: type[Exception] | type[KeyboardInterrupt],
+    message: str,
+) -> None:
+    original_version = current_version(legacy_database)
+    before = _database_snapshot(legacy_database.database_file)
+    _add_incremental_revision(tmp_path, monkeypatch, fail_after_ddl=failure)
+
+    with pytest.raises(propagated_error, match=message):
+        prepare_database(legacy_database, ManualClock(NOW))
+
+    assert current_version(legacy_database) == original_version
+    assert _database_snapshot(legacy_database.database_file) == before
+    with closing(sqlite3.connect(legacy_database.database_file)) as database:
+        assert database.execute("SELECT content FROM timeline").fetchall() == [("keep row",)]
+
+
+def test_prepare_database_rejects_invalid_schema_without_backup_or_ddl(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as database, database:
+        database.execute("CREATE TABLE synthetic_unknown (value TEXT)")
+    before = _database_snapshot(paths.database_file)
+    with pytest.raises(MigrationError, match="未知 schema"):
+        prepare_database(paths, ManualClock(NOW))
+    assert _database_snapshot(paths.database_file) == before
+    assert not paths.snapshots_dir.exists()
+
+
+@pytest.mark.parametrize("has_baseline", [False, True])
+def test_prepare_database_rejects_sqlitex_table_as_unknown(
+    tmp_path: Path, has_baseline: bool
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as database, database:
+        if has_baseline:
+            create_schema(database)
+        database.execute("CREATE TABLE sqliteX_unknown (value TEXT)")
+    before = paths.database_file.read_bytes()
+    with pytest.raises(MigrationError, match=r"未知 schema.*sqliteX_unknown"):
+        prepare_database(paths, ManualClock(NOW))
+    assert paths.database_file.read_bytes() == before
+    assert not paths.snapshots_dir.exists()
+
+
+def test_prepare_database_rejects_history_fts_without_external_content_view(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as database, database:
+        create_schema(database)
+        database.execute("DROP VIEW memory_history_indexable")
+    before = paths.database_file.read_bytes()
+    with pytest.raises(MigrationError, match=r"缺少必需 schema.*memory_history_indexable"):
+        prepare_database(paths, ManualClock(NOW))
+    assert paths.database_file.read_bytes() == before
+    assert not paths.snapshots_dir.exists()
+
+
+@pytest.mark.parametrize(
+    ("kind", "name", "original", "altered"),
+    [
+        ("index", "one_user", "'user'", "'USER'"),
+        ("table", "people", "'user'", "'USER'"),
+        ("view", "memory_history_indexable", "'mai_messages'", "'MAI_MESSAGES'"),
+    ],
+)
+def test_baseline_requires_exact_sql_literals(
+    tmp_path: Path, kind: str, name: str, original: str, altered: str
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as database, database:
+        create_schema(database)
+        sql = CANONICAL_OBJECTS[kind, name]
+        assert sql is not None and original in sql
+        database.execute("PRAGMA writable_schema=ON")
+        database.execute(
+            "UPDATE sqlite_master SET sql = ? WHERE type = ? AND name = ?",
+            (sql.replace(original, altered), kind, name),
+        )
+        database.execute("PRAGMA writable_schema=OFF")
+    with pytest.raises(MigrationError, match=rf"基线不匹配.*{name}"):
+        prepare_database(paths, ManualClock(NOW))
+    assert not paths.snapshots_dir.exists()
+
+
+def test_normalize_sql_preserves_escaped_and_whitespace_sensitive_literals() -> None:
+    formatted = " SELECT  ( 'A''B (  c, d)' )  ; "
+    assert _normalize_sql(formatted) == _normalize_sql("select('A''B (  c, d)')")
+    assert _normalize_sql(formatted) != _normalize_sql("select('A''B ( c,d)')")
+    assert _normalize_sql(formatted) != _normalize_sql("select('a''b (  c, d)')")
+
+
+def test_prepare_database_restores_backup_after_upgrade_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    before: dict[tuple[str, str], str | None] = {}
+    original = migrations.command.upgrade
+
+    def fail_after_partial_upgrade(config: Config, revision: str) -> None:
+        connection = config.attributes["connection"]
+        connection.exec_driver_sql("CREATE TABLE partial_upgrade (id INTEGER)")
+        raise RuntimeError("synthetic upgrade failure")
+
+    monkeypatch.setattr(migrations.command, "upgrade", fail_after_partial_upgrade)
+    with pytest.raises(MigrationError, match="已从迁移前备份恢复"):
+        prepare_database(paths, ManualClock(NOW))
+    assert _database_snapshot(paths.database_file) == before
+    monkeypatch.setattr(migrations.command, "upgrade", original)
+
+
+def test_stamp_baseline_preserves_rows_and_rejects_unknown_schema(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as connection, connection:
+        create_schema(connection)
+        connection.execute(
+            "INSERT INTO timeline(timestamp, actor_type, actor_id, event_type, content, visibility)"
+            " VALUES ('now', 'user', 'synthetic', 'message', 'preserve me', 'user_only')"
+        )
+    stamp_baseline(paths)
+    assert current_version(paths) == "0001_baseline"
+    with closing(sqlite3.connect(paths.database_file)) as connection:
+        assert connection.execute("SELECT content FROM timeline").fetchone() == ("preserve me",)
+
+    invalid_paths = AureusPaths(tmp_path / "invalid")
+    with closing(_database(invalid_paths)) as connection, connection:
+        create_schema(connection)
+        connection.execute("CREATE TABLE unknown_schema (id INTEGER)")
+    with pytest.raises(MigrationError, match="未知 schema"):
+        stamp_baseline(invalid_paths)
+    assert current_version(invalid_paths) is None
+
+
+def test_canonical_baseline_accepts_missing_known_optional_schema(tmp_path: Path) -> None:
+    database = tmp_path / "optional.db"
+    with closing(sqlite3.connect(database)) as connection:
+        create_schema(connection)
+        for object_type, name in sorted(OPTIONAL):
+            command = (
+                "DROP INDEX IF EXISTS"
+                if object_type == "index"
+                else f"DROP {object_type.upper()} IF EXISTS"
+            )
+            connection.execute(f'{command} "{name}"')
+        validate_schema(connection)
+
+
+@pytest.mark.parametrize(
+    ("extra_object", "missing_object"),
+    [(True, False), (False, True)],
+)
+def test_canonical_baseline_rejects_unknown_or_incomplete_schema(
+    tmp_path: Path, extra_object: bool, missing_object: bool
+) -> None:
+    database = tmp_path / f"invalid-{extra_object}-{missing_object}.db"
+    with closing(sqlite3.connect(database)) as connection:
+        create_schema(connection)
+        if extra_object:
+            connection.execute("CREATE TABLE synthetic_unknown (value TEXT)")
+        if missing_object:
+            connection.execute("DROP TABLE timeline")
+        with pytest.raises(ValueError, match=r"未知|缺少"):
+            validate_schema(connection)
+
+
+def _track_connections(monkeypatch: pytest.MonkeyPatch) -> list[sqlite3.Connection]:
+    original_connect = sqlite3.connect
+    connections: list[sqlite3.Connection] = []
+
+    def connect(database: Any, *args: Any, **kwargs: Any) -> sqlite3.Connection:
+        connection = original_connect(database, *args, **kwargs)
+        connections.append(connection)
+        if isinstance(database, str) and "mode=ro" in database:
+            with pytest.raises(sqlite3.OperationalError, match="readonly"):
+                connection.execute("CREATE TABLE should_not_exist (value TEXT)")
+        return connection
+
+    monkeypatch.setattr(sqlite3, "connect", connect)
+    return connections
+
+
+def _database_snapshot(database: Path) -> dict[tuple[str, str], str | None]:
+    with closing(sqlite3.connect(database)) as connection:
+        return {
+            (row[0], row[1]): row[2]
+            for row in connection.execute(
+                "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
+            )
+        }
+
+
+def _assert_closed(connections: list[sqlite3.Connection]) -> None:
+    for connection in connections:
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            connection.execute("SELECT 1")
+
+
+def _online_revision_config(tmp_path: Path) -> Config:
+    revision_dir = _revision_directory(tmp_path)
+    script_dir = revision_dir / "migrations"
+    source_env = Path(__file__).resolve().parents[2] / "migrations" / "env.py"
+    (script_dir / "env.py").write_text(source_env.read_text(encoding="utf-8"), encoding="utf-8")
+    versions = script_dir / "versions"
+    with (versions / "0001_baseline.py").open("a", encoding="utf-8") as revision:
+        revision.write(
+            "\nfrom alembic import op\n"
+            "def upgrade():\n"
+            "    assert op.get_bind().exec_driver_sql('PRAGMA foreign_keys').scalar() == 1\n"
+            "    assert op.get_bind().exec_driver_sql('PRAGMA busy_timeout').scalar() == 1000\n"
+            "    op.execute('CREATE TABLE synthetic (value TEXT NOT NULL)')\n"
+            "    op.execute(\"INSERT INTO synthetic VALUES ('preserved')\")\n"
+        )
+    with (versions / "0002_incremental.py").open("a", encoding="utf-8") as revision:
+        revision.write(
+            "\nfrom alembic import op\n"
+            "def upgrade():\n"
+            "    op.execute(\"INSERT INTO synthetic VALUES ('incremental')\")\n"
+        )
+    config = Config()
+    config.set_main_option("script_location", str(script_dir))
+    return config
+
+
+def _revision_directory(tmp_path: Path) -> Path:
+    migration_dir = tmp_path / "migrations"
+    versions_dir = migration_dir / "versions"
+    versions_dir.mkdir(parents=True)
+    (tmp_path / "alembic.ini").write_text(
+        f"[alembic]\nscript_location = {migration_dir.as_posix()}\npath_separator = os\n",
+        encoding="utf-8",
+    )
+    (versions_dir / "0001_baseline.py").write_text(
+        "revision = 'baseline'\ndown_revision = None\nbranch_labels = None\ndepends_on = None\n",
+        encoding="utf-8",
+    )
+    (versions_dir / "0002_incremental.py").write_text(
+        "\n".join(
+            (
+                "revision = 'incremental'",
+                "down_revision = 'baseline'",
+                "branch_labels = None",
+                "depends_on = None",
+                "",
+            )
+        ),
+        encoding="utf-8",
+    )
+    return migration_dir.parent

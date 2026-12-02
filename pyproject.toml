@@ -14,6 +14,7 @@ description = "一个独立存在的数字生命：自我监控、反馈驱动�
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.20.1",
     "argon2-cffi>=25.1.0",
     "cryptography>=50.0.2",
     "fastapi>=0.165.0",
@@ -26,6 +27,8 @@ dependencies = [
     "platformdirs>=4.14.5",
     "python-dotenv>=1.2.4",
     "python-multipart>=0.0.34",
+    "semantic-version>=2.10.0",
+    "sqlalchemy>=2.1.9",
     "tomlkit>=0.15.2",
     "tzdata>=2026.6",
     "uvicorn[standard]>=0.54.0",
@@ -54,6 +57,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["aureus"]
+force-include = { "alembic.ini" = "alembic.ini", "migrations" = "migrations" }
 
 # ---------------------------------------------------------------------
 # ruff：统一代码格式，查出常见错误。见 docs/11-dev-guide.md 第 3.8 节。
