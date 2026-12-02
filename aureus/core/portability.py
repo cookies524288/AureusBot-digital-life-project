@@ -18,6 +18,7 @@ from pathlib import Path
 
 from aureus import __version__
 from aureus.common import AureusPaths, Clock
+from aureus.core.migrations import DatabaseVersionError, MigrationError, current_version
 from aureus.identity import IdentityService, SingleInstanceLockError
 
 # 导出包的格式版本。以后改了包的结构就加一；导入时遇到比它新的包要拒绝（D45 第 3 条）。
@@ -400,6 +401,10 @@ def _install(
     try:
         staged_root, displaced_root = work / "new", work / "old"
         _stage_package(archive, entries, staged_root)
+        try:
+            current_version(AureusPaths(staged_root))
+        except (DatabaseVersionError, MigrationError) as error:
+            raise PortabilityError(f"导出包里的数据库无法导入：{error}") from error
         backup: Path | None = None
         if has_existing_data and backup_first:
             paths.snapshots_dir.mkdir(parents=True, exist_ok=True)

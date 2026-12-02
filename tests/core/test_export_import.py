@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import sqlite3
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -167,6 +168,34 @@ def test_import_refuses_to_overwrite_existing_data(
     with pytest.raises(PortabilityError, match="--force"):
         import_data(target, archive, CLOCK)
     assert records(target) == ["目标原有的记录"]
+
+
+def test_import_rejects_unknown_database_revision_before_backup_or_replacement(
+    target: AureusPaths, tmp_path: Path
+) -> None:
+    populate(target, "目标原有的记录")
+    database_before = target.database_file.read_bytes()
+    identity_before = target.identity_file.read_bytes()
+    database = tmp_path / "future.db"
+    with sqlite3.connect(database) as connection:
+        connection.execute("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)")
+        connection.execute("INSERT INTO alembic_version VALUES ('future_revision')")
+    archive = tmp_path / "future.zip"
+    craft(
+        archive,
+        {
+            "config/identity.toml": b"[facts]\\nname = 'future'\\n",
+            "data/aureus.db": database.read_bytes(),
+        },
+    )
+    backup_count = len(list(target.snapshots_dir.glob("before-import-*.zip")))
+
+    with pytest.raises(PortabilityError, match="数据库无法导入.*版本比当前软件新"):
+        import_data(target, archive, CLOCK, force=True)
+
+    assert target.database_file.read_bytes() == database_before
+    assert target.identity_file.read_bytes() == identity_before
+    assert len(list(target.snapshots_dir.glob("before-import-*.zip"))) == backup_count
 
 
 def test_force_backs_up_first_and_never_touches_secrets(
