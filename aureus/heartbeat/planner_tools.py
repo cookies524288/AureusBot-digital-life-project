@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import re
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
@@ -16,6 +17,7 @@ from pydantic import (
     Field,
     ValidationError,
     create_model,
+    field_validator,
     model_validator,
 )
 
@@ -34,6 +36,12 @@ logger = logging.getLogger(__name__)
 _MAX_ROUNDS = 2
 # 查询工具一次最多取多少条记忆；与 [memory] max_results 的范围一致（D118）。
 _MAX_QUERY_LIMIT = 20
+_SQL_FRAGMENT = re.compile(
+    r"(?:--|/\*|\*/|;|'\s*(?:or|and)\b|\"\s*(?:or|and)\b|"
+    r"\b(?:select|insert|update|delete|drop|union)\s+|"
+    r"\b(?:or|and)\s+\S+\s*=\s*\S+)",
+    re.IGNORECASE,
+)
 _TOOL_NAMES = frozenset(
     {
         "reply",
@@ -107,12 +115,19 @@ class _ReplyArguments(_Arguments):
 class _RobotArguments(_Arguments):
     is_robot: bool
     reason: str = Field(min_length=1, max_length=200)
-    platform: str | None = Field(
-        default=None, max_length=64, pattern=r"^[A-Za-z0-9_][A-Za-z0-9_-]*$"
-    )
-    account_id: str | None = Field(
-        default=None, max_length=200, pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.@-]*$"
-    )
+    platform: str | None = Field(default=None, max_length=64)
+    account_id: str | None = Field(default=None, max_length=200)
+
+    @field_validator("platform", "account_id")
+    @classmethod
+    def _validate_identifier(cls, value: str | None) -> str | None:
+        if value is not None and (
+            not value
+            or any(character.isspace() or character in "/\\" for character in value)
+            or _SQL_FRAGMENT.search(value)
+        ):
+            raise ValueError("平台和账号 ID 不能包含空白、路径或 SQL 片段")
+        return value
 
     @model_validator(mode="after")
     def _validate_target(self) -> Self:
