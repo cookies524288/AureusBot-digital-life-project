@@ -668,6 +668,9 @@ _RETIRED_TABLE_DEFINITIONS = {
     ) WITHOUT ROWID""",
 }
 
+# Each historical shape below was replayed with SQLite 3.53.1 from the exact
+# CREATE/ALTER statements in the cited commit.  The store owns the repair; the
+# baseline only accepts the shape so the repair can run.
 _LEGACY_TABLE_DEFINITIONS = {
     ("table", "memory_edits"): tuple(
         f"""CREATE TABLE memory_edits (
@@ -688,23 +691,202 @@ _LEGACY_TABLE_DEFINITIONS = {
             "revision INTEGER NOT NULL DEFAULT 0,",
         )
     ),
-    ("table", "inbox_messages"): tuple(
-        f"""CREATE TABLE inbox_messages (
-            id INTEGER PRIMARY KEY,
-            conversation_id INTEGER NOT NULL REFERENCES inbox_conversations(id),
-            message_id TEXT NOT NULL, sender_id TEXT NOT NULL, sender_name TEXT NOT NULL,
-            content TEXT NOT NULL, visibility TEXT NOT NULL, trust TEXT NOT NULL,
-            mentioned INTEGER NOT NULL, quoted_message_id TEXT, source_timestamp INTEGER,
-            source_message_id TEXT, timestamp TEXT NOT NULL,
-            attachments TEXT NOT NULL DEFAULT '[]', {appended_columns},
-            received_at TEXT, image_notes TEXT NOT NULL DEFAULT '{{}}',
-            UNIQUE (conversation_id, message_id)
-        )"""
-        for appended_columns in (
-            "components TEXT NOT NULL DEFAULT '[]', direction TEXT NOT NULL DEFAULT 'incoming'",
-            "direction TEXT NOT NULL DEFAULT 'incoming', components TEXT NOT NULL DEFAULT '[]'",
-        )
+    # 4d537b41 created the original table; aa7db23c added emotion_tags and
+    # content_tags in the same open path.  Both the fresh CREATE and the two
+    # ALTERs normalize to the second definition.
+    ("table", "emoji_assets"): (
+        """CREATE TABLE emoji_assets (
+    digest TEXT PRIMARY KEY,
+    description TEXT NOT NULL,
+    tags TEXT NOT NULL,
+    is_registered INTEGER NOT NULL,
+    is_banned INTEGER NOT NULL,
+    collection_count INTEGER NOT NULL,
+    use_count INTEGER NOT NULL,
+    first_collected_at REAL,
+    last_used_at REAL
+)""",
+        """CREATE TABLE emoji_assets (
+    digest TEXT PRIMARY KEY,
+    description TEXT NOT NULL,
+    tags TEXT NOT NULL,
+    is_registered INTEGER NOT NULL,
+    is_banned INTEGER NOT NULL,
+    collection_count INTEGER NOT NULL,
+    use_count INTEGER NOT NULL,
+    first_collected_at REAL,
+    last_used_at REAL,
+    emotion_tags TEXT NOT NULL DEFAULT '[]',
+    content_tags TEXT NOT NULL DEFAULT '[]'
+)""",
     ),
+    # 97c632db added received_at with ALTER TABLE on the pre-existing table.
+    ("table", "memory_history"): (
+        """CREATE TABLE memory_history (
+                id INTEGER PRIMARY KEY,
+                source_key TEXT NOT NULL UNIQUE,
+                content TEXT NOT NULL,
+                actor_label TEXT NOT NULL,
+                person_key TEXT,
+                recorded_at REAL,
+                time_precision TEXT,
+                status TEXT NOT NULL,
+                valid_from REAL,
+                valid_to REAL,
+                evidence TEXT NOT NULL
+            )""",
+    ),
+    # cb167bbd added bundle_disabled with ALTER TABLE.
+    ("table", "people_history"): (
+        """CREATE TABLE people_history (
+            id INTEGER PRIMARY KEY,
+            instance TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            source_key TEXT NOT NULL,
+            record TEXT NOT NULL,
+            person_id INTEGER REFERENCES people(id),
+            other_person_id INTEGER REFERENCES people(id),
+            pending_reason TEXT,
+            UNIQUE (instance, kind, source_key)
+        )""",
+    ),
+    # fad6a130/D170 changed the FTS5 external-content source from the table to
+    # the memory_history_indexable view.  The pre-change triggers have no WHEN
+    # filter and the view does not exist yet.
+    ("table", "memory_history_fts"): (
+        """CREATE VIRTUAL TABLE memory_history_fts USING fts5(
+                    content, content = 'memory_history', content_rowid = 'id', tokenize = 'trigram'
+                )""",
+    ),
+    ("trigger", "memory_history_insert"): (
+        """CREATE TRIGGER memory_history_insert AFTER INSERT ON memory_history BEGIN
+                INSERT INTO memory_history_fts(rowid, content) VALUES (new.id, new.content);
+            END""",
+    ),
+    ("trigger", "memory_history_update"): (
+        """CREATE TRIGGER memory_history_update AFTER UPDATE ON memory_history BEGIN
+                INSERT INTO memory_history_fts(memory_history_fts, rowid, content)
+                    VALUES ('delete', old.id, old.content);
+                INSERT INTO memory_history_fts(rowid, content) VALUES (new.id, new.content);
+            END""",
+    ),
+    # 2eece004 created the index without person_key; d8f97983 added person_key
+    # but kept the state table without stable_rowid (698da3aa added it).
+    ("table", "memory_index"): (
+        """CREATE VIRTUAL TABLE memory_index USING fts5(
+                    content, actor_label UNINDEXED, record_id UNINDEXED,
+                    recorded_at UNINDEXED, visibility UNINDEXED, tokenize = 'trigram'
+                )""",
+    ),
+    ("table", "memory_index_state"): (
+        """CREATE TABLE memory_index_state (
+                    id INTEGER PRIMARY KEY CHECK (id = 1), indexed_through INTEGER NOT NULL
+                )""",
+    ),
+    # db978918 created the inbox without first_read_id/last_read_id.
+    ("table", "inbox_conversations"): (
+        """CREATE TABLE inbox_conversations (
+    id INTEGER PRIMARY KEY, platform TEXT NOT NULL, account_id TEXT NOT NULL,
+    kind TEXT NOT NULL, recipient_id TEXT NOT NULL, temporary_group_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    UNIQUE (platform, account_id, kind, recipient_id, temporary_group_id)
+)""",
+    ),
+    # db978918's unread index; 2481b69c drops it together with is_read.
+    ("index", "inbox_messages_unread"): (
+        "CREATE INDEX inbox_messages_unread ON inbox_messages (conversation_id, is_read, id)",
+    ),
+    # db978918, 4e9928f1, 2481b69c, b1f5eb58, e521238d and 9fdbd8b7 each
+    # changed the inbox table in turn.  The last two definitions cover the
+    # ALTER paths from those releases to the current columns.
+    ("table", "inbox_messages"): (
+        """CREATE TABLE inbox_messages (
+    id INTEGER PRIMARY KEY, conversation_id INTEGER NOT NULL REFERENCES inbox_conversations(id),
+    message_id TEXT NOT NULL, sender_id TEXT NOT NULL, sender_name TEXT NOT NULL,
+    content TEXT NOT NULL, visibility TEXT NOT NULL, trust TEXT NOT NULL,
+    mentioned INTEGER NOT NULL, quoted_message_id TEXT, source_timestamp INTEGER,
+    source_message_id TEXT, timestamp TEXT NOT NULL, is_read INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (conversation_id, message_id)
+)""",
+        """CREATE TABLE inbox_messages (
+    id INTEGER PRIMARY KEY, conversation_id INTEGER NOT NULL REFERENCES inbox_conversations(id),
+    message_id TEXT NOT NULL, sender_id TEXT NOT NULL, sender_name TEXT NOT NULL,
+    content TEXT NOT NULL, visibility TEXT NOT NULL, trust TEXT NOT NULL,
+    mentioned INTEGER NOT NULL, quoted_message_id TEXT, source_timestamp INTEGER,
+    source_message_id TEXT, timestamp TEXT NOT NULL, is_read INTEGER NOT NULL DEFAULT 0,
+    attachments TEXT NOT NULL DEFAULT '[]',
+    UNIQUE (conversation_id, message_id)
+)""",
+        """CREATE TABLE inbox_messages (
+    id INTEGER PRIMARY KEY, conversation_id INTEGER NOT NULL REFERENCES inbox_conversations(id),
+    message_id TEXT NOT NULL, sender_id TEXT NOT NULL, sender_name TEXT NOT NULL,
+    content TEXT NOT NULL, visibility TEXT NOT NULL, trust TEXT NOT NULL,
+    mentioned INTEGER NOT NULL, quoted_message_id TEXT, source_timestamp INTEGER,
+    source_message_id TEXT, timestamp TEXT NOT NULL,
+    attachments TEXT NOT NULL DEFAULT '[]',
+    UNIQUE (conversation_id, message_id)
+)""",
+        """CREATE TABLE inbox_messages (
+    id INTEGER PRIMARY KEY, conversation_id INTEGER NOT NULL REFERENCES inbox_conversations(id),
+    message_id TEXT NOT NULL, sender_id TEXT NOT NULL, sender_name TEXT NOT NULL,
+    content TEXT NOT NULL, visibility TEXT NOT NULL, trust TEXT NOT NULL,
+    mentioned INTEGER NOT NULL, quoted_message_id TEXT, source_timestamp INTEGER,
+    source_message_id TEXT, timestamp TEXT NOT NULL,
+    attachments TEXT NOT NULL DEFAULT '[]',
+    direction TEXT NOT NULL DEFAULT 'incoming',
+    UNIQUE (conversation_id, message_id)
+)""",
+        """CREATE TABLE inbox_messages (
+    id INTEGER PRIMARY KEY, conversation_id INTEGER NOT NULL REFERENCES inbox_conversations(id),
+    message_id TEXT NOT NULL, sender_id TEXT NOT NULL, sender_name TEXT NOT NULL,
+    content TEXT NOT NULL, visibility TEXT NOT NULL, trust TEXT NOT NULL,
+    mentioned INTEGER NOT NULL, quoted_message_id TEXT, source_timestamp INTEGER,
+    source_message_id TEXT, timestamp TEXT NOT NULL,
+    attachments TEXT NOT NULL DEFAULT '[]',
+    components TEXT NOT NULL DEFAULT '[]',
+    direction TEXT NOT NULL DEFAULT 'incoming',
+    UNIQUE (conversation_id, message_id)
+)""",
+        """CREATE TABLE inbox_messages (
+    id INTEGER PRIMARY KEY, conversation_id INTEGER NOT NULL REFERENCES inbox_conversations(id),
+    message_id TEXT NOT NULL, sender_id TEXT NOT NULL, sender_name TEXT NOT NULL,
+    content TEXT NOT NULL, visibility TEXT NOT NULL, trust TEXT NOT NULL,
+    mentioned INTEGER NOT NULL, quoted_message_id TEXT, source_timestamp INTEGER,
+    source_message_id TEXT, timestamp TEXT NOT NULL, received_at TEXT,
+    attachments TEXT NOT NULL DEFAULT '[]',
+    components TEXT NOT NULL DEFAULT '[]',
+    direction TEXT NOT NULL DEFAULT 'incoming',
+    UNIQUE (conversation_id, message_id)
+)""",
+        """CREATE TABLE inbox_messages (
+    id INTEGER PRIMARY KEY, conversation_id INTEGER NOT NULL REFERENCES inbox_conversations(id),
+    message_id TEXT NOT NULL, sender_id TEXT NOT NULL, sender_name TEXT NOT NULL,
+    content TEXT NOT NULL, visibility TEXT NOT NULL, trust TEXT NOT NULL,
+    mentioned INTEGER NOT NULL, quoted_message_id TEXT, source_timestamp INTEGER,
+    source_message_id TEXT, timestamp TEXT NOT NULL,
+    attachments TEXT NOT NULL DEFAULT '[]', components TEXT NOT NULL DEFAULT '[]',
+    direction TEXT NOT NULL DEFAULT 'incoming', received_at TEXT,
+    image_notes TEXT NOT NULL DEFAULT '{}',
+    UNIQUE (conversation_id, message_id)
+)""",
+        """CREATE TABLE inbox_messages (
+    id INTEGER PRIMARY KEY, conversation_id INTEGER NOT NULL REFERENCES inbox_conversations(id),
+    message_id TEXT NOT NULL, sender_id TEXT NOT NULL, sender_name TEXT NOT NULL,
+    content TEXT NOT NULL, visibility TEXT NOT NULL, trust TEXT NOT NULL,
+    mentioned INTEGER NOT NULL, quoted_message_id TEXT, source_timestamp INTEGER,
+    source_message_id TEXT, timestamp TEXT NOT NULL,
+    attachments TEXT NOT NULL DEFAULT '[]', direction TEXT NOT NULL DEFAULT 'incoming',
+    components TEXT NOT NULL DEFAULT '[]', received_at TEXT,
+    image_notes TEXT NOT NULL DEFAULT '{}',
+    UNIQUE (conversation_id, message_id)
+)""",
+    ),
+}
+
+_LEGACY_ONLY_OBJECTS = {
+    key: definitions[0]
+    for key, definitions in _LEGACY_TABLE_DEFINITIONS.items()
+    if key not in CANONICAL_OBJECTS and key not in _RETIRED_TABLE_DEFINITIONS
 }
 
 OPTIONAL: dict[tuple[str, str], str] = {
@@ -833,26 +1015,40 @@ def validate_schema(connection: Any) -> None:
         execute = connection.execute
     rows = execute("SELECT type, name FROM sqlite_master WHERE name NOT GLOB 'sqlite_*'")
     present = {(row[0], row[1]) for row in rows}
-    supported_objects = CANONICAL_OBJECTS | _RETIRED_TABLE_DEFINITIONS
+    supported_objects = CANONICAL_OBJECTS | _RETIRED_TABLE_DEFINITIONS | _LEGACY_ONLY_OBJECTS
     unknown = present - supported_objects.keys()
+
+    actual_sqls: dict[tuple[str, str], str | None] = {}
+    for key, expected_sql in supported_objects.items():
+        if key not in present or expected_sql is None:
+            continue
+        result = execute("SELECT sql FROM sqlite_master WHERE type = ? AND name = ?", key)
+        actual_sqls[key] = (
+            result.scalar_one() if hasattr(result, "scalar_one") else result.fetchone()[0]
+        )
+
+    # fad6a130 moved memory_history_fts to the memory_history_indexable view.
+    # A database that still has the old external-content table legitimately
+    # lacks the view; MemoryStore.open_history rebuilds both on first open.
+    history_fts_sql = actual_sqls.get(("table", "memory_history_fts"))
+    old_history_fts = history_fts_sql is not None and _normalize_sql(history_fts_sql) in map(
+        _normalize_sql, _LEGACY_TABLE_DEFINITIONS.get(("table", "memory_history_fts"), ())
+    )
+
     required = set(REQUIRED)
     for parent, dependencies in FTS_DEPENDENCIES.items():
         if ("table", parent) in present:
-            required.update(dependencies)
+            required_dependencies = set(dependencies)
+            if parent == "memory_history_fts" and old_history_fts:
+                required_dependencies.discard(("view", "memory_history_indexable"))
+            required.update(required_dependencies)
     missing = required - present
     if unknown:
         raise ValueError(f"数据库包含未知 schema 对象：{sorted(unknown)}")
     if missing:
         raise ValueError(f"数据库缺少必需 schema 对象：{sorted(missing)}")
-    for key, expected_sql in supported_objects.items():
-        if key not in present or expected_sql is None:
-            continue
-        actual_sql = execute("SELECT sql FROM sqlite_master WHERE type = ? AND name = ?", key)
-        actual_sql = (
-            actual_sql.scalar_one()
-            if hasattr(actual_sql, "scalar_one")
-            else actual_sql.fetchone()[0]
-        )
+    for key, actual_sql in actual_sqls.items():
+        expected_sql = supported_objects[key]
         supported_sql = (expected_sql, *_LEGACY_TABLE_DEFINITIONS.get(key, ()))
         if _normalize_sql(actual_sql) not in map(_normalize_sql, supported_sql):
             raise ValueError(f"数据库 schema 定义与基线不匹配：{key}")

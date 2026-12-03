@@ -19,6 +19,7 @@ from aureus.common import AureusPaths, ManualClock
 from aureus.core import migrations
 from aureus.core.database_operation import DatabaseOperationBusyError, database_operation_lock
 from aureus.core.migration_schema import (
+    _LEGACY_TABLE_DEFINITIONS,
     CANONICAL_OBJECTS,
     OPTIONAL,
     REQUIRED,
@@ -1016,6 +1017,428 @@ def test_open_core_upgrades_historical_memory_edits_without_losing_row(
             if name not in expected_row
         ), layout_name
     assert current_version(paths) == "0001_baseline"
+
+
+def _legacy_definition(key: tuple[str, str]) -> str:
+    return _LEGACY_TABLE_DEFINITIONS[key][0]
+
+
+def _write_synthetic_home(paths: AureusPaths, *, qq: bool = False) -> None:
+    paths.ensure_directories()
+    paths.identity_file.write_text(
+        "[facts]\nname='synthetic'\nbirthday='2000-01-01'\n"
+        "[user]\nname='synthetic-user'\n[persona]\nimmutable='synthetic'\n",
+        encoding="utf-8",
+    )
+    if qq:
+        paths.runtime_config_file.write_text(
+            '[qq]\nenabled = true\nendpoint = "ws://127.0.0.1:9"\naccount_id = "123456"\n',
+            encoding="utf-8",
+        )
+
+
+def _replace_emoji_assets(connection: sqlite3.Connection, create_sql: str) -> None:
+    connection.execute("DROP TABLE emoji_assets")
+    connection.execute(create_sql)
+    trigger = CANONICAL_OBJECTS[("trigger", "emoji_registration_update")]
+    assert trigger is not None
+    connection.execute(trigger)
+    connection.execute(
+        """INSERT INTO emoji_assets
+           (digest, description, tags, is_registered, is_banned, collection_count, use_count)
+           VALUES ('synthetic-digest', '旧表情', '["猫"]', 1, 0, 2, 3)"""
+    )
+
+
+def _replace_memory_history(
+    connection: sqlite3.Connection, *, create_sql: str | None = None
+) -> None:
+    connection.execute("DROP VIEW IF EXISTS memory_history_indexable")
+    connection.execute("DROP TRIGGER IF EXISTS memory_history_insert")
+    connection.execute("DROP TRIGGER IF EXISTS memory_history_update")
+    connection.execute("DROP TABLE IF EXISTS memory_history_fts")
+    connection.execute("DROP TABLE IF EXISTS memory_history")
+    connection.execute(create_sql or _legacy_definition(("table", "memory_history")))
+    connection.execute(
+        "CREATE INDEX memory_history_person_time ON memory_history(person_key, recorded_at)"
+    )
+    connection.execute(_legacy_definition(("table", "memory_history_fts")))
+    for name in ("memory_history_insert", "memory_history_update"):
+        connection.execute(_legacy_definition(("trigger", name)))
+    connection.execute(
+        """INSERT INTO memory_history
+           (id, source_key, content, actor_label, status, evidence)
+           VALUES (1, '["a", "b", "c"]', '旧记忆', '合成', 'active', '[]')"""
+    )
+
+
+def _replace_people_history(
+    connection: sqlite3.Connection, *, create_sql: str | None = None
+) -> None:
+    connection.execute("DROP TABLE people_history")
+    connection.execute(create_sql or _legacy_definition(("table", "people_history")))
+    connection.execute("CREATE INDEX people_history_subject ON people_history(person_id)")
+    connection.execute("CREATE INDEX people_history_other ON people_history(other_person_id)")
+    connection.execute(
+        """INSERT INTO people_history (id, instance, kind, source_key, record)
+           VALUES (1, 'synthetic', 'person_profile_snapshots', 'source', '{}')"""
+    )
+
+
+def _replace_memory_index(connection: sqlite3.Connection, *, with_person_key: bool) -> None:
+    connection.execute("DROP TABLE memory_index")
+    connection.execute("DROP TABLE memory_index_state")
+    fts_sql = (
+        CANONICAL_OBJECTS[("table", "memory_index")]
+        if with_person_key
+        else _legacy_definition(("table", "memory_index"))
+    )
+    assert fts_sql is not None
+    connection.execute(fts_sql)
+    connection.execute(_legacy_definition(("table", "memory_index_state")))
+    if with_person_key:
+        connection.execute(
+            """INSERT INTO memory_index
+               (content, actor_label, record_id, recorded_at, visibility, person_key)
+               VALUES ('旧索引', '合成', 1, '2026-01-01T00:00:00+00:00', 'user_only', 'person')"""
+        )
+    else:
+        connection.execute(
+            """INSERT INTO memory_index
+               (content, actor_label, record_id, recorded_at, visibility)
+               VALUES ('旧索引', '合成', 1, '2026-01-01T00:00:00+00:00', 'user_only')"""
+        )
+    connection.execute("INSERT INTO memory_index_state (id, indexed_through) VALUES (1, 0)")
+
+
+def _replace_inbox_messages(connection: sqlite3.Connection, create_sql: str) -> None:
+    connection.execute("DROP TABLE inbox_messages")
+    connection.execute("DROP TABLE inbox_conversations")
+    has_is_read = "is_read" in create_sql
+    conversations_sql = (
+        _legacy_definition(("table", "inbox_conversations"))
+        if has_is_read
+        else CANONICAL_OBJECTS[("table", "inbox_conversations")]
+    )
+    assert conversations_sql is not None
+    connection.execute(conversations_sql)
+    connection.execute(create_sql)
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(inbox_messages)")}
+    if has_is_read:
+        connection.execute(_legacy_definition(("index", "inbox_messages_unread")))
+    connection.execute(
+        """INSERT INTO inbox_conversations
+           (id, platform, account_id, kind, recipient_id, temporary_group_id, name)
+           VALUES (1, 'qq', 'receiver', 'group', 'group-id', '', '合成会话')"""
+    )
+    values = {
+        "id": 1,
+        "conversation_id": 1,
+        "message_id": "message-id",
+        "sender_id": "sender-id",
+        "sender_name": "发送者",
+        "content": "旧收件箱消息",
+        "visibility": "group",
+        "trust": "unverified",
+        "mentioned": 0,
+        "timestamp": "2026-01-02T00:00:00+00:00",
+        "is_read": 0,
+    }
+    inserted = [name for name in values if name in columns]
+    connection.execute(
+        f"INSERT INTO inbox_messages ({', '.join(inserted)}) "
+        f"VALUES ({', '.join('?' for _ in inserted)})",
+        [values[name] for name in inserted],
+    )
+
+
+LEGACY_EMOJI_ASSETS_DDLS = _LEGACY_TABLE_DEFINITIONS[("table", "emoji_assets")]
+LEGACY_INBOX_MESSAGE_DDLS = _LEGACY_TABLE_DEFINITIONS[("table", "inbox_messages")]
+LEGACY_INBOX_MESSAGE_IDS = (
+    "db978918 is_read",
+    "4e9928f1 is_read and attachments",
+    "2481b69c attachments without direction",
+    "b1f5eb58 direction",
+    "e521238d components",
+    "9fdbd8b7 received_at",
+    "b1f5eb58 then later ALTERs",
+    "e521238d then later ALTERs",
+)
+
+
+@pytest.mark.parametrize(
+    "create_sql",
+    LEGACY_EMOJI_ASSETS_DDLS,
+    ids=("4d537b41 original", "aa7db23c emotion and content tags"),
+)
+def test_stamp_baseline_accepts_historical_emoji_assets(tmp_path: Path, create_sql: str) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as connection, connection:
+        create_schema(connection)
+        _replace_emoji_assets(connection, create_sql)
+    stamp_baseline(paths)
+    assert current_version(paths) == "0001_baseline"
+    with closing(sqlite3.connect(paths.database_file)) as connection:
+        assert connection.execute("SELECT description, tags FROM emoji_assets").fetchone() == (
+            "旧表情",
+            '["猫"]',
+        )
+
+
+def test_stamp_baseline_accepts_historical_memory_history_shape(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as connection, connection:
+        create_schema(connection)
+        _replace_memory_history(connection)
+    stamp_baseline(paths)
+    assert current_version(paths) == "0001_baseline"
+    with closing(sqlite3.connect(paths.database_file)) as connection:
+        assert connection.execute("SELECT content FROM memory_history").fetchone() == ("旧记忆",)
+
+
+def test_stamp_baseline_accepts_historical_people_history_shape(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as connection, connection:
+        create_schema(connection)
+        _replace_people_history(connection)
+    stamp_baseline(paths)
+    assert current_version(paths) == "0001_baseline"
+    with closing(sqlite3.connect(paths.database_file)) as connection:
+        assert connection.execute("SELECT record FROM people_history").fetchone() == ("{}",)
+
+
+@pytest.mark.parametrize("with_person_key", [False, True], ids=("2eece004", "d8f97983"))
+def test_stamp_baseline_accepts_historical_memory_index_shapes(
+    tmp_path: Path, with_person_key: bool
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as connection, connection:
+        create_schema(connection)
+        _replace_memory_index(connection, with_person_key=with_person_key)
+    stamp_baseline(paths)
+    assert current_version(paths) == "0001_baseline"
+    with closing(sqlite3.connect(paths.database_file)) as connection:
+        assert connection.execute("SELECT count(*) FROM memory_index").fetchone() == (1,)
+
+
+@pytest.mark.parametrize("create_sql", LEGACY_INBOX_MESSAGE_DDLS, ids=LEGACY_INBOX_MESSAGE_IDS)
+def test_stamp_baseline_accepts_historical_inbox_shapes(tmp_path: Path, create_sql: str) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as connection, connection:
+        create_schema(connection)
+        _replace_inbox_messages(connection, create_sql)
+    stamp_baseline(paths)
+    assert current_version(paths) == "0001_baseline"
+    with closing(sqlite3.connect(paths.database_file)) as connection:
+        assert connection.execute("SELECT content FROM inbox_messages").fetchone() == (
+            "旧收件箱消息",
+        )
+
+
+@pytest.mark.parametrize(
+    "create_sql",
+    LEGACY_EMOJI_ASSETS_DDLS,
+    ids=("4d537b41 original", "aa7db23c emotion and content tags"),
+)
+def test_open_core_repairs_historical_emoji_assets(tmp_path: Path, create_sql: str) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    _write_synthetic_home(paths)
+    with closing(_database(paths)) as connection, connection:
+        create_schema(connection)
+        _replace_emoji_assets(connection, create_sql)
+    with open_core(paths, fake_organs=True, clock=ManualClock(NOW), to_console=False) as core:
+        assert core.emoji_store is not None
+    with closing(sqlite3.connect(paths.database_file)) as connection:
+        row = connection.execute(
+            "SELECT tags, emotion_tags, content_tags, media_type FROM emoji_assets"
+        ).fetchone()
+    expected_content = '["猫"]' if "content_tags" not in create_sql else "[]"
+    assert row == ('["猫"]', "[]", expected_content, None)
+
+
+def test_open_core_repairs_historical_memory_history_shape(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    _write_synthetic_home(paths)
+    with closing(_database(paths)) as connection, connection:
+        create_schema(connection)
+        _replace_memory_history(connection)
+    with open_core(paths, fake_organs=True, clock=ManualClock(NOW), to_console=False) as core:
+        assert core.memory is not None
+    with closing(sqlite3.connect(paths.database_file)) as connection:
+        assert connection.execute("SELECT content, received_at FROM memory_history").fetchone() == (
+            "旧记忆",
+            None,
+        )
+        assert connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'view' AND name = 'memory_history_indexable'"
+        ).fetchone() == (1,)
+        fts_sql = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE name = 'memory_history_fts'"
+        ).fetchone()[0]
+        assert "memory_history_indexable" in fts_sql
+
+
+def test_open_core_repairs_historical_people_history_shape(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    _write_synthetic_home(paths)
+    with closing(_database(paths)) as connection, connection:
+        create_schema(connection)
+        _replace_people_history(connection)
+    with open_core(paths, fake_organs=True, clock=ManualClock(NOW), to_console=False) as core:
+        assert core.people is not None
+    with closing(sqlite3.connect(paths.database_file)) as connection:
+        assert connection.execute(
+            "SELECT record, bundle_disabled FROM people_history"
+        ).fetchone() == ("{}", 0)
+
+
+@pytest.mark.parametrize("with_person_key", [False, True], ids=("2eece004", "d8f97983"))
+def test_open_core_repairs_historical_memory_index_shapes(
+    tmp_path: Path, with_person_key: bool
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    _write_synthetic_home(paths)
+    with closing(_database(paths)) as connection, connection:
+        create_schema(connection)
+        _replace_memory_index(connection, with_person_key=with_person_key)
+    with open_core(paths, fake_organs=True, clock=ManualClock(NOW), to_console=False) as core:
+        assert core.memory is not None
+    with closing(sqlite3.connect(paths.database_file)) as connection:
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(memory_index)")}
+        assert "person_key" in columns
+        assert connection.execute(
+            "SELECT indexed_through, stable_rowid FROM memory_index_state"
+        ).fetchone() == (0, 1)
+        assert connection.execute("SELECT count(*) FROM memory_index").fetchone() == (
+            1 if with_person_key else 0,
+        )
+
+
+@pytest.mark.parametrize("create_sql", LEGACY_INBOX_MESSAGE_DDLS, ids=LEGACY_INBOX_MESSAGE_IDS)
+def test_open_core_repairs_historical_inbox_shapes(tmp_path: Path, create_sql: str) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    _write_synthetic_home(paths, qq=True)
+    with closing(_database(paths)) as connection, connection:
+        create_schema(connection)
+        _replace_inbox_messages(connection, create_sql)
+    with open_core(paths, fake_organs=True, clock=ManualClock(NOW), to_console=False) as core:
+        assert core.inbox_store is not None
+    with closing(sqlite3.connect(paths.database_file)) as connection:
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(inbox_messages)")}
+        assert "direction" in columns and "is_read" not in columns
+        assert connection.execute(
+            "SELECT content, direction, attachments, components, received_at, image_notes"
+            " FROM inbox_messages"
+        ).fetchone() == ("旧收件箱消息", "incoming", "[]", "[]", None, "{}")
+        conversation_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(inbox_conversations)")
+        }
+        assert {"first_read_id", "last_read_id"} <= conversation_columns
+        indexes = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'index'"
+                " AND tbl_name = 'inbox_messages'"
+            )
+        }
+        assert "inbox_messages_unread" not in indexes
+        assert {
+            "inbox_messages_by_conversation",
+            "inbox_messages_conversation_visibility",
+            "inbox_messages_mentioned",
+        } <= indexes
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    (
+        lambda connection: _replace_emoji_assets(
+            connection,
+            """CREATE TABLE emoji_assets (
+                digest TEXT PRIMARY KEY, tags TEXT NOT NULL, description TEXT NOT NULL,
+                is_registered INTEGER NOT NULL, is_banned INTEGER NOT NULL,
+                collection_count INTEGER NOT NULL, use_count INTEGER NOT NULL,
+                first_collected_at REAL, last_used_at REAL
+            )""",
+        ),
+        lambda connection: _replace_memory_history(
+            connection,
+            create_sql="""CREATE TABLE memory_history (
+                id INTEGER PRIMARY KEY, source_key TEXT NOT NULL UNIQUE,
+                content TEXT NOT NULL, actor_label TEXT NOT NULL, person_key TEXT,
+                recorded_at REAL, time_precision TEXT,
+                status TEXT NOT NULL DEFAULT '', valid_from REAL, valid_to REAL,
+                evidence TEXT NOT NULL
+            )""",
+        ),
+        lambda connection: _replace_people_history(
+            connection,
+            create_sql="""CREATE TABLE people_history (
+                id INTEGER PRIMARY KEY, instance TEXT NOT NULL, kind TEXT NOT NULL,
+                source_key TEXT NOT NULL, record TEXT NOT NULL, pending_reason TEXT,
+                person_id INTEGER REFERENCES people(id),
+                other_person_id INTEGER REFERENCES people(id),
+                UNIQUE (instance, kind, source_key)
+            )""",
+        ),
+        lambda connection: (
+            connection.execute("DROP TABLE memory_history_fts"),
+            connection.execute(
+                """CREATE VIRTUAL TABLE memory_history_fts USING fts5(
+                    content, content = 'memory_history_wrong',
+                    content_rowid = 'id', tokenize = 'trigram'
+                )"""
+            ),
+        ),
+        lambda connection: (
+            connection.execute("DROP TABLE memory_index"),
+            connection.execute("DROP TABLE memory_index_state"),
+            connection.execute(
+                """CREATE VIRTUAL TABLE memory_index USING fts5(
+                    content, actor_label UNINDEXED, record_id UNINDEXED,
+                    recorded_at UNINDEXED, visibility UNINDEXED, language UNINDEXED,
+                    tokenize = 'trigram'
+                )"""
+            ),
+            connection.execute(
+                "CREATE TABLE memory_index_state"
+                " (id INTEGER PRIMARY KEY CHECK (id = 1),"
+                " indexed_through INTEGER NOT NULL)"
+            ),
+        ),
+        lambda connection: _replace_inbox_messages(
+            connection,
+            """CREATE TABLE inbox_messages (
+                id INTEGER PRIMARY KEY,
+                conversation_id INTEGER NOT NULL REFERENCES inbox_conversations(id),
+                message_id TEXT NOT NULL, sender_id TEXT NOT NULL, sender_name TEXT NOT NULL,
+                content TEXT NOT NULL, visibility TEXT NOT NULL, trust TEXT NOT NULL,
+                mentioned INTEGER NOT NULL, quoted_message_id TEXT, source_timestamp INTEGER,
+                source_message_id TEXT, timestamp TEXT NOT NULL,
+                attachments TEXT NOT NULL DEFAULT '[]',
+                direction TEXT NOT NULL DEFAULT 'incoming'
+            )""",
+        ),
+    ),
+    ids=(
+        "emoji reversed columns",
+        "memory_history changed status",
+        "people_history reordered columns",
+        "memory_history_fts wrong content",
+        "memory_index extra column",
+        "inbox missing unique",
+    ),
+)
+def test_prepare_database_rejects_unseen_legacy_store_shapes(tmp_path: Path, mutate: Any) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as connection, connection:
+        create_schema(connection)
+        mutate(connection)
+    before = paths.database_file.read_bytes()
+    with pytest.raises(MigrationError, match="基线不匹配"):
+        prepare_database(paths, ManualClock(NOW))
+    assert paths.database_file.read_bytes() == before
+    assert not paths.snapshots_dir.exists()
 
 
 def test_canonical_baseline_accepts_missing_known_optional_schema(tmp_path: Path) -> None:

@@ -45,14 +45,6 @@ CREATE TABLE IF NOT EXISTS inbox_messages (
     direction TEXT NOT NULL DEFAULT 'incoming',
     UNIQUE (conversation_id, message_id)
 );
-CREATE INDEX IF NOT EXISTS inbox_messages_by_conversation
-ON inbox_messages (conversation_id, id);
--- 会话列表按会话统计未读和最后一条；覆盖索引避免逐行回表，大收件箱从秒级降到百毫秒内（D129）。
-CREATE INDEX IF NOT EXISTS inbox_messages_conversation_visibility
-ON inbox_messages (conversation_id, id, direction, visibility);
--- 优先未读按会话查被点名的来信；部分索引只收需要的行，大收件箱也快（D137）。
-CREATE INDEX IF NOT EXISTS inbox_messages_mentioned
-ON inbox_messages (conversation_id, id) WHERE direction = 'incoming' AND mentioned = 1;
 CREATE TABLE IF NOT EXISTS inbox_message_sequence (
     id INTEGER PRIMARY KEY CHECK (id = 1), high_water INTEGER NOT NULL
 );
@@ -71,6 +63,18 @@ CREATE TABLE IF NOT EXISTS inbox_history_cleanup_audit (
     timeline_water INTEGER NOT NULL, originals INTEGER NOT NULL, timeline_only INTEGER NOT NULL,
     image_vectors INTEGER NOT NULL, confirmed_at TEXT NOT NULL
 );
+"""
+
+# 旧库的 inbox_messages 可能还没有 direction；索引必须等列补齐后再建。
+_INDEXES = """
+CREATE INDEX IF NOT EXISTS inbox_messages_by_conversation
+ON inbox_messages (conversation_id, id);
+-- 会话列表按会话统计未读和最后一条；覆盖索引避免逐行回表，大收件箱从秒级降到百毫秒内（D129）。
+CREATE INDEX IF NOT EXISTS inbox_messages_conversation_visibility
+ON inbox_messages (conversation_id, id, direction, visibility);
+-- 优先未读按会话查被点名的来信；部分索引只收需要的行，大收件箱也快（D137）。
+CREATE INDEX IF NOT EXISTS inbox_messages_mentioned
+ON inbox_messages (conversation_id, id) WHERE direction = 'incoming' AND mentioned = 1;
 """
 
 _KEY = (
@@ -368,6 +372,7 @@ class InboxStore:
                 database.execute("ALTER TABLE inbox_conversations ADD COLUMN first_read_id INTEGER")
                 database.execute("ALTER TABLE inbox_conversations ADD COLUMN last_read_id INTEGER")
                 _migrate_read_range(database)
+            _execute_script(database, _INDEXES)
 
     def add(
         self, perception: Perception, *, sender_name: str = "", conversation_name: str = ""
