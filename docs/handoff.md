@@ -406,3 +406,9 @@
 - 3.139 独立复审 cf0c2e7c 中路由、设置/命令和错误清理；确认授权可在当前标签显式启动，刷新须重开；隔离候选未合并前保持 main 候选不混入其中。
 - 已完成 3.138 区域 bundle 不等于全站 parity。继续受限记忆工作区下的尚余记忆页；文档/截图记录现有 >2px 例外；已迁页其余页面逐批补同产物证据。
 - 推送仍需先按 7897 代理并验证远程 HEAD；不改变现有用户静态资源。
+
+## 3.139 隔离候选续接（2026-12-03）
+
+- 当前工作目录 `E:/Temp/aureus-3139-mainline-integration-2a9a0f0a`，分支 `codex/3139-mainline-integration`，验收的源码为 `91b907be`。其中 D265–D268、D274、保护扩展路由和故障隔离已实现；独立构建 `build/plugin-console-91b907be` 对应 Chromium 4、Vitest 27、后端 83 passed / 1 Windows 符号链接权限跳过。当前页手动打开，刷新后不自动激活；动态导航仍待拍板。这一证明替代前文旧 `cf0c2e7c` 候选用于本分支集成，但不等同于主线验收。
+- 主工作区 `edada918` 有未提交 `router.tsx`、`registries.ts`、`Shell.tsx`、`static/console/index.html`，并有未跟踪 `aureus/web/plugin_ui.py`、`PluginManager.ts`、`permissions.ts`；`assemble.py`、`server.py`、`test_plugin_assets.py` 也修改。主会话/3.138所有者需先确定共享文件最终版本，再逐文件复审 `2807c9a8`、`61db4670` 和宿主消费者提交；保留固定「更多页面」与现有布局。候选 `bookmarks.ts` 校验与 `router.tsx` 扩展入口必须成对整合。`763114fe` 新增许可拒绝/允许和插件存储隔离单测，可单独摘取，不依赖这些运行时文件。详细清单见 3.139 任务单。
+- `E:/Temp` 当时有 2158 个 `aureus-*` 目录，Git 有 415 条登记的工作树；只盘点，不清理。保留 `build/plugin-console-91b907be` 和旧取证目录，旧 `E:/WorkShopE/Projects/AureusBot-digital-life-project-backend3139` 是 `f10fb8bb` 的隔离检出，其根 `Aureus.exe` 不等于正式目录的新构建。未修改、启动或删除任一副本。
