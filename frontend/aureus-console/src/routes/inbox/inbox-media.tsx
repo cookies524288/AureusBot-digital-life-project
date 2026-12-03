@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 
-import { apiData, ApiError } from '../../lib/api'
-import { refreshAuth } from '../../lib/auth'
+import { apiData, apiFile, ApiError } from '../../lib/api'
 import { ShellIcon } from '../../shell-icons'
 import { conversationScope, entryMatches, queryErrorMessage } from './inbox-data'
 import type { ConversationEntry, ThreadMessage } from './inbox-data'
@@ -40,13 +39,16 @@ export function makeMediaSession() {
     })
     try {
       signal.throwIfAborted()
-      const response = await fetch(path, { signal, credentials: 'same-origin', mode: 'same-origin', cache: 'no-store' })
+      const blob = await apiFile(path, { signal }).catch((error: unknown) => {
+        signal.throwIfAborted()
+        if (error instanceof ApiError && error.status > 0) {
+          const message = kind === 'avatar' ? '这个头像暂不可读取。' : '这个会话中的图片暂不可读取。'
+          throw new ApiError(error.status, message, error.retryAfter, { cause: error })
+        }
+        throw error
+      })
       signal.throwIfAborted()
-      if (response.status === 401) void refreshAuth()
-      if (!response.ok) throw new ApiError(response.status, kind === 'avatar' ? '这个头像暂不可读取。' : '这个会话中的图片暂不可读取。')
-      const blob = await response.blob()
-      signal.throwIfAborted()
-      if (!imageTypes.has(blob.type)) throw new ApiError(response.status, '服务未返回支持的图片。')
+      if (!imageTypes.has(blob.type)) throw new Error('服务未返回支持的图片。')
       const [maxEntries, maxBytes] = mediaBudgets[kind]
       const item = { kind, blob, expires: performance.now() + mediaLifetime }
       if (blob.size <= maxBytes) {
@@ -105,7 +107,8 @@ export function InboxMedia({ path, kind, label, media, onDenied }: {
     }).catch(reason => {
       if (controller.signal.aborted) return
       picture.current?.close()
-      if (reason instanceof ApiError && (reason.status === 401 || reason.status === 403)) onDenied(reason)
+      // 401 已由公共请求层按会话处理，当前会话只在收到 403 时撤掉内容。
+      if (reason instanceof ApiError && reason.status === 403) onDenied(reason)
       setError(queryErrorMessage(reason))
     })
     return () => {
@@ -122,7 +125,7 @@ export function InboxMedia({ path, kind, label, media, onDenied }: {
       if (!controller.signal.aborted) setDescription(result)
     }).catch(reason => {
       if (controller.signal.aborted) return
-      if (reason instanceof ApiError && [401, 403].includes(reason.status)) onDenied(reason)
+      if (reason instanceof ApiError && reason.status === 403) onDenied(reason)
       setDescription(new Error(queryErrorMessage(reason)))
     })
     return () => controller.abort()

@@ -859,6 +859,59 @@ def test_real_inbox_candidate(tmp_path: Path, built_console: None, width: int) -
             _wait_head(browser, "平台桌面")
 
 
+def test_inbox_media_unauthorized_uses_the_request_session(
+    tmp_path: Path, built_console: None
+) -> None:
+    with (
+        app_fixture(tmp_path) as (origin, _, _),
+        _console_browser(tmp_path / "browser", origin, 1280, 820) as browser,
+    ):
+        _navigate(browser, "/inbox")
+        _form(browser, GOOD)
+        _wait_head(browser, "平台桌面")
+        _evaluate(
+            browser,
+            r"""
+window.mediaResponse = 'hold';
+const originalFetch = window.fetch;
+window.fetch = (input, init) => {
+  const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+  if (!/\/api\/inbox\/messages\/\d+\/images\/0$/.test(path)) return originalFetch(input, init);
+  if (window.mediaResponse === 'hold') return new Promise(resolve => {
+    window.oldMediaSignal = init.signal;
+    window.finishOldMedia = () => resolve(Response.json({}, {status: 401}));
+  });
+  if (window.mediaResponse === 'nonimage') return Promise.resolve(Response.json({}));
+  return Promise.resolve(Response.json({}, {status: 401}));
+};
+""",
+        )
+        activate(browser, "QQ")
+        _evaluate(browser, "await wait(() => window.finishOldMedia, '旧媒体请求');")
+        _evaluate(browser, "document.querySelector('summary[aria-label=\"更多页面\"]').click();")
+        _evaluate(
+            browser,
+            "button('退出登录').click(); await wait(() => heading('登录 Aureus'), '退出');"
+            "await wait(() => window.oldMediaSignal.aborted, '旧媒体请求取消');"
+            "window.mediaResponse = 'nonimage';",
+        )
+        _form(browser, GOOD)
+        _wait_head(browser, "平台桌面")
+        activate(browser, "QQ")
+        _evaluate(
+            browser,
+            """
+await wait(() => text('服务未返回支持的图片。') && text('群聊合成正文'), '媒体预览错误');
+window.finishOldMedia();
+await new Promise(resolve => setTimeout(resolve, 0));
+if (heading('登录 Aureus') || !text('群聊合成正文')) throw Error('旧请求影响了新会话');
+window.mediaResponse = 'unauthorized';
+button('重试图片').click();
+await wait(() => heading('登录 Aureus') && text('登录已失效'), '当前媒体 401 重新登录');
+""",
+        )
+
+
 class InboxSuggestionHeartbeat(FakeHeartbeat):
     def live_round_snapshot(self, conversation: ConversationKey | None = None) -> dict | None:
         if conversation != ConversationKey(**GROUP):

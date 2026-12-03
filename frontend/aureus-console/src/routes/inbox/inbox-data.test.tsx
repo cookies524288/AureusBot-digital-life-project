@@ -4,6 +4,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 
 import { createConsoleQueryClient } from '../../lib/query'
 import { apiData } from '../../lib/api'
+import { getAuth, login, logout, refreshAuth } from '../../lib/auth'
 import { catalogOptions, conversationGroups, conversationId, initialThreadOptions,
   isAccessDenied, mergeLatest, mergeOlder, selectedConversation, threadChanges, threadMessageKey, threadPagePath } from './inbox-data'
 import type { Conversation, ConversationCatalog, ThreadMessage } from './inbox-data'
@@ -211,7 +212,58 @@ describe('未挂载收件箱首页 API 及分页合同', () => {
     expect((await media.load(path, 'image', active)).expires).toBe(item.expires)
     expect(fetch).toHaveBeenCalledTimes(2)
     media.clear()
-    await expect(media.load(path, 'image', active)).rejects.toMatchObject({ status: 404 })
+    await expect(media.load(path, 'image', active)).rejects.toMatchObject({
+      status: 404, message: '这个会话中的图片暂不可读取。',
+    })
     expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  test('媒体 401 只使发出请求时的登录失效，已取消的请求也不退出', async () => {
+    const path = '/api/inbox/messages/7/images/0?platform=qq'
+    const unauthorized = () => Response.json({ detail: '会话失效' }, { status: 401 })
+    let finish!: (response: Response) => void
+    const fetch = vi.fn(async (input: string) => {
+      if (input === '/api/status') return Response.json({ must_change_password: false })
+      if (input === '/api/login' || input === '/api/logout') return Response.json({ ok: true })
+      return new Promise<Response>(resolve => { finish = resolve })
+    })
+    vi.stubGlobal('fetch', fetch)
+    await refreshAuth()
+    const media = makeMediaSession()
+    const active = new AbortController().signal
+
+    const previous = media.load(path, 'image', active)
+    await Promise.resolve()
+    await logout()
+    await login('synthetic')
+    finish(unauthorized())
+    await expect(previous).rejects.toMatchObject({ status: 401 })
+    expect(getAuth()).toEqual({ mode: 'ready' })
+
+    const controller = new AbortController()
+    const cancelled = media.load(path, 'image', controller.signal)
+    await Promise.resolve()
+    controller.abort()
+    finish(unauthorized())
+    await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' })
+    expect(getAuth()).toEqual({ mode: 'ready' })
+
+    const current = media.load(path, 'image', active)
+    await Promise.resolve()
+    finish(unauthorized())
+    await expect(current).rejects.toMatchObject({ status: 401 })
+    expect(getAuth()).toEqual({ mode: 'login', message: '登录已失效，请重新登录。' })
+    expect(fetch.mock.calls.filter(([input]) => input === '/api/status')).toHaveLength(2)
+  })
+
+  test('成功响应里的非图片内容会提示错误且不进入缓存', async () => {
+    const path = '/api/inbox/messages/7/images/0?platform=qq'
+    const fetch = vi.fn(async () => Response.json({ synthetic: true }))
+    vi.stubGlobal('fetch', fetch)
+    const media = makeMediaSession()
+    const signal = new AbortController().signal
+    await expect(media.load(path, 'image', signal)).rejects.toThrow('服务未返回支持的图片。')
+    await expect(media.load(path, 'image', signal)).rejects.toThrow('服务未返回支持的图片。')
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 })
