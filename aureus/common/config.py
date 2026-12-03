@@ -552,6 +552,8 @@ class WebConfig(BaseModel):
     login_lockout_seconds: int = Field(default=30, ge=1)
     qq_avatars_enabled: bool = True
     incremental_updates_enabled: bool = True
+    # 跨请求总览运行快照；默认关闭，维护者验收后显式启用（D261）。
+    overview_snapshot_cache_enabled: bool = False
     inbound_queue_limit: int = Field(default=DEFAULT_WEB_INBOUND_QUEUE_LIMIT, ge=0, le=5000)
     # 事件循环超过这么多秒没有响应时记录调用栈；0 关闭看门狗（D203 第 6 条）。
     # 两个循环共用这个值：网页线程和心跳所在的循环。

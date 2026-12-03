@@ -114,6 +114,27 @@ def test_an_enabled_web_channel_is_attached_to_the_heartbeat(paths: AureusPaths)
     paths.database_file.unlink()
 
 
+@pytest.mark.parametrize("enabled", [False, True])
+def test_open_web_passes_overview_snapshot_config(
+    paths: AureusPaths, monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    write_web_config(paths, f"overview_snapshot_cache_enabled = {str(enabled).lower()}\n")
+    received: list[bool] = []
+
+    def build_app(**kwargs: Any) -> FastAPI:
+        received.append(kwargs["overview_snapshot_cache_enabled"])
+        return FastAPI()
+
+    monkeypatch.setattr(assemble, "create_app", build_app)
+    clock = ManualClock(START)
+    with (
+        open_core(paths, fake_organs=True, clock=clock, to_console=False) as core,
+        open_web(core, clock) as server,
+    ):
+        assert isinstance(server, WebServer)
+    assert received == [enabled]
+
+
 @pytest.mark.parametrize("mode", ["enabled", "disabled", "assembly_error"])
 def test_web_exit_waits_for_workbench_id_connection(
     paths: AureusPaths, monkeypatch: pytest.MonkeyPatch, mode: str

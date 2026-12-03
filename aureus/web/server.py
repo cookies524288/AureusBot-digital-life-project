@@ -599,7 +599,7 @@ def create_app(
     people_attention: InboxAttention | None = None,
     workbench_id_backfill: WorkbenchIdBackfill | None = None,
     bridge: Bridge | None = None,
-    overview_snapshot_cache_enabled: bool = False,
+    overview_snapshot_cache_enabled: bool | None = None,
     console_default: bool = True,
     plugins_dir: Path | None = None,
 ) -> FastAPI:
@@ -609,6 +609,8 @@ def create_app(
     单接口测试可以省略，默认用同循环实现。
     """
     bridge = bridge if bridge is not None else SameLoopBridge()
+    if overview_snapshot_cache_enabled is None:
+        overview_snapshot_cache_enabled = config.overview_snapshot_cache_enabled
     # 接口文档会把所有接口列给没登录的人看，关掉。
     app = FastAPI(title="AureusBot", docs_url=None, redoc_url=None, openapi_url=None)
     # 慢请求只记方法、路由模板、状态码和毫秒数，不含实际编号和查询串（D207）。
