@@ -10,7 +10,7 @@ It is first a companion. It talks with you in a human-like way and offers emotio
 
 ## Status
 
-The cognitive kernel has completed Phases 0 through 2. In Phase 3, a test bot retained its Aureus persona while importing MaiBot memories, expressions, slang and relationship history. Live delivery and recall of pre-migration memories were verified in the authorized QQ group and direct conversation. That acceptance applies to the migration, not to later features. [Roadmap](docs/08-roadmap.md) · [Migration acceptance record](docs/tasks/3.9.md) (in Chinese)
+The cognitive kernel has completed Phases 0 through 2. In Phase 3, a test bot retained its Aureus persona while importing MaiBot memories, expressions, slang and relationship history. Live delivery and recall of pre-migration memories were verified in the authorized QQ group and direct conversation. That acceptance applies to the migration, not to later features. [Roadmap](docs/08-roadmap.md) · [Migration acceptance record](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.9.md) (in Chinese)
 
 ## Quick start
 

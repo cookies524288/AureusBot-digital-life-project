@@ -882,7 +882,7 @@
 
 ### D83 · 2.12 界面由维护者独立推进（2026-11-21，路线图 2.12，用户决定）
 
-1. 2.12 的界面设计、实现与验收由维护者独立推进，使用 Claude 协作。后端侧在 [2.12 界面记录](tasks/2.12.md) 中提供接口约定。
+1. 2.12 的界面设计、实现与验收由维护者独立推进，使用 Claude 协作。后端侧在 [2.12 界面记录](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/2.12.md) 中提供接口约定。
 2. 2.12 的文档初版只写后端接口、必须保持的行为，以及哪些改动需要先确认后端设计。后续修复和验收记录也收录于该文档。
 3. 维护者完成界面验收后，项目进入 2.13 整体验收。2.13 照常跑全部检查，所以界面改动如果破坏了后端约定，在这一步也会被发现。
 
@@ -893,7 +893,7 @@
 **决定**：
 
 1. **页面**：网页从「聊天页加设置页」改成多页应用，宽屏左侧导航，手机折叠成底部导航。页面：总览（此刻状态和最近动态）、私聊（和它说话，实时收发）、时间线（按时间范围看全部记录，用分隔线标出「当前上下文」和「历史」，上方留滚动摘要的位置）、人设（原设置页的五层、锁定、回退，接口不变）、模型（服务商和模型）、器官（每个器官一张卡片，选模型顺序、思考等级、温度、上限）、设置（其余运行配置和账户）。观察台不变（D64）；审批页仍不做（D81 第 7 条）。私聊里说的话本来就是时间线里的 message 记录，所以时间线页自然看得到，不用另写一份。
-2. **分工**（用户决定）：界面由维护者按 D83 推进。后端接口按 [2.12b](tasks/2.12b.md) 独立实现和评审。界面不假造数据：接口还不存在（404）时，页面写明「这项功能的后端还没做好」，不显示示例内容。
+2. **分工**（用户决定）：界面由维护者按 D83 推进。后端接口按 [2.12b](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/2.12b.md) 独立实现和评审。界面不假造数据：接口还不存在（404）时，页面写明「这项功能的后端还没做好」，不显示示例内容。
 3. **思考等级**（用户决定）：模型配置加 reasoning_levels（这个模型支持哪几档，不写就是不支持）；器官配置加 reasoning_effort（可选，从档位里选一档）。档位取 litellm 认识的 none、minimal、low、medium、high、xhigh、max、default。器官选的档位必须在它列出的每个模型的 reasoning_levels 里，否则启动时报中文错误，不悄悄忽略；调用时用 litellm 的 reasoning_effort 参数传给服务商。
 4. **滚动摘要**（用户决定）：系统里还没有这个功能，时间线页只留位置，写「还没有滚动摘要」，不编造内容；等它作为独立功能设计（什么时候总结、用哪个器官、花多少、怎么进提示词）时再给接口加字段。「当前上下文」指回复用户时会带上的最近 N 条对话，N 随精力档位变（reply_strategy 的 message_limit），分隔线画在这 N 条里最早的一条之前；后端要和 conversation.py 用同一个查询，不能各算各的。
 5. **生效方式**（用户决定）：在网页上改模型配置和运行配置，只写回文件：先用现有的校验，通过了再原子替换并保留注释，页面提示「重启后生效」；不做热重载。
@@ -1068,7 +1068,7 @@ QQ 在 D93 的接收范围内先保存到用户数据目录，网页可按平台
 
 ### D110 · 判断与规划并行，回复不等待判断（2026-11-24）
 
-维护者接受情绪稍晚变化，以缩短回复延迟。判断和规划从同一轮材料并行启动，规划及回复使用启动时已采纳的状态快照。判断完成后由心跳复核并走原接口写入，后续规划才能看到新状态；不为补用迟到判断重做本轮回复。保留原轮次关联、来源授权、共情临时量和取消边界。实施与时序验收见[第 21 项](tasks/3.15-parallel-judge.md)。
+维护者接受情绪稍晚变化，以缩短回复延迟。判断和规划从同一轮材料并行启动，规划及回复使用启动时已采纳的状态快照。判断完成后由心跳复核并走原接口写入，后续规划才能看到新状态；不为补用迟到判断重做本轮回复。保留原轮次关联、来源授权、共情临时量和取消边界。实施与时序验收见[第 21 项](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.15-parallel-judge.md)。
 
 ### D111 · 整体移植 MaiBot 学习与表达模块和前端操作逻辑（2026-11-24）
 
@@ -1094,115 +1094,115 @@ QQ 在 D93 的接收范围内先保存到用户数据目录，网页可按平台
 
 维护者反馈：群里别人连发消息时，机器人逐条回复，而现有防抖和规划器打断本应把它们合成一次。核查确认这是回归：`_take_inbox_followups` 在活跃会话时直接返回，`_take_active_inbox` 又要求没有待回复批次，于是防抖窗口内到达的消息既不写时间线也不重置计时；`planner_run` 只在非活跃会话创建，活跃会话的规划不会被打断。3.10b 与旧测试原本要求「同一轮消息等待默认四秒合并，规划请求期间同一会话来信可取消请求并重开，单轮默认最多四次」，现测试反而固化了不合并的行为。
 
-决定：一，活跃会话在防抖窗口和规划期间同样吸收同会话新未读，重置四秒计时，并入同一批。二，活跃会话的规划同样可被同会话新消息取消重开，仍受单轮四次上限；被取消的轮次不投递旧回复。三，活跃会话的补读批量不沿用入场时规划器选的条数，按新未读全部读入，硬上限用 `inbox_read_limit`。四，读取水位不得因批量小于未读数而跳过更早的未读。五，网页和终端私聊的防抖不在本次范围，单列待办。六，回复分段开关不变：一次回复拆成几条短消息与「一条消息回一次」是两回事，验收时要区分。实现见[任务](tasks/3.15-inbox-aggregation.md)。
+决定：一，活跃会话在防抖窗口和规划期间同样吸收同会话新未读，重置四秒计时，并入同一批。二，活跃会话的规划同样可被同会话新消息取消重开，仍受单轮四次上限；被取消的轮次不投递旧回复。三，活跃会话的补读批量不沿用入场时规划器选的条数，按新未读全部读入，硬上限用 `inbox_read_limit`。四，读取水位不得因批量小于未读数而跳过更早的未读。五，网页和终端私聊的防抖不在本次范围，单列待办。六，回复分段开关不变：一次回复拆成几条短消息与「一条消息回一次」是两回事，验收时要区分。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.15-inbox-aggregation.md)。
 
 ### D117 · 发言关键路径只保留 planner 和 replyer，网关允许有界并发（2026-11-25）
 
 维护者要求：每轮发言之前只经过 planner 和 replyer 两个器官，judge 等其它器官并行，不得让回复多等。核查发现当前 judge 在规划前被 await（最长 10 秒），表情选择与分段建议在投递前各占一次调用，而安全网关的全局锁又把所有器官调用串成一条，即使改成并行也不会真正重叠。
 
-决定：一，D48 第 1、2 条按有界并发修订：网关最多允许 `[safety] max_concurrent_organ_calls`（默认 5，范围 1–8）个器官调用同时在途；预算检查仍逐次进行，但硬上限的超出范围从「至多一次」放宽为「至多 N-1 次在途调用」；账本写入失败仍立即锁死网关；失控拦截照常计数。二，judge 按 D110 实现：与规划从同一轮材料并行启动，规划和投递都不等待它，结果由心跳收集、校验后只用于后续轮次（D68 中「先判断，再规划和回复」的时序由本条取代）。三，表情选择在规划给出表情意图后与 replyer 同时启动，回复正文就绪后最多再等一个可配置的宽限时间，超时就只发文字。四，回复分段保持现状（默认开启），分段建议的等待可接受，不新增开关。五，媒体识别和记忆召回是规划的必要输入，保留在 planner 之前，彼此并行。实现见[快速路径任务](tasks/3.15-reply-fast-path.md)，judge 部分见[判断与规划并行](tasks/3.15-parallel-judge.md)。
+决定：一，D48 第 1、2 条按有界并发修订：网关最多允许 `[safety] max_concurrent_organ_calls`（默认 5，范围 1–8）个器官调用同时在途；预算检查仍逐次进行，但硬上限的超出范围从「至多一次」放宽为「至多 N-1 次在途调用」；账本写入失败仍立即锁死网关；失控拦截照常计数。二，judge 按 D110 实现：与规划从同一轮材料并行启动，规划和投递都不等待它，结果由心跳收集、校验后只用于后续轮次（D68 中「先判断，再规划和回复」的时序由本条取代）。三，表情选择在规划给出表情意图后与 replyer 同时启动，回复正文就绪后最多再等一个可配置的宽限时间，超时就只发文字。四，回复分段保持现状（默认开启），分段建议的等待可接受，不新增开关。五，媒体识别和记忆召回是规划的必要输入，保留在 planner 之前，彼此并行。实现见[快速路径任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.15-reply-fast-path.md)，judge 部分见[判断与规划并行](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.15-parallel-judge.md)。
 
 ### D118 · 长期记忆召回条数拆成三档，对齐本机 MaiBot（2026-11-25）
 
 维护者确认按本机 MaiBot 现用值拆分。现状：Aureus 只有一个 `[memory] max_results`（默认 5），同时用于自然召回、普通检索和查询工具，还被回复上下文里的人物历史借用。MaiBot 现用值是自然召回 3 条、融合后最终 6 条、查询工具默认 8 条。
 
-决定：一，`[memory] max_results` 默认改为 6，作为普通检索和融合后的最终条数。二，新增 `[memory] heuristic_max_results`，默认 3，只用于每轮自然召回。三，新增 `[memory] query_default_limit`，默认 8；规划器的 query_memory 工具新增可选 `limit`（1–20），不传时用这个默认值。四，回复上下文里的人物历史不再借用记忆条数，改用新增的 `[people] history_in_reply_limit`，默认 5，保持现有行为。五，不改已保存的用户配置；已有的显式值继续生效。学习与表达本身的默认值经核对已与本机 MaiBot 一致，不再改动，对照结果见[任务](tasks/3.15-memory-recall-counts.md)。
+决定：一，`[memory] max_results` 默认改为 6，作为普通检索和融合后的最终条数。二，新增 `[memory] heuristic_max_results`，默认 3，只用于每轮自然召回。三，新增 `[memory] query_default_limit`，默认 8；规划器的 query_memory 工具新增可选 `limit`（1–20），不传时用这个默认值。四，回复上下文里的人物历史不再借用记忆条数，改用新增的 `[people] history_in_reply_limit`，默认 5，保持现有行为。五，不改已保存的用户配置；已有的显式值继续生效。学习与表达本身的默认值经核对已与本机 MaiBot 一致，不再改动，对照结果见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.15-memory-recall-counts.md)。
 
 ### D119 · 表达召回完整对齐 MaiBot：候选 50、独立选择器、注入不按字数裁剪（2026-11-25）
 
 维护者指出 `language.reference_chars` 不符合预期，要求表达召回按 MaiBot 的逻辑。核对固定提交：MaiBot 的向量召回候选池配置 40、硬上限 50，召回后由独立的 LLM 选择子代理挑 0–5 条，注入 replyer 时没有字数上限。Aureus 的召回算法已与 MaiBot 相同，但默认跳过选择器、直接取前 5，并在注入时按 700 字整条裁剪。
 
-决定：一，表达注入不再受 `reference_chars` 限制，选中的 0–5 条原样注入；`reference_chars` 只保留给黑话参考块。二，新增 `[language] expression_vector_candidates`，默认 50，范围 1–50，作为向量召回候选上限（替代原来的 40 常量）。三，恢复独立的表达选择调用：任务名 `expression_selection` 交给 `fast_model`；没有配置 fast_model 或调用失败时，退回直接取向量前 5，不整池注入。四，关键词回退路径同样不受字数限制。五，这会给每轮发言增加一次 fast_model 调用；维护者已知晓它与 D117 快速路径的取舍。实现见[任务](tasks/3.15-expression-recall-alignment.md)。
+决定：一，表达注入不再受 `reference_chars` 限制，选中的 0–5 条原样注入；`reference_chars` 只保留给黑话参考块。二，新增 `[language] expression_vector_candidates`，默认 50，范围 1–50，作为向量召回候选上限（替代原来的 40 常量）。三，恢复独立的表达选择调用：任务名 `expression_selection` 交给 `fast_model`；没有配置 fast_model 或调用失败时，退回直接取向量前 5，不整池注入。四，关键词回退路径同样不受字数限制。五，这会给每轮发言增加一次 fast_model 调用；维护者已知晓它与 D117 快速路径的取舍。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.15-expression-recall-alignment.md)。
 
 ### D120 · 语言参考不再设字数上限，移除「语言参考字数上限」设置（2026-11-25）
 
 维护者要求去掉设置里的「语言参考字数上限」，只保留条数上限（表达最多 5 条、黑话最多 10 条）。这取代 D119 中「`reference_chars` 只保留给黑话参考块」一条：两类语言参考都按条数注入，不再按字符裁剪。
 
-决定：一，删除 `[language] reference_chars` 配置与设置页条目，包括索引进度提示里对它的引用。二，表达和黑话参考块都不再按字数裁剪；条数上限保持（表达由选择器取 0–5 条，黑话沿用 10 条）。三，旧配置里写了 `reference_chars` 的照常启动并忽略该键，不报错。四，`recall_enabled` 仍是语言参考的总开关。实现并入[表达召回对齐任务](tasks/3.15-expression-recall-alignment.md)。
+决定：一，删除 `[language] reference_chars` 配置与设置页条目，包括索引进度提示里对它的引用。二，表达和黑话参考块都不再按字数裁剪；条数上限保持（表达由选择器取 0–5 条，黑话沿用 10 条）。三，旧配置里写了 `reference_chars` 的照常启动并忽略该键，不报错。四，`recall_enabled` 仍是语言参考的总开关。实现并入[表达召回对齐任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.15-expression-recall-alignment.md)。
 
 ### D121 · 平台页卡死：数据库改 WAL、会话续期移出事件循环、平台接口设上限（2026-11-25）
 
 用户反馈点击「平台」页后整个网页端卡住。核查：网页服务和心跳共用一个事件循环和同一个 SQLite 库；`require_session` 每个请求都在事件循环里同步执行 `sessions.touch()` 写库，忙等上限 1 秒；库当前是 `journal_mode=delete`，读写互斥。运行日志已有 47 次 `database is locked`，包括整站请求 500 和心跳崩溃。平台页的 `/api/inbox/conversations` 每次打开还会串行做多次全表扫描（时间线路由表、归档探测、迁入历史探测），前端请求没有超时、切页也不取消。
 
-决定：一，库改为 WAL 模式（读写不互斥），启动时设置并校验；导出和迁移继续用 SQLite backup API，导出包仍强制 `journal_mode=DELETE`，不改变可移植性。二，`sessions.touch` 的写库移到工作线程并合并写：同一 token 至多每 30 秒写一次活动时间，有效期判断按内存中的最近活动时间。三，`/api/inbox/conversations` 的探测改为有界查询：路由表设短 TTL 缓存，归档和迁入探测用 `LIMIT 1` 的廉价存在性查询，不再每次全表聚合。四，前端 `api()` 默认加超时，切页时取消在途请求；头像按发送者去重、并发设上限。五，`timeline_page` 的单次请求限制最多扫描批数并返回继续游标。实现见[任务](tasks/3.15-platform-freeze.md)。
+决定：一，库改为 WAL 模式（读写不互斥），启动时设置并校验；导出和迁移继续用 SQLite backup API，导出包仍强制 `journal_mode=DELETE`，不改变可移植性。二，`sessions.touch` 的写库移到工作线程并合并写：同一 token 至多每 30 秒写一次活动时间，有效期判断按内存中的最近活动时间。三，`/api/inbox/conversations` 的探测改为有界查询：路由表设短 TTL 缓存，归档和迁入探测用 `LIMIT 1` 的廉价存在性查询，不再每次全表聚合。四，前端 `api()` 默认加超时，切页时取消在途请求；头像按发送者去重、并发设上限。五，`timeline_page` 的单次请求限制最多扫描批数并返回继续游标。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.15-platform-freeze.md)。
 
 ### D122 · 学习页内联复用 MaiBot 工作台，长期记忆页按 MaiBot 知识库重排（2026-11-25）
 
 维护者要求：学习页不要再用 iframe 嵌入完整工作台，而是让学习页本身完整复刻工作台的布局和操作逻辑；UI 风格保持 Aureus 的圆角体系，工作台的方形控件要改成圆角。长期记忆页参照 MaiBot 知识库页面的信息层级与操作重排（主标签、子标签、搜索与筛选、卡片列表、右侧详情抽屉、人物画像分节详情）。两页都不区分聊天范围，只采用全局范围。
 
-决定：一，学习页内联复用现有工作台源码（frontend/maibot-learning）：路由改为内存路由，不读写主页面地址；挂载到页面提供的 Shadow DOM 宿主，样式与主页面隔离；主题映射到 Aureus 的圆角和配色；隐藏聊天范围面板，固定全局范围；去掉 iframe 和「打开完整学习工作台」入口。二，长期记忆页按参考布局重排现有功能，不改接口与数据；文字记录与人物画像各自有列表和详情抽屉，操作按参考放置。三，两页都只保留全局范围，不显示聊天范围筛选。实现见[学习页任务](tasks/3.17-learning-inline-workbench.md)与[记忆页任务](tasks/3.18-memory-page-redesign.md)。
+决定：一，学习页内联复用现有工作台源码（frontend/maibot-learning）：路由改为内存路由，不读写主页面地址；挂载到页面提供的 Shadow DOM 宿主，样式与主页面隔离；主题映射到 Aureus 的圆角和配色；隐藏聊天范围面板，固定全局范围；去掉 iframe 和「打开完整学习工作台」入口。二，长期记忆页按参考布局重排现有功能，不改接口与数据；文字记录与人物画像各自有列表和详情抽屉，操作按参考放置。三，两页都只保留全局范围，不显示聊天范围筛选。实现见[学习页任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.17-learning-inline-workbench.md)与[记忆页任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.18-memory-page-redesign.md)。
 
 ### D123 · 平台会话去掉人工发送入口，改为 Bot 活动可视化面板（2026-11-25）
 
 维护者要求：网页端不应让用户代替 Bot 在平台会话里发消息或上传文件；这些能力只通过 planner 的工具接口暴露。原输入区改为像素风格的活动面板，实时显示 Bot 当前在调用哪些器官、planner 在想什么、调用了什么工具、给出的回复参考是什么。
 
-决定：一，删除平台会话里的「发送 QQ 文字」「上传文件」表单与相关前端脚本，后端接口保留，planner 工具与现有调用不变。二，原位置显示只读活动面板：按轮次展示收到消息、判断、规划（理由与工具调用）、回复参考、投递；空闲显示待机动画。三，面板只显示当前选中会话，切换会话清空；页面隐藏或切页时停止轮询。四，`/api/timeline` 增加可选的会话过滤参数，不传时行为不变。五，像素风格沿用项目已有的像素字体与配色，只显示工具名和结果摘要，不展示内部推理原文以外的敏感字段。实现见[任务](tasks/3.19-inbox-activity-panel.md)。
+决定：一，删除平台会话里的「发送 QQ 文字」「上传文件」表单与相关前端脚本，后端接口保留，planner 工具与现有调用不变。二，原位置显示只读活动面板：按轮次展示收到消息、判断、规划（理由与工具调用）、回复参考、投递；空闲显示待机动画。三，面板只显示当前选中会话，切换会话清空；页面隐藏或切页时停止轮询。四，`/api/timeline` 增加可选的会话过滤参数，不传时行为不变。五，像素风格沿用项目已有的像素字体与配色，只显示工具名和结果摘要，不展示内部推理原文以外的敏感字段。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.19-inbox-activity-panel.md)。
 
 ### D124 · 时间线「详细信息」改为直观中文信息，不直接展示原始数据结构（2026-11-25）
 
 维护者指出：时间线记录的「详细信息」直接列出英文键名、浮点数和 ISO 时间，难以阅读。要求改成直观的中文信息，说明改变了什么、什么增加或减少。
 
-决定：一，详情区用集中的「键 → 中文标签 + 格式化器」映射渲染：状态变化显示当前任务、规划深度、规划把握、把握说明、情绪变化、精力、注意力、理由、阻碍、下一步和本地化时间；判断、回复参考、设定被改等事件同样转成可读行。二，情绪只列有变化的项，显示方向与两位小数，0 值隐藏；时间用本地可读格式，不出现 ISO 字符串。三，原始字段仍保存在 API 与数据库，前端只是不再直接展示；未知字段尽量转成中文标签，实在无法解释的才隐藏。四，不改时间线写入和事件类型。实现见[任务](tasks/3.20-timeline-detail-formatting.md)。
+决定：一，详情区用集中的「键 → 中文标签 + 格式化器」映射渲染：状态变化显示当前任务、规划深度、规划把握、把握说明、情绪变化、精力、注意力、理由、阻碍、下一步和本地化时间；判断、回复参考、设定被改等事件同样转成可读行。二，情绪只列有变化的项，显示方向与两位小数，0 值隐藏；时间用本地可读格式，不出现 ISO 字符串。三，原始字段仍保存在 API 与数据库，前端只是不再直接展示；未知字段尽量转成中文标签，实在无法解释的才隐藏。四，不改时间线写入和事件类型。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.20-timeline-detail-formatting.md)。
 
 ### D125 · 配置好嵌入模型后自动持续建索引直到完成（2026-11-25）
 
 维护者要求：用户一旦配置好文本嵌入和图片嵌入模型，就自动开始持续地建立索引，直到全部建立完成。现状：表达持久索引只在每轮回复后补一批；表情描述缓存只在选中表情时才建；图片索引只对新收到的图片建立；长期记忆是即时重排、不建全库索引。
 
-决定：一，新增后台索引构建器，由心跳持有：文本嵌入可用时持续构建表达持久索引（覆盖所有已授权来源范围）和表情描述缓存；图片嵌入可用时回填已收到但未建索引的图片。二，构建按批进行，每批之间让出心跳，遵守安全网关预算、精力闸门和急停；模型被移除、来源撤权、配置切换或关闭时立即停止，已建部分保留。三，新增 `[indexing] auto_build_enabled`（默认 true）作为总开关，另设每批条数与批间隔；关闭后回到现有的按需补建。四，长期记忆保持即时重排，不建全库向量索引（D105）。五，器官面板的统计继续反映真实覆盖，构建过程中显示部分完成。实现见[任务](tasks/3.22-auto-index-building.md)。
+决定：一，新增后台索引构建器，由心跳持有：文本嵌入可用时持续构建表达持久索引（覆盖所有已授权来源范围）和表情描述缓存；图片嵌入可用时回填已收到但未建索引的图片。二，构建按批进行，每批之间让出心跳，遵守安全网关预算、精力闸门和急停；模型被移除、来源撤权、配置切换或关闭时立即停止，已建部分保留。三，新增 `[indexing] auto_build_enabled`（默认 true）作为总开关，另设每批条数与批间隔；关闭后回到现有的按需补建。四，长期记忆保持即时重排，不建全库向量索引（D105）。五，器官面板的统计继续反映真实覆盖，构建过程中显示部分完成。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.22-auto-index-building.md)。
 
 ### D126 · 账本写入遇短暂锁等待先重试，不立即锁死网关（2026-11-25）
 
 维护者在测试模型时看到「账本之前写入失败，重启之前不再放行」。日志显示原因是账本写入撞上 `database is locked`（等锁上限 1 秒）后按 D40 直接锁死整个网关；新的自动建索引持续写库，让这种短暂撞车更容易发生。
 
-决定：一，账本写入改到工作线程，用独立连接和更长的等锁上限（5 秒），并做有限重试（最多 2 次，间隔约 0.5 秒）；网关异步等待结果，不阻塞事件循环。二，重试后仍写不进去才按 D40 锁死网关，安全语义不变：宁可停止调用，也不带着没记全的用量继续花钱。三，自动建索引和其它后台写入必须保持短事务，不得在写事务中间等待模型调用；实现者顺带核对并修正。四，已发生的用量缺失不做补记或对账（没有可靠数据），只在时间线保留失败记录。实现见[任务](tasks/3.24-ledger-lock-retry.md)。
+决定：一，账本写入改到工作线程，用独立连接和更长的等锁上限（5 秒），并做有限重试（最多 2 次，间隔约 0.5 秒）；网关异步等待结果，不阻塞事件循环。二，重试后仍写不进去才按 D40 锁死网关，安全语义不变：宁可停止调用，也不带着没记全的用量继续花钱。三，自动建索引和其它后台写入必须保持短事务，不得在写事务中间等待模型调用；实现者顺带核对并修正。四，已发生的用量缺失不做补记或对账（没有可靠数据），只在时间线保留失败记录。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.24-ledger-lock-retry.md)。
 
 ### D127 · 模型调用在流式无正文时回退非流式，并识别只返回推理内容（2026-11-25）
 
 维护者反馈：同样的模型在 MaiBot 里测速和使用正常，在 Aureus 里失败。日志显示两类原因：部分调用超时；krisphyn 的 deepseek-v4.1-flash-1017 返回「内容为空或格式异常」。Aureus 的测速和回复都使用流式接口并只读取 `delta.content`；这类服务商在流式响应里只给推理内容（reasoning_content）或不给正文，就被判为空。MaiBot 使用非流式请求，所以正常。
 
-决定：一，测速与普通对话在流式响应没有任何正文和工具调用、且没有报错时，自动退回非流式重试一次，读取 `message.content`；重试仍为空才报「返回内容为空或格式异常」。二，流式与普通响应都识别 `reasoning_content`/`reasoning`：测速时只有推理内容也算模型可用，但结果里注明「只返回了推理内容，没有可见正文」；普通回复不把推理内容当正文发送，按空回复处理并给出明确原因。三，超时沿用服务商配置的 `timeout_seconds`（默认 60 秒），不额外缩短；重试仍受预算与网关约束。实现见[任务](tasks/3.25-model-stream-fallback.md)。
+决定：一，测速与普通对话在流式响应没有任何正文和工具调用、且没有报错时，自动退回非流式重试一次，读取 `message.content`；重试仍为空才报「返回内容为空或格式异常」。二，流式与普通响应都识别 `reasoning_content`/`reasoning`：测速时只有推理内容也算模型可用，但结果里注明「只返回了推理内容，没有可见正文」；普通回复不把推理内容当正文发送，按空回复处理并给出明确原因。三，超时沿用服务商配置的 `timeout_seconds`（默认 60 秒），不额外缩短；重试仍受预算与网关约束。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.25-model-stream-fallback.md)。
 
 ### D128 · 本地嵌入直连并复用连接，测速延迟只计实际请求（2026-11-25）
 
 维护者反馈：本地文本嵌入和图片嵌入模型在 MaiBot 里测得首字延迟几毫秒，在 Aureus 里是 100–400 毫秒。核查：Aureus 的普通嵌入走 litellm，且 `_post_embeddings` 每次请求都新建一个 `httpx.AsyncClient`，每次重新建立连接并承担客户端初始化开销；测速的计时把器官构造、密钥解析和客户端创建也算进去了。MaiBot 直连本地接口并复用连接。
 
-决定：一，目标是回环地址且免费的 OpenAI 兼容嵌入服务商，直接走 HTTP 嵌入接口，不经 litellm。二，复用同一个 `httpx.AsyncClient`（带连接池），不再每次新建；进程退出或器官关闭时关闭客户端。三，测速延迟只统计真正发出请求到收到响应的时间，不含器官构造、密钥解析和客户端创建。四，远程嵌入与其它协议保持现状。五，连接复用不得绕过安全网关的预算与权限检查。实现见[任务](tasks/3.26-local-embedding-latency.md)。
+决定：一，目标是回环地址且免费的 OpenAI 兼容嵌入服务商，直接走 HTTP 嵌入接口，不经 litellm。二，复用同一个 `httpx.AsyncClient`（带连接池），不再每次新建；进程退出或器官关闭时关闭客户端。三，测速延迟只统计真正发出请求到收到响应的时间，不含器官构造、密钥解析和客户端创建。四，远程嵌入与其它协议保持现状。五，连接复用不得绕过安全网关的预算与权限检查。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.26-local-embedding-latency.md)。
 
 ### D129 · 网页端性能收尾：切页秒开、减少重复加载（2026-11-25）
 
 维护者反馈：MaiBot 网页端流畅，Aureus 每次切换页面都要加载一会，明显偏卡。要求最后收尾时统一优化。
 
-决定：一，先测量再加手段：记录每个页面从点击到内容可交互的时间、各接口耗时和重复请求，作为优化依据。二，页面数据在浏览器端按页面缓存（带短 TTL）：再次进入先显示缓存内容，后台刷新，不阻塞切换；刷新失败保留旧内容并提示。三，同一页面内相互独立的请求并行发出，避免串行等待；同一请求在途时不重复发。四，在空闲或鼠标悬停导航时预取目标页数据。五，重页面按需加载（学习工作台的内联资源只在进入学习页时加载）；入场动画只在首次进入播放或降低开销。六，服务端配合：为慢查询补索引、避免全表扫描，沿用已有的接口缓存与有界查询。七，优化不得改变数据与权限语义；缓存必须按登录会话隔离，退出登录即清空。实现见[任务](tasks/3.27-web-performance.md)。
+决定：一，先测量再加手段：记录每个页面从点击到内容可交互的时间、各接口耗时和重复请求，作为优化依据。二，页面数据在浏览器端按页面缓存（带短 TTL）：再次进入先显示缓存内容，后台刷新，不阻塞切换；刷新失败保留旧内容并提示。三，同一页面内相互独立的请求并行发出，避免串行等待；同一请求在途时不重复发。四，在空闲或鼠标悬停导航时预取目标页数据。五，重页面按需加载（学习工作台的内联资源只在进入学习页时加载）；入场动画只在首次进入播放或降低开销。六，服务端配合：为慢查询补索引、避免全表扫描，沿用已有的接口缓存与有界查询。七，优化不得改变数据与权限语义；缓存必须按登录会话隔离，退出登录即清空。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.27-web-performance.md)。
 
 ### D130 · 联系人建档必须有名字，记忆正文不展示后端序号（2026-11-25）
 
 维护者指出：长期记忆的人物画像里出现大量「未命名人物」，记忆列表和记忆流还直接显示 `statement:<哈希>:` 这类后端序号。核查：`PeopleDirectory.meet()` 在第一次见到某个账号时用空名字建档，之后没有补名字的路径；导入的 A_Memorix 记忆正文里带有来源序号前缀，前端原样显示。
 
-决定：一，新建联系人必须有名字：优先用来信的显示名；没有显示名时用账号（如「QQ 12345」）作为临时称呼，之后收到真实显示名时替换掉临时称呼。二，已有的空名字档案不做数据迁移，前端按账号显示，不再出现「未命名人物」。三，记忆卡片、详情和记忆流在展示时去掉正文开头的来源序号前缀（如 `statement:<十六进制>:`、`paragraph:<十六进制>:`），原始正文仍保存在库中，修正和检索不受影响。四，不改记忆数据、不改变召回与权限。实现见[任务](tasks/3.28-person-names-and-memory-prefix.md)。
+决定：一，新建联系人必须有名字：优先用来信的显示名；没有显示名时用账号（如「QQ 12345」）作为临时称呼，之后收到真实显示名时替换掉临时称呼。二，已有的空名字档案不做数据迁移，前端按账号显示，不再出现「未命名人物」。三，记忆卡片、详情和记忆流在展示时去掉正文开头的来源序号前缀（如 `statement:<十六进制>:`、`paragraph:<十六进制>:`），原始正文仍保存在库中，修正和检索不受影响。四，不改记忆数据、不改变召回与权限。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.28-person-names-and-memory-prefix.md)。
 
 ### D131 · 本地网关直连，测速首包超时后回退非流式（2026-11-25）
 
 维护者反馈：模型测速依然全都超时；走 MAGPIE 这类本机网关时也不应引入额外延迟。核查：MaiBot 没有配置代理，问题不在代理；Aureus 的测速走流式，部分本地网关对 `stream=True` 或 `stream_options` 不返回数据也不结束，于是一直等到 60 秒超时；本地网关还经过 litellm，多一层开销。
 
-决定：一，回环地址的 OpenAI 兼容服务商（如 MAGPIE）直接走 HTTP 对话接口，不经 litellm、不走代理，复用共享客户端，延迟只计实际请求。二，测速的流式请求增加首包超时（默认取服务商超时的较小值与 20 秒）：首包超时且没有任何数据时取消并改用非流式重试一次；仍失败按超时报错。三，普通对话沿用服务商超时与 D127 的空正文回退，不额外缩短；本地网关同样直连。四，服务商配置与密钥不变，预算、权限和记账不变。实现见[任务](tasks/3.29-local-gateway-direct.md)。
+决定：一，回环地址的 OpenAI 兼容服务商（如 MAGPIE）直接走 HTTP 对话接口，不经 litellm、不走代理，复用共享客户端，延迟只计实际请求。二，测速的流式请求增加首包超时（默认取服务商超时的较小值与 20 秒）：首包超时且没有任何数据时取消并改用非流式重试一次；仍失败按超时报错。三，普通对话沿用服务商超时与 D127 的空正文回退，不额外缩短；本地网关同样直连。四，服务商配置与密钥不变，预算、权限和记账不变。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.29-local-gateway-direct.md)。
 
 ### D132 · 模型调用对齐 MaiBot：90 秒超时、默认非流式、复用连接、一次重试、模型测试不被失败停用（2026-11-26）
 
 维护者要求：修复模型调用经常失败和本地 MAGPIE 网关测速超时；把超时设为 90 秒；模型测试不再因为连续失败被停用；整体参考 MaiBot 减少调用延迟和失败。
 
-决定：一，服务商默认超时改为 90 秒（全局）；二，失控拦截对 `model_test` 只保留每分钟频率限制，不再因连续失败暂停，其它器官不变；三，普通对话默认改为非流式（与 MaiBot 一致），失败时按 MaiBot 的做法重试一次，流式只保留在确实需要的地方；四，所有服务商复用同一个带连接池的 HTTP 客户端，本地网关继续直连、不走代理；五，失败原因与用量记账语义不变，重试计入预算。实现见[任务](tasks/3.30-model-timeout-and-test-policy.md)与[任务](tasks/3.31-model-calling-alignment.md)。
+决定：一，服务商默认超时改为 90 秒（全局）；二，失控拦截对 `model_test` 只保留每分钟频率限制，不再因连续失败暂停，其它器官不变；三，普通对话默认改为非流式（与 MaiBot 一致），失败时按 MaiBot 的做法重试一次，流式只保留在确实需要的地方；四，所有服务商复用同一个带连接池的 HTTP 客户端，本地网关继续直连、不走代理；五，失败原因与用量记账语义不变，重试计入预算。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.30-model-timeout-and-test-policy.md)与[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.31-model-calling-alignment.md)。
 
 ### D133 · 滚动条只在指针靠近边缘时变粗，切页恢复入场动画（2026-11-26）
 
 维护者要求：修复切页后鼠标没靠近滚动条、滑块却保持变粗的问题；并把切页过渡动效加回来，同时不影响页面缓存。
 
-决定：一，滚动条变粗只在指针进入可滚动区域右边缘（或底部）约 24 像素内时触发，离开即恢复；切页时清空所有边缘状态。二，切页恢复原来的入场动画，每次切页都播放；缓存内容先立即出现，动画只做视觉过渡，不重新请求数据、不改变预取与缓存行为。三，窄屏与深浅主题保持一致。实现见[任务](tasks/3.32-scrollbar-edge-trigger.md)与[任务](tasks/3.33-page-transition.md)。
+决定：一，滚动条变粗只在指针进入可滚动区域右边缘（或底部）约 24 像素内时触发，离开即恢复；切页时清空所有边缘状态。二，切页恢复原来的入场动画，每次切页都播放；缓存内容先立即出现，动画只做视觉过渡，不重新请求数据、不改变预取与缓存行为。三，窄屏与深浅主题保持一致。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.32-scrollbar-edge-trigger.md)与[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.33-page-transition.md)。
 
 ### D134 · 模型配置补齐 MaiBot 同款字段：启用、分时价格、思考、联网搜索、额外参数（2026-11-26）
 
 维护者要求模型配置页按 MaiBot 布局重做，并确认「先补后端字段再重做前端」。现有 `ModelConfig` 只有名称、标识符、提供商、类型、视觉、三项价格、温度、最大 Token 和推理等级，没有启用开关、分时价格、`thinking.type`、联网搜索与额外参数；适配器也只组装温度、最大 Token 和推理等级。
 
-决定：一，模型级新增 `enabled`（默认 true，停用的模型不进入器官路由）、`price_periods`（每日本地时段与价格，计费按请求时刻取对应价格，未命中用默认价格）、`thinking`（为 true 时请求写入 `thinking: {"type": "enabled"}`）、`web_search`（仅对支持原生联网搜索的协议生效）、`extra_params`（键值对象，合并进请求参数，冲突时以显式字段为准）。二，适配器、计费与模型路由读取这些字段；配置格式仍是 models.toml，旧配置照常读取。三，`/api/models` 读写这些字段并做类型校验。四，前端模型页在字段就绪后按 MaiBot 布局重做。实现见[后端任务](tasks/3.51-model-config-backend-fields.md)与[前端任务](tasks/3.36-model-page-redesign.md)。
+决定：一，模型级新增 `enabled`（默认 true，停用的模型不进入器官路由）、`price_periods`（每日本地时段与价格，计费按请求时刻取对应价格，未命中用默认价格）、`thinking`（为 true 时请求写入 `thinking: {"type": "enabled"}`）、`web_search`（仅对支持原生联网搜索的协议生效）、`extra_params`（键值对象，合并进请求参数，冲突时以显式字段为准）。二，适配器、计费与模型路由读取这些字段；配置格式仍是 models.toml，旧配置照常读取。三，`/api/models` 读写这些字段并做类型校验。四，前端模型页在字段就绪后按 MaiBot 布局重做。实现见[后端任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.51-model-config-backend-fields.md)与[前端任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.36-model-page-redesign.md)。
 
 ### D135 · 模型请求超时默认 120 秒，限流默认关闭（2026-11-26）
 
@@ -1216,25 +1216,25 @@ QQ 在 D93 的接收范围内先保存到用户数据目录，网页可按平台
 
 维护者要求解除 QQ 会话限制，让 bot 可以在所有群和私聊对话，并把默认值改成这样。现状：D93 为正式接入只放行指定群和本人普通私聊；`[qq] allowed_group_id` 不写时代码已经允许所有路由，但本机配置写着群号，13 号文档和设置页也把它当成默认做法。
 
-决定：一，默认不限制：不写 `allowed_group_id` 时允许所有群、普通私聊和临时私聊的接收与回复；`allowed_group_id` 保留为可选的收紧项，填写后仍只允许该群和本人普通私聊。二，删除本机配置里的 `allowed_group_id`（注释保留原群号，便于恢复），示例配置和 13 号文档改成「默认不写 = 所有会话；要限制再填」。三，设置页说明改成同样的语义。四，接收、发送、网页收件箱和学习来源仍共用同一套范围判断；预算、权限、急停和回复决策不变。实现见[任务](tasks/3.55-qq-all-conversations.md)。
+决定：一，默认不限制：不写 `allowed_group_id` 时允许所有群、普通私聊和临时私聊的接收与回复；`allowed_group_id` 保留为可选的收紧项，填写后仍只允许该群和本人普通私聊。二，删除本机配置里的 `allowed_group_id`（注释保留原群号，便于恢复），示例配置和 13 号文档改成「默认不写 = 所有会话；要限制再填」。三，设置页说明改成同样的语义。四，接收、发送、网页收件箱和学习来源仍共用同一套范围判断；预算、权限、急停和回复决策不变。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.55-qq-all-conversations.md)。
 
 ### D137 · @ 和名字/昵称提及必然唤醒（2026-11-26）
 
 维护者要求：@ 到 bot 和提及 bot 全名或昵称的消息要「必然唤醒」。现状：OneBot 的 at 段已经解析成 `Perception.mentioned`，但平台收件箱只在绑定用户和特别关心来信时唤醒；普通群聊里的 @ 只保存、不唤醒。名字/昵称提及完全没有检测，时间线元数据和提示词里也不会标「点名你」。
 
-决定：一，新增提及判断：at 段指向 bot，或正文包含身份事实里的全名/昵称（`facts.alias_names`，大小写不敏感；英文名按词边界匹配，中文按子串），都算提及。昵称取 `identity.toml` 的 `facts.alias_names`；QQ 客户端显示的昵称不在 Aureus 配置里，需要时用户把它加进 `alias_names`。二，QQ 消息保存到收件箱前就把名字/昵称提及写进 `mentioned`，与 at 段一致；收件箱优先消息、时间线元数据和提示词里的「点名你」都使用同一个标记。三，提及消息立即唤醒心跳并进入优先未读，不必等自主翻阅，也不要求发送者是绑定用户或特别关心。四，提及只保证被唤醒和进入队列，规划器仍按 D95 决定回不回、怎么回；不保证一定发言。五，提及不抢占当前会话：只有绑定用户和特别关心来信会中断正在进行的会话（D95）；提及在当前会话结束后处理。六，唤醒只对运行中的心跳生效；停机期间收到的提及在重启后按优先未读补收。实现见[任务](tasks/3.56-mention-wake.md)。
+决定：一，新增提及判断：at 段指向 bot，或正文包含身份事实里的全名/昵称（`facts.alias_names`，大小写不敏感；英文名按词边界匹配，中文按子串），都算提及。昵称取 `identity.toml` 的 `facts.alias_names`；QQ 客户端显示的昵称不在 Aureus 配置里，需要时用户把它加进 `alias_names`。二，QQ 消息保存到收件箱前就把名字/昵称提及写进 `mentioned`，与 at 段一致；收件箱优先消息、时间线元数据和提示词里的「点名你」都使用同一个标记。三，提及消息立即唤醒心跳并进入优先未读，不必等自主翻阅，也不要求发送者是绑定用户或特别关心。四，提及只保证被唤醒和进入队列，规划器仍按 D95 决定回不回、怎么回；不保证一定发言。五，提及不抢占当前会话：只有绑定用户和特别关心来信会中断正在进行的会话（D95）；提及在当前会话结束后处理。六，唤醒只对运行中的心跳生效；停机期间收到的提及在重启后按优先未读补收。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.56-mention-wake.md)。
 
 ### D138 · 防抖最多等待上限，避免人多的群一直等不到回复（2026-11-26）
 
 维护者反馈：planner 在消息很多的群里会被无限打断，导致一直无法回复。核查：D116 的防抖窗口从最近一条消息算 4 秒，规划被新消息打断后重新计时；群里每 4 秒内都有新消息时，这个窗口永远不结束，planner 要么一直不启动，要么在启动后被连续打断。时间线里有一次规划累计了 80 条来信后被中断，之后没有投递记录；复现用例里每 2 秒来一条消息，30 秒内一次回复也没有。
 
-决定：一，`[heartbeat]` 新增 `inbox_debounce_max_wait_seconds`，默认 20 秒；不写时如果防抖窗口更大，自动取窗口本身，旧配置照常读取；显式写时必须不小于 `inbox_debounce_seconds`。二，防抖剩余时间取「最近一条消息 + 4 秒」和「这一批最早一条消息 + 20 秒」两者中先到的那个；到了上限就带着已收到的消息开始规划，不再等新的安静窗口。三，`inbox_debounce_max_restarts` 的单轮四次上限不变；到了上限后 planner 不再被新消息打断，正常完成并投递。四，中断当前会话时不再清空该会话的重开计数，只有正常完成一轮才清零，避免其它会话的优先来信反复重置上限。五，只改等待时机和重开计数，不改回复内容、预算、权限、急停和收件箱范围。实现见[任务](tasks/3.57-busy-group-debounce-cap.md)。
+决定：一，`[heartbeat]` 新增 `inbox_debounce_max_wait_seconds`，默认 20 秒；不写时如果防抖窗口更大，自动取窗口本身，旧配置照常读取；显式写时必须不小于 `inbox_debounce_seconds`。二，防抖剩余时间取「最近一条消息 + 4 秒」和「这一批最早一条消息 + 20 秒」两者中先到的那个；到了上限就带着已收到的消息开始规划，不再等新的安静窗口。三，`inbox_debounce_max_restarts` 的单轮四次上限不变；到了上限后 planner 不再被新消息打断，正常完成并投递。四，中断当前会话时不再清空该会话的重开计数，只有正常完成一轮才清零，避免其它会话的优先来信反复重置上限。五，只改等待时机和重开计数，不改回复内容、预算、权限、急停和收件箱范围。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.57-busy-group-debounce-cap.md)。
 
 ### D139 · 记忆召回按会话可见范围过滤（2026-11-26）
 
 审查发现：`MemoryIndex.search` 只按关键词、人物和时间过滤，不按 `memory_index.visibility` 过滤；`query_memory` 在群聊和陌生人私聊也可用。D136 放开所有群、D137 任意群成员可点名唤醒后，群成员可以诱导规划器召回日记、日程、兴趣等 PRIVATE/USER_ONLY 记忆；迁移记忆、用户抽取事实和关系图也没有按当前会话过滤。
 
-决定：一，用户私聊/终端只召回 USER_ONLY 与 PUBLIC 的 live 记忆；群聊和陌生人私聊只召回 PUBLIC。二，非用户会话不查迁移记忆、不查用户抽取事实、不查关系图；群聊的 summary 仍按现有 `summary_scope` 路由过滤。三，`MemoryIndex.search` 增加 `visible_visibilities` 与 `include_migrated_history` 参数；`_retrieve` 按 `job.viewer_is_user` 传入。四，不改 D136/D137 的默认范围；这是安全边界，不随会话开放而放开。实现见[任务](tasks/3.58-review-fixes.md)。
+决定：一，用户私聊/终端只召回 USER_ONLY 与 PUBLIC 的 live 记忆；群聊和陌生人私聊只召回 PUBLIC。二，非用户会话不查迁移记忆、不查用户抽取事实、不查关系图；群聊的 summary 仍按现有 `summary_scope` 路由过滤。三，`MemoryIndex.search` 增加 `visible_visibilities` 与 `include_migrated_history` 参数；`_retrieve` 按 `job.viewer_is_user` 传入。四，不改 D136/D137 的默认范围；这是安全边界，不随会话开放而放开。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.58-review-fixes.md)。
 
 **本条已由 D141 撤销**：维护者否决会话可见范围过滤，记忆必须保持连续。
 
@@ -1242,7 +1242,7 @@ QQ 在 D93 的接收范围内先保存到用户数据目录，网页可按平台
 
 审查发现：一，驻留在一个空闲会话时，别的会话的提及被读入 `_unanswered` 并标记已读，但 `_maybe_start_thought` 只取驻留会话批次，提及永远不规划，重启也不补收；二，20 条旧群提及可能挤掉刚唤醒的绑定用户消息；三，离开会话但分段回复还在打字等待时，别的会话提及会清空驻留并丢掉待发分段。另有 `_planner_restarts` 在紧急停止取消时被提前清零、`on_inbox_message` 的人物查询异常会杀死 OneBot 读取任务、`_allows_route` 在默认范围下跳过账号核对、20 秒上限也作用于私聊。
 
-决定：一，空闲驻留遇到别的会话的优先批次（用户/特别关心/提及）时结束驻留并开始该批次；有待发 outbox 分段时先投递再切换。二，新增 `Priority.MENTION`，低于用户/特别关心、高于普通联系人；`priority_messages` 先返回用户/特别关心再返回仅提及。三，`_planner_restarts` 只在正常完成一轮清零，紧急停止/权限丢失不重置；权限丢失时清掉该会话的计数。四，`on_inbox_message` 捕获并记录异常，不让回调杀死通道读取任务。五，`_allows_route` 默认范围也核对账号。六，20 秒上限只对群聊生效，私聊保持滑动防抖。七，`special_contact` 只在非用户普通私聊声明。实现见[任务](tasks/3.58-review-fixes.md)。
+决定：一，空闲驻留遇到别的会话的优先批次（用户/特别关心/提及）时结束驻留并开始该批次；有待发 outbox 分段时先投递再切换。二，新增 `Priority.MENTION`，低于用户/特别关心、高于普通联系人；`priority_messages` 先返回用户/特别关心再返回仅提及。三，`_planner_restarts` 只在正常完成一轮清零，紧急停止/权限丢失不重置；权限丢失时清掉该会话的计数。四，`on_inbox_message` 捕获并记录异常，不让回调杀死通道读取任务。五，`_allows_route` 默认范围也核对账号。六，20 秒上限只对群聊生效，私聊保持滑动防抖。七，`special_contact` 只在非用户普通私聊声明。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.58-review-fixes.md)。
 
 ### D141 · 记忆保持连续，不按会话可见范围过滤（2026-11-26）
 
@@ -1252,13 +1252,13 @@ QQ 在 D93 的接收范围内先保存到用户数据目录，网页可按平台
 
 维护者要求把防抖和打断机制改成 MaiBot 一样，针对不同情景有不同策略，分为快速、自然、沉稳等档，默认值采用本机 MaiBot 当前值。本机 MaiBot 1.3.15（`E:\WorkShopE\XiaoDou\Profile\modules\MaiBot`）的 `[chat.reply_timing]` 当前是：`message_debounce_mode = "steady"`、`planner_message_steering = true`、`planner_steering_max_interrupts = 4`；本地源码没有 `private_message_debounce_mode`，群聊和私聊共用一个档位。
 
-决定：一，Aureus 的 `[heartbeat]` 用 `message_debounce_mode`（off/fast/natural/steady，默认 steady）替换 `inbox_debounce_enabled`、`inbox_debounce_seconds`、`inbox_debounce_max_wait_seconds`；等待规则与 MaiBot 相同：上一条有效消息超过 30 秒或没有历史按安静开批，否则按活跃开批；同人续发和换人分别计时；裸图开批至少 4 秒；批次内纯表情包不延长；整批从第一条实际收到起最多 8 秒；@或提及最多 1 秒，连续提及取最早上限。二，新增 `planner_message_steering`（默认 true）和 `planner_steering_max_interrupts`（默认 4，范围 0–20）；开启时规划器使用流式请求，新消息可打断并带上新消息重来，用尽上限后本轮不再打断，保证最终回复；关闭时规划器不被打断，只按防抖等待。三，防抖只决定等待，不改变流式/非流式；快速反应模式独立。四，`MessageDebouncer` 从 MaiBot `src/chat/debounce/controller.py` 移植（GPL-3.0，登记 THIRD_PARTY），改用 Aureus 时钟和 `InboxMessage.received_at`；按会话保存状态，批次开始时 consume。五，旧字段照常读取：`inbox_debounce_enabled=false` → `message_debounce_mode="off"` 且 `planner_message_steering=false`；`inbox_debounce_max_restarts` → `planner_steering_max_interrupts`；`inbox_debounce_seconds` 和 `inbox_debounce_max_wait_seconds` 丢弃（被档位和 8 秒上限取代）。六，D116/D138 的 4 秒/20 秒/4 次参数由本条取代；群聊和私聊共用一个档位（本机 MaiBot 没有私聊独立档）。实现见[任务](tasks/3.59-debounce-alignment.md)。
+决定：一，Aureus 的 `[heartbeat]` 用 `message_debounce_mode`（off/fast/natural/steady，默认 steady）替换 `inbox_debounce_enabled`、`inbox_debounce_seconds`、`inbox_debounce_max_wait_seconds`；等待规则与 MaiBot 相同：上一条有效消息超过 30 秒或没有历史按安静开批，否则按活跃开批；同人续发和换人分别计时；裸图开批至少 4 秒；批次内纯表情包不延长；整批从第一条实际收到起最多 8 秒；@或提及最多 1 秒，连续提及取最早上限。二，新增 `planner_message_steering`（默认 true）和 `planner_steering_max_interrupts`（默认 4，范围 0–20）；开启时规划器使用流式请求，新消息可打断并带上新消息重来，用尽上限后本轮不再打断，保证最终回复；关闭时规划器不被打断，只按防抖等待。三，防抖只决定等待，不改变流式/非流式；快速反应模式独立。四，`MessageDebouncer` 从 MaiBot `src/chat/debounce/controller.py` 移植（GPL-3.0，登记 THIRD_PARTY），改用 Aureus 时钟和 `InboxMessage.received_at`；按会话保存状态，批次开始时 consume。五，旧字段照常读取：`inbox_debounce_enabled=false` → `message_debounce_mode="off"` 且 `planner_message_steering=false`；`inbox_debounce_max_restarts` → `planner_steering_max_interrupts`；`inbox_debounce_seconds` 和 `inbox_debounce_max_wait_seconds` 丢弃（被档位和 8 秒上限取代）。六，D116/D138 的 4 秒/20 秒/4 次参数由本条取代；群聊和私聊共用一个档位（本机 MaiBot 没有私聊独立档）。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.59-debounce-alignment.md)。
 
 ### D143 · 图片嵌入前统一转 PNG，修复 GIF/WebP 导致的 image_embedding 连续失败（2026-11-26）
 
 维护者反馈 image_embedding 连续失败 7 次后被失控拦截暂停。核查：本机 chinese-clip 嵌入服务（127.0.0.1:9988）对 PNG/JPEG 返回 200，对合成的 GIF/WebP 返回 500；Aureus 的 `EmbeddingOrgan` 直接把原始图片字节按 Jina 格式发给 `/embeddings`，没有转换格式；账本里 120 次 image_embedding 失败都是「服务商内部错误」，重复失败的 20KB 图片与 GIF/WebP 特征一致。失控拦截暂停只是症状。
 
-决定：一，image_embedding 发送前统一把图片转成 PNG：GIF/WebP 取第一帧，其它 Pillow 能读的格式转 RGB PNG；PNG/JPEG 且模式可接受时原样发送，避免无谓重编码。（2026-11-27 由 D150 修正：本机服务对小图返回 200 实际是把它当文本编码，不是图片嵌入成功；格式错配另见 D150。）二，转换失败（损坏、无法识别、超限）不发送，按「图片格式不支持」失败，交给器官顺延；不把坏图发给服务商。三，转换在 `EmbeddingOrgan` 内完成，所有图片嵌入共用；转换放到工作线程，不阻塞心跳；不改服务商配置、账本、预算、权限、急停。四，不改失控拦截的暂停阈值；修复后图片能成功，连续失败自然清零。实现见[任务](tasks/3.60-image-embedding-format.md)。
+决定：一，image_embedding 发送前统一把图片转成 PNG：GIF/WebP 取第一帧，其它 Pillow 能读的格式转 RGB PNG；PNG/JPEG 且模式可接受时原样发送，避免无谓重编码。（2026-11-27 由 D150 修正：本机服务对小图返回 200 实际是把它当文本编码，不是图片嵌入成功；格式错配另见 D150。）二，转换失败（损坏、无法识别、超限）不发送，按「图片格式不支持」失败，交给器官顺延；不把坏图发给服务商。三，转换在 `EmbeddingOrgan` 内完成，所有图片嵌入共用；转换放到工作线程，不阻塞心跳；不改服务商配置、账本、预算、权限、急停。四，不改失控拦截的暂停阈值；修复后图片能成功，连续失败自然清零。实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.60-image-embedding-format.md)。
 
 ### D144 · 启动器残留进程冲突：健康检查、等待覆盖正常关闭、确认后结束旧实例（2026-11-26）
 
@@ -1315,7 +1315,7 @@ QQ 在 D93 的接收范围内先保存到用户数据目录，网页可按平台
 
 决定：一，模型可以用 `extra_params.image_embedding_input = "{data_uri}"` 声明图片输入格式（沿用 MaiBot 的配置约定）。声明后发送 `input: ["data:image/<mime>;base64,..."]`，不再发 Jina 对象和 `embedding_type`；不声明时保持 Jina 对象，行为不变。二，该键只允许出现在 `kind = "image_embedding"` 的模型上，值只允许 `"{data_uri}"`；其它值或错误模型类型在保存和启动时拒绝，报中文错误。三，图片先按 D143 转成可发送格式，再编码为 data URI；MIME 只用 `image/png` 或 `image/jpeg`。四，模型测速展示的输入与实际发送格式一致。五，图片索引回填遇到服务商熔断时停止本批并只留一条跳过日志，不再对剩余每张图重复尝试；不改熔断阈值、冷却、网关、账本和失控拦截。六，不改 Jina 默认格式、PNG 转换规则和回环直连；本机 `models.toml` 给 chinese-clip 补上该键（本地配置，不进仓库）。
 
-实现见[任务](tasks/3.60a-image-embedding-input-format.md)。
+实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.60a-image-embedding-input-format.md)。
 
 ### D151 · 图片索引回填按附件退避重试，读不到的旧图不再每轮重来（2026-11-27）
 
@@ -1323,7 +1323,7 @@ QQ 在 D93 的接收范围内先保存到用户数据目录，网页可按平台
 
 决定：一，图片回填遇到读不到或保存失败的附件时，记录尝试次数、退避截止时间和原因（新表 `inbox_image_retries`，按消息和附件唯一）；退避从 30 分钟开始逐次翻倍，最多 24 小时，退避期内不再尝试。二，每批允许扫描比写入条数更多的候选（最多 4 倍且不超过 256 条），跳过读不到的，继续找后面可读的；写入成功时删除该附件的退避记录。三，本批没有写入任何向量时返回「本轮没有更多可做的」，构建器结束本轮，不再连续空转和记警告；本轮写入了向量才继续下一批。四，服务商熔断跳过时同样结束本轮，下一拍再试。五，退避只影响图片回填；不改索引算法、召回、权限、预算、网关、账本和已有向量；关闭 `[indexing] auto_build_enabled` 仍会停止整个自动构建。六，附件被保留策略删除时同步删除退避记录；覆盖统计仍只算真实向量。
 
-实现见[任务](tasks/3.60b-image-backfill-retry.md)。
+实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.60b-image-backfill-retry.md)。
 
 ### D152 · 被取消的模型调用按正常调用记账，不计入失败和压力（2026-11-27）
 
@@ -1331,7 +1331,7 @@ QQ 在 D93 的接收范围内先保存到用户数据目录，网页可按平台
 
 决定：一，被取消的模型请求仍然记账（可能已经产生 token），但 `succeeded` 记为真，`failure_reason` 保留「本轮生成已取消」作为说明；不写失败时间线，不增加失控拦截的连续失败。二，`Body.read_stress` 只看账本 `succeeded`，因此取消不再计入失败率，压力自检不再报告。三，不改变用户主动取消、急停或关闭时的用量记录；不改变真实失败的判定、预算、网关和账本结构。四，历史账本里的取消记录保持原样（账本不可改），不迁移或重写；新记录按本决定。
 
-实现见[任务](tasks/3.60c-cancelled-calls-normal.md)。
+实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.60c-cancelled-calls-normal.md)。
 
 ### D153 · 压力不再看消息积压，只按调用失败率计算（2026-11-27）
 
@@ -1339,7 +1339,7 @@ QQ 在 D93 的接收范围内先保存到用户数据目录，网页可按平台
 
 决定：一，压力只由最近调用的失败率决定，不再接收积压消息数；删除 `[body] stress_backlog_full` 配置和设置页条目。二，身体摘要、压力自检和时间线自检详情不再写「排队的消息」；压力偏高只报告失败次数和原因。三，`body_samples.backlog` 列保留给旧数据，不再写入或读取；`inbox_count` 仍按原样记录收件箱条数，供观察台使用。四，旧配置里写了 `stress_backlog_full` 的，加载时丢弃，不拒绝启动；示例配置和文档同步删除。五，不改疲劳（仍按实际器官调用次数）、注意力、防抖、队列上限、预算、权限和网关。六，本决定取代 D57 中「压力包含积压」的部分，不改变 D57 的其它内容。
 
-实现见[任务](tasks/3.67-remove-stress-backlog.md)。
+实现见[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.67-remove-stress-backlog.md)。
 
 
 ### D154 · 回复链路错误隔离与队列边界（2026-11-27）

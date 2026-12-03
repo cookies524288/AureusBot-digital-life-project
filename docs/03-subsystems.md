@@ -363,7 +363,7 @@
 | `PUT /api/keys`、`POST /api/keys/remove` | 本机确认口令后录入或删除密钥；后台线程写库，不能阻塞心跳 |
 | `GET /api/config`、`PUT /api/config` | 读取 schema 和运行配置，按字段校验、保留注释后原子保存；safety/web 改动需口令 |
 
-模型和运行配置只写文件，重启生效；`restart_required` 来自本进程成功的网页写入。配置版本和网页 enabled/allow_remote/port 只读。已知限制：本机密钥限制假设局域网直接连接、没有反向代理；整份模型配置提交可能覆盖页面打开后的手工修改。接口字段见 [任务 2.12](tasks/2.12.md)。
+模型和运行配置只写文件，重启生效；`restart_required` 来自本进程成功的网页写入。配置版本和网页 enabled/allow_remote/port 只读。已知限制：本机密钥限制假设局域网直接连接、没有反向代理；整份模型配置提交可能覆盖页面打开后的手工修改。接口字段见 [任务 2.12](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/2.12.md)。
 
 ---
 

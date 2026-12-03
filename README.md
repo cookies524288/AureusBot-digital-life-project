@@ -11,7 +11,7 @@ Aureus 首先是陪伴者，用拟人的方式和你相处。按路线图，专�
 
 ## 当前状态
 
-认知内核的 Phase 0 至 Phase 2 已完成。Phase 3 的测试 bot 已迁入原 MaiBot 的记忆、表达、黑话和人际资料，沿用 Aureus 人格，在获准的 QQ 群和私聊通过真实收发与旧记忆召回验收。后续功能的进度和验收分别记录，不以该次验收代替。[路线图](docs/08-roadmap.md) · [迁移验收记录](docs/tasks/3.9.md)
+认知内核的 Phase 0 至 Phase 2 已完成。Phase 3 的测试 bot 已迁入原 MaiBot 的记忆、表达、黑话和人际资料，沿用 Aureus 人格，在获准的 QQ 群和私聊通过真实收发与旧记忆召回验收。后续功能的进度和验收分别记录，不以该次验收代替。[路线图](docs/08-roadmap.md) · [迁移验收记录](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.9.md)
 
 ## 快速开始
 

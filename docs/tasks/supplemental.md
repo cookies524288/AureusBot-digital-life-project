@@ -18,7 +18,7 @@
 <a name="aureus-crash"></a>
 ### 高优先级：修复 Aureus 崩溃（2026-11-28）
 
-状态：启动时索引超限 GIF 引起的心跳退出已复现、已修复并合入本地 `main`（`398825b`）。见 [3.69a 的触发条件、修复和测试](3.69a-emoji-vector-crash.md)。将同一条 201 帧 GIF + 正常图片回归放在修复前的 `2242a68`，确认在 `_check_gif` 抛出 `ValueError`（1 failed）；修复后只让坏图退避，同批正常图片可建立向量。没有用重启掩盖异常，也没有跑正式实例。
+状态：启动时索引超限 GIF 引起的心跳退出已复现、已修复并合入本地 `main`（`398825b`）。见 [3.69a 的触发条件、修复和测试](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.69a-emoji-vector-crash.md)。将同一条 201 帧 GIF + 正常图片回归放在修复前的 `2242a68`，确认在 `_check_gif` 抛出 `ValueError`（1 failed）；修复后只让坏图退避，同批正常图片可建立向量。没有用重启掩盖异常，也没有跑正式实例。
 
 - 先用仓库源码、既有测试和隔离的临时数据定位触发操作、退出的进程及异常类型。不要重启正式实例、读取私人日志或连接真实 QQ/模型。
 - 在主树 `3eb9d2c` 另用临时数据目录复验 `test_windows_launcher.py`、`test_debug_restart.py`、网页 `test_runner.py` 和 `test_server.py`、心跳 `test_main_loop.py`：**156 过，13.75 秒**。与前次套件有重叠，不叠加计数。这仍是合成回放，未确认用户所遇退出的进程或原因。
@@ -28,7 +28,7 @@
 <a name="phase-2-release"></a>
 ### Phase 2 公开发布
 
-已获维护者授权并通过复审。`35daf8b` 提交 21 份指定公开文档，`46fb8f3` 记录自检；本轮不是程序或私人数据发布。主审检查 36 份文档的 100 处本地引用，确认中英文主页与 [2.13](2.13.md) 一致，移植代码可从第三方清单追溯。
+已获维护者授权并通过复审。`35daf8b` 提交 21 份指定公开文档，`46fb8f3` 记录自检；本轮不是程序或私人数据发布。主审检查 36 份文档的 100 处本地引用，确认中英文主页与 [2.13](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/2.13.md) 一致，移植代码可从第三方清单追溯。
 
 <a name="phase3-logo"></a>
 ### Phase 3 米色标识
@@ -63,12 +63,12 @@
 <a name="core-lifecycle-tests"></a>
 ### 核心启停与工作记忆检查点
 
-D41 / [3.11](3.11.md)。`69f39ce` 仅纠正测试契约：首次正好一条唤醒并单验工作记忆检查点；同目录重启须按唤醒、停机、再唤醒排序，不重复写检查点，假时钟验证停机一小时。在 `17aa242` 复现两项旧断言失败，不改变核心生产行为。
+D41 / [3.11](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.11.md)。`69f39ce` 仅纠正测试契约：首次正好一条唤醒并单验工作记忆检查点；同目录重启须按唤醒、停机、再唤醒排序，不重复写检查点，假时钟验证停机一小时。在 `17aa242` 复现两项旧断言失败，不改变核心生产行为。
 
 <a name="qq-cli-test-scope"></a>
 ### QQ CLI 群范围回归
 
-D93/D94、[3.9](3.9.md)。`017d8b2` 固定测试心跳节奏；旧夹具在 30 秒内等待默认 60 秒或夜间更慢的心跳，群消息已入收件箱而未进时间线。合并版模拟群范围回环独立复跑 1 项通过，仍断言不收指定群外材料，不改生产默认值。
+D93/D94、[3.9](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.9.md)。`017d8b2` 固定测试心跳节奏；旧夹具在 30 秒内等待默认 60 秒或夜间更慢的心跳，群消息已入收件箱而未进时间线。合并版模拟群范围回环独立复跑 1 项通过，仍断言不收指定群外材料，不改生产默认值。
 
 <a name="cold-shoulder-force-reply"></a>
 ### 同一冲突中的冷处理上限
