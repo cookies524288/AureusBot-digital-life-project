@@ -994,6 +994,16 @@ def main(arguments: list[str] | None = None) -> int:
         "strict": options.strict,
         "no_browser": options.no_browser,
         "scale": None,
+        "data": {
+            "backend": {
+                "runner": "scripts/bench_web_load.py",
+                "workdir": str(workdir / "bench"),
+            },
+            "browser": {
+                "runner": "tests/web/test_console_release_baseline.py",
+                "fixture": "tests/web/test_console_browser.py 合成服务",
+            },
+        },
         "backend": {"runs": [], "summary": {}},
         "browser": {},
         "process": {

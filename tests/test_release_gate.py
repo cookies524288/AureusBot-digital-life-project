@@ -332,4 +332,6 @@ def test_main_browser_pass_marks_final_build_unverified(
     assert release_gate.main(["--workdir", str(tmp_path)]) == 0
     report = json.loads((tmp_path / "release-gate.json").read_text(encoding="utf-8"))
     assert report["browser"]["status"] == "passed"
+    assert report["data"]["backend"]["runner"] == "scripts/bench_web_load.py"
+    assert "test_console_browser.py" in report["data"]["browser"]["fixture"]
     assert any("3.138 最终唯一构建" in item for item in report["unverified"])
