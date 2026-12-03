@@ -4,5 +4,10 @@
   "version": "1.0.0",
   "apiVersion": "1",
   "compatibility": { "aureus": ">=0.0.1 <0.1.0" },
-  "ui": { "entry": "entry.js", "host": "react", "permissions": [] }
+  "ui": { "entry": "entry.js", "host": "react", "permissions": [] },
+  "backend": {
+    "entry": "backend.py",
+    "apiVersion": "1",
+    "permissions": ["storage", "schedule"]
+  }
 }

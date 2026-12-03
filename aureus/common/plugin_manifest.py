@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from semantic_version import NpmSpec, Version
 
 from aureus import __version__
+from aureus.common.plugin_scope import PluginPermissions, PluginScopeError
 from aureus.common.plugin_state import package_digest
 
 PLUGIN_ID_PATTERN = r"[a-z0-9][a-z0-9-]{0,63}"
@@ -29,6 +30,16 @@ class _PluginCompatibility(BaseModel):
     aureus: str = Field(min_length=1)
 
 
+class _PluginBackend(BaseModel):
+    """插件后端入口和能力声明（D275/D276）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    entry: str = Field(min_length=1)
+    permissions: list[str] = Field(default_factory=list)
+    api_version: str = Field(default="1", alias="apiVersion")
+
+
 class PluginManifest(BaseModel):
     """随包提供的插件清单。"""
 
@@ -40,7 +51,7 @@ class PluginManifest(BaseModel):
     api_version: str = Field(alias="apiVersion")
     compatibility: _PluginCompatibility
     ui: _PluginUI
-    backend: object | None = None
+    backend: _PluginBackend | None = None
 
 
 def inspect_plugin(
@@ -90,6 +101,8 @@ def _validate_manifest(manifest: PluginManifest, plugin_path: Path) -> NpmSpec:
         raise ValueError("插件入口不能指向包外。")
     if not entry.is_file():
         raise ValueError("插件入口文件不存在。")
+    if manifest.backend is not None:
+        _validate_backend(manifest.backend, plugin_root)
     try:
         Version(manifest.version)
         if not manifest.compatibility.aureus.strip():
@@ -97,3 +110,29 @@ def _validate_manifest(manifest: PluginManifest, plugin_path: Path) -> NpmSpec:
         return NpmSpec(manifest.compatibility.aureus)
     except ValueError as error:
         raise ValueError("插件版本或兼容范围不是有效的 SemVer。") from error
+
+
+def _validate_backend(backend: _PluginBackend, plugin_root: Path) -> None:
+    """校验后端入口和 scope；这里只做静态检查，不导入插件代码。"""
+    if backend.api_version != "1":
+        raise ValueError("不支持插件后端 API 版本。")
+    try:
+        PluginPermissions.parse(backend.permissions)
+    except PluginScopeError as error:
+        raise ValueError(str(error)) from error
+    parts = backend.entry.removeprefix("./").split("/")
+    if (
+        any(
+            part in {"", ".", ".."}
+            or not re.fullmatch(r"[A-Za-z0-9._-]+", part)
+            or part.endswith(".")
+            for part in parts
+        )
+        or Path(parts[-1]).suffix.lower() != ".py"
+    ):
+        raise ValueError("插件后端入口必须是包内的 .py 相对路径。")
+    entry = plugin_root.joinpath(*parts).resolve()
+    if not entry.is_relative_to(plugin_root):
+        raise ValueError("插件后端入口不能指向包外。")
+    if not entry.is_file():
+        raise ValueError("插件后端入口文件不存在。")

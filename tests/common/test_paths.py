@@ -50,6 +50,7 @@ def test_all_paths_are_derived_from_home(tmp_path: Path) -> None:
     assert paths.database_file == tmp_path / "data" / "aureus.db"
     assert paths.log_dir == tmp_path / "data" / "logs"
     assert paths.plugins_dir == tmp_path / "plugins"
+    assert paths.plugin_data_dir == tmp_path / "plugin-data"
     everything = (
         paths.config_dir,
         paths.data_dir,
@@ -58,6 +59,7 @@ def test_all_paths_are_derived_from_home(tmp_path: Path) -> None:
         paths.skills_dir,
         paths.snapshots_dir,
         paths.plugins_dir,
+        paths.plugin_data_dir,
     )
     assert all(path.is_relative_to(tmp_path) for path in everything)
 

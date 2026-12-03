@@ -106,6 +106,7 @@ class AureusPaths:
     chat_assets_dir: Path = field(init=False)
     snapshots_dir: Path = field(init=False)  # 定期快照
     plugins_dir: Path = field(init=False)  # 本地 UI 插件目录（D229）
+    plugin_data_dir: Path = field(init=False)  # 插件后端数据，按插件 ID 隔离
 
     def __post_init__(self) -> None:
         _require_absolute(self.home, "调用方")
@@ -131,6 +132,7 @@ class AureusPaths:
             "chat_assets_dir": data_dir / "chat_assets",
             "snapshots_dir": data_dir / "snapshots",
             "plugins_dir": self.home / "plugins",
+            "plugin_data_dir": self.home / "plugin-data",
         }
         # 语法：frozen=True 的类不能直接给属性赋值，这里用 object.__setattr__ 填一次，
         # 填完之后就再也改不了。

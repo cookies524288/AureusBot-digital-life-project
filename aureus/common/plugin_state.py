@@ -112,6 +112,17 @@ class PluginStateFile:
         self._write(states)
         return updated
 
+    def remove(self, plugin_id: str) -> bool:
+        """删除一个插件的授权/启用记录；插件包由卸载流程另行处理。"""
+        if not _valid_plugin_id(plugin_id):
+            raise ValueError("插件 ID 格式无效。")
+        states = self.read()
+        if plugin_id not in states:
+            return False
+        del states[plugin_id]
+        self._write(states)
+        return True
+
     def _write(self, states: dict[str, PluginState]) -> None:
         self._plugins_dir.mkdir(parents=True, exist_ok=True)
         payload = {

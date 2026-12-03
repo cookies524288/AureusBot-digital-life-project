@@ -83,6 +83,17 @@ def test_missing_state_means_no_plugin_authorization(tmp_path: Path) -> None:
     assert PluginStateFile(tmp_path).read() == {}
 
 
+def test_remove_deletes_only_the_named_plugin_record(tmp_path: Path) -> None:
+    _package(tmp_path, "first")
+    _package(tmp_path, "second")
+    state_file = PluginStateFile(tmp_path)
+    state_file.confirm("first", "1.0.0")
+    state_file.confirm("second", "1.0.0")
+    assert state_file.remove("first") is True
+    assert set(state_file.read()) == {"second"}
+    assert state_file.remove("first") is False
+
+
 @pytest.mark.parametrize(
     "payload",
     ["{", '{"format_version": 2, "plugins": {}}', '{"format_version": 1, "plugins": []}'],
