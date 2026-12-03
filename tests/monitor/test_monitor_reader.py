@@ -79,6 +79,33 @@ def test_open_twice_is_harmless(reader: MonitorReader) -> None:
     assert reader.latest_sample() is None
 
 
+def test_failed_connection_setup_closes_connection_and_allows_retry(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup_error = sqlite3.OperationalError("合成连接初始化失败")
+
+    class FailingConnection(sqlite3.Connection):
+        def execute(self, sql: str, parameters=(), /) -> sqlite3.Cursor:
+            raise setup_error
+
+    connect = sqlite3.connect
+    connection = connect(db_path, factory=FailingConnection)
+    monitor = MonitorReader(db_path)
+    try:
+        with monkeypatch.context() as broken:
+            broken.setattr(sqlite3, "connect", lambda *args, **kwargs: connection)
+            with pytest.raises(MonitorError, match="合成连接初始化失败") as error:
+                monitor.open()
+        with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
+            sqlite3.Connection.execute(connection, "SELECT 1")
+        assert error.value.__cause__ is setup_error
+        monitor.open()
+        assert monitor.latest_sample() is None
+    finally:
+        connection.close()
+        monitor.close()
+
+
 @pytest.mark.parametrize(
     "sql",
     [

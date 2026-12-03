@@ -62,6 +62,7 @@ class MonitorReader:
         if not self._db_path.is_file():
             raise MonitorError(f"找不到数据库 {self._db_path}，先用 aureus chat 运行一次。")
         uri = f"{self._db_path.as_uri()}?mode=ro"
+        conn = None
         try:
             conn = sqlite3.connect(
                 uri, uri=True, timeout=_BUSY_TIMEOUT_SECONDS, check_same_thread=False
@@ -70,7 +71,9 @@ class MonitorReader:
             # 双保险：连接本身就是只读的，再让 SQLite 拒绝任何写入语句。
             conn.execute("PRAGMA query_only = ON")
         except sqlite3.Error as error:
-            raise MonitorError(f"打不开数据库 {self._db_path}：{error}") from None
+            if conn is not None:
+                conn.close()
+            raise MonitorError(f"打不开数据库 {self._db_path}：{error}") from error
         self._conn = conn
 
     def close(self) -> None:
