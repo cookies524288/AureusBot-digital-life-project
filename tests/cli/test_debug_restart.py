@@ -36,10 +36,37 @@ def make_chain(
         launcher_pid=launcher_pid,
         middle_pid=middle_pid,
         listener_pid=listener_pid,
+        worker_pid=None,
         started=started,
         home=home,
         project_root=PROJECT_ROOT,
         web_url=web_url,
+        kind="legacy",
+    )
+
+
+def make_host_worker_chain(
+    home: Path = HOME,
+    *,
+    launcher_pid: int = 42,
+    host_pid: int = 43,
+    worker_pid: int = 44,
+    started: tuple[str, str, str] = STARTS,
+    web_url: str | None = URL,
+    host_shim: debug_restart.ProcessRef | None = None,
+    worker_shim: debug_restart.ProcessRef | None = None,
+) -> debug_restart.InstanceChain:
+    return debug_restart.InstanceChain(
+        launcher_pid=launcher_pid,
+        listener_pid=host_pid,
+        worker_pid=worker_pid,
+        started=started,
+        home=home,
+        project_root=PROJECT_ROOT,
+        web_url=web_url,
+        kind="host-worker",
+        host_shim=host_shim,
+        worker_shim=worker_shim,
     )
 
 
@@ -77,6 +104,116 @@ def chain_records(
     ]
 
 
+def host_worker_records(
+    *,
+    launcher_pid: int = 42,
+    host_pid: int = 43,
+    worker_pid: int = 44,
+    started: tuple[str, str, str] = STARTS,
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    host_command = f"pythonw.exe -m aureus.cli.host --tray --owner-pid {launcher_pid}"
+    worker_command = f"pythonw.exe -X utf8 -u -m aureus.cli.worker --home {HOME} --port 29502"
+    interpreter = str(PROJECT_ROOT / ".venv" / "Scripts" / "pythonw.exe")
+    launcher = {
+        "ProcessId": launcher_pid,
+        "ParentProcessId": 1,
+        "ExecutablePath": str(PROJECT_ROOT / "Aureus.exe"),
+        "CommandLine": str(PROJECT_ROOT / "Aureus.exe"),
+        "Started": started[0],
+    }
+    host = {
+        "ProcessId": host_pid,
+        "ParentProcessId": launcher_pid,
+        "ExecutablePath": interpreter,
+        "CommandLine": host_command,
+        "Started": started[1],
+    }
+    worker_records = [
+        {
+            "ProcessId": worker_pid,
+            "ParentProcessId": host_pid,
+            "ExecutablePath": interpreter,
+            "CommandLine": worker_command,
+            "Started": started[2],
+        },
+        host,
+        launcher,
+    ]
+    listener_records = [
+        host,
+        launcher,
+        {
+            "ProcessId": 1,
+            "ParentProcessId": 0,
+            "ExecutablePath": "C:/Windows/explorer.exe",
+            "CommandLine": "explorer.exe",
+            "Started": "2025-12-31T23:59:59Z",
+        },
+    ]
+    return worker_records, listener_records
+
+
+def host_worker_records_with_shims(
+    *,
+    launcher_pid: int = 42,
+    host_shim_pid: int = 43,
+    host_pid: int = 44,
+    worker_shim_pid: int = 45,
+    worker_pid: int = 46,
+    started: tuple[str, str, str, str, str] = (
+        "2026-01-01T00:00:00Z",
+        "2026-01-01T00:00:01Z",
+        "2026-01-01T00:00:02Z",
+        "2026-01-01T00:00:03Z",
+        "2026-01-01T00:00:04Z",
+    ),
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    host_command = f"pythonw.exe -m aureus.cli.host --tray --owner-pid {launcher_pid}"
+    worker_command = f"pythonw.exe -X utf8 -u -m aureus.cli.worker --home {HOME} --port 29502"
+    venv_interpreter = str(PROJECT_ROOT / ".venv" / "Scripts" / "pythonw.exe")
+    launcher = {
+        "ProcessId": launcher_pid,
+        "ParentProcessId": 1,
+        "ExecutablePath": str(PROJECT_ROOT / "Aureus.exe"),
+        "CommandLine": str(PROJECT_ROOT / "Aureus.exe"),
+        "Started": started[0],
+    }
+    host_shim = {
+        "ProcessId": host_shim_pid,
+        "ParentProcessId": launcher_pid,
+        "ExecutablePath": venv_interpreter,
+        "CommandLine": host_command,
+        "Started": started[1],
+    }
+    host = {
+        "ProcessId": host_pid,
+        "ParentProcessId": host_shim_pid,
+        "ExecutablePath": venv_interpreter,
+        "CommandLine": host_command,
+        "Started": started[2],
+    }
+    worker_shim = {
+        "ProcessId": worker_shim_pid,
+        "ParentProcessId": host_pid,
+        "ExecutablePath": venv_interpreter,
+        "CommandLine": worker_command,
+        "Started": started[3],
+    }
+    worker_records = [
+        {
+            "ProcessId": worker_pid,
+            "ParentProcessId": worker_shim_pid,
+            "ExecutablePath": venv_interpreter,
+            "CommandLine": worker_command,
+            "Started": started[4],
+        },
+        worker_shim,
+        host,
+    ]
+    listener_records = [host, host_shim, launcher]
+    return worker_records, listener_records
+
+
 def validate(
     records: list[dict[str, object]] | None,
     *,
@@ -88,6 +225,29 @@ def validate(
     return debug_restart._validate_chain(
         records,
         listener_pid=listener_pid,
+        base_pythonw=base_pythonw,
+        project_root=PROJECT_ROOT,
+        expected_owner=expected_owner,
+        home=HOME,
+        web_url=web_url,
+    )
+
+
+def validate_host_worker(
+    worker_records: list[dict[str, object]] | None,
+    listener_records: list[dict[str, object]] | None,
+    *,
+    host_pid: int = 43,
+    worker_pid: int = 44,
+    expected_owner: int | None = 42,
+    web_url: str | None = URL,
+    base_pythonw: Path,
+) -> debug_restart.InstanceChain | None:
+    return debug_restart._validate_host_worker_chain(
+        worker_records,
+        listener_records,
+        listener_pid=host_pid,
+        worker_pid=worker_pid,
         base_pythonw=base_pythonw,
         project_root=PROJECT_ROOT,
         expected_owner=expected_owner,
@@ -159,10 +319,194 @@ def test_complete_three_layer_chain_is_accepted(base_pythonw: Path) -> None:
     chain = validate(chain_records(base_pythonw=base_pythonw), base_pythonw=base_pythonw)
     assert chain is not None
     assert (chain.launcher_pid, chain.middle_pid, chain.listener_pid) == (42, 43, 44)
+    assert chain.worker_pid is None
+    assert chain.kind == "legacy"
     assert chain.started == STARTS
     assert chain.home == HOME
     assert chain.project_root == PROJECT_ROOT
     assert chain.web_url == URL
+
+
+def test_complete_host_worker_chain_is_accepted(base_pythonw: Path) -> None:
+    worker_records, listener_records = host_worker_records()
+    chain = validate_host_worker(worker_records, listener_records, base_pythonw=base_pythonw)
+    assert chain == make_host_worker_chain()
+    assert chain is not None
+    assert (chain.launcher_pid, chain.listener_pid, chain.worker_pid) == (42, 43, 44)
+    assert chain.middle_pid is None
+    assert chain.started == STARTS
+    assert chain.kind == "host-worker"
+
+
+HostWorkerRecords = tuple[list[dict[str, object]], list[dict[str, object]]]
+
+
+def test_host_worker_chain_with_venv_shims_is_accepted(base_pythonw: Path) -> None:
+    worker_records, listener_records = host_worker_records_with_shims()
+    chain = validate_host_worker(
+        worker_records,
+        listener_records,
+        host_pid=44,
+        worker_pid=46,
+        base_pythonw=base_pythonw,
+    )
+    assert chain == make_host_worker_chain(
+        host_pid=44,
+        worker_pid=46,
+        started=(
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T00:00:02Z",
+            "2026-01-01T00:00:04Z",
+        ),
+        host_shim=debug_restart.ProcessRef(43, "2026-01-01T00:00:01Z"),
+        worker_shim=debug_restart.ProcessRef(45, "2026-01-01T00:00:03Z"),
+    )
+
+
+def _host_missing_module(records: HostWorkerRecords) -> None:
+    worker_records, _listener_records = records
+    worker_records[1]["CommandLine"] = "pythonw.exe -m unrelated.module --tray --owner-pid 42"
+
+
+def _worker_missing_module(records: HostWorkerRecords) -> None:
+    worker_records, _listener_records = records
+    worker_records[0]["CommandLine"] = "pythonw.exe -m aureus.cli.host --tray --owner-pid 42"
+
+
+def _host_missing_tray(records: HostWorkerRecords) -> None:
+    worker_records, _listener_records = records
+    worker_records[1]["CommandLine"] = "pythonw.exe -m aureus.cli.host --owner-pid 42"
+
+
+def _host_owner_mismatch(records: HostWorkerRecords) -> None:
+    worker_records, _listener_records = records
+    worker_records[1]["CommandLine"] = "pythonw.exe -m aureus.cli.host --tray --owner-pid 77"
+
+
+def _worker_parent_mismatch(records: HostWorkerRecords) -> None:
+    worker_records, _listener_records = records
+    worker_records[0]["ParentProcessId"] = 99
+
+
+def _host_parent_mismatch(records: HostWorkerRecords) -> None:
+    worker_records, _listener_records = records
+    worker_records[1]["ParentProcessId"] = 99
+
+
+def _host_pid_mismatch(records: HostWorkerRecords) -> None:
+    worker_records, _listener_records = records
+    worker_records[1]["ProcessId"] = 99
+
+
+def _worker_pid_mismatch(records: HostWorkerRecords) -> None:
+    worker_records, _listener_records = records
+    worker_records[0]["ProcessId"] = 99
+
+
+def _host_wrong_executable(records: HostWorkerRecords) -> None:
+    worker_records, _listener_records = records
+    worker_records[1]["ExecutablePath"] = "C:/other/pythonw.exe"
+
+
+def _worker_wrong_executable(records: HostWorkerRecords) -> None:
+    worker_records, _listener_records = records
+    worker_records[0]["ExecutablePath"] = "C:/other/pythonw.exe"
+
+
+def _host_worker_reversed_started(records: HostWorkerRecords) -> None:
+    worker_records, _listener_records = records
+    worker_records[1]["Started"] = "2026-01-01T00:00:03Z"
+
+
+def _worker_shim_wrong_module(records: HostWorkerRecords) -> None:
+    worker_records, _listener_records = records
+    worker_records[1]["CommandLine"] = "pythonw.exe -m unrelated.module --home C:/aureus-home"
+
+
+def _host_shim_wrong_executable(records: HostWorkerRecords) -> None:
+    _worker_records, listener_records = records
+    listener_records[1]["ExecutablePath"] = "C:/other/pythonw.exe"
+
+
+def _worker_shim_parent_mismatch(records: HostWorkerRecords) -> None:
+    worker_records, _listener_records = records
+    worker_records[1]["ParentProcessId"] = 99
+
+
+def _worker_shim_reversed_started(records: HostWorkerRecords) -> None:
+    worker_records, _listener_records = records
+    worker_records[1]["Started"] = "2026-01-01T00:00:05Z"
+
+
+@pytest.mark.parametrize(
+    "mutator",
+    [
+        _host_missing_module,
+        _worker_missing_module,
+        _host_missing_tray,
+        _host_owner_mismatch,
+        _worker_parent_mismatch,
+        _host_parent_mismatch,
+        _host_pid_mismatch,
+        _worker_pid_mismatch,
+        _host_wrong_executable,
+        _worker_wrong_executable,
+        _host_worker_reversed_started,
+    ],
+)
+def test_host_worker_chain_rejects_any_mismatch(
+    mutator: Callable[[HostWorkerRecords], None],
+    base_pythonw: Path,
+) -> None:
+    records = host_worker_records()
+    mutator(records)
+    worker_records, listener_records = records
+    assert validate_host_worker(worker_records, listener_records, base_pythonw=base_pythonw) is None
+
+
+@pytest.mark.parametrize(
+    "mutator",
+    [
+        _worker_shim_wrong_module,
+        _host_shim_wrong_executable,
+        _worker_shim_parent_mismatch,
+        _worker_shim_reversed_started,
+    ],
+)
+def test_host_worker_chain_rejects_bad_venv_shim(
+    mutator: Callable[[HostWorkerRecords], None],
+    base_pythonw: Path,
+) -> None:
+    records = host_worker_records_with_shims()
+    mutator(records)
+    worker_records, listener_records = records
+    assert (
+        validate_host_worker(
+            worker_records,
+            listener_records,
+            host_pid=44,
+            worker_pid=46,
+            base_pythonw=base_pythonw,
+        )
+        is None
+    )
+
+
+def test_host_worker_chain_rejects_other_owner_and_missing_records(
+    base_pythonw: Path,
+) -> None:
+    records = host_worker_records()
+    worker_records, listener_records = records
+    assert (
+        validate_host_worker(
+            worker_records,
+            listener_records,
+            expected_owner=77,
+            base_pythonw=base_pythonw,
+        )
+        is None
+    )
+    assert validate_host_worker(None, None, base_pythonw=base_pythonw) is None
 
 
 def _drop_launcher(records: list[dict[str, object]]) -> None:
@@ -290,6 +634,95 @@ def test_find_instance_chain_uses_published_listener(
     assert debug_restart._find_instance_chain(tmp_path) == make_chain(tmp_path)
 
 
+def test_find_instance_chain_accepts_host_worker_with_worker_lock(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
+) -> None:
+    seen_pids: list[int] = []
+    monkeypatch.setattr(debug_restart.sys, "platform", "win32")
+    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: base_pythonw)
+    monkeypatch.setattr(debug_restart, "running_web_instance", lambda home: (URL, 42))
+    monkeypatch.setattr(debug_restart, "_listening_pids", lambda port: [43])
+
+    def records(pid: int) -> list[dict[str, object]]:
+        seen_pids.append(pid)
+        worker_records, listener_records = host_worker_records()
+        if pid == 44:
+            return worker_records
+        assert pid == 43
+        return listener_records
+
+    monkeypatch.setattr(debug_restart, "_process_chain_records", records)
+    (tmp_path / "aureus.lock.pid").write_text("44\n", encoding="utf-8")
+    assert debug_restart._find_instance_chain(tmp_path) == make_host_worker_chain(tmp_path)
+    assert seen_pids == [44, 43]
+
+
+def test_find_instance_chain_rejects_wrong_listener_or_lock_owner(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
+) -> None:
+    monkeypatch.setattr(debug_restart.sys, "platform", "win32")
+    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: base_pythonw)
+    monkeypatch.setattr(debug_restart, "running_web_instance", lambda home: (URL, 42))
+    monkeypatch.setattr(
+        debug_restart,
+        "_process_chain_records",
+        lambda pid: host_worker_records()[1 if pid == 43 else 0],
+    )
+    (tmp_path / "aureus.lock.pid").write_text("44\n", encoding="utf-8")
+    monkeypatch.setattr(debug_restart, "_listening_pids", lambda port: [44])
+    assert debug_restart._find_instance_chain(tmp_path) is None
+    monkeypatch.setattr(debug_restart, "_listening_pids", lambda port: [43])
+    (tmp_path / "aureus.lock.pid").write_text("45\n", encoding="utf-8")
+    assert debug_restart._find_instance_chain(tmp_path) is None
+    (tmp_path / "aureus.lock.pid").unlink()
+    assert debug_restart._find_instance_chain(tmp_path) is None
+
+
+def test_find_instance_chain_accepts_host_worker_with_venv_shims(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
+) -> None:
+    monkeypatch.setattr(debug_restart.sys, "platform", "win32")
+    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: base_pythonw)
+    monkeypatch.setattr(debug_restart, "running_web_instance", lambda home: (URL, 42))
+    monkeypatch.setattr(debug_restart, "_listening_pids", lambda port: [44])
+
+    def records(pid: int) -> list[dict[str, object]]:
+        worker_records, listener_records = host_worker_records_with_shims()
+        return worker_records if pid == 46 else listener_records
+
+    monkeypatch.setattr(debug_restart, "_process_chain_records", records)
+    (tmp_path / "aureus.lock.pid").write_text("46\n", encoding="utf-8")
+    assert debug_restart._find_instance_chain(tmp_path) == make_host_worker_chain(
+        tmp_path,
+        host_pid=44,
+        worker_pid=46,
+        started=(
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T00:00:02Z",
+            "2026-01-01T00:00:04Z",
+        ),
+        host_shim=debug_restart.ProcessRef(43, "2026-01-01T00:00:01Z"),
+        worker_shim=debug_restart.ProcessRef(45, "2026-01-01T00:00:03Z"),
+    )
+
+
+def test_find_instance_chain_without_web_accepts_host_worker_from_worker_lock(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
+) -> None:
+    monkeypatch.setattr(debug_restart.sys, "platform", "win32")
+    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: base_pythonw)
+    monkeypatch.setattr(debug_restart, "running_web_instance", lambda home: None)
+    monkeypatch.setattr(
+        debug_restart,
+        "_process_chain_records",
+        lambda pid: host_worker_records()[1 if pid == 43 else 0],
+    )
+    (tmp_path / "aureus.lock.pid").write_text("44\n", encoding="utf-8")
+    assert debug_restart._find_instance_chain(tmp_path) == make_host_worker_chain(
+        tmp_path, web_url=None
+    )
+
+
 def test_find_instance_chain_refuses_multiple_or_mismatched_listeners(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
 ) -> None:
@@ -300,6 +733,11 @@ def test_find_instance_chain_refuses_multiple_or_mismatched_listeners(
     monkeypatch.setattr(debug_restart, "_listening_pids", lambda port: [44, 45])
     assert debug_restart._find_instance_chain(tmp_path) is None
     monkeypatch.setattr(debug_restart, "_listening_pids", lambda port: [44])
+    monkeypatch.setattr(
+        debug_restart,
+        "_process_chain_records",
+        lambda pid: chain_records(base_pythonw=base_pythonw),
+    )
     monkeypatch.setattr(debug_restart, "_lock_matches", lambda home, pid: False)
     assert debug_restart._find_instance_chain(tmp_path) is None
 
@@ -404,6 +842,14 @@ def test_terminal_instance_is_detected_from_lock_holder(
         "_run_powershell",
         lambda command: json.dumps(
             [{"CommandLine": "pythonw.exe -m aureus.cli.windows_launcher --tray --owner-pid 42"}]
+        ),
+    )
+    assert debug_restart._terminal_instance(tmp_path) is False
+    monkeypatch.setattr(
+        debug_restart,
+        "_run_powershell",
+        lambda command: json.dumps(
+            [{"CommandLine": "pythonw.exe -m aureus.cli.worker --home C:/aureus-home"}]
         ),
     )
     assert debug_restart._terminal_instance(tmp_path) is False
@@ -524,6 +970,45 @@ def test_processes_gone_compares_creation_time_not_only_pid(
     assert not debug_restart._processes_gone(chain, include_launcher=True)
 
 
+def test_host_worker_processes_gone_watches_host_and_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chain = make_host_worker_chain()
+    times = {42: STARTS[0], 43: STARTS[1], 44: STARTS[2]}
+    monkeypatch.setattr(debug_restart, "_process_started_times", lambda pids: dict(times))
+    assert not debug_restart._processes_gone(chain, include_launcher=False)
+    times[43] = "different"
+    times[44] = "reused"
+    assert debug_restart._processes_gone(chain, include_launcher=False)
+    assert not debug_restart._processes_gone(chain, include_launcher=True)
+    del times[42]
+    assert debug_restart._processes_gone(chain, include_launcher=True)
+
+
+def test_host_worker_processes_gone_also_watches_venv_shims(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chain = make_host_worker_chain(
+        host_shim=debug_restart.ProcessRef(45, "2026-01-01T00:00:03Z"),
+        worker_shim=debug_restart.ProcessRef(46, "2026-01-01T00:00:04Z"),
+    )
+    times = {
+        42: STARTS[0],
+        43: STARTS[1],
+        44: STARTS[2],
+        45: "2026-01-01T00:00:03Z",
+        46: "2026-01-01T00:00:04Z",
+    }
+    monkeypatch.setattr(debug_restart, "_process_started_times", lambda pids: dict(times))
+    times[43] = "host gone"
+    times[44] = "worker gone"
+    assert not debug_restart._processes_gone(chain, include_launcher=False)
+    times[45] = "host shim gone"
+    assert not debug_restart._processes_gone(chain, include_launcher=False)
+    times[46] = "worker shim gone"
+    assert debug_restart._processes_gone(chain, include_launcher=False)
+
+
 def test_launcher_identity_requires_same_path_and_creation_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -552,6 +1037,18 @@ def test_wait_for_restart_requires_new_python_under_same_launcher(
 ) -> None:
     chain = make_chain(tmp_path)
     new_chain = make_chain(tmp_path, middle_pid=53, listener_pid=54, started=NEW_STARTS)
+    monkeypatch.setattr(debug_restart, "_processes_gone", lambda chain, include_launcher: True)
+    monkeypatch.setattr(debug_restart, "_find_instance_chain", lambda home: new_chain)
+    monkeypatch.setattr(debug_restart, "_healthy", lambda url: True)
+    monkeypatch.setattr(debug_restart.time, "monotonic", lambda: 0.0)
+    assert debug_restart._wait_for_restart(tmp_path, chain, 190.0) == new_chain
+
+
+def test_wait_for_restart_requires_new_host_and_worker_under_same_launcher(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    chain = make_host_worker_chain(tmp_path)
+    new_chain = make_host_worker_chain(tmp_path, host_pid=53, worker_pid=54, started=NEW_STARTS)
     monkeypatch.setattr(debug_restart, "_processes_gone", lambda chain, include_launcher: True)
     monkeypatch.setattr(debug_restart, "_find_instance_chain", lambda home: new_chain)
     monkeypatch.setattr(debug_restart, "_healthy", lambda url: True)

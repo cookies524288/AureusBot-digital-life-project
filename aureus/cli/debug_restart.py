@@ -15,7 +15,7 @@ import time
 import webbrowser
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO
+from typing import IO, Literal
 
 import httpx
 
@@ -42,7 +42,9 @@ _FORCE_EXIT_WAIT_SECONDS = 30.0
 _ERROR_PIPE_BUSY = 231
 _PIPE_PREFIX = "\\\\.\\pipe\\"
 _LOCK_PID_FILE = "aureus.lock.pid"
-_LAUNCHER_COMMAND = re.compile(r"(?<!\S)-m\s+aureus\.cli\.windows_launcher(?=\s|$)")
+_LEGACY_LAUNCHER_COMMAND = re.compile(r"(?<!\S)-m\s+aureus\.cli\.windows_launcher(?=\s|$)")
+_HOST_COMMAND = re.compile(r"(?<!\S)-m\s+aureus\.cli\.host(?=\s|$)")
+_WORKER_COMMAND = re.compile(r"(?<!\S)-m\s+aureus\.cli\.worker(?=\s|$)")
 _TRAY_ARGUMENT = re.compile(r"(?<!\S)--tray(?=\s|$)")
 _OWNER_PID_ARGUMENT = re.compile(r"(?<!\S)--owner-pid\s+(\d+)(?=\s|$)")
 
@@ -52,16 +54,32 @@ class ControlError(Exception):
 
 
 @dataclass(frozen=True)
+class ProcessRef:
+    """核对通过的一个进程：PID 加创建时刻，避免 PID 复用误判。"""
+
+    pid: int
+    started: str
+
+
+@dataclass(frozen=True)
 class InstanceChain:
-    """核对通过的三层 Windows 进程链；started 依次是启动器、venv 中转层、实际 Python。"""
+    """核对通过的 Windows 进程链。
+
+    ``started`` 对旧链依次是启动器、venv 中转层、实际 Python；对新链依次是启动器、
+    host、worker。``worker_pid`` 只在 host/worker 链里有值。
+    """
 
     launcher_pid: int
-    middle_pid: int
     listener_pid: int
+    worker_pid: int | None
     started: tuple[str, str, str]
     home: Path
     project_root: Path
     web_url: str | None
+    kind: Literal["legacy", "host-worker"] = "legacy"
+    middle_pid: int | None = None
+    host_shim: ProcessRef | None = None
+    worker_shim: ProcessRef | None = None
 
 
 def _project_root() -> Path:
@@ -138,7 +156,7 @@ def _listening_pids(port: int) -> list[int] | None:
 
 
 def _process_chain_records(listener_pid: int) -> list[dict[str, object]] | None:
-    """读取实际 Python、venv 中转层和顶层启动器三条进程记录。"""
+    """读取指定进程、它的父进程和祖父进程三条记录。"""
     command = (
         "$p = Get-CimInstance Win32_Process -Filter 'ProcessId = "
         + str(listener_pid)
@@ -181,6 +199,124 @@ def _same_base_interpreter(value: object, expected: Path) -> bool:
         return executable.is_absolute() and executable.is_file() and executable.samefile(expected)
     except (OSError, ValueError):
         return False
+
+
+def _same_project_interpreter(value: object, project_root: Path, base_pythonw: Path) -> bool:
+    """host/worker 必须来自本项目的 venv，或该 venv 背后的同一个基础解释器。"""
+    return _same_path(
+        value, project_root / ".venv" / "Scripts" / "pythonw.exe"
+    ) or _same_base_interpreter(value, base_pythonw)
+
+
+def _same_venv_interpreter(value: object, project_root: Path) -> bool:
+    """Venv 重定向层必须是本项目 .venv 的 python.exe/pythonw.exe。"""
+    scripts = project_root / ".venv" / "Scripts"
+    return _same_path(value, scripts / "python.exe") or _same_path(value, scripts / "pythonw.exe")
+
+
+def _record_pid(record: dict[str, object]) -> int | None:
+    pid = record.get("ProcessId")
+    return pid if isinstance(pid, int) and not isinstance(pid, bool) else None
+
+
+def _record_started(record: dict[str, object]) -> str | None:
+    started = record.get("Started")
+    return started if isinstance(started, str) else None
+
+
+def _record_has_module(record: dict[str, object], pattern: re.Pattern[str]) -> bool:
+    arguments = record.get("CommandLine")
+    return isinstance(arguments, str) and pattern.search(arguments) is not None
+
+
+def _worker_host_link(
+    records: list[dict[str, object]] | None,
+    *,
+    base_pythonw: Path,
+    project_root: Path,
+) -> tuple[int, ProcessRef | None] | None:
+    """从 worker 的三条记录找出 host，并识别 worker 前的 venv 重定向层。"""
+    if (
+        records is None
+        or len(records) != 3
+        or not all(isinstance(record, dict) for record in records)
+    ):
+        return None
+    worker, parent, grandparent = records
+    worker_pid = _record_pid(worker)
+    parent_pid = _record_pid(parent)
+    grandparent_pid = _record_pid(grandparent)
+    if worker_pid is None or parent_pid is None or grandparent_pid is None:
+        return None
+    if not _record_has_module(worker, _WORKER_COMMAND):
+        return None
+    if not _same_project_interpreter(worker.get("ExecutablePath"), project_root, base_pythonw):
+        return None
+    if _record_has_module(parent, _HOST_COMMAND):
+        if worker.get("ParentProcessId") != parent_pid:
+            return None
+        if not _same_project_interpreter(parent.get("ExecutablePath"), project_root, base_pythonw):
+            return None
+        return parent_pid, None
+    if (
+        _record_has_module(parent, _WORKER_COMMAND)
+        and _same_venv_interpreter(parent.get("ExecutablePath"), project_root)
+        and _record_has_module(grandparent, _HOST_COMMAND)
+        and _same_project_interpreter(grandparent.get("ExecutablePath"), project_root, base_pythonw)
+    ):
+        if parent.get("ParentProcessId") != grandparent_pid:
+            return None
+        if worker.get("ParentProcessId") != parent_pid:
+            return None
+        started = _record_started(parent)
+        if started is None:
+            return None
+        return grandparent_pid, ProcessRef(parent_pid, started)
+    return None
+
+
+def _host_launcher_link(
+    records: list[dict[str, object]] | None,
+    *,
+    base_pythonw: Path,
+    project_root: Path,
+) -> tuple[int, ProcessRef | None] | None:
+    """从 host 的三条记录找出启动器，并识别 host 前的 venv 重定向层。"""
+    if (
+        records is None
+        or len(records) != 3
+        or not all(isinstance(record, dict) for record in records)
+    ):
+        return None
+    host, parent, grandparent = records
+    host_pid = _record_pid(host)
+    parent_pid = _record_pid(parent)
+    grandparent_pid = _record_pid(grandparent)
+    if host_pid is None or parent_pid is None or grandparent_pid is None:
+        return None
+    if not _record_has_module(host, _HOST_COMMAND):
+        return None
+    if not _same_project_interpreter(host.get("ExecutablePath"), project_root, base_pythonw):
+        return None
+    launcher = project_root / "Aureus.exe"
+    if _same_path(parent.get("ExecutablePath"), launcher):
+        if host.get("ParentProcessId") != parent_pid:
+            return None
+        return parent_pid, None
+    if (
+        _record_has_module(parent, _HOST_COMMAND)
+        and _same_venv_interpreter(parent.get("ExecutablePath"), project_root)
+        and _same_path(grandparent.get("ExecutablePath"), launcher)
+    ):
+        if parent.get("ParentProcessId") != grandparent_pid:
+            return None
+        if host.get("ParentProcessId") != parent_pid:
+            return None
+        started = _record_started(parent)
+        if started is None:
+            return None
+        return grandparent_pid, ProcessRef(parent_pid, started)
+    return None
 
 
 def _validate_chain(
@@ -237,7 +373,7 @@ def _validate_chain(
         arguments = process.get("CommandLine")
         if (
             not isinstance(arguments, str)
-            or _LAUNCHER_COMMAND.search(arguments) is None
+            or _LEGACY_LAUNCHER_COMMAND.search(arguments) is None
             or _TRAY_ARGUMENT.search(arguments) is None
         ):
             return None
@@ -248,15 +384,105 @@ def _validate_chain(
         launcher_pid=launcher_pid,
         middle_pid=middle_pid,
         listener_pid=listener_pid,
+        worker_pid=None,
         started=(launcher_started, middle_started, listener_started),
         home=home,
         project_root=project_root,
         web_url=web_url,
+        kind="legacy",
+    )
+
+
+def _validate_host_worker_chain(
+    worker_records: list[dict[str, object]] | None,
+    listener_records: list[dict[str, object]] | None,
+    *,
+    listener_pid: int,
+    worker_pid: int,
+    base_pythonw: Path,
+    project_root: Path,
+    expected_owner: int | None,
+    home: Path,
+    web_url: str | None,
+) -> InstanceChain | None:
+    """只接受启动器 → host → worker 的链，允许两侧各有一层 venv 重定向。"""
+    if (
+        worker_records is None
+        or listener_records is None
+        or len(worker_records) != 3
+        or len(listener_records) != 3
+        or not all(isinstance(record, dict) for record in (*worker_records, *listener_records))
+    ):
+        return None
+    worker = worker_records[0]
+    host = listener_records[0]
+    if worker.get("ProcessId") != worker_pid or host.get("ProcessId") != listener_pid:
+        return None
+    worker_link = _worker_host_link(
+        worker_records,
+        base_pythonw=base_pythonw,
+        project_root=project_root,
+    )
+    if worker_link is None or worker_link[0] != listener_pid:
+        return None
+    host_link = _host_launcher_link(
+        listener_records,
+        base_pythonw=base_pythonw,
+        project_root=project_root,
+    )
+    if host_link is None:
+        return None
+    launcher_pid, host_shim = host_link
+    _host_pid, worker_shim = worker_link
+    if expected_owner is not None and launcher_pid != expected_owner:
+        return None
+    launcher_record = listener_records[2] if host_shim is not None else listener_records[1]
+    launcher_started = _record_started(launcher_record)
+    host_started = _record_started(host)
+    worker_started = _record_started(worker)
+    if (
+        launcher_started is None
+        or host_started is None
+        or worker_started is None
+        or launcher_started >= host_started
+        or host_started >= worker_started
+    ):
+        return None
+    if host_shim is not None and not (launcher_started < host_shim.started < host_started):
+        return None
+    if worker_shim is not None and not (host_started < worker_shim.started < worker_started):
+        return None
+    for process in (host, *([listener_records[1]] if host_shim is not None else [])):
+        arguments = process.get("CommandLine")
+        if (
+            not isinstance(arguments, str)
+            or _HOST_COMMAND.search(arguments) is None
+            or _TRAY_ARGUMENT.search(arguments) is None
+        ):
+            return None
+        owner_argument = _OWNER_PID_ARGUMENT.search(arguments)
+        if owner_argument is None or int(owner_argument.group(1)) != launcher_pid:
+            return None
+    for process in (worker, *([worker_records[1]] if worker_shim is not None else [])):
+        arguments = process.get("CommandLine")
+        if not isinstance(arguments, str) or _WORKER_COMMAND.search(arguments) is None:
+            return None
+    return InstanceChain(
+        launcher_pid=launcher_pid,
+        listener_pid=listener_pid,
+        worker_pid=worker_pid,
+        started=(launcher_started, host_started, worker_started),
+        home=home,
+        project_root=project_root,
+        web_url=web_url,
+        kind="host-worker",
+        host_shim=host_shim,
+        worker_shim=worker_shim,
     )
 
 
 def _lock_listener_pid(home: Path) -> int | None:
-    """读取单实例锁旁的实际 Python PID；读不到或内容不合法时返回 None。"""
+    """读取单实例锁旁的持有者 PID；读不到或内容不合法时返回 None。"""
     try:
         pid = int((home / _LOCK_PID_FILE).read_text(encoding="utf-8").strip())
     except (OSError, UnicodeDecodeError, ValueError):
@@ -264,22 +490,87 @@ def _lock_listener_pid(home: Path) -> int | None:
     return pid if pid > 0 else None
 
 
-def _lock_matches(home: Path, listener_pid: int) -> bool:
-    """网页已发布时，锁标记也必须属于同一个实际 Python；标记暂时不存在不算冲突。"""
+def _lock_matches(home: Path, pid: int, *, allow_missing: bool = True) -> bool:
+    """锁标记必须属于指定进程；旧链允许标记暂时不存在，新链要求明确归属。"""
     try:
         text = (home / _LOCK_PID_FILE).read_text(encoding="utf-8").strip()
     except FileNotFoundError:
-        return True
+        return allow_missing
     except (OSError, UnicodeDecodeError):
         return False
     try:
-        return int(text) == listener_pid
+        return int(text) == pid
     except ValueError:
         return False
 
 
+def _chain_from_records(
+    records: list[dict[str, object]] | None,
+    *,
+    expected_listener_pid: int | None,
+    base_pythonw: Path,
+    project_root: Path,
+    expected_owner: int | None,
+    home: Path,
+    web_url: str | None,
+) -> InstanceChain | None:
+    """按锁持有者的命令行区分旧链和 host/worker 链，再交给对应的严格核验。"""
+    if not records or not isinstance(records[0], dict):
+        return None
+    first = records[0]
+    arguments = first.get("CommandLine")
+    if not isinstance(arguments, str):
+        return None
+    if _WORKER_COMMAND.search(arguments):
+        worker_pid = first.get("ProcessId")
+        if not isinstance(worker_pid, int) or isinstance(worker_pid, bool):
+            return None
+        if not _lock_matches(home, worker_pid, allow_missing=False):
+            return None
+        worker_link = _worker_host_link(
+            records,
+            base_pythonw=base_pythonw,
+            project_root=project_root,
+        )
+        if worker_link is None:
+            return None
+        host_pid, _worker_shim = worker_link
+        if expected_listener_pid is not None and host_pid != expected_listener_pid:
+            return None
+        listener_records = _process_chain_records(host_pid)
+        return _validate_host_worker_chain(
+            records,
+            listener_records,
+            listener_pid=host_pid,
+            worker_pid=worker_pid,
+            base_pythonw=base_pythonw,
+            project_root=project_root,
+            expected_owner=expected_owner,
+            home=home,
+            web_url=web_url,
+        )
+    if _LEGACY_LAUNCHER_COMMAND.search(arguments):
+        listener_pid = first.get("ProcessId")
+        if not isinstance(listener_pid, int) or isinstance(listener_pid, bool):
+            return None
+        if expected_listener_pid is not None and listener_pid != expected_listener_pid:
+            return None
+        if not _lock_matches(home, listener_pid):
+            return None
+        return _validate_chain(
+            records,
+            listener_pid=listener_pid,
+            base_pythonw=base_pythonw,
+            project_root=project_root,
+            expected_owner=expected_owner,
+            home=home,
+            web_url=web_url,
+        )
+    return None
+
+
 def _find_instance_chain(home: Path) -> InstanceChain | None:
-    """找到并核对完整的三层 Windows 链；网页无发布时改从锁旁的 PID 向上核对。"""
+    """找到并核对旧三层链或新 host/worker 链；网页无发布时从锁 PID 向上核对。"""
     if sys.platform != "win32":
         return None
     project_root = _project_root()
@@ -306,25 +597,24 @@ def _find_instance_chain(home: Path) -> InstanceChain | None:
         if len(unique_pids) != 1:
             return None
         listener_pid = next(iter(unique_pids))
-        if not _lock_matches(home, listener_pid):
-            return None
-        records = _process_chain_records(listener_pid)
-        return _validate_chain(
+        lock_pid = _lock_listener_pid(home)
+        records = _process_chain_records(lock_pid if lock_pid is not None else listener_pid)
+        return _chain_from_records(
             records,
-            listener_pid=listener_pid,
+            expected_listener_pid=listener_pid,
             base_pythonw=base_pythonw,
             project_root=project_root,
             expected_owner=owner,
             home=home,
             web_url=url,
         )
-    listener_pid = _lock_listener_pid(home)
-    if listener_pid is None:
+    lock_pid = _lock_listener_pid(home)
+    if lock_pid is None:
         return None
-    records = _process_chain_records(listener_pid)
-    return _validate_chain(
+    records = _process_chain_records(lock_pid)
+    return _chain_from_records(
         records,
-        listener_pid=listener_pid,
+        expected_listener_pid=None,
         base_pythonw=base_pythonw,
         project_root=project_root,
         expected_owner=None,
@@ -334,7 +624,7 @@ def _find_instance_chain(home: Path) -> InstanceChain | None:
 
 
 def _terminal_instance(home: Path) -> bool:
-    """锁被一个不带 Windows 启动器命令行的进程持有时，提示用终端的 /restart、/quit。"""
+    """锁被普通终端实例持有时，提示用终端的 /restart、/quit。"""
     if sys.platform != "win32":
         return False
     pid = _lock_listener_pid(home)
@@ -358,7 +648,13 @@ def _terminal_instance(home: Path) -> bool:
     if not isinstance(records, list) or len(records) != 1 or not isinstance(records[0], dict):
         return False
     line = records[0].get("CommandLine")
-    return isinstance(line, str) and "--tray" not in line and _LAUNCHER_COMMAND.search(line) is None
+    return (
+        isinstance(line, str)
+        and "--tray" not in line
+        and _LEGACY_LAUNCHER_COMMAND.search(line) is None
+        and _HOST_COMMAND.search(line) is None
+        and _WORKER_COMMAND.search(line) is None
+    )
 
 
 def _pipe_exists(pipe_name: str) -> bool:
@@ -496,7 +792,22 @@ def _process_started_times(pids: tuple[int, ...]) -> dict[int, str] | None:
 
 def _processes_gone(chain: InstanceChain, *, include_launcher: bool) -> bool:
     """按 PID 加创建时刻确认进程已退出；PID 被复用不算同一个进程。"""
-    expected = [(chain.middle_pid, chain.started[1]), (chain.listener_pid, chain.started[2])]
+    if chain.kind == "host-worker":
+        assert chain.worker_pid is not None
+        expected = [
+            (chain.listener_pid, chain.started[1]),
+            (chain.worker_pid, chain.started[2]),
+        ]
+        if chain.host_shim is not None:
+            expected.append((chain.host_shim.pid, chain.host_shim.started))
+        if chain.worker_shim is not None:
+            expected.append((chain.worker_shim.pid, chain.worker_shim.started))
+    else:
+        assert chain.middle_pid is not None
+        expected = [
+            (chain.middle_pid, chain.started[1]),
+            (chain.listener_pid, chain.started[2]),
+        ]
     if include_launcher:
         expected.append((chain.launcher_pid, chain.started[0]))
     times = _process_started_times(tuple(pid for pid, _ in expected))
@@ -554,16 +865,20 @@ def _healthy(url: str) -> bool:
 def _wait_for_restart(
     home: Path, chain: InstanceChain, wait_seconds: float
 ) -> InstanceChain | None:
-    """正常重启保留同一个 C# 和 Job，只等旧 Python 退出、新 Python 接管（D204 第 2 条）。"""
+    """正常重启保留同一个 C# 和 Job，等旧运行时退出、新运行时接管（D204 第 2 条）。"""
     deadline = time.monotonic() + wait_seconds
     while True:
         if _processes_gone(chain, include_launcher=False):
             current = _find_instance_chain(home)
+            newer_runtime = current is not None and current.started[2] > chain.started[2]
+            if current is not None and current.kind == "host-worker":
+                newer_runtime = newer_runtime and current.started[1] > chain.started[1]
             if (
                 current is not None
+                and current.kind == chain.kind
                 and current.launcher_pid == chain.launcher_pid
                 and current.started[0] == chain.started[0]
-                and current.started[2] > chain.started[2]
+                and newer_runtime
                 and current.web_url is not None
                 and _healthy(current.web_url)
             ):
@@ -574,7 +889,7 @@ def _wait_for_restart(
 
 
 def _wait_for_tree_exit(chain: InstanceChain, wait_seconds: float) -> bool:
-    """等启动器、中转层和实际 Python 全部退出。"""
+    """等启动器及其 host/worker 或旧三层进程全部退出。"""
     deadline = time.monotonic() + wait_seconds
     while True:
         if _processes_gone(chain, include_launcher=True):
@@ -660,7 +975,11 @@ def _confirm(prompt: str, word: str) -> bool:
 
 def _report_chain(chain: InstanceChain, home: Path) -> None:
     print(f"启动器 PID：{chain.launcher_pid}")
-    print(f"实际 Python PID：{chain.listener_pid}")
+    if chain.kind == "host-worker":
+        print(f"网页 host PID：{chain.listener_pid}")
+        print(f"核心 worker PID：{chain.worker_pid}")
+    else:
+        print(f"实际 Python PID：{chain.listener_pid}")
     print(f"数据根目录：{home}")
     print(f"网页地址：{chain.web_url or '未发布（无头或卡死）'}")
 
