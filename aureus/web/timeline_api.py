@@ -238,6 +238,59 @@ def _timeline_item(
     return item
 
 
+async def _read_timeline_core(
+    focus: Callable[[], Awaitable[tuple[int, int | None] | None]],
+    context_message_limit: Callable[[], int],
+    summaries: Callable[[], Awaitable[dict[str, str]]],
+    background_snapshot: Callable[[ConversationKey | None], dict[str, Any] | None],
+    conversation: ConversationKey | None,
+) -> tuple[int, int | None, bool, dict[str, str], ConversationKey | None]:
+    """在核心循环的同一次回调里读取时间线需要的核心状态（D203、3.135）。"""
+    working_memory_focus = await focus()
+    message_limit, boundary_id = (
+        (context_message_limit(), None) if working_memory_focus is None else working_memory_focus
+    )
+    summary = await summaries()
+    background_key = (
+        _snapshot_conversation(background_snapshot(conversation))
+        if conversation is not None
+        else None
+    )
+    return (
+        message_limit,
+        boundary_id,
+        working_memory_focus is not None,
+        summary,
+        background_key,
+    )
+
+
+async def _read_overview_core(
+    describe_state: Callable[[], Awaitable[str]],
+    cognitive_state: Callable[[], CognitiveState | None],
+    is_thinking: Callable[[], bool],
+    background_snapshot: Callable[[ConversationKey | None], dict[str, Any] | None],
+    working_memory_capacity: Callable[[], int | None],
+    maintenance_paused: Callable[[], bool] | None,
+) -> tuple[dict[str, Any], ConversationKey | None, bool]:
+    """在核心循环的同一次回调里读取总览需要的核心状态（D203、3.135）。"""
+    state_text = await describe_state()
+    state = cognitive_state()
+    background_key = _snapshot_conversation(background_snapshot(None))
+    return (
+        {
+            "state_text": state_text,
+            "thinking": is_thinking(),
+            "energy_level": state.energy_level if state else None,
+            "energy_tier": state.energy_state if state else "",
+            "current_task": state.current_task if state else "",
+            "working_memory_capacity": working_memory_capacity(),
+        },
+        background_key,
+        maintenance_paused() if maintenance_paused else False,
+    )
+
+
 class HeartbeatView(Protocol):
     """时间线和总览只读的心跳接口；调用经 CoreBridge 回到核心循环（D203）。"""
 
@@ -360,23 +413,15 @@ def register_timeline_routes(
             _read_timeline_page, timeline, query, scope, recall_feedback_enabled
         )
 
-        async def read_core() -> tuple[
-            int, int | None, bool, dict[str, str], ConversationKey | None
-        ]:
-            focus = await heartbeat.working_memory_focus()
-            message_limit, boundary_id = (
-                (heartbeat.context_message_limit(), None) if focus is None else focus
-            )
-            summary = await heartbeat.working_memory_summaries()
-            background_key = (
-                _snapshot_conversation(heartbeat.live_background_image_snapshot(key))
-                if key is not None
-                else None
-            )
-            return message_limit, boundary_id, focus is not None, summary, background_key
-
         message_limit, boundary_id, working_memory, summary, background_key = await bridge.call(
-            read_core, name="timeline.read_core"
+            lambda: _read_timeline_core(
+                heartbeat.working_memory_focus,
+                heartbeat.context_message_limit,
+                heartbeat.working_memory_summaries,
+                heartbeat.live_background_image_snapshot,
+                key,
+            ),
+            name="timeline.read_core",
         )
         if not working_memory:
             context = await timeline.async_read(
@@ -413,28 +458,19 @@ def register_timeline_routes(
         )
         reference = references[0] if references else None
 
-        async def read_core() -> tuple[dict[str, Any], ConversationKey | None, bool]:
-            state_text = await heartbeat.async_describe_state()
-            state = heartbeat.cognitive_state
-            background_key = _snapshot_conversation(heartbeat.live_background_image_snapshot())
-            return (
-                {
-                    "state_text": state_text,
-                    "thinking": heartbeat.is_thinking,
-                    "energy_level": state.energy_level if state else None,
-                    "energy_tier": state.energy_state if state else "",
-                    "current_task": state.current_task if state else "",
-                    "working_memory_capacity": heartbeat.working_memory_capacity(),
-                },
-                background_key,
-                maintenance_paused() if maintenance_paused else False,
-            )
-
         cached = overview_cache.get(clock.now()) if overview_snapshot_cache_enabled else None
         reused = cached is not None
         if cached is None:
             snapshot, background_key, paused = await bridge.call(
-                read_core, name="overview.read_core"
+                lambda: _read_overview_core(
+                    heartbeat.async_describe_state,
+                    lambda: heartbeat.cognitive_state,
+                    lambda: heartbeat.is_thinking,
+                    heartbeat.live_background_image_snapshot,
+                    heartbeat.working_memory_capacity,
+                    maintenance_paused,
+                ),
+                name="overview.read_core",
             )
             built_at = clock.now()
             if overview_snapshot_cache_enabled:
