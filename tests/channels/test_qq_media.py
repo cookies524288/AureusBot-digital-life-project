@@ -244,7 +244,8 @@ async def test_invalid_emoji_recognition_keeps_original_unregistered(
 
 @pytest.mark.asyncio
 @pytest.mark.qq_integration
-async def test_qq_reads_saved_media_on_demand(tmp_path: Path) -> None:
+@pytest.mark.parametrize("broken_header", [False, True])
+async def test_qq_reads_saved_media_on_demand(tmp_path: Path, broken_header: bool) -> None:
     with BytesIO() as buffer:
         Image.new("RGB", (4, 4), "blue").save(buffer, "PNG")
         image = buffer.getvalue()
@@ -301,7 +302,10 @@ async def test_qq_reads_saved_media_on_demand(tmp_path: Path) -> None:
                 },
             ]
             if request["params"]["file_id"] == "broken.png":
-                packets[1]["index"] = 5
+                if broken_header:
+                    packets[0]["file_size"] = len(image) + 1
+                else:
+                    packets[1]["index"] = 5
             for packet in packets:
                 await remote.send(
                     json.dumps({**envelope, "stream": "stream-action", "data": packet})

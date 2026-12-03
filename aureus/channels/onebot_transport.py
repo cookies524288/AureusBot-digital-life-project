@@ -87,7 +87,7 @@ class _ImageStream:
             case "response", "file_complete" if self.declared_size is not None:
                 if (
                     self.data
-                    and packet.get("total_bytes") == len(self.data)
+                    and packet.get("total_bytes") == len(self.data) == self.declared_size
                     and packet.get("total_chunks") == self.chunks
                 ):
                     self.result.set_result(bytes(self.data))
