@@ -63,6 +63,7 @@ from aureus.core.snapshots import BYTES_PER_MEGABYTE, prune_snapshots
 from aureus.feedback import FeedbackStore
 from aureus.heartbeat import Heartbeat, Perception, registered_templates
 from aureus.heartbeat.chat_assets import ApprovedAssets
+from aureus.heartbeat.diary_runner import DiaryTracker
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.language_runner import (
@@ -436,6 +437,15 @@ def open_core(
             EmojiMediaTypeSource(emoji_store),
         ]
         workbench_id_backfill = WorkbenchIdBackfill(backfill_sources)
+        diary = DiaryTracker(
+            timeline=timeline,
+            calendar=calendar,
+            book=DiaryBook(paths.diary_dir),
+            config=runtime.diary,
+            people=people,
+            findings=findings,
+            has_organ=runtime.diary.organ in models.available_organs,
+        )
         heartbeat = Heartbeat(
             clock=the_clock,
             timeline=timeline,
@@ -479,9 +489,7 @@ def open_core(
             language=language,
             language_config=runtime.language,
             expression_index=expression_index,
-            diary=DiaryBook(paths.diary_dir),
-            diary_config=runtime.diary,
-            has_diary_organ=runtime.diary.organ in models.available_organs,
+            diary=diary,
             persona_growth=persona_growth,
             has_persona_organ=persona_growth.organ in models.available_organs,
             inbox_store=inbox_store,

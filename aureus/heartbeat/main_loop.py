@@ -213,7 +213,6 @@ from aureus.identity import (
     IdentityLayer,
 )
 from aureus.memory import (
-    DiaryBook,
     EmojiStore,
     ExpressionVectorIndex,
     LanguageStore,
@@ -358,9 +357,7 @@ class Heartbeat:
         language: LanguageStore | None = None,
         language_config: LanguageConfig | None = None,
         expression_index: ExpressionVectorIndex | None = None,
-        diary: DiaryBook | None = None,
-        diary_config: DiaryConfig | None = None,
-        has_diary_organ: bool = True,
+        diary: DiaryTracker | None = None,
         persona_growth: PersonaGrowthConfig | None = None,
         has_persona_organ: bool = True,
         inbox_store: InboxStore | None = None,
@@ -417,9 +414,7 @@ class Heartbeat:
             language: 统一的习得语言库（D89）。
             language_config: 语言召回、增量学习和参考字数配置。
             expression_index: 启用表达向量时的派生索引。
-            diary: 日记文件写入接口；不给就不写日记（D80）。
-            diary_config: 日记器官、写作时刻和长度限制（D80）。
-            has_diary_organ: 总结器官是否已注册；缺少时只记一次日志（D68、D80）。
+            diary: 已装配的日记跟踪器；不给就不写日记（D80）。
             persona_growth: 默认关闭的人设成长配置（D81）。
             has_persona_organ: 人设成长的总结器官是否已注册。
             inbox_store: 平台收件箱，未配置 QQ 时不启用。
@@ -589,18 +584,7 @@ class Heartbeat:
             self._memory_consolidator.source = source
             memory.summary_evidence = source.check_evidence
             memory.summary_scope_allowed = source.allows_scope
-        self._diary: DiaryTracker | None = None
-        diary_config = diary_config or DiaryConfig()
-        if diary is not None:
-            self._diary = DiaryTracker(
-                timeline,
-                calendar or BudgetCalendar(timezone),
-                diary,
-                diary_config,
-                people,
-                findings,
-                has_diary_organ,
-            )
+        self._diary = diary
         self._persona_growth: growth.PersonaGrowthTracker | None = None
         if identity_history is not None:
             self._persona_growth = growth.PersonaGrowthTracker(
@@ -610,9 +594,7 @@ class Heartbeat:
                 calendar or BudgetCalendar(timezone),
                 has_persona_organ,
                 clock,
-                diary_config=diary_config
-                if diary is not None
-                else diary_config.model_copy(update={"enabled": False}),
+                diary_config=diary.config if diary is not None else DiaryConfig(enabled=False),
             )
         initiative_config = initiative or InitiativeConfig()
         if config.roleplay_mode:

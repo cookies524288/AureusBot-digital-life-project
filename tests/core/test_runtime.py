@@ -29,13 +29,19 @@ from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.core import migrations
 from aureus.core import runtime as runtime_module
 from aureus.core.runtime import open_core
-from aureus.heartbeat import EVENT_IDENTITY_CHANGED, EVENT_SHUT_DOWN, EVENT_WOKE_UP
+from aureus.heartbeat import (
+    EVENT_DIARY_WRITTEN,
+    EVENT_IDENTITY_CHANGED,
+    EVENT_SHUT_DOWN,
+    EVENT_WOKE_UP,
+)
 from aureus.identity import (
     IdentityFileNotFoundError,
     IdentityLayer,
     IdentityService,
     SingleInstanceLockError,
 )
+from aureus.organs import FakeReplyer
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
 
 START = datetime(2026, 11, 17, 8, 0, tzinfo=UTC)
@@ -92,6 +98,50 @@ async def test_assembles_with_fake_organs_and_closes_cleanly(paths: AureusPaths)
         pass
     # 退出 with 块后数据库已经关掉：Windows 上文件没被锁住，能删掉。
     paths.database_file.unlink()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_core_wires_diary_config_and_restores_the_daily_attempt(
+    paths: AureusPaths, monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    paths.runtime_config_file.write_text(
+        '[time]\ntimezone = "UTC"\n[diary]\n'
+        f"enabled = {str(enabled).lower()}\nwrite_after_hour = 10\n",
+        encoding="utf-8",
+    )
+    build_organ_bus = runtime_module._build_organ_bus
+
+    def add_fake_summary(*args, **kwargs):
+        models = build_organ_bus(*args, **kwargs)
+        models.bus.register(FakeReplyer(organ_id="summarizer"))
+        models.available_organs = frozenset(models.bus.list_organs())
+        return models
+
+    monkeypatch.setattr(runtime_module, "_build_organ_bus", add_fake_summary)
+    clock = ManualClock(START)
+    diary_file = paths.diary_dir / "2026-11-17.md"
+    events = TimelineQuery(event_type=EVENT_DIARY_WRITTEN)
+    with open_core(paths, fake_organs=True, clock=clock, to_console=False) as core:
+        core.heartbeat.wake_up()
+        await core.heartbeat.beat()
+        assert not core.heartbeat.is_thinking
+        clock.advance(timedelta(hours=2))
+        await core.heartbeat.beat()
+        assert core.heartbeat.is_thinking is enabled
+        assert not diary_file.exists()
+        await core.heartbeat.wait_for_thought()
+        await core.heartbeat.beat()
+        await core.heartbeat.shut_down()
+        assert diary_file.is_file() is enabled
+        assert len(core.timeline.query(events)) == int(enabled)
+
+    with open_core(paths, fake_organs=True, clock=clock, to_console=False) as core:
+        core.heartbeat.wake_up()
+        await core.heartbeat.beat()
+        assert not core.heartbeat.is_thinking
+        assert len(core.timeline.query(events)) == int(enabled)
+        await core.heartbeat.shut_down()
 
 
 def test_open_core_starts_and_stops_background_scheduler(paths: AureusPaths) -> None:

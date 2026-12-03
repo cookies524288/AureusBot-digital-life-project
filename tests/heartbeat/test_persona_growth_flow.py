@@ -14,6 +14,7 @@ import pytest_asyncio
 
 from aureus.common import DiaryConfig, HeartbeatConfig, PersonaGrowthConfig, WebConfig
 from aureus.heartbeat import Heartbeat, Perception, TrustLevel
+from aureus.heartbeat.diary_runner import DiaryTracker
 from aureus.heartbeat.persona_growth_runner import PersonaGrowthTracker
 from aureus.identity import (
     IdentityEdit,
@@ -93,8 +94,15 @@ class GrowthEnv(DiaryEnv):
             calendar=self.calendar,
             timezone=self.calendar.timezone,
             people=self.people,
-            diary=self.book,
-            diary_config=DiaryConfig(enabled=diary),
+            diary=DiaryTracker(
+                self.timeline,
+                self.calendar,
+                self.book,
+                DiaryConfig(enabled=diary),
+                self.people,
+                None,
+                True,
+            ),
             persona_growth=PersonaGrowthConfig(enabled=enabled),
             has_persona_organ=has_organ,
         )

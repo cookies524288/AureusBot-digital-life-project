@@ -75,9 +75,15 @@ class DiaryEnv(MemoryEnv):
             findings=self.findings,
             memory=self.index,
             memory_config=memory or MemoryConfig(),
-            diary=self.book,
-            diary_config=config or DiaryConfig(),
-            has_diary_organ=has_organ,
+            diary=DiaryTracker(
+                self.timeline,
+                self.calendar,
+                self.book,
+                config or DiaryConfig(),
+                self.people,
+                self.findings,
+                has_organ,
+            ),
         )
         rig.attach_channel("terminal", self.sent.append)
         rig.wake_up()
@@ -522,7 +528,6 @@ async def test_full_day_runs_exploration_and_unanswered_initiative_before_diary(
     from aureus.common import BodyConfig, ExplorationConfig, InitiativeConfig
     from tests.heartbeat.test_exploration_flow import ExplorationEnv, SummaryOrgans
     from tests.heartbeat.test_initiative_flow import finish
-    from tests.heartbeat.test_judging_flow import CALENDAR
 
     class DayOrgans(SummaryOrgans):
         async def call(self, request: OrganRequest) -> OrganResponse:
@@ -545,21 +550,11 @@ async def test_full_day_runs_exploration_and_unanswered_initiative_before_diary(
             max_interval_hours=1.0,
             answer_window_hours=1.0,
         ),
+        diary=DiaryConfig(),
     )
     organs = DayOrgans()
     rig.organs = opened.summary = organs
     rig.heartbeat._organs = organs
-    tracker = rig.heartbeat._exploration
-    rig.heartbeat._diary = DiaryTracker(
-        rig.timeline,
-        CALENDAR,
-        DiaryBook(tmp_path / "diary"),
-        DiaryConfig(),
-        opened.people,
-        tracker.findings,
-        True,
-    )
-    rig.heartbeat._diary.restore(opened.clock.now())
     try:
         await rig.exchange("早上好")
         await finish(rig)

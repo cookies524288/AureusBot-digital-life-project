@@ -27,14 +27,19 @@ class InterestEnv(Env):
     interest_stores: list[InterestStore | FindingStore]
 
     def connect(
-        self, rig: Rig, *, enabled: bool = True, max_active: int = 10
+        self,
+        rig: Rig,
+        *,
+        enabled: bool = True,
+        max_active: int = 10,
+        findings: FindingStore | None = None,
     ) -> ExplorationTracker:
         interests = InterestStore(
             self.path / "aureus.db",
             self.clock,
             InterestsConfig(enabled=enabled, max_active=max_active),
         )
-        findings = FindingStore(self.path / "aureus.db", self.clock)
+        findings = findings or FindingStore(self.path / "aureus.db", self.clock)
         for store in (interests, findings):
             store.open()
             self.interest_stores.append(store)

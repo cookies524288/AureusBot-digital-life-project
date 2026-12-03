@@ -2,7 +2,7 @@
 
 import asyncio
 import sqlite3
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, timedelta
 from pathlib import Path
 from typing import Any
@@ -31,6 +31,7 @@ from aureus.heartbeat import (
     Perception,
     TrustLevel,
 )
+from aureus.heartbeat.diary_runner import DiaryTracker
 from aureus.heartbeat.events import EVENT_REPLY_DELIVERED
 from aureus.identity import Identity
 from aureus.mood import Mood
@@ -108,6 +109,7 @@ class Env:
         heartbeat: HeartbeatConfig | None = None,
         monthly_limit: int | None = MONTHLY_LIMIT,
         wake: bool = True,
+        make_diary: Callable[[TimelineDatabase, PeopleDirectory], DiaryTracker] | None = None,
     ) -> Rig:
         path = self.path / "aureus.db"
         ledger = Ledger(path, self.clock, calendar=CALENDAR)
@@ -146,6 +148,7 @@ class Env:
             mood=mood,
             initiative=policy or InitiativeConfig(enabled=True),
             calendar=CALENDAR,
+            diary=make_diary(timeline, self.people) if make_diary is not None else None,
         )
         rig = Rig(ledger, timeline, self.organs, beating)
         beating.attach_channel(CHANNEL, rig.sent.append)

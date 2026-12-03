@@ -14,13 +14,23 @@ import pytest_asyncio
 
 from aureus.actions.search import SearchResult
 from aureus.actions.web import WebReader
-from aureus.common import BodyConfig, ExplorationConfig, HeartbeatConfig, InitiativeConfig
+from aureus.agenda.findings import FindingStore
+from aureus.common import (
+    BodyConfig,
+    DiaryConfig,
+    ExplorationConfig,
+    HeartbeatConfig,
+    InitiativeConfig,
+)
 from aureus.heartbeat import Perception, TrustLevel
+from aureus.heartbeat.diary_runner import DiaryTracker
 from aureus.heartbeat.exploration_runner import ExplorationTracker, explore
+from aureus.memory import DiaryBook
 from aureus.organs import CallAttempt, CallPurpose, OrganCallError, OrganRequest, OrganResponse
+from aureus.people import PeopleDirectory
 from aureus.safety import CallRejectedError
 from aureus.safety.permissions import ACTION_READ_WEB, ACTION_WEB_SEARCH, PermissionLevel
-from aureus.timeline import ActorType, TimelineQuery, VisibilityScope
+from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
 from tests.heartbeat.test_initiative_flow import SKIP, InitiativeOrgans, finish, submit
 from tests.heartbeat.test_interests_flow import InterestEnv
 from tests.heartbeat.test_judging_flow import CALENDAR, CHANNEL, NOW, Rig
@@ -81,9 +91,23 @@ class ExplorationEnv(InterestEnv):
         heartbeat: HeartbeatConfig | None = None,
         body: BodyConfig | None = None,
         initiative: InitiativeConfig | None = None,
+        diary: DiaryConfig | None = None,
     ) -> Rig:
-        rig = self.build(policy=initiative or InitiativeConfig(), heartbeat=heartbeat, body=body)
-        base = self.connect(rig)
+        findings = FindingStore(self.path / "aureus.db", self.clock)
+
+        def make_diary(timeline: TimelineDatabase, people: PeopleDirectory) -> DiaryTracker:
+            assert diary is not None
+            return DiaryTracker(
+                timeline, CALENDAR, DiaryBook(self.path / "diary"), diary, people, findings, True
+            )
+
+        rig = self.build(
+            policy=initiative or InitiativeConfig(),
+            heartbeat=heartbeat,
+            body=body,
+            make_diary=make_diary if diary is not None else None,
+        )
+        base = self.connect(rig, findings=findings)
         self.search, self.summary, self.fetches = Search(), SummaryOrgans(), []
         self.organs = self.summary
         rig.organs = self.summary
