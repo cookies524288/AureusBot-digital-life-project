@@ -42,3 +42,6 @@ aureus_home/
 
 # 本地的个人资料目录，不进 git
 thesis/
+
+# 本地归档，不推送
+docs/archive/
