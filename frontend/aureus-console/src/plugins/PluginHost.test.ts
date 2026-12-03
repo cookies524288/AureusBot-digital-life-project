@@ -1,6 +1,6 @@
 import { expect, expectTypeOf, test, vi } from 'vitest'
 
-import { createReactPluginHost, PluginPortalStore } from './PluginHost'
+import { createIframePluginHost, createReactPluginHost, PluginPortalStore } from './PluginHost'
 import type { IframePluginHost, PluginHost, ReactPluginHost } from './PluginHost'
 import { createPluginContext, PluginStorageBank } from './permissions'
 import type { PluginContext, PluginHandle, PluginManifest, PluginModule } from './plugin-types'
@@ -35,6 +35,25 @@ test('声明同进程与 iframe 宿主接口，但不注册或加载插件', () 
   expectTypeOf<PluginHost['unmount']>().parameters.toEqualTypeOf<[PluginHandle]>()
   expect(pluginRegistries).toEqual({ routes: [], navigation: [], panels: [], settings: [], commands: [] })
   expect(Object.isFrozen(pluginRegistries.routes)).toBe(true)
+})
+
+test('iframe 宿主占位明确报未支持，react 宿主拒绝 iframe 清单', async () => {
+  const registry = new PluginRegistry()
+  const iframe = createIframePluginHost()
+  await expect(iframe.mount(manifest, {} as HTMLElement, contextFor(manifest, registry)))
+    .rejects.toThrow('iframe 插件宿主尚未支持。')
+
+  const react = createReactPluginHost(
+    registry,
+    new PluginPortalStore(),
+    async () => exampleModule(),
+    vi.fn(),
+  )
+  await expect(react.mount(
+    { ...manifest, ui: { ...manifest.ui, host: 'iframe' } },
+    {} as HTMLElement,
+    contextFor(manifest, registry),
+  )).rejects.toThrow('不支持插件宿主：iframe')
 })
 
 test('同 ID 并发挂载不影响首次挂载或其他插件', async () => {

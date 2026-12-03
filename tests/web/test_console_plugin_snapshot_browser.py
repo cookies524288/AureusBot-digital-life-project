@@ -8,6 +8,7 @@ import pytest
 from fastapi import FastAPI
 
 import aureus.web.server as web_server
+from aureus.common.plugin_state import PluginStateFile
 from tests.web.test_console_browser import (
     GOOD,
     _console_browser,
@@ -150,6 +151,41 @@ await wait(() => button('打开扩展') && !text(sample), '官方插件未关闭
 """,
         )
     assert not (plugins / "plugin-state.json").exists()
+
+
+def test_legacy_shell_never_loads_plugin_ui(tmp_path: Path, plugin_console_build: None) -> None:
+    plugins = tmp_path / "plugins"
+    _write_package(plugins, "legacy-hidden", _ENTRY)
+    PluginStateFile(plugins).confirm("legacy-hidden", "1.0.0")
+
+    with (
+        _console_service(
+            tmp_path, ready_password=True, plugins_dir=plugins, legacy_override=False
+        ) as service,
+        _console_browser(tmp_path / "browser", service.origin, 1120, 800) as browser,
+    ):
+        _navigate(browser, "/legacy", location="/legacy")
+        _evaluate(
+            browser,
+            f"""
+const password = await wait(() => document.querySelector('#password'), '旧壳密码框');
+password.value = {json.dumps(GOOD)};
+document.querySelector('#login-btn').click();
+await wait(() => !document.querySelector('#app').classList.contains('hidden'), '旧壳登录');
+if (document.querySelector('.plugin-card, [data-plugin-portal-outlet]')) {{
+  throw Error('旧壳出现插件 UI');
+}}
+if (document.body.innerText.includes('legacy-hidden')) {{
+  throw Error('旧壳显示插件名称');
+}}
+const resources = performance.getEntriesByType('resource').map(entry => entry.name);
+const pluginRequests = resources.filter(name =>
+  name.includes('/api/plugins') || name.includes('/plugins/legacy-hidden/'));
+if (pluginRequests.length) {{
+  throw Error('旧壳请求了插件清单或插件资源');
+}}
+""",
+        )
 
 
 def test_plugin_package_confirmation_activation_and_disable_in_browser(

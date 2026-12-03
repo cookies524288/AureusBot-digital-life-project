@@ -51,3 +51,28 @@ test('同一宿主的插件存储按 ID 隔离，不跨宿主共享', () => {
   expect(first.get('label')).toBeNull()
   expect(second.get('label')).toBe('other value')
 })
+
+test('插件上下文只暴露状态读取，私有或未授权路径不会触达读取器', async () => {
+  const registry = new PluginRegistry()
+  const readApi = vi.fn(async () => ({ ready: true }))
+  const context = createPluginContext({
+    ...manifest,
+    ui: { ...manifest.ui, permissions: ['console.read'] },
+  }, registry, new PluginStorageBank(), {
+    readApi,
+    locale: 'zh-CN',
+    theme: 'light',
+  })
+
+  expect(Object.keys(context.api)).toEqual(['get'])
+  for (const path of [
+    '/api/identity',
+    '/api/keys',
+    '/api/config',
+    '/api/inbox/messages',
+    '/api/timeline',
+  ]) {
+    await expect(context.api.get(path)).rejects.toThrow('插件只读接口未获准')
+  }
+  expect(readApi).not.toHaveBeenCalled()
+})

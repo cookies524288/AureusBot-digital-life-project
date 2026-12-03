@@ -87,6 +87,7 @@ def _console_service(
     resource_language: LanguageStore | None = None,
     resource_emojis: EmojiStore | None = None,
     plugins_dir: Path | None = None,
+    legacy_override: bool = True,
 ) -> Iterator[ConsoleService]:
     config = WebConfig(incremental_updates_enabled=incremental_updates)
     clock = ManualClock(NOW)
@@ -120,11 +121,13 @@ def _console_service(
             plugins_dir=plugins_dir,
         )
 
-        @app.get("/legacy", include_in_schema=False)
-        async def legacy_target() -> HTMLResponse:
-            return HTMLResponse('<h1 id="legacy-target">合成旧入口落点</h1>')
+        if legacy_override:
 
-        app.router.routes.insert(0, app.router.routes.pop())
+            @app.get("/legacy", include_in_schema=False)
+            async def legacy_target() -> HTMLResponse:
+                return HTMLResponse('<h1 id="legacy-target">合成旧入口落点</h1>')
+
+            app.router.routes.insert(0, app.router.routes.pop())
         with socket.socket() as listener:
             _bind_browser_listener(listener)
             listener.listen()

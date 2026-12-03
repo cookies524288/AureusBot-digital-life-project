@@ -1,5 +1,6 @@
 """D229 本地插件 UI 资源服务的合成测试。"""
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -282,6 +283,30 @@ def test_plugin_manifest_list_is_read_only_and_reports_incompatible_package(
     assert item["enabled"] is False
     assert {path.name for path in plugins.iterdir()} == before
     assert "plugin-state.json" not in {path.name for path in package.iterdir()}
+
+
+def test_plugin_backend_declaration_is_neither_returned_nor_executed(
+    plugin_client: tuple[TestClient, Path],
+) -> None:
+    client, plugins = plugin_client
+    package = plugins / "synthetic-example"
+    marker = package / "backend-executed"
+    (package / "backend.py").write_text(
+        "from pathlib import Path\n"
+        "Path(__file__).with_name('backend-executed').write_text('executed', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    manifest_path = package / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["backend"] = {"entry": "backend.py"}
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    body = _login_and_confirm(client)
+    _activate(client, body)
+
+    assert not marker.exists()
+    listed = client.get("/api/plugins").json()["plugins"][0]
+    assert "backend" not in listed["manifest"]
 
 
 def test_plugin_manifest_list_isolates_invalid_entries_and_package_changes(
