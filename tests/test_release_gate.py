@@ -1,13 +1,40 @@
 """3.146 发布门禁的阈值、退出码和报告合同（合成数据）。"""
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from scripts import release_gate
+from scripts import bench_web_load, release_gate
 from scripts.release_gate import BackendRun, BrowserRun
+
+
+@pytest.mark.parametrize(
+    ("values", "fraction", "expected"),
+    [([], 0.95, 0.0), ([12.0], 0.95, 12.0), ([30.0, 10.0, 20.0], 0.95, 29.0)],
+)
+def test_scripts_share_linear_percentile(
+    values: list[float], fraction: float, expected: float
+) -> None:
+    assert bench_web_load.linear_percentile(values, fraction) == pytest.approx(expected)
+    assert release_gate.linear_percentile(values, fraction) == pytest.approx(expected)
+
+
+def test_release_gate_can_start_as_script(tmp_path: Path) -> None:
+    completed = subprocess.run(
+        [sys.executable, "-X", "utf8", str(release_gate.SCRIPT_PATH), "--help"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=20,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert "--strict" in completed.stdout
 
 
 def _candidate_package() -> str:

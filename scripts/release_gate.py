@@ -29,6 +29,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import aureus  # noqa: E402
 from aureus.common import AureusPaths, SystemClock  # noqa: E402
+from aureus.common.statistics import linear_percentile  # noqa: E402
 from aureus.core.migrations import prepare_database  # noqa: E402
 
 SCRIPT_PATH = Path(__file__).resolve()
@@ -143,19 +144,6 @@ def parse_args(arguments: list[str] | None = None) -> argparse.Namespace:
         help="覆盖后端合成数据规模：表达,黑话,表情,收件箱,向量,种子；仅用于冒烟/排障",
     )
     return parser.parse_args(arguments)
-
-
-def _percentile(values: list[float], fraction: float) -> float:
-    """线性插值分位数；与 bench_web_load 的统计口径一致。"""
-    if not values:
-        return 0.0
-    ordered = sorted(values)
-    if len(ordered) == 1:
-        return ordered[0]
-    position = (len(ordered) - 1) * fraction
-    lower = int(position)
-    upper = min(lower + 1, len(ordered) - 1)
-    return ordered[lower] + (ordered[upper] - ordered[lower]) * (position - lower)
 
 
 def _tail(text: str) -> str:
@@ -788,8 +776,8 @@ def _evaluate_browser(report: dict[str, Any]) -> list[dict[str, str]]:
         )
         return failures
     refresh_max = max(refresh)
-    tab_p95 = _percentile(tab, 0.95)
-    click_p95 = _percentile(click, 0.95)
+    tab_p95 = linear_percentile(tab, 0.95)
+    click_p95 = linear_percentile(click, 0.95)
     if refresh_max > BROWSER_REFRESH_MS:
         failures.append(
             {
@@ -947,8 +935,8 @@ def _browser_summary(report: dict[str, Any] | None) -> dict[str, object]:
     click = _numeric_list(report.get("click_ms"))
     return {
         "refresh_max_ms": max(refresh) if refresh else None,
-        "tab_p95_ms": _percentile(tab, 0.95) if tab else None,
-        "click_p95_ms": _percentile(click, 0.95) if click else None,
+        "tab_p95_ms": linear_percentile(tab, 0.95) if tab else None,
+        "click_p95_ms": linear_percentile(click, 0.95) if click else None,
     }
 
 

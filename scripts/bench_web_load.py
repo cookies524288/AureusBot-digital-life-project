@@ -36,6 +36,7 @@ from aureus.common.sqlite import (
     remove_write_timing_observer,
     write_transaction,
 )
+from aureus.common.statistics import linear_percentile
 from aureus.heartbeat import (
     MessageRoute,
     Perception,
@@ -851,19 +852,6 @@ async def run_serial_list(
     return stats
 
 
-def _percentile(values: list[float], fraction: float) -> float:
-    """线性插值分位数；样本为空时返回 0。"""
-    if not values:
-        return 0.0
-    ordered = sorted(values)
-    if len(ordered) == 1:
-        return ordered[0]
-    position = (len(ordered) - 1) * fraction
-    lower = int(position)
-    upper = min(lower + 1, len(ordered) - 1)
-    return ordered[lower] + (ordered[upper] - ordered[lower]) * (position - lower)
-
-
 def print_request_report(stats: RequestStats) -> None:
     """打印请求耗时表。"""
     print()
@@ -872,8 +860,8 @@ def print_request_report(stats: RequestStats) -> None:
     for name in stats.durations:
         samples = stats.durations[name]
         print(
-            f"{name:<28}{len(samples):>8}{_percentile(samples, 0.5):>10.1f}"
-            f"{_percentile(samples, 0.95):>10.1f}{max(samples):>10.1f}"
+            f"{name:<28}{len(samples):>8}{linear_percentile(samples, 0.5):>10.1f}"
+            f"{linear_percentile(samples, 0.95):>10.1f}{max(samples):>10.1f}"
             f"{stats.failures[name]:>8}"
         )
 
@@ -909,8 +897,8 @@ def report_payload(
     endpoints = {
         name: {
             "count": len(samples),
-            "p50_ms": _percentile(samples, 0.5),
-            "p95_ms": _percentile(samples, 0.95),
+            "p50_ms": linear_percentile(samples, 0.5),
+            "p95_ms": linear_percentile(samples, 0.95),
             "max_ms": max(samples),
             "non_2xx": stats.failures[name],
         }
