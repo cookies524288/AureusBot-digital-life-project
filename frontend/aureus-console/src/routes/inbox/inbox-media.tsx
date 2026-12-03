@@ -25,18 +25,30 @@ export function makeMediaSession() {
   const queue: (() => void)[] = []
 
   async function load(path: string, kind: MediaKind, signal: AbortSignal) {
+    signal.throwIfAborted()
     const cached = cache.get(path)
     cache.delete(path)
-    signal.throwIfAborted()
     if (cached && cached.expires > performance.now()) {
       cache.set(path, cached)
       return cached
     }
-    await new Promise<void>(resolve => {
-      const start = () => { active += 1; resolve() }
-      if (active < 3) start()
-      else queue.push(start)
-    })
+    if (active < 3) {
+      active += 1
+    } else {
+      await new Promise<void>((resolve, reject) => {
+        const start = () => {
+          signal.removeEventListener('abort', cancel)
+          active += 1
+          resolve()
+        }
+        const cancel = () => {
+          queue.splice(queue.indexOf(start), 1)
+          reject(signal.reason)
+        }
+        queue.push(start)
+        signal.addEventListener('abort', cancel, { once: true })
+      })
+    }
     try {
       signal.throwIfAborted()
       const blob = await apiFile(path, { signal }).catch((error: unknown) => {

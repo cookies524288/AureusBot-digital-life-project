@@ -256,6 +256,30 @@ describe('未挂载收件箱首页 API 及分页合同', () => {
     expect(fetch.mock.calls.filter(([input]) => input === '/api/status')).toHaveLength(2)
   })
 
+  test('排队中的图片取消后立即退出，空出的槽位交给下一个请求', async () => {
+    const requests: Array<(response: Response) => void> = []
+    const fetch = vi.fn(() => new Promise<Response>(resolve => { requests.push(resolve) }))
+    vi.stubGlobal('fetch', fetch)
+    const media = makeMediaSession()
+    const signal = new AbortController().signal
+    const path = (id: number) => `/api/inbox/messages/${id}/images/0`
+    const picture = () => new Response(new Blob(['synthetic'], { type: 'image/png' }))
+    const active = [1, 2, 3].map(id => media.load(path(id), 'image', signal))
+    const controller = new AbortController()
+    const waiting = media.load(path(4), 'image', controller.signal).catch((error: Error) => error.name)
+    const following = media.load(path(5), 'image', signal)
+    controller.abort()
+
+    expect(await Promise.race([waiting, new Promise(resolve => setTimeout(() => resolve('still queued'), 0))]))
+      .toBe('AbortError')
+    expect(fetch).toHaveBeenCalledTimes(3)
+    requests[0](picture())
+    await active[0]
+    await vi.waitFor(() => expect(fetch.mock.calls).toHaveLength(4))
+    for (const finish of requests.slice(1)) finish(picture())
+    await Promise.all([...active, following])
+  })
+
   test('成功响应里的非图片内容会提示错误且不进入缓存', async () => {
     const path = '/api/inbox/messages/7/images/0?platform=qq'
     const fetch = vi.fn(async () => Response.json({ synthetic: true }))
