@@ -467,3 +467,13 @@
 - 跨线程守卫 `test_no_direct_core_access` 已由 `d848e863`/`a19fb38c` 修复：时间线/总览的全部 heartbeat 读取移入 `bridge.call` 参数；`83f2fa83` 让总览快照缓存经桥接读取并保持 `state_text`/`current_task` 新鲜。守卫+时间线+桥接 **69 passed**。
 - 日常门禁剩余 2 项均为废弃旧壳：`test_disconnected_inbox_activity_polls_until_leaving`（3.75 已记录旧壳测试问题）与 `test_settings_catalog_covers_the_received_schema`（旧壳设置目录，需静态构建，属 3.138）。不计入新壳发布门禁。
 - 3.141/3.142 仍待用户拍板后端进程模型、权限 scope 与市场边界；3.146 依赖它们，暂不启动。
+
+## 3.141/3.142/3.146/3.102/3.136 合入（2026-12-03）
+
+- 3.141（D275–D277）：官方/内置插件后端进程内、用户插件后端独立子进程；manifest 字符串 scope 由能力注册表校验（storage/schedule/http/model，未知/通配拒绝）；核心访问只经宿主 capability API。插件专项 73+35+22 通过，1 项 Windows 符号链接跳过。
+- 3.142（D278–D280）：本地官方索引 + GitHub Releases、固定来源 + 整包摘要、权限预览、安装/更新/回滚/卸载；导出只含形式化插件目录，导入不恢复授权、不自动启用。组合 130+41+37 通过，1 项跳过。
+- 3.136（D285）：wake_up 返回前结算已落盘结果；stop/pause/急停 clear 保留未移交失败事实、不发送不补发；修复未记录可选表情被误记为漏发的缺口。相关 100 项通过。
+- 3.102（D259/D284）：表达索引按逻辑版本暂存，完整构建后一次短事务切换活动指针；`0003_expression_runtime_versions` 建版本表，旧表迁为版本 1；失败/取消/中断恢复保留旧版。迁移/索引/导入导出组合通过。
+- 3.146：host/worker `/api/health`、结构化日志、最小指标（115 项）与 `scripts/release_gate.py`/`check.py --release`（33 项）已合入。浏览器基线仍使用现有 `static/console`（index SHA-256 `c7154940…a7a6e56`）；3.138 最终唯一构建、全量 `--runs 5` 和真实 `--health-url` 仍待验证。
+- 日常门禁剩余 2 项均为废弃旧壳：`test_disconnected_inbox_activity_polls_until_leaving`、`test_settings_catalog_covers_the_received_schema`。3.138 全站视觉 parity 仍由其他实现者负责；本会话未触碰其静态产物。
+- 根目录 `Aureus.exe` 尚未按 3.145 重建；当前 exe 仍走旧单进程入口，迁移修复已生效。重建后才能启用 host/worker。
