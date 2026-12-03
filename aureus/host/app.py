@@ -9,18 +9,21 @@ from typing import Protocol
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
 
 from aureus import __version__
 from aureus.web.auth import is_loopback
-from aureus.web.console_assets import CONSOLE_PAGE_PATHS, register_console_assets
+from aureus.web.console_assets import (
+    CONSOLE_PAGE_PATHS,
+    SHARED_ASSET_MEDIA_TYPES,
+    register_console_assets,
+)
 
 from .proxy import WorkerProxy
 
 STATIC_ROOT = Path(__file__).resolve().parents[1] / "web" / "static"
-_LEGACY_INDEX = "index.html"
 _LOADING_REFRESH_SECONDS = 1
 
 
@@ -63,27 +66,22 @@ def create_host_app(
         refresh_seconds=loading_refresh_seconds,
     )
 
-    register_console_assets(app, root / "console", default=True)
+    register_console_assets(app, root / "console")
 
-    @app.get("/legacy", include_in_schema=False)
-    async def legacy_index() -> FileResponse:
-        path = root / _LEGACY_INDEX
-        if not path.is_file():
-            raise HTTPException(404)
-        return FileResponse(
-            path,
-            media_type="text/html",
-            headers={"Cache-Control": "no-store"},
-        )
+    @app.api_route("/legacy", methods=["GET", "HEAD"], include_in_schema=False)
+    async def legacy_redirect() -> RedirectResponse:
+        """旧书签跳到新壳；不继续提供旧壳 HTML。"""
+        return RedirectResponse("/", status_code=307, headers={"Cache-Control": "no-store"})
 
-    @app.api_route("/assets/{asset:path}", methods=["GET", "HEAD"], include_in_schema=False)
-    async def legacy_asset(asset: str, request: Request) -> Response:
-        if not asset or "/" in asset or "\\" in asset or ":" in asset or asset.endswith((".", " ")):
+    @app.api_route("/assets/{asset}", methods=["GET", "HEAD"], include_in_schema=False)
+    async def shared_asset(asset: str, request: Request) -> Response:
+        media_type = SHARED_ASSET_MEDIA_TYPES.get(asset)
+        if media_type is None:
             raise HTTPException(404)
         path = root / asset
-        if not path.is_file() or path.suffix.lower() == ".html":
+        if not path.is_file():
             raise HTTPException(404)
-        return _static_file_response(path, request)
+        return _static_file_response(path, request, media_type=media_type)
 
     @app.get("/favicon.ico", include_in_schema=False)
     async def favicon() -> FileResponse:
@@ -272,8 +270,10 @@ def _public_health_error(state: str, error: object) -> str | None:
     return "核心启动失败，请查看日志。"
 
 
-def _static_file_response(path: Path, request: Request) -> Response:
-    media_type = mimetypes.guess_type(path.name)[0]
+def _static_file_response(
+    path: Path, request: Request, *, media_type: str | None = None
+) -> Response:
+    media_type = media_type or mimetypes.guess_type(path.name)[0]
     response = FileResponse(
         path,
         media_type=media_type,

@@ -14,7 +14,7 @@ import httpx
 import pytest
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import Response
 
 from aureus.channels import WebChannel
 from aureus.common import AureusPaths, ManualClock, WebConfig
@@ -71,7 +71,7 @@ class Fixture:
         self.links: AccountLink | None = None
         self.service: ConfigService | None = None
 
-    def attach(self, app: FastAPI, *, original_page: bool = False) -> None:
+    def attach(self, app: FastAPI) -> None:
         def install(path: str, methods: list[str], endpoint) -> None:
             app.add_api_route(path, endpoint, methods=methods)
             app.router.routes.insert(0, app.router.routes.pop())
@@ -175,9 +175,6 @@ class Fixture:
                 else None
             }
 
-        async def legacy():
-            return HTMLResponse('<h1 id="legacy-target">合成旧入口落点</h1>')
-
         async def folder():
             self.folder_requests += 1
             return {"ok": True}
@@ -186,14 +183,12 @@ class Fixture:
         install("/api/inbox/messages", ["GET"], messages)
         install("/api/inbox/messages/{identifier}/images/{position}", ["GET"], image)
         install("/api/inbox/history-cleanup", ["GET", "POST"], retention)
-        if not original_page:
-            install("/legacy", ["GET"], legacy)
         install("/api/open-config-folder", ["POST"], folder)
 
 
 @contextmanager
 def app_fixture(
-    tmp_path: Path, *, heartbeat: FakeHeartbeat | None = None, original_page: bool = False
+    tmp_path: Path, *, heartbeat: FakeHeartbeat | None = None
 ) -> Iterator[tuple[str, Fixture, SessionStore]]:
     fixture = Fixture()
     config = WebConfig(incremental_updates_enabled=False)
@@ -231,7 +226,7 @@ def app_fixture(
         config_files=fixture.service,
         qq_link=fixture.links,
     )
-    fixture.attach(app, original_page=original_page)
+    fixture.attach(app)
 
     @app.middleware("http")
     async def synthetic_session(request: Request, call_next):
@@ -862,12 +857,6 @@ def test_real_inbox_candidate(tmp_path: Path, built_console: None, width: int) -
             )
             _form(browser, GOOD)
             _wait_head(browser, "平台桌面")
-            _evaluate(
-                browser,
-                "document.querySelector('.console-legacy-nav').open = true;"
-                "link('/legacy').click();",
-            )
-            _wait_head(browser, "合成旧入口落点")
 
 
 class InboxSuggestionHeartbeat(FakeHeartbeat):

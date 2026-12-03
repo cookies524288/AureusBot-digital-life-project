@@ -19,6 +19,7 @@ from aureus.heartbeat.live import LiveEventHub
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
 from aureus.web.server import SESSION_COOKIE
+from tests.web.browser_harness import Browser
 from tests.web.test_console_browser import (
     _bind_browser_listener,
     _console_browser,
@@ -28,7 +29,6 @@ from tests.web.test_console_browser import (
     _wait_head,
 )
 from tests.web.test_console_browser import built_console as built_console
-from tests.web.test_resource_browser import Browser
 from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
 
 pytestmark = pytest.mark.browser

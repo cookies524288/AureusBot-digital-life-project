@@ -9,7 +9,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, get_args
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -302,13 +302,12 @@ def test_tab_icon_is_served_before_login(rig: ConfigRig) -> None:
                 links.append(href)
 
     assert rig.client.get("/api/models").status_code == 401
-    page = rig.client.get("/legacy")
+    page = rig.client.get("/")
     assert page.status_code == 200
     Icons().feed(page.text)
     [href] = links
     url = urlsplit(href)
     assert not url.scheme and not url.netloc and url.path == "/favicon.ico"
-    assert parse_qs(url.query).get("v") == ["vector-edge-gloss"]
     result = rig.client.get(href)
     assert result.status_code == 200
     assert result.headers["content-type"] == "image/x-icon"

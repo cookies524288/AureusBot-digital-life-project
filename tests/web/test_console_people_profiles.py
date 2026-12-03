@@ -10,6 +10,7 @@ import pytest
 from aureus.heartbeat.live import LiveEvent
 from aureus.people import HistoricalKind, HistoricalRecord
 from aureus.web.server import SESSION_COOKIE
+from tests.web.browser_harness import Browser
 from tests.web.test_console_browser import (
     _console_browser,
     _evaluate,
@@ -18,90 +19,9 @@ from tests.web.test_console_browser import (
 )
 from tests.web.test_console_browser import built_console as built_console
 from tests.web.test_console_memory_profiles import _profiles_service
-from tests.web.test_resource_browser import Browser
 from tests.web.test_timeline_api import GOOD, NOW
 
 pytestmark = pytest.mark.browser
-
-
-@pytest.mark.parametrize(("width", "height"), [(390, 844), (1280, 800)])
-@pytest.mark.parametrize("theme", ["light", "dark"])
-def test_profiles_list_preserves_original_density(
-    tmp_path: Path, built_console: None, width: int, height: int, theme: str
-) -> None:
-    with (
-        _profiles_service(tmp_path, None) as service,
-        _console_browser(tmp_path / "browser", service.origin, width, height) as browser,
-    ):
-        _navigate(browser, "/memory/profiles")
-        _form(browser, GOOD)
-        browser.command(
-            "Emulation.setEmulatedMedia",
-            features=[{"name": "prefers-reduced-motion", "value": "reduce"}],
-        )
-        samples = []
-        for path, selector in [
-            ("/legacy#memory", "#memory-query-profiles .resource-list"),
-            ("/memory/profiles", ".console-profile-list"),
-        ]:
-            _navigate(browser, path)
-            if path.startswith("/legacy"):
-                _evaluate(
-                    browser,
-                    "(await wait(() => document.querySelector('[data-memory-query=profiles]'),"
-                    "'画像')).click();",
-                )
-            samples.append(
-                _evaluate(
-                    browser,
-                    f"""
-document.documentElement.dataset.theme = {theme!r};
-const list = await wait(() => document.querySelector({selector!r}), '列表');
-await wait(() => list.querySelector('article')?.innerText.includes('合成'), '合成人物');
-await document.fonts.ready;
-const card = list.querySelector('article');
-const panel = list.closest('#memory-query-profiles, .console-profiles');
-const filter = panel.querySelector('form');
-const pager = panel.querySelector('.resource-pagination, .console-profile-pagination');
-const parts = [filter, ...filter.children, pager, ...pager.children];
-const controls = parts.map(el => [el.offsetHeight, el.getBoundingClientRect().y
-  - el.closest('form, .resource-pagination').getBoundingClientRect().y]);
-const frames = [filter,list,pager].map(el => ['x','y','width','height'].map(key =>
-  el.getBoundingClientRect()[key]));
-const opener = card.querySelector('button');
-opener.focus(); opener.click();
-const dialog = await wait(() => document.querySelector('dialog[open]'), '画像详情');
-const head = dialog.querySelector('header');
-const body = dialog.querySelector('.dialog-body, .console-profile-dialog-body');
-const bounds = element => ['x','y','width','height'].map(key =>
-  element.getBoundingClientRect()[key]);
-const geometry = [list.clientHeight,card.getBoundingClientRect().height,
-  bounds(dialog),bounds(head),bounds(body),controls,frames];
-body.scrollTop = body.scrollHeight;
-if (!body.scrollTop || head.getBoundingClientRect().y !== geometry[3][1])
-  throw Error('详情正文未独立滚动');
-return geometry;
-""",
-                )
-            )
-            browser.command(
-                "Input.dispatchKeyEvent",
-                type="keyDown",
-                key="Escape",
-                code="Escape",
-                windowsVirtualKeyCode=27,
-            )
-            browser.command(
-                "Input.dispatchKeyEvent",
-                type="keyUp",
-                key="Escape",
-                code="Escape",
-                windowsVirtualKeyCode=27,
-            )
-            _evaluate(
-                browser, "await wait(() => !document.querySelector('dialog[open]'), '键盘关闭');"
-            )
-        assert samples[0] == samples[1]
 
 
 CONTROL = r"""

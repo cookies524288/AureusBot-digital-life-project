@@ -221,11 +221,3 @@ def test_marketplace_uninstall_clears_snapshot_and_plugin_data(
         for item in client.get("/api/plugins").json()["plugins"]
     )
     assert client.get("/api/marketplace").json()["plugins"][0]["installed"] is None
-
-
-def test_legacy_shell_has_no_marketplace_ui() -> None:
-    legacy = (
-        Path(__file__).resolve().parents[2] / "aureus" / "web" / "static" / "index.html"
-    ).read_text(encoding="utf-8")
-    assert "/api/marketplace" not in legacy
-    assert "插件市场" not in legacy

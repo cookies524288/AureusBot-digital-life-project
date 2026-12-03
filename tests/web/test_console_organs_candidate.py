@@ -193,50 +193,6 @@ def _service(tmp_path: Path, bundle: Path | None) -> Iterator[tuple[str, ConfigR
         rig.close()
 
 
-@pytest.mark.parametrize(("width", "height"), [(390, 844), (1280, 800)])
-def test_organ_connection_motion_matches_original(
-    tmp_path: Path, built_console: None, width: int, height: int
-) -> None:
-    with (
-        _service(tmp_path, None) as (origin, _, _),
-        _console_browser(tmp_path / "chrome", origin, width, height) as browser,
-    ):
-        _navigate(browser, "/organs")
-        _form(browser, GOOD)
-        samples = []
-        for path in ["/legacy#organs", "/organs"]:
-            _navigate(browser, path)
-            values = []
-            for motion in ["no-preference", "reduce"]:
-                browser.command(
-                    "Emulation.setEmulatedMedia",
-                    features=[{"name": "prefers-reduced-motion", "value": motion}],
-                )
-                values.append(
-                    _evaluate(
-                        browser,
-                        """
-const pulses = await wait(() => {
-  const paths = [...document.querySelectorAll('.og-pulse,.organ-pulse')];
-  return paths.length && paths;
-}, '真实拓扑脉冲');
-const stage = document.querySelector('#og-grid, .organ-flow-stage').getBoundingClientRect();
-return [[stage.x,stage.y,stage.width,stage.height], pulses.map(pulse => {
-  const style = getComputedStyle(pulse);
-  const wire = pulse.previousElementSibling;
-  if (pulse.getAttribute('d') !== wire.getAttribute('d')) throw Error('脉冲不在线缆上');
-  const motion = pulse.getAnimations().find(a => a.animationName === 'organ-flow');
-  return [style.display,!!motion,style.strokeDasharray,style.strokeWidth,
-    style.display === 'none' ? null : [style.animationDuration,style.animationTimingFunction,
-    style.animationDelay,style.animationIterationCount]];
-})];
-""",
-                    )
-                )
-            samples.append(values)
-        assert samples[0] == samples[1]
-
-
 @pytest.mark.parametrize("width", [390, 1280])
 def test_published_models_organs_shared_lane_bookmarks_and_focus(
     tmp_path: Path, width: int

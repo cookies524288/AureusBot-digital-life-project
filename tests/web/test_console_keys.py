@@ -4,8 +4,6 @@
 # ruff: noqa: E501
 
 import asyncio
-import base64
-import json
 import secrets
 import socket
 from collections.abc import Iterator
@@ -23,6 +21,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
+from tests.web.browser_harness import Browser
 from tests.web.config_rig import ConfigRig
 from tests.web.test_console_browser import (
     _bind_browser_listener,
@@ -32,7 +31,6 @@ from tests.web.test_console_browser import (
     _navigate,
 )
 from tests.web.test_console_browser import built_console as built_console
-from tests.web.test_resource_browser import Browser
 from tests.web.test_timeline_api import GOOD
 
 pytestmark = pytest.mark.browser
@@ -124,89 +122,6 @@ def input_fields(browser: Browser, **fields: str) -> None:
         arguments=[{"value": fields}],
     )
     assert "exceptionDetails" not in updated, "合成输入控件不可用"
-
-
-@pytest.mark.parametrize(("width", "height"), [(390, 844), (1280, 800)])
-@pytest.mark.parametrize("theme", ["light", "dark"])
-def test_key_editor_appearance(
-    tmp_path: Path, built_console: None, width: int, height: int, theme: str
-) -> None:
-    with (
-        keys_service(tmp_path) as (origin, _, trace),
-        _console_browser(tmp_path / "chrome", origin, width, height) as browser,
-    ):
-        enter_keys(browser)
-        browser.command(
-            "Emulation.setEmulatedMedia",
-            features=[{"name": "prefers-reduced-motion", "value": "reduce"}],
-        )
-        samples = []
-        for legacy in (True, False):
-            _navigate(browser, "/legacy#keys" if legacy else "/keys")
-            samples.append(
-                _evaluate(
-                    browser,
-                    f"""
-document.documentElement.dataset.theme = {theme!r};
-const add = await wait(() => document.querySelector('{"#ky-add" if legacy else ".key-add"}:not(:disabled)'), '可添加');
-await document.fonts.ready;
-const box = node => {{ const {{x, y, width, height}} = node.getBoundingClientRect(); return [x,y,width,height]; }};
-const style = node => {{ if (!node) return null; const value = getComputedStyle(node); const canvas=document.createElement('canvas'), context=canvas.getContext('2d');
-  const color = item => {{ context.fillStyle=item; const parsed=context.fillStyle;
-    const match=parsed.match(/^color\\(srgb ([0-9.]+) ([0-9.]+) ([0-9.]+)(?: *\\/ *([0-9.]+))?\\)$/);
-    if (!match) return parsed;
-    const channels=match.slice(1,4).map(channel => Math.round(Number(channel)*255));
-    return match[4] ? `rgba(${{channels.join(', ') }}, ${{Number(match[4])}})` : `#${{channels.map(channel => channel.toString(16).padStart(2,'0')).join('')}}`;
-  }};
-  return [color(value.color),color(value.backgroundColor),color(value.borderColor),value.borderRadius,value.boxShadow,value.fontFamily,value.fontSize,value.animationName,value.animationDuration,value.appearance,value.backgroundImage,value.backgroundPosition,value.backgroundRepeat,value.paddingRight]; }};
-const opener = box(add);
-const icon = add.querySelector('svg');
-const path = icon.querySelector('path') || document.querySelector(icon.querySelector('use').getAttribute('href') + ' path');
-add.focus(); add.click();
-const dialog = await wait(() => document.querySelector('dialog[open]'), '表单');
-const fields = [...dialog.querySelectorAll('input,select')];
-return {{ opener, openerStyle:style(add), icon:box(icon).slice(2), path:path.getAttribute('d'), dialog:box(dialog), dialogStyle:style(dialog),
-    titleStyle:style(dialog.querySelector('h2,h3')),bodyStyle:style(dialog.querySelector('input,select')),
-    selectStyle:style(dialog.querySelector('select')),
-    actionStyle:style([...dialog.querySelectorAll('button')].find(button => button.textContent==='保存密钥')),
-    title:box(dialog.querySelector('h2,h3')), close:box(dialog.querySelector('header button')),
-    save:box([...dialog.querySelectorAll('button')].find(button => button.textContent==='保存密钥')),
-    initialFocus:document.activeElement.getAttribute('aria-label') }};
-""",
-                )
-            )
-            image_name = f"key-{'legacy' if legacy else 'console'}-{width}-{theme}.png"
-            (tmp_path / image_name).write_bytes(
-                base64.b64decode(browser.command("Page.captureScreenshot", format="png")["data"])
-            )
-            browser.command(
-                "Input.dispatchKeyEvent",
-                type="keyDown",
-                key="Escape",
-                code="Escape",
-                windowsVirtualKeyCode=27,
-            )
-            browser.command(
-                "Input.dispatchKeyEvent",
-                type="keyUp",
-                key="Escape",
-                code="Escape",
-                windowsVirtualKeyCode=27,
-            )
-            _evaluate(
-                browser, "await wait(() => !document.querySelector('dialog[open]'), '退出编辑');"
-            )
-            samples[-1]["restoredFocus"] = _evaluate(
-                browser,
-                f"return {{focused: document.activeElement === document.querySelector('{'#ky-add' if legacy else '.key-add'}')}};",
-            )["focused"]
-        (tmp_path / "key-geometry.json").write_text(
-            json.dumps(samples, ensure_ascii=False), encoding="utf-8"
-        )
-        assert samples[0] == samples[1]
-        assert samples[0]["initialFocus"] == "关闭编辑"
-        assert samples[0]["restoredFocus"] is True
-        assert not trace.paths
 
 
 @pytest.mark.parametrize("width", [390, 1280])

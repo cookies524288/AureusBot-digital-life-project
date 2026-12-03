@@ -30,7 +30,7 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from aureus.background import JobQueue, ReadModelRegistry
@@ -100,7 +100,7 @@ from .auth import (
 from .background_api import register_background_routes
 from .config_api import register_config_routes
 from .config_files import ConfigService
-from .console_assets import register_console_assets
+from .console_assets import SHARED_ASSET_MEDIA_TYPES, register_console_assets
 from .core_bridge import (
     Bridge,
     BridgeError,
@@ -294,9 +294,8 @@ class _ChatOutbox:
             logger.warning("聊天消息投递失败的回执没有送到核心循环", exc_info=True)
 
 
-# 网页本身是随代码放在 static 目录里的一个静态文件，登录页、聊天页和设置页都在里面；
-# 页面不含任何数据，数据都走要登录的接口。路径从本文件派生，不写死（D38）。
-INDEX_PAGE = Path(__file__).parent / "static" / "index.html"
+# 新壳和仍由新壳复用的根静态资源都放在 static 目录；路径从本文件派生，不写死（D38）。
+STATIC_ROOT = Path(__file__).parent / "static"
 
 
 def _history_message_key(record: TimelineRecord) -> dict[str, str]:
@@ -606,7 +605,6 @@ def create_app(
     read_models: ReadModelRegistry | None = None,
     bridge: Bridge | None = None,
     overview_snapshot_cache_enabled: bool | None = None,
-    console_default: bool = True,
     plugins_dir: Path | None = None,
     plugin_data_dir: Path | None = None,
     plugin_backends: PluginBackendHost | None = None,
@@ -1363,77 +1361,26 @@ def create_app(
         return app
 
     register_learning_assets(app, require_ready)
-    register_console_assets(app, INDEX_PAGE.parent / "console", default=console_default)
-    index_html = INDEX_PAGE.read_bytes()
-    organ_graph = INDEX_PAGE.with_name("organ-graph.js").read_bytes()
-    resources_ui = INDEX_PAGE.with_name("resource-management.js").read_bytes()
-    memory_graph_ui = INDEX_PAGE.with_name("memory-graph.js").read_bytes()
-    memory_flow_ui = INDEX_PAGE.with_name("memory-flow-transfer.js").read_bytes()
-    inbox_retention_ui = INDEX_PAGE.with_name("inbox-retention.js").read_bytes()
-    timeline_live_ui = INDEX_PAGE.with_name("timeline-live.js").read_bytes()
-    memory_bundles_ui = INDEX_PAGE.with_name("memory-bundles.js").read_bytes()
-    organ_tile = INDEX_PAGE.with_name("organ-tile.png").read_bytes()
+    register_console_assets(app, STATIC_ROOT / "console")
 
-    @app.get("/legacy", include_in_schema=False)
-    async def legacy_index() -> HTMLResponse:
-        """登录前也要能打开页面，所以不检查登录；页面里没有数据，数据都要登录后从接口取。"""
-        return HTMLResponse(index_html, headers={"Cache-Control": "no-store"})
+    @app.api_route("/legacy", methods=["GET", "HEAD"], include_in_schema=False)
+    async def legacy_redirect() -> RedirectResponse:
+        """旧书签跳到新壳；不继续提供旧壳 HTML。"""
+        return RedirectResponse("/", status_code=307, headers={"Cache-Control": "no-store"})
 
-    if not console_default:
-        app.add_api_route("/", legacy_index, methods=["GET"], include_in_schema=False)
+    @app.api_route("/assets/{asset}", methods=["GET", "HEAD"], include_in_schema=False)
+    async def shared_asset(asset: str) -> Response:
+        media_type = SHARED_ASSET_MEDIA_TYPES.get(asset)
+        path = STATIC_ROOT / asset
+        if media_type is None or not path.is_file():
+            raise HTTPException(404)
+        return FileResponse(path, media_type=media_type, headers={"Cache-Control": "no-store"})
 
-    @app.get("/assets/organ-graph.js", include_in_schema=False)
-    async def organ_graph_asset() -> Response:
-        return Response(
-            organ_graph, media_type="text/javascript", headers={"Cache-Control": "no-store"}
-        )
-
-    @app.get("/assets/resource-management.js", include_in_schema=False)
-    async def resource_management_asset() -> Response:
-        return Response(
-            resources_ui, media_type="text/javascript", headers={"Cache-Control": "no-store"}
-        )
-
-    @app.get("/assets/organ-tile.png", include_in_schema=False)
-    async def organ_tile_asset() -> Response:
-        return Response(organ_tile, media_type="image/png", headers={"Cache-Control": "no-store"})
-
-    @app.get("/assets/memory-graph.js", include_in_schema=False)
-    async def memory_graph_asset() -> Response:
-        return Response(
-            memory_graph_ui, media_type="text/javascript", headers={"Cache-Control": "no-store"}
-        )
-
-    @app.get("/assets/memory-flow-transfer.js", include_in_schema=False)
-    async def memory_flow_asset() -> Response:
-        return Response(
-            memory_flow_ui, media_type="text/javascript", headers={"Cache-Control": "no-store"}
-        )
-
-    @app.get("/assets/inbox-retention.js", include_in_schema=False)
-    async def inbox_retention_asset() -> Response:
-        return Response(
-            inbox_retention_ui, media_type="text/javascript", headers={"Cache-Control": "no-store"}
-        )
-
-    @app.get("/assets/memory-bundles.js", include_in_schema=False)
-    async def memory_bundles_asset() -> Response:
-        return Response(
-            memory_bundles_ui, media_type="text/javascript", headers={"Cache-Control": "no-store"}
-        )
-
-    @app.get("/assets/timeline-live.js", include_in_schema=False)
-    async def timeline_live_asset() -> Response:
-        return Response(
-            timeline_live_ui, media_type="text/javascript", headers={"Cache-Control": "no-store"}
-        )
-
-    @app.get("/assets/ark-pixel.woff2", include_in_schema=False)
-    async def pixel_font() -> FileResponse:
-        return FileResponse(INDEX_PAGE.with_name("ark-pixel.woff2"), media_type="font/woff2")
-
-    @app.get("/favicon.ico", include_in_schema=False)
+    @app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
     async def favicon() -> FileResponse:
-        return FileResponse(INDEX_PAGE.with_name("aureus.ico"), media_type="image/x-icon")
+        path = STATIC_ROOT / "aureus.ico"
+        if not path.is_file():
+            raise HTTPException(404)
+        return FileResponse(path, media_type="image/x-icon")
 
     return app

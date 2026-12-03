@@ -1,8 +1,6 @@
 """独立模型候选的回环浏览器合同，仅使用临时模型配置和合成密钥。"""
 
 import asyncio
-import base64
-import json
 import os
 import secrets
 import socket
@@ -27,6 +25,7 @@ from starlette.responses import Response
 
 from aureus.organs.model_catalog import list_provider_models, probe_provider
 from aureus.web import config_api
+from tests.web.browser_harness import Browser
 from tests.web.config_rig import ConfigRig
 from tests.web.test_console_browser import (
     _bind_browser_listener,
@@ -35,7 +34,6 @@ from tests.web.test_console_browser import (
     _form,
     _navigate,
 )
-from tests.web.test_resource_browser import Browser
 from tests.web.test_timeline_api import GOOD
 
 pytestmark = pytest.mark.browser
@@ -710,138 +708,6 @@ await wait(() => !document.querySelector('[aria-label="测试结果"]'), '全部
 """,
         )
         assert trace.probes.count("/api/models/test") == 2
-
-
-@pytest.mark.parametrize("width,dark", [(390, False), (390, True), (1280, False), (1280, True)])
-def test_models_legacy_page_visual_baseline(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    width: int,
-    dark: bool,
-) -> None:
-    with (
-        models_service(tmp_path, None, monkeypatch) as (origin, rig, _trace),
-        _console_browser(
-            tmp_path / "chrome", origin, width, 844 if width == 390 else 800
-        ) as browser,
-    ):
-        rig.paths.models_config_file.write_text(
-            """[[providers]]
-name = "fixture-provider"
-protocol = "openai"
-base_url = "https://fixture.invalid/v1"
-
-[[models]]
-name = "fixture-row"
-provider = "fixture-provider"
-identifier = "manual-model"
-vision = true
-price_in = 2.5
-price_out = 7.0
-""",
-            encoding="utf-8",
-        )
-        _navigate(browser, "/legacy#models", location="/legacy")
-        _evaluate(
-            browser,
-            f"""
-await wait(() => document.getElementById('password'), 'legacy password field');
-document.getElementById('password').value = {json.dumps(GOOD)};
-document.getElementById('login-btn').click();
-""",
-        )
-        _evaluate(
-            browser,
-            "await wait(() => document.querySelector("
-            + json.dumps(
-                "#page-models.active .model-compact"
-                if width == 390
-                else "#page-models.active #md-models tr"
-            )
-            + ")?.checkVisibility(), '旧版首条模型可见');",
-        )
-
-        def measure(selectors: dict[str, str]) -> dict[str, dict[str, float]]:
-            return cast(
-                dict[str, dict[str, float]],
-                _evaluate(
-                    browser,
-                    f"""
-document.documentElement.dataset.theme = {json.dumps("dark" if dark else "light")};
-await document.fonts.ready;
-await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-const finite = document.getAnimations().filter(animation =>
-  Number.isFinite(animation.effect?.getComputedTiming().endTime));
-await Promise.all(finite.map(animation => animation.finished));
-const rect = selector => {{
-  const node = document.querySelector(selector);
-  if (!node) throw Error(`未找到待测节点：${{selector}}`);
-  const value = node.getBoundingClientRect();
-  return {{x:value.x,y:value.y,width:value.width,height:value.height}};
-}};
-const selectors = {json.dumps(selectors)};
-const entries = Object.entries(selectors).map(([name, selector]) => [name, rect(selector)]);
-return Object.fromEntries(entries);
-""",
-                ),
-            )
-
-        legacy = measure(
-            {
-                "page": "#page-models .page-body",
-                "library": "#page-models .model-library",
-                "vendors": "#page-models .model-vendors",
-                "main": "#page-models .model-main",
-                "toolbar": "#page-models .model-toolbar",
-                "list": "#page-models .model-table-wrap",
-                "row": "#page-models #md-models tr",
-                "card": "#page-models .model-compact",
-            }
-        )
-        old_image = tmp_path / f"models-legacy-{width}-{'dark' if dark else 'light'}.png"
-        old_image.write_bytes(base64.b64decode(browser.command("Page.captureScreenshot")["data"]))
-        _navigate(browser, "/models")
-        _evaluate(
-            browser,
-            "await wait(() => document.querySelector("
-            + json.dumps(
-                ".console-route .models-model-card"
-                if width == 390
-                else ".console-route .models-table tbody tr"
-            )
-            + ")?.checkVisibility(), '新壳首条模型可见');",
-        )
-        current = measure(
-            {
-                "route": ".console-route",
-                "page": ".models-page",
-                "library": ".models-page .models-library",
-                "vendors": ".models-page .models-vendors",
-                "main": ".models-page .models-main",
-                "toolbar": ".models-page .models-toolbar",
-                "list": ".models-page .models-table-wrap",
-                "row": ".models-page .models-table tbody tr",
-                "card": ".models-page .models-model-card",
-            }
-        )
-        new_image = tmp_path / f"models-react-{width}-{'dark' if dark else 'light'}.png"
-        new_image.write_bytes(base64.b64decode(browser.command("Page.captureScreenshot")["data"]))
-        report = {
-            "width": width,
-            "dark": dark,
-            "legacy": legacy,
-            "react": current,
-            "old_image": str(old_image),
-            "new_image": str(new_image),
-        }
-        (tmp_path / f"models-parity-{width}-{'dark' if dark else 'light'}.json").write_text(
-            json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-        for name in ("library", "vendors", "main", "toolbar", "list", "row", "card"):
-            for dimension in ("x", "y", "width", "height"):
-                assert current[name][dimension] == pytest.approx(
-                    legacy[name][dimension], abs=1.0
-                ), (name, dimension, legacy[name], current[name])
 
 
 @pytest.mark.parametrize("width", [390, 1280])

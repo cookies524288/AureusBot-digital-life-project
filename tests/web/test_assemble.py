@@ -566,8 +566,8 @@ def test_normal_web_start_reads_imports_and_manages_recall(paths: AureusPaths) -
             )
             assert client.get("/api/resources/media/" + digest).status_code == 401
             assert client.post("/api/login", json={"password": password}).status_code == 200
-            assert client.get("/assets/resource-management.js").status_code == 200
-            assert client.get("/assets/memory-flow-transfer.js").status_code == 200
+            assert client.get("/assets/memory-graph.js").status_code == 200
+            assert client.get("/assets/organ-tile.png").status_code == 200
             assert (
                 client.patch(
                     memory, json={"kind": "live", "entry_id": message.id, "text": "不应写入"}

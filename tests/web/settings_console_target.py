@@ -22,7 +22,7 @@ def settings_bundle(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
             server,
             "register_console_assets",
-            lambda app, _, *, default: register_console_assets(app, root, default=default),
+            lambda app, _: register_console_assets(app, root),
         )
 
 

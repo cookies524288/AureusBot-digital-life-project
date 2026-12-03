@@ -1,8 +1,7 @@
-"""3.137 新壳服务端路由；不执行任何前端脚本。"""
+"""新壳服务端路由；旧壳已移除，只保留书签跳转和新壳共用资源。"""
 
 from collections.abc import Iterator
 from pathlib import Path
-from typing import TypedDict
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,51 +13,30 @@ from aureus.timeline import TimelineDatabase
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
 from tests.web.test_server import FAST_HASHER, GOOD, START, FakeHeartbeat
 
-LEGACY_HTML = b'<script src="/assets/organ-graph.js"></script>'
 CONSOLE_HTML = b'<script type="module" src="/console/assets/index-Dj2S_c3-.js"></script>'
 REVALIDATE = "private, no-cache"
 IMMUTABLE = "private, max-age=31536000, immutable"
 
 
-class _EntryOptions(TypedDict, total=False):
-    console_default: bool
-
-
 @pytest.fixture
 def static_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "static"
-    wordmark = root / "console" / "assets" / "images"
-    wordmark.mkdir(parents=True)
-    legacy_index = root / "index.html"
-    legacy_index.write_bytes(LEGACY_HTML)
-    for name in (
-        "organ-graph.js",
-        "resource-management.js",
-        "memory-graph.js",
-        "memory-flow-transfer.js",
-        "inbox-retention.js",
-        "timeline-live.js",
-        "memory-bundles.js",
-        "organ-tile.png",
-        "ark-pixel.woff2",
-        "aureus.ico",
-    ):
-        (root / name).write_text(name, encoding="utf-8")
+    assets = root / "console" / "assets"
+    assets.mkdir(parents=True)
     (root / "console" / "index.html").write_bytes(CONSOLE_HTML)
-    (wordmark.parent / "index-Dj2S_c3-.js").write_text("export {};", encoding="utf-8")
-    (wordmark.parent / "index.css").write_text("body {}", encoding="utf-8")
-    (wordmark / "logo-abcdEF12.svg").write_text("<svg />", encoding="utf-8")
-    monkeypatch.setattr("aureus.web.server.INDEX_PAGE", legacy_index)
+    (assets / "index-Dj2S_c3-.js").write_text("export {};", encoding="utf-8")
+    (assets / "index.css").write_text("body {}", encoding="utf-8")
+    (assets / "logo-abcdEF12.svg").write_text("<svg />", encoding="utf-8")
+    (root / "memory-graph.js").write_text("window.createMemoryGraphCanvas = () => {};")
+    (root / "ark-pixel.woff2").write_bytes(b"font")
+    (root / "organ-tile.png").write_bytes(b"tile")
+    (root / "aureus.ico").write_bytes(b"icon")
+    monkeypatch.setattr("aureus.web.server.STATIC_ROOT", root)
     return root
 
 
-@pytest.fixture(params=[False, True], ids=["legacy-opt-in", "console-default"])
-def console_default(request: pytest.FixtureRequest) -> bool:
-    return bool(request.param)
-
-
 @pytest.fixture
-def client(tmp_path: Path, static_root: Path, console_default: bool) -> Iterator[TestClient]:
+def client(tmp_path: Path, static_root: Path) -> Iterator[TestClient]:
     config = WebConfig()
     clock = ManualClock(START)
     path = tmp_path / "aureus.db"
@@ -69,14 +47,12 @@ def client(tmp_path: Path, static_root: Path, console_default: bool) -> Iterator
     sessions.open()
     timeline.open()
     try:
-        options: _EntryOptions = {} if console_default else {"console_default": False}
         app = create_app(
             config=config,
             auth=WebAuth(passwords, sessions, LoginLimiter(config, clock)),
             sessions=sessions,
             channel=WebChannel(FakeHeartbeat()),
             timeline=timeline,
-            **options,
         )
         with TestClient(app) as test_client:
             yield test_client
@@ -86,9 +62,10 @@ def client(tmp_path: Path, static_root: Path, console_default: bool) -> Iterator
 
 
 def test_console_entry_revalidates_on_every_known_page(
-    client: TestClient, static_root: Path, console_default: bool
+    client: TestClient, static_root: Path
 ) -> None:
     pages = [
+        "/",
         "/auth",
         "/overview",
         "/timeline",
@@ -115,8 +92,6 @@ def test_console_entry_revalidates_on_every_known_page(
         "/extensions/synthetic",
         "/extensions/synthetic/home",
     ]
-    if console_default:
-        pages.append("/")
     for page in pages:
         response = client.get(page, params={"example": "1"})
         assert response.status_code == 200, page
@@ -143,23 +118,35 @@ def test_console_entry_revalidates_on_every_known_page(
     assert changed.headers["etag"] != old_etag
 
 
-def test_legacy_entry_and_root_assets_keep_their_original_content(
-    client: TestClient, console_default: bool
-) -> None:
-    legacy = client.get("/legacy")
-    assert legacy.status_code == 200
-    assert legacy.content == LEGACY_HTML
+def test_legacy_redirects_and_shared_assets_remain(client: TestClient) -> None:
+    legacy = client.get("/legacy", follow_redirects=False)
+    assert legacy.status_code == 307
+    assert legacy.headers["location"] == "/"
     assert legacy.headers["cache-control"] == "no-store"
-    root = client.get("/")
-    assert root.status_code == 200
-    assert root.content == (CONSOLE_HTML if console_default else LEGACY_HTML)
-    assert root.headers["cache-control"] == (REVALIDATE if console_default else "no-store")
-    asset = client.get("/assets/organ-graph.js")
-    assert asset.status_code == 200
-    assert asset.text == "organ-graph.js"
-    assert asset.headers["cache-control"] == "no-store"
-    assert client.get("/assets/ark-pixel.woff2").headers["content-type"] == "font/woff2"
-    assert client.get("/favicon.ico").content == b"aureus.ico"
+    assert client.head("/legacy", follow_redirects=False).status_code == 307
+
+    for name, content_type in (
+        ("memory-graph.js", "text/javascript"),
+        ("ark-pixel.woff2", "font/woff2"),
+        ("organ-tile.png", "image/png"),
+    ):
+        response = client.get(f"/assets/{name}")
+        assert response.status_code == 200, name
+        assert response.headers["content-type"].startswith(content_type)
+        assert response.headers["cache-control"] == "no-store"
+        assert client.head(f"/assets/{name}").status_code == 200
+
+    for name in (
+        "organ-graph.js",
+        "resource-management.js",
+        "memory-flow-transfer.js",
+        "inbox-retention.js",
+        "timeline-live.js",
+        "memory-bundles.js",
+        "index.html",
+    ):
+        assert client.get(f"/assets/{name}").status_code == 404, name
+    assert client.get("/favicon.ico").content == b"icon"
 
 
 def test_console_only_marks_hashed_assets_immutable(client: TestClient) -> None:
@@ -173,7 +160,7 @@ def test_console_only_marks_hashed_assets_immutable(client: TestClient) -> None:
     assert not_modified.status_code == 304
     assert not not_modified.content
     assert not_modified.headers["cache-control"] == IMMUTABLE
-    nested = client.get("/console/assets/images/logo-abcdEF12.svg")
+    nested = client.get("/console/assets/logo-abcdEF12.svg")
     assert nested.status_code == 200
     assert nested.headers["cache-control"] == IMMUTABLE
     unversioned = client.get("/console/assets/index.css")
@@ -239,9 +226,9 @@ def test_asset_path_must_stay_in_the_build_assets_directory(client: TestClient) 
 
 
 def test_console_does_not_mask_missing_entry_with_legacy(
-    client: TestClient, static_root: Path, console_default: bool
+    client: TestClient, static_root: Path
 ) -> None:
     (static_root / "console" / "index.html").unlink()
     assert client.get("/overview").status_code == 404
-    assert client.get("/").status_code == (404 if console_default else 200)
-    assert client.get("/legacy").content == LEGACY_HTML
+    assert client.get("/").status_code == 404
+    assert client.get("/legacy", follow_redirects=False).status_code == 307

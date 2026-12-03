@@ -24,12 +24,11 @@ def static_tree(tmp_path: Path) -> Path:
     console = root / "console"
     assets = console / "assets"
     assets.mkdir(parents=True)
-    legacy_assets = root / "assets"
-    legacy_assets.mkdir()
     (console / "index.html").write_text("<p>新壳</p>", encoding="utf-8")
     (assets / "index-ABCDEF12.js").write_text("export {}", encoding="utf-8")
-    (root / "index.html").write_text("<p>旧壳</p>", encoding="utf-8")
-    (root / "organ-graph.js").write_text("legacy()", encoding="utf-8")
+    (root / "memory-graph.js").write_text("shared()", encoding="utf-8")
+    (root / "ark-pixel.woff2").write_bytes(b"font")
+    (root / "organ-tile.png").write_bytes(b"tile")
     (root / "aureus.ico").write_bytes(b"icon")
     workbench = root / "learning-workbench"
     workbench.mkdir()
@@ -37,7 +36,7 @@ def static_tree(tmp_path: Path) -> Path:
     return root
 
 
-def test_host_static_and_legacy(tmp_path: Path) -> None:
+def test_host_static_and_legacy_redirect(tmp_path: Path) -> None:
     root = static_tree(tmp_path)
     app = create_host_app(
         FakeSupervisor(WorkerHealth("starting")),
@@ -52,12 +51,14 @@ def test_host_static_and_legacy(tmp_path: Path) -> None:
         assert client.get("/overview").text == loading.text
         assert client.get("/api/status").status_code == 503
 
-        legacy = client.get("/legacy")
-        assert legacy.status_code == 200
-        assert legacy.text == "<p>旧壳</p>"
+        legacy = client.get("/legacy", follow_redirects=False)
+        assert legacy.status_code == 307
+        assert legacy.headers["location"] == "/"
         assert legacy.headers["cache-control"] == "no-store"
-        old_asset = client.get("/assets/organ-graph.js")
-        assert old_asset.text == "legacy()"
+        assert client.get("/assets/memory-graph.js").text == "shared()"
+        assert client.get("/assets/ark-pixel.woff2").content == b"font"
+        assert client.get("/assets/organ-tile.png").content == b"tile"
+        assert client.get("/assets/organ-graph.js").status_code == 404
         assert client.get("/favicon.ico").content == b"icon"
         assert client.get("/learning-workbench/index.html").text == "<p>学习台</p>"
 

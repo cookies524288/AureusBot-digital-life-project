@@ -40,6 +40,11 @@ CONSOLE_PAGE_PATHS = (
 _EXTENSION_PATH = re.compile(r"[a-z0-9][a-z0-9-]{0,63}(?:/[a-z0-9][a-z0-9-]{0,63})*")
 _HASHED_ASSET_NAME = re.compile(r"-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$")
 _MEDIA_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
+SHARED_ASSET_MEDIA_TYPES = {
+    "ark-pixel.woff2": "font/woff2",
+    "organ-tile.png": "image/png",
+    "memory-graph.js": "text/javascript",
+}
 
 
 class _ConsoleFiles(StaticFiles):
@@ -70,15 +75,15 @@ class _ConsoleFiles(StaticFiles):
         return response
 
 
-def register_console_assets(app: FastAPI, root: Path, *, default: bool) -> None:
-    """只在选用新壳后接管根入口；未知路径继续交给 FastAPI。"""
+def register_console_assets(app: FastAPI, root: Path) -> None:
+    """接管新壳入口；未知路径继续交给 FastAPI。"""
     entry = _ConsoleFiles(directory=root, check_dir=False)
     assets = _ConsoleFiles(directory=root / "assets", check_dir=False)
 
     async def console_index(request: Request) -> Response:
         return await entry.get_response("index.html", request.scope)
 
-    for path in ("/", *CONSOLE_PAGE_PATHS) if default else CONSOLE_PAGE_PATHS:
+    for path in ("/", *CONSOLE_PAGE_PATHS):
         app.add_api_route(path, console_index, methods=["GET", "HEAD"], include_in_schema=False)
 
     @app.api_route(

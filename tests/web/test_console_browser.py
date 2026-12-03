@@ -17,7 +17,6 @@ from typing import cast
 import httpx
 import pytest
 import uvicorn
-from fastapi.responses import HTMLResponse
 from websockets.sync.client import connect
 
 from aureus.channels import WebChannel
@@ -27,13 +26,13 @@ from aureus.memory import EmojiStore
 from aureus.memory.language import LanguageStore
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
-from aureus.web.server import INDEX_PAGE, SESSION_COOKIE
-from tests.web.test_resource_browser import Browser, _chrome, _debug_socket
+from aureus.web.server import SESSION_COOKIE, STATIC_ROOT
+from tests.web.browser_harness import Browser, _chrome, _debug_socket
 from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
 
 pytestmark = pytest.mark.browser
 
-CONSOLE_ROOT = INDEX_PAGE.parent / "console"
+CONSOLE_ROOT = STATIC_ROOT / "console"
 TIMELINE_TEXT = "合成控制台活动记录"
 RECEIPT_TOKEN = "a" * 32
 _BROWSER_PORTS = range(20_000, 30_000)
@@ -87,7 +86,6 @@ def _console_service(
     resource_language: LanguageStore | None = None,
     resource_emojis: EmojiStore | None = None,
     plugins_dir: Path | None = None,
-    legacy_override: bool = True,
 ) -> Iterator[ConsoleService]:
     config = WebConfig(incremental_updates_enabled=incremental_updates)
     clock = ManualClock(NOW)
@@ -121,13 +119,6 @@ def _console_service(
             plugins_dir=plugins_dir,
         )
 
-        if legacy_override:
-
-            @app.get("/legacy", include_in_schema=False)
-            async def legacy_target() -> HTMLResponse:
-                return HTMLResponse('<h1 id="legacy-target">合成旧入口落点</h1>')
-
-            app.router.routes.insert(0, app.router.routes.pop())
         with socket.socket() as listener:
             _bind_browser_listener(listener)
             listener.listen()
@@ -337,7 +328,7 @@ def _receipt_server() -> Iterator[tuple[int, Event, Event]]:
             thread.join(timeout=5)
 
 
-def test_console_browser_old_bookmark_and_launcher_exit(
+def test_console_browser_old_bookmark_redirect_and_launcher_exit(
     tmp_path: Path, built_console: None
 ) -> None:
     with (
@@ -347,9 +338,9 @@ def test_console_browser_old_bookmark_and_launcher_exit(
     ):
         _navigate(browser, "/#learning", location="/auth")
         assert browser.evaluate("new URLSearchParams(location.search).get('next') === '/learning'")
-        _navigate(browser, "/legacy#learning", location="/legacy")
-        assert browser.evaluate("location.hash === '#learning'")
-        assert browser.evaluate("document.getElementById('legacy-target') !== null")
+        _navigate(browser, "/legacy#learning", location="/auth")
+        assert browser.evaluate("location.pathname === '/auth'")
+        assert browser.evaluate("new URLSearchParams(location.search).get('next') === '/learning'")
         browser.command(
             "Page.addScriptToEvaluateOnNewDocument",
             source="window.close = () => { window.syntheticCloseCalls = 1; };",

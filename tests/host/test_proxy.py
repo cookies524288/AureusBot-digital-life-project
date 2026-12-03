@@ -42,7 +42,6 @@ def client(worker: WorkerSupervisor, tmp_path: Path) -> Iterator[TestClient]:
     static = tmp_path / "static"
     (static / "console" / "assets").mkdir(parents=True)
     (static / "console" / "index.html").write_text("<p>新壳</p>", encoding="utf-8")
-    (static / "index.html").write_text("<p>旧壳</p>", encoding="utf-8")
     with TestClient(create_host_app(worker, static_root=static)) as host:
         yield host
 
@@ -133,7 +132,6 @@ def test_proxy_returns_503_while_worker_not_ready(tmp_path: Path) -> None:
     static = tmp_path / "static"
     (static / "console" / "assets").mkdir(parents=True)
     (static / "console" / "index.html").write_text("<p>新壳</p>", encoding="utf-8")
-    (static / "index.html").write_text("<p>旧壳</p>", encoding="utf-8")
     app = create_host_app(StartingSupervisor(), static_root=static)
     with TestClient(app) as host:
         response = host.get("/api/status")
