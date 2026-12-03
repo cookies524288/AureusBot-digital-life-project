@@ -77,6 +77,7 @@ AureusBot Project/
 ├── aureus/                 代码（Python 包）
 │   ├── core/               启动、关闭，把各子系统组装起来
 │   ├── common/             真正通用的小工具：时钟、配置、日志
+│   ├── host/               host 进程：公开静态网页并监管 worker（D248）
 │   ├── identity/           身份
 │   ├── body/               身体
 │   ├── hormones/           激素
@@ -114,6 +115,7 @@ AureusBot Project/
 | `safety` 依赖 `organs` 和 `timeline`，反过来不行（`organs` 不依赖 `safety`、`timeline`） | 网关包着器官，器官不知道谁在记账，见 D40；已写成 import-linter 规则 |
 | 子系统之间只用对方的公开接口（`__init__.py` 里导出的东西） | 内部实现可以随便改，不牵连别人 |
 | 只有 `core` 负责组装所有子系统；`heartbeat` 负责每一拍的调度顺序 | 谁在指挥，一眼就能看出来 |
+| `host` 只做公开静态资源和反向代理，不 import `core`、数据库、身份、scheduler 或会话库 | host 在核心忙/重启时仍可打开；数据库只归 worker（D248） |
 | 观察台只读，不写任何状态 | 看的时候不能改变被看的东西 |
 
 其中依赖方向的规则写成 import-linter 的检查规则，提交前自动检查，违反了就过不去；"只用公开接口"靠代码审查把关。

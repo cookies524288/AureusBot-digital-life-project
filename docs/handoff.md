@@ -1,5 +1,7 @@
 # Aureus 交接：当前状态与下一步
 
+**3.145 host/worker（2026-12-03，待评审）**：隔离分支 `codex/3145-host-worker`，基线 `c849aaf7`。新增 `aureus/host/`、`aureus/cli/host.py`、`aureus/cli/worker.py`；C# 启动器只把模块改为 `aureus.cli.host`，Job Object/命名管道/托盘策略未改。worker 继续持有 `aureus.lock` 并执行迁移/scheduler，host 只提供静态、加载/错误页和受信 HTTP/WS 代理。`aureus chat` 走同一 host/worker，已有实例时从仅本机的 `/terminal/ws` 附着。合成测试覆盖启动/令牌、静态兼容、代理流/上传/cookie/WS、崩溃退避、迁移失败、单实例、关停和 chat；插件 3.141 联调及 `debug_restart` 旧三层链适配未做。未构建/替换根 exe、未推送、未操作正式实例。详见 `docs/tasks/3.145-host-worker-process.md`。
+
 **启动热修（2026-12-03）**：3.143 迁移校验遗漏 D105 已退役但保留的 `memory_bundle_vectors`。已在 `edada918` 补齐历史结构验证，旧表与记录原样保留，新库不建，仍拒绝结构不匹配和未知对象。迁移与 CLI 61 项通过，合成旧库 `open_core` 启动/关闭通过。本次发现源码已更新但根目录 `Aureus.exe` 仍为 11 月 30 日旧二进制；用隔离输出构建了新启动器（168448 字节），在确认无 Aureus 进程后仅替换根目录 exe，复制 SHA-256 与构建产物一致。新 exe 对不支持参数拒绝测试正常；未正常启动应用或访问数据库。请维护者用根目录 exe 重试先前启动失败。
 
 **临时目录说明**：根下4个 `Tempaureus-*` 是11月28–30日 pytest 临时基线，不是 worktree；本会话新增 E:/Temp `aureus-3143-d272-d273-a9c19c1f`、`aureus-3143-roundtrip-a9c19c1f`、`aureus-3139-mainline-integration-2a9a0f0a` 及 `aureus-d269-log-isolation-*` 临时诊断目录，另构建 `E:/Temp/Aureus-launcher-verification.exe`。当前 worktree 登记中有大量 3.138 与历史分支目录，不全由本会话创建。没有删除任何目录；清理前需逐个核对 owner 和 Git worktree 注册。
