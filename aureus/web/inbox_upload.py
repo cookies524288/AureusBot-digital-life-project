@@ -10,7 +10,7 @@ from PIL import Image
 # 使用一个有界 OneBot 帧，包含 Base64 后仍小于 1 MiB。
 MAX_FILE_BYTES = 700 * 1024
 MAX_IMAGE_PIXELS = 16_000_000
-_NAME = re.compile(r"[^\W.][\w .()-]{0,95}\.(?:txt|png|jpe?g|gif|webp)", re.IGNORECASE)
+_NAME = re.compile(r"[^\W.][\w .()-]{0,95}\.(?ai:txt|png|jpe?g|gif|webp)")
 _TYPES = {
     "txt": "text/plain",
     "png": "image/png",

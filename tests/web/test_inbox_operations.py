@@ -236,6 +236,7 @@ async def test_desktop_checks_confirmation_scope_and_echo_before_receipt(tmp_pat
                         return response
 
                     assert (await upload(SCOPE, "C:/private.txt", b"x")).status_code == 422
+                    assert (await upload(SCOPE, "合成.gİf", b"x", "image/gif")).status_code == 422
                     assert (await upload(SCOPE, "ok.png", b"x", "image/png")).status_code == 415
                     oversized = b"x" * (700 * 1024 + 1)
                     assert (await upload(SCOPE, "ok.txt", oversized)).status_code == 413
