@@ -11,6 +11,12 @@
 .console-page-button,.console-timeline-toolbar select{min-height:44px;border:1px solid hsl(var(--border));border-radius:var(--visual-radius-sm,10px);padding:9px 14px;color:inherit;background:hsl(var(--card));font:inherit;cursor:pointer}
 .console-page-button:hover:not(:disabled){background:hsl(var(--accent))}
 .console-page-button:disabled{opacity:.55;cursor:default}
+/* 普通动作按钮沿用旧壳 .btn 的 3D 立体感；时间线筛选等 chips（.console-filter）保持扁平。 */
+button.console-page-button:not(.console-filter){box-shadow:0 2px 0 var(--btn-edge,var(--rule)),inset 0 1px 0 rgb(255 255 255 / 35%);transition:background .23s,border-color .23s,opacity .23s,transform .23s var(--shell-ease),box-shadow .4s}
+button.console-page-button:not(.console-filter):disabled{transition:none}
+button.console-page-button:not(.console-filter):not(:disabled):active{box-shadow:inset 0 2px 3px rgb(0 0 0 / 22%)}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){button.console-page-button:not(.console-filter):not(:disabled):hover{transform:translateY(-1px)}}
+@media(prefers-reduced-motion:no-preference){button.console-page-button:not(.console-filter):not(:disabled):active{transform:translateY(1px)}}
 .console-page-button:focus-visible,.console-timeline-toolbar select:focus-visible,.console-page-card:focus-visible,.console-timeline-page summary:focus-visible{outline:2px solid hsl(var(--ring));outline-offset:3px}
 .console-filter[aria-pressed=true]{background:hsl(var(--primary));color:hsl(var(--primary-foreground));border-color:hsl(var(--primary))}
 .console-page-empty{padding:24px;text-align:center;color:hsl(var(--muted-foreground))}

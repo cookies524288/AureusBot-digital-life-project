@@ -131,12 +131,13 @@ class Rig:
         scope_checker: bool = True,
         qq_link: AccountLink | None = None,
         bridge: Bridge | None = None,
-        overview_snapshot_cache_enabled: bool = False,
+        overview_snapshot_cache_enabled: bool | None = None,
+        config: WebConfig | None = None,
     ) -> None:
         self.clock = ManualClock(NOW)
         self.heartbeat = FakeHeartbeat()
         self.channel = WebChannel(self.heartbeat)
-        config = WebConfig()
+        config = config or WebConfig()
         passwords = PasswordStore(tmp_path / "web_password.argon2", FAST_HASHER)
         if password_set:
             passwords.set_password(GOOD)
@@ -248,11 +249,15 @@ def test_overview_snapshot_cache_reuses_only_approved_fields_and_rechecks_backgr
         assert bridge.reads == ["overview.read_core"]
 
         rig.heartbeat.is_thinking = False
+        rig.heartbeat.cognitive_state = CognitiveState(current_task="安全停机")
+        rig.heartbeat.async_describe_state = lambda: asyncio.sleep(0, result="急停中：合成原因。")
         rig.clock.advance(timedelta(seconds=4))
         second = rig.client.get("/api/overview")
         assert second.status_code == 200
         second_body = second.json()
         assert second_body["thinking"] is True
+        assert second_body["current_task"] == "安全停机"
+        assert second_body["state_text"] == "急停中：合成原因。"
         assert second_body["built_at"] == first_body["built_at"]
         assert second_body["stale"] is True
         assert bridge.reads == ["overview.read_core", "overview.read_uncached_core"]
@@ -291,6 +296,28 @@ def test_overview_snapshot_cache_disabled_reads_every_request(tmp_path: Path) ->
         assert first["built_at"] != second["built_at"]
         assert first["stale"] is second["stale"] is False
         assert bridge.reads == ["overview.read_core", "overview.read_core"]
+    finally:
+        rig.close()
+
+
+def test_overview_snapshot_cache_uses_web_config_when_not_overridden(tmp_path: Path) -> None:
+    bridge = CountingBridge()
+    rig = Rig(
+        tmp_path,
+        bridge=bridge,
+        config=WebConfig(overview_snapshot_cache_enabled=True),
+    )
+    try:
+        rig.log_in()
+        rig.heartbeat.is_thinking = True
+        first = rig.client.get("/api/overview").json()
+        rig.heartbeat.is_thinking = False
+        rig.clock.advance(timedelta(seconds=1))
+        second = rig.client.get("/api/overview").json()
+        assert first["thinking"] is second["thinking"] is True
+        assert first["built_at"] == second["built_at"]
+        assert second["stale"] is True
+        assert bridge.reads == ["overview.read_core", "overview.read_uncached_core"]
     finally:
         rig.close()
 

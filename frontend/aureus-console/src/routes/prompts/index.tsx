@@ -60,13 +60,17 @@ export default function PromptsPage() {
         }
         await client.cancelQueries({ queryKey: catalogKey, exact: true })
         if (!ownsSession()) return
-        await client.fetchQuery({ ...catalogOptions, staleTime: 0 })
+        const refreshedCatalog = await client.fetchQuery({ ...catalogOptions, staleTime: 0 })
         if (!ownsSession()) return
         updateView(previous => {
           const drafts = { ...previous.drafts }
           if (receipt) delete drafts[receipt.key]
           return { ...previous, drafts, notice: receipt?.message, receipt: undefined }
         })
+        const selection = client.getQueryData<View>(viewKey)?.selected ?? ''
+        if (receipt && selectTemplate(refreshedCatalog, selection)?.key === receipt.key) {
+          sourceInput.current?.focus()
+        }
       }, change ? 'save' : 'read')
     } catch (error) {
       if (ownsSession()) updateView(previous => ({ ...previous,
@@ -78,14 +82,14 @@ export default function PromptsPage() {
 
   return <section className="prompts-page" aria-labelledby="prompts-title">
     <header className="console-page-header"><h1 id="prompts-title">Prompt 管理</h1>
-      <button type="button" disabled={view.busy || catalog.isFetching} onClick={() => void run()}>
+      <button type="button" className="prompts-refresh" disabled={view.busy || catalog.isFetching} onClick={() => void run()}>
         {view.receipt || catalog.error ? '重新读取提示词' : '刷新提示词'}</button></header>
     {view.notice && <p role="status" className="console-page-banner">{view.notice}</p>}
     {view.receipt && <p role="status">{view.receipt.message} 等待重新读取。</p>}
     {(view.error || catalog.error) && <p role="alert" className="console-page-error">{view.error || errorText(catalog.error)}</p>}
     {catalog.isPending && <p role="status">正在读取提示词…</p>}
     {data && <div className="prompts-layout">
-      <div className="console-page-card prompts-directory">
+      <div className="prompts-directory">
         <label>器官<select value={organ} onChange={event => {
           const value = event.target.value
           updateView(previous => ({ ...previous, organ: value }))
@@ -95,30 +99,30 @@ export default function PromptsPage() {
           const value = event.target.value
           updateView(previous => ({ ...previous, search: value }))
         }} /></label>
-        <div className="console-page-controls prompts-entries" role="group" aria-label="提示词目录">
+        <div className="prompts-entries" role="group" aria-label="提示词目录">
           {entries.map(entry => <button key={entry.key} type="button" aria-pressed={entry.key === template?.key} onClick={() => {
             updateView(previous => ({ ...previous, selected: entry.key, notice: undefined, error: undefined }))
             sourceInput.current?.focus()
           }}>{entry.label}</button>)}
-          {!entries.length && <p className="console-page-muted">没有匹配的提示词。</p>}
+          {!entries.length && <p className="prompts-empty">没有匹配的提示词。</p>}
         </div>
       </div>
-      {template && source !== undefined && <div className="console-page-card prompts-editor">
-        <div className="console-page-card-heading"><label htmlFor="prompt-source">{template.label}</label>
-          <span className="console-page-muted" role="status">{template.editable ? template.customized ? '自定义' : '默认' : '固定片段'}</span></div>
-        <p className="console-page-muted" id="prompt-variables">{template.variables.length
-          ? `变量　${template.variables.map(variable => `$${variable}`).join('、')}` : '无变量'}</p>
-        <textarea id="prompt-source" ref={sourceInput} aria-describedby="prompt-variables" rows={16} value={source}
+      {template && source !== undefined && <div className="prompts-editor">
+        <label htmlFor="prompt-source">{template.label}</label>
+        <span className="prompts-muted" role="status">{template.editable ? template.customized ? '自定义' : '默认' : '固定片段'}</span>
+        <div className="prompts-muted" id="prompt-variables">{template.variables.length
+          ? `变量　${template.variables.map(variable => `$${variable}`).join('、')}` : '无变量'}</div>
+        <textarea id="prompt-source" ref={sourceInput} aria-describedby="prompt-variables" value={source}
           readOnly={!template.editable || view.busy || Boolean(view.receipt)} onChange={event => {
             const value = event.target.value
             updateView(previous => ({ ...previous, drafts: { ...previous.drafts, [template.key]: value } }))
           }} />
-        {template.editable && <div className="console-page-controls prompts-actions">
-          <button type="button" className="console-primary" disabled={view.busy || Boolean(view.receipt) || source === template.source}
-            onClick={() => void run({ template, source })}>保存</button>
-          <button type="button" disabled={view.busy || Boolean(view.receipt)}
+        <div className="prompts-actions">
+          {template.editable && <button type="button" className="console-primary" disabled={view.busy || Boolean(view.receipt) || source === template.source}
+            onClick={() => void run({ template, source })}>保存</button>}
+          <button type="button" disabled={!template.editable || view.busy || Boolean(view.receipt)}
             onClick={() => void run({ template, source: null })}>恢复默认</button>
-        </div>}
+        </div>
       </div>}
     </div>}
   </section>

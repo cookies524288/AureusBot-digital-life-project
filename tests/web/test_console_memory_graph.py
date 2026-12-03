@@ -50,7 +50,8 @@ def test_console_graph_text_handoff_routes_auth_and_navigation(
                 browser,
                 CLIENT
                 + """
-await wait(() => heading('关系图') && plot()?.querySelector('.memory-graph-edge'), '图谱首屏');
+await wait(() => document.querySelector('.console-graph')
+  && plot()?.querySelector('.memory-graph-edge'), '图谱首屏');
 if (document.documentElement.scrollWidth > innerWidth + 1) throw Error('手机整页溢出');
 if (!link('/memory') || !link('/memory/images') || !link('/keys') || !link('/prompts'))
   throw Error('其它入口被替换');
@@ -66,8 +67,10 @@ return performance.now();
                 CLIENT
                 + """
 document.querySelector('.console-legacy-nav').open = true;
-const openText = () => heading('文字记忆') && text('合成文字图谱入口');
-const openGraph = () => heading('关系图') && plot()?.querySelector('.memory-graph-edge');
+const openText = () => document.querySelector('.console-memory-text-page')
+  && text('合成文字图谱入口');
+const openGraph = () => document.querySelector('.console-graph')
+  && plot()?.querySelector('.memory-graph-edge');
 const go = async (path, ready) => {
   const start = performance.now(); link(path).click();
   await wait(() => location.pathname === path && ready(), path);
@@ -112,7 +115,8 @@ if (location.href.includes(encodeURIComponent('合成关系')) ||
     localStorage.length || sessionStorage.length)
   throw Error('关键词被写入可回放存储');
 button('返回文字记录').click();
-await wait(() => heading('文字记忆') && text('合成文字图谱入口'), '返回文字');
+await wait(() => document.querySelector('.console-memory-text-page')
+  && text('合成文字图谱入口'), '返回文字');
 link('/memory/graph').click();
 await wait(() => plot() && sources().length === 3, '第二次直接进入不复用关键词');
 if (document.querySelector('input[type=search]').value) throw Error('重复使用交接');
@@ -127,7 +131,7 @@ if (document.querySelector('input[type=search]').value) throw Error('重复使�
             + """
 await wait(() => missing() && !plot() && graphRequests.length > beforeEvent, '资源事件撤权');
 button('返回文字记录').click();
-await wait(() => heading('文字记忆'), '从图谱离页');
+await wait(() => document.querySelector('.console-memory-text-page'), '从图谱离页');
 window.afterLeave = graphRequests.length;
 """,
         )
@@ -139,15 +143,15 @@ window.afterLeave = graphRequests.length;
 await sleep(200);
 if (graphRequests.length !== afterLeave) throw Error('离页仍读图谱');
 link('/memory/graph').click();
-await wait(() => heading('关系图') && missing(), '重返图谱后读完授权');
+await wait(() => document.querySelector('.console-graph') && missing(), '重返图谱后读完授权');
 """,
         )
         assert client.post("/api/logout").status_code == 200
         _evaluate(
             browser,
             """
-await wait(() => button('刷新图谱') && !button('刷新图谱').disabled, '可刷新');
-button('刷新图谱').click();
+await wait(() => button('刷新') && !button('刷新').disabled, '可刷新');
+button('刷新').click();
 await wait(() => heading('登录 Aureus'), '真实 401');
 if (new URLSearchParams(location.search).get('next') !== '/memory/graph')
   throw Error(location.href);
@@ -185,7 +189,8 @@ def test_console_text_cold_load_and_expired_session_return(
             _evaluate(
                 browser,
                 """
-await wait(() => heading('文字记忆') && text('合成文字图谱入口'), '文字冷首屏');
+await wait(() => document.querySelector('.console-memory-text-page')
+  && text('合成文字图谱入口'), '文字冷首屏');
 return performance.now();
 """,
             ),

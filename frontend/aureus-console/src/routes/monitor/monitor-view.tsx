@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { formatRecordTime } from '../timeline-data'
 import { TimelineItem } from '../timeline-item'
 import { issueLevels, issueSources, statusFeeds, type Issue, type MonitorStatus } from './monitor-data'
@@ -15,26 +16,43 @@ export function IssueCard({ issue }: { issue: Issue }) {
   </article>
 }
 
+function StatusCard({ title, label, children, full = false }: {
+  title: string; label: string; children: ReactNode; full?: boolean
+}) {
+  return <section className={`monitor-card${full ? ' monitor-state' : ''}`} aria-label={label}>
+    <header className="monitor-card-bar"><h2>{title}</h2></header>
+    <div className="monitor-card-body">{children}</div>
+  </section>
+}
+
 export function StatusView({ status }: { status: MonitorStatus }) {
   const { overview, feeds } = status
   const energy = overview.energy_level
   const energyText = energy == null ? '不限' : `${Math.round(energy * 100)}%`
-  return <div className="monitor-status-grid">
-    <section className="monitor-card"><h2>运行状态</h2><strong className="monitor-readout">
-      {overview.thinking ? '正在想' : '空闲'}</strong><p>当前任务：{overview.current_task || '待机'}</p></section>
-    <section className="monitor-card"><h2>能量</h2><strong className="monitor-readout">{energyText}</strong>
-      <progress aria-label="能量" value={energy ?? 1} max={1} /><p>档位：{overview.energy_tier || '无'}</p></section>
-    <section className="monitor-card monitor-state"><h2>当前状态</h2>
-      {overview.state_text.split('\n').filter(line => line.trim()).map((line, index) => <p key={index}>{line}</p>)}
-    </section>
-    {statusFeeds.map((feed, index) => <section className="monitor-card" key={feed.id} aria-labelledby={`monitor-${feed.id}`}>
-      <h2 id={`monitor-${feed.id}`}>{feed.title}</h2>
-      {feeds[index].error !== undefined ? <p role="alert" className="monitor-error">{feeds[index].error}</p>
+  return <div className="monitor-status-content"><div className="monitor-status-grid">
+    <StatusCard title="STATUS" label="运行状态"><div className="monitor-readout">
+      <span className="monitor-state-dot" data-busy={overview.thinking} aria-hidden="true" />
+      <span>{overview.thinking ? '正在想' : '空闲'}</span></div>
+      <p className="monitor-task">当前任务：<span>{overview.current_task || '待机'}</span></p>
+    </StatusCard>
+    <StatusCard title="ENERGY" label="能量"><div className="monitor-readout">{energyText}</div>
+      <div className="monitor-meter" role="meter" aria-label="能量" aria-valuenow={energy ?? 1}
+        aria-valuemin={0} aria-valuemax={1}><i style={{ width: `${Math.round((energy ?? 1) * 100)}%` }} /></div>
+      <p className="monitor-tier">档位：{overview.energy_tier || '无'}</p>
+    </StatusCard>
+    <StatusCard title="STATE" label="当前状态" full><div className="monitor-state-lines">
+      {overview.state_text.split('\n').filter(line => line.trim()).map((line, index) => <div key={index}>{line}</div>)}
+    </div></StatusCard>
+    {statusFeeds.map((feed, index) => <StatusCard key={feed.id} title={['HORMONE', 'RECENT', 'PERSONA'][index]} label={feed.title}>
+      <div className="monitor-feed">
+      {feeds[index].error !== undefined ? <p role="alert" className="monitor-empty monitor-error">{feeds[index].error}</p>
         : feeds[index].data!.records.length ? [...feeds[index].data!.records].reverse().map(record =>
           <TimelineItem key={record.id} record={record.visibility === 'private' ? { ...record, visibility: 'user_only' } : record}
             inContext={false} feedbackId={record.recall_feedback_reply_id
-              ?? (record.recall_feedback_available ? record.id : null)} />) : <p>{feed.empty}</p>}
-    </section>)}
+              ?? (record.recall_feedback_available ? record.id : null)} />) : <p className="monitor-empty">{feed.empty}</p>}
+      </div>
+    </StatusCard>)}
+    </div>
     <p className="monitor-unavailable">暂未提供身体信号曲线、激素曲线和花费。</p>
   </div>
 }

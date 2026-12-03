@@ -54,7 +54,7 @@ def test_console_memory_inspection_click_only_and_focused_destinations(
         first_paint = _evaluate(
             browser,
             """
-await wait(() => heading('记忆检修'), '检修页面');
+await wait(() => text('核对本地文字索引'), '检修页面');
 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 return performance.now();
 """,
@@ -107,15 +107,16 @@ const targets = [['/memory/text', '搜索文字记忆'], ['/memory/profiles', '�
 for (const [path, label] of targets) {
   pageLink(path).click();
   await wait(() => location.pathname === path && document.activeElement.type === 'search'
-    && document.activeElement.labels[0].textContent.includes(label), `聚焦 ${label}`);
+    && (document.activeElement.getAttribute('aria-label')
+      || document.activeElement.labels[0]?.textContent || '').includes(label), `聚焦 ${label}`);
   document.querySelector('nav summary').parentElement.open = true;
   link('/memory/inspection').click();
-  await wait(() => heading('记忆检修'), '返回检修');
+  await wait(() => text('核对本地文字索引'), '返回检修');
 }
 pageLink('/inbox').click();
-await wait(() => location.pathname === '/inbox' && !heading('记忆检修'), '进入平台会话');
+await wait(() => location.pathname === '/inbox' && !text('核对本地文字索引'), '进入平台会话');
 link('/memory/inspection').click();
-await wait(() => heading('记忆检修'), '从平台返回');
+await wait(() => text('核对本地文字索引'), '从平台返回');
 if (inspections.length !== 5 || text('维护停用：1 条')) throw Error('重进不自动检修或复显');
 window.inspectionError = 0;
 """,
@@ -133,7 +134,7 @@ if (new URLSearchParams(location.search).get('next') !== '/memory/inspection') t
         _evaluate(
             browser,
             """
-await wait(() => heading('记忆检修'), '重登回到检修');
+await wait(() => text('核对本地文字索引'), '重登回到检修');
 if (inspections.length !== 6) throw Error('重登不自动执行');
 """,
         )
@@ -151,7 +152,7 @@ for (let attempt = 0; attempt < 21; attempt++) {
     '文字缓存页');
   const start = performance.now();
   link('/memory/inspection').click();
-  await wait(() => heading('记忆检修'), '检修缓存页'); await paint();
+  await wait(() => text('核对本地文字索引'), '检修缓存页'); await paint();
   if (attempt) samples.push(performance.now() - start);
 }
 if (inspections.length !== 6) throw Error('缓存切页触发检修读取');

@@ -10,6 +10,13 @@
 .organ-board-help{border-top:1px solid var(--rule)}
 .organ-page>.console-page-header button,.organ-board-head a,.organ-board-tools button{display:inline-flex;align-items:center;min-height:0;padding:4px 10px;border:1px solid var(--rule);border-radius:11px;background:var(--surface);color:var(--text);font:inherit;font-size:13px;line-height:1.6;text-decoration:none;box-shadow:0 2px 0 var(--rule),inset 0 1px 0 rgb(255 255 255 / 35%)}
 .organ-page>.console-page-header button{padding:1px 9px;border:0;border-radius:999px;background:var(--surface-2);color:var(--text-2);font-size:12px;box-shadow:none}
+/* 读取失败重试和非抽屉弹窗的关闭是普通动作按钮；器官流向图节点与模型选择器保持扁平。 */
+.organ-page .console-page-error button,.organ-dialog:not(.organ-editor-drawer) button{box-shadow:0 2px 0 var(--rule),inset 0 1px 0 rgb(255 255 255 / 35%);transition:background .23s,border-color .23s,opacity .23s,transform .23s var(--shell-ease),box-shadow .4s}
+.organ-page .console-page-error button:not(:disabled):active,.organ-dialog:not(.organ-editor-drawer) button:not(:disabled):active{box-shadow:inset 0 2px 3px rgb(0 0 0 / 22%)}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){.organ-page .console-page-error button:not(:disabled):hover,.organ-dialog:not(.organ-editor-drawer) button:not(:disabled):hover{transform:translateY(-1px)}}
+@media(prefers-reduced-motion:no-preference){.organ-page .console-page-error button:not(:disabled):active,.organ-dialog:not(.organ-editor-drawer) button:not(:disabled):active{transform:translateY(1px)}}
+:is(.organ-dialog,.organ-editor-drawer) .organ-picker>button,
+:is(.organ-dialog,.organ-editor-drawer) .organ-picker-panel button[role=option]{box-shadow:none;transform:none}
 .organ-heartbeat{margin-top:16px}
 .organ-heartbeat ol{display:grid;gap:12px;padding-inline-start:24px}
 .organ-heartbeat li>section{border-inline-start:3px solid hsl(var(--primary));padding-inline-start:12px}

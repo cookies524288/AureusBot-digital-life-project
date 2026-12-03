@@ -79,6 +79,8 @@ def test_missing_config_returns_defaults_schema_readonly_and_password_sections(
         "qq.token_key",
         "qq.action_timeout_seconds",
         "qq.reconnect_seconds",
+        "qq.inbound_event_queue_limit",
+        "qq.inbound_event_backpressure_timeout_seconds",
         "heartbeat.chat_meme_glossary",
         *(f"cortisol.{name}" for name in CortisolConfig.model_fields),
         *(
@@ -519,6 +521,8 @@ def test_readonly_changes_are_rejected_before_password_checks_and_do_not_consume
         ("token_key", "AUREUS_KEY_QQ_TEST"),
         ("action_timeout_seconds", 12.0),
         ("reconnect_seconds", 6.0),
+        ("inbound_event_queue_limit", 1200),
+        ("inbound_event_backpressure_timeout_seconds", 120.0),
     ],
 )
 def test_qq_page_settings_reject_edit_and_restore_without_touching_config(

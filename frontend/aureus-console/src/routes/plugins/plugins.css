@@ -48,5 +48,19 @@
 .marketplace-confirm h2{margin-top:0}
 .marketplace-confirm-check{display:flex;gap:8px;align-items:flex-start;margin:12px 0;font-size:.875rem}
 .marketplace-confirm-note{margin:0;color:hsl(var(--muted-foreground));font-size:.8rem}
+/* 插件页的启用、停用、打开/关闭扩展和命令按钮是普通动作按钮，沿用旧壳 .btn 的立体感。 */
+.plugin-card-actions button,
+.plugin-page .console-page-card>button { box-shadow:0 2px 0 var(--rule),inset 0 1px 0 rgb(255 255 255 / 35%);
+  transition:background .23s,border-color .23s,opacity .23s,transform .23s var(--shell-ease),box-shadow .4s; }
+.plugin-card-actions button:not(:disabled):hover,
+.plugin-page .console-page-card>button:not(:disabled):hover { background:var(--surface-2); }
+.plugin-card-actions button:not(:disabled):active,
+.plugin-page .console-page-card>button:not(:disabled):active { box-shadow:inset 0 2px 3px rgb(0 0 0 / 22%); }
+@media(hover:hover) and (prefers-reduced-motion:no-preference){
+  .plugin-card-actions button:not(:disabled):hover,
+  .plugin-page .console-page-card>button:not(:disabled):hover { transform:translateY(-1px); } }
+@media(prefers-reduced-motion:no-preference){
+  .plugin-card-actions button:not(:disabled):active,
+  .plugin-page .console-page-card>button:not(:disabled):active { transform:translateY(1px); } }
 @media(max-width:760px){.plugin-list{grid-template-columns:minmax(0,1fr);gap:12px}.plugin-card-status{gap:8px}}
 @media(max-width:760px){.marketplace-list{grid-template-columns:minmax(0,1fr);gap:12px}.marketplace-card-status{gap:8px}}

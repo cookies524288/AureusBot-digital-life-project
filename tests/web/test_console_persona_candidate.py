@@ -345,6 +345,7 @@ await prepare('保存可变人格'); await press('确认');
         rig.sessions.revoke_all()
         _evaluate(
             browser,
+            "document.querySelector('.console-legacy-nav').open = true; "
             "button('退出登录').click(); "
             "await wait(() => heading('登录 Aureus'), '退出已撤销会话');",
         )
@@ -428,6 +429,7 @@ await press('取消');
             browser,
             FIELDS
             + """
+const mutableLayer = document.querySelector('#persona-mutable').closest('.persona-layer');
 await prepare('保存锁定'); await press('确认');
 await wait(() => text('锁定已保存') && !field('锁定可变人格').matches(':disabled'), '锁定回读');
 if (!field('锁定可变人格').checked || field('可变人格').value !== '正文草稿') {

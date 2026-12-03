@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 
+import { ShellIcon } from '../../shell-icons'
+
 export type JsonValue = null | string | number | boolean | JsonValue[] | { [key: string]: JsonValue }
 export type JsonObject = { [key: string]: JsonValue }
 const types = { string: '文字', number: '数字', boolean: '开关', null: '空', object: '对象', array: '数组' } as const
@@ -117,28 +119,33 @@ export function ExtraParamsEditor({ initial, levels, onApply, onClose }: {
     return () => element?.close()
   }, [])
   return <dialog ref={dialog} className="models-editor models-extra-editor" aria-labelledby={id} onCancel={event => { event.preventDefault(); onClose() }}>
-    <h2 id={id}>额外参数</h2>
-    <div className="models-actions">
-      <button type="button" aria-pressed={mode === 'visual'} onClick={() => { if (!syntax) setMode('visual') }}>可视化编辑</button>
-      <button type="button" aria-pressed={mode === 'json'} onClick={() => {
-        if (mode !== 'json') { setRaw(JSON.stringify(working, null, 2)); setMode('json') }
-      }}>JSON 编辑</button>
-    </div>
-    {error && <p role="alert">{error}</p>}
-    {mode === 'visual' ? <ValueEditor value={working} onChange={value => setWorking(value as JsonObject)} />
-      : <label>额外参数 JSON<textarea aria-label="额外参数 JSON" rows={14} value={raw} spellCheck={false} onChange={event => {
-        const text = event.target.value
-        setRaw(text)
-        try {
-          const value: JsonValue = JSON.parse(text || '{}')
-          if (extraType(value) !== 'object') throw new Error()
-          setWorking(value as JsonObject); setSyntax('')
-        } catch { setSyntax('JSON 格式不对，顶层必须是对象，请检查括号、引号和逗号。') }
-      }} /></label>}
-    <pre aria-label="额外参数预览">{syntax ? '' : JSON.stringify(working, null, 2)}</pre>
-    <div className="models-actions">
-      <button type="button" onClick={onClose}>取消参数修改</button>
-      <button type="button" disabled={Boolean(error)} onClick={() => onApply(structuredClone(working))}>应用额外参数</button>
+    <div className="models-model-shell">
+      <header className="models-model-head"><h2 id={id}>编辑额外参数</h2>
+        <button type="button" aria-label="关闭额外参数" onClick={onClose}><ShellIcon name="close" /></button></header>
+      <div className="models-model-body models-extra-body">
+        <div className="models-extra-tabs">
+          <button type="button" aria-pressed={mode === 'visual'} onClick={() => { if (!syntax) setMode('visual') }}>可视化编辑</button>
+          <button type="button" aria-pressed={mode === 'json'} onClick={() => {
+            if (mode !== 'json') { setRaw(JSON.stringify(working, null, 2)); setMode('json') }
+          }}>JSON 编辑</button>
+        </div>
+        {error && <p role="alert" className="models-model-error">{error}</p>}
+        {mode === 'visual' ? <ValueEditor value={working} onChange={value => setWorking(value as JsonObject)} />
+          : <label>额外参数 JSON<textarea aria-label="额外参数 JSON" rows={14} value={raw} spellCheck={false} onChange={event => {
+            const text = event.target.value
+            setRaw(text)
+            try {
+              const value: JsonValue = JSON.parse(text || '{}')
+              if (extraType(value) !== 'object') throw new Error()
+              setWorking(value as JsonObject); setSyntax('')
+            } catch { setSyntax('JSON 格式不对，顶层必须是对象，请检查括号、引号和逗号。') }
+          }} /></label>}
+        <pre aria-label="额外参数预览">{syntax ? '' : JSON.stringify(working, null, 2)}</pre>
+      </div>
+      <footer className="models-model-foot">
+        <button type="button" onClick={onClose}>取消参数修改</button>
+        <button type="button" className="console-primary" disabled={Boolean(error)} onClick={() => onApply(structuredClone(working))}>应用额外参数</button>
+      </footer>
     </div>
   </dialog>
 }

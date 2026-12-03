@@ -286,6 +286,7 @@ def test_console_browser_default_password_change_401_and_logout(
         ), browser.evaluate("location.href")
         _form(browser, GOOD)
         _wait_head(browser, "时间线")
+        _evaluate(browser, "document.querySelector('summary[aria-label=\"更多页面\"]').click();")
         _evaluate(
             browser, "button('退出登录').click(); await wait(() => heading('登录 Aureus'), '退出');"
         )

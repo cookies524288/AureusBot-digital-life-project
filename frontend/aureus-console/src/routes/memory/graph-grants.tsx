@@ -93,21 +93,19 @@ export function GraphGrantManager({ onSaving }: { onSaving(saving: boolean): voi
     }
   }
 
-  return <section className="stack">
-    <details open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
-      <summary>管理图谱展示授权</summary>
-      {expanded && <div className="stack">
-        <p>只列已登记的发布批次，不预览内容。浏览授权不改变资料本身或内部召回。</p>
-        {listError ? <div role="alert">{listError} <button type="button" onClick={() => setGeneration(value => value + 1)}>重试读取批次</button></div>
-          : !result ? <p role="status">正在读取发布批次…</p>
-          : !result.enabled ? <p role="status">当前未接入展示授权管理。</p>
-          : result.items.length ? result.items.map(batch => <BatchForm key={`${generation}:${batch.batch_id}`} batch={batch} busy={busy}
-            save={(categories, password) => { void save(batch.batch_id, categories, password) }} />)
-          : <p role="status">没有可授权的发布批次。旧批次需从原已校验来源重新发布。</p>}
-      </div>}
-    </details>
+  return <details className="stack" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
+    <summary>管理图谱展示授权</summary>
+    {expanded && <div className="stack">
+      <p>只列已登记的发布批次，不预览内容。浏览授权不改变资料本身或内部召回。</p>
+      {listError ? <div role="alert">{listError} <button type="button" onClick={() => setGeneration(value => value + 1)}>重试读取批次</button></div>
+        : !result ? <p role="status">正在读取发布批次…</p>
+        : !result.enabled ? <p role="status">当前未接入展示授权管理。</p>
+        : result.items.length ? result.items.map(batch => <BatchForm key={`${generation}:${batch.batch_id}`} batch={batch} busy={busy}
+          save={(categories, password) => { void save(batch.batch_id, categories, password) }} />)
+        : <p role="status">没有可授权的发布批次。旧批次需从原已校验来源重新发布。</p>}
+    </div>}
     {busy && <p role="status">正在保存图谱展示授权…</p>}
     {receipt && <p role="status">{receipt}</p>}
     {error && <p role="alert">{error}</p>}
-  </section>
+  </details>
 }

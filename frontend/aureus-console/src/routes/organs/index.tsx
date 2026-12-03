@@ -7,8 +7,9 @@ import { getAuth } from '../../lib/auth'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { PromptPreview } from '../prompts/prompt-preview'
 import { bindOrgan, modelsOptions, queueModelsEdit, sameModelsValue, type ModelsView, type Organ } from '../models/models-data'
-import { allowedEfforts, asOrgan, availableModels, embeddingOrgan, missingBindings, moveBinding, organConnections, organNames, reasoningLabels } from './organ-data'
+import { allowedEfforts, asOrgan, embeddingOrgan, missingBindings, moveBinding, organConnections, organNames, reasoningLabels } from './organ-data'
 import { FlowBoard } from './flow-board'
+import { BindingPicker } from './binding-picker'
 import { HeartbeatFlow, IndexProgress, organError, OrganDialog, PlannerTools } from './organ-details'
 import '../console-pages.css'
 import './organs.css'
@@ -20,6 +21,7 @@ export default function OrgansPage() {
   const models = useQuery(modelsOptions)
   const [dialog, renderDialog] = useState<Dialog>()
   const editor = useRef<Dialog>(undefined)
+  const organTrigger = useRef<HTMLElement | null>(null)
   const [tools, setTools] = useState('')
   const [preview, setPreview] = useState('')
   const revision = useRef(0)
@@ -43,6 +45,7 @@ export default function OrgansPage() {
 
   function openOrgan(name: string) {
     if (!data || models.error) return
+    organTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setDialog({ name, value: asOrgan(data, name), revision: ++revision.current, pending: false })
   }
 
@@ -98,7 +101,7 @@ export default function OrgansPage() {
           const organ = asOrgan(data, name)
           const missing = missingBindings(data.config, organ)
           return { id: name, label: name.toUpperCase(), content: <><strong>{name.toUpperCase()}</strong>
-            <span className={missing.length ? 'organ-missing' : undefined}>{missing.length ? '模型引用失效'
+            <span className={missing.length ? 'organ-flow-caption organ-missing' : 'organ-flow-caption'}>{missing.length ? '模型引用失效'
               : organ.models.join(' → ') || '未配置模型'}</span></> }
         })}
         edges={edges} core={core} layoutKey="aureus.organ-layout.v1" onOpen={openOrgan}
@@ -108,7 +111,8 @@ export default function OrgansPage() {
       {dialog && <OrganEditor key={dialog.name} view={data} dialog={dialog} receipt={receipt?.name === dialog.name ? receipt : undefined}
         close={() => setDialog(undefined)} change={update => void save(update)} reread={() => void reread()}
         preview={() => setPreview(dialog.name)} tools={() => setTools(dialog.name)} />}
-      {preview && <PromptPreview organ={preview} close={() => setPreview('')} />}
+      {preview && <PromptPreview organ={preview} close={() => setPreview('')}
+        closeParent={() => setDialog(undefined)} restoreParentFocus={() => organTrigger.current?.focus()} />}
       {tools && <PlannerTools organ={tools} close={() => setTools('')} />}
     </>}
   </section>
@@ -118,27 +122,36 @@ function Receipt({ name, restart }: { name: string; restart: boolean }) {
   return <p role="status">{name.toUpperCase()} 配置已保存并读回。{restart && '重启程序后生效。'}</p>
 }
 
+function OrderIcon({ down = false }: { down?: boolean }) {
+  return <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" shapeRendering="crispEdges">
+    <path transform={down ? 'translate(0 16) scale(1 -1)' : undefined}
+      d="M7 2h2v1h1v1h1v1h1v1h1v2h-2V7h-1V6H9v8H7V6H6v1H5v1H3V6h1V5h1V4h1V3h1z" /></svg>
+}
+
 function OrganEditor({ view, dialog, receipt, close, change, reread, preview, tools }: {
   view: ModelsView; dialog: Dialog; receipt?: { name: string; restart: boolean }
   close: () => void; change: (update: (organ: Organ) => Organ) => void; reread: () => void; preview: () => void; tools: () => void
 }) {
   const { name, value: organ, pending, failure, revision } = dialog
-  const [search, setSearch] = useState('')
   const dragIndex = useRef<number>(undefined)
   const blocked = Boolean(failure)
   const choices = allowedEfforts(view, organ)
-  const providers = availableModels(view, name, organ, search)
   const missing = missingBindings(view.config, organ)
+  const warning = missing.length > 0 && <p role="alert">此器官仍引用不存在的模型：{missing.join('、')}。模型删除不会自动改选其它模型。</p>
   const move = (from: number, to: number) => change(current => ({ ...current, models: moveBinding(current.models, from, to) }))
-  return <OrganDialog title={`${name.toUpperCase()} · 编辑`} onClose={close} locked={pending}
+  return <OrganDialog title={name.toUpperCase()} drawer onClose={close} locked={pending}
     className={embeddingOrgan(name) ? 'organ-embedding-dialog' : ''}>
     {pending && <p role="status">正在核对最新器官配置…</p>}
     {failure && <div role="alert"><p>{failure} 未自动重试。</p>
       <button type="button" disabled={pending} onClick={reread}>放弃草稿并重新读取</button></div>}
     {receipt && <Receipt {...receipt} />}
-    {missing.length > 0 && <p role="alert">此器官仍引用不存在的模型：{missing.join('、')}。模型删除不会自动改选其它模型。</p>}
-    <div className="organ-editor-layout"><div><section aria-label="有序模型绑定" className="organ-editor-section">
-      <h3>模型顺序</h3>
+    <div className="organ-editor-layout">
+    {embeddingOrgan(name) && <aside className="organ-index-panel" aria-label="当前嵌入统计">
+      <h3>当前嵌入统计</h3><div className="organ-index-items" aria-live="polite">
+      {pending || blocked ? <p role="status">模型配置改动尚未确认，未显示旧索引统计。</p>
+        : <IndexProgress organ={name} revision={revision} />}</div>
+    </aside>}
+    <div><section aria-label="有序模型绑定" className="organ-editor-section">
       {organ.models.length ? <ol className="organ-binding-list">{organ.models.map((model, index) => {
         const unavailable = !view.config.models.some(item => item.name === model)
         return <li key={`${model}:${index}`} draggable={!blocked} onDragStart={() => { dragIndex.current = index }}
@@ -147,20 +160,16 @@ function OrganEditor({ view, dialog, receipt, close, change, reread, preview, to
             if (dragIndex.current !== undefined) move(dragIndex.current, index)
             dragIndex.current = undefined
           }}>
-          <span>{index + 1}. <span className={unavailable ? 'organ-missing' : ''}>{model}{unavailable && '（引用失效）'}</span></span>
-          <button type="button" aria-label={`上移 ${model}`} disabled={blocked || index === 0} onClick={() => move(index, index - 1)}>上移</button>
+          <span className="organ-order">{index + 1}</span><span className={`organ-model-name${unavailable ? ' organ-missing' : ''}`}>{model}</span>
+          <button type="button" aria-label={`上移 ${model}`} disabled={blocked || index === 0} onClick={() => move(index, index - 1)}><OrderIcon /></button>
           <button type="button" aria-label={`下移 ${model}`} disabled={blocked || index === organ.models.length - 1}
-            onClick={() => move(index, index + 1)}>下移</button>
+            onClick={() => move(index, index + 1)}><OrderIcon down /></button>
           <button type="button" aria-label={`移除 ${model}`} disabled={blocked} onClick={() => change(current => ({ ...current,
             models: current.models.filter((_, row) => row !== index) }))}>移除</button>
         </li>
-      })}</ol> : <p>尚未配置模型。</p>}
-      <label>搜索模型名称或 API 供应商<input type="search" value={search} disabled={blocked}
-        onChange={event => setSearch(event.target.value)} /></label>
-      <div className="organ-compatible-models">{providers.map(group => <fieldset key={group.provider}>
-        <legend>{group.provider}</legend>{group.models.map(model => <button key={model.name} type="button" disabled={blocked}
-          onClick={() => change(current => ({ ...current, models: [...current.models, model.name] }))}>{model.name}</button>)}
-      </fieldset>)}{!providers.length && <p>没有符合此器官能力的可用模型。</p>}</div>
+      })}</ol> : <p className="organ-binding-empty">{name}未配置模型</p>}
+      <BindingPicker view={view} name={name} organ={organ} disabled={blocked}
+        choose={model => change(current => ({ ...current, models: [...current.models, model] }))} />
       <button type="button" disabled={blocked || !organ.models.length} onClick={() => change(current => ({ ...current, models: [] }))}>清空模型</button>
     </section>
     <label>思考等级<select value={organ.reasoning_effort ?? ''} disabled={blocked}
@@ -170,7 +179,7 @@ function OrganEditor({ view, dialog, receipt, close, change, reread, preview, to
       {organ.reasoning_effort && organ.reasoning_effort !== 'default' && !choices.includes(organ.reasoning_effort) &&
         <option value={organ.reasoning_effort} disabled>旧配置：{reasoningLabels[organ.reasoning_effort] ?? organ.reasoning_effort}（模型不支持）</option>}
     </select></label>
-    <label>温度<input key={`temp:${organ.temperature}`} type="number" min="0" step="any" defaultValue={organ.temperature ?? ''} disabled={blocked}
+    <label>温度<input key={`temp:${organ.temperature}`} type="number" min="0" step="any" placeholder="留空使用模型自己的值" defaultValue={organ.temperature ?? ''} disabled={blocked}
       onBlur={event => {
         const field = event.currentTarget
         if (field.reportValidity()) change(current => ({ ...current, temperature: field.value === '' ? null : field.valueAsNumber }))
@@ -183,11 +192,6 @@ function OrganEditor({ view, dialog, receipt, close, change, reread, preview, to
     <div className="console-page-controls">
       <button type="button" disabled={pending || blocked} onClick={preview}>预览完整提示词</button>
       {name === view.planner_organ && <button type="button" disabled={pending} onClick={tools}>工具列表</button>}
-    </div></div>
-    {embeddingOrgan(name) && <aside className="organ-index-panel" aria-label="当前嵌入统计">
-      <h3>当前嵌入统计</h3>
-      {pending || blocked ? <p role="status">模型配置改动尚未确认，未显示旧索引统计。</p>
-        : <IndexProgress organ={name} revision={revision} />}
-    </aside>}</div>
+    </div>{warning}</div></div>
   </OrganDialog>
 }

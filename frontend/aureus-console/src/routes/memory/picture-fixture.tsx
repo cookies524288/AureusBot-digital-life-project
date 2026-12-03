@@ -1,4 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
+import { createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
@@ -29,5 +30,10 @@ function Candidate() {
   </>
 }
 
+const rootRoute = createRootRoute({ component: Candidate })
+const router = createRouter({ routeTree: rootRoute })
+
 void refreshAuth()
-createRoot(document.getElementById('fixture')!).render(<QueryClientProvider client={queryClient}><Candidate /></QueryClientProvider>)
+createRoot(document.getElementById('fixture')!).render(
+  <QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>,
+)

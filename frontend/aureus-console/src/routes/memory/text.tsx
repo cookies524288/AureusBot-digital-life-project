@@ -16,8 +16,8 @@ export { TEXT_MEMORY_PATH } from './paths'
 
 const initialSelection: TextSelection = { search: '', category: '', showDisabled: false, removed: false, page: 0 }
 
-export default function TextMemoryView({ focusSearch = true, nestedHeading = false, openGraph }: {
-  focusSearch?: boolean; nestedHeading?: boolean; openGraph?: (search: string) => void
+export default function TextMemoryView({ focusSearch = true, hideHeading = false, homeView = false, openGraph }: {
+  focusSearch?: boolean; hideHeading?: boolean; homeView?: boolean; openGraph?: (search: string) => void
 }) {
   const client = useQueryClient()
   const searchInput = useRef<HTMLInputElement>(null)
@@ -96,26 +96,29 @@ export default function TextMemoryView({ focusSearch = true, nestedHeading = fal
     select({ ...selection, search: draft.trim(), page: 0, ...changes })
   }
 
-  const Heading = nestedHeading ? 'h2' : 'h1'
-  return <section className="console-text-memory" aria-labelledby="console-text-title">
-    <Heading id="console-text-title">文字记忆</Heading>
-    <form className="console-text-controls" onSubmit={event => { event.preventDefault(); search() }}>
-      <label>搜索文字记忆<input ref={searchInput} value={draft} type="search" maxLength={200}
-        placeholder="搜索内容、名称、关系、事实、情节或 ID" onChange={event => setDraft(event.currentTarget.value)} /></label>
-      <label>记忆类型<select value={selection.category} onChange={event => search({ category: event.currentTarget.value as TextSelection['category'] })}>
-        <option value="">全部类型</option>
-        {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </select></label>
-      <label><input type="checkbox" checked={selection.showDisabled} disabled={selection.removed}
-        onChange={event => search({ showDisabled: event.currentTarget.checked })} />显示停用</label>
-      <label><input type="checkbox" checked={selection.removed} onChange={event => search({ removed: event.currentTarget.checked })} />查看已移除</label>
-      <button type="button" onClick={() => search()}>刷新</button>
-      <button type="submit" className="console-primary">查询</button>
-    </form>
-    {data?.enabled && <p role="status">{Object.entries(categories).flatMap(([key, label]) => {
-      const count = data.counts[key as keyof typeof categories]
-      return count === undefined ? [] : [`${label} ${count}`]
-    }).join('　')}</p>}
+  const showHeading = !hideHeading && !homeView
+  return <section className="console-text-memory" aria-labelledby={showHeading ? 'console-text-title' : undefined}>
+    {showHeading && <h1 id="console-text-title">文字记忆</h1>}
+    <div className="console-text-toolbar console-memory-query-toolbar">
+      <form className="console-text-controls console-text-search" onSubmit={event => { event.preventDefault(); search() }}>
+        <input ref={searchInput} value={draft} type="search" aria-label="搜索文字记忆" maxLength={200}
+          placeholder="搜索内容、名称、关系、事实、情节或 ID" onChange={event => setDraft(event.currentTarget.value)} />
+        <select aria-label="记忆类型" value={selection.category}
+          onChange={event => search({ category: event.currentTarget.value as TextSelection['category'] })}>
+          <option value="">全部类型</option>
+          {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        <label><input type="checkbox" checked={selection.showDisabled} disabled={selection.removed}
+          onChange={event => search({ showDisabled: event.currentTarget.checked })} />显示停用</label>
+        <label><input type="checkbox" checked={selection.removed} onChange={event => search({ removed: event.currentTarget.checked })} />查看已移除</label>
+        <button type="button" onClick={() => search()}>刷新</button>
+        <button type="submit" className="console-primary">查询</button>
+      </form>
+      {data?.enabled && <p className="console-text-counts console-memory-stats" role="status">{Object.entries(categories).flatMap(([key, label]) => {
+        const count = data.counts[key as keyof typeof categories]
+        return count === undefined ? [] : [`${label} ${count}`]
+      }).join('　')}</p>}
+    </div>
     <div className="console-text-controls" role="group" aria-label="所选文字记忆">
       <label><input type="checkbox" ref={selectAll} checked={selectable.length > 0 && selected.length === selectable.length}
         disabled={!selectable.length} onChange={event => setChecked(event.currentTarget.checked ? selectable.map(memoryId) : [])} />全选本页</label>

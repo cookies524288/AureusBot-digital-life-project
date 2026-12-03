@@ -64,6 +64,10 @@ export default function GraphMemoryView({ initialQuery = '', live, onReturnToTex
   const pages = Math.ceil((data?.total ?? 0) / graphPageSize)
   const current = Math.floor(selection.offset / graphPageSize) + 1
   useInitialReadWait(Boolean(reading.loading), data !== undefined)
+  const detailStatus = reading.error ?? (reading.detailLoading ? '正在读取关系图详情…' : reading.detailError)
+  const countStatus = data?.covered ? `共 ${data.total} 项可见资料（当前查询）${data.items.length === 0
+    ? selection.query ? ' 没有符合条件的图谱资料，试试清空搜索。' : ' 当前没有可见的图谱资料。' : ''}`
+    : data ? '当前没有获准的图谱资料。' : ''
 
   function browse(anchor: string) {
     setDraft('')
@@ -76,48 +80,45 @@ export default function GraphMemoryView({ initialQuery = '', live, onReturnToTex
     setSelection({ ...selection, offset: (page - 1) * graphPageSize })
   }
 
-  return <section className="console-graph" aria-labelledby="graph-title">
-    <h1 id="graph-title">关系图</h1>
+  return <section className="console-graph" aria-label="关系图">
     <GraphGrantManager onSaving={grantState} />
-    <form className="console-graph-actions" onSubmit={event => {
+    <form className="console-graph-search" onSubmit={event => {
       event.preventDefault()
       setJump('')
       setSelection({ ...selection, query: draft.trim(), offset: 0 })
     }}>
-      <label>搜索关系图<input type="search" value={draft} maxLength={200} placeholder="实体名或关系谓词"
-        onChange={event => setDraft(event.currentTarget.value)} /></label>
-      <button type="submit">搜索</button>
-      <button type="button" onClick={() => setSelection({ ...selection })} disabled={reading.loading || saving}>刷新图谱</button>
+      <input type="search" value={draft} maxLength={200} placeholder="实体名或关系谓词" aria-label="搜索关系图"
+        onChange={event => setDraft(event.currentTarget.value)} />
+      <button type="button" onClick={() => setSelection({ ...selection })} disabled={reading.loading || saving}>刷新</button>
       {selection.anchor && <button type="button" onClick={resetAnchor}>返回全部图谱</button>}
       {onReturnToText && <button type="button" onClick={onReturnToText}>返回文字记录</button>}
+      <button type="submit" className="console-primary">查询</button>
     </form>
-    {reading.error && <p role="alert">{reading.error}</p>}
-    {data?.covered && <p role="status">共 {data.total} 项可见资料（当前查询）</p>}
-    {data && !data.covered && <p role="status">当前没有获准的图谱资料。</p>}
-    {data?.covered && data.items.length === 0 && <p role="status">{selection.query
-      ? '没有符合条件的图谱资料。试试清空搜索。' : '当前没有可见的图谱资料。'}</p>}
-    {reading.detailLoading && <p role="status">正在读取关系图详情…</p>}
-    {reading.detailError && <p role="alert">{reading.detailError}</p>}
+    <span className="console-graph-status console-graph-count" role="status">{countStatus}</span>
+    <span className="console-graph-status" role="status">{reading.error || reading.detailError ? <span role="alert">{detailStatus}</span> : detailStatus || null}</span>
     {data?.covered && data.items.length > 0 && <div className="console-graph-layout">
       <GraphCanvas items={data.items} open={reading.open} />
       <section className="console-graph-directory" aria-labelledby="graph-list-title">
-        <h2 id="graph-list-title">当前页图谱列表</h2>
+        <h3 id="graph-list-title">当前页图谱列表</h3>
         <div className="console-graph-list" role="region" aria-label="当前页图谱列表" tabIndex={0}>
           {data.items.map(item => <button type="button" key={item.source} onClick={() => reading.open(item.source)}
-            aria-label={`${graphLabel(item)} · 来源：${graphSourceLabel(item.source)}`}>{graphLabel(item)}</button>)}
+            aria-label={`${graphLabel(item)} · 来源：${graphSourceLabel(item.source)}`} title={`${graphLabel(item)} · 来源：${graphSourceLabel(item.source)}`}>
+            <span className="console-graph-label"><span className="console-graph-item-title">{graphLabel(item)}</span>
+              <span className="console-graph-meta">{item.kind === 'relation' ? '关系' : '实体'}</span></span>
+          </button>)}
         </div>
-        {pages > 1 && <form className="console-graph-actions" aria-label="关系图分页" onSubmit={event => {
+        <form className="console-graph-pager" aria-label="关系图分页" onSubmit={event => {
           event.preventDefault()
           const page = Number(jump)
           if (Number.isInteger(page) && page >= 1 && page <= pages) move(page)
         }}>
           <button type="button" disabled={current <= 1} onClick={() => move(current - 1)}>上一页</button>
-          <span>第 {current} / {pages} 页</span>
+          <span role="status">第 {current} / {pages} 页</span>
+          <input type="text" inputMode="numeric" enterKeyHint="go" aria-label="跳转页码（输入后按回车）"
+            placeholder="跳页" value={jump} disabled={pages <= 1}
+            onChange={event => setJump(event.currentTarget.value)} />
           <button type="button" disabled={data.next_offset === null} onClick={() => move(current + 1)}>下一页</button>
-          <label>跳至<input type="number" value={jump} min={1} max={pages} step={1} required inputMode="numeric"
-            onChange={event => setJump(event.currentTarget.value)} /></label>
-          <button type="submit">跳页</button>
-        </form>}
+        </form>
       </section>
     </div>}
     {reading.detail && <GraphDetail key={reading.detail.source} item={reading.detail} close={reading.close} browse={browse} open={reading.open} />}

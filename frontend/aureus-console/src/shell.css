@@ -17,7 +17,7 @@
 .shell-trigger { position:absolute; inset:0 auto 0 0; width:var(--shell-open); z-index:29; }
 .console-nav:is(:hover,:has(:focus-visible),:has(details[open])),.shell-trigger:hover + .console-nav { width:var(--shell-open); border-right-color:var(--rule); box-shadow:8px 0 28px rgba(88,110,117,.14); }
 .shell-brand { position:relative; height:40px; flex:none; margin-bottom:8px; font-weight:700; font-size:16px; letter-spacing:.3px; white-space:nowrap; }
-.shell-brand-link { position:absolute; inset-block:0; left:50%; width:max-content; display:flex; align-items:center; gap:10px; transform:translateX(-18px); transition:transform var(--shell-brand); color:inherit; text-decoration:none; }
+.shell-brand-link { position:absolute; inset-block:0; left:50%; width:max-content; display:flex; align-items:center; gap:10px; padding:0; border:0; background:transparent; transform:translateX(-18px); transition:transform var(--shell-brand); color:inherit; font:inherit; text-decoration:none; cursor:pointer; }
 .shell-brand-link:focus-visible { outline-offset:-2px; }
 .shell-mark { width:32px; height:32px; flex:none; fill:var(--bg); }
 .shell-brand .shell-mark { width:36px; height:36px; }
@@ -25,7 +25,7 @@
 .shell-icon { display:block; flex:none; width:16px; height:16px; }
 .shell-item .shell-icon { width:20px; height:20px; }
 .shell-label { opacity:0; transform:translateX(-8px); text-align:center; transition:opacity .23s ease,transform .4s var(--shell-ease); }
-.shell-brand .shell-label { transform:none; }
+.shell-brand .shell-label { flex:none; transform:none; }
 .console-nav:is(:hover,:has(:focus-visible),:has(details[open])) .shell-label,.shell-trigger:hover + .console-nav .shell-label { opacity:1; transform:none; transition-delay:55ms; }
 .console-nav:is(:hover,:has(:focus-visible),:has(details[open])) .shell-brand-link,.shell-trigger:hover + .console-nav .shell-brand-link { transform:translateX(calc(-50% - 4px)); }
 .shell-scroll { display:flex; flex:1; min-height:0; flex-direction:column; gap:2px; overflow-x:hidden; overflow-y:auto; scrollbar-width:none; }
@@ -53,15 +53,18 @@
 .console-nav .shell-item[aria-current='page'] { background:var(--gold-soft); color:var(--shell-active); font-weight:600; }
 .console-nav .shell-item::before { content:''; position:absolute; left:-8px; top:50%; width:3px; height:18px; margin-top:-9px; border-radius:0 3px 3px 0; background:var(--shell-accent); transform:scaleY(0); transition:transform .4s var(--shell-ease); }
 .console-nav .shell-item[aria-current='page']::before { transform:scaleY(1); }
-.shell-foot { display:flex; flex-direction:column; gap:2px; padding-top:8px; border-top:1px dashed var(--shell-stitch); }
+.shell-foot { position:relative; display:flex; flex-direction:column; gap:2px; padding-top:8px; border-top:1px dashed var(--shell-stitch); }
 .console-legacy-nav { flex:none; }
 .console-legacy-nav summary { list-style:none; } .console-legacy-nav summary::-webkit-details-marker { display:none; }
-.console-legacy-links { display:grid; padding:4px 10px; }
-.console-legacy-links a { padding:5px 8px; color:var(--text); border-radius:8px; text-decoration:none; }
-.console-legacy-links a:is(:hover,:focus-visible,[aria-current='page']) { background:var(--gold-soft); }
-button.shell-theme { display:inline-flex; align-items:center; justify-content:center; padding:5px 10px; min-height:0; border-radius:11px; background:var(--surface); border:1px solid var(--rule); color:var(--text); box-shadow:0 2px 0 var(--rule),inset 0 1px 0 rgba(255,255,255,.35); transition:transform .23s var(--shell-ease),background .23s; }
+.console-legacy-nav:not([open]) .console-legacy-links { display:none; }
+/* 二级入口浮在展开后的左栏右侧，不占主栏，也不会被导航的 overflow 裁掉（D86 的展开方式沿用旧壳）。 */
+.console-legacy-links { position:fixed; z-index:32; left:calc(var(--shell-open) + 8px); bottom:64px; display:grid; width:200px; max-height:65dvh; overflow:auto; padding:8px; border:1px solid var(--rule); border-radius:11px; background:var(--surface); box-shadow:var(--shell-shadow); }
+.console-legacy-links a,.console-legacy-links button { padding:5px 8px; min-height:0; color:var(--text); border:0; border-radius:8px; background:none; text-align:left; text-decoration:none; font:inherit; cursor:pointer; }
+.console-legacy-links a:is(:hover,:focus-visible,[aria-current='page']),.console-legacy-links button:not(:disabled):is(:hover,:focus-visible) { background:var(--gold-soft); }
+.console-legacy-separator { height:1px; margin:4px 8px; background:var(--rule); }
+button.shell-theme { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:5px 10px; min-height:0; border-radius:11px; background:var(--surface); border:1px solid var(--rule); color:var(--text); box-shadow:0 2px 0 var(--rule),inset 0 1px 0 rgba(255,255,255,.35); transition:transform .23s var(--shell-ease),background .23s; }
 button.shell-theme:active { transform:translateY(2px); box-shadow:none; }
-.shell-theme-row { padding-inline:1px; }
+.console-legacy-links button.shell-theme { width:100%; justify-content:flex-start; padding:5px 8px; border:0; border-radius:8px; background:none; box-shadow:none; }
 .console-layout > .console-main { position:relative; display:flex; flex-direction:column; grid-column:2; grid-row:1; min-width:0; min-height:0; overflow:hidden; margin:8px 8px 8px 0; background-color:var(--bg); border:1px solid var(--rule); border-radius:16px; box-shadow:var(--shell-shadow); }
 .console-layout > .console-main,.console-auth { --crossing:conic-gradient(at 4px 1px,transparent 75%,var(--shell-glint) 0); background-image:var(--crossing),var(--crossing),linear-gradient(90deg,var(--shell-warp) 1px,transparent 1px),linear-gradient(var(--shell-weft) 1px,transparent 1px); background-size:12px 12px,12px 12px,6px 6px,6px 6px; background-position:0 0,6px 6px,0 0,0 0; }
 .console-route { flex:1; min-height:0; overflow:auto; padding:28px 152px 40px 200px; }
@@ -84,8 +87,7 @@ button.shell-theme:active { transform:translateY(2px); box-shadow:none; }
   .console-nav .shell-item { display:flex; flex:1 0 auto; min-inline-size:44px; width:auto; flex-direction:column; justify-content:center; gap:2px; height:auto; padding:6px; font-size:11px; }
   .console-nav .shell-item::before { display:none; }
   .shell-label { opacity:1; transform:none; }
-  .console-legacy-links { position:fixed; z-index:31; inset:auto 8px calc(70px + env(safe-area-inset-bottom)) auto; max-height:65dvh; overflow:auto; padding:8px; border:1px solid var(--rule); border-radius:11px; background:var(--surface); box-shadow:var(--shell-shadow); }
-  .shell-theme-row { display:flex; align-items:center; }
+  .console-legacy-links { left:auto; right:8px; bottom:calc(70px + env(safe-area-inset-bottom)); width:min(240px,calc(100vw - 16px)); }
   .console-route { padding:18px 16px 24px; }
   .console-route[data-page='learning'] { padding:0 8px 8px; }
 }

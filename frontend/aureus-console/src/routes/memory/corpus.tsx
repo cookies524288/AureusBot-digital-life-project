@@ -154,8 +154,8 @@ export function CorpusMaintenance() {
     }
   }
 
-  return <section className="console-audit" aria-labelledby="corpus-maintenance-title">
-    <h2 id="corpus-maintenance-title">学习语料</h2>
+  return <section className="console-audit console-corpus-card" aria-labelledby="corpus-maintenance-title">
+    <h3 id="corpus-maintenance-title">学习语料</h3>
     <p>导入表达、黑话或表情素材前先预览。预览和取消不会写入；原件检查只在点击后运行。</p>
     <div className="console-audit-actions" role="group" aria-label="语言包">
       {(['expression', 'jargon'] as const).map(kind => <span className="console-audit-actions" key={kind}>

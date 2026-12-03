@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { login, refreshAuth, useAuth } from '../../lib/auth'
 import { queryClient } from '../../lib/query'
 import { getWaitMessage, subscribeWait } from '../../lib/wait'
+import { ToastHost } from '../../notices/ToastHost'
 import ModelsPage from './index'
 import '../../styles.css'
 
@@ -22,11 +23,14 @@ function Fixture() {
     <form onSubmit={event => void signIn(event)}><label>密码<input type="password" name="password" /></label><button>登录</button></form>
     {error && <p role="alert">{error}</p>}</main>
   if (session.mode !== 'ready') return null
-  return <main className="console-main">
-    <button type="button" onClick={() => setOpen(value => !value)}>{open ? '离开模型' : '回到模型'}</button>
-    {wait && <p role="status">{wait}</p>}
-    {open && <ModelsPage />}
-  </main>
+  return <>
+    <main className="console-main">
+      <button type="button" onClick={() => setOpen(value => !value)}>{open ? '离开模型' : '回到模型'}</button>
+      {wait && <p role="status">{wait}</p>}
+      {open && <ModelsPage />}
+    </main>
+    <ToastHost />
+  </>
 }
 
 void refreshAuth()

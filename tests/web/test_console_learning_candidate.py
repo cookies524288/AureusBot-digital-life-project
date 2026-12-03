@@ -184,6 +184,7 @@ const fixture = learningFixture;
 const oldRoot = await wait(() => fixture.root()?.textContent.includes(fixture.expression) &&
   fixture.root(), '旧会话表达已经显示');
 const endedBefore = fixture.ended;
+document.querySelector('.console-legacy-nav').open = true;
 button('退出登录').click();
 await wait(() => heading('登录 Aureus') && text('已退出登录'), '服务端成功退出');
 if (fixture.ended <= endedBefore || oldRoot.isConnected || oldRoot.childElementCount)
@@ -204,6 +205,7 @@ const session = window.__aureusWorkbenchSession;
 if (window.__aureusWorkbenchHost !== fixture.pendingRoot || !Number.isInteger(session))
   throw Error('旧模块未持有挂载会话');
 fixture.pendingUrl = `/learning-workbench/workbench.js?session=${session}`;
+document.querySelector('.console-legacy-nav').open = true;
 button('退出登录').click();
 await wait(() => heading('登录 Aureus') && text('已退出登录'), '加载期间退出成功');
 if (fixture.pendingRoot.isConnected || window.__aureusWorkbenchHost ||

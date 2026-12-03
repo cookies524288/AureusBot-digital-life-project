@@ -4,7 +4,7 @@ import base64
 import json
 import socket
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -18,11 +18,13 @@ from typing import cast
 import httpx
 import pytest
 import uvicorn
+from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
 from aureus.channels import WebChannel
 from aureus.common import ManualClock, WebConfig
+from aureus.common.write_queue import DatabaseWriteQueue
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.live import LiveEvent, LiveEventHub
@@ -42,6 +44,7 @@ from tests.web.test_console_browser import (
     _wait_for_reload,
 )
 from tests.web.test_console_browser import built_console as built_console
+from tests.web.test_console_model_editor_appearance import mount_legacy_source, source_console
 from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
 
 pytestmark = pytest.mark.browser
@@ -78,12 +81,17 @@ class PictureService:
 
 
 @contextmanager
-def _picture_service(tmp_path: Path, assets: Path | None) -> Iterator[PictureService]:
+def _picture_service(
+    tmp_path: Path,
+    assets: Path | None,
+    configure: Callable[[FastAPI], None] | None = None,
+) -> Iterator[PictureService]:
     clock = ManualClock(NOW)
     database = tmp_path / "pictures.sqlite"
     config = WebConfig()
     sessions = SessionStore(database, clock, config.session_days)
-    timeline = TimelineDatabase(database, clock)
+    write_queue = DatabaseWriteQueue(database)
+    timeline = TimelineDatabase(database, clock, write_queue=write_queue)
     memory = MemoryIndex(database, timeline, clock)
     passwords = PasswordStore(tmp_path / "pictures.argon2", FAST_HASHER)
     passwords.set_password(GOOD)
@@ -151,6 +159,8 @@ def _picture_service(tmp_path: Path, assets: Path | None) -> Iterator[PictureSer
         if assets is not None:
             app.mount("/__pictures", StaticFiles(directory=assets))
             app.router.routes.insert(0, app.router.routes.pop())
+        if configure is not None:
+            configure(app)
         with socket.socket() as listener:
             _bind_browser_listener(listener)
             listener.listen()
@@ -172,6 +182,7 @@ def _picture_service(tmp_path: Path, assets: Path | None) -> Iterator[PictureSer
         memory.close()
         timeline.close()
         sessions.close()
+        write_queue.close()
 
 
 CONTROL = """
@@ -225,7 +236,7 @@ def test_picture_candidate_real_catalog_media_filters_density_paging_and_similar
             browser,
             INPUT
             + """
-await wait(() => heading('图片记忆') && tiles().length && button('下一页'), '图片首读');
+await wait(() => text('图片记忆') && tiles().length && button('下一页'), '图片首读');
 for (const [label, size, pixels] of [['小','small',88], ['中','medium',126]]) {
   button(label).click();
   await wait(() => grid().dataset.size === size && tiles().length &&
@@ -241,11 +252,16 @@ await availability('archived');
 await wait(() => tiles().every(tile => tile.innerText.includes('合成归档图片')), '仅归档图片');
 const firstImage = await wait(() => tiles()[0].querySelector('img'), '归档缩略图');
 await wait(() => firstImage.complete && firstImage.naturalWidth === 40, '真实原图未读取');
-tiles()[0].click();
+const detailTrigger = tiles()[0];
+detailTrigger.focus(); detailTrigger.click();
 const detailImage = await wait(() => document.querySelector('dialog[open] img'), '原图详情');
 await wait(() => detailImage.complete && detailImage.naturalWidth === 40, '详情原图');
 if (!text('图片资产') || !text('有效')) throw Error('详情缺少来源或状态');
-button('关闭').click();
+const close = document.querySelector('[aria-label="关闭图片详情"]');
+if (document.activeElement !== close) throw Error('打开后关闭按钮未获焦');
+close.click();
+await wait(() => !document.querySelector('dialog[open]') &&
+  document.activeElement === detailTrigger, '关闭详情并回焦');
 await availability('reference');
 await wait(() => tiles().every(tile => tile.innerText.includes('合成引用会话')), '仅引用');
 const first = tiles()[0].innerText;
@@ -261,7 +277,8 @@ await wait(() => pictureRequests.some(url => url.startsWith('/api/resources/imag
   grid().getAttribute('aria-busy') === 'false', '真实相似查询');
 tiles()[0].click();
 await wait(() => document.querySelector('dialog[open]')?.innerText.includes('相似度'), '相似度');
-button('关闭').click(); button('返回图片列表').click();
+document.querySelector('[aria-label="关闭图片详情"]').click();
+button('返回图片列表').click();
 await wait(() => document.querySelector('select')?.value === 'reference' && tiles().length,
   '返回保留筛选');
 const search = document.querySelector('input[type=search]');
@@ -353,7 +370,9 @@ await wait(() => text('合成新增图片'), '恢复后不能手动读取');
         )
         service.sessions.revoke_all()
         _evaluate(
-            browser, "button('搜索').click(); await wait(() => text('需要登录'), '401 未清空');"
+            browser,
+            "(button('搜索') || button('查询')).click(); "
+            "await wait(() => text('需要登录'), '401 未清空');",
         )
 
 
@@ -415,7 +434,7 @@ await wait(() => image.naturalWidth === 40, '原图未加载');
             """
 const dialog = () => document.querySelector('dialog[open]');
 await wait(() => dialog()?.innerText.includes('移除归档引用后的合成图片'), '详情元数据须更新');
-if (dialog().querySelector('img') || !dialog().innerText.includes('原图未归档')) {
+if (dialog().querySelector('img') || !dialog().innerText.includes('原图：未归档')) {
   throw Error('原图引用消失后继续显示旧图');
 }
 """,
@@ -446,13 +465,6 @@ await wait(() => !document.querySelector('dialog[open]') &&
         )
 
 
-PICTURES_READY = """
-const ready = () => heading('图片记忆') && document.querySelector('.console-picture-tile');
-await wait(ready, '图片页面可操作');
-"""
-
-
-@pytest.mark.parametrize(("width", "dark"), [(1280, False), (390, True)])
 def test_console_picture_bookmark_filters_and_cached_navigation(
     tmp_path: Path, built_console: None, width: int, dark: bool
 ) -> None:
@@ -587,7 +599,7 @@ if (document.querySelector('.console-picture-tile, .console-picture-dialog')) {
         _form(browser, GOOD)
         _evaluate(browser, PICTURES_READY)
         service.sessions.revoke_all()
-        _evaluate(browser, "button('搜索').click();")
+        _evaluate(browser, "(button('搜索') || button('查询')).click();")
         _evaluate(browser, login)
         _form(browser, GOOD)
         _evaluate(

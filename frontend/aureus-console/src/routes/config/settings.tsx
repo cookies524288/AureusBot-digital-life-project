@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, KeyboardEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiData, jsonPost } from '../../lib/api'
@@ -76,6 +76,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   const heading = useRef<HTMLHeadingElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const results = useRef<HTMLDivElement>(null)
+  const tabList = useRef<HTMLElement>(null)
   useEffect(() => { heading.current?.focus() }, [])
   useEffect(() => {
     if (restoreAll) restoreDialog.current?.showModal()
@@ -87,6 +88,11 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     target?.focus({ preventScroll: true })
     setLocated(undefined)
   }, [located, selected])
+  // 窄屏分区导航横向滚动；深链或保存后让当前分区保持可见（旧壳 focusConfigSection 同样会带入视野）。
+  useEffect(() => {
+    tabList.current?.querySelector<HTMLElement>('[aria-current="true"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [selected, full, data])
   const fields = data ? configFields(data, full) : []
   const destination = full && focusField ? fields.find(field => field.key === focusField) : undefined
   const destinationKey = destination?.key
@@ -108,9 +114,11 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   const matches = searchConfig(full ? [fontField, ...fields] : fields, search, full)
   const count = Object.keys(draft.raw).length
   const invalid = Object.keys(draft.errors).length > 0
-  const needsPassword = data?.password_sections.some(name =>
-    Object.keys(draft.values).some(key => key.startsWith(`${name}.`)) ||
-    fields.some(field => field.section === name && !field.readonly && field.tab === selected))
+  // 旧壳只在正在编辑受保护分区、或草稿碰到受保护分区时才显示密码框（cfPasswordBox）；
+  // 从平台桌面打开的 QQ 设置没有分区导航，保留始终可见的密码确认。
+  const needsPassword = data?.password_sections.some(name => full
+    ? selected === name || Object.keys(draft.values).some(key => key.startsWith(`${name}.`))
+    : fields.some(field => field.section === name && !field.readonly && field.tab === selected))
   const qqConfig = data && configSection(data.config, 'qq')
 
   function updateFont(next: 'pixel' | 'system', restore = false) {
@@ -244,6 +252,14 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     searchInput.current?.focus()
   }
 
+  function selectSection(key: string) {
+    // 旧壳 focusConfigSection 在切换分区时清空搜索，但不把焦点抢回搜索框。
+    if (key === selected) return
+    setSearch('')
+    setSelected(key)
+    document.getElementById('cf-details')?.scrollTo({ top: 0 })
+  }
+
   function renderField(field: ConfigField) {
     const id = fieldId(field.key)
     const isQQ = field.tab === 'qq'
@@ -272,20 +288,75 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
       {control}</div>
   }
 
+  const searchState = search.trim()
+    ? matches.length ? `找到 ${matches.length} 项设置。` : '没有匹配的设置，可清空搜索返回。' : ''
+  const draftsFor = (tab: string) => fields.filter(field => field.tab === tab && field.key in draft.raw).length
+
+  // 完整设置页沿用旧壳 cfg-field 的结构：名称行（带提示的术语、生效方式标签、键路径）加控件行。
+  function renderFullField(field: ConfigField) {
+    const id = fieldId(field.key)
+    const isQQ = field.tab === 'qq'
+    const effect = field.readonly ? '只读' : '重启后生效'
+    const control = <div className={isQQ ? 'qq-setting-control cfg-control' : 'qq-setting-control'}>{field.key === 'heartbeat.chat_meme_glossary'
+      ? <p id={`${id}-hint`} tabIndex={-1}>自定义 {data?.chat_meme_glossary_count ?? '条数未知'} 条 · 在数据目录的 config/aureus.toml 中编辑</p>
+      : field.source ? <div id={`${id}-hint`} tabIndex={-1}><span>{String(field.original)}</span>
+        <p>开发默认值 {String(field.defaultValue)} · 来源：{field.source}</p></div>
+      : field.readonly ? <div id={`${id}-hint`} tabIndex={-1}><FieldControl field={field} raw={undefined} isQQ={isQQ} onChange={() => undefined} /></div>
+      : <FieldControl field={field} raw={draft.raw[field.key]} isQQ={isQQ} onChange={raw => updateField(field, raw)} />}
+      {draft.errors[field.key] && <p role="alert">{draft.errors[field.key]}</p>}
+      {field.canRestore && <button className="btn small" type="button" aria-label={`恢复${field.title}默认值`} onClick={() => void perform(() => restoreField(field))}>恢复默认</button>}
+    </div>
+    if (isQQ) return <div key={field.key} className="qq-setting-row cfg-field">
+      <div className="qq-setting-name name">
+        <label className="qq-setting-term setting-term" htmlFor={field.readonly ? undefined : id} tabIndex={0}
+          aria-describedby={`${id}-help`}>{field.title}
+          <span className="qq-setting-help setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {effect}。</span>
+        </label>{' '}
+        <span className="tag qq-setting-tag">{effect}</span>
+        <div className="mono cfg-path">{field.key}</div>
+      </div>
+      {control}
+    </div>
+    return <div key={field.key} className="qq-setting-row cfg-field">
+      <div className="qq-setting-name">
+        <label className="qq-setting-term setting-term" htmlFor={field.readonly ? undefined : id} tabIndex={0}
+          aria-describedby={`${id}-help`}>{field.title}
+          <span className="setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {effect}。</span>
+        </label>{' '}
+        <span className="tag">{effect}</span>
+        <p id={`${id}-hint`} className="qq-setting-hint">{field.hint}</p>
+        <code className="mono cfg-path">{field.key}</code>
+      </div>
+      {control}
+    </div>
+  }
+
+  const searchKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing) return
+    const buttons = Array.from(results.current?.querySelectorAll<HTMLButtonElement>('button[data-result]') ?? [])
+    const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
+    if (event.key === 'Escape' && search) clearSearch()
+    else if (event.key === 'Enter' && event.target === searchInput.current && matches[0]) locate(matches[0])
+    else if (event.key === 'ArrowDown' && buttons[index + 1]) buttons[index + 1].focus()
+    else if (event.key === 'ArrowUp' && index >= 0) (buttons[index - 1] ?? searchInput.current)?.focus()
+    else return
+    event.preventDefault()
+  }
+
   return <section className={`inbox-qq-settings${full ? ' full-config-settings' : ''}`} aria-labelledby="inbox-qq-settings-title">
-    {full && <div className="full-config-head-row"><header className="full-config-heading"><h1 id="inbox-qq-settings-title" tabIndex={-1} ref={heading}>设置</h1></header>
-      <div className="qq-settings-toolbar config-toolbar"><button type="button" disabled={busy} onClick={() => void perform(async () => {
-        await apiData('/api/open-config-folder', { method: 'POST' }); setMessage('已打开配置文件夹。')
-      })}>打开配置文件夹</button>
-        <button type="button" disabled={busy} onClick={() => { setError(''); setRestoreAll(true) }}>恢复全部默认设置</button>
-        <span role="status">未保存 {count} 项</span>
-        {full && needsPassword && <label>当前网页密码<input type="password" ref={password} autoComplete="current-password" disabled={busy} /></label>}
-        <button type="button" disabled={busy || !count} onClick={discard}>放弃修改</button>
-        <button type="button" className="console-primary" disabled={busy || invalid || !Object.keys(draft.values).length} onClick={() => void perform(save)}>保存</button></div>
-    </div>}
-    {!full && <header><h1 id="inbox-qq-settings-title" tabIndex={-1} ref={heading}>QQ 设置</h1>
-      {onBack && <button type="button" onClick={onBack} disabled={busy}>返回平台桌面</button>}</header>
-    }
+    {full ? <div className="page-head full-config-head-row">
+      <div><h1 id="inbox-qq-settings-title" tabIndex={-1} ref={heading}>设置</h1></div>
+      <div className="row config-toolbar">
+        <button type="button" className="btn" disabled={busy} onClick={() => void perform(async () => {
+          await apiData('/api/open-config-folder', { method: 'POST' }); setMessage('已打开配置文件夹。')
+        })}>打开配置文件夹</button>
+        <button type="button" className="btn danger" disabled={busy || !data} onClick={() => { setError(''); setRestoreAll(true) }}>恢复默认设置</button>
+        <button type="button" className="btn" disabled={busy || (!count && !invalid)} onClick={discard}>放弃修改</button>
+        <button type="button" className="btn primary" disabled={busy || invalid || !Object.keys(draft.values).length} onClick={() => void perform(save)}>保存</button>
+      </div>
+      <span className="config-draft-status" role="status">未保存 {count} 项</span>
+    </div> : <header><h1 id="inbox-qq-settings-title" tabIndex={-1} ref={heading}>QQ 设置</h1>
+      {onBack && <button type="button" onClick={onBack} disabled={busy}>返回平台桌面</button>}</header>}
     {!full && <p>连接、会话范围、聊天动作、表情与聊天工具。</p>}
     {query.isPending && <p role="status">正在读取设置…</p>}
     {query.error && <div role="alert">{configError(query.error)} <button type="button" disabled={busy || query.isFetching} onClick={() => void runActiveRequest(() => query.refetch())}>重试读取设置</button></div>}
@@ -295,31 +366,121 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
         await apiData('/api/open-config-folder', { method: 'POST' }); setMessage('已打开配置文件夹。')
       })}>打开配置文件夹</button>
         <button type="button" disabled={busy} onClick={() => { setError(''); setRestoreAll(true) }}>恢复全部默认设置</button></div>}
-      <div className={full ? 'full-config-workarea' : 'qq-settings-workarea'}>
-      <aside className="config-sidebar"><div className="qq-settings-search-area" onKeyDown={event => {
-        if (event.nativeEvent.isComposing) return
-        const buttons = Array.from(results.current?.querySelectorAll<HTMLButtonElement>('button[data-result]') ?? [])
-        const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
-        if (event.key === 'Escape' && search) clearSearch()
-        else if (event.key === 'Enter' && event.target === searchInput.current && matches[0]) locate(matches[0])
-        else if (event.key === 'ArrowDown' && buttons[index + 1]) buttons[index + 1].focus()
-        else if (event.key === 'ArrowUp' && index >= 0) (buttons[index - 1] ?? searchInput.current)?.focus()
-        else return
-        event.preventDefault()
-      }}>
-        <label className="qq-settings-search">{full ? '搜索设置' : '搜索 QQ 设置'}<input ref={searchInput} type="search" disabled={busy} value={search} onChange={event => setSearch(event.target.value)} /></label>
+      {full ? <div className="full-config-workarea cfg-layout">
+        <aside id="cf-sidebar" className="config-sidebar cfg-sidebar card" onKeyDown={searchKeyDown}>
+          <div className="qq-settings-search-area cfg-search">
+            <input id="cf-search" ref={searchInput} type="text" inputMode="search" disabled={busy} value={search}
+              aria-label="搜索设置" aria-controls="cf-search-results" placeholder="搜索设置"
+              onChange={event => setSearch(event.target.value)} />
+            <button type="button" className="btn small" hidden={!search} disabled={busy} onClick={clearSearch} aria-label="清空设置搜索">清空</button>
+          </div>
+          <div id="cf-search-state" className="cfg-search-state" role="status">{searchState}</div>
+          <div id="cf-search-results" ref={results} className="cfg-search-results" hidden={!matches.length}
+            role="region" aria-label="设置搜索结果">
+            {matches.map(match => {
+              const section = configSections.find(([key]) => key === match.tab)
+              const group = match.tab === 'qq' ? qqGroups.find(([key]) => key === qqGroup(match.key)) : undefined
+              return <button type="button" data-result key={match.key} className="nav-item" disabled={busy} onClick={() => locate(match)}>
+                <span>{match.key === fontField.key ? fontField.title
+                  : fields.find(field => field.key === match.key)?.title ?? match.title}</span>
+                <span className="cfg-path">{[section?.[1], group?.[1], match.key].filter(Boolean).join(' · ')}</span>
+              </button>
+            })}
+          </div>
+          <nav ref={tabList} className="cfg-tabs config-sections" aria-label="设置分区">
+            {tabs.map(([key, title]) => {
+              const drafts = draftsFor(key)
+              return <button type="button" key={key} className="nav-item" aria-current={selected === key}
+                aria-disabled={selected === key} disabled={busy} onClick={() => selectSection(key)}>
+                <span>{title}</span>{drafts ? <span className="count"> · 改了 {drafts} 项</span> : null}
+              </button>
+            })}
+          </nav>
+        </aside>
+        <div className="qq-settings-detail-column cfg-detail-column">
+          <fieldset id="cf-details" className="qq-settings-fields cfg-details" role="region" aria-label="设置项"
+            tabIndex={0} disabled={busy}>
+            <legend className="console-sr-only">配置字段</legend>
+            <div className="stack">
+              <div className={`banner config-toolbar${needsPassword ? '' : ' hidden'}`} hidden={!needsPassword}>
+                你改动了「安全」或「网页」里的项，要输入当前密码：
+                <label className="config-password-field"><span className="config-password-label">当前网页密码</span><input ref={password} type="password" aria-label="当前网页密码"
+                  placeholder="当前密码" autoComplete="current-password" disabled={busy} /></label>
+              </div>
+              <div className="card">
+                <div className="card-head cfg-section-head">
+                  <div><h3>{selected === 'qq' ? 'QQ 设置' : section?.[1] ?? ''}</h3>
+                    <div className="mono cfg-path">{selected}</div></div>
+                </div>
+                {selected === 'qq' ? <>
+                  <section className="cfg-qq-summary" aria-label="QQ 通道状态"><h4>通道状态</h4>
+                    <p>配置开关：{qqConfig?.enabled ? '已开启' : '未开启'} · 连接状态：{status.data && !status.error
+                      ? status.data.connected ? '已连接' : status.data.enabled ? '未连接' : '未开启' : '未提供实时信息'}</p>
+                    <p>机器人账号：{qqConfig?.account_id ? `••••${String(qqConfig.account_id).slice(-4)}` : '未配置'} · 配置允许群：
+                      {qqConfig?.allowed_group_id ? `••••${String(qqConfig.allowed_group_id).slice(-4)}` : '未限定群号'}</p>
+                    {status.data?.last_error && !status.error && <p>最近错误：{status.data.last_error}</p>}
+                    {status.error && <p role="alert">{configError(status.error)}</p>}
+                  </section>
+                  {qqGroups.map(([group, title, description]) => <section key={group}
+                    className="qq-settings-group cfg-qq-group" data-qq-group={group} aria-label={title}>
+                    <h4>{title}</h4><p className="muted">{description}</p>
+                    <small className="cfg-path">{fields.some(field => field.tab === 'qq'
+                      && qqGroup(field.key) === group && !field.readonly) ? '保存配置后重启生效' : '配置只读'}</small>
+                    <div className="qq-settings-grid cfg-qq-fields">{fields.filter(field => field.tab === 'qq'
+                      && qqGroup(field.key) === group).map(renderFullField)}</div>
+                    {group === 'connection' && session.data?.qq_link && !session.error
+                      && <section className="qq-settings-link" aria-label="QQ 账号关联">
+                      <h3>QQ 账号关联</h3>
+                      <p>绑定本人的 QQ 账号。在网页生成验证码后，到 QQ 私聊本助手并发送验证命令。</p>
+                      <form className="row" onSubmit={event => void linkAccount(event)}><label>本人的 QQ 号<input name="account_id" inputMode="numeric" pattern="[1-9][0-9]{0,19}" required /></label>
+                        <button type="submit" className="btn">生成验证码</button></form>
+                      {challenge && <div><label>到 QQ 私聊发送的验证命令<input readOnly value={challenge.command} /></label>
+                        <p>验证码有效期 {challenge.expires_in} 秒（通常为 5 分钟）。到 QQ 私聊发送后，再回网页确认。</p>
+                        <button type="button" className="btn primary" onClick={() => void perform(() => finishLink(true))}>确认已发送</button>
+                        <button type="button" className="btn" onClick={() => void perform(() => finishLink(false))}>撤销验证码</button></div>}
+                    </section>}
+                  </section>)}
+                </> : <section className="cfg-section-body" aria-label={section?.[1]}>
+                  {fields.some(field => field.tab === selected && field.source) && <p className="muted">恢复只读项时，在 config/aureus.toml 的 [{selected}] 节只删除对应的键值行，保留其他项，保存后重启。</p>}
+                  <div className="cfg-fields">
+                    {selected === '' && <div className="qq-setting-row cfg-field">
+                      <div className="qq-setting-name">
+                        <label className="qq-setting-term setting-term" htmlFor={fieldId(fontField.key)} tabIndex={0}
+                          aria-describedby="config-font-help">{fontField.title}
+                          <span className="setting-help" id="config-font-help" role="tooltip"><b aria-hidden="true">i</b>{fontField.hint}</span>
+                        </label>{' '}
+                        <span className="tag">立即生效</span>
+                        <p id="config-font-hint" className="qq-setting-hint">{fontField.hint}</p>
+                        <code className="mono cfg-path">{fontField.key}</code>
+                      </div>
+                      <div className="qq-setting-control">
+                        <select id={fieldId(fontField.key)} aria-describedby="config-font-hint" value={font}
+                          onChange={event => updateFont(event.target.value === 'system' ? 'system' : 'pixel')}>
+                          <option value="pixel">Ark Pixel（像素）</option><option value="system">系统字体</option></select>
+                        <button type="button" className="btn small" aria-label="恢复界面字体默认值" onClick={() => updateFont('pixel', true)}>恢复默认</button>
+                      </div>
+                    </div>}
+                    {fields.filter(field => field.tab === selected).map(renderFullField)}
+                  </div>
+                </section>}
+              </div>
+            </div>
+          </fieldset>
+          {selected === 'qq' && <footer className="qq-settings-save cfg-qq-footer" aria-label="QQ 设置操作">
+            <span role="status">未保存 {count} 项</span>
+            <button type="button" className="btn" disabled={busy || !count} onClick={discard}>放弃修改</button>
+            <button type="button" className="btn primary" disabled={busy || invalid || !Object.keys(draft.values).length} onClick={() => void perform(save)}>保存</button>
+          </footer>}
+        </div>
+      </div> : <div className="qq-settings-workarea">
+      <aside className="config-sidebar"><div className="qq-settings-search-area" onKeyDown={searchKeyDown}>
+        <label className="qq-settings-search">搜索 QQ 设置<input ref={searchInput} type="search" disabled={busy} value={search} onChange={event => setSearch(event.target.value)} /></label>
         {search.trim() && <div className="qq-settings-results" aria-label="设置搜索结果" ref={results}>
           <p role="status">{matches.length ? `找到 ${matches.length} 项设置。` : '没有匹配的设置，可清空搜索返回。'}</p>
           {matches.map(match => <button type="button" data-result key={match.key} disabled={busy} onClick={() => locate(match)}>{match.title}</button>)}
           <button type="button" disabled={busy} onClick={clearSearch}>清空搜索</button>
         </div>}
       </div>
-      {full && <nav className="config-sections" aria-label="设置分区">
-        {tabs.map(([key, title]) => {
-          const drafts = fields.filter(field => field.tab === key && field.key in draft.raw).length
-          return <button type="button" key={key} aria-current={selected === key} disabled={busy} onClick={() => setSelected(key)}>{title}{drafts ? ` · 改了 ${drafts} 项` : ''}</button>
-        })}
-      </nav>}
       </aside>
       <div className="qq-settings-detail-column">
       {selected === 'qq' && <section className="qq-settings-status" aria-label="QQ 通道状态"><h2>通道状态</h2>
@@ -331,20 +492,6 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
         {status.error && <p role="alert">{configError(status.error)}</p>}
       </section>}
       <fieldset disabled={busy} className="qq-settings-fields"><legend className="console-sr-only">配置字段</legend>
-        {selected !== 'qq' && section && <section className="qq-settings-group" aria-label={section[1]}>
-          <h2>{section[1]}</h2><p>{section[2]}</p>
-          {fields.some(field => field.tab === selected && field.source) && <p>恢复只读项时，在 config/aureus.toml 的 [{selected}] 节只删除对应的键值行，保留其他项，保存后重启。</p>}
-          <div className="qq-settings-grid">
-            {selected === '' && <div className="qq-setting-row">
-              <label htmlFor={fieldId(fontField.key)}>{fontField.title}</label><small>立即生效</small><p id="config-font-hint">{fontField.hint}</p>
-              <div className="qq-setting-control"><select id={fieldId(fontField.key)} aria-describedby="config-font-hint" value={font}
-                onChange={event => updateFont(event.target.value === 'system' ? 'system' : 'pixel')}>
-                <option value="pixel">Ark Pixel（像素）</option><option value="system">系统字体</option></select>
-                <button type="button" aria-label="恢复界面字体默认值" onClick={() => updateFont('pixel', true)}>恢复默认</button></div>
-            </div>}
-            {fields.filter(field => field.tab === selected).map(renderField)}
-          </div>
-        </section>}
         {selected === 'qq' && <section className="qq-settings-page">
         {qqGroups.map(([group, title, description]) => <section key={group} className="qq-settings-group"
           data-qq-group={group} aria-label={title}>
@@ -366,12 +513,12 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
         </section>)}
         </section>}
       </fieldset>
-      {(!full || selected === 'qq') && <footer className="qq-settings-save"><span role="status">未保存 {count} 项</span>
-        {!full && needsPassword && <label>当前网页密码<input type="password" ref={password} autoComplete="current-password" disabled={busy} /></label>}
+      <footer className="qq-settings-save"><span role="status">未保存 {count} 项</span>
+        {needsPassword && <label>当前网页密码<input type="password" ref={password} autoComplete="current-password" disabled={busy} /></label>}
         <button type="button" disabled={busy || !count} onClick={discard}>放弃修改</button>
-        <button type="button" disabled={busy || invalid || !Object.keys(draft.values).length} onClick={() => void perform(save)}>{full ? '保存' : '保存设置'}</button></footer>}
+        <button type="button" disabled={busy || invalid || !Object.keys(draft.values).length} onClick={() => void perform(save)}>保存设置</button></footer>
       </div>
-      </div>
+      </div>}
     </>}
     <div className="config-feedback">
       {restart && <p role="status">配置已写入；重启程序后生效。</p>}
@@ -385,8 +532,8 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
         <p>只读项、没有默认值的设置、账户凭据和绑定、人设、密钥、模型及其它页面的配置和数据均保留。</p></div>
       <form onSubmit={event => void confirmRestore(event)}><label>当前密码<input name="password" type="password" autoComplete="current-password" required disabled={busy} /></label>
         {error && <p role="alert">{error}</p>}
-        <div><button type="button" disabled={busy} autoFocus onClick={() => { restoreDialog.current?.close(); setRestoreAll(false) }}>取消</button>
-          <button type="submit" disabled={busy}>确认恢复全部默认</button></div></form>
+        <div><button type="button" className="btn" disabled={busy} autoFocus onClick={() => { restoreDialog.current?.close(); setRestoreAll(false) }}>取消</button>
+          <button type="submit" className="btn danger" disabled={busy}>确认恢复全部默认</button></div></form>
     </dialog>}
   </section>
 }

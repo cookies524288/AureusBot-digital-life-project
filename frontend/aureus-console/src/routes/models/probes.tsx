@@ -2,9 +2,9 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 
 import { apiData, jsonPost } from '../../lib/api'
 import { runActiveRequest } from '../../lib/wait'
+import { NoticeCard } from '../../notices/NoticeCard'
 import type { ModelKind } from './models-data'
 
-const noticeDuration = 5_000
 const capabilities: Record<string, string> = {
   text: '文本', vision: '视觉', tools: '工具调用', embedding: '文本嵌入', image_embedding: '图片嵌入', transcription: '语音转录',
 }
@@ -15,7 +15,7 @@ type ProbeKind = 'provider' | 'model'
 type Input = { messages?: { content: string | { type: string; text?: string }[] }[]; input?: unknown[];
   tools?: { function: { name: string } }[]; file?: string; reasoning_effort?: string }
 type Check = { capability: string; input: Input; reply: string; sent: boolean; error?: string; latency_ms?: number }
-type ModelReport = { model: string; provider: string; kind: ModelKind; checks: Check[]; latency_ms?: number | null }
+export type ModelReport = { model: string; provider: string; kind: ModelKind; checks: Check[]; latency_ms?: number | null }
 type Notice = { id: number; title: string; summary: string; failed: boolean; report?: ModelReport }
 
 export function useModelProbes(allowed: boolean) {
@@ -120,25 +120,17 @@ function ProbeDetails({ report, onClose }: { report: ModelReport; onClose: () =>
 }
 
 function ProbeCard({ notice, dismiss, onDetails }: { notice: Notice; dismiss: (id: number) => void; onDetails: (value: ModelReport) => void }) {
-  const { id, failed, report } = notice
-  useEffect(() => {
-    if (failed) return
-    const timer = setTimeout(() => dismiss(id), noticeDuration)
-    return () => clearTimeout(timer)
-  }, [id, failed, dismiss])
-  return <article className="models-card" role={failed ? 'alert' : 'status'}>
-    <strong>{notice.title}</strong> · {notice.summary}
-    <div className="models-actions">
-      {report && <button type="button" onClick={() => onDetails(report)}>查看详情</button>}
-      <button type="button" aria-label={`关闭提示：${notice.summary}`} onClick={() => dismiss(id)}>关闭提示</button>
-    </div>
-  </article>
+  const { id, title, summary, failed, report } = notice
+  // 旧壳的服务商测速没有标题，只有一行“服务商网络测试 · 厂商 · 耗时”；模型测试保留标题和摘要。
+  return <NoticeCard title={report ? title : undefined} message={report ? summary : `${title} · ${summary}`}
+    kind={failed ? 'error' : 'ok'} details={Boolean(report)} onDetails={report ? () => onDetails(report) : undefined}
+    onDismiss={() => dismiss(id)} />
 }
 
 export function ProbeNotices({ notices, dismiss }: { notices: Notice[]; dismiss: (id: number) => void }) {
   const [details, setDetails] = useState<ModelReport>()
   return <>
-    {notices.length > 0 && <section className="models-probes" aria-label="测试结果">
+    {notices.length > 0 && <section className="models-probes" role="status" aria-live="polite" aria-label="测试结果">
       {notices.map(notice => <ProbeCard key={notice.id} notice={notice} dismiss={dismiss} onDetails={setDetails} />)}
     </section>}
     {details && <ProbeDetails report={details} onClose={() => setDetails(undefined)} />}

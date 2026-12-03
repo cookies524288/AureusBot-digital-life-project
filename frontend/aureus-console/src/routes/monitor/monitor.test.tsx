@@ -51,7 +51,7 @@ test('未装配、空列表、不可读与截断分别显示真实状态', () =>
 test('状态展示零能量、无限能量、当前任务与局部读取失败', () => {
   const zero = renderToStaticMarkup(<StatusView status={status} />)
   expect(zero).toContain('0%')
-  expect(zero).toContain('当前任务：待机')
+  expect(zero.replace(/<[^>]+>/g, '')).toContain('当前任务：待机')
   expect(zero).toContain('第一行')
   expect(zero).toContain('第二行')
   expect(zero).toContain('合成读取失败')

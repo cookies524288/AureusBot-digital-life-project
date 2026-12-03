@@ -12,6 +12,7 @@ import {
   type BundleExportPreview, type BundleExportSelection, type BundleInstallation,
 } from './transfer-data'
 import { transferError, useTransferUpload } from './transfer-upload'
+import '../console-pages.css'
 import './home.css'
 import './transfer.css'
 
@@ -39,16 +40,16 @@ function ArchiveControls() {
   const { input, state, choose, cancel, confirm } = useTransferUpload(previewArchive, '正在检视记忆包…',
     () => '检视通过，请确认是否追加导入。', '已取消，未导入。')
   const writing = state.phase === 'writing'
-  return <>
-    <label>选择记忆包<input ref={input} type="file" accept=".jsonl,application/x-ndjson" disabled={writing}
+  return <div className="console-transfer-controls">
+    <label className="stack">选择记忆包<input ref={input} type="file" accept=".jsonl,application/x-ndjson" disabled={writing}
       onChange={event => { void choose(event.currentTarget.files?.[0]) }} /></label>
-    {state.phase === 'approved' && <div className="console-transfer-report">
-      <p>文字包共 {state.report.total} 条。</p>
-      <Counts counts={state.report.counts} labels={transferCategoryLabels} />
-      <p>这是包内数量，不是预计新增数量。确认后才检查与本地记录是否相同或冲突。</p>
-    </div>}
-    {'status' in state && <p role="status">{state.status}</p>}
-    {state.phase === 'error' && <p role="alert">{state.error}</p>}
+    <div className="console-transfer-summary" aria-live="polite">
+      {state.phase === 'approved' && <div className="console-transfer-report">
+        <p>文字包共 {state.report.total} 条。</p>
+        <Counts counts={state.report.counts} labels={transferCategoryLabels} />
+        <p>这是包内数量，不是预计新增数量。确认后才检查与本地记录是否相同或冲突。</p>
+      </div>}
+    </div>
     <div className="console-transfer-actions">
       <button type="button" className="transfer-confirm" disabled={state.phase !== 'approved'} onClick={() => { void confirm(async (file, signal) => {
         const result = await importArchive(file, signal)
@@ -57,7 +58,9 @@ function ArchiveControls() {
       }, '导入中…') }}>确认追加导入</button>
       <button type="button" disabled={writing || !input.current?.files?.length} onClick={cancel}>取消</button>
     </div>
-  </>
+    <p role="status">{'status' in state ? state.status : ''}</p>
+    {state.phase === 'error' && <p role="alert">{state.error}</p>}
+  </div>
 }
 
 function BundleImportCard() {
@@ -116,41 +119,44 @@ function BundleImportCard() {
     } finally { finish(); mutation.current = null }
   }
 
-  return <div className="console-transfer-controls">
-    <p>支持兼容的 .amembundle；预检会列出将安装和跳过的成员，确认后才写入。</p>
-    <label>选择 MaiBot 记忆包<input ref={input} type="file" accept=".amembundle" disabled={writing}
+  return <>
+    <label className="stack">选择 MaiBot 记忆包<input ref={input} type="file" accept=".amembundle" disabled={writing}
       onChange={event => { void upload.choose(event.currentTarget.files?.[0]) }} /></label>
-    {report && <div className="console-transfer-report">
-      <p>{report.name} · {levelNames[report.content_level]}</p>
-      <Counts counts={report.counts} />
-      {report.components.map((item, index) => <p key={`${index}:${item.name}`}>
-        {item.status === 'skip' ? '跳过' : '将安装'} {item.name}{item.reason ? `：${item.reason}` : ''}
-      </p>)}
-      <p>{report.restore_blocked || '当前可以恢复到空记忆库，提交时会再次检查。'}</p>
-    </div>}
-    {'status' in state && <p role="status">{state.status}</p>}
-    {state.phase === 'error' && <p role="alert">{state.error}</p>}
-    <div className="console-transfer-actions">
+    <div className="console-transfer-summary" aria-live="polite">
+      {report && <div className="console-transfer-report">
+        <p>{report.name} · {levelNames[report.content_level]}</p>
+        <Counts counts={report.counts} />
+        {report.components.map((item, index) => <p key={`${index}:${item.name}`}>
+          {item.status === 'skip' ? '跳过' : '将安装'} {item.name}{item.reason ? `：${item.reason}` : ''}
+        </p>)}
+        <p>{report.restore_blocked || '当前可以恢复到空记忆库，提交时会再次检查。'}</p>
+      </div>}
+    </div>
+    {state.phase !== 'idle' && <div className="console-transfer-actions">
       {report?.status === 'new' && <>
         <button type="button" disabled={change?.busy} onClick={() => { void install('merge') }}>确认合并</button>
         {!report.restore_blocked && <button type="button" disabled={change?.busy} onClick={() => { void install('restore') }}>确认空库恢复</button>}
       </>}
       <button type="button" disabled={writing || !input.current?.files?.length} onClick={upload.cancel}>取消</button>
-    </div>
-    <h3>安装记录</h3>
+    </div>}
+    <p role="status">{'status' in state ? state.status : ''}</p>
+    {state.phase === 'error' && <p role="alert">{state.error}</p>}
+    <h4>安装记录</h4>
     <button type="button" disabled={result.isFetching} onClick={refresh}>刷新安装记录</button>
     {result.error && <p role="alert">{result.error.message}</p>}
     {change?.status && <p role="status">{change.status}</p>}
     {change?.error && <p role="alert">{change.error}</p>}
-    {!denied && result.data?.rows.length === 0 && <p>没有安装记录。导入记忆包后会显示在这里。</p>}
-    {!denied && result.data?.rows.map(item => <article className="console-transfer-installation" key={item.installation_id}>
-      <span>{item.name} · {levelNames[item.content_level]} · {item.installed ? '已安装' : '已卸载'}</span>
-      <button type="button" disabled={writing || change?.busy} onClick={() => { void update(item) }}>{item.installed ? '卸载' : '恢复'}</button>
-      <a href={bundleDownloadPath(item.installation_id)} download>下载原包</a>
-    </article>)}
+    {!denied && result.data?.rows.length === 0 && <p role="status">没有安装记录。导入或生成一个记忆包后会显示在这里。</p>}
+    <div className="console-transfer-list">
+      {!denied && result.data?.rows.map(item => <article className="console-transfer-installation" key={item.installation_id}>
+        <span>{item.name} · {levelNames[item.content_level]} · {item.installed ? '已安装' : '已卸载'}</span>
+        <button type="button" disabled={writing || change?.busy} onClick={() => { void update(item) }}>{item.installed ? '卸载' : '恢复'}</button>
+        <a href={bundleDownloadPath(item.installation_id)} download>下载原包</a>
+      </article>)}
+    </div>
     {!denied && result.data?.next != null && <button type="button" disabled={result.isFetching} onClick={() =>
       setPages(current => [...current, result.data!.next!])}>加载更多</button>}
-  </div>
+  </>
 }
 
 function BundleExportCard() {
@@ -218,8 +224,8 @@ function BundleExportCard() {
   }
 
   return <div className="console-transfer-controls">
-    <h3>从本库新生成</h3>
-    <label>内容层级<select value={selection.content_level} disabled={exporting} onChange={event => {
+    <h4>从本库新生成</h4>
+    <label className="row console-transfer-level">内容层级<select value={selection.content_level} disabled={exporting} onChange={event => {
       clear(); setSelection({ ...selection, content_level: event.currentTarget.value as BundleExportSelection['content_level'] })
     }}><option value="knowledge">知识包</option><option value="full">完整包</option></select></label>
     <label className="row"><input type="checkbox" checked={selection.include_images} disabled={exporting} onChange={event => {
@@ -228,27 +234,31 @@ function BundleExportCard() {
     <button type="button" disabled={exporting || sources.isFetching} onClick={() => {
       clear(); setSelection({ ...selection, source_ids: [] }); void sources.refetch()
     }}>刷新可信来源</button>
-    {sources.error && <p role="alert">{sources.error.message}</p>}
-    {sources.data?.items.length === 0 && <p>没有可选择的可信迁入批次。先导入或迁移资料后再生成。</p>}
-    {sources.data?.items.map(item => <label className="row" key={item.source_id}>
-      <input type="checkbox" checked={selection.source_ids.includes(item.source_id)} disabled={exporting} onChange={event => {
-        const checked = event.currentTarget.checked
-        clear()
-        setSelection(current => ({ ...current, source_ids: checked ? [...current.source_ids, item.source_id]
-          : current.source_ids.filter(id => id !== item.source_id) }))
-      }} />{item.instance}
-    </label>)}
+    <div className="console-transfer-choices">
+      {sources.error ? <p role="alert">{sources.error.message}</p>
+        : sources.data?.items.length === 0 && <div>没有可选择的可信迁入批次。先导入或迁移资料后再生成。</div>}
+      {sources.data?.items.map(item => <label className="row" key={item.source_id}>
+        <input type="checkbox" checked={selection.source_ids.includes(item.source_id)} disabled={exporting} onChange={event => {
+          const checked = event.currentTarget.checked
+          clear()
+          setSelection(current => ({ ...current, source_ids: checked ? [...current.source_ids, item.source_id]
+            : current.source_ids.filter(id => id !== item.source_id) }))
+        }} />{item.instance}
+      </label>)}
+    </div>
     <button type="button" disabled={phase !== 'idle' || !ready} onClick={review}>预检生成范围</button>
-    {reviewed && <div className="console-transfer-report">
-      <Counts counts={reviewed.result.counts} />
-      {Object.entries(reviewed.result.excluded).map(([reason, count]) => <p key={reason}>排除 {count} 条：{reason}</p>)}
-      {reviewed.result.limitations.map(item => <p key={item}>{item}</p>)}
-    </div>}
-    {status && <p role="status">{status}</p>}
-    {problem && <p role="alert">{problem}</p>}
-    <div className="console-transfer-actions">
-      {phase === 'reviewing' && <button type="button" onClick={clear}>取消预检</button>}
-      <button type="button" disabled={phase !== 'idle' || !ready || !reviewed?.result.can_export} onClick={generate}>确认生成并下载</button>
+    <div className="console-transfer-result">
+      {reviewed && <div className="console-transfer-report">
+        <Counts counts={reviewed.result.counts} />
+        {Object.entries(reviewed.result.excluded).map(([reason, count]) => <p key={reason}>排除 {count} 条：{reason}</p>)}
+        {reviewed.result.limitations.map(item => <p key={item}>{item}</p>)}
+      </div>}
+      {status && <p role="status">{status}</p>}
+      {problem && <p role="alert">{problem}</p>}
+      {(phase === 'reviewing' || reviewed) && <div className="console-transfer-actions">
+        {phase === 'reviewing' && <button type="button" onClick={clear}>取消预检</button>}
+        <button type="button" disabled={phase !== 'idle' || !ready || !reviewed?.result.can_export} onClick={generate}>确认生成并下载</button>
+      </div>}
     </div>
   </div>
 }
@@ -280,6 +290,7 @@ export default function MemoryTransferView() {
         </section>
         <section className="console-transfer-card" aria-labelledby="bundle-title">
           <h4 id="bundle-title">MaiBot 知识包与完整包</h4>
+          <p>支持兼容的 .amembundle；预检会列出将安装和跳过的成员，确认后才写入。</p>
           <BundleExportCard />
           <BundleImportCard />
         </section>

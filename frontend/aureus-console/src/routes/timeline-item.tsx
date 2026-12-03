@@ -22,7 +22,7 @@ const detailLabels: Record<string, string> = {
   channel: '来源通道', message_type: '会话类型', sender_name: '发送者', person_name: '联系人', source: '来源',
   source_timestamp: '来源时间', summary: '摘要', result: '结果', changed: '改动', reason: '依据', failure: '失败原因',
   judgment: '判断结果', plan: '规划建议', elapsed_ms: '耗时', total_first_token_ms: '本轮总用时',
-  organ_calls: '器官调用', planner_tools: '规划工具', stage_timings: '本轮阶段计时', segment: '片段',
+  organ_calls: '器官调用', planner_tools: '规划工具', call_details: '调用详情', stage_timings: '本轮阶段计时', segment: '片段',
   current_task: '当前任务', energy_level: '精力', active_hormones: '情绪变化', background_images: '并行描述', rating: '评价',
   label: '名称', organ: '器官', model: '模型', action: '行动', status: '状态', duration_ms: '耗时',
 };
@@ -133,6 +133,7 @@ export function TimelineItem({ record, inContext, feedbackId }: {
   const details = visibleDetails(metadata);
   const reportNoCalls = ['reply_delivered', 'reply_reference', 'reply_declined', 'reply_delivery_failed', 'planning_interrupted']
     .includes(record.event_type) && !objectEntries(metadata.organ_calls).length && !objectEntries(metadata.planner_tools).length;
+  if (reportNoCalls) details.push(['call_details', '没有调用记录']);
   return <article className="console-timeline-item" data-record-id={record.id} data-in-context={inContext || undefined}>
     <div className="console-record-header">
       <strong>{eventName(record)}</strong>
@@ -155,11 +156,10 @@ export function TimelineItem({ record, inContext, feedbackId }: {
         {typeof action.reference === 'string' && action.reference && <div>回复建议：{action.reference}</div>}
       </li>)}
     </ol>}
-    {(details.length > 0 || reportNoCalls || showPlan) && <details className="console-record-disclosure">
-      <summary>详细信息（{details.length + Number(reportNoCalls) + Number(showPlan)} 项）</summary>
+    {(details.length > 0 || showPlan) && <details className="console-record-disclosure">
+      <summary>详细信息（{details.length + Number(showPlan)} 项）</summary>
       {showPlan && <p className="console-record-content">规划内容：{record.content}</p>}
       <DetailList rows={details} />
-      {reportNoCalls && <p>调用详情：没有调用记录</p>}
     </details>}
     {feedbackId !== null && <RecallFeedback replyId={feedbackId} />}
   </article>;

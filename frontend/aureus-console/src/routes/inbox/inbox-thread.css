@@ -61,6 +61,23 @@
 .inbox-thread-heading {align-items:center;gap:8px}
 .inbox-thread-heading h2 {font-size:1.17em}
 .inbox-thread .inbox-thread-heading button {min-height:0;font-size:13px;padding:4px 10px;border-radius:11px}
+/* 返回会话列表、读取重试、加载更早、图片重试和说明开合都是普通动作按钮；图片预览本身保持扁平。 */
+.inbox-thread-heading button,.inbox-thread>[role=alert] button,.inbox-load-older,
+.inbox-private-image>button,.inbox-image-preview>button:not(:has(img)) {border-radius:11px;box-shadow:0 2px 0 var(--rule),inset 0 1px 0 rgb(255 255 255 / 35%);transition:background .23s,border-color .23s,opacity .23s,transform .23s var(--shell-ease),box-shadow .4s}
+.inbox-thread-heading button:not(:disabled):hover,.inbox-thread>[role=alert] button:not(:disabled):hover,
+.inbox-load-older:not(:disabled):hover,.inbox-private-image>button:not(:disabled):hover,
+.inbox-image-preview>button:not(:has(img)):not(:disabled):hover {background:var(--surface-2)}
+.inbox-thread-heading button:not(:disabled):active,.inbox-thread>[role=alert] button:not(:disabled):active,
+.inbox-load-older:not(:disabled):active,.inbox-private-image>button:not(:disabled):active,
+.inbox-image-preview>button:not(:has(img)):not(:disabled):active {box-shadow:inset 0 2px 3px rgb(0 0 0 / 22%)}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){
+  .inbox-thread-heading button:not(:disabled):hover,.inbox-thread>[role=alert] button:not(:disabled):hover,
+  .inbox-load-older:not(:disabled):hover,.inbox-private-image>button:not(:disabled):hover,
+  .inbox-image-preview>button:not(:has(img)):not(:disabled):hover {transform:translateY(-1px)}}
+@media(prefers-reduced-motion:no-preference){
+  .inbox-thread-heading button:not(:disabled):active,.inbox-thread>[role=alert] button:not(:disabled):active,
+  .inbox-load-older:not(:disabled):active,.inbox-private-image>button:not(:disabled):active,
+  .inbox-image-preview>button:not(:has(img)):not(:disabled):active {transform:translateY(1px)}}
 .inbox-retention {display:flex;flex-direction:column;gap:16px;padding:0;border:0}
 .inbox-retention h3 {font-size:15px}
 .inbox-retention form {display:flex;align-items:center;gap:12px;flex-wrap:wrap}

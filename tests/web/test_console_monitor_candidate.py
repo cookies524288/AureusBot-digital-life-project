@@ -44,6 +44,7 @@ pytestmark = pytest.mark.browser
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend" / "aureus-console"
 FIXTURE_HTML = "src/routes/monitor/browser-fixture.html"
 INSTRUMENT = """
+window.monitorRefresh = () => document.querySelector('button[aria-label="刷新日志"]:enabled');
 window.monitorReads = [];
 const fetchOriginal = window.fetch;
 window.fetch = (input, options) => {
@@ -190,7 +191,8 @@ def test_monitor_logs_bookmark_filters_receipts_and_permission(
             browser,
             """
 await wait(() => text('回复投递失败') && text('规划器调用失败'), '真实聚合日志');
-window.monitorClick = async label => (await wait(() => button(label), `按钮：${label}`)).click();
+window.monitorClick = async label => (await wait(() => label === '刷新日志'
+  ? monitorRefresh() : button(label), `按钮：${label}`)).click();
 if (location.pathname !== '/monitor/logs' ||
     document.querySelector('#monitor-logs-tab').getAttribute('aria-selected') !== 'true') {
   throw Error('旧日志书签未直达日志');
@@ -203,7 +205,7 @@ window.savedCard = card;
 card.querySelector('details').open = true;
 const before = monitorReads.length;
 monitorTick();
-await wait(() => monitorReads.length > before && button('刷新日志'), '后台补读');
+await wait(() => monitorReads.length > before && monitorRefresh(), '后台补读');
 if (document.querySelector('.monitor-issue') !== savedCard ||
     !savedCard.querySelector('details').open) throw Error('刷新重建卡片');
 if (text('后端忙') || text('正在保存')) throw Error('后台补读触发主动等待');
@@ -240,7 +242,7 @@ await wait(() => text('回复投递失败') && !text('规划器调用失败'), '
 choose('时间范围', '168');
 await wait(() => monitorReads.some(path =>
   path.includes('hours=168&level=error&source=channel')), '时间范围请求');
-await wait(() => button('刷新日志'), '请求结束');
+await wait(monitorRefresh, '请求结束');
 Object.defineProperty(document, 'visibilityState', {value:'hidden', configurable:true});
 document.dispatchEvent(new Event('visibilitychange'));
 const hiddenReads = monitorReads.length;
@@ -256,7 +258,7 @@ monitorTick();
 await sleep(40);
 if (monitorReads.length !== count) throw Error('离页仍轮询');
 await monitorClick('进入观察');
-await wait(() => text('回复投递失败') && button('刷新日志'), '缓存切回');
+await wait(() => text('回复投递失败') && monitorRefresh(), '缓存切回');
 if (document.querySelector('select').value !== '168') throw Error('筛选未保留');
 """,
         )
@@ -286,7 +288,7 @@ await monitorClick('刷新日志');
 await wait(() => text('合成读取被拒绝') && !text('回复投递失败'), '403 清数据');
 if (text('没有活动会话')) throw Error('资源403触发全局退出');
 chooseMonitor('时间范围', '24');
-await wait(() => text('合成读取被拒绝') && button('刷新日志'), '403清旧筛选');
+await wait(() => text('合成读取被拒绝') && monitorRefresh(), '403清旧筛选');
 if (document.querySelector('.monitor-issue')) throw Error('拒绝后恢复旧缓存');
 """,
         )

@@ -1,5 +1,6 @@
 """画像候选使用独立 Chromium、真实登录与合成人物资料。"""
 
+import base64
 import json
 import shutil
 import socket
@@ -14,6 +15,7 @@ from time import monotonic, sleep
 import httpx
 import pytest
 import uvicorn
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from aureus.channels import WebChannel
@@ -29,6 +31,7 @@ from tests.web.test_console_browser import (
     _evaluate,
     _navigate,
 )
+from tests.web.test_resource_browser import Browser
 from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
 
 pytestmark = pytest.mark.browser
@@ -61,6 +64,27 @@ def profile_assets(tmp_path_factory: pytest.TempPathFactory) -> Path:
         cwd=CONSOLE,
         check=True,
         timeout=30,
+    )
+    return output
+
+
+@pytest.fixture(scope="module")
+def console_candidate_assets(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    node = shutil.which("node")
+    assert node and (CONSOLE / "node_modules" / "vite").is_dir(), "先离线 npm ci"
+    output = tmp_path_factory.mktemp("profile-console-assets")
+    subprocess.run(
+        [
+            node,
+            "--input-type=module",
+            "-e",
+            "import {build} from 'vite'; await build({build:{"
+            f"outDir:{json.dumps(output.as_posix())},"
+            "rollupOptions:{input:'index.html'}}});",
+        ],
+        cwd=CONSOLE,
+        check=True,
+        timeout=60,
     )
     return output
 
@@ -99,7 +123,9 @@ def _publish(people: PeopleDirectory) -> None:
 
 
 @contextmanager
-def _profiles_service(tmp_path: Path, assets: Path | None) -> Iterator[ProfileService]:
+def _profiles_service(
+    tmp_path: Path, assets: Path | None, console_assets: Path | None = None
+) -> Iterator[ProfileService]:
     database = tmp_path / "profiles.sqlite"
     clock = ManualClock(NOW)
     config = WebConfig()
@@ -128,6 +154,15 @@ def _profiles_service(tmp_path: Path, assets: Path | None) -> Iterator[ProfileSe
         )
         if assets is not None:
             app.mount("/__profiles", StaticFiles(directory=assets))
+            app.router.routes.insert(0, app.router.routes.pop())
+        if console_assets is not None:
+            app.mount("/console/assets", StaticFiles(directory=console_assets / "assets"))
+            app.router.routes.insert(0, app.router.routes.pop())
+
+            async def console_index() -> FileResponse:
+                return FileResponse(console_assets / "index.html")
+
+            app.add_api_route("/memory/profiles", console_index, include_in_schema=False)
             app.router.routes.insert(0, app.router.routes.pop())
         with socket.socket() as listener:
             _bind_browser_listener(listener)
@@ -244,7 +279,9 @@ button('保存别名').click();
 await wait(() => text('已保存别名') && text('合成覆盖别名'), '别名未保存');
 button('撤销本机别名').click();
 await wait(() => text('已撤销本机别名') && text('合成来源别名'), '别名未撤销');
-button('返回画像').click();
+button('关闭').click();
+await wait(() => !document.querySelector('.console-profile-dialog'), '关闭别名表单');
+document.querySelector('.console-profile-list article button').click();
 (await wait(() => button('检修画像'), '检修入口')).click();
 await wait(() => button('生成预览'), '检修表单未读取');
 set(document.querySelector('textarea'), '合成修正画像'); await sleep(16);
@@ -265,3 +302,45 @@ button('撤销此操作').click();
 await wait(() => text('画像检修已撤销') && text('撤销日期'), '未实际撤销');
 """,
         )
+
+
+def _compare_preview(browser: Browser, tmp_path: Path, edition: str) -> object:
+    sample = _evaluate(
+        browser,
+        INPUT
+        + """
+const draft = [...document.querySelectorAll('dialog[open] textarea')];
+set(draft[0], '合成预览正文：不应用本次修改。');
+set(draft[1], '合成甲\\n合成乙');
+document.querySelector('dialog[open] fieldset input').click();
+button('生成预览').focus(); button('生成预览').click();
+await wait(() => button('确认应用'), '尚未收到预览');
+const dialog = document.querySelector('dialog[open]');
+const body = dialog.querySelector('.dialog-body, .console-profile-dialog-body');
+const rect = node => ['x','y','width','height'].map(key => node.getBoundingClientRect()[key]);
+const item = element => ({text:element.innerText, rect:rect(element),
+  colors:['color','backgroundColor','borderTopColor'].map(key => getComputedStyle(element)[key])});
+const old = body.querySelector('p, section');
+const next = old.nextElementSibling;
+return {dialog:rect(dialog), heading:item(dialog.querySelector('header h3')), body:rect(body),
+  before:item(old), after:item(next), back:item(button('返回草稿')),
+  apply:item(button('确认应用'))};
+""",
+    )
+    (tmp_path / f"{edition}-preview.png").write_bytes(
+        base64.b64decode(browser.command("Page.captureScreenshot")["data"])
+    )
+    _evaluate(
+        browser,
+        """
+button('返回草稿').click();
+const submit = await wait(() => button('生成预览'), '未返回检修草稿');
+const areas = [...submit.form.querySelectorAll('textarea')];
+const evidence = [...submit.form.querySelectorAll('fieldset input')];
+if (areas[0].value !== '合成预览正文：不应用本次修改。' || areas[1].value !== '合成甲\\n合成乙'
+  || evidence[0].checked || !evidence[1].checked) throw Error('丢失未提交的草稿');
+""",
+    )
+    return sample
+
+

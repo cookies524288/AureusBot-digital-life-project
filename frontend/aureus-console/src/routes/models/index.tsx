@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
+import { pushToast } from '../../notices/toast'
+import { ModelConfirmDialog } from './confirm-dialog'
 import { ModelEditor } from './model-editor'
 import { ModelAction } from './model-action'
 import { ModelsReadbackError, modelsOptions, queueModelsEdit, removeModelEntry,
@@ -32,14 +34,13 @@ export default function ModelsPage() {
   const submitting = useRef(false)
   const [readback, setReadback] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const [selected, setSelected] = useState('')
   const [search, setSearch] = useState('')
   const [kind, setKind] = useState('')
   const { notices, dismiss, probe, isPending } = useModelProbes(Boolean(data))
   useEffect(() => {
     if (!denied) return
-    setDraft(undefined); setRemove(undefined); setNotice('')
+    setDraft(undefined); setRemove(undefined)
   }, [denied])
   const open = (next: Draft) => { setError(''); setDraft(next) }
   const provider = data?.config.providers.find(entry => entry.name === selected)
@@ -59,7 +60,7 @@ export default function ModelsPage() {
     try {
       await runActiveRequest(() => client.fetchQuery({ ...modelsOptions, staleTime: 0 }))
       if (getAuth() !== session) return
-      if (readback) { setDraft(undefined); setRemove(undefined); setReadback(false); setNotice('配置已保存并重新读取。') }
+      if (readback) { setDraft(undefined); setRemove(undefined); setReadback(false); pushToast('配置已保存并重新读取。', 'ok') }
     } catch (failure) { if (getAuth() === session) setError(message(failure)) }
   }
 
@@ -67,12 +68,12 @@ export default function ModelsPage() {
     const session = getAuth()
     if (submitting.current || readback || denied) return
     submitting.current = true
-    setSaving(true); setError(''); setNotice('')
+    setSaving(true); setError('')
     try {
       const result = await runActiveRequest(() => queueModelsEdit(client, view.config, edit), 'save')
       if (getAuth() !== session) return
       setDraft(undefined); setRemove(undefined)
-      setNotice(success + (result.reply.restart_required ? '需重启。' : ''))
+      pushToast(success + (result.reply.restart_required ? '需重启。' : ''), 'ok')
     } catch (failure) {
       if (getAuth() === session) {
         setReadback(failure instanceof ModelsReadbackError)
@@ -85,13 +86,12 @@ export default function ModelsPage() {
   }
 
   return <section className="models-page" aria-labelledby="models-title">
-    <header className="models-header"><h1 id="models-title">模型与服务商</h1>
-      <button type="button" disabled={saving || resource.isFetching} onClick={() => void refresh()}>重新读取配置</button>
+    <header className="models-header"><h1 id="models-title">模型库</h1>
+      <span className="models-status" role="status">{saving ? '正在保存…' : '已保存'}</span>
     </header>
     {resource.isPending && <p role="status">正在读取模型配置…</p>}
     {resource.error && <p role="alert" className="console-error">{message(resource.error)}</p>}
     {error && !draft && <p role="alert" className="console-error">{error}</p>}
-    {notice && <p role="status">{notice}</p>}
     {data && <>
       <ProbeNotices notices={notices} dismiss={dismiss} />
       <div className="models-library" aria-label="服务商与模型">
@@ -102,10 +102,12 @@ export default function ModelsPage() {
           </div>
           <div className="models-provider-list">
             <button type="button" className={`models-provider${!activeFilter ? ' is-active' : ''}`} aria-pressed={!activeFilter}
-              onClick={() => setSelected('')}><strong>全部</strong><span>{matching.length}</span></button>
+              aria-disabled={!activeFilter || undefined} onClick={() => { if (activeFilter) setSelected('') }}>
+              <strong>全部</strong><span>{matching.length}</span></button>
             {data.config.providers.map(entry => <button type="button" key={entry.name}
               className={`models-provider${activeFilter === entry.name ? ' is-active' : ''}`} aria-pressed={activeFilter === entry.name}
-              onClick={() => setSelected(entry.name)}><strong>{entry.name}</strong>
+              aria-disabled={activeFilter === entry.name || undefined} onClick={() => { if (activeFilter !== entry.name) setSelected(entry.name) }}>
+              <strong>{entry.name}</strong>
               {entry.base_url != null && <small>{entry.base_url || '默认地址'}</small>}<span>{counts.get(entry.name) ?? 0}</span></button>)}
           </div>
         </aside>
@@ -131,8 +133,9 @@ export default function ModelsPage() {
               <td className="models-center"><input type="checkbox" aria-label={`启用模型 ${model.name}`} checked={model.enabled}
                 disabled={saving || readback} onChange={event => void save(data, saveModel(model, { ...model, enabled: event.target.checked }),
                   event.target.checked ? '模型已启用。' : '模型已停用。')} /></td>
-              <td><div className="models-row-name" title={model.name}>{model.name}{!model.enabled && <small>已停用</small>}</div>
-                {model.price_periods.length > 0 && <small>{model.price_periods.length} 个价格时段</small>}</td>
+              <td><div className="models-row-name" title={model.name}>{model.name}
+                {!model.enabled && <span className="models-disabled">已停用</span>}</div>
+                {model.price_periods.length > 0 && <div className="models-periods">{model.price_periods.length} 个价格时段</div>}</td>
               <td className="models-identifier" title={model.identifier}>{model.identifier}</td><td className="models-row-provider" title={model.provider}>{model.provider}</td>
               <td className="models-center"><span className={`models-vision${model.vision ? ' is-enabled' : ''}`}
                 role="img" aria-label={model.vision ? '视觉已开启' : '视觉未开启'} /></td>
@@ -162,7 +165,7 @@ export default function ModelsPage() {
           </article>)}</div>
           {!models.length && <div className="models-empty">{data.config.providers.length
             ? '没有匹配的模型。'
-            : '还没有配置厂商，请先添加厂商。'}</div>}
+            : '还没有厂商。先添加厂商，再添加模型。'}</div>}
         </div>
       </div>
       {data.warnings.length > 0 && <ul aria-label="配置提醒">{data.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}
@@ -172,11 +175,12 @@ export default function ModelsPage() {
         onReread: () => void refresh(), onSave: (edit: ModelsEdit, success: string) => void save(draft.view, edit, success) }
       return draft.type === 'provider' ? <ProviderEditor {...props} before={draft.before} /> : <ModelEditor {...props} before={draft.before} />
     })()}
-    {remove && data && <section className="models-card" aria-label="确认删除模型">
-      <p>删除「{remove.model.name}」？器官已有引用会保留并显示失效。</p>
-      <button type="button" disabled={saving} onClick={() => setRemove(undefined)}>取消删除</button>
-      <button type="button" className="models-danger" disabled={saving || readback}
-        onClick={() => void save(remove.view, removeModelEntry('models', remove.model), '模型已删除。')}>确定删除模型</button>
-    </section>}
+    {remove && data && <ModelConfirmDialog message={`确定要删除模型「${remove.model.name}」吗？`}
+      onCancel={() => setRemove(undefined)}
+      onConfirm={() => {
+        const target = remove
+        setRemove(undefined)
+        void save(target.view, removeModelEntry('models', target.model), '模型已删除。')
+      }} />}
   </section>
 }

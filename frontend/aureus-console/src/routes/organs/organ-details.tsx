@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, type ReactNode } from 'react'
 
 import { useBotPronoun } from '../../lib/auth'
+import { ShellIcon } from '../../shell-icons'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { runtimeFields } from '../config/fields'
 import { qqFields } from '../config/qq-fields'
@@ -16,6 +17,7 @@ const cacheStates = { missing: '尚未缓存', partial: '部分已缓存', compl
 const title = (key: string) => `「${(qqFields[key] ?? runtimeFields[key])[0]}」`
 const expression = 'language.recall_enabled'
 const emoji = 'heartbeat.qq_emoji_visual_enabled'
+const progressSegments = 12
 export const organError = (error: unknown) => error instanceof Error ? error.message : '器官请求失败。'
 
 export function HeartbeatFlow() {
@@ -51,20 +53,24 @@ function IndexProgressRow({ item }: { item: IndexItem }) {
   const cache = item.kind === 'emoji_cache'
   const state = cache && Object.hasOwn(cacheStates, item.state) ? cacheStates[item.state as keyof typeof cacheStates] : indexStates[item.state]
   const countLabel = cache ? '已缓存 / 可缓存' : '已建立 / 可建立'
+  const filled = item.eligible !== null && item.eligible > 0 && item.established !== null
+    ? Math.floor(item.established / item.eligible * progressSegments) : 0
   const focus = item.kind === 'expression' ? expression : cache ? emoji : undefined
   return <section className="organ-index-row">
     <h4>{label}</h4>
     {item.eligible !== null && item.established !== null && <>
-      {item.eligible > 0 && <progress aria-label={label} aria-valuetext={`${countLabel}：${item.established} / ${item.eligible}`}
-        value={item.established} max={item.eligible} />}
+      {item.eligible > 0 && <div className="organ-index-track" role="progressbar" aria-label={label}
+        aria-valuetext={`${countLabel}：${item.established} / ${item.eligible}`}
+        aria-valuemin={0} aria-valuenow={item.established} aria-valuemax={item.eligible}>
+        {Array.from({ length: progressSegments }, (_, index) => <span key={index} aria-hidden="true"
+          data-filled={index < filled || undefined} />)}
+      </div>}
       <p>{countLabel}：{item.established} / {item.eligible}</p>
     </>}
     <p className="console-page-muted">{state}{item.kind === 'memory_rerank' && item.state !== 'on_demand' && '；此用途不建立全库向量索引'}</p>
-    {item.state === 'disabled' && focus && <>
-      <p className="console-page-muted">配置嵌入模型后自动建立；{focus === expression ? `需${title(expression)}开启` :
-        `需${title('qq.enabled')}和${title('heartbeat.qq_emoji_selection_enabled')}开启，且${title(emoji)}保持关闭`}。保存后重启生效。</p>
-      <Link to="/config" search={{ focus }}>去设置页查看</Link>
-    </>}
+    {item.state === 'disabled' && focus && <p className="console-page-muted">配置嵌入模型后自动建立；{focus === expression ? `需${title(expression)}开启` :
+      `需${title('qq.enabled')}和${title('heartbeat.qq_emoji_selection_enabled')}开启，且${title(emoji)}保持关闭`}（设置页「{focus === expression ? '语言学习' : 'QQ 设置'}」分组）。保存后重启生效。{' '}
+      <Link to="/config" search={{ focus }}>去设置页查看</Link></p>}
   </section>
 }
 
@@ -79,12 +85,18 @@ export function IndexProgress({ organ, revision }: { organ: string; revision: nu
     : <p>没有嵌入统计。</p>
 }
 
-export function OrganDialog({ title, onClose, locked = false, className = '', children }: {
-  title: string; onClose: () => void; locked?: boolean; className?: string; children: ReactNode
+export function OrganDialog({ title, onClose, locked = false, className = '', drawer = false, children }: {
+  title: string; onClose: () => void; locked?: boolean; className?: string; drawer?: boolean; children: ReactNode
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => { dialog.current?.showModal(); heading.current?.focus() }, [])
+  useEffect(() => { dialog.current?.showModal(); if (!drawer) heading.current?.focus() }, [drawer])
+  if (drawer) return <dialog ref={dialog} className={`organ-dialog organ-editor-drawer ${className}`} aria-label={title}
+    {...{ closedby: locked ? 'none' : 'any' }} onClose={onClose} onCancel={event => { if (locked) event.preventDefault() }}>
+    <div className="organ-editor-shell"><header><h2>{title}</h2>
+      <button type="button" aria-label="关闭编辑" disabled={locked} autoFocus onClick={() => dialog.current?.close()}>
+        <ShellIcon name="close" /></button></header><div className="organ-editor-body">{children}</div></div>
+  </dialog>
   return <dialog ref={dialog} className={`organ-dialog ${className}`} aria-label={title}
     onCancel={event => { event.preventDefault(); if (!locked) onClose() }}>
     <header className="console-page-card-heading"><h2 ref={heading} tabIndex={-1}>{title}</h2>

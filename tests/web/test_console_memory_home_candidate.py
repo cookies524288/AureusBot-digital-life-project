@@ -102,7 +102,7 @@ await sleep(150);
 if (memoryReads.length !== 1) throw Error(`离屏入口预取: ${memoryReads}`);
 if (document.documentElement.scrollWidth > innerWidth + 1) throw Error('整页横向溢出');
 link('/memory/inspection').click();
-await wait(() => heading('记忆检修'), '真实检修页面');
+await wait(() => text('核对本地文字索引'), '真实检修页面');
 if (memoryReads.length !== 1) throw Error('检修未点击即扫描');
 button('只读检修').click();
 await wait(() => text('覆盖') || text('零异常不代表全库完整'), '真实检修结果');
@@ -110,16 +110,18 @@ if (memoryReads.filter(path => path === '/api/resources/memory/inspection').leng
   throw Error('检修应仅点击后读取一次');
 document.querySelector('main a[href="/memory/text"]').click();
 await wait(() => location.pathname === '/memory/text' && document.activeElement.type === 'search'
-  && document.activeElement.labels[0].textContent.includes('搜索文字记忆'), '检修文字维护聚焦');
+  && (document.activeElement.getAttribute('aria-label') || '')
+    .includes('搜索文字记忆'), '检修文字维护聚焦');
 button('返回候选主页').click();
 await wait(() => heading('长期记忆') && text('合成主页首读正文'), '缓存返回主页');
 if (memoryReads.filter(path => path.startsWith('/api/resources/memory?')).length !== 1)
   throw Error('子页与主页未复用同一文字缓存');
 link('/memory/inspection').click();
-await wait(() => heading('记忆检修'), '返回检修');
+await wait(() => text('核对本地文字索引'), '返回检修');
 document.querySelector('main a[href="/memory/profiles"]').click();
 await wait(() => location.pathname === '/memory/profiles' &&
   document.activeElement.type === 'search' &&
-  document.activeElement.labels[0].textContent.includes('搜索人物画像'), '检修画像维护聚焦');
+  (document.activeElement.getAttribute('aria-label') || '')
+    .includes('搜索人物画像'), '检修画像维护聚焦');
 """,
         )

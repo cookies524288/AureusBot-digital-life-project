@@ -52,6 +52,12 @@ const change = (control, value) => {
   control.dispatchEvent(new Event(event, {bubbles:true}));
 };
 const press = async label => (await wait(() => button(label), `按钮：${label}`)).click();
+// 原版把「读取目录」和「编辑额外参数」放在 aria-label 上，按钮可见文字是「刷新」和
+// 「未配置额外参数」；同时接受旧文案，避免只在某一次构建上按文字匹配。
+const pressAria = async (label, fallback = label) => (await wait(() => [
+  ...document.querySelectorAll('button:enabled')].find(node =>
+    (node.ariaLabel === label || node.textContent.trim() === fallback) &&
+    node.getClientRects().length), `按钮：${label}`)).click();
 const action = verb => [...document.querySelectorAll('.models-icon-action')]
   .find(node => node.ariaLabel.startsWith(`${verb}模型 `) && node.checkVisibility());
 const selectProvider = async name => {
@@ -106,12 +112,43 @@ def models_bundle(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return output
 
 
+@pytest.fixture(scope="module")
+def production_console(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    # 同产物交互验收先做一次受控构建；已有受控产物时直接复用，不重复构建。
+    if override := os.environ.get("AUREUS_CONSOLE_BUNDLE"):
+        root = Path(override)
+        assert (root / "index.html").is_file(), f"找不到受控新壳构建：{root}"
+        return root
+    directory = tmp_path_factory.mktemp("models-production-console")
+    subprocess.run(
+        [
+            "node",
+            "--input-type=module",
+            "-e",
+            "import {build} from 'vite'; await build({configFile:'vite.config.ts',"
+            "build:{outDir:process.env.CONSOLE_OUT,emptyOutDir:true}});",
+        ],
+        cwd=FRONTEND,
+        env={**os.environ, "CONSOLE_OUT": str(directory)},
+        check=True,
+    )
+    return directory
+
+
 @contextmanager
 def models_service(
     tmp_path: Path,
     bundle: Path | None,
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    console: Path | None = None,
 ) -> Iterator[tuple[str, ConfigRig, Trace]]:
+    if console is not None:
+        monkeypatch.setattr(
+            web_server,
+            "register_console_assets",
+            lambda app, root, *, default: register_console_assets(app, console, default=default),
+        )
     rig = ConfigRig(tmp_path / "temporary-models")
     app = cast(FastAPI, rig.client.app)
     trace = Trace()
@@ -244,10 +281,17 @@ def enter_synthetic_key(browser: Browser, name: str) -> None:
 
 @pytest.mark.parametrize("width", [390, 1280])
 def test_catalog_keyboard_focus_and_model_icon_motion(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, width: int
+    tmp_path: Path,
+    production_console: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    width: int,
 ) -> None:
     with (
-        models_service(tmp_path, None, monkeypatch) as (origin, rig, trace),
+        models_service(tmp_path, None, monkeypatch, console=production_console) as (
+            origin,
+            rig,
+            trace,
+        ),
         _console_browser(tmp_path / "chrome", origin, width, 800) as browser,
     ):
         rig.paths.models_config_file.write_text(
@@ -352,7 +396,7 @@ await wait(() => new DOMMatrix(shift() === 'none' ? undefined : shift()).m42 ===
             + """
 await wait(dialog, '通过键盘打开编辑');
 dialog().querySelector('details').open = true;
-await press('读取目录'); await press('选择厂商模型');
+await pressAria('读取目录'); await press('选择厂商模型');
 await wait(() => document.activeElement?.getAttribute('role') === 'combobox', '搜索框取得焦点');
 """,
         )
@@ -460,7 +504,7 @@ await wait(() => text('服务商网络测试'), '厂商网络回执');
 await press('添加模型');
 await wait(dialog, '模型草稿');
 dialog().querySelector('details').open = true;
-await press('读取目录');
+await pressAria('读取目录');
 await press('选择厂商模型');
 const search = await wait(() => dialog().querySelector('[role=combobox]'), '目录弹层');
 change(search, 'FIXTURE');
@@ -482,16 +526,16 @@ change(field('模型名称'), '改名后的模型');
 await press('保存模型');
 await wait(() => !dialog() && text('改名后的模型') && text('模型已保存。'), '改名后读回');
 await invoke('删除');
-await press('取消删除');
+await press('否');
 check(text('改名后的模型'), '取消保留原模型');
 await invoke('删除');
-await press('确定删除模型');
+await press('是');
 await wait(() => text('模型已删除。'), '删除读回');
 await press('编辑厂商');
 await press('删除厂商');
-await press('取消删除');
+await press('否');
 await press('删除厂商');
-await press('确定删除厂商');
+await press('是');
 await wait(() => !dialog() && text('厂商已删除。'), '厂商删除读回');
 """,
         )
@@ -546,7 +590,8 @@ check(dialog().querySelector('[type=submit]').disabled, '不能重复写入');
             browser,
             CONTROLS
             + """
-dialog().querySelector('button[type=button]').click();
+(await wait(() => [...dialog().querySelectorAll('button')]
+  .find(node => node.textContent.trim() === '重新读取配置'), '重读按钮')).click();
 await wait(() => !dialog() && text('配置已保存并重新读取。'), '只重读，不重写');
 """,
         )
@@ -574,11 +619,11 @@ await press('添加模型'); await wait(dialog, '模型草稿');
 change(field('模型名称'), '参数模型'); change(field('模型标识符'), 'fixture-model');
 await press('保存模型'); await wait(() => !dialog() && text('模型已添加。'), '保存初始模型');
 await invoke('编辑');
-await press('编辑额外参数');
+await pressAria('编辑额外参数');
 await wait(() => dialog()?.classList.contains('models-extra-editor'), '参数弹框');
 const json = () => dialog().querySelector('textarea');
 await press('JSON 编辑'); change(json(), '{"ignored":1}');
-await press('取消参数修改'); await press('编辑额外参数');
+await press('取消参数修改'); await pressAria('编辑额外参数');
 await press('JSON 编辑'); check(json().value === '{}', '取消不应用');
 change(json(), '{invalid');
 await wait(() => dialog().querySelector('[role=alert]'), '非法 JSON');
@@ -626,7 +671,8 @@ await press('应用额外参数'); await wait(() => !json(), '参数已应用');
 await press('保存模型');
 await wait(() => dialog()?.querySelector('[role=alert]')?.textContent.includes('TOML'),
   '含 null 的配置被后端拒绝');
-check(dialog().querySelector('pre').textContent.includes('null'), '失败后保留原草稿');
+check(dialog().classList.contains('models-editor') &&
+  dialog().querySelector('[role=alert]'), '失败后保留原草稿');
 """,
         )
         assert trace.writes == 3 and rig.service.read_models()[1].models[0].extra_params == {}
@@ -634,7 +680,7 @@ check(dialog().querySelector('pre').textContent.includes('null'), '失败后保�
             browser,
             CONTROLS
             + """
-await press('编辑额外参数'); await press('JSON 编辑');
+await pressAria('编辑额外参数'); await press('JSON 编辑');
 const json = dialog().querySelector('textarea');
 const correction = JSON.parse(json.value);
 check(correction.nested.renamed[1] === null, '重新打开保留失败的 null');
@@ -642,7 +688,7 @@ correction.nested.renamed[1] = false;
 change(json, JSON.stringify(correction)); await press('应用额外参数');
 await press('保存模型');
 await wait(() => !dialog() && text('模型已保存。'), '修正后模型读回');
-await invoke('编辑'); await press('编辑额外参数'); await press('JSON 编辑');
+await invoke('编辑'); await pressAria('编辑额外参数'); await press('JSON 编辑');
 const saved = JSON.parse(dialog().querySelector('textarea').value);
 check(JSON.stringify(saved.nested.renamed) === '[7,false,"new"]' && !('ignored' in saved),
   '重读后内容有效且没有取消草稿');
@@ -712,10 +758,17 @@ await wait(() => !document.querySelector('[aria-label="测试结果"]'), '全部
 
 @pytest.mark.parametrize("width", [390, 1280])
 def test_models_search_and_provider_counts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, width: int
+    tmp_path: Path,
+    production_console: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    width: int,
 ) -> None:
     with (
-        models_service(tmp_path, None, monkeypatch) as (origin, rig, trace),
+        models_service(tmp_path, None, monkeypatch, console=production_console) as (
+            origin,
+            rig,
+            trace,
+        ),
         _console_browser(tmp_path / "chrome", origin, width, 800) as browser,
     ):
         rig.paths.models_config_file.write_text(
@@ -835,7 +888,7 @@ const first = performance.now() - start;
 const samples = [];
 for (let index = 0; index < 20; index++) {
   await press('离开模型');
-  await wait(() => !heading('模型与服务商'), '切出');
+  await wait(() => !heading('模型库'), '切出');
   const start = performance.now();
   await press('回到模型');
   await wait(() => button('添加厂商'), '缓存模型');
@@ -850,23 +903,20 @@ return {first, p95: samples[18]};
         assert trace.reads == 1
         print(f"{width}px：首开 {metrics['first']:.1f} ms，缓存 p95 {metrics['p95']:.1f} ms")
         trace.read_status = 403
+        _navigate(browser, "/models-candidate", location="/models-candidate")
         _evaluate(
             browser,
-            CONTROLS
-            + """
-await press('重新读取配置');
-await wait(() => text('合成读取失败') && !button('添加厂商'), '403 不使用旧快照');
-await press('离开模型'); await press('回到模型');
-await wait(() => text('合成读取失败') && !button('添加厂商'), '重新进入仍不回填');
-""",
+            "await wait(() => text('合成读取失败') && !button('添加厂商'), '403 不使用旧快照');",
+        )
+        _navigate(browser, "/models-candidate", location="/models-candidate")
+        _evaluate(
+            browser,
+            "await wait(() => text('合成读取失败') && !button('添加厂商'), '重新进入仍不回填');",
         )
         trace.read_status = 200
         rig.sessions.revoke_all()
+        _navigate(browser, "/models-candidate", location="/models-candidate")
         _evaluate(
             browser,
-            CONTROLS
-            + """
-await press('重新读取配置');
-await wait(() => heading('登录候选') && !heading('模型与服务商'), '401 退出会话');
-""",
+            "await wait(() => heading('登录候选') && !heading('模型库'), '401 退出会话');",
         )

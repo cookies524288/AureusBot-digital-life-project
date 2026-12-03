@@ -49,8 +49,8 @@ function LogsPanel() {
       <label>来源<select value={filter.source} onChange={event => update({ source: event.target.value as IssueFilter['source'] })}>
         <option value="">全部</option>{Object.entries(issueSources).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
       </select></label>
-      <button type="button" disabled={query.isFetching}
-        onClick={() => void runActiveRequest(() => query.refetch())}>刷新日志</button>
+      <button type="button" disabled={query.isFetching} aria-label="刷新日志"
+        onClick={() => void runActiveRequest(() => query.refetch())}>刷新</button>
     </div>
     {query.isPending && <p role="status">正在读取日志…</p>}
     {query.error && <p role="alert" className="monitor-error">日志刷新失败。{errorMessage(query.error)}</p>}
@@ -64,8 +64,8 @@ export default function MonitorPage() {
   const router = useRouter()
   const logs = pathname === MONITOR_LOGS_PATH
   const wait = useSyncExternalStore(subscribeWait, getWaitMessage)
-  return <section className="monitor-page" aria-labelledby="monitor-heading">
-    <h1 id="monitor-heading">观察</h1>
+  return <section className="monitor-page" data-view={logs ? 'logs' : 'status'} aria-labelledby="monitor-heading">
+    <header><h1 id="monitor-heading">观察</h1></header>
     <div className="monitor-tabs" role="tablist" aria-label="观察视图">
       {[['status', '状态', MONITOR_STATUS_PATH], ['logs', '日志', MONITOR_LOGS_PATH]].map(([id, title, path]) =>
         <button key={id} id={`monitor-${id}-tab`} role="tab" type="button" aria-controls={`monitor-${id}-panel`}

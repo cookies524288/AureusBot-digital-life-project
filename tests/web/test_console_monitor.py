@@ -49,27 +49,28 @@ def test_monitor_published_shell_entry_auth_filters_and_performance(
         _evaluate(
             browser,
             """
-await wait(() => heading('总览') && text('测试状态') && link('/monitor'), '总览就绪');
+await wait(() => heading('总览') && text('空闲') && link('/monitor'), '总览就绪');
 if (monitorReads.some(path => path.startsWith('/api/monitor/issues'))) throw Error('预读日志');
 if (document.querySelector('nav a[href="/legacy#monitor"]')) throw Error('观察入口仍回退');
 if (!document.querySelector('nav a[href="/learning"]') ||
     !document.querySelector('nav a[href="/memory"]')) throw Error('原有页面入口丢失');
 if (!link('/memory/images')) throw Error('图片入口未接通');
-if (!document.querySelector('.console-overview-links a[href="/persona"]')) {
-  throw Error('人设快捷入口未接通');
-}
-if (document.querySelector('.console-overview-links a[href="/legacy#chat"]')) {
-  throw Error('已迁私聊快捷入口仍回退');
-}
-document.querySelector('.console-overview-links a[href="/chat"]').click();
+const shortcuts = () => document.querySelector('nav.ov-links[aria-label="常用页面"]');
+if (!shortcuts()?.querySelector('a[href="/persona"]')) throw Error('人设快捷入口未接通');
+if (shortcuts().querySelector('a[href="/legacy#chat"]')) throw Error('已迁私聊快捷入口仍回退');
+const chatShortcut = shortcuts().querySelector('a[href="/chat"]');
+if (!chatShortcut) throw Error('总览私聊快捷入口未接通');
+chatShortcut.click();
 await wait(() => location.pathname === '/chat' && heading('私聊') &&
-  document.querySelector('textarea[placeholder="说点什么"]'), '总览私聊快捷入口');
+  document.querySelector('textarea[placeholder^="说点什么"]'), '总览私聊快捷入口');
 link('/overview').click();
-await wait(() => heading('总览') && text('测试状态'), '私聊返回总览');
-document.querySelector('.console-overview-links a[href="/monitor"]').click();
+await wait(() => heading('总览') && text('空闲'), '私聊返回总览');
+const monitorShortcut = shortcuts().querySelector('a[href="/monitor"]');
+if (!monitorShortcut) throw Error('总览观察快捷入口未接通');
+monitorShortcut.click();
 await wait(() => location.pathname === '/monitor' && text('合成观察任务'), '总览观察快捷入口');
 link('/overview').click();
-await wait(() => heading('总览') && text('测试状态'), '返回总览');
+await wait(() => heading('总览') && text('空闲'), '返回总览');
 link('/monitor').click();
 await wait(() => location.pathname === '/monitor' && text('合成观察任务'), '壳内观察入口');
 button('日志').click();
@@ -97,7 +98,7 @@ await sleep(30);
             ("logs", "/#monitor/logs", "回复投递失败"),
         ):
             destination = "/monitor/logs" if name == "logs" else "/monitor"
-            refresh_label = "刷新日志" if name == "logs" else "刷新状态"
+            refresh_label = "刷新" if name == "logs" else "刷新状态"
             _navigate(browser, path, location=destination)
             elapsed = float(
                 cast(
@@ -106,7 +107,8 @@ await sleep(30);
                         browser,
                         f"""
 await wait(() => heading('观察') && text({json.dumps(expected)}) &&
-  button({json.dumps(refresh_label)}), '首屏可读');
+  ({json.dumps(refresh_label)} === '刷新' ? monitorRefresh() :
+    button({json.dumps(refresh_label)})), '首屏可读');
 await new Promise(requestAnimationFrame);
 return performance.now();
 """,
@@ -126,8 +128,8 @@ const readLogs = () => heading('观察') && location.pathname === '/monitor/logs
   text('回复投递失败');
 const overview = async () => {
   link('/overview').click();
-  await wait(() => heading('总览') && text('测试状态') &&
-    document.querySelector('.console-overview-recent'), '总览主数据就绪');
+  await wait(() => heading('总览') && text('空闲') &&
+    document.querySelector('.ov-activity'), '总览主数据就绪');
 };
 const status = async () => {
   const start = performance.now();
@@ -176,7 +178,7 @@ if (document.documentElement.scrollWidth > innerWidth) throw Error('观察页横
         _evaluate(
             browser,
             """
-button('刷新日志').click();
+monitorRefresh().click();
 await wait(() => text('合成读取被拒绝') && !document.querySelector('.monitor-issue'), '403拒绝');
 if (location.pathname === '/auth') throw Error('403导致全局登出');
 """,
@@ -187,7 +189,7 @@ if (location.pathname === '/auth') throw Error('403导致全局登出');
         _evaluate(
             browser,
             """
-(await wait(() => button('刷新日志'), '刷新按钮')).click();
+(await wait(monitorRefresh, '刷新按钮')).click();
 await wait(() => location.pathname === '/auth' && heading('登录 Aureus'), '401登录');
 if (new URLSearchParams(location.search).get('next') !== '/monitor/logs') {
   throw Error('日志401返回目标丢失');
