@@ -271,13 +271,20 @@ def test_web_connections_share_the_inbound_limit_and_only_record_accepted_messag
 
                 started, release = Event(), Event()
                 write_record = core.timeline._write_record
+                insert_record = core.timeline._insert_record
 
                 def hold_write(*args: Any, **kwargs: Any) -> TimelineRecord:
                     started.set()
                     assert release.wait(timeout=5), "测试未按时释放时间线写线程"
                     return write_record(*args, **kwargs)
 
+                def hold_insert(*args: Any, **kwargs: Any) -> TimelineRecord:
+                    started.set()
+                    assert release.wait(timeout=5), "测试未按时释放时间线写线程"
+                    return insert_record(*args, **kwargs)
+
                 monkeypatch.setattr(core.timeline, "_write_record", hold_write)
+                monkeypatch.setattr(core.timeline, "_insert_record", hold_insert)
                 pending = client.portal.start_task_soon(core.heartbeat._take_in_perceptions)
                 try:
                     assert started.wait(timeout=5), "第一条来信未提交时间线写线程"
