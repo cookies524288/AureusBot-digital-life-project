@@ -41,9 +41,12 @@ test('插件操作显示确认对应的包摘要并区分启停状态', () => {
   )
   expect(actions(plugin)).toContain('确认并启用')
   expect(actions(plugin)).toContain(plugin.packageSha256)
+  expect(actions(plugin)).toContain('详情')
+  expect(actions(plugin)).toContain('卸载')
   expect(actions({ ...plugin, trusted: true, packageChanged: false })).toContain('>启用</button>')
   expect(actions({ ...plugin, trusted: true, enabled: true })).toContain('>停用</button>')
   expect(actions({ ...plugin, compatible: false })).not.toContain('确认并启用')
+  expect(actions({ ...plugin, source: 'builtin', trusted: true, enabled: true })).not.toContain('卸载')
 })
 
 test('单独呈现坏清单并区分空安装列表', () => {
