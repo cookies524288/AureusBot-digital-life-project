@@ -4,7 +4,7 @@ import json
 import sqlite3
 from base64 import b64encode
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from hashlib import md5, sha256
 from pathlib import Path
 
@@ -16,6 +16,7 @@ from aureus.common import ManualClock
 from aureus.memory import MemoryIndex, MemorySource
 from aureus.memory.history import decode_history_row
 from aureus.timeline import TimelineDatabase, TimelineQuery
+from aureus.tools.migrate.maibot_memory_rows import StagedValue, staged_text, staged_time
 
 NOW = datetime(2026, 11, 22, tzinfo=UTC)
 ORIGINAL = b"synthetic image payload"
@@ -23,6 +24,41 @@ ATTACHMENT = b"synthetic attachment payload"
 MEMORY_IMAGE = b"synthetic memory image payload"
 MEMORY_DIGEST = sha256(MEMORY_IMAGE).hexdigest()
 MEMORY_STORAGE_KEY = f"{MEMORY_DIGEST}.png"
+
+
+def test_staged_text_preserves_scalar_values() -> None:
+    values: dict[str, StagedValue] = {
+        "text": "原样 ",
+        "integer": 0,
+        "float": 1.5,
+        "blob": {},
+        "null": None,
+    }
+    assert [staged_text(values, key) for key in (*values, "missing")] == [
+        "原样 ",
+        "0",
+        "1.5",
+        "",
+        "",
+        "",
+    ]
+
+
+def test_staged_time_preserves_source_zone_and_precision() -> None:
+    source_zone = timezone(timedelta(hours=8))
+    assert staged_time(0, source_zone) == (datetime(1970, 1, 1, tzinfo=UTC), "秒")
+    assert staged_time(0.5, source_zone) == (
+        datetime(1970, 1, 1, microsecond=500000, tzinfo=UTC),
+        "亚秒",
+    )
+    assert staged_time("2026-11-22", source_zone) == (
+        datetime(2026, 11, 22, tzinfo=source_zone),
+        "日",
+    )
+    stamp, precision = staged_time("2026-11-22T00:00:00.001+00:00", source_zone)
+    assert stamp is not None and stamp.tzinfo is UTC and precision == "亚秒"
+    for value in (None, float("inf"), "unknown", "", {}):
+        assert staged_time(value, source_zone) == (None, None)
 
 
 def _source(role: str, table: str, *key: str | int) -> MemorySource:

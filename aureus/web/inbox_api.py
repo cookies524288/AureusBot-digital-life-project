@@ -19,6 +19,7 @@ from aureus.timeline.platform_history import LegacyPlatformHistory, LegacyRoute
 
 from .core_bridge import Bridge, SameLoopBridge
 from .inbox_history import imported_message, inbox_message, timeline_message, timeline_page
+from .inbox_parameters import conversation_key
 
 DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 100
@@ -37,17 +38,6 @@ _MEDIA_HEADERS = {
 # 不可读或已撤权的响应不能进缓存，否则重新授权后仍会命中旧的 404（3.46）。
 _MEDIA_UNAVAILABLE = {"Cache-Control": "no-store"}
 type RouteList = list[tuple[LegacyRoute, int, datetime]]
-
-
-def _conversation_key(
-    platform: Annotated[str, Query(min_length=1)],
-    account_id: Annotated[str, Query(min_length=1)],
-    kind: Annotated[str, Query(min_length=1)],
-    recipient_id: Annotated[str, Query(min_length=1)],
-    temporary_group_id: Annotated[str | None, Query(min_length=1)] = None,
-) -> ConversationKey:
-    """解码网页当前所选会话，不代表该会话已经授权。"""
-    return ConversationKey(platform, account_id, kind, recipient_id, temporary_group_id)
 
 
 def register_inbox_routes(
@@ -83,7 +73,7 @@ def register_inbox_routes(
     @app.get("/api/inbox/typing")
     async def inbox_typing(
         _token: Annotated[str, Depends(require_ready)],
-        key: Annotated[ConversationKey, Depends(_conversation_key)],
+        key: Annotated[ConversationKey, Depends(conversation_key)],
     ) -> JSONResponse:
         replying = False
         if (
@@ -139,7 +129,7 @@ def register_inbox_routes(
     @app.get("/api/inbox/messages")
     async def list_messages(
         _token: Annotated[str, Depends(require_ready)],
-        key: Annotated[ConversationKey, Depends(_conversation_key)],
+        key: Annotated[ConversationKey, Depends(conversation_key)],
         before_id: Annotated[int | None, Query(gt=0)] = None,
         limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
         before_source: Literal["inbox", "timeline"] = "inbox",
@@ -191,7 +181,7 @@ def register_inbox_routes(
     @app.get("/api/inbox/messages/{identifier}/images/{position}")
     async def read_image(
         token: Annotated[str, Depends(require_ready)],
-        key: Annotated[ConversationKey, Depends(_conversation_key)],
+        key: Annotated[ConversationKey, Depends(conversation_key)],
         identifier: Annotated[int, Path(gt=0, le=2**63 - 1)],
         position: Annotated[int, Path(ge=0)],
         view: Literal["image", "description"] = "image",
@@ -253,7 +243,7 @@ def register_inbox_routes(
     async def read_avatar(
         request: Request,
         token: Annotated[str, Depends(require_ready)],
-        key: Annotated[ConversationKey, Depends(_conversation_key)],
+        key: Annotated[ConversationKey, Depends(conversation_key)],
         identifier: Annotated[int, Path(gt=0, le=2**63 - 1)],
     ) -> Response:
         def authorized() -> bool:

@@ -15,7 +15,7 @@ from aureus.heartbeat.history_retention import CleanupPreview, HistoryRetention
 from aureus.heartbeat.inbox_store import ConversationKey
 
 from .auth import MAX_PASSWORD_LENGTH, LoginLockedError, LoginRejectedError, WebAuth
-from .inbox_api import _conversation_key
+from .inbox_parameters import conversation_key
 
 _NO_STORE = {"Cache-Control": "no-store"}
 _CLEANUP_PATH = "/api/inbox/history-cleanup"
@@ -61,7 +61,7 @@ def register_inbox_retention_routes(
 
     @app.get(_CLEANUP_PATH)
     async def read_preview(
-        key: Annotated[ConversationKey, Depends(_conversation_key)],
+        key: Annotated[ConversationKey, Depends(conversation_key)],
         token: Annotated[str, Depends(require_ready)],
     ) -> JSONResponse:
         preview = current_preview(key)
@@ -82,7 +82,7 @@ def register_inbox_retention_routes(
 
     @app.post(_CLEANUP_PATH)
     async def confirm(
-        key: Annotated[ConversationKey, Depends(_conversation_key)],
+        key: Annotated[ConversationKey, Depends(conversation_key)],
         body: _Confirmation,
         request: Request,
         token: Annotated[str, Depends(require_ready)],

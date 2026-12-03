@@ -13,7 +13,7 @@ from aureus.common import Clock
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 
 from .core_bridge import Bridge, SameLoopBridge
-from .inbox_api import _conversation_key
+from .inbox_parameters import conversation_key
 from .inbox_upload import read_upload
 
 MAX_TEXT_LENGTH = 2000
@@ -130,7 +130,7 @@ def register_inbox_operations(
     @app.get("/api/inbox/operations")
     async def operation_status(
         token: Annotated[str, Depends(require_ready)],
-        key: Annotated[ConversationKey, Depends(_conversation_key)],
+        key: Annotated[ConversationKey, Depends(conversation_key)],
     ) -> dict[str, bool | str]:
         try:
             await authorize(token)
@@ -145,7 +145,7 @@ def register_inbox_operations(
         request: Request,
         body: TextOperation,
         token: Annotated[str, Depends(require_ready)],
-        key: Annotated[ConversationKey, Depends(_conversation_key)],
+        key: Annotated[ConversationKey, Depends(conversation_key)],
     ) -> dict[str, str]:
         text = body.text.strip()
         if not text:
@@ -163,7 +163,7 @@ def register_inbox_operations(
         request: Request,
         body: PokeOperation,
         token: Annotated[str, Depends(require_ready)],
-        key: Annotated[ConversationKey, Depends(_conversation_key)],
+        key: Annotated[ConversationKey, Depends(conversation_key)],
     ) -> dict[str, bool]:
         async def operation(connection: QQDesktop, check: Callable[[], None]) -> None:
             member = await read_entry(key, body.member)
@@ -176,7 +176,7 @@ def register_inbox_operations(
     async def upload_file(
         request: Request,
         token: Annotated[str, Depends(require_ready)],
-        key: Annotated[ConversationKey, Depends(_conversation_key)],
+        key: Annotated[ConversationKey, Depends(conversation_key)],
         name: Annotated[str, Query(min_length=1, max_length=120)],
         confirmed: Annotated[Literal["yes"], Query()],
     ) -> dict[str, str]:

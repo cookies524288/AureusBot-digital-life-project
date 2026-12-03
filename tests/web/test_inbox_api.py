@@ -56,6 +56,18 @@ def test_empty_when_no_qq_store(tmp_path: Path) -> None:
         rig.close()
 
 
+def test_shared_conversation_parameters_require_nonempty_fields(tmp_path: Path) -> None:
+    rig = ConfigRig(tmp_path)
+    try:
+        rig.log_in()
+        for path in (MESSAGES, "/api/inbox/history-cleanup", "/api/inbox/operations"):
+            response = rig.client.get(path, params={**GROUP, "temporary_group_id": ""})
+            assert response.status_code == 422
+            assert response.json()["detail"][0]["loc"] == ["query", "temporary_group_id"]
+    finally:
+        rig.close()
+
+
 def test_typing_endpoints_return_only_authorized_selected_scope(tmp_path: Path) -> None:
     store = InboxStore(tmp_path / "inbox.db", ManualClock(NOW))
     group = ConversationKey(**GROUP)

@@ -4,6 +4,7 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime, tzinfo
 from hashlib import sha256
 from typing import cast
 
@@ -11,6 +12,26 @@ from aureus.memory import MemorySource
 from aureus.tools.migrate.maibot_catalog import STAGING_APPLICATION_ID, MigrationError
 
 type StagedValue = str | int | float | dict[str, str] | None
+
+
+def staged_text(values: dict[str, StagedValue], field: str) -> str:
+    """将暂存行的标量转为文字，缺失字段与编码二进制载荷返回空串。"""
+    value = values.get(field)
+    return str(value) if isinstance(value, (str, int, float)) else ""
+
+
+def staged_time(value: StagedValue, zone: tzinfo) -> tuple[datetime | None, str | None]:
+    """解释源时间及其精度，缺少时区时使用调用方选定的源时区。"""
+    try:
+        if isinstance(value, (int, float)):
+            return datetime.fromtimestamp(value, UTC), "亚秒" if value % 1 else "秒"
+        if isinstance(value, str) and value:
+            stamp = datetime.fromisoformat(value)
+            precision = "日" if len(value) == 10 else "亚秒" if "." in value else "秒"
+            return stamp.replace(tzinfo=zone) if stamp.tzinfo is None else stamp, precision
+    except (OverflowError, OSError, ValueError):
+        return None, None
+    return None, None
 
 
 @dataclass(frozen=True)

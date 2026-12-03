@@ -4,7 +4,7 @@ import json
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from contextlib import closing
-from datetime import UTC, datetime, tzinfo
+from datetime import tzinfo
 from hashlib import md5
 from pathlib import Path
 
@@ -27,7 +27,13 @@ from aureus.tools.migrate.maibot_memory_media import (
     components,
     message_components,
 )
-from aureus.tools.migrate.maibot_memory_rows import MemoryRows, StagedRow, StagedValue
+from aureus.tools.migrate.maibot_memory_rows import (
+    MemoryRows,
+    StagedRow,
+    StagedValue,
+    staged_text,
+    staged_time,
+)
 
 _FACT_STATES: dict[str, MemoryStatus] = {
     "active": "active",
@@ -43,24 +49,6 @@ _LINK_TARGETS = {
     "fact": "fact_claims",
     "image_occurrence": "image_occurrences",
 }
-
-
-def _text(values: dict[str, StagedValue], field: str) -> str:
-    value = values.get(field)
-    return str(value) if isinstance(value, (str, int, float)) else ""
-
-
-def _time(value: StagedValue, zone: tzinfo) -> tuple[datetime | None, str | None]:
-    try:
-        if isinstance(value, (int, float)):
-            return datetime.fromtimestamp(value, UTC), "亚秒" if value % 1 else "秒"
-        if isinstance(value, str) and value:
-            stamp = datetime.fromisoformat(value)
-            precision = "日" if len(value) == 10 else "亚秒" if "." in value else "秒"
-            return stamp.replace(tzinfo=zone) if stamp.tzinfo is None else stamp, precision
-    except (OverflowError, OSError, ValueError):
-        return None, None
-    return None, None
 
 
 def _list(value: StagedValue) -> list[str]:
@@ -82,7 +70,7 @@ def _person(instance: str, upstream_id: str) -> str | None:
 
 
 def _message_person(row: StagedRow) -> str | None:
-    platform, user = _text(row.values, "platform"), _text(row.values, "user_id")
+    platform, user = staged_text(row.values, "platform"), staged_text(row.values, "user_id")
     if not platform or not user:
         return None
     # MaiBot 1.3.15 person_info.py::get_person_id，沿用记忆库事实已经保存的人物键。
@@ -116,15 +104,15 @@ class _Projection:
 
     def _load_links(self) -> None:
         for row in self.staged.rows("main", "mai_messages"):
-            identity = (_text(row.values, "platform"), _text(row.values, "message_id"))
+            identity = (staged_text(row.values, "platform"), staged_text(row.values, "message_id"))
             if all(identity):
                 self.messages[identity] = None if identity in self.messages else row.source
-            chat = (_text(row.values, "session_id"), identity[1])
+            chat = (staged_text(row.values, "session_id"), identity[1])
             if all(chat):
                 self.chat_messages[chat] = None if chat in self.chat_messages else row.source
         for table, field in (("images", "image_hash"), ("binary_data", "data_hash")):
             for row in self.staged.rows("main", table):
-                if identifier := _text(row.values, field):
+                if identifier := staged_text(row.values, field):
                     self.media[table, identifier] = row.source
         for table in (*dict.fromkeys(_LINK_TARGETS.values()), "deleted_relations", "image_assets"):
             self.memory[table] = {
@@ -141,12 +129,14 @@ class _Projection:
                 raw = row.values
                 if name in ("paragraph_entities", "paragraph_relations"):
                     self.graph_links.append(row)
-                identifier = _text(raw, target_field)
-                link_kind = kind or _text(raw, "evidence_type") or _text(raw, "target_type")
+                identifier = staged_text(raw, target_field)
+                link_kind = (
+                    kind or staged_text(raw, "evidence_type") or staged_text(raw, "target_type")
+                )
                 related = self._reference(link_kind, identifier)
-                owner_id = _text(raw, owner_field)
+                owner_id = staged_text(raw, owner_field)
                 self.link_rows[row.source.encode()] = (self._reference(owner, owner_id), related)
-                if name != "image_memory_links" or _text(raw, "status") == "active":
+                if name != "image_memory_links" or staged_text(raw, "status") == "active":
                     self.links[owner, owner_id].append(related)
 
     def _message_content(self, row: StagedRow, evidence: list[MemoryEvidence]) -> str:
@@ -186,11 +176,16 @@ class _Projection:
         }.get(row.source.table, ("", ""))
         if not reference_field:
             return None
-        if row.source.table == "images" and _text(row.values, "no_file_flag") in {"1", "True"}:
-            reference = _text(row.values, reference_field) or _text(row.values, digest_field)
+        if row.source.table == "images" and staged_text(row.values, "no_file_flag") in {
+            "1",
+            "True",
+        }:
+            reference = staged_text(row.values, reference_field) or staged_text(
+                row.values, digest_field
+            )
             return MemoryEvidence("attachment_marked_missing", reference)
         return self.archive.file(
-            row, _text(row.values, reference_field), _text(row.values, digest_field)
+            row, staged_text(row.values, reference_field), staged_text(row.values, digest_field)
         )
 
     def _convert(self, row: StagedRow) -> HistoricalMemory:
@@ -210,34 +205,34 @@ class _Projection:
             "image_occurrences": ("", "occurred_at"),
             "images": ("description", "record_time"),
         }.get(table, ("", ""))
-        text = _text(raw, text_field)
-        stamp, precision = _time(raw.get(time_field), self.zone)
+        text = staged_text(raw, text_field)
+        stamp, precision = staged_time(raw.get(time_field), self.zone)
         if table == "mai_messages":
             raw_text = self._message_content(row, evidence)
             text = raw_text if raw_text.strip() else text
-            label = _text(raw, "user_nickname") or _text(raw, "user_cardname")
+            label = staged_text(raw, "user_nickname") or staged_text(raw, "user_cardname")
             person = _message_person(row)
-            if reply := _text(raw, "reply_to"):
-                evidence.append(self._message_reference(_text(raw, "platform"), reply))
+            if reply := staged_text(raw, "reply_to"):
+                evidence.append(self._message_reference(staged_text(raw, "platform"), reply))
         elif table == "paragraphs":
             if stamp is None:
-                stamp, precision = _time(raw.get("event_time_start"), self.zone)
+                stamp, precision = staged_time(raw.get("event_time_start"), self.zone)
             evidence.extend(
                 self._reference("relation", key) for key in _list(raw.get("relation_ids"))
             )
         elif table == "episodes":
-            fields = {field: _text(raw, field) for field in ("title", "summary")}
+            fields = {field: staged_text(raw, field) for field in ("title", "summary")}
             if all(fields.values()):
                 archived_fields = MemoryEvidence(
                     "bundle_episode_fields", json.dumps(fields, ensure_ascii=False)
                 )
-            text = " ".join(dict.fromkeys(filter(None, (_text(raw, "title"), text))))
+            text = " ".join(dict.fromkeys(filter(None, (staged_text(raw, "title"), text))))
             evidence.extend(
                 self._reference("paragraph", key) for key in _list(raw.get("evidence_ids_json"))
             )
         elif table == "fact_claims":
             fields = {
-                field: _text(raw, field)
+                field: staged_text(raw, field)
                 for field in (
                     "scope_type",
                     "scope_id",
@@ -256,38 +251,42 @@ class _Projection:
                 archived_fields = MemoryEvidence(
                     "bundle_fact_fields", json.dumps(fields, ensure_ascii=False)
                 )
-            status = _FACT_STATES.get(_text(raw, "status"), "inactive")
-            if _text(raw, "scope_type") == "person":
-                person = _person(row.source.instance, _text(raw, "scope_id"))
-            if fact := _text(raw, "fact_key"):
-                polarity = "否定：" if _text(raw, "polarity") == "negative" else ""
+            status = _FACT_STATES.get(staged_text(raw, "status"), "inactive")
+            if staged_text(raw, "scope_type") == "person":
+                person = _person(row.source.instance, staged_text(raw, "scope_id"))
+            if fact := staged_text(raw, "fact_key"):
+                polarity = "否定：" if staged_text(raw, "polarity") == "negative" else ""
                 text = f"{polarity}{fact}：{text}" if text else ""
         elif table == "relations":
-            text = " ".join(_text(raw, part) for part in ("subject", "predicate", "object")).strip()
-            if target := _text(raw, "source_paragraph"):
+            text = " ".join(
+                staged_text(raw, part) for part in ("subject", "predicate", "object")
+            ).strip()
+            if target := staged_text(raw, "source_paragraph"):
                 evidence.append(self._reference("paragraph", target))
         elif table == "image_observations":
-            occurrence_id = _text(raw, "occurrence_id")
+            occurrence_id = staged_text(raw, "occurrence_id")
             occurrence = self.memory["image_occurrences"].get(occurrence_id)
             evidence.append(self._reference("image_occurrence", occurrence_id))
             # D92 保留有用正文，只有查得到源状态时才按证据行状态归档。
             if occurrence is not None:
-                if (occurred := _time(occurrence.values.get("occurred_at"), self.zone))[0]:
+                if (occurred := staged_time(occurrence.values.get("occurred_at"), self.zone))[0]:
                     stamp, precision = occurred
-                asset_id = _text(occurrence.values, "asset_id")
+                asset_id = staged_text(occurrence.values, "asset_id")
                 asset = self._reference("image_assets", asset_id)
                 evidence.append(asset)
                 status = _source_status(occurrence)
                 if status == "active" and asset.status is not None:
                     status = asset.status
-            if _text(raw, "superseded_by"):
+            if staged_text(raw, "superseded_by"):
                 status = "superseded"
         elif table == "image_occurrences":
-            evidence.append(self._reference("image_assets", _text(raw, "asset_id")))
-            if _text(raw, "source_kind") == "chat" and (message := _text(raw, "message_id")):
-                source = self.chat_messages.get((_text(raw, "chat_id"), message))
+            evidence.append(self._reference("image_assets", staged_text(raw, "asset_id")))
+            if staged_text(raw, "source_kind") == "chat" and (
+                message := staged_text(raw, "message_id")
+            ):
+                source = self.chat_messages.get((staged_text(raw, "chat_id"), message))
                 evidence.append(MemoryEvidence("message", message, source))
-        elif table == "images" and (media_kind := _text(raw, "image_type").lower()):
+        elif table == "images" and (media_kind := staged_text(raw, "image_type").lower()):
             archived_fields = MemoryEvidence("media_type", media_kind)
         if attachment := self._record_attachment(row):
             evidence.append(attachment)
@@ -295,11 +294,13 @@ class _Projection:
             status = source_status
         elif not text.strip() and status == "active":
             status = "missing"
-        valid_from, _ = _time(raw.get("valid_from"), self.zone)
+        valid_from, _ = staged_time(raw.get("valid_from"), self.zone)
         valid_to_field = "valid_to" if "valid_to" in raw else "expires_at"
-        valid_to, _ = _time(raw.get(valid_to_field), self.zone)
+        valid_to, _ = staged_time(raw.get(valid_to_field), self.zone)
         received_at, _ = (
-            _time(raw.get("received_at"), self.zone) if table == "mai_messages" else (None, None)
+            staged_time(raw.get("received_at"), self.zone)
+            if table == "mai_messages"
+            else (None, None)
         )
         if archived_fields is not None:
             evidence.insert(field_position, archived_fields)
@@ -321,7 +322,7 @@ class _Projection:
             label,
             person,
             stamp,
-            _text(raw, "time_granularity") or precision,
+            staged_text(raw, "time_granularity") or precision,
             status,
             valid_from,
             valid_to,
@@ -363,18 +364,21 @@ class _Projection:
 
 def _source_status(row: StagedRow) -> MemoryStatus:
     raw, table = row.values, row.source.table
-    if _text(raw, "is_deleted") in {"1", "True"} or table == "deleted_relations":
+    if staged_text(raw, "is_deleted") in {"1", "True"} or table == "deleted_relations":
         return "deleted"
-    if _text(raw, "is_inactive") in {"1", "True"} or _text(raw, "is_banned") in {"1", "True"}:
+    if staged_text(raw, "is_inactive") in {"1", "True"} or staged_text(raw, "is_banned") in {
+        "1",
+        "True",
+    }:
         return "inactive"
     if table in {"image_assets", "image_occurrences", "image_memory_links"}:
-        state = _text(raw, "status")
+        state = staged_text(raw, "status")
         if state == "deleted":
             return "deleted"
         if state != "active":
             return "inactive"
     if table == "fact_claims":
-        return _FACT_STATES.get(_text(raw, "status"), "inactive")
+        return _FACT_STATES.get(staged_text(raw, "status"), "inactive")
     return "active"
 
 

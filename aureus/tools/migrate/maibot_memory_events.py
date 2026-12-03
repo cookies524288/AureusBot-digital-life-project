@@ -10,8 +10,12 @@ from pathlib import Path
 from aureus.memory import MemoryEvent, MemoryEventType, MemoryIndex, MemorySnapshotConflictError
 from aureus.tools.migrate.maibot import open_readonly_database
 from aureus.tools.migrate.maibot_catalog import MigrationError
-from aureus.tools.migrate.maibot_memory import _text, _time
-from aureus.tools.migrate.maibot_memory_rows import MemoryRows, StagedValue
+from aureus.tools.migrate.maibot_memory_rows import (
+    MemoryRows,
+    StagedValue,
+    staged_text,
+    staged_time,
+)
 
 _CHAT_SOURCES = {"chat_summary", "memory", "chat_stream", "chat_history", "maibot.chat_history"}
 
@@ -55,9 +59,11 @@ def _attributed_events(rows: MemoryRows, zone: tzinfo) -> Iterator[MemoryEvent]:
         values = row.values
         chats = _chat_sources(values.get("source_paragraph"), references)
         references[str(row.source.key[0])] = chats
-        stamp, _ = _time(values.get("inactive_since"), zone)
-        if stamp is not None or _text(values, "inactive_reason") == "decay":
-            summary = " ".join(_text(values, part) for part in ("subject", "predicate", "object"))
+        stamp, _ = staged_time(values.get("inactive_since"), zone)
+        if stamp is not None or staged_text(values, "inactive_reason") == "decay":
+            summary = " ".join(
+                staged_text(values, part) for part in ("subject", "predicate", "object")
+            )
             yield MemoryEvent(
                 "relation_frozen",
                 stamp,
@@ -75,27 +81,29 @@ def _attributed_events(rows: MemoryRows, zone: tzinfo) -> Iterator[MemoryEvent]:
             event_type = "profile_created"
         elif isinstance(version, int) and version > 1:
             event_type = "profile_updated"
-        stamp, _ = _time(values.get("updated_at"), zone)
-        subject = _text(values, "person_id") or "人物"
+        stamp, _ = staged_time(values.get("updated_at"), zone)
+        subject = staged_text(values, "person_id") or "人物"
         summary = f"{subject} · 画像版本 {version if isinstance(version, int) else '未记录'}"
         yield MemoryEvent(event_type, stamp, summary, tuple(sorted(chats)), row.source)
 
     items: defaultdict[str, set[str]] = defaultdict(set)
     for row in rows.rows("memory", "delete_operation_items"):
         values = row.values
-        items[_text(values, "operation_id")].update(
+        items[staged_text(values, "operation_id")].update(
             _chat_sources([_decode(value) for value in values.values()], references)
         )
     for row in rows.rows("memory", "delete_operations"):
         values = row.values
-        summary = _text(values, "reason") or f"删除模式：{_text(values, 'mode') or '未知'}"
+        summary = (
+            staged_text(values, "reason") or f"删除模式：{staged_text(values, 'mode') or '未知'}"
+        )
         chats = items[str(row.source.key[0])] | _chat_sources(
             [_decode(values.get("selector")), _decode(values.get("summary_json"))], references
         )
-        created, _ = _time(values.get("created_at"), zone)
-        restored, _ = _time(values.get("restored_at"), zone)
+        created, _ = staged_time(values.get("created_at"), zone)
+        restored, _ = staged_time(values.get("restored_at"), zone)
         yield MemoryEvent("delete_executed", created, summary, tuple(sorted(chats)), row.source)
-        if restored is not None or _text(values, "status") == "restored":
+        if restored is not None or staged_text(values, "status") == "restored":
             yield MemoryEvent(
                 "delete_restored", restored, "已恢复这次删除操作", tuple(sorted(chats)), row.source
             )
