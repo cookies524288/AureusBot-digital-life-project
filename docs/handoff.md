@@ -1,6 +1,6 @@
 # Aureus 交接：当前状态与下一步
 
-**3.145 host/worker（2026-12-03，待评审）**：隔离分支 `codex/3145-host-worker`，基线 `c849aaf7`。新增 `aureus/host/`、`aureus/cli/host.py`、`aureus/cli/worker.py`；C# 启动器只把模块改为 `aureus.cli.host`，Job Object/命名管道/托盘策略未改。worker 继续持有 `aureus.lock` 并执行迁移/scheduler，host 只提供静态、加载/错误页和受信 HTTP/WS 代理。`aureus chat` 走同一 host/worker，已有实例时从仅本机的 `/terminal/ws` 附着。合成测试覆盖启动/令牌、静态兼容、代理流/上传/cookie/WS、崩溃退避、迁移失败、单实例、关停和 chat；插件 3.141 联调及 `debug_restart` 旧三层链适配未做。未构建/替换根 exe、未推送、未操作正式实例。详见 `docs/tasks/3.145-host-worker-process.md`。
+**3.145 host/worker（2026-12-03，已合入 main）**：分支 `codex/3145-host-worker`，基线 `c849aaf7`。新增 `aureus/host/`、`aureus/cli/host.py`、`aureus/cli/worker.py`；C# 启动器只把模块改为 `aureus.cli.host`，Job Object/命名管道/托盘策略未改。worker 继续持有 `aureus.lock` 并执行迁移/scheduler，host 只提供静态、加载/错误页和受信 HTTP/WS 代理。`aureus chat` 走同一 host/worker，已有实例时从仅本机的 `/terminal/ws` 附着。合成测试覆盖启动/令牌、静态兼容、代理流/上传/cookie/WS、崩溃退避、迁移失败、单实例、关停和 chat；插件 3.141 联调及 `debug_restart` 旧三层链适配未做。未构建/替换根 exe、未推送、未操作正式实例。详见 `docs/tasks/3.145-host-worker-process.md`。
 
 **启动热修（2026-12-03）**：3.143 迁移校验遗漏 D105 已退役但保留的 `memory_bundle_vectors`。已在 `edada918` 补齐历史结构验证，旧表与记录原样保留，新库不建，仍拒绝结构不匹配和未知对象。迁移与 CLI 61 项通过，合成旧库 `open_core` 启动/关闭通过。本次发现源码已更新但根目录 `Aureus.exe` 仍为 11 月 30 日旧二进制；用隔离输出构建了新启动器（168448 字节），在确认无 Aureus 进程后仅替换根目录 exe，复制 SHA-256 与构建产物一致。新 exe 对不支持参数拒绝测试正常；未正常启动应用或访问数据库。请维护者用根目录 exe 重试先前启动失败。
 
@@ -25,8 +25,8 @@
 3.102 的 D259 发布边界待用户拍板，问题和 A/B 建议见任务单；拍板前不改表达索引 schema/读者。D269 主动联系与 D253 回执后收尾的基线候选为 `f60d9750`→`d2d60c40`，隔离修复 `7b1a2a37` 已处理拍内急停/暂停打断后又解除仍可能移交旧消息的竞态，候选报告116过，仍待叠加主树现有回执WIP复验后合入。启动恢复结算及 stop/pause/急停 clear 的旧同步语义未改，仍在 `docs/tasks/3.136-dedicated-write-queue.md` 待设计段。3.144 等待 D249 前置和3.143验收门槛，不提前开工。
 
 本轮没有推送、操作正式实例、访问正式数据、密钥或真实聊天记录。忽略的本地 `CODEX_PROGRESS.md` 仅用于续接，不提交。保留所有既有未提交改动和 `aureus/web/static/console/` 当前状态。
-- **2026-12-02 3.138 三区域收口**：记忆/设置人设QQ/外壳杂项均完成源码与同构建专项；合并构建 `E:/Temp/aureus-138-final-20261202/console`（65 文件 / 893,246 bytes，index SHA `05B8F25E…634D`），记忆 51 项、合并 54 项、图谱/交换页补验 8 项通过。发布静态包已重新替换（模型页/设置页/全局左导航/旧版 notice-card 通知修复后，index SHA `7BB1F973…2DAE`），本轮发布包定向 **77 passed**；等待正式实例验收；3.138 未整体关闭。
-- **2026-12-03 构建备注**：`npm run build` 的 `tsc --noEmit` 仍被 `src/plugins/loader.test.ts` 缺少 `source/packageSha256` 阻塞（未提交插件夹具，不属本次 UI 改动）；本次静态包用 `npx vite build` 生成，通知卡/模型/设置/导航文件无新增类型错误。
+- **2026-12-02 3.138 三区域收口**：记忆/设置人设QQ/外壳杂项均完成源码与同构建专项；合并构建 `E:/Temp/aureus-138-final-20261202/console`（65 文件 / 893,246 bytes，index SHA `05B8F25E…634D`），记忆 51 项、合并 54 项、图谱/交换页补验 8 项通过。发布静态包已重新替换（模型页/设置页/全局左导航/旧版 notice-card 通知/全站普通动作按钮 3D/所有 dialog 动效修复后，index SHA `111CCF49…3570`），本轮发布包定向 **92 passed**（非记忆 64 + 记忆 28）；等待正式实例验收；3.138 未整体关闭。
+- **2026-12-03 构建**：`npm run build`（含 `tsc --noEmit`）通过；静态包 64 文件 / 978,404 bytes，index SHA `111CCF49…3570`。
 
 ### 当前执行策略（2026-12-02）
 
@@ -454,3 +454,11 @@
 - 3.145 host/worker 已解锁并在隔离 worktree `E:/Temp/aureus-3145-host-worker-c849aaf7` 实施；3.141/3.142/3.146 继续等待 3.145。
 - 3.144 待设计项已写任务单：现有 overview/stats API 是否改读快照、202/“正在准备”的前端处理、`[background]` 开关/周期配置。3.143 待设计项不变（只读 CLI 守卫建议 A；`language_package_corpus` 建议 A）。
 - 主树未提交 WIP 仍保留：3.136 队列 drain（`runtime.py`/`test_runtime.py`）与 3.138 视觉/静态资源；本会话未提交或覆盖。
+
+## 3.145 合入与门禁收口（2026-12-03）
+
+- 3.145 四个提交（`f87a20f8`/`4ff54f5f`/`0369346b`/`41422819`）已摘入 main。主树 host/worker/CLI 组合 **45 passed**（另 2 项聊天退出测试在兼容共享写队列线程后通过）；隔离实现者报告 host/CLI **47 passed**、启动器/C#/Web **142 passed**、Ruff/格式/Pyright/import-linter 通过。根目录 `Aureus.exe` 未重建，需维护者后续决定。
+- 日常门禁暴露的旧夹具问题由 `9ea4c87b` 修复：测试在打开任何 store 前用生产 `prepare_database` 建到当前 Alembic head；原 19 项失败现为 81 passed / 3 failed（相关文件全量）。
+- 跨线程守卫 `test_no_direct_core_access` 已由 `d848e863`/`a19fb38c` 修复：时间线/总览的全部 heartbeat 读取移入 `bridge.call` 参数；`83f2fa83` 让总览快照缓存经桥接读取并保持 `state_text`/`current_task` 新鲜。守卫+时间线+桥接 **69 passed**。
+- 日常门禁剩余 2 项均为废弃旧壳：`test_disconnected_inbox_activity_polls_until_leaving`（3.75 已记录旧壳测试问题）与 `test_settings_catalog_covers_the_received_schema`（旧壳设置目录，需静态构建，属 3.138）。不计入新壳发布门禁。
+- 3.141/3.142 仍待用户拍板后端进程模型、权限 scope 与市场边界；3.146 依赖它们，暂不启动。
