@@ -107,6 +107,7 @@ class Env:
         mood: Mood | None = None,
         heartbeat: HeartbeatConfig | None = None,
         monthly_limit: int | None = MONTHLY_LIMIT,
+        wake: bool = True,
     ) -> Rig:
         path = self.path / "aureus.db"
         ledger = Ledger(path, self.clock, calendar=CALENDAR)
@@ -148,7 +149,8 @@ class Env:
         )
         rig = Rig(ledger, timeline, self.organs, beating)
         beating.attach_channel(CHANNEL, rig.sent.append)
-        beating.wake_up()
+        if wake:
+            beating.wake_up()
         self.rigs.append(rig)
         return rig
 

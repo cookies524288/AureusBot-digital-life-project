@@ -10,6 +10,7 @@ from unicodedata import name
 from aureus.common import Clock, HeartbeatConfig
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.perception import Perception, QQChatAction
+from aureus.heartbeat.reply_records import PLANNED_REPLY_EMOJI
 from aureus.heartbeat.round_timing import RoundTiming
 from aureus.timeline import TimelineRecord
 
@@ -214,10 +215,28 @@ class ReplyOutbox:
             if isinstance(part, (str, AtReplyPart)):
                 text_parts += 1
                 segment = text_parts
+            if segment is None and not self._nontext_was_recorded(reply, part):
+                if reply.on_receipt is not None:
+                    reply.on_receipt(None, False)
+                continue
             self._record_discard(reply.record, segment)
             if reply.on_receipt is not None:
                 reply.on_receipt(segment, False)
         reply.fail()
+
+    @staticmethod
+    def _nontext_was_recorded(reply: _Reply, part: _Part) -> bool:
+        """可选表情/补图只有原稿明确记下时才属于漏发（D162、D285）。"""
+        metadata = reply.record.metadata
+        if metadata.get("optional_action") is True:
+            return False
+        if isinstance(part, EmojiReplyPart):
+            return (
+                metadata.get(PLANNED_REPLY_EMOJI) is True or metadata.get("nontext_reply") is True
+            )
+        if isinstance(part, QQChatAction):
+            return metadata.get("nontext_reply") is True or "qq_action" in metadata
+        return False
 
     def deliver_due(self) -> None:
         """每个会话都可独立发送已到时间的内容。"""
