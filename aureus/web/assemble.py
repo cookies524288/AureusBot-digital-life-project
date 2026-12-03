@@ -196,6 +196,7 @@ def open_web(
             bridge=bridge,
             overview_snapshot_cache_enabled=config.overview_snapshot_cache_enabled,
             plugins_dir=core.paths.plugins_dir,
+            plugin_data_dir=core.paths.plugin_data_dir,
             plugin_backends=core.plugin_backends,
             serve_static=serve_static,
         )

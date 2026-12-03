@@ -3,6 +3,7 @@
 import json
 import re
 from collections.abc import Awaitable, Callable
+from dataclasses import asdict
 from pathlib import Path
 from threading import Lock
 from typing import Annotated, Literal
@@ -20,6 +21,14 @@ from aureus.common.plugin_manifest import (
     inspect_plugin,
 )
 from aureus.plugins import PluginBackendHost
+from aureus.plugins.marketplace import (
+    MarketplaceDownloadError,
+    MarketplaceError,
+    MarketplaceIndexError,
+    MarketplaceNotFoundError,
+    MarketplaceRollbackError,
+    PluginMarketplace,
+)
 from aureus.web.plugin_assets import register_plugin_assets
 from aureus.web.plugin_state import PluginState, PluginStateFile
 
@@ -44,6 +53,19 @@ class _PluginActivation(_PluginConfirmation):
     source: Literal["builtin", "user"] = "user"
 
 
+class _MarketplaceInstallRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: str = Field(min_length=1)
+    package_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class _MarketplaceUninstallRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    package_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 def register_plugin_manifest_routes(
     app: FastAPI,
     plugins_dir: Path | None,
@@ -51,6 +73,8 @@ def register_plugin_manifest_routes(
     same_http_origin: Callable[[Request], bool],
     clock: Clock | None = None,
     plugin_backends: PluginBackendHost | None = None,
+    plugin_data_dir: Path | None = None,
+    marketplace: PluginMarketplace | None = None,
 ) -> None:
     """注册登录后的插件清单、确认和激活快照。"""
     plugin_lock = Lock()
@@ -252,6 +276,98 @@ def register_plugin_manifest_routes(
                 snapshots.pop(plugin_id, None)
         response.headers["Cache-Control"] = "no-store"
         return _state_response(state, changed=changed)
+
+    if marketplace is None and plugins_dir is not None:
+        marketplace = PluginMarketplace(
+            plugins_dir,
+            plugin_data_dir or plugins_dir.parent / "plugin-data",
+            clock=clock,
+            plugin_backends=plugin_backends,
+        )
+    if marketplace is not None:
+        _register_marketplace_routes(
+            app, marketplace, require_ready, same_http_origin, plugin_lock, snapshots
+        )
+
+
+def _register_marketplace_routes(
+    app: FastAPI,
+    marketplace: PluginMarketplace,
+    require_ready: Callable[..., Awaitable[str]],
+    same_http_origin: Callable[[Request], bool],
+    plugin_lock: Lock,
+    snapshots: dict[str, tuple[str, dict[str, bytes]]],
+) -> None:
+    """注册登录后的官方插件市场读写接口。"""
+
+    @app.get("/api/marketplace")
+    def list_marketplace(
+        response: Response,
+        _token: Annotated[str, Depends(require_ready)],
+    ) -> dict[str, object]:
+        response.headers["Cache-Control"] = "no-store"
+        with plugin_lock:
+            try:
+                plugins = marketplace.list_plugins()
+            except MarketplaceIndexError as error:
+                raise HTTPException(500, str(error)) from error
+            except MarketplaceError as error:
+                raise HTTPException(409, str(error)) from error
+        return {"plugins": [asdict(plugin) for plugin in plugins]}
+
+    @app.post("/api/marketplace/{plugin_id}/install")
+    def install_marketplace_plugin(
+        plugin_id: str,
+        body: _MarketplaceInstallRequest,
+        request: Request,
+        response: Response,
+        _token: Annotated[str, Depends(require_ready)],
+    ) -> dict[str, object]:
+        if not same_http_origin(request):
+            raise HTTPException(403, "只能在当前登录的 Aureus 页面安装插件。")
+        if not re.fullmatch(PLUGIN_ID_PATTERN, plugin_id):
+            raise HTTPException(404, "插件不存在。")
+        with plugin_lock:
+            try:
+                result = marketplace.install(plugin_id, body.version, body.package_sha256)
+            except MarketplaceError as error:
+                raise _marketplace_http_error(error) from error
+            snapshots.pop(plugin_id, None)
+        response.headers["Cache-Control"] = "no-store"
+        return asdict(result)
+
+    @app.post("/api/marketplace/{plugin_id}/uninstall")
+    def uninstall_marketplace_plugin(
+        plugin_id: str,
+        body: _MarketplaceUninstallRequest,
+        request: Request,
+        response: Response,
+        _token: Annotated[str, Depends(require_ready)],
+    ) -> dict[str, object]:
+        if not same_http_origin(request):
+            raise HTTPException(403, "只能在当前登录的 Aureus 页面卸载插件。")
+        if not re.fullmatch(PLUGIN_ID_PATTERN, plugin_id):
+            raise HTTPException(404, "插件不存在。")
+        with plugin_lock:
+            try:
+                marketplace.uninstall(plugin_id, body.package_sha256)
+            except MarketplaceError as error:
+                raise _marketplace_http_error(error) from error
+            snapshots.pop(plugin_id, None)
+        response.headers["Cache-Control"] = "no-store"
+        return {"plugin_id": plugin_id, "uninstalled": True}
+
+
+def _marketplace_http_error(error: MarketplaceError) -> HTTPException:
+    if isinstance(error, MarketplaceIndexError):
+        return HTTPException(500, str(error))
+    if isinstance(error, MarketplaceNotFoundError):
+        return HTTPException(404, str(error))
+    if isinstance(error, MarketplaceDownloadError):
+        return HTTPException(502, str(error))
+    if isinstance(error, MarketplaceRollbackError):
+        return HTTPException(500, str(error))
+    return HTTPException(409, str(error))
 
 
 def _read_state(state_file: PluginStateFile, plugin_id: str) -> PluginState:
