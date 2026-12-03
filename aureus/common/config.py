@@ -530,6 +530,18 @@ class SnapshotsConfig(BaseModel):
     max_total_megabytes: int = Field(default=1024, ge=1)
 
 
+class BackgroundConfig(BaseModel):
+    """后台读模型刷新的配置（aureus.toml 的 [background]，D283）。"""
+
+    # 严格类型，理由同 SafetyConfig：开关写成字符串、分钟写成小数都要报错。
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    # 关闭后核心不启动后台调度器；现有 /api/overview 和统计接口仍按原方式实时计算。
+    enabled: bool = True
+    # 周期刷新读模型的间隔，单位分钟；至少 1 分钟，避免后台任务空转。
+    interval_minutes: int = Field(default=15, ge=1)
+
+
 class WebConfig(BaseModel):
     """网页通道的配置（aureus.toml 的 [web]，设计见 docs/10-decisions.md 的 D63、D53 第 5 条）。"""
 
@@ -1018,6 +1030,7 @@ class RuntimeConfig(BaseModel):
     body: BodyConfig = Field(default_factory=BodyConfig)
     time: TimeConfig = Field(default_factory=TimeConfig)
     snapshots: SnapshotsConfig = Field(default_factory=SnapshotsConfig)
+    background: BackgroundConfig = Field(default_factory=BackgroundConfig)
     web: WebConfig = Field(default_factory=WebConfig)
     qq: QQConfig = Field(default_factory=QQConfig)
     feedback: FeedbackConfig = Field(default_factory=FeedbackConfig)

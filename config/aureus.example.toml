@@ -300,6 +300,13 @@ config_version = 1
 # 默认值还没有实测过，嫌占地方或想多留几份，就改这里。至少 1。
 # max_total_megabytes = 1024
 
+# 后台读模型刷新（设计见 docs/10-decisions.md 的 D283）。
+# 关闭后核心不启动后台调度器；现有 /api/overview 和统计接口仍按原方式实时计算。
+[background]
+# enabled = true
+# 周期刷新读模型的间隔，单位分钟，至少 1。
+# interval_minutes = 15
+
 # 网页通道（设计见 docs/10-decisions.md 的 D63、D53 第 5 条）。下面的值都是默认值，需要改再取消注释。
 # 第一次登录用默认密码 admin，登录后必须先改密码；密码还是默认的时候，只有本机能登录。
 [qq]

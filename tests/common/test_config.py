@@ -10,6 +10,7 @@ from aureus.common import (
     AgendaConfig,
     AttentionDriftConfig,
     AureusPaths,
+    BackgroundConfig,
     BodyConfig,
     ConfigError,
     DiaryConfig,
@@ -55,6 +56,37 @@ def test_missing_config_file_gives_defaults(tmp_path: Path) -> None:
     config = load_runtime_config(AureusPaths(tmp_path))
     assert config.log_level == "INFO"
     assert config.config_version == CONFIG_FORMAT_VERSION
+
+
+def test_background_defaults_and_custom_values(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path)
+    defaults = load_runtime_config(paths).background
+    assert defaults == BackgroundConfig()
+    assert defaults.enabled is True
+    assert defaults.interval_minutes == 15
+
+    write_runtime_config(paths, "[background]\nenabled = false\ninterval_minutes = 3\n")
+    config = load_runtime_config(paths).background
+    assert config.enabled is False
+    assert config.interval_minutes == 3
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("enabled", '"true"'),
+        ("enabled", "1"),
+        ("interval_minutes", "0"),
+        ("interval_minutes", "-1"),
+        ("interval_minutes", "1.5"),
+        ("interval_minutes", '"15"'),
+        ("unknown", "true"),
+    ],
+)
+def test_background_rejects_invalid_config(tmp_path: Path, field: str, value: str) -> None:
+    paths = AureusPaths(tmp_path)
+    write_runtime_config(paths, f"[background]\n{field} = {value}\n")
+    assert f"background.{field}" in error_message_of(paths)
 
 
 def test_attention_drift_defaults_and_example(tmp_path: Path) -> None:

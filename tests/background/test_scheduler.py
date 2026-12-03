@@ -149,6 +149,29 @@ def test_scheduler_flushes_dirty_read_models_while_idle(
         assert scheduler.stop(2)
 
 
+def test_scheduler_runs_periodic_callback_at_configured_interval(
+    paths: AureusPaths, clock: ManualClock
+) -> None:
+    jobs = _job_queue(paths, clock)
+    calls: list[float] = []
+    scheduler = BackgroundScheduler(
+        jobs,
+        clock,
+        worker_count=1,
+        poll_seconds=0.01,
+        refresh_interval_seconds=0.02,
+    )
+    scheduler.start(periodic=lambda: calls.append(monotonic()))
+    try:
+        deadline = monotonic() + 2
+        while len(calls) < 2 and monotonic() < deadline:
+            sleep(0.01)
+        assert len(calls) >= 2
+        assert calls[1] - calls[0] >= 0.01
+    finally:
+        assert scheduler.stop(2)
+
+
 def test_scheduler_logs_do_not_include_job_payload(paths: AureusPaths, clock: ManualClock) -> None:
     jobs = _job_queue(paths, clock)
     jobs.enqueue("logged", priority=0, payload={"chat": "合成私有正文"})

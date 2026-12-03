@@ -8,6 +8,7 @@ from aureus.common.clock import AcceleratedClock, Clock, ManualClock, SystemCloc
 from aureus.common.config import (
     AgendaConfig,
     AttentionDriftConfig,
+    BackgroundConfig,
     BodyConfig,
     ConfigError,
     DiaryConfig,
@@ -47,6 +48,7 @@ __all__ = [
     "AgendaConfig",
     "AttentionDriftConfig",
     "AureusPaths",
+    "BackgroundConfig",
     "BodyConfig",
     "BudgetCalendar",
     "Clock",

@@ -127,6 +127,39 @@ def test_open_core_starts_and_stops_background_scheduler(paths: AureusPaths) -> 
     assert scheduler is not None and not scheduler.started
 
 
+def test_open_core_uses_configured_background_interval(paths: AureusPaths) -> None:
+    paths.runtime_config_file.write_text("[background]\ninterval_minutes = 3\n", encoding="utf-8")
+    with open_core(
+        paths,
+        fake_organs=True,
+        clock=ManualClock(START),
+        to_console=False,
+    ) as core:
+        assert core.background is not None and core.background.started
+        assert core.background._refresh_interval_seconds == 3 * 60
+
+
+def test_open_core_does_not_start_background_when_disabled(paths: AureusPaths) -> None:
+    paths.runtime_config_file.write_text("[background]\nenabled = false\n", encoding="utf-8")
+    with open_core(
+        paths,
+        fake_organs=True,
+        clock=ManualClock(START),
+        to_console=False,
+    ) as core:
+        assert core.background is None
+        assert core.read_models is None
+
+
+def test_open_core_rejects_invalid_background_config(paths: AureusPaths) -> None:
+    paths.runtime_config_file.write_text("[background]\ninterval_minutes = 0\n", encoding="utf-8")
+    with (
+        pytest.raises(ConfigError, match=r"background\.interval_minutes"),
+        open_core(paths, fake_organs=True, clock=ManualClock(START), to_console=False),
+    ):
+        pass
+
+
 def test_database_migration_runs_after_lock_before_first_store(
     paths: AureusPaths, monkeypatch: pytest.MonkeyPatch
 ) -> None:

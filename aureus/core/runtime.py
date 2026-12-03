@@ -102,6 +102,8 @@ from aureus.plugins import PluginBackendHost
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker, SafetyGateway
 from aureus.timeline import TimelineDatabase
 
+_SECONDS_PER_MINUTE = 60
+
 
 @dataclass(frozen=True)
 class Core:
@@ -576,29 +578,40 @@ def open_core(
             images=inbox_images,
             allows_conversation=qq.allows_inbox_conversation if qq is not None else None,
         )
-        background_pool = ReadOnlyConnectionPool(paths.database_file, max_connections=3)
-        background_pool.open()
-        stack.callback(background_pool.close)
-        background_jobs = JobQueue(paths.database_file, the_clock)
-        read_models = ReadModelRegistry(
-            paths.database_file,
-            the_clock,
-            background_jobs,
-            read_pool=background_pool,
-        )
-        read_models.register(EmojiStatsReadModel())
-        if language is not None:
-            read_models.register(LanguageStatsReadModel())
-        read_models.register(OverviewReadModel())
-        background = BackgroundScheduler(background_jobs, the_clock)
-        background.register_handler(READ_MODEL_JOB_KIND, read_models.handle_job)
-        timeline.add_append_listener(lambda _record: read_models.mark_dirty("overview"))
-        background.start(
-            initial=lambda: read_models.request_all(priority=PRIORITY_BACKGROUND),
-            periodic=lambda: read_models.request_all(priority=PRIORITY_BACKGROUND),
-            after_job=read_models.flush_dirty,
-        )
-        stack.callback(background.stop)
+        background: BackgroundScheduler | None = None
+        read_models: ReadModelRegistry | None = None
+        if runtime.background.enabled:
+            background_pool = ReadOnlyConnectionPool(paths.database_file, max_connections=3)
+            background_pool.open()
+            stack.callback(background_pool.close)
+            background_jobs = JobQueue(paths.database_file, the_clock)
+            registry = ReadModelRegistry(
+                paths.database_file,
+                the_clock,
+                background_jobs,
+                read_pool=background_pool,
+            )
+            registry.register(EmojiStatsReadModel())
+            if language is not None:
+                registry.register(LanguageStatsReadModel())
+            registry.register(OverviewReadModel())
+            scheduler = BackgroundScheduler(
+                background_jobs,
+                the_clock,
+                refresh_interval_seconds=(
+                    runtime.background.interval_minutes * _SECONDS_PER_MINUTE
+                ),
+            )
+            scheduler.register_handler(READ_MODEL_JOB_KIND, registry.handle_job)
+            timeline.add_append_listener(lambda _record: registry.mark_dirty("overview"))
+            scheduler.start(
+                initial=lambda: registry.request_all(priority=PRIORITY_BACKGROUND),
+                periodic=lambda: registry.request_all(priority=PRIORITY_BACKGROUND),
+                after_job=registry.flush_dirty,
+            )
+            stack.callback(scheduler.stop)
+            background = scheduler
+            read_models = registry
         plugin_backends = PluginBackendHost(paths, gateway, clock=the_clock)
         stack.callback(plugin_backends.close)
         logger.info(
