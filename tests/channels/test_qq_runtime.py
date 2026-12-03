@@ -114,28 +114,39 @@ async def run_chat(
     leave_after_reply: bool = False,
 ) -> AsyncIterator[asyncio.subprocess.Process]:
     arguments = ["--home", str(paths.home), "chat", *chat_args]
-    setup = (
-        "from tests.channels.test_qq_runtime import capture_language_requests, drive_inbox_clock; "
-        "from aureus.cli.main import main; import sys; drive_inbox_clock(); "
-    )
-    fixture_args: list[str] = []
-    if leave_after_reply:
-        setup += "from tests.channels.test_qq_runtime import plan_to_leave; plan_to_leave(); "
-    if request_log is not None:
-        setup += "capture_language_requests(sys.argv.pop(1), sys.argv.pop(1) == '1'); "
-        fixture_args = [str(request_log), "1" if browse_inbox else "0"]
-    else:
+    if request_log is None:
         arguments.append("--fake")
+    bootstrap = paths.home / ".pytest-bootstrap"
+    bootstrap.mkdir(parents=True, exist_ok=True)
+    fixture_lines = [
+        "from tests.channels.test_qq_runtime import (",
+        "    capture_language_requests, drive_inbox_clock, plan_to_leave,",
+        ")",
+        "drive_inbox_clock()",
+    ]
+    if leave_after_reply:
+        fixture_lines.append("plan_to_leave()")
+    if request_log is not None:
+        fixture_lines.append(f"capture_language_requests({str(request_log)!r}, {browse_inbox!r})")
+    (bootstrap / "sitecustomize.py").write_text("\n".join(fixture_lines) + "\n", encoding="utf-8")
+    project_root = str(Path(__file__).resolve().parents[2])
+    python_path = os.pathsep.join(
+        [project_root, str(bootstrap), os.environ.get("PYTHONPATH", "")]
+    ).rstrip(os.pathsep)
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-c",
-        setup + "sys.exit(main())",
-        *fixture_args,
+        "import sys; from aureus.cli.main import main; sys.exit(main())",
         *arguments,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
-        env={**os.environ, TOKEN_ENV: TOKEN, "PYTHONUTF8": "1"},
+        env={
+            **os.environ,
+            TOKEN_ENV: TOKEN,
+            "PYTHONUTF8": "1",
+            "PYTHONPATH": python_path,
+        },
     )
     try:
         yield process
@@ -239,6 +250,12 @@ async def login(client: httpx.AsyncClient) -> None:
             try:
                 response = await client.post("/api/login", json={"password": PASSWORD})
             except httpx.ConnectError:
+                await asyncio.sleep(0.05)
+                continue
+            if response.status_code == 503 and response.json().get("detail") in {
+                "核心正在启动，请稍候。",
+                "核心正在重启，请稍候。",
+            }:
                 await asyncio.sleep(0.05)
                 continue
             assert response.status_code == 200, response.text
