@@ -34,6 +34,7 @@ from aureus.core.migrations import (
     current_version,
     prepare_database,
     stamp_baseline,
+    target_version,
 )
 from aureus.core.portability import export_data, import_data
 from aureus.core.runtime import open_core
@@ -42,6 +43,14 @@ from aureus.memory import MemoryEntry, MemoryIndex
 from aureus.timeline import ActorType, TimelineDatabase
 
 NOW = datetime(2026, 12, 1, tzinfo=UTC)
+BACKGROUND_OBJECTS = {
+    ("table", "background_jobs"),
+    ("table", "read_models"),
+    ("index", "ix_background_jobs_claim"),
+    ("index", "ix_background_jobs_lease"),
+    ("index", "ix_read_models_status"),
+    ("index", "ux_background_jobs_active_unique"),
+}
 SYNTHETIC_MIGRATION_PARAMETER = "synthetic private migration value"
 SYNTHETIC_MIGRATION_SQL = "INSERT INTO missing_migration_table VALUES (?)"
 HISTORICAL_BUNDLE_VECTORS_DDL = """CREATE TABLE IF NOT EXISTS memory_bundle_vectors (
@@ -372,7 +381,7 @@ def test_canonical_baseline_creates_full_schema(tmp_path: Path) -> None:
     assert REQUIRED | OPTIONAL.keys() == CANONICAL_OBJECTS.keys()
 
 
-def test_alembic_upgrade_head_builds_canonical_schema(
+def test_alembic_upgrade_head_builds_canonical_and_background_schema(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     database = tmp_path / "fresh.db"
@@ -387,9 +396,9 @@ def test_alembic_upgrade_head_builds_canonical_schema(
             )
         }
         assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (
-            "0001_baseline",
+            target_version(),
         )
-    assert actual == set(CANONICAL_OBJECTS)
+    assert actual == set(CANONICAL_OBJECTS) | BACKGROUND_OBJECTS
 
 
 def test_wheel_configuration_includes_alembic_script_assets() -> None:
@@ -402,6 +411,7 @@ def test_wheel_configuration_includes_alembic_script_assets() -> None:
     assert (root / "migrations" / "env.py").is_file()
     assert (root / "migrations" / "script.py.mako").is_file()
     assert (root / "migrations" / "versions" / "0001_baseline.py").is_file()
+    assert (root / "migrations" / "versions" / "0002_background_jobs_read_models.py").is_file()
 
 
 def test_prepare_database_builds_fresh_schema_after_backup(
@@ -418,7 +428,7 @@ def test_prepare_database_builds_fresh_schema_after_backup(
     result = prepare_database(paths, ManualClock(NOW))
     assert result.fresh
     assert result.from_version is None
-    assert result.to_version == "0001_baseline"
+    assert result.to_version == target_version()
     assert result.backup_path is not None and result.backup_path.is_file()
     with closing(sqlite3.connect(paths.database_file)) as database:
         objects = {
@@ -428,7 +438,7 @@ def test_prepare_database_builds_fresh_schema_after_backup(
                 "AND name <> 'alembic_version'"
             )
         }
-    assert objects == set(CANONICAL_OBJECTS)
+    assert objects == set(CANONICAL_OBJECTS) | BACKGROUND_OBJECTS
     assert ("table", "memory_bundle_vectors") not in objects
     with closing(sqlite3.connect(result.backup_path)) as backup:
         assert backup.execute("SELECT name FROM sqlite_master").fetchall() == []
@@ -445,15 +455,20 @@ def test_prepare_database_stamps_existing_rows_unchanged(tmp_path: Path) -> None
     before = _database_snapshot(paths.database_file)
     result = prepare_database(paths, ManualClock(NOW))
     assert result.from_version is None
-    assert result.to_version == "0001_baseline"
+    assert result.to_version == target_version()
     assert result.backup_path is not None
     with closing(sqlite3.connect(paths.database_file)) as database:
         assert database.execute("SELECT content FROM timeline").fetchone() == ("keep row",)
         assert database.execute("SELECT version_num FROM alembic_version").fetchone() == (
-            "0001_baseline",
+            target_version(),
         )
     after = _database_snapshot(paths.database_file)
-    assert {key: sql for key, sql in after.items() if key != ("table", "alembic_version")} == before
+    assert {
+        key: sql
+        for key, sql in after.items()
+        if key != ("table", "alembic_version") and key not in BACKGROUND_OBJECTS
+    } == before
+    assert after.keys() >= BACKGROUND_OBJECTS
     assert ("table", "alembic_version") in after
 
 
@@ -469,10 +484,12 @@ def test_prepare_database_preserves_retired_bundle_vectors(tmp_path: Path) -> No
     result = prepare_database(paths, ManualClock(NOW))
 
     assert result.from_version is None
-    assert current_version(paths) == result.to_version == "0001_baseline"
+    assert current_version(paths) == result.to_version == target_version()
     assert result.backup_path is not None
     after = _database_snapshot(paths.database_file)
     del after[("table", "alembic_version")]
+    for key in BACKGROUND_OBJECTS:
+        del after[key]
     assert after == before
     for database_file in (paths.database_file, result.backup_path):
         with closing(sqlite3.connect(database_file)) as database:
@@ -550,10 +567,12 @@ def test_existing_inbox_altered_by_store_survives_import_and_baseline(
         return
 
     result = prepare_database(imported, clock)
-    assert result.to_version == current_version(imported) == "0001_baseline"
+    assert result.to_version == current_version(imported) == target_version()
     assert result.backup_path is not None
     upgraded_sql = _database_snapshot(imported.database_file)
     upgraded_sql.pop(("table", "alembic_version"))
+    for key in BACKGROUND_OBJECTS:
+        upgraded_sql.pop(key)
     assert original_sql == upgraded_sql
     assert InboxStore(imported.database_file, clock).list_messages(conversation) == before
 
@@ -1016,7 +1035,7 @@ def test_open_core_upgrades_historical_memory_edits_without_losing_row(
             for name in ("is_removed", "revision", "is_bundle_removed")
             if name not in expected_row
         ), layout_name
-    assert current_version(paths) == "0001_baseline"
+    assert current_version(paths) == target_version()
 
 
 def _legacy_definition(key: tuple[str, str]) -> str:

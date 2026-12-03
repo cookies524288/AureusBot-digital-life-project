@@ -1,0 +1,167 @@
+"""后台调度器的非阻塞、取消、关停恢复和租约恢复。"""
+
+import asyncio
+import sqlite3
+from contextlib import closing
+from datetime import timedelta
+from threading import Event, Thread
+from time import monotonic, sleep
+
+import pytest
+from loguru import logger
+
+from aureus.background import BackgroundScheduler, JobQueue, JobState, ReadModelRegistry
+from aureus.background.models.common import table_revision
+from aureus.background.scheduler import CancellationToken
+from aureus.common import AureusPaths, ManualClock
+
+
+def _job_queue(paths: AureusPaths, clock: ManualClock) -> JobQueue:
+    return JobQueue(paths.database_file, clock, retry_backoff_seconds=0.01)
+
+
+class DirtyModel:
+    name = "dirty"
+    version = 1
+
+    def source_revision(self, conn: sqlite3.Connection) -> str:
+        return table_revision(conn, "dirty_items")
+
+    def build(self, conn: sqlite3.Connection, now: float) -> object:
+        del now
+        row = conn.execute("SELECT count(*) FROM dirty_items").fetchone()
+        assert row is not None
+        return {"count": int(row[0])}
+
+
+@pytest.mark.asyncio
+async def test_scheduler_does_not_block_event_loop_and_shutdown_keeps_queued(
+    paths: AureusPaths, clock: ManualClock
+) -> None:
+    jobs = _job_queue(paths, clock)
+    first = jobs.enqueue("slow", priority=0, payload={})
+    second = jobs.enqueue("after", priority=0, payload={})
+    started = Event()
+    release = Event()
+
+    def handler(job, _token: CancellationToken) -> None:
+        assert job.id == first
+        started.set()
+        assert release.wait(2)
+
+    scheduler = BackgroundScheduler(jobs, clock, worker_count=1, poll_seconds=0.01)
+    scheduler.register_handler("slow", handler)
+    scheduler.register_handler("after", handler)
+    scheduler.start()
+    assert started.wait(2)
+
+    started_at = monotonic()
+    for _ in range(5):
+        await asyncio.sleep(0.01)
+    assert monotonic() - started_at < 0.5
+
+    stopped: list[bool] = []
+    stopper = Thread(target=lambda: stopped.append(scheduler.stop(2)))
+    stopper.start()
+    sleep(0.05)
+    release.set()
+    stopper.join(2)
+    assert stopped == [True]
+    first_done = jobs.get(first)
+    second_waiting = jobs.get(second)
+    assert first_done is not None and first_done.state is JobState.SUCCEEDED
+    assert second_waiting is not None and second_waiting.state is JobState.QUEUED
+
+    resumed = BackgroundScheduler(jobs, clock, worker_count=1, poll_seconds=0.01)
+    resumed.register_handler("after", lambda _job, _token: None)
+    resumed.start()
+    assert resumed.wait_idle(2)
+    second_done = jobs.get(second)
+    assert second_done is not None and second_done.state is JobState.SUCCEEDED
+    assert resumed.stop(2)
+
+
+def test_scheduler_cancel_running_is_cooperative(paths: AureusPaths, clock: ManualClock) -> None:
+    jobs = _job_queue(paths, clock)
+    job_id = jobs.enqueue("cancel", priority=0, payload={})
+    started = Event()
+
+    def handler(_job, token: CancellationToken) -> None:
+        started.set()
+        while not token.is_cancelled():
+            sleep(0.01)
+        token.raise_if_cancelled()
+
+    scheduler = BackgroundScheduler(jobs, clock, worker_count=1, poll_seconds=0.01)
+    scheduler.register_handler("cancel", handler)
+    scheduler.start()
+    assert started.wait(2)
+    scheduler.cancel(job_id)
+    assert scheduler.wait_idle(2)
+    cancelled = jobs.get(job_id)
+    assert cancelled is not None and cancelled.state is JobState.CANCELLED
+    assert scheduler.stop(2)
+
+
+def test_scheduler_recovers_expired_lease(paths: AureusPaths, clock: ManualClock) -> None:
+    jobs = _job_queue(paths, clock)
+    job_id = jobs.enqueue("recover", priority=0, payload={})
+    claimed = jobs.claim("crashed-worker", clock.now().timestamp(), 1)
+    assert claimed is not None and claimed.id == job_id
+    clock.advance(timedelta(seconds=2))
+
+    scheduler = BackgroundScheduler(jobs, clock, worker_count=1, poll_seconds=0.01)
+    scheduler.register_handler("recover", lambda _job, _token: None)
+    scheduler.start()
+    clock.advance(timedelta(seconds=1))
+    assert scheduler.wait_idle(2)
+    recovered = jobs.get(job_id)
+    assert recovered is not None
+    assert recovered.state is JobState.SUCCEEDED and recovered.attempts == 2
+    assert scheduler.stop(2)
+
+
+def test_scheduler_flushes_dirty_read_models_while_idle(
+    paths: AureusPaths, clock: ManualClock
+) -> None:
+    with closing(sqlite3.connect(paths.database_file)) as connection, connection:
+        connection.execute("CREATE TABLE dirty_items (id INTEGER PRIMARY KEY, value TEXT)")
+    jobs = _job_queue(paths, clock)
+    registry = ReadModelRegistry(paths.database_file, clock, jobs)
+    registry.register(DirtyModel())
+    registry.build("dirty")
+    scheduler = BackgroundScheduler(jobs, clock, worker_count=1, poll_seconds=0.01)
+    scheduler.register_handler("read_model.build", registry.handle_job)
+    scheduler.start(after_job=registry.flush_dirty)
+    try:
+        with closing(sqlite3.connect(paths.database_file)) as connection, connection:
+            connection.execute("INSERT INTO dirty_items(value) VALUES ('new')")
+        registry.mark_dirty("dirty")
+        deadline = monotonic() + 2
+        while monotonic() < deadline:
+            snapshot = registry.get_snapshot("dirty")
+            if snapshot is not None and snapshot.data == {"count": 1} and not snapshot.stale:
+                break
+            sleep(0.02)
+        else:
+            pytest.fail("失效的读模型没有被调度器刷新")
+    finally:
+        assert scheduler.stop(2)
+
+
+def test_scheduler_logs_do_not_include_job_payload(paths: AureusPaths, clock: ManualClock) -> None:
+    jobs = _job_queue(paths, clock)
+    jobs.enqueue("logged", priority=0, payload={"chat": "合成私有正文"})
+    messages: list[str] = []
+    sink = logger.add(messages.append, format="{message}", level="INFO")
+    scheduler = BackgroundScheduler(jobs, clock, worker_count=1, poll_seconds=0.01)
+    scheduler.register_handler("logged", lambda _job, _token: None)
+    try:
+        scheduler.start()
+        assert scheduler.wait_idle(2)
+        assert scheduler.stop(2)
+    finally:
+        logger.remove(sink)
+    task_logs = [message for message in messages if "后台任务" in message]
+    assert task_logs
+    assert all("合成私有正文" not in message for message in task_logs)
