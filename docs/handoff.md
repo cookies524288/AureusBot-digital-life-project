@@ -479,3 +479,12 @@
 - 3.146：host/worker `/api/health`、结构化日志、最小指标（115 项）与 `scripts/release_gate.py`/`check.py --release`（33 项）已合入。浏览器基线仍使用现有 `static/console`（index SHA-256 `c7154940…a7a6e56`）；3.138 最终唯一构建、全量 `--runs 5` 和真实 `--health-url` 仍待验证。
 - 原日常门禁的 2 项废弃旧壳测试已随旧壳删除。3.138 最终 `static/console` 构建仍由其他实现者负责；本会话未触碰其静态产物。
 - 根目录 `Aureus.exe` 尚未按 3.145 重建；当前 exe 仍走旧单进程入口，迁移修复已生效。重建后才能启用 host/worker。
+
+## 3.138 完成、旧壳退役与写队列收口（2026-12-03）
+
+- 用户确认 3.138 完成。最终前端源码、`aureus/web/static/console` 构建（index SHA-256 `9D2EB566A0A8AF77083773C03376587D7249BB78229423B4062EA18DC3F46C1D`）、3.138 测试与证据已提交为 `f5f30641`；旧壳依赖的视觉对照测试已删除，共享浏览器测试改为最终构建的“更多页面”菜单交互。
+- 旧壳移除提交 `980df5d7`：删除 `static/index.html` 和旧页面脚本，`/legacy` 307 → `/`，根 `/assets/**` 只保留共用资源；host/worker/静态/插件组合 181 passed、1 skipped，浏览器入口组 22 passed。
+- 3.145 host/worker 收口修复 `c25d8992`/`6c55b3d0`/`feb7deef`：worker 启动重新进入 QQ 通道；代理保留原始 Host、隔离 Cookie；QQ 测试夹具经 sitecustomize 注入 worker。QQ/人物召回/行为回放/代理组合 43 passed。
+- 主树共享写队列排空与 QQ 入站背压 WIP 已提交 `2a050f25`（9 文件，302 insertions）；含 runtime/timeline 写队列排空、QQ 队列上限/背压、配置与回归。
+- 剩余未提交仅用户/协作者文件：`AGENTS.md`、`CLAUDE.md`、`COORDINATION.md`、`Aureus.exe`、`docs/archive/draft-v0/**` 删除；未纳入本会话。
+- 日常门禁正在最终复跑；完成后推送远端（代理 7897）。根目录 `Aureus.exe` 仍未按 3.145 重建，当前 exe 走旧单进程入口；迁移修复已生效，host/worker 需重建后启用。
