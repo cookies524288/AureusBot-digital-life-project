@@ -51,6 +51,11 @@ def open_web(
     request_restart: Callable[[], None] | None = None,
     request_shutdown: Callable[[], None] | None = None,
     bridge: Bridge | None = None,
+    listen_host: str | None = None,
+    listen_port: int | None = None,
+    publish_address: bool = True,
+    serve_static: bool = True,
+    force_enabled: bool = False,
 ) -> Iterator[WebServer | None]:
     """组装网页服务；退出 with 块时关闭它用到的数据库连接。
 
@@ -64,6 +69,11 @@ def open_web(
         request_restart: 启动入口提供的正常重启请求。
         request_shutdown: 启动入口提供的正常退出请求；不给就直接请心跳停下。
         bridge: 只给测试注入同循环实现；生产不传，由这里按核心循环创建 CoreBridge。
+        listen_host: 强制绑定的地址；worker 用它固定回环，普通网页服务不传。
+        listen_port: 强制绑定的端口；worker 用监管器分配的随机端口。
+        publish_address: 是否在 Windows 共享内存里发布公开网页地址；worker 不发布。
+        serve_static: 是否由这个应用提供 HTML/静态资源；worker 只提供 API/WS。
+        force_enabled: 即使 ``[web] enabled = false`` 也组装内部 API；worker 使用。
 
     Yields:
         网页服务，或者 None。
@@ -72,7 +82,7 @@ def open_web(
         ConfigError: 局域网开放而密码还是默认的 admin（D63 第 6 条）。
     """
     config = core.settings.runtime.web
-    if not config.enabled:
+    if not config.enabled and not force_enabled:
         with _running_workbench_ids(core):
             yield None
         return
@@ -186,6 +196,7 @@ def open_web(
             bridge=bridge,
             overview_snapshot_cache_enabled=config.overview_snapshot_cache_enabled,
             plugins_dir=core.paths.plugins_dir,
+            serve_static=serve_static,
         )
         core_bridge = bridge if isinstance(bridge, CoreBridge) else None
         yield WebServer(
@@ -195,4 +206,7 @@ def open_web(
             bridge=core_bridge,
             core_loop=core_loop,
             on_stop=(core.emoji_store.thumbnails.close if core.emoji_store is not None else None),
+            bind_host=listen_host,
+            bind_port=listen_port,
+            publish_address=publish_address,
         )

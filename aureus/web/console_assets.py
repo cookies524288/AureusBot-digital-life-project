@@ -10,7 +10,7 @@ from starlette.responses import FileResponse, Response
 from starlette.staticfiles import NotModifiedResponse, StaticFiles
 from starlette.types import Scope
 
-_CONSOLE_PAGES = (
+CONSOLE_PAGE_PATHS = (
     "/auth",
     "/overview",
     "/timeline",
@@ -78,7 +78,7 @@ def register_console_assets(app: FastAPI, root: Path, *, default: bool) -> None:
     async def console_index(request: Request) -> Response:
         return await entry.get_response("index.html", request.scope)
 
-    for path in ("/", *_CONSOLE_PAGES) if default else _CONSOLE_PAGES:
+    for path in ("/", *CONSOLE_PAGE_PATHS) if default else CONSOLE_PAGE_PATHS:
         app.add_api_route(path, console_index, methods=["GET", "HEAD"], include_in_schema=False)
 
     @app.api_route(

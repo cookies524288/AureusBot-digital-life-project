@@ -1,0 +1,243 @@
+"""host 的公开 FastAPI 应用：静态外壳、启动页和受信反向代理。"""
+
+import html
+import mimetypes
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Protocol
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, HTTPException, Request, WebSocket
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.types import ASGIApp
+
+from aureus.web.auth import is_loopback
+from aureus.web.console_assets import CONSOLE_PAGE_PATHS, register_console_assets
+
+from .proxy import WorkerProxy
+
+STATIC_ROOT = Path(__file__).resolve().parents[1] / "web" / "static"
+_LEGACY_INDEX = "index.html"
+_LOADING_REFRESH_SECONDS = 1
+
+
+class HealthSource(Protocol):
+    """host 应用读取的最小监管器接口。"""
+
+    @property
+    def health(self) -> object:
+        """当前 worker 健康快照。"""
+        ...
+
+    @property
+    def worker_url(self) -> str | None:
+        """Worker 的回环基地址。"""
+        ...
+
+    @property
+    def token(self) -> str:
+        """仅 host 与 worker 之间使用的内部令牌。"""
+        ...
+
+
+def create_host_app(
+    supervisor: HealthSource,
+    *,
+    static_root: Path | None = None,
+    loading_refresh_seconds: int = _LOADING_REFRESH_SECONDS,
+) -> FastAPI:
+    """创建 host 的公开应用。
+
+    host 只负责静态外壳和代理；登录、数据库、插件权限和后台任务都在 worker。
+    """
+    root = static_root or STATIC_ROOT
+    app = FastAPI(title="AureusBot Host", docs_url=None, redoc_url=None, openapi_url=None)
+    proxy = WorkerProxy(supervisor)
+    app.state.worker_proxy = proxy
+    app.add_middleware(
+        _LoadingPageMiddleware,
+        supervisor=supervisor,
+        refresh_seconds=loading_refresh_seconds,
+    )
+
+    register_console_assets(app, root / "console", default=True)
+
+    @app.get("/legacy", include_in_schema=False)
+    async def legacy_index() -> FileResponse:
+        path = root / _LEGACY_INDEX
+        if not path.is_file():
+            raise HTTPException(404)
+        return FileResponse(
+            path,
+            media_type="text/html",
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.api_route("/assets/{asset:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    async def legacy_asset(asset: str, request: Request) -> Response:
+        if not asset or "/" in asset or "\\" in asset or ":" in asset or asset.endswith((".", " ")):
+            raise HTTPException(404)
+        path = root / asset
+        if not path.is_file() or path.suffix.lower() == ".html":
+            raise HTTPException(404)
+        return _static_file_response(path, request)
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon() -> FileResponse:
+        path = root / "aureus.ico"
+        if not path.is_file():
+            raise HTTPException(404)
+        return FileResponse(path, media_type="image/x-icon")
+
+    @app.get("/host/status", include_in_schema=False)
+    async def host_status(request: Request) -> dict[str, object]:
+        client = request.client.host if request.client else ""
+        host_name = request.url.hostname or ""
+        if not is_loopback(client) or not is_loopback(host_name):
+            raise HTTPException(404)
+        health = supervisor.health
+        return {
+            "state": getattr(health, "state", "failed"),
+            "version": getattr(health, "version", None),
+            "error": getattr(health, "error", None),
+        }
+
+    if (root / "learning-workbench").is_dir():
+
+        @app.get("/learning-workbench/{asset:path}", include_in_schema=False)
+        async def learning_asset(asset: str, request: Request) -> Response:
+            if (
+                not asset
+                or "\\" in asset
+                or ":" in asset
+                or any(not part or part.endswith((".", " ")) for part in asset.split("/"))
+            ):
+                raise HTTPException(404)
+            path = root / "learning-workbench" / asset
+            if not path.is_file():
+                raise HTTPException(404)
+            return _static_file_response(path, request)
+
+    @app.api_route("/api", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+    async def api_root(request: Request) -> Response:
+        return await proxy.http(request)
+
+    @app.api_route(
+        "/api/{path:path}",
+        methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    )
+    async def api_proxy(path: str, request: Request) -> Response:
+        del path
+        return await proxy.http(request)
+
+    @app.api_route(
+        "/plugins/{path:path}",
+        methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        include_in_schema=False,
+    )
+    async def plugin_ui_proxy(path: str, request: Request) -> Response:
+        # 插件快照需要 worker 内的授权状态；3.141 前先保留 worker 路由并代理。
+        del path
+        return await proxy.http(request)
+
+    @app.websocket("/ws")
+    async def websocket_proxy(socket: WebSocket) -> None:
+        await proxy.websocket(socket)
+
+    @app.websocket("/terminal/ws")
+    async def terminal_proxy(socket: WebSocket) -> None:
+        if not _local_terminal_socket(socket):
+            await socket.close(code=1008, reason="终端只允许本机连接。")
+            return
+        await proxy.websocket(socket, upstream_path="/ws/terminal")
+
+    return app
+
+
+class _LoadingPageMiddleware(BaseHTTPMiddleware):
+    """worker 未就绪时用加载/错误页替换新壳入口；静态资源仍可读取。"""
+
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        supervisor: HealthSource,
+        refresh_seconds: int,
+    ) -> None:
+        super().__init__(app)
+        self._supervisor = supervisor
+        self._refresh_seconds = refresh_seconds
+
+    async def dispatch(
+        self,
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        if request.method in {"GET", "HEAD"} and _is_console_page(request.url.path):
+            health = self._supervisor.health
+            if getattr(health, "state", "failed") != "ready":
+                state = getattr(health, "state", "failed")
+                error = getattr(health, "error", None)
+                return HTMLResponse(
+                    _loading_page(state, error, self._refresh_seconds),
+                    status_code=200,
+                    headers={"Cache-Control": "no-store"},
+                )
+        return await call_next(request)
+
+
+def _is_console_page(path: str) -> bool:
+    return path == "/" or path in CONSOLE_PAGE_PATHS or path.startswith("/extensions/")
+
+
+def _local_terminal_socket(socket: WebSocket) -> bool:
+    client = socket.client.host if socket.client else ""
+    host = socket.headers.get("host", "")
+    host_name = urlsplit(f"//{host}").hostname or ""
+    if not is_loopback(client) or not is_loopback(host_name):
+        return False
+    origin = socket.headers.get("origin")
+    return not (origin is not None and urlsplit(origin).netloc != host)
+
+
+def _loading_page(state: object, error: object, refresh_seconds: int) -> str:
+    if state == "failed":
+        reason = str(error or "核心启动失败，请查看日志。")
+        refresh = ""
+        heading = "核心启动失败"
+    elif state == "restarting":
+        reason = str(error or "核心正在重启。")
+        refresh = f'<meta http-equiv="refresh" content="{refresh_seconds}">'
+        heading = "核心正在重启"
+    elif state == "stopped":
+        reason = "核心已经停止。"
+        refresh = ""
+        heading = "核心已停止"
+    else:
+        reason = "核心正在启动，数据库迁移完成后会自动进入。"
+        refresh = f'<meta http-equiv="refresh" content="{refresh_seconds}">'
+        heading = "正在启动 Aureus"
+    return (
+        '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f"{refresh}<title>{html.escape(heading)}</title>"
+        "<style>body{margin:0;min-height:100vh;display:grid;place-items:center;"
+        "background:#111;color:#eee;font:16px/1.7 system-ui,sans-serif}"
+        "main{max-width:44rem;padding:2rem}h1{font-size:1.4rem}"
+        "p{color:#bbb;white-space:pre-wrap}</style></head><body><main>"
+        f"<h1>{html.escape(heading)}</h1><p>{html.escape(reason)}</p>"
+        "</main></body></html>"
+    )
+
+
+def _static_file_response(path: Path, request: Request) -> Response:
+    media_type = mimetypes.guess_type(path.name)[0]
+    response = FileResponse(
+        path,
+        media_type=media_type,
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+    if request.method == "HEAD":
+        response.headers["Content-Length"] = str(path.stat().st_size)
+    return response

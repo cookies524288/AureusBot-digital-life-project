@@ -211,6 +211,25 @@ source_modules = [
 forbidden_modules = ["aureus.monitor"]
 
 [[tool.importlinter.contracts]]
+name = "host 不碰核心和数据库"
+type = "forbidden"
+# host 只负责公开静态资源和代理；核心、迁移、scheduler 和会话库都必须留在 worker（D248）。
+source_modules = ["aureus.host"]
+forbidden_modules = [
+    "aureus.core",
+    "aureus.background",
+    "aureus.identity",
+    "aureus.timeline",
+    "aureus.memory",
+    "aureus.heartbeat",
+    "aureus.safety",
+    "aureus.channels",
+    "aureus.organs",
+    "aureus.web.server",
+    "aureus.web.assemble",
+]
+
+[[tool.importlinter.contracts]]
 name = "实验台在最上层：别的子系统不依赖它"
 type = "forbidden"
 # 只有 cli 负责组装实验台命令；其他子系统可以使用实验台依赖的模块，但不能反向依赖实验台（D82）。

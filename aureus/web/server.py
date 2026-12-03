@@ -606,6 +606,7 @@ def create_app(
     overview_snapshot_cache_enabled: bool | None = None,
     console_default: bool = True,
     plugins_dir: Path | None = None,
+    serve_static: bool = True,
 ) -> FastAPI:
     """建网页服务的 FastAPI 应用。依赖都由核心组装时传进来，这里不自己打开任何东西。
 
@@ -1343,8 +1344,11 @@ def create_app(
         bridge=bridge,
         memory=resource_memory,
     )
-    register_learning_assets(app, require_ready)
     register_plugin_manifest_routes(app, plugins_dir, require_ready, _same_http_origin, clock)
+    if not serve_static:
+        return app
+
+    register_learning_assets(app, require_ready)
     register_console_assets(app, INDEX_PAGE.parent / "console", default=console_default)
     index_html = INDEX_PAGE.read_bytes()
     organ_graph = INDEX_PAGE.with_name("organ-graph.js").read_bytes()

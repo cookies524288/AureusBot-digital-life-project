@@ -123,14 +123,20 @@ class WebServer:
         bridge: CoreBridge | None = None,
         core_loop: asyncio.AbstractEventLoop | None = None,
         on_stop: Callable[[], None] | None = None,
+        bind_host: str | None = None,
+        bind_port: int | None = None,
+        publish_address: bool = True,
     ) -> None:
         self._app = app
         self._config = config
         self._on_stop = on_stop
-        self._port = config.port
+        self._port = bind_port or config.port
         self._address_name = (
-            _address_name(home) if home is not None and sys.platform == "win32" else None
+            _address_name(home)
+            if home is not None and publish_address and sys.platform == "win32"
+            else None
         )
+        self._bind_host = bind_host
         self._address: SharedMemory | None = None
         self._bridge = bridge
         self._core_loop = core_loop
@@ -151,6 +157,11 @@ class WebServer:
     def started(self) -> bool:
         """已经开始监听了吗。"""
         return self._server is not None and self._server.started
+
+    @property
+    def port(self) -> int:
+        """实际请求监听的端口；worker 用它发布内部监听握手。"""
+        return self._port
 
     @property
     def error(self) -> BaseException | None:
@@ -229,7 +240,7 @@ class WebServer:
     def _build_server(self) -> _EmbeddedServer:
         config = uvicorn.Config(
             self._app,
-            host=listen_host(self._config),
+            host=self._bind_host or listen_host(self._config),
             port=self._port,
             log_config=None,  # 不让 uvicorn 重设日志
             access_log=False,  # 访问日志会把每次请求的路径都写进日志文件
