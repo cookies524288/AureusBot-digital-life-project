@@ -10,6 +10,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -372,23 +373,25 @@ async def _serve_worker(
             if not await asyncio.to_thread(web.stop):
                 raise RuntimeError("worker 内部网页线程没有按时退出")
 
-        async with finish_after(stop_web):
-            web.start()
-            print(f"{WORKER_LISTENING_PREFIX}{web.port}", flush=True)
-            beating = asyncio.create_task(heartbeat.run(finalize=False), name="aureus-heartbeat")
-            await asyncio.sleep(0)
-            state.ready = True
-            try:
-                await beating
-            except asyncio.CancelledError:
-                raise
-            except BaseException as error:
-                mark_crash_task(error, "aureus-heartbeat")
-                raise
-            if web.error is not None:
-                raise web.error
-    state.ready = False
-    await heartbeat.finalize_shutdown()
+        async with finish_after(heartbeat.finalize_shutdown), core.qq or nullcontext():
+            async with finish_after(stop_web):
+                web.start()
+                print(f"{WORKER_LISTENING_PREFIX}{web.port}", flush=True)
+                beating = asyncio.create_task(
+                    heartbeat.run(finalize=False), name="aureus-heartbeat"
+                )
+                await asyncio.sleep(0)
+                state.ready = True
+                try:
+                    await beating
+                except asyncio.CancelledError:
+                    raise
+                except BaseException as error:
+                    mark_crash_task(error, "aureus-heartbeat")
+                    raise
+                if web.error is not None:
+                    raise web.error
+            state.ready = False
 
 
 def _run_worker(args: argparse.Namespace, token: str) -> int:
