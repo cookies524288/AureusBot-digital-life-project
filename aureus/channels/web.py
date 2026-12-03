@@ -10,9 +10,9 @@
 
 import logging
 from collections.abc import Callable
-from threading import Lock
 from typing import Protocol
 
+from aureus.common.subscriptions import Subscriptions
 from aureus.common.web_identity import WEB_CHANNEL_NAME
 from aureus.common.web_identity import WEB_USER_ID as WEB_USER_ID
 from aureus.heartbeat import OutgoingMessage, Perception, TrustLevel, VisibilityScope
@@ -41,10 +41,8 @@ class WebChannel:
 
     def __init__(self, heartbeat: HeartbeatHandle) -> None:
         self._heartbeat = heartbeat
-        self._subscribers: dict[int, Subscriber] = {}
-        self._next_key = 0
         # 3.116：网页线程登记/取消订阅，核心线程在 show 里派发；订阅表必须加锁。
-        self._subscribers_lock = Lock()
+        self._subscribers = Subscriptions[Subscriber]()
 
     @property
     def user_visibility(self) -> VisibilityScope:
@@ -54,8 +52,7 @@ class WebChannel:
     @property
     def subscriber_count(self) -> int:
         """现在有几个网页连着。"""
-        with self._subscribers_lock:
-            return len(self._subscribers)
+        return len(self._subscribers)
 
     def subscribe(self, subscriber: Subscriber) -> Callable[[], None]:
         """有网页连上来：以后发往网页的消息也交给它。
@@ -63,16 +60,7 @@ class WebChannel:
         Returns:
             取消订阅的函数；网页断开时调用，重复调用没有影响。
         """
-        with self._subscribers_lock:
-            key = self._next_key
-            self._next_key += 1
-            self._subscribers[key] = subscriber
-
-        def unsubscribe() -> None:
-            with self._subscribers_lock:
-                self._subscribers.pop(key, None)
-
-        return unsubscribe
+        return self._subscribers.subscribe(subscriber)
 
     def show(self, message: OutgoingMessage) -> None:
         """心跳交回的消息：转给所有连着的网页。这个函数要交给 Heartbeat.attach_channel。
@@ -80,9 +68,7 @@ class WebChannel:
         某个网页出错只记日志，不影响别的网页，更不影响心跳（任何通道出问题都不影响核心）。
         """
         accepted = False
-        with self._subscribers_lock:
-            subscribers = list(self._subscribers.values())
-        for subscriber in subscribers:
+        for subscriber in self._subscribers.snapshot():
             try:
                 subscriber(message)
                 accepted = True

@@ -1,5 +1,7 @@
 """网页通道的测试：用假心跳，不碰网络（路线图 1.10，D63 第 8 条）。"""
 
+from dataclasses import replace
+
 import pytest
 
 from aureus.channels import WEB_CHANNEL_NAME, WEB_USER_ID, WebChannel
@@ -133,3 +135,22 @@ def test_a_subscriber_may_unsubscribe_while_receiving() -> None:
 
 def test_showing_with_nobody_connected_is_harmless() -> None:
     WebChannel(FakeHeartbeat()).show(make_message())
+
+
+def test_show_reports_delivery_failure_only_when_no_subscriber_accepts() -> None:
+    channel = WebChannel(FakeHeartbeat())
+    failures: list[str] = []
+    message = replace(make_message(), report_delivery_failure=failures.append)
+
+    def broken(_message: OutgoingMessage) -> None:
+        raise RuntimeError("连接断了")
+
+    channel.show(message)
+    channel.subscribe(broken)
+    channel.show(message)
+    received: list[OutgoingMessage] = []
+    channel.subscribe(received.append)
+    channel.show(message)
+
+    assert failures == ["没有网页连接接收这段回复，未投递。"] * 2
+    assert received == [message]

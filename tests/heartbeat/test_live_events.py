@@ -174,6 +174,28 @@ async def test_a_failing_subscriber_does_not_stop_the_others() -> None:
     assert received == [LiveEvent("timeline", {"id": 2})]
 
 
+async def test_subscription_changes_during_publish_apply_to_the_next_event() -> None:
+    hub = LiveEventHub()
+    received: list[LiveEvent] = []
+
+    def replace_subscribers(_event: LiveEvent) -> None:
+        stop_first()
+        stop_first()
+        stop_second()
+        hub.subscribe(received.append)
+
+    stop_first = hub.subscribe(replace_subscribers)
+    stop_second = hub.subscribe(received.append)
+    first = LiveEvent("timeline", {"id": 1})
+    second = LiveEvent("timeline", {"id": 2})
+
+    hub.publish(first)
+    assert hub.subscriber_count == 1
+    hub.publish(second)
+
+    assert received == [first, second]
+
+
 async def test_a_paused_hub_drops_events_until_it_resumes() -> None:
     hub = LiveEventHub()
     received: list[LiveEvent] = []
