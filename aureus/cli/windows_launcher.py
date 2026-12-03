@@ -215,6 +215,13 @@ async def _run_web(
     loop.set_exception_handler(loop_exception_handler)
     # open_web 在 asyncio.run 之外组装；核心循环现在开始运行，登记到桥（D203）。
     web.bind_core_loop(loop)
+    plugin_backends = getattr(core, "plugin_backends", None)
+    if plugin_backends is not None:
+        plugin_backends.bind_core_loop(loop)
+        try:
+            plugin_backends.start()
+        except Exception:
+            logger.exception("插件后端宿主启动失败，核心继续运行")
     web.set_crash_handler(lambda _error: core.heartbeat.request_stop())
     port = core.settings.runtime.web.port
     url = f"http://{LOOPBACK_HOST}:{port}"

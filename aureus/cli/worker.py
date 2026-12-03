@@ -351,7 +351,15 @@ async def _serve_worker(
     web: WebServer,
     state: _WorkerState,
 ) -> None:
-    web.bind_core_loop(asyncio.get_running_loop())
+    loop = asyncio.get_running_loop()
+    web.bind_core_loop(loop)
+    plugin_backends = getattr(core, "plugin_backends", None)
+    if plugin_backends is not None:
+        plugin_backends.bind_core_loop(loop)
+        try:
+            plugin_backends.start()
+        except Exception:
+            logger.exception("插件后端宿主启动失败，worker 继续运行")
     heartbeat = core.heartbeat
     web.set_crash_handler(lambda _error: heartbeat.request_stop())
     with watch_loop(

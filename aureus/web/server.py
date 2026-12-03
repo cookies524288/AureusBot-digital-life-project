@@ -78,6 +78,7 @@ from aureus.people import (
     PeopleDirectory,
     PeopleError,
 )
+from aureus.plugins import PluginBackendHost
 from aureus.safety import Ledger
 from aureus.timeline import (
     ActorType,
@@ -606,6 +607,7 @@ def create_app(
     overview_snapshot_cache_enabled: bool | None = None,
     console_default: bool = True,
     plugins_dir: Path | None = None,
+    plugin_backends: PluginBackendHost | None = None,
     serve_static: bool = True,
 ) -> FastAPI:
     """建网页服务的 FastAPI 应用。依赖都由核心组装时传进来，这里不自己打开任何东西。
@@ -1344,7 +1346,14 @@ def create_app(
         bridge=bridge,
         memory=resource_memory,
     )
-    register_plugin_manifest_routes(app, plugins_dir, require_ready, _same_http_origin, clock)
+    register_plugin_manifest_routes(
+        app,
+        plugins_dir,
+        require_ready,
+        _same_http_origin,
+        clock,
+        plugin_backends,
+    )
     if not serve_static:
         return app
 

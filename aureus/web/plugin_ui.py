@@ -19,6 +19,7 @@ from aureus.common.plugin_manifest import (
     PLUGIN_ID_PATTERN,
     inspect_plugin,
 )
+from aureus.plugins import PluginBackendHost
 from aureus.web.plugin_assets import register_plugin_assets
 from aureus.web.plugin_state import PluginState, PluginStateFile
 
@@ -49,6 +50,7 @@ def register_plugin_manifest_routes(
     require_ready: Callable[..., Awaitable[str]],
     same_http_origin: Callable[[Request], bool],
     clock: Clock | None = None,
+    plugin_backends: PluginBackendHost | None = None,
 ) -> None:
     """注册登录后的插件清单、确认和激活快照。"""
     plugin_lock = Lock()
@@ -148,6 +150,8 @@ def register_plugin_manifest_routes(
                 )
             except (OSError, ValueError) as error:
                 raise HTTPException(409, "插件状态文件无法更新。") from error
+            if plugin_backends is not None:
+                plugin_backends.enable(manifest.id)
             snapshot = snapshots.get(plugin_id)
             if snapshot is not None and snapshot[0] != digest:
                 snapshots.pop(plugin_id)
@@ -191,6 +195,8 @@ def register_plugin_manifest_routes(
             if not compatible or manifest.ui.host != "react":
                 raise HTTPException(409, "当前宿主无法激活此插件。")
             snapshots[plugin_id] = (digest, files)
+            if plugin_backends is not None:
+                plugin_backends.ensure_plugin(plugin_id)
         response.headers["Cache-Control"] = "no-store"
         entry = manifest.ui.entry.removeprefix("./")
         return {"entry_url": f"/plugins/{plugin_id}/{digest}/{entry}"}
@@ -237,6 +243,11 @@ def register_plugin_manifest_routes(
                 state = state_file.set_enabled(state, body.enabled)
             except (OSError, ValueError) as error:
                 raise HTTPException(409, "插件状态文件无法更新。") from error
+            if plugin_backends is not None:
+                if state.enabled:
+                    plugin_backends.enable(plugin_id)
+                else:
+                    plugin_backends.disable(plugin_id)
             if not state.enabled:
                 snapshots.pop(plugin_id, None)
         response.headers["Cache-Control"] = "no-store"

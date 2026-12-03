@@ -98,6 +98,7 @@ from aureus.organs import (
 )
 from aureus.organs.api_keys import warn_about_plaintext_keys
 from aureus.people import AccountLink, AffinityBook, PeopleDirectory, PeopleError
+from aureus.plugins import PluginBackendHost
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker, SafetyGateway
 from aureus.timeline import TimelineDatabase
 
@@ -129,6 +130,7 @@ class Core:
     workbench_id_backfill: WorkbenchIdBackfill | None = None
     background: BackgroundScheduler | None = None
     read_models: ReadModelRegistry | None = None
+    plugin_backends: PluginBackendHost | None = None
 
 
 def open_people(
@@ -597,6 +599,8 @@ def open_core(
             after_job=read_models.flush_dirty,
         )
         stack.callback(background.stop)
+        plugin_backends = PluginBackendHost(paths, gateway, clock=the_clock)
+        stack.callback(plugin_backends.close)
         logger.info(
             "核心已组装：数据根目录 {}，{}器官", paths.home, "假" if fake_organs else "真实"
         )
@@ -624,4 +628,5 @@ def open_core(
             workbench_id_backfill,
             background,
             read_models,
+            plugin_backends,
         )

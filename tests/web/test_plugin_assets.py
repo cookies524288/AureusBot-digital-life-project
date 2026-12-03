@@ -285,7 +285,7 @@ def test_plugin_manifest_list_is_read_only_and_reports_incompatible_package(
     assert "plugin-state.json" not in {path.name for path in package.iterdir()}
 
 
-def test_plugin_backend_declaration_is_neither_returned_nor_executed(
+def test_plugin_manifest_listing_does_not_execute_backend_declaration(
     plugin_client: tuple[TestClient, Path],
 ) -> None:
     client, plugins = plugin_client
