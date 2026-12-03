@@ -1,5 +1,7 @@
 # Aureus 交接：当前状态与下一步
 
+**3.146 部分（2026-12-03，分支 `codex/3146-observability`，代码 `48867f7c`）**：基于 `7b0b89eb` 的隔离工作树完成 host/worker `/api/health`、host token 校验、健康错误脱敏、迁移/任务/读模型/worker/host 结构化日志、代理与重启等最小指标，以及 `/api/background/status` 的队列/读模型摘要。合并回归 **115 passed**，Ruff、Pyright 定向和 diff-check 通过。发布门禁、浏览器基线、`scripts/check.py` 接入和完整发布报告仍未做，等待 3.141/3.142；不能宣称 3.146 完成。主工作区当前 `main=3cb7240c`，本分支尚未 rebase。`tests/cli/test_chat_command.py` 的两项 QQ 回执线程断言在基线 `7b0b89eb` 同样失败，已单独复现。
+
 **3.145 host/worker（2026-12-03，已合入 main）**：分支 `codex/3145-host-worker`，基线 `c849aaf7`。新增 `aureus/host/`、`aureus/cli/host.py`、`aureus/cli/worker.py`；C# 启动器只把模块改为 `aureus.cli.host`，Job Object/命名管道/托盘策略未改。worker 继续持有 `aureus.lock` 并执行迁移/scheduler，host 只提供静态、加载/错误页和受信 HTTP/WS 代理。`aureus chat` 走同一 host/worker，已有实例时从仅本机的 `/terminal/ws` 附着。合成测试覆盖启动/令牌、静态兼容、代理流/上传/cookie/WS、崩溃退避、迁移失败、单实例、关停和 chat；插件 3.141 联调及 `debug_restart` 旧三层链适配未做。未构建/替换根 exe、未推送、未操作正式实例。详见 `docs/tasks/3.145-host-worker-process.md`。
 
 **启动热修（2026-12-03）**：3.143 迁移校验遗漏 D105 已退役但保留的 `memory_bundle_vectors`。已在 `edada918` 补齐历史结构验证，旧表与记录原样保留，新库不建，仍拒绝结构不匹配和未知对象。迁移与 CLI 61 项通过，合成旧库 `open_core` 启动/关闭通过。本次发现源码已更新但根目录 `Aureus.exe` 仍为 11 月 30 日旧二进制；用隔离输出构建了新启动器（168448 字节），在确认无 Aureus 进程后仅替换根目录 exe，复制 SHA-256 与构建产物一致。新 exe 对不支持参数拒绝测试正常；未正常启动应用或访问数据库。请维护者用根目录 exe 重试先前启动失败。
