@@ -1206,6 +1206,21 @@ async def test_local_embedding_probe_failures_are_reported(
     await close_shared_clients()
 
 
+@pytest.mark.parametrize("item", [None, "not a vector", {"embedding": [10**400]}])
+@pytest.mark.asyncio
+async def test_local_embedding_probe_reports_malformed_vector_as_bad_reply(
+    keys: KeyResolver, item: object
+) -> None:
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json={"data": [item]}))
+    route = local_embedding_route()
+    try:
+        with pytest.raises(OrganCallError, match="返回内容为空或格式异常") as error:
+            await probe_model(route.model, route.provider, keys, transport=transport)
+        assert error.value.attempts[0].failure_reason == "返回内容为空或格式异常"
+    finally:
+        await close_shared_clients()
+
+
 @pytest.mark.asyncio
 async def test_probe_latency_excludes_client_creation(
     keys: KeyResolver, monkeypatch: pytest.MonkeyPatch
@@ -1317,6 +1332,20 @@ async def test_remote_embedding_still_uses_litellm(
     assert response.attempts[0].budget_tokens == 5
     assert embedding.calls[0]["model"] == "openai/big-model"
     assert len(embedding.calls[0]["input"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_remote_embedding_does_not_report_nonnumeric_vector_as_success(
+    keys: KeyResolver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = SimpleNamespace(data=[{"embedding": ["not a number"]}], usage=None)
+    monkeypatch.setattr(
+        llm_adapter, "_import_litellm", lambda: SimpleNamespace(aembedding=FakeCompletion(result))
+    )
+    config = make_config(protocol="openai_responses", big_kind="embedding", organ_models=("small",))
+    with pytest.raises(OrganCallError, match="返回内容为空或格式异常") as error:
+        await probe_model(config.models[0], config.providers[0], keys)
+    assert error.value.attempts[0].succeeded is False
 
 
 LOCAL_CHAT_URL = "http://127.0.0.1:12345/v1"

@@ -23,7 +23,7 @@ import json
 import os
 import sys
 import wave
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from hashlib import blake2s, sha256
@@ -1166,9 +1166,10 @@ async def probe_model(
             assert library is not None
             async with asyncio.timeout(provider.timeout_seconds):
                 result = await library.aembedding(**inputs, **params)
-            if result.data and result.data[0].get("embedding"):
+            vectors = _read_embedding_batch(result.data, 1)
+            if vectors:
                 latency = loop.time() - started
-                reply = json.dumps(result.data[0]["embedding"])
+                reply = json.dumps(vectors[0])
             actual = extract_usage(result)
             if actual.known:
                 usage = actual
@@ -1606,6 +1607,8 @@ def _read_embedding_batch(data: Any, size: int) -> tuple[tuple[float, ...], ...]
         return ()
     vectors: dict[int, tuple[float, ...]] = {}
     for position, item in enumerate(data):
+        if not isinstance(item, Mapping):
+            return ()
         index = item.get("index", position)
         values = item.get("embedding")
         if type(index) is not int or not 0 <= index < size or index in vectors:
@@ -1613,10 +1616,16 @@ def _read_embedding_batch(data: Any, size: int) -> tuple[tuple[float, ...], ...]
         if (
             not isinstance(values, list)
             or not values
-            or not all(type(value) in (int, float) and isfinite(value) for value in values)
+            or not all(type(value) in (int, float) for value in values)
         ):
             return ()
-        vectors[index] = tuple(float(value) for value in values)
+        try:
+            vector = tuple(float(value) for value in values)
+        except OverflowError:
+            return ()
+        if not all(map(isfinite, vector)):
+            return ()
+        vectors[index] = vector
     if len({len(vector) for vector in vectors.values()}) != 1:
         return ()
     return tuple(vectors[index] for index in range(size))
