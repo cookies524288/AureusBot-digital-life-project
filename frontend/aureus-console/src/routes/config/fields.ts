@@ -27,6 +27,15 @@ export const configSections = [
   ['qq', 'QQ 设置', '连接、会话范围、聊天动作、表情与聊天工具。'],
 ] as const
 
+/** 设置侧栏的阅读分组；键仍对应 configSections，避免改变配置语义。 */
+export const configSectionGroups = [
+  ['通用', ['']],
+  ['运行', ['heartbeat', 'time', 'snapshots', 'vision']],
+  ['身心', ['body', 'hormones', 'cortisol', 'mood', 'empathy', 'attention_drift', 'judge', 'feedback']],
+  ['记忆与学习', ['memory', 'indexing', 'language', 'diary', 'persona_growth', 'people', 'agenda', 'initiative', 'interests', 'exploration']],
+  ['网络与安全', ['web', 'safety', 'qq']],
+] as const
+
 export const runtimeFields: Record<string, readonly [string, string]> = {
   'attention_drift.enabled': ['启用注意力漂移', '仅在最近消息有触发点时，提示回复器可以短暂联想。'],
   'attention_drift.drift_level': ['漂移档位', '控制回复中联想和拐弯的强度。'],

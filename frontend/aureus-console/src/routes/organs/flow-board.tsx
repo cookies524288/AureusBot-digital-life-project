@@ -17,6 +17,8 @@ function readLayout(key: string) {
 
 export function flowCable(start: Point, end: Point, source: Point, target: Point, relay: boolean,
   core: { center: Point; radius: Point }, self: boolean, stageMidpoint: number) {
+  const values = [...start, ...end, ...source, ...target, ...core.center, ...core.radius, stageMidpoint]
+  if (!values.every(Number.isFinite) || stageMidpoint <= 0) return ''
   const [startX, startY] = start
   if (self) {
     const side = startX > stageMidpoint ? -1 : 1
@@ -31,12 +33,12 @@ export function flowCable(start: Point, end: Point, source: Point, target: Point
     if (Math.abs(ux) * radius[1] >= Math.abs(uy) * radius[0]) {
       const side = direction * Math.sign(ux)
       const limit = Math.max(0, radius[1] - corner - offset)
-      const along = clamp(side * radius[0] * uy / ux, -limit, limit)
+      const along = Math.abs(ux) > Number.EPSILON ? clamp(side * radius[0] * uy / ux, -limit, limit) : 0
       return [center[0] + side * radius[0], center[1] + along + Math.sign(ux) * offset]
     }
     const side = direction * Math.sign(uy)
     const limit = Math.max(0, radius[0] - corner - offset)
-    const along = clamp(side * radius[1] * ux / uy, -limit, limit)
+    const along = Math.abs(uy) > Number.EPSILON ? clamp(side * radius[1] * ux / uy, -limit, limit) : 0
     return [center[0] + along - Math.sign(uy) * offset, center[1] + side * radius[1]]
   }
   const offset = relay ? 3.5 : 5
@@ -109,6 +111,7 @@ export function FlowBoard({ nodes, edges, core, layoutKey, onOpen, settings }: {
   })])
   const position = (id: NodeId): Point => positions.get(id) ?? home.get(id)!
   const center = (id: NodeId): Point => {
+    if (!Number.isFinite(width) || width <= 0) return [0, 0]
     const [left, top] = position(id)
     const [nodeWidth, nodeHeight] = dimensions(id)
     const halfWidth = nodeWidth / 2
@@ -193,6 +196,7 @@ export function FlowBoard({ nodes, edges, core, layoutKey, onOpen, settings }: {
           const path = flowCable(center(edge.source), center(edge.target), [source / 2, sourceHeight / 2],
             [target / 2, targetHeight / 2], edge.kind === 'relay',
             { center: center(null), radius: [coreWidth / 2, coreHeight / 2] }, edge.source === edge.target, width / 2)
+          if (!path) return null
           return <g key={index} data-flow={edge.kind} opacity={active !== undefined && edge.source !== active && edge.target !== active ? .21 : 1}>
             <title>{known.get(edge.source)?.label} → {known.get(edge.target)?.label} · {edge.label}</title>
             <path className="organ-wire" d={path} markerEnd={`url(#${markerId}-${edge.kind})`} />

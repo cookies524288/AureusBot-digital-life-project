@@ -320,8 +320,9 @@ export default function Overview() {
   }
   return <section ref={page} className="console-overview-page" aria-labelledby="console-overview-title">
     <header className="ov-head"><div><h1 id="console-overview-title">总览</h1>
-      <div className="ov-meta"><b>AUREUS <span>{visible?.version && `V${visible.version}`}</span></b>
+      <div className="ov-meta">
         {visible && <time>{new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })}</time>}
+        {visible?.version && <details className="ov-about"><summary>关于</summary><span>AUREUS V{visible.version}</span></details>}
       </div></div>
       <div className="ov-controls">{typeof visible?.maintenance_paused === 'boolean' && <button type="button" title={powerLabel} aria-label={powerLabel}
         disabled={power.isPending} onClick={() => power.mutate(visible.maintenance_paused!)}><ShellIcon name="power" /></button>}

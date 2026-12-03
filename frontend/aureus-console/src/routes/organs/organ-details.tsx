@@ -40,12 +40,15 @@ export function HeartbeatFlow() {
     [['分段并发回原会话', '开启分条时，快速模型可建议切点，正文由回复器提供。权限允许时先记录分段；开启打字延迟后首段不用等待，后续按打字时间和随机延迟发送。等待期间仍可收信，每段发送前复查权限。', true]],
     [['结束本轮', '器官在后台工作，心跳在后续拍收回结果。回复、学习和整理按各自条件调用器官。', false]],
   ] as const
-  return <section className="console-page-card organ-heartbeat" aria-labelledby="organ-heartbeat-flow">
-    <h2 id="organ-heartbeat-flow">一轮来信处理</h2>
-    <p className="console-page-muted">实线：进入本轮后 · 虚线：条件分支</p>
-    <ol>{stages.map((branches, index) => <li key={index}>{branches.map(([name, detail, conditional]) =>
-      <section key={name} data-conditional={conditional}><h3>{name}</h3><p>{detail}</p></section>)}</li>)}</ol>
-  </section>
+  return <details className="console-page-card organ-heartbeat">
+    <summary>查看一轮来信处理流程</summary>
+    <div className="organ-heartbeat-body">
+      <h2 id="organ-heartbeat-flow">一轮来信处理</h2>
+      <p className="console-page-muted">实线：进入本轮后 · 虚线：条件分支</p>
+      <ol>{stages.map((branches, index) => <li key={index}>{branches.map(([name, detail, conditional]) =>
+        <section key={name} data-conditional={conditional}><h3>{name}</h3><p>{detail}</p></section>)}</li>)}</ol>
+    </div>
+  </details>
 }
 
 function IndexProgressRow({ item }: { item: IndexItem }) {

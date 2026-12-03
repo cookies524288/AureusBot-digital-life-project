@@ -78,7 +78,9 @@ export default function KeysPage() {
       <button type="button" disabled={busy || list.isFetching} onClick={() => void runActiveRequest(reread)}>重新读取</button>
     </div>}
     {keys?.vault === 'unreadable' && <p role="alert" className="console-error">密钥库无法解锁，请检查主密钥和容器文件。</p>}
-    {keys && keys.vault !== 'unreadable' && !keys.entries.length && <p role="status">还没有密钥。</p>}
+    {keys && keys.vault !== 'unreadable' && !keys.entries.length && <p role="status">
+      还没有密钥。 <button type="button" disabled={!writable} onClick={() => open({ type: 'create' })}>添加第一个密钥</button>
+    </p>}
     {keys && keys.entries.length > 0 && <ul className="key-list" aria-label="密钥列表">
       {keys.entries.map(entry => <li key={entry.id}>
         <div><h2>{entry.name}</h2><span>{keyTypes[entry.kind]}</span></div>

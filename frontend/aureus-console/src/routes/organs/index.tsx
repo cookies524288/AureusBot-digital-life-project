@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
+import { organLabel } from '../../lib/organ-labels'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { PromptPreview } from '../prompts/prompt-preview'
 import { bindOrgan, modelsOptions, queueModelsEdit, sameModelsValue, type ModelsView, type Organ } from '../models/models-data'
@@ -86,7 +87,9 @@ export default function OrgansPage() {
 
   const names = data ? organNames(data) : []
   const edges = data ? organConnections(data.organ_connections) : []
-  const core = { id: null, label: 'CORE', content: <strong>CORE</strong> }
+  const unconfigured = names.filter(name => asOrgan(data!, name).models.length === 0).length
+  const missingCount = names.filter(name => missingBindings(data!.config, asOrgan(data!, name)).length > 0).length
+  const core = { id: null, label: '核心（CORE）', content: <><strong>核心</strong><span className="organ-flow-code">CORE</span></> }
 
   return <section className="organ-page" aria-labelledby="organs-title">
     <header className="console-page-header"><h1 id="organs-title">器官</h1>
@@ -97,12 +100,17 @@ export default function OrgansPage() {
     {receipt && !dialog && <Receipt {...receipt} />}
     {data && <>
       {!data.exists && <p role="status">模型配置文件尚未生成；下列为服务端当前生效的器官默认值。</p>}
+      {unconfigured > 0 && <p className="console-page-banner" role="status">{unconfigured} 个器官未配置模型。</p>}
+      {missingCount > 0 && <p className="console-page-banner" role="status">{missingCount} 个器官的模型引用失效。</p>}
       {names.length ? <FlowBoard nodes={names.map(name => {
           const organ = asOrgan(data, name)
           const missing = missingBindings(data.config, organ)
-          return { id: name, label: name.toUpperCase(), content: <><strong>{name.toUpperCase()}</strong>
-            <span className={missing.length ? 'organ-flow-caption organ-missing' : 'organ-flow-caption'}>{missing.length ? '模型引用失效'
-              : organ.models.join(' → ') || '未配置模型'}</span></> }
+          const label = organLabel(name)
+          const state = missing.length ? '模型引用失效' : organ.models.length ? '已配置模型' : '未配置模型'
+          return { id: name, label: `${label}（${name.toUpperCase()}）`, content: <><strong>{label}</strong>
+            <span className="organ-flow-code">{name.toUpperCase()}</span>
+            <span className={`organ-flow-status${missing.length ? ' organ-missing' : organ.models.length ? '' : ' organ-unset'}`}
+              title={state} aria-label={state} /></> }
         })}
         edges={edges} core={core} layoutKey="aureus.organ-layout.v1" onOpen={openOrgan}
         settings={<Link to="/config" search={{ focus: 'exploration.search_provider' }}>配置网页搜索（WEB_SEARCH）</Link>} /> : <p>没有可显示的器官。</p>}

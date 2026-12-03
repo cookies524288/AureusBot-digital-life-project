@@ -1,10 +1,11 @@
 .console-pictures { display: flex; flex: 1 1 0%; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
 .console-picture-search, .console-picture-sizes, .console-picture-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .console-picture-search { align-items: flex-end; gap: 10px 12px; }
-.console-picture-search input[type=search] { flex: 1 1 100%; width: auto; min-width: 0; min-height: 0; padding: 8px 12px; border-radius: 11px; font-size: 15px; line-height: 1.6; }
+.console-picture-search input[type=search] { flex: 1 1 280px; width: auto; min-width: 0; min-height: 36px; padding: 8px 12px; border-radius: 11px; font-size: 16px; line-height: 1.6; }
 .console-picture-search label { display: grid; flex: 0 1 140px; gap: 4px; min-width: 0; color: var(--text-2); font-size: 13px; }
-.console-picture-search label select { width: 100%; min-width: 0; appearance: none; min-height: 0; padding: 8px 30px 8px 12px; border-radius: 11px; font-size: 13px; line-height: 1.6; background-color: var(--surface); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%23677980' d='M0 0h2v2H0zm8 0h2v2H8zM2 2h2v2H2zm4 0h2v2H6zM4 4h2v2H4z'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 9px center; }
-.console-picture-search button, .console-picture-sizes button, .console-picture-pager button, .console-picture-reset { min-height: 0; padding: 4px 10px; font-size: 13px; line-height: 1.6; border-radius: 11px; }
+.console-picture-search label select { width: 100%; min-width: 0; appearance: none; min-height: 36px; padding: 8px 30px 8px 12px; border-radius: 11px; font-size: 13px; line-height: 1.6; background-color: var(--surface); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%23677980' d='M0 0h2v2H0zm8 0h2v2H8zM2 2h2v2H2zm4 0h2v2H6zM4 4h2v2H4z'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 9px center; }
+.console-picture-search button[type=submit] { margin-inline-start: auto; }
+.console-picture-search button, .console-picture-sizes button, .console-picture-pager button, .console-picture-reset { min-height: 32px; padding: 6px 12px; font-size: 13px; line-height: 1.4; border-radius: 11px; }
 /* 旧版图片磁贴就是 .btn small resource-tile；查询、尺寸与分页按钮同属普通动作按钮，补回 3D 立体感。 */
 .console-picture-search button, .console-picture-sizes button, .console-picture-pager button, .console-picture-reset,
 .console-picture-tile, .console-pictures [role='alert'] button {

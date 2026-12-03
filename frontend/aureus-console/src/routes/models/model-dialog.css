@@ -22,7 +22,7 @@
 .models-model-full{grid-column:1/-1;min-width:0}
 .models-model-dialog label{display:flex;flex-direction:column;gap:4px;min-width:0}
 .models-model-dialog label>span{font-size:13px;color:var(--text-2)}
-.models-model-dialog input:not([type=checkbox]),.models-model-dialog select,.models-extra-editor input:not([type=checkbox]),.models-extra-editor select,.models-extra-editor textarea{width:100%;min-width:0;min-height:0;padding:8px 12px;font:15px/1.6 var(--console-pixel-font);color:var(--text);background:var(--surface);border:1px solid var(--rule);border-radius:11px}
+.models-model-dialog input:not([type=checkbox]),.models-model-dialog select,.models-extra-editor input:not([type=checkbox]),.models-extra-editor select,.models-extra-editor textarea{width:100%;min-width:0;min-height:0;padding:8px 12px;font:16px/1.6 var(--font-body);color:var(--text);background:var(--surface);border:1px solid var(--rule);border-radius:11px}
 .models-model-dialog :is(input:not([type=checkbox]),select):hover,.models-extra-editor :is(input:not([type=checkbox]),select,textarea):hover{border-color:var(--text-2)}
 .models-model-dialog :is(input:not([type=checkbox]),select):focus,.models-extra-editor :is(input:not([type=checkbox]),select,textarea):focus{border-color:var(--shell-accent);box-shadow:0 0 0 3px var(--gold-soft);outline:2px solid var(--shell-accent);outline-offset:1px}
 .models-model-dialog select,.models-extra-editor select{appearance:none;padding-right:30px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%23677980' d='M0 0h2v2H0zm8 0h2v2H8zM2 2h2v2H2zm4 0h2v2H6zM4 4h2v2H4z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center}
@@ -31,7 +31,7 @@
 .models-model-dialog button[type=submit].console-primary{width:64px;font-size:0}
 .models-model-dialog button[type=submit].console-primary::after{content:'保存';font-size:15px}
 .models-editor button.console-primary:not(:disabled):hover{background:var(--gold);border-color:var(--gold);color:var(--bg)}
-:root[data-theme=dark] .models-editor button.console-primary:not(:disabled):hover{background:#d9c200;border-color:#d9c200}
+:root[data-theme=dark] .models-editor button.console-primary:not(:disabled):hover{background:var(--gold-strong);border-color:var(--gold-strong)}
 .models-model-dialog .models-model-head>button,.models-extra-editor .models-model-head>button,.models-model-dialog button.models-model-small,.models-extra-editor button.models-model-small,.models-model-catalog>button{padding:4px 10px;font-size:13px;flex:none}
 .models-editor button:not(:disabled):hover{background:var(--surface-2)}
 .models-editor button:not(:disabled):focus-visible{outline:2px solid var(--shell-accent);outline-offset:1px}
@@ -61,14 +61,14 @@
 .models-model-dialog label.models-model-toggle{position:relative;display:inline-flex;align-items:center;gap:10px;cursor:pointer;user-select:none;flex:none}
 .models-model-toggle input{position:absolute;opacity:0;width:0;height:0}
 .models-model-dialog .models-model-toggle>span{position:relative;width:40px;height:22px;border-radius:999px;background:var(--rule);transition:background .23s;flex:none}
-.models-model-toggle>span::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .23s}
+.models-model-toggle>span::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .23s}
 .models-model-toggle input:checked+span{background:var(--shell-accent)}
 .models-model-toggle input:checked+span::after{transform:translateX(18px)}
 .models-model-toggle input:focus-visible+span{outline:2px solid var(--shell-accent);outline-offset:3px}
 .models-model-periods{display:grid;gap:8px}
 .models-model-dialog fieldset.models-model-period{display:grid;grid-template-columns:78px 78px repeat(3,minmax(0,1fr)) 32px;gap:8px;align-items:end;padding:10px;border:1px solid var(--rule);border-radius:11px;margin:0;background:var(--surface)}
 .models-model-period label{gap:2px}
-.models-model-period label>span{font-size:11px}
+.models-model-period label>span{font-size:12px}
 .models-model-dialog .models-model-period input{padding:7px 8px;font-size:12px}
 .models-model-dialog .models-model-period button{width:32px;height:32px;padding:0}
 .models-model-levels{font-size:12px;color:var(--text-2)}
@@ -78,7 +78,7 @@
 .models-model-levels input{width:15px;height:15px;margin:0;accent-color:var(--shell-accent)}
 .models-model-effort{font-family:monospace;overflow-wrap:anywhere}
 .models-model-extra-keys{display:flex;flex-wrap:wrap;gap:5px;min-height:18px}
-.models-model-extra-keys code{font-size:11px;padding:2px 6px;border-radius:5px;background:var(--surface-2)}
+.models-model-extra-keys code{font-size:12px;padding:2px 6px;border-radius:5px;background:var(--surface-2)}
 .models-model-parameter{display:grid;gap:8px;align-content:start}
 .models-model-error{border:1px solid var(--models-danger);border-radius:11px;padding:9px 12px;color:var(--models-danger);font-size:13px;background:color-mix(in srgb,var(--models-danger-soft) 45%,transparent);margin:0 0 16px}
 .models-editor button:not(:disabled):active{box-shadow:inset 0 2px 3px rgba(0,0,0,.22)}

@@ -12,10 +12,13 @@
 }
 .prompts-directory label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .prompts-entries { max-height: 64vh; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+.prompts-group + .prompts-group { margin-top: 8px; }
+.prompts-group h3 { position: sticky; top: 0; z-index: 1; margin: 0 0 4px; padding: 4px 0; background: var(--surface); color: var(--text-2); font-size: 13px; }
+.prompts-group-list { display: flex; flex-direction: column; gap: 4px; }
 .prompts-muted { color: var(--text-2); }
 .prompts-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.prompts-page { --prompt-accent: #b58900; --prompt-scroll: #6b7f85; --prompt-strong-hover: #755800; }
-:root[data-theme='dark'] .prompts-page { --prompt-accent: var(--gold); --prompt-scroll: var(--text-2); --prompt-strong-hover: #d9c200; }
+.prompts-page { --prompt-accent: var(--gold); --prompt-scroll: var(--text-2); --prompt-strong-hover: var(--shell-active); }
+:root[data-theme='dark'] .prompts-page { --prompt-accent: var(--gold); --prompt-scroll: var(--text-2); --prompt-strong-hover: var(--gold-strong); }
 .prompts-page button {
   --prompt-edge: var(--rule);
   display: inline-flex; align-items: center; justify-content: center; min-height: 0; gap: 6px;
@@ -30,8 +33,9 @@
 .prompts-page button.console-primary { --prompt-edge: var(--gold); background: var(--gold); border-color: var(--gold); color: var(--bg); font-weight: 600; }
 .prompts-page button.console-primary:not(:disabled):hover { background: var(--prompt-strong-hover); border-color: var(--prompt-strong-hover); color: var(--bg); }
 .prompts-page :is(.prompts-refresh, .prompts-entries button) { padding: 4px 10px; font-size: 13px; }
-.prompts-page .prompts-entries button { min-height: auto; text-align: left; white-space: normal; overflow-wrap: anywhere; }
-.prompts-entries button[aria-pressed='true'] { border-color: currentColor; }
+.prompts-page .prompts-entries button { min-height: 32px; padding: 6px 10px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.prompts-entries button[aria-pressed='true'] { border-color: var(--shell-stitch); background: var(--gold-soft); box-shadow: inset 3px 0 0 var(--gold); }
+.prompts-entries button { transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease; }
 .prompts-page :is(input, select, textarea) {
   width: 100%; min-width: 0; min-height: 0; max-width: 100%; padding: 8px 12px;
   border: 1px solid var(--rule); border-radius: 11px; background: var(--surface); color: var(--text);

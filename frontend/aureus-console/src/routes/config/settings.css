@@ -22,22 +22,23 @@
 .inbox-qq-settings:not(.full-config-settings) :is(.qq-settings-results button,.nav-item,[role=tab]):not(:disabled):is(:hover,:active) {box-shadow:none;transform:none}
 /* 完整设置页：按旧壳 #page-config 恢复页头、侧栏、详情列、底栏与按钮外观。 */
 .full-config-settings {
-  --cfg-accent:#b58900;--cfg-accent-strong:#8f6c00;--cfg-on-accent:#fdf6e3;
-  --cfg-accent-soft:#f6ebc6;--cfg-danger:#dc322f;--cfg-danger-soft:#fae0d3;--cfg-ink-danger:#b62927;
-  --cfg-text-2:#6b7f85;--cfg-danger-edge:color-mix(in srgb,var(--cfg-danger) 65%,black);
-  --cfg-primary-hover:#755800;--cfg-nav-text:#586e75;--cfg-nav-active:#755800;
+  --cfg-accent:var(--gold);--cfg-accent-strong:var(--gold);--cfg-on-accent:var(--bg);
+  --cfg-accent-soft:var(--gold-soft);--cfg-danger:var(--danger);--cfg-danger-soft:var(--danger-soft);--cfg-ink-danger:var(--danger);
+  --cfg-text-2:var(--text-2);--cfg-danger-edge:color-mix(in srgb,var(--cfg-danger) 65%,black);
+  --cfg-primary-hover:var(--shell-active);--cfg-nav-text:var(--text);--cfg-nav-active:var(--shell-active);
   --cfg-mono:ui-monospace,'Cascadia Mono',Consolas,monospace;
   height:100%;min-height:0;display:flex;flex-direction:column;gap:0;overflow:hidden;padding:0;color:var(--text);
 }
 [data-theme='dark'] .full-config-settings {
-  --cfg-accent:#edd400;--cfg-accent-strong:#edd400;--cfg-on-accent:#2e3436;
-  --cfg-accent-soft:#48421f;--cfg-danger:#ef7676;--cfg-danger-soft:#4d2828;
+  --cfg-accent:var(--gold);--cfg-accent-strong:var(--gold);--cfg-on-accent:var(--on-accent);
+  --cfg-accent-soft:var(--gold-soft);--cfg-danger:var(--danger);--cfg-danger-soft:var(--danger-soft);
   --cfg-ink-danger:color-mix(in srgb,var(--cfg-danger) 80%,var(--text));
-  --cfg-text-2:#babdb6;--cfg-danger-edge:color-mix(in srgb,var(--cfg-danger) 65%,black);
-  --cfg-primary-hover:#d9c200;--cfg-nav-text:#babdb6;--cfg-nav-active:#edd400;
+  --cfg-text-2:var(--text-2);--cfg-danger-edge:color-mix(in srgb,var(--cfg-danger) 65%,black);
+  --cfg-primary-hover:var(--gold-strong);--cfg-nav-text:var(--text-2);--cfg-nav-active:var(--gold);
 }
 .full-config-settings .full-config-head-row {
-  position:relative;flex:none;display:flex;align-items:flex-end;justify-content:space-between;gap:16px;
+  position:sticky;top:0;z-index:25;flex:none;display:flex;align-items:flex-end;justify-content:space-between;gap:16px;
+  background:var(--bg);padding-block:8px 10px;
   width:100%;max-width:960px;margin:0 auto 20px;flex-wrap:wrap;min-width:0;min-height:0;border:0;
 }
 .full-config-settings .full-config-head-row::after {
@@ -45,7 +46,7 @@
   background:linear-gradient(90deg,color-mix(in srgb,var(--cfg-accent-strong) 24%,var(--rule)) 16px,transparent 16px 19px,color-mix(in srgb,var(--cfg-accent-strong) 24%,var(--rule)) 19px) left bottom/22px 2px no-repeat,
     linear-gradient(90deg,var(--rule),transparent 85%) left bottom/100% 1px no-repeat;
 }
-.full-config-settings .full-config-head-row h1 {margin:0;font-size:22px;font-weight:700;line-height:1.6}
+.full-config-settings .full-config-head-row h1 {margin:0;font-size:var(--text-h1);font-weight:700;line-height:1.3}
 .full-config-settings .full-config-head-row h1:focus-visible {outline:none}
 .full-config-settings .config-draft-status {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .full-config-settings .row {display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-width:0}
@@ -90,9 +91,8 @@
 .full-config-settings input[type=checkbox] {width:auto;height:auto;min-height:0}
 .full-config-settings .banner {
   display:flex;align-items:flex-start;gap:10px;padding:12px 16px;border-radius:11px;
-  background:#fbe3cb;color:#aa3e12;font-size:14px;line-height:1.6;
+  background:var(--warn-soft);color:var(--warn);font-size:14px;line-height:1.6;
 }
-[data-theme='dark'] .full-config-settings .banner {background:#493521;color:#fcaf3e}
 .full-config-settings .config-password-field {
   display:inline-flex;align-items:center;gap:8px;margin-left:8px;font-size:14px;font-weight:400;
 }
@@ -111,6 +111,7 @@
 }
 .full-config-settings .cfg-search {display:flex;gap:6px;flex:none;min-width:0}
 .full-config-settings .cfg-search input {min-width:0;flex:1}
+.full-config-settings .cfg-search-label {font-size:13px;font-weight:600;color:var(--text-2)}
 .full-config-settings .cfg-search button {flex:none}
 .full-config-settings .cfg-search-state {color:var(--cfg-text-2);font-size:12px;font-weight:400;overflow-wrap:anywhere}
 .full-config-settings .cfg-search-results {
@@ -123,6 +124,9 @@
   display:flex;flex-direction:column;flex-wrap:nowrap;gap:2px;min-width:0;min-height:0;
   overflow:hidden auto;overscroll-behavior:contain;
 }
+.full-config-settings .config-group {display:flex;flex-direction:column;gap:2px;min-width:0}
+.full-config-settings .config-group + .config-group {margin-top:8px;padding-top:8px;border-top:1px dashed var(--rule)}
+.full-config-settings .config-group-title {margin:0;padding:2px 12px 4px;color:var(--text-2);font-size:13px;font-weight:600}
 .full-config-settings .cfg-tabs .nav-item {flex:none;position:relative;justify-content:center;text-align:center}
 .full-config-settings .cfg-tabs .count {position:absolute;right:10px;font-size:12px;color:var(--cfg-nav-text);font-weight:400;white-space:nowrap}
 .full-config-settings .nav-item {
@@ -174,6 +178,8 @@
   align-items:center;padding:10px 0;border-top:1px solid var(--rule);min-width:0;overflow-wrap:anywhere;
 }
 .full-config-settings .cfg-field:first-child {border-top:0}
+.full-config-settings .cfg-tech {color:var(--text-2);font-size:12px}
+.full-config-settings .cfg-tech summary {min-height:24px;cursor:pointer;line-height:1.5}
 .full-config-settings .cfg-field .name {font-weight:600;font-size:14px;line-height:1.6}
 .full-config-settings .cfg-control,.full-config-settings .qq-setting-control {
   display:flex;align-items:center;gap:8px;margin-top:0;
@@ -195,7 +201,7 @@
 .full-config-settings .setting-help {
   position:absolute;z-index:8;left:0;bottom:100%;display:none;align-items:baseline;gap:7px;
   width:max-content;max-width:min(270px,68vw);padding:8px 11px;color:var(--text);background:var(--surface);
-  border:1px solid var(--rule);border-radius:6px;box-shadow:0 3px 9px #0002;font-size:13px;font-weight:400;line-height:1.5;
+  border:1px solid var(--rule);border-radius:6px;box-shadow:0 3px 9px rgb(0 0 0 / 8%);font-size:13px;font-weight:400;line-height:1.5;
 }
 .full-config-settings .qq-setting-term:is(:hover,:focus)>.setting-help {display:flex}
 .full-config-settings .setting-help b {font-family:serif}
@@ -214,7 +220,7 @@
   background:var(--rule);transition:background .23s;
 }
 .full-config-settings .qq-config-track::after {
-  position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;
+  position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:var(--surface);
   box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .23s;content:'';
 }
 .full-config-settings .qq-config-switch input:checked+.qq-config-track {background:var(--cfg-accent)}
@@ -244,6 +250,8 @@
   .full-config-settings .full-config-head-row h1 {font-size:19px}
   .full-config-settings .cfg-layout {gap:12px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
   .full-config-settings .cfg-tabs {flex-direction:row;overflow:auto hidden}
+  .full-config-settings .config-group {display:contents}
+  .full-config-settings .config-group-title {display:none}
   .full-config-settings .cfg-tabs .nav-item {width:auto;padding-right:18px}
   .full-config-settings .cfg-tabs .count {position:static}
   .full-config-settings .cfg-search-results {max-height:20vh}
@@ -289,6 +297,8 @@
 .qq-settings-page .qq-setting-name {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;min-width:0}
 .qq-settings-page .qq-setting-name>label {display:inline;min-width:0;font-size:14px;font-weight:600}
 .qq-settings-page .qq-setting-name>code {grid-column:1/-1;color:var(--text-2);font:12px/1.5 var(--console-mono-font,monospace);overflow-wrap:anywhere}
+.qq-settings-page .qq-setting-name>.cfg-tech {grid-column:1/-1;color:var(--text-2);font-size:12px}
+.qq-settings-page .qq-setting-name>.cfg-tech summary {min-height:24px;cursor:pointer}
 .qq-settings-page .qq-setting-tag {justify-self:end;padding:1px 9px;border-radius:999px;background:var(--surface-2);color:var(--text-2);font-size:12px;line-height:1.5;white-space:nowrap}
 .qq-settings-page .qq-setting-hint {display:none}
 .qq-settings-page .qq-setting-control {margin-top:0;flex-wrap:wrap;align-items:center}
@@ -296,14 +306,14 @@
 .qq-settings-page .qq-config-switch {position:relative;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;min-width:44px;cursor:pointer}
 .qq-settings-page .qq-config-switch input {position:absolute;width:1px;height:1px;min-height:0;margin:0;opacity:0}
 .qq-settings-page .qq-config-track {position:relative;display:block;flex:none;width:40px;height:22px;border-radius:999px;background:var(--rule);transition:background .23s}
-.qq-settings-page .qq-config-track::after {position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .23s;content:''}
-.qq-settings-page .qq-config-switch input:checked+.qq-config-track {background:var(--qq-switch-accent,#b58900)}
-[data-theme="dark"] .qq-settings-page .qq-config-switch input:checked+.qq-config-track {--qq-switch-accent:#edd400}
+.qq-settings-page .qq-config-track::after {position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .23s;content:''}
+.qq-settings-page .qq-config-switch input:checked+.qq-config-track {background:var(--qq-switch-accent,var(--gold))}
+[data-theme="dark"] .qq-settings-page .qq-config-switch input:checked+.qq-config-track {--qq-switch-accent:var(--gold-strong)}
 .qq-settings-page .qq-config-switch input:checked+.qq-config-track::after {transform:translateX(18px)}
 .qq-settings-page .qq-config-switch input:focus-visible+.qq-config-track {outline:2px solid var(--gold);outline-offset:2px}
 .qq-settings-page .qq-config-switch input:disabled+.qq-config-track {opacity:.5}
 .qq-settings-page .qq-setting-term {position:relative;cursor:help;text-decoration:underline dotted var(--rule);text-underline-offset:4px}
-.qq-settings-page .qq-setting-help {position:absolute;z-index:8;left:0;bottom:100%;display:none;align-items:baseline;gap:7px;width:max-content;max-width:min(270px,68vw);padding:8px 11px;border:1px solid var(--rule);border-radius:6px;background:var(--surface);box-shadow:0 3px 9px #0002;color:var(--text);font-size:13px;font-weight:400;line-height:1.5}
+.qq-settings-page .qq-setting-help {position:absolute;z-index:8;left:0;bottom:100%;display:none;align-items:baseline;gap:7px;width:max-content;max-width:min(270px,68vw);padding:8px 11px;border:1px solid var(--rule);border-radius:6px;background:var(--surface);box-shadow:0 3px 9px rgb(0 0 0 / 8%);color:var(--text);font-size:13px;font-weight:400;line-height:1.5}
 .qq-settings-page .qq-setting-term:is(:hover,:focus)>.qq-setting-help {display:flex}
 .qq-settings-page .qq-setting-help b {font-family:serif}
 .qq-settings-page .qq-setting-restore {min-height:0;padding:4px 10px;font-size:13px}

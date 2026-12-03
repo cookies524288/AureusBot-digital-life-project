@@ -104,7 +104,8 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
       <button type="button" disabled={query.isFetching} onClick={() => void runActiveRequest(() => query.refetch())}>重试</button>
     </div>}
     {(missingSelection || selectionLost) && <p role="status">原来的平台会话已不存在，已返回平台桌面。</p>}
-    {catalog && showing === 'desktop' && <div className="inbox-catalog-tiles">
+    {catalog && showing === 'desktop' && <>
+      <div className="inbox-catalog-tiles">
       <p>点击图标进入会话；右键图标打开平台设置。</p>
       <button type="button" aria-label="进入 QQ 会话" title="右键配置" aria-description="右键配置" onClick={platformClick}
         onPointerDown={event => {
@@ -135,7 +136,9 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
           }
         }}><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" shapeRendering="crispEdges"><path d="M5 1h6v1h2v2h1v5h1v3h-2v2h1v1H9v-1H7v1H2v-1h1v-2H1V9h1V4h1V2h2z"/><path fill="var(--surface,#fff)" d="M5 5h2v2H5zm4 0h2v2H9zm-4 5h6v3H5z"/><path fill="#d17b33" d="M6 8h4v1H6z"/></svg>QQ</button>
       {Boolean(catalog.archives?.length) && <button type="button" onClick={() => enter('archive')}><ShellIcon name="inbox" />未归类历史</button>}
-    </div>}
+      </div>
+      <button type="button" className="inbox-settings-button" onClick={openPlatformSettings}>打开 QQ 设置</button>
+    </>}
     {catalog && showing !== 'desktop' && !groups.length && <p role="status">{showing === 'qq' && !catalog.enabled
       ? 'QQ 收件箱未启用。可返回平台桌面，右键 QQ 图标打开平台设置。' : '暂无可查看的消息。'}</p>}
     {showing !== 'desktop' && groups.length > 0 && <div className="inbox-catalog-layout" data-thread-open={threadOpen}>

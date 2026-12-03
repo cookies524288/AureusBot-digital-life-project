@@ -1,5 +1,4 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { ApiError } from '../../lib/api'
@@ -9,10 +8,7 @@ import { auditPageSize, eventNames, localDateTime, readFlow, type FlowEvent, typ
 import { AuditPager } from './audit-pager'
 import { displayText, sourceKey } from './text-data'
 import { profileTime } from './profile-data'
-import {
-  GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_HOME_PATH, MEMORY_INSPECTION_PATH, MEMORY_OPERATIONS_PATH,
-  MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH,
-} from './paths'
+import { MemoryPageHeader } from './memory-page'
 import '../console-pages.css'
 
 const emptyFilters: FlowFilters = { type: '', start: '', end: '' }
@@ -96,20 +92,10 @@ export default function MemoryFlowView() {
     setSelection({ filters: next, page: 0 })
   }
 
-  return <section className="console-memory-flow-page" aria-labelledby="memory-flow-title">
-    <header className="console-memory-flow-heading"><h1 id="memory-flow-title">长期记忆</h1></header>
-    <nav className="console-memory-flow-tabs" aria-label="长期记忆工作台">
-      <Link preload={false} to={MEMORY_HOME_PATH}>记忆查询</Link>
-      <Link preload={false} to={PICTURE_MEMORY_PATH}>图片记忆</Link>
-      <Link preload={false} to={MEMORY_FLOW_PATH} aria-current="location">记忆流</Link>
-      <Link preload={false} to={MEMORY_TRANSFER_PATH}>导入导出</Link>
-      <span className="console-memory-flow-maintenance" role="group" aria-label="记忆维护">
-        <Link preload={false} to={MEMORY_INSPECTION_PATH}>记忆检修</Link>
-        <Link preload={false} to={MEMORY_OPERATIONS_PATH}>记忆移除</Link>
-      </span>
-    </nav>
+  return <section className="console-memory-flow-page" aria-label="记忆流">
+    <MemoryPageHeader current="flow" subtitle="记忆流" />
     <section className="console-memory-flow-panel" aria-label="记忆流">
-      <div className="console-memory-flow-head"><div><h2>记忆流</h2><p>查看全局记忆事件，按事件类型和时间范围筛选；不区分聊天范围。</p></div></div>
+      <div className="console-memory-flow-head"><p>查看全局记忆事件，按事件类型和时间范围筛选；不区分聊天范围。</p></div>
       <form className="console-memory-flow-filter-form" onSubmit={event => { event.preventDefault(); apply() }}>
         <fieldset className="console-memory-flow-filter-groups">
           <div className="console-memory-flow-filter-fields">

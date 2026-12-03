@@ -16,11 +16,11 @@ export function IssueCard({ issue }: { issue: Issue }) {
   </article>
 }
 
-function StatusCard({ title, label, children, full = false }: {
-  title: string; label: string; children: ReactNode; full?: boolean
+function StatusCard({ title, label, code, children, full = false }: {
+  title: string; label: string; code?: string; children: ReactNode; full?: boolean
 }) {
   return <section className={`monitor-card${full ? ' monitor-state' : ''}`} aria-label={label}>
-    <header className="monitor-card-bar"><h2>{title}</h2></header>
+    <header className="monitor-card-bar"><h2>{title}{code && <small>{code}</small>}</h2></header>
     <div className="monitor-card-body">{children}</div>
   </section>
 }
@@ -30,20 +30,21 @@ export function StatusView({ status }: { status: MonitorStatus }) {
   const energy = overview.energy_level
   const energyText = energy == null ? '不限' : `${Math.round(energy * 100)}%`
   return <div className="monitor-status-content"><div className="monitor-status-grid">
-    <StatusCard title="STATUS" label="运行状态"><div className="monitor-readout">
+    <StatusCard title="运行状态" code="STATUS" label="运行状态"><div className="monitor-readout">
       <span className="monitor-state-dot" data-busy={overview.thinking} aria-hidden="true" />
       <span>{overview.thinking ? '正在想' : '空闲'}</span></div>
       <p className="monitor-task">当前任务：<span>{overview.current_task || '待机'}</span></p>
     </StatusCard>
-    <StatusCard title="ENERGY" label="能量"><div className="monitor-readout">{energyText}</div>
+    <StatusCard title="能量" code="ENERGY" label="能量"><div className="monitor-readout">{energyText}</div>
       <div className="monitor-meter" role="meter" aria-label="能量" aria-valuenow={energy ?? 1}
         aria-valuemin={0} aria-valuemax={1}><i style={{ width: `${Math.round((energy ?? 1) * 100)}%` }} /></div>
       <p className="monitor-tier">档位：{overview.energy_tier || '无'}</p>
     </StatusCard>
-    <StatusCard title="STATE" label="当前状态" full><div className="monitor-state-lines">
+    <StatusCard title="当前状态" code="STATE" label="当前状态" full><div className="monitor-state-lines">
       {overview.state_text.split('\n').filter(line => line.trim()).map((line, index) => <div key={index}>{line}</div>)}
     </div></StatusCard>
-    {statusFeeds.map((feed, index) => <StatusCard key={feed.id} title={['HORMONE', 'RECENT', 'PERSONA'][index]} label={feed.title}>
+    {statusFeeds.map((feed, index) => <StatusCard key={feed.id} title={feed.title}
+      code={['HORMONE', 'RECENT', 'PERSONA'][index]} label={feed.title}>
       <div className="monitor-feed">
       {feeds[index].error !== undefined ? <p role="alert" className="monitor-empty monitor-error">{feeds[index].error}</p>
         : feeds[index].data!.records.length ? [...feeds[index].data!.records].reverse().map(record =>

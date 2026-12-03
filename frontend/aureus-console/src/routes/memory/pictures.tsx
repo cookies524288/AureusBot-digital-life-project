@@ -112,10 +112,10 @@ export default function PictureMemoryView() {
   }
 
   return <section className="console-memory-home console-memory-subpage" aria-labelledby="console-pictures-heading">
-    <MemoryPageHeader current="pictures" />
+    <MemoryPageHeader current="pictures" subtitle="图片记忆" />
     <section className="console-memory-panel" aria-labelledby="console-pictures-heading">
       <header className="memory-section-head"><div>
-        <h3 id="console-pictures-heading">图片记忆</h3>
+        <h3 id="console-pictures-heading">图片列表</h3>
         <p>按描述、会话或附件查找已归档的图片；点开卡片查看原图与来源。</p>
       </div></header>
       <div className="console-pictures">

@@ -72,7 +72,9 @@ export default function ChatPage() {
   return <section className="console-chat" aria-labelledby="console-chat-title">
     <header className="console-chat-header">
       <h1 id="console-chat-title">私聊</h1>
-      <span className="console-chat-connection" data-connected={state.connected}>{state.connected ? '已连接' : '未连接'}</span>
+      <span className="console-chat-connection" data-connected={state.connected}
+        title={state.connected ? '实时事件连接正常。' : '实时连接不可用，消息仍会通过网页提交。'}>
+        {state.connected ? '已连接' : '未连接 · 消息仍可发送'}</span>
     </header>
     {(history.data?.hasOlder || readingOlder) && <div className="console-chat-pages">
       {history.data?.hasOlder && <button type="button" disabled={history.paging}
@@ -86,7 +88,7 @@ export default function ChatPage() {
         {Boolean(history.error) && <div role="alert" className="console-chat-error">
           <p>{error}</p><button type="button" onClick={history.retry}>重新读取</button>
         </div>}
-        {history.data && !entries.length && <p className="console-chat-empty">还没有对话，说点什么吧。</p>}
+        {history.data && !entries.length && <p className="console-chat-empty">还没有对话。在下方输入第一条消息，消息会通过网页提交。</p>}
         <Messages entries={entries} pronoun={pronoun} />
       </div>
     </div>

@@ -4,36 +4,42 @@ import '../console-pages.css'
 import './home.css'
 import {
   GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_INSPECTION_PATH, MEMORY_OPERATIONS_PATH,
-  MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, PROFILE_MAINTENANCE_PATH, TEXT_MEMORY_PATH,
+  MEMORY_HOME_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, PROFILE_MAINTENANCE_PATH, TEXT_MEMORY_PATH,
 } from './paths'
 
 type MemoryTab = 'text' | 'pictures' | 'flow' | 'transfer' | 'inspection' | 'operations'
+export type MemorySubTab = 'text' | 'profiles' | 'graph'
 
-/** 旧版长期记忆页头与六项主导航；各子页共用，保证标题、页签与内容区起点一致（D122）。 */
-export function MemoryPageHeader({ current }: { current: MemoryTab }) {
-  const currentTab = (tab: MemoryTab) => current === tab ? 'location' as const : undefined
-  return <>
-    <header className="console-page-header"><h2>长期记忆</h2></header>
-    <nav aria-label="长期记忆工作台" className="console-memory-home-tabs">
-      <Link preload={false} className="console-page-button" to={TEXT_MEMORY_PATH} aria-current={currentTab('text')}>记忆查询</Link>
-      <Link preload={false} className="console-page-button" to={PICTURE_MEMORY_PATH} aria-current={currentTab('pictures')}>图片记忆</Link>
-      <Link preload={false} className="console-page-button" to={MEMORY_FLOW_PATH} aria-current={currentTab('flow')}>记忆流</Link>
-      <Link preload={false} className="console-page-button" to={MEMORY_TRANSFER_PATH} aria-current={currentTab('transfer')}>导入导出</Link>
-      <div role="group" aria-label="记忆维护" className="console-memory-home-tabs">
-        <Link preload={false} className="console-page-button" to={MEMORY_INSPECTION_PATH} aria-current={currentTab('inspection')}>记忆检修</Link>
-        <Link preload={false} className="console-page-button" to={MEMORY_OPERATIONS_PATH} aria-current={currentTab('operations')}>记忆移除</Link>
+/** 长期记忆的唯一页头：固定 h1、可选子页标题和两行页签（D288）。 */
+export function MemoryPageHeader({ current, subtitle, subnav }: {
+  current: MemoryTab
+  subtitle?: string
+  subnav?: MemorySubTab
+}) {
+  const mainCurrent = (tab: MemoryTab) => subnav
+    ? (current === tab ? { 'data-current': 'section' } as const : {})
+    : (current === tab ? { 'aria-current': 'page' } as const : {})
+  return <header className="console-page-header console-memory-header">
+    <div className="console-memory-title-row">
+      <h1 id="memory-page-title">长期记忆</h1>
+      {subtitle && <h2 className="console-memory-subtitle">{subtitle}</h2>}
+    </div>
+    <nav className="console-memory-nav" aria-label="长期记忆工作台">
+      <div className="console-memory-main-tabs">
+        <Link preload={false} to={MEMORY_HOME_PATH} {...mainCurrent('text')}>记忆查询</Link>
+        <Link preload={false} to={PICTURE_MEMORY_PATH} {...mainCurrent('pictures')}>图片记忆</Link>
+        <Link preload={false} to={MEMORY_FLOW_PATH} {...mainCurrent('flow')}>记忆流</Link>
+        <Link preload={false} to={MEMORY_TRANSFER_PATH} {...mainCurrent('transfer')}>导入导出</Link>
+        <div className="console-memory-maintenance" role="group" aria-label="记忆维护">
+          <Link preload={false} to={MEMORY_INSPECTION_PATH} {...mainCurrent('inspection')}>记忆检修</Link>
+          <Link preload={false} to={MEMORY_OPERATIONS_PATH} {...mainCurrent('operations')}>记忆移除</Link>
+        </div>
       </div>
+      {subnav && <div className="console-memory-subtabs" role="group" aria-label="查询内容">
+        <Link preload={false} to={TEXT_MEMORY_PATH} aria-current={subnav === 'text' ? 'page' : undefined}>文字记录</Link>
+        <Link preload={false} to={PROFILE_MAINTENANCE_PATH} aria-current={subnav === 'profiles' ? 'page' : undefined}>人物画像</Link>
+        <Link preload={false} to={GRAPH_MEMORY_PATH} aria-current={subnav === 'graph' ? 'page' : undefined}>关系图</Link>
+      </div>}
     </nav>
-  </>
-}
-
-/** 旧版“查询内容”子页签与关系图入口，用于关系图所在的查询面板。 */
-export function MemoryQueryHeader() {
-  return <div className="console-memory-query-head">
-    <nav className="console-memory-subtabs" aria-label="查询内容">
-      <Link preload={false} to={TEXT_MEMORY_PATH}>文字记录</Link>
-      <Link preload={false} to={PROFILE_MAINTENANCE_PATH}>人物画像</Link>
-    </nav>
-    <Link preload={false} className="console-memory-graph-link" to={GRAPH_MEMORY_PATH} aria-current="page">关系图</Link>
-  </div>
+  </header>
 }

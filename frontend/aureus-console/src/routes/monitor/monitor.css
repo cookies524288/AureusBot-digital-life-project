@@ -16,8 +16,7 @@
 .monitor-error, .monitor-wait { background: hsl(var(--muted)); padding: .75rem; border-radius: var(--radius); overflow-wrap: anywhere; }
 .monitor-error { color: hsl(var(--destructive)); }
 
-.monitor-page[data-view=logs] { color:var(--text); --monitor-ink:#6b7f85; --monitor-warn:#cb4b16; --monitor-danger:#dc322f; }
-:root[data-theme=dark] .monitor-page[data-view=logs] { --monitor-ink:#babdb6; --monitor-warn:#fcaf3e; --monitor-danger:#ef7676; }
+.monitor-page[data-view=logs] { color:var(--text); --monitor-ink:var(--text-2); --monitor-warn:var(--warn); --monitor-danger:var(--danger); }
 .monitor-page[data-view=logs] > header { display:flex; position:relative; margin-bottom:4px; }
 .monitor-page[data-view=logs] > header::after { content:''; position:absolute; inset-inline:0; bottom:-8px; height:2px; pointer-events:none;
   background:linear-gradient(90deg,var(--shell-stitch) 16px,transparent 16px 19px,var(--shell-stitch) 19px) left bottom/22px 2px no-repeat,linear-gradient(90deg,var(--rule),transparent 85%) left bottom/100% 1px no-repeat; }
@@ -68,8 +67,7 @@
 .monitor-issue p { margin:6px 0; }
 .monitor-issue summary { font-weight:700; }
 
-.monitor-page[data-view=status] { color:var(--text); --monitor-muted:#6b7f85; --monitor-ok:#728300; --monitor-info:#805f00; }
-:root[data-theme=dark] .monitor-page[data-view=status] { --monitor-muted:#babdb6; --monitor-ok:#8ae234; --monitor-info:#edd400; }
+.monitor-page[data-view=status] { color:var(--text); --monitor-muted:var(--text-2); --monitor-ok:var(--ok); --monitor-info:var(--shell-active); }
 .monitor-page[data-view=status] > header { display:flex; position:relative; margin-bottom:4px; }
 .monitor-page[data-view=status] > header::after { content:''; position:absolute; inset-inline:0; bottom:-8px; height:2px; pointer-events:none;
   background:linear-gradient(90deg,var(--shell-stitch) 16px,transparent 16px 19px,var(--shell-stitch) 19px) left bottom/22px 2px no-repeat,linear-gradient(90deg,var(--rule),transparent 85%) left bottom/100% 1px no-repeat; }
@@ -90,7 +88,8 @@
 .monitor-card:hover { border-color:var(--shell-accent); }
 .monitor-card-bar { display:flex; align-items:center; justify-content:space-between; padding:7px 16px;
   background:var(--surface-2); border-bottom:1px solid var(--rule); font-size:12px; }
-.monitor-card-bar h2 { font:700 12px/1.6 ui-monospace,'Cascadia Mono',Consolas,monospace; letter-spacing:2px; }
+.monitor-card-bar h2 { display:flex;align-items:baseline;gap:8px;font:700 14px/1.6 var(--font-display);letter-spacing:0; }
+.monitor-card-bar h2 small { color:var(--text-2);font:12px/1.4 ui-monospace,'Cascadia Mono',Consolas,monospace;letter-spacing:.08em; }
 .monitor-card-body { padding:16px 18px; }
 .monitor-card .monitor-readout { display:flex; align-items:center; gap:10px; color:var(--text); font-size:30px; font-weight:700; line-height:1.3; }
 .monitor-card .monitor-task { font-size:14px; margin-top:6px; color:var(--text-2); }

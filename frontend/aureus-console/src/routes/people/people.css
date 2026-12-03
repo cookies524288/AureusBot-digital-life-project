@@ -9,6 +9,9 @@
 .people-group, .people-dialog { background: hsl(var(--card)); color: hsl(var(--card-foreground)); }
 .people-group ul { display: grid; gap: .5rem; list-style: none; padding: 0; margin: 0; }
 .people-card, .people-link { background: hsl(var(--background)); overflow-wrap: anywhere; }
+.people-card p { font-size: 13px; line-height: 1.6; }
+.people-card .people-affinity { font-size: 12px; }
+.people-accounts summary { display: flex; align-items: center; min-height: 32px; color: var(--text-2); cursor: pointer; font-size: 13px; }
 .people-card-title { justify-self: start; text-align: start; max-width: 100%; font-weight: 700; }
 .people-dialog { width: min(45rem, calc(100% - 1.5rem)); max-height: calc(100dvh - 1.5rem); border: 1px solid hsl(var(--border));
   border-radius: var(--radius); padding: clamp(.75rem, 3vw, 1.25rem); overflow-wrap: anywhere; }

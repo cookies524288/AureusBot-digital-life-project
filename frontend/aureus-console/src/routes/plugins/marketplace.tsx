@@ -17,6 +17,7 @@ interface MarketplaceListProps {
   readonly onDetail: (plugin: MarketplacePlugin) => void
   readonly onInstall: (plugin: MarketplacePlugin, version: MarketplaceVersion) => void
   readonly onUpdate: (plugin: MarketplacePlugin, version: MarketplaceVersion) => void
+  readonly onRefresh?: () => void
   readonly busy?: boolean
 }
 
@@ -25,10 +26,14 @@ export function MarketplaceListView({
   onDetail,
   onInstall,
   onUpdate,
+  onRefresh,
   busy,
 }: MarketplaceListProps) {
   if (plugins.length === 0) {
-    return <p className="console-page-empty" role="status">官方市场暂时没有可用插件。</p>
+    return <div className="console-page-empty" role="status">
+      <p>官方市场暂时没有可用插件。</p>
+      {onRefresh && <button type="button" disabled={busy} onClick={onRefresh}>刷新市场</button>}
+    </div>
   }
   return <ul className="marketplace-list" aria-label="插件市场">
     {plugins.map(plugin => {
@@ -75,7 +80,7 @@ export function MarketplaceDetailView({
     <div className="marketplace-detail-toolbar"><button type="button" onClick={onBack}>返回市场</button></div>
     <header className="console-page-header">
       <div>
-        <h1 id="marketplace-detail-title">{plugin.name}</h1>
+        <h2 id="marketplace-detail-title">{plugin.name}</h2>
         <p>{plugin.id} · 官方索引</p>
       </div>
     </header>
@@ -218,7 +223,7 @@ export function InstalledPluginDetail({
   return <section className="console-page-card marketplace-detail" aria-labelledby="installed-detail-title">
     <div className="marketplace-detail-toolbar"><button type="button" onClick={onBack}>返回已安装</button></div>
     <header className="console-page-header">
-      <div><h1 id="installed-detail-title">{plugin.manifest.name}</h1><p>{plugin.manifest.id} · v{plugin.manifest.version}</p></div>
+      <div><h2 id="installed-detail-title">{plugin.manifest.name}</h2><p>{plugin.manifest.id} · v{plugin.manifest.version}</p></div>
     </header>
     <dl className="marketplace-card-status">
       <div><dt>来源</dt><dd>{plugin.source === 'builtin' ? '内置只读' : '用户安装'}</dd></div>

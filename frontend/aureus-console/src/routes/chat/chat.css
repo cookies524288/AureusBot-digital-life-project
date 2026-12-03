@@ -1,7 +1,6 @@
-.console-chat {--chat-start:200px;--chat-end:152px;--chat-user-ink:#25292b;--chat-warn:#cb4b16;--chat-ok:#728300;--chat-ok-ink:#596900;--chat-ok-bg:#eef0c6;--chat-off-bg:#fbe3cb;--chat-off-ink:#aa3e12;--chat-off-dot:#dc322f;display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow:hidden}
-:root[data-theme='dark'] .console-chat {--chat-user-ink:#2e3436;--chat-warn:#fcaf3e;--chat-ok:#8ae234;--chat-ok-ink:var(--chat-ok);--chat-ok-bg:#303f23;--chat-off-bg:#493521;--chat-off-ink:var(--chat-warn);--chat-off-dot:#ef7676}
+.console-chat {--chat-start:24px;--chat-end:24px;--chat-user-ink:var(--on-accent);--chat-warn:var(--warn);--chat-ok:var(--ok);--chat-ok-ink:var(--ok);--chat-ok-bg:var(--ok-soft);--chat-off-bg:var(--warn-soft);--chat-off-ink:var(--warn);--chat-off-dot:var(--danger);display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow:hidden}
 .console-chat-header {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px var(--chat-end) 14px var(--chat-start);border-bottom:1px solid var(--rule);background:var(--surface)}
-.console-chat-header h1 {font-size:17px;line-height:1.6;font-weight:700;margin:0}
+.console-chat-header h1 {font-size:var(--text-h1);line-height:1.3;font-weight:700;margin:0}
 .console-chat-connection {display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:1px 9px;font-size:12px;background:var(--chat-off-bg);color:var(--chat-off-ink)}
 .console-chat-connection::before {content:'';width:8px;height:8px;border-radius:50%;background:var(--chat-off-dot)}
 .console-chat-connection[data-connected=true] {color:var(--chat-ok-ink);background:var(--chat-ok-bg)}
@@ -20,7 +19,7 @@
 [data-chat-who=user] .console-chat-bubble {background:var(--stream-accent);color:var(--chat-user-ink);border-radius:20px 20px 8px 20px}
 .console-chat-content article[data-chat-notice=true] {align-self:center;align-items:center;max-width:90%}
 .console-chat-content [data-chat-notice=true] .console-chat-bubble {background:transparent;border:1px dashed var(--chat-warn);border-radius:11px;color:var(--chat-warn);font-size:13px}
-.console-chat-meta {font-size:11px;color:var(--stream-muted);padding:0 6px}
+.console-chat-meta {font-size:12px;color:var(--stream-muted);padding:0 6px}
 .console-chat-empty,.console-chat-content>p {margin:auto;padding:28px 16px;text-align:center;color:var(--text-2)}
 .console-chat-error {align-self:center;padding:8px 12px;border:1px solid var(--rule);border-radius:11px;color:var(--danger)}
 .console-chat-error p {margin:3px 0;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -31,10 +30,10 @@
 .console-chat-compose {position:relative;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;padding:12px var(--chat-end) calc(14px + env(safe-area-inset-bottom)) var(--chat-start);border-top:1px solid var(--rule);background:var(--surface)}
 .console-chat-label {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .console-chat-compose textarea {flex:1;min-width:0;min-height:44px;max-height:160px;resize:none;scrollbar-width:none;padding:10px 18px;border:1px solid var(--rule);border-radius:22px;background:var(--surface);color:inherit;font:inherit}
-.console-route .console-chat .console-chat-compose button {--btn-edge:var(--gold);flex:none;height:44px;padding:0 20px;border-radius:22px;color:#fdf6e3;background:var(--gold);border-color:var(--gold);font-weight:600}
-.console-chat .console-chat-compose button:enabled:hover {background:#755800;border-color:#755800}
+.console-route .console-chat .console-chat-compose button {--btn-edge:var(--gold);flex:none;height:44px;padding:0 20px;border-radius:22px;color:var(--bg);background:var(--gold);border-color:var(--gold);font-weight:600}
+.console-chat .console-chat-compose button:enabled:hover {background:var(--shell-active);border-color:var(--shell-active)}
 :root[data-theme='dark'] .console-chat-compose button {color:var(--chat-user-ink)}
-:root[data-theme='dark'] .console-chat-compose button:enabled:hover {background:#d9c200;border-color:#d9c200}
+:root[data-theme='dark'] .console-chat-compose button:enabled:hover {background:var(--gold-strong);border-color:var(--gold-strong)}
 .console-chat-hint {width:100%;margin:0;color:var(--text-2);font-size:12px}
 .console-chat-log:focus-visible {outline:2px solid var(--gold);outline-offset:-2px}
 @media(max-width:820px) {.console-chat{--chat-start:14px;--chat-end:14px}.console-chat-content article{max-width:88%}}

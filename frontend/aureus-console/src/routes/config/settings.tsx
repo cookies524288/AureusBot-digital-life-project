@@ -8,7 +8,7 @@ import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { applyFont, currentFont } from '../../lib/font'
 import { accessDenied, challengeKey, changeConfigValue, configError, configFields, configKey, configOptions, configSection, fontField, nestedChanges, parseConfigValue, searchConfig } from './config-data'
 import type { ConfigData, ConfigField } from './config-data'
-import { choiceLabels, configSections } from './fields'
+import { choiceLabels, configSectionGroups, configSections } from './fields'
 import { qqGroup, qqGroups } from './qq-fields'
 import './settings.css'
 
@@ -121,7 +121,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     : fields.some(field => field.section === name && !field.readonly && field.tab === selected))
   const qqConfig = data && configSection(data.config, 'qq')
 
-  function updateFont(next: 'pixel' | 'system', restore = false) {
+  function updateFont(next: 'mixed' | 'pixel' | 'system', restore = false) {
     setFont(next)
     applyFont(next, restore)
   }
@@ -313,7 +313,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
           <span className="qq-setting-help setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {effect}。</span>
         </label>{' '}
         <span className="tag qq-setting-tag">{effect}</span>
-        <div className="mono cfg-path">{field.key}</div>
+        <details className="cfg-tech"><summary>技术信息</summary><code className="mono cfg-path">{field.key}</code></details>
       </div>
       {control}
     </div>
@@ -325,7 +325,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
         </label>{' '}
         <span className="tag">{effect}</span>
         <p id={`${id}-hint`} className="qq-setting-hint">{field.hint}</p>
-        <code className="mono cfg-path">{field.key}</code>
+        <details className="cfg-tech"><summary>技术信息</summary><code className="mono cfg-path">{field.key}</code></details>
       </div>
       {control}
     </div>
@@ -369,6 +369,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
       {full ? <div className="full-config-workarea cfg-layout">
         <aside id="cf-sidebar" className="config-sidebar cfg-sidebar card" onKeyDown={searchKeyDown}>
           <div className="qq-settings-search-area cfg-search">
+            <label className="cfg-search-label" htmlFor="cf-search">搜索设置</label>
             <input id="cf-search" ref={searchInput} type="text" inputMode="search" disabled={busy} value={search}
               aria-label="搜索设置" aria-controls="cf-search-results" placeholder="搜索设置"
               onChange={event => setSearch(event.target.value)} />
@@ -388,12 +389,19 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
             })}
           </div>
           <nav ref={tabList} className="cfg-tabs config-sections" aria-label="设置分区">
-            {tabs.map(([key, title]) => {
-              const drafts = draftsFor(key)
-              return <button type="button" key={key} className="nav-item" aria-current={selected === key}
-                aria-disabled={selected === key} disabled={busy} onClick={() => selectSection(key)}>
-                <span>{title}</span>{drafts ? <span className="count"> · 改了 {drafts} 项</span> : null}
-              </button>
+            {configSectionGroups.map(([group, keys]) => {
+              const groupTabs = tabs.filter(([key]) => keys.some(candidate => candidate === key))
+              if (!groupTabs.length) return null
+              return <section className="config-group" key={group}>
+                <h2 className="config-group-title">{group}</h2>
+                {groupTabs.map(([key, title]) => {
+                  const drafts = draftsFor(key)
+                  return <button type="button" key={key} className="nav-item" aria-current={selected === key}
+                    aria-disabled={selected === key} disabled={busy} onClick={() => selectSection(key)}>
+                    <span>{title}</span>{drafts ? <span className="count"> · 改了 {drafts} 项</span> : null}
+                  </button>
+                })}
+              </section>
             })}
           </nav>
         </aside>
@@ -451,13 +459,13 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
                         </label>{' '}
                         <span className="tag">立即生效</span>
                         <p id="config-font-hint" className="qq-setting-hint">{fontField.hint}</p>
-                        <code className="mono cfg-path">{fontField.key}</code>
+                        <details className="cfg-tech"><summary>技术信息</summary><code className="mono cfg-path">{fontField.key}</code></details>
                       </div>
                       <div className="qq-setting-control">
                         <select id={fieldId(fontField.key)} aria-describedby="config-font-hint" value={font}
-                          onChange={event => updateFont(event.target.value === 'system' ? 'system' : 'pixel')}>
-                          <option value="pixel">Ark Pixel（像素）</option><option value="system">系统字体</option></select>
-                        <button type="button" className="btn small" aria-label="恢复界面字体默认值" onClick={() => updateFont('pixel', true)}>恢复默认</button>
+                          onChange={event => updateFont(event.target.value as 'mixed' | 'pixel' | 'system')}>
+                          <option value="mixed">混合（推荐）</option><option value="pixel">全部像素</option><option value="system">全部系统</option></select>
+                        <button type="button" className="btn small" aria-label="恢复界面字体默认值" onClick={() => updateFont('mixed', true)}>恢复默认</button>
                       </div>
                     </div>}
                     {fields.filter(field => field.tab === selected).map(renderFullField)}

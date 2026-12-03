@@ -47,7 +47,7 @@ export default function MemoryInspectionView() {
   if (tuning) return <RecallTuning back={() => { returning.current = true; setTuning(false) }} />
 
   return <section className="console-memory-home console-memory-subpage" aria-label="记忆检修">
-    <MemoryPageHeader current="inspection" />
+    <MemoryPageHeader current="inspection" subtitle="记忆检修" />
     <section className="console-memory-panel console-inspection-panel">
       <p>核对本地文字索引；内容、召回状态和人物别名在对应记录上维护。</p>
       <div className="console-audit-actions console-inspection-actions" role="group" aria-label="检修操作">

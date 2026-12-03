@@ -31,6 +31,7 @@ export default function ModelsPage() {
   const [draft, setDraft] = useState<Draft>()
   const [remove, setRemove] = useState<{ model: Model; view: ModelsView }>()
   const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
   const submitting = useRef(false)
   const [readback, setReadback] = useState(false)
   const [error, setError] = useState('')
@@ -42,7 +43,7 @@ export default function ModelsPage() {
     if (!denied) return
     setDraft(undefined); setRemove(undefined)
   }, [denied])
-  const open = (next: Draft) => { setError(''); setDraft(next) }
+  const open = (next: Draft) => { setError(''); setSaved(false); setDraft(next) }
   const provider = data?.config.providers.find(entry => entry.name === selected)
   const activeFilter = provider ? selected : ''
   const query = search.trim().toLocaleLowerCase()
@@ -68,11 +69,12 @@ export default function ModelsPage() {
     const session = getAuth()
     if (submitting.current || readback || denied) return
     submitting.current = true
-    setSaving(true); setError('')
+    setSaving(true); setSaved(false); setError('')
     try {
       const result = await runActiveRequest(() => queueModelsEdit(client, view.config, edit), 'save')
       if (getAuth() !== session) return
       setDraft(undefined); setRemove(undefined)
+      setSaved(true)
       pushToast(success + (result.reply.restart_required ? '需重启。' : ''), 'ok')
     } catch (failure) {
       if (getAuth() === session) {
@@ -87,7 +89,7 @@ export default function ModelsPage() {
 
   return <section className="models-page" aria-labelledby="models-title">
     <header className="models-header"><h1 id="models-title">模型库</h1>
-      <span className="models-status" role="status">{saving ? '正在保存…' : '已保存'}</span>
+      <span className="models-status" role="status">{saving ? '正在保存…' : saved ? '已保存' : '未修改'}</span>
     </header>
     {resource.isPending && <p role="status">正在读取模型配置…</p>}
     {resource.error && <p role="alert" className="console-error">{message(resource.error)}</p>}
@@ -124,7 +126,9 @@ export default function ModelsPage() {
                 onClick={() => provider && void probe('provider', provider.name)}>网络测速</button>
               <button type="button" disabled={!provider || saving || readback} onClick={() => provider && open({ type: 'provider', before: provider, view: data })}>编辑厂商</button>
               <button type="button" className="models-add-model" disabled={saving || readback || !data.config.providers.length}
+                title={data.config.providers.length ? undefined : '先添加厂商'}
                 onClick={() => open({ type: 'model', view: data })}><AddIcon />添加模型</button>
+              {!data.config.providers.length && <span className="models-add-hint">先添加厂商</span>}
             </div>
           </div>
           <div className="models-table-wrap"><table className="models-table" aria-label="模型列表">

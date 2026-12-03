@@ -1,15 +1,18 @@
 const fontKey = 'aureus-font'
-type Font = 'pixel' | 'system'
+type Font = 'mixed' | 'pixel' | 'system'
 
 export function currentFont(): Font {
-  return typeof document !== 'undefined' && document.documentElement.dataset.font === 'system' ? 'system' : 'pixel'
+  if (typeof document === 'undefined') return 'mixed'
+  const font = document.documentElement.dataset.font
+  return font === 'pixel' || font === 'system' ? font : 'mixed'
 }
 
 export function initializeFont() {
   try {
-    document.documentElement.dataset.font = localStorage.getItem(fontKey) === 'system' ? 'system' : 'pixel'
+    const stored = localStorage.getItem(fontKey)
+    document.documentElement.dataset.font = stored === 'pixel' || stored === 'system' ? stored : 'mixed'
   } catch {
-    document.documentElement.dataset.font = 'pixel'
+    document.documentElement.dataset.font = 'mixed'
   }
 }
 

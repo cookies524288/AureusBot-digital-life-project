@@ -4,14 +4,19 @@ import { accountKey, accountWidth, linkCounts, personActions, type AccountAddres
   type PersonCard, type PersonDetail } from './people-data'
 
 const firstSeenFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
+const platformLabel = (name: string) => ({ qq: 'QQ', web: '网页', terminal: '终端' } as Record<string, string>)[name] ?? name
 
 export function PeopleCard({ card, open }: { card: PersonCard; open: () => void }) {
   return <li className="people-card">
     <button type="button" className="people-card-title" aria-haspopup="dialog" onClick={open}>{card.name}</button>
-    <p>{card.accounts.map(pair => pair.join(':')).join(' · ')}</p>
+    {card.accounts.length > 0 && <details className="people-accounts">
+      <summary>账号详情</summary>
+      <p>{card.accounts.map(pair => pair.join(':')).join(' · ')}</p>
+    </details>}
+    {card.accounts.length > 0 && <p className="people-platforms">平台：{card.accounts.map(([platform]) => platformLabel(platform)).join(' · ')}</p>}
     {Number.isInteger(card.account_count) && Number.isInteger(card.platform_count) &&
-      <p>关联组：{card.account_count} 个账号 · {card.platform_count} 个平台</p>}
-    <p>{card.affinity === null ? '好感未启用' : `好感 ${card.affinity.toFixed(1)}`}</p>
+      <p>已关联 {card.account_count} 个账号 · {card.platform_count} 个平台</p>}
+    <p className="people-affinity">{card.affinity === null ? '好感未启用' : `好感 ${card.affinity.toFixed(1)}`}</p>
     {card.is_robot && <p>{card.robot_source === 'planner' ? '规划器' : '维护者'}标记 · {card.robot_verified ? '已验证' : '未验证'}</p>}
     <p>{card.profile_summary || '暂无画像'}</p>
   </li>

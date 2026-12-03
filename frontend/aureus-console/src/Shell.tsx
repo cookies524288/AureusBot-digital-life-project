@@ -62,7 +62,7 @@ export function ConsoleShell() {
     if (menuRef.current) menuRef.current.open = false
     if (routeRef.current) {
       routeRef.current.scrollTop = 0
-      if (pathname !== '/people') return startRouteEntrance(routeRef.current)
+      return startRouteEntrance(routeRef.current)
     }
   }, [pathname])
 
@@ -105,7 +105,6 @@ export function ConsoleShell() {
   return (
     <div className="console-layout">
       <a href="#main-content" className="console-skip">跳到主要内容</a>
-      <div className="shell-trigger" aria-hidden="true" />
       <nav className="console-nav" aria-label="主导航">
         <div className="shell-brand"><Link to="/overview" className="shell-brand-link" aria-label="Aureus 首页"><BrandMark /><span className="shell-label">AureusBot</span></Link></div>
         <div className="shell-scroll">

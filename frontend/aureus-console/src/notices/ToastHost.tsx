@@ -10,7 +10,7 @@ function ToastEntry({ toast }: { toast: Toast }) {
     onDismiss={() => removeToast(toast.id)} />
 }
 
-/** 右下角全局提示区，尺寸和位置沿用旧壳 #toasts。 */
+/** 右下角的全局提示区，避开底部固定操作区和分页。 */
 export function ToastHost() {
   const toasts = useSyncExternalStore(subscribeToasts, getToasts, getToasts)
   const host = useRef<HTMLDivElement>(null)

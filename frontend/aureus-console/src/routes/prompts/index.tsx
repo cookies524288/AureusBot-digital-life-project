@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef } from 'react'
 
 import { getAuth } from '../../lib/auth'
+import { organLabel } from '../../lib/organ-labels'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { catalogKey, denied, errorText, filterTemplates, readCatalog, selectTemplate, writeTemplate,
   type PromptTemplate } from './prompt-data'
@@ -40,6 +41,18 @@ export default function PromptsPage() {
   const source = template && (view.drafts[template.key] ?? template.source)
   const organ = view.organ && Object.hasOwn(data?.organs ?? {}, view.organ) ? view.organ : ''
   const entries = data ? filterTemplates(data, organ, view.search) : []
+  const groups = new Map<string, PromptTemplate[]>()
+  const labelCounts = new Map<string, number>()
+  if (data) {
+    for (const entry of entries) {
+      labelCounts.set(entry.label, (labelCounts.get(entry.label) ?? 0) + 1)
+      const group = Object.entries(data.organs).find(([, keys]) => keys.includes(entry.key))?.[0] ?? ''
+      groups.set(group, [...(groups.get(group) ?? []), entry])
+    }
+  }
+  const templateGroup = data && template
+    ? Object.entries(data.organs).find(([, keys]) => keys.includes(template.key))?.[0]
+    : undefined
   useInitialReadWait(catalog.isFetching, Boolean(data))
 
   const updateView = (update: (previous: View) => View) => client.setQueryData<View>(viewKey, previous => update(previous ?? initialView))
@@ -100,15 +113,20 @@ export default function PromptsPage() {
           updateView(previous => ({ ...previous, search: value }))
         }} /></label>
         <div className="prompts-entries" role="group" aria-label="提示词目录">
-          {entries.map(entry => <button key={entry.key} type="button" aria-pressed={entry.key === template?.key} onClick={() => {
-            updateView(previous => ({ ...previous, selected: entry.key, notice: undefined, error: undefined }))
-            sourceInput.current?.focus()
-          }}>{entry.label}</button>)}
+          {[...groups].map(([group, groupEntries]) => <section className="prompts-group" key={group || 'other'}>
+            <h3>{group ? organLabel(group) : '其他'}</h3>
+            <div className="prompts-group-list">
+              {groupEntries.map(entry => <button key={entry.key} type="button" aria-pressed={entry.key === template?.key} onClick={() => {
+                updateView(previous => ({ ...previous, selected: entry.key, notice: undefined, error: undefined }))
+                sourceInput.current?.focus()
+              }}>{(labelCounts.get(entry.label) ?? 0) > 1 ? `${organLabel(group)} · ${entry.label}` : entry.label}</button>)}
+            </div>
+          </section>)}
           {!entries.length && <p className="prompts-empty">没有匹配的提示词。</p>}
         </div>
       </div>
       {template && source !== undefined && <div className="prompts-editor">
-        <label htmlFor="prompt-source">{template.label}</label>
+        <label htmlFor="prompt-source">{templateGroup ? `${organLabel(templateGroup)} · ` : ''}{template.label}</label>
         <span className="prompts-muted" role="status">{template.editable ? template.customized ? '自定义' : '默认' : '固定片段'}</span>
         <div className="prompts-muted" id="prompt-variables">{template.variables.length
           ? `变量　${template.variables.map(variable => `$${variable}`).join('、')}` : '无变量'}</div>

@@ -161,8 +161,10 @@ export default function Timeline() {
 
   const visibleData = accessRevoked(olderError) ? undefined : data;
   return <section className="console-timeline-page" aria-labelledby="console-timeline-title">
-    <header className="console-page-header"><h1 id="console-timeline-title">时间线</h1>
+    <header className="console-page-header"><div className="console-timeline-header-inner">
+      <h1 id="console-timeline-title">时间线</h1>
       <button className="console-page-button" type="button" onClick={refresh} disabled={query.isFetching}>刷新时间线</button>
+    </div>
     </header>
     <div className="console-timeline-scroll" ref={scrollRef} tabIndex={0} aria-label="时间线记录" role="region"
       onScroll={event => {

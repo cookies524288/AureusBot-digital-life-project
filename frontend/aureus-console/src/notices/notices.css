@@ -1,25 +1,24 @@
 /* 复用旧壳 .notice-card 提示条（aureus/web/static/index.html 约 221–231、534、663 行）。 */
 .notice-card {
-  --notice-ok: #728300;
+  --notice-ok: var(--ok);
   position: relative;
   pointer-events: auto;
   display: flex;
   gap: 10px;
   align-items: flex-start;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border: 1px solid var(--rule);
   border-radius: 11px;
   background: var(--surface);
   color: var(--text);
   box-shadow: 4px 4px 0 var(--rule);
   overflow-wrap: anywhere;
-  font: 14px var(--console-pixel-font);
-  animation: notice-in 150ms ease both;
+  font: 14px/1.6 var(--font-body);
+  animation: notice-in var(--motion-fast) ease both;
 }
-[data-theme='dark'] .notice-card { --notice-ok: #8ae234; }
 .notice-card.error { border-left: 3px solid var(--danger); }
 .notice-card.ok { border-left: 3px solid var(--notice-ok); }
-.notice-card.leaving { pointer-events: none; opacity: 0; animation: notice-out 150ms ease both; }
+.notice-card.leaving { pointer-events: none; opacity: 0; animation: notice-out var(--motion-fast) ease both; }
 .notice-copy { flex: 1; min-width: 0; }
 .notice-copy strong { display: block; }
 .notice-actions { display: flex; gap: 4px; }
@@ -30,8 +29,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 44px;
+  height: 44px;
   min-height: 0;
   padding: 0;
   border: 1px solid var(--rule);
@@ -64,25 +63,33 @@
   .notice-progress { display: none; }
 }
 
-/* 右下角全局提示区：旧壳 #toasts 的覆盖规则。 */
+/* 右下角的全局提示区，避开底部发送、筛选和分页操作（D288）。 */
 .toast-host {
   position: fixed;
   z-index: 900;
   top: auto;
   right: 18px;
-  bottom: calc(76px + env(safe-area-inset-bottom));
+  bottom: calc(20px + env(safe-area-inset-bottom));
   left: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
   align-items: stretch;
-  width: min(94vw, 460px);
+  width: min(92vw, 420px);
   margin: 0;
   padding: 0;
   border: 0;
   background: transparent;
-  overflow: visible;
+  max-height: 40dvh;
+  overflow: auto;
   pointer-events: none;
 }
-@media (min-width: 821px) { .toast-host { bottom: 28px; } }
-@media (max-width: 820px) { .toast-host { right: 3vw; } }
+@media (max-width: 820px) {
+  .toast-host { right: 12px; left: 12px; width: auto; bottom: calc(84px + env(safe-area-inset-bottom)); }
+}
+.console-layout:has(.console-route[data-page='chat']) .toast-host,
+.console-layout:has(.console-route[data-page='timeline']) .toast-host,
+.console-layout:has(.console-route[data-page='inbox']) .toast-host,
+.console-layout:has(.console-route[data-page='learning']) .toast-host {
+  bottom: calc(104px + env(safe-area-inset-bottom));
+}

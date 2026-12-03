@@ -26,11 +26,12 @@ import './plugins.css'
 
 interface PluginListProps extends PluginListResponse {
   readonly onAction?: (action: PluginAction) => void
+  readonly onRefresh?: () => void
   readonly busy?: boolean
   readonly active?: readonly LocalPluginPackage[]
 }
 
-export function PluginListView({ plugins, errors, onAction, busy, active = [] }: PluginListProps) {
+export function PluginListView({ plugins, errors, onAction, onRefresh, busy, active = [] }: PluginListProps) {
   return <>
     {errors.length > 0 && <section className="console-page-error plugin-list-errors" aria-labelledby="plugin-errors-title">
       <h2 id="plugin-errors-title">清单读取问题</h2>
@@ -41,7 +42,10 @@ export function PluginListView({ plugins, errors, onAction, busy, active = [] }:
       </ul>
     </section>}
     {plugins.length === 0
-      ? <p className="console-page-empty" role="status">{errors.length ? '没有可显示的插件。' : '尚未安装本地插件。'}</p>
+      ? <div className="console-page-empty" role="status">
+        <p>{errors.length ? '没有可显示的插件。' : '尚未安装本地插件。'}</p>
+        {onRefresh && <button type="button" disabled={busy} onClick={onRefresh}>刷新列表</button>}
+      </div>
       : <ul className="plugin-list" aria-label="插件列表">
         {plugins.map(plugin => <li className="console-page-card plugin-card" key={plugin.manifest.id}>
           <header className="plugin-card-heading">
@@ -174,6 +178,7 @@ export default function PluginsPage() {
           onDetail={plugin => setSelectedMarketId(plugin.id)}
           onInstall={(plugin, version) => setPendingInstall({ plugin, version, mode: 'install' })}
           onUpdate={(plugin, version) => setPendingInstall({ plugin, version, mode: 'update' })}
+          onRefresh={() => void marketQuery.refetch()}
           busy={installMutation.isPending}
         />)}
     </>}
@@ -189,7 +194,8 @@ export default function PluginsPage() {
           busy={mutation.isPending || uninstallMutation.isPending}
           active={active.some(item => item.manifest.id === selectedInstalled.manifest.id)}
         />
-        : <PluginListView {...query.data} active={active} onAction={handlePluginAction} busy={mutation.isPending || query.isFetching || uninstallMutation.isPending} />)}
+        : <PluginListView {...query.data} active={active} onAction={handlePluginAction} onRefresh={() => void query.refetch()}
+          busy={mutation.isPending || query.isFetching || uninstallMutation.isPending} />)}
     </>}
     {runtimeErrors.map(error => <p key={error.id} className="console-page-error" role="alert">{error.id} · {error.reason}</p>)}
     {pendingInstall && <PermissionConfirm

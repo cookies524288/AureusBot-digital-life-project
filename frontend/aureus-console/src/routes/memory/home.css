@@ -1,28 +1,36 @@
 .console-memory-home { display: flex; flex-direction: column; min-width: 0; min-height: 100%; }
-.console-memory-home > .console-page-header { flex: none; margin: 0 0 20px; }
-.console-memory-home > .console-page-header :is(h1, h2) { margin-block: 0; font-size: 22px; font-weight: 700; }
-.console-memory-home-tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.console-memory-home-tabs > .console-memory-home-tabs { border-inline-start: 1px solid var(--shell-stitch); padding-inline-start: 8px; }
-.console-memory-home-tabs a { min-height: 0; padding: 4px 10px; border-radius: 8px; font-size: 13px; }
-.console-memory-home-tabs a[aria-current] { background: var(--gold); color: var(--bg); }
+.console-memory-header { flex: none; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 14px; margin: 0 0 20px; }
+.console-memory-title-row { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.console-memory-title-row h1 { margin: 0; font-size: var(--text-h1); line-height: 1.3; }
+.console-memory-subtitle { margin: 0; color: var(--text-2); font: 600 var(--text-h2)/1.3 var(--font-display); }
+.console-memory-nav { display: flex; flex-direction: column; gap: 8px; }
+.console-memory-main-tabs, .console-memory-subtabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.console-memory-main-tabs a, .console-memory-subtabs a {
+  display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px; border: 1px solid var(--rule);
+  border-radius: 8px; background: var(--surface); color: var(--text); font: 13px/1.4 var(--font-display);
+  text-decoration: none; transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease;
+}
+.console-memory-main-tabs a:is(:hover, :focus-visible), .console-memory-subtabs a:is(:hover, :focus-visible) {
+  background: var(--surface-2);
+}
+.console-memory-main-tabs a[aria-current='page'], .console-memory-subtabs a[aria-current='page'] {
+  background: var(--gold); border-color: var(--gold); color: var(--bg);
+}
+.console-memory-main-tabs a[data-current='section'] {
+  background: var(--gold-soft); border-color: var(--shell-stitch); color: var(--shell-active);
+}
+.console-memory-maintenance {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-inline-start: 8px; padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--shell-stitch);
+}
 .console-memory-home > #memory-home-query { display: flex; flex: 1; flex-direction: column; min-width: 0; margin-top: 10px; }
 .console-memory-home.console-memory-subpage { height: 100%; min-height: 0; }
 .console-memory-subpage > :is(.console-memory-panel, .console-memory-query-panel) {
   flex: 1 1 0%; min-height: 0; margin-top: 10px; display: flex; flex-direction: column; gap: 10px; min-width: 0;
 }
-.console-memory-query-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.console-memory-subtabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.console-memory-subtabs a, .console-memory-graph-link {
-  display: inline-flex; align-items: center; min-height: 0; padding: 4px 10px; border: 1px solid var(--rule);
-  border-radius: 11px; background: var(--surface); color: var(--text); font-size: 13px; line-height: 1.6; text-decoration: none;
-}
-.console-memory-subtabs a[aria-current], .console-memory-graph-link[aria-current] { background: var(--gold); border-color: var(--gold); color: var(--bg); }
 .memory-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .memory-section-head h3 { margin: 0; font-size: 17px; }
 .memory-section-head p { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.6; }
-.console-memory-home-subtabs { margin-bottom: 10px; }
-.console-memory-home-subtabs a { border: 1px solid var(--rule); background: var(--surface); color: var(--text-2); }
-.console-memory-home-subtabs a[aria-current] { background: var(--gold); color: var(--bg); }
 /* 嵌入的文字查询沿用旧版记忆查询工具栏：搜索独占一行，类型 140px，统计在右列（D122）。 */
 .console-memory-home .console-text-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, auto); gap: 6px 18px; align-items: start; }
 .console-memory-home .console-text-memory { gap: 10px; }
@@ -34,9 +42,9 @@
 .console-memory-home .console-text-search label:has(input[type='checkbox']) { display: flex; flex: 0 1 auto; align-items: center; gap: 6px; color: var(--text); }
 .console-memory-home .console-text-search button:first-of-type { margin-inline-start: auto; }
 .console-memory-home .console-text-controls[role='group'] { align-items: center; }
-.console-memory-home .console-text-controls button { min-height: 0; padding: 4px 10px; font-size: 13px; line-height: 1.6; border-radius: 11px; }
+.console-memory-home .console-text-controls button { min-height: 32px; padding: 6px 12px; font-size: 13px; line-height: 1.4; border-radius: 11px; }
 .console-memory-home .console-text-controls input:not([type='checkbox']), .console-memory-home .console-text-controls select {
-  min-height: 0; padding: 8px 12px; border-radius: 11px; font-size: 15px; line-height: 1.6;
+  min-height: 36px; padding: 8px 12px; border-radius: 11px; font-size: 16px; line-height: 1.6;
 }
 .console-memory-home .console-text-controls select {
   appearance: none; padding-right: 30px; background-color: var(--surface);
@@ -51,7 +59,6 @@
   .console-memory-home .console-text-counts { grid-column: 1; grid-row: auto; padding-top: 0; text-align: left; }
 }
 @media (max-width: 640px) {
-  .console-memory-home > .console-page-header { margin-bottom: 20px; }
-  .console-memory-home > .console-page-header :is(h1, h2) { font-size: 19px; line-height: 1.6; }
-  .console-memory-home-tabs > .console-memory-home-tabs { flex-basis: 100%; border-inline-start: 0; padding-inline-start: 0; }
+  .console-memory-main-tabs a, .console-memory-subtabs a { min-height: 40px; }
+  .console-memory-maintenance { flex-basis: 100%; margin-inline-start: 0; padding-inline-start: 0; border-inline-start: 0; }
 }

@@ -1,5 +1,5 @@
 .prompts-dialog {
-  --preview-accent: #b58900; --preview-hover-border: #6b7f85;
+  --preview-accent: var(--gold); --preview-hover-border: var(--text-2);
   width: min(850px, calc(100% - 24px)); max-height: calc(100dvh - 32px); padding: 0;
   color: var(--text); background: var(--surface); border: 1px solid var(--rule); border-radius: 20px;
   box-shadow: 0 16px 64px rgba(0,0,0,.16);

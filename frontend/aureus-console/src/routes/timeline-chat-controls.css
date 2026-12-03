@@ -1,10 +1,10 @@
 .console-chat,.console-timeline-page {
-  --stream-accent:#b58900; --stream-muted:#6b7f85; --stream-stitch:color-mix(in srgb,var(--gold) 24%,var(--rule));
+  --stream-accent:var(--gold); --stream-muted:var(--text-2); --stream-stitch:color-mix(in srgb,var(--gold) 24%,var(--rule));
   --stream-shadow:0 1px 2px rgb(88 110 117 / 6%),0 2px 10px rgb(88 110 117 / 6%);
-  font:15px/1.6 var(--console-pixel-font); color:var(--text);
+  font:16px/1.6 var(--font-body); color:var(--text);
 }
 :root[data-theme='dark'] :is(.console-chat,.console-timeline-page) {
-  --stream-accent:#edd400; --stream-muted:#babdb6; --stream-shadow:0 1px 2px rgb(0 0 0 / 40%),0 4px 16px rgb(0 0 0 / 35%);
+  --stream-accent:var(--gold); --stream-muted:var(--text-2); --stream-shadow:0 1px 2px rgb(0 0 0 / 40%),0 4px 16px rgb(0 0 0 / 35%);
 }
 :is(.console-chat,.console-timeline-page) button:not(.console-filter) {
   min-height:0; padding:8px 16px; display:inline-flex; align-items:center; justify-content:center; gap:6px;
