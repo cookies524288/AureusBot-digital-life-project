@@ -30,10 +30,17 @@ _HOP_BY_HOP = frozenset(
         "upgrade",
     }
 )
-_REQUEST_EXCLUDED = _HOP_BY_HOP | {"host", HOST_TOKEN_HEADER.lower()}
+_REQUEST_EXCLUDED = _HOP_BY_HOP | {HOST_TOKEN_HEADER.lower()}
 _RESPONSE_EXCLUDED = _HOP_BY_HOP
 _PROXY_TIMEOUT = httpx.Timeout(connect=5.0, read=300.0, write=300.0, pool=5.0)
 _WS_CONNECT_TIMEOUT = 5.0
+
+
+class _DiscardCookies(httpx.Cookies):
+    """代理不保存 worker 的 Set-Cookie，浏览器 Cookie 只按请求逐次转发。"""
+
+    def extract_cookies(self, response: httpx.Response) -> None:
+        """忽略上游响应里的 Cookie，避免不同浏览器会话串用登录状态。"""
 
 
 @dataclass(frozen=True)
@@ -89,6 +96,9 @@ class WorkerProxy:
             follow_redirects=False,
             trust_env=False,
         )
+        # httpx 的 cookies setter 会重新包成普通 Cookies；直接替换内部 jar，
+        # 让每个浏览器的 Cookie 只来自当前请求，不跨会话串用。
+        self._client._cookies = _DiscardCookies()
         self._metrics_lock = Lock()
         self._request_count = 0
         self._failure_count = 0

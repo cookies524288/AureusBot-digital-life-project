@@ -59,6 +59,7 @@ def test_host_proxy_http_ws_upload_cookie(client: TestClient) -> None:
     assert payload["query"] == [["x", "1"], ["x", "2"]]
     assert payload["body"] == "你好，代理"
     assert payload["cookie"] == "aureus_session=synthetic"
+    assert payload["host"] == "testserver"
     assert payload["origin"] == "http://testserver"
     assert payload["has_internal_token"] is True
     assert TOKEN not in response.text
@@ -69,6 +70,8 @@ def test_host_proxy_http_ws_upload_cookie(client: TestClient) -> None:
         "one=1; Path=/; HttpOnly; SameSite=Strict",
         "two=2; Path=/",
     ]
+    client.cookies.clear()
+    assert client.get("/api/echo").json()["cookie"] is None
     assert client.get("/api/unauthorized").status_code == 401
     assert client.get("/api/error").status_code == 503
 
