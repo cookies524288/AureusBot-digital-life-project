@@ -1,7 +1,7 @@
 """D285：启动只结算已落盘结果；清空只留确实未移交的失败事实。"""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import timedelta
 from pathlib import Path
 
@@ -73,9 +73,12 @@ def _initiative_record(rig: Rig, *, planned_emoji: bool = False) -> TimelineReco
     )
 
 
-def _queue_unhanded(rig: Rig, record: TimelineRecord, monkeypatch: pytest.MonkeyPatch) -> None:
+def _queue_unhanded(
+    rig: Rig, record: TimelineRecord, monkeypatch: pytest.MonkeyPatch
+) -> Callable[[], None]:
     """模拟已记录、尚未交给通道的主动文字和一份可选表情。"""
     outbox = rig.heartbeat._reply_outbox
+    deliver_due = outbox._deliver_due
     monkeypatch.setattr(outbox, "_deliver_due", lambda *_: None)
     target = Perception(
         CHANNEL,
@@ -86,6 +89,12 @@ def _queue_unhanded(rig: Rig, record: TimelineRecord, monkeypatch: pytest.Monkey
     )
     outbox.enqueue(target, record, ("主动问候",), None, None)
     outbox.enqueue(target, record, (), None, None, emoji=EmojiReplyPart("synthetic-optional"))
+
+    def deliver_all() -> None:
+        monkeypatch.setattr(outbox, "_deliver_due", deliver_due)
+        outbox.deliver_due()
+
+    return deliver_all
 
 
 async def _clear_via(rig: Rig, action: str) -> None:
@@ -148,10 +157,11 @@ async def test_clear_records_only_the_unhanded_text(
 ) -> None:
     rig = env.build(policy=InitiativeConfig(enabled=True))
     record = _initiative_record(rig)
-    _queue_unhanded(rig, record, monkeypatch)
+    deliver_all = _queue_unhanded(rig, record, monkeypatch)
 
     await _clear_via(rig, action)
 
+    deliver_all()
     [failure] = rig.records(EVENT_REPLY_DELIVERY_FAILED)
     assert failure.metadata["reply_id"] == record.id
     assert failure.metadata["segment"] == 1
