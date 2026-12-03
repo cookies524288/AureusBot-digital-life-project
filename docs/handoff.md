@@ -444,3 +444,11 @@
 - `InboxStore` 初始化顺序根因已修：先补列再建引用 `direction` 的索引。迁移 + emoji/people/inbox store 组合 **138 passed**（167.87s），Ruff/格式/diff-check 通过。
 - 3.143 剩余两项待拍板：只读 CLI revision 守卫范围（建议 A：不扩展，只保 `db current/upgrade`）和 `language_package_corpus` 旧表处理（建议 A：按 D105 式退役保留行，以新视图为准）。均记录在 3.143 任务单，不阻塞 3.144。
 - 3.144 现可启动：按 D247/D249 在干净 worktree 实现后台任务队列与同库读模型；3.145 仍等待 3.144。
+
+## 3.144 合入、推送与 3.145 启动（2026-12-03）
+
+- 3.144 分支 `codex/3144-background`（5 提交）已摘入 main；`0002_background_jobs_read_models` 建队列表与读模型表，新增 `aureus/background/`、`/api/background/status`、读模型快照/失效/调度器。主树 runtime+background+status **41 passed**，迁移/学习/装配/服务/CLI/导入导出 **248 passed**。
+- 本地 main 已用代理 `http://127.0.0.1:7897` 推送，远端 main = `c849aaf7`，本地与远端同步；推送为快进，无强推。
+- 3.145 host/worker 已解锁并在隔离 worktree `E:/Temp/aureus-3145-host-worker-c849aaf7` 实施；3.141/3.142/3.146 继续等待 3.145。
+- 3.144 待设计项已写任务单：现有 overview/stats API 是否改读快照、202/“正在准备”的前端处理、`[background]` 开关/周期配置。3.143 待设计项不变（只读 CLI 守卫建议 A；`language_package_corpus` 建议 A）。
+- 主树未提交 WIP 仍保留：3.136 队列 drain（`runtime.py`/`test_runtime.py`）与 3.138 视觉/静态资源；本会话未提交或覆盖。
