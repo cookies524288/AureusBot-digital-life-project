@@ -35,7 +35,9 @@ _CONSOLE_PAGES = (
     "/models",
     "/organs",
     "/learning",
+    "/plugins",
 )
+_EXTENSION_PATH = re.compile(r"[a-z0-9][a-z0-9-]{0,63}(?:/[a-z0-9][a-z0-9-]{0,63})*")
 _HASHED_ASSET_NAME = re.compile(r"-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$")
 _MEDIA_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 
@@ -78,6 +80,14 @@ def register_console_assets(app: FastAPI, root: Path, *, default: bool) -> None:
 
     for path in ("/", *_CONSOLE_PAGES) if default else _CONSOLE_PAGES:
         app.add_api_route(path, console_index, methods=["GET", "HEAD"], include_in_schema=False)
+
+    @app.api_route(
+        "/extensions/{extension_path:path}", methods=["GET", "HEAD"], include_in_schema=False
+    )
+    async def extension_index(extension_path: str, request: Request) -> Response:
+        if not _EXTENSION_PATH.fullmatch(extension_path):
+            raise HTTPException(status_code=404)
+        return await console_index(request)
 
     @app.api_route("/console/assets/{asset:path}", methods=["GET", "HEAD"], include_in_schema=False)
     async def console_asset(asset: str, request: Request) -> Response:

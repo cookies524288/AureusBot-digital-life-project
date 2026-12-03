@@ -1,3 +1,4 @@
+import { isExtensionDestination } from '../lib/bookmarks'
 import type {
   PluginCommand,
   PluginNavigationItem,
@@ -14,11 +15,9 @@ const coreRoutes = new Set([
   '/inbox', '/config', '/persona', '/keys', '/prompts', '/models', '/organs', '/learning', '/plugins',
 ])
 
-const extensionPath = /^\/extensions\/[a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63})*$/
-
 function isExtensionPath(pluginId: string, path: string): boolean {
   const prefix = `/extensions/${pluginId}`
-  return extensionPath.test(path) && (path === prefix || path.startsWith(`${prefix}/`))
+  return isExtensionDestination(path) && (path === prefix || path.startsWith(`${prefix}/`))
 }
 
 export class PluginRegistry {

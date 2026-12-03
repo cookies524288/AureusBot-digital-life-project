@@ -112,12 +112,14 @@ def test_console_entry_revalidates_on_every_known_page(
         "/organs",
         "/learning",
         "/plugins",
+        "/extensions/synthetic",
+        "/extensions/synthetic/home",
     ]
     if console_default:
         pages.append("/")
     for page in pages:
         response = client.get(page, params={"example": "1"})
-        assert response.status_code == 200
+        assert response.status_code == 200, page
         assert response.content == CONSOLE_HTML
         assert response.headers["content-type"].startswith("text/html")
         assert response.headers["cache-control"] == REVALIDATE
@@ -215,6 +217,8 @@ def test_console_does_not_replace_http_or_websocket_routes(client: TestClient) -
         "/console/index.html",
         "/learning-workbench/missing.js",
         "/plugins/missing.js",
+        "/extensions/synthetic/missing.js",
+        "/extensions/synthetic/Invalid",
         "/api/missing",
         "/ws",
         "/ws/missing",

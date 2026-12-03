@@ -9,6 +9,18 @@ export const consoleDestinations = [
   '/monitor', '/monitor/logs', '/inbox', '/config', '/persona', '/keys', '/prompts', '/models', '/organs', '/learning', '/plugins',
 ] as const
 
+type ExtensionDestination = `/extensions/${string}`
+export type ConsoleDestination = typeof consoleDestinations[number] | ExtensionDestination
+
+export function isExtensionDestination(value: unknown): value is ExtensionDestination {
+  return typeof value === 'string'
+    && /^\/extensions\/[a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63})*$/.test(value)
+}
+
+export function parseConsoleDestination(value: unknown): ConsoleDestination | undefined {
+  return isExtensionDestination(value) ? value : consoleDestinations.find(path => path === value)
+}
+
 export function resolveRootBookmark(hash: string) {
   const page = hash.replace(/^#/, '')
   if (page === 'images') return PICTURE_MEMORY_PATH
@@ -20,7 +32,7 @@ export function resolveRootBookmark(hash: string) {
 }
 
 export function resolveAuthNext(pathname: string, next?: unknown) {
-  return consoleDestinations.find(path => path === (pathname === '/auth' ? next : pathname)) ?? '/overview'
+  return parseConsoleDestination(pathname === '/auth' ? next : pathname) ?? '/overview'
 }
 
 export function prepareEntryLocation() {

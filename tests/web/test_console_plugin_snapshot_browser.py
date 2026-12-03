@@ -110,8 +110,24 @@ def test_builtin_distribution_example_opens_explicitly_in_browser(
         _console_service(tmp_path, ready_password=True, plugins_dir=plugins) as service,
         _console_browser(tmp_path / "browser", service.origin, 1120, 800) as browser,
     ):
-        _navigate(browser, "/auth?next=%2Fplugins", location="/auth")
+        _navigate(browser, "/extensions/welcome-panel/home", location="/auth")
+        _evaluate(
+            browser,
+            """
+await wait(() => new URLSearchParams(location.search).get('next') ===
+  '/extensions/welcome-panel/home', '登录保留扩展深链接');
+""",
+        )
         _form(browser, GOOD)
+        _wait_head(browser, "扩展未打开")
+        _evaluate(
+            browser,
+            """
+if (location.pathname !== '/extensions/welcome-panel/home') throw Error('未返回扩展路由');
+(await wait(() => document.querySelector('section[role=status] a[href="/plugins"]'),
+  '扩展页返回插件入口')).click();
+""",
+        )
         _wait_head(browser, "插件")
         _evaluate(
             browser,
@@ -231,21 +247,28 @@ const card = id => [...document.querySelectorAll('.plugin-card')]
   .find(node => node.querySelector('h2')?.textContent === id);
 const action = (id, label) => [...(card(id)?.querySelectorAll('button:enabled') ?? [])]
   .find(node => node.textContent === label);
+const command = id => [...document.querySelectorAll('[aria-label="插件命令"] button')]
+  .find(node => node.textContent === `${{id}} 命令`);
 const click = async (id, label) =>
   (await wait(() => action(id, label), `${{id}} ${{label}}`)).click();
 const go = async path => (await wait(() => link(path), path)).click();
 await click('good', '确认并启用');
 await click('good', '打开扩展');
-await wait(() => text('good 组件') && text('good 面板') && button('good 命令'), '良好插件贡献');
+await wait(() => text('good 组件') && text('good 面板') && command('good'), '良好插件贡献');
 await click('bad', '确认并启用');
 await click('bad', '打开扩展');
 await wait(() => text({expected}) && action('bad', '启用'), '坏插件未独立停用');
-if (link('/extensions/bad/home') || text('bad 面板') || button('bad 命令')) {{
+const badLink = document.querySelector('a[href="/extensions/bad/home"]');
+if (badLink || text('bad 面板') || command('bad')) {{
   throw Error('坏插件贡献仍存在');
 }}
-if (!text('good 面板') || !button('good 命令')) throw Error('良好插件被清理');
-button('good 命令').click();
-await go('/extensions/good/home');
+if (!text('good 面板') || !command('good')) throw Error('良好插件被清理');
+if (link('/extensions/good/home')) throw Error('扩展不应出现在主导航');
+command('good').click();
+const extensionLink = await wait(
+  () => document.querySelector('a[href="/extensions/good/home"]'), '健康插件自身的扩展链接');
+if (extensionLink.closest('nav')) throw Error('扩展导航不应进入主导航');
+extensionLink.click();
 await wait(() => text('good 扩展页 · 命令已执行'), '命名空间路由与命令执行');
 await go('/config');
 await wait(() => text('good 设置内容'), '插件设置分区');
@@ -255,7 +278,8 @@ await wait(() => heading('总览'), '核心原页面');
 if ((await fetch('/api/status')).status !== 200) throw Error('登录状态损坏');
 await go('/plugins');
 await click('good', '停用');
-await wait(() => !link('/extensions/good/home') && !button('good 命令') && !text('good 面板'),
+await wait(() => !document.querySelector('a[href="/extensions/good/home"]') &&
+  !command('good') && !text('good 面板'),
   '停用贡献未清除');
 await go('/config');
 await wait(() => location.pathname === '/config' && heading('设置'), '返回原设置');
@@ -265,4 +289,10 @@ if (removedRoute.status !== 200) throw Error('扩展浏览器刷新入口未注�
 """,
         )
         _navigate(browser, "/extensions/good/home")
-        _wait_head(browser, "扩展未打开")
+        _evaluate(
+            browser,
+            """
+await wait(() => location.pathname === '/extensions/good/home' && heading('扩展未打开'),
+  '扩展未打开页面');
+""",
+        )

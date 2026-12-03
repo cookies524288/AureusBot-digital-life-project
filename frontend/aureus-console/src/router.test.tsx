@@ -69,3 +69,13 @@ test('两页与认证使用按需组件，壳配置路由错误边界和未知�
   const matched = router.matchRoutes('/unrecognized')
   expect(matched.at(-1)?.globalNotFound).toBe(true)
 })
+
+test('插件深链接登录后返回同一命名空间，仅接受有效的本地路径', () => {
+  for (const destination of ['/extensions/demo', '/extensions/demo/notes/today']) {
+    expect(resolveAuthNext(destination)).toBe(destination)
+    expect(resolveAuthNext('/auth', destination)).toBe(destination)
+  }
+  for (const destination of ['/extensions', '/extensions/demo/', '/extensions/demo/Notes', '//example.invalid']) {
+    expect(resolveAuthNext('/auth', destination)).toBe('/overview')
+  }
+})
