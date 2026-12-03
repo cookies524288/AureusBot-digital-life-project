@@ -31,7 +31,7 @@ from tests.web.test_console_browser import (
     _evaluate,
     _navigate,
 )
-from tests.web.test_resource_browser import Browser
+from tests.web.browser_harness import Browser
 from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
 
 pytestmark = pytest.mark.browser

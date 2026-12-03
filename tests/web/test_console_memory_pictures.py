@@ -44,7 +44,6 @@ from tests.web.test_console_browser import (
     _wait_for_reload,
 )
 from tests.web.test_console_browser import built_console as built_console
-from tests.web.test_console_model_editor_appearance import mount_legacy_source, source_console
 from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
 
 pytestmark = pytest.mark.browser

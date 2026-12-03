@@ -34,7 +34,7 @@ from tests.web.test_console_browser import (
 )
 from tests.web.test_console_model_editor_appearance import source_console
 from tests.web.test_prompt_api import IDENTITY
-from tests.web.test_resource_browser import Browser
+from tests.web.browser_harness import Browser
 from tests.web.test_timeline_api import GOOD
 
 pytestmark = pytest.mark.browser
