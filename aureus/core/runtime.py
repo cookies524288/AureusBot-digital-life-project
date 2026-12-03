@@ -22,6 +22,16 @@ from aureus.agenda import AgendaStore
 from aureus.agenda.findings import FindingStore
 from aureus.agenda.interests import InterestStore
 from aureus.attention import WorkingMemory
+from aureus.background import (
+    PRIORITY_BACKGROUND,
+    READ_MODEL_JOB_KIND,
+    BackgroundScheduler,
+    EmojiStatsReadModel,
+    JobQueue,
+    LanguageStatsReadModel,
+    OverviewReadModel,
+    ReadModelRegistry,
+)
 from aureus.body import Body, BodySampleStore
 from aureus.channels import CHANNEL_NAME as TERMINAL_CHANNEL
 from aureus.channels import (
@@ -42,6 +52,7 @@ from aureus.common import (
     load_runtime_config,
     shutdown_logging,
 )
+from aureus.common.sqlite import ReadOnlyConnectionPool
 from aureus.common.vault import SecretVault
 from aureus.common.write_queue import DatabaseWriteQueue
 from aureus.core.embedding_progress import EmbeddingProgress
@@ -114,6 +125,8 @@ class Core:
     embedding_progress: EmbeddingProgress | None = None
     affinity: AffinityBook | None = None
     workbench_id_backfill: WorkbenchIdBackfill | None = None
+    background: BackgroundScheduler | None = None
+    read_models: ReadModelRegistry | None = None
 
 
 def open_people(
@@ -539,6 +552,29 @@ def open_core(
             images=inbox_images,
             allows_conversation=qq.allows_inbox_conversation if qq is not None else None,
         )
+        background_pool = ReadOnlyConnectionPool(paths.database_file, max_connections=3)
+        background_pool.open()
+        stack.callback(background_pool.close)
+        background_jobs = JobQueue(paths.database_file, the_clock)
+        read_models = ReadModelRegistry(
+            paths.database_file,
+            the_clock,
+            background_jobs,
+            read_pool=background_pool,
+        )
+        read_models.register(EmojiStatsReadModel())
+        if language is not None:
+            read_models.register(LanguageStatsReadModel())
+        read_models.register(OverviewReadModel())
+        background = BackgroundScheduler(background_jobs, the_clock)
+        background.register_handler(READ_MODEL_JOB_KIND, read_models.handle_job)
+        timeline.add_append_listener(lambda _record: read_models.mark_dirty("overview"))
+        background.start(
+            initial=lambda: read_models.request_all(priority=PRIORITY_BACKGROUND),
+            periodic=lambda: read_models.request_all(priority=PRIORITY_BACKGROUND),
+            after_job=read_models.flush_dirty,
+        )
+        stack.callback(background.stop)
         logger.info(
             "核心已组装：数据根目录 {}，{}器官", paths.home, "假" if fake_organs else "真实"
         )
@@ -564,4 +600,6 @@ def open_core(
             embedding_progress,
             affinity,
             workbench_id_backfill,
+            background,
+            read_models,
         )

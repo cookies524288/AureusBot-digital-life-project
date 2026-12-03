@@ -2,11 +2,13 @@
 
 import logging
 import os
+import sqlite3
 import textwrap
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from time import monotonic, sleep
 
 import pytest
 
@@ -24,7 +26,7 @@ from aureus.identity import (
     IdentityService,
     SingleInstanceLockError,
 )
-from aureus.timeline import TimelineDatabase, TimelineQuery
+from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
 
 START = datetime(2026, 11, 17, 8, 0, tzinfo=UTC)
 FAKE_SECRET = "sk-fake-runtime-0001"
@@ -82,6 +84,49 @@ async def test_assembles_with_fake_organs_and_closes_cleanly(paths: AureusPaths)
     paths.database_file.unlink()
 
 
+def test_open_core_starts_and_stops_background_scheduler(paths: AureusPaths) -> None:
+    with open_core(
+        paths,
+        fake_organs=True,
+        clock=ManualClock(START),
+        to_console=False,
+    ) as core:
+        assert core.background is not None and core.background.started
+        assert core.read_models is not None
+        assert core.background.wait_idle(5)
+        statuses = core.read_models.status()
+        assert {"emoji_stats", "language_stats", "overview"} <= {
+            str(item["name"]) for item in statuses
+        }
+        assert all(item["status"] == "ready" for item in statuses), statuses
+        assert all(core.read_models.get_snapshot(str(item["name"])) for item in statuses)
+        overview = core.read_models.get_snapshot("overview")
+        assert overview is not None
+        assert isinstance(overview.data, dict)
+        before = overview.data["total_records"]
+        core.timeline.append(
+            "background_test",
+            "合成失效测试",
+            ActorType.SYSTEM,
+            visibility=VisibilityScope.PRIVATE,
+        )
+        deadline = monotonic() + 5
+        while monotonic() < deadline:
+            updated = core.read_models.get_snapshot("overview")
+            if (
+                updated is not None
+                and isinstance(updated.data, dict)
+                and updated.data["total_records"] == before + 1
+                and not updated.stale
+            ):
+                break
+            sleep(0.02)
+        else:
+            pytest.fail("时间线写入后总览读模型没有重建")
+        scheduler = core.background
+    assert scheduler is not None and not scheduler.started
+
+
 def test_database_migration_runs_after_lock_before_first_store(
     paths: AureusPaths, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -108,6 +153,9 @@ def test_database_migration_runs_after_lock_before_first_store(
         assert isinstance(clock, ManualClock)
         assert max_snapshot_bytes == 1024 * 1024
         events.append("migration")
+        with sqlite3.connect(database_paths.database_file):
+            pass
+        migrations._upgrade_database(database_paths.database_file, migrations.target_version())
         paths.runtime_config_file.write_text(
             "[snapshots]\nmax_total_megabytes = 2\n", encoding="utf-8"
         )
