@@ -42,6 +42,11 @@ from aureus.timeline import ActorType, TimelineDatabase
 NOW = datetime(2026, 12, 1, tzinfo=UTC)
 SYNTHETIC_MIGRATION_PARAMETER = "synthetic private migration value"
 SYNTHETIC_MIGRATION_SQL = "INSERT INTO missing_migration_table VALUES (?)"
+HISTORICAL_BUNDLE_VECTORS_DDL = """CREATE TABLE IF NOT EXISTS memory_bundle_vectors (
+    installation_id TEXT NOT NULL, space TEXT NOT NULL, fingerprint TEXT NOT NULL,
+    source_key TEXT NOT NULL, vector BLOB NOT NULL,
+    PRIMARY KEY (installation_id, space, source_key)
+) WITHOUT ROWID"""
 
 
 def _database(paths: AureusPaths) -> sqlite3.Connection:
@@ -328,6 +333,7 @@ def test_prepare_database_builds_fresh_schema_after_backup(
             )
         }
     assert objects == set(CANONICAL_OBJECTS)
+    assert ("table", "memory_bundle_vectors") not in objects
     with closing(sqlite3.connect(result.backup_path)) as backup:
         assert backup.execute("SELECT name FROM sqlite_master").fetchall() == []
 
@@ -353,6 +359,43 @@ def test_prepare_database_stamps_existing_rows_unchanged(tmp_path: Path) -> None
     after = _database_snapshot(paths.database_file)
     assert {key: sql for key, sql in after.items() if key != ("table", "alembic_version")} == before
     assert ("table", "alembic_version") in after
+
+
+def test_prepare_database_preserves_retired_bundle_vectors(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    row = ("synthetic-installation", "text", "synthetic-fingerprint", "paragraph:1", b"\x00\x01")
+    with closing(_database(paths)) as database, database:
+        create_schema(database)
+        database.execute(HISTORICAL_BUNDLE_VECTORS_DDL)
+        database.execute("INSERT INTO memory_bundle_vectors VALUES (?, ?, ?, ?, ?)", row)
+
+    before = _database_snapshot(paths.database_file)
+    result = prepare_database(paths, ManualClock(NOW))
+
+    assert result.from_version is None
+    assert current_version(paths) == result.to_version == "0001_baseline"
+    assert result.backup_path is not None
+    after = _database_snapshot(paths.database_file)
+    del after[("table", "alembic_version")]
+    assert after == before
+    for database_file in (paths.database_file, result.backup_path):
+        with closing(sqlite3.connect(database_file)) as database:
+            assert database.execute("SELECT * FROM memory_bundle_vectors").fetchall() == [row]
+
+
+def test_prepare_database_rejects_mismatched_retired_bundle_vectors(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as database, database:
+        create_schema(database)
+        database.execute(HISTORICAL_BUNDLE_VECTORS_DDL.removesuffix(" WITHOUT ROWID"))
+
+    before = paths.database_file.read_bytes()
+    with pytest.raises(MigrationError, match=r"基线不匹配.*memory_bundle_vectors"):
+        prepare_database(paths, ManualClock(NOW))
+
+    assert paths.database_file.read_bytes() == before
+    assert current_version(paths) is None
+    assert not paths.snapshots_dir.exists()
 
 
 @pytest.mark.parametrize(

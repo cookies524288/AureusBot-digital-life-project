@@ -659,6 +659,15 @@ CANONICAL_OBJECTS: dict[tuple[str, str], str | None] = {
     ("table", "memory_index_idx"): None,
 }
 
+# D105（f5b64d1c）：保留旧库中的向量表，只在校验时识别，不为新库创建。
+_RETIRED_TABLE_DEFINITIONS = {
+    ("table", "memory_bundle_vectors"): """CREATE TABLE memory_bundle_vectors (
+        installation_id TEXT NOT NULL, space TEXT NOT NULL, fingerprint TEXT NOT NULL,
+        source_key TEXT NOT NULL, vector BLOB NOT NULL,
+        PRIMARY KEY (installation_id, space, source_key)
+    ) WITHOUT ROWID""",
+}
+
 _LEGACY_TABLE_DEFINITIONS = {
     ("table", "inbox_messages"): tuple(
         f"""CREATE TABLE inbox_messages (
@@ -805,7 +814,8 @@ def validate_schema(connection: Any) -> None:
         execute = connection.execute
     rows = execute("SELECT type, name FROM sqlite_master WHERE name NOT GLOB 'sqlite_*'")
     present = {(row[0], row[1]) for row in rows}
-    unknown = present - CANONICAL_OBJECTS.keys()
+    supported_objects = CANONICAL_OBJECTS | _RETIRED_TABLE_DEFINITIONS
+    unknown = present - supported_objects.keys()
     required = set(REQUIRED)
     for parent, dependencies in FTS_DEPENDENCIES.items():
         if ("table", parent) in present:
@@ -815,7 +825,7 @@ def validate_schema(connection: Any) -> None:
         raise ValueError(f"数据库包含未知 schema 对象：{sorted(unknown)}")
     if missing:
         raise ValueError(f"数据库缺少必需 schema 对象：{sorted(missing)}")
-    for key, expected_sql in CANONICAL_OBJECTS.items():
+    for key, expected_sql in supported_objects.items():
         if key not in present or expected_sql is None:
             continue
         actual_sql = execute("SELECT sql FROM sqlite_master WHERE type = ? AND name = ?", key)
