@@ -46,6 +46,24 @@ test.each([manifest, {
   ])
 })
 
+test('keeps incompatible packages listed while isolating invalid entries', () => {
+  const result = parsePluginListResponse({
+    plugins: [
+      { ...wirePackage, compatible: false, compatibility_error: 'Aureus 版本不兼容。' },
+      {
+        ...wirePackage,
+        manifest: { ...manifest, ui: { ...manifest.ui, entry: 'assets/../entry.js' } },
+      },
+    ],
+    errors: [],
+  })
+
+  expect(result.plugins).toHaveLength(1)
+  expect(result.plugins[0].compatible).toBe(false)
+  expect(result.errors).toHaveLength(1)
+  expect(result.errors[0].id).toBe('demo')
+})
+
 test('sends the displayed version and package hash for confirmation', async () => {
   const { plugins: [plugin] } = parsePluginListResponse({ plugins: [wirePackage], errors: [] })
   const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ enabled: true }))

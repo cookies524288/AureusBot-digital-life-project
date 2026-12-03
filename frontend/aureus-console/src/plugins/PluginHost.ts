@@ -92,15 +92,17 @@ export function createReactPluginHost(
   onPluginError: (pluginId: string, error: Error) => void,
 ): ReactPluginHost {
   const handles = new Map<string, PluginHandle>()
+  const mounting = new Set<string>()
   return {
     kind: 'react',
     async mount(plugin, container, context) {
       if (plugin.ui.host !== 'react') throw new Error(`不支持插件宿主：${plugin.ui.host}`)
       if (plugin.id !== context.pluginId) throw new Error('插件上下文 ID 不匹配。')
-      if (handles.has(plugin.id)) throw new Error(`插件已挂载：${plugin.id}`)
-      const module = await loadModule(plugin)
+      if (handles.has(plugin.id) || mounting.has(plugin.id)) throw new Error(`插件已挂载：${plugin.id}`)
+      mounting.add(plugin.id)
       let cleanup: void | (() => void) = undefined
       try {
+        const module = await loadModule(plugin)
         cleanup = module.activate(context)
         const handle: PluginHandle = {
           pluginId: plugin.id,
@@ -118,8 +120,14 @@ export function createReactPluginHost(
           container,
           node: createElement(module.component, { context }),
           onError: error => {
-            handle.dispose()
+            let cleanupError: Error | undefined
+            try {
+              handle.dispose()
+            } catch (failure) {
+              cleanupError = toError(failure)
+            }
             onPluginError(plugin.id, error)
+            if (cleanupError) onPluginError(plugin.id, cleanupError)
           },
         })
         return handle
@@ -130,15 +138,22 @@ export function createReactPluginHost(
         try {
           cleanup?.()
         } catch (cleanupError) {
-          onPluginError(plugin.id, cleanupError instanceof Error ? cleanupError : new Error(String(cleanupError)))
+          onPluginError(plugin.id, toError(error))
+          onPluginError(plugin.id, toError(cleanupError))
         }
         throw error
+      } finally {
+        mounting.delete(plugin.id)
       }
     },
     unmount(handle) {
       handle.dispose()
     },
   }
+}
+
+function toError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error))
 }
 
 export function createIframePluginHost(): IframePluginHost {

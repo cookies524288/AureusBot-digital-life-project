@@ -30,6 +30,7 @@ export class PluginManager {
           this.options.hosts.react.unmount(handle)
         } catch (error) {
           const normalized = toError(error)
+          this.options.onError(pluginId, normalized)
           errors.push({ id: pluginId, reason: normalized.message })
         }
       }
@@ -72,7 +73,13 @@ export class PluginManager {
   }
 
   deactivateAll(): void {
-    for (const pluginId of this.handles.keys()) this.deactivate(pluginId)
+    for (const pluginId of [...this.handles.keys()]) {
+      try {
+        this.deactivate(pluginId)
+      } catch (error) {
+        this.options.onError(pluginId, toError(error))
+      }
+    }
   }
 }
 
