@@ -33,6 +33,7 @@ from fastapi import (
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from aureus.background import JobQueue, ReadModelRegistry
 from aureus.channels import WEB_CHANNEL_NAME, QQAvatars, QQDesktop, WebChannel
 from aureus.common import Clock, LanguageConfig, SystemClock, WebConfig
 from aureus.core.crash_report import acknowledge_crash_summary, read_crash_summary
@@ -94,6 +95,7 @@ from .auth import (
     WebAuth,
     is_loopback,
 )
+from .background_api import register_background_routes
 from .config_api import register_config_routes
 from .config_files import ConfigService
 from .console_assets import register_console_assets
@@ -598,6 +600,8 @@ def create_app(
     people_affinity: AffinityBook | None = None,
     people_attention: InboxAttention | None = None,
     workbench_id_backfill: WorkbenchIdBackfill | None = None,
+    background_jobs: JobQueue | None = None,
+    read_models: ReadModelRegistry | None = None,
     bridge: Bridge | None = None,
     overview_snapshot_cache_enabled: bool | None = None,
     console_default: bool = True,
@@ -844,6 +848,9 @@ def create_app(
             if summary is not None:
                 result["last_crash"] = summary.as_dict()
         return result
+
+    if background_jobs is not None:
+        register_background_routes(app, require_ready, background_jobs, read_models)
 
     if crash_summary_path is not None:
 
@@ -1211,6 +1218,7 @@ def create_app(
         _same_http_origin,
         sessions.is_active,
         workbench_id_backfill=workbench_id_backfill,
+        read_models=read_models,
     )
     register_text_learning_routes(
         app, require_ready, _same_http_origin, sessions.is_active, learning_call, bridge=bridge

@@ -31,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.datastructures import UploadFile as MultipartFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
+from aureus.background import ReadModelRegistry
 from aureus.common import Clock
 from aureus.memory import LanguageKind
 from aureus.memory.emoji import MAX_EMOJI_BYTES, EmojiSort
@@ -202,8 +203,13 @@ def register_learning_workbench_routes(
     session_is_active: Callable[[str], bool],
     clock: Clock | None = None,
     workbench_id_backfill: WorkbenchIdBackfill | None = None,
+    read_models: ReadModelRegistry | None = None,
 ) -> None:
     """原工作台路径直接服务同一库；所有变更要求同源和有效登录。"""
+
+    def invalidate(name: str) -> None:
+        if read_models is not None:
+            read_models.mark_dirty(name)
 
     async def authenticated(request: Request, token: Annotated[str, Depends(require_ready)]) -> str:
         if request.headers.get("sec-fetch-site") == "cross-site":
@@ -354,6 +360,7 @@ def register_learning_workbench_routes(
                 ),
             ):
                 raise HTTPException(409, "条目状态已变化，没有修改。")
+            invalidate("language_stats")
             return {"success": True, "message": "已可逆移除。", "deleted_count": len(targets)}
 
         @router.post(path + "/export")
@@ -477,6 +484,7 @@ def register_learning_workbench_routes(
                 )
             except ValueError as error:
                 raise HTTPException(422, str(error)) from None
+            invalidate("language_stats")
             return {
                 "success": True,
                 "imported_count": added,
@@ -595,6 +603,7 @@ def register_learning_workbench_routes(
         )
         if added is None:
             raise HTTPException(409, "登录或来源已变更；没有写入。")
+        invalidate("language_stats")
         return {
             "success": True,
             "message": "旧版表达已导入。",
@@ -617,6 +626,7 @@ def register_learning_workbench_routes(
             body.situation,
             body.chat_id,
         )
+        invalidate("language_stats")
         return {"success": True, "message": "已保存表达。", "data": row}
 
     @router.patch("/expression/{identifier}")
@@ -631,6 +641,7 @@ def register_learning_workbench_routes(
             body.situation,
             body.is_enabled,
         )
+        invalidate("language_stats")
         return {"success": True, "message": "已保存修订。", "data": row}
 
     @router.post("/jargon/")
@@ -647,6 +658,7 @@ def register_learning_workbench_routes(
             body.meaning or "",
             next(iter(targets), None),
         )
+        invalidate("language_stats")
         return {"success": True, "message": "已保存黑话。", "data": row}
 
     @router.patch("/jargon/{identifier}")
@@ -667,6 +679,7 @@ def register_learning_workbench_routes(
             body.meaning,
             body.is_enabled,
         )
+        invalidate("language_stats")
         return {"success": True, "message": "已保存黑话。", "data": row}
 
     @router.post("/jargon/batch/set-jargon")
@@ -677,6 +690,7 @@ def register_learning_workbench_routes(
         changed = await run(
             service.classify_jargons, body.ids, body.is_jargon, lambda: session_is_active(token)
         )
+        invalidate("language_stats")
         return {"success": True, "message": "已保存定性。", "changed": changed}
 
     @router.get("/emoji/list")
@@ -751,6 +765,7 @@ def register_learning_workbench_routes(
         if entry.is_removed:
             raise HTTPException(409, "已移除的表情不能登记。")
         await run(service.emojis.update_catalog, entry.digest, is_registered=True, is_banned=False)
+        invalidate("emoji_stats")
         return {**await emoji(identifier), "message": "表情包已登记。"}
 
     @router.post("/emoji/{identifier}/ban")
@@ -758,12 +773,14 @@ def register_learning_workbench_routes(
         entry = await run(service.find_emoji, identifier)
         assert service.emojis is not None and entry.digest is not None
         await run(service.emojis.update_catalog, entry.digest, is_banned=True)
+        invalidate("emoji_stats")
         return {**await emoji(identifier), "message": "表情包已封禁。"}
 
     @router.post("/emoji/batch/delete")
     async def batch_delete_emoji(body: EmojiBatch) -> dict[str, Any]:
         if not await run(service.set_emoji_removed, body.emoji_ids, True):
             raise HTTPException(409, "所选表情已变化，没有修改。")
+        invalidate("emoji_stats")
         return {
             "success": True,
             "message": "已可逆移除。",
@@ -805,6 +822,7 @@ def register_learning_workbench_routes(
             is_registered=False,
             allowed=lambda: session_is_active(token),
         )
+        invalidate("emoji_stats")
         return {
             "success": True,
             "digest": digest,
@@ -899,6 +917,8 @@ def register_learning_workbench_routes(
                     }
                 )
             uploaded = sum(item["success"] for item in details)
+            if uploaded:
+                invalidate("emoji_stats")
             return {
                 "success": True,
                 "total": len(details),
@@ -990,6 +1010,7 @@ def register_learning_workbench_routes(
             is_registered=body.is_registered,
             is_banned=body.is_banned,
         )
+        invalidate("emoji_stats")
         return {**await emoji(identifier), "message": "已保存表情。"}
 
     @router.patch("/emoji/{identifier}/review")
@@ -1001,6 +1022,7 @@ def register_learning_workbench_routes(
         result = await run(service.emojis.review_catalog, entry.digest, body.verdict)
         if result is None:
             raise HTTPException(409, "表情已变化。")
+        invalidate("emoji_stats")
         return {
             **await emoji(identifier),
             "is_registered": result.is_registered,

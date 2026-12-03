@@ -181,6 +181,8 @@ def open_web(
                 else None
             ),
             workbench_id_backfill=core.workbench_id_backfill,
+            background_jobs=core.background.jobs if core.background is not None else None,
+            read_models=core.read_models,
             bridge=bridge,
             overview_snapshot_cache_enabled=config.overview_snapshot_cache_enabled,
             plugins_dir=core.paths.plugins_dir,
