@@ -53,10 +53,12 @@ class _InterceptHandler(logging.Handler):
             level: str | int = logger.level(record.levelname).name
         except ValueError:
             level = record.levelno
-        # 往上找到真正打日志的那一行，日志里的“文件:函数:行号”才是对的，不是这个转接器：
-        # 先跳过 emit 自己这一帧，再跳过 logging 模块内部的帧。
+        # 跳过转接器与 logging 内部帧。嵌入式 Python 的标准库在 zip 中，
+        # 帧里的编译路径与模块的加载路径可能不同，因此按所属模块识别。
         frame, depth = inspect.currentframe(), 0
-        while frame is not None and (depth == 0 or frame.f_code.co_filename == logging.__file__):
+        while frame is not None and (
+            depth == 0 or frame.f_globals.get("__name__") == logging.__name__
+        ):
             frame = frame.f_back
             depth += 1
         logger.opt(depth=depth, exception=record.exc_info).log(level, record.getMessage())

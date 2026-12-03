@@ -113,6 +113,23 @@ def test_stdlib_log_points_at_the_real_caller(tmp_path: Path) -> None:
     assert "test_stdlib_log_points_at_the_real_caller" in line
 
 
+def test_stdlib_log_points_at_caller_with_bundled_logging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 嵌入式 Python 的 logging.__file__ 指向压缩包，栈帧仍记录编译时的文件名。
+    monkeypatch.setattr(logging, "__file__", str(tmp_path / "python313.zip/logging/__init__.pyc"))
+    configure_logging(tmp_path, "INFO", [SECRET], to_console=False)
+    try:
+        raise RuntimeError(SECRET)
+    except RuntimeError:
+        logging.getLogger("aureus.heartbeat").exception("标准库异常")
+    text = read_log(tmp_path)
+    line = next(line for line in text.splitlines() if "标准库异常" in line)
+    assert "test_logging_setup:test_stdlib_log_points_at_caller_with_bundled_logging:" in line
+    assert f"RuntimeError: {REDACTED}" in text
+    assert SECRET not in text
+
+
 def test_stdlib_level_is_respected(tmp_path: Path) -> None:
     configure_logging(tmp_path, "WARNING", to_console=False)
     logging.getLogger("aureus.timeline").info("不该出现")
