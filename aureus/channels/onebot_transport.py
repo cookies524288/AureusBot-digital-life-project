@@ -125,6 +125,9 @@ class OneBotTransport:
         self._receive = receive
         self.socket: ClientConnection | None = None
         self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
+        self._receipt_timeouts: dict[str, asyncio.Timeout] = {}
+        self._paused_receipts: dict[str, float] = {}
+        self._reader_backpressured = False
         self._image_streams: dict[str, _ImageStream] = {}
         self._last_error: str | None = None
 
@@ -180,7 +183,9 @@ class OneBotTransport:
 
     async def _serve(self, socket: ClientConnection) -> bool:
         ready = asyncio.Event()
-        events = asyncio.Queue[dict[str, Any] | None]()
+        events = asyncio.Queue[dict[str, Any] | None](
+            maxsize=self._config.inbound_event_queue_limit
+        )
         reader = asyncio.create_task(self._read(socket, ready, events), name="aureus-onebot-reader")
         receiver = asyncio.create_task(self._dispatch_events(events), name="aureus-onebot-events")
         verified = False
@@ -201,7 +206,8 @@ class OneBotTransport:
                 self._record_error("disconnected")
             reader.cancel()
             await asyncio.gather(reader, return_exceptions=True)
-            events.put_nowait(None)
+            if not receiver.done():
+                await events.put(None)
             await wait_for_cleanup(receiver)
         return verified
 
@@ -235,7 +241,7 @@ class OneBotTransport:
                         # 首个 echo 后可能紧接消息，等账号核对完再继续读。
                         await ready.wait()
                 elif self.socket is socket:
-                    events.put_nowait(payload)
+                    await self._put_event(events, payload)
         finally:
             self.socket = None
             for future in self._pending.values():
@@ -245,6 +251,38 @@ class OneBotTransport:
             for stream in self._image_streams.values():
                 if not stream.result.done():
                     stream.result.set_result(None)
+
+    async def _put_event(
+        self, events: asyncio.Queue[dict[str, Any] | None], payload: dict[str, Any]
+    ) -> None:
+        """满载时只为读取器暂停阶段单独等待背压预算。"""
+        if not events.full():
+            await events.put(payload)
+            return
+        self._reader_backpressured = True
+        for echo, timeout in self._receipt_timeouts.items():
+            self._pause_receipt_timeout(echo, timeout)
+        try:
+            async with asyncio.timeout(self._config.inbound_event_backpressure_timeout_seconds):
+                await events.put(payload)
+        except TimeoutError:
+            logger.warning("QQ 入站队列满载，回执背压等待超时，结束当前连接")
+            raise
+        finally:
+            self._reader_backpressured = False
+            now = asyncio.get_running_loop().time()
+            for echo, remaining in self._paused_receipts.items():
+                timeout = self._receipt_timeouts.get(echo)
+                if timeout is not None:
+                    timeout.reschedule(now + remaining)
+            self._paused_receipts.clear()
+
+    def _pause_receipt_timeout(self, echo: str, timeout: asyncio.Timeout) -> None:
+        """暂停停读期间的普通回执预算，发送与图片下载不参与。"""
+        deadline = timeout.when()
+        if deadline is not None and not timeout.expired():
+            self._paused_receipts[echo] = max(0.0, deadline - asyncio.get_running_loop().time())
+            timeout.reschedule(None)
 
     async def _dispatch_events(self, events: asyncio.Queue[dict[str, Any] | None]) -> None:
         """按收到顺序处理事件；慢写在工作线程里等待，不挡 echo 读取。"""
@@ -307,11 +345,16 @@ class OneBotTransport:
         future = asyncio.get_running_loop().create_future()
         self._pending[echo] = future
         try:
-            async with asyncio.timeout(self._config.action_timeout_seconds):
+            async with asyncio.timeout(self._config.action_timeout_seconds) as timeout:
                 await socket.send(json.dumps({"action": action, "params": params, "echo": echo}))
+                self._receipt_timeouts[echo] = timeout
+                if self._reader_backpressured:
+                    self._pause_receipt_timeout(echo, timeout)
                 response = await future
         finally:
             self._pending.pop(echo, None)
+            self._receipt_timeouts.pop(echo, None)
+            self._paused_receipts.pop(echo, None)
         if not response:
             raise OneBotError("OneBot 连接已断开")
         if response.get("status") != "ok" or response.get("retcode") != 0:

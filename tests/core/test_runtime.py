@@ -4,18 +4,28 @@ import logging
 import os
 import sqlite3
 import textwrap
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from sqlite3 import Connection
+from threading import Event
 from time import monotonic, sleep
 
 import pytest
 
 from aureus.attention.working_memory import CHECKPOINT
-from aureus.common import AureusPaths, ConfigError, ManualClock, RuntimeConfig, shutdown_logging
+from aureus.common import (
+    AureusPaths,
+    ConfigError,
+    ManualClock,
+    RuntimeConfig,
+    shutdown_logging,
+)
 from aureus.common.logging_setup import LOG_FILE_NAME
 from aureus.common.vault import VaultError
+from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.core import migrations
 from aureus.core import runtime as runtime_module
 from aureus.core.runtime import open_core
@@ -160,20 +170,88 @@ def test_open_core_rejects_invalid_background_config(paths: AureusPaths) -> None
         pass
 
 
+def test_core_shutdown_drains_the_shared_timeline_queue_before_closing_stores(
+    paths: AureusPaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    submitted: list[str] = []
+    timeline_submitted = Event()
+    write_started = Event()
+    release_write = Event()
+    shutdown_order: list[str] = []
+    original_submit = DatabaseWriteQueue.submit
+    original_close_queue = DatabaseWriteQueue.close
+    original_close_timeline = TimelineDatabase.close
+
+    def track_submit[Result](
+        queue: DatabaseWriteQueue,
+        operation: str,
+        priority: WritePriority,
+        change: Callable[[Connection], Result],
+        *,
+        after_commit: Callable[[Result], None] | None = None,
+    ) -> Future[Result]:
+        submitted.append(operation)
+        receipt = original_submit(queue, operation, priority, change, after_commit=after_commit)
+        if operation == "timeline.write":
+            timeline_submitted.set()
+        return receipt
+
+    def held_write(connection: Connection) -> None:
+        connection.execute("CREATE TABLE synthetic_shutdown (value TEXT NOT NULL)")
+        write_started.set()
+        assert release_write.wait(timeout=5)
+        connection.execute("INSERT INTO synthetic_shutdown VALUES ('完成')")
+
+    def close_queue(queue: DatabaseWriteQueue) -> None:
+        shutdown_order.append("queue.draining")
+        release_write.set()
+        original_close_queue(queue)
+        shutdown_order.append("queue.drained")
+
+    def close_timeline(timeline: TimelineDatabase) -> None:
+        assert shutdown_order == ["queue.draining", "queue.drained"]
+        assert timeline.query(TimelineQuery())[0].content == "共享写队列"
+        original_close_timeline(timeline)
+        shutdown_order.append("timeline.closed")
+
+    monkeypatch.setattr(DatabaseWriteQueue, "submit", track_submit)
+    monkeypatch.setattr(DatabaseWriteQueue, "close", close_queue)
+    monkeypatch.setattr(TimelineDatabase, "close", close_timeline)
+    with ThreadPoolExecutor(1) as callers:
+        with open_core(paths, fake_organs=True, clock=ManualClock(START), to_console=False) as core:
+            queue = core.timeline._write_queue
+            assert queue is not None
+            held_receipt = queue.submit("synthetic.held", WritePriority.BACKGROUND, held_write)
+            assert write_started.wait(timeout=5)
+            timeline_receipt = callers.submit(
+                core.timeline.append, "synthetic", "共享写队列", ActorType.ME
+            )
+            assert timeline_submitted.wait(timeout=5)
+            assert not held_receipt.done()
+            assert not timeline_receipt.done()
+        held_receipt.result(timeout=5)
+        assert timeline_receipt.result(timeout=5).content == "共享写队列"
+
+    assert submitted == ["synthetic.held", "timeline.write"]
+    assert shutdown_order == ["queue.draining", "queue.drained", "timeline.closed"]
+
+    with pytest.raises(RuntimeError, match="已关闭"):
+        queue.submit("after.shutdown", priority=WritePriority.USER, change=lambda _connection: None)
+
+
 def test_database_migration_runs_after_lock_before_first_store(
     paths: AureusPaths, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     events: list[str] = []
     acquire_lock = IdentityService.acquire_lock
     timeline_open = TimelineDatabase.open
+    load_config = runtime_module.load_runtime_config
 
     @contextmanager
     def tracked_lock(service: IdentityService) -> Iterator[None]:
         with acquire_lock(service):
             events.append("lock")
             yield
-
-    load_config = runtime_module.load_runtime_config
 
     def tracked_runtime_config(database_paths: AureusPaths) -> RuntimeConfig:
         events.append("config")
@@ -218,7 +296,7 @@ def test_migration_failure_prevents_store_initialization_and_releases_instance_l
         raise migrations.MigrationError("合成迁移失败，已恢复备份")
 
     def unexpected_store_open(database: TimelineDatabase) -> None:
-        pytest.fail("store opened after migration failure")
+        pytest.fail("迁移失败后不应打开存储")
 
     monkeypatch.setattr(migrations, "prepare_database", fail_migration)
     monkeypatch.setattr(TimelineDatabase, "open", unexpected_store_open)

@@ -38,8 +38,13 @@ class DatabaseWriteQueue:
         operation: str,
         priority: WritePriority,
         change: Callable[[Connection], Result],
+        *,
+        after_commit: Callable[[Result], None] | None = None,
     ) -> Future[Result]:
-        """入队并返回回执；只有尚未开始时，回执才可取消事务。"""
+        """入队并返回回执；只有尚未开始时，回执才可取消事务。
+
+        提交后回调在同一写线程执行，下一项事务开始前完成。
+        """
         receipt: Future[Result] = Future()
 
         def write() -> None:
@@ -52,6 +57,8 @@ class DatabaseWriteQueue:
                     queue_waited_seconds=monotonic() - queued_at,
                 ) as connection:
                     result = change(connection)
+                if after_commit is not None:
+                    after_commit(result)
             except BaseException as error:
                 receipt.set_exception(error)
             else:

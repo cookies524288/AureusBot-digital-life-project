@@ -12,7 +12,7 @@ import logging
 import sqlite3
 import threading
 from collections.abc import Callable, Iterable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
@@ -23,6 +23,7 @@ from typing import Any
 from aureus.common import Clock, SystemClock
 from aureus.common.clock import ensure_aware
 from aureus.common.sqlite import enable_wal, open_connection, write_connection, write_transaction
+from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.timeline.models import ActorType, TimelineQuery, TimelineRecord, VisibilityScope
 from aureus.timeline.platform_history import LegacyPlatformHistory
 
@@ -81,15 +82,23 @@ class TimelineDatabase:
     只能插入和查询，不能修改、不能删除，通过 SQLite 触发器强制保证。
     """
 
-    def __init__(self, db_path: Path, clock: Clock | None = None):
+    def __init__(
+        self,
+        db_path: Path,
+        clock: Clock | None = None,
+        *,
+        write_queue: DatabaseWriteQueue | None = None,
+    ):
         """初始化时间线数据库。
 
         Args:
             db_path: 数据库文件路径
             clock: 时钟对象，默认使用真实时钟
+            write_queue: 可选的核心共享数据库写队列
         """
         self._db_path = db_path
         self._clock = clock or SystemClock()
+        self._write_queue = write_queue
         self._open = False
         self._local = threading.local()
         self._connections: list[sqlite3.Connection] = []
@@ -117,7 +126,8 @@ class TimelineDatabase:
         connection = open_connection(self._db_path)
         self._local.connection = connection
         self._connections.append(connection)
-        self._writer = ThreadPoolExecutor(1, thread_name_prefix="aureus-timeline-write")
+        if self._write_queue is None:
+            self._writer = ThreadPoolExecutor(1, thread_name_prefix="aureus-timeline-write")
         self._readers = ThreadPoolExecutor(_READ_WORKERS, thread_name_prefix="aureus-timeline-read")
         with contextlib.suppress(RuntimeError):
             self._listener_loop = asyncio.get_running_loop()
@@ -249,23 +259,12 @@ class TimelineDatabase:
         metadata: dict | None = None,
     ) -> TimelineRecord:
         """同步追加一条时间线记录，供启动和 CLI 使用。"""
-        writer = self._writer
-        if writer is None:
-            raise RuntimeError("Database is not open")
         current_loop = None
         with contextlib.suppress(RuntimeError):
             current_loop = asyncio.get_running_loop()
         listener_loop = self._get_listener_loop(current_loop)
-        record = writer.submit(
-            self._write_record,
-            listener_loop,
-            ensure_aware(self._clock.now()),
-            event_type,
-            content,
-            actor_type,
-            actor_id,
-            visibility,
-            metadata,
+        record = self._submit_append(
+            listener_loop, event_type, content, actor_type, actor_id, visibility, metadata
         ).result()
         if listener_loop is current_loop:
             self._dispatch_notifications()
@@ -281,15 +280,9 @@ class TimelineDatabase:
         metadata: dict | None = None,
     ) -> TimelineRecord:
         """异步追加；同一实例的全部追加由单写线程按提交顺序执行。"""
-        writer = self._writer
-        if writer is None:
-            raise RuntimeError("Database is not open")
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(
-            writer,
-            self._write_record,
+        receipt = self._submit_append(
             self._get_listener_loop(loop),
-            ensure_aware(self._clock.now()),
             event_type,
             content,
             actor_type,
@@ -297,6 +290,59 @@ class TimelineDatabase:
             visibility,
             metadata,
         )
+        return await self._await_write(receipt)
+
+    def _submit_append(
+        self,
+        listener: asyncio.AbstractEventLoop | None,
+        event_type: str,
+        content: str,
+        actor_type: ActorType,
+        actor_id: str,
+        visibility: VisibilityScope,
+        metadata: dict | None,
+    ) -> Future[TimelineRecord]:
+        if not self._open:
+            raise RuntimeError("Database is not open")
+        timestamp = ensure_aware(self._clock.now())
+        if self._write_queue is not None:
+            return self._write_queue.submit(
+                "timeline.write",
+                WritePriority.FOREGROUND,
+                lambda connection: self._insert_record(
+                    connection,
+                    timestamp,
+                    event_type,
+                    content,
+                    actor_type,
+                    actor_id,
+                    visibility,
+                    metadata,
+                ),
+                after_commit=partial(self._notify_record, listener),
+            )
+        writer = self._writer
+        if writer is None:
+            raise RuntimeError("Database is not open")
+        return writer.submit(
+            self._write_record,
+            listener,
+            timestamp,
+            event_type,
+            content,
+            actor_type,
+            actor_id,
+            visibility,
+            metadata,
+        )
+
+    @staticmethod
+    async def _await_write[T](receipt: Future[T]) -> T:
+        try:
+            return await asyncio.wrap_future(receipt)
+        except asyncio.CancelledError:
+            receipt.cancel()
+            raise
 
     def bind_listener_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         """显式指定追加钩子派发到哪个循环（D203）；之后不再黏附首个调用循环。"""
@@ -388,35 +434,52 @@ class TimelineDatabase:
         self, change: Callable[[sqlite3.Connection], tuple[T, list[PrivateEvent]]]
     ) -> T:
         """由单写线程原子提交子系统变更与只追加审计，提交前不通知网页。"""
-        if self._writer is None:
+        if not self._open:
             raise RuntimeError("Database is not open")
         loop = asyncio.get_running_loop()
         listener = self._get_listener_loop(loop)
         timestamp = ensure_aware(self._clock.now())
 
-        def commit() -> T:
-            with write_transaction(
-                self._db_path, operation="timeline.audited_change"
-            ) as connection:
-                result, events = change(connection)
-                records = [
-                    self._insert_record(
-                        connection,
-                        timestamp,
-                        event.event_type,
-                        event.content,
-                        event.actor_type,
-                        "",
-                        VisibilityScope.PRIVATE,
-                        event.metadata,
-                    )
-                    for event in events
-                ]
-            for record in records:
-                self._notify_record(listener, record)
-            return result
+        def write(connection: sqlite3.Connection) -> tuple[T, list[TimelineRecord]]:
+            result, events = change(connection)
+            records = [
+                self._insert_record(
+                    connection,
+                    timestamp,
+                    event.event_type,
+                    event.content,
+                    event.actor_type,
+                    "",
+                    VisibilityScope.PRIVATE,
+                    event.metadata,
+                )
+                for event in events
+            ]
+            return result, records
 
-        return await loop.run_in_executor(self._writer, commit)
+        def notify(committed: tuple[T, list[TimelineRecord]]) -> None:
+            for record in committed[1]:
+                self._notify_record(listener, record)
+
+        operation = "timeline.audited_change"
+        if self._write_queue is not None:
+            receipt = self._write_queue.submit(
+                operation, WritePriority.FOREGROUND, write, after_commit=notify
+            )
+        else:
+
+            def commit() -> tuple[T, list[TimelineRecord]]:
+                with write_transaction(self._db_path, operation=operation) as connection:
+                    committed = write(connection)
+                notify(committed)
+                return committed
+
+            writer = self._writer
+            if writer is None:
+                raise RuntimeError("Database is not open")
+            receipt = writer.submit(commit)
+        result, _records = await self._await_write(receipt)
+        return result
 
     def _dispatch_notifications(self) -> None:
         with self._notification_lock:

@@ -891,6 +891,7 @@ def test_web_defaults_when_section_is_missing(tmp_path: Path) -> None:
     assert web.enabled is True
     assert web.allow_remote is False  # 默认只监听本机（D53 第 5 条）
     assert web.session_days == 7  # D63 第 7 条
+    assert web.overview_snapshot_cache_enabled is False  # D261 默认关闭
     assert web.inbound_queue_limit == 500
 
 
@@ -923,12 +924,14 @@ def test_web_values_from_file_are_used(tmp_path: Path) -> None:
     write_runtime_config(
         paths,
         "[web]\nenabled = false\nallow_remote = true\nport = 9000\nsession_days = 3\n"
+        "overview_snapshot_cache_enabled = true\n"
         "login_max_failures = 2\nlogin_window_seconds = 60\nlogin_lockout_seconds = 120\n",
     )
     web = load_runtime_config(paths).web
     assert (web.enabled, web.allow_remote, web.port, web.session_days) == (False, True, 9000, 3)
     assert (web.login_max_failures, web.login_window_seconds) == (2, 60)
     assert web.login_lockout_seconds == 120
+    assert web.overview_snapshot_cache_enabled is True
 
 
 @pytest.mark.parametrize(
@@ -942,6 +945,7 @@ def test_web_values_from_file_are_used(tmp_path: Path) -> None:
         ("allow_remote", "1"),  # 数字 1 不是 true：对外开放不能靠误写打开
         ("allow_remote", '"true"'),
         ("enabled", '"false"'),
+        ("overview_snapshot_cache_enabled", '"true"'),
         ("session_days", "0"),
         ("login_max_failures", "0"),
         ("login_window_seconds", "-1"),
@@ -979,10 +983,46 @@ def test_web_unknown_field_is_reported(tmp_path: Path) -> None:
 
 def test_qq_allows_all_conversations_by_default(tmp_path: Path) -> None:
     assert QQConfig().allowed_group_id is None
+    assert QQConfig().inbound_event_queue_limit == 2000
+    assert QQConfig().inbound_event_backpressure_timeout_seconds == 60.0
+    assert QQConfig().action_timeout_seconds == 10.0
     paths = AureusPaths(tmp_path)
     assert load_runtime_config(paths).qq.allowed_group_id is None
     write_runtime_config(paths, '[qq]\nallowed_group_id = "123456789"\n')
     assert load_runtime_config(paths).qq.allowed_group_id == "123456789"
+
+
+@pytest.mark.parametrize("limit", [0, -1, 1.0, True])
+def test_qq_rejects_invalid_inbound_event_queue_limits(tmp_path: Path, limit: object) -> None:
+    paths = AureusPaths(tmp_path)
+    write_runtime_config(paths, f"[qq]\ninbound_event_queue_limit = {str(limit).lower()}\n")
+    with pytest.raises(ConfigError, match="inbound_event_queue_limit"):
+        load_runtime_config(paths)
+
+
+def test_qq_accepts_configured_inbound_event_queue_limit(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path)
+    write_runtime_config(paths, "[qq]\ninbound_event_queue_limit = 12\n")
+    assert load_runtime_config(paths).qq.inbound_event_queue_limit == 12
+
+
+@pytest.mark.parametrize("budget", ["0", "-1", '"60"', "true", "nan", "inf"])
+def test_qq_rejects_invalid_backpressure_budget(tmp_path: Path, budget: str) -> None:
+    paths = AureusPaths(tmp_path)
+    write_runtime_config(paths, f"[qq]\ninbound_event_backpressure_timeout_seconds = {budget}\n")
+    with pytest.raises(ConfigError, match="inbound_event_backpressure_timeout_seconds"):
+        load_runtime_config(paths)
+
+
+def test_qq_backpressure_budget_is_independent_of_action_timeout(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path)
+    write_runtime_config(
+        paths,
+        "[qq]\naction_timeout_seconds = 90\ninbound_event_backpressure_timeout_seconds = 45\n",
+    )
+    config = load_runtime_config(paths).qq
+    assert config.action_timeout_seconds == 90
+    assert config.inbound_event_backpressure_timeout_seconds == 45
 
 
 def test_qq_example_allowed_group_is_optional(tmp_path: Path) -> None:

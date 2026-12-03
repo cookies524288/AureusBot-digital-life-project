@@ -319,6 +319,10 @@ config_version = 1
 # token_key = "AUREUS_KEY_QQ_ONEBOT"  # 通过 aureus keys set 写入令牌。
 # action_timeout_seconds = 10.0
 # reconnect_seconds = 5.0
+# 接收事件的待处理队列上限。满载时暂停从 WebSocket 读取，默认最多排队 2000 条。
+# inbound_event_queue_limit = 2000
+# 队列满载暂停读取时，已到达回执的独立背压等待预算，默认 60 秒。
+# inbound_event_backpressure_timeout_seconds = 60.0
 # QQ 原生表情、@、贴表情、戳、撤回和按授权发送素材走同一出站队列。
 # chat_actions_enabled = true
 # poke_response_enabled = true
@@ -347,6 +351,8 @@ config_version = 1
 # qq_avatars_enabled = true
 # 关闭后用原有的整页刷新路径，便于对照和排查。
 # incremental_updates_enabled = true
+# 跨请求总览运行状态快照；默认关闭，验收合成状态、性能和撤权后再显式开启（D261）。
+# overview_snapshot_cache_enabled = false
 # 所有网页共享的入站上限；满了明确拒收，不写时间线。10 到 5000，0 单独关闭。
 # inbound_queue_limit = 500
 # 事件循环卡顿超过该秒数时记录调用栈（D203）。网页线程和核心线程各有一个看门狗；

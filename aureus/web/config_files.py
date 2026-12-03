@@ -68,6 +68,8 @@ READONLY_CONFIG = (
     "qq.token_key",
     "qq.action_timeout_seconds",
     "qq.reconnect_seconds",
+    "qq.inbound_event_queue_limit",
+    "qq.inbound_event_backpressure_timeout_seconds",
     "heartbeat.chat_meme_glossary",
     *BIOCHEMICAL_SOURCES,
 )

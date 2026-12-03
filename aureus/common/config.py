@@ -27,6 +27,8 @@ DEFAULT_WEB_PORT = 28976
 DEFAULT_WEB_INBOUND_QUEUE_LIMIT = 500
 DEFAULT_EMOJI_REGISTRATION_LIMIT = 500
 DEFAULT_THOUGHT_DEADLINE_SECONDS = 180.0
+DEFAULT_QQ_INBOUND_EVENT_QUEUE_LIMIT = 2000
+DEFAULT_QQ_INBOUND_EVENT_BACKPRESSURE_TIMEOUT_SECONDS = 60.0
 QQEmojiID = Annotated[str, Field(pattern=r"^(?:0|[1-9][0-9]{0,9})$")]
 
 
@@ -601,6 +603,10 @@ class QQConfig(BaseModel):
     token_key: str = Field(default="", pattern=r"^(?:AUREUS_KEY_[A-Z0-9_]+)?$")
     action_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
     reconnect_seconds: float = Field(default=5.0, gt=0, le=120)
+    inbound_event_queue_limit: int = Field(default=DEFAULT_QQ_INBOUND_EVENT_QUEUE_LIMIT, ge=1)
+    inbound_event_backpressure_timeout_seconds: float = Field(
+        default=DEFAULT_QQ_INBOUND_EVENT_BACKPRESSURE_TIMEOUT_SECONDS, gt=0
+    )
     chat_actions_enabled: bool = True
     poke_response_enabled: bool = True
     poke_cooldown_seconds: float = Field(default=60.0, gt=0, le=3600)

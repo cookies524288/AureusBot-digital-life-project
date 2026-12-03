@@ -228,7 +228,7 @@ def open_core(
     """
     the_clock = clock or SystemClock()
     paths.ensure_directories()
-    with ExitStack() as stack:
+    with ExitStack() as stack, ExitStack() as pending_writes:
         identity_service = IdentityService(paths)
         stack.enter_context(identity_service.acquire_lock())
         runtime_config = load_runtime_config(paths)
@@ -274,7 +274,9 @@ def open_core(
 
         from_file = identity_service.load_identity()
 
-        timeline = TimelineDatabase(paths.database_file, the_clock)
+        write_queue = DatabaseWriteQueue(paths.database_file)
+        pending_writes.callback(write_queue.close)
+        timeline = TimelineDatabase(paths.database_file, the_clock, write_queue=write_queue)
         timeline.open()
         stack.callback(timeline.close)
         # 人设后三层以数据库里的最新版本为准；identity.toml 改过的层在这里记成一次用户修改（D62）。
@@ -382,8 +384,6 @@ def open_core(
         if roleplay:
             exploration = exploration.model_copy(update={"enabled": False})
             persona_growth = persona_growth.model_copy(update={"enabled": False})
-        write_queue = DatabaseWriteQueue(paths.database_file)
-        stack.callback(write_queue.close)
         language: LanguageStore | None = None
         try:
             language = LanguageStore(
