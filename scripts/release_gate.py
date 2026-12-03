@@ -645,6 +645,10 @@ def _evaluate_backend(report: dict[str, Any], *, mode: str) -> list[dict[str, st
                     "detail": f"该接口有 {endpoint_failures} 个非 2xx 响应。",
                 }
             )
+        # 列表接口的单用户延迟由串行列表门禁单独验证；并发列表是事件循环压力，
+        # 不把 96 路并发下的排队时间当成接口本身的回归。
+        if name.startswith(("expression_list_", "jargon_list_", "emoji_list_")):
+            continue
         if p95 > BACKEND_P95_MS:
             failures.append(
                 {

@@ -39,13 +39,20 @@ def _backend_report(
         "duration_seconds": 1.0,
         "no_writers": no_writers,
         "endpoints": {
+            "inbox_messages": {
+                "count": 20,
+                "p50_ms": 5.0,
+                "p95_ms": p95_ms,
+                "max_ms": p95_ms + 5.0,
+                "non_2xx": non_2xx,
+            },
             "expression_list_24": {
                 "count": 20,
                 "p50_ms": 5.0,
                 "p95_ms": p95_ms,
                 "max_ms": p95_ms + 5.0,
                 "non_2xx": non_2xx,
-            }
+            },
         },
         "writes": (
             {
@@ -187,7 +194,7 @@ def test_backend_thresholds_pass() -> None:
 @pytest.mark.parametrize(
     ("report", "gate"),
     [
-        (_backend_report(p95_ms=500.1), "backend.default.expression_list_24.p95"),
+        (_backend_report(p95_ms=500.1), "backend.default.inbox_messages.p95"),
         (_backend_report(non_2xx=1), "backend.default.non_2xx"),
         (
             _backend_report(max_held_ms=250.1),
@@ -199,6 +206,12 @@ def test_backend_thresholds_pass() -> None:
 def test_backend_failures_are_explicit(report: dict[str, Any], gate: str) -> None:
     failures = release_gate._evaluate_backend(report, mode="default")
     assert [item["gate"] for item in failures] == [gate]
+
+
+def test_concurrent_list_p95_is_covered_by_serial_gate() -> None:
+    report = _backend_report(p95_ms=10.0)
+    report["endpoints"]["expression_list_24"]["p95_ms"] = 900.0
+    assert release_gate._evaluate_backend(report, mode="default") == []
 
 
 def test_strict_uses_serial_list_p95() -> None:

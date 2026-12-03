@@ -487,4 +487,4 @@
 - 3.145 host/worker 收口修复 `c25d8992`/`6c55b3d0`/`feb7deef`：worker 启动重新进入 QQ 通道；代理保留原始 Host、隔离 Cookie；QQ 测试夹具经 sitecustomize 注入 worker。QQ/人物召回/行为回放/代理组合 43 passed。
 - 主树共享写队列排空与 QQ 入站背压 WIP 已提交 `2a050f25`（9 文件，302 insertions）；含 runtime/timeline 写队列排空、QQ 队列上限/背压、配置与回归。
 - 剩余未提交仅用户/协作者文件：`AGENTS.md`、`CLAUDE.md`、`COORDINATION.md`、`Aureus.exe`、`docs/archive/draft-v0/**` 删除；未纳入本会话。
-- 日常门禁最终 pytest **4818 passed / 3 skipped / 392 deselected**；Ruff format/check 与 Pyright **0 errors** 通过。测试类型/夹具修复 `7c82cfc9`、写队列/QQ 回归 `b11e68df`；已用代理 7897 推送，远端 `main=7c82cfc9`。根目录 `Aureus.exe` 仍未按 3.145 重建，当前 exe 走旧单进程入口；迁移修复已生效，host/worker 需重建后启用。
+- 日常门禁最终 pytest **4818 passed / 3 skipped / 392 deselected**；Ruff format/check 与 Pyright **0 errors** 通过。测试类型/夹具修复 `7c82cfc9`、写队列/QQ 回归 `b11e68df`；已用代理 7897 推送。最终 3.138 构建上发布门禁 `--runs 1` 通过（迁移 0003、刷新 83ms、切页 p95 28ms、点击 p95 25ms、写事务最长 75ms、非 2xx 0）；并发列表由串行 150ms 门禁单独验证，不套用 500ms 通用阈值。根目录 `Aureus.exe` 仍未按 3.145 重建，当前 exe 走旧单进程入口；迁移修复已生效，host/worker 需重建后启用。
