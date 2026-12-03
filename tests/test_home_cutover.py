@@ -42,7 +42,6 @@ def test_copy_checks_latest_stopped_home_and_launcher_fallback(
     pointer = project / "aureus-home.txt"
     (project / "pyproject.toml").touch()
     pointer.write_text(f"{source}\n", encoding="utf-8-sig")
-    monkeypatch.setattr(windows_launcher, "PROJECT_ROOT", project)
     monkeypatch.setattr(common_paths, "PROJECT_ROOT", project)
     monkeypatch.setattr(common_paths, "PROJECT_HOME", target)
     monkeypatch.setenv("AUREUS_HOME", str(source))

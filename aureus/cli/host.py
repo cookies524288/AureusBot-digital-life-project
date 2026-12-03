@@ -20,11 +20,9 @@ from aureus.common import (
     AureusPaths,
     WebConfig,
     configure_logging,
-    home_is_default,
-    resolve_home,
     shutdown_logging,
 )
-from aureus.common.paths import PROJECT_ROOT, HomePathError
+from aureus.common.paths import resolve_startup_home as _host_home
 from aureus.host.app import create_host_app
 from aureus.host.config import HostConfig, HostConfigError, load_host_config
 from aureus.host.supervisor import WorkerHealth, WorkerSupervisor
@@ -34,7 +32,6 @@ EXIT_OK = 0
 EXIT_FAILURE = 1
 _ATTACH_RETRY_SECONDS = 0.05
 _TERMINAL_TOKEN_ENV = "AUREUS_TERMINAL_TOKEN"
-_HOME_POINTER = "aureus-home.txt"
 _HOST_LOG_FILE_NAME = "host.log"
 
 
@@ -138,22 +135,6 @@ def _announce_public_url(url: str, *, tray: bool, opening_browser: bool) -> None
         print(f"AUREUS_WEB_URL={url}", flush=True)
     if opening_browser and not tray:
         os.startfile(url)
-
-
-def _host_home() -> Path:
-    """按环境变量、项目迁移指针、默认数据根的优先级找到 home。"""
-    if not home_is_default():
-        return resolve_home()
-    pointer = PROJECT_ROOT / _HOME_POINTER
-    try:
-        home = Path(pointer.read_text(encoding="utf-8-sig").strip())
-    except FileNotFoundError:
-        return resolve_home()
-    except UnicodeDecodeError as error:
-        raise HomePathError(f"请将 {pointer} 保存为 UTF-8 文本。") from error
-    if not home.is_absolute() or not home.is_dir():
-        raise HomePathError(f"请在 {pointer} 中填写现有数据根目录的绝对路径。")
-    return home
 
 
 def _open_existing(paths: AureusPaths, *, tray: bool) -> bool:

@@ -19,6 +19,7 @@ PROJECT_HOME = PROJECT_ROOT / "aureus_home"
 
 # 指定数据根目录位置的环境变量；未指定时，源码检出默认用项目根目录下的 aureus_home/。
 HOME_ENV_VAR = "AUREUS_HOME"
+_HOME_POINTER = "aureus-home.txt"
 
 
 class HomePathError(ValueError):
@@ -77,6 +78,22 @@ def home_is_default(
     if explicit is not None and str(explicit).strip():
         return False
     return not environment.get(HOME_ENV_VAR, "").strip()
+
+
+def resolve_startup_home() -> Path:
+    """按环境变量、项目迁移指针、默认数据根的优先级找到启动目录。"""
+    if not home_is_default():
+        return resolve_home()
+    pointer = PROJECT_ROOT / _HOME_POINTER
+    try:
+        home = Path(pointer.read_text(encoding="utf-8-sig").strip())
+    except FileNotFoundError:
+        return resolve_home()
+    except UnicodeDecodeError as error:
+        raise HomePathError(f"请将 {pointer} 保存为 UTF-8 文本。") from error
+    if not home.is_absolute() or not home.is_dir():
+        raise HomePathError(f"请在 {pointer} 中填写现有数据根目录的绝对路径。")
+    return home
 
 
 @dataclass(frozen=True)

@@ -12,7 +12,6 @@ import sys
 from collections.abc import Callable
 from contextlib import nullcontext
 from datetime import UTC, datetime
-from pathlib import Path
 from threading import Thread
 from time import monotonic, sleep
 
@@ -24,13 +23,12 @@ from aureus.common import (
     Clock,
     ConfigError,
     SystemClock,
-    home_is_default,
-    resolve_home,
     watch_loop,
 )
 from aureus.common.async_cleanup import finish_after
 from aureus.common.logging_setup import LOG_FILE_NAME
-from aureus.common.paths import PROJECT_ROOT, HomePathError
+from aureus.common.paths import HomePathError
+from aureus.common.paths import resolve_startup_home as _launcher_home
 from aureus.common.vault import VaultError
 from aureus.core.crash_report import (
     ABNORMAL_EXIT_CODE,
@@ -55,7 +53,6 @@ from .windows_terminal import WindowsTerminal
 # 正常关闭可能超过 100 秒，等待要覆盖它，期间不另起内核（3.49、D144）。
 _STARTUP_WAIT_SECONDS = 180.0
 _STARTUP_POLL_INTERVAL = 0.1
-_HOME_POINTER = "aureus-home.txt"
 _LOCK_PID_FILE = "aureus.lock.pid"
 _LAUNCHER_COMMAND = re.compile(r"(?<!\S)-m\s+aureus\.cli\.windows_launcher(?=\s|$)")
 _PROCESS_QUERY_TIMEOUT_SECONDS = 5
@@ -65,21 +62,6 @@ _TASKKILL_SETTLE_SECONDS = 1.0
 _MB_YESNO = 0x4
 _MB_ICONQUESTION = 0x20
 _IDYES = 6
-
-
-def _launcher_home() -> Path:
-    if not home_is_default():
-        return resolve_home()
-    pointer = PROJECT_ROOT / _HOME_POINTER
-    try:
-        home = Path(pointer.read_text(encoding="utf-8-sig").strip())
-    except FileNotFoundError:
-        return resolve_home()
-    except UnicodeDecodeError as error:
-        raise HomePathError(f"请将 {pointer} 保存为 UTF-8 文本。") from error
-    if not home.is_absolute() or not home.is_dir():
-        raise HomePathError(f"请在 {pointer} 中填写现有数据根目录的绝对路径。")
-    return home
 
 
 def _open_running_web(paths: AureusPaths, *, tray: bool) -> bool:

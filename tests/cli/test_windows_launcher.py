@@ -1,15 +1,17 @@
 """Windows 图形启动器的数据根目录选择、健康检查和残留实例接管。"""
 
+import base64
 import json
 import os
 import subprocess
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 import pytest
 
-from aureus.cli import windows_launcher
+from aureus.cli import host, windows_launcher
 from aureus.common import AureusPaths, HomePathError
 from aureus.common import paths as common_paths
 from aureus.identity import SingleInstanceLockError
@@ -22,19 +24,22 @@ def test_launcher_uses_env_then_project_pointer_then_default(
     migrated = tmp_path / "已迁入"
     override = tmp_path / "override"
     pointer = tmp_path / "aureus-home.txt"
-    monkeypatch.setattr(windows_launcher, "PROJECT_ROOT", tmp_path)
     monkeypatch.setattr(common_paths, "PROJECT_ROOT", tmp_path)
     monkeypatch.setattr(common_paths, "PROJECT_HOME", default)
     monkeypatch.delenv("AUREUS_HOME", raising=False)
     (tmp_path / "pyproject.toml").touch()
+    assert host._host_home() == default
     assert windows_launcher._launcher_home() == default
 
     migrated.mkdir()
     pointer.write_text(f"{migrated}\n", encoding="utf-8-sig")
+    assert host._host_home() == migrated
     assert windows_launcher._launcher_home() == migrated
     assert common_paths.resolve_home() == default
 
     monkeypatch.setenv("AUREUS_HOME", str(override))
+    pointer.write_bytes(b"\xff")
+    assert host._host_home() == override
     assert windows_launcher._launcher_home() == override
 
 
@@ -42,7 +47,7 @@ def test_launcher_uses_env_then_project_pointer_then_default(
 def test_invalid_project_pointer_reports_the_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str
 ) -> None:
-    monkeypatch.setattr(windows_launcher, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(common_paths, "PROJECT_ROOT", tmp_path)
     monkeypatch.delenv("AUREUS_HOME", raising=False)
     pointer = tmp_path / "aureus-home.txt"
     pointer.write_text(str(tmp_path / target) if target == "missing" else target, encoding="utf-8")
@@ -51,15 +56,27 @@ def test_invalid_project_pointer_reports_the_file(
         windows_launcher._launcher_home()
 
 
-def test_non_utf8_project_pointer_reports_the_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows 启动器仅在 Windows 运行")
+def test_non_utf8_project_pointer_reports_the_file_at_both_entry_points(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(windows_launcher, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(common_paths, "PROJECT_ROOT", tmp_path)
     monkeypatch.delenv("AUREUS_HOME", raising=False)
-    (tmp_path / "aureus-home.txt").write_bytes(b"\xff")
+    pointer = tmp_path / "aureus-home.txt"
+    pointer.write_bytes(b"\xff")
+    monkeypatch.setattr(host, "run_host", lambda *args, **kwargs: pytest.fail("启动了 host"))
+    monkeypatch.setattr(
+        windows_launcher, "_launch", lambda *args, **kwargs: pytest.fail("启动了旧入口")
+    )
 
-    with pytest.raises(HomePathError, match="UTF-8"):
-        windows_launcher._launcher_home()
+    assert host.main([]) == 1
+    expected = f"请将 {pointer} 保存为 UTF-8 文本。"
+    assert capsys.readouterr().err.strip() == expected
+    monkeypatch.setattr(sys, "argv", ["windows_launcher", "--tray"])
+    assert windows_launcher.main() == 1
+    assert capsys.readouterr().out.strip() == (
+        "AUREUS_WEB_ERROR=" + base64.b64encode(expected.encode("utf-8")).decode("ascii")
+    )
 
 
 class RecordingGet:
