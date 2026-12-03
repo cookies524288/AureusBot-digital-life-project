@@ -178,6 +178,7 @@ class WebReader:
                 if kind == "text/html":
                     parser = _TextExtractor()
                     parser.feed(text)
+                    parser.close()
                     title = " ".join("".join(parser.title).split())
                     text = "\n".join(
                         " ".join(line.split())

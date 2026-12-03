@@ -57,6 +57,14 @@ async def test_plain_text_encoding_and_character_limit() -> None:
     assert isinstance(page, WebPage) and page.text == "é" * 200 and page.truncated
 
 
+async def test_html_with_literal_less_than_at_end_keeps_the_text() -> None:
+    page = await reader(
+        lambda _: httpx.Response(200, text="<p>比较 1 <", headers={"content-type": "text/html"})
+    ).read("https://example.com")
+    assert isinstance(page, WebPage)
+    assert page.text == "比较 1 <"
+
+
 @pytest.mark.parametrize(
     "url",
     [
