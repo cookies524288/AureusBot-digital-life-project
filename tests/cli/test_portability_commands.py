@@ -1,6 +1,8 @@
 # export 和 import 命令的测试：走命令行入口 main，临时数据根目录，不含任何真实数据。
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -8,6 +10,8 @@ import pytest
 from aureus.cli.main import main
 from aureus.common import AureusPaths
 from aureus.common.sqlite import ReadOnlyConnectionPool
+from aureus.core.migration_schema import create_schema
+from aureus.core.migrations import current_version, target_version
 from aureus.identity import IdentityService
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery
 
@@ -49,6 +53,31 @@ def test_export_then_import_round_trip(tmp_path: Path, capsys: Capture) -> None:
     assert main(["--home", str(target.home), "import", str(archive)]) == 0
     assert "已导入" in capsys.readouterr().out
     assert records(target) == [RECORD]
+
+
+def test_export_after_migration_preserves_revision_and_data(tmp_path: Path) -> None:
+    source = AureusPaths(tmp_path / "source")
+    source.data_dir.mkdir(parents=True)
+    with closing(sqlite3.connect(source.database_file)) as database, database:
+        create_schema(database)
+        database.execute(
+            "INSERT INTO timeline(timestamp, actor_type, actor_id, event_type, content, visibility)"
+            " VALUES ('2026-01-02T00:00:00+00:00', 'user', 'synthetic', 'test', ?, 'user_only')",
+            (RECORD,),
+        )
+    assert current_version(source) is None
+
+    target = AureusPaths(tmp_path / "target")
+    archive = tmp_path / "upgraded.zip"
+    assert main(["--home", str(source.home), "db", "upgrade"]) == 0
+    assert main(["--home", str(source.home), "export", str(archive)]) == 0
+    assert main(["--home", str(target.home), "import", str(archive)]) == 0
+
+    with closing(sqlite3.connect(f"{target.database_file.as_uri()}?mode=ro", uri=True)) as database:
+        assert database.execute("SELECT version_num FROM alembic_version").fetchall() == [
+            (target_version(),)
+        ]
+        assert database.execute("SELECT content FROM timeline").fetchall() == [(RECORD,)]
 
 
 def test_export_refuses_existing_file_with_exit_code_1(tmp_path: Path, capsys: Capture) -> None:
