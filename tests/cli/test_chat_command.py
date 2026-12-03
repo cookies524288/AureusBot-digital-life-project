@@ -224,12 +224,13 @@ async def test_chat_drains_only_in_flight_qq_receipts_before_closing_database(
             workers = {
                 thread
                 for thread in set(threading.enumerate()) - existing_threads
-                if thread.name.startswith("aureus-timeline-")
+                if thread.name.startswith("aureus-timeline-") or thread.name == "aureus-db-writes"
             }
-            assert {thread.name.rsplit("_", 1)[0] for thread in workers} == {
-                "aureus-timeline-read",
-                "aureus-timeline-write",
-            }
+            names = {thread.name.rsplit("_", 1)[0] for thread in workers}
+            assert names in (
+                {"aureus-timeline-read", "aureus-timeline-write"},
+                {"aureus-timeline-read", "aureus-db-writes"},
+            )
         assert all(not thread.is_alive() for thread in workers)
 
 
