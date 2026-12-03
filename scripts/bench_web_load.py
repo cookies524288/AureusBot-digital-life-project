@@ -17,7 +17,7 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import ExitStack, contextmanager, suppress
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -66,6 +66,7 @@ DEFAULT_EMOJI_COUNT = 2000
 DEFAULT_INBOX_COUNT = 20000
 DEFAULT_VECTOR_COUNT = 5000
 DEFAULT_DURATION_SECONDS = 60.0
+DEFAULT_SERIAL_REQUESTS = 100
 DEFAULT_SEED = 20261129
 DEFAULT_WORKDIR = Path(__file__).resolve().parent.parent / ".bench"
 
@@ -819,6 +820,36 @@ async def run_bench(
     return stats, write_stats
 
 
+async def run_serial_list(
+    environment: BenchEnvironment, requests_per_endpoint: int
+) -> RequestStats:
+    """逐个列表接口串行请求，测量单用户延迟；不跑后台写入和其它端点。"""
+    stats = RequestStats()
+    transport = httpx.ASGITransport(app=environment.app)
+    async with httpx.AsyncClient(
+        transport=transport,
+        base_url=BENCH_ORIGIN,
+        headers={"Origin": BENCH_ORIGIN},
+    ) as client:
+        login = await client.post("/api/login", json={"password": BENCH_PASSWORD})
+        if login.status_code != 200:
+            raise RuntimeError(f"串行压测登录失败：status={login.status_code} {login.text}")
+        targets = await resolve_emoji_targets(
+            client, min(TARGET_EMOJI_COUNT, environment.emoji_count)
+        )
+        endpoints = [
+            endpoint
+            for endpoint in _endpoints(environment, targets)
+            if endpoint.name.startswith(("expression_list_", "jargon_list_", "emoji_list_"))
+        ]
+        for endpoint in endpoints:
+            for _ in range(requests_per_endpoint):
+                started = time.perf_counter()
+                status = await endpoint.request(client, 0)
+                stats.add(endpoint.name, (time.perf_counter() - started) * 1000.0, status)
+    return stats
+
+
 def _percentile(values: list[float], fraction: float) -> float:
     """线性插值分位数；样本为空时返回 0。"""
     if not values:
@@ -832,8 +863,8 @@ def _percentile(values: list[float], fraction: float) -> float:
     return ordered[lower] + (ordered[upper] - ordered[lower]) * (position - lower)
 
 
-def print_report(stats: RequestStats, write_stats: WriteStats) -> None:
-    """打印请求耗时和写事务两张表。"""
+def print_request_report(stats: RequestStats) -> None:
+    """打印请求耗时表。"""
     print()
     print("请求耗时（毫秒）")
     print(f"{'接口':<28}{'请求数':>8}{'p50':>10}{'p95':>10}{'最大':>10}{'非2xx':>8}")
@@ -844,6 +875,10 @@ def print_report(stats: RequestStats, write_stats: WriteStats) -> None:
             f"{_percentile(samples, 0.95):>10.1f}{max(samples):>10.1f}"
             f"{stats.failures[name]:>8}"
         )
+
+
+def print_write_report(write_stats: WriteStats) -> None:
+    """打印写事务表。"""
     print()
     print("写事务（毫秒）")
     print(f"{'操作名':<44}{'次数':>8}{'最长等待':>12}{'最长持有':>12}")
@@ -853,6 +888,52 @@ def print_report(stats: RequestStats, write_stats: WriteStats) -> None:
             f"{write_stats.max_waited[operation] * 1000.0:>12.1f}"
             f"{write_stats.max_held[operation] * 1000.0:>12.1f}"
         )
+
+
+def print_report(stats: RequestStats, write_stats: WriteStats) -> None:
+    """打印请求耗时和写事务两张表。"""
+    print_request_report(stats)
+    print_write_report(write_stats)
+
+
+def report_payload(
+    stats: RequestStats,
+    write_stats: WriteStats,
+    *,
+    scale: Scale,
+    duration: float,
+    no_writers: bool,
+) -> dict[str, object]:
+    """把一次压测结果整理成可序列化报告，供发布门禁读取。"""
+    endpoints = {
+        name: {
+            "count": len(samples),
+            "p50_ms": _percentile(samples, 0.5),
+            "p95_ms": _percentile(samples, 0.95),
+            "max_ms": max(samples),
+            "non_2xx": stats.failures[name],
+        }
+        for name, samples in stats.durations.items()
+    }
+    writes = {
+        operation: {
+            "count": write_stats.counts[operation],
+            "max_wait_ms": write_stats.max_waited[operation] * 1000.0,
+            "max_held_ms": write_stats.max_held[operation] * 1000.0,
+        }
+        for operation in sorted(write_stats.counts)
+    }
+    return {
+        "scale": asdict(scale),
+        "duration_seconds": duration,
+        "no_writers": no_writers,
+        "endpoints": endpoints,
+        "writes": writes,
+        "totals": {
+            "requests": sum(len(samples) for samples in stats.durations.values()),
+            "non_2xx": sum(stats.failures.values()),
+        },
+    }
 
 
 def parse_args(arguments: list[str] | None = None) -> argparse.Namespace:
@@ -881,6 +962,23 @@ def parse_args(arguments: list[str] | None = None) -> argparse.Namespace:
         "--vectors", type=int, default=DEFAULT_VECTOR_COUNT, help="表达索引向量条数"
     )
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED, help="随机种子")
+    parser.add_argument(
+        "--serial",
+        action="store_true",
+        help="单用户串行列表模式：逐个列表接口请求，不跑后台写入和其它端点",
+    )
+    parser.add_argument(
+        "--serial-requests",
+        type=int,
+        default=DEFAULT_SERIAL_REQUESTS,
+        help="串行模式每个列表接口的请求次数",
+    )
+    parser.add_argument(
+        "--json-report",
+        type=Path,
+        default=None,
+        help="把本次压测结果另存为 JSON，供发布门禁读取",
+    )
     return parser.parse_args(arguments)
 
 
@@ -893,6 +991,8 @@ def main(arguments: list[str] | None = None) -> int:
         raise ValueError("--expressions、--jargons 至少 1，--emojis 至少 2")
     if args.inbox_messages < 1 or args.vectors < 1:
         raise ValueError("--inbox、--vectors 至少 1")
+    if args.serial_requests < 1:
+        raise ValueError("--serial-requests 必须大于 0")
     logging.basicConfig(level=logging.ERROR, format=LOG_FORMAT)
     scale = Scale(
         args.expressions,
@@ -903,6 +1003,31 @@ def main(arguments: list[str] | None = None) -> int:
         args.seed,
     )
     with open_environment(args.workdir, scale) as environment:
+        if args.serial:
+            print(
+                f"串行列表压测：每个接口 {args.serial_requests} 次，"
+                f"workdir={environment.paths.home}。",
+                flush=True,
+            )
+            serial_stats = asyncio.run(run_serial_list(environment, args.serial_requests))
+            print_request_report(serial_stats)
+            if args.json_report is not None:
+                args.json_report.parent.mkdir(parents=True, exist_ok=True)
+                payload = report_payload(
+                    serial_stats,
+                    WriteStats(),
+                    scale=scale,
+                    duration=0.0,
+                    no_writers=True,
+                )
+                payload["serial"] = True
+                payload["requests_per_endpoint"] = args.serial_requests
+                args.json_report.write_text(
+                    json.dumps(payload, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                    newline="\n",
+                )
+            return 0
         print(
             f"压测 {args.duration:.0f} 秒，workdir={environment.paths.home}，"
             f"表情 {environment.emoji_count} 张。",
@@ -912,6 +1037,20 @@ def main(arguments: list[str] | None = None) -> int:
             run_bench(environment, args.duration, no_writers=args.no_writers)
         )
     print_report(stats, write_stats)
+    if args.json_report is not None:
+        args.json_report.parent.mkdir(parents=True, exist_ok=True)
+        payload = report_payload(
+            stats,
+            write_stats,
+            scale=scale,
+            duration=args.duration,
+            no_writers=args.no_writers,
+        )
+        args.json_report.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+            newline="\n",
+        )
     return 0
 
 

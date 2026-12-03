@@ -18,6 +18,8 @@ dist/
 
 # 3.119 压测脚本生成的假数据根目录
 .bench/
+# 3.146 发布门禁的合成数据、报告和临时文件
+.release-gate/
 
 # 它的"家"：运行数据，见 docs/02-architecture.md 第 8 节
 data/

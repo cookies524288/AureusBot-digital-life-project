@@ -2,7 +2,7 @@
 
 import pytest
 
-from scripts.check import build_test_command, parse_args
+from scripts.check import build_checks, build_test_command, main, parse_args
 
 
 @pytest.mark.parametrize(
@@ -14,6 +14,7 @@ from scripts.check import build_test_command, parse_args
         (["--integration"], "integration"),
         (["--all", "--collect-only"], "all"),
         (["--fix"], "daily"),
+        (["--release"], "daily"),
     ],
 )
 def test_check_mode_parse(arguments: list[str], suite: str) -> None:
@@ -24,6 +25,24 @@ def test_check_mode_parse(arguments: list[str], suite: str) -> None:
 def test_check_rejects_ambiguous_or_unknown_arguments(arguments: list[str]) -> None:
     with pytest.raises(SystemExit, match="2"):
         parse_args(arguments)
+
+
+def test_release_is_opt_in_and_appends_the_gate() -> None:
+    assert parse_args([]).release is False
+    assert parse_args(["--release"]).release is True
+    daily = build_checks("daily")
+    released = build_checks("daily", release=True)
+    assert not any(name.startswith("发布门禁") for name, _command in daily)
+    name, command = released[-1]
+    assert name == "发布门禁（release_gate）"
+    assert command[-1].endswith("scripts\\release_gate.py") or command[-1].endswith(
+        "scripts/release_gate.py"
+    )
+
+
+def test_collect_only_rejects_release() -> None:
+    with pytest.raises(SystemExit, match="--release"):
+        main(["--release", "--collect-only"])
 
 
 def test_daily_and_integration_use_complementary_marks() -> None:

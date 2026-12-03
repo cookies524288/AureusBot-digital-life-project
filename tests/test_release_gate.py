@@ -1,0 +1,335 @@
+"""3.146 发布门禁的阈值、退出码和报告合同（合成数据）。"""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts import release_gate
+from scripts.release_gate import BackendRun, BrowserRun
+
+
+def _scale() -> dict[str, int]:
+    return {
+        "expressions": 20,
+        "jargons": 5,
+        "emojis": 5,
+        "inbox_messages": 50,
+        "vectors": 10,
+        "seed": 20261129,
+    }
+
+
+def _backend_report(
+    *,
+    p95_ms: float = 10.0,
+    non_2xx: int = 0,
+    max_held_ms: float = 10.0,
+    no_writers: bool = False,
+    writes: bool = True,
+) -> dict[str, Any]:
+    return {
+        "scale": _scale(),
+        "duration_seconds": 1.0,
+        "no_writers": no_writers,
+        "endpoints": {
+            "expression_list_24": {
+                "count": 20,
+                "p50_ms": 5.0,
+                "p95_ms": p95_ms,
+                "max_ms": p95_ms + 5.0,
+                "non_2xx": non_2xx,
+            }
+        },
+        "writes": (
+            {
+                "bench.seed_language": {
+                    "count": 2,
+                    "max_wait_ms": 1.0,
+                    "max_held_ms": max_held_ms,
+                }
+            }
+            if writes
+            else {}
+        ),
+        "totals": {"requests": 20, "non_2xx": non_2xx},
+    }
+
+
+def _browser_report(
+    *,
+    refresh_ms: float = 500.0,
+    tab_ms: list[float] | None = None,
+    click_ms: list[float] | None = None,
+) -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "error": None,
+        "runs": 1,
+        "refresh_ms": [refresh_ms],
+        "tab_ms": tab_ms or [80.0, 120.0, 160.0],
+        "click_ms": click_ms or [40.0, 60.0, 80.0],
+        "bundle": {"index_sha256": "synthetic", "asset_count": 1},
+    }
+
+
+def _serial_report(*, p95_ms: float = 10.0, non_2xx: int = 0) -> dict[str, Any]:
+    return {
+        "serial": True,
+        "scale": _scale(),
+        "requests_per_endpoint": 100,
+        "endpoints": {
+            "expression_list_24": {
+                "count": 100,
+                "p50_ms": p95_ms / 2,
+                "p95_ms": p95_ms,
+                "max_ms": p95_ms + 5.0,
+                "non_2xx": non_2xx,
+            }
+        },
+        "writes": {},
+        "totals": {"requests": 100, "non_2xx": non_2xx},
+    }
+
+
+def _clean_commit() -> dict[str, object]:
+    return {"hash": "synthetic-commit", "branch": "synthetic", "dirty": False, "changed_files": 0}
+
+
+def _install_fakes(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    backend: dict[str, Any] | None = None,
+    browser: dict[str, Any] | None = None,
+    serial: dict[str, Any] | None = None,
+    browser_error: str | None = None,
+    backend_error: str | None = None,
+    serial_error: str | None = None,
+) -> dict[str, int]:
+    calls = {"backend": 0, "browser": 0, "serial": 0}
+
+    def fake_backend(
+        workdir: Path,
+        *,
+        mode: str,
+        index: int,
+        duration: float,
+        scale: tuple[int, int, int, int, int, int] | None,
+    ) -> BackendRun:
+        del workdir, duration, scale
+        calls["backend"] += 1
+        if backend_error is not None:
+            return BackendRun(mode, index, ["fake-bench"], None, backend_error, "", "")
+        payload = (
+            backend if backend is not None else _backend_report(no_writers=mode == "no_writers")
+        )
+        payload = {**payload, "no_writers": mode == "no_writers"}
+        return BackendRun(mode, index, ["fake-bench"], payload, None, "", "")
+
+    def fake_serial(
+        workdir: Path,
+        *,
+        index: int,
+        scale: tuple[int, int, int, int, int, int] | None,
+    ) -> BackendRun:
+        del workdir, scale
+        calls["serial"] += 1
+        if serial_error is not None:
+            return BackendRun("serial", index, ["fake-serial"], None, serial_error, "", "")
+        payload = serial if serial is not None else _serial_report()
+        return BackendRun("serial", index, ["fake-serial"], payload, None, "", "")
+
+    def fake_browser(workdir: Path, runs: int) -> BrowserRun:
+        del workdir, runs
+        calls["browser"] += 1
+        if browser_error is not None:
+            return BrowserRun(["fake-browser"], None, browser_error, 1, "", "")
+        payload = browser if browser is not None else _browser_report()
+        return BrowserRun(["fake-browser"], payload, None, 0, "", "")
+
+    monkeypatch.setattr(release_gate, "_git_info", _clean_commit)
+    monkeypatch.setattr(
+        release_gate,
+        "_run_migration",
+        lambda workdir: {
+            "status": "passed",
+            "from_version": None,
+            "to_version": "0002_background_jobs_read_models",
+            "fresh": True,
+            "backup_created": True,
+            "error": None,
+        },
+    )
+    monkeypatch.setattr(release_gate, "_run_bench_mode", fake_backend)
+    monkeypatch.setattr(release_gate, "_run_bench_serial", fake_serial)
+    monkeypatch.setattr(release_gate, "_run_browser", fake_browser)
+    return calls
+
+
+def test_backend_thresholds_pass() -> None:
+    assert (
+        release_gate._evaluate_backend(
+            _backend_report(p95_ms=500.0, max_held_ms=250.0), mode="default"
+        )
+        == []
+    )
+
+
+@pytest.mark.parametrize(
+    ("report", "gate"),
+    [
+        (_backend_report(p95_ms=500.1), "backend.default.expression_list_24.p95"),
+        (_backend_report(non_2xx=1), "backend.default.non_2xx"),
+        (
+            _backend_report(max_held_ms=250.1),
+            "backend.default.bench.seed_language.max_held",
+        ),
+        (_backend_report(writes=False), "backend.default.writes"),
+    ],
+)
+def test_backend_failures_are_explicit(report: dict[str, Any], gate: str) -> None:
+    failures = release_gate._evaluate_backend(report, mode="default")
+    assert [item["gate"] for item in failures] == [gate]
+
+
+def test_strict_uses_serial_list_p95() -> None:
+    assert release_gate._evaluate_serial(_serial_report(p95_ms=150.0)) == []
+    failures = release_gate._evaluate_serial(_serial_report(p95_ms=150.1))
+    assert [item["gate"] for item in failures] == ["backend.serial.expression_list_24.p95"]
+    assert release_gate._evaluate_serial(_serial_report(non_2xx=1)) == [
+        {
+            "gate": "backend.serial.non_2xx",
+            "detail": "共 1 个非 2xx 响应。",
+        }
+    ]
+
+
+def test_browser_thresholds_pass_and_fail() -> None:
+    assert release_gate._evaluate_browser(_browser_report()) == []
+    failures = release_gate._evaluate_browser(
+        _browser_report(refresh_ms=1000.1, tab_ms=[100.0, 400.0], click_ms=[100.0, 350.0])
+    )
+    assert {item["gate"] for item in failures} == {
+        "browser.refresh",
+        "browser.tab.p95",
+        "browser.click.p95",
+    }
+
+
+def test_browser_missing_samples_fails() -> None:
+    failures = release_gate._evaluate_browser(
+        {"status": "ok", "refresh_ms": [], "tab_ms": [], "click_ms": []}
+    )
+    assert [item["gate"] for item in failures] == ["browser.samples"]
+
+
+def test_migration_and_health_failures() -> None:
+    assert release_gate._evaluate_migration({"status": "failed", "error": "合成失败"})
+    assert release_gate._evaluate_health(
+        {"status": "failed", "state": "starting"},
+        strict=False,
+        expected_schema="0002",
+    )
+    assert release_gate._evaluate_health(
+        {
+            "status": "passed",
+            "state": "ready",
+            "schema_version": "0001",
+            "restarts": 1,
+        },
+        strict=False,
+        expected_schema="0002",
+    )
+    assert release_gate._evaluate_health(
+        {
+            "status": "passed",
+            "state": "ready",
+            "schema_version": "0002",
+            "restarts": 1,
+        },
+        strict=True,
+        expected_schema="0002",
+    )
+
+
+def test_main_no_browser_passes_backend_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _install_fakes(monkeypatch)
+    assert release_gate.main(["--no-browser", "--workdir", str(tmp_path)]) == 0
+    report = json.loads((tmp_path / "release-gate.json").read_text(encoding="utf-8"))
+    assert calls == {"backend": 2, "browser": 0, "serial": 0}
+    assert report["passed"] is True
+    assert report["browser"]["status"] == "not-run"
+    assert any("--no-browser" in item for item in report["unverified"])
+
+
+def test_main_no_browser_strict_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_fakes(monkeypatch)
+    assert release_gate.main(["--no-browser", "--strict", "--workdir", str(tmp_path)]) == 1
+    report = json.loads((tmp_path / "release-gate.json").read_text(encoding="utf-8"))
+    assert [item["gate"] for item in report["failures"]] == ["browser.strict"]
+
+
+def test_main_missing_backend_report_fails_and_writes_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install_fakes(monkeypatch, backend_error="压测报告缺失")
+    assert release_gate.main(["--no-browser", "--workdir", str(tmp_path)]) == 1
+    report = json.loads((tmp_path / "release-gate.json").read_text(encoding="utf-8"))
+    assert report["passed"] is False
+    assert report["failures"][0]["gate"] == "backend.default.run1"
+
+
+def test_main_p95_failure_exits_nonzero(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_fakes(
+        monkeypatch,
+        backend=_backend_report(p95_ms=900.0, no_writers=True),
+    )
+    assert release_gate.main(["--no-browser", "--workdir", str(tmp_path)]) == 1
+    report = json.loads((tmp_path / "release-gate.json").read_text(encoding="utf-8"))
+    assert any(item["gate"].endswith(".p95") for item in report["failures"])
+
+
+def test_main_strict_exit_code_differs_from_normal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install_fakes(
+        monkeypatch,
+        backend=_backend_report(p95_ms=200.0, no_writers=True),
+        serial=_serial_report(p95_ms=200.0),
+    )
+    assert release_gate.main(["--no-browser", "--workdir", str(tmp_path)]) == 0
+    assert (
+        release_gate.main(["--no-browser", "--strict", "--workdir", str(tmp_path / "strict")]) == 1
+    )
+
+
+def test_main_serial_p95_failure_exits_nonzero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install_fakes(monkeypatch, serial=_serial_report(p95_ms=200.0))
+    assert release_gate.main(["--strict", "--workdir", str(tmp_path)]) == 1
+    report = json.loads((tmp_path / "release-gate.json").read_text(encoding="utf-8"))
+    assert [item["gate"] for item in report["failures"]] == [
+        "backend.serial.expression_list_24.p95"
+    ]
+
+
+def test_main_missing_browser_report_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_fakes(monkeypatch, browser_error="浏览器基线报告缺失")
+    assert release_gate.main(["--workdir", str(tmp_path)]) == 1
+    report = json.loads((tmp_path / "release-gate.json").read_text(encoding="utf-8"))
+    assert [item["gate"] for item in report["failures"]] == ["browser.run"]
+    assert report["browser"]["status"] == "blocked"
+
+
+def test_main_browser_pass_marks_final_build_unverified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install_fakes(monkeypatch)
+    assert release_gate.main(["--workdir", str(tmp_path)]) == 0
+    report = json.loads((tmp_path / "release-gate.json").read_text(encoding="utf-8"))
+    assert report["browser"]["status"] == "passed"
+    assert any("3.138 最终唯一构建" in item for item in report["unverified"])

@@ -39,6 +39,11 @@ def parse_args(arguments: list[str] | None = None) -> argparse.Namespace:
     parser.set_defaults(suite="daily")
     parser.add_argument("--fix", action="store_true", help="检查前自动修正代码规范和格式")
     parser.add_argument("--collect-only", action="store_true", help="只收集所选套件，不执行检查")
+    parser.add_argument(
+        "--release",
+        action="store_true",
+        help="在常规检查后追加发布门禁（后端压测、浏览器基线、迁移冒烟）",
+    )
     return parser.parse_args(arguments)
 
 
@@ -67,7 +72,7 @@ def has_import_contracts() -> bool:
     return len(contracts) > 0
 
 
-def build_checks(suite: str) -> list[tuple[str, list[str]]]:
+def build_checks(suite: str, *, release: bool = False) -> list[tuple[str, list[str]]]:
     """列出本次要跑的检查，每一项是（显示名称，命令），按从快到慢排列。"""
     checks = [
         ("格式（ruff format）", ["ruff", "format", "--check", "."]),
@@ -79,6 +84,13 @@ def build_checks(suite: str) -> list[tuple[str, list[str]]]:
     else:
         print("提示：还没有架构规则，本次跳过 import-linter。")
     checks.append(build_test_command(suite))
+    if release:
+        checks.append(
+            (
+                "发布门禁（release_gate）",
+                [sys.executable, str(PROJECT_ROOT / "scripts" / "release_gate.py")],
+            )
+        )
     return checks
 
 
@@ -94,6 +106,8 @@ def main(arguments: list[str] | None = None) -> int:
     options = parse_args(arguments)
     if options.collect_only and options.fix:
         raise SystemExit("--collect-only 不可与 --fix 同时使用。")
+    if options.collect_only and options.release:
+        raise SystemExit("--collect-only 不可与 --release 同时使用。")
     if options.fix:
         for name, command in FIXES:
             run(name, command)
@@ -102,7 +116,11 @@ def main(arguments: list[str] | None = None) -> int:
         return 0 if run(*build_test_command(options.suite, collect_only=True)) else 1
 
     # 前面的检查失败了也继续跑后面的，最后统一汇总——这样一次就能看到所有问题。
-    failed = [name for name, command in build_checks(options.suite) if not run(name, command)]
+    failed = [
+        name
+        for name, command in build_checks(options.suite, release=options.release)
+        if not run(name, command)
+    ]
 
     print("\n" + "=" * 40)
     if failed:
