@@ -1,5 +1,7 @@
 # Aureus 交接：当前状态与下一步
 
+**旧壳退役（2026-12-03，隔离分支 `codex/remove-legacy-shell`，基线 `ca3cb637`）**：用户确认 3.138 完成后，在 `E:/Temp/aureus-remove-legacy-ca3cb637` 移除旧壳 HTML、旧壳专用脚本和旧壳视觉/轮询/截图测试；保留新壳共用字体、九宫格贴图、`memory-graph.js`、favicon、学习工作台和 `console/`。`/legacy` 在 host/worker 都返回 307 到 `/`，旧书签仍可落到新壳；根 `/assets` 只允许三份共用资源。host/静态/新壳入口浏览器专项 **22 passed**；非浏览器 host/server/plugin/static 组 **181 passed、1 skipped**（旧壳插件市场检查已删除并单独复验）。已提交 `static/console` 构建缺少最终 3.138 文案/快捷入口，keys/monitor 4 项浏览器断言失败，需等 3.138 负责人交付最终 build 后复验；本树无 `frontend/aureus-console/node_modules`，Vite 源码测试无法启动。未推送、未操作正式实例。本段覆盖下方关于 `/legacy` 继续保留的旧记录。详见 D286 与 3.138/3.139/3.145 任务单。
+
 **3.102 D259/D284 表达索引版本（2026-12-03，隔离分支 `codex/3102-expression-version`，基线 `78735399`）**：在独立工作树实现同库暂存版本、版本链和活动指针；`ExpressionVectorIndex.rebuild/begin_rebuild` 完整构建后一次短事务切换，`publish` 保持小批次语义，`ExpressionRecall` 自动补建跨批复用一个版本。Alembic 新增 `0003_expression_runtime_versions`，未改 `0001/0002`；旧 `expression_runtime_vectors` 保留并迁为版本 1。专项：表达索引 13、心跳 30、网页/表达组合 61、runtime 18、迁移 105、导出导入 35、真实离线回复 2，均通过；Ruff/Pyright/diff-check 见任务单。未推送、未合入 main，未读正式数据、未连接模型/QQ、未启动正式实例。未覆盖版本链压缩/旧版回收及正式数据验收。
 **3.146 发布门禁（2026-12-03，分支 `codex/3146-release-gate`，基线 `3b5d91db`，实现 `537b88f9`→`07a8098b`）**：隔离工作树新增 `scripts/release_gate.py`，按 D244 先跑临时空库迁移，再跑 `bench_web_load.py` 默认/无写入，最后跑新壳刷新/切页/点击基线；`--strict` 额外用串行列表模式验证单用户 p95 ≤150ms，并要求干净提交。后端阈值 p95 ≤500ms、非 2xx 0、写事务最长持有 ≤250ms；浏览器刷新 ≤1000ms、切页/点击 p95 ≤300ms；失败逐项非零退出并写 `release-gate.json`。`bench_web_load.py` 增加 JSON 报告和串行模式，`scripts/check.py --release` 追加 `--strict` 门禁且默认日常检查不变。门禁记录实际导入的 `aureus.__file__` 并拒绝非当前工作树的包，避免 editable 安装测到别的候选。定向测试 **33 passed**（含真实 Chromium 基线），干净提交 `07a8098b` 上小规模严格门禁退出 0。未构建/替换 `static/console` 或根 exe，未推送；浏览器仍用现有构建（index SHA-256 `c7154940…a7a6e56`），3.138 最终唯一构建、全量 `--runs 5`、3.141/3.142/3.145 完整专项和真实 `--health-url` 仍待验证；本分支尚未 rebase main。主工作区未修改。
 
@@ -53,7 +55,7 @@
 - `/memory/inspection` 一次旧版标题/正文流修正仍四组几何失败，但卡片高度差已降至桌面约6.09px、手机约2.05px；操作行为保留有效证据，焦点 stale-node 测试无效，不再像素盲调。`/persona` 的隔离复核未找到足以支持安全的一步修正：有效状态仍为几何4失败（历史标题约差5px、手机标签约差2px），保存/锁定/读回操作通过。`/memory` 主页 source-only 四组实测已捕获：桌面列表/首卡下移约102px，手机下移约97px，相关源/旧版几何证据已存临时目录；两个手机矩阵用例 teardown 错误发生在几何产物输出之后。主标题/导航部分测量 selector 宽度不等价，修复需先校正比较对象。上述均未改主树；发布 bundle 本身仍未验收。
 - 3.138 全站 parity 仍为硬门槛（唯一 `/people` 外观例外）。记忆包、图片、检修、人设及关系图的已有有效几何结果仍有差异或无有效页面结果；不得把旧交接中的局部通过扩写成全站完成，也不以 source-only 结果等同发布 bundle。`/learning` 旧全局标记会同时改变数据查询/写作用域；D264 已定只做 presentation-only 单栏、不改数据范围，待实现。
 - 架构主线依 D249：3.143 当前仅有迁移版本读取/在线备份基础（16 项测试通过），canonical baseline schema 范围已按 D270 拍板，待生成 baseline、暂不接运行时/CLI；3.144 和 3.145 未开始；3.141/3.142 等待 3.145；3.146 最后。3.102 表达索引长锁崩溃根因已有修复且维护者实测近期稳定，不重新查正式现场；D259 快照发布边界已按 D271、主动联系错误合同已按 D269 拍板，待实现。3.147 已完成，不重做。
-- 遵循旧前端开发、旧门闩与旧负载验证已废弃的决定；`/legacy` 仅作为外观对照参考，不恢复其开发或旧验证门禁。只用合成数据和临时数据根；不访问正式 `aureus_home/`、身份或密钥，不启停正式实例，不构建/更换根目录 `Aureus.exe`。如后续获准推送，代理使用 `http://127.0.0.1:7897`，并实际核对远端引用。
+- 遵循旧前端开发、旧门闩与旧负载验证已废弃的决定；旧壳已由 D286 移除，`/legacy` 只保留 307 跳转，不再作为外观对照或恢复开发。只用合成数据和临时数据根；不访问正式 `aureus_home/`、身份或密钥，不启停正式实例，不构建/更换根目录 `Aureus.exe`。如后续获准推送，代理使用 `http://127.0.0.1:7897`，并实际核对远端引用。
 
 **状态覆盖说明**：本节下方早期「记忆流」/「检修页」和「视觉复测」条目包含当时尚未修复的数字，均由后续最终证据覆盖。当前权威状态：记忆流与文字页 source-only 矩阵/操作通过；记忆包、图片、检修和人设几何未达旧版门槛；图谱在懒加载阶段无有效新版测量；学习页单栏已按 D264 定为仅外观、不改数据范围；source parity 不等于当前发布 bundle 已验证。旧记录保留作过程历史，不作为当前状态。
 
@@ -293,7 +295,7 @@
 | 3.135 | 已定 D230：在线导出独立短连接、不暂停网页；导入仍拿实例锁 | 按 D230 实施 |
 | 3.136 | 已定 D245：未开始可取消、已开始完成/回滚；关浏览器不取消已采用审批，退出不补发未确认消息 | 按 D245 实施 |
 | 3.134 | 已定 D244：后端压测两模式 + 新壳浏览器基线合成一条发布门禁 | 任一不达标不发布 |
-| 3.138 | 已定 D240：全部 parity 后再跑一个稳定版本，再单独任务删除 `/legacy` | 在此之前保持旧入口可用，保留回退 |
+| 3.138 | 用户确认完成；D286 已执行 D240 的退役动作：旧壳删除，`/legacy` 307 到 `/` | 最终 `static/console` build 仍由 3.138 负责人交付 |
 | 3.138 语料导入 | 已定 D231：保留写入，回执分开返回写入成功与统计不可用，不用 0 | 按 D231 实施 |
 | 3.139–3.142 | 3.139 已定 D229（宿主单例、token 样式、`aureus_home/plugins/<id>/`、本地相对 entry）；3.141/3.142 后续 | 3.139 可实施；3.141/3.142 后做 |
 | 3.143–3.146 | 已定 D246–D249：Alembic + raw SQL、同库读模型 + 最终一致、host 监管 worker、执行顺序 | 按 3.143–3.146 总清单 |
@@ -417,7 +419,7 @@
 6. 主仓库工作区里 `CLAUDE.md` 有一处未提交改动，不是本批产生的，未经维护者确认不要提交或回退。
 7. 工作区根下几个 `Tempaureus-*` 目录是旧测试临时目录，未跟踪，不要提交；`.bench/` 是压测假数据，已忽略；`COORDINATION.md` 是多执行者协作登记，按约定只改自己的行。
 8. 记忆完整性优先：可见范围只作来源标记，不用于裁剪记忆、摘要或工作记忆（D218）；不要再新增按会话遮蔽记忆的机制。
-9. 旧 `index.html` 已冻结；3.133/3.137 旧壳架构工作取消，不要重新开工。新壳 `/`、旧壳 `/legacy`；旧资源仍在根路径，改入口时要验证哈希/静态资源兼容。
+9. 旧壳已移除；3.133/3.137 旧壳架构工作取消，不要重新开工。新壳 `/`，`/legacy` 只返回 307；根 `/assets` 只允许字体、九宫格贴图和 `memory-graph.js` 三份共用资源。
 
 2026-11-30：D229–D245 已定的方向不再提问，待决定的实施细节见「集中拍板索引」。3.140 是独立读库条件备选，不是当前必做项。
 - **进度勘误（本轮最终证据）**：`/memory/inspection` 的 source-only 四组复测已完成，隔离候选标题对齐但仍有宽度和手机操作区差异，未合入；`/learning` 暂无四组视觉结果，需搭建不触发构建的专用源入口；`/memory/flow` 的结构性候选测试 selector 失配，最新一轮无效，不可当成产品失败或通过，等待修正 selector 后一次复验；`/memory/transfer` 最终两项操作通过、四组几何失败，停止继续调整；`/memory/graph` 旧四组矩阵与后续桌面单例不一致，待隔离线定位原因和一次最终复验。`/memory/images` 仍保持上述未通过结果。全站 3.138 parity 未完成。
@@ -442,7 +444,7 @@
 
 - 隔离集成分支 `codex/3139-integration` 基于 `02b9db6a`，8 个提交已快进合入本地 `main=2de2f419`。D265 版本+摘要确认、D266 不可变快照执行、D267 同 ID 异内容逐包报告、D268 来源确认与 `--force` 分离、D274 只读内置 `welcome-panel` 均在主线。
 - 合入前解决唯一冲突 `tests/cli/test_portability_commands.py`：保留主线迁移往返断言，只补插件来源确认与 revision 拒绝断言。定向 Python `158 passed / 1 skipped`（Windows 符号链接权限）、Vitest 插件 29 项、`tsc --noEmit`、Ruff/格式/diff-check 通过；未构建 `static/console`。
-- 动态导航位置仍待拍板；当前只注册并校验扩展路由，不渲染动态导航。旧壳浏览器隔离、完整权限矩阵、iframe 宿主和内置/用户同 ID 冲突展示仍待后续验收。
+- 动态导航位置仍待拍板；当前只注册并校验扩展路由，不渲染动态导航。旧壳已移除，不再保留旧壳浏览器隔离项；完整权限矩阵、iframe 宿主和内置/用户同 ID 冲突展示仍待后续验收。
 - 主工作区原有 3.138 视觉 WIP、静态资源增删和 QQ 队列改动未纳入本批；仅替换了被新分支取代的旧插件半成品。合入后 `aureus/common/config.py` 保留 QQ 入站队列配置，`tests/web/test_console_browser.py` 保留 3.138 改动并补回 `plugins_dir` 参数。
 
 ## 3.143 旧库兼容与 3.144 解锁（2026-12-03）
@@ -465,7 +467,7 @@
 - 3.145 四个提交（`f87a20f8`/`4ff54f5f`/`0369346b`/`41422819`）已摘入 main。主树 host/worker/CLI 组合 **45 passed**（另 2 项聊天退出测试在兼容共享写队列线程后通过）；隔离实现者报告 host/CLI **47 passed**、启动器/C#/Web **142 passed**、Ruff/格式/Pyright/import-linter 通过。根目录 `Aureus.exe` 未重建，需维护者后续决定。
 - 日常门禁暴露的旧夹具问题由 `9ea4c87b` 修复：测试在打开任何 store 前用生产 `prepare_database` 建到当前 Alembic head；原 19 项失败现为 81 passed / 3 failed（相关文件全量）。
 - 跨线程守卫 `test_no_direct_core_access` 已由 `d848e863`/`a19fb38c` 修复：时间线/总览的全部 heartbeat 读取移入 `bridge.call` 参数；`83f2fa83` 让总览快照缓存经桥接读取并保持 `state_text`/`current_task` 新鲜。守卫+时间线+桥接 **69 passed**。
-- 日常门禁剩余 2 项均为废弃旧壳：`test_disconnected_inbox_activity_polls_until_leaving`（3.75 已记录旧壳测试问题）与 `test_settings_catalog_covers_the_received_schema`（旧壳设置目录，需静态构建，属 3.138）。不计入新壳发布门禁。
+- 原日常门禁的 2 项废弃旧壳测试（`test_disconnected_inbox_activity_polls_until_leaving`、`test_settings_catalog_covers_the_received_schema`）已随旧壳移除；不再计入新壳发布门禁。
 - 3.141/3.142 仍待用户拍板后端进程模型、权限 scope 与市场边界；3.146 依赖它们，暂不启动。
 
 ## 3.141/3.142/3.146/3.102/3.136 合入（2026-12-03）
@@ -475,5 +477,5 @@
 - 3.136（D285）：wake_up 返回前结算已落盘结果；stop/pause/急停 clear 保留未移交失败事实、不发送不补发；修复未记录可选表情被误记为漏发的缺口。相关 100 项通过。
 - 3.102（D259/D284）：表达索引按逻辑版本暂存，完整构建后一次短事务切换活动指针；`0003_expression_runtime_versions` 建版本表，旧表迁为版本 1；失败/取消/中断恢复保留旧版。迁移/索引/导入导出组合通过。
 - 3.146：host/worker `/api/health`、结构化日志、最小指标（115 项）与 `scripts/release_gate.py`/`check.py --release`（33 项）已合入。浏览器基线仍使用现有 `static/console`（index SHA-256 `c7154940…a7a6e56`）；3.138 最终唯一构建、全量 `--runs 5` 和真实 `--health-url` 仍待验证。
-- 日常门禁剩余 2 项均为废弃旧壳：`test_disconnected_inbox_activity_polls_until_leaving`、`test_settings_catalog_covers_the_received_schema`。3.138 全站视觉 parity 仍由其他实现者负责；本会话未触碰其静态产物。
+- 原日常门禁的 2 项废弃旧壳测试已随旧壳删除。3.138 最终 `static/console` 构建仍由其他实现者负责；本会话未触碰其静态产物。
 - 根目录 `Aureus.exe` 尚未按 3.145 重建；当前 exe 仍走旧单进程入口，迁移修复已生效。重建后才能启用 host/worker。

@@ -11,6 +11,8 @@
 
 2026-12-03 3.141 插件后端能力已在隔离分支 `codex/3141-plugin-backend` 实现，待复审：manifest 后端入口/scope 校验、内置后端进程内加载、用户后端独立子进程与回环 JSON 行 IPC、storage/schedule/http/model 四类能力、确认/启停/卸载生命周期和合成故障隔离测试均已落地。官方示例后端使用 storage/schedule；用户后端崩溃/超时只终止自身，默认有限重启。插件数据放在数据根 `plugin-data/<插件 ID>/`，不写进插件包。导出/导入、卸载 UI 和操作系统级沙箱未覆盖；未构建 static、未替换根 exe、未访问正式数据或实例、未推送。
 
+2026-12-03 3.138 完成与旧壳退役：用户确认 3.138 完成；隔离分支 `codex/remove-legacy-shell` 从 `ca3cb637` 移除旧壳 HTML 和旧壳专用脚本，保留新壳共用字体/贴图/`memory-graph.js`、favicon、学习工作台和 `console/`。`/legacy` 在 host 与 worker 都改为 307 跳转 `/`，根 `/assets` 只允许共用资源；旧壳视觉/轮询/截图测试删除，新壳认证、路由、API/WS 代理和插件行为断言保留。最终 `static/console` 构建仍由 3.138 负责人交付，本分支不重建。3.139 的旧壳隔离项改为“旧书签只跳转新壳”。
+
 ---
 
 ## 总览

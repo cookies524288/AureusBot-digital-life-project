@@ -40,7 +40,7 @@
 
 **网页私聊等候上限：** `[web] inbound_queue_limit` 默认 `500`，可设 `10` 到 `5000`，或设 `0` 单独关闭。所有网页共享上限，正在写入时间线和已写入但尚未开始处理的来信都算在内；不限制终端或已持久化的 QQ 收件箱。网页收到入队确认才显示为已发送；满载时明确拒收，不写时间线，也不会自动重发。修改配置后正常重启生效。
 
-**进程与端口（D248/3.145）：** 双击 `Aureus.exe` 时，C# 启动器只监管 Python host；host 读取 `[web]` 的 `enabled`、`allow_remote` 和 `port`，在公开端口提供新壳、`/legacy`、静态资源、插件 UI 和 `/api`、`/ws` 反向代理。worker 是 host 的子进程，只绑定 `127.0.0.1` 的随机端口，并用 host 每次启动生成的一次性内部令牌认证；它独占核心、数据库、迁移、后台 scheduler 和插件后端。host 不读取数据库、`identity.toml`、`secrets.*`，也不持有 `aureus.lock`。
+**进程与端口（D248/3.145）：** 双击 `Aureus.exe` 时，C# 启动器只监管 Python host；host 读取 `[web]` 的 `enabled`、`allow_remote` 和 `port`，在公开端口提供新壳、旧书签 `/legacy` 的 307 跳转、共用静态资源、插件 UI 和 `/api`、`/ws` 反向代理。worker 是 host 的子进程，只绑定 `127.0.0.1` 的随机端口，并用 host 每次启动生成的一次性内部令牌认证；它独占核心、数据库、迁移、后台 scheduler 和插件后端。host 不读取数据库、`identity.toml`、`secrets.*`，也不持有 `aureus.lock`。
 
 `aureus.lock` 仍由 worker 持有；host 启动前若发现同一数据根目录已有健康网页，会打开现有页面并退出，不会抢公开端口或再启动一个核心。worker 在迁移完成并通过内部健康检查前，host 只显示加载页，`/api` 返回 503；可重试崩溃按 1、2、4……秒退避，数据库迁移/版本或配置错误不自动重试。退出时 host 先停止公开入口，再让 worker 正常收尾并等待心跳/时间线完成；C# Job Object 覆盖 host 和 worker，超时后清理整棵树。旧单进程入口保留一个版本，可用 `python -m aureus.cli.host --single-process` 回退，默认不启用。
 
