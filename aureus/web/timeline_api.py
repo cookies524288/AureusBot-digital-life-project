@@ -238,6 +238,8 @@ def _timeline_item(
     return item
 
 
+# 两个读取函数接收绑定方法而不是心跳对象：属性访问留在 bridge.call 的参数里，
+# 核心对象本身不进入网页线程（D203，tests/web/test_no_direct_core_access.py）。
 async def _read_timeline_core(
     focus: Callable[[], Awaitable[tuple[int, int | None] | None]],
     context_message_limit: Callable[[], int],
