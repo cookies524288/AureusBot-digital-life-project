@@ -35,6 +35,7 @@ from aureus.core.migrations import (
     stamp_baseline,
 )
 from aureus.core.portability import export_data, import_data
+from aureus.core.runtime import open_core
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.memory import MemoryEntry, MemoryIndex
 from aureus.timeline import ActorType, TimelineDatabase
@@ -47,11 +48,105 @@ HISTORICAL_BUNDLE_VECTORS_DDL = """CREATE TABLE IF NOT EXISTS memory_bundle_vect
     source_key TEXT NOT NULL, vector BLOB NOT NULL,
     PRIMARY KEY (installation_id, space, source_key)
 ) WITHOUT ROWID"""
+MEMORY_EDITS_ORIGINAL_DDL = """CREATE TABLE memory_edits (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,
+    entry_id INTEGER NOT NULL,
+    edited_content TEXT,
+    is_enabled INTEGER NOT NULL DEFAULT 1,
+    UNIQUE(kind, entry_id)
+)"""
+MEMORY_EDITS_WITH_REMOVED_DDL = """CREATE TABLE memory_edits (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,
+    entry_id INTEGER NOT NULL,
+    edited_content TEXT,
+    is_enabled INTEGER NOT NULL DEFAULT 1,
+    is_removed INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(kind, entry_id)
+)"""
+MEMORY_EDITS_ADD_COLUMN_SQL = {
+    "is_removed": "ALTER TABLE memory_edits ADD COLUMN is_removed INTEGER NOT NULL DEFAULT 0",
+    "revision": "ALTER TABLE memory_edits ADD COLUMN revision INTEGER NOT NULL DEFAULT 0",
+    "is_bundle_removed": (
+        "ALTER TABLE memory_edits ADD COLUMN is_bundle_removed INTEGER NOT NULL DEFAULT 0"
+    ),
+}
+MEMORY_EDITS_HISTORICAL_LAYOUTS = (
+    ("52c8 original CREATE", MEMORY_EDITS_ORIGINAL_DDL, ()),
+    ("83406 fresh CREATE", MEMORY_EDITS_WITH_REMOVED_DDL, ()),
+    ("83406 adds removed to original CREATE", MEMORY_EDITS_ORIGINAL_DDL, ("is_removed",)),
+    (
+        "original create, then removed, bundle, revision ALTERs",
+        MEMORY_EDITS_ORIGINAL_DDL,
+        ("is_removed", "is_bundle_removed", "revision"),
+    ),
+    (
+        "83406 fresh CREATE, then bundle and revision ALTERs",
+        MEMORY_EDITS_WITH_REMOVED_DDL,
+        ("is_bundle_removed", "revision"),
+    ),
+    (
+        "original create, then removed, revision, bundle ALTERs",
+        MEMORY_EDITS_ORIGINAL_DDL,
+        ("is_removed", "revision", "is_bundle_removed"),
+    ),
+    (
+        "original create, then removed and bundle ALTERs",
+        MEMORY_EDITS_ORIGINAL_DDL,
+        ("is_removed", "is_bundle_removed"),
+    ),
+    (
+        "83406 fresh CREATE, then revision and bundle ALTERs",
+        MEMORY_EDITS_WITH_REMOVED_DDL,
+        ("revision", "is_bundle_removed"),
+    ),
+    (
+        "83406 fresh CREATE, then bundle ALTER",
+        MEMORY_EDITS_WITH_REMOVED_DDL,
+        ("is_bundle_removed",),
+    ),
+)
 
 
 def _database(paths: AureusPaths) -> sqlite3.Connection:
     paths.data_dir.mkdir(parents=True, exist_ok=True)
     return sqlite3.connect(paths.database_file)
+
+
+def _replace_memory_edits_with_historical_layout(
+    connection: sqlite3.Connection,
+    *,
+    create_sql: str,
+    added_columns: tuple[str, ...],
+) -> dict[str, object]:
+    connection.execute("DROP TABLE memory_edits")
+    connection.execute(create_sql)
+    for column in added_columns:
+        connection.execute(MEMORY_EDITS_ADD_COLUMN_SQL[column])
+    for trigger_name in ("memory_edits_insert", "memory_edits_update"):
+        statement = CANONICAL_OBJECTS["trigger", trigger_name]
+        assert statement is not None
+        connection.execute(statement)
+
+    row = {
+        "id": 717,
+        "kind": "live",
+        "entry_id": 51,
+        "edited_content": "保留的合成修正",
+        "is_enabled": 0,
+        "is_removed": 1,
+        "revision": 23,
+        "is_bundle_removed": 1,
+    }
+    columns = {result[1] for result in connection.execute("PRAGMA table_info(memory_edits)")}
+    inserted_columns = [name for name in row if name in columns]
+    connection.execute(
+        f"INSERT INTO memory_edits ({', '.join(inserted_columns)}) "
+        f"VALUES ({', '.join('?' for _ in inserted_columns)})",
+        [row[name] for name in inserted_columns],
+    )
+    return {name: row[name] for name in inserted_columns}
 
 
 def test_current_version_returns_none_without_database_or_version_table(tmp_path: Path) -> None:
@@ -816,10 +911,23 @@ def test_prepare_database_restores_backup_after_upgrade_failure(
     monkeypatch.setattr(migrations.command, "upgrade", original)
 
 
-def test_stamp_baseline_preserves_rows_and_rejects_unknown_schema(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("layout_name", "create_sql", "added_columns"), MEMORY_EDITS_HISTORICAL_LAYOUTS
+)
+def test_stamp_baseline_accepts_historical_memory_edits_layouts(
+    tmp_path: Path,
+    layout_name: str,
+    create_sql: str,
+    added_columns: tuple[str, ...],
+) -> None:
     paths = AureusPaths(tmp_path / "home")
     with closing(_database(paths)) as connection, connection:
         create_schema(connection)
+        expected_row = _replace_memory_edits_with_historical_layout(
+            connection,
+            create_sql=create_sql,
+            added_columns=added_columns,
+        )
         connection.execute(
             "INSERT INTO timeline(timestamp, actor_type, actor_id, event_type, content, visibility)"
             " VALUES ('now', 'user', 'synthetic', 'message', 'preserve me', 'user_only')"
@@ -828,6 +936,17 @@ def test_stamp_baseline_preserves_rows_and_rejects_unknown_schema(tmp_path: Path
     assert current_version(paths) == "0001_baseline"
     with closing(sqlite3.connect(paths.database_file)) as connection:
         assert connection.execute("SELECT content FROM timeline").fetchone() == ("preserve me",)
+        columns = [row[1] for row in connection.execute("PRAGMA table_info(memory_edits)")]
+        actual_row = dict(
+            zip(
+                columns,
+                connection.execute(
+                    "SELECT " + ", ".join(columns) + " FROM memory_edits"
+                ).fetchone(),
+                strict=True,
+            )
+        )
+        assert actual_row == expected_row, layout_name
 
     invalid_paths = AureusPaths(tmp_path / "invalid")
     with closing(_database(invalid_paths)) as connection, connection:
@@ -836,6 +955,67 @@ def test_stamp_baseline_preserves_rows_and_rejects_unknown_schema(tmp_path: Path
     with pytest.raises(MigrationError, match="未知 schema"):
         stamp_baseline(invalid_paths)
     assert current_version(invalid_paths) is None
+
+
+def test_stamp_baseline_rejects_unseen_memory_edits_column_order(
+    tmp_path: Path,
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as connection, connection:
+        create_schema(connection)
+        _replace_memory_edits_with_historical_layout(
+            connection,
+            create_sql=MEMORY_EDITS_ORIGINAL_DDL,
+            added_columns=("is_bundle_removed", "is_removed"),
+        )
+
+    before = paths.database_file.read_bytes()
+    with pytest.raises(MigrationError, match=r"基线不匹配.*memory_edits"):
+        prepare_database(paths, ManualClock(NOW))
+    assert paths.database_file.read_bytes() == before
+    assert current_version(paths) is None
+    assert not paths.snapshots_dir.exists()
+
+
+@pytest.mark.parametrize(
+    ("layout_name", "create_sql", "added_columns"), MEMORY_EDITS_HISTORICAL_LAYOUTS
+)
+def test_open_core_upgrades_historical_memory_edits_without_losing_row(
+    tmp_path: Path,
+    layout_name: str,
+    create_sql: str,
+    added_columns: tuple[str, ...],
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    paths.ensure_directories()
+    paths.identity_file.write_text(
+        "[facts]\nname='synthetic'\nbirthday='2000-01-01'\n"
+        "[user]\nname='synthetic-user'\n[persona]\nimmutable='synthetic'\n",
+        encoding="utf-8",
+    )
+    with closing(_database(paths)) as connection, connection:
+        create_schema(connection)
+        expected_row = _replace_memory_edits_with_historical_layout(
+            connection,
+            create_sql=create_sql,
+            added_columns=added_columns,
+        )
+
+    with open_core(paths, fake_organs=True, clock=ManualClock(NOW), to_console=False) as core:
+        assert core.memory is not None, layout_name
+        with closing(sqlite3.connect(paths.database_file)) as connection:
+            columns = [row[1] for row in connection.execute("PRAGMA table_info(memory_edits)")]
+            values = connection.execute(
+                "SELECT " + ", ".join(columns) + " FROM memory_edits"
+            ).fetchone()
+            actual_row = dict(zip(columns, values, strict=True))
+        assert all(actual_row[name] == value for name, value in expected_row.items()), layout_name
+        assert all(
+            actual_row[name] == 0
+            for name in ("is_removed", "revision", "is_bundle_removed")
+            if name not in expected_row
+        ), layout_name
+    assert current_version(paths) == "0001_baseline"
 
 
 def test_canonical_baseline_accepts_missing_known_optional_schema(tmp_path: Path) -> None:

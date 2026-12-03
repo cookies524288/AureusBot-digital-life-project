@@ -669,6 +669,25 @@ _RETIRED_TABLE_DEFINITIONS = {
 }
 
 _LEGACY_TABLE_DEFINITIONS = {
+    ("table", "memory_edits"): tuple(
+        f"""CREATE TABLE memory_edits (
+            id INTEGER PRIMARY KEY,
+            kind TEXT NOT NULL,
+            entry_id INTEGER NOT NULL,
+            edited_content TEXT,
+            is_enabled INTEGER NOT NULL DEFAULT 1,
+            {columns}
+            UNIQUE(kind, entry_id)
+        )"""
+        for columns in (
+            "",
+            "is_removed INTEGER NOT NULL DEFAULT 0,",
+            "is_removed INTEGER NOT NULL DEFAULT 0, is_bundle_removed INTEGER NOT NULL DEFAULT 0,",
+            "is_removed INTEGER NOT NULL DEFAULT 0, "
+            "is_bundle_removed INTEGER NOT NULL DEFAULT 0, "
+            "revision INTEGER NOT NULL DEFAULT 0,",
+        )
+    ),
     ("table", "inbox_messages"): tuple(
         f"""CREATE TABLE inbox_messages (
             id INTEGER PRIMARY KEY,
