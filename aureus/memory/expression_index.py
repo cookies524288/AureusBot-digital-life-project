@@ -9,11 +9,11 @@ from _thread import LockType
 from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import sumprod
 from pathlib import Path
 from sqlite3 import Connection
-from threading import Lock
+from threading import Lock, RLock
 
 from aureus.common.sqlite import open_connection, write_transaction
 from aureus.memory.expression_clusters import (
@@ -45,6 +45,8 @@ type _StoredVector = tuple[str, str, int, int]
 
 _mutation_locks: dict[tuple[Path, str], LockType] = {}
 _mutation_locks_guard = Lock()
+_active_build_versions: set[tuple[Path, str, int]] = set()
+_active_build_versions_guard = Lock()
 
 
 def _mutation_lock(path: Path, space: str) -> LockType:
@@ -83,6 +85,280 @@ class ExpressionSpaceCoverage:
     dimension: int | None = None
 
 
+@dataclass
+class ExpressionIndexBuild:
+    """一次逻辑重建的暂存版本；未提交前读者完全看不到这些行。"""
+
+    _index: "ExpressionVectorIndex"
+    space: str
+    version: int
+    base_version: int | None
+    expected_version: int | None
+    generation: int
+    full: bool
+    _mutation_guard: LockType
+    _state_lock: RLock = field(default_factory=RLock)
+    _closed: bool = False
+    _dimension: int | None = None
+    _force_publish: bool = False
+
+    def __enter__(self) -> "ExpressionIndexBuild":
+        return self
+
+    def __exit__(self, *_error: object) -> None:
+        if not self._closed:
+            self.cancel()
+
+    def stage(self, entries: Sequence[LanguageEntry], raw_vectors: Sequence[Vector]) -> None:
+        """把一批向量写入暂存版本；失败会清理本版并保留活动版本。"""
+        with self._state_lock:
+            self._ensure_open()
+            if len(entries) != len(raw_vectors):
+                raise ValueError("表达向量数量或维度无效。")
+            if not entries:
+                return
+            vectors = [_unit(vector, label="表达向量") for vector in raw_vectors]
+            dimension = len(vectors[0])
+            if any(len(vector) != dimension for vector in vectors):
+                raise ValueError("表达向量数量或维度无效。")
+            if self._dimension is not None and self._dimension != dimension:
+                raise ValueError("一次表达索引重建不能混用不同维度。")
+            self._dimension = dimension
+            base = (
+                self._index._read_version_snapshot(self.space, self.base_version)
+                if self.base_version is not None
+                else {}
+            )
+            staged = self._index._read_staged_rows(self.space, self.version)
+            rows: list[tuple[str, int, str, str, str, int, int]] = []
+            remove: list[str] = []
+            for entry, vector in zip(entries, vectors, strict=True):
+                mark = fingerprint(entry)
+                encoded = json.dumps(vector)
+                old = base.get(entry.entry_key)
+                if not self.full and old is not None and old[:3] == (mark, encoded, dimension):
+                    if entry.entry_key in staged:
+                        remove.append(entry.entry_key)
+                    continue
+                cluster = staged.get(entry.entry_key, ("", "", 0, 0))[3]
+                rows.append(
+                    (
+                        self.space,
+                        self.version,
+                        entry.entry_key,
+                        mark,
+                        encoded,
+                        dimension,
+                        cluster,
+                    )
+                )
+            try:
+                self._index._write_staging_rows(self.space, self.version, rows, remove)
+            except BaseException:
+                self._abort()
+                raise
+
+    def discard_incompatible(self, dimension: int) -> None:
+        """让本次提交只保留指定维度的向量；即使没有新行也切换一代。"""
+        with self._state_lock:
+            self._ensure_open()
+            if self._dimension is not None and self._dimension != dimension:
+                raise ValueError("一次表达索引重建不能混用不同维度。")
+            self._dimension = dimension
+            self._force_publish = True
+
+    def commit(self) -> bool:
+        """完整写入后一次短事务切换活动指针；失败或冲突清理暂存。"""
+        with self._state_lock:
+            self._ensure_open()
+            try:
+                active_version, generation, staged, deleted, base = self._prepare()
+                if active_version != self.expected_version or generation != self.generation:
+                    raise ExpressionIndexConflictError(self.space)
+                if not staged and not deleted and not self._force_publish:
+                    self._abort()
+                    return False
+                dimension = self._final_dimension(staged, base)
+                deleted_keys = set(deleted)
+                if not self.full and dimension is not None:
+                    deleted_keys.update(key for key, row in base.items() if row[2] != dimension)
+                final = self._final_rows(base, staged, deleted_keys, dimension)
+                labels = self._cluster_labels(base, final, set(staged), dimension)
+                self._index._write_staging_deletions(self.space, self.version, deleted_keys)
+                self._index._write_staging_clusters(
+                    self.space,
+                    self.version,
+                    [
+                        (label, self.space, self.version, key)
+                        for key, label in labels.items()
+                        if staged[key][3] != label
+                    ],
+                )
+                with write_transaction(
+                    self._index._path,
+                    operation="memory.expression_index_commit",
+                ) as connection:
+                    if (
+                        self._index._read_active_version(connection, self.space)
+                        != self.expected_version
+                        or self._read_generation(connection, self.space) != self.generation
+                    ):
+                        raise ExpressionIndexConflictError(self.space)
+                    row = connection.execute(
+                        "SELECT state FROM expression_runtime_versions "
+                        "WHERE space = ? AND version = ?",
+                        (self.space, self.version),
+                    ).fetchone()
+                    if row is None or row["state"] != "staging":
+                        raise ExpressionIndexConflictError(self.space)
+                    connection.execute(
+                        "UPDATE expression_runtime_versions SET state = 'published', dimension = ? "
+                        "WHERE space = ? AND version = ?",
+                        (dimension, self.space, self.version),
+                    )
+                    connection.execute(
+                        "INSERT INTO expression_runtime_active_versions (space, version) "
+                        "VALUES (?, ?) ON CONFLICT(space) DO UPDATE SET version = excluded.version",
+                        (self.space, self.version),
+                    )
+                    self._index._bump_generation(connection, self.space)
+            except BaseException:
+                self._abort()
+                raise
+            self._close()
+            return True
+
+    def cancel(self) -> None:
+        """取消尚未提交的重建，删除暂存行，不触碰活动版本。"""
+        with self._state_lock:
+            self._abort()
+
+    def _prepare(
+        self,
+    ) -> tuple[
+        int | None,
+        int,
+        dict[str, _StoredVector],
+        set[str],
+        dict[str, _StoredVector],
+    ]:
+        with closing(open_connection(self._index._path, read_only=True)) as connection:
+            connection.execute("BEGIN")
+            active_version = self._index._read_active_version(connection, self.space)
+            generation = self._read_generation(connection, self.space)
+            staged = self._index._read_staged_rows(self.space, self.version, connection=connection)
+            deleted = self._index._read_staged_deletions(
+                self.space, self.version, connection=connection
+            )
+            base = (
+                self._index._read_snapshot_from_connection(
+                    connection, self.space, self.base_version
+                )
+                if self.base_version is not None
+                else {}
+            )
+        return active_version, generation, staged, deleted, base
+
+    def _final_dimension(
+        self, staged: Mapping[str, _StoredVector], base: Mapping[str, _StoredVector]
+    ) -> int | None:
+        dimensions = {row[2] for row in staged.values()}
+        if dimensions:
+            if len(dimensions) != 1:
+                raise ValueError("表达索引暂存版本包含多个维度。")
+            if self._dimension is not None and dimensions != {self._dimension}:
+                raise ValueError("表达索引暂存版本维度与提交维度不一致。")
+            return next(iter(dimensions))
+        if self._dimension is not None:
+            return self._dimension
+        base_dimensions = {row[2] for row in base.values()}
+        if len(base_dimensions) > 1:
+            raise ValueError("表达索引活动版本包含多个维度。")
+        return next(iter(base_dimensions), None)
+
+    def _final_rows(
+        self,
+        base: Mapping[str, _StoredVector],
+        staged: Mapping[str, _StoredVector],
+        deleted: set[str],
+        dimension: int | None,
+    ) -> dict[str, _StoredVector]:
+        final = {} if self.full else dict(base)
+        for key in deleted:
+            final.pop(key, None)
+        if dimension is not None:
+            for key, row in tuple(final.items()):
+                if row[2] != dimension:
+                    final.pop(key)
+        final.update(staged)
+        return final
+
+    def _cluster_labels(
+        self,
+        base: Mapping[str, _StoredVector],
+        final: Mapping[str, _StoredVector],
+        staged_keys: set[str],
+        dimension: int | None,
+    ) -> dict[str, int]:
+        if not staged_keys or dimension is None:
+            return {}
+        ordered = sorted(staged_keys)
+        if self.full:
+            labels, _ = _fit_clusters(
+                [tuple(json.loads(final[key][1])) for key in ordered],
+                min(_MAX_CLUSTERS, len(ordered)),
+            )
+            return dict(zip(ordered, labels, strict=True))
+        groups: dict[int, list[Vector]] = defaultdict(list)
+        for key, row in base.items():
+            if key in final and row[2] == dimension:
+                groups[row[3]].append(tuple(json.loads(final[key][1])))
+        if not groups:
+            labels, _ = _fit_clusters(
+                [tuple(json.loads(final[key][1])) for key in ordered],
+                min(_MAX_CLUSTERS, len(ordered)),
+            )
+            return dict(zip(ordered, labels, strict=True))
+        centroids = {
+            cluster: _unit(tuple(map(sum, zip(*vectors, strict=True))), label="表达簇中心")
+            for cluster, vectors in groups.items()
+        }
+        return {
+            key: max(
+                centroids,
+                key=lambda cluster: sumprod(tuple(json.loads(final[key][1])), centroids[cluster]),
+            )
+            for key in ordered
+        }
+
+    @staticmethod
+    def _read_generation(connection: Connection, space: str) -> int:
+        row = connection.execute(
+            "SELECT generation FROM expression_runtime_generations WHERE space = ?", (space,)
+        ).fetchone()
+        return 0 if row is None else row["generation"]
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("表达索引构建已结束。")
+
+    def _abort(self) -> None:
+        if self._closed:
+            return
+        try:
+            self._index._delete_staged_version(self.space, self.version, path=self._index._path)
+        finally:
+            self._close()
+
+    def _close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        with _active_build_versions_guard:
+            _active_build_versions.discard((self._index._path, self.space, self.version))
+        self._mutation_guard.release()
+
+
 class ExpressionVectorIndex:
     """供 D101 本机嵌入路线使用的派生数据。"""
 
@@ -91,73 +367,225 @@ class ExpressionVectorIndex:
         with write_transaction(
             self._path, operation="memory.expression_index_schema"
         ) as connection:
-            connection.execute("""
-                CREATE TABLE IF NOT EXISTS expression_runtime_vectors (
-                    space TEXT NOT NULL, entry_key TEXT NOT NULL, fingerprint TEXT NOT NULL,
-                    vector TEXT NOT NULL, dimension INTEGER NOT NULL, cluster INTEGER NOT NULL,
-                    PRIMARY KEY (space, entry_key)
-                )
-            """)
-            # 发布代号让门闩内只比较一个整数（D210 第二条）；旧库没有这一行时视为 0。
-            connection.execute("""
-                CREATE TABLE IF NOT EXISTS expression_runtime_generations (
-                    space TEXT PRIMARY KEY, generation INTEGER NOT NULL
-                )
-            """)
+            self._create_tables(connection)
 
-    def missing(self, space: str, entries: Sequence[LanguageEntry]) -> list[LanguageEntry]:
-        """只取未索引或内容已变化的候选，不反复嵌入已知内容。"""
-        with closing(open_connection(self._path)) as connection:
-            known = dict(
-                connection.execute(
-                    "SELECT entry_key, fingerprint FROM expression_runtime_vectors WHERE space = ?",
-                    (space,),
-                )
+    @classmethod
+    def recover_interrupted_builds(cls, path: Path) -> None:
+        """启动时删除未完成的暂存版本；不自动把半成品设为活动版本。"""
+        database = path.resolve()
+        with closing(open_connection(database, read_only=True)) as connection:
+            table = connection.execute(
+                "SELECT 1 FROM sqlite_master "
+                "WHERE type = 'table' AND name = 'expression_runtime_versions'"
+            ).fetchone()
+        if table is None:
+            return
+        with write_transaction(database, operation="memory.expression_index_recover") as connection:
+            cls._cleanup_staging(database, connection)
+
+    @staticmethod
+    def _create_tables(connection: Connection) -> None:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS expression_runtime_vectors (
+                space TEXT NOT NULL, entry_key TEXT NOT NULL, fingerprint TEXT NOT NULL,
+                vector TEXT NOT NULL, dimension INTEGER NOT NULL, cluster INTEGER NOT NULL,
+                PRIMARY KEY (space, entry_key)
             )
-        return [entry for entry in entries if known.get(entry.entry_key) != fingerprint(entry)]
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS expression_runtime_generations (
+                space TEXT PRIMARY KEY, generation INTEGER NOT NULL
+            )
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS expression_runtime_versions (
+                space TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                base_version INTEGER,
+                state TEXT NOT NULL CHECK (state IN ('staging', 'published')),
+                dimension INTEGER,
+                PRIMARY KEY (space, version)
+            )
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS expression_runtime_version_vectors (
+                space TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                entry_key TEXT NOT NULL,
+                fingerprint TEXT NOT NULL,
+                vector TEXT NOT NULL,
+                dimension INTEGER NOT NULL,
+                cluster INTEGER NOT NULL,
+                PRIMARY KEY (space, version, entry_key)
+            )
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS expression_runtime_version_deletions (
+                space TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                entry_key TEXT NOT NULL,
+                PRIMARY KEY (space, version, entry_key)
+            )
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS expression_runtime_active_versions (
+                space TEXT PRIMARY KEY,
+                version INTEGER NOT NULL
+            )
+        """)
+
+    @staticmethod
+    def _cleanup_staging(path: Path, connection: Connection) -> None:
+        rows = connection.execute(
+            "SELECT space, version FROM expression_runtime_versions WHERE state = 'staging'"
+        ).fetchall()
+        for row in rows:
+            key = (path, row["space"], row["version"])
+            with _active_build_versions_guard:
+                if key in _active_build_versions:
+                    continue
+            ExpressionVectorIndex._delete_staged_version(
+                row["space"], row["version"], path=path, connection=connection
+            )
+
+    @staticmethod
+    def _delete_staged_version(
+        space: str,
+        version: int,
+        *,
+        path: Path,
+        connection: Connection | None = None,
+    ) -> None:
+        if connection is not None:
+            row = connection.execute(
+                "SELECT state FROM expression_runtime_versions WHERE space = ? AND version = ?",
+                (space, version),
+            ).fetchone()
+            if row is None or row["state"] != "staging":
+                return
+            connection.execute(
+                "DELETE FROM expression_runtime_version_vectors WHERE space = ? AND version = ?",
+                (space, version),
+            )
+            connection.execute(
+                "DELETE FROM expression_runtime_version_deletions WHERE space = ? AND version = ?",
+                (space, version),
+            )
+            connection.execute(
+                "DELETE FROM expression_runtime_versions WHERE space = ? AND version = ?",
+                (space, version),
+            )
+            return
+        with write_transaction(path, operation="memory.expression_index_cancel") as connection:
+            ExpressionVectorIndex._delete_staged_version(
+                space, version, path=path, connection=connection
+            )
+
+    def begin_rebuild(self, space: str, *, complete: bool = False) -> ExpressionIndexBuild:
+        """开始一次逻辑重建；调用方可在同一构建中分多批调用 ``stage``。"""
+        guard = _mutation_lock(self._path, space)
+        guard.acquire()
+        try:
+            with write_transaction(
+                self._path, operation="memory.expression_index_begin"
+            ) as connection:
+                base_version = self._read_active_version(connection, space)
+                generation = self._read_generation(connection, space)
+                version = self._next_version(connection, space)
+                connection.execute(
+                    "INSERT INTO expression_runtime_versions "
+                    "(space, version, base_version, state, dimension) "
+                    "VALUES (?, ?, ?, 'staging', NULL)",
+                    (
+                        space,
+                        version,
+                        None if complete else base_version,
+                    ),
+                )
+            build = ExpressionIndexBuild(
+                self,
+                space,
+                version,
+                None if complete else base_version,
+                base_version,
+                generation,
+                complete,
+                guard,
+            )
+            with _active_build_versions_guard:
+                _active_build_versions.add((self._path, space, version))
+            return build
+        except BaseException:
+            guard.release()
+            raise
+
+    def rebuild(
+        self, space: str, entries: Sequence[LanguageEntry], raw_vectors: Sequence[Vector]
+    ) -> None:
+        """用完整候选集发布一版；旧版在提交前继续可读。"""
+        with self.begin_rebuild(space, complete=True) as build:
+            build.stage(entries, raw_vectors)
+            build.commit()
+
+    def missing(
+        self,
+        space: str,
+        entries: Sequence[LanguageEntry],
+        build: ExpressionIndexBuild | None = None,
+    ) -> list[LanguageEntry]:
+        """只取未索引或内容已变化的候选；可把当前暂存版本算作已建。"""
+        with closing(open_connection(self._path, read_only=True)) as connection:
+            connection.execute("BEGIN")
+            if build is None:
+                known = self._read_snapshot_from_connection(connection, space)
+            else:
+                known = (
+                    self._read_snapshot_from_connection(connection, space, build.base_version)
+                    if build.base_version is not None
+                    else {}
+                )
+                for key in self._read_staged_deletions(space, build.version, connection=connection):
+                    known.pop(key, None)
+                known.update(self._read_staged_rows(space, build.version, connection=connection))
+        return [
+            entry
+            for entry in entries
+            if (known_entry := known.get(entry.entry_key)) is None
+            or known_entry[0] != fingerprint(entry)
+        ]
 
     def discard_incompatible(self, space: str, dimension: int) -> None:
         """清除查询确认不兼容的派生向量，让下次补建重新编码。"""
-        with (
-            _mutation_lock(self._path, space),
-            write_transaction(
-                self._path, operation="memory.expression_index_discard"
-            ) as connection,
-        ):
-            connection.execute(
-                "DELETE FROM expression_runtime_vectors WHERE space = ? AND dimension != ?",
-                (space, dimension),
-            )
-            # 淘汰也是一种发布：准备中的发布必须据此发现自己读到的快照已过时（D210）。
-            self._bump_generation(connection, space)
+        with self.begin_rebuild(space) as build:
+            build.discard_incompatible(dimension)
+            build.commit()
 
     def publish(
         self, space: str, entries: Sequence[LanguageEntry], raw_vectors: Sequence[Vector]
     ) -> None:
-        """原子发布一个批次及新簇；维度变化淘汰该绑定的旧派生向量。"""
+        """原子发布一个批次；读者在切换前只看到上一完整版本。"""
+        if not entries and not raw_vectors:
+            return
         vectors = [_unit(vector, label="表达向量") for vector in raw_vectors]
         if len(vectors) != len(entries) or len({len(vector) for vector in vectors}) != 1:
             raise ValueError("表达向量数量或维度无效。")
         dimension = len(vectors[0])
-        with _mutation_lock(self._path, space):
-            generation, previous = self._read_snapshot(space)
-            current = {
-                key: (mark, encoded, vector)
-                for key, (mark, encoded, _, _) in previous.items()
-                if len(vector := tuple(json.loads(encoded))) == dimension
-            }
-            current.update(
-                (entry.entry_key, (fingerprint(entry), json.dumps(vector), vector))
-                for entry, vector in zip(entries, vectors, strict=True)
-            )
-            items = list(current.items())
-            labels, _ = _fit_clusters(
-                [vector for _, (_, _, vector) in items], min(_MAX_CLUSTERS, len(items))
-            )
-            self._commit_publication(space, dimension, generation, previous, current, labels)
+        with closing(open_connection(self._path, read_only=True)) as connection:
+            connection.execute("BEGIN")
+            current = self._read_snapshot_from_connection(connection, space)
+        if all(
+            (old := current.get(entry.entry_key)) is not None
+            and old[:3] == (fingerprint(entry), json.dumps(vector), dimension)
+            for entry, vector in zip(entries, vectors, strict=True)
+        ) and all(row[2] == dimension for row in current.values()):
+            return
+        with self.begin_rebuild(space) as build:
+            build.stage(entries, vectors)
+            build.commit()
 
     def _read_snapshot(self, space: str) -> tuple[int, dict[str, _StoredVector]]:
         with closing(open_connection(self._path, read_only=True)) as connection:
+            connection.execute("BEGIN")
             return (
                 self._read_generation(connection, space),
                 self._read_snapshot_from_connection(connection, space),
@@ -181,124 +609,184 @@ class ExpressionVectorIndex:
         )
 
     @staticmethod
+    def _read_active_version(connection: Connection, space: str) -> int | None:
+        row = connection.execute(
+            "SELECT version FROM expression_runtime_active_versions WHERE space = ?",
+            (space,),
+        ).fetchone()
+        return None if row is None else row["version"]
+
+    @staticmethod
+    def _next_version(connection: Connection, space: str) -> int:
+        row = connection.execute(
+            "SELECT COALESCE(MAX(version), 0) + 1 FROM expression_runtime_versions WHERE space = ?",
+            (space,),
+        ).fetchone()
+        return row[0]
+
+    @staticmethod
     def _read_snapshot_from_connection(
-        connection: Connection, space: str
+        connection: Connection, space: str, version: int | None = None
     ) -> dict[str, _StoredVector]:
-        return {
-            key: (mark, encoded, dimension, label)
-            for key, mark, encoded, dimension, label in connection.execute(
+        if version is None:
+            version = ExpressionVectorIndex._read_active_version(connection, space)
+        if version is None:
+            return {}
+        chain: list[int] = []
+        current: int | None = version
+        seen: set[int] = set()
+        while current is not None:
+            if current in seen:
+                raise RuntimeError(f"表达索引版本链出现循环：空间={space}")
+            seen.add(current)
+            row = connection.execute(
+                "SELECT base_version, state FROM expression_runtime_versions "
+                "WHERE space = ? AND version = ?",
+                (space, current),
+            ).fetchone()
+            if row is None or row["state"] != "published":
+                raise RuntimeError(f"表达索引活动版本不存在或未发布：空间={space}")
+            chain.append(current)
+            current = row["base_version"]
+        snapshot: dict[str, _StoredVector] = {}
+        for item in reversed(chain):
+            for key in connection.execute(
+                "SELECT entry_key FROM expression_runtime_version_deletions "
+                "WHERE space = ? AND version = ?",
+                (space, item),
+            ):
+                snapshot.pop(key[0], None)
+            for row in connection.execute(
                 "SELECT entry_key, fingerprint, vector, dimension, cluster "
-                "FROM expression_runtime_vectors WHERE space = ? ORDER BY entry_key",
-                (space,),
+                "FROM expression_runtime_version_vectors "
+                "WHERE space = ? AND version = ? ORDER BY entry_key",
+                (space, item),
+            ):
+                snapshot[row[0]] = (row[1], row[2], row[3], row[4])
+        return snapshot
+
+    def _read_version_snapshot(self, space: str, version: int) -> dict[str, _StoredVector]:
+        with closing(open_connection(self._path, read_only=True)) as connection:
+            connection.execute("BEGIN")
+            return self._read_snapshot_from_connection(connection, space, version)
+
+    def _read_staged_rows(
+        self,
+        space: str,
+        version: int,
+        *,
+        connection: Connection | None = None,
+    ) -> dict[str, _StoredVector]:
+        if connection is None:
+            with closing(open_connection(self._path, read_only=True)) as opened:
+                return self._read_staged_rows(space, version, connection=opened)
+        return {
+            row[0]: (row[1], row[2], row[3], row[4])
+            for row in connection.execute(
+                "SELECT entry_key, fingerprint, vector, dimension, cluster "
+                "FROM expression_runtime_version_vectors "
+                "WHERE space = ? AND version = ? ORDER BY entry_key",
+                (space, version),
             )
         }
 
-    def _commit_publication(
+    def _read_staged_deletions(
         self,
         space: str,
-        dimension: int,
-        generation: int,
-        previous: dict[str, _StoredVector],
-        current: dict[str, tuple[str, str, Vector]],
-        labels: list[int],
-    ) -> None:
-        removed = [(space, key) for key in previous if key not in current]
-        changed = []
-        relabelled = []
-        for (key, (mark, encoded, _)), label in zip(current.items(), labels, strict=True):
-            old = previous.get(key)
-            if old is not None and old[:3] == (mark, encoded, dimension):
-                if old[3] != label:
-                    relabelled.append((label, space, key))
-            else:
-                changed.append((space, key, mark, encoded, dimension, label))
-        if not (removed or changed or relabelled):
-            return
-
-        # 向量和簇标签都按行数拆成短事务；每批开头核对代号，删除与代号递增随
-        # 最后一批提交，这样小于等于一批的发布仍是一个原子事务（D210 第二、五条）。
-        changed_batches = [
-            changed[start : start + EXPRESSION_PUBLISH_BATCH_SIZE]
-            for start in range(0, len(changed), EXPRESSION_PUBLISH_BATCH_SIZE)
-        ]
-        relabelled_batches = [
-            relabelled[start : start + EXPRESSION_PUBLISH_BATCH_SIZE]
-            for start in range(0, len(relabelled), EXPRESSION_PUBLISH_BATCH_SIZE)
-        ]
-        if not changed_batches and not relabelled_batches:
-            # 只有删除：仍需要一个事务同时写入删除和代号。
-            relabelled_batches = [[]]
-        for position, batch in enumerate(changed_batches):
-            final = position == len(changed_batches) - 1 and not relabelled_batches
-            self._write_publication_batch(
-                space,
-                generation,
-                batch,
-                removed=removed if final else (),
-                bump=final,
-            )
-        for position, batch in enumerate(relabelled_batches):
-            final = position == len(relabelled_batches) - 1
-            self._write_publication_batch(
-                space,
-                generation,
-                (),
-                relabelled=batch,
-                removed=removed if final else (),
-                bump=final,
-            )
-
-    def _write_publication_batch(
-        self,
-        space: str,
-        generation: int,
-        changed: Sequence[tuple[str, str, str, str, int, int]],
+        version: int,
         *,
-        removed: Sequence[tuple[str, str]] = (),
-        relabelled: Sequence[tuple[int, str, str]] = (),
-        bump: bool = False,
+        connection: Connection | None = None,
+    ) -> set[str]:
+        if connection is None:
+            with closing(open_connection(self._path, read_only=True)) as opened:
+                return self._read_staged_deletions(space, version, connection=opened)
+        return {
+            row[0]
+            for row in connection.execute(
+                "SELECT entry_key FROM expression_runtime_version_deletions "
+                "WHERE space = ? AND version = ?",
+                (space, version),
+            )
+        }
+
+    def _write_staging_rows(
+        self,
+        space: str,
+        version: int,
+        rows: Sequence[tuple[str, int, str, str, str, int, int]],
+        remove: Sequence[str],
     ) -> None:
-        """一个短写事务；每批开头核对代号，中途冲突时已提交的批次原样保留。"""
-        with write_transaction(
-            self._path, operation="memory.expression_index_publish"
-        ) as connection:
-            # 只比较代号，不再在门闩内重读整张快照（D210 第二条）。
-            if self._read_generation(connection, space) != generation:
-                raise ExpressionIndexConflictError(space)
-            connection.executemany(
-                "DELETE FROM expression_runtime_vectors WHERE space = ? AND entry_key = ?", removed
-            )
-            connection.executemany(
-                "UPDATE expression_runtime_vectors SET cluster = ? "
-                "WHERE space = ? AND entry_key = ?",
-                relabelled,
-            )
-            connection.executemany(
-                """
-                INSERT INTO expression_runtime_vectors VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(space, entry_key) DO UPDATE SET fingerprint = excluded.fingerprint,
-                    vector = excluded.vector, dimension = excluded.dimension,
-                    cluster = excluded.cluster
-                """,
-                changed,
-            )
-            if bump:
-                self._bump_generation(connection, space)
+        for start in range(0, len(rows), EXPRESSION_PUBLISH_BATCH_SIZE):
+            batch = rows[start : start + EXPRESSION_PUBLISH_BATCH_SIZE]
+            with write_transaction(
+                self._path, operation="memory.expression_index_stage"
+            ) as connection:
+                if start == 0 and remove:
+                    connection.executemany(
+                        "DELETE FROM expression_runtime_version_vectors "
+                        "WHERE space = ? AND version = ? AND entry_key = ?",
+                        [(space, version, key) for key in remove],
+                    )
+                connection.executemany(
+                    "INSERT INTO expression_runtime_version_vectors "
+                    "(space, version, entry_key, fingerprint, vector, dimension, cluster) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(space, version, entry_key) DO UPDATE SET "
+                    "fingerprint = excluded.fingerprint, vector = excluded.vector, "
+                    "dimension = excluded.dimension, cluster = excluded.cluster",
+                    batch,
+                )
+        if not rows and remove:
+            with write_transaction(
+                self._path, operation="memory.expression_index_stage"
+            ) as connection:
+                connection.executemany(
+                    "DELETE FROM expression_runtime_version_vectors "
+                    "WHERE space = ? AND version = ? AND entry_key = ?",
+                    [(space, version, key) for key in remove],
+                )
+
+    def _write_staging_clusters(
+        self,
+        space: str,
+        version: int,
+        updates: Sequence[tuple[int, str, int, str]],
+    ) -> None:
+        for start in range(0, len(updates), EXPRESSION_PUBLISH_BATCH_SIZE):
+            batch = updates[start : start + EXPRESSION_PUBLISH_BATCH_SIZE]
+            with write_transaction(
+                self._path, operation="memory.expression_index_stage"
+            ) as connection:
+                connection.executemany(
+                    "UPDATE expression_runtime_version_vectors SET cluster = ? "
+                    "WHERE space = ? AND version = ? AND entry_key = ?",
+                    batch,
+                )
+
+    def _write_staging_deletions(self, space: str, version: int, keys: Collection[str]) -> None:
+        ordered = sorted(keys)
+        for start in range(0, len(ordered), EXPRESSION_PUBLISH_BATCH_SIZE):
+            batch = ordered[start : start + EXPRESSION_PUBLISH_BATCH_SIZE]
+            with write_transaction(
+                self._path, operation="memory.expression_index_stage"
+            ) as connection:
+                connection.executemany(
+                    "INSERT OR IGNORE INTO expression_runtime_version_deletions "
+                    "(space, version, entry_key) VALUES (?, ?, ?)",
+                    [(space, version, key) for key in batch],
+                )
 
     def indexed(self, space: str, entries: Sequence[LanguageEntry]) -> list[IndexedExpression]:
         """必须同时匹配当前候选键、实时文本指纹和当前模型空间。"""
         eligible = {entry.entry_key: entry for entry in entries}
         with closing(open_connection(self._path)) as connection:
-            rows = connection.execute(
-                "SELECT entry_key, fingerprint, vector, cluster FROM expression_runtime_vectors "
-                "WHERE space = ? ORDER BY entry_key",
-                (space,),
-            )
-            return [
-                IndexedExpression(entry, tuple(json.loads(encoded)), cluster)
-                for key, mark, encoded, cluster in rows
-                if (entry := eligible.get(key)) is not None and fingerprint(entry) == mark
-            ]
+            connection.execute("BEGIN")
+            rows = self._read_snapshot_from_connection(connection, space)
+        return [
+            IndexedExpression(entry, tuple(json.loads(encoded)), cluster)
+            for key, (mark, encoded, _, cluster) in rows.items()
+            if (entry := eligible.get(key)) is not None and fingerprint(entry) == mark
+        ]
 
     def coverage(
         self, language: LanguageStore, space: str, scopes: frozenset[str]
@@ -329,22 +817,25 @@ class ExpressionVectorIndex:
                 {} if space is None else {space: (0, 0, None)}
             )
             if include_saved:
-                rows = connection.execute(
-                    "SELECT space, entry_key, fingerprint, length(CAST(vector AS BLOB)), dimension "
-                    "FROM expression_runtime_vectors "
-                    "ORDER BY space"
-                )
+                keys = [
+                    row[0]
+                    for row in connection.execute(
+                        "SELECT space FROM expression_runtime_active_versions ORDER BY space"
+                    )
+                ]
             else:
-                rows = connection.execute(
-                    "SELECT space, entry_key, fingerprint, 0, NULL "
-                    "FROM expression_runtime_vectors "
-                    "WHERE space = ?",
-                    (space,),
-                )
-            for key, entry_key, mark, size, dimension in rows:
-                if eligible.get(entry_key) == mark:
-                    count, size_bytes, _ = counts.get(key, (0, 0, None))
-                    counts[key] = (count + 1, size_bytes + size, dimension)
+                keys = [] if space is None else [space]
+            for key in keys:
+                for entry_key, (mark, encoded, dimension, _) in self._read_snapshot_from_connection(
+                    connection, key
+                ).items():
+                    if eligible.get(entry_key) == mark:
+                        count, size, old_dimension = counts.get(key, (0, 0, None))
+                        counts[key] = (
+                            count + 1,
+                            size + len(encoded.encode("utf-8")),
+                            dimension if old_dimension is None else old_dimension,
+                        )
             return [
                 ExpressionSpaceCoverage(key, count, len(eligible), size, dimension)
                 for key, (count, size, dimension) in counts.items()
@@ -374,21 +865,26 @@ class ExpressionVectorIndex:
                 for entry in language.expression_pool(connection)
                 if entry.entry_key in allowed_entry_keys
             }
-            rows = connection.execute(
-                "SELECT space, cluster, entry_key, fingerprint FROM expression_runtime_vectors "
-                "ORDER BY space, cluster, entry_key"
-            )
+            spaces = [
+                row[0]
+                for row in connection.execute(
+                    "SELECT space FROM expression_runtime_active_versions ORDER BY space"
+                )
+            ]
             clusters: dict[tuple[str, int], list[tuple[LanguageEntry, str]]] = defaultdict(list)
-            for space, cluster, key, mark in rows:
-                if (
-                    (entry := eligible.get(key)) is not None
-                    and fingerprint(entry) == mark
-                    and (
-                        authorized_versions is None
-                        or authorized_versions.get(key) == display_version(entry)
-                    )
-                ):
-                    clusters[space, cluster].append((entry, mark))
+            for space in spaces:
+                for key, (mark, _, _, cluster) in self._read_snapshot_from_connection(
+                    connection, space
+                ).items():
+                    if (
+                        (entry := eligible.get(key)) is not None
+                        and fingerprint(entry) == mark
+                        and (
+                            authorized_versions is None
+                            or authorized_versions.get(key) == display_version(entry)
+                        )
+                    ):
+                        clusters[space, cluster].append((entry, mark))
         return tuple(
             VisibleExpressionCluster(
                 _fingerprint(f"{space}:{cluster}:" + ":".join(mark for _, mark in group)),

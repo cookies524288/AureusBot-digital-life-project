@@ -396,6 +396,10 @@ def open_core(
         except sqlite3.Error:
             language = None
             logger.exception("习得语言库打不开，本次运行关闭语言学习与召回")
+        try:
+            ExpressionVectorIndex.recover_interrupted_builds(paths.database_file)
+        except sqlite3.Error:
+            logger.exception("表达向量索引暂存恢复失败，本次运行使用普通表达候选")
         expression_index = None
         expression_enabled = not roleplay and runtime.language.recall_enabled
         if expression_enabled and language is not None:

@@ -22,6 +22,7 @@ from aureus.core.migration_schema import (
     _LEGACY_TABLE_DEFINITIONS,
     CANONICAL_OBJECTS,
     OPTIONAL,
+    POST_BASELINE_OBJECTS,
     REQUIRED,
     _normalize_sql,
     create_schema,
@@ -51,6 +52,7 @@ BACKGROUND_OBJECTS = {
     ("index", "ix_read_models_status"),
     ("index", "ux_background_jobs_active_unique"),
 }
+EXPRESSION_VERSION_OBJECTS = set(POST_BASELINE_OBJECTS)
 SYNTHETIC_MIGRATION_PARAMETER = "synthetic private migration value"
 SYNTHETIC_MIGRATION_SQL = "INSERT INTO missing_migration_table VALUES (?)"
 HISTORICAL_BUNDLE_VECTORS_DDL = """CREATE TABLE IF NOT EXISTS memory_bundle_vectors (
@@ -407,7 +409,43 @@ def test_alembic_upgrade_head_builds_canonical_and_background_schema(
         assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (
             target_version(),
         )
-    assert actual == set(CANONICAL_OBJECTS) | BACKGROUND_OBJECTS
+    assert actual == set(CANONICAL_OBJECTS) | BACKGROUND_OBJECTS | EXPRESSION_VERSION_OBJECTS
+
+
+def test_expression_index_migration_seeds_active_version_from_legacy_rows(
+    tmp_path: Path,
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as connection, connection:
+        create_schema(connection)
+        connection.execute(
+            "INSERT INTO expression_runtime_vectors VALUES (?, ?, ?, ?, ?, ?)",
+            ("synthetic-space", "synthetic:01", "fingerprint-1", "[1.0, 0.0]", 2, 0),
+        )
+        connection.execute(
+            "INSERT INTO expression_runtime_generations VALUES (?, ?)",
+            ("synthetic-space", 7),
+        )
+    stamp_baseline(paths)
+    result = prepare_database(paths, ManualClock(NOW))
+    assert result.to_version == current_version(paths) == target_version()
+    with closing(sqlite3.connect(paths.database_file)) as connection:
+        assert connection.execute(
+            "SELECT space, version, state FROM expression_runtime_versions"
+        ).fetchall() == [("synthetic-space", 1, "published")]
+        assert connection.execute(
+            "SELECT space, version FROM expression_runtime_active_versions"
+        ).fetchall() == [("synthetic-space", 1)]
+        assert connection.execute(
+            "SELECT entry_key, fingerprint, dimension FROM expression_runtime_version_vectors"
+        ).fetchall() == [("synthetic:01", "fingerprint-1", 2)]
+        assert connection.execute(
+            "SELECT generation FROM expression_runtime_generations WHERE space = ?",
+            ("synthetic-space",),
+        ).fetchone() == (7,)
+        assert connection.execute(
+            "SELECT entry_key FROM expression_runtime_vectors"
+        ).fetchall() == [("synthetic:01",)]
 
 
 def test_wheel_configuration_includes_alembic_script_assets() -> None:
@@ -421,6 +459,7 @@ def test_wheel_configuration_includes_alembic_script_assets() -> None:
     assert (root / "migrations" / "script.py.mako").is_file()
     assert (root / "migrations" / "versions" / "0001_baseline.py").is_file()
     assert (root / "migrations" / "versions" / "0002_background_jobs_read_models.py").is_file()
+    assert (root / "migrations" / "versions" / "0003_expression_runtime_versions.py").is_file()
 
 
 def test_prepare_database_builds_fresh_schema_after_backup(
@@ -447,7 +486,7 @@ def test_prepare_database_builds_fresh_schema_after_backup(
                 "AND name <> 'alembic_version'"
             )
         }
-    assert objects == set(CANONICAL_OBJECTS) | BACKGROUND_OBJECTS
+    assert objects == set(CANONICAL_OBJECTS) | BACKGROUND_OBJECTS | EXPRESSION_VERSION_OBJECTS
     assert ("table", "memory_bundle_vectors") not in objects
     assert ("table", "language_package_corpus") not in objects
     with closing(sqlite3.connect(result.backup_path)) as backup:
@@ -476,9 +515,11 @@ def test_prepare_database_stamps_existing_rows_unchanged(tmp_path: Path) -> None
     assert {
         key: sql
         for key, sql in after.items()
-        if key != ("table", "alembic_version") and key not in BACKGROUND_OBJECTS
+        if key != ("table", "alembic_version")
+        and key not in BACKGROUND_OBJECTS
+        and key not in EXPRESSION_VERSION_OBJECTS
     } == before
-    assert after.keys() >= BACKGROUND_OBJECTS
+    assert after.keys() >= BACKGROUND_OBJECTS | EXPRESSION_VERSION_OBJECTS
     assert ("table", "alembic_version") in after
 
 
@@ -499,6 +540,8 @@ def test_prepare_database_preserves_retired_bundle_vectors(tmp_path: Path) -> No
     after = _database_snapshot(paths.database_file)
     del after[("table", "alembic_version")]
     for key in BACKGROUND_OBJECTS:
+        del after[key]
+    for key in EXPRESSION_VERSION_OBJECTS:
         del after[key]
     assert after == before
     for database_file in (paths.database_file, result.backup_path):
@@ -701,6 +744,8 @@ def test_existing_inbox_altered_by_store_survives_import_and_baseline(
     upgraded_sql = _database_snapshot(imported.database_file)
     upgraded_sql.pop(("table", "alembic_version"))
     for key in BACKGROUND_OBJECTS:
+        upgraded_sql.pop(key)
+    for key in EXPRESSION_VERSION_OBJECTS:
         upgraded_sql.pop(key)
     assert original_sql == upgraded_sql
     assert InboxStore(imported.database_file, clock).list_messages(conversation) == before

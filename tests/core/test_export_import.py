@@ -4,6 +4,7 @@ import hashlib
 import json
 import sqlite3
 import zipfile
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -21,6 +22,8 @@ from aureus.core.portability import (
     import_data,
 )
 from aureus.identity import IdentityService
+from aureus.memory import ExpressionVectorIndex
+from aureus.memory.language_matching import LanguageEntry
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery
 
 CLOCK = ManualClock(datetime(2026, 11, 17, 8, 0, tzinfo=UTC))
@@ -109,6 +112,33 @@ def test_export_has_data_but_never_secrets(source: AureusPaths, tmp_path: Path) 
     assert result.file_count == 4
     with zipfile.ZipFile(archive) as bundle:
         assert all(SECRET.encode() not in bundle.read(name) for name in bundle.namelist())
+
+
+def test_export_import_preserves_expression_active_version(
+    source: AureusPaths, target: AureusPaths, tmp_path: Path
+) -> None:
+    index = ExpressionVectorIndex(source.database_file)
+    entry = LanguageEntry(
+        "合成说法",
+        "合成场景",
+        "",
+        1,
+        (1,),
+        frozenset(),
+        entry_key="synthetic:expression",
+    )
+    index.publish("synthetic-space", [entry], [(1.0, 0.0)])
+    archive = tmp_path / "expression.zip"
+    export_data(source, archive, CLOCK)
+    import_data(target, archive, CLOCK)
+
+    imported = ExpressionVectorIndex(target.database_file)
+    snapshot = imported._read_snapshot("synthetic-space")[1]
+    assert set(snapshot) == {entry.entry_key}
+    with closing(sqlite3.connect(target.database_file)) as connection:
+        assert connection.execute(
+            "SELECT space, version FROM expression_runtime_active_versions"
+        ).fetchall() == [("synthetic-space", 1)]
 
 
 def _install_test_plugin(paths: AureusPaths, plugin_id: str, entry: str) -> Path:

@@ -946,7 +946,10 @@ OPTIONAL: dict[tuple[str, str], str] = {
     },
     **{
         (kind, name): "language.recall_enabled and not heartbeat.roleplay_mode"
-        for name in ("expression_runtime_generations", "expression_runtime_vectors")
+        for name in (
+            "expression_runtime_generations",
+            "expression_runtime_vectors",
+        )
         for kind in ("table",)
     },
     **{
@@ -972,6 +975,24 @@ OPTIONAL: dict[tuple[str, str], str] = {
             "expression_cluster_members",
         )
     },
+}
+POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
+    (
+        "table",
+        "expression_runtime_versions",
+    ): "CREATE TABLE expression_runtime_versions (\n            space TEXT NOT NULL,\n            version INTEGER NOT NULL,\n            base_version INTEGER,\n            state TEXT NOT NULL CHECK (state IN ('staging', 'published')),\n            dimension INTEGER,\n            PRIMARY KEY (space, version)\n        )",
+    (
+        "table",
+        "expression_runtime_version_vectors",
+    ): "CREATE TABLE expression_runtime_version_vectors (\n            space TEXT NOT NULL,\n            version INTEGER NOT NULL,\n            entry_key TEXT NOT NULL,\n            fingerprint TEXT NOT NULL,\n            vector TEXT NOT NULL,\n            dimension INTEGER NOT NULL,\n            cluster INTEGER NOT NULL,\n            PRIMARY KEY (space, version, entry_key)\n        )",
+    (
+        "table",
+        "expression_runtime_version_deletions",
+    ): "CREATE TABLE expression_runtime_version_deletions (\n            space TEXT NOT NULL,\n            version INTEGER NOT NULL,\n            entry_key TEXT NOT NULL,\n            PRIMARY KEY (space, version, entry_key)\n        )",
+    (
+        "table",
+        "expression_runtime_active_versions",
+    ): "CREATE TABLE expression_runtime_active_versions (\n            space TEXT PRIMARY KEY,\n            version INTEGER NOT NULL\n        )",
 }
 REQUIRED = frozenset(CANONICAL_OBJECTS) - OPTIONAL.keys()
 FTS_DEPENDENCIES = {
@@ -1020,7 +1041,12 @@ def validate_schema(connection: Any) -> None:
         execute = connection.execute
     rows = execute("SELECT type, name FROM sqlite_master WHERE name NOT GLOB 'sqlite_*'")
     present = {(row[0], row[1]) for row in rows}
-    supported_objects = CANONICAL_OBJECTS | _RETIRED_TABLE_DEFINITIONS | _LEGACY_ONLY_OBJECTS
+    supported_objects = (
+        CANONICAL_OBJECTS
+        | POST_BASELINE_OBJECTS
+        | _RETIRED_TABLE_DEFINITIONS
+        | _LEGACY_ONLY_OBJECTS
+    )
     unknown = present - supported_objects.keys()
 
     actual_sqls: dict[tuple[str, str], str | None] = {}

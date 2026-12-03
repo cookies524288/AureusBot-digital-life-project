@@ -21,6 +21,7 @@ from aureus.memory import ExpressionVectorIndex, LanguageStore
 from aureus.memory.expression_index import (
     EXPRESSION_BACKFILL_BATCH,
     MIN_INDEXED_EXPRESSIONS,
+    ExpressionIndexBuild,
     ExpressionIndexConflictError,
     distinct_expressions,
     embedding_text,
@@ -82,6 +83,7 @@ class ExpressionRecall:
         self._backfill: asyncio.Task[None] | None = None
         self._maintenance: asyncio.Task[None] | None = None
         self._auto_building = False
+        self._auto_build: ExpressionIndexBuild | None = None
         self._scope_provider: Callable[[], frozenset[str]] | None = None
         self.maintenance_run: ExpressionBackfillRun | None = None
 
@@ -96,6 +98,7 @@ class ExpressionRecall:
                 self.cancel_maintenance(self.maintenance_run)
             with suppress(asyncio.CancelledError):
                 await self._maintenance
+        await self._cancel_auto_build()
 
     def _candidates(self, scope: str | None, avoid: tuple[str, ...]) -> list[LanguageEntry]:
         return distinct_expressions(self._language.expression_candidates(scope), avoid)
@@ -172,7 +175,18 @@ class ExpressionRecall:
     @property
     def build_busy(self) -> bool:
         """当前运行时仍有向量构建任务在途，或后台自动构建正在写这一批。"""
-        return self._auto_building or any(
+        return (
+            self._auto_build is not None
+            or self._auto_building
+            or any(
+                task is not None and not task.done() for task in (self._backfill, self._maintenance)
+            )
+        )
+
+    @property
+    def _other_build_busy(self) -> bool:
+        """自动构建自身之外，是否还有按需或人工补建在途。"""
+        return any(
             task is not None and not task.done() for task in (self._backfill, self._maintenance)
         )
 
@@ -256,21 +270,73 @@ class ExpressionRecall:
         """
         space = self.space
         if space is None:
+            await self._cancel_auto_build()
             return False, False
-        if self.build_busy:
+        if self._auto_building or self._other_build_busy:
             return True, False
         self._auto_building = True
         try:
+            if self._auto_build is not None and self._auto_build.space != space:
+                await self._cancel_auto_build()
             entries = await asyncio.to_thread(self._candidates, None, ())
-            return await self._publish_missing(
+            if self._auto_build is None:
+                self._auto_build = await asyncio.to_thread(self._index.begin_rebuild, space)
+            build = self._auto_build
+            missing = await asyncio.to_thread(self._index.missing, space, entries, build)
+            batch = missing[:limit]
+            if not batch:
+                return False, await self._commit_auto_build()
+            valid = {entry.entry_key: fingerprint(entry) for entry in entries}
+            batch = [entry for entry in batch if valid.get(entry.entry_key) == fingerprint(entry)]
+            if not batch:
+                return True, False
+            vectors = await self._embed(
                 space,
-                entries,
-                limit,
+                tuple(map(embedding_text, batch)),
                 purpose=CallPurpose.OPTIONAL,
-                current=self._authorized_fingerprints,
             )
+            current_marks = await self._authorized_fingerprints()
+            retained = [
+                (entry, vector)
+                for entry, vector in zip(batch, vectors, strict=True)
+                if current_marks.get(entry.entry_key) == fingerprint(entry)
+            ]
+            if not retained or self.space != space:
+                if self.space != space:
+                    await self._cancel_auto_build()
+                    return False, False
+                return True, False
+            retained_entries, retained_vectors = zip(*retained, strict=True)
+            await asyncio.to_thread(build.stage, retained_entries, retained_vectors)
+            more = len(missing) > len(batch) or len(retained) < len(batch)
+            if more:
+                return True, True
+            return False, await self._commit_auto_build()
+        except asyncio.CancelledError:
+            await self._cancel_auto_build()
+            raise
+        except ExpressionIndexConflictError as error:
+            await self._cancel_auto_build()
+            logger.warning("表达向量自动补建冲突（%s），保留上一完整版本", type(error).__name__)
+            return False, False
+        except BaseException:
+            await self._cancel_auto_build()
+            raise
         finally:
             self._auto_building = False
+
+    async def _commit_auto_build(self) -> bool:
+        build = self._auto_build
+        if build is None:
+            return False
+        committed = await asyncio.to_thread(build.commit)
+        self._auto_build = None
+        return committed
+
+    async def _cancel_auto_build(self) -> None:
+        build, self._auto_build = self._auto_build, None
+        if build is not None:
+            await asyncio.to_thread(build.cancel)
 
     def set_scope_provider(self, provider: Callable[[], frozenset[str]]) -> None:
         """由心跳提供当前可见、已授权的来源范围（D125）。"""

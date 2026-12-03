@@ -244,7 +244,24 @@ async def test_auto_builder_starts_when_embedding_available(tmp_path: Path) -> N
         partial[0].state,
         partial[0].established,
         partial[0].eligible,
-    ) == ("expression", "partial", 2, 5)
+    ) == ("expression", "missing", 0, 5)
+    with closing(open_connection(harness.database)) as connection:
+        assert (
+            connection.execute(
+                "SELECT COUNT(*) FROM expression_runtime_versions "
+                "WHERE space = ? AND state = 'staging'",
+                (SPACE,),
+            ).fetchone()[0]
+            == 1
+        )
+        assert (
+            connection.execute(
+                "SELECT COUNT(*) FROM expression_runtime_versions "
+                "WHERE space = ? AND state = 'published'",
+                (SPACE,),
+            ).fetchone()[0]
+            == 0
+        )
     harness.call.gate.set()
     await task
     complete = await progress.read("text_embedding")
@@ -254,6 +271,23 @@ async def test_auto_builder_starts_when_embedding_available(tmp_path: Path) -> N
         5,
         5,
     )
+    with closing(open_connection(harness.database)) as connection:
+        assert (
+            connection.execute(
+                "SELECT COUNT(*) FROM expression_runtime_versions "
+                "WHERE space = ? AND state = 'published'",
+                (SPACE,),
+            ).fetchone()[0]
+            == 1
+        )
+        assert (
+            connection.execute(
+                "SELECT COUNT(*) FROM expression_runtime_versions "
+                "WHERE space = ? AND state = 'staging'",
+                (SPACE,),
+            ).fetchone()[0]
+            == 0
+        )
     assert [len(request.embedding_inputs) for request in harness.call.requests] == [2, 2, 1]
 
 
@@ -607,7 +641,7 @@ async def test_image_backfill_stops_after_circuit_skip(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_auto_builder_stops_on_halt_and_model_removal(tmp_path: Path) -> None:
-    """急停和模型移除立即停下，已建批次保留，不报错（验收 3）。"""
+    """急停和模型移除立即停下，未提交批次清理，不暴露半成品（D284）。"""
     halted = Harness(tmp_path / "halted", expressions=4)
     halted.call.gate_at = 2
     halted.heartbeat.update_available_organs(frozenset(), expression_space=SPACE)
@@ -615,11 +649,18 @@ async def test_auto_builder_stops_on_halt_and_model_removal(tmp_path: Path) -> N
     task = halted.heartbeat._indexing_task
     assert task is not None
     await asyncio.wait_for(halted.call.reached.wait(), timeout=5)
-    assert halted.coverage() == (2, 4)
+    assert halted.coverage() == (0, 4)
     halted.heartbeat.halt("测试急停")
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert halted.coverage() == (2, 4)
+    assert halted.coverage() == (0, 4)
+    with closing(open_connection(halted.database)) as connection:
+        assert (
+            connection.execute(
+                "SELECT COUNT(*) FROM expression_runtime_versions WHERE state = 'staging'"
+            ).fetchone()[0]
+            == 0
+        )
     await halted.heartbeat.beat()
     assert halted.heartbeat._indexing_task is None
     assert len(halted.call.requests) == 2
@@ -634,7 +675,14 @@ async def test_auto_builder_stops_on_halt_and_model_removal(tmp_path: Path) -> N
     removed.heartbeat.update_available_organs(frozenset(), expression_space=None)
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert removed.coverage() == (2, 4)
+    assert removed.coverage() == (0, 4)
+    with closing(open_connection(removed.database)) as connection:
+        assert (
+            connection.execute(
+                "SELECT COUNT(*) FROM expression_runtime_versions WHERE state = 'staging'"
+            ).fetchone()[0]
+            == 0
+        )
     await removed.heartbeat.beat()
     assert removed.heartbeat._indexing_task is None
     assert len(removed.call.requests) == 2
