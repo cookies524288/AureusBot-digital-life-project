@@ -19,11 +19,9 @@ from pathlib import Path
 
 from aureus import __version__
 from aureus.common import AureusPaths, Clock
-from aureus.common.plugin_manifest import BUILTIN_PLUGIN_IDS, PLUGIN_ID_PATTERN, inspect_plugin
+from aureus.common.plugin_manifest import BUILTIN_PLUGIN_IDS, PLUGIN_ID_PATTERN
 from aureus.common.plugin_state import (
     PLUGIN_STATE_FILENAME,
-    PluginState,
-    PluginStateFile,
     package_digest,
 )
 from aureus.core.database_operation import DatabaseOperationBusyError, database_operation_lock
@@ -119,9 +117,10 @@ def exportable_paths(paths: AureusPaths, *, include_logs: bool) -> list[Path]:
 
 
 def _plugin_export_paths(plugins_dir: Path) -> list[Path]:
+    """D280：只导出形式化插件目录，不导出授权/启用状态文件。"""
     if not plugins_dir.is_dir() or plugins_dir.is_symlink() or plugins_dir.is_junction():
         return []
-    files = [plugins_dir / PLUGIN_STATE_FILENAME]
+    files: list[Path] = []
     for package in sorted(plugins_dir.iterdir()):
         if not _valid_plugin_id(package.name) or not package.is_dir():
             continue
@@ -427,7 +426,7 @@ def _place_all(home: Path, staged_root: Path, displaced_root: Path, names: list[
 
 def _plugin_install_plan(
     destination: Path, staged: Path, entries: list[tuple[str, int, str]]
-) -> tuple[list[str], tuple[str, ...], set[str]]:
+) -> tuple[list[str], tuple[str, ...]]:
     packages: dict[str, list[str]] = {}
     names: list[str] = []
     for name, _, _ in entries:
@@ -439,57 +438,19 @@ def _plugin_install_plan(
             names.append(name)
 
     conflicts: list[str] = []
-    accepted: set[str] = set()
     for plugin_id, package_files in sorted(packages.items()):
         target = destination / plugin_id
         if plugin_id in BUILTIN_PLUGIN_IDS or destination.is_symlink() or destination.is_junction():
             conflicts.append(plugin_id)
         elif not target.exists() and not target.is_symlink() and not target.is_junction():
             names.extend(package_files)
-            accepted.add(plugin_id)
         else:
             try:
                 if package_digest(target) != package_digest(staged / plugin_id):
                     conflicts.append(plugin_id)
-                else:
-                    accepted.add(plugin_id)
             except (OSError, ValueError):
                 conflicts.append(plugin_id)
-    return names, tuple(conflicts), accepted
-
-
-def _stage_confirmed_plugin_state(
-    destination: Path, staged: Path, accepted: set[str]
-) -> tuple[bool, tuple[str, ...]]:
-    if not accepted:
-        return False, ()
-    staged_file = PluginStateFile(staged)
-    try:
-        imported = staged_file.read()
-        existing = PluginStateFile(destination).read()
-    except (OSError, ValueError):
-        return False, tuple(sorted(accepted))
-
-    restored: dict[str, PluginState] = {}
-    skipped: list[str] = []
-    for plugin_id, state in sorted(imported.items()):
-        if plugin_id not in accepted:
-            continue
-        try:
-            manifest, compatible, digest = inspect_plugin(staged / plugin_id)
-        except (OSError, ValueError):
-            skipped.append(plugin_id)
-            continue
-        if not compatible or (manifest.version, digest) != (
-            state.manifest_version,
-            state.package_sha256,
-        ):
-            skipped.append(plugin_id)
-            continue
-        restored[plugin_id] = state
-    if restored:
-        staged_file.write_merged(restored, preserving=existing)
-    return bool(restored), tuple(skipped)
+    return names, tuple(conflicts)
 
 
 def _install(
@@ -527,16 +488,9 @@ def _install(
             backup = _unused_backup_path(paths.snapshots_dir, clock)
             # 备份失败就停下：备份不成，宁可不覆盖。
             export_data(paths, backup, clock, include_logs=True)
-        names, plugin_conflicts, accepted = _plugin_install_plan(
+        names, plugin_conflicts = _plugin_install_plan(
             paths.plugins_dir, AureusPaths(staged_root).plugins_dir, entries
         )
-        restore_skipped: tuple[str, ...] = ()
-        if confirm_plugin_source:
-            restored, restore_skipped = _stage_confirmed_plugin_state(
-                paths.plugins_dir, AureusPaths(staged_root).plugins_dir, accepted
-            )
-            if restored:
-                names.append(f"plugins/{PLUGIN_STATE_FILENAME}")
         _place_all(paths.home, staged_root, displaced_root, names)
     except _RollbackFailedError:
         keep_work = True
@@ -546,7 +500,8 @@ def _install(
     finally:
         if not keep_work:
             shutil.rmtree(work, ignore_errors=True)
-    return ImportResult(len(names), backup, plugin_conflicts, restore_skipped)
+    # D280：导入只恢复形式化插件目录，不恢复授权/启用；旧包里的状态文件会被忽略。
+    return ImportResult(len(names), backup, plugin_conflicts, ())
 
 
 def import_data(
@@ -567,7 +522,7 @@ def import_data(
         force: 目标已有数据时是否覆盖。
         backup_first: 覆盖前是否先备份旧数据；默认是。只在 force 时有意义，
             关掉后被覆盖的旧数据无法找回。
-        confirm_plugin_source: 维护者已明确确认插件来源，可恢复核验匹配的授权。
+        confirm_plugin_source: 保留旧命令参数；D280 起不再据此恢复插件授权。
 
     Returns:
         导入结果。

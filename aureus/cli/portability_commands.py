@@ -80,6 +80,8 @@ def run_import_command(
         write_line(f"插件 {plugin_id} 与目标内容冲突，已保留目标包及授权。")
     for plugin_id in result.plugin_restore_skipped:
         write_line(f"插件 {plugin_id} 的启用记录无法核验，未恢复授权。")
+    if args.confirm_plugin_source:
+        write_line("按 D280，导入只恢复插件目录，不恢复授权/启用；请在插件页重新安装或确认。")
     if result.backup is not None:
         write_line(f"覆盖前的旧数据已备份到 {result.backup}")
     elif args.force and args.no_backup:

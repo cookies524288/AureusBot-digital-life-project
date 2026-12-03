@@ -82,7 +82,9 @@ def test_export_after_migration_preserves_revision_and_data(tmp_path: Path) -> N
         assert database.execute("SELECT content FROM timeline").fetchall() == [(RECORD,)]
 
 
-def test_force_does_not_confirm_the_plugin_source(tmp_path: Path) -> None:
+def test_import_never_enables_plugins_even_with_confirm_flag(
+    tmp_path: Path, capsys: Capture
+) -> None:
     source = make_home(tmp_path / "source")
     package = source.plugins_dir / "synthetic"
     package.mkdir(parents=True)
@@ -112,7 +114,8 @@ def test_force_does_not_confirm_the_plugin_source(tmp_path: Path) -> None:
     assert PluginStateFile(target.plugins_dir).read() == {}
 
     assert main([*command, "--confirm-plugin-source"]) == 0
-    assert PluginStateFile(target.plugins_dir).read()["synthetic"].enabled is True
+    assert "不恢复授权/启用" in capsys.readouterr().out
+    assert PluginStateFile(target.plugins_dir).read() == {}
 
 
 def test_import_refuses_unknown_database_revision_before_overwriting(

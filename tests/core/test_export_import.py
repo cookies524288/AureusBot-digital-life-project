@@ -145,7 +145,7 @@ def test_import_preserves_conflicting_plugin_and_installs_unrelated_files(
     archive = tmp_path / "plugins.zip"
     export_data(source, archive, CLOCK)
 
-    assert "plugins/plugin-state.json" in names(archive)
+    assert "plugins/plugin-state.json" not in names(archive)
     result = import_data(target, archive, CLOCK, force=True)
     assert result.plugin_conflicts == ("conflicting",)
     assert records(target) == [RECORD]
@@ -153,6 +153,22 @@ def test_import_preserves_conflicting_plugin_and_installs_unrelated_files(
     assert (target.plugins_dir / "fresh" / "entry.js").read_text(encoding="utf-8") == "fresh bytes"
     assert PluginStateFile(target.plugins_dir).read() == {"conflicting": target_state}
     assert (target.plugins_dir / "plugin-state.json").read_bytes() == target_state_bytes
+
+
+def test_export_includes_plugin_directories_but_not_authorization(
+    source: AureusPaths, tmp_path: Path
+) -> None:
+    package = _install_test_plugin(source, "exported", "export {};")
+    PluginStateFile(source.plugins_dir, CLOCK).confirm("exported", "1.0.0")
+    archive = tmp_path / "plugin-directory.zip"
+
+    export_data(source, archive, CLOCK)
+
+    exported = names(archive)
+    assert "plugins/exported/manifest.json" in exported
+    assert "plugins/exported/entry.js" in exported
+    assert "plugins/plugin-state.json" not in exported
+    assert package.is_dir()
 
 
 def test_import_leaves_identical_plugin_files_in_place(
@@ -189,42 +205,45 @@ def test_import_cannot_restore_an_authorization_for_a_builtin_id(
     assert not (target.plugins_dir / "plugin-state.json").exists()
 
 
-def test_confirmed_plugin_source_only_restores_valid_matching_states(
-    source: AureusPaths, target: AureusPaths, tmp_path: Path
+def test_import_ignores_old_plugin_authorization_and_does_not_enable(
+    target: AureusPaths, tmp_path: Path
 ) -> None:
-    for plugin_id in ("new", "identical", "changed", "invalid", "conflicting", "incompatible"):
-        _install_test_plugin(source, plugin_id, "export {};")
-    (source.plugins_dir / "invalid" / "manifest.json").write_text("{}", encoding="utf-8")
-    incompatible = source.plugins_dir / "incompatible" / "manifest.json"
-    manifest = json.loads(incompatible.read_text(encoding="utf-8"))
-    manifest["compatibility"]["aureus"] = ">=99.0.0"
-    incompatible.write_text(json.dumps(manifest), encoding="utf-8")
-    source_state = PluginStateFile(source.plugins_dir, CLOCK)
-    restored_new = source_state.confirm("new", "1.0.0")
-    restored_identical = source_state.confirm("identical", "1.0.0")
-    for plugin_id in ("changed", "invalid", "conflicting", "incompatible"):
-        source_state.confirm(plugin_id, "1.0.0")
-    (source.plugins_dir / "changed" / "entry.js").write_text("export const seen = false;")
-    _install_test_plugin(target, "identical", "export {};")
-    _install_test_plugin(target, "unrelated", "export {};")
-    _install_test_plugin(target, "conflicting", "export const target = true;")
-    target_state = PluginStateFile(target.plugins_dir, CLOCK)
-    preserve_unrelated = target_state.confirm("unrelated", "1.0.0")
-    preserve_conflict = target_state.confirm("conflicting", "1.0.0")
-    archive = tmp_path / "trusted.zip"
-    export_data(source, archive, CLOCK)
-
-    result = import_data(target, archive, CLOCK, force=True, confirm_plugin_source=True)
-
-    assert records(target) == [RECORD]
-    assert result.plugin_conflicts == ("conflicting",)
-    assert result.plugin_restore_skipped == ("changed", "incompatible", "invalid")
-    assert target_state.read() == {
-        "new": restored_new,
-        "identical": restored_identical,
-        "unrelated": preserve_unrelated,
-        "conflicting": preserve_conflict,
+    files = {
+        "plugins/old-package/manifest.json": json.dumps(
+            {
+                "id": "old-package",
+                "name": "旧包",
+                "version": "1.0.0",
+                "apiVersion": "1",
+                "compatibility": {"aureus": "*"},
+                "ui": {"entry": "entry.js", "host": "react", "permissions": []},
+            }
+        ).encode(),
+        "plugins/old-package/entry.js": b"export {};",
+        "plugins/plugin-state.json": json.dumps(
+            {
+                "format_version": 1,
+                "plugins": {
+                    "old-package": {
+                        "plugin_id": "old-package",
+                        "manifest_version": "1.0.0",
+                        "package_sha256": "0" * 64,
+                        "enabled": True,
+                        "confirmed_at": "2026-12-01T12:00:00+00:00",
+                    }
+                },
+            }
+        ).encode(),
     }
+    archive = tmp_path / "old-authorization.zip"
+    craft(archive, files)
+
+    result = import_data(target, archive, CLOCK, confirm_plugin_source=True)
+
+    assert result.plugin_restore_skipped == ()
+    assert (target.plugins_dir / "old-package" / "entry.js").is_file()
+    assert not (target.plugins_dir / "plugin-state.json").exists()
+    assert PluginStateFile(target.plugins_dir).read() == {}
 
 
 def test_export_includes_logs_only_when_asked(source: AureusPaths, tmp_path: Path) -> None:
