@@ -9,6 +9,8 @@
 
 2026-12-03 3.145 host/worker 最小闭环已在隔离分支 `codex/3145-host-worker` 实现，待复审：C# → host → worker 启动链、回环随机端口/一次性令牌、静态与 HTTP/WS 代理、cookie/上传/下载、单实例附着、迁移前加载页、迁移失败停止、worker 退避重启、正常关停、`aureus chat` 统一运行时和现有实例终端附着均有合成测试。host 不读数据库/身份/密钥、不创建 scheduler；worker 持有 `aureus.lock` 并继续运行 3.143 迁移与 3.144 scheduler。插件后端/市场联调仍按依赖留给 3.141/3.142；`aureus.cli.debug_restart` 的旧三层进程链核验尚未适配 host/worker，列为本分支未覆盖项。未构建或替换根目录 `Aureus.exe`，未推送，未访问正式数据或实例。
 
+2026-12-03 3.141 插件后端能力已在隔离分支 `codex/3141-plugin-backend` 实现，待复审：manifest 后端入口/scope 校验、内置后端进程内加载、用户后端独立子进程与回环 JSON 行 IPC、storage/schedule/http/model 四类能力、确认/启停/卸载生命周期和合成故障隔离测试均已落地。官方示例后端使用 storage/schedule；用户后端崩溃/超时只终止自身，默认有限重启。插件数据放在数据根 `plugin-data/<插件 ID>/`，不写进插件包。导出/导入、卸载 UI 和操作系统级沙箱未覆盖；未构建 static、未替换根 exe、未访问正式数据或实例、未推送。
+
 ---
 
 ## 总览
