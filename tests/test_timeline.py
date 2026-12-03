@@ -1,15 +1,19 @@
 """时间线子系统的测试。"""
 
+import asyncio
 import json
+import sqlite3
 import tempfile
 import time
 from collections.abc import Generator
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from threading import Event
 
 import pytest
 
 from aureus.common import AcceleratedClock, ManualClock, SystemClock
+from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.timeline import (
     ActorType,
     TimelineDatabase,
@@ -17,7 +21,7 @@ from aureus.timeline import (
     TimelineRecord,
     VisibilityScope,
 )
-from aureus.timeline.database import UNREADABLE_METADATA_KEY
+from aureus.timeline.database import UNREADABLE_METADATA_KEY, PrivateEvent
 
 
 @pytest.fixture
@@ -36,12 +40,130 @@ def database(temp_db_path: Path) -> Generator[TimelineDatabase, None, None]:
     db.close()
 
 
+@pytest.fixture(params=[False, True], ids=["standalone", "shared"])
+def ordered_database(
+    temp_db_path: Path, request: pytest.FixtureRequest
+) -> Generator[TimelineDatabase, None, None]:
+    queue = DatabaseWriteQueue(temp_db_path) if request.param else None
+    database = TimelineDatabase(temp_db_path, write_queue=queue)
+    database.open()
+    try:
+        yield database
+    finally:
+        if queue is not None:
+            queue.close()
+        database.close()
+
+
 def test_database_create_and_open(temp_db_path: Path):
     """测试数据库创建和打开。"""
     db = TimelineDatabase(temp_db_path)
     db.open()
     assert temp_db_path.exists()
     db.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("opened", [False, True], ids=["unopened", "closed"])
+@pytest.mark.parametrize("operation", ["append", "async_append", "audited_change"])
+async def test_shared_queue_rejects_writes_outside_timeline_lifecycle(
+    temp_db_path: Path, opened: bool, operation: str
+) -> None:
+    queue = DatabaseWriteQueue(temp_db_path)
+    database = TimelineDatabase(temp_db_path, write_queue=queue)
+    if opened:
+        database.open()
+        database.close()
+
+    try:
+        with pytest.raises(RuntimeError, match="Database is not open"):
+            if operation == "append":
+                database.append("message", "too late", ActorType.ME)
+            elif operation == "async_append":
+                await database.async_append("message", "too late", ActorType.ME)
+            else:
+                await database.audited_change(lambda _connection: (None, []))
+    finally:
+        queue.close()
+
+    with pytest.raises(RuntimeError, match="已关闭"):
+        queue.submit("timeline.after_close", WritePriority.FOREGROUND, lambda _connection: None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("audit_first", [False, True])
+async def test_timeline_writes_and_notifications_follow_submission_order(
+    ordered_database: TimelineDatabase, monkeypatch: pytest.MonkeyPatch, audit_first: bool
+) -> None:
+    database = ordered_database
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    release = Event()
+    notifications: list[tuple[int, str, bool]] = []
+    insert = database._insert_record
+
+    def blocked_insert(
+        connection: sqlite3.Connection,
+        timestamp: datetime,
+        event_type: str,
+        content: str,
+        actor_type: ActorType,
+        actor_id: str,
+        visibility: VisibilityScope,
+        metadata: dict | None,
+    ) -> TimelineRecord:
+        record = insert(
+            connection, timestamp, event_type, content, actor_type, actor_id, visibility, metadata
+        )
+        if content == "同步追加":
+            loop.call_soon_threadsafe(started.set)
+            assert release.wait(timeout=5)
+        return record
+
+    def audit(connection: sqlite3.Connection) -> tuple[str, list[PrivateEvent]]:
+        connection.execute("CREATE TABLE synthetic_change (value TEXT NOT NULL)")
+        connection.execute("INSERT INTO synthetic_change VALUES ('已提交')")
+        return "已提交", [PrivateEvent("audit", "带审计写入", ActorType.USER, {})]
+
+    def on_append(record: TimelineRecord) -> None:
+        visible = database.get(record.id) == record
+        if record.event_type == "audit":
+            visible = (
+                visible
+                and database._connection()
+                .execute("SELECT value FROM synthetic_change")
+                .fetchone()[0]
+                == "已提交"
+            )
+        notifications.append((record.id, record.content, visible))
+
+    monkeypatch.setattr(database, "_insert_record", blocked_insert)
+    database.add_append_listener(on_append, loop=loop)
+    tasks: list[asyncio.Task[TimelineRecord | str]] = []
+    async with asyncio.TaskGroup() as group:
+        group.create_task(asyncio.to_thread(database.append, "message", "同步追加", ActorType.ME))
+        try:
+            await asyncio.wait_for(started.wait(), timeout=5)
+            writes = [
+                database.async_append("message", "异步追加", ActorType.ME),
+                database.audited_change(audit),
+            ]
+            if audit_first:
+                writes.reverse()
+            tasks = [group.create_task(write) for write in writes]
+            await asyncio.sleep(0)
+            assert all(not task.done() for task in tasks)
+            assert not database.query(TimelineQuery())
+            assert not notifications
+        finally:
+            release.set()
+
+    expected = ["带审计写入", "异步追加"] if audit_first else ["异步追加", "带审计写入"]
+    contents = ["同步追加", *expected]
+    records = sorted(database.query(TimelineQuery()), key=lambda record: record.id)
+    assert [record.content for record in records] == contents
+    assert notifications == [(record.id, record.content, True) for record in records]
+    assert tasks[0 if audit_first else 1].result() == "已提交"
 
 
 def test_append_single_record(database: TimelineDatabase):

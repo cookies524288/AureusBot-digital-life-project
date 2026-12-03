@@ -2,13 +2,276 @@
 
 import asyncio
 import json
-from typing import Any
+from collections.abc import Callable
+from typing import Any, cast
 
 import pytest
+from websockets.asyncio.client import ClientConnection
 from websockets.asyncio.server import ServerConnection, serve
 
 from aureus.channels.onebot_transport import OneBotError, OneBotTransport
 from aureus.common import QQConfig
+
+
+class _MockSocket:
+    def __init__(self) -> None:
+        self.frames: asyncio.Queue[str] = asyncio.Queue()
+        self.requests: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+    def __aiter__(self) -> "_MockSocket":
+        return self
+
+    async def __anext__(self) -> str:
+        return await self.frames.get()
+
+    async def send(self, frame: str) -> None:
+        self.requests.put_nowait(json.loads(frame))
+
+
+@pytest.fixture
+def advance_transport_clock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[[asyncio.AbstractEventLoop], Callable[[float], None]]:
+    def install(loop: asyncio.AbstractEventLoop) -> Callable[[float], None]:
+        now = loop.time()
+
+        def advance(seconds: float) -> None:
+            nonlocal now
+            now += seconds
+
+        monkeypatch.setattr(loop, "time", lambda: now)
+        return advance
+
+    return install
+
+
+async def _settle_transport() -> None:
+    for _turn in range(8):
+        await asyncio.sleep(0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action_timeout", [10.0, 90.0])
+async def test_backpressure_receipts_wait_at_59_seconds_and_disconnect_at_60(
+    advance_transport_clock: Callable[[asyncio.AbstractEventLoop], Callable[[float], None]],
+    action_timeout: float,
+) -> None:
+    advance = advance_transport_clock(asyncio.get_running_loop())
+    transport = OneBotTransport(
+        QQConfig(action_timeout_seconds=action_timeout, inbound_event_queue_limit=1),
+        None,
+        lambda _: None,
+    )
+    remote = _MockSocket()
+    socket = cast(ClientConnection, remote)
+    transport.socket = socket
+    ready = asyncio.Event()
+    ready.set()
+    events: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=1)
+    events.put_nowait({"message_id": 1})
+    reader = asyncio.create_task(transport._read(socket, ready, events))
+    before_pause = asyncio.create_task(transport.call(socket, "before_pause", {}))
+    await remote.requests.get()
+    remote.frames.put_nowait(json.dumps({"post_type": "message", "message_id": 2}))
+    await _settle_transport()
+    assert transport._reader_backpressured
+    during_pause = asyncio.create_task(transport.call(socket, "during_pause", {}))
+    for request in [await remote.requests.get()]:
+        remote.frames.put_nowait(
+            json.dumps({"echo": request["echo"], "status": "ok", "retcode": 0, "data": {}})
+        )
+    advance(59)
+    await _settle_transport()
+    assert not reader.done()
+    assert not before_pause.done() and not during_pause.done()
+    advance(1)
+    await _settle_transport()
+    with pytest.raises(TimeoutError):
+        await reader
+    for pending in (before_pause, during_pause):
+        with pytest.raises(OneBotError, match="断开"):
+            await pending
+    assert transport.socket is None
+    assert not transport._pending
+    assert not transport._receipt_timeouts and not transport._paused_receipts
+    assert not transport._reader_backpressured
+
+
+@pytest.mark.asyncio
+async def test_backpressure_recovery_preserves_order_and_remaining_network_budget(
+    advance_transport_clock: Callable[[asyncio.AbstractEventLoop], Callable[[float], None]],
+) -> None:
+    advance = advance_transport_clock(asyncio.get_running_loop())
+    transport = OneBotTransport(QQConfig(), None, lambda _: None)
+    remote = _MockSocket()
+    socket = cast(ClientConnection, remote)
+    transport.socket = socket
+    ready = asyncio.Event()
+    ready.set()
+    events: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=1)
+    reader = asyncio.create_task(transport._read(socket, ready, events))
+    pending = asyncio.create_task(transport.call(socket, "recovered", {}))
+    request = await remote.requests.get()
+    remote.frames.put_nowait(json.dumps({"post_type": "message", "message_id": 1}))
+    await _settle_transport()
+    remote.frames.put_nowait(json.dumps({"post_type": "message", "message_id": 2}))
+    await _settle_transport()
+    advance(59)
+    await _settle_transport()
+    assert (await events.get()) == {"post_type": "message", "message_id": 1}
+    await _settle_transport()
+    assert (await events.get()) == {"post_type": "message", "message_id": 2}
+    assert not transport._reader_backpressured
+    advance(6)
+    await _settle_transport()
+    assert not pending.done()
+    remote.frames.put_nowait(
+        json.dumps({"echo": request["echo"], "status": "ok", "retcode": 0, "data": {"ok": 1}})
+    )
+    assert await pending == {"ok": 1}
+    reader.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await reader
+    assert not transport._receipt_timeouts and not transport._paused_receipts
+
+
+@pytest.mark.asyncio
+async def test_recovered_receipt_keeps_only_unused_network_budget(
+    advance_transport_clock: Callable[[asyncio.AbstractEventLoop], Callable[[float], None]],
+) -> None:
+    advance = advance_transport_clock(asyncio.get_running_loop())
+    transport = OneBotTransport(QQConfig(), None, lambda _: None)
+    remote = _MockSocket()
+    socket = cast(ClientConnection, remote)
+    pending = asyncio.create_task(transport.call(socket, "no_echo", {}))
+    await remote.requests.get()
+    advance(3)
+    events: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=1)
+    events.put_nowait({"message_id": 1})
+    blocked = asyncio.create_task(transport._put_event(events, {"message_id": 2}))
+    await _settle_transport()
+    advance(59)
+    events.get_nowait()
+    await blocked
+    advance(6)
+    await _settle_transport()
+    assert not pending.done()
+    advance(1)
+    await _settle_transport()
+    with pytest.raises(TimeoutError):
+        await pending
+    assert not transport._pending and not transport._receipt_timeouts
+
+
+@pytest.mark.asyncio
+async def test_cancelled_receipt_during_backpressure_does_not_break_reader_recovery(
+    advance_transport_clock: Callable[[asyncio.AbstractEventLoop], Callable[[float], None]],
+) -> None:
+    advance = advance_transport_clock(asyncio.get_running_loop())
+    transport = OneBotTransport(QQConfig(), None, lambda _: None)
+    remote = _MockSocket()
+    socket = cast(ClientConnection, remote)
+    transport.socket = socket
+    ready = asyncio.Event()
+    ready.set()
+    events: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=1)
+    events.put_nowait({"message_id": 0})
+    reader = asyncio.create_task(transport._read(socket, ready, events))
+    cancelled = asyncio.create_task(transport.call(socket, "cancelled", {}))
+    await remote.requests.get()
+    remote.frames.put_nowait(json.dumps({"post_type": "message", "message_id": 1}))
+    await _settle_transport()
+    assert transport._reader_backpressured
+    cancelled.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await cancelled
+    assert not transport._pending
+    assert not transport._receipt_timeouts and not transport._paused_receipts
+    advance(1)
+    assert (await events.get()) == {"message_id": 0}
+    await _settle_transport()
+    assert (await events.get()) == {"post_type": "message", "message_id": 1}
+    assert not transport._reader_backpressured
+    assert not reader.done()
+
+    remaining = asyncio.create_task(transport.call(socket, "remaining", {}))
+    request = await remote.requests.get()
+    advance(9)
+    await _settle_transport()
+    assert not remaining.done()
+    advance(1)
+    await _settle_transport()
+    with pytest.raises(TimeoutError):
+        await remaining
+    assert not transport._pending
+    assert not transport._receipt_timeouts and not transport._paused_receipts
+    assert request["action"] == "remaining"
+    reader.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await reader
+
+
+@pytest.mark.asyncio
+async def test_nonfull_queue_does_not_start_backpressure_or_cap_90_second_actions(
+    advance_transport_clock: Callable[[asyncio.AbstractEventLoop], Callable[[float], None]],
+) -> None:
+    advance = advance_transport_clock(asyncio.get_running_loop())
+    transport = OneBotTransport(QQConfig(action_timeout_seconds=90), None, lambda _: None)
+    remote = _MockSocket()
+    socket = cast(ClientConnection, remote)
+    events: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=2)
+    await transport._put_event(events, {"message_id": 1})
+    pending = asyncio.create_task(transport.call(socket, "slow_network", {}))
+    await remote.requests.get()
+    advance(60)
+    await _settle_transport()
+    assert not transport._reader_backpressured
+    assert not transport._paused_receipts and not pending.done()
+    advance(29)
+    await _settle_transport()
+    assert not pending.done()
+    advance(1)
+    await _settle_transport()
+    with pytest.raises(TimeoutError):
+        await pending
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action_timeout", [10.0, 90.0])
+async def test_image_download_keeps_ordinary_timeout_even_during_backpressure(
+    advance_transport_clock: Callable[[asyncio.AbstractEventLoop], Callable[[float], None]],
+    action_timeout: float,
+) -> None:
+    advance = advance_transport_clock(asyncio.get_running_loop())
+    transport = OneBotTransport(
+        QQConfig(action_timeout_seconds=action_timeout), None, lambda _: None
+    )
+    remote = _MockSocket()
+    download = asyncio.create_task(
+        transport.download_image(cast(ClientConnection, remote), "image")
+    )
+    await remote.requests.get()
+    events: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=1)
+    events.put_nowait({"message_id": 1})
+    blocked = asyncio.create_task(transport._put_event(events, {"message_id": 2}))
+    await _settle_transport()
+    advance(min(action_timeout, 60) - 1)
+    await _settle_transport()
+    assert not download.done()
+    if action_timeout > 60:
+        events.get_nowait()
+        await blocked
+        advance(action_timeout - 59)
+    else:
+        advance(1)
+    await _settle_transport()
+    with pytest.raises(TimeoutError):
+        await download
+    if not blocked.done():
+        blocked.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await blocked
+    assert not transport._image_streams
 
 
 @pytest.mark.asyncio
@@ -164,6 +427,153 @@ async def test_slow_queued_event_does_not_block_echo_and_preserves_event_order()
             connection.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await connection
+
+
+@pytest.mark.asyncio
+@pytest.mark.qq_integration
+async def test_full_inbound_queue_pauses_socket_reading_without_losing_events() -> None:
+    events: list[int] = []
+    remotes = asyncio.Queue[ServerConnection]()
+    first_started = asyncio.Event()
+    release_first = asyncio.Event()
+    burst_size = 4
+
+    async def receive(payload: dict[str, Any]) -> None:
+        message_id = int(payload["message_id"])
+        events.append(message_id)
+        if message_id == 1:
+            first_started.set()
+            await release_first.wait()
+
+    async def handle(remote: ServerConnection) -> None:
+        async for frame in remote:
+            request = json.loads(frame)
+            await remote.send(
+                json.dumps(
+                    {
+                        "echo": request["echo"],
+                        "status": "ok",
+                        "retcode": 0,
+                        "data": {"user_id": "9000"}
+                        if request["action"] == "get_login_info"
+                        else {},
+                    }
+                )
+            )
+            if request["action"] == "get_login_info":
+                remotes.put_nowait(remote)
+
+    async with asyncio.timeout(10), serve(handle, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        transport = OneBotTransport(
+            QQConfig(
+                enabled=True,
+                endpoint=f"ws://127.0.0.1:{port}",
+                account_id="9000",
+                action_timeout_seconds=3,
+                inbound_event_queue_limit=2,
+            ),
+            None,
+            receive,
+        )
+        connection = asyncio.create_task(transport.run())
+        try:
+            async with asyncio.timeout(3):
+                while transport.socket is None:
+                    await asyncio.sleep(0.01)
+            remote = await remotes.get()
+            socket = transport.socket
+            assert socket is not None
+            await remote.send(json.dumps({"post_type": "message", "message_id": 1}))
+            await first_started.wait()
+            for message_id in range(2, burst_size + 1):
+                await remote.send(json.dumps({"post_type": "message", "message_id": message_id}))
+
+            call = asyncio.create_task(transport.call(socket, "after_full_queue", {}))
+            await asyncio.sleep(0.05)
+            assert not call.done()
+            assert events == [1]
+            assert transport._pending
+
+            release_first.set()
+            assert await call == {}
+            async with asyncio.timeout(3):
+                while len(events) != burst_size:
+                    await asyncio.sleep(0.01)
+            assert events == list(range(1, burst_size + 1))
+        finally:
+            release_first.set()
+            connection.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await connection
+
+
+@pytest.mark.asyncio
+async def test_event_receiver_failure_closes_a_full_bounded_queue() -> None:
+    remotes = asyncio.Queue[ServerConnection]()
+    first_started = asyncio.Event()
+    release_first = asyncio.Event()
+
+    async def receive(payload: dict[str, Any]) -> None:
+        if payload["message_id"] == 1:
+            first_started.set()
+            await release_first.wait()
+        raise RuntimeError("synthetic receiver failure")
+
+    async def handle(remote: ServerConnection) -> None:
+        async for frame in remote:
+            request = json.loads(frame)
+            await remote.send(
+                json.dumps(
+                    {
+                        "echo": request["echo"],
+                        "status": "ok",
+                        "retcode": 0,
+                        "data": {"user_id": "9000"}
+                        if request["action"] == "get_login_info"
+                        else {},
+                    }
+                )
+            )
+            if request["action"] == "get_login_info":
+                remotes.put_nowait(remote)
+
+    async with asyncio.timeout(10), serve(handle, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        transport = OneBotTransport(
+            QQConfig(
+                enabled=True,
+                endpoint=f"ws://127.0.0.1:{port}",
+                account_id="9000",
+                reconnect_seconds=10,
+                inbound_event_queue_limit=1,
+            ),
+            None,
+            receive,
+        )
+        connection = asyncio.create_task(transport.run())
+        try:
+            async with asyncio.timeout(3):
+                while transport.socket is None:
+                    await asyncio.sleep(0.01)
+            remote = await remotes.get()
+            await remote.send(json.dumps({"post_type": "message", "message_id": 1}))
+            await first_started.wait()
+            await remote.send(json.dumps({"post_type": "message", "message_id": 2}))
+            await remote.send(json.dumps({"post_type": "message", "message_id": 3}))
+            release_first.set()
+            with pytest.raises(RuntimeError, match="synthetic receiver failure"):
+                await connection
+            assert not any(
+                task.get_name() in {"aureus-onebot-reader", "aureus-onebot-events"}
+                for task in asyncio.all_tasks()
+            )
+        finally:
+            release_first.set()
+            if not connection.done():
+                connection.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await connection
 
 
 @pytest.mark.asyncio

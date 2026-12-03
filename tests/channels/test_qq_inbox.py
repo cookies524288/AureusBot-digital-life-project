@@ -73,10 +73,12 @@ async def test_assembled_qq_inbox_queues_commit_before_notification_and_timeline
         operation: str,
         priority: WritePriority,
         change: Callable[[Connection], Result],
+        *,
+        after_commit: Callable[[Result], None] | None = None,
     ) -> Future[Result]:
         if operation == "inbox.add":
             priorities.append(priority)
-        return original_submit(queue, operation, priority, change)
+        return original_submit(queue, operation, priority, change, after_commit=after_commit)
 
     monkeypatch.setattr(DatabaseWriteQueue, "submit", submit)
 

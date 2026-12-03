@@ -132,9 +132,12 @@ async def test_assembled_language_observes_and_extracts_on_the_background_queue(
         operation: str,
         priority: WritePriority,
         change: Callable[[Connection], Result],
+        *,
+        after_commit: Callable[[Result], None] | None = None,
     ) -> Future[Result]:
-        priorities.append(priority)
-        return original_submit(queue, operation, priority, change)
+        if operation.startswith("memory.language.observe_"):
+            priorities.append(priority)
+        return original_submit(queue, operation, priority, change, after_commit=after_commit)
 
     def observe(timing: WriteTiming) -> None:
         if timing.operation.startswith("memory.language.observe_"):
@@ -205,11 +208,15 @@ async def test_assembled_language_observation_never_succeeds_without_commit(
         operation: str,
         priority: WritePriority,
         change: Callable[[Connection], Result],
+        *,
+        after_commit: Callable[[Result], None] | None = None,
     ) -> Future[Result]:
         nonlocal receipt
+        if not operation.startswith("memory.language.observe_"):
+            return original_submit(queue, operation, priority, change, after_commit=after_commit)
         if outcome in ("cancelled", "revoked"):
             original_submit(queue, "synthetic.hold", WritePriority.USER, hold)
-        actual = original_submit(queue, operation, priority, change)
+        actual = original_submit(queue, operation, priority, change, after_commit=after_commit)
         receipt = cast(Future[bool], actual)
         submitted.set()
         return actual
