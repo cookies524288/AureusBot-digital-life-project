@@ -88,7 +88,11 @@ def build_checks(suite: str, *, release: bool = False) -> list[tuple[str, list[s
         checks.append(
             (
                 "发布门禁（release_gate）",
-                [sys.executable, str(PROJECT_ROOT / "scripts" / "release_gate.py")],
+                [
+                    sys.executable,
+                    str(PROJECT_ROOT / "scripts" / "release_gate.py"),
+                    "--strict",
+                ],
             )
         )
     return checks

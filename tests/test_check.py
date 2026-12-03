@@ -35,9 +35,11 @@ def test_release_is_opt_in_and_appends_the_gate() -> None:
     assert not any(name.startswith("发布门禁") for name, _command in daily)
     name, command = released[-1]
     assert name == "发布门禁（release_gate）"
-    assert command[-1].endswith("scripts\\release_gate.py") or command[-1].endswith(
-        "scripts/release_gate.py"
+    assert any(
+        item.endswith("scripts\\release_gate.py") or item.endswith("scripts/release_gate.py")
+        for item in command
     )
+    assert "--strict" in command
 
 
 def test_collect_only_rejects_release() -> None:
