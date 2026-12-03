@@ -58,6 +58,15 @@ HISTORICAL_BUNDLE_VECTORS_DDL = """CREATE TABLE IF NOT EXISTS memory_bundle_vect
     source_key TEXT NOT NULL, vector BLOB NOT NULL,
     PRIMARY KEY (installation_id, space, source_key)
 ) WITHOUT ROWID"""
+HISTORICAL_LANGUAGE_PACKAGE_CORPUS_DDL = """CREATE TABLE language_package_corpus (
+    digest TEXT PRIMARY KEY NOT NULL REFERENCES language_package_rows(digest)
+)"""
+LANGUAGE_PACKAGE_CORPUS_REVERSED_DDL = """CREATE TABLE language_package_corpus (
+    digest TEXT NOT NULL PRIMARY KEY REFERENCES language_package_rows(digest)
+)"""
+LANGUAGE_PACKAGE_CORPUS_WRONG_REFERENCE_DDL = """CREATE TABLE language_package_corpus (
+    digest TEXT PRIMARY KEY NOT NULL REFERENCES other_language_package_rows(digest)
+)"""
 MEMORY_EDITS_ORIGINAL_DDL = """CREATE TABLE memory_edits (
     id INTEGER PRIMARY KEY,
     kind TEXT NOT NULL,
@@ -440,6 +449,7 @@ def test_prepare_database_builds_fresh_schema_after_backup(
         }
     assert objects == set(CANONICAL_OBJECTS) | BACKGROUND_OBJECTS
     assert ("table", "memory_bundle_vectors") not in objects
+    assert ("table", "language_package_corpus") not in objects
     with closing(sqlite3.connect(result.backup_path)) as backup:
         assert backup.execute("SELECT name FROM sqlite_master").fetchall() == []
 
@@ -509,6 +519,125 @@ def test_prepare_database_rejects_mismatched_retired_bundle_vectors(tmp_path: Pa
     assert paths.database_file.read_bytes() == before
     assert current_version(paths) is None
     assert not paths.snapshots_dir.exists()
+
+
+def test_prepare_database_preserves_retired_language_package_corpus(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as database, database:
+        create_schema(database)
+        database.execute(
+            "INSERT INTO language_package_rows VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "synthetic-digest",
+                "expression",
+                "合成表达",
+                "",
+                "",
+                1,
+                "合成来源",
+                "{}",
+            ),
+        )
+        database.execute(HISTORICAL_LANGUAGE_PACKAGE_CORPUS_DDL)
+        database.execute("INSERT INTO language_package_corpus VALUES (?)", ("synthetic-digest",))
+
+    before = _database_snapshot(paths.database_file)
+    result = prepare_database(paths, ManualClock(NOW))
+
+    assert result.from_version is None
+    assert current_version(paths) == result.to_version == target_version()
+    assert result.backup_path is not None
+    after = _database_snapshot(paths.database_file)
+    del after[("table", "alembic_version")]
+    for key in BACKGROUND_OBJECTS:
+        del after[key]
+    assert after == before
+    for database_file in (paths.database_file, result.backup_path):
+        with closing(sqlite3.connect(database_file)) as database:
+            assert database.execute("SELECT * FROM language_package_corpus").fetchall() == [
+                ("synthetic-digest",)
+            ]
+
+
+def test_stamp_baseline_accepts_retired_language_package_corpus(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as database, database:
+        create_schema(database)
+        database.execute(
+            "INSERT INTO language_package_rows VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "synthetic-digest",
+                "expression",
+                "合成表达",
+                "",
+                "",
+                1,
+                "合成来源",
+                "{}",
+            ),
+        )
+        database.execute(HISTORICAL_LANGUAGE_PACKAGE_CORPUS_DDL)
+        database.execute("INSERT INTO language_package_corpus VALUES (?)", ("synthetic-digest",))
+
+    stamp_baseline(paths)
+
+    assert current_version(paths) == "0001_baseline"
+    with closing(sqlite3.connect(paths.database_file)) as database:
+        assert database.execute("SELECT * FROM language_package_corpus").fetchall() == [
+            ("synthetic-digest",)
+        ]
+
+
+@pytest.mark.parametrize(
+    "create_sql",
+    [LANGUAGE_PACKAGE_CORPUS_REVERSED_DDL, LANGUAGE_PACKAGE_CORPUS_WRONG_REFERENCE_DDL],
+)
+def test_prepare_database_rejects_mismatched_retired_language_package_corpus(
+    tmp_path: Path, create_sql: str
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as database, database:
+        create_schema(database)
+        database.execute(create_sql)
+
+    before = paths.database_file.read_bytes()
+    with pytest.raises(MigrationError, match=r"基线不匹配.*language_package_corpus"):
+        prepare_database(paths, ManualClock(NOW))
+
+    assert paths.database_file.read_bytes() == before
+    assert current_version(paths) is None
+    assert not paths.snapshots_dir.exists()
+
+
+def test_open_core_accepts_retired_language_package_corpus(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    _write_synthetic_home(paths)
+    with closing(_database(paths)) as database, database:
+        create_schema(database)
+        database.execute(
+            "INSERT INTO language_package_rows VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "synthetic-digest",
+                "expression",
+                "合成表达",
+                "",
+                "",
+                1,
+                "合成来源",
+                "{}",
+            ),
+        )
+        database.execute(HISTORICAL_LANGUAGE_PACKAGE_CORPUS_DDL)
+        database.execute("INSERT INTO language_package_corpus VALUES (?)", ("synthetic-digest",))
+
+    with open_core(paths, fake_organs=True, clock=ManualClock(NOW), to_console=False) as core:
+        assert core.language is not None
+        with closing(sqlite3.connect(paths.database_file)) as database:
+            assert database.execute("SELECT * FROM language_package_corpus").fetchall() == [
+                ("synthetic-digest",)
+            ]
+
+    assert current_version(paths) == target_version()
 
 
 @pytest.mark.parametrize(

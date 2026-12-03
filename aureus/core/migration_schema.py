@@ -660,12 +660,17 @@ CANONICAL_OBJECTS: dict[tuple[str, str], str | None] = {
 }
 
 # D105（f5b64d1c）：保留旧库中的向量表，只在校验时识别，不为新库创建。
+# D282（124f3b23）：旧物化语料表在 ff980297 改为语言可复用包视图；旧表和行原样保留，
+# 不读取、不迁移，新库不创建。
 _RETIRED_TABLE_DEFINITIONS = {
     ("table", "memory_bundle_vectors"): """CREATE TABLE memory_bundle_vectors (
         installation_id TEXT NOT NULL, space TEXT NOT NULL, fingerprint TEXT NOT NULL,
         source_key TEXT NOT NULL, vector BLOB NOT NULL,
         PRIMARY KEY (installation_id, space, source_key)
     ) WITHOUT ROWID""",
+    ("table", "language_package_corpus"): """CREATE TABLE language_package_corpus (
+        digest TEXT PRIMARY KEY NOT NULL REFERENCES language_package_rows(digest)
+    )""",
 }
 
 # Each historical shape below was replayed with SQLite 3.53.1 from the exact
