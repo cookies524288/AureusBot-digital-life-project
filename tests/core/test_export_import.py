@@ -309,6 +309,39 @@ def test_export_refuses_to_overwrite_an_existing_file(source: AureusPaths, tmp_p
     assert archive.read_bytes() == b"keep me"
 
 
+def test_export_preserves_destination_created_after_initial_check(
+    source: AureusPaths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    archive = tmp_path / "out.zip"
+    collect_export_files = portability.collect_export_files
+
+    def collect_and_create_destination(
+        paths: AureusPaths, *, include_logs: bool
+    ) -> dict[str, bytes]:
+        files = collect_export_files(paths, include_logs=include_logs)
+        archive.write_bytes(b"another writer")
+        return files
+
+    monkeypatch.setattr(portability, "collect_export_files", collect_and_create_destination)
+    with pytest.raises(PortabilityError, match="已经存在") as error:
+        export_data(source, archive, CLOCK)
+    assert isinstance(error.value.__cause__, FileExistsError)
+    assert archive.read_bytes() == b"another writer"
+    assert not list(tmp_path.glob(".export-*"))
+
+
+def test_export_does_not_reuse_another_writers_partial_file(
+    source: AureusPaths, tmp_path: Path
+) -> None:
+    archive = tmp_path / "out.zip"
+    existing = tmp_path / "out.zip.part"
+    existing.write_bytes(b"another writer's partial file")
+    export_data(source, archive, CLOCK)
+    assert MANIFEST_NAME in names(archive)
+    assert existing.read_bytes() == b"another writer's partial file"
+    assert not list(tmp_path.glob(".export-*"))
+
+
 def test_round_trip_restores_data_and_creates_no_secrets(
     source: AureusPaths, target: AureusPaths, tmp_path: Path
 ) -> None:
@@ -334,6 +367,29 @@ def test_import_refuses_to_overwrite_existing_data(
     with pytest.raises(PortabilityError, match="--force"):
         import_data(target, archive, CLOCK)
     assert records(target) == ["目标原有的记录"]
+
+
+def test_force_import_does_not_replace_a_directory_containing_other_data(
+    tmp_path: Path, target: AureusPaths
+) -> None:
+    target.ensure_directories()
+    before = target.diary_dir / "before.md"
+    before.write_bytes(b"old note")
+    folder = target.diary_dir / "same-name"
+    folder.mkdir()
+    child = folder / "unlisted.md"
+    child.write_bytes(b"keep me")
+    archive = tmp_path / "directory-conflict.zip"
+    craft(archive, {"data/diary/before.md": b"new note", "data/diary/same-name": b"new file"})
+
+    with pytest.raises(PortabilityError, match="目录") as error:
+        import_data(target, archive, CLOCK, force=True, backup_first=False)
+    assert isinstance(error.value.__cause__, IsADirectoryError)
+    assert before.read_bytes() == b"old note"
+    assert child.read_bytes() == b"keep me"
+    assert not list(target.data_dir.glob(".import-*"))
+    with IdentityService(target).acquire_lock(timeout=0):
+        pass
 
 
 def test_import_rejects_unknown_database_revision_before_backup_or_replacement(

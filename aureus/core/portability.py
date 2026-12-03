@@ -175,7 +175,7 @@ def export_data(
 ) -> ExportResult:
     """把数据导出成 zip。
 
-    先写成 .part 临时文件，写完再改名：中途出错不会留下一个半截的、看着像好的包。
+    先写到同目录的独立暂存区，写完再独占目标路径，避免留下半成品。
 
     Args:
         paths: 数据根目录的路径集合。
@@ -189,7 +189,7 @@ def export_data(
     Raises:
         PortabilityError: 目标文件已存在，或读写数据失败。
     """
-    if archive.exists():
+    if archive.exists() or archive.is_symlink():
         raise PortabilityError(f"{archive} 已经存在，不覆盖；请换一个文件名。")
     try:
         files = collect_export_files(paths, include_logs=include_logs)
@@ -198,15 +198,22 @@ def export_data(
     except (OSError, sqlite3.Error) as error:
         raise PortabilityError(f"读取数据时出错（{type(error).__name__}）：{error}") from error
     manifest = build_manifest(files, clock, include_logs=include_logs)
-    partial = archive.with_name(archive.name + ".part")
     try:
-        with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as bundle:
-            bundle.writestr(MANIFEST_NAME, json.dumps(manifest, ensure_ascii=False, indent=2))
-            for name, data in files.items():
-                bundle.writestr(name, data)
-        partial.replace(archive)
+        with tempfile.TemporaryDirectory(prefix=".export-", dir=archive.parent) as work:
+            partial = Path(work) / "archive.part"
+            with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as bundle:
+                bundle.writestr(MANIFEST_NAME, json.dumps(manifest, ensure_ascii=False, indent=2))
+                for name, data in files.items():
+                    bundle.writestr(name, data)
+            # Windows 的 rename 会拒绝覆盖，且能在不支持硬链接的移动盘上使用。
+            # POSIX 的 rename 会覆盖已有目标，用同卷硬链接独占最终路径。
+            if os.name == "nt":
+                partial.rename(archive)
+            else:
+                os.link(partial, archive)
+    except FileExistsError as error:
+        raise PortabilityError(f"{archive} 已经存在，不覆盖；请换一个文件名。") from error
     except OSError as error:
-        partial.unlink(missing_ok=True)
         raise PortabilityError(f"写导出包时出错（{type(error).__name__}）：{error}") from error
     return ExportResult(archive, len(files), sum(len(data) for data in files.values()))
 
@@ -400,6 +407,8 @@ def _place_all(home: Path, staged_root: Path, displaced_root: Path, names: list[
         for name in names:
             destination = home / name
             destination.parent.mkdir(parents=True, exist_ok=True)
+            if destination.is_dir():
+                raise IsADirectoryError(f"导入文件 {name} 与目标目录同名。")
             displaced = destination.exists()
             if displaced:
                 (displaced_root / name).parent.mkdir(parents=True, exist_ok=True)
