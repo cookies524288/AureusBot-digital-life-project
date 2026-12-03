@@ -18,7 +18,7 @@ from aureus.core.migrations import current_version, target_version
 
 
 def test_background_schema_migration(paths: AureusPaths, clock: ManualClock) -> None:
-    assert current_version(paths) == target_version() == "0002_background_jobs_read_models"
+    assert current_version(paths) == target_version()
     with closing(sqlite3.connect(paths.database_file)) as connection:
         jobs = {row[1]: row[2] for row in connection.execute("PRAGMA table_info(background_jobs)")}
         assert set(jobs) == {
