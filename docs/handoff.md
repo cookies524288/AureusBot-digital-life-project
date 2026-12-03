@@ -1,5 +1,7 @@
 # Aureus 交接：当前状态与下一步
 
+**3.102 D259/D284 表达索引版本（2026-12-03，隔离分支 `codex/3102-expression-version`，基线 `78735399`）**：在独立工作树实现同库暂存版本、版本链和活动指针；`ExpressionVectorIndex.rebuild/begin_rebuild` 完整构建后一次短事务切换，`publish` 保持小批次语义，`ExpressionRecall` 自动补建跨批复用一个版本。Alembic 新增 `0003_expression_runtime_versions`，未改 `0001/0002`；旧 `expression_runtime_vectors` 保留并迁为版本 1。专项：表达索引 13、心跳 30、网页/表达组合 61、runtime 18、迁移 105、导出导入 35、真实离线回复 2，均通过；Ruff/Pyright/diff-check 见任务单。未推送、未合入 main，未读正式数据、未连接模型/QQ、未启动正式实例。未覆盖版本链压缩/旧版回收及正式数据验收。
+
 **3.146 部分（2026-12-03，分支 `codex/3146-observability`，代码 `48867f7c`）**：基于 `7b0b89eb` 的隔离工作树完成 host/worker `/api/health`、host token 校验、健康错误脱敏、迁移/任务/读模型/worker/host 结构化日志、代理与重启等最小指标，以及 `/api/background/status` 的队列/读模型摘要。合并回归 **115 passed**，Ruff、Pyright 定向和 diff-check 通过。发布门禁、浏览器基线、`scripts/check.py` 接入和完整发布报告仍未做，等待 3.141/3.142；不能宣称 3.146 完成。主工作区当前 `main=3cb7240c`，本分支尚未 rebase。`tests/cli/test_chat_command.py` 的两项 QQ 回执线程断言在基线 `7b0b89eb` 同样失败，已单独复现。
 
 **3.145 host/worker（2026-12-03，已合入 main）**：分支 `codex/3145-host-worker`，基线 `c849aaf7`。新增 `aureus/host/`、`aureus/cli/host.py`、`aureus/cli/worker.py`；C# 启动器只把模块改为 `aureus.cli.host`，Job Object/命名管道/托盘策略未改。worker 继续持有 `aureus.lock` 并执行迁移/scheduler，host 只提供静态、加载/错误页和受信 HTTP/WS 代理。`aureus chat` 走同一 host/worker，已有实例时从仅本机的 `/terminal/ws` 附着。合成测试覆盖启动/令牌、静态兼容、代理流/上传/cookie/WS、崩溃退避、迁移失败、单实例、关停和 chat；插件 3.141 联调及 `debug_restart` 旧三层链适配未做。未构建/替换根 exe、未推送、未操作正式实例。详见 `docs/tasks/3.145-host-worker-process.md`。
