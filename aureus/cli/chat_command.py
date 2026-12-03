@@ -5,7 +5,6 @@
 
 import argparse
 import asyncio
-import sys
 from collections.abc import Callable
 from contextlib import nullcontext
 
@@ -13,24 +12,12 @@ from loguru import logger
 
 from aureus.channels import CHANNEL_NAME, TerminalChannel
 from aureus.channels.onebot import account_id
-from aureus.common import AureusPaths, ConfigError, SystemClock, WebConfig, watch_loop
+from aureus.common import AureusPaths, WebConfig, watch_loop
 from aureus.common.async_cleanup import finish_after
-from aureus.common.logging_setup import LOG_FILE_NAME
-from aureus.common.vault import VaultError
 from aureus.core.crash_report import (
-    ABNORMAL_EXIT_CODE,
-    CRASH_SUMMARY_FALLBACK_MESSAGE,
-    CrashExitError,
-    crash_summary_path,
-    install_crash_handlers,
-    loop_exception_handler,
     mark_crash_task,
-    record_crash_exit,
 )
-from aureus.core.migrations import DatabaseVersionError, MigrationError
-from aureus.core.runtime import Core, open_core
-from aureus.identity.service import IdentityError
-from aureus.web.assemble import open_web
+from aureus.core.runtime import Core
 from aureus.web.runner import LOOPBACK_HOST, WebServer, WebServerError
 
 EXIT_OK = 0
@@ -137,112 +124,20 @@ def run_chat_command(
     if args.fake:
         write_line("用的是假器官：不调用模型，不花钱。")
 
-    async def run() -> None:
-        asyncio.get_running_loop().set_exception_handler(loop_exception_handler)
-        terminal: TerminalChannel | None = None
-        clock = SystemClock()
-        stopping = False
-        crash_exit: CrashExitError | None = None
-        try:
-            while True:
-                restarting = False
-                stopping = False
-                crash_exit = None
-                with open_core(
-                    paths, fake_organs=args.fake, qq_test_group=getattr(args, "qq_test_group", None)
-                ) as core:
-                    # 异常记录必须在 with 内部完成：open_core 退出时会关闭日志（D205）。
-                    try:
-
-                        def request_restart() -> None:
-                            nonlocal restarting, stopping
-                            restarting = True
-                            stopping = True
-                            core.heartbeat.request_stop()
-
-                        def request_stop() -> None:
-                            nonlocal stopping
-                            stopping = True
-                            core.heartbeat.request_stop()
-
-                        first = terminal is None
-                        if terminal is None:
-                            terminal = TerminalChannel(
-                                core.heartbeat,
-                                read_line,
-                                write_line,
-                                request_restart=request_restart,
-                                request_stop=request_stop,
-                            )
-                        with open_web(
-                            core,
-                            clock,
-                            request_restart=request_restart,
-                            request_shutdown=request_stop,
-                        ) as web:
-                            await _chat(core, web, terminal, write_line, first=first)
-                    except (KeyboardInterrupt, SystemExit):
-                        raise
-                    except (ConfigError, VaultError, IdentityError, OSError) as error:
-                        if stopping:
-                            logger.opt(exception=(type(error), error, error.__traceback__)).error(
-                                "关闭时出错，已按维护者要求退出"
-                            )
-                            return
-                        raise
-                    except BaseException as error:
-                        if stopping:
-                            logger.opt(exception=(type(error), error, error.__traceback__)).error(
-                                "关闭时出错，已按维护者要求退出"
-                            )
-                            return
-                        crash_exit = record_crash_exit(
-                            logger,
-                            clock=clock,
-                            exception=error,
-                            log_file=paths.log_dir / LOG_FILE_NAME,
-                            summary_path=crash_summary_path(paths.log_dir),
-                        )
-                        raise crash_exit from error
-                if not restarting:
-                    return
-        except CrashExitError:
-            # 异常已经带着完整追踪写进日志和摘要，外层只负责转成异常退出码。
-            raise
-        except (KeyboardInterrupt, SystemExit):
-            raise
-        except (ConfigError, VaultError, IdentityError, OSError) as error:
-            if stopping:
-                return
-            if crash_exit is not None:
-                raise crash_exit from error
-            raise
-        except BaseException as error:
-            if stopping:
-                return
-            if crash_exit is not None:
-                raise crash_exit from error
-            raise
+    from aureus.cli.host import run_chat_host
 
     try:
-        install_crash_handlers(logger, paths.log_dir)
-        asyncio.run(run())
-    except CrashExitError:
-        write_line(CRASH_SUMMARY_FALLBACK_MESSAGE)
-        return ABNORMAL_EXIT_CODE
-    except (ConfigError, VaultError, IdentityError, OSError) as error:
-        # 启动前就发现的问题：说清楚原因就退出，不带一大段追踪信息。
-        print(f"错误：{error}", file=sys.stderr)
-        return EXIT_FAILURE
-    except DatabaseVersionError as error:
-        print(f"数据库版本不兼容，启动已停止：{error}", file=sys.stderr)
-        return EXIT_FAILURE
-    except MigrationError as error:
-        print(f"数据库迁移失败，启动已停止：{error}", file=sys.stderr)
-        return EXIT_FAILURE
+        code = run_chat_host(
+            paths,
+            fake_organs=args.fake,
+            qq_test_group=getattr(args, "qq_test_group", None),
+            read_line=read_line,
+            write_line=write_line,
+        )
     except KeyboardInterrupt:
-        # 心跳被取消时已经走完关闭流程（写了 shut_down），这里只是安静地退出。
         write_line("已关闭。")
         return EXIT_OK
+    if code != EXIT_OK:
+        return code
     write_line("已关闭。")
     return EXIT_OK

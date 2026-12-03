@@ -6,7 +6,6 @@ import faulthandler
 import json
 import sys
 import threading
-from argparse import Namespace
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -16,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 from loguru import logger
 
-from aureus.cli import chat_command, windows_launcher
+from aureus.cli import host, windows_launcher
 from aureus.common import AureusPaths, ManualClock, configure_logging, shutdown_logging
 from aureus.core import crash_report
 from aureus.core.crash_report import (
@@ -353,46 +352,27 @@ def test_launcher_crash_chain_reaches_log_file_after_shutdown(
     assert "外层合成消息" in log and "内层合成聊天" in log
 
 
-def test_chat_crash_chain_reaches_log_file_after_shutdown(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_host_crash_reports_reason_to_launcher(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     paths = AureusPaths(tmp_path)
     paths.ensure_directories()
-    error = synthetic_exception()
-    args = Namespace(fake=True, qq_test_group=None)
+    monkeypatch.setattr(host, "_host_home", lambda: paths.home)
 
-    @contextmanager
-    def fake_core(*args: object, **kwargs: object) -> Iterator[object]:
-        configure_logging(paths.log_dir, "DEBUG", to_console=False)
-        try:
-            yield SimpleNamespace(heartbeat=SimpleNamespace(request_stop=lambda: None))
-        finally:
-            shutdown_logging()
+    def crash(*args: object, **kwargs: object) -> int:
+        raise synthetic_exception()
 
-    @contextmanager
-    def fake_web(*args: object, **kwargs: object) -> Iterator[object]:
-        yield object()
-
-    async def fail_chat(*args: object, **kwargs: object) -> None:
-        raise error
-
-    monkeypatch.setattr(chat_command, "install_crash_handlers", lambda *a, **k: None)
-    monkeypatch.setattr(chat_command, "open_core", fake_core)
-    monkeypatch.setattr(chat_command, "open_web", fake_web)
-    monkeypatch.setattr(chat_command, "_chat", fail_chat)
-
-    try:
-        code = chat_command.run_chat_command(
-            args, paths, read_line=lambda: "", write_line=lambda line: None
-        )
-    finally:
-        _restore_default_log_sink()
-
-    assert code == ABNORMAL_EXIT_CODE
-    log = (paths.log_dir / "aureus.log").read_text(encoding="utf-8")
-    assert "程序因未处理的异常退出" in log
-    assert "SyntheticError" in log and "LookupError" in log
-    assert "外层合成消息" in log and "内层合成聊天" in log
+    monkeypatch.setattr(host, "run_host", crash)
+    assert host.main(["--tray"]) == 1
+    line = next(
+        item
+        for item in capsys.readouterr().out.splitlines()
+        if item.startswith("AUREUS_WEB_ERROR=")
+    )
+    payload = base64.b64decode(line.split("=", 1)[1]).decode("utf-8")
+    assert "SyntheticError" in payload
 
 
 def test_web_task_exception_is_marked_for_crash_report() -> None:

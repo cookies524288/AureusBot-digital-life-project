@@ -66,7 +66,8 @@ internal static class WindowsLauncher
             if (args.Length > 1 || (args.Length == 1 && args[0] != "--fake"))
                 throw new ArgumentException("启动器支持的参数为 --fake。");
 
-            var info = new ProcessStartInfo(python, "-m aureus.cli.windows_launcher --tray --owner-pid " + Process.GetCurrentProcess().Id)
+            // C# 只监管 host；worker 由 host 启动并仍受同一个 Job Object 约束（D248）。
+            var info = new ProcessStartInfo(python, "-m aureus.cli.host --tray --owner-pid " + Process.GetCurrentProcess().Id)
             {
                 WorkingDirectory = root,
                 UseShellExecute = false,

@@ -3,10 +3,10 @@
 import argparse
 import asyncio
 import errno
+import sys
 import textwrap
 import threading
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -16,11 +16,11 @@ from websockets.asyncio.server import ServerConnection, serve
 from aureus.channels import QQ_CHANNEL_NAME, TerminalChannel
 from aureus.cli.chat_command import EXIT_FAILURE, EXIT_OK, _chat, run_chat_command
 from aureus.common import AureusPaths, shutdown_logging
-from aureus.core.migrations import DatabaseVersionError, MigrationError
 from aureus.core.runtime import open_core
 from aureus.heartbeat import EVENT_MESSAGE, EVENT_SHUT_DOWN, MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.events import EVENT_REPLY_DELIVERED, EVENT_REPLY_DELIVERY_FAILED
 from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.host.config import HostConfig
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, FakeOneBot
 
@@ -260,29 +260,41 @@ def test_missing_identity_fails_without_traceback(
 
 
 @pytest.mark.parametrize(
-    ("error", "message"),
+    ("mode", "message"),
     [
-        (DatabaseVersionError("数据库版本 'newer' 比软件新"), "数据库版本不兼容"),
-        (MigrationError("迁移失败，已从迁移前备份恢复：合成错误"), "数据库迁移失败"),
+        ("fatal-database", "数据库版本不兼容"),
+        ("fatal-migration", "数据库迁移失败"),
     ],
 )
 def test_database_startup_errors_show_reason_without_crash_summary(
     paths: AureusPaths,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    error: DatabaseVersionError | MigrationError,
+    mode: str,
     message: str,
 ) -> None:
-    @contextmanager
-    def fail_open_core(*args: object, **kwargs: object) -> Iterator[None]:
-        raise error
-        yield
+    (paths.home / "fake-worker-mode.txt").write_text(mode, encoding="utf-8")
+    fake_worker = Path(__file__).resolve().parents[1] / "host" / "fake_worker.py"
+    config = HostConfig(
+        public_host="127.0.0.1",
+        public_port=28976,
+        worker_command=(sys.executable, str(fake_worker)),
+        token="synthetic-token",
+        startup_timeout=8.0,
+        web_enabled=False,
+    )
+    monkeypatch.setattr("aureus.cli.host.load_host_config", lambda _home: config)
 
-    monkeypatch.setattr("aureus.cli.chat_command.install_crash_handlers", lambda *a: None)
-    monkeypatch.setattr("aureus.cli.chat_command.open_core", fail_open_core)
-
-    assert run_chat_command(FAKE, paths, lambda: "", lambda _text: None) == EXIT_FAILURE
+    # 输入函数不应被调用：worker 在打开终端前已经失败。
+    assert (
+        run_chat_command(
+            FAKE,
+            paths,
+            lambda: pytest.fail("不应读取终端输入"),
+            lambda _text: None,
+        )
+        == EXIT_FAILURE
+    )
     captured = capsys.readouterr()
     assert message in captured.err
-    assert str(error) in captured.err
     assert "未处理的异常退出" not in captured.err

@@ -129,7 +129,7 @@ def test_launcher_stops_after_five_crashes_and_retry_recovers(tmp_path: Path) ->
                 args = (tmp_path / f"child-{generation}.started").read_text().split()
                 expected = [
                     "-m",
-                    "aureus.cli.windows_launcher",
+                    "aureus.cli.host",
                     "--tray",
                     "--owner-pid",
                     str(process.pid),
