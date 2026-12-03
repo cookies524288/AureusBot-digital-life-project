@@ -18,6 +18,7 @@ from websockets.exceptions import WebSocketException
 
 from aureus.common import Clock, QQConfig, SystemClock
 from aureus.common.async_cleanup import finish_after, wait_for_cleanup
+from aureus.common.image_signatures import image_mime as _image_mime
 from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.heartbeat import (
     MediaReference,
@@ -62,18 +63,6 @@ type _PokeTimes = OrderedDict[tuple[ConversationKey, str], datetime]
 
 def _display_name(value: object) -> str:
     return " ".join(value.split()) if isinstance(value, str) else ""
-
-
-def _image_mime(data: bytes) -> str | None:
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data.startswith((b"GIF87a", b"GIF89a")):
-        return "image/gif"
-    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
-        return "image/webp"
-    return None
 
 
 class QQChannel:

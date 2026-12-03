@@ -6,6 +6,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from aureus.common.chat_documents import document_mime
+from aureus.common.image_signatures import image_mime
 
 _FACE_NAMES = {
     "0": "惊讶",
@@ -92,17 +93,10 @@ def platform_media_url(value: object) -> str | None:
 
 def attachment_mime(data: bytes, name: str) -> str | None:
     """识别媒体、文本和有签名的聊天文档；文档内容由有界读取器复核。"""
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data.startswith((b"GIF87a", b"GIF89a")):
-        return "image/gif"
-    if data.startswith(b"RIFF"):
-        if data[8:12] == b"WEBP":
-            return "image/webp"
-        if data[8:12] == b"WAVE":
-            return "audio/wav"
+    if mime := image_mime(data):
+        return mime
+    if data.startswith(b"RIFF") and data[8:12] == b"WAVE":
+        return "audio/wav"
     if data.startswith(b"ID3") or (len(data) >= 4 and data[0] == 255 and data[1] >= 224):
         return "audio/mpeg"
     if data[4:8] == b"ftyp":

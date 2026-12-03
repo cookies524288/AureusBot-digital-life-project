@@ -20,6 +20,7 @@ from PIL import Image, ImageSequence
 
 from aureus.common import Clock
 from aureus.common.config import DEFAULT_EMOJI_REGISTRATION_LIMIT
+from aureus.common.image_signatures import image_mime
 from aureus.common.sqlite import open_connection, write_transaction
 from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.memory.emoji_thumbnails import EmojiThumbnailCache
@@ -281,15 +282,7 @@ class ImportedEmoji:
 
 def emoji_media_type(data: bytes) -> str | None:
     """识别允许作为表情浏览和发送的图片格式。"""
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data.startswith((b"GIF87a", b"GIF89a")):
-        return "image/gif"
-    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
-        return "image/webp"
-    return None
+    return image_mime(data)
 
 
 def _file_media_type(path: Path | None) -> str | None:
