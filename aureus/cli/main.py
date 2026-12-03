@@ -125,6 +125,11 @@ def build_parser() -> argparse.ArgumentParser:
     import_ = commands.add_parser("import", help="从导出的 zip 导入数据（要先停掉运行中的实例）")
     import_.add_argument("archive", type=archive_argument, metavar="导出文件")
     import_.add_argument(
+        "--confirm-plugin-source",
+        action="store_true",
+        help="确认插件来源可信，恢复校验通过且无内容冲突的插件启用记录",
+    )
+    import_.add_argument(
         "--force",
         action="store_true",
         help="目标已有数据时覆盖它；覆盖前会先备份到 data/snapshots/",

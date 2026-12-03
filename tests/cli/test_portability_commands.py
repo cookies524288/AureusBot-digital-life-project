@@ -1,4 +1,5 @@
 # export 和 import 命令的测试：走命令行入口 main，临时数据根目录，不含任何真实数据。
+import json
 import sqlite3
 import subprocess
 import sys
@@ -9,6 +10,7 @@ import pytest
 
 from aureus.cli.main import main
 from aureus.common import AureusPaths
+from aureus.common.plugin_state import PluginStateFile
 from aureus.common.sqlite import ReadOnlyConnectionPool
 from aureus.core.migration_schema import create_schema
 from aureus.core.migrations import current_version, target_version
@@ -78,6 +80,63 @@ def test_export_after_migration_preserves_revision_and_data(tmp_path: Path) -> N
             (target_version(),)
         ]
         assert database.execute("SELECT content FROM timeline").fetchall() == [(RECORD,)]
+
+
+def test_force_does_not_confirm_the_plugin_source(tmp_path: Path) -> None:
+    source = make_home(tmp_path / "source")
+    package = source.plugins_dir / "synthetic"
+    package.mkdir(parents=True)
+    (package / "entry.js").write_text("export {};", encoding="utf-8")
+    (package / "manifest.json").write_text(
+        json.dumps(
+            {
+                "id": "synthetic",
+                "name": "合成插件",
+                "version": "1.0.0",
+                "apiVersion": "1",
+                "compatibility": {"aureus": "*"},
+                "ui": {"entry": "entry.js", "host": "react", "permissions": []},
+            }
+        ),
+        encoding="utf-8",
+    )
+    PluginStateFile(source.plugins_dir).confirm("synthetic", "1.0.0")
+    archive = tmp_path / "plugins.zip"
+    assert main(["--home", str(source.home), "export", str(archive)]) == 0
+
+    target = AureusPaths(tmp_path / "target")
+    command = ["--home", str(target.home), "import", str(archive), "--force"]
+    assert main(command) == 0
+    assert records(target) == [RECORD]
+    assert (target.plugins_dir / "synthetic" / "entry.js").is_file()
+    assert PluginStateFile(target.plugins_dir).read() == {}
+
+    assert main([*command, "--confirm-plugin-source"]) == 0
+    assert PluginStateFile(target.plugins_dir).read()["synthetic"].enabled is True
+
+
+def test_import_refuses_unknown_database_revision_before_overwriting(
+    tmp_path: Path, capsys: Capture
+) -> None:
+    source = make_home(tmp_path / "source")
+    package = source.plugins_dir / "synthetic"
+    package.mkdir(parents=True)
+    (package / "entry.js").write_text("export {};", encoding="utf-8")
+    with closing(sqlite3.connect(source.database_file)) as database, database:
+        database.execute("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)")
+        database.execute("INSERT INTO alembic_version VALUES ('future_revision')")
+    archive = tmp_path / "future.zip"
+    assert main(["--home", str(source.home), "export", str(archive)]) == 0
+
+    target = make_home(tmp_path / "target", "保留原有数据")
+    before = target.database_file.read_bytes()
+    capsys.readouterr()
+    command = ["--home", str(target.home), "import", str(archive), "--force"]
+    assert main([*command, "--confirm-plugin-source"]) == 1
+    assert "future_revision" in capsys.readouterr().err
+    assert target.database_file.read_bytes() == before
+    assert not list(target.snapshots_dir.glob("before-import-*.zip"))
+    assert not target.plugins_dir.exists()
 
 
 def test_export_refuses_existing_file_with_exit_code_1(tmp_path: Path, capsys: Capture) -> None:

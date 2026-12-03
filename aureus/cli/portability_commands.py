@@ -65,12 +65,21 @@ def run_import_command(
         return EXIT_FAILURE
     try:
         result = import_data(
-            paths, args.archive, SystemClock(), force=args.force, backup_first=not args.no_backup
+            paths,
+            args.archive,
+            SystemClock(),
+            force=args.force,
+            backup_first=not args.no_backup,
+            confirm_plugin_source=args.confirm_plugin_source,
         )
     except PortabilityError as error:
         print(f"错误：{error}", file=sys.stderr)
         return EXIT_FAILURE
     write_line(f"已导入 {result.file_count} 个文件。")
+    for plugin_id in result.plugin_conflicts:
+        write_line(f"插件 {plugin_id} 与目标内容冲突，已保留目标包及授权。")
+    for plugin_id in result.plugin_restore_skipped:
+        write_line(f"插件 {plugin_id} 的启用记录无法核验，未恢复授权。")
     if result.backup is not None:
         write_line(f"覆盖前的旧数据已备份到 {result.backup}")
     elif args.force and args.no_backup:

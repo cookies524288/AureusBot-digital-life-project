@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from aureus.common import AureusPaths, ManualClock
+from aureus.common.plugin_state import PluginStateFile
 from aureus.common.vault import SecretVault
 from aureus.core import portability
 from aureus.core.portability import (
@@ -108,6 +109,122 @@ def test_export_has_data_but_never_secrets(source: AureusPaths, tmp_path: Path) 
     assert result.file_count == 4
     with zipfile.ZipFile(archive) as bundle:
         assert all(SECRET.encode() not in bundle.read(name) for name in bundle.namelist())
+
+
+def _install_test_plugin(paths: AureusPaths, plugin_id: str, entry: str) -> Path:
+    package = paths.plugins_dir / plugin_id
+    package.mkdir(parents=True)
+    (package / "entry.js").write_text(entry, encoding="utf-8")
+    (package / "manifest.json").write_text(
+        json.dumps(
+            {
+                "id": plugin_id,
+                "name": "合成插件",
+                "version": "1.0.0",
+                "apiVersion": "1",
+                "compatibility": {"aureus": "*"},
+                "ui": {"entry": "entry.js", "host": "react", "permissions": []},
+            }
+        ),
+        encoding="utf-8",
+    )
+    return package
+
+
+def test_import_preserves_conflicting_plugin_and_installs_unrelated_files(
+    source: AureusPaths, target: AureusPaths, tmp_path: Path
+) -> None:
+    _install_test_plugin(source, "conflicting", "source bytes")
+    _install_test_plugin(source, "fresh", "fresh bytes")
+    source_state = PluginStateFile(source.plugins_dir, CLOCK)
+    source_state.confirm("conflicting", "1.0.0")
+    source_state.confirm("fresh", "1.0.0")
+    target_package = _install_test_plugin(target, "conflicting", "target bytes")
+    target_state = PluginStateFile(target.plugins_dir, CLOCK).confirm("conflicting", "1.0.0")
+    target_state_bytes = (target.plugins_dir / "plugin-state.json").read_bytes()
+    archive = tmp_path / "plugins.zip"
+    export_data(source, archive, CLOCK)
+
+    assert "plugins/plugin-state.json" in names(archive)
+    result = import_data(target, archive, CLOCK, force=True)
+    assert result.plugin_conflicts == ("conflicting",)
+    assert records(target) == [RECORD]
+    assert (target_package / "entry.js").read_text(encoding="utf-8") == "target bytes"
+    assert (target.plugins_dir / "fresh" / "entry.js").read_text(encoding="utf-8") == "fresh bytes"
+    assert PluginStateFile(target.plugins_dir).read() == {"conflicting": target_state}
+    assert (target.plugins_dir / "plugin-state.json").read_bytes() == target_state_bytes
+
+
+def test_import_leaves_identical_plugin_files_in_place(
+    source: AureusPaths, target: AureusPaths, tmp_path: Path
+) -> None:
+    _install_test_plugin(source, "identical", "same bytes")
+    target_entry = _install_test_plugin(target, "identical", "same bytes") / "entry.js"
+    before = target_entry.stat().st_mtime_ns
+    archive = tmp_path / "same-plugin.zip"
+    export_data(source, archive, CLOCK)
+
+    result = import_data(target, archive, CLOCK, force=True)
+
+    assert not result.plugin_conflicts
+    assert target_entry.stat().st_mtime_ns == before
+
+
+def test_import_cannot_restore_an_authorization_for_a_builtin_id(
+    source: AureusPaths, target: AureusPaths, tmp_path: Path
+) -> None:
+    archive = tmp_path / "base.zip"
+    export_data(source, archive, CLOCK)
+    assert all(not name.startswith("plugins/") for name in names(archive))
+
+    _install_test_plugin(source, "welcome-panel", "export {};")
+    PluginStateFile(source.plugins_dir, CLOCK).confirm("welcome-panel", "1.0.0")
+    imported = tmp_path / "reserved-id.zip"
+    export_data(source, imported, CLOCK)
+    result = import_data(target, imported, CLOCK, confirm_plugin_source=True)
+
+    assert result.plugin_conflicts == ("welcome-panel",)
+    assert records(target) == [RECORD]
+    assert not (target.plugins_dir / "welcome-panel").exists()
+    assert not (target.plugins_dir / "plugin-state.json").exists()
+
+
+def test_confirmed_plugin_source_only_restores_valid_matching_states(
+    source: AureusPaths, target: AureusPaths, tmp_path: Path
+) -> None:
+    for plugin_id in ("new", "identical", "changed", "invalid", "conflicting", "incompatible"):
+        _install_test_plugin(source, plugin_id, "export {};")
+    (source.plugins_dir / "invalid" / "manifest.json").write_text("{}", encoding="utf-8")
+    incompatible = source.plugins_dir / "incompatible" / "manifest.json"
+    manifest = json.loads(incompatible.read_text(encoding="utf-8"))
+    manifest["compatibility"]["aureus"] = ">=99.0.0"
+    incompatible.write_text(json.dumps(manifest), encoding="utf-8")
+    source_state = PluginStateFile(source.plugins_dir, CLOCK)
+    restored_new = source_state.confirm("new", "1.0.0")
+    restored_identical = source_state.confirm("identical", "1.0.0")
+    for plugin_id in ("changed", "invalid", "conflicting", "incompatible"):
+        source_state.confirm(plugin_id, "1.0.0")
+    (source.plugins_dir / "changed" / "entry.js").write_text("export const seen = false;")
+    _install_test_plugin(target, "identical", "export {};")
+    _install_test_plugin(target, "unrelated", "export {};")
+    _install_test_plugin(target, "conflicting", "export const target = true;")
+    target_state = PluginStateFile(target.plugins_dir, CLOCK)
+    preserve_unrelated = target_state.confirm("unrelated", "1.0.0")
+    preserve_conflict = target_state.confirm("conflicting", "1.0.0")
+    archive = tmp_path / "trusted.zip"
+    export_data(source, archive, CLOCK)
+
+    result = import_data(target, archive, CLOCK, force=True, confirm_plugin_source=True)
+
+    assert records(target) == [RECORD]
+    assert result.plugin_conflicts == ("conflicting",)
+    assert result.plugin_restore_skipped == ("changed", "incompatible", "invalid")
+    assert target_state.read() == {
+        "new": restored_new,
+        "identical": restored_identical,
+        "unrelated": preserve_unrelated,
+        "conflicting": preserve_conflict,
+    }
 
 
 def test_export_includes_logs_only_when_asked(source: AureusPaths, tmp_path: Path) -> None:

@@ -7,6 +7,7 @@
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -18,6 +19,13 @@ from pathlib import Path
 
 from aureus import __version__
 from aureus.common import AureusPaths, Clock
+from aureus.common.plugin_manifest import BUILTIN_PLUGIN_IDS, PLUGIN_ID_PATTERN, inspect_plugin
+from aureus.common.plugin_state import (
+    PLUGIN_STATE_FILENAME,
+    PluginState,
+    PluginStateFile,
+    package_digest,
+)
 from aureus.core.database_operation import DatabaseOperationBusyError, database_operation_lock
 from aureus.core.migrations import DatabaseVersionError, MigrationError, current_version
 from aureus.identity import IdentityService, SingleInstanceLockError
@@ -98,6 +106,7 @@ def exportable_paths(paths: AureusPaths, *, include_logs: bool) -> list[Path]:
         folders.append(paths.log_dir)
     for folder in folders:
         candidates.extend(_files_under(folder))
+    candidates.extend(_plugin_export_paths(paths.plugins_dir))
     candidates.append(paths.database_file)
     return [
         path
@@ -107,6 +116,21 @@ def exportable_paths(paths: AureusPaths, *, include_logs: bool) -> list[Path]:
         and path.resolve().is_relative_to(home)
         and path not in lock_markers
     ]
+
+
+def _plugin_export_paths(plugins_dir: Path) -> list[Path]:
+    if not plugins_dir.is_dir() or plugins_dir.is_symlink() or plugins_dir.is_junction():
+        return []
+    files = [plugins_dir / PLUGIN_STATE_FILENAME]
+    for package in sorted(plugins_dir.iterdir()):
+        if not _valid_plugin_id(package.name) or not package.is_dir():
+            continue
+        if package.is_symlink() or package.is_junction():
+            continue
+        contents = list(package.rglob("*"))
+        if not any(path.is_symlink() or path.is_junction() for path in contents):
+            files.extend(path for path in contents if path.is_file())
+    return files
 
 
 def collect_export_files(paths: AureusPaths, *, include_logs: bool) -> dict[str, bytes]:
@@ -194,11 +218,19 @@ class ImportResult:
 
     file_count: int
     backup: Path | None  # 覆盖前备份的位置；没覆盖任何东西时是 None
+    plugin_conflicts: tuple[str, ...] = ()
+    plugin_restore_skipped: tuple[str, ...] = ()
 
 
 # 导入时只允许写到这几个文件和文件夹（D45 第 4 条）。密钥文件不在其中，包里带了也不认。
 _ALLOWED_FILES = frozenset(
-    {"config/aureus.toml", "config/identity.toml", "config/models.toml", "data/aureus.db"}
+    {
+        "config/aureus.toml",
+        "config/identity.toml",
+        "config/models.toml",
+        "data/aureus.db",
+        f"plugins/{PLUGIN_STATE_FILENAME}",
+    }
 )
 _ALLOWED_FOLDERS = ("data/diary/", "data/memory/", "data/skills/", "data/logs/")
 
@@ -212,8 +244,19 @@ def _check_member_name(name: str) -> None:
         or name.startswith("/")
         or any(part in ("", ".", "..") for part in name.split("/"))
     )
-    if unsafe or not (name in _ALLOWED_FILES or name.startswith(_ALLOWED_FOLDERS)):
+    parts = name.split("/")
+    plugin_member = (
+        len(parts) >= 3
+        and parts[0] == "plugins"
+        and _valid_plugin_id(parts[1])
+        and all(not part.endswith((".", " ")) for part in parts)
+    )
+    if unsafe or not (name in _ALLOWED_FILES or name.startswith(_ALLOWED_FOLDERS) or plugin_member):
         raise PortabilityError(f"导出包里有不允许的路径 {name!r}，拒绝导入。")
+
+
+def _valid_plugin_id(value: str) -> bool:
+    return re.fullmatch(PLUGIN_ID_PATTERN, value) is not None
 
 
 def _manifest_entries(bundle: zipfile.ZipFile) -> list[tuple[str, int, str]]:
@@ -382,6 +425,73 @@ def _place_all(home: Path, staged_root: Path, displaced_root: Path, names: list[
         raise
 
 
+def _plugin_install_plan(
+    destination: Path, staged: Path, entries: list[tuple[str, int, str]]
+) -> tuple[list[str], tuple[str, ...], set[str]]:
+    packages: dict[str, list[str]] = {}
+    names: list[str] = []
+    for name, _, _ in entries:
+        if name == f"plugins/{PLUGIN_STATE_FILENAME}":
+            continue
+        if name.startswith("plugins/"):
+            packages.setdefault(name.split("/", 2)[1], []).append(name)
+        else:
+            names.append(name)
+
+    conflicts: list[str] = []
+    accepted: set[str] = set()
+    for plugin_id, package_files in sorted(packages.items()):
+        target = destination / plugin_id
+        if plugin_id in BUILTIN_PLUGIN_IDS or destination.is_symlink() or destination.is_junction():
+            conflicts.append(plugin_id)
+        elif not target.exists() and not target.is_symlink() and not target.is_junction():
+            names.extend(package_files)
+            accepted.add(plugin_id)
+        else:
+            try:
+                if package_digest(target) != package_digest(staged / plugin_id):
+                    conflicts.append(plugin_id)
+                else:
+                    accepted.add(plugin_id)
+            except (OSError, ValueError):
+                conflicts.append(plugin_id)
+    return names, tuple(conflicts), accepted
+
+
+def _stage_confirmed_plugin_state(
+    destination: Path, staged: Path, accepted: set[str]
+) -> tuple[bool, tuple[str, ...]]:
+    if not accepted:
+        return False, ()
+    staged_file = PluginStateFile(staged)
+    try:
+        imported = staged_file.read()
+        existing = PluginStateFile(destination).read()
+    except (OSError, ValueError):
+        return False, tuple(sorted(accepted))
+
+    restored: dict[str, PluginState] = {}
+    skipped: list[str] = []
+    for plugin_id, state in sorted(imported.items()):
+        if plugin_id not in accepted:
+            continue
+        try:
+            manifest, compatible, digest = inspect_plugin(staged / plugin_id)
+        except (OSError, ValueError):
+            skipped.append(plugin_id)
+            continue
+        if not compatible or (manifest.version, digest) != (
+            state.manifest_version,
+            state.package_sha256,
+        ):
+            skipped.append(plugin_id)
+            continue
+        restored[plugin_id] = state
+    if restored:
+        staged_file.write_merged(restored, preserving=existing)
+    return bool(restored), tuple(skipped)
+
+
 def _install(
     paths: AureusPaths,
     archive: Path,
@@ -390,6 +500,7 @@ def _install(
     *,
     force: bool,
     backup_first: bool,
+    confirm_plugin_source: bool,
 ) -> ImportResult:
     """把核对过的文件放到位。要在拿到单实例锁之后调用。"""
     has_existing_data = bool(exportable_paths(paths, include_logs=True))
@@ -416,7 +527,16 @@ def _install(
             backup = _unused_backup_path(paths.snapshots_dir, clock)
             # 备份失败就停下：备份不成，宁可不覆盖。
             export_data(paths, backup, clock, include_logs=True)
-        names = [name for name, _, _ in entries]
+        names, plugin_conflicts, accepted = _plugin_install_plan(
+            paths.plugins_dir, AureusPaths(staged_root).plugins_dir, entries
+        )
+        restore_skipped: tuple[str, ...] = ()
+        if confirm_plugin_source:
+            restored, restore_skipped = _stage_confirmed_plugin_state(
+                paths.plugins_dir, AureusPaths(staged_root).plugins_dir, accepted
+            )
+            if restored:
+                names.append(f"plugins/{PLUGIN_STATE_FILENAME}")
         _place_all(paths.home, staged_root, displaced_root, names)
     except _RollbackFailedError:
         keep_work = True
@@ -426,7 +546,7 @@ def _install(
     finally:
         if not keep_work:
             shutil.rmtree(work, ignore_errors=True)
-    return ImportResult(len(entries), backup)
+    return ImportResult(len(names), backup, plugin_conflicts, restore_skipped)
 
 
 def import_data(
@@ -436,6 +556,7 @@ def import_data(
     *,
     force: bool = False,
     backup_first: bool = True,
+    confirm_plugin_source: bool = False,
 ) -> ImportResult:
     """把导出包导入数据根目录。永远不碰密钥文件，也不删除包里没有的文件。
 
@@ -446,6 +567,7 @@ def import_data(
         force: 目标已有数据时是否覆盖。
         backup_first: 覆盖前是否先备份旧数据；默认是。只在 force 时有意义，
             关掉后被覆盖的旧数据无法找回。
+        confirm_plugin_source: 维护者已明确确认插件来源，可恢复核验匹配的授权。
 
     Returns:
         导入结果。
@@ -457,6 +579,14 @@ def import_data(
     entries = _verify_package(archive)
     try:
         with IdentityService(paths).acquire_lock():
-            return _install(paths, archive, entries, clock, force=force, backup_first=backup_first)
+            return _install(
+                paths,
+                archive,
+                entries,
+                clock,
+                force=force,
+                backup_first=backup_first,
+                confirm_plugin_source=confirm_plugin_source,
+            )
     except SingleInstanceLockError as error:
         raise PortabilityError(str(error)) from error
