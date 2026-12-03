@@ -1,0 +1,8 @@
+{
+  "id": "welcome-panel",
+  "name": "官方只读示例",
+  "version": "1.0.0",
+  "apiVersion": "1",
+  "compatibility": { "aureus": ">=0.0.1 <0.1.0" },
+  "ui": { "entry": "entry.js", "host": "react", "permissions": [] }
+}

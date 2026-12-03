@@ -30,6 +30,16 @@ def test_package_digest_is_sorted_and_covers_paths_and_contents(tmp_path: Path) 
     assert package_digest(package) != first
 
 
+def test_package_digest_checks_the_parsed_manifest_bytes(tmp_path: Path) -> None:
+    package = _package(tmp_path)
+    manifest = package / "manifest.json"
+    shown = manifest.read_bytes()
+    assert package_digest(package, manifest_bytes=shown) == package_digest(package)
+    manifest.write_bytes(b'{"id":"synthetic", "version":"1.0.1"}')
+    with pytest.raises(ValueError, match="清单在读取期间发生变化"):
+        package_digest(package, manifest_bytes=shown)
+
+
 def test_state_file_confirms_disables_and_round_trips_without_manifest_trust(
     tmp_path: Path,
 ) -> None:

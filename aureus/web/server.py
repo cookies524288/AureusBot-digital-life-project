@@ -133,7 +133,7 @@ from .memory_lifecycle_api import (
 from .memory_transfer_api import register_memory_transfer_routes
 from .monitor_api import register_monitor_routes
 from .people_api import register_people_routes
-from .plugin_assets import register_plugin_assets
+from .plugin_ui import register_plugin_manifest_routes
 from .prompt_api import register_prompt_routes
 from .recall_feedback_api import register_recall_feedback_routes
 from .recall_tuning_api import register_recall_tuning_routes
@@ -1336,7 +1336,7 @@ def create_app(
         memory=resource_memory,
     )
     register_learning_assets(app, require_ready)
-    register_plugin_assets(app, plugins_dir, require_ready)
+    register_plugin_manifest_routes(app, plugins_dir, require_ready, _same_http_origin, clock)
     register_console_assets(app, INDEX_PAGE.parent / "console", default=console_default)
     index_html = INDEX_PAGE.read_bytes()
     organ_graph = INDEX_PAGE.with_name("organ-graph.js").read_bytes()
