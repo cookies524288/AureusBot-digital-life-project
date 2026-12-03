@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -100,7 +101,7 @@ def test_boredom_config_defaults_and_ranges() -> None:
         config.conversation_boredom_min_samples,
         config.conversation_boredom_high_at,
     ) == (True, 600, 5, 2, 0.6)
-    for values in (
+    invalid_values: tuple[dict[str, Any], ...] = (
         {"conversation_boredom_window_seconds": 59},
         {"conversation_boredom_window_seconds": 3601},
         {"conversation_boredom_reply_window": 1},
@@ -115,7 +116,8 @@ def test_boredom_config_defaults_and_ranges() -> None:
         {"conversation_boredom_high_at": 1.1},
         {"conversation_boredom_enabled": 1},
         {"conversation_boredom_window_seconds": "600"},
-    ):
+    )
+    for values in invalid_values:
         with pytest.raises(ValueError):
             HeartbeatConfig(**values)
 

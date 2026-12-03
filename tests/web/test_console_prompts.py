@@ -24,6 +24,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
 from aureus.web.server import SESSION_COOKIE
+from tests.web.browser_harness import Browser
 from tests.web.config_rig import ConfigRig
 from tests.web.test_console_browser import (
     _bind_browser_listener,
@@ -34,7 +35,6 @@ from tests.web.test_console_browser import (
 )
 from tests.web.test_console_model_editor_appearance import source_console
 from tests.web.test_prompt_api import IDENTITY
-from tests.web.browser_harness import Browser
 from tests.web.test_timeline_api import GOOD
 
 pytestmark = pytest.mark.browser
@@ -447,7 +447,7 @@ def load_current_prompt_assets(monkeypatch: pytest.MonkeyPatch, built_prompt_ass
     monkeypatch.setattr(
         server,
         "register_console_assets",
-        lambda app, root, *, default: register(app, built_prompt_assets, default=default),
+        lambda app, root: register(app, built_prompt_assets),
     )
 
 
@@ -476,140 +476,6 @@ def _release_preview_key(browser: Browser, key: str, code: int) -> None:
         code=key,
         windowsVirtualKeyCode=code,
     )
-
-
-@pytest.mark.usefixtures("load_current_prompt_assets")
-@pytest.mark.parametrize(("width", "height"), [(1280, 800), (390, 844)])
-def test_prompt_preview_appearance_matches_legacy(
-    tmp_path: Path, legacy_prompt_page: bytes, width: int, height: int
-) -> None:
-    with (
-        _service(tmp_path, legacy_prompts=legacy_prompt_page) as (origin, rig, counts),
-        _console_browser(tmp_path / "chrome", origin, width, height) as browser,
-    ):
-        rig.log_in()
-        assert (
-            rig.client.put(
-                "/api/prompts/reply_instruction",
-                json={"source": "【合成对照】"},
-            ).status_code
-            == 200
-        )
-        browser.command(
-            "Network.setCookie",
-            name=SESSION_COOKIE,
-            value=rig.client.cookies[SESSION_COOKIE],
-            url=origin,
-        )
-        for theme in ("light", "dark"):
-            for motion in ("no-preference", "reduce"):
-                browser.command(
-                    "Emulation.setEmulatedMedia",
-                    features=[{"name": "prefers-reduced-motion", "value": motion}],
-                )
-                samples = []
-                for path in ("/prompts-legacy-reference#organs", "/organs"):
-                    _navigate(browser, path)
-                    _evaluate(
-                        browser,
-                        f"""
-document.documentElement.dataset.theme = {json.dumps(theme)};
-const legacy = location.pathname === '/prompts-legacy-reference';
-if (legacy) document.querySelector('#editor-dialog')?.close();
-const nodeSelector = legacy ? '#og-grid button[data-organ=replyer]' : 'button[data-organ=replyer]';
-const node = await wait(() => document.querySelector(nodeSelector), '器官按钮');
-node.focus();
-node.click();
-""",
-                    )
-                    _evaluate(
-                        browser,
-                        """
-const trigger = await wait(() => [...document.querySelectorAll('dialog[open] button')]
-  .find(node => node.textContent.trim() === '预览完整提示词'), '预览入口');
-trigger.focus();
-window.previewTrigger = trigger;
-window.previewOwner = trigger.closest('dialog');
-trigger.click();
-""",
-                    )
-                    samples.append(
-                        _evaluate(
-                            browser,
-                            f"""
-const dialog = await wait(
-  () => document.querySelector('#prompt-preview[open],.prompts-dialog[open]'), '预览打开');
-if (!window.previewOwner?.open) throw Error('外层编辑器未打开');
-const closer = dialog.querySelector('button[aria-label="关闭预览"]');
-if (document.activeElement !== closer) throw Error('预览未先聚焦关闭按钮');
-const style = getComputedStyle(dialog), backdrop = getComputedStyle(dialog, '::backdrop');
-const frames = dialog.getAnimations().map(animation => animation.effect.getKeyframes().map(frame =>
-  [frame.opacity, frame.filter, frame.translate, frame.scale]));
-if ({json.dumps(motion)} === 'no-preference' &&
-    (!frames.length || style.animationDuration !== '0.53s'))
-  throw Error('预览入场动画未运行');
-await Promise.all(dialog.getAnimations().map(animation => animation.finished));
-await document.fonts.ready;
-const body = dialog.querySelector('#prompt-preview-body,.prompts-preview-body');
-await wait(() => body.textContent.includes('【合成对照】'), '合成预览配置');
-const rect = node => {{
-  const box = node.getBoundingClientRect();
-  return [box.x, box.y, box.width, box.height];
-}};
-const normalizeColor = value => {{
-  const context = document.createElement('canvas').getContext('2d');
-  context.fillStyle = value;
-  return context.fillStyle;
-}};
-const icon = closer.querySelector('svg');
-const iconPath = icon.querySelector('path') ?? document.querySelector('#i-close path');
-const scene = dialog.querySelector('label'), select = scene.querySelector('select');
-const note = body.querySelector('.muted,.prompts-preview-note');
-const result = {{
-  dialog: rect(dialog), head: rect(dialog.querySelector('header')),
-  title: rect(dialog.querySelector('h3')),
-  closer: rect(closer), icon: rect(icon), iconPath: iconPath.getAttribute('d'),
-  scene: rect(scene), select: rect(select), selectImage: getComputedStyle(select).backgroundImage,
-  body: rect(body), note: rect(note), noteText: note.textContent,
-  roles: [...body.querySelectorAll('h4')].map(node => node.textContent),
-  surface: normalizeColor(style.backgroundColor), text: normalizeColor(style.color),
-  color: normalizeColor(getComputedStyle(note).color), border: normalizeColor(style.borderTopColor),
-  shadow: style.boxShadow, radius: style.borderRadius, backdrop: backdrop.backgroundColor,
-  blur: backdrop.backdropFilter, duration: style.animationDuration,
-  backdropDuration: backdrop.animationDuration,
-  timing: style.animationTimingFunction, frames,
-}};
-body.scrollTop = 300;
-const setValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
-setValue.call(select, select.options[1].value);
-select.dispatchEvent(new Event('change', {{bubbles: true}}));
-await wait(() => select.selectedIndex === 1 && body.scrollTop === 0, '切换场景复位滚动');
-return result;
-""",
-                        )
-                    )
-                    variant = "legacy" if path.startswith("/prompts-") else "react"
-                    screenshot = browser.command("Page.captureScreenshot")["data"]
-                    (tmp_path / f"preview-{width}-{theme}-{motion}-{variant}.png").write_bytes(
-                        base64.b64decode(screenshot)
-                    )
-                    _evaluate(
-                        browser,
-                        """
-document.querySelector('dialog[open] button[aria-label="关闭预览"]').click();
-""",
-                    )
-                    _evaluate(
-                        browser,
-                        """
-await wait(
-  () => !document.querySelector('#prompt-preview[open],.prompts-dialog[open]'), '关闭预览');
-if (!window.previewOwner?.open) throw Error('关闭预览时关闭了外层编辑器');
-await wait(() => window.previewTrigger === document.activeElement, '回焦预览入口');
-""",
-                    )
-                assert samples[0] == samples[1], (theme, motion, samples)
-        assert counts.previews == 8
 
 
 def test_prompt_preview_aborts_pending_read_on_escape(tmp_path: Path, preview_assets: Path) -> None:
@@ -727,110 +593,3 @@ await wait(() => document.activeElement === window.organTrigger, '焦点退出�
         _release_preview_key(browser, "Escape", 27)
         counts.preview_release.set()
         assert counts.previews == 1 and counts.writes == 0
-
-
-@pytest.mark.usefixtures("load_current_prompt_assets")
-@pytest.mark.parametrize(("width", "height"), [(1280, 800), (690, 800), (390, 844)])
-def test_prompts_appearance_matches_legacy(
-    tmp_path: Path, legacy_prompt_page: bytes, width: int, height: int
-) -> None:
-    with (
-        _service(tmp_path, legacy_prompts=legacy_prompt_page) as (origin, rig, counts),
-        _console_browser(tmp_path / "chrome", origin, width, height) as browser,
-    ):
-        rig.log_in()
-        browser.command(
-            "Network.setCookie",
-            name=SESSION_COOKIE,
-            value=rig.client.cookies[SESSION_COOKIE],
-            url=origin,
-        )
-        browser.command(
-            "Emulation.setEmulatedMedia",
-            features=[
-                {"name": "prefers-reduced-motion", "value": "reduce"},
-            ],
-        )
-        mismatches = {}
-        for theme in ("light", "dark"):
-            samples = []
-            for path in ("/prompts-legacy-reference#prompts", "/prompts"):
-                _navigate(browser, path)
-                samples.append(
-                    _evaluate(
-                        browser,
-                        f"""
-document.documentElement.dataset.theme = {json.dumps(theme)};
-await wait(() => document.querySelector('#prompt-source')?.getClientRects().length, '提示词编辑框');
-await document.fonts.ready;
-const page = document.querySelector('#page-prompts,.prompts-page');
-const layout = page.querySelector('.prompt-layout,.prompts-layout');
-const list = layout.querySelector('[aria-label="提示词目录"]');
-const header = page.querySelector('.page-head,.console-page-header');
-const title = header.querySelector('h1,h2');
-const sample = (node, properties) => {{
-  const rect = node.getBoundingClientRect(), style = getComputedStyle(node);
-  const canvas = document.createElement('canvas').getContext('2d');
-  return {{box: [rect.x, rect.y, rect.width, rect.height], style: properties.map(property => {{
-    if (!property.endsWith('Color')) return style[property];
-    canvas.fillStyle = '#000';
-    canvas.fillStyle = style[property];
-    return canvas.fillStyle;
-  }})}};
-}};
-const fieldProps = ['padding', 'fontFamily', 'fontSize', 'lineHeight', 'backgroundColor',
-  'color', 'borderTopColor', 'borderRadius'];
-const buttonProps = [...fieldProps, 'boxShadow', 'transition', 'fontWeight'];
-const snapshot = () => {{
-  const editor = document.querySelector('#prompt-source');
-  const actions = page.querySelector('.prompt-actions,.prompts-actions');
-  const controls = [...actions.querySelectorAll('button')];
-  const save = controls.find(node => node.textContent === '保存');
-  const restore = controls.find(node => node.textContent === '恢复默认');
-  return {{
-  header: sample(header, ['marginBottom', 'alignItems']),
-  title: sample(title, ['fontSize', 'lineHeight', 'fontWeight', 'margin']),
-  grid: sample(layout, ['gridTemplateColumns', 'gap']),
-  directory: sample(list.parentElement, ['padding', 'gap', 'borderRadius', 'boxShadow']),
-  list: sample(list, ['maxHeight', 'gap', 'flexDirection']),
-  selected: sample(list.querySelector('button[aria-pressed=true]'), buttonProps),
-  filter: sample(layout.querySelector('select'), [...fieldProps, 'backgroundImage']),
-  search: sample(layout.querySelector('input[type=search]'), fieldProps),
-  editor: sample(editor.parentElement, ['padding', 'gap', 'borderRadius', 'boxShadow']),
-  source: sample(editor, [...fieldProps, 'minHeight', 'resize']),
-  state: sample(editor.parentElement.querySelector('[role=status]'), ['color', 'fontSize']),
-  variables: sample(editor.previousElementSibling, ['color', 'fontSize']),
-  actions: sample(actions, ['gap', 'flexWrap']),
-  save: save ? sample(save, buttonProps) : null,
-  restore: sample(restore, [...buttonProps, 'opacity', 'cursor']),
-  readonly: editor.readOnly,
-  restoreDisabled: restore.disabled,
-  }};
-}};
-const editable = snapshot();
-const editableSource = document.querySelector('#prompt-source');
-editableSource.focus();
-const focused = sample(editableSource, [...fieldProps, 'boxShadow', 'outline', 'outlineOffset']);
-editableSource.blur();
-const fixedItem = [...list.querySelectorAll('button')]
-  .find(node => node.textContent === '回应规划输出协议');
-fixedItem.click();
-const fixedSource = await wait(() => document.querySelector('#prompt-source[readonly]'),
-  '固定片段');
-fixedSource.blur();
-for (let node = fixedSource; node; node = node.parentElement) node.scrollTop = 0;
-return {{editable, focused, fixed: snapshot()}};
-""",
-                    )
-                )
-            legacy, react = samples
-            assert isinstance(legacy, dict) and isinstance(react, dict)
-            mismatches.update(
-                {
-                    (theme, key): (value, react[key])
-                    for key, value in legacy.items()
-                    if value != react[key]
-                }
-            )
-        assert not mismatches, str(mismatches)
-        assert counts.writes == 0

@@ -49,6 +49,10 @@ from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
 pytestmark = pytest.mark.browser
 CONSOLE = Path(__file__).resolve().parents[2] / "frontend" / "aureus-console"
 FIXTURE = "/__pictures/src/routes/memory/picture-fixture.html"
+PICTURES_READY = """
+const ready = () => text('图片记忆') && document.querySelector('.console-picture-tile');
+await wait(ready, '图片页面可操作');
+"""
 
 
 @pytest.fixture(scope="module")
@@ -464,6 +468,9 @@ await wait(() => !document.querySelector('dialog[open]') &&
         )
 
 
+@pytest.mark.parametrize(
+    ("width", "dark"), [(390, False), (390, True), (1280, False), (1280, True)]
+)
 def test_console_picture_bookmark_filters_and_cached_navigation(
     tmp_path: Path, built_console: None, width: int, dark: bool
 ) -> None:

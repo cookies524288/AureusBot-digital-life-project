@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -37,9 +38,7 @@ def test_qq_real_write_receipts_preserved(
     existing_app_fixture = test_inbox_candidate_browser.app_fixture
 
     @contextmanager
-    def source_app_fixture(
-        fixture_path: Path, **kwargs: object
-    ) -> Iterator[tuple[str, object, object]]:
+    def source_app_fixture(fixture_path: Path, **kwargs: Any) -> Iterator[tuple[str, Any, Any]]:
         with (
             existing_app_fixture(fixture_path, **kwargs) as (api_origin, fixture, sessions),
             source_console(api_origin, fixture_path / "source") as source_origin,
@@ -79,13 +78,16 @@ await wait(() => button('QQ 设置')?.getAttribute('aria-current') === 'true', '
 if (location.search !== '?focus=qq') throw Error('深链参数未保留');
 """,
         )
-        initial_tab = _evaluate(
-            browser,
-            """
+        initial_tab = cast(
+            dict[str, Any],
+            _evaluate(
+                browser,
+                """
 return {selected:document.querySelector('.config-sections [aria-current=true]')?.innerText || null,
   tabs:[...document.querySelectorAll('.config-sections button')].map(button=>[
     button.innerText,button.getAttribute('aria-current')])};
 """,
+            ),
         )
         assert initial_tab["selected"] and initial_tab["selected"].startswith("QQ 设置"), (
             initial_tab
@@ -93,15 +95,18 @@ return {selected:document.querySelector('.config-sections [aria-current=true]')?
         _evaluate(
             browser, "await wait(() => document.querySelector('.qq-settings-save'), 'QQ底栏');"
         )
-        bounds = _evaluate(
-            browser,
-            """
+        bounds = cast(
+            dict[str, Any],
+            _evaluate(
+                browser,
+                """
 const side=document.querySelector('.config-sidebar').getBoundingClientRect();
 const body=document.querySelector('.qq-settings-detail-column').getBoundingClientRect();
 const footer=document.querySelector('.qq-settings-save').getBoundingClientRect();
 return {side:[side.x,side.y,side.width,side.height],body:[body.x,body.y,body.width,body.height],
   footer:[footer.x,footer.y,footer.width,footer.height],page:document.querySelector('.full-config-workarea').getBoundingClientRect().toJSON()};
 """,
+            ),
         )
         if width < 821:
             assert bounds["side"][2] == bounds["body"][2]
@@ -109,9 +114,11 @@ return {side:[side.x,side.y,side.width,side.height],body:[body.x,body.y,body.wid
             assert bounds["side"][2] == 220
         assert bounds["footer"][1] >= bounds["body"][1]
         assert fixture.config_writes == []
-        coverage = _evaluate(
-            browser,
-            """
+        coverage = cast(
+            dict[str, Any],
+            _evaluate(
+                browser,
+                """
 const fields=document.querySelector('.qq-settings-fields');
 fields.scrollTop=fields.scrollHeight;
 await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -122,6 +129,7 @@ const rect=node=>{const {top,bottom}=node.getBoundingClientRect();return {top,bo
 return {last:rect(last),footer:rect(footer),clientHeight:fields.clientHeight,
   scrollHeight:fields.scrollHeight,scrollTop:fields.scrollTop};
 """,
+            ),
         )
         assert coverage["last"]["bottom"] <= coverage["footer"]["top"] + 1, coverage
         assert coverage["scrollHeight"] > coverage["clientHeight"], coverage

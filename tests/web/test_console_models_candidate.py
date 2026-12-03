@@ -143,12 +143,6 @@ def models_service(
     *,
     console: Path | None = None,
 ) -> Iterator[tuple[str, ConfigRig, Trace]]:
-    if console is not None:
-        monkeypatch.setattr(
-            web_server,
-            "register_console_assets",
-            lambda app, root, *, default: register_console_assets(app, console, default=default),
-        )
     rig = ConfigRig(tmp_path / "temporary-models")
     app = cast(FastAPI, rig.client.app)
     trace = Trace()

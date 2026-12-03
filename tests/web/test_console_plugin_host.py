@@ -7,6 +7,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from typing import Any, cast
 
 import pytest
 
@@ -78,9 +79,11 @@ return before;
             "contributions": ["example", "synthetic-card", "faulty-card"],
         }
 
-        result = _evaluate(
-            browser,
-            """
+        result = cast(
+            dict[str, Any],
+            _evaluate(
+                browser,
+                """
 const reports = await wait(() => {
   const data = JSON.parse(document.querySelector('#error-reports').textContent || '[]');
   return data.length >= 2 && data;
@@ -93,6 +96,7 @@ return {
   contributions: [...document.querySelectorAll('#contributions li')].map(item => item.textContent),
 };
 """,
+            ),
         )
         result["reports"].sort(key=lambda report: report["original"])
         assert result == {

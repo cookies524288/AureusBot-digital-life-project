@@ -161,7 +161,7 @@ def _worker_payload(
         jobs=jobs if jobs is not None else FakeJobs(),
         read_models=read_models if read_models is not None else FakeReadModels(),
     )
-    return response.status_code, json.loads(response.body)
+    return response.status_code, json.loads(bytes(response.body))
 
 
 def test_worker_health_reports_queue_and_read_model_summary() -> None:

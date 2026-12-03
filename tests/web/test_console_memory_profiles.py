@@ -25,13 +25,13 @@ from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
 from aureus.timeline import TimelineDatabase
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
 from aureus.web.server import SESSION_COOKIE
+from tests.web.browser_harness import Browser
 from tests.web.test_console_browser import (
     _bind_browser_listener,
     _console_browser,
     _evaluate,
     _navigate,
 )
-from tests.web.browser_harness import Browser
 from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
 
 pytestmark = pytest.mark.browser
@@ -342,5 +342,3 @@ if (areas[0].value !== '合成预览正文：不应用本次修改。' || areas[
 """,
     )
     return sample
-
-

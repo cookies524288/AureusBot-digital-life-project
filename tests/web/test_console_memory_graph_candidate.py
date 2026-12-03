@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from threading import Thread
 from time import monotonic, sleep
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -127,7 +128,7 @@ def _graph_service(
             sessions=rig.sessions,
             channel=WebChannel(heartbeat),
             timeline=rig.timeline,
-            heartbeat=heartbeat,
+            heartbeat=cast(Any, heartbeat),
             resource_memory=memory,
             memory_graph_display=memory.graph_display,
             live_events=live,
