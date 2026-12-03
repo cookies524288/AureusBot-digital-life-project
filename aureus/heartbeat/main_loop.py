@@ -1913,7 +1913,14 @@ class Heartbeat:
         """
         if self._phase is _Phase.RUNNING:
             self.request_stop()
-        async with self._beat_lock, finish_after(self._finalize_shutdown if finalize else None):
+        async with self._beat_lock:
+            await wait_for_cleanup(
+                asyncio.create_task(self._finish_shutdown(reason, finalize), name="aureus-shutdown")
+            )
+
+    async def _finish_shutdown(self, reason: str, finalize: bool) -> None:
+        """持有拍锁收尾，等待方取消时仍排空已收到的消息。"""
+        async with finish_after(self._finalize_shutdown if finalize else None):
             await self._shut_down(reason)
 
     async def _shut_down(self, reason: str) -> None:
@@ -1947,7 +1954,9 @@ class Heartbeat:
     async def finalize_shutdown(self) -> None:
         """通道退出后落最后的回执和关闭记录；不开始新工作。"""
         async with self._beat_lock:
-            await self._finalize_shutdown()
+            await wait_for_cleanup(
+                asyncio.create_task(self._finalize_shutdown(), name="aureus-finalize-shutdown")
+            )
 
     async def _finalize_shutdown(self) -> None:
         if self._phase is not _Phase.STOPPING:

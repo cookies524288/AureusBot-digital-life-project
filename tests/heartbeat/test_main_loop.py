@@ -659,6 +659,37 @@ async def test_messages_still_queued_at_shutdown_are_recorded(harness: Harness) 
     assert harness.organs.requests == []  # 关闭时不再开始新的想法
 
 
+async def test_cancelled_shutdown_still_records_pending_messages_and_finishes_once(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness.heartbeat.submit(said("最后一句"))
+    entered, release = asyncio.Event(), asyncio.Event()
+    append = harness.timeline.async_append
+
+    async def slow_append(event_type: str, *args, **kwargs):
+        if event_type == EVENT_MESSAGE:
+            entered.set()
+            await release.wait()
+        return await append(event_type, *args, **kwargs)
+
+    monkeypatch.setattr(harness.timeline, "async_append", slow_append)
+    stopping = asyncio.create_task(harness.heartbeat.shut_down())
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        stopping.cancel()
+    finally:
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await stopping
+
+    await harness.heartbeat.shut_down()
+    [message] = harness.records(EVENT_MESSAGE)
+    [shutdown] = harness.records(EVENT_SHUT_DOWN)
+    assert message.content == "最后一句"
+    assert shutdown.id > message.id
+    assert shutdown.metadata["unanswered_messages"] == 1
+
+
 async def test_shutdown_exposes_a_closed_timeline(harness: Harness) -> None:
     harness.timeline.close()
 
