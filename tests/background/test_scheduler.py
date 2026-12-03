@@ -103,6 +103,63 @@ def test_scheduler_cancel_running_is_cooperative(paths: AureusPaths, clock: Manu
     assert scheduler.stop(2)
 
 
+def test_scheduler_cancel_between_claim_and_dispatch(
+    paths: AureusPaths, clock: ManualClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = _job_queue(paths, clock)
+    job_id = jobs.enqueue("cancel", priority=0, payload={})
+    claimed, dispatch, invoked = Event(), Event(), Event()
+    scheduler = BackgroundScheduler(jobs, clock, worker_count=1, poll_seconds=0.01)
+    scheduler.register_handler("cancel", lambda _job, _token: invoked.set())
+    run_job = scheduler._run_job
+
+    async def hold_dispatch(*args):
+        claimed.set()
+        assert await asyncio.to_thread(dispatch.wait, 2)
+        await run_job(*args)
+
+    monkeypatch.setattr(scheduler, "_run_job", hold_dispatch)
+    scheduler.start()
+    try:
+        assert claimed.wait(2)
+        scheduler.cancel(job_id)
+    finally:
+        dispatch.set()
+        assert scheduler.stop(2)
+    assert not invoked.is_set()
+    cancelled = jobs.get(job_id)
+    assert cancelled is not None and cancelled.state is JobState.CANCELLED
+
+
+@pytest.mark.parametrize("callback_name", ["periodic", "after_job"])
+def test_scheduler_stop_waits_for_already_started_callback(
+    paths: AureusPaths, clock: ManualClock, callback_name: str
+) -> None:
+    started, release, done = Event(), Event(), Event()
+
+    def callback() -> None:
+        started.set()
+        if release.wait(4):
+            done.set()
+
+    scheduler = BackgroundScheduler(
+        _job_queue(paths, clock),
+        clock,
+        worker_count=1,
+        poll_seconds=0.01,
+        refresh_interval_seconds=0.01,
+    )
+    scheduler.start(**{callback_name: callback})
+    try:
+        assert started.wait(2)
+        assert not scheduler.stop(0.2)
+        assert not done.is_set()
+    finally:
+        release.set()
+        assert scheduler.stop(2)
+    assert done.is_set()
+
+
 def test_scheduler_recovers_expired_lease(paths: AureusPaths, clock: ManualClock) -> None:
     jobs = _job_queue(paths, clock)
     job_id = jobs.enqueue("recover", priority=0, payload={})

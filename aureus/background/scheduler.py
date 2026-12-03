@@ -151,10 +151,10 @@ class BackgroundScheduler:
         """取消 queued 任务，或给 running 任务发协作取消信号。"""
         with self._tokens_lock:
             token = self._tokens.get(job_id)
-        if token is not None:
-            token.cancel()
-            return
-        self._jobs.cancel(job_id)
+            if token is not None:
+                token.cancel()
+            else:
+                self._jobs.cancel(job_id)
 
     def wait_idle(self, timeout: float = 5.0) -> bool:
         """等待队列中没有 queued/running 任务。"""
@@ -176,7 +176,11 @@ class BackgroundScheduler:
             logger.exception("后台调度线程异常退出 role=worker error_type={}", type(error).__name__)
         finally:
             self._ready.set()
-            loop.close()
+            try:
+                # 取消 to_thread 的等待并不能停掉同步回调；关闭存储前必须等回调退出。
+                loop.run_until_complete(loop.shutdown_default_executor())
+            finally:
+                loop.close()
 
     async def _main(self) -> None:
         await asyncio.to_thread(self._jobs.recover, self._clock.now().timestamp())
@@ -209,16 +213,32 @@ class BackgroundScheduler:
 
     async def _worker(self, index: int) -> None:
         while not self._stop_requested.is_set():
-            job = await asyncio.to_thread(
-                self._jobs.claim,
+            claimed = await asyncio.to_thread(self._claim_job)
+            if claimed is None:
+                await asyncio.sleep(self._poll_seconds)
+                continue
+            job, token = claimed
+            try:
+                await self._run_job(job, token)
+            finally:
+                with self._tokens_lock:
+                    self._tokens.pop(job.id, None)
+
+    def _claim_job(self) -> tuple[Job, CancellationToken] | None:
+        # 取消方必须看到已登记的信号，或在领取前把任务从队列移除。
+        with self._tokens_lock:
+            if self._stop_requested.is_set():
+                return None
+            job = self._jobs.claim(
                 self._owner,
                 self._clock.now().timestamp(),
                 self._lease_seconds,
             )
             if job is None:
-                await asyncio.sleep(self._poll_seconds)
-                continue
-            await self._run_job(job)
+                return None
+            token = CancellationToken()
+            self._tokens[job.id] = token
+            return job, token
 
     async def _periodic_loop(self) -> None:
         assert self._periodic is not None
@@ -236,7 +256,11 @@ class BackgroundScheduler:
             await asyncio.sleep(self._poll_seconds)
             await self._after_job_done()
 
-    async def _run_job(self, job: Job) -> None:
+    async def _run_job(self, job: Job, token: CancellationToken) -> None:
+        if token.is_cancelled():
+            await asyncio.to_thread(self._jobs.cancel, job.id)
+            await self._after_job_done()
+            return
         handler = self._handlers.get(job.kind)
         if handler is None:
             await asyncio.to_thread(
@@ -252,9 +276,6 @@ class BackgroundScheduler:
             )
             await self._after_job_done()
             return
-        token = CancellationToken()
-        with self._tokens_lock:
-            self._tokens[job.id] = token
         renewal = asyncio.create_task(
             self._renew_lease(job.id), name=f"aureus-background-lease-{job.id}"
         )
@@ -307,8 +328,6 @@ class BackgroundScheduler:
         finally:
             renewal.cancel()
             await asyncio.gather(renewal, return_exceptions=True)
-            with self._tokens_lock:
-                self._tokens.pop(job.id, None)
             await self._after_job_done()
 
     async def _renew_lease(self, job_id: int) -> None:
