@@ -4,10 +4,9 @@ import {
 } from '@tanstack/react-router'
 import { ConsoleShell, WaitStatus } from './Shell'
 import { refreshAuth, useAuth } from './lib/auth'
-import { consoleDestinations, resolveAuthNext } from './lib/bookmarks'
+import { isExtensionDestination, parseConsoleDestination, resolveAuthNext, type ConsoleDestination } from './lib/bookmarks'
+import { PluginRuntimeProvider } from './plugins/PluginRuntime'
 import { GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_HOME_PATH, MEMORY_INSPECTION_PATH, MEMORY_OPERATIONS_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from './routes/memory/paths'
-
-type Destination = typeof consoleDestinations[number]
 
 function PendingPage() {
   return <p className="console-notice" role="status">正在打开页面…</p>
@@ -50,7 +49,7 @@ function AuthProblem() {
 function ProtectedLayout() {
   const state = useAuth()
   const router = useRouter()
-  if (state.mode === 'ready') return <ConsoleShell />
+  if (state.mode === 'ready') return <PluginRuntimeProvider><ConsoleShell /></PluginRuntimeProvider>
   if (state.mode === 'change' || state.mode === 'login') {
     const next = resolveAuthNext(router.latestLocation.pathname, router.latestLocation.search.next)
     return <Navigate to="/auth" search={{ next }} replace />
@@ -61,7 +60,10 @@ function ProtectedLayout() {
 function AuthLayout() {
   const state = useAuth()
   const { next } = authRoute.useSearch()
-  if (state.mode === 'ready') return <Navigate to={next ?? '/overview'} replace />
+  if (state.mode === 'ready') {
+    if (isExtensionDestination(next)) return <Navigate to="/extensions/$" params={{ _splat: next.slice('/extensions/'.length) }} replace />
+    return <Navigate to={next ?? '/overview'} replace />
+  }
   return <main className="console-auth">
     <WaitStatus />
     {state.mode === 'login' || state.mode === 'change' ? <Outlet /> : <AuthProblem />}
@@ -72,8 +74,8 @@ const rootRoute = createRootRoute({ component: RootLayout, notFoundComponent: No
 const authRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/auth',
-  validateSearch: (search: Record<string, unknown>): { next?: Destination } => ({
-    next: consoleDestinations.find(path => path === search.next),
+  validateSearch: (search: Record<string, unknown>): { next?: ConsoleDestination } => ({
+    next: parseConsoleDestination(search.next),
   }),
   component: AuthLayout,
 })
@@ -205,6 +207,11 @@ const pluginsRoute = createRoute({
   path: '/plugins',
   component: lazyRouteComponent(() => import('./routes/plugins')),
 })
+const pluginExtensionRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: '/extensions/$',
+  component: lazyRouteComponent(() => import('./routes/plugins/extension')),
+})
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
@@ -216,7 +223,7 @@ export function createConsoleRouter(history?: RouterHistory) {
     routeTree: rootRoute.addChildren([indexRoute, authRoute.addChildren([authFormRoute]), protectedRoute.addChildren([
       overviewRoute, timelineRoute, chatRoute, peopleRoute, profilesRoute, memoryHomeRoute, picturesRoute, memoryTextRoute, memoryGraphRoute,
       memoryTransferRoute, memoryFlowRoute, memoryOperationsRoute, memoryInspectionRoute,
-      monitorRoute, monitorLogsRoute, inboxRoute, configRoute, personaRoute, keysRoute, promptsRoute, modelsRoute, organsRoute, learningRoute, pluginsRoute,
+      monitorRoute, monitorLogsRoute, inboxRoute, configRoute, personaRoute, keysRoute, promptsRoute, modelsRoute, organsRoute, learningRoute, pluginsRoute, pluginExtensionRoute,
     ])]),
     history,
     defaultPendingComponent: PendingPage,

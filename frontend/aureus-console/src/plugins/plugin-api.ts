@@ -1,6 +1,7 @@
-import type { LocalPluginPackage } from './plugin-manifest'
-import { validatePluginManifest } from './plugin-manifest'
-import { apiData } from '../lib/api'
+import { apiData, jsonPost } from '../lib/api'
+import { isRecord, validatePluginManifest, type LocalPluginPackage } from './plugin-manifest'
+
+export const pluginListKey = ['plugins', 'list'] as const
 
 export interface PluginListError {
   readonly id: string
@@ -14,6 +15,29 @@ export interface PluginListResponse {
 
 export async function fetchPluginList(signal?: AbortSignal): Promise<PluginListResponse> {
   return parsePluginListResponse(await apiData<unknown>('/api/plugins', { signal }))
+}
+
+export function confirmPlugin(plugin: LocalPluginPackage): Promise<unknown> {
+  return apiData(`/api/plugins/${plugin.manifest.id}/confirm`, jsonPost({
+    manifest_version: plugin.manifest.version,
+    package_sha256: plugin.packageSha256,
+  }))
+}
+
+export function setPluginEnabled(plugin: LocalPluginPackage, enabled: boolean, expectedPackageSha256?: string): Promise<unknown> {
+  return apiData(`/api/plugins/${plugin.manifest.id}/enabled`, jsonPost({ enabled, expected_package_sha256: expectedPackageSha256 }))
+}
+
+export async function activatePluginSnapshot(plugin: LocalPluginPackage): Promise<string> {
+  const { id, version, ui } = plugin.manifest
+  const response = await apiData<unknown>(`/api/plugins/${id}/activate`, jsonPost({
+    manifest_version: version,
+    package_sha256: plugin.packageSha256,
+    source: plugin.source,
+  }))
+  const expected = `/plugins/${id}/${plugin.packageSha256}/${ui.entry.replace(/^\.\//, '')}`
+  if (!isRecord(response) || response.entry_url !== expected) throw new Error('插件执行地址与核验快照不一致。')
+  return expected
 }
 
 export function parsePluginListResponse(payload: unknown): PluginListResponse {
@@ -35,6 +59,7 @@ export function parsePluginListResponse(payload: unknown): PluginListResponse {
 
 function parsePluginEntry(value: unknown): LocalPluginPackage {
   if (!isRecord(value)
+    || (value.source !== 'builtin' && value.source !== 'user')
     || typeof value.compatible !== 'boolean'
     || typeof value.trusted !== 'boolean'
     || typeof value.enabled !== 'boolean'
@@ -44,8 +69,14 @@ function parsePluginEntry(value: unknown): LocalPluginPackage {
 
   const manifest = value.manifest
   validatePluginManifest(manifest)
+  if (value.manifest_version !== manifest.version
+    || typeof value.package_sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(value.package_sha256)) {
+    throw new Error('插件确认版本或包摘要无效。')
+  }
   return {
     manifest,
+    source: value.source,
+    packageSha256: value.package_sha256,
     compatible: value.compatible,
     trusted: value.trusted,
     enabled: value.enabled,
@@ -64,10 +95,6 @@ function entryId(value: unknown): string {
   return isRecord(value) && isRecord(value.manifest) && typeof value.manifest.id === 'string'
     ? value.manifest.id
     : 'unknown'
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function toError(error: unknown): Error {

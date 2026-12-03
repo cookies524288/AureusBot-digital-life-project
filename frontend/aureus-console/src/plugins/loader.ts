@@ -2,7 +2,7 @@ import type { PluginContext, PluginHandle, PluginManifest } from './plugin-types
 import { createIframePluginHost, createReactPluginHost, type PluginHost, type PluginPortalStore } from './PluginHost'
 import type { PluginModule } from './plugin-types'
 import type { PluginRegistry } from './registries'
-import { resolvePluginEntry, validatePluginManifest } from './plugin-manifest'
+import { validatePluginManifest } from './plugin-manifest'
 import type { LocalPluginPackage } from './plugin-manifest'
 
 export { resolvePluginEntry, validatePluginManifest } from './plugin-manifest'
@@ -23,13 +23,19 @@ export function createLocalPluginHosts(
   registry: PluginRegistry,
   portals: PluginPortalStore,
   onPluginError: (pluginId: string, error: Error) => void,
+  prepareSnapshot: (manifest: PluginManifest) => Promise<{ url: string; isCurrent: () => boolean }>,
   importModule: PluginModuleImporter = importPluginModule,
 ): PluginHosts {
   return {
     react: createReactPluginHost(
       registry,
       portals,
-      plugin => importModule(resolvePluginEntry(plugin.id, plugin.ui.entry)),
+      async plugin => {
+        const snapshot = await prepareSnapshot(plugin)
+        const module = await importModule(snapshot.url)
+        if (!snapshot.isCurrent()) throw new Error('插件已关闭。')
+        return module
+      },
       onPluginError,
     ),
     iframe: createIframePluginHost(),

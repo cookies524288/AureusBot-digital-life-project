@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 
-import type { LocalPluginPackage } from '../../plugins/loader'
+import type { LocalPluginPackage } from '../../plugins/plugin-manifest'
 import { PluginListView } from './index'
 
 const manifest = {
@@ -14,7 +14,9 @@ const manifest = {
 } as const
 
 const plugin: LocalPluginPackage = {
+  source: 'user',
   manifest,
+  packageSha256: 'a'.repeat(64),
   compatible: true,
   trusted: false,
   enabled: false,
@@ -31,6 +33,17 @@ test('只读插件清单呈现兼容、信任、启用与变更状态', () => {
   expect(markup).toContain('未启用')
   expect(markup).toContain('内容已变化')
   expect(markup).not.toContain('<button')
+})
+
+test('插件操作显示确认对应的包摘要并区分启停状态', () => {
+  const actions = (item: LocalPluginPackage) => renderToStaticMarkup(
+    <PluginListView plugins={[item]} errors={[]} onAction={() => {}} />,
+  )
+  expect(actions(plugin)).toContain('确认并启用')
+  expect(actions(plugin)).toContain(plugin.packageSha256)
+  expect(actions({ ...plugin, trusted: true, packageChanged: false })).toContain('>启用</button>')
+  expect(actions({ ...plugin, trusted: true, enabled: true })).toContain('>停用</button>')
+  expect(actions({ ...plugin, compatible: false })).not.toContain('确认并启用')
 })
 
 test('单独呈现坏清单并区分空安装列表', () => {

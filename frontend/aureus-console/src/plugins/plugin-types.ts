@@ -4,6 +4,11 @@ export type { PluginManifest, PluginPermission } from './plugin-manifest'
 
 export interface PluginContext {
   readonly pluginId: string
+  readonly runtime: {
+    readonly react: typeof import('react')
+    readonly router: typeof import('@tanstack/react-router')
+    readonly query: typeof import('@tanstack/react-query')
+  }
   readonly api: {
     readonly get: (path: string) => Promise<unknown>
   }

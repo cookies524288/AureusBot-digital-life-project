@@ -86,6 +86,7 @@ def _console_service(
     allow_shutdown: bool = False,
     resource_language: LanguageStore | None = None,
     resource_emojis: EmojiStore | None = None,
+    plugins_dir: Path | None = None,
 ) -> Iterator[ConsoleService]:
     config = WebConfig(incremental_updates_enabled=incremental_updates)
     clock = ManualClock(NOW)
@@ -116,6 +117,7 @@ def _console_service(
             request_shutdown=shutdown_requested.set if allow_shutdown else None,
             resource_language=resource_language,
             resource_emojis=resource_emojis,
+            plugins_dir=plugins_dir,
         )
 
         @app.get("/legacy", include_in_schema=False)

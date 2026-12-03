@@ -14,4 +14,7 @@
 .plugin-card-status dd[data-state=good]{color:hsl(var(--primary))}
 .plugin-card-status dd[data-state=warning]{color:hsl(var(--destructive))}
 .plugin-card-status dd[data-state=muted]{color:hsl(var(--muted-foreground))}
+.plugin-digest{margin:12px 0 0;overflow-wrap:anywhere}
+.plugin-card-actions{display:flex;flex-wrap:wrap;gap:8px}
+.plugin-card-actions:not(:empty){margin-top:12px}
 @media(max-width:760px){.plugin-list{grid-template-columns:minmax(0,1fr);gap:12px}.plugin-card-status{gap:8px}}
