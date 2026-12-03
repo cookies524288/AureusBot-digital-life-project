@@ -8,7 +8,7 @@ import pytest
 
 from aureus.cli import maibot_command
 from aureus.cli.main import main
-from aureus.common import ManualClock
+from aureus.common import AureusPaths, ManualClock
 from aureus.core import runtime
 from aureus.core.model_runtime import ModelRuntime
 from aureus.core.runtime import open_core
@@ -331,7 +331,8 @@ def test_publish_people_after_real_export_and_import(
 def test_publish_people_rejects_non_staging_and_missing_instance(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    paths = _paths(tmp_path)
+    paths = AureusPaths(tmp_path / "home")
+    paths.ensure_directories()
     source = tmp_path / "raw.sqlite"
     package = tmp_path / "raw.zip"
     staging = tmp_path / "stage.sqlite"

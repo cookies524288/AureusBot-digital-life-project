@@ -12,6 +12,7 @@ from aureus.common.logging_setup import LOG_FILE_NAME
 from aureus.core import runtime
 from aureus.core.model_runtime import ModelRuntime
 from aureus.organs import OrganBus
+from tests.database_fixtures import prepare_test_database
 from tests.heartbeat.test_judging_flow import NOW
 from tests.test_initiative_runtime import FixedOrgan
 from tests.test_roleplay_mode import IDENTITY
@@ -53,6 +54,7 @@ async def test_searxng_propagates_failure_to_exploration() -> None:
 def _paths(tmp_path: Path) -> AureusPaths:
     paths = AureusPaths(tmp_path / "home")
     paths.ensure_directories()
+    prepare_test_database(paths, ManualClock(NOW))
     paths.identity_file.write_text(IDENTITY + '\ninterests = ["天文"]\n', encoding="utf-8")
     return paths
 

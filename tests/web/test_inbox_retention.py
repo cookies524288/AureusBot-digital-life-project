@@ -18,6 +18,7 @@ from aureus.heartbeat.platform_history import HistoryQuery, PlatformHistory
 from aureus.memory import HistoricalMemory, MemoryIndex, MemorySource
 from aureus.timeline import TimelineQuery
 from aureus.timeline.platform_history import LegacyPlatformHistory
+from tests.database_fixtures import prepare_test_database
 from tests.heartbeat.test_platform_history_tools import KEY, VISIBILITY, perception, record_legacy
 from tests.web.config_rig import ConfigRig
 from tests.web.test_timeline_api import GOOD, NOW
@@ -35,6 +36,7 @@ class RetentionRig:
         paths.ensure_directories()
         self.path = paths.database_file
         self.clock = ManualClock(NOW - timedelta(days=2))
+        prepare_test_database(paths, self.clock)
         self.store = InboxStore(self.path, self.clock)
         self.retention = HistoryRetention(
             self.store, LegacyPlatformHistory(self.path), self.clock, None

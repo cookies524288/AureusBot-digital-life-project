@@ -13,6 +13,7 @@ import pytest
 from aureus.body import BodySample, BodySampleStore
 from aureus.common import AureusPaths, ManualClock, shutdown_logging
 from aureus.core.runtime import open_core
+from tests.database_fixtures import prepare_test_database
 
 pytestmark = pytest.mark.asyncio
 
@@ -44,6 +45,7 @@ def _clean_logging() -> Iterator[None]:
 def paths(tmp_path: Path) -> AureusPaths:
     paths = AureusPaths(tmp_path / "home")
     paths.ensure_directories()
+    prepare_test_database(paths, ManualClock(START))
     paths.identity_file.write_text(IDENTITY, encoding="utf-8")
     return paths
 

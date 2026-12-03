@@ -18,6 +18,7 @@ from aureus.organs import KeyResolver, OrganBus, PromptStore, ToolDefinition
 from aureus.timeline import TimelineDatabase
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
 from aureus.web.config_files import ConfigService
+from tests.database_fixtures import prepare_test_database
 from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
 
 
@@ -45,6 +46,7 @@ class ConfigRig:
         self.paths = AureusPaths(tmp_path)
         self.paths.ensure_directories()
         self.clock = clock or ManualClock(NOW)
+        prepare_test_database(self.paths, self.clock)
         config = WebConfig(login_max_failures=3)
         passwords = PasswordStore(self.paths.web_password_file, FAST_HASHER)
         if password_set:
