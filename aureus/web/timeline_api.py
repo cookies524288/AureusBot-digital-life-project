@@ -47,11 +47,9 @@ class _OverviewCoreSnapshotCache:
         return {
             key: values[key]
             for key in (
-                "state_text",
                 "thinking",
                 "energy_level",
                 "energy_tier",
-                "current_task",
                 "working_memory_capacity",
             )
         }
@@ -293,6 +291,22 @@ async def _read_overview_core(
     )
 
 
+async def _read_overview_uncached_core(
+    describe_state: Callable[[], Awaitable[str]],
+    cognitive_state: Callable[[], CognitiveState | None],
+    background_snapshot: Callable[[ConversationKey | None], dict[str, Any] | None],
+    maintenance_paused: Callable[[], bool] | None,
+) -> tuple[ConversationKey | None, bool, str, str]:
+    """缓存命中时只读必须保持新鲜的总览字段（D203、D261）。"""
+    state = cognitive_state()
+    return (
+        _snapshot_conversation(background_snapshot(None)),
+        maintenance_paused() if maintenance_paused else False,
+        await describe_state(),
+        state.current_task if state else "",
+    )
+
+
 class HeartbeatView(Protocol):
     """时间线和总览只读的心跳接口；调用经 CoreBridge 回到核心循环（D203）。"""
 
@@ -474,25 +488,28 @@ def register_timeline_routes(
                 ),
                 name="overview.read_core",
             )
+            state_text = snapshot["state_text"]
+            current_task = snapshot["current_task"]
             built_at = clock.now()
             if overview_snapshot_cache_enabled:
                 cached = overview_cache.publish(built_at, snapshot)
             else:
                 cached = _OverviewCoreSnapshot(built_at, overview_cache._approved_values(snapshot))
         else:
-            background_key, paused = await bridge.run(
-                lambda: (
-                    heartbeat.live_background_image_snapshot(),
-                    maintenance_paused() if maintenance_paused else False,
+            background_key, paused, state_text, current_task = await bridge.call(
+                lambda: _read_overview_uncached_core(
+                    heartbeat.async_describe_state,
+                    lambda: heartbeat.cognitive_state,
+                    heartbeat.live_background_image_snapshot,
+                    maintenance_paused,
                 ),
                 name="overview.read_uncached_core",
             )
-            background_key = _snapshot_conversation(background_key)
         current_fields = {
             "maintenance_paused": paused,
             "restart_required": restart_required() if restart_required else False,
         }
-        snapshot = cached.values
+        snapshot = {**cached.values, "state_text": state_text, "current_task": current_task}
         background_running = (
             background_key is not None
             and allows_conversation is not None
