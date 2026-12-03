@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from sqlite3 import Connection, connect
+from threading import get_ident
 from typing import cast
 
 import pytest
@@ -40,7 +41,10 @@ from aureus.web.text_learning import register_text_learning_routes
 
 
 def _client(
-    tmp_path: Path, *, session_is_active: Callable[[], bool] = lambda: True
+    tmp_path: Path,
+    *,
+    session_is_active: Callable[[], bool] = lambda: True,
+    invalidate: Callable[[str], None] | None = None,
 ) -> tuple[TestClient, LearningWorkbench, dict[str, str]]:
     clock = ManualClock(datetime(2026, 11, 24, tzinfo=UTC))
     database = tmp_path / "shared.db"
@@ -49,7 +53,9 @@ def _client(
     emojis = EmojiStore(database, tmp_path / "media", clock)
     emojis.open()
     scopes = {"source-a": "合成来源甲", "source-b": "合成来源乙"}
-    service = LearningWorkbench(language, emojis, clock, lambda: dict(scopes))
+    service = LearningWorkbench(
+        language, emojis, clock, lambda: dict(scopes), invalidate=invalidate
+    )
 
     async def ready(request: Request) -> str:
         if request.cookies.get("session") != "fixture":
@@ -104,6 +110,148 @@ def _trace_language_sql(monkeypatch: pytest.MonkeyPatch, trace: Callable[[str], 
 
     monkeypatch.setattr(language_module, "open_connection", traced_connection)
     monkeypatch.setattr(sqlite_module, "open_connection", traced_connection)
+
+
+def test_write_notifies_on_caller_thread_after_storage_and_before_response_lookup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notifications = []
+    write_threads = []
+
+    def invalidate(name: str) -> None:
+        assert service.language is not None
+        persisted = service.language.entries(LanguageKind.EXPRESSION)
+        notifications.append((name, get_ident(), len(persisted)))
+
+    client, service, _scopes = _client(tmp_path, invalidate=invalidate)
+    assert service.language is not None
+    add_entry = service.language.add_entry
+
+    def record_write(*args, **kwargs):
+        write_threads.append(get_ident())
+        return add_entry(*args, **kwargs)
+
+    monkeypatch.setattr(service.language, "add_entry", record_write)
+    service.create_language(LanguageKind.EXPRESSION, "直接写入", "测试", None)
+    assert notifications == [("language_stats", get_ident(), 1)]
+
+    def unavailable(*args, **kwargs):
+        raise OSError("fixture")
+
+    with client:
+        monkeypatch.setattr(service, "language_payloads", unavailable)
+        response = client.post(
+            "/api/webui/expression/", json={"style": "路由写入", "situation": "测试"}
+        )
+        assert response.status_code == 503
+        assert write_threads[0] == get_ident() != write_threads[1]
+        assert notifications[-1] == ("language_stats", write_threads[1], 2)
+        monkeypatch.setattr(service.language, "add_entry", unavailable)
+        response = client.post(
+            "/api/webui/expression/", json={"style": "写入失败", "situation": "测试"}
+        )
+        assert response.status_code == 503
+        assert len(notifications) == 2
+
+
+def test_language_notifications_keep_zero_results_and_conflict_semantics(tmp_path: Path) -> None:
+    notifications: list[str] = []
+    active_checks = 0
+
+    def active() -> bool:
+        nonlocal active_checks
+        active_checks += 1
+        return active_checks != 2
+
+    client, service, _scopes = _client(
+        tmp_path, session_is_active=active, invalidate=notifications.append
+    )
+    row = LanguagePackageRow(LanguageContent("月兔冲线", "庆祝"), 1, "测试", "[]")
+    groups = [([row], ("source-a",))]
+    assert service.import_legacy_expressions(groups, service.clock.now(), lambda: False) is None
+    assert notifications == []
+    assert service.import_legacy_expressions(groups, service.clock.now(), lambda: True) == 1
+    assert service.import_legacy_expressions(groups, service.clock.now(), lambda: True) == 0
+    assert notifications == ["language_stats", "language_stats"]
+
+    with client:
+        response = client.post("/api/webui/jargon/", json={"content": "月兔", "meaning": "义项"})
+        identifier = response.json()["data"]["id"]
+        notifications.clear()
+        active_checks = 0
+        response = client.patch(f"/api/webui/jargon/{identifier}", json={"is_jargon": False})
+        assert response.status_code == 404
+        assert notifications == []
+        response = client.patch(f"/api/webui/jargon/{identifier}", json={"is_jargon": False})
+        assert response.is_success, response.text
+        assert response.json()["data"]["is_jargon"] is False
+        assert notifications == ["language_stats", "language_stats"]
+        notifications.clear()
+        request = {"ids": [identifier], "is_jargon": False}
+        repeated = client.post("/api/webui/jargon/batch/set-jargon", json=request)
+        assert repeated.is_success and repeated.json()["changed"] == 0
+        assert notifications == ["language_stats"]
+        response = client.post("/api/webui/jargon/batch/delete", json={"ids": [identifier + 1]})
+        assert response.status_code == 404
+        assert notifications == ["language_stats"]
+
+
+def test_emoji_batch_notifies_for_each_committed_file_even_if_response_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notifications: list[str] = []
+    client, service, _scopes = _client(tmp_path, invalidate=notifications.append)
+
+    def png(color: str) -> bytes:
+        with Image.new("RGB", (8, 8), color) as image, BytesIO() as buffer:
+            image.save(buffer, format="PNG")
+            return buffer.getvalue()
+
+    red, blue = png("red"), png("blue")
+    endpoint = "/api/webui/emoji/batch/upload"
+    with client:
+        response = client.post(
+            endpoint,
+            files=[
+                ("files", ("red.png", red, "image/png")),
+                ("files", ("invalid.png", b"invalid", "image/png")),
+                ("files", ("blue.png", blue, "image/png")),
+            ],
+            data={"emotion": "庆祝", "is_registered": "false"},
+        )
+        assert response.is_success, response.text
+        assert response.json()["uploaded"] == 2 and response.json()["failed"] == 1
+        assert notifications == ["emoji_stats", "emoji_stats"]
+        notifications.clear()
+        response = client.post(
+            endpoint,
+            files=[("files", ("invalid.png", b"invalid", "image/png"))],
+            data={"emotion": "庆祝", "is_registered": "false"},
+        )
+        assert response.is_success and response.json()["uploaded"] == 0
+        assert notifications == []
+
+        def unavailable(*args, **kwargs):
+            raise OSError("fixture")
+
+        assert service.emojis is not None
+        response = client.post(
+            endpoint,
+            files=[("files", ("duplicate.png", red, "image/png"))],
+            data={"emotion": "庆祝", "is_registered": "false"},
+        )
+        assert response.is_success and response.json()["details"][0]["existed"] is True
+        assert notifications == ["emoji_stats"]
+        notifications.clear()
+        monkeypatch.setattr(service.emojis, "workbench_ids", unavailable)
+        response = client.post(
+            endpoint,
+            files=[("files", ("green.png", png("green"), "image/png"))],
+            data={"emotion": "庆祝", "is_registered": "false"},
+        )
+        assert response.status_code == 503
+        assert notifications == ["emoji_stats"]
+        assert len(service.emojis.browse_page("", 0, 10)[0]) == 3
 
 
 def test_expression_crud_ids_paging_restart_and_source_filter_only(tmp_path: Path) -> None:

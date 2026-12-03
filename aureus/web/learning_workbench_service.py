@@ -7,7 +7,7 @@
 import asyncio
 from collections import Counter
 from collections.abc import Awaitable, Callable, Collection, Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, Literal
 
 from aureus.common import Clock
@@ -16,9 +16,12 @@ from aureus.memory.emoji import (
     EmojiFormat,
     EmojiRecord,
     EmojiReview,
+    EmojiReviewResult,
     EmojiSort,
     EmojiStatus,
+    EmojiVerdict,
 )
+from aureus.memory.language import LanguagePackageRow
 from aureus.memory.language_matching import JargonStatus, LanguageEntry
 from aureus.memory.learning_workbench_ids import report_missing
 
@@ -53,11 +56,19 @@ class LearningWorkbench:
         chat_targets: Callable[[], dict[str, dict[str, Any]]] | None = None,
         emoji_coverage: Callable[[], Awaitable[dict[str, object] | None]] | None = None,
         jargon_scopes: Callable[[set[str]], dict[str, str]] | None = None,
+        *,
+        invalidate: Callable[[str], None] | None = None,
     ) -> None:
         self.language, self.emojis, self.clock, self.scopes = language, emojis, clock, scopes
         self.chat_targets = chat_targets
         self.emoji_coverage = emoji_coverage
         self.jargon_scopes = jargon_scopes
+        self._invalidate = invalidate
+
+    def _notify_write(self, name: str) -> None:
+        """在同步写操作提交后标记统计失效，生产回调可跨线程调用。"""
+        if self._invalidate is not None:
+            self._invalidate(name)
 
     def language_rows(self, kind: LanguageKind, *, removed: bool = False) -> list[LanguageEntry]:
         """维护者可浏览全局语料，审批和删除状态仍独立。"""
@@ -340,6 +351,20 @@ class LearningWorkbench:
         }
         return set(keys) <= entries.keys()
 
+    def remove_language(self, kind: LanguageKind, identifiers: Sequence[int]) -> int | None:
+        """整批复验并移除；返回已处理条数或状态冲突。"""
+        if not identifiers:
+            raise ValueError("请至少选择一条记录。")
+        targets = self.language_targets_for_maintenance(kind, identifiers)
+        keys = [entry.entry_key for entry in targets]
+        assert self.language is not None
+        if not self.language.set_removed(
+            kind, keys, True, allowed=lambda: self.language_keys_allowed(kind, keys)
+        ):
+            return None
+        self._notify_write("language_stats")
+        return len(targets)
+
     def create_language(
         self, kind: LanguageKind, text: str, detail: str, scope: str | None, example: str = ""
     ) -> dict[str, Any]:
@@ -355,12 +380,13 @@ class LearningWorkbench:
             recorded_at=self.clock.now(),
             allowed=lambda: not scope or scope in self.scopes(),
         )
+        self._notify_write("language_stats")
         return next(item for item in self.language_payloads(kind) if item["entry_key"] == key)
 
     def import_language(
         self,
         kind: LanguageKind,
-        rows: Sequence[Any],
+        rows: Sequence[LanguagePackageRow],
         scopes: Sequence[str],
         *,
         overwrite: bool = False,
@@ -382,7 +408,30 @@ class LearningWorkbench:
         )
         if result is None:
             raise ValueError("导入来源已撤权；没有修改。")
+        self._notify_write("language_stats")
         return result
+
+    def import_legacy_expressions(
+        self,
+        groups: Sequence[tuple[Sequence[LanguagePackageRow], tuple[str, ...]]],
+        recorded_at: datetime,
+        active: Callable[[], bool],
+    ) -> int | None:
+        """按源会话分组导入，在写事务内复验登录和会话权限。"""
+        if self.language is None:
+            raise ValueError("学习功能当前关闭。")
+        scopes = {key for _, targets in groups for key in targets}
+        added = self.language.import_workbench_entries(
+            LanguageKind.EXPRESSION,
+            (),
+            (),
+            recorded_at,
+            allowed=lambda: active() and scopes <= self.scopes().keys(),
+            groups=groups,
+        )
+        if added is not None:
+            self._notify_write("language_stats")
+        return added
 
     def export_language(
         self, kind: LanguageKind, identifiers: Sequence[int]
@@ -416,6 +465,7 @@ class LearningWorkbench:
             )
         if not self.language.update_entry(kind, entry.entry_key, content, is_enabled):
             raise LookupError("条目已变化。")
+        self._notify_write("language_stats")
         return next(item for item in self.language_payloads(kind) if item["id"] == identifier)
 
     def classify_jargons(
@@ -438,6 +488,7 @@ class LearningWorkbench:
         )
         if changed is None:
             raise LookupError("所选黑话已变化。")
+        self._notify_write("language_stats")
         return changed
 
     def emoji_page(
@@ -558,7 +609,64 @@ class LearningWorkbench:
         if any(identifier not in keys for identifier in identifiers):
             return False
         entry_keys = [keys[identifier] for identifier in identifiers]
-        return self.emojis.set_removed(entry_keys, removed)
+        result = self.emojis.set_removed(entry_keys, removed)
+        if result:
+            self._notify_write("emoji_stats")
+        return result
+
+    def upload_emoji(
+        self,
+        data: bytes,
+        *,
+        description: str,
+        tags: tuple[str, ...],
+        is_registered: bool,
+        allowed: Callable[[], bool],
+    ) -> tuple[str, bool]:
+        """保存上传的单张表情，批量上传同样逐张提交。"""
+        if self.emojis is None:
+            raise ValueError("表情库当前关闭。")
+        result = self.emojis.upload(
+            data,
+            registration_description=description,
+            tags=tags,
+            is_registered=is_registered,
+            allowed=allowed,
+        )
+        self._notify_write("emoji_stats")
+        return result
+
+    def update_emoji_catalog(
+        self,
+        digest: str,
+        *,
+        description: str | None = None,
+        tags: tuple[str, ...] | None = None,
+        is_registered: bool | None = None,
+        is_banned: bool | None = None,
+    ) -> bool:
+        """修改表情目录字段，登记和禁用也沿用此写入入口。"""
+        if self.emojis is None:
+            raise ValueError("表情库当前关闭。")
+        updated = self.emojis.update_catalog(
+            digest,
+            description=description,
+            tags=tags,
+            is_registered=is_registered,
+            is_banned=is_banned,
+        )
+        if updated:
+            self._notify_write("emoji_stats")
+        return updated
+
+    def review_emoji(self, digest: str, verdict: EmojiVerdict) -> EmojiReviewResult | None:
+        """保存审批和由它产生的登记状态。"""
+        if self.emojis is None:
+            raise ValueError("表情库当前关闭。")
+        result = self.emojis.review_catalog(digest, verdict)
+        if result is not None:
+            self._notify_write("emoji_stats")
+        return result
 
     def emoji_counts(self) -> dict[str, Any]:
         """使用目录存储返回真实计数。"""

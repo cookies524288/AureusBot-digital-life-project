@@ -1149,6 +1149,7 @@ def create_app(
         learning_targets,
         embedding_progress.emoji_coverage if embedding_progress else None,
         jargon_scopes=jargon_scopes,
+        invalidate=read_models.mark_dirty if read_models is not None else None,
     )
     register_expression_cluster_routes(
         app,
@@ -1222,7 +1223,6 @@ def create_app(
         _same_http_origin,
         sessions.is_active,
         workbench_id_backfill=workbench_id_backfill,
-        read_models=read_models,
     )
     register_text_learning_routes(
         app, require_ready, _same_http_origin, sessions.is_active, learning_call, bridge=bridge
