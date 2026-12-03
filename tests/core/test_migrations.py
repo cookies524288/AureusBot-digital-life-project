@@ -592,7 +592,7 @@ def test_prepare_database_preserves_retired_language_package_corpus(tmp_path: Pa
     assert result.backup_path is not None
     after = _database_snapshot(paths.database_file)
     del after[("table", "alembic_version")]
-    for key in BACKGROUND_OBJECTS:
+    for key in BACKGROUND_OBJECTS | EXPRESSION_VERSION_OBJECTS:
         del after[key]
     assert after == before
     for database_file in (paths.database_file, result.backup_path):
