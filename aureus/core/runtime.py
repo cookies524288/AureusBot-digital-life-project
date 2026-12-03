@@ -1,8 +1,8 @@
 """核心组装 core：启动和关闭流程（路线图 0.10，启动顺序见 15 号文档 7.6 节）。
 
-顺序：读配置 → 解锁密钥库 → 设置日志 → 明文密钥警告 → 单实例锁 → 读身份 →
-打开时间线、身份版本历史（和 identity.toml 对一遍）、账本、人物档案、反馈 →
-注册器官、建安全网关 → 建生物状态和心跳。关闭时倒着来。
+顺序：单实例锁 → 读配置 → 设置日志 → 数据库迁移 → 解锁密钥库并补充日志过滤 →
+明文密钥警告 → 读身份 → 打开时间线、身份版本历史（和 identity.toml 对一遍）、
+账本、人物档案、反馈 → 注册器官、建安全网关 → 建生物状态和心跳。关闭时倒着来。
 
 本模块没有放进 aureus.core 的 __init__ 导出：它要用心跳，心跳又要用 core 的生物模型，
 导出会造成循环导入。要用时写 `from aureus.core.runtime import open_core`。
@@ -13,6 +13,7 @@ from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from functools import partial
+from time import monotonic
 
 from loguru import logger
 
@@ -52,6 +53,7 @@ from aureus.common import (
     load_runtime_config,
     shutdown_logging,
 )
+from aureus.common.logging_setup import hide_secrets
 from aureus.common.sqlite import ReadOnlyConnectionPool
 from aureus.common.vault import SecretVault
 from aureus.common.write_queue import DatabaseWriteQueue
@@ -226,21 +228,41 @@ def open_core(
         identity_service = IdentityService(paths)
         stack.enter_context(identity_service.acquire_lock())
         runtime_config = load_runtime_config(paths)
-        from aureus.core.migrations import prepare_database
+        # 迁移也要留下结构化日志，所以先设置日志；此时还没解锁密钥，启动日志不含密钥。
+        configure_logging(paths.log_dir, runtime_config.log_level, to_console=to_console)
+        stack.callback(shutdown_logging)
+        from aureus.core.migrations import current_version, prepare_database
 
-        prepare_database(
-            paths,
-            the_clock,
-            max_snapshot_bytes=(runtime_config.snapshots.max_total_megabytes * BYTES_PER_MEGABYTE),
+        migration_started = monotonic()
+        logger.info("迁移开始 role=worker")
+        try:
+            prepare_database(
+                paths,
+                the_clock,
+                max_snapshot_bytes=(
+                    runtime_config.snapshots.max_total_megabytes * BYTES_PER_MEGABYTE
+                ),
+            )
+        except BaseException as error:
+            logger.error(
+                "迁移失败 role=worker elapsed_ms={} error_type={}",
+                int((monotonic() - migration_started) * 1000),
+                type(error).__name__,
+            )
+            raise
+        # Alembic 的 fileConfig 会替换标准库根处理器；迁移后恢复项目日志桥接。
+        configure_logging(paths.log_dir, runtime_config.log_level, to_console=to_console)
+        logger.info(
+            "迁移完成 role=worker elapsed_ms={} schema_version={}",
+            int((monotonic() - migration_started) * 1000),
+            current_version(paths),
         )
         settings = Settings(paths=paths, runtime=runtime_config)
-        # 先解锁，再设日志：解锁过程不写日志，解开的密钥一开始就在日志过滤里。
         resolver = KeyResolver(
             paths.env_file, vault=SecretVault(paths.vault_file, paths.master_key_file)
         )
         hidden = resolver.all_secret_values()
-        configure_logging(paths.log_dir, settings.runtime.log_level, hidden, to_console=to_console)
-        stack.callback(shutdown_logging)
+        hide_secrets(hidden)
         warn_about_plaintext_keys(resolver)
         prune_snapshots(
             paths.snapshots_dir, settings.runtime.snapshots.max_total_megabytes * BYTES_PER_MEGABYTE

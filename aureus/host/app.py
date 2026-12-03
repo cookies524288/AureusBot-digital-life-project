@@ -1,5 +1,6 @@
 """host 的公开 FastAPI 应用：静态外壳、启动页和受信反向代理。"""
 
+import asyncio
 import html
 import mimetypes
 from collections.abc import Awaitable, Callable
@@ -8,10 +9,11 @@ from typing import Protocol
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
 
+from aureus import __version__
 from aureus.web.auth import is_loopback
 from aureus.web.console_assets import CONSOLE_PAGE_PATHS, register_console_assets
 
@@ -89,6 +91,29 @@ def create_host_app(
         if not path.is_file():
             raise HTTPException(404)
         return FileResponse(path, media_type="image/x-icon")
+
+    @app.get("/api/health", include_in_schema=False)
+    async def api_health() -> JSONResponse:
+        probe = getattr(supervisor, "probe_health", None)
+        health = await asyncio.to_thread(probe) if callable(probe) else supervisor.health
+        state = getattr(health, "state", "failed")
+        payload = {
+            "status": state,
+            "role": "host",
+            "state": state,
+            "version": __version__,
+            "schema_version": getattr(health, "schema_version", None),
+            "scheduler": getattr(health, "scheduler", None) or "unknown",
+            "worker": state,
+            "error": _public_health_error(state, getattr(health, "error", None)),
+            "restarts": int(getattr(health, "restarts", 0)),
+            "proxy": proxy.metrics.to_dict(),
+        }
+        return JSONResponse(
+            payload,
+            status_code=200 if state == "ready" else 503,
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.get("/host/status", include_in_schema=False)
     async def host_status(request: Request) -> dict[str, object]:
@@ -229,6 +254,22 @@ def _loading_page(state: object, error: object, refresh_seconds: int) -> str:
         f"<h1>{html.escape(heading)}</h1><p>{html.escape(reason)}</p>"
         "</main></body></html>"
     )
+
+
+def _public_health_error(state: str, error: object) -> str | None:
+    """把启动错误压成健康接口可公开的类别，避免带出路径或内部输出。"""
+    if state in {"starting", "ready", "stopped"}:
+        return None
+    if state == "restarting":
+        return "核心正在重启。"
+    message = str(error) if error is not None else ""
+    if "数据库迁移" in message or "数据库版本" in message:
+        return "数据库迁移或版本检查失败，请查看日志。"
+    if "配置" in message or "身份" in message:
+        return "配置或身份文件有问题，请查看日志。"
+    if "连续异常退出" in message:
+        return "核心连续异常退出，已停止自动重启。"
+    return "核心启动失败，请查看日志。"
 
 
 def _static_file_response(path: Path, request: Request) -> Response:

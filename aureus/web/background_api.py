@@ -35,9 +35,12 @@ def register_background_routes(
         except sqlite3.Error:
             raise HTTPException(503, "后台状态暂时无法读取。") from None
         built = [str(item["built_at"]) for item in models if item.get("built_at")]
+        queue_length = counts["queued"] + counts["running"]
         return JSONResponse(
             {
                 "queue": counts,
+                "queue_length": queue_length,
+                "failed_jobs": counts["failed"],
                 "running": [
                     {
                         "id": job.id,
@@ -49,6 +52,12 @@ def register_background_routes(
                     for job in running
                 ],
                 "read_models": models,
+                "read_models_summary": {
+                    "count": len(models),
+                    "built_at": max(built) if built else None,
+                    "stale": any(bool(item.get("stale")) for item in models),
+                    "failed": sum(1 for item in models if item.get("status") == "failed"),
+                },
                 "last_build_at": max(built) if built else None,
             },
             headers={"Cache-Control": "no-store"},

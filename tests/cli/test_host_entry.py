@@ -11,10 +11,12 @@ from urllib.parse import urlsplit
 
 import httpx
 import pytest
+from loguru import logger
 
 from aureus.cli.chat_command import run_chat_command
 from aureus.cli.host import HostRuntime, _open_existing, run_chat_host, run_host
 from aureus.common import AureusPaths
+from aureus.common.logging_setup import LOG_FILE_NAME
 from aureus.host.config import load_host_config
 from aureus.identity import IdentityService
 from aureus.timeline import TimelineDatabase, TimelineQuery
@@ -74,7 +76,13 @@ def test_host_worker_startup_and_token(tmp_path: Path) -> None:
         assert runtime.supervisor.health.state == "ready", runtime.supervisor.health.error
         response = httpx.get(f"{runtime.public_url}/api/health", trust_env=False, timeout=5)
         assert response.status_code == 200
-        assert response.json()["status"] == "ready"
+        public_health = response.json()
+        assert public_health["status"] == "ready"
+        assert public_health["role"] == "host"
+        assert public_health["worker"] == "ready"
+        assert public_health["schema_version"]
+        assert public_health["scheduler"] == "ready"
+        assert public_health["error"] is None
         assert config.token not in response.text
         durations: list[float] = []
         for _ in range(30):
@@ -96,6 +104,21 @@ def test_host_worker_startup_and_token(tmp_path: Path) -> None:
             timeout=2,
         )
         assert direct.status_code == 403
+        internal_health = httpx.get(
+            f"{runtime.supervisor.worker_url}/api/health",
+            headers={"X-Aureus-Host-Token": runtime.supervisor.token},
+            trust_env=False,
+            timeout=2,
+        )
+        assert internal_health.status_code == 200
+        worker_health = internal_health.json()
+        assert worker_health["role"] == "worker"
+        assert worker_health["state"] == "ready"
+        assert worker_health["schema_version"] == public_health["schema_version"]
+        assert worker_health["scheduler"] == "ready"
+        assert set(worker_health["queue"]) >= {"length", "failed", "queued", "running"}
+        assert worker_health["read_models"]["count"] >= 1
+        assert config.token not in internal_health.text
         internal_root = httpx.get(
             f"{runtime.supervisor.worker_url}/",
             headers={"X-Aureus-Host-Token": runtime.supervisor.token},
@@ -191,6 +214,44 @@ def test_graceful_shutdown_host_worker(tmp_path: Path) -> None:
         pass
     else:
         raise AssertionError("公开端口在 host 停止后仍然可连接")
+
+
+def test_host_worker_lifecycle_logs(tmp_path: Path) -> None:
+    paths = make_home(tmp_path)
+    config = load_host_config(paths.home)
+    runtime = HostRuntime(paths, config, fake_organs=True)
+    messages: list[str] = []
+    sink = logger.add(messages.append, format="{message}", level="INFO")
+    try:
+        runtime.start(tray=True, opening_browser=False, require_public=True)
+    finally:
+        runtime.stop()
+        logger.remove(sink)
+    assert any("host 就绪 role=host" in message for message in messages)
+    assert any("host 停止 role=host" in message for message in messages)
+    worker_log = (paths.log_dir / LOG_FILE_NAME).read_text(encoding="utf-8")
+    assert "迁移开始 role=worker" in worker_log
+    assert "迁移完成 role=worker" in worker_log
+    assert "worker 启动 role=worker" in worker_log
+    assert "worker 已关闭 role=worker" in worker_log
+
+
+def test_run_host_writes_lifecycle_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    paths = make_home(tmp_path)
+    monkeypatch.setattr("aureus.cli.host._wait_for_host_exit", lambda _runtime: False)
+    assert (
+        run_host(
+            paths,
+            fake_organs=True,
+            tray=True,
+            opening_browser=False,
+            owner_pid=None,
+        )
+        == 0
+    )
+    text = (paths.log_dir / "host.log").read_text(encoding="utf-8")
+    assert "host 就绪 role=host" in text
+    assert "host 停止 role=host" in text
 
 
 def test_chat_uses_host_worker(tmp_path: Path) -> None:

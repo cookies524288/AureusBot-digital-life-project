@@ -154,6 +154,7 @@ def configure_logging(
     secrets: Iterable[str] = (),
     *,
     to_console: bool = True,
+    file_name: str = LOG_FILE_NAME,
 ) -> None:
     """设置日志。可以重复调用：每次都会先撤掉旧的设置。
 
@@ -164,6 +165,7 @@ def configure_logging(
         level: 最低记录的级别，比如 INFO。
         secrets: 要从日志里隐藏的密钥原文。
         to_console: 是否同时输出到终端。
+        file_name: 日志文件名；host 和 worker 分进程写各自的文件，避免滚动竞争。
     """
     logger.remove()
     with _redactor_lock:
@@ -180,7 +182,7 @@ def configure_logging(
         )
     log_dir.mkdir(parents=True, exist_ok=True)
     logger.add(
-        log_dir / LOG_FILE_NAME,
+        log_dir / file_name,
         level=level,
         format=FILE_FORMAT,
         rotation=LOG_ROTATION,

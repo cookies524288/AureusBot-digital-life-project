@@ -132,3 +132,12 @@ def test_shutdown_removes_the_bridge_and_restores_the_root_level(tmp_path: Path)
     shutdown_logging()
     assert root.handlers == handlers_before
     assert root.level == level_before
+
+
+def test_custom_log_file_name_keeps_host_and_worker_logs_separate(tmp_path: Path) -> None:
+    configure_logging(tmp_path, "INFO", to_console=False, file_name="host.log")
+    logger.info("host lifecycle")
+    shutdown_logging()
+    text = (tmp_path / "host.log").read_text(encoding="utf-8")
+    assert "host lifecycle" in text
+    assert not (tmp_path / LOG_FILE_NAME).exists()

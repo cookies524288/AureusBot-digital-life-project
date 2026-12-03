@@ -114,9 +114,17 @@ def test_background_status_requires_ready_login_and_hides_payload(rig: Rig) -> N
             "failed",
             "cancelled",
         }
+        assert body["queue_length"] == 2
+        assert body["failed_jobs"] == 0
         assert body["running"] == []
         assert body["read_models"][0]["name"] == "sample"
         assert body["read_models"][0]["status"] == "ready"
+        assert body["read_models_summary"] == {
+            "count": 1,
+            "built_at": body["read_models"][0]["built_at"],
+            "stale": False,
+            "failed": 0,
+        }
         assert body["last_build_at"] is not None
         assert "合成私有正文" not in response.text
         assert "private_text" not in response.text

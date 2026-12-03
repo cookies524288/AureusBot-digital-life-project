@@ -64,8 +64,19 @@ def build_app(home: Path, *, version: str, crash: bool) -> FastAPI:
     state = {"restart": False, "server": None}
 
     @app.get("/api/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ready", "version": version}
+    async def health() -> dict[str, object]:
+        return {
+            "status": "ready",
+            "role": "worker",
+            "state": "ready",
+            "version": version,
+            "schema_version": "fake-schema",
+            "scheduler": "ready",
+            "worker": "ready",
+            "error": None,
+            "queue": {"length": 0, "failed": 0},
+            "read_models": {"count": 0, "stale": False},
+        }
 
     @app.api_route(
         "/api/echo",

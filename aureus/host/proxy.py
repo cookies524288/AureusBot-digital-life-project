@@ -3,6 +3,9 @@
 import asyncio
 import contextlib
 from collections.abc import AsyncIterator, Iterable
+from dataclasses import dataclass
+from threading import Lock
+from time import monotonic
 from typing import Protocol
 
 import httpx
@@ -31,6 +34,30 @@ _REQUEST_EXCLUDED = _HOP_BY_HOP | {"host", HOST_TOKEN_HEADER.lower()}
 _RESPONSE_EXCLUDED = _HOP_BY_HOP
 _PROXY_TIMEOUT = httpx.Timeout(connect=5.0, read=300.0, write=300.0, pool=5.0)
 _WS_CONNECT_TIMEOUT = 5.0
+
+
+@dataclass(frozen=True)
+class ProxyMetrics:
+    """host 代理的累计请求数和耗时，不包含路径、查询串或请求体。"""
+
+    requests: int
+    failures: int
+    total_ms: float
+    max_ms: float
+
+    @property
+    def average_ms(self) -> float:
+        """平均代理耗时；没有请求时为 0。"""
+        return self.total_ms / self.requests if self.requests else 0.0
+
+    def to_dict(self) -> dict[str, int | float]:
+        """转成可直接放进健康接口的 JSON 字段。"""
+        return {
+            "requests": self.requests,
+            "failures": self.failures,
+            "average_ms": round(self.average_ms, 1),
+            "max_ms": round(self.max_ms, 1),
+        }
 
 
 class WorkerEndpoint(Protocol):
@@ -62,6 +89,22 @@ class WorkerProxy:
             follow_redirects=False,
             trust_env=False,
         )
+        self._metrics_lock = Lock()
+        self._request_count = 0
+        self._failure_count = 0
+        self._total_seconds = 0.0
+        self._max_seconds = 0.0
+
+    @property
+    def metrics(self) -> ProxyMetrics:
+        """返回当前累计的代理指标快照。"""
+        with self._metrics_lock:
+            return ProxyMetrics(
+                requests=self._request_count,
+                failures=self._failure_count,
+                total_ms=self._total_seconds * 1000.0,
+                max_ms=self._max_seconds * 1000.0,
+            )
 
     async def close(self) -> None:
         """关闭连接池。"""
@@ -69,8 +112,10 @@ class WorkerProxy:
 
     async def http(self, request: Request) -> Response:
         """流式转发一个 HTTP 请求，并原样返回状态、头和响应体。"""
+        started = monotonic()
         base = self._available_base()
         if base is None:
+            self._record(started, failed=True)
             return _unavailable_response(self._supervisor.health)
         headers = _http_request_headers(request, self._supervisor.token)
         url = _worker_url(base, request)
@@ -86,22 +131,29 @@ class WorkerProxy:
         try:
             upstream = await self._client.send(upstream_request, stream=True)
         except httpx.TimeoutException:
+            self._record(started, failed=True)
             return JSONResponse(
                 {"detail": "核心响应超时，请求结果未确认。"},
                 status_code=504,
             )
         except httpx.HTTPError:
+            self._record(started, failed=True)
             return JSONResponse(
                 {"detail": "核心连接已断开，正在等待重启。"},
                 status_code=502,
             )
 
         async def body() -> AsyncIterator[bytes]:
+            failed = upstream.status_code >= 500
             try:
                 async for chunk in upstream.aiter_raw():
                     yield chunk
+            except BaseException:
+                failed = True
+                raise
             finally:
                 await upstream.aclose()
+                self._record(started, failed=failed)
 
         response = StreamingResponse(body(), status_code=upstream.status_code)
         response.raw_headers = [
@@ -110,6 +162,15 @@ class WorkerProxy:
             if name.lower() not in _RESPONSE_EXCLUDED
         ]
         return response
+
+    def _record(self, started: float, *, failed: bool) -> None:
+        elapsed = max(0.0, monotonic() - started)
+        with self._metrics_lock:
+            self._request_count += 1
+            if failed:
+                self._failure_count += 1
+            self._total_seconds += elapsed
+            self._max_seconds = max(self._max_seconds, elapsed)
 
     async def websocket(self, socket: WebSocket, *, upstream_path: str | None = None) -> None:
         """桥接浏览器与 worker 的 WebSocket，保留消息类型、子协议和关闭码。"""

@@ -7,11 +7,12 @@ import hmac
 import ipaddress
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
@@ -23,7 +24,7 @@ from aureus.common import AureusPaths, ConfigError, HomePathError, SystemClock, 
 from aureus.common.async_cleanup import finish_after
 from aureus.common.vault import VaultError
 from aureus.core.crash_report import mark_crash_task
-from aureus.core.migrations import DatabaseVersionError, MigrationError
+from aureus.core.migrations import DatabaseVersionError, MigrationError, current_version
 from aureus.core.runtime import Core, open_core
 from aureus.host.proxy import HOST_TOKEN_HEADER
 from aureus.host.supervisor import (
@@ -90,6 +91,37 @@ class _WorkerState:
 
     ready: bool = False
     restart_requested: bool = False
+    schema_version: str | None = None
+
+
+class _SchedulerStatusSource(Protocol):
+    """worker 健康接口读取的调度器状态。"""
+
+    @property
+    def started(self) -> bool:
+        """调度线程是否仍在运行。"""
+        ...
+
+    @property
+    def error(self) -> BaseException | None:
+        """调度线程异常退出时的原始异常。"""
+        ...
+
+
+class _JobCountsSource(Protocol):
+    """worker 健康接口读取的任务计数。"""
+
+    def counts(self) -> dict[str, int]:
+        """按状态统计任务数。"""
+        ...
+
+
+class _ReadModelStatusSource(Protocol):
+    """worker 健康接口读取的读模型状态。"""
+
+    def status(self) -> list[dict[str, object]]:
+        """返回不含 payload 的读模型状态。"""
+        ...
 
 
 class _TerminalBridge:
@@ -152,23 +184,119 @@ class _TerminalBridge:
             await asyncio.gather(sender, return_exceptions=True)
 
 
-def _health_payload(state: _WorkerState) -> JSONResponse:
-    if not state.ready:
-        return JSONResponse({"status": "starting"}, status_code=503)
-    return JSONResponse({"status": "ready", "version": __version__})
+def _scheduler_state(scheduler: _SchedulerStatusSource | None) -> str:
+    if scheduler is None:
+        return "missing"
+    if scheduler.error is not None:
+        return "failed"
+    return "ready" if scheduler.started else "stopped"
+
+
+def _queue_summary(jobs: _JobCountsSource | None) -> dict[str, int]:
+    counts = jobs.counts() if jobs is not None else {}
+    queued = counts.get("queued", 0)
+    running = counts.get("running", 0)
+    return {
+        "length": queued + running,
+        "queued": queued,
+        "running": running,
+        "failed": counts.get("failed", 0),
+        "succeeded": counts.get("succeeded", 0),
+        "cancelled": counts.get("cancelled", 0),
+    }
+
+
+def _read_model_summary(read_models: _ReadModelStatusSource | None) -> dict[str, object]:
+    items = read_models.status() if read_models is not None else []
+    built = [str(item["built_at"]) for item in items if item.get("built_at")]
+    return {
+        "count": len(items),
+        "built_at": max(built) if built else None,
+        "stale": any(bool(item.get("stale")) for item in items),
+        "failed": sum(1 for item in items if item.get("status") == "failed"),
+        "items": [
+            {
+                "name": item.get("name"),
+                "status": item.get("status"),
+                "built_at": item.get("built_at"),
+                "stale": item.get("stale"),
+            }
+            for item in items
+        ],
+    }
+
+
+def _health_payload(
+    state: _WorkerState,
+    *,
+    scheduler: _SchedulerStatusSource | None,
+    jobs: _JobCountsSource | None,
+    read_models: _ReadModelStatusSource | None,
+) -> JSONResponse:
+    scheduler_state = _scheduler_state(scheduler)
+    if scheduler_state == "failed":
+        worker_state = "failed"
+        error = "后台调度器异常退出。"
+    elif state.ready and scheduler_state == "ready":
+        worker_state = "ready"
+        error = None
+    else:
+        worker_state = "starting"
+        error = None
+    payload = {
+        "status": worker_state,
+        "role": "worker",
+        "state": worker_state,
+        "version": __version__,
+        "schema_version": state.schema_version,
+        "scheduler": scheduler_state,
+        "worker": worker_state,
+        "error": error,
+        "queue": _queue_summary(jobs),
+        "read_models": _read_model_summary(read_models),
+    }
+    return JSONResponse(payload, status_code=200 if worker_state == "ready" else 503)
 
 
 def _install_worker_routes(
     app: FastAPI,
     *,
     state: _WorkerState,
+    core: Core,
     request_stop: Any,
     request_restart: Any,
     terminal: _TerminalBridge,
 ) -> None:
     @app.get("/api/health")
     async def health() -> JSONResponse:
-        return _health_payload(state)
+        try:
+            return await asyncio.to_thread(
+                _health_payload,
+                state,
+                scheduler=core.background,
+                jobs=core.background.jobs if core.background is not None else None,
+                read_models=core.read_models,
+            )
+        except (OSError, sqlite3.Error) as error:
+            logger.warning(
+                "worker 健康状态读取失败 role=worker error_type={}",
+                type(error).__name__,
+            )
+            return JSONResponse(
+                {
+                    "status": "failed",
+                    "role": "worker",
+                    "state": "failed",
+                    "version": __version__,
+                    "schema_version": state.schema_version,
+                    "scheduler": _scheduler_state(core.background),
+                    "worker": "failed",
+                    "error": "后台状态暂时无法读取。",
+                    "queue": None,
+                    "read_models": None,
+                },
+                status_code=503,
+            )
 
     @app.post("/control/shutdown")
     async def shutdown() -> dict[str, bool]:
@@ -261,11 +389,11 @@ def _run_worker(args: argparse.Namespace, token: str) -> int:
     clock = SystemClock()
 
     def request_stop() -> None:
-        logger.info("worker 收到正常停止请求")
+        logger.info("worker 收到正常停止请求 role=worker")
         core_holder[0].heartbeat.request_stop()
 
     def request_restart() -> None:
-        logger.info("worker 收到重启请求")
+        logger.info("worker 收到重启请求 role=worker")
         state.restart_requested = True
         request_stop()
 
@@ -277,6 +405,12 @@ def _run_worker(args: argparse.Namespace, token: str) -> int:
         to_console=False,
     ) as core:
         core_holder.append(core)
+        state.schema_version = current_version(paths)
+        logger.info(
+            "worker 启动 role=worker version={} schema_version={}",
+            __version__,
+            state.schema_version,
+        )
 
         async def open_terminal() -> None:
             await _open_terminal(f"ws://{LOOPBACK_HOST}:{args.port}/ws/terminal", token)
@@ -303,6 +437,7 @@ def _run_worker(args: argparse.Namespace, token: str) -> int:
             _install_worker_routes(
                 web.app,
                 state=state,
+                core=core,
                 request_stop=request_stop,
                 request_restart=request_restart,
                 terminal=terminal,
@@ -310,7 +445,11 @@ def _run_worker(args: argparse.Namespace, token: str) -> int:
             web.app.add_middleware(HostTokenMiddleware, token=token)
             asyncio.run(_serve_worker(core, web, state))
 
-    logger.info("worker 已关闭 port={} restart={}", args.port, state.restart_requested)
+        logger.info(
+            "worker 已关闭 role=worker restart={} schema_version={}",
+            state.restart_requested,
+            state.schema_version,
+        )
     return WORKER_RESTART_EXIT_CODE if state.restart_requested else EXIT_OK
 
 
@@ -343,7 +482,9 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return EXIT_OK
     except BaseException as error:
-        logger.opt(exception=(type(error), error, error.__traceback__)).exception("worker 异常退出")
+        logger.opt(exception=(type(error), error, error.__traceback__)).exception(
+            "worker 异常退出 role=worker error_type={}", type(error).__name__
+        )
         _emit_fatal("runtime", f"worker 异常退出：{type(error).__name__}", token=token)
         return EXIT_UNEXPECTED
 

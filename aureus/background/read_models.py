@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
+from time import monotonic
 from typing import Protocol, cast
 
 from loguru import logger
@@ -168,13 +169,37 @@ class ReadModelRegistry:
         if not lock.acquire(blocking=False):
             return ReadModelBuildResult(name, built=False, skipped=True, reason="正在构建")
         generation = self._generation(name)
+        started = monotonic()
         try:
             try:
-                return self._build_locked(model, generation, cancelled)
-            except ReadModelCancelledError:
+                result = self._build_locked(model, generation, cancelled)
+                logger.info(
+                    "读模型构建完成 role=worker name={} version={} elapsed_ms={} "
+                    "built={} skipped={} reason={}",
+                    model.name,
+                    model.version,
+                    int((monotonic() - started) * 1000),
+                    result.built,
+                    result.skipped,
+                    result.reason,
+                )
+                return result
+            except ReadModelCancelledError as error:
+                logger.warning(
+                    "读模型构建取消 role=worker name={} version={} elapsed_ms={} error_type={}",
+                    model.name,
+                    model.version,
+                    int((monotonic() - started) * 1000),
+                    type(error).__name__,
+                )
                 raise
             except Exception as error:
-                self._record_failure(name, model.version, error)
+                self._record_failure(
+                    name,
+                    model.version,
+                    error,
+                    elapsed_ms=int((monotonic() - started) * 1000),
+                )
                 raise
         finally:
             lock.release()
@@ -401,12 +426,6 @@ class ReadModelRegistry:
                 (model.name, model.version, payload_json, built_at, revision),
             )
         self._clear_dirty_if_current(model.name, generation)
-        logger.info(
-            "读模型构建完成 name={} version={} bytes={}",
-            model.name,
-            model.version,
-            len(payload_json.encode("utf-8")),
-        )
         return ReadModelBuildResult(model.name, built=True, skipped=False, reason="已发布")
 
     def _enqueue(self, name: str, priority: int) -> int:
@@ -438,7 +457,14 @@ class ReadModelRegistry:
             (name, version),
         )
 
-    def _record_failure(self, name: str, version: int, error: BaseException) -> None:
+    def _record_failure(
+        self,
+        name: str,
+        version: int,
+        error: BaseException,
+        *,
+        elapsed_ms: int,
+    ) -> None:
         description = f"{type(error).__name__}: {error}"[:MAX_STORED_ERROR_LENGTH]
         with write_transaction(
             self._database, operation="background.read_model_failure"
@@ -457,9 +483,10 @@ class ReadModelRegistry:
                 (name, version, description),
             )
         logger.warning(
-            "读模型构建失败 name={} version={} error_type={}",
+            "读模型构建失败 role=worker name={} version={} elapsed_ms={} error_type={}",
             name,
             version,
+            elapsed_ms,
             type(error).__name__,
         )
 

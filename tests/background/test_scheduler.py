@@ -164,4 +164,43 @@ def test_scheduler_logs_do_not_include_job_payload(paths: AureusPaths, clock: Ma
         logger.remove(sink)
     task_logs = [message for message in messages if "后台任务" in message]
     assert task_logs
+    assert any(
+        "后台任务开始 role=worker" in message and "kind=logged" in message for message in task_logs
+    )
+    assert any(
+        "后台任务完成 role=worker" in message
+        and "kind=logged" in message
+        and "elapsed_ms=" in message
+        for message in task_logs
+    )
     assert all("合成私有正文" not in message for message in task_logs)
+
+
+def test_scheduler_failure_log_has_type_and_elapsed_without_payload(
+    paths: AureusPaths, clock: ManualClock
+) -> None:
+    jobs = _job_queue(paths, clock)
+    jobs.enqueue("fails", priority=0, payload={"chat": "合成私有正文"})
+    messages: list[str] = []
+    sink = logger.add(messages.append, format="{message}", level="INFO")
+
+    def fail(_job, _token: CancellationToken) -> None:
+        raise ValueError("合成失败")
+
+    scheduler = BackgroundScheduler(jobs, clock, worker_count=1, poll_seconds=0.01)
+    scheduler.register_handler("fails", fail)
+    try:
+        scheduler.start()
+        assert scheduler.wait_idle(2)
+        assert scheduler.stop(2)
+    finally:
+        logger.remove(sink)
+    failure_logs = [
+        message
+        for message in messages
+        if "后台任务失败 role=worker" in message and "kind=fails" in message
+    ]
+    assert failure_logs
+    assert "elapsed_ms=" in failure_logs[0]
+    assert "error_type=ValueError" in failure_logs[0]
+    assert all("合成私有正文" not in message for message in messages)

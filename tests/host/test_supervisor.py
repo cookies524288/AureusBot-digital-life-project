@@ -6,6 +6,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from loguru import logger
 
 from aureus.host import supervisor as supervisor_module
 from aureus.host.config import HostConfig
@@ -42,6 +43,9 @@ def test_host_worker_startup_and_token(tmp_path: Path) -> None:
         supervisor.start()
         assert supervisor.health.state == "ready"
         assert supervisor.health.version == "fake-1"
+        assert supervisor.health.schema_version == "fake-schema"
+        assert supervisor.health.scheduler == "ready"
+        assert supervisor.health.restarts == 0
         assert supervisor.worker_url is not None
         assert supervisor.worker_url.startswith("http://127.0.0.1:")
 
@@ -62,6 +66,8 @@ def test_host_worker_startup_and_token(tmp_path: Path) -> None:
 
 def test_worker_crash_restart_and_migration_failure(tmp_path: Path) -> None:
     crashing = make_supervisor(tmp_path / "crash", mode="crash-once")
+    messages: list[str] = []
+    sink = logger.add(messages.append, format="{message}", level="INFO")
     try:
         crashing.start()
         wait_until(
@@ -69,8 +75,14 @@ def test_worker_crash_restart_and_migration_failure(tmp_path: Path) -> None:
             timeout=12,
         )
         assert crashing.health.error is None
+        assert crashing.health.restarts == 1
     finally:
         crashing.stop(timeout=8)
+        logger.remove(sink)
+    assert any(
+        "worker 重启完成 role=worker" in message and "restart_count=1" in message
+        for message in messages
+    )
 
     fatal = make_supervisor(tmp_path / "fatal", mode="fatal-migration")
     fatal.start()

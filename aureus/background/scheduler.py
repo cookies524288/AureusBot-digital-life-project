@@ -173,7 +173,7 @@ class BackgroundScheduler:
             loop.run_until_complete(self._main())
         except BaseException as error:
             self._error = error
-            logger.exception("后台调度线程异常退出")
+            logger.exception("后台调度线程异常退出 role=worker error_type={}", type(error).__name__)
         finally:
             self._ready.set()
             loop.close()
@@ -229,7 +229,7 @@ class BackgroundScheduler:
             try:
                 await asyncio.to_thread(self._periodic)
             except Exception as error:
-                logger.warning("后台周期刷新失败 error_type={}", type(error).__name__)
+                logger.warning("后台周期刷新失败 role=worker error_type={}", type(error).__name__)
 
     async def _flush_loop(self) -> None:
         while not self._stop_requested.is_set():
@@ -245,7 +245,11 @@ class BackgroundScheduler:
                 error=f"未知任务类型：{job.kind}",
                 retry=False,
             )
-            logger.warning("后台任务失败 id={} kind={} error_type=未知任务类型", job.id, job.kind)
+            logger.warning(
+                "后台任务失败 role=worker id={} kind={} error_type=未知任务类型",
+                job.id,
+                job.kind,
+            )
             await self._after_job_done()
             return
         token = CancellationToken()
@@ -255,12 +259,17 @@ class BackgroundScheduler:
             self._renew_lease(job.id), name=f"aureus-background-lease-{job.id}"
         )
         started = monotonic()
-        logger.info("后台任务开始 id={} kind={} owner={}", job.id, job.kind, self._owner)
+        logger.info(
+            "后台任务开始 role=worker id={} kind={} owner={}",
+            job.id,
+            job.kind,
+            self._owner,
+        )
         try:
             result = await asyncio.to_thread(handler, job, token)
             if token.is_cancelled():
                 await asyncio.to_thread(self._jobs.cancel, job.id)
-                logger.info("后台任务取消 id={} kind={}", job.id, job.kind)
+                logger.info("后台任务取消 role=worker id={} kind={}", job.id, job.kind)
             else:
                 await asyncio.to_thread(
                     self._jobs.complete,
@@ -268,7 +277,7 @@ class BackgroundScheduler:
                     result=result if isinstance(result, dict) else None,
                 )
                 logger.info(
-                    "后台任务完成 id={} kind={} elapsed_ms={}",
+                    "后台任务完成 role=worker id={} kind={} elapsed_ms={}",
                     job.id,
                     job.kind,
                     int((monotonic() - started) * 1000),
@@ -278,7 +287,7 @@ class BackgroundScheduler:
                 raise
             if token.is_cancelled():
                 await asyncio.to_thread(self._jobs.cancel, job.id)
-                logger.info("后台任务取消 id={} kind={}", job.id, job.kind)
+                logger.info("后台任务取消 role=worker id={} kind={}", job.id, job.kind)
             else:
                 retry = _is_retryable(error)
                 await asyncio.to_thread(
@@ -288,7 +297,7 @@ class BackgroundScheduler:
                     retry=retry,
                 )
                 logger.warning(
-                    "后台任务失败 id={} kind={} elapsed_ms={} error_type={} retry={}",
+                    "后台任务失败 role=worker id={} kind={} elapsed_ms={} error_type={} retry={}",
                     job.id,
                     job.kind,
                     int((monotonic() - started) * 1000),
@@ -317,7 +326,11 @@ class BackgroundScheduler:
                     self._lease_seconds,
                 )
             except Exception as error:
-                logger.warning("后台任务续租失败 id={} error_type={}", job_id, type(error).__name__)
+                logger.warning(
+                    "后台任务续租失败 role=worker id={} error_type={}",
+                    job_id,
+                    type(error).__name__,
+                )
                 return
             if not renewed:
                 return
@@ -328,7 +341,7 @@ class BackgroundScheduler:
         try:
             await asyncio.to_thread(self._after_job)
         except Exception as error:
-            logger.warning("后台任务收尾失败 error_type={}", type(error).__name__)
+            logger.warning("后台任务收尾失败 role=worker error_type={}", type(error).__name__)
 
 
 def _is_retryable(error: BaseException) -> bool:

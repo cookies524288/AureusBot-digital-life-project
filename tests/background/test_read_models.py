@@ -5,6 +5,7 @@ from contextlib import closing
 from threading import Event, Thread
 
 import pytest
+from loguru import logger
 
 from aureus.background import (
     EmojiStatsReadModel,
@@ -213,6 +214,32 @@ def test_read_model_failure_keeps_old_snapshot(paths: AureusPaths, clock: Manual
     assert snapshot.error is not None and "ValueError" in snapshot.error
     assert jobs.counts()["queued"] == 1
     jobs.cancel(1)
+
+
+def test_read_model_logs_name_elapsed_and_error_type_without_payload(
+    paths: AureusPaths, clock: ManualClock
+) -> None:
+    _sample_table(paths)
+    registry, _jobs = _registry(paths, clock)
+    model = SampleModel()
+    registry.register(model)
+    messages: list[str] = []
+    sink = logger.add(messages.append, format="{message}", level="INFO")
+    try:
+        registry.build("sample")
+        _insert_sample(paths, "one")
+        registry.mark_dirty("sample")
+        model.fail = True
+        with pytest.raises(ValueError, match="合成构建失败"):
+            registry.build("sample")
+    finally:
+        logger.remove(sink)
+    success = [message for message in messages if "读模型构建完成 role=worker" in message]
+    failure = [message for message in messages if "读模型构建失败 role=worker" in message]
+    assert success and "name=sample" in success[0] and "elapsed_ms=" in success[0]
+    assert failure and "name=sample" in failure[0]
+    assert "elapsed_ms=" in failure[0] and "error_type=ValueError" in failure[0]
+    assert all("合成构建失败" not in message for message in messages)
 
 
 def test_cancelled_build_does_not_publish(paths: AureusPaths, clock: ManualClock) -> None:

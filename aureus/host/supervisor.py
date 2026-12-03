@@ -30,6 +30,7 @@ _STARTUP_ATTEMPTS = 3
 _PORT_BIND_RETRIES = 3
 _HEALTH_POLL_SECONDS = 0.05
 _HEALTH_REQUEST_SECONDS = 0.5
+_HEALTH_PROBE_CACHE_SECONDS = 1.0
 _BACKOFF_BASE_SECONDS = 1.0
 _BACKOFF_CAP_SECONDS = 30.0
 _STABLE_RESET_SECONDS = 60.0
@@ -47,6 +48,18 @@ class WorkerHealth:
     state: WorkerState
     version: str | None = None
     error: str | None = None
+    schema_version: str | None = None
+    scheduler: str | None = None
+    restarts: int = 0
+
+
+@dataclass(frozen=True)
+class WorkerHealthDetails:
+    """worker 健康接口里 host 需要缓存的非敏感字段。"""
+
+    version: str
+    schema_version: str | None = None
+    scheduler: str | None = None
 
 
 class ProcessHandle(Protocol):
@@ -83,7 +96,7 @@ class WorkerSupervisor:
         fake_organs: bool = False,
         qq_test_group: str | None = None,
         process_factory: Callable[[tuple[str, ...], dict[str, str]], ProcessHandle] | None = None,
-        health_probe: Callable[[str, str], str] | None = None,
+        health_probe: Callable[[str, str], WorkerHealthDetails] | None = None,
         sleep_function: Callable[[float], None] = sleep,
         monotonic_function: Callable[[], float] = monotonic,
     ) -> None:
@@ -92,13 +105,15 @@ class WorkerSupervisor:
         self._fake_organs = fake_organs
         self._qq_test_group = qq_test_group
         self._process_factory = process_factory or self._start_process
-        self._health_probe = health_probe or self._read_health_version
+        self._health_probe = health_probe or self._read_health_details
         self._sleep = sleep_function
         self._monotonic = monotonic_function
         self._lock = threading.RLock()
         self._state: WorkerState = "stopped"
         self._version: str | None = None
         self._error: str | None = None
+        self._schema_version: str | None = None
+        self._scheduler: str | None = None
         self._port: int | None = None
         self._process: ProcessHandle | None = None
         self._reader: threading.Thread | None = None
@@ -112,12 +127,70 @@ class WorkerSupervisor:
         self._restart_requested = threading.Event()
         self._ready_since: float | None = None
         self._crash_count = 0
+        self._restart_count = 0
+        self._health_cache: WorkerHealth | None = None
+        self._health_cache_at = 0.0
 
     @property
     def health(self) -> WorkerHealth:
         """当前 worker 状态快照。"""
         with self._lock:
-            return WorkerHealth(self._state, self._version, self._error)
+            return WorkerHealth(
+                self._state,
+                self._version,
+                self._error,
+                self._schema_version,
+                self._scheduler,
+                self._restart_count,
+            )
+
+    def probe_health(self) -> WorkerHealth:
+        """轻量探测 worker 当前健康；未 ready 时直接返回缓存状态。"""
+        with self._lock:
+            state = self._state
+            url = f"http://{LOOPBACK_HOST}:{self._port}" if self._port is not None else None
+            token = self._config.token
+            restarts = self._restart_count
+            cached = WorkerHealth(
+                state,
+                self._version,
+                self._error,
+                self._schema_version,
+                self._scheduler,
+                restarts,
+            )
+            cache = self._health_cache
+            cache_at = self._health_cache_at
+        if state != "ready" or url is None:
+            return cached
+        if cache is not None and self._monotonic() - cache_at < _HEALTH_PROBE_CACHE_SECONDS:
+            return cache
+        try:
+            payload = self._fetch_health_payload(url, token)
+        except (httpx.HTTPError, OSError, ValueError):
+            logger.warning("worker 健康探测失败 role=host error_type=health_probe")
+            return WorkerHealth(
+                "failed",
+                error="核心健康检查失败，请查看日志。",
+                restarts=restarts,
+            )
+        worker_state = _worker_state(payload.get("state") or payload.get("status"))
+        version = payload.get("version")
+        schema_version = payload.get("schema_version")
+        scheduler = payload.get("scheduler")
+        result = WorkerHealth(
+            worker_state,
+            version=version if isinstance(version, str) else None,
+            error=None if worker_state == "ready" else "核心当前未就绪，请查看日志。",
+            schema_version=schema_version if isinstance(schema_version, str) else None,
+            scheduler=scheduler if isinstance(scheduler, str) else None,
+            restarts=restarts,
+        )
+        with self._lock:
+            if self._state == "ready":
+                self._health_cache = result
+                self._health_cache_at = self._monotonic()
+        return result
 
     @property
     def worker_url(self) -> str | None:
@@ -148,12 +221,23 @@ class WorkerSupervisor:
             self._state = "starting"
             self._error = None
             self._version = None
+            self._schema_version = None
+            self._scheduler = None
             self._crash_count = 0
+            self._restart_count = 0
+            self._health_cache = None
         if not self._start_worker_with_retries():
             return
         with self._lock:
             self._state = "ready"
             self._ready_since = self._monotonic()
+            self._health_cache = None
+        logger.info(
+            "worker 启动完成 role=worker version={} schema_version={} scheduler={}",
+            self.health.version,
+            self.health.schema_version,
+            self.health.scheduler,
+        )
         self._monitor = threading.Thread(
             target=self._monitor_worker, name="aureus-host-worker-monitor", daemon=True
         )
@@ -167,6 +251,7 @@ class WorkerSupervisor:
         if not online:
             logger.warning("worker 尚未就绪，忽略重启请求")
             return
+        logger.info("worker 重启请求 role=host")
         self._restart_requested.set()
         self._request_control("restart")
 
@@ -177,6 +262,7 @@ class WorkerSupervisor:
         with self._lock:
             process = self._process
         if process is not None and process.poll() is None:
+            logger.info("worker 停止请求 role=host")
             self._request_control("shutdown")
             try:
                 process.wait(timeout)
@@ -190,7 +276,10 @@ class WorkerSupervisor:
         with self._lock:
             self._state = "stopped"
             self._error = None
+            self._schema_version = None
+            self._scheduler = None
             self._ready_since = None
+            self._health_cache = None
             self._stopped.set()
         return graceful
 
@@ -211,7 +300,7 @@ class WorkerSupervisor:
                     process = self._process
                 if process is not None and process.poll() == WORKER_BIND_EXIT_CODE:
                     last_error = "worker 没能在回环端口启动，正在重试。"
-                    logger.warning("worker 回环端口启动失败，第 {} 次", attempt + 1)
+                    logger.warning("worker 回环端口启动失败 role=worker attempt={}", attempt + 1)
                     self._discard_process()
                     continue
                 if self._stop_requested.is_set():
@@ -222,6 +311,11 @@ class WorkerSupervisor:
         with self._lock:
             self._state = "failed"
             self._error = last_error or "worker 连续启动失败。"
+            self._version = None
+            self._schema_version = None
+            self._scheduler = None
+            self._health_cache = None
+        logger.error("worker 启动失败 role=worker error_type=startup")
         return False
 
     def _spawn_and_wait(self) -> bool:
@@ -249,17 +343,20 @@ class WorkerSupervisor:
             daemon=True,
         )
         self._reader.start()
-        version = self._wait_for_health(process, port)
-        if version is None:
+        details = self._wait_for_health(process, port)
+        if details is None:
             return False
         with self._lock:
-            self._version = version
+            self._version = details.version
+            self._schema_version = details.schema_version
+            self._scheduler = details.scheduler
             self._error = None
             self._state = "ready"
             self._ready_since = self._monotonic()
+            self._health_cache = None
         return True
 
-    def _wait_for_health(self, process: ProcessHandle, port: int) -> str | None:
+    def _wait_for_health(self, process: ProcessHandle, port: int) -> WorkerHealthDetails | None:
         deadline = self._monotonic() + self._config.startup_timeout
         while self._monotonic() < deadline:
             if process.poll() is not None:
@@ -272,7 +369,10 @@ class WorkerSupervisor:
                 return self._health_probe(f"http://{LOOPBACK_HOST}:{port}", self._config.token)
             except (httpx.HTTPError, OSError, ValueError):
                 self._sleep(_HEALTH_POLL_SECONDS)
-        logger.error("worker 在 {} 秒内没有就绪", self._config.startup_timeout)
+        logger.error(
+            "worker 在限定时间内没有就绪 role=worker timeout_seconds={}",
+            self._config.startup_timeout,
+        )
         self._terminate_process(process)
         return None
 
@@ -289,7 +389,12 @@ class WorkerSupervisor:
             if code == 0:
                 with self._lock:
                     self._state = "stopped"
+                    self._version = None
+                    self._schema_version = None
+                    self._scheduler = None
                     self._ready_since = None
+                    self._health_cache = None
+                logger.info("worker 正常退出 role=worker")
                 self._stopped.set()
                 return
             if code == WORKER_RESTART_EXIT_CODE or self._restart_requested.is_set():
@@ -297,6 +402,10 @@ class WorkerSupervisor:
                 with self._lock:
                     self._state = "restarting"
                     self._error = None
+                    self._version = None
+                    self._schema_version = None
+                    self._scheduler = None
+                    self._health_cache = None
                 if not self._restart_after_delay(0.0):
                     return
                 continue
@@ -317,17 +426,28 @@ class WorkerSupervisor:
                 with self._lock:
                     self._state = "failed"
                     self._version = None
+                    self._schema_version = None
+                    self._scheduler = None
+                    self._health_cache = None
                     self._error = (
                         f"核心连续异常退出 {crashes} 次，已停止自动重启。最后一次退出码 {code}。"
                     )
-                logger.error(self._error)
+                logger.error("worker 连续异常退出 role=worker error_type=crash_limit")
                 return
             delay = _backoff_delay(crashes)
             with self._lock:
                 self._state = "restarting"
                 self._version = None
+                self._schema_version = None
+                self._scheduler = None
+                self._health_cache = None
                 self._error = f"核心异常退出（退出码 {code}），{delay:g} 秒后重启。"
-            logger.error("worker 异常退出 exit_code={} restart_in={}", code, delay)
+            logger.error(
+                "worker 异常退出 role=worker exit_code={} restart_in={} restarts={}",
+                code,
+                delay,
+                self.health.restarts,
+            )
             if not self._restart_after_delay(delay):
                 return
 
@@ -346,14 +466,26 @@ class WorkerSupervisor:
             with self._lock:
                 self._state = "failed"
                 self._error = self._startup_failure_message()
-            logger.error(self._error)
+                self._version = None
+                self._schema_version = None
+                self._scheduler = None
+                self._health_cache = None
+            logger.error("worker 重启失败 role=worker error_type=startup")
             return False
         if self._stop_requested.is_set():
             return False
         with self._lock:
+            self._restart_count += 1
             self._state = "ready"
             self._error = None
             self._ready_since = self._monotonic()
+            self._health_cache = None
+        logger.info(
+            "worker 重启完成 role=worker restart_count={} version={} schema_version={}",
+            self.health.restarts,
+            self.health.version,
+            self.health.schema_version,
+        )
         return True
 
     def _take_fatal(self) -> str | None:
@@ -366,9 +498,12 @@ class WorkerSupervisor:
                 return None
             self._state = "failed"
             self._version = None
+            self._schema_version = None
+            self._scheduler = None
+            self._health_cache = None
             self._error = message or _default_fatal_message(category)
             result = self._error
-        logger.error("worker 不可恢复失败 category={}", category or "unknown")
+        logger.error("worker 不可恢复失败 role=worker category={}", category or "unknown")
         return result
 
     def _read_output(self, process: ProcessHandle) -> None:
@@ -480,7 +615,27 @@ class WorkerSupervisor:
         raise last_error or OSError("没有分到可用端口")
 
     @staticmethod
-    def _read_health_version(url: str, token: str) -> str:
+    def _read_health_details(url: str, token: str) -> WorkerHealthDetails:
+        payload = WorkerSupervisor._fetch_health_payload(url, token)
+        if payload.get("status") != "ready":
+            raise ValueError("worker 健康检查没有报告 ready")
+        version = payload.get("version")
+        if not isinstance(version, str) or not version:
+            raise ValueError("worker 健康检查缺少版本")
+        schema_version = payload.get("schema_version")
+        scheduler = payload.get("scheduler")
+        if schema_version is not None and not isinstance(schema_version, str):
+            raise ValueError("worker 健康检查的迁移版本格式无效")
+        if scheduler is not None and not isinstance(scheduler, str):
+            raise ValueError("worker 健康检查的调度器状态格式无效")
+        return WorkerHealthDetails(
+            version,
+            schema_version=schema_version,
+            scheduler=scheduler,
+        )
+
+    @staticmethod
+    def _fetch_health_payload(url: str, token: str) -> dict[str, object]:
         response = httpx.get(
             f"{url}/api/health",
             headers={"X-Aureus-Host-Token": token},
@@ -489,12 +644,9 @@ class WorkerSupervisor:
         )
         response.raise_for_status()
         payload = response.json()
-        if not isinstance(payload, dict) or payload.get("status") != "ready":
-            raise ValueError("worker 健康检查没有报告 ready")
-        version = payload.get("version")
-        if not isinstance(version, str) or not version:
-            raise ValueError("worker 健康检查缺少版本")
-        return version
+        if not isinstance(payload, dict):
+            raise ValueError("worker 健康检查返回的不是 JSON 对象")
+        return payload
 
     def _discard_process(self) -> None:
         with self._lock:
@@ -526,6 +678,18 @@ def _default_fatal_message(category: str | None) -> str:
     if category == "config":
         return "配置或身份文件有问题，worker 已停止。"
     return "worker 遇到不可恢复错误，已停止。"
+
+
+def _worker_state(value: object) -> WorkerState:
+    if value == "starting":
+        return "starting"
+    if value == "ready":
+        return "ready"
+    if value == "restarting":
+        return "restarting"
+    if value == "stopped":
+        return "stopped"
+    return "failed"
 
 
 def _backoff_delay(crashes: int) -> float:

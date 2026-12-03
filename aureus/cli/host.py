@@ -12,10 +12,18 @@ from collections.abc import Callable
 from pathlib import Path
 
 import httpx
+from loguru import logger
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 from websockets.sync.client import ClientConnection, connect
 
-from aureus.common import AureusPaths, WebConfig, home_is_default, resolve_home
+from aureus.common import (
+    AureusPaths,
+    WebConfig,
+    configure_logging,
+    home_is_default,
+    resolve_home,
+    shutdown_logging,
+)
 from aureus.common.paths import PROJECT_ROOT, HomePathError
 from aureus.host.app import create_host_app
 from aureus.host.config import HostConfig, HostConfigError, load_host_config
@@ -27,6 +35,7 @@ EXIT_FAILURE = 1
 _ATTACH_RETRY_SECONDS = 0.05
 _TERMINAL_TOKEN_ENV = "AUREUS_TERMINAL_TOKEN"
 _HOME_POINTER = "aureus-home.txt"
+_HOST_LOG_FILE_NAME = "host.log"
 
 
 class HostRuntime:
@@ -97,6 +106,21 @@ class HostRuntime:
                 if require_public:
                     raise
         self.supervisor.start()
+        health = self.supervisor.health
+        if health.state == "ready":
+            logger.info(
+                "host 就绪 role=host worker={} schema_version={} scheduler={} restarts={}",
+                health.state,
+                health.schema_version,
+                health.scheduler,
+                health.restarts,
+            )
+        else:
+            logger.error(
+                "host 未就绪 role=host worker={} restarts={}",
+                health.state,
+                health.restarts,
+            )
         return public_error
 
     def stop(self) -> None:
@@ -106,6 +130,7 @@ class HostRuntime:
                 print("网页线程没有在限定时间内退出，仍继续关闭 worker。", file=sys.stderr)
             self._server_started = False
         self.supervisor.stop(timeout=180.0)
+        logger.info("host 停止 role=host worker={}", self.supervisor.health.state)
 
 
 def _announce_public_url(url: str, *, tray: bool, opening_browser: bool) -> None:
@@ -200,35 +225,44 @@ def run_host(
     """运行 host，直到托盘请求退出或 worker 正常停止。"""
     if _open_existing(paths, tray=tray):
         return EXIT_OK
+    configure_logging(
+        paths.log_dir,
+        "INFO",
+        to_console=not tray,
+        file_name=_HOST_LOG_FILE_NAME,
+    )
     try:
-        config = load_host_config(paths.home)
-    except HostConfigError as error:
-        _report_failure(str(error), tray=tray)
-        return EXIT_FAILURE
-    if not config.web_enabled:
-        _report_failure("aureus.toml 的 [web] enabled 已关闭，host 无法提供网页。", tray=tray)
-        return EXIT_FAILURE
-    runtime = HostRuntime(paths, config, fake_organs=fake_organs, owner_pid=owner_pid)
-    try:
-        runtime.start(tray=tray, opening_browser=opening_browser, require_public=True)
-    except WebServerError as error:
-        # 另一个 host 可能刚好先绑定了端口；再按实例地址附着一次。
-        runtime.stop()
-        if _open_existing(paths, tray=tray):
-            return EXIT_OK
-        _report_failure(str(error), tray=tray)
-        return EXIT_FAILURE
-    except BaseException:
-        runtime.stop()
-        raise
-    if runtime.supervisor.health.state == "failed":
-        # host 和加载/错误页保留，让维护者看到原因；C# 不会循环重启 host。
-        _report_failure(runtime.supervisor.health.error or "核心启动失败。", tray=tray)
-    try:
-        restart_requested = _wait_for_host_exit(runtime)
+        try:
+            config = load_host_config(paths.home)
+        except HostConfigError as error:
+            _report_failure(str(error), tray=tray)
+            return EXIT_FAILURE
+        if not config.web_enabled:
+            _report_failure("aureus.toml 的 [web] enabled 已关闭，host 无法提供网页。", tray=tray)
+            return EXIT_FAILURE
+        runtime = HostRuntime(paths, config, fake_organs=fake_organs, owner_pid=owner_pid)
+        try:
+            runtime.start(tray=tray, opening_browser=opening_browser, require_public=True)
+        except WebServerError as error:
+            # 另一个 host 可能刚好先绑定了端口；再按实例地址附着一次。
+            runtime.stop()
+            if _open_existing(paths, tray=tray):
+                return EXIT_OK
+            _report_failure(str(error), tray=tray)
+            return EXIT_FAILURE
+        except BaseException:
+            runtime.stop()
+            raise
+        if runtime.supervisor.health.state == "failed":
+            # host 和加载/错误页保留，让维护者看到原因；C# 不会循环重启 host。
+            _report_failure(runtime.supervisor.health.error or "核心启动失败。", tray=tray)
+        try:
+            restart_requested = _wait_for_host_exit(runtime)
+        finally:
+            runtime.stop()
+        return 75 if restart_requested else EXIT_OK
     finally:
-        runtime.stop()
-    return 75 if restart_requested else EXIT_OK
+        shutdown_logging()
 
 
 def run_chat_host(
@@ -252,47 +286,51 @@ def run_chat_host(
             health=lambda: _public_worker_health(public_url),
             reconnect=True,
         )
+    configure_logging(paths.log_dir, "INFO", to_console=False, file_name=_HOST_LOG_FILE_NAME)
     try:
-        config = load_host_config(paths.home)
-    except HostConfigError as error:
-        print(f"错误：{error}", file=sys.stderr)
-        return EXIT_FAILURE
-    runtime = HostRuntime(
-        paths,
-        config,
-        fake_organs=fake_organs,
-        qq_test_group=qq_test_group,
-    )
-    public_error: WebServerError | None = None
-    try:
-        public_error = runtime.start(
-            tray=False,
-            opening_browser=False,
-            require_public=False,
-        )
-        if public_error is not None:
-            write_line(f"网页没有开启：{public_error}")
-        if runtime.supervisor.health.state == "failed":
-            print(f"错误：{runtime.supervisor.health.error}", file=sys.stderr)
+        try:
+            config = load_host_config(paths.home)
+        except HostConfigError as error:
+            print(f"错误：{error}", file=sys.stderr)
             return EXIT_FAILURE
-
-        def endpoint() -> str | None:
-            if runtime.public_started:
-                return runtime.public_url.replace("http://", "ws://", 1) + "/terminal/ws"
-            return _terminal_url(runtime.supervisor)
-
-        token = "" if runtime.public_started else runtime.supervisor.token
-        return _terminal_loop(
-            endpoint=endpoint,
-            token=token,
-            read_line=read_line,
-            write_line=write_line,
-            supervisor_stopped=runtime.supervisor.stopped,
-            health=lambda: runtime.supervisor.health,
-            reconnect=True,
+        runtime = HostRuntime(
+            paths,
+            config,
+            fake_organs=fake_organs,
+            qq_test_group=qq_test_group,
         )
+        public_error: WebServerError | None = None
+        try:
+            public_error = runtime.start(
+                tray=False,
+                opening_browser=False,
+                require_public=False,
+            )
+            if public_error is not None:
+                write_line(f"网页没有开启：{public_error}")
+            if runtime.supervisor.health.state == "failed":
+                print(f"错误：{runtime.supervisor.health.error}", file=sys.stderr)
+                return EXIT_FAILURE
+
+            def endpoint() -> str | None:
+                if runtime.public_started:
+                    return runtime.public_url.replace("http://", "ws://", 1) + "/terminal/ws"
+                return _terminal_url(runtime.supervisor)
+
+            token = "" if runtime.public_started else runtime.supervisor.token
+            return _terminal_loop(
+                endpoint=endpoint,
+                token=token,
+                read_line=read_line,
+                write_line=write_line,
+                supervisor_stopped=runtime.supervisor.stopped,
+                health=lambda: runtime.supervisor.health,
+                reconnect=True,
+            )
+        finally:
+            runtime.stop()
     finally:
-        runtime.stop()
+        shutdown_logging()
 
 
 def _terminal_url(supervisor: WorkerSupervisor) -> str | None:

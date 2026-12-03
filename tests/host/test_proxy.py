@@ -103,6 +103,14 @@ def test_host_proxy_http_ws_upload_cookie(client: TestClient) -> None:
     p95 = sorted(durations)[int(len(durations) * 0.95) - 1]
     assert p95 < 0.05
 
+    health = client.get("/api/health")
+    assert health.status_code == 200
+    metrics = health.json()["proxy"]
+    assert metrics["requests"] >= 36
+    assert metrics["failures"] >= 1
+    assert metrics["max_ms"] >= metrics["average_ms"] >= 0
+    assert TOKEN not in health.text
+
 
 def test_host_does_not_own_auth(client: TestClient) -> None:
     response = client.get("/api/unauthorized", headers={"Cookie": "aureus_session=wrong"})
