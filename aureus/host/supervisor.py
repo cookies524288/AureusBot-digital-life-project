@@ -229,6 +229,8 @@ class WorkerSupervisor:
         if not self._start_worker_with_retries():
             return
         with self._lock:
+            if self._stop_requested.is_set():
+                return
             self._state = "ready"
             self._ready_since = self._monotonic()
             self._health_cache = None
@@ -273,6 +275,7 @@ class WorkerSupervisor:
         monitor = self._monitor
         if monitor is not None and monitor is not threading.current_thread():
             monitor.join(_PROCESS_EXIT_TIMEOUT_SECONDS)
+            graceful = graceful and not monitor.is_alive()
         with self._lock:
             self._state = "stopped"
             self._error = None
@@ -331,11 +334,22 @@ class WorkerSupervisor:
             process = self._process_factory(command, environment)
         except OSError as error:
             with self._lock:
-                self._state = "failed"
-                self._error = f"无法启动 worker：{error}"
+                if not self._stop_requested.is_set():
+                    self._state = "failed"
+                    self._error = f"无法启动 worker：{error}"
             return False
         with self._lock:
-            self._process = process
+            stopping = self._stop_requested.is_set()
+            if not stopping:
+                self._process = process
+        if stopping:
+            # 停机前未登记的进程不会被 stop 看到，由创建方负责回收。
+            try:
+                self._terminate_process(process)
+            finally:
+                if process.stdout is not None:
+                    process.stdout.close()
+            return False
         self._reader = threading.Thread(
             target=self._read_output,
             args=(process,),
@@ -347,6 +361,8 @@ class WorkerSupervisor:
         if details is None:
             return False
         with self._lock:
+            if self._stop_requested.is_set():
+                return False
             self._version = details.version
             self._schema_version = details.schema_version
             self._scheduler = details.scheduler
@@ -359,7 +375,7 @@ class WorkerSupervisor:
     def _wait_for_health(self, process: ProcessHandle, port: int) -> WorkerHealthDetails | None:
         deadline = self._monotonic() + self._config.startup_timeout
         while self._monotonic() < deadline:
-            if process.poll() is not None:
+            if self._stop_requested.is_set() or process.poll() is not None:
                 return None
             if not self._listening.is_set():
                 remaining = max(0.0, deadline - self._monotonic())
@@ -460,6 +476,8 @@ class WorkerSupervisor:
         if self._stop_requested.is_set():
             return False
         if not self._spawn_and_wait():
+            if self._stop_requested.is_set():
+                return False
             fatal = self._take_fatal()
             if fatal is not None:
                 return False
@@ -472,9 +490,9 @@ class WorkerSupervisor:
                 self._health_cache = None
             logger.error("worker 重启失败 role=worker error_type=startup")
             return False
-        if self._stop_requested.is_set():
-            return False
         with self._lock:
+            if self._stop_requested.is_set():
+                return False
             self._restart_count += 1
             self._state = "ready"
             self._error = None

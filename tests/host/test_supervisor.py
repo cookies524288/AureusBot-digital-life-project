@@ -3,6 +3,7 @@
 import sys
 import time
 from pathlib import Path
+from threading import Event
 
 import httpx
 import pytest
@@ -62,6 +63,43 @@ def test_host_worker_startup_and_token(tmp_path: Path) -> None:
     finally:
         assert supervisor.stop(timeout=8)
     assert supervisor.health.state == "stopped"
+
+
+def test_stop_during_restart_spawn_reaps_late_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor = make_supervisor(tmp_path)
+    spawn = supervisor._process_factory
+    spawning, release = Event(), Event()
+    processes = []
+
+    def pause_factory(command, environment):
+        if processes:
+            spawning.set()
+            assert release.wait(6)
+        process = spawn(command, environment)
+        processes.append(process)
+        return process
+
+    monkeypatch.setattr(supervisor, "_process_factory", pause_factory)
+    try:
+        supervisor.start()
+        supervisor.restart()
+        assert spawning.wait(4)
+        monkeypatch.setattr(supervisor_module, "_PROCESS_EXIT_TIMEOUT_SECONDS", 0.1)
+        stopped_in_time = supervisor.stop(timeout=0.1)
+        release.set()
+        wait_until(lambda: len(processes) == 2, timeout=4)
+        wait_until(lambda: processes[1].poll() is not None, timeout=4)
+        assert not stopped_in_time
+        assert supervisor.health.state == "stopped"
+    finally:
+        release.set()
+        supervisor.stop(timeout=2)
+        for process in processes:
+            if process.poll() is None:
+                process.kill()
+                process.wait(2)
 
 
 def test_worker_crash_restart_and_migration_failure(tmp_path: Path) -> None:
