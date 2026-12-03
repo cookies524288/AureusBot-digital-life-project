@@ -23,10 +23,14 @@ from typing import Any
 
 import httpx
 
-from aureus.common import AureusPaths, SystemClock
-from aureus.core.migrations import prepare_database
-
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+import aureus  # noqa: E402
+from aureus.common import AureusPaths, SystemClock  # noqa: E402
+from aureus.core.migrations import prepare_database  # noqa: E402
+
 SCRIPT_PATH = Path(__file__).resolve()
 BENCH_SCRIPT = PROJECT_ROOT / "scripts" / "bench_web_load.py"
 BROWSER_TEST = PROJECT_ROOT / "tests" / "web" / "test_console_release_baseline.py"
@@ -194,6 +198,12 @@ def _subprocess_env(workdir: Path) -> dict[str, str]:
             "TEMP": str(workdir / "tmp"),
             "TMP": str(workdir / "tmp"),
         }
+    )
+    existing_pythonpath = environment.get("PYTHONPATH")
+    environment["PYTHONPATH"] = (
+        str(PROJECT_ROOT)
+        if not existing_pythonpath
+        else str(PROJECT_ROOT) + os.pathsep + existing_pythonpath
     )
     environment.pop("PYTEST_ADDOPTS", None)
     return environment
@@ -523,6 +533,7 @@ def _run_migration(workdir: Path) -> dict[str, object]:
             result = prepare_database(paths, SystemClock())
         return {
             "status": "passed",
+            "aureus_package": str(Path(aureus.__file__).resolve()),
             "from_version": result.from_version,
             "to_version": result.to_version,
             "fresh": result.fresh,
@@ -533,6 +544,7 @@ def _run_migration(workdir: Path) -> dict[str, object]:
         # 迁移失败必须进报告，不能吞掉；原始异常类型和消息保留在 error 字段。
         return {
             "status": "failed",
+            "aureus_package": str(Path(aureus.__file__).resolve()),
             "from_version": None,
             "to_version": None,
             "fresh": None,
@@ -573,9 +585,28 @@ def _is_list_endpoint(name: str) -> bool:
     return name.startswith(LIST_ENDPOINT_PREFIXES)
 
 
+def _is_candidate_package(value: object) -> bool:
+    """确认报告里的 aureus 包来自当前工作树，而不是另一个 editable 安装。"""
+    if not isinstance(value, str):
+        return False
+    try:
+        return Path(value).resolve().is_relative_to(PROJECT_ROOT)
+    except OSError:
+        return False
+
+
 def _evaluate_backend(report: dict[str, Any], *, mode: str) -> list[dict[str, str]]:
     """按 D244/3.134 阈值检查一次后端报告。"""
     failures: list[dict[str, str]] = []
+    if not _is_candidate_package(report.get("aureus_package")):
+        failures.append(
+            {
+                "gate": f"backend.{mode}.candidate",
+                "detail": (
+                    f"压测导入了 {report.get('aureus_package')!r}，不是当前工作树的 aureus 包。"
+                ),
+            }
+        )
     if report.get("no_writers") is not (mode == "no_writers"):
         failures.append(
             {
@@ -653,6 +684,15 @@ def _evaluate_backend(report: dict[str, Any], *, mode: str) -> list[dict[str, st
 def _evaluate_serial(report: dict[str, Any]) -> list[dict[str, str]]:
     """严格模式用串行列表结果验证 D244 的单用户 150 毫秒目标。"""
     failures: list[dict[str, str]] = []
+    if not _is_candidate_package(report.get("aureus_package")):
+        failures.append(
+            {
+                "gate": "backend.serial.candidate",
+                "detail": (
+                    f"串行压测导入了 {report.get('aureus_package')!r}，不是当前工作树的 aureus 包。"
+                ),
+            }
+        )
     if not report.get("serial"):
         failures.append(
             {
@@ -722,6 +762,16 @@ def _evaluate_browser(report: dict[str, Any]) -> list[dict[str, str]]:
             }
         )
         return failures
+    if not _is_candidate_package(report.get("aureus_package")):
+        failures.append(
+            {
+                "gate": "browser.candidate",
+                "detail": (
+                    f"浏览器基线导入了 {report.get('aureus_package')!r}，"
+                    "不是当前工作树的 aureus 包。"
+                ),
+            }
+        )
     refresh = _numeric_list(report.get("refresh_ms"))
     tab = _numeric_list(report.get("tab_ms"))
     click = _numeric_list(report.get("click_ms"))
@@ -769,14 +819,24 @@ def _evaluate_migration(report: dict[str, object]) -> list[dict[str, str]]:
                 "detail": f"临时空库迁移失败：{report.get('error') or '未知原因'}",
             }
         ]
+    failures: list[dict[str, str]] = []
+    if not _is_candidate_package(report.get("aureus_package")):
+        failures.append(
+            {
+                "gate": "process.migration.candidate",
+                "detail": (
+                    f"迁移导入了 {report.get('aureus_package')!r}，不是当前工作树的 aureus 包。"
+                ),
+            }
+        )
     if not report.get("to_version"):
-        return [
+        failures.append(
             {
                 "gate": "process.migration.version",
                 "detail": "迁移报告没有目标版本。",
             }
-        ]
-    return []
+        )
+    return failures
 
 
 def _evaluate_health(

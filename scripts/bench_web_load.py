@@ -27,6 +27,7 @@ import httpx
 from fastapi import FastAPI
 from PIL import Image
 
+import aureus
 from aureus.channels import WebChannel
 from aureus.common import AureusPaths, Clock, SystemClock, WebConfig
 from aureus.common.sqlite import (
@@ -924,6 +925,7 @@ def report_payload(
         for operation in sorted(write_stats.counts)
     }
     return {
+        "aureus_package": str(Path(aureus.__file__).resolve()),
         "scale": asdict(scale),
         "duration_seconds": duration,
         "no_writers": no_writers,

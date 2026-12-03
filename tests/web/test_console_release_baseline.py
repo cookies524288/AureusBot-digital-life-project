@@ -14,6 +14,7 @@ from typing import Any, cast
 import httpx
 import pytest
 
+import aureus
 from tests.web.test_console_browser import (
     CONSOLE_ROOT,
     GOOD,
@@ -57,6 +58,7 @@ def test_console_release_baseline_metrics(tmp_path: Path) -> None:
     report: dict[str, Any] = {
         "status": "error",
         "error": None,
+        "aureus_package": str(Path(aureus.__file__).resolve()),
         "runs": runs,
         "refresh_ms": [],
         "tab_ms": [],

@@ -10,6 +10,10 @@ from scripts import release_gate
 from scripts.release_gate import BackendRun, BrowserRun
 
 
+def _candidate_package() -> str:
+    return str(release_gate.PROJECT_ROOT / "aureus" / "__init__.py")
+
+
 def _scale() -> dict[str, int]:
     return {
         "expressions": 20,
@@ -30,6 +34,7 @@ def _backend_report(
     writes: bool = True,
 ) -> dict[str, Any]:
     return {
+        "aureus_package": _candidate_package(),
         "scale": _scale(),
         "duration_seconds": 1.0,
         "no_writers": no_writers,
@@ -66,6 +71,7 @@ def _browser_report(
     return {
         "status": "ok",
         "error": None,
+        "aureus_package": _candidate_package(),
         "runs": 1,
         "refresh_ms": [refresh_ms],
         "tab_ms": tab_ms or [80.0, 120.0, 160.0],
@@ -77,6 +83,7 @@ def _browser_report(
 def _serial_report(*, p95_ms: float = 10.0, non_2xx: int = 0) -> dict[str, Any]:
     return {
         "serial": True,
+        "aureus_package": _candidate_package(),
         "scale": _scale(),
         "requests_per_endpoint": 100,
         "endpoints": {
@@ -154,6 +161,7 @@ def _install_fakes(
         "_run_migration",
         lambda workdir: {
             "status": "passed",
+            "aureus_package": _candidate_package(),
             "from_version": None,
             "to_version": "0002_background_jobs_read_models",
             "fresh": True,
@@ -219,9 +227,42 @@ def test_browser_thresholds_pass_and_fail() -> None:
 
 def test_browser_missing_samples_fails() -> None:
     failures = release_gate._evaluate_browser(
-        {"status": "ok", "refresh_ms": [], "tab_ms": [], "click_ms": []}
+        {
+            "status": "ok",
+            "aureus_package": _candidate_package(),
+            "refresh_ms": [],
+            "tab_ms": [],
+            "click_ms": [],
+        }
     )
     assert [item["gate"] for item in failures] == ["browser.samples"]
+
+
+def test_non_candidate_package_is_rejected() -> None:
+    other = str(release_gate.PROJECT_ROOT.parent / "elsewhere" / "aureus" / "__init__.py")
+    backend = _backend_report()
+    backend["aureus_package"] = other
+    assert [item["gate"] for item in release_gate._evaluate_backend(backend, mode="default")] == [
+        "backend.default.candidate"
+    ]
+    serial = _serial_report()
+    serial["aureus_package"] = other
+    assert [item["gate"] for item in release_gate._evaluate_serial(serial)] == [
+        "backend.serial.candidate"
+    ]
+    browser = _browser_report()
+    browser["aureus_package"] = other
+    assert [item["gate"] for item in release_gate._evaluate_browser(browser)] == [
+        "browser.candidate"
+    ]
+    migration: dict[str, object] = {
+        "status": "passed",
+        "aureus_package": other,
+        "to_version": "0002",
+    }
+    assert [item["gate"] for item in release_gate._evaluate_migration(migration)] == [
+        "process.migration.candidate"
+    ]
 
 
 def test_migration_and_health_failures() -> None:
