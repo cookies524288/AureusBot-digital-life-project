@@ -172,7 +172,9 @@ const password = await wait(() => document.querySelector('#password'), '旧壳�
 password.value = {json.dumps(GOOD)};
 document.querySelector('#login-btn').click();
 await wait(() => !document.querySelector('#app').classList.contains('hidden'), '旧壳登录');
-if (document.querySelector('.plugin-card, [data-plugin-portal-outlet]')) {{
+if (document.querySelector(
+  '.plugin-card, [data-plugin-portal-outlet], a[href="/plugins"], a[href^="/extensions/"]'
+)) {{
   throw Error('旧壳出现插件 UI');
 }}
 if (document.body.innerText.includes('legacy-hidden')) {{
