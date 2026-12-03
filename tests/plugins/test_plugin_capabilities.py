@@ -260,6 +260,18 @@ def test_http_client_enforces_private_target_and_response_size() -> None:
         client.close()
 
 
+def test_http_client_reports_unencodable_header_as_capability_error() -> None:
+    permissions = PluginPermissions.parse(["http:api.example.test"])
+    client = PluginHttpClient(transport=httpx.MockTransport(lambda _: pytest.fail("不应发出请求")))
+    try:
+        with pytest.raises(PluginCapabilityError, match="HTTP 请求头无效"):
+            client.request(
+                permissions, "GET", "https://api.example.test/data", headers={"X-Label": "示例"}
+            )
+    finally:
+        client.close()
+
+
 def test_model_bridge_runs_gateway_call_on_bound_loop() -> None:
     class FakeGateway:
         def __init__(self) -> None:

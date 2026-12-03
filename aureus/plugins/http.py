@@ -132,11 +132,12 @@ def _validate_headers(headers: dict[str, str] | None) -> dict[str, str]:
             not isinstance(name, str)
             or not isinstance(value, str)
             or not name
+            or not (name + value).isascii()
             or any(character in name + value for character in "\r\n")
             or name.lower() in _FORBIDDEN_HEADERS
         ):
             raise PluginCapabilityError("HTTP 请求头无效。")
-        size += len(name.encode("utf-8")) + len(value.encode("utf-8"))
+        size += len(name) + len(value)
         if size > MAX_HEADER_BYTES:
             raise PluginResourceLimitError("HTTP 请求头超过大小上限。")
         result[name] = value
