@@ -39,6 +39,11 @@ def _protected_replace(text: str, pattern: re.Pattern[str], replacement: str, co
     return "".join(chunks)
 
 
+def protected_from_cleanup(text: str) -> bool:
+    """代码、命令、网址或分段保护标记出现时保留该段。"""
+    return _PROTECTED_SEGMENT.search(text) is not None
+
+
 def clean_markdown(text: str, *, casual: bool = True) -> str:
     """仅清理日常闲聊中的展示符号，代码、网址和保护段保持原样。"""
     if not casual or _PROTECTED_SEGMENT.search(text):

@@ -4,6 +4,7 @@
 
 | 本项目的文件 | 来源 | 原许可证 | 我们改了什么 |
 |---|---|---|---|
+| `aureus/heartbeat/typo_generator.py` | cateyemizuki 的 [Better Post Processing](https://github.com/cateyemizuki/cateye_better_post-processing)，`post_processing.py` 中 `ChineseTypoGenerator` 和纠错权重池，派生自 MaiBot | GPL-3.0 | 移植同音字、词频筛选、整词组合上限与权重选择；适配 Aureus 分段、注入随机数和本地数据目录。 |
 | `aureus/memory/emoji_thumbnails.py` | MaiBot 1.3.15 [缩略图服务](https://github.com/Mai-with-u/MaiBot/blob/062d45c/src/webui/routers/emoji/support.py) | GPL-3.0 | 沿用首帧、色彩模式转换、Lanczos 和 WebP 参数；改用同库内容地址、原子写入、数据目录与大小上限。 |
 | `aureus/heartbeat/speech.py` | MaiBot `src/chat/utils/utils.py` 里的 `_split_into_sentence_segments`、`_merge_processed_segments_to_max_count`、`protect_kaomoji`、`recover_kaomoji`，https://github.com/Mai-with-u/MaiBot/blob/main/src/chat/utils/utils.py | GPL-3.0 | 去掉按概率合并的随机步骤，改成确定性的；只在句号、感叹号、问号、分号和换行处拆；条数超限时均匀合并而不是返回默认回复；去掉对配置、平台、日志和 LLM 断句的依赖，改成纯函数 |
 | `aureus/heartbeat/debounce.py` | MaiBot 1.3.15 的 [src/chat/debounce/controller.py](https://github.com/Mai-with-u/MaiBot/blob/062d45cf8bd4272ac57d7ec03fcf405e5a458211/src/chat/debounce/controller.py) | GPL-3.0 | 移植 `DebounceMode`、`WaitTimes`、`WAIT_PROFILES`、30 秒安静阈值、裸图 4 秒、整批 8 秒、提及 1 秒和 `MessageDebouncer`；去掉 asyncio 唤醒事件与全局配置，时间改由 Aureus 时钟和 `InboxMessage.received_at` 传入，按会话保存状态。 |
