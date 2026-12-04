@@ -136,7 +136,7 @@ class RobotMarkOrgans(ScriptedOrgans):
         self.requests.append(request)
         if request.context.get("task") != "plan":
             return OrganResponse(request.organ_id, suggestion="收到。")
-        assert any(tool.name == "robot_mark" for tool in request.tools)
+        assert "robot_mark" in request.system_context
         robot, platform, account_id = self.targets.pop(0)
         return OrganResponse(
             request.organ_id,

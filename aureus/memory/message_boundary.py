@@ -2,6 +2,8 @@
 
 MESSAGE_EVENT_TYPE = "message"
 MESSAGE_EVENT_TYPES = (MESSAGE_EVENT_TYPE, "reply_delivered")
+# 私有角色自白只留在时间线，不进入记忆索引。
+NON_INDEXED_EVENT_TYPES = (*MESSAGE_EVENT_TYPES, "inner_monologue")
 MESSAGE_SOURCE_TABLES = ("mai_messages", "messages")
 
 

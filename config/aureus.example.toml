@@ -87,7 +87,17 @@ config_version = 1
 # planner_message_steering = true
 # 一轮规划最多被打断重来几次，范围 0–20；0 表示从不打断。
 # planner_steering_max_interrupts = 0
-# Planner 工具循环上限（D158）；第 1 小步仍保持每轮单工具行为。
+# 最近 3 条内心独白全局共用，默认 2 小时淡出。
+# inner_monologue_enabled = true
+# inner_monologue_max_age_seconds = 7200
+# Planner 大结果预览按字符计，较早工具结果在阈值触发时批量折叠。
+# planner_deferred_tools_enabled = true
+# tool_result_preview_chars = 1000
+# tool_micro_compact_enabled = true
+# tool_micro_compact_min_steps = 5
+# tool_micro_compact_keep_recent = 3
+# planner_context_max_tokens = 12000
+# Planner 工具循环上限（D158）。
 # planner_max_rounds = 8
 # planner_max_calls_per_round = 4
 # planner_max_total_calls = 12

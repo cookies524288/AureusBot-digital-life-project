@@ -330,7 +330,8 @@ async def test_planner_preview_and_captured_schema_follow_available_tools(
     assert preview.status_code == 200
     [messages] = [item["messages"] for item in preview.json()["scenes"] if item["id"] == scene]
     tools = planner_tools(
-        PlannerToolOptions(agenda=enabled, interests=enabled, recall=enabled, expressions=enabled)
+        PlannerToolOptions(agenda=enabled, interests=enabled, recall=enabled, expressions=enabled),
+        slimming=True,
     )
     prompt = build_plan_prompt(
         [],
@@ -359,12 +360,13 @@ async def test_planner_preview_and_captured_schema_follow_available_tools(
     schemas = {
         tool["function"]["name"]: tool["function"]["parameters"] for tool in captured["tools"]
     }
-    assert set(schemas) == ({"reply", "stop", "query_memory"} if enabled else {"reply", "stop"})
-    assert set(schemas["reply"]["required"]) == {"addressed_to_me", "reply_reference"}
+    core = {"reply", "stop", "tool_search", "read_tool_result"}
+    assert set(schemas) == (core | {"query_memory"} if enabled else core)
+    assert set(schemas["reply"]["required"]) == {"addressed_to_me", "monologue"}
     assert not schemas["reply"]["additionalProperties"]
-    assert not schemas["stop"]["properties"]
+    assert set(schemas["stop"]["properties"]) == {"monologue"}
     if enabled:
-        assert set(schemas["query_memory"]["required"]) == {"keywords"}
+        assert set(schemas["query_memory"]["required"]) == {"keywords", "monologue"}
         assert schemas["query_memory"]["properties"]["keywords"]["maxItems"] == 3
     for text in (messages[1]["content"], captured["messages"][1]["content"]):
         assert "发言必须通过reply工具" in text

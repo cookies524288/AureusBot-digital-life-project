@@ -146,7 +146,7 @@ class Plan:
 
     # 要不要回复。
     should_reply: bool
-    # 想表达的意思；要回复时一定不是空的。
+    # 旧协议提供的回复意图；新版角色自白单独流转。
     intent: str
     # 建议的长度；规划器没写或写得看不懂时是 None，由档位决定。
     length: ReplyLength | None
@@ -235,14 +235,14 @@ def parse_plan(text: str) -> Plan | None:
     return parse_plan_data(data) if data is not None else None
 
 
-def parse_plan_data(data: dict[str, Any]) -> Plan | None:
+def parse_plan_data(data: dict[str, Any], *, allow_empty_intent: bool = False) -> Plan | None:
     """把已解析的规划字段转换为既有子系统消费的建议。"""
     should_reply = data.get("reply")
     # 只认真正的 true/false：写成 "false" 字符串或 0 时不猜，当看不懂，照常回复。
     if not isinstance(should_reply, bool):
         return None
     intent = clean_text(data.get("intent"), _MAX_INTENT_CHARS)
-    if should_reply and not intent:
+    if should_reply and not intent and not allow_empty_intent:
         return None
     try:
         quote_mode = normalize_quote_mode(data.get("quote_source"))

@@ -89,7 +89,8 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
                 recall=has_memory and memory_enabled and recall_enabled,
                 inbox=inbox_enabled and not roleplay,
                 stay_in_conversation=True,
-            )
+            ),
+            slimming=True,
         )
         assert rig.client.get(path).json()["tools"] == [
             asdict(tool.definition()) for tool in expected

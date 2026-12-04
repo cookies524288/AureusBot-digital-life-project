@@ -4,6 +4,7 @@ import json
 from collections.abc import Callable
 
 from aureus.heartbeat.events import (
+    EVENT_INNER_MONOLOGUE,
     EVENT_MESSAGE,
     EVENT_REPLY_DELIVERED,
     EVENT_REPLY_DELIVERY_FAILED,
@@ -142,6 +143,8 @@ class ChatHistory:
 
     async def project(self, record: TimelineRecord) -> TimelineRecord | None:
         """把成功段投影为发言，未确认段仅提示状态，撤回的原件不可见。"""
+        if record.event_type == EVENT_INNER_MONOLOGUE:
+            return None
         if record.event_type not in CHAT_EVENTS:
             return record
         meta = record.metadata

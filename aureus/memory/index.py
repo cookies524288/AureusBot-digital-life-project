@@ -92,7 +92,7 @@ from aureus.memory.lifecycle import (
 )
 from aureus.memory.message_boundary import (
     MESSAGE_EVENT_TYPE,
-    MESSAGE_EVENT_TYPES,
+    NON_INDEXED_EVENT_TYPES,
     is_message_event,
     is_message_excerpt,
 )
@@ -334,7 +334,7 @@ class MemoryIndex:
             if not records:
                 return 0
             for record in records:
-                if record.event_type in MESSAGE_EVENT_TYPES:
+                if record.event_type in NON_INDEXED_EVENT_TYPES:
                     continue
                 entry = describe(record)
                 if entry is not None:

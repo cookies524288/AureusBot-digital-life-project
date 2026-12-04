@@ -752,7 +752,10 @@ class Heartbeat:
             platform_history=True,
             platform_cleanup=True,
         )
-        return tuple(tool.definition() for tool in planner_tools(options))
+        return tuple(
+            tool.definition(with_monologue=self._config.inner_monologue_enabled)
+            for tool in planner_tools(options, slimming=True)
+        )
 
     @property
     def people_attention(self) -> InboxAttention | None:
@@ -1710,6 +1713,7 @@ class Heartbeat:
         )
         self._record_identity_changes()
         self._restore_hormones(now)
+        self._conversation.restore_monologue(now)
         self._restore_last_conversation()
         self._initiative.restore(self._clock.now())
         if self._platform_inbox is not None:

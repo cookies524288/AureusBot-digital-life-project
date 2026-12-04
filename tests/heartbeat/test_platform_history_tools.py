@@ -380,9 +380,18 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
                 assert not request.tool_history
                 return OrganResponse("replyer", "收到。")
             assert request.organ_id == "planner"
-            assert tool_name in {tool.name for tool in request.tools}
-            if request.tool_history:
-                [exchange] = request.tool_history
+            tool_names = {tool.name for tool in request.tools}
+            if not request.tool_history:
+                assert tool_name not in tool_names
+                assert tool_name in request.system_context
+                return OrganResponse(
+                    "planner",
+                    "",
+                    tool_calls=(ToolCall("tool_search", "find", {"query": tool_name}),),
+                )
+            assert tool_name in tool_names
+            if len(request.tool_history) > 1:
+                exchange = request.tool_history[-1]
                 [call] = exchange.calls
                 [tool_result] = exchange.results
                 assert call.name == tool_name and call.call_id == tool_result.call_id

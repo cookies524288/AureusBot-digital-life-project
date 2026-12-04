@@ -51,6 +51,7 @@ from aureus.heartbeat.emoji_match import EmojiImageMatcher
 from aureus.heartbeat.emoji_selection import EMOJI_CONTEXT_LIMIT, EmojiSelector
 from aureus.heartbeat.empathy import EmpathyFocus
 from aureus.heartbeat.events import (
+    EVENT_INNER_MONOLOGUE,
     EVENT_MESSAGE,
     EVENT_REPLY_DELIVERED,
 )
@@ -76,6 +77,7 @@ from aureus.heartbeat.judging import SENDER_SUBJECT, Judgment, parse_judgment
 from aureus.heartbeat.language_runner import local_language_scope, speaker_key
 from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
 from aureus.heartbeat.memory_summary_source import summary_scope_for
+from aureus.heartbeat.monologue import GlobalMonologueBuffer, InnerMonologueEntry, MonologueAction
 from aureus.heartbeat.people_context import format_people_context_group
 from aureus.heartbeat.perception import (
     Perception,
@@ -83,6 +85,7 @@ from aureus.heartbeat.perception import (
     TrustLevel,
 )
 from aureus.heartbeat.persona_growth_runner import PersonaReviewOutcome
+from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig, estimate_tokens, tool_directory
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
     PlannerToolLoopConfig,
@@ -619,6 +622,8 @@ class ConversationFlow:
         attention_drift: AttentionDriftConfig,
     ) -> None:
         self._clock, self._timeline, self._config = clock, timeline, config
+        self._monologue = GlobalMonologueBuffer()
+        self._last_tool_summary = ""
         self._attention_drift = attention_drift
         self.inbox_store = inbox_store
         self.vision = vision or VisionConfig()
@@ -673,6 +678,45 @@ class ConversationFlow:
         if working_memory is not None:
             working_memory.project = self.chat_history.project
             working_memory.revision = self.chat_history.global_revision
+
+    def restore_monologue(self, now: datetime) -> None:
+        """醒来时恢复全局最近的角色自白。"""
+        if self._config.inner_monologue_enabled:
+            self._monologue.restore(
+                self._timeline, now, max_age_seconds=self._config.inner_monologue_max_age_seconds
+            )
+
+    def _recent_monologues(self) -> tuple[InnerMonologueEntry, ...]:
+        if self._config.inner_monologue_enabled:
+            return self._monologue.recent(
+                self._clock.now(), max_age_seconds=self._config.inner_monologue_max_age_seconds
+            )
+        return ()
+
+    def _monologue_reference(self) -> str:
+        if self._config.inner_monologue_enabled:
+            return self._monologue.format_for_replyer(
+                self._clock.now(), max_age_seconds=self._config.inner_monologue_max_age_seconds
+            )
+        return ""
+
+    async def _record_monologue(self, job: _ReplyJob, action: MonologueAction, text: str) -> None:
+        route = job.history_route
+        if route is None:
+            label = "网页" if job.messages[-1].metadata.get("channel") == "web" else "本地"
+        elif route.kind == "group":
+            label = f"群·{route.recipient_id}"
+        else:
+            label = "私聊"
+        turn_id = str(job.round_trace.id if job.round_trace is not None else job.messages[0].id)
+        record = await self._timeline.async_append(
+            event_type=EVENT_INNER_MONOLOGUE,
+            content=text,
+            actor_type=ActorType.ME,
+            visibility=VisibilityScope.PRIVATE,
+            metadata={"turn_id": turn_id, "action_kind": action, "conversation_label": label},
+        )
+        self._monologue.push(InnerMonologueEntry(turn_id, record.timestamp, label, action, text))
 
     def _route_allowed(self, key: ConversationKey) -> bool:
         history = self.platform_history
@@ -2284,7 +2328,24 @@ class ConversationFlow:
                 and still_authorized()
             ),
         )
-        tools = planner_tools(options)
+        tools = planner_tools(options, slimming=True)
+        defer_tools = self._config.planner_deferred_tools_enabled
+        visible_tools = tuple(tool for tool in tools if not (defer_tools and tool.deferred))
+        context_parts = [job.full_context]
+        if defer_tools and (directory := tool_directory(tools)):
+            context_parts.append(f"低频工具目录（通过 tool_search 查看参数）{directory}")
+        if self._last_tool_summary:
+            context_parts.append(self._last_tool_summary)
+        planner_context = "\n\n".join(context_parts)
+        with_monologue = self._config.inner_monologue_enabled
+        schema_tokens = sum(
+            estimate_tokens(
+                json.dumps(
+                    tool.definition(with_monologue=with_monologue).parameters, ensure_ascii=False
+                )
+            )
+            for tool in visible_tools
+        )
         jargon = await self._jargon_reference(job)
         heuristic_recall = ""
         pending_hits: Sequence[MemoryHit] = ()
@@ -2324,7 +2385,10 @@ class ConversationFlow:
             with_expressions=options.expressions,
             heuristic_recall=heuristic_recall,
             review_reason=review_reason,
-            tools=tools,
+            tools=visible_tools,
+            with_monologue=with_monologue,
+            context_max_tokens=self._config.planner_context_max_tokens,
+            fixed_context_tokens=estimate_tokens(planner_context) + schema_tokens,
             target_record_ids=tuple(heard.record.id for heard in job.target_candidates),
         )
         if mention_prompt := _mention_pull_prompt(job):
@@ -2354,7 +2418,7 @@ class ConversationFlow:
             organ_id=organ_id,
             task="plan",
             prompt=prompt,
-            system_context=job.full_context,
+            system_context=planner_context,
         )
         request = replace(request, stream=self._config.planner_message_steering)
         run = job.planner_run if not review_reason else None
@@ -2424,13 +2488,15 @@ class ConversationFlow:
                 return '{"status":"invalid_cutoff","detail":"截止日期不能晚于当地今天。"}'
             return json.dumps(pending.summary(), ensure_ascii=False)
 
+        actions = trace.actions if trace is not None else []
+        first_action = len(actions)
         try:
             result = await dispatch_planner_tools(
                 request,
                 tools,
                 call_planner,
                 retrieve,
-                actions=trace.actions if trace is not None else None,
+                actions=actions,
                 read_history=read_history if options.platform_history else None,
                 chat_lookup=chat_lookup if options.chat_operations else None,
                 preview_cleanup=preview_cleanup if options.platform_cleanup else None,
@@ -2438,6 +2504,19 @@ class ConversationFlow:
                 if options.platform_history or options.chat_operations
                 else planning_current,
                 history_used=mark_history_used,
+                with_monologue=with_monologue,
+                slimming=PlannerSlimmingConfig(
+                    deferred_tools=defer_tools,
+                    preview_chars=self._config.tool_result_preview_chars,
+                    compact=self._config.tool_micro_compact_enabled,
+                    compact_min_steps=self._config.tool_micro_compact_min_steps,
+                    compact_keep_recent=self._config.tool_micro_compact_keep_recent,
+                ),
+                record_monologue=(
+                    (lambda action, text: self._record_monologue(job, action, text))
+                    if self._config.inner_monologue_enabled
+                    else None
+                ),
                 tool_timing=trace.timing if trace is not None else None,
                 summarize_reply=trace is None or not trace.used_platform_history,
                 loop_config=PlannerToolLoopConfig(
@@ -2461,6 +2540,10 @@ class ConversationFlow:
             logger.exception("调用规划器 %s 时出错", organ_id)
             return None, None
         finally:
+            completed = [
+                item.action for item in actions[first_action:] if item.status == "completed"
+            ]
+            self._last_tool_summary = "上轮工具调用：" + " → ".join(completed) if completed else ""
             if run is not None:
                 run.is_planning = False
 
@@ -2506,6 +2589,7 @@ class ConversationFlow:
                 job.language_scope_key,
                 recheck=lambda: self._require_current_recall(job, recall),
                 selected_keys=selected_keys,
+                context_hint="\n".join(entry.text for entry in self._recent_monologues()),
                 energy_tier=job.strategy.effective_tier,
                 model_preference=job.strategy.model_preference,
             )
@@ -2755,6 +2839,7 @@ class ConversationFlow:
                 system_context=job.replyer_context,
                 attention_drift=build_attention_drift_block(self._attention_drift),
                 working_context=job.working_context,
+                inner_monologue=self._monologue_reference(),
                 intent=plan.intent,
                 plan_reason=plan.reason,
                 reply_reference=plan.reply_reference,

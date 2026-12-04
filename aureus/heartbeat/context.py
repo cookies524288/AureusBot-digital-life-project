@@ -18,6 +18,7 @@ from aureus.common.language_prompts import LANGUAGE_PLANNER_EXPRESSION_INTENT
 from aureus.common.limits import MAX_FINDING_CHARS
 from aureus.common.time_format import format_local_time
 from aureus.heartbeat.downtime import Downtime
+from aureus.heartbeat.planner_slimming import estimate_tokens, trim_history
 from aureus.heartbeat.planner_tools import PlannerTool, PlannerToolOptions, planner_tools
 from aureus.heartbeat.planning import ReplyLength
 from aureus.identity import Identity
@@ -219,12 +220,18 @@ _PLAN_INSTRUCTION = _template(
     "如果下一步依赖工具结果，先使用该工具，再按结果决定。\n"
     "- 如果存在工具可以帮助你执行某些动作，完成某些目标，直接使用该工具来完成任务。\n"
     "- 当你判断现在应该对用户发出一条可见回复时调用reply。发言必须通过reply工具，不然用户无法看见。"
-    "请在 reply_reference 中提供本次回复的上下文关键信息与回复方向指引，"
-    "并传入是否在对你说话的判断。\n"
-    "- 不使用工具：当没有更多操作需要做时，结束本轮规划。\n"
-    "- stop()：也可以单独调用无参数的 stop() 显式结束本轮并等待新消息，"
+    "同时传入是否在对你说话的判断。\n"
+    "- 没有更多操作时调用 stop 显式结束本轮并等待新消息，"
     "不发送回复，也不设置定时等待。\n"
-    "每次只调用一个工具；只用已声明的工具，不输出草稿或推理过程。行动依据只写一句可展示的简短摘要。",
+    "如果下一步依赖工具结果，等待结果再行动。工具参数按 JSON 声明填写。不要输出草稿或推理过程。",
+    editable=False,
+)
+_PLAN_MONOLOGUE = _template(
+    "plan_monologue",
+    "内心独白输出要求",
+    "每次调用工具（包括回复、等待、结束）都在 monologue 字段写 1–160 字第一人称角色自白。"
+    "比如‘我想先查一下’、‘我想跟着吐槽一句，短一点’、‘让我再等几秒’、‘我还是安静听着吧’。"
+    "只说自己下一步想做什么，避免复述私密对话、写推理过程或提前写出最终发言。",
     editable=False,
 )
 _PLAN_AGENDA_INSTRUCTION = _template(
@@ -648,6 +655,7 @@ def build_reply_request(
     jargon: str = "",
     expressions: str = "",
     people_context: str = "",
+    inner_monologue: str = "",
     with_splits: bool = False,
 ) -> OrganRequest:
     """按角色发送已筛选的对话，再附内部参考和最终发言要求。
@@ -671,6 +679,7 @@ def build_reply_request(
         jargon: 当前调用中有资格使用的黑话参考。
         expressions: 选中的习得表达参考。
         people_context: 当前发言人的历史资料；空字符串表示不附人物资料（3.3）。
+        inner_monologue: 心跳提供的角色自白块。
         with_splits: 是否让回复器标明分段边界及受保护的段（3.12）。
 
     Returns:
@@ -719,7 +728,9 @@ def build_reply_request(
     return OrganRequest(
         organ_id,
         join_prompt(parts),
-        system_context=join_prompt([part for part in (system_context, attention_drift) if part]),
+        system_context=join_prompt(
+            [part for part in (system_context, attention_drift, inner_monologue) if part]
+        ),
         preceding_messages=tuple(dialogue),
     )
 
@@ -739,6 +750,9 @@ def build_plan_prompt(
     review_reason: str = "",
     tools: tuple[PlannerTool, ...] | None = None,
     target_record_ids: tuple[int, ...] = (),
+    with_monologue: bool = True,
+    context_max_tokens: int | None = None,
+    fixed_context_tokens: int = 0,
 ) -> str:
     """拼出对话、规划要求和实际可用的工具（D103）。
 
@@ -756,6 +770,9 @@ def build_plan_prompt(
         review_reason: 回复器提出的内部再审理由。
         tools: 本轮工具目录；未提供时按前面的能力选项生成（预览）。
         target_record_ids: 允许选择的本批时间线编号，不是平台消息号。
+        with_monologue: 是否表述独白协议。
+        context_max_tokens: 规划上下文预算。
+        fixed_context_tokens: 已占用的系统上下文与工具定义预算。
 
     Returns:
         提示词。
@@ -769,7 +786,7 @@ def build_plan_prompt(
             for record in new_messages
             if record.id in target_record_ids
         )
-    parts = _dialogue_sections(history, new_messages, user_name, timezone)
+    parts = _dialogue_sections((), new_messages, user_name, timezone)
     if jargon:
         parts.append(jargon)
     if review_reason:
@@ -783,9 +800,14 @@ def build_plan_prompt(
                 interests=with_interests,
                 recall=with_recall,
                 expressions=with_expressions,
-            )
+            ),
+            slimming=True,
         )
     parts.extend((_PLAN_TASK.fill(), _PLAN_INSTRUCTION.fill()))
+    if with_monologue:
+        parts.append(_PLAN_MONOLOGUE.fill())
+    else:
+        parts.append("调用 reply 时用 reply_reference 提供回复所需的上下文关键信息与方向。")
     parts.append(
         "当前可用工具：\n" + "\n".join(f"- {tool.name}：{tool.description}" for tool in tools)
     )
@@ -797,6 +819,13 @@ def build_plan_prompt(
         parts.append(_PLAN_INTERESTS.fill())
     if with_recall:
         parts.append(_PLAN_RECALL.fill())
+    if context_max_tokens is not None and not isinstance(history, str):
+        available = context_max_tokens - fixed_context_tokens - estimate_tokens(join_prompt(parts))
+        history = trim_history(
+            history, lambda record: _dialogue_line(record, user_name, timezone), available
+        )
+    if history:
+        parts.insert(0, _HISTORY.fill(history=_dialogue_lines(history, user_name, timezone)))
     return join_prompt(parts)
 
 
