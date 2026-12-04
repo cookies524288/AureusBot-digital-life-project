@@ -40,7 +40,6 @@ function createMemoryGraphCanvas({el, open, label}) {
   // 增大网格间距与画布边距，避免同名标签水平碰撞、自环标签撞上一行节点标签以及拖到边缘被裁切。
   const cellWidth = 200, cellHeight = 148, nodeRadius = 17, margin = 96;
   const minZoom = 0.75, maxZoom = 2, zoomStep = 0.25;
-  const resolvedFont = () => getComputedStyle(document.documentElement).fontFamily || getComputedStyle(document.body).fontFamily;
   function svg(tag, attributes = {}, text) {
     const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
     for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
@@ -81,7 +80,6 @@ function createMemoryGraphCanvas({el, open, label}) {
   function draw(items) {
     const {nodes, edges, adjacent, groups, ordered} = graphSlice(items);
     if (!nodes.size) return;
-    const fontFamily = resolvedFont();
     element.classList.remove('hidden');
     description.textContent = `当前页绘制 ${nodes.size} 个节点、${edges.length} 条有向关系（含随关系返回的端点）。箭头指向关系终点。`;
 
@@ -149,7 +147,6 @@ function createMemoryGraphCanvas({el, open, label}) {
         const path = svg('path', {'marker-end':'url(#memory-graph-arrow)'});
         const hit = svg('path', {class:'memory-graph-edge-hit'});
         const caption = svg('text', {'text-anchor':'middle'}, short(edge.predicate, 10));
-        if (fontFamily) caption.style.fontFamily = fontFamily;
         view.append(svg('title', {}, label(edge)), path, hit, caption);
         edgeLayer.append(view);
         edgeViews.push({edge, view, path, hit, caption, index, count:sorted.length});
@@ -218,7 +215,6 @@ function createMemoryGraphCanvas({el, open, label}) {
       const view = svg('g', {class:'memory-graph-node', role:'button', tabindex:0, 'aria-label':`实体 · ${name}`});
       const visibleName = name === node.name ? short(name, 10) : short(node.name, 8) + name.slice(node.name.length);
       const nodeText = svg('text', {y:nodeRadius + 16, 'text-anchor':'middle'}, visibleName);
-      if (fontFamily) nodeText.style.fontFamily = fontFamily;
       view.append(svg('title', {}, name), svg('circle', {r:nodeRadius}), nodeText);
       nodeLayer.append(view);
       nodeViews.set(source, view);
