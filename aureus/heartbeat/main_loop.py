@@ -587,6 +587,19 @@ class Heartbeat:
             self._memory_consolidator.source = source
             memory.summary_evidence = source.check_evidence
             memory.summary_scope_allowed = source.allows_scope
+            if people is not None:
+
+                def claim_person(
+                    connection: sqlite3.Connection,
+                    scope: tuple[str, str],
+                    account: str,
+                ) -> int | None:
+                    if not scope[0].startswith("["):
+                        return None
+                    person = people.find("qq", account, connection=connection)
+                    return person.id if person is not None else None
+
+                memory.summary_person_for_claim = claim_person
         self._diary = diary
         self._persona_growth: growth.PersonaGrowthTracker | None = None
         if identity_history is not None:

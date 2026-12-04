@@ -8,6 +8,7 @@ from itertools import groupby
 from sqlite3 import Connection, Cursor, Row
 from typing import Literal
 
+from aureus.memory.correction import correction_available, record_correction
 from aureus.memory.history import HistoricalMemory, MemoryEvidence, MemorySource
 from aureus.memory.summary_protocol import (
     PreviousFact,
@@ -21,6 +22,7 @@ _REFERENCE_LIMIT = 16
 type WindowCheck = Callable[[Connection, SummaryWindow], bool]
 type EvidenceCheck = Callable[[Connection, SummaryScope, int, str, tuple[str, ...]], bool]
 type ScopeCheck = Callable[[SummaryScope], bool]
+type PersonForClaim = Callable[[Connection, SummaryScope, str], int | None]
 
 
 @dataclass(frozen=True)
@@ -319,7 +321,12 @@ def previous_summary(
 
 
 def _write_delta(
-    connection: Connection, window: SummaryWindow, delta: SummaryDelta, timestamp: datetime
+    connection: Connection,
+    window: SummaryWindow,
+    delta: SummaryDelta,
+    timestamp: datetime,
+    audit: bool,
+    person_for_claim: PersonForClaim | None,
 ) -> None:
     material = {item.message_id: item for item in window.messages}
     delta_id = connection.execute(
@@ -366,6 +373,13 @@ def _write_delta(
                 "UPDATE memory_summary_facts SET superseded_by=? WHERE id=?",
                 (identifier, fact.replaces),
             )
+            if audit:
+                person = (
+                    person_for_claim(connection, window.scope, fact.claim_owner)
+                    if (person_for_claim is not None and fact.claim_owner)
+                    else None
+                )
+                record_correction(connection, fact.replaces, identifier, timestamp, person)
 
 
 def save_summary(
@@ -375,6 +389,9 @@ def save_summary(
     timestamp: datetime,
     check_window: WindowCheck,
     check_evidence: EvidenceCheck,
+    *,
+    audit_corrections: bool = True,
+    person_for_claim: PersonForClaim | None = None,
 ) -> bool:
     """在调用方事务内比较游标、重验来源、去重并登记整批新事实。"""
     if (
@@ -396,7 +413,16 @@ def save_summary(
                 row["value"],
             ) in proposals and _source_exists(connection, window.scope, row, check_evidence):
                 return False
-        _write_delta(connection, window, delta, timestamp)
+        if not audit_corrections and any(fact.replaces is not None for fact in delta.facts):
+            return False
+        _write_delta(
+            connection,
+            window,
+            delta,
+            timestamp,
+            audit_corrections and correction_available(connection),
+            person_for_claim,
+        )
     connection.execute(
         """INSERT INTO memory_summary_cursors VALUES (?, ?, ?)
         ON CONFLICT(route, visibility) DO UPDATE SET sequence=excluded.sequence""",

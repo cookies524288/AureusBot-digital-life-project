@@ -41,6 +41,7 @@ from aureus.memory.consolidation import (
     retention_weight,
     save_batch,
 )
+from aureus.memory.correction import rollback_correction
 from aureus.memory.edits import (
     MemoryKind,
     effective_keyword_conditions,
@@ -119,6 +120,7 @@ from aureus.memory.sparse import keyword_conditions, relevance_expression
 from aureus.memory.summary_protocol import PreviousFact, SummaryDelta, SummaryScope, SummaryWindow
 from aureus.memory.summary_store import (
     EvidenceCheck,
+    PersonForClaim,
     ScopeCheck,
     WindowCheck,
     knowledge_summaries,
@@ -303,6 +305,7 @@ class MemoryIndex:
         self.graph_display = MemoryGraphDisplay(db_path, self._clock)
         self.summary_evidence: EvidenceCheck | None = None
         self.summary_scope_allowed: ScopeCheck | None = None
+        self.summary_person_for_claim: PersonForClaim | None = None
 
     def open(self) -> None:
         """创建派生表；SQLite 不支持 trigram 时抛 sqlite3.Error。"""
@@ -684,15 +687,69 @@ class MemoryIndex:
             summaries, facts = previous_summary(conn, scope, check) if check else ((), ())
             return cursor, summaries, facts
 
+    def _commit_summary(
+        self,
+        conn: sqlite3.Connection,
+        window: SummaryWindow,
+        delta: SummaryDelta,
+        check_window: WindowCheck,
+    ) -> bool:
+        check = self.summary_evidence
+        return check is not None and save_summary(
+            conn,
+            window,
+            delta,
+            self._clock.now(),
+            check_window,
+            check,
+            audit_corrections=self._config.auto_correction_enabled,
+            person_for_claim=self.summary_person_for_claim,
+        )
+
     def commit_summary(
         self, window: SummaryWindow, delta: SummaryDelta, check_window: WindowCheck
     ) -> bool:
         """整批写入派生事实及来源；没有授权读取器时不推进游标。"""
-        check = self.summary_evidence
-        if check is None:
-            return False
         with write_transaction(self._db_path, operation="memory.commit_summary") as conn:
-            return save_summary(conn, window, delta, self._clock.now(), check_window, check)
+            return self._commit_summary(conn, window, delta, check_window)
+
+    async def async_commit_summary(
+        self,
+        window: SummaryWindow,
+        delta: SummaryDelta,
+        check_window: WindowCheck,
+    ) -> bool:
+        """生产运行的记忆总结经专用写队列提交。"""
+        if self._write_queue is None:
+            return await asyncio.to_thread(self.commit_summary, window, delta, check_window)
+        return await asyncio.wrap_future(
+            self._write_queue.submit(
+                "memory.commit_summary",
+                WritePriority.BACKGROUND,
+                lambda conn: self._commit_summary(conn, window, delta, check_window),
+            )
+        )
+
+    async def rollback_memory_correction(self, operation_id: str) -> bool:
+        """按操作 ID 原子回滚最新有效更正，保留发生记录。"""
+
+        def write(conn: sqlite3.Connection) -> bool:
+            return rollback_correction(conn, operation_id, self._clock.now())
+
+        if self._write_queue is not None:
+            return await asyncio.wrap_future(
+                self._write_queue.submit(
+                    "memory.rollback_correction",
+                    WritePriority.USER,
+                    write,
+                )
+            )
+
+        def write_standalone() -> bool:
+            with write_transaction(self._db_path, operation="memory.rollback_correction") as conn:
+                return write(conn)
+
+        return await asyncio.to_thread(write_standalone)
 
     def browse_history(
         self,

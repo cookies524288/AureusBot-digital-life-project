@@ -139,9 +139,7 @@ class MemoryConsolidator:
                     if delta is None:
                         return ConsolidationOutcome()
                     return ConsolidationOutcome(
-                        await asyncio.to_thread(
-                            self.index.commit_summary, window, delta, source.check_window
-                        )
+                        await self.index.async_commit_summary(window, delta, source.check_window)
                     )
             batch = await asyncio.to_thread(
                 self.index.consolidation_batch, self.config.consolidation_batch
