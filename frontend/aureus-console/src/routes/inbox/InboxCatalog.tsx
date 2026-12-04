@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { apiData } from '../../lib/api'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { ShellIcon } from '../../shell-icons'
 import { catalogOptions, conversationGroups, conversationId, isAccessDenied, queryErrorMessage, removeConversationQueries, selectedConversation } from './inbox-data'
 import type { ConversationEntry, InboxView } from './inbox-data'
+import { qzoneStatusOptions, QzoneStatusPanel } from './qzone-status'
 import './inbox-catalog.css'
 
 const titles = { desktop: '平台桌面', qq: 'QQ 会话', archive: '未归类历史' } as const
@@ -21,12 +21,7 @@ interface CatalogProps {
 export default function InboxCatalog({ readThread, openPlatformSettings }: CatalogProps) {
   const query = useQuery(catalogOptions)
   const [showSpace, setShowSpace] = useState(false)
-  const space = useQuery({ queryKey: ['qzone', 'status'], enabled: showSpace,
-    queryFn: ({ signal }) => apiData<{
-      enabled: boolean; connected: boolean; browse_cooldown_seconds?: number
-      feeds: { feed_id: string; author_name: string; content: string }[]
-      actions: { action_kind: string; detail: string; recorded_at: string }[]
-    }>('/api/qzone/status', { signal }) })
+  const space = useQuery({ ...qzoneStatusOptions, enabled: showSpace })
   const client = useQueryClient()
   const catalog = isAccessDenied(query.error) ? undefined : query.data
   useInitialReadWait(query.isFetching, catalog !== undefined)
@@ -119,12 +114,7 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
       {showSpace && <section aria-label="QQ 空间状态">
         {space.isPending && <p role="status">正在读取 QQ 空间状态…</p>}
         {space.error && <p role="alert">{queryErrorMessage(space.error)}</p>}
-        {space.data && <>
-          <p>{space.data.enabled ? (space.data.connected ? '已连接' : '等待 QQ 连接') : '未启用'}</p>
-          {space.data.browse_cooldown_seconds && <p>浏览冷却 {space.data.browse_cooldown_seconds} 秒</p>}
-          {space.data.feeds.map(feed => <article key={feed.feed_id}><strong>{feed.author_name}</strong><p>{feed.content}</p></article>)}
-          {space.data.actions.map((action, index) => <p key={`${action.recorded_at}-${index}`}>{action.detail}</p>)}
-        </>}
+        {space.data && <QzoneStatusPanel status={space.data} />}
       </section>}
       <button type="button" aria-label="进入 QQ 会话" title="右键配置" aria-description="右键配置" onClick={platformClick}
         onPointerDown={event => {

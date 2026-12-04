@@ -127,9 +127,10 @@ def _runtime_changes(body: dict[str, Any]) -> dict[str, Any]:
     for section, value in changes.items():
         fields = value.items() if isinstance(value, dict) else [(section, value)]
         for field, item in fields:
-            if (section, field) == ("heartbeat", "qq_reaction_allowed_ids") and isinstance(
-                item, list
-            ):
+            if (section, field) in (
+                ("heartbeat", "qq_reaction_allowed_ids"),
+                ("qzone", "allowed_friend_account_ids"),
+            ) and isinstance(item, list):
                 continue
             if not isinstance(item, (bool, int, float, str)):
                 raise HTTPException(422, detail="配置的值只能是开关、数字或文字。")

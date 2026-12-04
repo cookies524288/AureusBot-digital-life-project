@@ -38,6 +38,7 @@ from starlette.staticfiles import NotModifiedResponse
 from aureus.background import JobQueue, ReadModelRegistry
 from aureus.channels import WEB_CHANNEL_NAME, QQAvatars, QQDesktop, WebChannel
 from aureus.common import Clock, LanguageConfig, SystemClock, WebConfig
+from aureus.common.config import QzoneConfig
 from aureus.core.crash_report import acknowledge_crash_summary, read_crash_summary
 from aureus.core.embedding_progress import EmbeddingProgress
 from aureus.core.model_runtime import ModelRuntime
@@ -777,7 +778,18 @@ def create_app(
         response.headers["Cache-Control"] = "no-store"
         status = getattr(heartbeat, "qzone_status", None)
         state = await asyncio.to_thread(status) if status is not None else None
-        return state or {"enabled": False, "connected": False, "feeds": [], "actions": []}
+        if state is not None:
+            return state
+        active = config_files.runtime.qzone if config_files is not None else QzoneConfig()
+        return {
+            "enabled": active.enabled,
+            "connected": False,
+            "post_enabled": active.post_enabled,
+            "comment_enabled": active.comment_enabled,
+            "browse_cooldown_seconds": active.browse_cooldown_seconds,
+            "feeds": [],
+            "actions": [],
+        }
 
     @app.get("/api/qq/status")
     async def read_qq_status(

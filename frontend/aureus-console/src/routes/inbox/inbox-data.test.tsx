@@ -88,6 +88,7 @@ describe('未挂载收件箱首页 API 及分页合同', () => {
     </QueryClientProvider>)
     expect(html).toContain('平台桌面')
     expect(html).toContain('aria-label="进入 QQ 会话"')
+    expect(html).toContain('aria-expanded="false">QQ 空间</button>')
     expect(html).toContain('右键配置')
     expect(html).toContain('未归类历史')
     expect(html).not.toContain('旧壳')

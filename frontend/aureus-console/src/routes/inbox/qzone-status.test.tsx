@@ -1,0 +1,52 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, expect, test, vi } from 'vitest'
+
+import { createConsoleQueryClient } from '../../lib/query'
+import { configFields, nestedChanges, parseConfigValue } from '../config/config-data'
+import { qzoneStatusOptions, QzoneStatusPanel } from './qzone-status'
+
+afterEach(() => vi.unstubAllGlobals())
+
+test('从 QQ 空间状态 API 读取回执并渲染为只读资料', async () => {
+  const fetch = vi.fn().mockResolvedValue(Response.json({
+    enabled: true, connected: false, browse_cooldown_seconds: 1800,
+    post_enabled: true, comment_enabled: false,
+    feeds: [{ feed_id: 'test-feed', author_name: '合成好友', content: '<b>合成动态</b>' }],
+    actions: [{ action_kind: 'like', detail: '平台未确认空间点赞操作成功。', recorded_at: '2026-12-01' }],
+  }))
+  vi.stubGlobal('fetch', fetch)
+  const client = createConsoleQueryClient()
+  try {
+    const status = await client.fetchQuery(qzoneStatusOptions)
+    expect(fetch).toHaveBeenCalledWith('/api/qzone/status', expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    const markup = renderToStaticMarkup(<QzoneStatusPanel status={status} />)
+    expect(markup).toContain('等待 QQ 连接')
+    expect(markup).toContain('浏览冷却 1800 秒')
+    expect(markup).toContain('发说说：已开启，仍需批准')
+    expect(markup).toContain('评论：已关闭')
+    expect(markup).toContain('合成好友')
+    expect(markup).toContain('&lt;b&gt;合成动态&lt;/b&gt;')
+    expect(markup).toContain('平台未确认空间点赞操作成功。')
+    expect(markup).not.toContain('<button')
+  } finally {
+    client.clear()
+  }
+})
+
+test('QQ 空间设置生成可保存的嵌套白名单和开关', () => {
+  const fields = configFields({ exists: false, config: {}, readonly: [], no_default: [], password_sections: [], schema: {
+    properties: { qzone: { $ref: '#/$defs/QzoneConfig' } },
+    $defs: { QzoneConfig: { properties: {
+      enabled: { type: 'boolean', default: false },
+      allowed_friend_account_ids: { type: 'array', default: [] },
+    } } },
+  } }, true)
+  const enabled = fields.find(field => field.key === 'qzone.enabled')!
+  const whitelist = fields.find(field => field.key === 'qzone.allowed_friend_account_ids')!
+  expect(whitelist.tab).toBe('qzone')
+  expect(parseConfigValue(whitelist, '{}').error).toBeDefined()
+  expect(nestedChanges({
+    [enabled.key]: parseConfigValue(enabled, true).value,
+    [whitelist.key]: parseConfigValue(whitelist, '["20000"]').value,
+  })).toEqual({ qzone: { enabled: true, allowed_friend_account_ids: ['20000'] } })
+})
