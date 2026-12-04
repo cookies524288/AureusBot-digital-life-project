@@ -19,6 +19,8 @@ _MAX_ALIASES = 12
 _MAX_ENTRY_CHARS = 32_768
 _READ_CHARS = 4_096
 _MAX_QUERY_CHARS = 240
+_REQUIRED_FIELDS = {"name", "meaning"}
+_ALLOWED_FIELDS = _REQUIRED_FIELDS | {"origin", "aliases"}
 
 
 @dataclass(frozen=True)
@@ -126,7 +128,7 @@ def _field(payload: dict, key: str, limit: int, *, required: bool = True) -> str
 
 
 def _entry(payload: object) -> tuple[str, str, str, str, str]:
-    if not isinstance(payload, dict) or set(payload) - {"name", "meaning", "origin", "aliases"}:
+    if not isinstance(payload, dict) or set(payload) - _ALLOWED_FIELDS:
         raise ValueError("梗库字段只允许 name、meaning、origin、aliases")
     title = _field(payload, "name", _MAX_TITLE)
     meaning = _field(payload, "meaning", _MAX_MEANING)
@@ -186,7 +188,18 @@ class MemeWiki:
         if format == "json":
             records = _json_entries(source)
         elif format == "csv":
-            records = csv.DictReader(source, strict=True)
+            reader = csv.DictReader(source, strict=True)
+            headers = reader.fieldnames
+            if not headers:
+                raise ValueError("梗库没有词条")
+            fields = set(headers)
+            if len(fields) != len(headers):
+                raise ValueError("CSV 表头不能有重复列名")
+            if fields - _ALLOWED_FIELDS:
+                raise ValueError("梗库字段只允许 name、meaning、origin、aliases")
+            if _REQUIRED_FIELDS - fields:
+                raise ValueError("CSV 表头必须包含 name 和 meaning")
+            records = reader
         else:
             raise ValueError("梗库只接受 JSON 或 CSV")
         count = 0

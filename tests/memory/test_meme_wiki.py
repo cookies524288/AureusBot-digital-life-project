@@ -91,5 +91,40 @@ def test_meme_wiki_import_json_csv_and_fts_lookup(wiki: MemeWiki) -> None:
     assert wiki.lookup("不会留下") is None
 
 
+@pytest.mark.parametrize(
+    ("payload", "error"),
+    [
+        ("name,meaning,meaning\n合成词,有效释义,被覆盖的释义\n", "CSV 表头不能有重复列名"),
+        ("name,origin\n合成词,测试出处\n", "CSV 表头必须包含 name 和 meaning"),
+        ("name,meaning,extra\n合成词,有效释义,未知值\n", "梗库字段只允许"),
+        ("", "梗库没有词条"),
+        ("name,meaning\n", "梗库没有词条"),
+    ],
+)
+def test_meme_wiki_rejects_invalid_csv_header_without_overwriting(
+    wiki: MemeWiki, payload: str, error: str
+) -> None:
+    assert wiki.import_entries(StringIO("name,meaning\n合成词,原释义\n"), "csv") == 1
+    original = wiki.lookup("合成词")
+    assert original is not None and original.usage == "原释义"
+
+    with pytest.raises(ValueError, match=error):
+        wiki.import_entries(StringIO(payload), "csv")
+
+    assert wiki.lookup("合成词") == original
+
+
+def test_meme_wiki_rolls_back_csv_when_a_later_row_is_invalid(wiki: MemeWiki) -> None:
+    assert wiki.import_entries(StringIO("name,meaning\n合成词,原释义\n"), "csv") == 1
+    original = wiki.lookup("合成词")
+    assert original is not None and original.usage == "原释义"
+
+    with pytest.raises(ValueError, match="meaning 无效"):
+        wiki.import_entries(StringIO("name,meaning\n合成词,修订释义\n不完整词,\n"), "csv")
+
+    assert wiki.lookup("合成词") == original
+    assert wiki.lookup("不完整词") is None
+
+
 def test_meme_wiki_missing_returns_honest_not_found(wiki: MemeWiki) -> None:
     assert wiki.lookup("不存在的合成词") is None
