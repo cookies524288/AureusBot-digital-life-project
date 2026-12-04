@@ -156,7 +156,7 @@ if (!rows()[0].innerText.includes('恢复 1 条') || rows().some(row => row.quer
   throw Error('审计不是恢复目标');
 button('下一页').click(); await wait(() => rows().length === 2 && text('第 2 / 2 页'), '分页');
 document.querySelector('.console-audit a[href="/memory/text"]').click();
-await wait(() => heading('文字记忆') && document.activeElement?.type === 'search', '进入文字目录');
+await wait(() => heading('文字记录') && document.activeElement?.type === 'search', '进入文字目录');
 if (text('不可见目标') || button('恢复所选')) throw Error('进入时不应选中还原目标');
 const find = async () => wait(() => [...document.querySelectorAll('[data-memory-id]')].find(row =>
   row.textContent.includes('受试移除目标')), '原件在当前可见目录');

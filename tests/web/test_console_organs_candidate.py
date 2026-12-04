@@ -76,7 +76,8 @@ const drawerButtons = () => Array.from(drawer()?.querySelectorAll('button') ?? [
 const clickDrawer = async name => (await wait(() => drawerButtons().find(node =>
   (node.getAttribute('aria-label') || node.textContent.trim()) === name), name)).click();
 const currentBindings = () => Array.from(
-  drawer()?.querySelectorAll('.organ-binding-list li>span>span') ?? [], node => node.textContent);
+  drawer()?.querySelectorAll('.organ-binding-list .organ-model-name') ?? [],
+  node => node.textContent);
 """
 
 
@@ -208,7 +209,7 @@ def test_published_models_organs_shared_lane_bookmarks_and_focus(
             browser,
             JS
             + """
-await wait(() => location.pathname === '/models' && heading('模型与服务商') &&
+await wait(() => location.pathname === '/models' && heading('模型库') &&
   button('添加厂商'), '模型书签');
 document.querySelector('.console-legacy-nav').open = true;
 const start = performance.now();
@@ -217,7 +218,7 @@ await wait(() => heading('器官') && card('text_embedding'), '器官冷开');
 const first = performance.now() - start;
 const samples = [];
 for (let index = 0; index < 20; index++) {
-  link('/models').click(); await wait(() => heading('模型与服务商'), '缓存模型');
+  link('/models').click(); await wait(() => heading('模型库'), '缓存模型');
   const opened = performance.now();
   link('/organs').click(); await wait(() => card('text_embedding'), '缓存器官');
   samples.push(performance.now() - opened);
@@ -260,9 +261,9 @@ link('/models').click();
             browser,
             JS
             + """
-const toggle = await wait(() => [...document.querySelectorAll('[aria-label="模型列表"] > li')]
-  .find(node => node.querySelector('h2')?.textContent === 'chat-fixture')
-  ?.querySelector('input[type=checkbox]'), '模型现用开关');
+const toggle = await wait(() =>
+  [...document.querySelectorAll('input[aria-label="启用模型 chat-fixture"]')]
+    .find(node => node.getClientRects().length), '模型现用开关');
 toggle.click();
 """,
         )
@@ -272,6 +273,7 @@ toggle.click();
             JS
             + """
 link('/organs').click(); await openOrgan('text_embedding');
+await clickDrawer('＋ 添加模型');
 await clickDrawer('text-first');
 await wait(() => currentBindings().join() === 'text-first', '排入器官编辑');
 """,
@@ -288,8 +290,8 @@ await wait(() => currentBindings().join() === 'text-first', '排入器官编辑'
             JS
             + """
 await wait(() => text('配置已保存并读回') && currentBindings().join() === 'text-first', '后续写回');
-await clickDrawer('关闭');
-link('/models').click(); await wait(() => heading('模型与服务商'), '回到模型');
+await clickDrawer('关闭编辑');
+link('/models').click(); await wait(() => heading('模型库'), '回到模型');
 """,
         )
         _, saved = rig.service.read_models()
@@ -438,8 +440,10 @@ def test_organs_edits_are_ordered_and_failed_save_hides_previous_statistics(
             + """
 await openOrgan('text_embedding');
 await wait(() => drawer()?.querySelector('.organ-index-row'), '初始索引统计');
+await clickDrawer('＋ 添加模型');
 await clickDrawer('text-first');
 await wait(() => currentBindings().join() === 'text-first', '第一次编辑');
+await clickDrawer('＋ 添加模型');
 await clickDrawer('text-second');
 await wait(() => currentBindings().join() === 'text-first,text-second', '第二次编辑');
 if (drawer().querySelector('.organ-index-row') || text('配置已保存并读回')) {
@@ -493,7 +497,7 @@ if (currentBindings().join() !== 'text-second,text-first') throw Error('保存�
 await clickDrawer('放弃草稿并重新读取');
 await wait(() => currentBindings().join() === 'text-first,text-second' &&
   drawer()?.querySelector('.organ-index-row'), '只读恢复');
-await clickDrawer('关闭');
+await clickDrawer('关闭编辑');
 """,
         )
         assert requests.writes == 3 and requests.indexes == 3

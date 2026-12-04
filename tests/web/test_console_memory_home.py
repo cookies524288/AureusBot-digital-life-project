@@ -71,7 +71,7 @@ def test_console_memory_home_real_shell_initial_read_destinations_and_cached_swi
             CONTROLS
             + """
 await wait(home, '旧书签进入主页');
-button('深色').click();
+(await wait(() => document.querySelector('button[aria-label="深色主题"]'), '主题按钮')).click();
 if (document.documentElement.dataset.theme !== 'dark') throw Error('深色主题未启用');
 """,
         )
@@ -125,7 +125,7 @@ for (const path of ['/chat', '/people', '/monitor', '/inbox', '/config',
 }
 const headings = {'/memory/images':'图片记忆', '/memory/flow':'记忆流',
   '/memory/transfer':'导入导出', '/memory/operations':'记忆移除',
-  '/memory/text':'文字记忆', '/memory/profiles':'维护人物画像', '/memory/graph':'关系图'};
+  '/memory/text':'文字记录', '/memory/profiles':'维护人物画像', '/memory/graph':'关系图'};
 for (const [path, title] of Object.entries(headings)) {
   mainLink(path).click();
   await wait(() => location.pathname === path && heading(title), `打开 ${title}`);
@@ -208,9 +208,9 @@ def test_console_memory_home_filters_live_denial_and_exact_login_return(
             + """
 await wait(home, '登录回主页');
 fill(search(), '合成锚点查询草稿'); await paint();
-mainLink('#memory-home-query').click();
-await wait(() => location.hash === '#memory-home-query', '原生记忆查询锚点');
-if (search().value !== '合成锚点查询草稿') throw Error('锚点跳转清掉查询草稿');
+mainLink('/memory').click();
+await wait(() => location.pathname === '/memory', '记忆查询页签');
+if (search().value !== '合成锚点查询草稿') throw Error('记忆查询页签清掉查询草稿');
 fill(search(), ''); await paint();
 row('段落原文 00').querySelector('button').click();
 (await wait(() => button('图谱'), '主页详情图谱入口')).click();
@@ -219,11 +219,18 @@ await wait(() => location.pathname === '/memory/graph' && heading('关系图') &
 if (location.href.includes(encodeURIComponent('合成段落')) ||
     JSON.stringify(history.state).includes('合成段落')) throw Error('详情词写入网址或历史');
 button('返回文字记录').click();
-await wait(() => location.pathname === '/memory/text' && heading('文字记忆'), '详情图谱返回文字');
+await wait(() => location.pathname === '/memory/text' && heading('文字记录'), '详情图谱返回文字');
 openMenu(); link('/memory').click(); await wait(home, '详情链返回主页');
-button('下一页').click(); await wait(() => text('第 2 / 2 页'), '主页分页');
+const pageStatus = () => document.querySelector(
+  'form[aria-label="文字记忆分页"] [role=status]')?.textContent ?? '';
+if (!/^第 1 [/] [2-9][0-9]* 页$/.test(pageStatus())) throw Error(`主页分页数量 ${pageStatus()}`);
+// 懒加载路由在首屏后还会挂载一次；等它稳定再翻页，避免这一次挂载把页码重置。
+await sleep(1000);
+document.querySelector('form[aria-label="文字记忆分页"] button:last-of-type').click();
+await wait(() => pageStatus().startsWith('第 2 /'), '主页分页');
 fill(document.querySelector('[inputmode=numeric]'), '1'); await paint();
-document.querySelector('[inputmode=numeric]').form.requestSubmit(); await wait(home, '页码返回');
+document.querySelector('[inputmode=numeric]').form.requestSubmit();
+await wait(() => pageStatus().startsWith('第 1 /') && home(), '页码返回');
 fill(search(), '段落原文 15'); await paint(); button('查询').click();
 await wait(() => rows().length === 1 && row('段落原文 15'), '主页搜索');
 fill(search(), '合成不匹配搜索'); await paint(); button('查询').click();

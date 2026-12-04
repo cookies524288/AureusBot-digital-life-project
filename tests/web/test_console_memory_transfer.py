@@ -111,7 +111,7 @@ def test_console_transfer_archive_cancels_reads_and_imports_only_current_file(
             UPLOAD
             + f"const valid = {_payload(package)}; const empty = {_payload(empty)};"
             + """
-await wait(() => document.querySelector('#transfer-title')?.innerText === '导入导出',
+await wait(() => heading('导入导出'),
   '直接进入新页');
 if (!link('/memory') || document.documentElement.scrollWidth > innerWidth)
   throw Error('缺少旧入口或手机溢出');
@@ -169,7 +169,7 @@ if (new URLSearchParams(location.search).get('next') !== '/memory/transfer') thr
             UPLOAD
             + """
 await wait(() => location.pathname === '/memory/transfer' &&
-  document.querySelector('#transfer-title')?.innerText === '导入导出', '原页恢复');
+  heading('导入导出'), '原页恢复');
 if (document.querySelector(archive).files.length || button('确认追加导入'))
   throw Error('文件跨会话');
 """,
@@ -310,7 +310,7 @@ await wait(() => transferRelease && text('正在安装'), '离页前写入在途
 link('/overview').click(); await wait(() => heading('总览'), '离开交换页');
 transferRelease(); transferRelease = null;
 link('/memory/transfer').click();
-await wait(() => document.querySelector('#transfer-title')?.innerText === '导入导出', '重新进入');
+await wait(() => heading('导入导出'), '重新进入');
 if (text('安装成功') || text('已取消，未安装。') || document.querySelector(bundle).files.length)
   throw Error('上一页回执污染新页面');
 await wait(() => button('刷新安装记录'), '可手动读实际结果');

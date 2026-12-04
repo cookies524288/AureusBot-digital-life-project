@@ -326,14 +326,14 @@ for (const verb of verbs) {
   const control = action(verb);
   const rect = control.getBoundingClientRect(), svg = control.firstElementChild;
   check(control.getAttribute('aria-label') === `${verb}模型 fixture-row`, '名称包含具体模型');
-  check(rect.width === 30 && rect.height === 30, '按钮规格');
+  check(rect.width === 36 && rect.height === 36, '按钮规格');
   check(svg.getAttribute('aria-hidden') === 'true', '图标对读屏隐藏');
   check(svg.getAttribute('width') === '16' && svg.getAttribute('height') === '16', '像素图标规格');
 }
 check(action('删除').classList.contains('models-icon-delete'), '危险按钮样式');
 action('测速').focus();
 const rect = edit.getBoundingClientRect();
-return {x:rect.x + 15, y:rect.y + 15};
+return {x:rect.x + rect.width / 2, y:rect.y + rect.height / 2};
 """,
         )
         assert isinstance(point, dict)

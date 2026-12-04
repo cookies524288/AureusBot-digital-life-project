@@ -52,8 +52,9 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
     const next = Math.max(1, Math.min(100, Math.floor((node.clientHeight + gap) / (rowHeight + gap))))
     if (next === pageCapacity.current) return
     pageCapacity.current = next
+    // 容量变化只调整每页数量；页码越界由下面的 pages 修正处理，
+    // 避免异步布局变化把用户刚翻到的页重置回第一页。
     setPageSize(next)
-    setSelection(previous => ({ ...previous, page: 0 }))
   }, [])
   useEffect(() => {
     const node = list.current

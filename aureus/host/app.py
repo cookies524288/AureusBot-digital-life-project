@@ -166,6 +166,9 @@ def create_host_app(
 
     @app.websocket("/ws")
     async def websocket_proxy(socket: WebSocket) -> None:
+        if not _browser_same_origin(socket):
+            await socket.close(code=1008, reason="来源不匹配。")
+            return
         await proxy.websocket(socket)
 
     @app.websocket("/terminal/ws")
@@ -212,6 +215,19 @@ class _LoadingPageMiddleware(BaseHTTPMiddleware):
 
 def _is_console_page(path: str) -> bool:
     return path == "/" or path in CONSOLE_PAGE_PATHS or path.startswith("/extensions/")
+
+
+def _browser_same_origin(socket: WebSocket) -> bool:
+    """浏览器握手的 Origin 必须和浏览器看到的 Host 一致。
+
+    worker 看到的 Host 是 host 代理自己的回环地址，核对不了浏览器地址；
+    在 host 这一层先拒绝跨站页面发起的 WebSocket。
+    """
+    origin = socket.headers.get("origin")
+    host = socket.headers.get("host")
+    if not origin or not host:
+        return False
+    return urlsplit(origin).netloc == host
 
 
 def _local_terminal_socket(socket: WebSocket) -> bool:

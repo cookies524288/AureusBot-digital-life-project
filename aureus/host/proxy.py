@@ -30,7 +30,8 @@ _HOP_BY_HOP = frozenset(
         "upgrade",
     }
 )
-_REQUEST_EXCLUDED = _HOP_BY_HOP | {HOST_TOKEN_HEADER.lower()}
+_FORWARDED_HEADERS = frozenset({"x-forwarded-host", "x-forwarded-proto", "x-forwarded-for"})
+_REQUEST_EXCLUDED = _HOP_BY_HOP | {HOST_TOKEN_HEADER.lower()} | _FORWARDED_HEADERS
 _RESPONSE_EXCLUDED = _HOP_BY_HOP
 _PROXY_TIMEOUT = httpx.Timeout(connect=5.0, read=300.0, write=300.0, pool=5.0)
 _WS_CONNECT_TIMEOUT = 5.0
@@ -281,8 +282,13 @@ def _http_request_headers(request: Request, token: str) -> list[tuple[str, str]]
 
 
 def _websocket_request_headers(socket: WebSocket, token: str) -> list[tuple[str, str]]:
+    """浏览器握手的转发头。
+
+    `Host` 不转发：websockets 会用上游地址生成 Host，再追加一个同名头会变成重复 Host。
+    worker 用代理写入的 `X-Forwarded-Host` 核对浏览器来源，所以这里保留 `Origin`。
+    """
     headers = []
-    for name in ("host", "origin", "cookie", "user-agent"):
+    for name in ("origin", "cookie", "user-agent"):
         value = socket.headers.get(name)
         if value is not None:
             headers.append((name, value))

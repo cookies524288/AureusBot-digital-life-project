@@ -46,7 +46,7 @@ const wait = async (predicate, label) => {
   }
   throw Error(`${label} (${location.pathname}; ${document.body?.innerText.slice(0, 350)})`);
 };
-const heading = title => [...document.querySelectorAll('h1')]
+const heading = title => [...document.querySelectorAll('h1, .console-memory-subtitle')]
   .find(node => node.innerText.trim() === title && node.getClientRects().length);
 const button = title => [...document.querySelectorAll('button:enabled')]
   .find(node => node.innerText.trim() === title && node.getClientRects().length);

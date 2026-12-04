@@ -9,6 +9,7 @@ import os
 import sys
 import threading
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import uvicorn
 from fastapi import FastAPI, Request, Response, WebSocket
@@ -131,7 +132,23 @@ def build_app(home: Path, *, version: str, crash: bool) -> FastAPI:
 
     @app.websocket("/ws")
     async def websocket(socket: WebSocket) -> None:
+        # 和真实 worker 一样核对浏览器来源；代理把浏览器地址写在 X-Forwarded-Host。
+        origin = socket.headers.get("origin")
+        host = socket.headers.get("x-forwarded-host") or socket.headers.get("host")
+        if not origin or not host or urlsplit(origin).netloc != host:
+            await socket.close(code=1008, reason="origin")
+            return
         await socket.accept(subprotocol=socket.headers.get("sec-websocket-protocol"))
+        if socket.query_params.get("headers") == "1":
+            await socket.send_text(
+                json.dumps(
+                    {
+                        "host": socket.headers.get("host"),
+                        "origin": origin,
+                        "x_forwarded_host": socket.headers.get("x-forwarded-host"),
+                    }
+                )
+            )
         while True:
             message = await socket.receive_text()
             if message == "close:4001":

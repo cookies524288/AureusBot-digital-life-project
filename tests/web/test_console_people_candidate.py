@@ -194,7 +194,7 @@ fill(account, 'registered-fixture');
 if (dialog().scrollWidth > dialog().clientWidth) throw Error('登记弹窗横向溢出');
 await click('确认登记');
 const registered = () => [...document.querySelectorAll('#people-robots + ul li')].some(card =>
-  card.innerText.includes('qq:registered-fixture') && card.innerText.includes(verifiedMark));
+  card.textContent.includes('qq:registered-fixture') && card.innerText.includes(verifiedMark));
 await wait(() => !dialog() && registered(), '登记回执');
 if (document.documentElement.scrollWidth > innerWidth) throw Error('横向溢出');
 const search = document.querySelector('input[type=search]');

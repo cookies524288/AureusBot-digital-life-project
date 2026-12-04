@@ -205,7 +205,11 @@ def test_people_and_profiles_401_preserve_their_own_destination(
         service.sessions.revoke_all()
         _evaluate(
             browser,
-            "button('刷新').click();" if path == "/people" else "button('搜索').click();",
+            (
+                "(await wait(() => button('刷新'), '刷新按钮')).click();"
+                if path == "/people"
+                else "(await wait(() => button('搜索'), '搜索按钮')).click();"
+            ),
         )
         _evaluate(
             browser,
@@ -277,7 +281,7 @@ if (document.querySelector('textarea')?.value !== '资源更新时保留的草�
   throw Error('资源事件抹掉编辑草稿');
 }
 if (!document.getElementById('console-wait-status').hidden) throw Error('后台刷新触发主动等待');
-button('关闭').click();
+(await wait(() => button('关闭'), '关闭编辑器')).click();
 await wait(() => !document.querySelector('dialog[open]'), '关闭编辑器');
 link('/people').click();
 """
@@ -312,7 +316,8 @@ window.readCount = profileReads.length;
             """
 await sleep(400);
 if (profileReads.length !== readCount) throw Error('撤权后自动重读');
-button('退出登录').click();
+document.querySelector('.console-legacy-nav').open = true;
+(await wait(() => button('退出登录'), '退出登录')).click();
 await wait(() => heading('登录 Aureus'), '退出登录');
 window.readCount = profileReads.length;
 """,

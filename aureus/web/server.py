@@ -387,9 +387,11 @@ def _same_origin(socket: WebSocket) -> bool:
 
     cookie 的 SameSite 管不到 WebSocket 握手：别的网站的页面可以让用户的浏览器带着 cookie
     连进来，所以要单独核对。浏览器连 WebSocket 时一定会带 Origin；没有就当作不是浏览器，拒绝。
+    经 host 代理连进来时，Host 是 worker 自己的回环地址，浏览器看到的地址由代理写在
+    `X-Forwarded-Host` 里；worker 只接受带内部令牌的代理请求，所以这个头可以信任。
     """
     origin = socket.headers.get("origin")
-    host = socket.headers.get("host")
+    host = socket.headers.get("x-forwarded-host") or socket.headers.get("host")
     if not origin or not host:
         return False
     return urlsplit(origin).netloc == host

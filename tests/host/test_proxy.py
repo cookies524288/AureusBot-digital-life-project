@@ -1,6 +1,7 @@
 """host 反向代理：HTTP 流、上传、cookie、状态码和 WebSocket。"""
 
 import hashlib
+import json
 import sys
 import time
 from collections.abc import Iterator
@@ -85,7 +86,8 @@ def test_host_proxy_http_ws_upload_cookie(client: TestClient) -> None:
     assert stream.headers["x-stream"] == "yes"
     assert stream.content == b"first\nsecond\nthird\n"
 
-    with client.websocket_connect("/ws?events=1") as socket:
+    origin = {"origin": "http://testserver"}
+    with client.websocket_connect("/ws?events=1", headers=origin) as socket:
         messages = [f"消息-{index}" for index in range(20)]
         for message in messages:
             socket.send_text(message)
@@ -112,6 +114,27 @@ def test_host_proxy_http_ws_upload_cookie(client: TestClient) -> None:
     assert metrics["failures"] >= 1
     assert metrics["max_ms"] >= metrics["average_ms"] >= 0
     assert TOKEN not in health.text
+
+
+def test_host_proxy_websocket_forwards_browser_origin_and_host(client: TestClient) -> None:
+    """浏览器 Host 走 X-Forwarded-Host；上游 Host 保持 worker 自己的地址。"""
+    with client.websocket_connect(
+        "/ws?headers=1", headers={"origin": "http://testserver"}
+    ) as socket:
+        payload = json.loads(socket.receive_text())
+    assert payload["origin"] == "http://testserver"
+    assert payload["x_forwarded_host"] == "testserver"
+    assert payload["host"] != "testserver"
+
+
+def test_host_proxy_refuses_cross_origin_or_originless_websocket(client: TestClient) -> None:
+    for headers in ({"origin": "http://evil.example"}, {}):
+        with (
+            pytest.raises(WebSocketDisconnect) as closed,
+            client.websocket_connect("/ws", headers=headers),
+        ):
+            pass
+        assert closed.value.code == 1008
 
 
 def test_host_does_not_own_auth(client: TestClient) -> None:

@@ -85,7 +85,7 @@ class Reads:
 
 @contextmanager
 def _service(
-    tmp_path: Path, preview_assets: Path | None = None, *, legacy_prompts: bytes | None = None
+    tmp_path: Path, preview_assets: Path | None = None
 ) -> Iterator[tuple[str, ConfigRig, Reads]]:
     rig = ConfigRig(tmp_path, prompt_identity=IDENTITY)
     counts = Reads()
@@ -116,12 +116,6 @@ def _service(
             return HTMLResponse(html.read_text(encoding="utf-8"))
 
         rig.app.mount("/prompts-preview-assets", StaticFiles(directory=preview_assets))
-
-    if legacy_prompts is not None:
-
-        @rig.app.get("/prompts-legacy-reference")
-        async def reference() -> HTMLResponse:
-            return HTMLResponse(legacy_prompts)
 
     try:
         with socket.socket() as listener:
@@ -448,13 +442,6 @@ def load_current_prompt_assets(monkeypatch: pytest.MonkeyPatch, built_prompt_ass
         server,
         "register_console_assets",
         lambda app, root: register(app, built_prompt_assets),
-    )
-
-
-@pytest.fixture(scope="module")
-def legacy_prompt_page() -> bytes:
-    return subprocess.check_output(
-        ["git", "show", "dc224ded:aureus/web/static/index.html"], cwd=FRONTEND
     )
 
 

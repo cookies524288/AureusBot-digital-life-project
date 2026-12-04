@@ -97,6 +97,33 @@ def test_a_connection_from_another_site_is_refused_even_when_logged_in(rig: Rig)
         pass
 
 
+def test_a_connection_through_the_host_proxy_uses_the_forwarded_host(rig: Rig) -> None:
+    """代理连进来时 Host 是 worker 回环地址，浏览器地址在 X-Forwarded-Host。"""
+    rig.log_in()
+    forwarded = {
+        "origin": "http://127.0.0.1:18791",
+        "host": "127.0.0.1:54321",
+        "x-forwarded-host": "127.0.0.1:18791",
+    }
+    with rig.client.websocket_connect("/ws", headers=forwarded) as socket:
+        socket.send_json({"text": "你好"})
+        assert socket.receive_json()["content"] == "收到：你好"
+
+
+def test_the_forwarded_host_overrides_the_upstream_host(rig: Rig) -> None:
+    rig.log_in()
+    mismatched = {
+        "origin": "http://127.0.0.1:18791",
+        "host": "127.0.0.1:18791",
+        "x-forwarded-host": "evil.example",
+    }
+    with (
+        pytest.raises(WebSocketDisconnect),
+        rig.client.websocket_connect("/ws", headers=mismatched),
+    ):
+        pass
+
+
 def test_a_connection_without_an_origin_is_refused(rig: Rig) -> None:
     rig.log_in()
     with pytest.raises(WebSocketDisconnect), rig.client.websocket_connect("/ws"):
