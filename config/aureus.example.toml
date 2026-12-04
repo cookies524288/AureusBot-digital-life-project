@@ -436,6 +436,19 @@ config_version = 1
 # 人际（好感的设计见 docs/10-decisions.md 的 D71）：好感满分 100，越高越难涨、越低越难跌，
 # 永远到不了 0 和 100。下面的值都是默认值，没有实测依据，跑起来之后按表现调整。
 [people]
+# D295：关系账本、独立预算、话题期限和群聊观察。
+# social_ledger_enabled = true
+# social_ledger_budget_chars = 350
+# thread_default_ttl_days = 10
+# thread_max_ttl_days = 30
+# thread_max_open_per_person = 5
+# group_reflection_batch_size = 20
+# group_reflection_cooldown_seconds = 1800
+# neglect_daily_decay = 0.1
+# neglect_initiative_block_at = 0.6
+# reconciliation_affinity_below = 35.0
+# reconciliation_positive_streak = 3
+
 # 好感的开关。关掉后不记变化、不写进上下文。
 # affinity_enabled = true
 # 迁入的人物资料是否作为正常回复的内部参考（3.3）

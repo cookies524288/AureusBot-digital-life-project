@@ -786,6 +786,18 @@ class PeopleConfig(BaseModel):
     # 每个人每天涨、跌各自的上限，刷屏刷不动（D71 第 2 条）。
     daily_rise_cap: float = Field(default=5.0, ge=0)
     daily_fall_cap: float = Field(default=8.0, ge=0)
+    # D295：关系块有独立预算，关闭后不执行观察或主动门禁。
+    social_ledger_enabled: bool = True
+    social_ledger_budget_chars: int = Field(default=350, ge=0, le=1200)
+    thread_default_ttl_days: int = Field(default=10, ge=1, le=30)
+    thread_max_ttl_days: int = Field(default=30, ge=1, le=30)
+    thread_max_open_per_person: int = Field(default=5, ge=1, le=15)
+    group_reflection_batch_size: int = Field(default=20, ge=5, le=100)
+    group_reflection_cooldown_seconds: int = Field(default=1800, ge=60, le=86400)
+    neglect_daily_decay: float = Field(default=0.1, ge=0, le=0.5)
+    neglect_initiative_block_at: float = Field(default=0.6, ge=0.1, le=1)
+    reconciliation_affinity_below: float = Field(default=35.0, ge=1, le=80)
+    reconciliation_positive_streak: int = Field(default=3, ge=2, le=10)
 
 
 class EmpathyConfig(BaseModel):
