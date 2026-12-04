@@ -39,7 +39,7 @@ def test_migration_0005_upgrade_and_downgrade(
                 assert _normalize_sql(statement) == _normalize_sql(
                     POST_BASELINE_OBJECTS[kind, name]
                 )
-        assert _ADDED <= {row[0] for row in conn.execute("SELECT name FROM sqlite_master")}
+        assert {row[0] for row in conn.execute("SELECT name FROM sqlite_master")} >= _ADDED
     command.downgrade(config, _PREVIOUS)
     with closing(sqlite3.connect(database)) as conn:
         assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == (_PREVIOUS,)

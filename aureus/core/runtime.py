@@ -72,8 +72,8 @@ from aureus.heartbeat.language_runner import (
     learning_evidence_current,
     previous_language_scope,
 )
-from aureus.heartbeat.session_notes import SessionSettingsStore
 from aureus.heartbeat.qzone_platform import QzonePlatform
+from aureus.heartbeat.session_notes import SessionSettingsStore
 from aureus.heartbeat.style_guard import blocked_response
 from aureus.heartbeat.typo_generator import ChineseTypoGenerator
 from aureus.hormones import Hormones
