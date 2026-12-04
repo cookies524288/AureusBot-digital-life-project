@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 import pytest_asyncio
+from alembic import command
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
@@ -18,6 +19,7 @@ from aureus.agenda import FindingStore
 from aureus.body import Body
 from aureus.common import BodyConfig, BudgetCalendar, HeartbeatConfig, ManualClock, MemoryConfig
 from aureus.common.sqlite import open_connection
+from aureus.core.migrations import _alembic_config
 from aureus.heartbeat import Heartbeat, OutgoingMessage, Perception, TrustLevel
 from aureus.heartbeat.context import build_initiative_plan_prompt
 from aureus.heartbeat.events import EVENT_RECALL_REPLY_DELIVERED
@@ -427,27 +429,25 @@ async def test_imported_summary_reaches_planner_and_replyer(env: MemoryEnv, expl
 
 
 @pytest.mark.asyncio
-async def test_installed_bundle_knowledge_is_reranked_only_by_local_embedding(
+async def test_installed_bundle_knowledge_uses_local_derived_vectors(
     env: MemoryEnv,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """D105：包内向量被跳过，已装知识只经本机 embedding 器官按需重排，卸载后不再出现。"""
-    bundle_texts = {BUNDLE_TEXT, "合成冰川图片"}
+    """D105 与 D294：只采用本机补建的知识向量，卸载后不再召回。"""
     embedding_inputs: list[tuple[str | bytes, ...]] = []
     answer = env.organs.call
+    space = "synthetic-local-space"
 
     async def call(request: OrganRequest) -> OrganResponse:
         if request.organ_id != "text_embedding":
             return await answer(request)
-        assert request.purpose is CallPurpose.OPTIONAL
+        assert request.purpose is CallPurpose.OPTIONAL and request.embedding_space == space
         embedding_inputs.append(request.embedding_inputs)
-        candidates = request.embedding_inputs[1:]
         return OrganResponse(
             request.organ_id,
             "",
-            embeddings=(
-                (1.0, 0.0),
-                *((1.0, 0.0) if text in bundle_texts else (0.0, 1.0) for text in candidates),
-            ),
+            metadata={"embedding_space": space},
+            embeddings=tuple((1.0, 0.0) for _ in request.embedding_inputs),
         )
 
     env.organs.call = call
@@ -465,22 +465,26 @@ async def test_installed_bundle_knowledge_is_reranked_only_by_local_embedding(
         assert not connection.execute(
             "SELECT 1 FROM sqlite_schema WHERE name LIKE '%vector%'"
         ).fetchall()
+    monkeypatch.setenv("AUREUS_DB_PATH", str(env.database))
+    config = _alembic_config()
+    command.stamp(config, "0003_expression_runtime_versions")
+    command.upgrade(config, "0004_hybrid_memory")
+
     rig = env.build()
-    rig.update_available_organs(frozenset({"planner", "replyer", "text_embedding"}))
+    rig.update_available_organs(
+        frozenset({"planner", "replyer", "text_embedding"}), text_spaces=((0, space),)
+    )
+    assert await rig._conversation.build_knowledge_batch() == (False, True)
+    assert embedding_inputs == [(BUNDLE_TEXT,)]
     await env.exchange(rig, content="还记得冰川吗？")
-    assert len(embedding_inputs) == 1
-    assert embedding_inputs[0][0] == "冰川"
-    assert set(embedding_inputs[0][1:]) == {*bundle_texts, "去冰川边散步"}
+    assert embedding_inputs[-1] == ("冰川",)
     text = dialogue_text(env.organs.requests[-1])
     assert text.index(BUNDLE_TEXT) < text.index("去冰川边散步")
 
     assert env.index.set_bundle_installed(installed["installation_id"], False)
     await env.exchange(rig, content="冰川还记得吗？")
-    # 卸载后只剩本地日记一条候选，不再为包内知识调用嵌入器官。
-    assert len(embedding_inputs) == 1
     text = dialogue_text(env.organs.requests[-1])
-    assert "去冰川边散步" in text
-    assert all(bundle_text not in text for bundle_text in bundle_texts)
+    assert "去冰川边散步" in text and BUNDLE_TEXT not in text
 
 
 @pytest.mark.asyncio

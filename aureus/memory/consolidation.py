@@ -58,6 +58,8 @@ class DerivedCandidate:
     text: str
     evidence: tuple[str, ...]
     weight: float
+    fingerprint: str = ""
+    last_seen: float | None = None
 
 
 def open_consolidation(conn: sqlite3.Connection) -> None:
@@ -245,7 +247,7 @@ def read_candidates(
     conn: sqlite3.Connection, now: float, half_life_days: float, limit: int
 ) -> list[DerivedCandidate]:
     """读取最近的派生候选并按证据时间计算当前权重。"""
-    if limit <= 0:
+    if limit == 0:
         return []
     conn.create_function("is_message_excerpt", 2, is_message_excerpt, deterministic=True)
     rows = conn.execute(
@@ -294,6 +296,8 @@ def read_candidates(
                 row["content"],
                 evidence,
                 retention_weight(now, row["last_seen"], half_life_days),
+                row["fingerprint"],
+                row["last_seen"],
             )
         )
         if len(results) == limit:

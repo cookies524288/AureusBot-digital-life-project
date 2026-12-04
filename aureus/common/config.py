@@ -945,6 +945,19 @@ class MemoryConfig(BaseModel):
     consolidation_batch: int = Field(default=64, ge=1, le=500)
     consolidation_half_life_days: float = Field(default=30.0, gt=0, allow_inf_nan=False)
     consolidation_extract_enabled: bool = False
+    knowledge_vector_enabled: bool = True
+    knowledge_vector_backfill_batch: int = Field(default=32, ge=1, le=200)
+    rrf_k: int = Field(default=60, ge=1, le=200)
+    rrf_sparse_weight: float = Field(default=0.40, ge=0, le=1)
+    rrf_vector_weight: float = Field(default=0.45, ge=0, le=1)
+    rrf_graph_weight: float = Field(default=0.15, ge=0, le=1)
+    rerank_enabled: bool = True
+    heuristic_impression_enabled: bool = True
+    heuristic_impression_ttl_seconds: int = Field(default=120, ge=10, le=600)
+    heuristic_impression_min_new_messages: int = Field(default=3, ge=1, le=20)
+    reinforcement_enabled: bool = True
+    reinforcement_max_half_life_days: float = Field(default=180.0, ge=30.0, le=730.0)
+    auto_correction_enabled: bool = True
 
 
 class LanguageConfig(BaseModel):

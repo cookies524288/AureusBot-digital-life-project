@@ -1,9 +1,10 @@
 """长期总结的增量、同域游标与来源检查；只存派生内容及证据定位。"""
 
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import groupby
 from sqlite3 import Connection, Cursor, Row
 from typing import Literal
 
@@ -108,11 +109,64 @@ def authorized_summary_scopes(connection: Connection, allows: ScopeCheck) -> set
 
 
 _RESOURCE_ROWS = """SELECT fact.*, delta.route, delta.visibility, delta.recorded_at,
-    delta.relations, edit.edited_content, coalesce(edit.is_enabled, 1) AS is_enabled,
+    delta.relations, delta.summary,
+    edit.edited_content, coalesce(edit.is_enabled, 1) AS is_enabled,
     coalesce(edit.is_removed, 0) AS is_removed,
     coalesce(edit.is_bundle_removed, 0) AS is_bundle_removed
     FROM memory_summary_facts fact JOIN memory_summary_deltas delta ON delta.id=fact.delta_id
     LEFT JOIN memory_edits edit ON edit.kind='summary' AND edit.entry_id=fact.id"""
+
+
+def knowledge_summaries(
+    connection: Connection,
+    check: EvidenceCheck,
+    allows: ScopeCheck,
+) -> Iterator[tuple[Literal["summary", "fact"], HistoricalMemory]]:
+    """读取仍具活跃原件和有效平台证据的摘要与事实。"""
+    rows = connection.execute(_RESOURCE_ROWS + " ORDER BY fact.delta_id, fact.id")
+    for delta_id, group in groupby(rows, key=lambda row: row["delta_id"]):
+        facts = tuple(group)
+        scope = _scope(facts[0])
+        if not allows(scope):
+            continue
+        timestamp = datetime.fromisoformat(facts[0]["recorded_at"])
+        active = [
+            row
+            for row in facts
+            if row["superseded_by"] is None
+            and row["is_enabled"]
+            and not row["is_removed"]
+            and not row["is_bundle_removed"]
+            and _source_exists(connection, scope, row, check)
+        ]
+        for row in active:
+            yield (
+                "fact",
+                HistoricalMemory(
+                    _summary_source(row["id"]),
+                    row["edited_content"] or row["text"],
+                    "会话事实",
+                    recorded_at=timestamp,
+                    evidence=_evidence(scope, row),
+                ),
+            )
+        if len(active) == len(facts) and all(row["edited_content"] is None for row in active):
+            evidence = tuple(item for row in active for item in _evidence(scope, row))
+            if not connection.execute(
+                "SELECT 1 FROM memory_stale_marks WHERE target_kind='summary' AND target_key=? "
+                "AND resolved_at IS NULL",
+                (str(delta_id),),
+            ).fetchone():
+                yield (
+                    "summary",
+                    HistoricalMemory(
+                        MemorySource("aureus", "memory", "summary_deltas", (delta_id,)),
+                        facts[0]["summary"],
+                        "会话摘要",
+                        recorded_at=timestamp,
+                        evidence=evidence,
+                    ),
+                )
 
 
 def runtime_graph_facts(

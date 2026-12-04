@@ -376,6 +376,8 @@ def open_core(
                     the_clock,
                     config=runtime.memory,
                     bundle_attachment_root=paths.memory_dir,
+                    write_queue=write_queue,
+                    profile_summaries=people.recall_profile_summaries,
                 )
                 memory.open()
                 stack.callback(memory.close)

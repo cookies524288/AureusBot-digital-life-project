@@ -11,7 +11,6 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, tzinfo
 from functools import partial
 from hashlib import sha256
-from math import hypot, sumprod
 from uuid import uuid4
 
 from aureus.agenda import AgendaStore
@@ -661,6 +660,7 @@ class ConversationFlow:
         self._memory_config = memory_config or MemoryConfig()
         self.heuristic_prefetch = HeuristicRecallPrefetch(clock)
         self.has_text_embedding = False
+        self.knowledge_space: str | None = None
         self.has_fast_model = False
         self._language = language
         self._language_config = language_config or LanguageConfig()
@@ -2444,7 +2444,7 @@ class ConversationFlow:
 
         async def call_planner(request: OrganRequest) -> OrganResponse:
             nonlocal pending_hits
-            recall.seen.extend(hit for hit in pending_hits if hit.is_summary_fact)
+            recall.seen.extend(hit for hit in pending_hits if hit.requires_summary_recheck)
             pending_hits = ()
             await self._require_current_recall(job, recall)
             response = await self._call(await self._with_vision(job, request))
@@ -2529,7 +2529,7 @@ class ConversationFlow:
             if pending is not None and still_authorized() and trace is not None:
                 trace.cleanup_preview = pending
             if result[0] is not None and result[0].should_reply:
-                recall.seen.extend(hit for hit in pending_hits if hit.is_summary_fact)
+                recall.seen.extend(hit for hit in pending_hits if hit.requires_summary_recheck)
             return result
         except (CallRejectedError, _SummaryRecallChangedError):
             raise
@@ -2720,41 +2720,132 @@ class ConversationFlow:
                     return []
                 person_keys = self._people.memory_person_keys(person_id)
                 words = tuple("喜欢" if "喜欢什么" in term else term for term in words)
-            hits = await asyncio.to_thread(
+            sparse_search = asyncio.to_thread(
                 self._memory.search,
                 words,
                 history_ids,
-                limit * 3 if self.has_text_embedding else limit,
+                limit,
                 person_key=person_keys,
                 include_user_extractions=legacy_user_extractions,
                 summary_scope=summary_scope,
                 fact_only=fact_only,
             )
-            if self.has_text_embedding and len(hits) > 1:
-                hits = await self._rerank_memory(words, hits)
+            sparse, vector, graph = await asyncio.gather(
+                sparse_search,
+                self._vector_recall(
+                    words, limit, fact_only, summary_scope, legacy_user_extractions, person_keys
+                ),
+                self._graph_recall(words, limit, fact_only, summary_scope, person_keys),
+            )
+            return await asyncio.to_thread(self._memory.fuse_recall, sparse, vector, graph, limit)
         except Exception as error:
             logger.warning("记忆检索失败，原因类型：%s", type(error).__name__)
             return None
-        if fact_only or person_keys is not None or not self._memory_config.graph_recall_enabled:
-            return hits[:limit]
+
+    async def _graph_recall(
+        self,
+        words: tuple[str, ...],
+        limit: int,
+        fact_only: bool | None,
+        summary_scope: tuple[str, str] | None,
+        person_keys: tuple[str, ...] | None,
+    ) -> list[MemoryHit]:
+        if (
+            self._memory is None
+            or fact_only
+            or person_keys is not None
+            or not self._memory_config.graph_recall_enabled
+        ):
+            return []
         try:
-            graph_hits = await asyncio.to_thread(self._memory.search_graph_recall, words, limit)
+            return await asyncio.to_thread(
+                self._memory.search_graph_recall,
+                words,
+                limit,
+                summary_scope=summary_scope,
+            )
         except sqlite3.Error as error:
             logger.warning("关系图召回失败，原因类型：%s", type(error).__name__)
-            return hits[:limit]
-        relation_keys = {hit.source.encode() for hit in graph_hits if hit.source is not None}
-        hits = [
-            hit for hit in hits if hit.source is None or hit.source.encode() not in relation_keys
-        ]
-        return [*graph_hits, *hits][:limit]
+            return []
+
+    async def _embed_knowledge(
+        self,
+        space: str,
+        inputs: tuple[str, ...],
+    ) -> tuple[tuple[float, ...], ...]:
+        response = await self._call(
+            OrganRequest(
+                "text_embedding",
+                "",
+                purpose=CallPurpose.OPTIONAL,
+                embedding_space=space,
+                embedding_inputs=inputs,
+            )
+        )
+        if response.metadata.get("embedding_space") != space or len(response.embeddings) != len(
+            inputs
+        ):
+            raise ValueError("知识嵌入返回的空间或数量不符")
+        return response.embeddings
+
+    async def build_knowledge_batch(self) -> tuple[bool, bool]:
+        """在后台为当前嵌入空间补建一批资料。"""
+        index, space = self._memory, self.knowledge_space
+        if index is None or space is None:
+            return False, False
+        missing = await asyncio.to_thread(index.knowledge_missing, space)
+        size = self._memory_config.knowledge_vector_backfill_batch
+        batch = missing[:size]
+        if not batch:
+            return False, False
+        vectors = await self._embed_knowledge(space, tuple(item.memory.text for item in batch))
+        if self.knowledge_space != space:
+            return False, False
+        await index.publish_knowledge_vectors(space, batch, vectors)
+        return len(missing) > size, True
+
+    async def _vector_recall(
+        self,
+        words: tuple[str, ...],
+        limit: int,
+        fact_only: bool | None,
+        summary_scope: tuple[str, str] | None,
+        legacy_user_extractions: bool,
+        person_keys: tuple[str, ...] | None,
+    ) -> list[MemoryHit]:
+        index, space = self._memory, self.knowledge_space
+        if (
+            index is None
+            or space is None
+            or person_keys is not None
+            or not words
+            or not self._memory_config.knowledge_vector_enabled
+        ):
+            return []
+        try:
+            (query,) = await self._embed_knowledge(space, (" ".join(words),))
+            if self.knowledge_space != space:
+                return []
+            return await asyncio.to_thread(
+                index.search_knowledge_vectors,
+                space,
+                query,
+                limit,
+                summary_scope=summary_scope,
+                fact_only=fact_only,
+                include_user_extractions=legacy_user_extractions,
+            )
+        except (CallRejectedError, OrganCallError, ValueError, sqlite3.Error) as error:
+            logger.warning("知识向量召回失败，原因类型：%s", type(error).__name__)
+            return []
 
     async def _verified_memory(
         self, job: _ReplyJob, hits: Sequence[MemoryHit]
     ) -> Sequence[MemoryHit]:
-        if not any(hit.is_summary_fact for hit in hits):
+        if not any(hit.requires_summary_recheck for hit in hits):
             return hits
         if self._memory is None:
-            return [hit for hit in hits if not hit.is_summary_fact]
+            return [hit for hit in hits if not hit.requires_summary_recheck]
         return await asyncio.to_thread(self._memory.recheck_summary_hits, hits, job.summary_scope)
 
     async def _require_current_recall(self, job: _ReplyJob, recall: _RoundRecall) -> None:
@@ -2762,38 +2853,6 @@ class ConversationFlow:
             await self._verified_memory(job, recall.seen)
         ) != len(recall.seen):
             raise _SummaryRecallChangedError
-
-    async def _rerank_memory(
-        self, words: tuple[str, ...], hits: list[MemoryHit]
-    ) -> list[MemoryHit]:
-        """只给已经通过现有检索过滤的候选重新排序。"""
-        try:
-            response = await self._call(
-                OrganRequest(
-                    "text_embedding",
-                    "",
-                    purpose=CallPurpose.OPTIONAL,
-                    embedding_inputs=(" ".join(words), *(hit.text for hit in hits)),
-                )
-            )
-        except (CallRejectedError, OrganCallError):
-            return hits
-        if len(response.embeddings) != len(hits) + 1:
-            return hits
-        query, *candidates = response.embeddings
-        query_norm = hypot(*query)
-        if not query_norm:
-            return hits
-
-        def similarity(item: tuple[MemoryHit, tuple[float, ...]]) -> float:
-            vector = item[1]
-            norm = hypot(*vector)
-            return sumprod(query, vector) / query_norm / norm if norm else 0.0
-
-        return [
-            hit
-            for hit, _ in sorted(zip(hits, candidates, strict=True), key=similarity, reverse=True)
-        ]
 
     async def _reply(
         self,

@@ -284,6 +284,7 @@ _INDEXING_REJECTED_PAUSE_SECONDS = 300.0
 _INDEX_EXPRESSION: IndexKind = "expression"
 _INDEX_EMOJI: IndexKind = "emoji_cache"
 _INDEX_IMAGES: IndexKind = "images"
+_INDEX_KNOWLEDGE: IndexKind = "knowledge"
 # 索引种类对应网页上的资源名；每建成一批就让对应页面的缓存失效（3.43）。
 _RESOURCE_BY_INDEX = {
     _INDEX_EXPRESSION: RESOURCE_EXPRESSION,
@@ -708,6 +709,9 @@ class Heartbeat:
         ):
             self._thought.task.cancel()
         self._conversation.has_text_embedding = "text_embedding" in available
+        self._conversation.knowledge_space = (
+            text_spaces[0][1] if text_spaces and "text_embedding" in available else None
+        )
         if self._conversation.expression_recall is not None:
             self._conversation.expression_recall.space = expression_space
             self._conversation.expression_recall.has_reranker = "reranker" in available
@@ -4342,6 +4346,8 @@ class Heartbeat:
             builders.append((_INDEX_EMOJI, self._build_emoji_batch))
         if self._image_backfill_available():
             builders.append((_INDEX_IMAGES, self._build_image_batch))
+        if self._conversation.knowledge_space and self._memory.config.knowledge_vector_enabled:
+            builders.append((_INDEX_KNOWLEDGE, self._conversation.build_knowledge_batch))
         return builders
 
     def _image_backfill_available(self) -> bool:

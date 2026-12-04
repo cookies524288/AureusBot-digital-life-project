@@ -4,8 +4,8 @@ import asyncio
 import sqlite3
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import closing
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -16,6 +16,7 @@ from aureus.common.sqlite import (
     write_connection,
     write_transaction,
 )
+from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.memory import bundles
 from aureus.memory.bundle_closure import BundleProfileSource
 from aureus.memory.bundle_export import export_knowledge, generate_bundle
@@ -75,12 +76,20 @@ from aureus.memory.history import (
     MemorySource,
     browse_history,
     count_history_sources,
+    decode_history_row,
     open_history,
     publish_history,
     read_history,
     search_history,
 )
 from aureus.memory.inspection import LiveMemoryInspection, inspect_live_memory
+from aureus.memory.knowledge_vectors import (
+    KnowledgeItem,
+    find_vectors,
+    missing_items,
+    store_vectors,
+    vector_available,
+)
 from aureus.memory.lifecycle import (
     LifecycleAction,
     LifecycleOperation,
@@ -112,6 +121,7 @@ from aureus.memory.summary_store import (
     EvidenceCheck,
     ScopeCheck,
     WindowCheck,
+    knowledge_summaries,
     open_summaries,
     previous_summary,
     save_summary,
@@ -201,6 +211,11 @@ class MemoryHit:
     original_text: str | None = None
 
     @property
+    def requires_summary_recheck(self) -> bool:
+        """派生总结材料在发出前需重核其平台证据。"""
+        return self.source is not None and self.source.table in ("summary_facts", "summary_deltas")
+
+    @property
     def is_summary_fact(self) -> bool:
         """是否来自需要在对话消费时重验的增量事实。"""
         return self.source is not None and self.source.table == "summary_facts"
@@ -274,12 +289,16 @@ class MemoryIndex:
         *,
         config: MemoryConfig | None = None,
         bundle_attachment_root: Path | None = None,
+        write_queue: DatabaseWriteQueue | None = None,
+        profile_summaries: Callable[[], list[tuple[int, str, str]]] | None = None,
     ) -> None:
         self._db_path, self._timeline = db_path, timeline
         self._read_pool = ReadOnlyConnectionPool(db_path, max_connections=_READ_CONNECTION_LIMIT)
         self._clock = clock if clock is not None else SystemClock()
         self._config = config or MemoryConfig()
         self._bundle_attachment_root = bundle_attachment_root
+        self._write_queue = write_queue
+        self._profile_summaries = profile_summaries
         self._conn: sqlite3.Connection | None = None
         self.graph_display = MemoryGraphDisplay(db_path, self._clock)
         self.summary_evidence: EvidenceCheck | None = None
@@ -446,8 +465,12 @@ class MemoryIndex:
                 now=self._clock.now(),
                 max_chars=MAX_HIT_CHARS,
                 check=self.summary_evidence,
-                allows=self.summary_scope_allowed
-                or ((lambda scope: scope == summary_scope) if summary_scope is not None else None),
+                allows=(self.summary_scope_allowed or (lambda scope: scope == summary_scope))
+                if summary_scope is not None
+                and (
+                    self.summary_scope_allowed is None or self.summary_scope_allowed(summary_scope)
+                )
+                else None,
             )
         return [
             MemoryHit(
@@ -459,6 +482,184 @@ class MemoryIndex:
                 evidence=item.evidence,
             )
             for item in records
+        ]
+
+    def fuse_recall(
+        self,
+        sparse: Sequence[MemoryHit],
+        vector: Sequence[MemoryHit],
+        graph: Sequence[MemoryHit],
+        limit: int,
+    ) -> list[MemoryHit]:
+        """按稳定来源聚合三路结果；贡献相同按来源键排序。"""
+        results: dict[str, MemoryHit] = {}
+        scores: dict[str, float] = {}
+        config = self._config
+        for weight, hits in (
+            (config.rrf_sparse_weight, sparse),
+            (config.rrf_vector_weight, vector),
+            (config.rrf_graph_weight, graph),
+        ):
+            if not weight:
+                continue
+            seen: set[str] = set()
+            for rank, hit in enumerate(hits, 1):
+                key = hit.source.encode() if hit.source else f"timeline:{hit.record_id}"
+                if key in seen:
+                    continue
+                seen.add(key)
+                results.setdefault(key, hit)
+                scores[key] = scores.get(key, 0.0) + weight / (config.rrf_k + rank)
+        return [results[key] for key in sorted(scores, key=lambda key: (-scores[key], key))[:limit]]
+
+    def _knowledge_items(
+        self,
+        conn: sqlite3.Connection,
+        summary_scope: SummaryScope | None,
+    ) -> Iterator[KnowledgeItem]:
+        point = self._clock.now().timestamp()
+        rows = conn.execute(
+            """SELECT h.*, coalesce(edit.edited_content, h.content) AS effective_content
+            FROM memory_history h LEFT JOIN memory_edits edit
+                ON edit.kind='history' AND edit.entry_id=h.id
+            WHERE json_extract(h.source_key, '$[2]') = 'paragraphs'
+                AND h.status = 'active'
+                AND (h.valid_from IS NULL OR h.valid_from <= ?)
+                AND (h.valid_to IS NULL OR h.valid_to > ?)
+                AND coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)
+                AND NOT coalesce(edit.is_bundle_removed, 0) ORDER BY h.id""",
+            (point, point),
+        )
+        for row in rows:
+            yield KnowledgeItem(
+                "history", replace(decode_history_row(row), text=row["effective_content"])
+            )
+        allows, check = self.summary_scope_allowed, self.summary_evidence
+        if check is not None and (allows is not None or summary_scope is not None):
+            for kind, memory in knowledge_summaries(
+                conn,
+                check,
+                allows or (lambda source_scope: source_scope == summary_scope),
+            ):
+                yield KnowledgeItem(kind, memory)
+        if (
+            self._config.consolidation_enabled
+            and conn.execute("SELECT 1 FROM sqlite_schema WHERE name='timeline'").fetchone()
+            is not None
+        ):
+            for candidate in read_candidates(
+                conn, point, self._config.consolidation_half_life_days, -1
+            ):
+                timestamp = (
+                    datetime.fromtimestamp(candidate.last_seen, UTC)
+                    if candidate.last_seen is not None
+                    else None
+                )
+                yield KnowledgeItem(
+                    "candidate",
+                    HistoricalMemory(
+                        MemorySource(
+                            "aureus", "memory", "extracted_facts", (candidate.fingerprint,)
+                        ),
+                        candidate.text,
+                        "整理记忆",
+                        recorded_at=timestamp,
+                        evidence=tuple(
+                            MemoryEvidence("derived_source", source)
+                            for source in candidate.evidence
+                        ),
+                    ),
+                )
+
+        if self._profile_summaries is not None:
+            for person_id, name, summary in self._profile_summaries():
+                yield KnowledgeItem(
+                    "profile",
+                    HistoricalMemory(
+                        MemorySource("aureus", "people", "profile_summary", (person_id,)),
+                        summary,
+                        name,
+                        person_key=f"aureus:{person_id}",
+                    ),
+                )
+
+    def knowledge_missing(self, space: str) -> list[KnowledgeItem]:
+        """后台读取当前空间的一批待嵌入内容。"""
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            conn.execute("BEGIN")
+            if not vector_available(conn):
+                return []
+            return missing_items(
+                conn,
+                space,
+                self._knowledge_items(conn, None),
+                self._config.knowledge_vector_backfill_batch,
+            )
+
+    async def publish_knowledge_vectors(
+        self,
+        space: str,
+        items: Sequence[KnowledgeItem],
+        vectors: Sequence[Sequence[float]],
+    ) -> None:
+        """通过专用写队列短事务保存派生向量。"""
+
+        def write(conn: sqlite3.Connection) -> None:
+            store_vectors(conn, space, items, vectors, self._clock.now().timestamp())
+
+        if self._write_queue is not None:
+            await asyncio.wrap_future(
+                self._write_queue.submit(
+                    "memory.knowledge_vectors",
+                    WritePriority.BACKGROUND,
+                    write,
+                )
+            )
+        else:
+
+            def write_standalone() -> None:
+                with write_transaction(self._db_path, operation="memory.knowledge_vectors") as conn:
+                    write(conn)
+
+            await asyncio.to_thread(write_standalone)
+
+    def search_knowledge_vectors(
+        self,
+        space: str,
+        query: Sequence[float],
+        limit: int,
+        *,
+        summary_scope: SummaryScope | None = None,
+        fact_only: bool | None = None,
+        include_user_extractions: bool = True,
+    ) -> list[MemoryHit]:
+        """只召回所选空间中当前内容和启用状态仍匹配的知识。"""
+        if not self._config.knowledge_vector_enabled or limit <= 0:
+            return []
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            conn.execute("BEGIN")
+            if not vector_available(conn):
+                return []
+            items = (
+                item
+                for item in self._knowledge_items(conn, summary_scope)
+                if (fact_only is None or (item.kind in ("fact", "candidate")) == fact_only)
+                and (include_user_extractions or item.kind != "candidate")
+                and (summary_scope is not None or item.kind not in ("summary", "fact"))
+            )
+            matches = find_vectors(conn, space, query, items, limit)
+        return [
+            MemoryHit(
+                None,
+                item.recorded_at,
+                item.actor_label,
+                item.text[:MAX_HIT_CHARS],
+                item.source,
+                item.time_precision,
+                item.evidence,
+                score,
+            )
+            for item, score in matches
         ]
 
     def get_history(self, source: MemorySource) -> HistoricalMemory | None:
@@ -714,23 +915,36 @@ class MemoryIndex:
         self, hits: Sequence[MemoryHit], target: SummaryScope | None
     ) -> list[MemoryHit]:
         """规划之后再次核对已选会话事实，不把撤权的材料送给回复器。"""
-        if not any(hit.is_summary_fact for hit in hits):
+        if not any(hit.requires_summary_recheck for hit in hits):
             return list(hits)
         allows, check = self.summary_scope_allowed, self.summary_evidence
         if allows is None or check is None or target is None or not allows(target):
-            return [hit for hit in hits if not hit.is_summary_fact]
+            return [hit for hit in hits if not hit.requires_summary_recheck]
         with closing(open_connection(self._db_path)) as conn:
             conn.execute("BEGIN")
             verified = []
             for hit in hits:
-                if not hit.is_summary_fact or hit.source is None:
+                if not hit.requires_summary_recheck or hit.source is None:
                     verified.append(hit)
                     continue
-                row = summary_detail(conn, hit.source, allows, check)
-                if row is not None and row.is_recallable and row.text[:MAX_HIT_CHARS] == hit.text:
+                if hit.is_summary_fact:
+                    row = summary_detail(conn, hit.source, allows, check)
+                    valid = (
+                        row is not None
+                        and row.is_recallable
+                        and row.text[:MAX_HIT_CHARS] == hit.text
+                    )
+                else:
+                    valid = any(
+                        candidate.source == hit.source
+                        and candidate.text[:MAX_HIT_CHARS] == hit.text
+                        for kind, candidate in knowledge_summaries(conn, check, allows)
+                        if kind == "summary"
+                    )
+                if valid:
                     verified.append(hit)
             if not allows(target):
-                return [hit for hit in verified if not hit.is_summary_fact]
+                return [hit for hit in verified if not hit.requires_summary_recheck]
             return verified
 
     def set_resources_removed(

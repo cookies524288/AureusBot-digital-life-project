@@ -1072,6 +1072,18 @@ class PeopleDirectory:
         with closing(open_connection(self._db_path, read_only=True)) as conn:
             return history.visible_profile_sections(conn, person_id, self._clock.now())
 
+    def recall_profile_summaries(self) -> list[tuple[int, str, str]]:
+        """读取生效的人物画像摘要，供长期记忆建立派生索引。"""
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            people = conn.execute(
+                "SELECT id, name FROM people WHERE kind='contact' ORDER BY id"
+            ).fetchall()
+        return [
+            (row["id"], row["name"], summary)
+            for row in people
+            if (summary := "；".join(self.visible_profile_sections(row["id"])))
+        ]
+
     def platform_profiles(
         self,
         person_id: int,
