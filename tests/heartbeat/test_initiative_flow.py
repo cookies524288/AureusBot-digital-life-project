@@ -457,10 +457,15 @@ async def test_initiative_result_finishes_after_repeated_beat_cancellation(
 async def test_fast_answer_settles_feedback_before_platform_acknowledges(env: Env) -> None:
     rig = env.build()
     rig.heartbeat.attach_channel("web", rig.sent.append)
-    env.organs.normal_plans = [DECLINE, DECLINE]
+    env.organs.normal_plans = [PLAN, DECLINE]
     submit(rig, channel="web")
     await rig.heartbeat.beat()
     await finish(rig)
+    [initial_reply] = rig.sent
+    assert initial_reply.channel == "web" and initial_reply.confirm_platform_delivery is not None
+    initial_reply.confirm_platform_delivery("8100")
+    await rig.heartbeat.flush_channel_records()
+    assert rig.heartbeat._last_conversation_at == env.clock.now()
     rig.sent.clear()
 
     await consider(env, rig)
@@ -480,6 +485,7 @@ async def test_fast_answer_settles_feedback_before_platform_acknowledges(env: En
     submit(rig, channel="web")
     await rig.heartbeat.beat()
     await finish(rig)
+    assert rig.sent == [sent]
     [result] = rig.records(EVENT_INITIATIVE_RESULT)
     assert result.metadata == {"answered": True, "message_id": message_id}
     settled = env.feedback.get(feedback_id)
@@ -622,7 +628,8 @@ async def test_initiative_handoff_finishes_after_repeated_beat_cancellation(
 
 
 async def test_answer_at_the_window_boundary_is_failure_but_resets_backoff(env: Env) -> None:
-    rig = env.build()
+    # 每日只联系一次，让本用例只观察第一笔反馈的超时和退避。
+    rig = env.build(policy=InitiativeConfig(enabled=True, max_per_day=1))
     await rig.exchange("你好")
     await consider(env, rig)
     [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
