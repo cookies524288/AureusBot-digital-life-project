@@ -1102,6 +1102,54 @@ class LanguageStore:
                 parameters,
             )
 
+    @property
+    def database_path(self) -> Path:
+        """供同库策展报告使用。"""
+        return self._path
+
+    def curate_expression(self, source: LanguageEntry, keep: LanguageEntry | None) -> bool:
+        """复核原条目后合并证据并停止重复表达，原件继续保留。"""
+        with write_transaction(self._path, operation="memory.language.curate_expression") as conn:
+            entries = {entry.entry_key: entry for entry in self.expression_pool(conn)}
+            if entries.get(source.entry_key) != source or (
+                keep is not None and entries.get(keep.entry_key) != keep
+            ):
+                return False
+            key = json.loads(source.entry_key)
+            if (
+                key[0] != "observed"
+                or source.original is not None
+                or source.review_status not in (None, "pending")
+            ):
+                return False
+            protected = conn.execute(
+                "SELECT 1 FROM language_expression_reviews WHERE entry_key=? "
+                "UNION SELECT 1 FROM language_usage WHERE entry_key=? "
+                "AND julianday(restored_at) > julianday(?)",
+                (
+                    source.entry_key,
+                    source.entry_key,
+                    (self._clock.now() - timedelta(days=1)).isoformat(),
+                ),
+            ).fetchone()
+            if protected:
+                return False
+            if keep is not None:
+                keep_key = json.loads(keep.entry_key)
+                if keep_key[0] != "observed":
+                    return False
+                conn.execute(
+                    "INSERT OR IGNORE INTO language_evidence(entry_id, source_key) "
+                    "SELECT ?, source_key FROM language_evidence WHERE entry_id=?",
+                    (keep_key[1], key[1]),
+                )
+            conn.execute(
+                "INSERT INTO language_edits(entry_key, is_enabled) VALUES (?, 0) "
+                "ON CONFLICT(entry_key) DO UPDATE SET is_enabled=0",
+                (source.entry_key,),
+            )
+        return True
+
     def deduplicate(self, kind: LanguageKind, limit: int | None = None) -> int:
         """合并本地重复语言条目并停用非保留项，不删除任何原件。"""
         if limit is not None and limit <= 0:

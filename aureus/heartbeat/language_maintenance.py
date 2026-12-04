@@ -7,6 +7,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from aureus.common import Clock
+from aureus.heartbeat.language_curation import LanguageCuration
 from aureus.memory import LanguageKind, LanguageStore
 
 logger = logging.getLogger(__name__)
@@ -22,12 +23,14 @@ class LanguageMaintenance:
         enabled: bool,
         interval: timedelta,
         batch_limit: int,
+        curation: LanguageCuration | None = None,
     ) -> None:
         self._store = store
         self._clock = clock
         self._enabled = enabled
         self._interval = interval
         self._batch_limit = batch_limit
+        self._curation = curation
         self._next_run: datetime | None = None
         self._task: asyncio.Task[tuple[int, int]] | None = None
 
@@ -49,6 +52,8 @@ class LanguageMaintenance:
 
     async def run_once(self) -> tuple[int, int]:
         """在线程里完成两类语言的去重和限批停用。"""
+        if self._curation is not None:
+            return await self._curation.run()
         merged = disabled = 0
         now = self._clock.now()
         try:

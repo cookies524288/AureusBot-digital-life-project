@@ -1092,6 +1092,13 @@ class LanguageConfig(BaseModel):
 
     recall_enabled: bool = True
     cleanup_enabled: bool = True
+    curation_enabled: bool = True
+    curation_mode: Literal["report", "apply"] = "report"
+    curation_expression_similarity: float = Field(default=0.92, ge=0.7, le=0.99)
+    curation_persona_mode: Literal["conservative", "adapt"] = "conservative"
+    curation_jargon_window_days: int = Field(default=14, ge=1, le=90)
+    curation_jargon_recheck_days: int = Field(default=30, ge=7, le=365)
+    curation_emoji_similarity: float = Field(default=0.95, ge=0.8, le=0.99)
     cleanup_interval_hours: int = Field(default=24, ge=1, le=168)
     cleanup_batch_limit: int = Field(default=200, ge=1, le=1000)
     # 器官绑定固定（D107）；向量索引随嵌入模型自动启用，不再有开关。

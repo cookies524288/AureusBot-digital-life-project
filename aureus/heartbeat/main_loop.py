@@ -143,6 +143,7 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxSto
 from aureus.heartbeat.initiative import InitiativeDecision, decide
 from aureus.heartbeat.initiative_runner import InitiativeTracker, read_last_conversation
 from aureus.heartbeat.judging import Judgment, TowardMeKind
+from aureus.heartbeat.language_curation import LanguageCuration
 from aureus.heartbeat.language_maintenance import LanguageMaintenance
 from aureus.heartbeat.live import (
     RESOURCE_EMOJI,
@@ -538,6 +539,20 @@ class Heartbeat:
             if config.qq_emoji_maintenance_enabled and emoji_store is not None
             else None
         )
+        self._language_curation = (
+            LanguageCuration(
+                language,
+                expression_index,
+                clock,
+                self._language_config,
+                lambda: self._identity,
+                self._call_organ,
+                timeline=timeline,
+                robot=people.is_robot_account if people is not None else None,
+            )
+            if language is not None and self._language_config.curation_enabled
+            else None
+        )
         self._language_maintenance = (
             LanguageMaintenance(
                 language,
@@ -545,6 +560,7 @@ class Heartbeat:
                 self._language_config.cleanup_enabled,
                 timedelta(hours=self._language_config.cleanup_interval_hours),
                 self._language_config.cleanup_batch_limit,
+                self._language_curation,
             )
             if language is not None
             else None
@@ -764,6 +780,9 @@ class Heartbeat:
         if self._conversation.expression_recall is not None:
             self._conversation.expression_recall.space = expression_space
             self._conversation.expression_recall.has_reranker = "reranker" in available
+        if self._language_curation is not None:
+            self._language_curation.space = expression_space
+            self._language_curation.has_judge = "judge" in available
         self._conversation.has_fast_model = "fast_model" in available
         self._conversation.has_memory_reranker = "reranker" in available
         self._conversation.inbox_media.available = available
