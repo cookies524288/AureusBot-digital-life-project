@@ -48,6 +48,21 @@ export function importArchive(file: File, signal: AbortSignal) {
   })
 }
 
+export function memeImportFormat(file: File) {
+  const name = file.name.toLowerCase()
+  if (name.endsWith('.json')) return 'json'
+  if (name.endsWith('.csv')) return 'csv'
+  throw new TypeError('请选择 .json 或 .csv 格式的梗库文件。')
+}
+
+export function importMemeWiki(file: File, signal: AbortSignal) {
+  const format = memeImportFormat(file)
+  return apiData<{ imported: number }>(`/api/memes/import?format=${format}`, {
+    method: 'POST', body: file,
+    headers: { 'Content-Type': format === 'json' ? 'application/json' : 'text/csv' }, signal,
+  })
+}
+
 export function listBundleSources(signal: AbortSignal) {
   return apiData<{ items: BundleSource[] }>(`${bundlePath}/sources`, { signal })
 }

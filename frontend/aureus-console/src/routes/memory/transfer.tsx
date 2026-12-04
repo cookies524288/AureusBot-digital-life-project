@@ -6,8 +6,8 @@ import { queryClient, queryKeys } from '../../lib/query'
 import { beginActiveRequest } from '../../lib/wait'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import {
-  archivePath, bundleDownloadPath, bundleLabels, exportBundle, importArchive, importBundle,
-  labelsForCounts, listBundleInstallations, listBundleSources, previewArchive, previewBundle,
+  archivePath, bundleDownloadPath, bundleLabels, exportBundle, importArchive, importBundle, importMemeWiki,
+  labelsForCounts, listBundleInstallations, listBundleSources, memeImportFormat, previewArchive, previewBundle,
   previewBundleExport, setBundleInstalled, transferCategoryLabels,
   type BundleExportPreview, type BundleExportSelection, type BundleInstallation,
 } from './transfer-data'
@@ -70,6 +70,39 @@ function ArchiveControls() {
     <p role="status">{'status' in state ? state.status : ''}</p>
     {state.phase === 'error' && <p role="alert">{state.error}</p>}
   </div>
+}
+
+function MemeWikiImportCard() {
+  const [fileName, setFileName] = useState('')
+  const { input, state, choose, confirm } = useTransferUpload(
+    async file => memeImportFormat(file), '正在检查文件格式…',
+    () => '文件已选定，请确认导入。', '已取消，未导入。',
+  )
+  return <section className="console-transfer-card" aria-labelledby="meme-wiki-title">
+    <h4 id="meme-wiki-title">本地梗百科</h4>
+    <p>支持 JSON 或 CSV。导入时，同名词条会更新释义、别名和出处。</p>
+    <div className="console-transfer-controls">
+      <label className="console-transfer-file">
+        <input ref={input} type="file" accept=".json,.csv,application/json,text/csv"
+          disabled={state.phase === 'writing'} aria-label="选择梗库文件" onChange={event => {
+            setFileName(event.currentTarget.files?.[0]?.name ?? '')
+            void choose(event.currentTarget.files?.[0])
+          }} />
+        <span className="console-transfer-file-button">选择梗库文件</span>
+        <span className="console-transfer-file-name">{fileName || '未选择文件'}</span>
+      </label>
+      <div className="console-transfer-actions">
+        <button type="button" className="transfer-confirm" disabled={state.phase !== 'approved'} onClick={() => {
+          void confirm(async (file, signal) => {
+            const { imported } = await importMemeWiki(file, signal)
+            return `导入完成，共处理 ${imported} 条词条。`
+          }, '正在导入梗库…').finally(() => setFileName(''))
+        }}>确认导入梗库</button>
+      </div>
+      <p role="status">{'status' in state ? state.status : ''}</p>
+      {state.phase === 'error' && <p role="alert">{state.error}</p>}
+    </div>
+  </section>
 }
 
 function BundleImportCard() {
@@ -316,6 +349,7 @@ export default function MemoryTransferView() {
           <BundleExportCard />
           <BundleImportCard />
         </section>
+        <MemeWikiImportCard />
       </div>
     </section>
   </section>
