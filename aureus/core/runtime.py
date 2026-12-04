@@ -72,6 +72,7 @@ from aureus.heartbeat.language_runner import (
     previous_language_scope,
 )
 from aureus.heartbeat.style_guard import blocked_response
+from aureus.heartbeat.typo_generator import ChineseTypoGenerator
 from aureus.hormones import Hormones
 from aureus.identity import Identity, IdentityHistory
 from aureus.identity.service import IdentityService
@@ -472,6 +473,13 @@ def open_core(
             attention_drift=runtime.attention_drift,
             style_guard=runtime.style_guard,
             speech_rules=runtime.speech_rules,
+            typo_generator=(
+                ChineseTypoGenerator.from_dictionaries(
+                    runtime.chinese_typo, paths.data_dir / "cache"
+                )
+                if runtime.chinese_typo.enabled
+                else None
+            ),
             vision=runtime.vision,
             timezone=calendar.timezone,
             permissions=permissions,

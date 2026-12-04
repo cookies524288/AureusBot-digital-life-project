@@ -653,3 +653,20 @@ recall_enabled = true
 # active = '日常闲聊'
 # groups = [{name = '日常闲聊', casual = true, rules = [{text = '顺着话题简短回应。', enabled = true}]}]
 # bindings = {}
+
+[chinese_typo]
+# enabled = false
+# error_rate = 0.01
+# min_freq = 9
+# tone_error_rate = 0.1
+# word_replace_rate = 0.006
+# correction_max_cjk = 20
+# blacklist = []
+# weight_direct = 0.35
+# weight_quote = 0.25
+# weight_recall = 0.20
+# weight_none = 0.20
+# last_correction_enabled = true
+# last_correction_probability = 0.5
+# recall_delay_seconds = 2.0
+# disable_recall_in_private = true

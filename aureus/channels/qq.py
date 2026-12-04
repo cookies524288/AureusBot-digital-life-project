@@ -989,11 +989,17 @@ class QQChannel:
                 self._recent_actions.popitem(last=False)
         if method == "send_poke" and action is not None:
             self._record_poke(self._sent_pokes, (key, action.target_id))
-        if identifier is not None and message.confirm_platform_delivery is not None:
+        if identifier is not None and message.confirm_after_archive:
+            try:
+                await self._save_delivered(message, route, identifier, params["message"])
+            finally:
+                if message.confirm_platform_delivery is not None:
+                    message.confirm_platform_delivery(identifier)
+        elif identifier is not None and message.confirm_platform_delivery is not None:
             message.confirm_platform_delivery(identifier)
         elif message.confirm_delivery is not None:
             message.confirm_delivery()
-        if identifier is not None:
+        if identifier is not None and not message.confirm_after_archive:
             await self._save_delivered(message, route, identifier, params["message"])
         elif method == "delete_msg" and store is not None and action is not None:
             await asyncio.to_thread(store.mark_recalled, key, action.target_id)

@@ -188,6 +188,7 @@ from aureus.heartbeat.reply_outbox import (
     AtReplyPart,
     EmojiReplyPart,
     PartReceipt,
+    PlatformPartReceipt,
     ReceiptTail,
     ReplyOutbox,
 )
@@ -203,6 +204,7 @@ from aureus.heartbeat.round_timing import RoundTiming, timing_now
 from aureus.heartbeat.round_trace import BackgroundImageTrace, OrganCaller, observed_organ_call
 from aureus.heartbeat.self_check import describe_self_check
 from aureus.heartbeat.social_observer import SocialObserver, social_scope
+from aureus.heartbeat.typo_generator import ChineseTypoGenerator, TypoPlan
 from aureus.hormones import (
     HormoneEffects,
     HormoneKind,
@@ -374,6 +376,7 @@ class Heartbeat:
         attention_drift: AttentionDriftConfig | None = None,
         style_guard: StyleGuardConfig | None = None,
         speech_rules: SpeechRulesConfig | None = None,
+        typo_generator: ChineseTypoGenerator | None = None,
         social_random: Callable[[], float] = random,
         social_ledger: SocialLedger | None = None,
     ) -> None:
@@ -390,6 +393,7 @@ class Heartbeat:
             attention_drift: 回复器的注意力漂移风格（D177）。
             style_guard: 出站语气守卫（D299）。
             speech_rules: 按会话绑定的发言规则（D299）。
+            typo_generator: 可选的本地中文错字生成器（D299）。
             permissions: 权限检查器，要和安全网关用同一个。
             emergency_stop: 急停开关，每拍读一次状态；要和权限检查器里的是同一个。
             timezone: 给人看的时间用哪个时区；不给就用这台电脑设置的时区。
@@ -648,6 +652,8 @@ class Heartbeat:
         self._sinks: dict[str, MessageSink] = {}
         self._receipt_channels: set[str] = set()
         self._quote_receipts = QuoteReceipts()
+        self._typos = typo_generator
+        self._typo_due: list[tuple[datetime, Callable[[], Awaitable[None]]]] = []
         self._quote_routes: dict[str, Callable[[MessageRoute], bool]] = {}
         self._sticker_followups = StickerFollowups(clock)
         self._social_receipts = QQSocialReceipts(config)
@@ -1898,6 +1904,7 @@ class Heartbeat:
         self._sticker_followups.tick()
         self._social_receipts.prune(self._clock.now())
         self._reply_outbox.deliver_due()
+        await self._deliver_due_typo_corrections()
         await self._flush_deferred_records()
         had_thought = self._thought is not None
         diary_running = bool(self._thought and self._thought.task.get_name() == "aureus-diary")
@@ -2355,6 +2362,27 @@ class Heartbeat:
                 MessageKind.NOTICE,
             )
             return
+        typo_plans: tuple[TypoPlan, ...] = ()
+        if (
+            self._typos is not None
+            and segments
+            and target.channel == "qq"
+            and target.route is not None
+            and outcome.qq_action is None
+            and (outcome.plan is None or outcome.plan.reply_mode == "text")
+            and (outcome.response is None or "<!>" not in outcome.response.suggestion)
+        ):
+            typo_plans = tuple(
+                self._typos.plan(
+                    part,
+                    quote=self._can_quote_reply(target),
+                    recall=self._conversation.qq_actions_enabled
+                    and target.route.temporary_group_id is None,
+                    private=target.route.kind == "private",
+                )
+                for part in segments
+            )
+            segments = tuple(part.text for part in typo_plans)
         text = "\n".join(segments)
         metadata: dict[str, Any] = {
             "channel": target.channel,
@@ -2465,6 +2493,7 @@ class Heartbeat:
             outcome.emoji_task.cancel()
 
         confirmed_segments: set[int] = set()
+        correction_receipt = self._typo_receipt(target, typo_plans, route_permitted)
 
         def after_receipt(segment: int | None, accepted: bool) -> ReceiptTail | None:
             nonlocal acknowledged
@@ -2520,6 +2549,7 @@ class Heartbeat:
             quote_source=outcome.quote_source,
             can_deliver=None if graceful_local_delivery else can_deliver,
             on_receipt=after_receipt,
+            on_platform_receipt=correction_receipt,
             timing=trace.timing if trace is not None else None,
         )
 
@@ -2677,6 +2707,7 @@ class Heartbeat:
         can_deliver: Callable[[], bool] | None,
         on_receipt: PartReceipt | None = None,
         timing: RoundTiming | None = None,
+        on_platform_receipt: PlatformPartReceipt | None = None,
     ) -> bool:
         action = (
             part.action
@@ -2763,6 +2794,8 @@ class Heartbeat:
                 self._quote_receipts.settle(reserved_quote, delivered=True)
                 reserved_quote = None
             confirm(platform_message_id)
+            if on_platform_receipt is not None and segment is not None and platform_message_id:
+                on_platform_receipt(segment, platform_message_id)
 
         def reject(reason: str) -> None:
             nonlocal reserved_quote
@@ -2783,6 +2816,7 @@ class Heartbeat:
             quote_source=quote_source,
             confirm_delivery=complete,
             confirm_platform_delivery=complete,
+            confirm_after_archive=on_platform_receipt is not None,
             report_delivery_failure=reject,
             reply_segment=segment,
             can_deliver=can_deliver,
@@ -2791,6 +2825,112 @@ class Heartbeat:
         if not delivered:
             reject("通道没有接收这段回复，未投递。")
         return delivered
+
+    def _typo_receipt(
+        self, target: Perception, plans: tuple[TypoPlan, ...], can_deliver: Callable[[], bool]
+    ) -> PlatformPartReceipt | None:
+        route = target.route
+        if route is None or not any(plan.mode != "none" for plan in plans):
+            return None
+        seen: dict[int, str] = {}
+
+        def queue(plan: TypoPlan, message_id: str) -> None:
+            correction_target = replace(target, route=replace(route, message_id=message_id))
+            delay = 0.0
+            if plan.mode == "recall" and self._typos is not None:
+                configured = self._typos.config.recall_delay_seconds
+                delay = 2.0 if configured is None else configured
+            self._typo_due.append(
+                (
+                    self._clock.now() + timedelta(seconds=delay),
+                    lambda: self._deliver_typo_correction(correction_target, plan, can_deliver),
+                )
+            )
+            self._wake.set()
+
+        def received(segment: int, message_id: str) -> None:
+            if segment in seen:
+                return
+            seen[segment] = message_id
+            plan = plans[segment - 1]
+            if plan.mode != "none" and not plan.defer:
+                queue(plan, message_id)
+            if len(seen) == len(plans):
+                for index, deferred in enumerate(plans, 1):
+                    if deferred.mode != "none" and deferred.defer:
+                        queue(deferred, seen[index])
+
+        return received
+
+    async def _deliver_due_typo_corrections(self) -> None:
+        now = self._clock.now()
+        pending, self._typo_due = self._typo_due, []
+        for due, callback in pending:
+            if due <= now:
+                await callback()
+            else:
+                self._typo_due.append((due, callback))
+
+    async def _deliver_typo_correction(
+        self, target: Perception, plan: TypoPlan, can_deliver: Callable[[], bool]
+    ) -> None:
+        route = target.route
+        if (
+            route is None
+            or not can_deliver()
+            or not self._permissions.check(ACTION_REPLY_TO_USER).allowed
+        ):
+            return
+        if plan.mode == "quote" and not self._can_quote_reply(target):
+            return
+
+        async def send(
+            text: str,
+            *,
+            action: QQChatAction | None = None,
+            quote: bool = False,
+            on_receipt: PartReceipt | None = None,
+        ) -> None:
+            if not can_deliver():
+                return
+            record = await self._timeline.async_append(
+                EVENT_MESSAGE,
+                text,
+                ActorType.ME,
+                visibility=target.visibility,
+                metadata={
+                    INTERNAL_REPLY_RECORD: True,
+                    "channel": target.channel,
+                    "account_id": route.account_id,
+                    "message_type": route.kind,
+                    "recipient_id": route.recipient_id,
+                    "temporary_group_id": route.temporary_group_id,
+                    "nontext_reply": action is not None,
+                    "typo_correction": plan.mode,
+                },
+            )
+            self._deliver_reply(
+                target,
+                record,
+                (text,) if text else (),
+                qq_action=action,
+                quote_source=quote,
+                can_deliver=can_deliver,
+                on_receipt=on_receipt,
+            )
+
+        if plan.mode == "recall":
+
+            def recalled(_segment: int | None, accepted: bool) -> ReceiptTail | None:
+                if accepted:
+                    return lambda: send(plan.original)
+                return None
+
+            await send(
+                "", action=QQChatAction("recall", target_id=route.message_id), on_receipt=recalled
+            )
+        else:
+            await send(plan.correction, quote=plan.mode == "quote")
 
     def _after_reply_delivery(
         self,
@@ -2844,6 +2984,7 @@ class Heartbeat:
         can_deliver: Callable[[], bool] | None = None,
         on_receipt: PartReceipt | None = None,
         timing: RoundTiming | None = None,
+        on_platform_receipt: PlatformPartReceipt | None = None,
     ) -> bool:
         """投递已记录的各段。返回本次调用中是否已交给通道。"""
         if (
@@ -2883,6 +3024,7 @@ class Heartbeat:
             quote_source=quote_source,
             can_deliver=can_deliver,
             on_receipt=on_receipt,
+            on_platform_receipt=on_platform_receipt,
             track_receipts=residence is not None and target.channel in self._receipt_channels,
             await_platform_receipt=target.channel in ("qq", "web"),
             on_activity=renew_residence if residence is not None else None,
@@ -5199,6 +5341,9 @@ class Heartbeat:
         """等到有事（新感知、想法有结果、要求停下）或者到了定时拍。"""
         with contextlib.suppress(TimeoutError):
             timeout = None if self._maintenance_paused else await self.seconds_until_next_beat()
+            if timeout is not None and self._typo_due:
+                due = min(deadline for deadline, _ in self._typo_due)
+                timeout = min(timeout, max(0.0, (due - self._clock.now()).total_seconds()))
             if timeout is not None and self._has_language_organ():
                 due = self._language_due_at()
                 now = self._clock.now()
@@ -5305,6 +5450,7 @@ class Heartbeat:
         quote_source: bool = False,
         confirm_delivery: Callable[[], None] | None = None,
         confirm_platform_delivery: Callable[[str], None] | None = None,
+        confirm_after_archive: bool = False,
         report_delivery_failure: Callable[[str], None] | None = None,
         reply_segment: int | None = None,
         can_deliver: Callable[[], bool] | None = None,
@@ -5326,6 +5472,7 @@ class Heartbeat:
             quote_source=quote_source,
             confirm_delivery=confirm_delivery,
             confirm_platform_delivery=confirm_platform_delivery,
+            confirm_after_archive=confirm_after_archive,
             can_deliver=can_deliver,
             visibility=target.visibility,
             report_delivery_failure=report_delivery_failure,

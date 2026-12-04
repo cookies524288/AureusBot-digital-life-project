@@ -18,6 +18,7 @@ type _Address = ConversationKey | tuple[str, str]
 type _Part = str | EmojiReplyPart | QQChatAction | AtReplyPart
 type _DeliveryGuard = Callable[[], bool]
 type ReceiptTail = Callable[[], Awaitable[None]]
+type PlatformPartReceipt = Callable[[int, str], None]
 type PartReceipt = Callable[[int | None, bool], ReceiptTail | None]
 type _Send = Callable[
     [
@@ -29,6 +30,7 @@ type _Send = Callable[
         _DeliveryGuard | None,
         PartReceipt | None,
         RoundTiming | None,
+        PlatformPartReceipt | None,
     ],
     bool,
 ]
@@ -75,6 +77,7 @@ class _Reply:
     delivered: bool = False
     text_parts: int = 0
     on_receipt: PartReceipt | None = None
+    on_platform_receipt: PlatformPartReceipt | None = None
     segment_confirmed: bool | None = True
     await_platform_receipt: bool = False
     track_receipts: bool = False
@@ -153,6 +156,7 @@ class ReplyOutbox:
         quote_source: bool = False,
         can_deliver: _DeliveryGuard | None = None,
         on_receipt: PartReceipt | None = None,
+        on_platform_receipt: PlatformPartReceipt | None = None,
         track_receipts: bool = False,
         await_platform_receipt: bool = False,
         on_activity: Callable[[], None] | None = None,
@@ -189,6 +193,7 @@ class ReplyOutbox:
             can_deliver,
             quote_source,
             on_receipt=on_receipt,
+            on_platform_receipt=on_platform_receipt,
             track_receipts=track_receipts,
             await_platform_receipt=await_platform_receipt,
             on_activity=on_activity,
@@ -317,6 +322,7 @@ class ReplyOutbox:
                 reply.can_deliver,
                 receipt,
                 reply.timing,
+                reply.on_platform_receipt,
             )
             if delivered and not reply.track_receipts and reply.on_activity is not None:
                 reply.on_activity()

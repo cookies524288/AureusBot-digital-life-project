@@ -198,6 +198,7 @@ class OutgoingMessage:
     reply_segment: int | None = None
     can_deliver: Callable[[], bool] | None = None
     qq_action: QQChatAction | None = None
+    confirm_after_archive: bool = False
     confirm_platform_delivery: Callable[[str], None] | None = None
     check_qq_source: Callable[[], Awaitable[bool]] | None = None
 

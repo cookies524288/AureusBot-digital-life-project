@@ -673,7 +673,7 @@ async def test_group_replay_history_matches_or_exposes_empty_result(
         async def use_history(request: OrganRequest) -> OrganResponse:
             requests.append(request)
             if not request.tool_history:
-                assert "read_platform_history" in {tool.name for tool in request.tools}
+                assert "read_platform_history" in request.system_context
                 return OrganResponse(
                     "planner",
                     "",
@@ -966,7 +966,7 @@ async def test_private_memory_and_disclosure_reminder_reach_group_replyer(
 
         async def use_group_history(request: OrganRequest) -> OrganResponse:
             if not request.tool_history:
-                assert "read_platform_history" in {tool.name for tool in request.tools}
+                assert "read_platform_history" in request.system_context
                 return OrganResponse(
                     "planner",
                     "",
