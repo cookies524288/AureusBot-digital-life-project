@@ -171,3 +171,98 @@ async def test_muted_session_archives_then_resumes(tmp_path, monkeypatch):
         await rig.heartbeat.shut_down()
         factory.close()
         writer.close()
+
+
+@pytest.mark.parametrize("channel", ["web", "terminal"])
+@pytest.mark.asyncio
+async def test_planner_discovers_session_notes_and_writes_with_current_local_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, channel: str
+) -> None:
+    import re
+
+    from aureus.channels.web import WebChannel
+    from aureus.common import HeartbeatConfig
+    from aureus.common.write_queue import DatabaseWriteQueue
+    from aureus.heartbeat import Heartbeat
+    from aureus.heartbeat.inbox_store import ConversationKey
+    from aureus.heartbeat.session_notes import SessionSettingsStore
+    from aureus.organs import OrganRequest, OrganResponse, ToolCall
+    from aureus.safety import PermissionChecker
+    from tests.heartbeat.test_main_loop import Factory, make_identity, said
+
+    path = tmp_path / "local-session.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), _CURRENT)
+    factory = Factory(path)
+    rig = factory.make()
+    writer = DatabaseWriteQueue(path)
+    config = HeartbeatConfig()
+    store = SessionSettingsStore(path, rig.clock, config, writer, rig.timeline)
+    task_names: list[str] = []
+    tool = "manage_session_notes"
+
+    class OrganReplay:
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            task = request.context["task"]
+            task_names.append(task)
+            if task == "session_note_guard":
+                assert request.organ_id == "judge"
+                assert "请先问问我有没有空。" in request.prompt
+                assert "约定通话前先确认有空" in request.prompt
+                return OrganResponse("judge", '{"allowed":true}')
+            assert task == "plan"
+            tools = {item.name for item in request.tools}
+            ref = re.search(r"\[来信编号 (m\d+)\][^\n]*请先问问我有没有空。", request.prompt)
+            assert ref is not None
+            if not request.tool_history:
+                assert tool not in tools and tool in request.system_context
+                call = ToolCall("tool_search", "find-session-notes", {"query": tool})
+            elif len(request.tool_history) == 1:
+                assert tool in tools
+                call = ToolCall(
+                    tool,
+                    "save-session-note",
+                    {
+                        "action": "add",
+                        "content": "约定通话前先确认有空",
+                        "reason": "记录本会话的相处分寸",
+                        "evidence_ref": ref[1],
+                    },
+                )
+            else:
+                [result] = request.tool_history[-1].results
+                assert result.call_id == "save-session-note" and result.content.isdigit()
+                call = ToolCall("stop", "done", {})
+            return OrganResponse("planner", "", tool_calls=(call,))
+
+    heartbeat = Heartbeat(
+        clock=rig.clock,
+        timeline=rig.timeline,
+        organs=OrganReplay(),
+        identity=make_identity(),
+        config=config,
+        permissions=PermissionChecker(rig.emergency_stop),
+        emergency_stop=rig.emergency_stop,
+        session_settings=store,
+    )
+    text = "请先问问我有没有空。"
+    web = WebChannel(heartbeat)
+    heartbeat.attach_channel(channel, web.show if channel == "web" else rig.sent.append)
+    heartbeat.update_available_organs(frozenset({"planner", "replyer", "judge"}))
+    heartbeat.wake_up()
+    try:
+        assert web.send_from_user(text) if channel == "web" else heartbeat.submit(said(text))
+        await heartbeat.beat()
+        await heartbeat.wait_for_thought()
+        await heartbeat.beat()
+        assert task_names == ["plan", "plan", "session_note_guard", "plan"]
+        [incoming] = [record for record in rig.records("message") if record.content == text]
+        key = ConversationKey(channel, "", "local", "local").language_scope_key()
+        _, [note], [audit] = store.snapshot(key)
+        assert note["evidence_ref"] == audit["evidence_ref"] == f"m{incoming.id}"
+        assert note["content"] == "约定通话前先确认有空" and audit["action"] == "add"
+        assert len(rig.records("session_note_changed")) == 1
+    finally:
+        await heartbeat.shut_down()
+        factory.close()
+        writer.close()

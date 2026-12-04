@@ -2543,6 +2543,7 @@ class ConversationFlow:
             context_max_tokens=self._config.planner_context_max_tokens,
             fixed_context_tokens=estimate_tokens(planner_context) + schema_tokens,
             target_record_ids=tuple(heard.record.id for heard in job.target_candidates),
+            with_session_notes=options.session_notes,
         )
         additions = [job.social_context, job.session_context]
         if mention_prompt := _mention_pull_prompt(job):

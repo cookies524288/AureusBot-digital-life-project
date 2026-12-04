@@ -750,6 +750,7 @@ def build_plan_prompt(
     review_reason: str = "",
     tools: tuple[PlannerTool, ...] | None = None,
     target_record_ids: tuple[int, ...] = (),
+    with_session_notes: bool = False,
     with_monologue: bool = True,
     context_max_tokens: int | None = None,
     fixed_context_tokens: int = 0,
@@ -770,6 +771,7 @@ def build_plan_prompt(
         review_reason: 回复器提出的内部再审理由。
         tools: 本轮工具目录；未提供时按前面的能力选项生成（预览）。
         target_record_ids: 允许选择的本批时间线编号，不是平台消息号。
+        with_session_notes: 在最新来信区标记注意事项工具可引用的编号。
         with_monologue: 是否表述独白协议。
         context_max_tokens: 规划上下文预算。
         fixed_context_tokens: 已占用的系统上下文与工具定义预算。
@@ -780,12 +782,18 @@ def build_plan_prompt(
     Raises:
         ValueError: 没有要回复的消息。
     """
-    if target_record_ids and not isinstance(new_messages, str):
-        new_messages = "\n".join(
-            f"候选记录 {record.id} {_dialogue_line(record, user_name, timezone)}"
-            for record in new_messages
-            if record.id in target_record_ids
-        )
+    if (target_record_ids or with_session_notes) and not isinstance(new_messages, str):
+        lines = []
+        for record in new_messages:
+            if target_record_ids and record.id not in target_record_ids:
+                continue
+            line = _dialogue_line(record, user_name, timezone)
+            if with_session_notes and record.actor_type in (ActorType.USER, ActorType.PERSON):
+                line = f"[来信编号 m{record.id}] {line}"
+            if target_record_ids:
+                line = f"候选记录 {record.id} {line}"
+            lines.append(line)
+        new_messages = "\n".join(lines)
     parts = _dialogue_sections((), new_messages, user_name, timezone)
     if jargon:
         parts.append(jargon)

@@ -132,7 +132,9 @@ class _SessionNoteArguments(_ToolArguments):
     content: str = Field(default="", max_length=200)
     note_id: int | None = Field(default=None, gt=0)
     reason: str = Field(min_length=1, max_length=300)
-    evidence_ref: str = Field(pattern=r"^m[1-9][0-9]*$")
+    evidence_ref: str = Field(
+        pattern=r"^m[1-9][0-9]*$", description="最新来信区标出的来信编号，例如 m123。"
+    )
 
 
 class _ToolSearchArguments(_ToolArguments):
