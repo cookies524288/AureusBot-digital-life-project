@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from aureus.memory import (
@@ -66,6 +66,67 @@ def register_memory_lifecycle_routes(
             return MemorySource.decode(source)
         except (TypeError, ValueError, RecursionError):
             raise HTTPException(404, "未找到对应资料。") from None
+
+    corrections_path = "/api/resources/memory/corrections"
+
+    @app.get(corrections_path)
+    async def corrections(
+        request: Request,
+        response: Response,
+        token: Annotated[str, Depends(require_ready)],
+        offset: Annotated[int, Query(ge=0)] = 0,
+        limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    ) -> dict[str, object]:
+        if "origin" in request.headers and not same_origin(request):
+            raise HTTPException(403, "请在当前网页查看纠错记录。")
+        response.headers["Cache-Control"] = "no-store"
+        if memory is None:
+            return {"enabled": False, "items": [], "total": 0, "next_offset": None}
+        try:
+            result = await asyncio.to_thread(
+                memory.list_memory_corrections,
+                can_show_summary,
+                lambda: active_session(token),
+                offset,
+                limit,
+            )
+        except sqlite3.Error:
+            raise HTTPException(503, "暂时无法读取纠错记录。") from None
+        if result is None:
+            raise HTTPException(401, "登录已失效，请重新登录。")
+        items, total = result
+        end = offset + len(items)
+        return {
+            "enabled": True,
+            "items": [asdict(item) for item in items],
+            "total": total,
+            "next_offset": end if end < total else None,
+        }
+
+    @app.post(corrections_path + "/{operation_id}/rollback")
+    async def rollback(
+        request: Request,
+        response: Response,
+        token: Annotated[str, Depends(require_ready)],
+        operation_id: Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")],
+    ) -> dict[str, bool]:
+        index = ready(request)
+        try:
+            changed = await index.rollback_memory_correction(
+                operation_id,
+                allows=can_show_summary,
+                active=lambda: active_session(token),
+            )
+        except sqlite3.Error:
+            raise HTTPException(503, "暂时无法回滚纠错，事务未提交。") from None
+        if changed is None:
+            raise HTTPException(404, "未找到可维护的纠错操作。")
+        if not changed:
+            raise HTTPException(409, "这项纠错已回滚或已有后续更正。请重新读取记录。")
+        if on_change is not None:
+            on_change("memory")
+        response.headers["Cache-Control"] = "no-store"
+        return {"rolled_back": True}
 
     @app.get(path + "/history")
     async def history(

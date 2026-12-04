@@ -1,9 +1,74 @@
 """带原件指针的记忆更正、标脏与原子回滚（D294）。"""
 
 import json
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from datetime import datetime
-from sqlite3 import Connection
+from sqlite3 import Connection, Row
 from uuid import uuid4
+
+
+@dataclass(frozen=True)
+class CorrectionOperation:
+    """维护页展示的纠错元数据，不包含任何记忆正文。"""
+
+    operation_id: str
+    status: str
+    created_at: str
+    rolled_back_at: str | None
+    can_rollback: bool
+
+
+_CORRECTION_ROWS = """
+SELECT audit.operation_id, audit.status, audit.created_at, audit.rolled_back_at,
+       old_delta.route AS old_route, old_delta.visibility AS old_visibility,
+       new_delta.route AS new_route, new_delta.visibility AS new_visibility,
+       audit.status='applied' AND old.superseded_by IS new.id
+           AND new.superseded_by IS NULL AS can_rollback
+FROM memory_correction_audits audit
+JOIN memory_summary_facts old ON old.id=CAST(audit.old_fact_key AS INTEGER)
+JOIN memory_summary_facts new ON new.id=CAST(audit.new_fact_key AS INTEGER)
+JOIN memory_summary_deltas old_delta ON old_delta.id=old.delta_id
+JOIN memory_summary_deltas new_delta ON new_delta.id=new.delta_id
+"""
+
+
+def _allowed(row: Row, allows: Callable[[tuple[str, str]], bool]) -> bool:
+    return allows((row["old_route"], row["old_visibility"])) and allows(
+        (row["new_route"], row["new_visibility"])
+    )
+
+
+def visible_operations(
+    connection: Connection,
+    allows: Callable[[tuple[str, str]], bool],
+) -> Iterator[CorrectionOperation]:
+    """列出同时获准查看两端事实的纠错，最新操作在前。"""
+    if not correction_available(connection):
+        return
+    for row in connection.execute(_CORRECTION_ROWS + " ORDER BY audit.id DESC"):
+        if _allowed(row, allows):
+            yield CorrectionOperation(
+                row["operation_id"],
+                row["status"],
+                row["created_at"],
+                row["rolled_back_at"],
+                bool(row["can_rollback"]),
+            )
+
+
+def may_view_correction(
+    connection: Connection,
+    operation: str,
+    allows: Callable[[tuple[str, str]], bool],
+) -> bool:
+    """在回滚事务内重查操作存在性与当前权限。"""
+    if not correction_available(connection):
+        return False
+    row = connection.execute(
+        _CORRECTION_ROWS + " WHERE audit.operation_id=?", (operation,)
+    ).fetchone()
+    return row is not None and _allowed(row, allows)
 
 
 def correction_available(connection: Connection) -> bool:

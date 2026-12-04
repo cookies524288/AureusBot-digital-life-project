@@ -25,6 +25,25 @@ export function readRemovals(page: number, signal: AbortSignal) {
   return apiData<AuditPage<RemovalRecord>>(`${endpoint}/operations?${pageParams(page)}`, { signal })
 }
 
+export interface CorrectionRecord {
+  operation_id: string
+  status: 'applied' | 'rolled_back'
+  created_at: string
+  rolled_back_at: string | null
+  can_rollback: boolean
+}
+
+export function readCorrections(page: number, signal: AbortSignal) {
+  return apiData<AuditPage<CorrectionRecord>>(`${endpoint}/corrections?${pageParams(page)}`, { signal })
+}
+
+export async function rollBackCorrection(id: string, signal: AbortSignal) {
+  const result = await apiData<{ rolled_back: boolean }>(
+    `${endpoint}/corrections/${encodeURIComponent(id)}/rollback`, { method: 'POST', signal },
+  )
+  if (result.rolled_back !== true) throw new Error('服务未确认纠错已回滚。')
+}
+
 export function readFlow(filters: FlowFilters, page: number, signal: AbortSignal, hours?: number) {
   const params = pageParams(page)
   if (filters.type) params.set('event_type', filters.type)

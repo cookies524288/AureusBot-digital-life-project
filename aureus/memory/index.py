@@ -43,7 +43,12 @@ from aureus.memory.consolidation import (
     retention_weight,
     save_batch,
 )
-from aureus.memory.correction import rollback_correction
+from aureus.memory.correction import (
+    CorrectionOperation,
+    may_view_correction,
+    rollback_correction,
+    visible_operations,
+)
 from aureus.memory.edits import (
     MemoryKind,
     effective_keyword_conditions,
@@ -844,10 +849,34 @@ class MemoryIndex:
             )
         )
 
-    async def rollback_memory_correction(self, operation_id: str) -> bool:
+    def list_memory_corrections(
+        self,
+        allows: ScopeCheck,
+        active: Callable[[], bool],
+        offset: int,
+        limit: int,
+    ) -> tuple[list[CorrectionOperation], int] | None:
+        """只返回当前授权的纠错元数据以及分页总数。"""
+        if not active():
+            return None
+        with self._read_pool.connection() as conn:
+            items = list(visible_operations(conn, allows))
+        return (items[offset : offset + limit], len(items)) if active() else None
+
+    async def rollback_memory_correction(
+        self,
+        operation_id: str,
+        *,
+        allows: ScopeCheck | None = None,
+        active: Callable[[], bool] | None = None,
+    ) -> bool | None:
         """按操作 ID 原子回滚最新有效更正，保留发生记录。"""
 
-        def write(conn: sqlite3.Connection) -> bool:
+        def write(conn: sqlite3.Connection) -> bool | None:
+            if (active is not None and not active()) or (
+                allows is not None and not may_view_correction(conn, operation_id, allows)
+            ):
+                return None
             return rollback_correction(conn, operation_id, self._clock.now())
 
         if self._write_queue is not None:
@@ -859,7 +888,7 @@ class MemoryIndex:
                 )
             )
 
-        def write_standalone() -> bool:
+        def write_standalone() -> bool | None:
             with write_transaction(self._db_path, operation="memory.rollback_correction") as conn:
                 return write(conn)
 
