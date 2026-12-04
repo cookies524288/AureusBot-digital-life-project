@@ -286,7 +286,7 @@ async def test_recall_reaches_reply_prompt_and_metadata(
     await env.exchange(rig, trust=trust, visibility=visibility)
     planner, continued, replyer = env.organs.requests
     [query] = [tool for tool in planner.tools if tool.name == "query_memory"]
-    assert query.parameters["required"] == ["keywords"]
+    assert query.parameters["required"] == ["keywords", "monologue"]
     assert continued.prompt == planner.prompt
     [exchange] = continued.tool_history
     assert exchange.calls == (
@@ -819,7 +819,7 @@ async def test_query_tool_defaults_to_eight_hits(env: MemoryEnv) -> None:
     [(_, _, limit)] = env.index.searches
     assert limit == 8
     [query] = [tool for tool in env.organs.requests[0].tools if tool.name == "query_memory"]
-    assert query.parameters["required"] == ["keywords"]
+    assert query.parameters["required"] == ["keywords", "monologue"]
     field = query.parameters["properties"]["limit"]
     assert field["default"] is None
     assert "默认 8" in field["description"] and "1–20" in field["description"]
