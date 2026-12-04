@@ -345,7 +345,6 @@ await prepare('保存可变人格'); await press('确认');
         rig.sessions.revoke_all()
         _evaluate(
             browser,
-            "document.querySelector('.console-legacy-nav').open = true; "
             "button('退出登录').click(); "
             "await wait(() => heading('登录 Aureus'), '退出已撤销会话');",
         )

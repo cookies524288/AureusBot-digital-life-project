@@ -35,7 +35,6 @@ window.fetch = async (input, options) => {
 CONTROLS = """
 const home = () => heading('长期记忆') && text('段落原文 00');
 const mainLink = path => document.querySelector(`main a[href="${path}"]`);
-const openMenu = () => { document.querySelector('.console-legacy-nav').open = true; };
 const paint = () => new Promise(resolve => {
   requestAnimationFrame(() => requestAnimationFrame(resolve));
 });
@@ -118,7 +117,6 @@ for (const [title, path] of Object.entries(targets)) {
 }
 await sleep(350);
 if (reads().length !== initialReads) throw Error('悬停或聚焦预取未打开子页');
-openMenu();
 for (const path of ['/chat', '/people', '/monitor', '/inbox', '/config',
   '/persona', '/keys', '/prompts', '/models', '/organs', '/learning']) {
   if (!link(path)) throw Error(`已迁入口或未迁回退丢失 ${path}`);
@@ -220,7 +218,7 @@ if (location.href.includes(encodeURIComponent('合成段落')) ||
     JSON.stringify(history.state).includes('合成段落')) throw Error('详情词写入网址或历史');
 button('返回文字记录').click();
 await wait(() => location.pathname === '/memory/text' && heading('文字记录'), '详情图谱返回文字');
-openMenu(); link('/memory').click(); await wait(home, '详情链返回主页');
+link('/memory').click(); await wait(home, '详情链返回主页');
 const pageStatus = () => document.querySelector(
   'form[aria-label="文字记忆分页"] [role=status]')?.textContent ?? '';
 if (!/^第 1 [/] [2-9][0-9]* 页$/.test(pageStatus())) throw Error(`主页分页数量 ${pageStatus()}`);

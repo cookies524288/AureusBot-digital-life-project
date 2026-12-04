@@ -66,7 +66,6 @@ return performance.now();
                 browser,
                 CLIENT
                 + """
-document.querySelector('.console-legacy-nav').open = true;
 const openText = () => document.querySelector('.console-memory-text-page')
   && text('合成文字图谱入口');
 const openGraph = () => document.querySelector('.console-graph')

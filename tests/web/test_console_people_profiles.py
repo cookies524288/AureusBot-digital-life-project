@@ -316,7 +316,6 @@ window.readCount = profileReads.length;
             """
 await sleep(400);
 if (profileReads.length !== readCount) throw Error('撤权后自动重读');
-document.querySelector('.console-legacy-nav').open = true;
 (await wait(() => button('退出登录'), '退出登录')).click();
 await wait(() => heading('登录 Aureus'), '退出登录');
 window.readCount = profileReads.length;

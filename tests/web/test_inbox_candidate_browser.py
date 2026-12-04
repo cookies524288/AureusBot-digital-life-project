@@ -888,7 +888,6 @@ window.fetch = (input, init) => {
         )
         activate(browser, "QQ")
         _evaluate(browser, "await wait(() => window.finishOldMedia, '旧媒体请求');")
-        _evaluate(browser, "document.querySelector('summary[aria-label=\"更多页面\"]').click();")
         _evaluate(
             browser,
             "button('退出登录').click(); await wait(() => heading('登录 Aureus'), '退出');"

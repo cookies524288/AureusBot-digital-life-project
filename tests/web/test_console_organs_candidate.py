@@ -211,7 +211,6 @@ def test_published_models_organs_shared_lane_bookmarks_and_focus(
             + """
 await wait(() => location.pathname === '/models' && heading('模型库') &&
   button('添加厂商'), '模型书签');
-document.querySelector('.console-legacy-nav').open = true;
 const start = performance.now();
 link('/organs').click();
 await wait(() => heading('器官') && card('text_embedding'), '器官冷开');
@@ -249,9 +248,14 @@ const jump = async (kind, key, group) => {
 };
 await jump('本地表达', 'language.recall_enabled', '语言学习');
 await jump('表情描述', 'heartbeat.qq_emoji_visual_enabled', 'QQ 设置');
-for (const path of ['/config', '/inbox', '/prompts', '/keys', '/memory/transfer',
-  '/memory/text', '/memory/graph', '/memory']) {
+for (const path of ['/config', '/inbox', '/prompts', '/keys', '/memory']) {
   if (!link(path)) throw Error(`入口丢失：${path}`);
+}
+link('/memory').click();
+await wait(() => document.querySelector('.console-memory-nav'), '长期记忆导航');
+for (const path of ['/memory/transfer', '/memory/text', '/memory/graph']) {
+  if (!document.querySelector(`.console-memory-nav a[href="${path}"]`))
+    throw Error(`记忆内部入口丢失：${path}`);
 }
 link('/models').click();
 """,

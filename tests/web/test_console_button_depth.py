@@ -88,14 +88,13 @@ return {
   controls: probe('console-overview-page', '<div class="ov-controls"><button>刷新</button></div>', 'button'),
   refresh: probe('console-overview-page', '<button class="ov-refresh">x</button>', 'button'),
   shellItem: measure('.shell-item'),
-  legacy: probe('console-legacy-links', '<button>修改密码</button>', 'button'),
 };
 """,
             ),
         )
         for key in ("auth", "authAlert", "primary", "pageButton", "controls"):
             _assert_depth(overview[key], key)
-        for key in ("filter", "refresh", "shellItem", "legacy"):
+        for key in ("filter", "refresh", "shellItem"):
             _assert_flat(overview[key], key)
 
         # 时间线：真实工具栏按钮有立体感，筛选 chips 扁平。
