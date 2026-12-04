@@ -438,7 +438,7 @@ export function ExpressionCreateDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={next => { if (!saving) onOpenChange(next) }}>
       <DialogContent className="max-w-2xl" confirmOnEnter>
         <DialogHeader>
           <DialogTitle>新增表达方式</DialogTitle>
@@ -506,7 +506,7 @@ export function ExpressionCreateDialog({
         </DialogBody>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>
             取消
           </Button>
           <Button data-dialog-action="confirm" onClick={handleCreate} disabled={saving}>
@@ -576,7 +576,7 @@ export function ExpressionEditDialog({
     : '-'
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={next => { if (!saving) onOpenChange(next) }}>
       <DialogContent className="max-w-2xl" confirmOnEnter>
         <DialogHeader>
           <DialogTitle>编辑表达方式</DialogTitle>
@@ -629,7 +629,7 @@ export function ExpressionEditDialog({
         </DialogBody>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>
             取消
           </Button>
           <Button data-dialog-action="confirm" onClick={handleSave} disabled={saving}>

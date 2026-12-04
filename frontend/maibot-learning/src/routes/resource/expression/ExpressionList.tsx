@@ -172,7 +172,7 @@ export function ExpressionList({
                       <Button
                         variant="ghost"
                         size="icon-xs"
-                        className="text-muted-foreground/50 hover:text-foreground focus-visible:text-foreground"
+                        className="text-muted-foreground hover:text-foreground focus-visible:text-foreground"
                         onClick={() => onEdit(expression)}
                         title="编辑"
                         aria-label="编辑"
@@ -191,7 +191,7 @@ export function ExpressionList({
                       <Button
                         variant="ghost"
                         size="icon-xs"
-                        className="text-muted-foreground/50 hover:text-destructive focus-visible:text-destructive"
+                        className="text-muted-foreground hover:text-destructive focus-visible:text-destructive"
                         onClick={() => onDelete(expression)}
                         title="删除"
                         aria-label="删除"

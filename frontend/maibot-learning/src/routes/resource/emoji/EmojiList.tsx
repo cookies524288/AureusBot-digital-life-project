@@ -69,7 +69,8 @@ export function EmojiList({
     >
       {emojiList.map((emoji) => (
         <article key={emoji.id} className="group min-w-0">
-          <Card variant="flat" className="relative aspect-square">
+          <Card variant="flat" className="min-w-0">
+            <div className="relative aspect-square">
             <button
               type="button"
               className="focus-visible:outline-ring absolute inset-0 flex cursor-pointer items-center justify-center overflow-hidden p-1 focus-visible:outline-2 focus-visible:outline-offset-2"
@@ -111,12 +112,13 @@ export function EmojiList({
                 className={`h-1.5 w-1.5 ${emoji.status === 'adopted' ? 'bg-green-500' : emoji.status === 'discarded' ? 'bg-muted-foreground' : 'bg-orange-400'}`}
               />
             </div>
-            {/* 操作始终可见，按钮独立于图片和多选框，不会误触详情或选择。 */}
-            <div className="absolute inset-x-1 bottom-8 flex items-end justify-between gap-1">
+            </div>
+            <div className="flex min-w-0 flex-col gap-1 p-1">
+            <div className="flex flex-wrap items-center justify-between gap-1">
               <div
                 role="toolbar"
                 aria-label="表情包操作"
-                className="bg-background/85 text-muted-foreground/60 flex min-w-0 flex-nowrap"
+                className="text-muted-foreground flex min-w-0 flex-wrap"
               >
                 <Button
                   variant="ghost"
@@ -171,19 +173,20 @@ export function EmojiList({
               </div>
               <span
                 title={`使用 ${emoji.usage_count} 次`}
-                className="bg-foreground text-background pointer-events-none shrink-0 px-1 text-[10px] leading-4 tabular-nums"
+                className="bg-foreground text-background break-all px-1 text-xs leading-4 tabular-nums"
               >
                 ×{emoji.usage_count}
               </span>
             </div>
             {emoji.waiting_registration && (
-              <Badge variant="outline" className="absolute right-1 bottom-8 bg-background/90 text-[10px]">
+              <Badge variant="outline" className="self-start whitespace-normal break-words bg-background text-xs">
                 {emoji.registration_block_reason === 'missing_description'
                   ? '已审核 · 待补描述'
                   : '已审核 · 待登记'}
               </Badge>
             )}
             <EmojiApproval emoji={emoji} onApproved={onApproved} />
+            </div>
           </Card>
           <p
             className="text-muted-foreground mt-1.5 line-clamp-2 min-h-8 text-xs leading-4 break-all"

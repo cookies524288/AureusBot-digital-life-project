@@ -57,8 +57,8 @@
   }
 
   .m-glass {
-    -webkit-backdrop-filter: blur(22px) saturate(180%);
-    backdrop-filter: blur(22px) saturate(180%);
+    -webkit-backdrop-filter: var(--ui-backdrop-filter, blur(2px));
+    backdrop-filter: var(--ui-backdrop-filter, blur(2px));
     background-color: transparent;
     background-image: linear-gradient(
       160deg,
@@ -74,17 +74,17 @@
       inset 0 -1px 0 var(--m-glass-rim-soft),
       inset 0 0 14px var(--m-glass-glow),
       var(--m-glass-shadow);
-    transition: scale 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+    transition: scale 150ms var(--motion-ease, cubic-bezier(.22,.72,.24,1));
   }
 
   :is(button, a).m-glass:active {
-    scale: 1.06;
+    scale: 0.98;
   }
 
   @media (max-width: 1023.98px) {
     .m-glass-mobile {
-      -webkit-backdrop-filter: blur(22px) saturate(180%);
-      backdrop-filter: blur(22px) saturate(180%);
+      -webkit-backdrop-filter: var(--ui-backdrop-filter, blur(2px));
+      backdrop-filter: var(--ui-backdrop-filter, blur(2px));
       background-color: transparent;
       background-image: linear-gradient(
         160deg,

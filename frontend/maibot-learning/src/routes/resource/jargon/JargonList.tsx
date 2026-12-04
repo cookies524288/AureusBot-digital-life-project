@@ -237,7 +237,7 @@ export function JargonList({
                       <Button
                         variant="ghost"
                         size="icon-xs"
-                        className="text-muted-foreground/50 hover:text-foreground focus-visible:text-foreground"
+                        className="text-muted-foreground hover:text-foreground focus-visible:text-foreground"
                         onClick={() => onEdit(jargon)}
                         title="查看/编辑"
                         aria-label="查看或编辑黑话"
@@ -256,7 +256,7 @@ export function JargonList({
                       <Button
                         variant="ghost"
                         size="icon-xs"
-                        className="text-muted-foreground/50 hover:text-destructive focus-visible:text-destructive"
+                        className="text-muted-foreground hover:text-destructive focus-visible:text-destructive"
                         onClick={() => onDelete(jargon)}
                         title="删除"
                         aria-label="删除黑话"

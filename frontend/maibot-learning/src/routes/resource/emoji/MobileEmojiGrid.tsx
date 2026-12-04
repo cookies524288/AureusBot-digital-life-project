@@ -102,7 +102,7 @@ export function MobileEmojiGrid({
         {emojiList.map((emoji) => {
           const selected = selectedIds.has(emoji.id)
           return (
-            <div key={emoji.id} className="relative aspect-square">
+            <div key={emoji.id} className="flex min-w-0 flex-col">
             <button
               type="button"
               data-mobile-emoji-tile="true"

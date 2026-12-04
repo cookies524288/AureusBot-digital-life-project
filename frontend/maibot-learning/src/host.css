@@ -349,3 +349,21 @@
   background: color-mix(in srgb, var(--surface, #25292b) 92%, transparent) !important;
   color: var(--text, #d8d2be) !important;
 }
+
+/* 工作台的文字、公式排版盒和辅助 MathML 分工独立；字体跟随宿主设置。 */
+:host([data-font='pixel']) .workbench-markdown,
+:host([data-font='pixel']) .workbench-markdown :where(*) {
+  font-family: var(--font, 'Ark Pixel', sans-serif) !important;
+}
+.workbench-markdown { overflow-wrap: anywhere; min-width: 0; }
+@media (pointer:coarse), (max-width: 767px) {
+  #root {
+    --control-height-xs: 44px;
+    --control-height-sm: 44px;
+    --control-height: 44px;
+    --tab-height: 44px;
+    --tab-height-sm: 44px;
+  }
+  #root [data-dashboard-button], #root [data-dashboard-tabs-trigger] { min-height: 44px; min-width: 44px; }
+  #root [data-dashboard-tabs-list] { height: auto; }
+}

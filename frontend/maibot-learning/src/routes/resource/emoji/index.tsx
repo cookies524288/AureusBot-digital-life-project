@@ -157,7 +157,7 @@ export function EmojiManagementPage({
       sortBy: 'recent',
       sortOrder: 'desc',
     },
-    queryOptions: { refetchInterval: pollingActive ? EMOJI_REFRESH_INTERVAL : false },
+    queryOptions: { enabled: isActive, refetchInterval: pollingActive ? EMOJI_REFRESH_INTERVAL : false },
     queryFn: async ({ page, pageSize, search, filters, signal }) => {
       const result = await getEmojiList({
         page,
@@ -192,6 +192,7 @@ export function EmojiManagementPage({
   // 统计失败时显示未知数，筛选和列表仍可使用。
   const statsQuery = useQuery({
     queryKey: ['emoji', 'stats'],
+    enabled: isActive,
     queryFn: getEmojiStats,
     refetchInterval: pollingActive ? EMOJI_REFRESH_INTERVAL : false,
   })
@@ -215,17 +216,6 @@ export function EmojiManagementPage({
     void queryClient.invalidateQueries({ queryKey: ['emoji', 'list'] })
     void statsQuery.refetch()
   }
-  // 学习资料编号整理完成后刷新当前页；主页面只在学习页可见时通知（D208、D220）。
-  useEffect(() => {
-    const refresh = () => {
-      if (!isActive || document.hidden) return
-      void queryClient.invalidateQueries({ queryKey: ['emoji', 'list'] })
-      void statsQuery.refetch()
-    }
-    window.addEventListener('aureus-learning-refresh', refresh)
-    return () => window.removeEventListener('aureus-learning-refresh', refresh)
-  }, [isActive, queryClient, statsQuery])
-
   // 多选时页头标题换成已选数量，底部换成批量操作栏
   useMobileTitleOverride(selecting ? `已选择 ${list.selectedCount} 项` : null)
   useHideMobileTabBar(selecting)
@@ -447,7 +437,7 @@ export function EmojiManagementPage({
                 <Input
                   value={list.searchInput}
                   onChange={(event) => list.setSearchInput(event.target.value)}
-                  placeholder="搜索 tag、描述或哈希..."
+                  placeholder="搜索标签、描述或哈希…"
                   aria-label="搜索表情包"
                   className="h-10 pl-[34px]"
                 />

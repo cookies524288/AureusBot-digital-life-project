@@ -30,6 +30,8 @@ export default defineConfig({
   build: {
     outDir: '../../aureus/web/static/learning-workbench',
     emptyOutDir: true,
+    // 宿主只把这份样式接进 Shadow DOM，按需加载的业务脚本复用同一份 CSS。
+    cssCodeSplit: false,
     target: 'es2022',
     rollupOptions: {
       output: {

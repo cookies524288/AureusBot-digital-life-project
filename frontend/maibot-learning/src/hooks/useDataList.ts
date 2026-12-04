@@ -191,21 +191,27 @@ export function useDataList<TItem, TFilters, TId = string>(
       queue.clear()
       if (fetching != null) void queryClient.cancelQueries({queryKey:optionsFor(fetching).queryKey, exact:true, type:'inactive'})
     }
-    // 学习资料编号整理完成后，主页面只读通知刷新当前列表（D208、D220）。
-    const refresh = () => {
-      if (canRead()) void queryClient.invalidateQueries({ queryKey: [domain] })
-    }
     const timer = window.setTimeout(around, 0)
     window.addEventListener('aureus-learning-leave', stop)
     window.addEventListener('aureus-learning-enter', around)
-    window.addEventListener('aureus-learning-refresh', refresh)
     return () => {
       active = false; clearTimeout(timer); stop(); enqueue.current = () => {}
       window.removeEventListener('aureus-learning-leave', stop)
       window.removeEventListener('aureus-learning-enter', around)
-      window.removeEventListener('aureus-learning-refresh', refresh)
     }
   }, [page, total, totalPages, optionsFor, domain, queryClient, enabled, query.isSuccess, query.isPlaceholderData])
+
+  // 当前为空或首读失败时也需要接收外部新增；资源同步不依赖相邻页预取。
+  useEffect(() => {
+    if (!enabled) return
+    const refresh = (event: Event) => {
+      const resource = (event as CustomEvent<{ resource?: string }>).detail?.resource
+      if (resource && resource !== 'resync' && (domain === 'emoji') !== (resource === 'emoji')) return
+      void queryClient.invalidateQueries({ queryKey: [domain] })
+    }
+    window.addEventListener('aureus-learning-refresh', refresh)
+    return () => window.removeEventListener('aureus-learning-refresh', refresh)
+  }, [domain, enabled, queryClient])
 
   const goToPage = useCallback(
     (n: number) => {

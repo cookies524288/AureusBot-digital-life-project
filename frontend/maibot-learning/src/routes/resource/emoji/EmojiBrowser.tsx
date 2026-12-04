@@ -167,7 +167,7 @@ export function EmojiBrowser({
             {stats && (
               <StatusIndicator
                 status={stats.adopted > 0 ? 'on' : 'off'}
-                title="已注册表情可供麦麦选用"
+                title="Aureus 可以发送已注册的表情"
               >
                 {stats.adopted > 0 ? '有可用表情' : '暂无可用表情'}
               </StatusIndicator>

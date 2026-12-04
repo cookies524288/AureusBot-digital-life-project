@@ -1,14 +1,15 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, type KeyboardEvent, useEffect, useRef, useState } from 'react'
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import type { DataListView } from '@/hooks/useDataList'
 
-import { EmojiManagementPage } from '../emoji'
 import { ExpressionManagementPage, type ExpressionFilters } from '../expression'
-import { JargonManagementPage, type JargonFilters } from '../jargon'
+import type { JargonFilters } from '../jargon'
+const EmojiManagementPage = lazy(async () => ({ default: (await import('../emoji')).EmojiManagementPage }))
+const JargonManagementPage = lazy(async () => ({ default: (await import('../jargon')).JargonManagementPage }))
 
 export function LearningPage() {
   const { t } = useTranslation()
@@ -76,10 +77,12 @@ export function LearningPage() {
         />
       </TabsContent>
       <TabsContent value="jargon" className="mt-0 min-h-0 flex-1 overflow-hidden">
+        <Suspense fallback={<p role="status">正在打开黑话…</p>}>
         <JargonManagementPage
           browserHeader={isMobile ? undefined : browserHeader}
           retainedView={jargonView}
         />
+        </Suspense>
       </TabsContent>
       {(emojiVisited || tab === 'emoji') && (
         <TabsContent
@@ -87,10 +90,12 @@ export function LearningPage() {
           forceMount
           className="mt-0 min-h-0 flex-1 overflow-hidden max-lg:overflow-y-auto data-[state=inactive]:hidden"
         >
+          <Suspense fallback={<p role="status">正在打开表情包…</p>}>
           <EmojiManagementPage
             browserHeader={isMobile ? undefined : browserHeader}
             isActive={tab === 'emoji'}
           />
+          </Suspense>
         </TabsContent>
       )}
     </Tabs>

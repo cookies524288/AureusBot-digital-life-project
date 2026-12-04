@@ -80,13 +80,13 @@ export function EmojiApproval({ emoji, onApproved }: { emoji: Emoji; onApproved:
       {mutation.isError && (
         <div
           role="alert"
-          className="bg-destructive text-destructive-foreground absolute inset-x-1 top-1 z-20 space-y-1 p-1.5 text-[11px] leading-tight"
+          className="bg-destructive text-destructive-foreground space-y-1 p-1.5 text-xs leading-tight"
         >
           <p className="break-all">审批失败：{failureReason(mutation.error)}</p>
           <Button
             size="xs"
             variant="secondary"
-            className="h-5 px-1.5 text-[10px]"
+            className="px-2 text-xs"
             onClick={() => mutation.reset()}
           >
             关闭
@@ -95,7 +95,7 @@ export function EmojiApproval({ emoji, onApproved }: { emoji: Emoji; onApproved:
       )}
       <Popover>
         <PopoverTrigger asChild>
-          <Button type="button" size="xs" variant="outline" className="absolute right-1 bottom-1 z-10"
+          <Button type="button" size="xs" variant="outline" className="justify-self-start self-start"
             aria-label={`表情审批 · ${status} · ${emoji.description || emoji.emoji_hash}`}>
             {status}
           </Button>
