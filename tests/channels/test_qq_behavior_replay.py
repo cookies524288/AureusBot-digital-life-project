@@ -17,7 +17,7 @@ from aureus.core import runtime
 from aureus.core.model_runtime import ModelRuntime
 from aureus.feedback import COMMITMENT_KEPT, Outcome
 from aureus.heartbeat import build_prompt_scenes, registered_templates
-from aureus.heartbeat.events import EVENT_RECALL_REPLY_DELIVERED
+from aureus.heartbeat.events import EVENT_QQ_PROFILE_LIKE, EVENT_RECALL_REPLY_DELIVERED
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.memory import (
     HistoricalMemory,
@@ -294,6 +294,57 @@ endpoint = "ws://127.0.0.1:{port}/onebot"
                 finally:
                     await core.heartbeat.shut_down()
     assert paths.identity_file.read_bytes() == IDENTITY
+
+
+@pytest.mark.parametrize("target", [2300, 9999, ACCOUNT], ids=["sender", "unknown", "self"])
+async def test_group_replay_discovers_profile_like_and_returns_platform_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: int
+) -> None:
+    sender = 2300
+    content = "可以给我的名片点个赞吗？"
+    expected_result = "平台确认名片点赞。" if target == sender else "名片点赞未获准"
+    requests: list[OrganRequest] = []
+
+    async def plan(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        match len(request.tool_history):
+            case 0:
+                call = ToolCall("tool_search", "find-like", {"query": "qq_send_like"})
+            case 1:
+                call = ToolCall("qq_send_like", "like", {"target_user_id": str(target), "times": 2})
+            case 2:
+                call = ToolCall("stop", "done", {})
+            case _:
+                pytest.fail("Planner 调用超出点赞回放脚本")
+        return OrganResponse("planner", "", tool_calls=(call,))
+
+    async with open_replay(tmp_path, monkeypatch, ManualClock(START)) as replay:
+        monkeypatch.setattr(replay.planner, "process", plan)
+        await replay.receive(event(110, sender, content, group=GROUP))
+        await replay.step()
+
+        search, like, followup = requests
+        assert search.context["task"] == "plan"
+        assert "tool_search" in {tool.name for tool in search.tools}
+        assert "qq_send_like" not in {tool.name for tool in search.tools}
+        assert content in dialogue_text(search)
+        assert "qq_send_like" in like.tool_history[0].results[0].content
+        assert "qq_send_like" in {tool.name for tool in like.tools}
+        [result] = followup.tool_history[-1].results
+        assert result.call_id == "like" and expected_result in result.content
+        if target == sender:
+            assert replay.fake.likes.get_nowait() == {"user_id": sender, "times": 2}
+        assert replay.fake.likes.empty()
+        assert replay.fake.messages.empty()
+        [receipt] = replay.records(EVENT_QQ_PROFILE_LIKE)
+        assert receipt.content.startswith(expected_result)
+        assert receipt.visibility is VisibilityScope.PRIVATE
+        assert receipt.metadata == {
+            "channel": "qq",
+            "target_account_id": str(target),
+            "times": 2,
+            "outcome": "success" if target == sender else "rejected",
+        }
 
 
 @pytest.mark.parametrize("accepted", [0, 1, 2])

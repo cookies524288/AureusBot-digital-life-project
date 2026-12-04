@@ -69,6 +69,7 @@ class FakeOneBot:
     def __init__(self) -> None:
         self.connections: asyncio.Queue[ServerConnection] = asyncio.Queue()
         self.messages: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self.likes: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self.reply_with = ["failed", "timeout"]
         self.receipt_ids: list[int] = []
         self.handshakes: list[tuple[str, str | None]] = []
@@ -88,6 +89,10 @@ class FakeOneBot:
                 continue
             if request["action"] == "get_group_info":
                 await self.send(remote, **response, data={"group_name": "合成群"})
+                continue
+            if request["action"] == "send_like":
+                self.likes.put_nowait(request["params"])
+                await self.send(remote, **response, data=None)
                 continue
             assert request["action"] == "send_msg"
             self.messages.put_nowait(request["params"])
