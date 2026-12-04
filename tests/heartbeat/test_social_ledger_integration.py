@@ -96,6 +96,101 @@ async def test_expiring_thread_as_only_initiative_reason_obeys_neglect_and_daily
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("scenario", ["same_session", "neglected", "other_session"])
+async def test_heartbeat_initiative_uses_only_same_session_expiring_thread(
+    ledger_rig, scenario: str
+) -> None:
+    from aureus.common import HeartbeatConfig
+    from aureus.heartbeat import EVENT_INITIATIVE_CONSIDERED, Heartbeat
+    from aureus.people import AffinityBook
+    from aureus.safety import EmergencyStop, Ledger, PermissionChecker
+    from aureus.timeline import TimelineDatabase
+    from tests.heartbeat.test_initiative_flow import InitiativeOrgans, finish, submit
+    from tests.heartbeat.test_judging_flow import CALENDAR, CHANNEL, Rig
+    from tests.heartbeat.test_main_loop import make_identity
+
+    social, people, clock, db = ledger_rig
+    person = people.ensure_user("阿明", [(CHANNEL, "local"), ("web", "web-user")])
+    timeline = TimelineDatabase(db, clock)
+    timeline.open()
+    budget = Ledger(db, clock, calendar=CALENDAR)
+    budget.open()
+    affinity = AffinityBook(db, clock, social.config, CALENDAR, min_confidence=0.5)
+    affinity.open()
+    assert affinity.current(person.id) >= social.config.reconciliation_affinity_below
+    organs = InitiativeOrgans()
+    organs.plans = ['{"reach_out":true,"intent":"继续核对资料","reason":"待续话题临期"}']
+    organs.replies = ["还想继续核对资料吗？"]
+    stop = EmergencyStop(db.with_suffix(".halt"), clock)
+    heartbeat = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=organs,
+        identity=make_identity(),
+        config=HeartbeatConfig(shutdown_grace_seconds=0, split_reply_enabled=False),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        people=people,
+        affinity=affinity,
+        social_ledger=social,
+        initiative=InitiativeConfig(enabled=True),
+        calendar=CALENDAR,
+    )
+    rig = Rig(budget, timeline, organs, heartbeat)
+    heartbeat.attach_channel(CHANNEL, rig.sent.append)
+    heartbeat.wake_up()
+    try:
+        topic = "核对观测资料"
+        await rig.exchange(topic)
+        [incoming] = [record for record in rig.records("message") if record.content == topic]
+        scope = ConversationKey(CHANNEL, "", "local", "local").language_scope_key()
+        await social.add_thread(person.id, topic, f"m{incoming.id}", scope, ttl_days=3)
+        if scenario == "other_session":
+            heartbeat.attach_channel("web", rig.sent.append)
+            submit(rig, channel="web")
+            await heartbeat.beat()
+            await finish(rig)
+            assert rig.sent[-1].channel == "web"
+        clock.advance(timedelta(days=1, hours=1))  # 线头由三天有效期进入两天临期窗口。
+        if scenario == "neglected":
+            for _ in range(3):
+                await social.note_interaction(person.id, outbound=True)
+        assert (
+            social.interaction(person.id).neglect >= social.config.neglect_initiative_block_at
+        ) == (scenario == "neglected")
+        organs.requests.clear()
+        rig.sent.clear()
+
+        await heartbeat.beat()
+        if scenario != "same_session":
+            assert not heartbeat.is_thinking
+            assert not organs.requests and not rig.sent
+            assert not rig.records(EVENT_INITIATIVE_CONSIDERED)
+            return
+
+        assert heartbeat.is_thinking
+        await finish(rig)
+        reason = f"待续话题即将到期：{topic}"
+        planner, replyer = organs.requests
+        assert planner.context["task"] == "initiative_plan" and reason in planner.prompt
+        assert replyer.context["task"] == "initiative_reply"
+        [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
+        assert considered.metadata["reasons"] == [reason]
+        assert considered.metadata["sent"] is True
+        [sent] = rig.sent
+        assert (sent.channel, sent.recipient_id, sent.content) == (
+            CHANNEL,
+            "local",
+            "还想继续核对资料吗？",
+        )
+    finally:
+        await heartbeat.shut_down()
+        affinity.close()
+        budget.close()
+        timeline.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("enabled", [True, False])
 async def test_heartbeat_keeps_social_and_recall_budgets_independent(ledger_rig, enabled: bool):
     from aureus.common import HeartbeatConfig, MemoryConfig
