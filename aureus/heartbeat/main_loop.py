@@ -62,7 +62,7 @@ from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
 from aureus.core import CognitiveObserver, CognitiveState
 from aureus.feedback import FeedbackStore, Outcome
-from aureus.feedback.store import STICKER_FOLLOWUP
+from aureus.feedback.store import PROACTIVE_THREAD_FOLLOWUP, STICKER_FOLLOWUP
 from aureus.heartbeat import exploration_runner, interest_changes, language_runner
 from aureus.heartbeat import persona_growth_runner as growth
 from aureus.heartbeat.agenda_hooks import AgendaHooks
@@ -4525,6 +4525,7 @@ class Heartbeat:
                 social_need=social.level if social is not None else None,
                 due_item_ids=tuple(item.id for item in due),
                 finding_id=finding.id if finding is not None else None,
+                thread_followup=bool(thread_reasons),
             )
             if self._stop_requested or self._maintenance_paused or self._pending:
                 return
@@ -5111,6 +5112,22 @@ class Heartbeat:
 
             def delivered() -> None:
                 after_delivery()
+                feedback = self._dialogue_feedback
+                if job.thread_followup and feedback is not None:
+                    route = destination.route
+
+                    async def note_followup() -> None:
+                        await feedback.delivered(
+                            PROACTIVE_THREAD_FOLLOWUP,
+                            channel=destination.channel,
+                            account_id=route.account_id if route else None,
+                            recipient=route.recipient_id if route else None,
+                            conversation_kind=route.kind if route else None,
+                            person_account=destination.sender_id,
+                            visibility=destination.visibility,
+                        )
+
+                    self._defer_record(note_followup)
                 ledger, directory = self._social_ledger, self._people
                 if ledger is None or directory is None:
                     return

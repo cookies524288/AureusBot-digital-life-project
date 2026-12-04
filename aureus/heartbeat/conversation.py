@@ -504,6 +504,8 @@ class _InitiativeJob:
     due_item_ids: tuple[int, ...]
     finding_id: int | None = None
 
+    thread_followup: bool = False
+
 
 @dataclass(frozen=True)
 class _Thought:
