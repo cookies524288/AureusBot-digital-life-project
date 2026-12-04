@@ -631,7 +631,8 @@ async def test_qq_emoji_order_scope_and_successful_use(tmp_path: Path) -> None:
                 assert parts == [
                     [quote, expected],
                     [{"type": "text", "data": {"text": "前置"}}],
-                    [quote, {"type": "text", "data": {"text": "后置"}}],
+                    # 同一原件已有引用在途，后续回复直接发正文（D299）。
+                    [{"type": "text", "data": {"text": "后置"}}],
                     [expected],
                 ]
                 await asyncio.gather(*channel._sending)
