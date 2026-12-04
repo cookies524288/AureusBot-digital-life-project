@@ -954,10 +954,10 @@ class MemoryConfig(BaseModel):
     # 多轮规划器记忆召回合并后的完整条目字符预算（D172）。
     max_recall_chars: int = Field(default=4000, ge=100, le=20000)
     index_batch: int = Field(default=200, ge=1, le=5000)
-    consolidation_enabled: bool = False
+    consolidation_enabled: bool = True
     consolidation_batch: int = Field(default=64, ge=1, le=500)
     consolidation_half_life_days: float = Field(default=30.0, gt=0, allow_inf_nan=False)
-    consolidation_extract_enabled: bool = False
+    consolidation_extract_enabled: bool = True
     knowledge_vector_enabled: bool = True
     knowledge_vector_backfill_batch: int = Field(default=32, ge=1, le=200)
     rrf_k: int = Field(default=60, ge=1, le=200)

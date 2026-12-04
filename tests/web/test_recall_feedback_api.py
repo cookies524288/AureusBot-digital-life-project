@@ -13,8 +13,10 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
-from aureus.common import ManualClock
+from aureus.common import AureusPaths, ManualClock
+from aureus.core.migrations import prepare_database
 from aureus.heartbeat.events import EVENT_RECALL_FEEDBACK, EVENT_RECALL_REPLY_DELIVERED
+from aureus.memory import MemoryHit, MemoryIndex, MemorySource
 from aureus.timeline import (
     ActorType,
     TimelineDatabase,
@@ -239,3 +241,57 @@ async def test_failed_or_cancelled_request_releases_key_lock(
         await asyncio.gather(
             first, *([second] if second is not None else []), return_exceptions=True
         )
+
+
+@pytest.mark.asyncio
+async def test_recall_feedback_adjusts_ranking_within_bounds(tmp_path: Path) -> None:
+    clock = ManualClock(datetime(2026, 12, 4, tzinfo=UTC))
+    paths = AureusPaths(tmp_path)
+    prepare_database(paths, clock)
+    timeline = TimelineDatabase(paths.database_file, clock)
+    timeline.open()
+    index = MemoryIndex(paths.database_file, timeline, clock)
+    first = MemorySource("aureus", "memory", "summary_facts", (1,))
+    second = MemorySource("aureus", "memory", "summary_facts", (2,))
+    reference = f"source:{second.encode()}"
+    key = sha256(reference.encode()).hexdigest()
+    hits = [MemoryHit(None, None, "", "同龄甲", first), MemoryHit(None, None, "", "同龄乙", second)]
+
+    async def operator() -> str:
+        return "owner"
+
+    app = FastAPI()
+    recall_feedback_api.register_recall_feedback_routes(
+        app,
+        timeline,
+        operator,
+        lambda _request: True,
+        enabled=True,
+        memory=index,
+    )
+    try:
+        reply = timeline.append(
+            "message",
+            "合成回复",
+            ActorType.ME,
+            visibility=VisibilityScope.GROUP,
+            metadata={"recall_feedback_refs": [reference]},
+        )
+        timeline.append(
+            EVENT_RECALL_REPLY_DELIVERED,
+            "合成回执",
+            ActorType.SYSTEM,
+            visibility=reply.visibility,
+            metadata={"reply_id": reply.id, "segment": 1},
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as client:
+            rig = Rig(timeline, client, reply, (key, ""))
+            for rating, expected in (("useful", hits[::-1]), ("not_useful", hits), (None, hits)):
+                assert (await rig.patch(key, rating)).status_code == 200
+                assert index.fuse_recall(hits, (), (), 2) == expected
+            assert rig.ratings() == ["useful", "not_useful", None]
+    finally:
+        timeline.close()

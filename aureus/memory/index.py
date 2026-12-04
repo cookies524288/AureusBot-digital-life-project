@@ -35,9 +35,11 @@ from aureus.memory.consolidation import (
     ConsolidationBatch,
     ConsolidationItem,
     DerivedCandidate,
+    feedback_weight,
     open_consolidation,
     read_batch,
     read_candidates,
+    reinforced_retention_weight,
     retention_weight,
     save_batch,
 )
@@ -487,6 +489,116 @@ class MemoryIndex:
             for item in records
         ]
 
+    @staticmethod
+    def _reinforce_kind(source: MemorySource) -> str | None:
+        return (
+            {
+                "summary_facts": "fact",
+                "summary_deltas": "summary",
+                "extracted_facts": "candidate",
+            }.get(source.table)
+            if source.instance == "aureus"
+            else None
+        )
+
+    def recall_reinforcement_change(
+        self,
+        sources: Iterable[str],
+        *,
+        rating: str | None = None,
+        previous: str | None = None,
+        feedback: bool = False,
+    ) -> Callable[[sqlite3.Connection], None] | None:
+        """记录真实投递或人工评价，撤销时恢复票数。"""
+        if not self._config.reinforcement_enabled and not feedback:
+            return None
+        keys = [
+            (kind, key)
+            for key in dict.fromkeys(sources)
+            if (kind := self._reinforce_kind(MemorySource.decode(key))) is not None
+        ]
+        if not keys:
+            return None
+        count = int(self._config.reinforcement_enabled and (not feedback or rating == "useful"))
+        useful = int(rating == "useful") - int(previous == "useful")
+        negative = int(rating == "not_useful") - int(previous == "not_useful")
+
+        def record(conn: sqlite3.Connection) -> None:
+            if not vector_available(conn):
+                return
+            when = self._clock.now().timestamp() if count else 0.0
+            conn.executemany(
+                """INSERT INTO memory_reinforcement VALUES (?, ?, ?, ?, max(0, ?), max(0, ?))
+            ON CONFLICT(item_kind, item_key) DO UPDATE SET
+            reinforce_count = reinforce_count + excluded.reinforce_count,
+            last_reinforced_at = max(last_reinforced_at, excluded.last_reinforced_at),
+            useful_votes = max(0, useful_votes + ?),
+            not_useful_votes = max(0, not_useful_votes + ?)""",
+                (
+                    (kind, key, count, when, useful, negative, useful, negative)
+                    for kind, key in keys
+                ),
+            )
+
+        return record
+
+    async def reinforce_recall(self, sources: Iterable[str]) -> None:
+        """按已投递回复引用强化派生记忆。"""
+        record = self.recall_reinforcement_change(sources)
+        if record is None:
+            return
+        if self._write_queue is not None:
+            await asyncio.wrap_future(
+                self._write_queue.submit(
+                    "memory.reinforce_recall",
+                    WritePriority.FOREGROUND,
+                    record,
+                )
+            )
+        else:
+
+            def standalone() -> None:
+                with write_transaction(self._db_path, operation="memory.reinforce_recall") as conn:
+                    record(conn)
+
+            await asyncio.to_thread(standalone)
+
+    def _recall_weights(self, hits: dict[str, MemoryHit]) -> dict[str, float]:
+        config = self._config
+        keys = {
+            key: kind
+            for key, hit in hits.items()
+            if hit.source is not None and (kind := self._reinforce_kind(hit.source)) is not None
+        }
+        if not keys or not (config.recall_feedback_enabled or config.reinforcement_enabled):
+            return {}
+        now = self._clock.now().timestamp()
+        result: dict[str, float] = {}
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            if not vector_available(conn):
+                return {}
+            for key, kind in keys.items():
+                row = conn.execute(
+                    "SELECT * FROM memory_reinforcement WHERE item_kind=? AND item_key=?",
+                    (kind, key),
+                ).fetchone()
+                weight = (
+                    feedback_weight(row["useful_votes"], row["not_useful_votes"])
+                    if (row is not None and config.recall_feedback_enabled)
+                    else 1.0
+                )
+                timestamp = hits[key].recorded_at
+                if config.reinforcement_enabled and timestamp is not None:
+                    weight *= reinforced_retention_weight(
+                        now,
+                        max(timestamp.timestamp(), row["last_reinforced_at"] if row else 0),
+                        config.consolidation_half_life_days,
+                        config.reinforcement_max_half_life_days,
+                        row["reinforce_count"] if row else 0,
+                    )
+                result[key] = weight
+        return result
+
     def fuse_recall(
         self,
         sparse: Sequence[MemoryHit],
@@ -513,7 +625,9 @@ class MemoryIndex:
                 seen.add(key)
                 results.setdefault(key, hit)
                 scores[key] = scores.get(key, 0.0) + weight / (config.rrf_k + rank)
-        return [results[key] for key in sorted(scores, key=lambda key: (-scores[key], key))[:limit]]
+        weights = self._recall_weights(results)
+        order = sorted(scores, key=lambda key: (-scores[key] * weights.get(key, 1.0), key))
+        return [results[key] for key in order[:limit]]
 
     def _knowledge_items(
         self,

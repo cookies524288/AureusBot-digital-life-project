@@ -2638,6 +2638,10 @@ class Heartbeat:
         )
 
         async def confirmed() -> None:
+            if segment == 1 and self._memory.index is not None:
+                await self._memory.index.reinforce_recall(
+                    record.metadata.get("recall_source_keys", ())
+                )
             if key is not None:
                 self._social_receipts.note(
                     key,
@@ -4281,6 +4285,11 @@ class Heartbeat:
             or not reading.sleep.night
             or self._halt_status.halted
             or reading.energy.tier is EnergyTier.OVERDRAFT
+            or (
+                reading.energy.optional_ceiling is not None
+                and reading.energy.used_today is not None
+                and reading.energy.used_today >= reading.energy.optional_ceiling
+            )
             or self._stop_requested
             or self._thought
             or self._unanswered

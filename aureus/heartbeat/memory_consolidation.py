@@ -15,7 +15,8 @@ from aureus.common import MemoryConfig
 from aureus.common.prompt_text import PromptTemplate
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource
 from aureus.memory import MemoryIndex, SummaryDelta, SummaryWindow, parse_delta
-from aureus.organs import ModelPreference, OrganCallError, OrganRequest, OrganResponse
+from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganRequest, OrganResponse
+from aureus.safety import CallRejectedError
 
 logger = logging.getLogger(__name__)
 ORGAN = "summarizer"
@@ -165,11 +166,12 @@ async def _extract(
                 ORGAN,
                 build_extraction_prompt(summary_material(window, bot_name)),
                 context={"task": "memory_consolidation"},
+                purpose=CallPurpose.OPTIONAL,
                 model_preference=preference,
             )
         )
         if not response.tool_calls:
             return parse_delta(response.suggestion, window)
-    except (OrganCallError, PermissionError, ValueError):
+    except (CallRejectedError, OrganCallError, PermissionError, ValueError):
         logger.warning("长期记忆总结未成功；保留原游标")
     return None

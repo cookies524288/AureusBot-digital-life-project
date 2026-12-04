@@ -30,6 +30,22 @@ def retention_weight(now: float, last_seen: float, half_life_days: float) -> flo
     return 2.0 ** (-elapsed_days / half_life_days)
 
 
+def reinforced_retention_weight(
+    now: float,
+    last_seen: float,
+    half_life: float,
+    max_half_life: float,
+    count: int,
+) -> float:
+    """曾被采纳的派生知识随重复强化延长半衰期。"""
+    return retention_weight(now, last_seen, min(max_half_life, half_life * (1 + 0.5 * count)))
+
+
+def feedback_weight(useful: int, not_useful: int) -> float:
+    """每次有效评价改变权重，最多增减一半。"""
+    return min(1.5, max(0.5, 1.0 + 0.1 * (useful - not_useful)))
+
+
 @dataclass(frozen=True)
 class ConsolidationItem:
     """单条候选材料及可读回原文的指针。"""

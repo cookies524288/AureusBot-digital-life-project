@@ -1320,7 +1320,12 @@ def create_app(
             overview_snapshot_cache_enabled=overview_snapshot_cache_enabled,
         )
         register_recall_feedback_routes(
-            app, timeline, require_ready, _same_http_origin, enabled=recall_feedback_enabled
+            app,
+            timeline,
+            require_ready,
+            _same_http_origin,
+            enabled=recall_feedback_enabled,
+            memory=resource_memory,
         )
 
     if config_files is not None:

@@ -1,13 +1,15 @@
 """更正、回滚与派生记忆排序专项。"""
 
 from contextlib import closing
+from datetime import timedelta
 
 import pytest
 from alembic import command
 
 from aureus.common.sqlite import open_connection
 from aureus.core.migrations import _alembic_config
-from aureus.memory import parse_delta
+from aureus.memory import MemoryHit, MemorySource, parse_delta
+from aureus.memory.consolidation import feedback_weight, reinforced_retention_weight
 from tests.heartbeat.test_memory_summary import Rig, _answer
 from tests.heartbeat.test_memory_summary import rig as rig
 
@@ -64,3 +66,27 @@ async def test_correction_rollback_restores_exact_state(
     assert [
         hit.text for hit in rig.index.search_graph_recall(("阿青",), 3, summary_scope=rig.scope)
     ] == ["阿青：居住地点是晴桂巷。"]
+
+
+@pytest.mark.asyncio
+async def test_reinforcement_extends_effective_half_life_with_fake_clock(
+    rig: Rig,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AUREUS_DB_PATH", str(rig.path))
+    config = _alembic_config()
+    command.stamp(config, "0003_expression_runtime_versions")
+    command.upgrade(config, "0004_hybrid_memory")
+    now = rig.clock.now()
+    first = MemorySource("aureus", "memory", "summary_facts", (1,))
+    second = MemorySource("aureus", "memory", "summary_facts", (2,))
+    hits = [MemoryHit(None, now, "", "同龄甲", first), MemoryHit(None, now, "", "同龄乙", second)]
+    assert rig.index.fuse_recall(hits, (), (), 2) == hits
+    await rig.index.reinforce_recall([second.encode()])
+    rig.clock.advance(timedelta(days=45))
+    assert rig.index.fuse_recall(hits, (), (), 2) == hits[::-1]
+    assert (
+        reinforced_retention_weight(rig.clock.now().timestamp(), now.timestamp(), 30, 180, 1) == 0.5
+    )
+    assert feedback_weight(100, 0) == 1.5
+    assert feedback_weight(0, 100) == 0.5

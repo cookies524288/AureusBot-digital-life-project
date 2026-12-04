@@ -16,6 +16,7 @@ from aureus.heartbeat.events import (
     EVENT_RECALL_FEEDBACK,
     EVENT_RECALL_REPLY_DELIVERED,
 )
+from aureus.memory import MemoryIndex
 from aureus.timeline import (
     ActorType,
     TimelineDatabase,
@@ -89,6 +90,7 @@ def register_recall_feedback_routes(
     same_origin: Callable[[Request], bool],
     *,
     enabled: bool,
+    memory: MemoryIndex | None = None,
 ) -> None:
     """查询与写入共用投递、证据绑定及可见性校验。"""
     feedback_locks: WeakValueDictionary[tuple[int, str], Lock] = WeakValueDictionary()
@@ -126,16 +128,39 @@ def register_recall_feedback_routes(
             raise HTTPException(404, "该依据不属于这条回复。")
         lock = feedback_locks.setdefault((reply.id, key), Lock())
         async with lock:
-            if _rating(timeline, reply, key) != body.rating:
+            previous = _rating(timeline, reply, key)
+            if previous != body.rating:
                 description = {"useful": "标为有用", "not_useful": "标为无用", None: "撤销评价"}
-                write = asyncio.create_task(
-                    timeline.async_append(
-                        EVENT_RECALL_FEEDBACK,
-                        "召回依据：" + description[body.rating] + "。",
-                        ActorType.USER,
-                        visibility=reply.visibility,
-                        metadata={"reply_id": reply.id, "evidence_key": key, "rating": body.rating},
+
+                sources = (
+                    ref.removeprefix("source:")
+                    for ref in reply.metadata.get("recall_feedback_refs", ())
+                    if ref.startswith("source:") and sha256(ref.encode()).hexdigest() == key
+                )
+                change = (
+                    memory.recall_reinforcement_change(
+                        sources,
+                        rating=body.rating,
+                        previous=previous,
+                        feedback=True,
+                    )
+                    if memory is not None
+                    else None
+                )
+                await wait_for_cleanup(
+                    asyncio.create_task(
+                        timeline.async_append(
+                            EVENT_RECALL_FEEDBACK,
+                            "召回依据：" + description[body.rating] + "。",
+                            ActorType.USER,
+                            visibility=reply.visibility,
+                            metadata={
+                                "reply_id": reply.id,
+                                "evidence_key": key,
+                                "rating": body.rating,
+                            },
+                            in_transaction=change,
+                        )
                     )
                 )
-                await wait_for_cleanup(write)
         return {"rating": body.rating}

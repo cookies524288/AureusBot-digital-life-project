@@ -1,6 +1,7 @@
 """使用假器官和假时钟验证防抖语义印象。"""
 
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -9,6 +10,7 @@ from aureus.body.energy import EnergyReading
 from aureus.body.signals import FatigueReading, SleepReading, StressReading
 from aureus.common import ManualClock, MemoryConfig
 from aureus.heartbeat.heuristic_recall import HeuristicRecallPrefetch, impression_allowed
+from aureus.heartbeat.main_loop import Heartbeat
 from aureus.organs import CallPurpose, OrganRequest, OrganResponse
 from tests.heartbeat.test_heuristic_recall import _prefetch_key, _record
 
@@ -81,3 +83,24 @@ async def test_impression_prefetch_degrades_to_keywords_at_low_energy_or_high_st
         )
         is None
     )
+
+
+@pytest.mark.parametrize(
+    "energy",
+    [
+        EnergyReading(EnergyTier.OVERDRAFT),
+        EnergyReading(EnergyTier.NORMAL, used_today=50, optional_ceiling=50),
+    ],
+)
+def test_consolidation_respects_overdraft_and_budget(energy: EnergyReading) -> None:
+    """夜间即使有待处理整理，也先检查身体与可选额度。"""
+    assert MemoryConfig().consolidation_enabled and MemoryConfig().consolidation_extract_enabled
+    reading = BodyReading(
+        energy, FatigueReading(True), StressReading(True), SleepReading(True, True)
+    )
+    heartbeat = SimpleNamespace(
+        _memory_consolidator=object(),
+        _reading=reading,
+        _halt_status=SimpleNamespace(halted=False),
+    )
+    Heartbeat._maybe_consolidate_memory(heartbeat)
