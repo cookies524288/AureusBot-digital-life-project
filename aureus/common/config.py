@@ -769,6 +769,9 @@ class FeedbackConfig(BaseModel):
     # 有结果的次数少于这么多时，自信与先验 0.5 按样本数加权混合，并标「样本不足」。
     min_samples: int = Field(default=10, ge=1)
 
+    dialogue_feedback_enabled: bool = True
+    dialogue_feedback_window_seconds: int = Field(default=600, ge=60, le=3600)
+
     @model_validator(mode="after")
     def _check_consistency(self) -> Self:
         if self.min_samples > self.window_size:

@@ -374,6 +374,8 @@ config_version = 1
 # 反馈（设计见 docs/10-decisions.md 的 D67）：做事前记下预期，做完记结果，
 # 用真实成功率算「自信」；它说「有几成把握」时，数字来自这里。下面的值都是默认值。
 [feedback]
+# dialogue_feedback_enabled = true
+# dialogue_feedback_window_seconds = 600
 # 反馈的总开关。关掉后不记预期和结果，其余行为不受影响。
 # enabled = true
 # 自信取每个类别最近多少次有结果的行动，结果未知的不算。至少 1。

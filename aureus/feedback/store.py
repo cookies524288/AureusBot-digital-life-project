@@ -29,7 +29,11 @@ COMMITMENT_KEPT = "commitment_kept"
 # 主动联系有没有得到回应（D76）：窗口内用户开口算成功，否则算失败。
 PROACTIVE_CONTACT = "proactive_contact"
 # 代码认识的固定类别（D67 第 2 条）；模拟任务另按前缀认。
-_FIXED_CATEGORIES = frozenset({COMMITMENT_KEPT, PROACTIVE_CONTACT})
+PROACTIVE_THREAD_FOLLOWUP = "proactive_thread_followup"
+SELF_TALK_CONTINUATION = "self_talk_continuation"
+STICKER_FOLLOWUP = "sticker_followup"
+DIALOGUE_CATEGORIES = (PROACTIVE_THREAD_FOLLOWUP, SELF_TALK_CONTINUATION, STICKER_FOLLOWUP)
+_FIXED_CATEGORIES = frozenset({COMMITMENT_KEPT, PROACTIVE_CONTACT, *DIALOGUE_CATEGORIES})
 
 
 class Outcome(StrEnum):
@@ -282,6 +286,27 @@ class FeedbackStore:
             .fetchone()
         )
         return None if row is None else _record_of(row)
+
+    @property
+    def dialogue_window_seconds(self) -> int | None:
+        """观察窗口大小，关闭时不登记也不结算。"""
+        return (
+            self._config.dialogue_feedback_window_seconds
+            if (self._config.enabled and self._config.dialogue_feedback_enabled)
+            else None
+        )
+
+    def pending_dialogue(self) -> list[FeedbackRecord]:
+        """从反馈表读取三个对话类别尚待观察的行动。"""
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            return [
+                _record_of(row)
+                for row in conn.execute(
+                    "SELECT * FROM feedback_records WHERE category IN (?, ?, ?) AND outcome = ? "
+                    "ORDER BY id",
+                    (*DIALOGUE_CATEGORIES, Outcome.UNKNOWN.value),
+                )
+            ]
 
     def outcomes_since(self, moment: datetime) -> list[FeedbackRecord]:
         """从某个时刻起（含）补写了结果的记录，按结果时间先后；结果未知的不在里面。

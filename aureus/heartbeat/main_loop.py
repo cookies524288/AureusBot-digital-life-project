@@ -62,6 +62,7 @@ from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
 from aureus.core import CognitiveObserver, CognitiveState
 from aureus.feedback import FeedbackStore, Outcome
+from aureus.feedback.store import STICKER_FOLLOWUP
 from aureus.heartbeat import exploration_runner, interest_changes, language_runner
 from aureus.heartbeat import persona_growth_runner as growth
 from aureus.heartbeat.agenda_hooks import AgendaHooks
@@ -92,6 +93,7 @@ from aureus.heartbeat.conversation import (
 )
 from aureus.heartbeat.cortisol import CortisolTiming
 from aureus.heartbeat.debounce import MessageDebouncer
+from aureus.heartbeat.dialogue_feedback import DialogueFeedback
 from aureus.heartbeat.diary_runner import DiaryOutcome, DiaryTracker, write_diary
 from aureus.heartbeat.downtime import Downtime, assess_downtime
 from aureus.heartbeat.emoji_followups import (
@@ -521,6 +523,7 @@ class Heartbeat:
         self._reflection_pending: DiaryOutcome | None = None
         self._reflection_visible_day: date | None = None
         self._feedback = feedback
+        self._dialogue_feedback = DialogueFeedback(feedback, timeline, clock) if feedback else None
         self._agenda_hooks = AgendaHooks(agenda, timeline, clock, feedback, timezone)
         self._language = language
         self._language_config = language_config or LanguageConfig()
@@ -1898,6 +1901,8 @@ class Heartbeat:
         # D76：先收下已到的来信，不能把发送前排队的消息算作发送后的回应。
         await self._refresh_nightly_reflection()
         await self._take_in_perceptions()
+        if self._dialogue_feedback is not None:
+            await self._dialogue_feedback.settle()
         if inbox is not None:
             await self._take_inbox_followups(inbox)
         if self._stop_requested or self._maintenance_paused:
@@ -2734,6 +2739,17 @@ class Heartbeat:
         )
 
         async def confirmed() -> None:
+            if isinstance(part, EmojiReplyPart) and self._dialogue_feedback is not None:
+                route = target.route
+                await self._dialogue_feedback.delivered(
+                    STICKER_FOLLOWUP,
+                    channel=target.channel,
+                    account_id=route.account_id if route else None,
+                    recipient=route.recipient_id if route else None,
+                    conversation_kind=route.kind if route else None,
+                    person_account=target.sender_id,
+                    visibility=target.visibility,
+                )
             if segment == 1 and self._memory.index is not None:
                 await self._memory.index.reinforce_recall(
                     record.metadata.get("recall_source_keys", ())
