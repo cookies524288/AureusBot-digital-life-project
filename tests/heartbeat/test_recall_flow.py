@@ -34,7 +34,14 @@ from aureus.memory import (
     MemoryIndex,
     MemorySource,
 )
-from aureus.organs import CallPurpose, OrganRequest, OrganResponse, ToolCall
+from aureus.organs import (
+    CallPurpose,
+    OrganRequest,
+    OrganResponse,
+    RerankResponse,
+    RerankScore,
+    ToolCall,
+)
 from aureus.people import PeopleDirectory
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
 from aureus.timeline import (
@@ -1006,3 +1013,46 @@ async def test_index_switch_and_failure_stop_without_disabling_search(
     await on.index_more()
     assert on.failed and caplog.text.count("记忆索引失败，本次运行停止索引") == 1
     assert [hit.record_id for hit in env.index.search(["木卫二"], (), 5)] == [diary.id]
+
+
+@pytest.mark.asyncio
+async def test_rrf_fusion_and_optional_reranker_ordering(env: MemoryEnv) -> None:
+    def source(key: str) -> MemorySource:
+        return MemorySource("synthetic", "memory", "paragraphs", (key,))
+
+    env.index.publish(
+        [
+            HistoricalMemory(source("first"), "两年前讨论合成星图"),
+            HistoricalMemory(source("second"), "上个月绘制合成星图"),
+        ]
+    )
+    rig = env.build()
+    conversation = rig._conversation
+
+    async def search() -> list[MemoryHit] | None:
+        return await conversation._search_memory(("合成星图",), 2, (), None, "星图", None, False)
+
+    original = await search()
+    assert original is not None and len(original) == 2
+    calls = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        assert request.organ_id == "reranker" and request.purpose is CallPurpose.OPTIONAL
+        assert request.rerank is not None
+        calls.append(request.rerank.documents)
+        return OrganResponse(
+            "reranker",
+            "",
+            ranking=RerankResponse(
+                (RerankScore(1, 0.9), RerankScore(0, 0.3)),
+                "synthetic",
+            ),
+        )
+
+    conversation._call = call
+    rig.update_available_organs(frozenset({"reranker"}))
+    reordered = await search()
+    assert reordered == original[::-1]
+    assert calls == [tuple(hit.text for hit in original)]
+    rig.update_available_organs(frozenset())
+    assert await search() == original

@@ -133,7 +133,15 @@ from aureus.memory import (
     MemoryIndex,
 )
 from aureus.mood import MoodReading
-from aureus.organs import CallPurpose, OrganCallError, OrganRequest, OrganResponse, join_prompt
+from aureus.organs import (
+    CallPurpose,
+    OrganCallError,
+    OrganRequest,
+    OrganResponse,
+    RerankRequest,
+    RerankResponse,
+    join_prompt,
+)
 from aureus.people import AffinityBook, PeopleDirectory, Person, PersonRecallGroup
 from aureus.safety import (
     CallRejectedError,
@@ -667,6 +675,7 @@ class ConversationFlow:
         self.has_text_embedding = False
         self.knowledge_space: str | None = None
         self.has_fast_model = False
+        self.has_memory_reranker = False
         self._language = language
         self._language_config = language_config or LanguageConfig()
         self.expression_recall = (
@@ -2802,10 +2811,43 @@ class ConversationFlow:
                 ),
                 self._graph_recall(words, limit, fact_only, summary_scope, person_keys),
             )
-            return await asyncio.to_thread(self._memory.fuse_recall, sparse, vector, graph, limit)
+            rerank = semantic and self.has_memory_reranker and self._memory_config.rerank_enabled
+            candidates = await asyncio.to_thread(
+                self._memory.fuse_recall,
+                sparse,
+                vector,
+                graph,
+                limit * 3 if rerank else limit,
+            )
+            if rerank and len(candidates) > 1:
+                candidates = await self._rerank_knowledge(query or " ".join(words), candidates)
+            return candidates[:limit]
         except Exception as error:
             logger.warning("记忆检索失败，原因类型：%s", type(error).__name__)
             return None
+
+    async def _rerank_knowledge(self, query: str, hits: list[MemoryHit]) -> list[MemoryHit]:
+        """精排使用已融合的候选；可选调用失败时维持原序。"""
+        if not query.strip():
+            return hits
+        try:
+            request = RerankRequest(query, tuple(hit.text for hit in hits), len(hits))
+            response = RerankResponse.from_organ_response(
+                await self._call(request.to_organ_request())
+            )
+            indices = tuple(score.index for score in response.scores)
+            if len(set(indices)) != len(indices) or any(
+                not 0 <= index < len(hits) for index in indices
+            ):
+                raise ValueError("记忆精排返回不合法的条目位置")
+        except (CallRejectedError, OrganCallError, ValueError) as error:
+            logger.warning("记忆精排未完成，原因类型：%s", type(error).__name__)
+            return hits
+        selected = set(indices)
+        return [
+            *(hits[index] for index in indices),
+            *(hit for index, hit in enumerate(hits) if index not in selected),
+        ]
 
     async def _graph_recall(
         self,

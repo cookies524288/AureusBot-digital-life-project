@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -103,4 +104,4 @@ def test_consolidation_respects_overdraft_and_budget(energy: EnergyReading) -> N
         _reading=reading,
         _halt_status=SimpleNamespace(halted=False),
     )
-    Heartbeat._maybe_consolidate_memory(heartbeat)
+    Heartbeat._maybe_consolidate_memory(cast(Heartbeat, heartbeat))
