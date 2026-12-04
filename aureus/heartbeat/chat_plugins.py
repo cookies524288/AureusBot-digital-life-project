@@ -11,6 +11,7 @@ from typing import Literal, cast
 
 from aureus.common import Clock, HeartbeatConfig
 from aureus.common.sqlite import open_connection, write_transaction
+from aureus.memory.meme_wiki import MemeWiki
 
 from .chat_capabilities import (
     GroupMembership,
@@ -25,43 +26,6 @@ from .perception import Perception, TrustLevel, VisibilityScope
 type GroupReader = Callable[[Perception], Awaitable[list[tuple[str, str]]]]
 type AssetNames = Callable[[ConversationKey], tuple[str, ...]]
 
-_MEMES = (
-    MemeEntry(
-        "赛博朋克",
-        "常用来调侃高科技与破败生活并存的强烈反差。",
-        "Aureus 自编通用释义，不代表首次出处",
-    ),
-    MemeEntry(
-        "摸鱼",
-        "指在该忙的时候暂时偷闲，也可用来轻松自嘲。",
-        "Aureus 自编通用释义，不代表首次出处",
-    ),
-    MemeEntry(
-        "破防",
-        "形容因感动、难受或被戳中而绷不住了，需结合语境。",
-        "Aureus 自编通用释义，不代表首次出处",
-    ),
-    MemeEntry(
-        "真香",
-        "先说不想要，后来却很喜欢时用来自嘲或打趣。",
-        "Aureus 自编通用释义，不代表首次出处",
-    ),
-    MemeEntry(
-        "吃瓜",
-        "通常指旁观一场热闹或争议，不一定参与其中。",
-        "Aureus 自编通用释义，不代表首次出处",
-    ),
-    MemeEntry(
-        "立flag",
-        "公开放话或作出承诺；也常用来调侃话音刚落就被现实反转。",
-        "Aureus 自编通用释义，不代表首次出处",
-    ),
-    MemeEntry(
-        "电子榨菜",
-        "吃饭时顺便看的轻松视频、节目等，不是指食物。",
-        "Aureus 自编通用释义，不代表首次出处",
-    ),
-)
 _SCHEMA = (
     """
 CREATE TABLE IF NOT EXISTS chat_pending (
@@ -127,6 +91,7 @@ class ChatPluginTools:
         self.groups: GroupReader | None = None
         self.assets: AssetNames | None = None
         self._timed_lock = asyncio.Lock()
+        self._meme_wiki = MemeWiki(inbox.database_path)
         with write_transaction(inbox.database_path, operation="chat_plugins.open") as database:
             for statement in _SCHEMA:
                 database.execute(statement)
@@ -225,7 +190,10 @@ class ChatPluginTools:
                 for name, meaning in self.config.chat_meme_glossary.items()
                 if name.strip() and meaning.strip()
             )
-            return format_meme_result(lookup_meme((*local, *_MEMES), req.text))
+            result = lookup_meme(local, req.text)
+            if result is None:
+                result = await asyncio.to_thread(self._meme_wiki.lookup, req.text)
+            return format_meme_result(result)
         if req.operation == "groups" and not self.owner(source):
             original = (
                 self.inbox.find_platform_message(key, source.route.message_id)

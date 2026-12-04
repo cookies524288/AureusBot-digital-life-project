@@ -83,6 +83,7 @@ from aureus.memory import (
     LanguageStore,
     MemoryIndex,
 )
+from aureus.memory.meme_wiki import MemeWiki
 from aureus.memory.workbench_id_backfill import (
     EmojiMediaTypeSource,
     EmojiWorkbenchIdSource,
@@ -277,6 +278,7 @@ def open_core(
 
         from_file = identity_service.load_identity()
 
+        MemeWiki(paths.database_file).initialize()
         write_queue = DatabaseWriteQueue(paths.database_file)
         pending_writes.callback(write_queue.close)
         timeline = TimelineDatabase(paths.database_file, the_clock, write_queue=write_queue)

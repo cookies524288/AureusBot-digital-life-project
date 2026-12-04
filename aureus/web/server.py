@@ -72,6 +72,7 @@ from aureus.memory import (
     MemoryIndex,
 )
 from aureus.memory.imported_messages import ImportedPlatformHistory
+from aureus.memory.meme_wiki import MemeWiki
 from aureus.memory.workbench_id_backfill import WorkbenchIdBackfill
 from aureus.organs import OrganRequest, OrganResponse, ToolDefinition
 from aureus.people import (
@@ -129,6 +130,7 @@ from .language_package_api import register_language_package_routes
 from .learning_assets import register_learning_assets
 from .learning_workbench_api import register_learning_workbench_routes
 from .learning_workbench_service import LearningWorkbench
+from .meme_wiki_api import register_meme_wiki_routes
 from .memory_graph_api import (
     GraphGrants,
     register_memory_graph_grant_routes,
@@ -1078,6 +1080,13 @@ def create_app(
         allows_inbox_conversation,
         lambda key: live.publish(LiveEvent(TOPIC_INBOX, {"conversation": asdict(key)})),
     )
+    if resource_database is not None:
+        register_meme_wiki_routes(
+            app,
+            MemeWiki(resource_database),
+            require_ready,
+            _same_http_origin,
+        )
     register_language_package_routes(
         app, require_ready, _same_http_origin, resource_language, clock
     )

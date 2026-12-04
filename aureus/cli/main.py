@@ -21,6 +21,7 @@ from aureus.cli.interests_command import run_interests_command
 from aureus.cli.keys_command import EXIT_FAILURE, ReadSecret, key_name_argument, run_keys_command
 from aureus.cli.lab_command import configure_lab_parser, list_experiments, run_lab_command
 from aureus.cli.maibot_command import configure_maibot_parser, run_maibot_command
+from aureus.cli.meme_command import run_meme_import
 from aureus.cli.monitor_command import DEFAULT_MONITOR_PORT, run_monitor_command
 from aureus.cli.persona_command import DEFAULT_PERSONA_LIMIT, run_persona_command
 from aureus.cli.portability_commands import (
@@ -46,6 +47,11 @@ def build_parser() -> argparse.ArgumentParser:
         "可以写相对路径，按当前所在的目录算。",
     )
     commands = parser.add_subparsers(dest="command", required=True, metavar="命令")
+    memes = commands.add_parser("memes", help="维护本地梗百科")
+    meme_actions = memes.add_subparsers(dest="action", required=True)
+    meme_import = meme_actions.add_parser("import", help="导入本地 JSON 或 CSV 词条")
+    meme_import.add_argument("file", type=Path)
+
     init = commands.add_parser("init", help="建好数据根目录；没指定位置时会问你放哪里")
     init.add_argument("--yes", action="store_true", help="接受默认位置，不再询问")
     chat = commands.add_parser("chat", help="启动助手，在终端里聊天")
@@ -218,6 +224,8 @@ def main(
         return run_agenda_command(args, paths)
     if args.command == "interests":
         return run_interests_command(args, paths)
+    if args.command == "memes":
+        return run_meme_import(paths, args.file)
     if args.command == "monitor":
         return run_monitor_command(args, paths)
     if args.command == "lab":
