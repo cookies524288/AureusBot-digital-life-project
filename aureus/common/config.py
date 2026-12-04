@@ -8,6 +8,7 @@
 软件升级时新增的字段必须有默认值，旧配置文件照样能读（见 docs/14-user-data.md 第 3 节）。
 """
 
+import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -65,6 +66,73 @@ class SafetyConfig(BaseModel):
     failure_pause_seconds: int = Field(default=300, ge=1)
     # 网关同时放行的器官调用数（D117，修订 D48 的串行做法）。
     max_concurrent_organ_calls: int = Field(default=5, ge=1, le=8)
+
+
+class StyleRule(BaseModel):
+    """一条零 Token 出站替换规则。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    name: str = Field(min_length=1, max_length=80)
+    pattern: str = Field(min_length=1, max_length=500)
+    replacement: str = Field(max_length=500)
+    enabled: bool = True
+
+    @model_validator(mode="after")
+    def validate_replacement(self) -> Self:
+        """在保存时校验正则以及替换引用。"""
+        try:
+            re.compile(self.pattern).sub(self.replacement, "")
+        except re.error as error:
+            raise ValueError(f"语气规则正则或替换值无效：{error.msg}") from error
+        return self
+
+
+class StyleGuardConfig(BaseModel):
+    """回复出站前的本地语气守卫配置。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    enabled: bool = True
+    strip_markdown_in_casual_chat: bool = True
+    clean_ai_tropes: bool = True
+    block_upstream_policy_errors: bool = True
+    max_replace_per_rule: int = Field(default=3, ge=1, le=20)
+    rules: tuple[StyleRule, ...] = ()
+    policy_error_patterns: tuple[str, ...] = (
+        r"(?i)\b(?:i cannot|i can't|i am unable to)\b.*\b(?:policy|safety|request)\b",
+        r"(?i)\bthis request (?:violates|is against) (?:our )?(?:policy|guidelines)\b",
+    )
+
+    @field_validator("policy_error_patterns")
+    @classmethod
+    def validate_policy_patterns(cls, patterns: tuple[str, ...]) -> tuple[str, ...]:
+        """拒绝无效的上游错误识别正则。"""
+        for pattern in patterns:
+            try:
+                re.compile(pattern)
+            except re.error as error:
+                raise ValueError(f"上游错误识别正则无效：{error.msg}") from error
+        return patterns
+
+
+class TypoConfig(BaseModel):
+    """离线中文错别字实验配置，默认关闭。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    enabled: bool = False
+    error_rate: float = Field(default=0.01, ge=0.0, le=0.5)
+    min_freq: int = Field(default=9, ge=0, le=10000)
+    tone_error_rate: float = Field(default=0.1, ge=0.0, le=1.0)
+    word_replace_rate: float = Field(default=0.006, ge=0.0, le=0.5)
+    correction_max_cjk: int = Field(default=20, ge=1, le=200)
+    blacklist: tuple[str, ...] = ()
+    weight_direct: float = Field(default=0.35, ge=0.0)
+    weight_quote: float = Field(default=0.25, ge=0.0)
+    weight_recall: float = Field(default=0.20, ge=0.0)
+    weight_none: float = Field(default=0.20, ge=0.0)
+    last_correction_enabled: bool = True
+    last_correction_probability: float = Field(default=0.5, ge=0.0, le=1.0)
+    recall_delay_seconds: float | None = Field(default=None, ge=0.0, le=30.0)
+    disable_recall_in_private: bool = True
 
 
 class HeartbeatConfig(BaseModel):
@@ -238,6 +306,11 @@ class HeartbeatConfig(BaseModel):
     stop_segments_on_failure: bool = True
     typing_delay_enabled: bool = True
     quote_once_per_message: bool = True
+    reply_review_escalate_at: int = Field(default=2, ge=1, le=5)
+    reply_review_max_vetoes: int = Field(default=3, ge=1, le=8)
+    reply_review_window_seconds: int = Field(default=300, ge=30, le=1800)
+    fact_boundary_guard_enabled: bool = True
+    nightly_reflection_enabled: bool = True
     quote_auto_enabled: bool = True
     quote_distance_threshold: int = Field(default=8, ge=1, le=100)
     quote_max_age_seconds: float = Field(default=120.0, ge=0, le=86400)
@@ -1073,6 +1146,8 @@ class RuntimeConfig(BaseModel):
     config_version: int = Field(default=CONFIG_FORMAT_VERSION, ge=1)
     log_level: LogLevel = "INFO"
     safety: SafetyConfig = Field(default_factory=SafetyConfig)
+    style_guard: StyleGuardConfig = Field(default_factory=StyleGuardConfig)
+    chinese_typo: TypoConfig = Field(default_factory=TypoConfig)
     heartbeat: HeartbeatConfig = Field(default_factory=HeartbeatConfig)
     attention_drift: AttentionDriftConfig = Field(default_factory=AttentionDriftConfig)
     indexing: IndexingConfig = Field(default_factory=IndexingConfig)

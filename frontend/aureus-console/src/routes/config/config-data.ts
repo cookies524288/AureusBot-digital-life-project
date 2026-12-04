@@ -85,6 +85,14 @@ export function parseConfigValue(field: ConfigField, raw: string | boolean): { v
     return ids.some(id => !/^(?:0|[1-9][0-9]{0,9})$/.test(id))
       ? { error: '每个表情 ID 须为 1–10 位数字，不含多余前导零。' } : { value: ids }
   }
+  if (field.schema.type === 'array') {
+    try {
+      const value: unknown = JSON.parse(text)
+      return Array.isArray(value) ? { value } : { error: '请填写 JSON 数组。' }
+    } catch {
+      return { error: '请填写有效的 JSON 数组。' }
+    }
+  }
   const choices = field.schema.enum ?? (field.schema.const !== undefined ? [field.schema.const] : undefined)
   if (choices) {
     const value = choices.find(choice => String(choice) === raw)

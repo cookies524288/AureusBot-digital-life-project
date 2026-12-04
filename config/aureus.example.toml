@@ -640,3 +640,11 @@ recall_enabled = true
 # max_chars_from_empty = 200
 # 改完后一层最多几个字（用户原文更长时以原文为准），100～5000。
 # max_layer_chars = 1000
+
+[style_guard]
+# enabled = true
+# strip_markdown_in_casual_chat = true
+# clean_ai_tropes = true
+# block_upstream_policy_errors = true
+# max_replace_per_rule = 3
+# rules = [{name = '示例', pattern = '^收到收到', replacement = '收到', enabled = false}]

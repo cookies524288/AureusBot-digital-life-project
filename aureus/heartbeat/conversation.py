@@ -27,6 +27,7 @@ from aureus.common import (
     LanguageConfig,
     MemoryConfig,
     PeopleConfig,
+    StyleGuardConfig,
     VisionConfig,
 )
 from aureus.heartbeat import exploration_runner, interest_changes
@@ -112,6 +113,7 @@ from aureus.heartbeat.reply_segments import ReplyDraft, prepare_reply, strip_ter
 from aureus.heartbeat.reply_strategy import ReplyStrategy, judge_allowed
 from aureus.heartbeat.round_timing import Phase, RoundTiming, timing_now
 from aureus.heartbeat.round_trace import CURRENT_TRACE, SuggestionSnapshot
+from aureus.heartbeat.style_guard import apply_style_guard
 from aureus.heartbeat.vision_selection import SelectedImage, select_vision_images, visible_images
 from aureus.hormones import (
     HormoneEffects,
@@ -619,11 +621,13 @@ class ConversationFlow:
         inbox_store: InboxStore | None = None,
         vision: VisionConfig | None = None,
         attention_drift: AttentionDriftConfig,
+        style_guard: StyleGuardConfig | None = None,
     ) -> None:
         self._clock, self._timeline, self._config = clock, timeline, config
         self._monologue = GlobalMonologueBuffer()
         self._last_tool_summary = ""
         self._attention_drift = attention_drift
+        self._style_guard = style_guard or StyleGuardConfig()
         self.inbox_store = inbox_store
         self.vision = vision or VisionConfig()
         self.vision_organs: frozenset[str] = frozenset()
@@ -1900,7 +1904,15 @@ class ConversationFlow:
         try:
             with _time_phase(job, "split_ms"):
                 explicit = self._config.reply_split_mode == "explicit"
-                draft = prepare_reply(response.suggestion, explicit=explicit)
+                guarded = apply_style_guard(
+                    response.suggestion,
+                    self._style_guard,
+                    casual=not any("```" in message.content for message in job.messages),
+                    on_hit=lambda rule: logger.info("出站语气规则命中：%s", rule),
+                )
+                if guarded.blocked:
+                    return replace(outcome, response=None, notice="出站语气守卫取消了这次回复。")
+                draft = prepare_reply(guarded.text, explicit=explicit)
                 if not draft.sections:
                     return replace(
                         outcome, response=None, notice="模型返回了空回复，这次没有回复。"

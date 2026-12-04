@@ -46,6 +46,10 @@ function FieldControl({ field, raw, onChange, isQQ, error }: {
   if (choices) return <select {...attributes} value={String(raw ?? field.original ?? '')} onChange={event => onChange(event.target.value)}>
     {choices.map(choice => <option key={choice} value={choice}>{choiceLabels[field.key]?.[choice] ?? choice}</option>)}
   </select>
+  if (field.schema.type === 'array' && field.key !== 'heartbeat.qq_reaction_allowed_ids') {
+    return <textarea {...attributes} rows={4} value={String(raw ?? JSON.stringify(field.original ?? [], null, 2))}
+      onChange={event => onChange(event.target.value)} />
+  }
   const numeric = field.schema.type === 'integer' || field.schema.type === 'number'
   return <input {...attributes} type={numeric ? 'number' : 'text'} step={field.schema.type === 'integer' ? 1 : 'any'}
     min={field.schema.minimum ?? field.schema.exclusiveMinimum} max={field.schema.maximum ?? field.schema.exclusiveMaximum}

@@ -71,6 +71,7 @@ from aureus.heartbeat.language_runner import (
     learning_evidence_current,
     previous_language_scope,
 )
+from aureus.heartbeat.style_guard import blocked_response
 from aureus.hormones import Hormones
 from aureus.identity import Identity, IdentityHistory
 from aureus.identity.service import IdentityService
@@ -331,7 +332,16 @@ def open_core(
         else:
             logger.warning("扮演模式已开启：身体信号全部关闭，只在提示词里写「你有精力和心情」。")
         gateway = SafetyGateway(
-            bus, ledger, timeline, the_clock, runtime.safety, permissions, energy_gate=body
+            bus,
+            ledger,
+            timeline,
+            the_clock,
+            runtime.safety,
+            permissions,
+            energy_gate=body,
+            response_check=lambda request, response: blocked_response(
+                runtime.style_guard, request, response
+            ),
         )
         # 激素（D69）：关掉开关或扮演模式（D65，对照组只有提示词）时不创建。
         hormones = Hormones(runtime.hormones) if runtime.hormones.enabled and not roleplay else None
@@ -457,6 +467,7 @@ def open_core(
             config=heartbeat_config,
             indexing=runtime.indexing,
             attention_drift=runtime.attention_drift,
+            style_guard=runtime.style_guard,
             vision=runtime.vision,
             timezone=calendar.timezone,
             permissions=permissions,

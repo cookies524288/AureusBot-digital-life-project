@@ -2,6 +2,7 @@ export const configSections = [
   ['', '通用', '查看配置格式版本、调整日志详细程度，或更改当前浏览器的字体。'],
   ['heartbeat', '心跳与回复', '控制检查待办的频率、收件箱处理、对话上下文和回复分段方式。'],
   ['attention_drift', '注意力漂移', '只调整回复器的表达风格，不改变回不回复、工具或等待时间。保存后重启生效。'],
+  ['style_guard', '语气守卫', '配置回复出站时的本地文字整理。'],
   ['vision', '聊天视觉', '设置规划器和回复器使用的图片，以及后台图片说明。'],
   ['body', '身体', '调整精力档位、疲劳、压力、社交需求与夜间作息，并设置观察台采样。'],
   ['hormones', '激素', '设置事件如何触发四类短期情绪反应，以及这些反应何时衰减或影响回复。'],
@@ -30,13 +31,21 @@ export const configSections = [
 /** 设置侧栏的阅读分组；键仍对应 configSections，避免改变配置语义。 */
 export const configSectionGroups = [
   ['通用', ['']],
-  ['运行', ['heartbeat', 'time', 'snapshots', 'vision']],
+  ['运行', ['heartbeat', 'time', 'snapshots', 'vision', 'style_guard']],
   ['身心', ['body', 'hormones', 'cortisol', 'mood', 'empathy', 'attention_drift', 'judge', 'feedback']],
   ['记忆与学习', ['memory', 'indexing', 'language', 'diary', 'persona_growth', 'people', 'agenda', 'initiative', 'interests', 'exploration']],
   ['网络与安全', ['web', 'safety', 'qq']],
 ] as const
 
 export const runtimeFields: Record<string, readonly [string, string]> = {
+  'style_guard.enabled': ['启用语气守卫', '使用本地规则整理回复。'],
+  'style_guard.strip_markdown_in_casual_chat': ['简化闲聊格式', '移除闲聊中的标题、粗体和列表符号。'],
+  'style_guard.clean_ai_tropes': ['移除客服尾句', '清理日常闲聊中多余的客服话术。'],
+  'style_guard.block_upstream_policy_errors': ['拦截模型风控报错', '将命中的上游报错计为调用失败。'],
+  'style_guard.max_replace_per_rule': ['单条规则的替换次数', '限制一条回复内每条规则可以替换多少处。'],
+  'style_guard.rules': ['语气替换规则', '填写 JSON 数组，每条规则包含 name、pattern、replacement 和 enabled。'],
+  'style_guard.policy_error_patterns': ['风控报错识别规则', '填写由正则字符串组成的 JSON 数组。'],
+  'heartbeat.quote_once_per_message': ['同一原件只引用一次', '以 QQ 投递回执记录已成功引用的原件。'],
   'attention_drift.enabled': ['启用注意力漂移', '仅在最近消息有触发点时，提示回复器可以短暂联想。'],
   'attention_drift.drift_level': ['漂移档位', '控制回复中联想和拐弯的强度。'],
   'attention_drift.anchor_policy': ['回钩策略', '控制联想后回到当前话题或回复对象的程度。'],

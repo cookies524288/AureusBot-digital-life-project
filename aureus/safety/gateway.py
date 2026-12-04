@@ -11,6 +11,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
+from dataclasses import replace
 from typing import Protocol
 
 from aureus.common import Clock, SafetyConfig
@@ -82,6 +83,7 @@ class SafetyGateway:
         config: SafetyConfig,
         permissions: PermissionChecker,
         energy_gate: EnergyGate | None = None,
+        response_check: Callable[[OrganRequest, OrganResponse], str | None] | None = None,
     ) -> None:
         """创建网关。账本和时间线要由调用方先打开。
 
@@ -95,6 +97,7 @@ class SafetyGateway:
         self._config = config
         self._permissions = permissions
         self._energy_gate = energy_gate
+        self._response_check = response_check
         self._guard = RunawayGuard(config, clock)
         # 账本写入失败后置位，重启之前拒绝所有调用（D40）。
         self._ledger_write_failed = False
@@ -193,6 +196,15 @@ class SafetyGateway:
                 detail=f"器官内部出错：{type(error).__name__}",
             )
             raise
+        if self._response_check is not None and (detail := self._response_check(request, response)):
+            attempts = [
+                replace(attempt, succeeded=False, failure_reason=detail)
+                if attempt.succeeded
+                else attempt
+                for attempt in response.attempts
+            ]
+            await self._finish(organ_id, attempts, succeeded=False, detail=detail)
+            raise OrganCallError(organ_id, [detail], attempts)
         await self._finish(organ_id, response.attempts, succeeded=True, detail="")
         return response
 
