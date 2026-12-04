@@ -468,6 +468,7 @@ def open_core(
             indexing=runtime.indexing,
             attention_drift=runtime.attention_drift,
             style_guard=runtime.style_guard,
+            speech_rules=runtime.speech_rules,
             vision=runtime.vision,
             timezone=calendar.timezone,
             permissions=permissions,

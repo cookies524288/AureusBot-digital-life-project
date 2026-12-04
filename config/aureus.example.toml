@@ -648,3 +648,8 @@ recall_enabled = true
 # block_upstream_policy_errors = true
 # max_replace_per_rule = 3
 # rules = [{name = '示例', pattern = '^收到收到', replacement = '收到', enabled = false}]
+
+[speech_rules]
+# active = '日常闲聊'
+# groups = [{name = '日常闲聊', casual = true, rules = [{text = '顺着话题简短回应。', enabled = true}]}]
+# bindings = {}

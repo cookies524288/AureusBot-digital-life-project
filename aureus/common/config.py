@@ -114,6 +114,42 @@ class StyleGuardConfig(BaseModel):
         return patterns
 
 
+class SpeechRule(BaseModel):
+    """一句由维护者配置的发言规则。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    text: str = Field(min_length=1, max_length=400)
+    enabled: bool = True
+
+
+class SpeechRuleGroup(BaseModel):
+    """可供全局或特定会话选择的一组规则。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    name: str = Field(min_length=1, max_length=80)
+    rules: tuple[SpeechRule, ...] = Field(default=(), max_length=20)
+    casual: bool = True
+
+
+class SpeechRulesConfig(BaseModel):
+    """按稳定会话键选择当前发言规则。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    groups: tuple[SpeechRuleGroup, ...] = ()
+    active: str = ""
+    bindings: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def known_groups(self) -> Self:
+        """拒绝重复名称或指向不存在规则组的绑定。"""
+        names = {group.name for group in self.groups}
+        if len(names) != len(self.groups):
+            raise ValueError("发言规则组名称重复")
+        if (self.active and self.active not in names) or not set(self.bindings.values()) <= names:
+            raise ValueError("发言规则组的绑定指向不存在的组")
+        return self
+
+
 class TypoConfig(BaseModel):
     """离线中文错别字实验配置，默认关闭。"""
 
@@ -1147,6 +1183,7 @@ class RuntimeConfig(BaseModel):
     log_level: LogLevel = "INFO"
     safety: SafetyConfig = Field(default_factory=SafetyConfig)
     style_guard: StyleGuardConfig = Field(default_factory=StyleGuardConfig)
+    speech_rules: SpeechRulesConfig = Field(default_factory=SpeechRulesConfig)
     chinese_typo: TypoConfig = Field(default_factory=TypoConfig)
     heartbeat: HeartbeatConfig = Field(default_factory=HeartbeatConfig)
     attention_drift: AttentionDriftConfig = Field(default_factory=AttentionDriftConfig)

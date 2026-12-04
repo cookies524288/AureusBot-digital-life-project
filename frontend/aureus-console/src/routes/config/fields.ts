@@ -2,6 +2,7 @@ export const configSections = [
   ['', '通用', '查看配置格式版本、调整日志详细程度，或更改当前浏览器的字体。'],
   ['heartbeat', '心跳与回复', '控制检查待办的频率、收件箱处理、对话上下文和回复分段方式。'],
   ['attention_drift', '注意力漂移', '只调整回复器的表达风格，不改变回不回复、工具或等待时间。保存后重启生效。'],
+  ['speech_rules', '发言规则', '设置全局规则组与会话绑定。'],
   ['style_guard', '语气守卫', '配置回复出站时的本地文字整理。'],
   ['vision', '聊天视觉', '设置规划器和回复器使用的图片，以及后台图片说明。'],
   ['body', '身体', '调整精力档位、疲劳、压力、社交需求与夜间作息，并设置观察台采样。'],
@@ -31,13 +32,20 @@ export const configSections = [
 /** 设置侧栏的阅读分组；键仍对应 configSections，避免改变配置语义。 */
 export const configSectionGroups = [
   ['通用', ['']],
-  ['运行', ['heartbeat', 'time', 'snapshots', 'vision', 'style_guard']],
+  ['运行', ['heartbeat', 'time', 'snapshots', 'vision', 'style_guard', 'speech_rules']],
   ['身心', ['body', 'hormones', 'cortisol', 'mood', 'empathy', 'attention_drift', 'judge', 'feedback']],
   ['记忆与学习', ['memory', 'indexing', 'language', 'diary', 'persona_growth', 'people', 'agenda', 'initiative', 'interests', 'exploration']],
   ['网络与安全', ['web', 'safety', 'qq']],
 ] as const
 
 export const runtimeFields: Record<string, readonly [string, string]> = {
+  'speech_rules.groups': ['发言规则组', '填写 JSON 数组，每组包含 name、rules 和 casual，规则条目为 text 与 enabled。'],
+  'speech_rules.active': ['全局规则组', '填写默认组名，空白表示未选择。'],
+  'speech_rules.bindings': ['会话绑定', '填写以会话键为属性、规则组名为值的 JSON 对象。'],
+  'heartbeat.reply_review_escalate_at': ['再审升级次数', '达到此次数后增加收敛提示。'],
+  'heartbeat.reply_review_max_vetoes': ['再审上限', '达到上限后关闭本轮的再审标记。'],
+  'heartbeat.reply_review_window_seconds': ['再审窗口', '单位秒。'],
+  'heartbeat.fact_boundary_guard_enabled': ['私聊事实边界', '在私聊中提醒区分已确认事实与猜测。'],
   'style_guard.enabled': ['启用语气守卫', '使用本地规则整理回复。'],
   'style_guard.strip_markdown_in_casual_chat': ['简化闲聊格式', '移除闲聊中的标题、粗体和列表符号。'],
   'style_guard.clean_ai_tropes': ['移除客服尾句', '清理日常闲聊中多余的客服话术。'],

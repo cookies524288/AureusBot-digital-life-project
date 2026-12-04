@@ -57,7 +57,7 @@ from aureus.common import (
     VisionConfig,
 )
 from aureus.common.async_cleanup import finish_after, wait_for_cleanup
-from aureus.common.config import DEFAULT_WEB_INBOUND_QUEUE_LIMIT, CortisolConfig
+from aureus.common.config import DEFAULT_WEB_INBOUND_QUEUE_LIMIT, CortisolConfig, SpeechRulesConfig
 from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
 from aureus.core import CognitiveObserver, CognitiveState
@@ -369,6 +369,7 @@ class Heartbeat:
         web_inbound_queue_limit: int = DEFAULT_WEB_INBOUND_QUEUE_LIMIT,
         attention_drift: AttentionDriftConfig | None = None,
         style_guard: StyleGuardConfig | None = None,
+        speech_rules: SpeechRulesConfig | None = None,
         social_random: Callable[[], float] = random,
     ) -> None:
         """创建心跳。时间线要由调用方先打开。
@@ -383,6 +384,7 @@ class Heartbeat:
             vision: 普通聊天图片的选图窗口、数量和缩放上限（D185）。
             attention_drift: 回复器的注意力漂移风格（D177）。
             style_guard: 出站语气守卫（D299）。
+            speech_rules: 按会话绑定的发言规则（D299）。
             permissions: 权限检查器，要和安全网关用同一个。
             emergency_stop: 急停开关，每拍读一次状态；要和权限检查器里的是同一个。
             timezone: 给人看的时间用哪个时区；不给就用这台电脑设置的时区。
@@ -533,6 +535,7 @@ class Heartbeat:
             config=config,
             attention_drift=self._attention_drift,
             style_guard=style_guard,
+            speech_rules=speech_rules,
             call=self._call_organ,
             timezone=timezone,
             judge=judge,

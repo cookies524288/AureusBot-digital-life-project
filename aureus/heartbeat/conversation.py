@@ -30,6 +30,7 @@ from aureus.common import (
     StyleGuardConfig,
     VisionConfig,
 )
+from aureus.common.config import SpeechRulesConfig
 from aureus.heartbeat import exploration_runner, interest_changes
 from aureus.heartbeat.body_summary import ROLEPLAY_NOTE, describe_body_state, describe_judge_body
 from aureus.heartbeat.chat_history import CHAT_EVENTS, ChatHistory, record_route
@@ -113,6 +114,12 @@ from aureus.heartbeat.reply_segments import ReplyDraft, prepare_reply, strip_ter
 from aureus.heartbeat.reply_strategy import ReplyStrategy, judge_allowed
 from aureus.heartbeat.round_timing import Phase, RoundTiming, timing_now
 from aureus.heartbeat.round_trace import CURRENT_TRACE, SuggestionSnapshot
+from aureus.heartbeat.speech_rules import (
+    FACT_BOUNDARY,
+    fact_anomaly,
+    speech_rule_group,
+    speech_rules_text,
+)
 from aureus.heartbeat.style_guard import apply_style_guard
 from aureus.heartbeat.vision_selection import SelectedImage, select_vision_images, visible_images
 from aureus.hormones import (
@@ -630,12 +637,14 @@ class ConversationFlow:
         vision: VisionConfig | None = None,
         attention_drift: AttentionDriftConfig,
         style_guard: StyleGuardConfig | None = None,
+        speech_rules: SpeechRulesConfig | None = None,
     ) -> None:
         self._clock, self._timeline, self._config = clock, timeline, config
         self._monologue = GlobalMonologueBuffer()
         self._last_tool_summary = ""
         self._attention_drift = attention_drift
         self._style_guard = style_guard or StyleGuardConfig()
+        self._speech_rules = speech_rules or SpeechRulesConfig()
         self.inbox_store = inbox_store
         self.vision = vision or VisionConfig()
         self.vision_organs: frozenset[str] = frozenset()
@@ -1635,7 +1644,9 @@ class ConversationFlow:
     ) -> _ThoughtOutcome:
         """把有效的驳回理由交给规划器重审一次。"""
 
-        async def reply(decision: Plan, memory: _Recalled | None) -> _ThoughtOutcome:
+        async def reply(
+            decision: Plan, memory: _Recalled | None, *, allow_review: bool = True
+        ) -> _ThoughtOutcome:
             with _time_phase(job, "context_ms"):
                 selected = await self._targeted_job(job, decision)
             if selected is None:
@@ -1691,7 +1702,9 @@ class ConversationFlow:
                     if hits:
                         target_recall.automatic = words, hits
             with _time_phase(selected, "replyer_ms"):
-                result = await self._reply(selected, decision, target_recall, memory)
+                result = await self._reply(
+                    selected, decision, target_recall, memory, allow_review=allow_review
+                )
             if result.response is not None:
                 result = replace(result, quote_source=quote_source)
             if job.target_builder is not None and result.response is not None:
@@ -1704,29 +1717,43 @@ class ConversationFlow:
                 after_text_selection=self._choose_after_text(selected, decision, result, action),
             )
 
-        outcome = await reply(plan, recalled)
-        if outcome.review_reason is None:
-            return outcome
-        if not outcome.review_reason:
-            _trace_action(job, PlannerAction("replyer", "rejected", "驳回格式无效，不发言"))
-            return _ThoughtOutcome(declined=True)
-        _trace_action(job, PlannerAction("replyer", "rejected", "回复器要求重新审视"))
-        _trace_action(job, PlannerAction("review", "requested", "重新判断是否需要回复"))
-        try:
+        decision = plan
+        outcome = await reply(decision, recalled)
+        started = self._clock.now()
+        for veto in range(1, self._config.reply_review_max_vetoes + 1):
+            if outcome.review_reason is None:
+                break
+            if not outcome.review_reason:
+                _trace_action(job, PlannerAction("replyer", "rejected", "驳回格式无效，不发言"))
+                return _ThoughtOutcome(declined=True, reference_plan=decision)
+            if (
+                self._clock.now() - started
+            ).total_seconds() > self._config.reply_review_window_seconds:
+                return _ThoughtOutcome(declined=True, reference_plan=decision)
+            _trace_action(job, PlannerAction("replyer", "rejected", "回复器要求重新审视"))
+            _trace_action(job, PlannerAction("review", "requested", "重新判断是否需要回复"))
             reason = "请重新判断本批应回应哪句。" if job.target_builder else outcome.review_reason
-            with _time_phase(job, "planner_ms"):
-                revised, recalled = await self._plan(job, recall, review_reason=reason)
-        except CallRejectedError:
-            return _ThoughtOutcome(declined=True)
-        if job.round_trace is not None and revised is not None:
-            job.round_trace.suggestion = SuggestionSnapshot.from_plan(revised)
-        if revised is None or not revised.should_reply:
-            return _ThoughtOutcome(declined=True, reference_plan=revised)
-        outcome = await reply(revised, recalled)
+            if veto >= self._config.reply_review_escalate_at:
+                reason = "本轮已连续驳回，请收敛到有客观依据的最简答复或选择结束。" + reason
+            try:
+                with _time_phase(job, "planner_ms"):
+                    revised, recalled = await self._plan(job, recall, review_reason=reason)
+            except CallRejectedError:
+                return _ThoughtOutcome(declined=True, reference_plan=decision)
+            if job.round_trace is not None and revised is not None:
+                job.round_trace.suggestion = SuggestionSnapshot.from_plan(revised)
+            if revised is None or not revised.should_reply:
+                return _ThoughtOutcome(declined=True, reference_plan=revised)
+            decision = revised
+            outcome = await reply(
+                decision, recalled, allow_review=veto < self._config.reply_review_max_vetoes
+            )
         if outcome.review_reason is not None:
-            _trace_action(job, PlannerAction("replyer", "rejected", "重新审视后仍被驳回，不发言"))
-            outcome = _ThoughtOutcome(declined=True)
-        return replace(outcome, reference_plan=revised)
+            _trace_action(job, PlannerAction("replyer", "rejected", "再审已达上限，不发言"))
+            return _ThoughtOutcome(declined=True, reference_plan=decision)
+        if decision is plan:
+            return outcome
+        return replace(outcome, reference_plan=decision)
 
     def quote_decision(self, job: _ReplyJob, plan: Plan) -> bool:
         """只给文字首段计算自动引用；目标失效仍由原有 source_available 拦截。"""
@@ -1905,6 +1932,12 @@ class ConversationFlow:
         emoji = await selection if selection is not None else None
         return _ThoughtOutcome(plan=plan, emoji=emoji) if emoji is not None else quiet
 
+    def _fact_boundary(self, job: _ReplyJob) -> bool:
+        return self._config.fact_boundary_guard_enabled and (
+            job.viewer_is_user
+            or (job.history_route is not None and job.history_route.kind == "private")
+        )
+
     async def _finish_reply(
         self, job: _ReplyJob, outcome: _ThoughtOutcome, response: OrganResponse
     ) -> _ThoughtOutcome:
@@ -1913,14 +1946,18 @@ class ConversationFlow:
         try:
             with _time_phase(job, "split_ms"):
                 explicit = self._config.reply_split_mode == "explicit"
+                rules = speech_rule_group(self._speech_rules, job.language_scope_key)
                 guarded = apply_style_guard(
                     response.suggestion,
                     self._style_guard,
-                    casual=not any("```" in message.content for message in job.messages),
+                    casual=(rules is None or rules.casual)
+                    and not any("```" in message.content for message in job.messages),
                     on_hit=lambda rule: logger.info("出站语气规则命中：%s", rule),
                 )
                 if guarded.blocked:
                     return replace(outcome, response=None, notice="出站语气守卫取消了这次回复。")
+                if self._fact_boundary(job) and (anomaly := fact_anomaly(guarded.text)):
+                    logger.info("私聊事实边界疑似异常：%s", anomaly)
                 draft = prepare_reply(guarded.text, explicit=explicit)
                 if not draft.sections:
                     return replace(
@@ -2970,6 +3007,8 @@ class ConversationFlow:
         plan: Plan,
         recall: _RoundRecall,
         recalled: _Recalled | None,
+        *,
+        allow_review: bool = True,
     ) -> _ThoughtOutcome:
         """让回复器按明确的发言规划写成发言或通过内部标记驳回（D103）。"""
         strategy = job.strategy
@@ -2979,7 +3018,7 @@ class ConversationFlow:
             if plan.length is not None
             else strategy.length_limit
         )
-        sentinel = _REVIEW_SENTINEL_PREFIX + uuid4().hex
+        sentinel = _REVIEW_SENTINEL_PREFIX + uuid4().hex if allow_review else ""
         recall_text = ""
         keywords: tuple[str, ...] = ()
         hits: Sequence[MemoryHit] = ()
@@ -3005,7 +3044,18 @@ class ConversationFlow:
                 job.messages,
                 job.user_name,
                 self._timezone,
-                system_context=job.replyer_context,
+                system_context="\n\n".join(
+                    filter(
+                        None,
+                        (
+                            job.replyer_context,
+                            FACT_BOUNDARY if self._fact_boundary(job) else "",
+                            speech_rules_text(
+                                speech_rule_group(self._speech_rules, job.language_scope_key)
+                            ),
+                        ),
+                    )
+                ),
                 attention_drift=build_attention_drift_block(self._attention_drift),
                 working_context=job.working_context,
                 inner_monologue=self._monologue_reference(),
@@ -3065,7 +3115,7 @@ class ConversationFlow:
             if _REVIEW_SENTINEL_PREFIX in text or "{sentinel}" in text:
                 opening, closing = f"<{sentinel}>", f"</{sentinel}>"
                 reason = ""
-                if text.startswith(opening) and text.endswith(closing):
+                if sentinel and text.startswith(opening) and text.endswith(closing):
                     body = text[len(opening) : -len(closing)].removesuffix("\\")
                     if _REVIEW_SENTINEL_PREFIX not in body and "{sentinel}" not in body:
                         reason = clean_text(body, _MAX_REVIEW_REASON_CHARS)

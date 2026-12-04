@@ -46,7 +46,7 @@ function FieldControl({ field, raw, onChange, isQQ, error }: {
   if (choices) return <select {...attributes} value={String(raw ?? field.original ?? '')} onChange={event => onChange(event.target.value)}>
     {choices.map(choice => <option key={choice} value={choice}>{choiceLabels[field.key]?.[choice] ?? choice}</option>)}
   </select>
-  if (field.schema.type === 'array' && field.key !== 'heartbeat.qq_reaction_allowed_ids') {
+  if (['array', 'object'].includes(field.schema.type ?? '') && field.key !== 'heartbeat.qq_reaction_allowed_ids') {
     return <textarea {...attributes} rows={4} value={String(raw ?? JSON.stringify(field.original ?? [], null, 2))}
       onChange={event => onChange(event.target.value)} />
   }
