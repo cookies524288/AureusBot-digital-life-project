@@ -939,3 +939,29 @@ async def test_failed_cursor_write_rolls_back_accepted_facts(rig: Rig) -> None:
         connection.execute("DROP TRIGGER synthetic_write_error")
     assert (await rig.runner.run(answer, _PREFERENCE)).completed
     assert rig.index.summary_reference(rig.scope)[0] == 2
+
+
+def test_dynamic_runtime_graph_relations_recalled(rig: Rig) -> None:
+    rig.add("m1", "我目前住在晴桂巷。")
+    rig.add("m2", "合成上下文")
+    window = rig.window()
+    assert rig.index.commit_summary(
+        window,
+        parse_delta(_answer("晴桂巷", "我目前住在晴桂巷。"), window),
+        rig.source.check_window,
+    )
+    hits = rig.index.search_graph_recall(("阿青",), 3, summary_scope=rig.scope)
+    assert [hit.text for hit in hits] == ["阿青：居住地点是晴桂巷。"]
+    assert hits[0].is_summary_fact and hits[0].evidence[0].reference == "m1"
+
+    rig.add("m3", "我搬到梧桐路。")
+    rig.add("m4", "合成上下文")
+    window = rig.window()
+    answer = _answer("梧桐路", "我搬到梧桐路。", message="m3", replaces=1)
+    assert rig.index.commit_summary(window, parse_delta(answer, window), rig.source.check_window)
+    assert not rig.index.search_graph_recall(("晴桂巷",), 3, summary_scope=rig.scope)
+    assert [
+        hit.text for hit in rig.index.search_graph_recall(("阿青",), 3, summary_scope=rig.scope)
+    ] == ["阿青：居住地点是梧桐路。"]
+    rig.source.allows = lambda _: False
+    assert not rig.index.search_graph_recall(("阿青",), 3, summary_scope=rig.scope)

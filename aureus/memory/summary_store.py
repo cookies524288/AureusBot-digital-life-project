@@ -108,11 +108,50 @@ def authorized_summary_scopes(connection: Connection, allows: ScopeCheck) -> set
 
 
 _RESOURCE_ROWS = """SELECT fact.*, delta.route, delta.visibility, delta.recorded_at,
-    edit.edited_content, coalesce(edit.is_enabled, 1) AS is_enabled,
+    delta.relations, edit.edited_content, coalesce(edit.is_enabled, 1) AS is_enabled,
     coalesce(edit.is_removed, 0) AS is_removed,
     coalesce(edit.is_bundle_removed, 0) AS is_bundle_removed
     FROM memory_summary_facts fact JOIN memory_summary_deltas delta ON delta.id=fact.delta_id
     LEFT JOIN memory_edits edit ON edit.kind='summary' AND edit.entry_id=fact.id"""
+
+
+def runtime_graph_facts(
+    connection: Connection,
+    check: EvidenceCheck,
+    allows: ScopeCheck,
+) -> list[tuple[SummaryScope, tuple[str, str, str], HistoricalMemory]]:
+    """每条运行时边必须仍能回到同批活跃事实及其证据。"""
+    rows = connection.execute(
+        _RESOURCE_ROWS
+        + """ WHERE delta.relations <> '[]' AND fact.superseded_by IS NULL
+          AND coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)
+          AND edit.edited_content IS NULL ORDER BY fact.id DESC"""
+    )
+    deltas: dict[int, list[dict[str, str]]] = {}
+    result = []
+    for row in rows:
+        scope = _scope(row)
+        if not allows(scope) or not _source_exists(connection, scope, row, check):
+            continue
+        delta_id = row["delta_id"]
+        if delta_id not in deltas:
+            deltas[delta_id] = json.loads(row["relations"])
+        for relation in deltas[delta_id]:
+            subject, predicate, target = (
+                relation["subject"],
+                relation["predicate"],
+                relation["object"],
+            )
+            if subject in row["text"] and target in row["text"]:
+                memory = HistoricalMemory(
+                    _summary_source(row["id"]),
+                    row["text"],
+                    "会话事实",
+                    recorded_at=datetime.fromisoformat(row["recorded_at"]),
+                    evidence=_evidence(scope, row),
+                )
+                result.append((scope, (subject, predicate, target), memory))
+    return result
 
 
 def summary_catalog(

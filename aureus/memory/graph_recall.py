@@ -10,9 +10,17 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from datetime import datetime
 
-from aureus.memory.graph import MemoryGraph, has_graph_sources, project_graph
+from aureus.memory.graph import (
+    MemoryGraph,
+    MemoryGraphEdge,
+    MemoryGraphNode,
+    MemoryGraphRelation,
+    has_graph_sources,
+    project_graph,
+)
 from aureus.memory.graph_query import MemoryGraphRelationDetail
-from aureus.memory.history import HistoricalMemory, MemoryEvidence
+from aureus.memory.history import HistoricalMemory, MemoryEvidence, MemorySource
+from aureus.memory.summary_store import EvidenceCheck, ScopeCheck, runtime_graph_facts
 
 _MAX_GRAPH_SEEDS = 2
 _MIN_DIRECT_RELATIONS = 3
@@ -30,10 +38,15 @@ def _seed_names(graph: MemoryGraph, keywords: Sequence[str]) -> list[str]:
 def _collect_edges(graph: MemoryGraph, seeds: Sequence[str]) -> Iterable[MemoryGraphRelationDetail]:
     nodes = {node.source.encode(): node for node in graph.nodes}
     neighbors: dict[str, dict[str, list[MemoryGraphRelationDetail]]] = defaultdict(dict)
-    scopes: dict[tuple[str, str], dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+    scopes: dict[tuple[object, ...], dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
     for key, node in nodes.items():
         if (name := node.name.strip().lower()) in seeds:
-            scopes[node.source.instance, node.source.role][name].append(key)
+            group = (
+                (node.source.instance, node.source.role, *node.source.key[:2])
+                if (node.source.table == "summary_entities")
+                else (node.source.instance, node.source.role)
+            )
+            scopes[group][name].append(key)
     for edge in graph.edges:
         subject, target = edge.subject.encode(), edge.object.encode()
         pair = neighbors[subject].setdefault(target, [])
@@ -61,6 +74,29 @@ def _collect_edges(graph: MemoryGraph, seeds: Sequence[str]) -> Iterable[MemoryG
                 yield from neighbors[middle][second]
 
 
+def _runtime_graph(
+    connection: sqlite3.Connection,
+    check: EvidenceCheck,
+    allows: ScopeCheck,
+) -> tuple[MemoryGraph, dict[str, HistoricalMemory]]:
+    nodes: dict[str, MemoryGraphNode] = {}
+    edges: list[MemoryGraphEdge] = []
+    facts: dict[str, HistoricalMemory] = {}
+    for scope, (subject, predicate, target), memory in runtime_graph_facts(
+        connection, check, allows
+    ):
+        ends = tuple(
+            MemorySource("aureus-runtime", "memory", "summary_entities", (*scope, name))
+            for name in (subject, target)
+        )
+        for source, name in zip(ends, (subject, target), strict=True):
+            nodes[source.encode()] = MemoryGraphNode(source, name, ())
+        relation = MemoryGraphRelation(memory.source, predicate, None, ())
+        edges.append(MemoryGraphEdge(ends[0], ends[1], (relation,)))
+        facts[memory.source.encode()] = memory
+    return MemoryGraph(nodes=tuple(nodes.values()), edges=tuple(edges)), facts
+
+
 def search_graph_relations(
     connection: sqlite3.Connection,
     keywords: Sequence[str],
@@ -68,13 +104,16 @@ def search_graph_relations(
     *,
     now: datetime,
     max_chars: int,
+    check: EvidenceCheck | None = None,
+    allows: ScopeCheck | None = None,
 ) -> list[HistoricalMemory]:
-    """仅从已发布迁移原件生成实际回复参考；不产生网页授权。"""
-    if not keywords or not has_graph_sources(connection):
+    """合并迁移图谱和证据仍有效的运行时总结。"""
+    if not keywords or limit <= 0:
         return []
     point = now.timestamp()
-    rows = connection.execute(
-        """SELECT history.source_key, graph.kind, graph.status AS graph_status, graph.name,
+    rows = (
+        connection.execute(
+            """SELECT history.source_key, graph.kind, graph.status AS graph_status, graph.name,
                   graph.subject_source, graph.object_source, graph.predicate,
                   graph.confidence, graph.evidence,
                   coalesce(edit.edited_content, history.content) AS content
@@ -95,9 +134,18 @@ def search_graph_relations(
              AND coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)
              AND (graph.kind IS NULL OR edit.edited_content IS NULL)
            ORDER BY history.source_key""",
-        (point, point),
-    ).fetchall()
+            (point, point),
+        ).fetchall()
+        if has_graph_sources(connection)
+        else []
+    )
     graph = project_graph(rows)
+    runtime: dict[str, HistoricalMemory] = {}
+    if check is not None and allows is not None:
+        runtime_graph, runtime = _runtime_graph(connection, check, allows)
+        graph = MemoryGraph(
+            graph.covered, graph.nodes + runtime_graph.nodes, graph.edges + runtime_graph.edges
+        )
     seeds = _seed_names(graph, keywords)
     if not seeds:
         return []
@@ -107,6 +155,11 @@ def search_graph_relations(
         relation = detail.relation
         key = relation.source.encode()
         if key in selected:
+            continue
+        if (fact := runtime.get(key)) is not None:
+            selected[key] = fact
+            if len(selected) == limit:
+                break
             continue
         text = f"{detail.subject.name} —[{relation.predicate}]→ {detail.object.name}"[:max_chars]
         evidence: tuple[MemoryEvidence, ...] = ()

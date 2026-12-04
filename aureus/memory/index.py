@@ -427,7 +427,13 @@ class MemoryIndex:
         """只读获准原件的图详情；未授权、失效或未知来源均返回 None。"""
         return graph_detail(self.read_graph(allowed_sources=allowed_sources), source)
 
-    def search_graph_recall(self, keywords: Sequence[str], limit: int) -> list[MemoryHit]:
+    def search_graph_recall(
+        self,
+        keywords: Sequence[str],
+        limit: int,
+        *,
+        summary_scope: SummaryScope | None = None,
+    ) -> list[MemoryHit]:
         """后台读取有限的内部关系和证据，不初始化任何图表。"""
         if not self._config.graph_recall_enabled or limit <= 0:
             return []
@@ -439,9 +445,19 @@ class MemoryIndex:
                 min(limit, _MAX_GRAPH_REPLY_HITS),
                 now=self._clock.now(),
                 max_chars=MAX_HIT_CHARS,
+                check=self.summary_evidence,
+                allows=self.summary_scope_allowed
+                or ((lambda scope: scope == summary_scope) if summary_scope is not None else None),
             )
         return [
-            MemoryHit(None, None, item.actor_label, item.text, item.source, evidence=item.evidence)
+            MemoryHit(
+                None,
+                item.recorded_at,
+                item.actor_label,
+                item.text[:MAX_HIT_CHARS],
+                item.source,
+                evidence=item.evidence,
+            )
             for item in records
         ]
 
