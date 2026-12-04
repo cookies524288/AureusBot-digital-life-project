@@ -1,3 +1,4 @@
+import { StatisticsError } from '@/components/ui/statistics-error'
 import {
   ArrowLeft,
   Download,
@@ -65,7 +66,6 @@ import { ExpressionList } from './ExpressionList'
 import { ExpressionScopeStatus } from './ExpressionScopeStatus'
 
 import type { ChatInfo, Expression, ExpressionGroupInfo } from '@/types/expression'
-import type { StatsData } from './types'
 
 type IndicatorStatus = 'on' | 'off' | 'mixed'
 type BrowseMode = 'chat' | 'group' | 'all'
@@ -86,12 +86,6 @@ const INITIAL_FILTERS: ExpressionFilters = {
   sortBy: 'time',
 }
 
-const DEFAULT_STATS: StatsData = {
-  total: 0,
-  recent_7days: 0,
-  chat_count: 0,
-  top_chats: {},
-}
 
 /**
  * 表达方式管理主页面
@@ -174,7 +168,7 @@ export function ExpressionManagementPage({ browserHeader, retainedView }: {
     queryKey: ['expression', 'stats', { include_legacy: true }],
     queryFn: () => getExpressionStats({ include_legacy: true }),
   })
-  const stats: StatsData = statsQuery.data ?? DEFAULT_STATS
+  const stats = statsQuery.data
 
   // 聊天流列表包含历史及非当前账号的数据，由条目标签区分。
   const chatTargetsQuery = useQuery({
@@ -372,18 +366,20 @@ export function ExpressionManagementPage({ browserHeader, retainedView }: {
             <>
               <MetricStrip
                 items={[
-                  { label: '总数量', value: stats.total.toLocaleString() },
+                  { label: '总数量', value: stats?.total.toLocaleString() ?? '—' },
                   {
                     label: '近7天新增',
-                    value: `+${stats.recent_7days.toLocaleString()}`,
+                    value: stats ? `+${stats.recent_7days.toLocaleString()}` : '—',
                     positive: true,
                   },
-                  { label: '已停用', value: (stats.disabled_count ?? 0).toLocaleString() },
+                  { label: '已停用', value: stats ? (stats.disabled_count ?? 0).toLocaleString() : '—' },
                 ]}
               />
             </>
           }
         />
+        <StatisticsError error={statsQuery.error} pending={statsQuery.isFetching}
+          onRetry={() => { void statsQuery.refetch() }} />
         <DataBrowserLayout
           data-layout={workbenchGlobalScope ? 'single' : undefined}
           sidebar={

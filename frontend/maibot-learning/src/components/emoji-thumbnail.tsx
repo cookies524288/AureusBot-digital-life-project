@@ -1,30 +1,25 @@
-/**
- * 表情包缩略图组件
- * 
- * 特性：
- * - 自动处理 202 响应（缩略图生成中）
- * - 显示 Skeleton 占位符
- * - 自动重试加载
- * - 加载失败显示占位图标
- */
-
-import { useState, useEffect, useCallback } from 'react'
-import { Skeleton } from '@/components/ui/skeleton'
+import { useEffect, useState } from 'react'
 import { ImageIcon } from 'lucide-react'
+
+import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
 interface EmojiThumbnailProps {
   src: string
   alt?: string
   className?: string
-  /** 最大重试次数 */
+  /** 服务端仍在生成缩略图时的最大重试次数。 */
   maxRetries?: number
-  /** 重试间隔（毫秒） */
   retryInterval?: number
 }
 
-type LoadingState = 'loading' | 'loaded' | 'generating' | 'error'
+type PreviewState = {
+  src: string
+  status: 'loading' | 'loaded' | 'error'
+  url?: string
+}
 
+/** 图片请求、生成等待与 Object URL 均归当前来源所有（3.153 C1）。 */
 export function EmojiThumbnail({
   src,
   alt = '表情包',
@@ -32,94 +27,57 @@ export function EmojiThumbnail({
   maxRetries = 5,
   retryInterval = 1500,
 }: EmojiThumbnailProps) {
-  const [state, setState] = useState<LoadingState>('loading')
-  const [retryCount, setRetryCount] = useState(0)
-  const [imageSrc, setImageSrc] = useState<string | null>(null)
-  const [currentSrc, setCurrentSrc] = useState(src)
+  const [preview, setPreview] = useState<PreviewState>({ src, status: 'loading' })
 
-  // 当 src 变化时重置状态
-  if (src !== currentSrc) {
-    setState('loading')
-    setRetryCount(0)
-    setImageSrc(null)
-    setCurrentSrc(src)
-  }
+  if (preview.src !== src) setPreview({ src, status: 'loading' })
 
-  const loadImage = useCallback(async () => {
-    try {
-      const response = await fetch(src, {
-        credentials: 'include', // 携带 Cookie
-      })
+  useEffect(() => {
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let objectUrl: string | undefined
+    let retries = 0
 
-      if (response.status === 202) {
-        // 缩略图正在生成中
-        setState('generating')
-        
-        if (retryCount < maxRetries) {
-          // 延迟后重试
-          setTimeout(() => {
-            setRetryCount(prev => prev + 1)
-          }, retryInterval)
-        } else {
-          // 超过最大重试次数，显示错误
-          setState('error')
+    async function load() {
+      try {
+        const response = await fetch(src, { credentials: 'include', signal: controller.signal })
+        if (controller.signal.aborted) return
+        if (response.status === 202 && retries < maxRetries) {
+          retries += 1
+          timer = setTimeout(() => { void load() }, retryInterval)
+          return
         }
-        return
+        if (!response.ok || response.status === 202) {
+          setPreview({ src, status: 'error' })
+          return
+        }
+        const blob = await response.blob()
+        if (controller.signal.aborted) return
+        objectUrl = URL.createObjectURL(blob)
+        setPreview({ src, status: 'loaded', url: objectUrl })
+      } catch (error) {
+        if (controller.signal.aborted) return
+        console.error('加载图片失败:', error)
+        setPreview({ src, status: 'error' })
       }
-
-      if (!response.ok) {
-        setState('error')
-        return
-      }
-
-      // 成功获取图片
-      const blob = await response.blob()
-      const objectUrl = URL.createObjectURL(blob)
-      setImageSrc(objectUrl)
-      setState('loaded')
-    } catch (error) {
-      console.error('加载缩略图失败:', error)
-      setState('error')
     }
-  }, [src, retryCount, maxRetries, retryInterval])
 
-  useEffect(() => {
-    queueMicrotask(() => {
-      void loadImage()
-    })
-  }, [loadImage])
-
-  // 清理 Object URL
-  useEffect(() => {
+    void load()
     return () => {
-      if (imageSrc) {
-        URL.revokeObjectURL(imageSrc)
-      }
+      controller.abort()
+      clearTimeout(timer)
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [imageSrc])
+  }, [src, maxRetries, retryInterval])
 
-  // 加载中或生成中显示 Skeleton
-  if (state === 'loading' || state === 'generating') {
-    return (
-      <Skeleton className={cn('w-full h-full', className)} />
-    )
+  if (preview.src !== src || preview.status === 'loading') {
+    return <Skeleton className={cn('h-full w-full', className)} />
   }
-
-  // 加载失败显示占位图标
-  if (state === 'error' || !imageSrc) {
-    return (
-      <div className={cn('w-full h-full flex items-center justify-center bg-muted', className)}>
-        <ImageIcon className="h-8 w-8 text-muted-foreground" />
-      </div>
-    )
+  if (preview.status === 'error' || !preview.url) {
+    return <div role="img" aria-label={`${alt || '图片'}加载失败`}
+      className={cn('flex h-full w-full items-center justify-center bg-muted', className)}>
+      <ImageIcon aria-hidden="true" className="h-8 w-8 text-muted-foreground" />
+    </div>
   }
-
-  // 加载成功显示图片
-  return (
-    <img
-      src={imageSrc}
-      alt={alt}
-      className={cn('w-full h-full object-contain', className)}
-    />
-  )
+  return <img src={preview.url} alt={alt} onError={() => setPreview({ src, status: 'error' })}
+    className={cn('h-full w-full object-contain', className)} />
 }

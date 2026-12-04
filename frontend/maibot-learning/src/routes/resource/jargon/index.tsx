@@ -1,3 +1,4 @@
+import { StatisticsError } from '@/components/ui/statistics-error'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Check, ChevronDown, Download, MoreHorizontal, Plus, Trash2, Upload, X } from 'lucide-react'
 import { type ReactNode, type RefObject, useState } from 'react'
@@ -53,7 +54,6 @@ import { JargonList } from './JargonList'
 
 import type { Jargon, JargonChatInfo } from '@/types/jargon'
 import type { JargonExportScope } from './JargonDialogs'
-import type { StatsData } from './types'
 
 export interface JargonFilters {
   sortBy: 'time' | 'time_asc' | 'created' | 'created_asc'
@@ -182,16 +182,7 @@ export function JargonManagementPage({ browserHeader, retainedView }: {
     queryKey: ['jargon', 'stats'],
     queryFn: getJargonStats,
   })
-  const stats: StatsData = statsQuery.data?.data ?? {
-    total: 0,
-    confirmed_jargon: 0,
-    confirmed_not_jargon: 0,
-    manual_jargon: 0,
-    global_count: 0,
-    complete_count: 0,
-    chat_count: 0,
-    top_chats: {},
-  }
+  const stats = statsQuery.data?.data
 
   // 聊天列表：侧边栏（仅有记录的聊天）与表单（含空聊天）各取一份
   // 任何写操作成功后，按 'jargon' 前缀整体失效（列表 + 统计 + 聊天列表）
@@ -379,38 +370,38 @@ export function JargonManagementPage({ browserHeader, retainedView }: {
   const summaryOptions: Array<{
     value: JargonSummaryTab
     label: string
-    count: number
+    count: number | undefined
     className: string
   }> = [
-    { value: 'total', label: '总数量', count: stats.total, className: 'text-foreground' },
+    { value: 'total', label: '总数量', count: stats?.total, className: 'text-foreground' },
     {
       value: 'confirmed_jargon',
       label: '已确认黑话',
-      count: stats.confirmed_jargon,
+      count: stats?.confirmed_jargon,
       className: 'text-green-600',
     },
     {
       value: 'confirmed_not_jargon',
       label: '无黑话',
-      count: stats.confirmed_not_jargon,
+      count: stats?.confirmed_not_jargon,
       className: 'text-gray-500',
     },
     {
       value: 'manual_jargon',
       label: '手动黑话',
-      count: stats.manual_jargon,
+      count: stats?.manual_jargon,
       className: 'text-amber-600',
     },
     {
       value: 'global_count',
       label: '全局黑话',
-      count: stats.global_count,
+      count: stats?.global_count,
       className: 'text-blue-600',
     },
     {
       value: 'complete_count',
       label: '推断完成',
-      count: stats.complete_count,
+      count: stats?.complete_count,
       className: 'text-purple-600',
     },
   ]
@@ -455,7 +446,7 @@ export function JargonManagementPage({ browserHeader, retainedView }: {
               >
                 <span>{activeSummary.label}</span>
                 <span className={cn('tabular-nums', activeSummary.className)}>
-                  {activeSummary.count.toLocaleString()}
+                  {activeSummary.count?.toLocaleString() ?? '—'}
                 </span>
                 <ChevronDown className="h-4 w-4" />
               </Button>
@@ -470,7 +461,7 @@ export function JargonManagementPage({ browserHeader, retainedView }: {
                   >
                     <span>{option.label}</span>
                     <span className={cn('ml-auto pl-4 tabular-nums', option.className)}>
-                      {option.count.toLocaleString()}
+                      {option.count?.toLocaleString() ?? '—'}
                     </span>
                   </DropdownMenuRadioItem>
                 ))}
@@ -540,18 +531,20 @@ export function JargonManagementPage({ browserHeader, retainedView }: {
           summary={
             <MetricStrip
               items={[
-                { label: '总数量', value: stats.total.toLocaleString() },
+                { label: '总数量', value: stats?.total.toLocaleString() ?? '—' },
                 {
                   label: '已确认黑话',
-                  value: stats.confirmed_jargon.toLocaleString(),
+                  value: stats?.confirmed_jargon.toLocaleString() ?? '—',
                   positive: true,
                 },
-                { label: '推断完成', value: stats.complete_count.toLocaleString() },
-                { label: '已停用', value: (stats.disabled_count ?? 0).toLocaleString() },
+                { label: '推断完成', value: stats?.complete_count.toLocaleString() ?? '—' },
+                { label: '已停用', value: stats ? (stats.disabled_count ?? 0).toLocaleString() : '—' },
               ]}
             />
           }
         />
+        <StatisticsError error={statsQuery.error} pending={statsQuery.isFetching}
+          onRetry={() => { void statsQuery.refetch() }} />
         <DataBrowserLayout
           data-layout={workbenchGlobalScope ? 'single' : undefined}
           sidebar={

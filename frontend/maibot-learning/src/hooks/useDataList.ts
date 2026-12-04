@@ -193,7 +193,7 @@ export function useDataList<TItem, TFilters, TId = string>(
     }
     // 学习资料编号整理完成后，主页面只读通知刷新当前列表（D208、D220）。
     const refresh = () => {
-      if (canRead()) void queryClient.invalidateQueries({ queryKey: optionsFor(page).queryKey, exact: true })
+      if (canRead()) void queryClient.invalidateQueries({ queryKey: [domain] })
     }
     const timer = window.setTimeout(around, 0)
     window.addEventListener('aureus-learning-leave', stop)
