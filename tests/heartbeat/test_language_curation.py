@@ -1,8 +1,10 @@
-"""D296 表达策展在报告模式只留下运行报告。"""
+"""D296 表达、黑话和表情策展行为。"""
 
+import json
 from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
+from typing import Literal
 
 import pytest
 from alembic import command
@@ -20,6 +22,7 @@ from aureus.memory import (
     LanguageStore,
 )
 from aureus.organs import OrganRequest, OrganResponse
+from aureus.people import PeopleDirectory
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from tests.heartbeat.test_persona_growth_rules import NOW, identity
 from tests.memory.test_emoji import _png
@@ -80,6 +83,102 @@ async def test_curation_report_mode_performs_zero_writes(
         assert store.update_entry(LanguageKind.EXPRESSION, loser.entry_key, None, True)
         assert len(store.expression_pool()) == 2
     finally:
+        timeline.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("mode", "reject_group_style"), [("conservative", True), ("adapt", False)])
+async def test_curation_persona_filter_conservative_vs_adapt_and_skips_robots(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: Literal["conservative", "adapt"],
+    reject_group_style: bool,
+) -> None:
+    path = tmp_path / "isolated.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), "0006_curation_memes")
+    clock = ManualClock(NOW)
+    store = LanguageStore(path, clock=clock)
+    store.open()
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    people = PeopleDirectory(path, clock)
+    people.open()
+    try:
+        group_style = "开场点亮星灯"
+        rejected_style = "嘲笑第一次来的人"
+        robot_style = "自动播报已完成"
+        robot = people.meet("qq", "robot", "合成群友")
+        people.meet("qq", "friend", "合成群友")
+        assert people.mark_robot(robot.id, by="maintainer", verified=True, reason="合成机器人")
+        route = {"message_type": "group", "channel": "qq", "account_id": "bot", "recipient_id": "g"}
+        samples, proposals = [], []
+        for sender, style in (
+            ("friend", group_style),
+            ("friend", rejected_style),
+            ("robot", robot_style),
+        ):
+            record = timeline.append(
+                "message", style, ActorType.PERSON, sender, VisibilityScope.GROUP, route
+            )
+            samples.append(LanguageSample(f"t:{record.id}", record.id, sender, record.content))
+            proposals.append(
+                LanguageProposal(LanguageKind.EXPRESSION, style, "合成场景", (record.id,))
+            )
+        store.observe(samples, proposals)
+        entry_keys = {item.text: item.entry_key for item in store.expression_pool()}
+        assert set(entry_keys) == {group_style, rejected_style, robot_style}
+
+        modes: list[str] = []
+
+        async def judge(request: OrganRequest) -> OrganResponse:
+            assert request.organ_id == "judge"
+            assert request.context == {"task": "expression_curation"}
+            instructions, payload = request.prompt.split("\n", 1)
+            assert "conservative 严守人设" in instructions
+            assert "adapt 允许健康且与不变人格相容的群风" in instructions
+            data = json.loads(payload)
+            modes.append(data["mode"])
+            assert data["persona"]["immutable"] == identity().persona.immutable
+            assert {item["style"] for item in data["entries"]} == {group_style, rejected_style}
+            assert all(item["context"] == "合成场景" for item in data["entries"])
+            rejected = [
+                item["id"]
+                for item in data["entries"]
+                if data["mode"] == "conservative" or item["style"] == rejected_style
+            ]
+            return OrganResponse("judge", json.dumps({"reject": rejected}))
+
+        curation = LanguageCuration(
+            store,
+            None,
+            clock,
+            LanguageConfig(curation_mode="apply", curation_persona_mode=mode),
+            identity,
+            judge,
+            timeline=timeline,
+            robot=people.is_robot_account,
+        )
+        curation.has_judge = True
+        disabled = {rejected_style}
+        if reject_group_style:
+            disabled.add(group_style)
+        assert await curation.run() == (0, len(disabled))
+        assert modes == [mode]
+        assert {item.text for item in store.expression_pool()} == set(entry_keys) - disabled
+        with closing(open_connection(path)) as conn:
+            [report] = conn.execute(
+                "SELECT scanned, disabled, items FROM curation_runs WHERE kind='expression'"
+            ).fetchall()
+        assert (report["scanned"], report["disabled"]) == (2, len(disabled))
+        assert {item["key"]: item["reason"] for item in json.loads(report["items"])} == {
+            entry_keys[style]: "persona" for style in disabled
+        }
+        for style in disabled:
+            assert store.update_entry(LanguageKind.EXPRESSION, entry_keys[style], None, True)
+        assert {item.text: item.entry_key for item in store.expression_pool()} == entry_keys
+    finally:
+        people.close()
         timeline.close()
 
 
