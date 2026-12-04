@@ -117,6 +117,7 @@ class WorkingMemory:
         self._checkpoint: _Checkpoint | None = None
         self._legacy_revision: tuple[int, int | None] | None = None
         self._retry_at: datetime | None = None
+        self._nightly_reflection: str = ""
         self._focus: Sequence[TimelineRecord] = ()
         self._seen_id: int | None = None
         self.project: Callable[[TimelineRecord], Awaitable[TimelineRecord | None]] | None = None
@@ -265,17 +266,24 @@ class WorkingMemory:
             return list(records)
         return [row for item in records if (row := await self.project(item)) is not None]
 
+    def note_nightly_reflection(self, text: str) -> None:
+        """由心跳更新醒来时可用的客观沉淀材料。"""
+        self._nightly_reflection = text
+
     async def describe_context(self, *, focus: Sequence[TimelineRecord]) -> str:
         """将仍有效的总摘要和已选焦点写成资料块。"""
         if self._checkpoint is None:
             return ""
         summaries = await self.summaries()
-        if not summaries and not focus:
+        if not summaries and not focus and not self._nightly_reflection:
             return ""
         material = json.dumps(
             {
                 "滚动摘要": list(summaries.values()),
                 "近期焦点": [_entry(record) for record in focus],
+                **(
+                    {"昨晚的整理所得": self._nightly_reflection} if self._nightly_reflection else {}
+                ),
             },
             ensure_ascii=False,
         )

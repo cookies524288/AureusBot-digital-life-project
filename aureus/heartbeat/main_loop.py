@@ -17,7 +17,7 @@ import sqlite3
 from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from dataclasses import asdict, replace
-from datetime import datetime, timedelta, tzinfo
+from datetime import date, datetime, timedelta, tzinfo
 from enum import Enum, auto
 from random import random
 from typing import Any, cast
@@ -114,6 +114,7 @@ from aureus.heartbeat.events import (
     EVENT_IDENTITY_CHANGED,
     EVENT_JUDGMENT,
     EVENT_MESSAGE,
+    EVENT_NIGHTLY_REFLECTION,
     EVENT_ORGAN_CALL_ABANDONED,
     EVENT_PLANNING_INTERRUPTED,
     EVENT_REPLY_DECLINED,
@@ -158,6 +159,7 @@ from aureus.heartbeat.memory_consolidation import (
 )
 from aureus.heartbeat.memory_consolidation import ConsolidationOutcome, MemoryConsolidator
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource
+from aureus.heartbeat.nightly_reflection import REFLECTION_TASK, NightlyReflection, reflect_at_night
 from aureus.heartbeat.pending_learning_buffer import PendingLearningBuffer
 from aureus.heartbeat.perception import (
     InboundQueueFullError,
@@ -502,6 +504,8 @@ class Heartbeat:
         )
         self._mood = mood
         self._agenda = agenda
+        self._reflection_pending: DiaryOutcome | None = None
+        self._reflection_visible_day: date | None = None
         self._feedback = feedback
         self._agenda_hooks = AgendaHooks(agenda, timeline, clock, feedback, timezone)
         self._language = language
@@ -1859,6 +1863,7 @@ class Heartbeat:
             self._sync_conversation_boredom(inbox)
             await self._take_inbox_priority(inbox)
         # D76：先收下已到的来信，不能把发送前排队的消息算作发送后的回应。
+        await self._refresh_nightly_reflection()
         await self._take_in_perceptions()
         if inbox is not None:
             await self._take_inbox_followups(inbox)
@@ -1899,6 +1904,7 @@ class Heartbeat:
         await self._maybe_start_initiative()
         await self._maybe_start_exploration()
         self._maybe_start_diary()
+        self._maybe_start_nightly_reflection()
         if not diary_running:
             await self._maybe_start_persona_review()
         self._maybe_consolidate_memory()
@@ -2152,9 +2158,24 @@ class Heartbeat:
             return
         if isinstance(outcome, DiaryOutcome):
             assert self._diary is not None
-            await wait_for_cleanup(
-                asyncio.create_task(self._diary.finish(outcome), name="aureus-diary-finish")
-            )
+            task = asyncio.create_task(self._diary.finish(outcome), name="aureus-diary-finish")
+            await wait_for_cleanup(task)
+            if task.result() and self._config.nightly_reflection_enabled:
+                self._reflection_pending = outcome
+            return
+        if isinstance(outcome, NightlyReflection):
+            if outcome.text:
+                await wait_for_cleanup(
+                    asyncio.create_task(
+                        self._timeline.async_append(
+                            EVENT_NIGHTLY_REFLECTION,
+                            outcome.text,
+                            ActorType.ME,
+                            visibility=VisibilityScope.PRIVATE,
+                            metadata={"day": outcome.day.isoformat()},
+                        )
+                    )
+                )
             return
         if isinstance(outcome, exploration_runner.ExplorationOutcome):
             await wait_for_cleanup(
@@ -4218,6 +4239,63 @@ class Heartbeat:
         task.add_done_callback(self._on_thought_done)
         self._thought = _Thought(task, (), self._current_strategy(), exploration=started)
 
+    async def _refresh_nightly_reflection(self) -> None:
+        memory = self._working_memory
+        if not self._config.nightly_reflection_enabled or memory is None:
+            return
+        now = self._clock.now().astimezone(self._timezone)
+        if now.date() == self._reflection_visible_day:
+            return
+        previous_day = now.date() - timedelta(days=1)
+        records = await self._timeline.async_query(
+            TimelineQuery(
+                event_type=EVENT_NIGHTLY_REFLECTION,
+                since_time=now - timedelta(days=2),
+                latest=True,
+                limit=3,
+            )
+        )
+        latest = next(
+            (
+                record
+                for record in reversed(records)
+                if record.timestamp.astimezone(self._timezone).date() == previous_day
+            ),
+            None,
+        )
+        memory.note_nightly_reflection(latest.content if latest else "")
+        self._reflection_visible_day = now.date()
+
+    def _maybe_start_nightly_reflection(self) -> None:
+        pending = self._reflection_pending
+        if pending is None or self._thought is not None or self._unanswered or self._pending:
+            return
+        self._reflection_pending = None
+        strategy = self._current_strategy()
+        if (
+            strategy.effective_tier is EnergyTier.OVERDRAFT
+            or self._halt_status.halted
+            or "summarizer" not in self._available_organs
+            or self._body is None
+            or not self._body.read_sleep().night
+        ):
+            return
+
+        async def collect_material() -> NightlyReflection:
+            agenda = self._agenda
+            unfinished = await asyncio.to_thread(agenda.open_items) if agenda is not None else ()
+            return await reflect_at_night(
+                pending.day,
+                pending.text or "",
+                (),
+                [item.content for item in unfinished[:8]],
+                self._call_organ,
+            )
+
+        task = asyncio.create_task(collect_material(), name=REFLECTION_TASK)
+        task.add_done_callback(self._on_thought_done)
+        self._thought = _Thought(task, (), strategy)
+
     def _maybe_start_diary(self) -> None:
         """其他任务之后才写日记，始终共用唯一任务槽（D80）。"""
         if self._diary is None:
@@ -5073,7 +5151,10 @@ class Heartbeat:
             return
         if thought.task.get_name() == SELECTION_TASK:
             return
-        if thought.exploration is not None or thought.task.get_name() == "aureus-diary":
+        if thought.exploration is not None or thought.task.get_name() in (
+            "aureus-diary",
+            REFLECTION_TASK,
+        ):
             return  # 取消探索或日记不写结果，也不补记（D79、D80）。
         if thought.task.get_name() in ("aureus-persona-review", language_runner.TASK_NAME):
             return  # D81：取消不写结果，重启后允许再试。

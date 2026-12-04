@@ -223,7 +223,7 @@ class DiaryTracker:
             logger.exception("日记材料读不了，今天不写日记")
             return None
 
-    async def finish(self, outcome: DiaryOutcome) -> None:
+    async def finish(self, outcome: DiaryOutcome) -> bool:
         """主线程先写文件再留痕，任何失败都不补写。"""
         failure = outcome.failure
         name = ""
@@ -251,6 +251,8 @@ class DiaryTracker:
             )
         except Exception:
             logger.exception("日记时间线写失败，不补记")
+            return False
+        return failure is None
 
 
 async def write_diary(

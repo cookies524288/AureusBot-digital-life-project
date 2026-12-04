@@ -93,6 +93,8 @@ def organ_tasks(runtime: RuntimeConfig, available: Collection[str] = ()) -> dict
         "working_memory_summary": "utils",
         "image_description": "vlm",
     }
+    if runtime.heartbeat.nightly_reflection_enabled:
+        tasks["nightly_reflection"] = "summarizer"
     if runtime.heartbeat.split_reply_enabled:
         tasks["reply_segments"] = "fast_model"
     if runtime.language.expression_quality_enabled and runtime.language.expression_quality_organ:

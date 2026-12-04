@@ -79,6 +79,7 @@ from aureus.heartbeat.language_runner import local_language_scope, speaker_key
 from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
 from aureus.heartbeat.memory_summary_source import summary_scope_for
 from aureus.heartbeat.monologue import GlobalMonologueBuffer, InnerMonologueEntry, MonologueAction
+from aureus.heartbeat.nightly_reflection import NightlyReflection
 from aureus.heartbeat.people_context import format_people_context_group
 from aureus.heartbeat.perception import (
     Perception,
@@ -504,6 +505,7 @@ class _Thought:
         asyncio.Task[_ThoughtOutcome]
         | asyncio.Task[exploration_runner.ExplorationOutcome]
         | asyncio.Task[DiaryOutcome]
+        | asyncio.Task[NightlyReflection]
         | asyncio.Task[PersonaReviewOutcome]
         | asyncio.Task[bool]
         | asyncio.Task[ConsolidationOutcome]
