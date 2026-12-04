@@ -1191,6 +1191,41 @@ POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
         "index",
         "ix_session_note_audit_scope",
     ): """CREATE INDEX ix_session_note_audit_scope ON session_note_audit(scope_key, id)""",
+    ("table", "qzone_feeds"): """CREATE TABLE qzone_feeds (
+    feed_id TEXT PRIMARY KEY,
+    author_account_id TEXT NOT NULL,
+    author_name TEXT NOT NULL,
+    content TEXT NOT NULL,
+    published_at TEXT,
+    first_seen_at TEXT NOT NULL,
+    liked_by_me INTEGER NOT NULL DEFAULT 0,
+    commented_by_me INTEGER NOT NULL DEFAULT 0
+)""",
+    ("table", "qzone_action_ledger"): """CREATE TABLE qzone_action_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    action_kind TEXT NOT NULL,
+    target_id TEXT NOT NULL DEFAULT '',
+    budget_day TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    recorded_at TEXT NOT NULL
+)""",
+    (
+        "index",
+        "idx_qzone_ledger_day",
+    ): """CREATE INDEX idx_qzone_ledger_day ON qzone_action_ledger(budget_day, action_kind)""",
+    ("table", "qq_like_ledger"): """CREATE TABLE qq_like_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_account_id TEXT NOT NULL,
+    times INTEGER NOT NULL,
+    budget_day TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    recorded_at TEXT NOT NULL
+)""",
+    (
+        "index",
+        "idx_qq_like_day",
+    ): """CREATE INDEX idx_qq_like_day ON qq_like_ledger(budget_day, target_account_id)""",
 }
 REQUIRED = frozenset(CANONICAL_OBJECTS) - OPTIONAL.keys()
 FTS_DEPENDENCIES = {

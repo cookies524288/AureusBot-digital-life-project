@@ -1749,3 +1749,27 @@ def _revision_directory(tmp_path: Path) -> Path:
         encoding="utf-8",
     )
     return migration_dir.parent
+
+
+def test_qzone_migration_upgrade_and_downgrade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    paths.data_dir.mkdir(parents=True)
+    monkeypatch.setenv("AUREUS_DB_PATH", str(paths.database_file))
+    config = migrations._alembic_config()
+    command.upgrade(config, "0007_session_prompts_notes")
+    with closing(_database(paths)) as connection, connection:
+        connection.execute(
+            "INSERT INTO session_settings(scope_key, updated_at) VALUES ('keep', '')"
+        )
+    command.upgrade(config, "0008_qzone_and_qq_like")
+    with closing(_database(paths)) as connection:
+        assert connection.execute("SELECT 1 FROM qzone_feeds").fetchall() == []
+        assert connection.execute("SELECT 1 FROM qq_like_ledger").fetchall() == []
+        assert connection.execute("SELECT 1 FROM qzone_action_ledger").fetchall() == []
+    command.downgrade(config, "0007_session_prompts_notes")
+    with closing(_database(paths)) as connection:
+        names = {row[0] for row in connection.execute("SELECT name FROM sqlite_master")}
+        assert not {"qq_like_ledger", "qzone_feeds", "qzone_action_ledger"} & names
+        assert connection.execute("SELECT scope_key FROM session_settings").fetchone() == ("keep",)
