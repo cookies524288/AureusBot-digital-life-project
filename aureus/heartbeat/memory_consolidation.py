@@ -99,9 +99,10 @@ def summary_material(window: SummaryWindow, bot_name: str) -> str:
 
 @dataclass(frozen=True)
 class ConsolidationOutcome:
-    """用来决定何时再检查积累量。"""
+    """完成状态与可跨会话使用的整理收获，不含平台会话正文。"""
 
     completed: bool = False
+    reflection_material: str = ""
 
 
 class MemoryConsolidator:
@@ -139,8 +140,18 @@ class MemoryConsolidator:
                     delta = await _extract(window, call, preference, bot_name)
                     if delta is None:
                         return ConsolidationOutcome()
+                    committed = await self.index.async_commit_summary(
+                        window, delta, source.check_window
+                    )
+                    if not committed:
+                        return ConsolidationOutcome()
                     return ConsolidationOutcome(
-                        await self.index.async_commit_summary(window, delta, source.check_window)
+                        completed=True,
+                        reflection_material=(
+                            f"这轮复查了 {len(window.previous_summaries)} 条旧摘要、"
+                            f"{len(window.previous_facts)} 项旧事实，"
+                            f"确认了 {len(delta.facts)} 项新增或更正的事实。"
+                        ),
                     )
             batch = await asyncio.to_thread(
                 self.index.consolidation_batch, self.config.consolidation_batch
@@ -151,7 +162,10 @@ class MemoryConsolidator:
         except (sqlite3.Error, ValueError):
             logger.exception("睡眠记忆整理失败")
             return ConsolidationOutcome()
-        return ConsolidationOutcome(written)
+        return ConsolidationOutcome(
+            completed=written,
+            reflection_material="完成一批非会话记忆的整理。" if written else "",
+        )
 
 
 async def _extract(

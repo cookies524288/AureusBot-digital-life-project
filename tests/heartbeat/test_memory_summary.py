@@ -47,6 +47,7 @@ _PREFERENCE = ModelPreference.CHEAPEST
 class Rig:
     path: Path
     clock: ManualClock
+    timeline: TimelineDatabase
     inbox: InboxStore
     index: MemoryIndex
     source: PlatformSummarySource
@@ -112,7 +113,7 @@ def rig(tmp_path: Path) -> Iterator[Rig]:
     runner = MemoryConsolidator(index, config)
     runner.source, runner.has_organ = source, True
     try:
-        yield Rig(path, clock, inbox, index, source, runner, key)
+        yield Rig(path, clock, timeline, inbox, index, source, runner, key)
     finally:
         index.close()
         timeline.close()

@@ -110,6 +110,7 @@ from aureus.heartbeat.events import (
     EVENT_BACKGROUND_IMAGES,
     EVENT_COGNITIVE_STATE,
     EVENT_CONTEXT_TRIMMED,
+    EVENT_DIARY_WRITTEN,
     EVENT_EMERGENCY_RESUME,
     EVENT_EMERGENCY_STOP,
     EVENT_HORMONE_TRIGGERED,
@@ -534,7 +535,10 @@ class Heartbeat:
         )
         self._mood = mood
         self._agenda = agenda
-        self._reflection_pending: DiaryOutcome | None = None
+        self._reflection_pending_day: date | None = None
+        self._reflection_diary_day: date | None = None
+        self._reflection_recalled = ""
+        self._reflection_written_day: date | None = None
         self._reflection_visible_day: date | None = None
         self._feedback = feedback
         self._dialogue_feedback = DialogueFeedback(feedback, timeline, clock) if feedback else None
@@ -678,6 +682,7 @@ class Heartbeat:
         if config.roleplay_mode:
             initiative_config = initiative_config.model_copy(update={"enabled": False})
         calendar = calendar or BudgetCalendar(timezone)
+        self._reflection_calendar = calendar
         self._initiative = InitiativeTracker(initiative_config, timeline, feedback, calendar)
         self._cortisol = (
             CortisolTiming(cortisol, calendar.timezone, feedback)
@@ -1952,7 +1957,6 @@ class Heartbeat:
             self._sync_conversation_boredom(inbox)
             await self._take_inbox_priority(inbox)
         # D76：先收下已到的来信，不能把发送前排队的消息算作发送后的回应。
-        await self._refresh_nightly_reflection()
         await self._take_in_perceptions()
         if self._dialogue_feedback is not None:
             await self._dialogue_feedback.settle()
@@ -1968,6 +1972,7 @@ class Heartbeat:
         had_thought = self._thought is not None
         diary_running = bool(self._thought and self._thought.task.get_name() == "aureus-diary")
         await self._collect_finished_thought()
+        await self._refresh_nightly_reflection()
         await self._flush_deferred_records()
         await self._collect_finished_judgments()
         if inbox is not None:
@@ -2256,6 +2261,7 @@ class Heartbeat:
             self._memory_consolidator.finish(outcome, self._clock.now())
             if outcome.completed:
                 self.live_events.publish(LiveEvent(TOPIC_RESOURCES, {"resource": RESOURCE_MEMORY}))
+                self._queue_nightly_reflection(recalled=outcome.reflection_material)
             return
         if isinstance(outcome, growth.PersonaReviewOutcome):
             await wait_for_cleanup(
@@ -2268,8 +2274,8 @@ class Heartbeat:
             assert self._diary is not None
             task = asyncio.create_task(self._diary.finish(outcome), name="aureus-diary-finish")
             await wait_for_cleanup(task)
-            if task.result() and self._config.nightly_reflection_enabled:
-                self._reflection_pending = outcome
+            if task.result():
+                self._queue_nightly_reflection(diary_day=outcome.day)
             return
         if isinstance(outcome, NightlyReflection):
             if outcome.text:
@@ -2284,6 +2290,9 @@ class Heartbeat:
                         )
                     )
                 )
+                self._reflection_written_day = outcome.day
+                if self._reflection_visible_day == outcome.day:
+                    self._reflection_visible_day = None
             return
         if isinstance(outcome, exploration_runner.ExplorationOutcome):
             await wait_for_cleanup(
@@ -4569,55 +4578,101 @@ class Heartbeat:
         task.add_done_callback(self._on_thought_done)
         self._thought = _Thought(task, (), self._current_strategy(), exploration=started)
 
+    def _reflection_night(self) -> tuple[date, bool] | None:
+        """取当前夜段或最近结束的夜段，以夜段起始日本地日期标记。"""
+        body = self._body
+        if body is None or not body.config.sleep_enabled:
+            return None
+        now = self._clock.now().astimezone(self._reflection_calendar.timezone)
+        night_day = (
+            now.date()
+            if now.hour >= body.config.night_start_hour
+            else (now.date() - timedelta(days=1))
+        )
+        return night_day, body.read_sleep().night
+
+    def _queue_nightly_reflection(
+        self, *, diary_day: date | None = None, recalled: str = ""
+    ) -> None:
+        if not self._config.nightly_reflection_enabled:
+            return
+        night = self._reflection_night()
+        if night is None or not night[1] or night[0] == self._reflection_written_day:
+            return
+        day = night[0]
+        if self._reflection_pending_day != day:
+            self._reflection_diary_day = None
+            self._reflection_recalled = ""
+        self._reflection_pending_day = day
+        if diary_day is not None:
+            self._reflection_diary_day = diary_day
+        if recalled:
+            self._reflection_recalled = recalled
+
     async def _refresh_nightly_reflection(self) -> None:
         memory = self._working_memory
         if not self._config.nightly_reflection_enabled or memory is None:
             return
-        now = self._clock.now().astimezone(self._timezone)
-        if now.date() == self._reflection_visible_day:
+        night = self._reflection_night()
+        if night is None or night[1] or night[0] == self._reflection_visible_day:
             return
-        previous_day = now.date() - timedelta(days=1)
+        day = night[0]
         records = await self._timeline.async_query(
             TimelineQuery(
                 event_type=EVENT_NIGHTLY_REFLECTION,
-                since_time=now - timedelta(days=2),
+                metadata={"day": day.isoformat()},
                 latest=True,
-                limit=3,
+                limit=1,
             )
         )
-        latest = next(
-            (
-                record
-                for record in reversed(records)
-                if record.timestamp.astimezone(self._timezone).date() == previous_day
-            ),
-            None,
-        )
-        memory.note_nightly_reflection(latest.content if latest else "")
-        self._reflection_visible_day = now.date()
+        memory.note_nightly_reflection(records[0].content if records else "")
+        self._reflection_visible_day = day
 
     def _maybe_start_nightly_reflection(self) -> None:
-        pending = self._reflection_pending
-        if pending is None or self._thought is not None or self._unanswered or self._pending:
+        day = self._reflection_pending_day
+        if day is None or self._thought is not None or self._unanswered or self._pending:
             return
-        self._reflection_pending = None
+        diary_day = self._reflection_diary_day
+        recalled = self._reflection_recalled
+        self._reflection_pending_day = None
+        self._reflection_diary_day = None
+        self._reflection_recalled = ""
         strategy = self._current_strategy()
         if (
             strategy.effective_tier is EnergyTier.OVERDRAFT
             or self._halt_status.halted
+            or self._stop_requested
             or "summarizer" not in self._available_organs
-            or self._body is None
-            or not self._body.read_sleep().night
+            or self._reflection_night() != (day, True)
         ):
             return
+        diary_calendar = (
+            self._diary.calendar if self._diary is not None else self._reflection_calendar
+        )
+        diary_day = diary_day or diary_calendar.day_of(self._clock.now())
 
         async def collect_material() -> NightlyReflection:
+            already_written = await self._timeline.async_query(
+                TimelineQuery(
+                    event_type=EVENT_NIGHTLY_REFLECTION, metadata={"day": day.isoformat()}, limit=1
+                )
+            )
+            if already_written:
+                return NightlyReflection(day)
+            diaries = await self._timeline.async_query(
+                TimelineQuery(
+                    event_type=EVENT_DIARY_WRITTEN,
+                    metadata={"day": diary_day.isoformat()},
+                    latest=True,
+                    limit=1,
+                )
+            )
             agenda = self._agenda
             unfinished = await asyncio.to_thread(agenda.open_items) if agenda is not None else ()
             return await reflect_at_night(
-                pending.day,
-                pending.text or "",
-                (),
+                day,
+                diaries[0].content if diaries else "",
+                (recalled,) if recalled else (),
                 [item.content for item in unfinished[:8]],
                 self._call_organ,
             )
