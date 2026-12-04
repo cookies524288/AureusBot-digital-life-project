@@ -13,6 +13,7 @@ import {
 } from '../../plugins/marketplace-api'
 import { useInitialReadWait } from '../../lib/wait'
 import { pushToast } from '../../notices/toast'
+import { PageHeader } from '../../ui/PageHeader'
 import { asError, PluginContributionView, PluginRoot, useActivePlugins, usePluginContributions, usePluginErrors, usePluginRuntime } from '../../plugins/PluginRuntime'
 import {
   InstalledPluginDetail,
@@ -164,9 +165,7 @@ export default function PluginsPage() {
   }
 
   return <section className="console-overview-page plugin-page" aria-labelledby="plugins-title">
-    <header className="console-page-header">
-      <div><h1 id="plugins-title">插件</h1><p>浏览官方插件市场，管理已安装插件的权限、更新和卸载。</p></div>
-    </header>
+    <PageHeader headingId="plugins-title" title="插件" subtitle="浏览官方插件市场，管理已安装插件的权限、更新和卸载。" />
     <div className="plugin-tabs" role="tablist" aria-label="插件页签">
       <button type="button" role="tab" aria-selected={tab === 'market'} onClick={() => {
         setTab('market')

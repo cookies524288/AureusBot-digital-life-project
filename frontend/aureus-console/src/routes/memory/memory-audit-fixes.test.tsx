@@ -91,7 +91,7 @@ describe('记忆图谱与子页修复验证', () => {
     vi.restoreAllMocks()
   })
 
-  test('memory-graph.js 为 SVG text 显式设置计算字体，且 12 条平行边标签分散不堆叠', () => {
+  test('memory-graph.js 让 SVG text 从页面继承字体，且 12 条平行边标签分散不堆叠', () => {
     vi.stubGlobal('document', {
       documentElement: {},
       body: {},
@@ -115,7 +115,7 @@ describe('记忆图谱与子页修复验证', () => {
     const texts = findAll(canvas.element, node => node.tagName === 'text')
     expect(texts.length).toBeGreaterThan(2)
     for (const node of texts) {
-      expect(node.style.fontFamily).toContain('Ark Pixel')
+      expect(node.style.fontFamily).toBeUndefined()
     }
 
     const edgeGroups = findAll(canvas.element, node => node.classList.contains('memory-graph-edge'))

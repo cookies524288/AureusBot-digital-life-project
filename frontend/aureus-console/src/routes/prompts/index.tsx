@@ -5,6 +5,7 @@ import { getAuth } from '../../lib/auth'
 import { organLabel } from '../../lib/organ-labels'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
+import { PageHeader } from '../../ui/PageHeader'
 import { catalogKey, denied, errorText, filterTemplates, readCatalog, selectTemplate, writeTemplate,
   type PromptTemplate } from './prompt-data'
 import '../console-pages.css'
@@ -104,9 +105,9 @@ export default function PromptsPage() {
   }
 
   return <section className="prompts-page" aria-labelledby="prompts-title">
-    <header className="console-page-header"><h1 id="prompts-title">Prompt 管理</h1>
+    <PageHeader headingId="prompts-title" title="Prompt 管理" actions={
       <button type="button" className="ui-btn ui-btn-sm prompts-refresh" disabled={busy || catalog.isFetching} onClick={() => void run()}>
-        {receipt || catalog.error ? '重新读取提示词' : '刷新提示词'}</button></header>
+        {receipt || catalog.error ? '重新读取提示词' : '刷新提示词'}</button>} />
     {notice && <p role="status" className="console-page-banner">{notice}</p>}
     {receipt && <p role="status">{receipt.message} 等待重新读取。</p>}
     {(error || catalog.error) && <p role="alert" className="console-page-error">{error || errorText(catalog.error)}</p>}

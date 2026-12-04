@@ -2,12 +2,19 @@
 export function startRouteEntrance(page: HTMLElement) {
   const preference = matchMedia('(prefers-reduced-motion: reduce)')
   if (preference.matches) return
+  const style = getComputedStyle(page)
+  const routeDuration = style.getPropertyValue('--motion-route').trim()
+  const duration = routeDuration.endsWith('ms')
+    ? Number.parseFloat(routeDuration)
+    : Number.parseFloat(routeDuration) * 1000
   const animation = page.animate(
     [
-      { opacity: 0, filter: 'blur(5px)', translate: '0 7px' },
+      { opacity: 0, filter: `blur(${style.getPropertyValue('--motion-route-blur').trim()})`,
+        translate: `0 ${style.getPropertyValue('--motion-route-offset').trim()}` },
       { opacity: 1, filter: 'blur(0)', translate: 'none' },
     ],
-    { duration: 360, easing: 'cubic-bezier(.22,.72,.24,1)' },
+    { duration,
+      easing: style.getPropertyValue('--motion-ease').trim() },
   )
   function stop() {
     preference.removeEventListener('change', stop)

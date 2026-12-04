@@ -28,7 +28,6 @@
 .console-text-list article small {color:var(--text-2)}
 .console-text-list article[data-removed] p,.console-text-list article[data-removed] .console-text-source {color:var(--text)}
 .console-text-dialog { width: min(46rem, calc(100% - 2rem)); max-height: 90dvh; padding: 1rem; overflow: auto; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); color: var(--text); }
-.console-text-dialog::backdrop { background: var(--backdrop); }
 .console-text-fields dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .console-text-stack label { display: grid; gap: 0.3rem; }
 .console-text-stack textarea { width: 100%; resize: vertical; font: inherit; font-family: var(--font-body); }

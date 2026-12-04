@@ -54,7 +54,6 @@
 .console-audit-event { display: grid; gap: 0.25rem; text-align: start; overflow-wrap: anywhere; }
 .console-audit small, .console-audit time { color: var(--text-2); }
 .console-audit-dialog { width: min(38rem, calc(100% - 2rem)); max-height: 90dvh; padding: 1rem; overflow: auto; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); color: var(--text); }
-.console-audit-dialog::backdrop { background: var(--backdrop); }
 .console-audit-dialog p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .console-memory-flow-page { display:flex; flex-direction:column; gap:10px; min-width:0; }
 .console-memory-flow-panel { display:grid; gap:10px; min-width:0; }

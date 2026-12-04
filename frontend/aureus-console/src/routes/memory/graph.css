@@ -54,7 +54,6 @@
 .console-graph .memory-graph-viewport .is-dense .memory-graph-edge:not(:hover, :focus) text { visibility: hidden; }
 .console-graph-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .console-graph-dialog { width: min(40rem, calc(100% - 2rem)); max-height: 90dvh; padding: 1rem; overflow: auto; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); color: var(--text); }
-.console-graph-dialog::backdrop { background: var(--backdrop); }
 .console-graph-dialog dt { color: var(--text-2); }
 .console-graph-dialog dd { margin: 0 0 0.5rem; overflow-wrap: anywhere; }
 @media (max-width: 1050px) { .console-graph-layout { grid-template-columns: minmax(0, 1fr); } }

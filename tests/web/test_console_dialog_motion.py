@@ -89,10 +89,10 @@ FOCUS_DIALOGS = {
 
 
 def _assert_focus(sample: dict[str, object]) -> None:
-    assert sample["name"] == "console-dialog-focus-in"
+    assert sample["name"] == "ui-dialog-in"
     assert sample["duration"] == "0.53s"
     assert sample["timing"] == "cubic-bezier(0.22, 0.72, 0.24, 1)"
-    assert sample["backdrop"] == "console-dialog-backdrop-in"
+    assert sample["backdrop"] == "ui-backdrop-in"
     assert sample["backdropDuration"] == "0.53s"
     assert sample["animations"] == 1
     assert sample["firstOpacity"] == "0" and sample["lastOpacity"] == "1"
@@ -100,10 +100,10 @@ def _assert_focus(sample: dict[str, object]) -> None:
 
 
 def _assert_drawer(sample: dict[str, object]) -> None:
-    assert sample["name"] == "console-dialog-drawer-in"
+    assert sample["name"] == "ui-drawer-in"
     assert sample["duration"] == "0.53s"
     assert sample["timing"] == "cubic-bezier(0.22, 0.72, 0.24, 1)"
-    assert sample["backdrop"] == "console-dialog-backdrop-in"
+    assert sample["backdrop"] == "ui-backdrop-in"
     assert sample["backdropDuration"] == "0.53s"
     assert sample["animations"] == 1
     assert sample["firstOpacity"] == "0" and sample["lastOpacity"] == "1"
@@ -139,7 +139,7 @@ def test_dialog_entrance_motion_covers_console_dialogs(tmp_path: Path) -> None:
 const samples = {{
   ...Object.fromEntries(Object.entries({json.dumps(FOCUS_DIALOGS)}).map(([name, className]) =>
     [name, measure(name, className)])),
-  drawer: measure('drawer', 'drawer'),
+  drawer: measure('drawer', 'ui-drawer'),
   dataDrawer: measure('dataDrawer', '', {{'data-drawer': ''}}),
 }};
 return samples;
@@ -209,7 +209,7 @@ return {
         )
         for sample in settled.values():
             assert sample["filter"] == "blur(2px)"
-            assert sample["background"] == "rgba(0, 20, 25, 0.28)"
+            assert sample["background"] == "rgba(37, 41, 43, 0.45)"
 
         browser.command(
             "Emulation.setEmulatedMedia",
@@ -223,7 +223,7 @@ return {
                 + """
 return {
   plain: measure('plain', ''),
-  drawer: measure('drawer', 'drawer'),
+  drawer: measure('drawer', 'ui-drawer'),
   organ: measure('organ', 'organ-dialog'),
 };
 """,
@@ -236,4 +236,4 @@ return {
             assert sample["backdropDuration"] == "0s"
             assert sample["animations"] == 0
             assert sample["backdropFilter"] == "blur(2px)"
-            assert sample["backdropBackground"] == "rgba(0, 20, 25, 0.28)"
+            assert sample["backdropBackground"] == "rgba(37, 41, 43, 0.45)"

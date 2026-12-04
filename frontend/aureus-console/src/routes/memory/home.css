@@ -7,7 +7,7 @@
 .console-memory-main-tabs, .console-memory-subtabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .console-memory-main-tabs a, .console-memory-subtabs a {
   display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px; border: 1px solid var(--rule);
-  border-radius: 8px; background: var(--surface); color: var(--text); font: 13px/1.4 var(--font-display);
+  border-radius: 8px; background: var(--surface); color: var(--text); font: var(--text-label)/1.4 var(--font-display);
   text-decoration: none; transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease;
 }
 .console-memory-main-tabs a:is(:hover, :focus-visible), .console-memory-subtabs a:is(:hover, :focus-visible) {

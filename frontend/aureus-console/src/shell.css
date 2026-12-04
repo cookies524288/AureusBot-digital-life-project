@@ -111,3 +111,7 @@ button.shell-theme:active { transform:translateY(2px); box-shadow:none; }
   .console-route[data-page='learning'] { padding:0 8px 8px; }
 }
 @media(prefers-reduced-motion:reduce) { .console-layout *, .console-layout *::before,.console-layout *::after,.console-auth * { transition:none!important; animation:none!important; } }
+
+@media (min-width:821px) and (pointer:coarse) {
+  .console-nav .shell-item { min-height:44px; height:44px; }
+}

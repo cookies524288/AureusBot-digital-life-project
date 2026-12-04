@@ -381,24 +381,26 @@ dialog::backdrop {
 
 @media (prefers-reduced-motion: no-preference) {
   dialog[open] {
-    animation: ui-dialog-in var(--console-dialog-reveal, 0.53s) var(--motion-ease);
+    animation: ui-dialog-in var(--motion-dialog) var(--motion-ease);
   }
   dialog.ui-drawer[open],
-  dialog[data-drawer][open] {
-    animation: ui-drawer-in var(--console-dialog-reveal, 0.53s) var(--motion-ease);
+  dialog[data-drawer][open],
+  dialog.organ-editor-drawer[open],
+  dialog.console-picture-dialog[open] {
+    animation: ui-drawer-in var(--motion-dialog) var(--motion-ease);
   }
   dialog[open]::backdrop {
-    animation: ui-backdrop-in var(--console-dialog-reveal, 0.53s) var(--motion-ease);
+    animation: ui-backdrop-in var(--motion-dialog) var(--motion-ease);
   }
 }
 
 @keyframes ui-dialog-in {
-  from { opacity: 0; filter: blur(6px); translate: 0 7px; scale: .985; }
+  from { opacity: 0; filter: blur(var(--motion-dialog-blur)); translate: 0 var(--motion-dialog-offset); scale: .985; }
   to { opacity: 1; filter: none; translate: 0; scale: 1; }
 }
 
 @keyframes ui-drawer-in {
-  from { opacity: 0; filter: blur(5px); translate: 12px 0; }
+  from { opacity: 0; filter: blur(var(--motion-drawer-blur)); translate: var(--motion-drawer-offset) 0; }
   to { opacity: 1; filter: none; translate: 0; }
 }
 
