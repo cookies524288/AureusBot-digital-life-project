@@ -1,0 +1,63 @@
+import { QueryObserver } from '@tanstack/react-query'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
+import { createLiveQueryUpdates } from './live-query'
+import { createConsoleQueryClient } from './query'
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }))
+})
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+function watch(key: readonly unknown[], initial: string) {
+  const client = createConsoleQueryClient()
+  let server = initial
+  const read = vi.fn(async () => server)
+  client.setQueryData(key, initial)
+  const observer = new QueryObserver(client, { queryKey: key, queryFn: read })
+  const unsubscribe = observer.subscribe(() => {})
+  return { client, read, observer, write: (value: string) => { server = value },
+    stop: () => { unsubscribe(); client.clear() } }
+}
+
+test('重连刷新活动控制台数据，保留禁用的草稿并让非活动缓存下次补读', async () => {
+  const state = watch(['models', 'config'], '旧模型')
+  const updates = createLiveQueryUpdates(state.client)
+  const draft = { values: { timeout: 21 } }
+  const readDraft = vi.fn(async () => draft)
+  state.client.setQueryData(['config', 'draft'], draft)
+  const draftObserver = new QueryObserver(state.client, {
+    queryKey: ['config', 'draft'], queryFn: readDraft, enabled: false,
+  })
+  const unsubscribe = draftObserver.subscribe(() => {})
+  const readInactive = vi.fn(async () => '新插件')
+  state.client.setQueryData(['plugins', 'list'], '旧插件')
+  state.write('新模型')
+  updates.onEvent({ type: 'event', topic: 'resync' })
+  await vi.advanceTimersByTimeAsync(250)
+  expect(state.read).toHaveBeenCalledOnce()
+  expect(state.observer.getCurrentResult().data).toBe('新模型')
+  expect(state.client.getQueryData(['config', 'draft'])).toEqual(draft)
+  expect(readDraft).not.toHaveBeenCalled()
+  expect(state.client.getQueryState(['plugins', 'list'])?.isInvalidated).toBe(true)
+  await state.client.fetchQuery({ queryKey: ['plugins', 'list'], queryFn: readInactive })
+  expect(readInactive).toHaveBeenCalledOnce()
+  expect(state.client.getQueryData(['plugins', 'list'])).toBe('新插件')
+  unsubscribe(); updates.stop(); state.stop()
+})
+
+test.each([
+  ['people', ['memory', 'profiles', { page: 0 }]],
+  ['keys', ['models', 'config']],
+] as const)('%s 事件补读真实依赖数据并合并重复通知', async (section, key) => {
+  const state = watch(key, '旧内容')
+  const updates = createLiveQueryUpdates(state.client)
+  state.write('更新后的内容')
+  updates.onEvent({ type: 'event', topic: 'console', data: { section } })
+  updates.onEvent({ type: 'event', topic: 'console', data: { section } })
+  await vi.advanceTimersByTimeAsync(250)
+  expect(state.read).toHaveBeenCalledOnce()
+  expect(state.client.getQueryData(key)).toBe('更新后的内容')
+  updates.stop(); state.stop()
+})

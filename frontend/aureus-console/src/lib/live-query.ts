@@ -20,10 +20,10 @@ const consoleSectionKeys = new Map<string, readonly QueryKey[]>([
   ['config', [queryKeys.config, queryKeys.overview]],
   ['models', [queryKeys.models, queryKeys.overview]],
   ['organs', [queryKeys.organs, queryKeys.overview]],
-  ['keys', [queryKeys.keys, queryKeys.overview]],
+  ['keys', [queryKeys.keys, queryKeys.models, queryKeys.overview]],
   ['persona', [queryKeys.persona, queryKeys.overview]],
   ['prompts', [queryKeys.prompts, queryKeys.overview]],
-  ['people', [queryKeys.people, queryKeys.overview]],
+  ['people', [queryKeys.people, queryKeys.profiles, queryKeys.overview]],
   ['plugins', [queryKeys.plugins, queryKeys.overview]],
   ['recall_tuning', [queryKeys.config, queryKeys.overview]],
 ])
@@ -33,7 +33,9 @@ const topicKeys = new Map<string, readonly QueryKey[]>([
   ['inbox', [[...queryKeys.timeline, 'overview-recent'], queryKeys.inbox]],
   ['round', [queryKeys.overview]],
   ['resources', memoryKeys],
-  ['resync', [queryKeys.timeline, queryKeys.overview, queryKeys.inbox, ...memoryKeys]],
+  ['resync', [queryKeys.timeline, queryKeys.overview, queryKeys.inbox, queryKeys.monitor,
+    queryKeys.config, queryKeys.models, queryKeys.organs, queryKeys.keys, queryKeys.persona,
+    queryKeys.prompts, queryKeys.people, queryKeys.plugins, ...memoryKeys]],
 ])
 
 const LEARNING_RESOURCES = new Set(['language', 'expression', 'emoji'])
