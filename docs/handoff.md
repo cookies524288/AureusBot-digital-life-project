@@ -1,3 +1,10 @@
+## 2026-12-04 3.152 导航与二级菜单动效（源码、构建、推送完成，待实机验收）
+
+- 新增 D290 与 [3.152 导航与二级菜单任务单](tasks/3.152-navigation-motion.md)，已逐项完成十一项验收并提交。包括侧栏透明背景2px模糊、右缘渐变模糊、Logo先随栏后贝塞尔左滑、品牌文字1.16秒后900ms慢速模糊淡入、切页360ms/5px模糊淡入、精简导航、弹层背景关闭、大写器官名称和设置页头透明。
+- 控制台源码 `ebe97d38`、`f49f4be7`、`74df0b79`、`4986fdfd`。学习工作台Radix AlertDialog修复 `3e56e20b`。浏览器合同、遗留导航合同更新提交 `097b62eb`、`d77c0e14`。D290文档续记、路线图完成状态另有本轮提交。
+- 验证：控制台 `npm run build` 成功、TypeScript通过、Vitest 46文件198项通过；学习工作台 `npm run build` 成功。构建后同一控制台静态包运行 `tests/web/test_console_navigation_motion.py`、`test_console_assets.py`、`test_console_plugin_host.py`，15 passed；器官专项5 passed。学习工作台AlertDialog背景关闭、内容不误关及焦点回归通过合成真实浏览器。截图见 `E:/Temp/aureus-3.152-expanded-navigation.png`。
+- 待维护者重启根目录 `Aureus.exe` 实机验收。未操作正式数据或模型。
+- 另有 `test_console_button_depth.py` 的 `#monitor-status-panel > button` 旧选择器失败，与本任务导航改动无关。本轮推送只包含已提交源码、浏览器合同、D290/路线图/交接和静态构建，不包含工作区未跟踪的旧归档删除及启动器修改。
 ## 2026-12-04 前端深度审查 3.151（源码完成，static 已构建）
 
 - 新增 D289 与 [3.151 前端深度审查](tasks/3.151-frontend-deep-audit.md)。

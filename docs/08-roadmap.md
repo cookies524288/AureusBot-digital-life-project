@@ -508,4 +508,4 @@
 阶段 3 整体验收：[3.148 模块复用与解耦](tasks/3.148-module-reuse.md) 八项完成；[3.149 鲁棒性验收](tasks/3.149-robustness.md) 完成专项与严格发布门禁。
 2026-12-04 前端深度审查：[3.151 前端深度审查与统一收口](tasks/3.151-frontend-deep-audit.md) **完成（D289，源码与 static/console、static/learning-workbench 已构建，待维护者重启 `Aureus.exe` 验收）**。
 
-2026-12-04 路线图 3.152（D290）导航与二级菜单交互调整：**实现中**，任务单 [3.152-navigation-motion.md](tasks/3.152-navigation-motion.md)。本步骤取代 D289 中对应的更多页面、导航主题/密码、中文器官名和平台桌面独立设置按钮行为；暂不标记 3.152 完成，待八项实证验收。
+2026-12-04 路线图 3.152（D290）导航与二级菜单交互调整：**完成（源码与 `static/console`、`static/learning-workbench` 已构建，等待维护者重启 `Aureus.exe` 验收）**，任务单 [3.152-navigation-motion.md](tasks/3.152-navigation-motion.md)。本步骤取代 D289 中对应的更多页面、导航主题/密码、中文器官名和平台桌面独立设置按钮行为。
