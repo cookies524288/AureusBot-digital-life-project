@@ -206,6 +206,7 @@ from aureus.heartbeat.reply_strategy import ReplyStrategy, choose_strategy
 from aureus.heartbeat.round_timing import RoundTiming, timing_now
 from aureus.heartbeat.round_trace import BackgroundImageTrace, OrganCaller, observed_organ_call
 from aureus.heartbeat.self_check import describe_self_check
+from aureus.heartbeat.session_notes import SessionSettingsStore
 from aureus.heartbeat.social_observer import SocialObserver, social_scope
 from aureus.heartbeat.typo_generator import ChineseTypoGenerator, TypoPlan
 from aureus.hormones import (
@@ -382,6 +383,7 @@ class Heartbeat:
         typo_generator: ChineseTypoGenerator | None = None,
         social_random: Callable[[], float] = random,
         social_ledger: SocialLedger | None = None,
+        session_settings: SessionSettingsStore | None = None,
     ) -> None:
         """创建心跳。时间线要由调用方先打开。
 
@@ -405,6 +407,7 @@ class Heartbeat:
             people: 人物档案，收感知时按（通道, 账号）认人；
                 不给就不认人，只按通道给的可信度分用户和别人。
             people_config: 人际配置，控制回复是否附带历史资料。
+            session_settings: 会话开关与提示词。
             social_ledger: 可选关系账本，汇总已发生的互动及有据观察。
             identity_history: 身份的版本历史，要已经和 identity.toml 对过；醒来时据此记下用户改了
                 哪几层设定（D62）。不给就不记。
@@ -463,6 +466,8 @@ class Heartbeat:
         self._body = body
         self._people = people
         self._social_ledger = social_ledger
+        self.session_settings = session_settings
+        self._platform_route_allowed: Callable[[ConversationKey], bool] = lambda _: True
         self._social_observer = (
             SocialObserver(social_ledger, clock, self._call_organ)
             if social_ledger is not None
@@ -590,6 +595,7 @@ class Heartbeat:
             people=people,
             people_config=people_config,
             social_ledger=social_ledger,
+            session_settings=session_settings,
             working_memory=working_memory,
             platform_history=(
                 PlatformHistory(inbox_store, timeline.platform_history) if inbox_store else None
@@ -927,7 +933,8 @@ class Heartbeat:
         if chat := self._conversation.chat_plugins:
             chat.allows = allows
         if self._platform_inbox is not None:
-            self._platform_inbox.allows = allows
+            self._platform_route_allowed = allows
+            self._platform_inbox.allows = lambda key: allows(key) and self._session_enabled(key)
             if self._platform_inbox.residence is not None:
                 self._wake.set()
         if self._language is not None:
@@ -1086,13 +1093,20 @@ class Heartbeat:
         chat_write: Awaitable[None] | None = None
         try:
             allowed = inbox.allows(message.conversation)
-            if allowed:
+            if self._platform_route_allowed(message.conversation):
                 self.live_events.publish(
                     LiveEvent(
                         TOPIC_INBOX,
                         {"id": message.id, "conversation": asdict(message.conversation)},
                     )
                 )
+            if (
+                not self._session_enabled(message.conversation)
+                and self._platform_route_allowed(message.conversation)
+                and message.direction == "incoming"
+            ):
+                self._submit_inbox((message,))
+                self._wake.set()
             if allowed and message.direction == "incoming":
                 self._cancel_language_maintenance()
                 self._cancel_emoji_label()
@@ -2483,7 +2497,11 @@ class Heartbeat:
             )
 
         def can_deliver() -> bool:
-            return route_permitted() and check_original()
+            return (
+                self._session_enabled(social_scope(target))
+                and route_permitted()
+                and check_original()
+            )
 
         receipt: PartReceipt | None = None
         source_ids = [
@@ -3747,8 +3765,15 @@ class Heartbeat:
             return perception.trust is TrustLevel.VERIFIED_USER
         return self._platform_inbox is not None and self._platform_inbox.preempts(perception)
 
+    def _session_enabled(self, key: ConversationKey) -> bool:
+        return self.session_settings is None or self.session_settings.enabled(
+            key.language_scope_key()
+        )
+
     def _reply_priority(self, perception: Perception, person: Person | None) -> Priority | None:
         """首次入队和规划重开共用同一份绑定与优先判断。"""
+        if not self._session_enabled(social_scope(perception)):
+            return None
         inbox = self._platform_inbox
         if perception.route is None or inbox is None:
             return _priority_of(perception, person)
@@ -4148,6 +4173,9 @@ class Heartbeat:
         batch = list(unique.values())
         if not batch or (not handed_off and self._debounce_remaining(batch) > 0):
             return
+        if not self._session_enabled(social_scope(batch[-1].perception)):
+            self._unanswered.remove(queued)
+            return
         residence = batch[-1].residence
         key = _platform_key(batch[-1])
         trimmed: list[_Heard] = []
@@ -4378,6 +4406,8 @@ class Heartbeat:
             return
         try:
             target = self._last_user_contact
+            if target is not None and not self._session_enabled(social_scope(target)):
+                return
             person = (
                 self._people.find(*_conversation_of(target))
                 if target is not None and self._people is not None
@@ -4909,7 +4939,9 @@ class Heartbeat:
                     prompt=build_initiative_plan_prompt(
                         conversation.history, conversation.user_name, job.reasons, self._timezone
                     ),
-                    system_context=conversation.full_context + conversation.social_context,
+                    system_context=conversation.full_context
+                    + conversation.social_context
+                    + conversation.session_context,
                     purpose=CallPurpose.OPTIONAL,
                 )
             )
@@ -4932,7 +4964,9 @@ class Heartbeat:
                         with_splits=self._config.split_reply_enabled,
                     ),
                     system_context=replyer_system_context(
-                        conversation.replyer_context + conversation.social_context,
+                        conversation.replyer_context
+                        + conversation.social_context
+                        + conversation.session_context,
                         self._attention_drift,
                     ),
                     purpose=CallPurpose.OPTIONAL,
@@ -4993,7 +5027,9 @@ class Heartbeat:
                 outcome.reply_segments,
                 delivered,
                 after_failure,
-                can_deliver=(lambda: False) if interrupted else None,
+                can_deliver=lambda: (
+                    not interrupted and self._session_enabled(social_scope(destination))
+                ),
             )
 
         async def finish() -> None:

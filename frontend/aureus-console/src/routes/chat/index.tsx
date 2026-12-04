@@ -1,3 +1,4 @@
+import { SessionSettingsPanel } from '../inbox/session-settings';
 import { Fragment, useEffect, useMemo, useRef, useSyncExternalStore, type FormEvent } from 'react';
 import { useBotPronoun } from '../../lib/auth';
 import { useChatChannel } from './chat-context';
@@ -76,6 +77,10 @@ export default function ChatPage() {
         title={state.connected ? '实时事件连接正常。' : '实时连接已断开，重连后可继续发送消息。'}>
         {state.connected ? '已连接' : '未连接 · 正在重连'}</span>
     </header>
+    {!history.denied && <div>
+      <SessionSettingsPanel conversation={{ platform: 'web', account_id: '', kind: 'local', recipient_id: 'local', temporary_group_id: null }} title="网页私聊设置" />
+      <SessionSettingsPanel conversation={{ platform: 'terminal', account_id: '', kind: 'local', recipient_id: 'local', temporary_group_id: null }} title="终端私聊设置" />
+    </div>}
     {(history.data?.hasOlder || readingOlder) && <div className="console-chat-pages">
       {history.data?.hasOlder && <button type="button" disabled={history.paging}
         onClick={() => { scroll.capturePosition(); void history.loadOlder(); }}>更早的消息</button>}

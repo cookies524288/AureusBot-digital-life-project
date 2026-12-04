@@ -47,6 +47,13 @@ config_version = 1
 
 # 心跳（设计见 docs/10-decisions.md 的 D41）。下面的值都是默认值，需要改再取消注释。
 [heartbeat]
+# D298：Bot 自主维护会话注意事项。关闭后人工规则与静音开关仍有效。
+# session_notes_enabled = true
+# session_notes_max_items = 5
+# session_notes_max_item_chars = 80
+# session_notes_max_total_chars = 300
+# session_notes_cooldown_seconds = 600
+# session_notes_judge_guard_enabled = true
 # 没有新消息时，隔多少秒跳一拍。不能小于 1。
 # tick_interval_seconds = 60
 # 它对自己状态的描述变了时，是否记进时间线（只有它自己可见）。

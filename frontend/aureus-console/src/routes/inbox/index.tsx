@@ -1,3 +1,4 @@
+import { SessionSettingsPanel } from './session-settings'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
@@ -114,6 +115,7 @@ export function InboxThread({ entry, backToList, live }: {
       <button type="button" disabled={busy} onClick={thread.olderFailed ? readOlder : () => void thread.refresh()}>重试</button></div>}
     {thread.loading && <p role="status">正在加载消息…</p>}
     {!thread.accessDenied && <>
+      {!('archive' in entry) && <SessionSettingsPanel conversation={entry.key} />}
       {!('archive' in entry) && entry.key.platform === 'qq' && <InboxRetention entry={entry} refreshThread={thread.refresh} />}
       <div className="inbox-message-scroll" tabIndex={0} role="region" aria-label="会话消息" ref={scroll} aria-busy={busy}
         onScroll={event => {

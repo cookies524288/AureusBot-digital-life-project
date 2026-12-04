@@ -63,6 +63,7 @@ from aureus.heartbeat.live import (
 )
 from aureus.heartbeat.memory_summary_source import VISIBLE_SUMMARY_SCOPES, WEB_PRIVATE_SCOPE
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
+from aureus.heartbeat.session_notes import SessionSettingsStore
 from aureus.identity import Identity
 from aureus.memory import (
     EmojiStore,
@@ -151,6 +152,7 @@ from .recall_tuning_api import register_recall_tuning_routes
 from .request_timing import RequestTimingMiddleware
 from .resource_api import register_resource_routes
 from .session import SessionStore
+from .session_settings_api import register_session_settings_routes
 from .settings import SettingsService
 from .settings_api import register_settings_routes
 from .text_learning import register_text_learning_routes
@@ -612,6 +614,7 @@ def create_app(
     people_affinity: AffinityBook | None = None,
     people_attention: InboxAttention | None = None,
     social_ledger: SocialLedger | None = None,
+    session_settings: SessionSettingsStore | None = None,
     workbench_id_backfill: WorkbenchIdBackfill | None = None,
     background_jobs: JobQueue | None = None,
     read_models: ReadModelRegistry | None = None,
@@ -1394,6 +1397,16 @@ def create_app(
         ledger=ledger,
         log_dir=log_dir,
         clock=clock or SystemClock(),
+    )
+    register_session_settings_routes(
+        app,
+        require_ready,
+        _same_http_origin,
+        sessions.is_active,
+        session_settings,
+        lambda key: live.publish(
+            LiveEvent(TOPIC_INBOX, {"conversation": asdict(key), "session_settings": True})
+        ),
     )
     register_people_routes(
         app,

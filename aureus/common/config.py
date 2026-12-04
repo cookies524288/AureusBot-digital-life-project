@@ -177,6 +177,13 @@ class HeartbeatConfig(BaseModel):
     # 和 SafetyConfig 一样用严格类型：写成字符串或 true/false 的数字直接报错，不悄悄转换。
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
+    session_notes_enabled: bool = True
+    session_notes_max_items: int = Field(default=5, ge=1, le=15)
+    session_notes_max_item_chars: int = Field(default=80, ge=20, le=200)
+    session_notes_max_total_chars: int = Field(default=300, ge=50, le=1000)
+    session_notes_cooldown_seconds: int = Field(default=600, ge=0, le=86400)
+    session_notes_judge_guard_enabled: bool = True
+
     # 没有新消息时，隔多少真实秒跳一拍（02 号文档第 3 节“例如每分钟一次”）。
     # 不许小于 1 秒：写成 0.001 之类的数字，心跳就会空转、占满一个 CPU 核。
     tick_interval_seconds: float = Field(default=60.0, ge=1)

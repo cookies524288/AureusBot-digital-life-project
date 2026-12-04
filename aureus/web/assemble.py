@@ -171,6 +171,7 @@ def open_web(
             people_affinity=core.affinity,
             people_attention=core.heartbeat.people_attention,
             social_ledger=core.heartbeat.social_ledger,
+            session_settings=core.heartbeat.session_settings,
             resource_memory_dir=core.paths.memory_dir,
             resource_emojis=core.emoji_store,
             suggest_emoji_replacement=(

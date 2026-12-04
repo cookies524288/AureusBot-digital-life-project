@@ -71,6 +71,7 @@ from aureus.heartbeat.language_runner import (
     learning_evidence_current,
     previous_language_scope,
 )
+from aureus.heartbeat.session_notes import SessionSettingsStore
 from aureus.heartbeat.style_guard import blocked_response
 from aureus.heartbeat.typo_generator import ChineseTypoGenerator
 from aureus.hormones import Hormones
@@ -487,6 +488,9 @@ def open_core(
             body=body,
             people=people,
             people_config=runtime.people,
+            session_settings=SessionSettingsStore(
+                paths.database_file, the_clock, heartbeat_config, write_queue, timeline
+            ),
             social_ledger=(
                 SocialLedger(paths.database_file, the_clock, runtime.people, people, write_queue)
                 if runtime.people.social_ledger_enabled and not roleplay

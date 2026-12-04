@@ -115,6 +115,7 @@ from aureus.heartbeat.reply_segments import ReplyDraft, prepare_reply, strip_ter
 from aureus.heartbeat.reply_strategy import ReplyStrategy, judge_allowed
 from aureus.heartbeat.round_timing import Phase, RoundTiming, timing_now
 from aureus.heartbeat.round_trace import CURRENT_TRACE, SuggestionSnapshot
+from aureus.heartbeat.session_notes import NoteChange, NoteRejectedError, SessionSettingsStore
 from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.speech_rules import (
     FACT_BOUNDARY,
@@ -286,6 +287,8 @@ class _ReplyJob:
     working_context: str = ""
     people_history: PersonRecallGroup | None = None
     social_context: str = ""
+    session_context: str = ""
+    session_scope: str = ""
     inbox_attention: bool = False
     media_sources: tuple[Perception, ...] = ()
     image_history: Sequence[TimelineRecord] = ()
@@ -636,6 +639,7 @@ class ConversationFlow:
         people: PeopleDirectory | None = None,
         people_config: PeopleConfig | None = None,
         social_ledger: SocialLedger | None = None,
+        session_settings: SessionSettingsStore | None = None,
         working_memory: WorkingMemory | None = None,
         platform_history: PlatformHistory | None = None,
         history_retention: HistoryRetention | None = None,
@@ -701,6 +705,7 @@ class ConversationFlow:
         self._people = people
         self._people_config = people_config or PeopleConfig()
         self._social_ledger = social_ledger
+        self._session_settings = session_settings
         self._working_memory = working_memory
         self.platform_history = platform_history
         self.history_retention = history_retention
@@ -1247,8 +1252,16 @@ class ConversationFlow:
                 social_scope(target).language_scope_key(),
                 self._affinity,
             )
+        session_scope = social_scope(target).language_scope_key()
+        session_context = (
+            await asyncio.to_thread(self._session_settings.prompt, session_scope)
+            if self._session_settings
+            else ""
+        )
         job = _ReplyJob(
             strategy=strategy,
+            session_scope=session_scope,
+            session_context=session_context,
             history=history,
             image_history=image_history,
             messages=messages,
@@ -2347,7 +2360,9 @@ class ConversationFlow:
         writable = len(job.target_candidates) == 1 and not timed and not review_reason
 
         def planning_current() -> bool:
-            return job.planner_run is None or not job.planner_run.restart_requested
+            return (
+                self._session_settings is None or self._session_settings.enabled(job.session_scope)
+            ) and (job.planner_run is None or not job.planner_run.restart_requested)
 
         def still_authorized() -> bool:
             return (
@@ -2431,6 +2446,12 @@ class ConversationFlow:
                 and still_authorized()
             ),
         )
+        if (
+            self._session_settings is not None
+            and self._config.session_notes_enabled
+            and job.messages
+        ):
+            options = replace(options, session_notes=True)
         tools = planner_tools(options, slimming=True)
         defer_tools = self._config.planner_deferred_tools_enabled
         visible_tools = tuple(tool for tool in tools if not (defer_tools and tool.deferred))
@@ -2494,7 +2515,7 @@ class ConversationFlow:
             fixed_context_tokens=estimate_tokens(planner_context) + schema_tokens,
             target_record_ids=tuple(heard.record.id for heard in job.target_candidates),
         )
-        additions = [job.social_context]
+        additions = [job.social_context, job.session_context]
         if mention_prompt := _mention_pull_prompt(job):
             additions.append(mention_prompt)
             if trace is not None:
@@ -2594,6 +2615,25 @@ class ConversationFlow:
 
         actions = trace.actions if trace is not None else []
         first_action = len(actions)
+
+        async def change_note(note: NoteChange) -> str:
+            store = self._session_settings
+            assert store is not None
+            evidence = {
+                f"m{record.id}": record.content
+                for record in job.messages
+                if record.actor_type in (ActorType.USER, ActorType.PERSON)
+            }
+            if not planning_current() or not store.enabled(job.session_scope):
+                return "会话已失去本轮规划权限。"
+            try:
+                result = await store.bot_change(
+                    job.session_scope, note, evidence, self._call, current=planning_current
+                )
+            except NoteRejectedError as error:
+                return str(error)
+            return json.dumps(result, ensure_ascii=False)
+
         try:
             result = await dispatch_planner_tools(
                 request,
@@ -2603,6 +2643,7 @@ class ConversationFlow:
                 actions=actions,
                 read_history=read_history if options.platform_history else None,
                 chat_lookup=chat_lookup if options.chat_operations else None,
+                session_note=change_note if options.session_notes else None,
                 preview_cleanup=preview_cleanup if options.platform_cleanup else None,
                 still_authorized=still_authorized
                 if options.platform_history or options.chat_operations
@@ -3014,6 +3055,10 @@ class ConversationFlow:
         return await asyncio.to_thread(self._memory.recheck_summary_hits, hits, job.summary_scope)
 
     async def _require_current_recall(self, job: _ReplyJob, recall: _RoundRecall) -> None:
+        if self._session_settings is not None and not self._session_settings.enabled(
+            job.session_scope
+        ):
+            raise _SummaryRecallChangedError
         if not self.history_current(job.round_trace) or len(
             await self._verified_memory(job, recall.seen)
         ) != len(recall.seen):
@@ -3068,6 +3113,7 @@ class ConversationFlow:
                         (
                             job.replyer_context,
                             job.social_context,
+                            job.session_context,
                             FACT_BOUNDARY if self._fact_boundary(job) else "",
                             speech_rules_text(
                                 speech_rule_group(self._speech_rules, job.language_scope_key)

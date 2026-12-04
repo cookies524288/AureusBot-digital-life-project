@@ -36,6 +36,7 @@ from aureus.heartbeat.planning import Plan, QQActionIntent, parse_plan_data, rob
 from aureus.heartbeat.platform_history import MAX_HISTORY_ROWS, HistoryBoundary, HistoryQuery
 from aureus.heartbeat.quote_distance import QuoteMode, normalize_quote_mode
 from aureus.heartbeat.round_timing import RoundTiming, ToolStatus
+from aureus.heartbeat.session_notes import NoteChange
 from aureus.heartbeat.tool_result_store import (
     READ_DEFAULT_CHARS,
     READ_MAX_CHARS,
@@ -121,6 +122,14 @@ class _ToolArguments(_Arguments):
         if value is None:
             raise ValueError("内心独白须为字符串")
         return validate_monologue(value)
+
+
+class _SessionNoteArguments(_ToolArguments):
+    action: Literal["add", "update", "remove", "list"]
+    content: str = Field(default="", max_length=200)
+    note_id: int | None = Field(default=None, gt=0)
+    reason: str = Field(min_length=1, max_length=300)
+    evidence_ref: str = Field(pattern=r"^m[1-9][0-9]*$")
 
 
 class _ToolSearchArguments(_ToolArguments):
@@ -337,6 +346,7 @@ class PlannerToolOptions:
     chat_rechecks: bool = False
     group_play: bool = False
     qq_actions: bool = False
+    session_notes: bool = False
 
 
 def _interest_only_errors(error: ValidationError) -> bool:
@@ -451,6 +461,7 @@ class PlannerTool:
         | _MemoryQuery
         | HistoryQuery
         | ChatRequest
+        | NoteChange
         | date
         | SearchPlannerTools
         | ReadToolResult
@@ -705,6 +716,17 @@ def planner_tools(
                 brief="建议标记或取消标记机器人",
             )
         )
+    if options.session_notes:
+        tools.append(
+            PlannerTool(
+                "manage_session_notes",
+                "管理当前会话的自记注意事项，必须给出操作理由及本轮真实来信编号。",
+                _SessionNoteArguments,
+                lambda args: NoteChange(**args.model_dump(exclude={"monologue"})),
+                deferred=True,
+                brief="查看或修改本会话注意事项",
+            )
+        )
     if slimming:
         tools.extend(
             (
@@ -734,6 +756,7 @@ async def dispatch_planner_tools[Recall](
     actions: list[PlannerAction] | None = None,
     read_history: Callable[[HistoryQuery], Awaitable[str]] | None = None,
     chat_lookup: Callable[[ChatRequest], Awaitable[str]] | None = None,
+    session_note: Callable[[NoteChange], Awaitable[str]] | None = None,
     preview_cleanup: Callable[[date], Awaitable[str]] | None = None,
     still_authorized: Callable[[], bool] | None = None,
     history_used: Callable[[], None] | None = None,
@@ -988,6 +1011,8 @@ async def dispatch_planner_tools[Recall](
                 elif isinstance(result, ReadToolResult):
                     assert store is not None
                     fetched = (store.read(result), None)
+                elif isinstance(result, NoteChange):
+                    fetched = (await session_note(result), None) if session_note else None
                 elif isinstance(result, ChatRequest):
                     fetched = (await chat_lookup(result), None) if chat_lookup is not None else None
                 elif isinstance(result, HistoryQuery):

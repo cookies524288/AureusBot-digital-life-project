@@ -18,6 +18,7 @@ EVENT_SELF_CHECK = "self_check"
 # 规划器看了刚收到的消息，决定不回复（D59）：只有自己可见，metadata 里有规划器的原话和这次的做法。
 EVENT_REPLY_DECLINED = "reply_declined"
 EVENT_INNER_MONOLOGUE = "inner_monologue"
+EVENT_SESSION_NOTE_CHANGED = "session_note_changed"
 EVENT_REPLY_REFERENCE = "reply_reference"
 EVENT_PLANNING_INTERRUPTED = "planning_interrupted"
 EVENT_CONTEXT_TRIMMED = "context_trimmed"

@@ -8,6 +8,7 @@ from aureus.heartbeat.events import (
     EVENT_MESSAGE,
     EVENT_REPLY_DELIVERED,
     EVENT_REPLY_DELIVERY_FAILED,
+    EVENT_SESSION_NOTE_CHANGED,
 )
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import TrustLevel
@@ -143,7 +144,7 @@ class ChatHistory:
 
     async def project(self, record: TimelineRecord) -> TimelineRecord | None:
         """把成功段投影为发言，未确认段仅提示状态，撤回的原件不可见。"""
-        if record.event_type == EVENT_INNER_MONOLOGUE:
+        if record.event_type in (EVENT_INNER_MONOLOGUE, EVENT_SESSION_NOTE_CHANGED):
             return None
         if record.event_type not in CHAT_EVENTS:
             return record
