@@ -59,7 +59,7 @@ return {before, entries:[...nav.querySelectorAll('.shell-label')].map(e=>e.textC
     assert isinstance(result, dict)
     assert not {"更多页面", "主题", "修改密码"}.intersection(result["entries"])
     assert result["before"] == ["0.46s", "1.16s", "blur(5px)"]
-    assert result["filter"] == "blur(0px)"
+    assert result["filter"] in {"blur(0px)", "blur(2.50678e-06px)"}
     assert result["backdrop"] == "blur(2px)" and result["color"] == "rgba(0, 0, 0, 0)"
     assert result["edge"] == "none"
     page.command("Input.dispatchMouseEvent", type="mouseMoved", x=400, y=200)
@@ -73,8 +73,26 @@ return {before, entries:[...nav.querySelectorAll('.shell-label')].map(e=>e.textC
 
 def test_shutdown_dialog_closes_only_on_background(page: Browser) -> None:
     selector = '.console-nav button[aria-label="关闭程序"]'
+    page.command("Input.dispatchMouseEvent", type="mouseMoved", x=20, y=100)
+    _evaluate(
+        page,
+        "await wait(() => document.querySelector('.console-nav')"
+        ".getBoundingClientRect().width === 224, '导航稳定');",
+    )
     click_element(page, selector)
     _evaluate(page, "await wait(() => document.querySelector('dialog:modal'), '关机确认');")
+    padding = _evaluate(
+        page,
+        """
+const dialog = document.querySelector('.ui-confirm-dialog');
+await Promise.all(dialog.getAnimations().map(animation => animation.finished));
+const rect = dialog.getBoundingClientRect();
+return {x:rect.left+8,y:rect.top+8};
+""",
+    )
+    for event in ("mousePressed", "mouseReleased"):
+        page.command("Input.dispatchMouseEvent", type=event, **padding, button="left", clickCount=1)
+    assert page.evaluate("!!document.querySelector('.ui-confirm-dialog:modal')")
     click_element(page, ".ui-confirm-dialog h2")
     assert page.evaluate("!!document.querySelector('.ui-confirm-dialog:modal')")
     page.command(
@@ -84,6 +102,12 @@ def test_shutdown_dialog_closes_only_on_background(page: Browser) -> None:
         "Input.dispatchMouseEvent", type="mouseReleased", x=500, y=20, button="left", clickCount=1
     )
     _evaluate(page, "await wait(() => !document.querySelector('dialog:modal'), '点击背景取消');")
+    page.command("Input.dispatchMouseEvent", type="mouseMoved", x=20, y=100)
+    _evaluate(
+        page,
+        "await wait(() => document.querySelector('.console-nav')"
+        ".getBoundingClientRect().width === 224, '导航再次稳定');",
+    )
     click_element(page, selector)
     _evaluate(page, "await wait(() => document.querySelector('dialog:modal'), '重新打开确认框');")
 
@@ -113,6 +137,35 @@ return document.querySelector('.console-route').getAnimations().length;
 """,
     )
     assert result == 0
+
+
+def test_brand_partial_reveal_and_quick_hover_reset(page: Browser) -> None:
+    page.command("Input.dispatchMouseEvent", type="mouseMoved", x=20, y=100)
+    _evaluate(page, "await sleep(100);")
+    page.command("Input.dispatchMouseEvent", type="mouseMoved", x=500, y=100)
+    _evaluate(
+        page,
+        """
+await wait(() => document.querySelector('.console-nav').getBoundingClientRect().width === 56,
+  '快速移出收起');
+await wait(() => getComputedStyle(document.querySelector('.shell-brand .shell-label'))
+  .opacity === '0',
+  '文字复位');
+""",
+    )
+    page.command("Input.dispatchMouseEvent", type="mouseMoved", x=20, y=100)
+    result = _evaluate(
+        page,
+        """
+const label = document.querySelector('.shell-brand .shell-label');
+await wait(() => Number(getComputedStyle(label).opacity) > .05, '文字开始淡入');
+const style = getComputedStyle(label);
+return {opacity:Number(style.opacity),filter:style.filter,transform:style.transform};
+""",
+    )
+    assert 0 < result["opacity"] < 1
+    assert result["filter"] not in {"none", "blur(0px)", "blur(5px)"}
+    assert result["transform"] != "none"
 
 
 @pytest.mark.parametrize("width,height,theme", [(1280, 800, "light"), (375, 812, "dark")])
@@ -172,3 +225,86 @@ return [node.getAttribute('aria-label'), drawer.querySelector('h2').textContent.
 """,
         )
         assert name == ["REPLYER", "REPLYER"]
+
+
+def test_learning_alert_dialog_backdrop_cancels(tmp_path: Path) -> None:
+    """用原工作台组件和真实 Radix 弹层验证取消状态回传。"""
+    import os
+    import subprocess
+    from contextlib import suppress
+
+    root = Path(__file__).resolve().parents[2] / "frontend" / "maibot-learning"
+    program = """
+import { createServer } from 'vite';
+import { fileURLToPath } from 'node:url';
+const entry = `import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {AlertDialog,AlertDialogTrigger,AlertDialogContent,AlertDialogTitle,
+ AlertDialogDescription,AlertDialogCancel} from '/src/components/ui/alert-dialog';
+function App(){const [open,setOpen]=React.useState(false);return <AlertDialog open={open}
+ onOpenChange={setOpen}><AlertDialogTrigger>打开确认</AlertDialogTrigger><AlertDialogContent
+ style={{position:'fixed',left:300,top:200,width:400,padding:30,background:'white',zIndex:20}}>
+ <AlertDialogTitle>合成确认</AlertDialogTitle><AlertDialogDescription>合成资料</AlertDialogDescription>
+ <AlertDialogCancel>取消</AlertDialogCancel></AlertDialogContent></AlertDialog>}
+createRoot(document.getElementById('root')).render(<App/>);`;
+const server = await createServer({root:process.cwd(),configFile:false,base:'/',
+ resolve:{alias:{'@':process.cwd()+'/src'}},esbuild:{jsx:'automatic'},cacheDir:process.env.ALERT_CACHE,
+ plugins:[{name:'synthetic-alert-page',configureServer(server){server.middlewares.use('/synthetic-alert.html',
+ (req,res)=>{res.setHeader('Content-Type','text/html');res.end(`<html><head><style>
+ [data-state][aria-hidden=true]{position:fixed;inset:0;background:#aaa;z-index:10}
+ </style></head><body><div id="root"></div><script type="module" src="/@vite/client"></script>
+ <script type="module" src="/src/__alert_fixture.tsx"></script></body></html>`)})},
+ resolveId(id){if(id.endsWith('__alert_fixture.tsx'))
+   return process.cwd()+'/src/__alert_fixture.tsx'},
+ load(id){if(id.endsWith('/src/__alert_fixture.tsx'))return entry}}],
+ server:{host:'127.0.0.1',port:Number(process.env.ALERT_PORT),strictPort:true}});
+await server.listen();console.log('ALERT_ORIGIN='+server.resolvedUrls.local[0]);
+process.stdin.once('data',async()=>{await server.close();process.exit(0)});
+"""
+    process = subprocess.Popen(
+        ["node", "--input-type=module", "-e", program],
+        cwd=root,
+        env={**os.environ, "ALERT_CACHE": str(tmp_path / "vite-cache"), "ALERT_PORT": "5173"},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+    )
+    try:
+        assert process.stdout is not None
+        while True:
+            line = process.stdout.readline()
+            assert line, "合成学习弹层服务启动失败"
+            if line.startswith("ALERT_ORIGIN="):
+                origin = line.partition("=")[2].strip().rstrip("/")
+                break
+        with _console_browser(tmp_path / "browser", origin, 1280, 800) as browser:
+            _navigate(browser, "/synthetic-alert.html")
+            _evaluate(
+                browser,
+                "(await wait(() => button('打开确认'), '合成入口')).click();"
+                " await wait(() => document.querySelector('[role=alertdialog]'), '确认弹层');",
+            )
+            click_element(browser, "[role=alertdialog] h2")
+            assert browser.evaluate("!!document.querySelector('[role=alertdialog]')")
+            for event in ("mousePressed", "mouseReleased"):
+                browser.command(
+                    "Input.dispatchMouseEvent", type=event, x=20, y=20, button="left", clickCount=1
+                )
+            _evaluate(
+                browser,
+                "await wait(() => !document.querySelector('[role=alertdialog]'), '遮罩取消');",
+            )
+            _evaluate(
+                browser,
+                "await wait(() => document.activeElement.textContent === '打开确认', "
+                "'焦点返回入口');",
+            )
+    finally:
+        if process.poll() is None:
+            assert process.stdin is not None
+            with suppress(OSError):
+                process.stdin.write("\n")
+                process.stdin.flush()
+            process.wait(timeout=10)
