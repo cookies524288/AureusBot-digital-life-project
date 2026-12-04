@@ -55,7 +55,7 @@ describe('私聊历史查询和分页权限', () => {
     await readChatPage(client, 'latest', signal());
     expect(client.getQueryData<ChatHistory>(chatHistoryKey)?.entries[1]).toMatchObject({ id: 11, who: 'user' });
     expect(fetch.mock.calls.map(([path]) => path)).toEqual([
-      '/api/history?limit=50', '/api/history?limit=201&replies_only=true&since_id=10', '/api/history?limit=50',
+      '/api/history?limit=50', '/api/history?limit=201&since_id=10', '/api/history?limit=50',
     ]);
     expect(send).toHaveBeenCalledTimes(1);
     expect(channel.getSnapshot()).toMatchObject({ draft: '合成待核对', entries: [], failure: { uncertain: true } });

@@ -1,30 +1,28 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
 
 import { NoticeCard } from './NoticeCard'
 import { getToasts, markToastLeaving, removeToast, subscribeToasts, type Toast } from './toast'
 
 function ToastEntry({ toast }: { toast: Toast }) {
-  return <NoticeCard message={toast.message} kind={toast.kind} category={toast.category}
-    leaving={toast.leaving}
-    requestDismiss={() => markToastLeaving(toast.id)}
-    onDismiss={() => removeToast(toast.id)} />
+  return (
+    <NoticeCard
+      message={toast.message}
+      kind={toast.kind}
+      category={toast.category}
+      leaving={toast.leaving}
+      requestDismiss={() => markToastLeaving(toast.id)}
+      onDismiss={() => removeToast(toast.id)}
+    />
+  )
 }
 
-/** 右下角的全局提示区，避开底部固定操作区和分页。 */
+/** 右下角的全局提示区：使用普通 fixed 定位，确保不会压盖原生模态框（top-layer）。 */
 export function ToastHost() {
   const toasts = useSyncExternalStore(subscribeToasts, getToasts, getToasts)
-  const host = useRef<HTMLDivElement>(null)
-  // 旧壳用 manual popover 让提示浮在原生编辑对话框之上；不支持时退回普通 fixed 容器。
-  const [usesPopover] = useState(() => typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype)
 
-  useEffect(() => {
-    const element = host.current
-    if (!element || !usesPopover || toasts.length === 0) return
-    if (element.matches(':popover-open')) element.hidePopover()
-    element.showPopover()
-  }, [toasts, usesPopover])
-
-  return <div className="toast-host" ref={host} aria-live="polite" {...(usesPopover ? { popover: 'manual' as const } : {})}>
-    {toasts.map(toast => <ToastEntry key={toast.id} toast={toast} />)}
-  </div>
+  return (
+    <div className="toast-host" aria-live="polite">
+      {toasts.map(toast => <ToastEntry key={toast.id} toast={toast} />)}
+    </div>
+  )
 }

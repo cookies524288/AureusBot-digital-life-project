@@ -5,18 +5,21 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import {
-  autoDismisses, ERROR_NOTICE_DURATION_MS, NOTICE_DURATION_MS, NOTICE_LEAVE_MS, NoticeCard,
+  autoDismisses, NOTICE_DURATION_MS, NOTICE_LEAVE_MS, NoticeCard,
   noticeAutoDismissDelay, noticeDuration, startLeaveTimer, startNoticeTimer,
 } from './NoticeCard'
+import { CONNECTION_NOTICE_CATEGORY } from './toast'
 
 const noticesCss = readFileSync(fileURLToPath(new URL('./notices.css', import.meta.url)), 'utf8')
 
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
 
-test('错误提示沿用旧 notice-card 的结构、角色和按钮', () => {
-  const markup = renderToStaticMarkup(<NoticeCard title="模型测试失败" message="合成模型 · 合成厂商" kind="error"
-    details onDetails={vi.fn()} onDismiss={vi.fn()} />)
+test('错误提示沿用 notice-card 的结构、角色和按钮，且不自动关闭', () => {
+  const markup = renderToStaticMarkup(
+    <NoticeCard title="模型测试失败" message="合成模型 · 合成厂商" kind="error"
+      details onDetails={vi.fn()} onDismiss={vi.fn()} />,
+  )
   expect(markup).toContain('class="notice-card error"')
   expect(markup).toContain('role="alert"')
   expect(markup).toContain('<strong>模型测试失败</strong>')
@@ -26,36 +29,29 @@ test('错误提示沿用旧 notice-card 的结构、角色和按钮', () => {
   expect(markup).toContain('<span class="notice-sr-only">查看详情</span>')
   expect(markup).toContain('class="btn notice-close"')
   expect(markup).toContain('aria-label="关闭提示"')
+  expect(markup).not.toContain('class="notice-progress"')
 })
 
-test('所有提示都自动关闭：普通 5 秒、错误 8 秒，退场包含在总时长内', () => {
-  expect(NOTICE_DURATION_MS).toBe(5_000)
-  expect(ERROR_NOTICE_DURATION_MS).toBe(8_000)
+test('普通提示 8 秒自动关闭，错误与断连提示持久驻留', () => {
+  expect(NOTICE_DURATION_MS).toBe(8_000)
   expect(NOTICE_LEAVE_MS).toBe(150)
-  expect(noticeDuration('')).toBe(5_000)
-  expect(noticeDuration('ok')).toBe(5_000)
-  expect(noticeDuration('error')).toBe(8_000)
-  expect(noticeAutoDismissDelay('ok') + NOTICE_LEAVE_MS).toBe(5_000)
-  expect(noticeAutoDismissDelay('error') + NOTICE_LEAVE_MS).toBe(8_000)
-  expect(autoDismisses('error')).toBe(true)
+  expect(noticeDuration('')).toBe(8_000)
+  expect(noticeDuration('ok')).toBe(8_000)
+  expect(noticeAutoDismissDelay('ok') + NOTICE_LEAVE_MS).toBe(8_000)
   expect(autoDismisses('ok')).toBe(true)
   expect(autoDismisses('')).toBe(true)
+  expect(autoDismisses('error')).toBe(false)
+  expect(autoDismisses('', CONNECTION_NOTICE_CATEGORY)).toBe(false)
+  expect(autoDismisses('error', CONNECTION_NOTICE_CATEGORY)).toBe(false)
 })
 
-test('普通提示 4.85 秒请求退场，错误提示 7.85 秒请求退场', () => {
+test('普通提示 7.85 秒请求退场', () => {
   const ok = vi.fn()
   startNoticeTimer('ok', ok)
-  vi.advanceTimersByTime(4_849)
+  vi.advanceTimersByTime(7_849)
   expect(ok).not.toHaveBeenCalled()
   vi.advanceTimersByTime(1)
   expect(ok).toHaveBeenCalledTimes(1)
-
-  const error = vi.fn()
-  startNoticeTimer('error', error)
-  vi.advanceTimersByTime(7_849)
-  expect(error).not.toHaveBeenCalled()
-  vi.advanceTimersByTime(1)
-  expect(error).toHaveBeenCalledTimes(1)
 })
 
 test('退场 150ms 后移除', () => {
@@ -71,16 +67,18 @@ test('清理定时器后不再触发', () => {
   const remove = vi.fn()
   const cancel = startNoticeTimer('ok', remove)
   cancel()
-  vi.advanceTimersByTime(5_000)
+  vi.advanceTimersByTime(8_000)
   expect(remove).not.toHaveBeenCalled()
 })
 
-test('进度条按类型给出 5 秒或 8 秒动画时长', () => {
+test('普通提示带 8 秒进度条，断连与错误提示不带进度条', () => {
   const ok = renderToStaticMarkup(<NoticeCard message="配置已保存" kind="ok" onDismiss={vi.fn()} />)
   expect(ok).toContain('class="notice-progress"')
-  expect(ok).toContain('--notice-duration:5000ms')
+  expect(ok).toContain('--notice-duration:8000ms')
   const error = renderToStaticMarkup(<NoticeCard message="模型测试失败" kind="error" onDismiss={vi.fn()} />)
-  expect(error).toContain('--notice-duration:8000ms')
+  expect(error).not.toContain('class="notice-progress"')
+  const conn = renderToStaticMarkup(<NoticeCard message="连接中断" kind="" category={CONNECTION_NOTICE_CATEGORY} onDismiss={vi.fn()} />)
+  expect(conn).not.toContain('class="notice-progress"')
 })
 
 test('进度条是 2px 绝对定位的线性动画，并按类型着色', () => {

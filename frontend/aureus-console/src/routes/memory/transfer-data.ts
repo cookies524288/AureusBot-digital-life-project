@@ -9,7 +9,7 @@ export const transferPageSize = 24
 
 export const transferCategoryLabels: Record<string, string> = {
   messages: '消息', paragraphs: '段落', relations: '关系', fact_claims: '事实',
-  episodes: '情景记忆', other: '其他文字记录',
+  episodes: '情景记忆', other: '其他文字记忆',
 }
 
 export const bundleLabels: Record<string, string> = {

@@ -183,8 +183,18 @@ def register_config_routes(
     require_active: Callable[..., Awaitable[str]],
     planner_tool_definitions: Callable[[], tuple[ToolDefinition, ...]] | None = None,
     bridge: Bridge | None = None,
+    on_change: Callable[[str], None] | None = None,
 ) -> None:
-    """注册配置接口；统一要求已登录且已修改默认密码。"""
+    """注册配置接口；统一要求已登录且已修改默认密码。
+
+    on_change: 写操作成功后按分区名通知网页刷新（3.151）；为 None 时不通知。
+    """
+
+    def notify(*sections: str) -> None:
+        if on_change is not None:
+            for section in sections:
+                on_change(section)
+
     bridge = bridge if bridge is not None else SameLoopBridge()
     if model_runtime is not None:
         service.key_resolver = model_runtime.key_resolver
@@ -338,6 +348,7 @@ def register_config_routes(
                         await bridge.run(
                             lambda: runtime.apply(prepared_models), name="model_runtime.apply"
                         )
+                    notify("models", "organs")
             return {
                 "ok": True,
                 "restart_required": service.restart_required,
@@ -367,6 +378,7 @@ def register_config_routes(
                 raise HTTPException(422, detail=f"密钥不能为空，且最多 {MAX_KEY_CHARS} 个字。")
             async with service.write_lock:
                 await asyncio.to_thread(service.write_key, name, value.strip())
+            notify("keys")
             return {"ok": True, "restart_required": service.restart_required}
 
     @app.post("/api/keys")
@@ -384,6 +396,7 @@ def register_config_routes(
                 raise HTTPException(422, detail=f"密钥不能为空，且最多 {MAX_KEY_CHARS} 个字。")
             async with service.write_lock:
                 entry_id = await asyncio.to_thread(service.create_key, name, kind, value)
+            notify("keys")
             return {"ok": True, "id": entry_id, "restart_required": service.restart_required}
 
     @app.post("/api/keys/rename")
@@ -401,6 +414,7 @@ def register_config_routes(
                 renamed = await asyncio.to_thread(service.rename_key, entry_id, name)
             if not renamed:
                 raise HTTPException(404, detail="没有这个密钥。")
+            notify("keys")
             return {"ok": True, "restart_required": service.restart_required}
 
     @app.post("/api/keys/update")
@@ -418,6 +432,7 @@ def register_config_routes(
                 updated = await asyncio.to_thread(service.update_key, entry_id, value)
             if not updated:
                 raise HTTPException(404, detail="没有这个密钥。")
+            notify("keys")
             return {"ok": True, "restart_required": service.restart_required}
 
     @app.get("/api/config")
@@ -438,6 +453,7 @@ def register_config_routes(
                 await _confirm_runtime_edit(names, auth, body, request)
                 if changed:
                     await asyncio.to_thread(service.write_runtime, changed)
+                    notify("config")
             return {"ok": True, "changed": names, "restart_required": service.restart_required}
 
     @app.post("/api/config/restore-default")
@@ -452,6 +468,8 @@ def register_config_routes(
             async with service.write_lock:
                 await _confirm_runtime_edit([field], auth, body, request)
                 value, changed = await asyncio.to_thread(service.restore_runtime, field)
+                if changed:
+                    notify("config")
             return {
                 "value": value,
                 "changed": changed,
@@ -467,6 +485,8 @@ def register_config_routes(
             async with service.write_lock:
                 await _confirm(auth, body, request)
                 config, changed = await asyncio.to_thread(service.restore_all_runtime)
+                if changed:
+                    notify("config")
             return {
                 "config": config,
                 "changed": changed,
@@ -487,4 +507,5 @@ def register_config_routes(
                 removed = await asyncio.to_thread(service.remove_key, name, by_id=by_id)
             if not removed:
                 raise HTTPException(404, detail="没有这个密钥。")
+            notify("keys")
             return {"ok": True, "restart_required": service.restart_required}

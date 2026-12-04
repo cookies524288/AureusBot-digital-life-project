@@ -38,9 +38,9 @@
 .key-dialog-body { padding: 20px 22px; overflow-y: auto; min-height: 0; }
 .key-dialog fieldset { display: flex; flex-direction: column; gap: 16px; border: 0; padding: 0; margin: 0; min-width: 0; }
 .key-dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.6; color: var(--text-2); }
-.key-dialog input, .key-dialog select, .key-dialog textarea { width:100%;min-width:0;height:44px;min-height:44px;padding:8px 12px;font:16px/1.6 var(--font-body);color:var(--text);border-radius:11px }
+.key-dialog input, .key-dialog select { width:100%;min-width:0;height:44px;min-height:44px;padding:8px 12px;font-family:var(--font-body);font-size:var(--text-body);line-height:1.6;color:var(--text);border-radius:11px }
 .key-dialog select { appearance:none;padding-right:30px;background-color:var(--surface);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%23677980' d='M0 0h2v2H0zm8 0h2v2H8zM2 2h2v2H2zm4 0h2v2H6zM4 4h2v2H4z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center }
-.key-dialog textarea { color: inherit; font: inherit; background: hsl(var(--background)); border: 1px solid hsl(var(--border)); border-radius: .55rem; padding: .45rem .75rem; resize: vertical; }
+.key-dialog textarea { width: 100%; min-width: 0; min-height: 110px; color: var(--text); font-family: var(--font-body); font-size: var(--text-body); line-height: 1.6; background: hsl(var(--background)); border: 1px solid hsl(var(--border)); border-radius: .55rem; padding: .45rem .75rem; resize: vertical; }
 .key-dialog-actions { justify-content:flex-end;gap:10px;padding:14px 22px;border-top:1px solid hsl(var(--border)) }
 @media(max-width:820px) {.key-page > header h1 {font-size:19px}.key-dialog-head,.key-dialog-body,.key-dialog-actions {padding-inline:16px}}
 .key-page .console-error button { margin-inline-start: .5rem; }

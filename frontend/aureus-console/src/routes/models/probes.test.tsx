@@ -27,3 +27,11 @@ test('服务商测速成功通知使用 status 角色且没有详情按钮', () 
   expect(markup).toContain('role="status"')
   expect(markup).not.toContain('notice-info')
 })
+
+test('付费模型测速通过报告持久驻留，不渲染自动消失进度条', () => {
+  const markup = renderToStaticMarkup(<ProbeNotices dismiss={vi.fn()}
+    notices={[{ id: 3, title: '模型测试通过', summary: '合成模型 · 合成厂商 · 首字延迟 12 ms', failed: false, report }]} />)
+  expect(markup).toContain('class="notice-card ok"')
+  expect(markup).toContain('aria-label="查看详情"')
+  expect(markup).not.toContain('notice-progress')
+})

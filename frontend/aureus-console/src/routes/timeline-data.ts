@@ -79,16 +79,23 @@ export function readTimeline(
   return apiData<TimelinePage>(`/api/timeline?${params}`, { signal });
 }
 
+const MAX_REFRESH_PAGES = 20;
+
 export async function refreshTimeline(
   initial: TimelinePage, hours: number, limit: number, signal: AbortSignal, types = '',
   latestCached: () => TimelinePage | undefined = () => initial,
 ): Promise<TimelinePage> {
   const appended = [];
-  let delta = await readTimeline(hours, limit, signal, types, { since_id: initial.since_id });
+  let previousCursor = initial.since_id;
+  let delta = await readTimeline(hours, limit, signal, types, { since_id: previousCursor });
   appended.push(...delta.records);
-  while (delta.has_more) {
-    delta = await readTimeline(hours, limit, signal, types, { since_id: delta.since_id });
+  let pages = 1;
+  // 限制最大翻页次数并要求游标严格递增，防止异常响应导致死循环。
+  while (delta.has_more && pages < MAX_REFRESH_PAGES && delta.since_id > previousCursor) {
+    previousCursor = delta.since_id;
+    delta = await readTimeline(hours, limit, signal, types, { since_id: previousCursor });
     appended.push(...delta.records);
+    pages += 1;
   }
   return mergeTimelinePages(latestCached() ?? initial, { ...delta, records: appended });
 }
@@ -107,7 +114,13 @@ export const channelNames: Record<string, string> = { web: '网页', terminal: '
 export function summarySource(source: string): string {
   if (source === 'all') return '全部经历';
   if (!source.startsWith('[')) return source;
-  const [, platform, account, kind, recipient, temporaryGroup] = JSON.parse(source) as string[];
-  return [platform, account, `${kind === 'group' ? '群聊' : '私聊'} ${recipient}`, temporaryGroup]
-    .filter(Boolean).join(' · ');
+  try {
+    const parsed: unknown = JSON.parse(source);
+    if (!Array.isArray(parsed)) return source;
+    const [, platform, account, kind, recipient, temporaryGroup] = parsed as string[];
+    return [platform, account, `${kind === 'group' ? '群聊' : '私聊'} ${recipient}`, temporaryGroup]
+      .filter(Boolean).join(' · ');
+  } catch {
+    return source;
+  }
 }

@@ -76,7 +76,7 @@
 .models-model-levels>div{display:flex;flex-wrap:wrap;gap:6px 14px}
 .models-model-dialog .models-model-levels label{display:inline-flex;flex-direction:row;align-items:center;gap:6px;font-size:12px;cursor:pointer}
 .models-model-levels input{width:15px;height:15px;margin:0;accent-color:var(--shell-accent)}
-.models-model-effort{font-family:monospace;overflow-wrap:anywhere}
+.models-model-effort{font-family:var(--font-mono);overflow-wrap:anywhere}
 .models-model-extra-keys{display:flex;flex-wrap:wrap;gap:5px;min-height:18px}
 .models-model-extra-keys code{font-size:12px;padding:2px 6px;border-radius:5px;background:var(--surface-2)}
 .models-model-parameter{display:grid;gap:8px;align-content:start}

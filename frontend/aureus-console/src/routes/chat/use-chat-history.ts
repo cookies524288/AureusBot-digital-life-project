@@ -20,10 +20,12 @@ export function useChatHistory(channel: ChatChannel, revision: number) {
     refetchOnMount: () => client.getQueryData<ChatHistory>(chatHistoryKey)?.readingOlder ? 'always' : true,
     queryFn: async ({ signal }) => {
       const current = client.getQueryData<ChatHistory>(chatHistoryKey);
-      recovered.current = channel.getSnapshot().revision;
+      const targetRevision = channel.getSnapshot().revision;
       const data = current && !current.readingOlder && !chatHistoryDenied(client.getQueryState(chatHistoryKey)?.error)
         ? await recoverHistory(current, signal) : await latestHistory(signal);
       signal.throwIfAborted();
+      // 仅在补拉成功后再记录已恢复版本号，失败或取消时保留重试机会。
+      recovered.current = targetRevision;
       return data;
     },
   });

@@ -66,6 +66,9 @@ test('两页与认证使用按需组件，壳配置路由错误边界和未知�
   }
   expect(router.options.defaultErrorComponent).toBeTypeOf('function')
   expect(router.routeTree.options.notFoundComponent).toBeTypeOf('function')
+  const monitorRoute = Object.values(router.routesById).find(route => route.fullPath === '/monitor')
+  const monitorLogsRoute = Object.values(router.routesById).find(route => route.fullPath === '/monitor/logs')
+  expect(monitorRoute?.options.component).toBe(monitorLogsRoute?.options.component)
   const matched = router.matchRoutes('/unrecognized')
   expect(matched.at(-1)?.globalNotFound).toBe(true)
 })

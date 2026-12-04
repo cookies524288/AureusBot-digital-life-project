@@ -5,7 +5,8 @@
 .plugin-list-errors li{display:flex;flex-wrap:wrap;gap:5px 12px;overflow-wrap:anywhere}
 .plugin-list{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .plugin-card{min-width:0}
-.plugin-card-heading h2{margin:0;font-size:1rem}
+.plugin-card-heading>div{min-width:0}
+.plugin-card-heading h2{margin:0;font-size:1rem;overflow-wrap:anywhere}
 .plugin-card-heading p{margin:5px 0 0;color:hsl(var(--muted-foreground));font-size:.8rem;overflow-wrap:anywhere}
 .plugin-card-status{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:18px 0 0}
 .plugin-card-status>div{min-width:0}
@@ -22,7 +23,8 @@
 .marketplace-list{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .marketplace-card{min-width:0}
 .marketplace-card-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
-.marketplace-card-heading h2{margin:0;font-size:1rem}
+.marketplace-card-heading>div{min-width:0}
+.marketplace-card-heading h2{margin:0;font-size:1rem;overflow-wrap:anywhere}
 .marketplace-card-heading p{margin:5px 0 0;color:hsl(var(--muted-foreground));font-size:.8rem;overflow-wrap:anywhere}
 .marketplace-badge{flex:none;border:1px solid hsl(var(--border));border-radius:999px;padding:2px 9px;font-size:.75rem;color:hsl(var(--muted-foreground))}
 .marketplace-summary{margin:12px 0 0;color:hsl(var(--muted-foreground));font-size:.875rem}
@@ -34,9 +36,9 @@
 .marketplace-card-status dd[data-state=warning]{color:hsl(var(--destructive))}
 .marketplace-card-actions{display:flex;flex-wrap:wrap;gap:8px}
 .marketplace-card-actions:not(:empty){margin-top:12px}
-.marketplace-detail{max-width:920px}
+.marketplace-detail{max-width:920px;min-width:0}
 .marketplace-detail-toolbar{margin-bottom:12px}
-.marketplace-detail h2{font-size:1rem;margin:22px 0 8px}
+.marketplace-detail h2{font-size:1rem;margin:22px 0 8px;overflow-wrap:anywhere}
 .marketplace-versions{list-style:none;padding:0;margin:0;display:grid;gap:8px}
 .marketplace-versions li{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;padding:8px 0;border-bottom:1px solid hsl(var(--border))}
 .marketplace-versions code{overflow-wrap:anywhere;font-size:.75rem}

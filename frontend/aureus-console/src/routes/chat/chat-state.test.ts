@@ -83,4 +83,35 @@ describe('private chat state', () => {
     chat.historyAccess(true);
     expect(chat.getSnapshot()).toMatchObject({ entries: [], draft: '', pending: null, typing: null });
   });
+
+  it('times out pending send after 20s and deduplicates accepted message_key against delivery_key records', () => {
+    vi.useFakeTimers();
+    try {
+      const chat = createChatChannel(() => true);
+      chat.connectionChanged(true);
+      chat.setDraft('timeout test');
+      expect(chat.send()).toBe(true);
+      vi.advanceTimersByTime(19_999);
+      expect(chat.getSnapshot().pending).not.toBeNull();
+      vi.advanceTimersByTime(1);
+      expect(chat.getSnapshot().pending).toBeNull();
+      expect(chat.getSnapshot().failure).toMatchObject({ uncertain: true, text: 'timeout test' });
+
+      chat.setDraft('dedup test');
+      chat.send();
+      const requestId = chat.getSnapshot().pending!.request_id;
+      chat.receive({ type: 'accepted', request_id: requestId, message_key: 'msg:99' });
+      expect(chat.getSnapshot().entries).toHaveLength(1);
+      const merged = mergeEntries(chat.getSnapshot().entries, [{
+        key: 'delivery:99', message_key: 'msg:99', delivery_key: 'delivery:99',
+        id: 99, time: '2026-12-04T00:00:00Z', who: 'user', channel: 'web', content: 'dedup test',
+      }]);
+      expect(merged).toHaveLength(1);
+      expect(merged[0]?.key).toBe('delivery:99');
+      chat.acknowledge(merged);
+      expect(chat.getSnapshot().entries).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

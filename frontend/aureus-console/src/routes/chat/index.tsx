@@ -73,12 +73,12 @@ export default function ChatPage() {
     <header className="console-chat-header">
       <h1 id="console-chat-title">私聊</h1>
       <span className="console-chat-connection" data-connected={state.connected}
-        title={state.connected ? '实时事件连接正常。' : '实时连接不可用，消息仍会通过网页提交。'}>
-        {state.connected ? '已连接' : '未连接 · 消息仍可发送'}</span>
+        title={state.connected ? '实时事件连接正常。' : '实时连接已断开，重连后可继续发送消息。'}>
+        {state.connected ? '已连接' : '未连接 · 正在重连'}</span>
     </header>
     {(history.data?.hasOlder || readingOlder) && <div className="console-chat-pages">
       {history.data?.hasOlder && <button type="button" disabled={history.paging}
-        onClick={() => { scroll.recordPosition(); void history.loadOlder(); }}>更早的消息</button>}
+        onClick={() => { scroll.capturePosition(); void history.loadOlder(); }}>更早的消息</button>}
       {readingOlder && <button type="button" disabled={history.paging} onClick={showLatest}>返回最新消息</button>}
     </div>}
     <div className="console-chat-log" ref={scroll.log} onScroll={scroll.recordPosition} tabIndex={0}

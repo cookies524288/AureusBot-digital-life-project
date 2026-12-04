@@ -53,7 +53,7 @@ export default function MemoryInspectionView() {
       <div className="console-audit-actions console-inspection-actions" role="group" aria-label="检修操作">
         <button type="button" disabled={result.state === 'running'} onClick={() => { void inspect() }}>只读检修</button>
         <button type="button" ref={tuningButton} onClick={() => setTuning(true)}>检索调优</button>
-        <Link to={TEXT_MEMORY_PATH}>维护文字记录</Link>
+        <Link to={TEXT_MEMORY_PATH}>维护文字记忆</Link>
         <Link to={PROFILE_MAINTENANCE_PATH}>维护人物画像</Link>
       </div>
       <p>如需查看原始聊天，请前往 <Link to="/inbox">平台会话</Link>。</p>

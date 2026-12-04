@@ -31,7 +31,9 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.staticfiles import NotModifiedResponse
 
 from aureus.background import JobQueue, ReadModelRegistry
 from aureus.channels import WEB_CHANNEL_NAME, QQAvatars, QQDesktop, WebChannel
@@ -49,8 +51,10 @@ from aureus.heartbeat.inbox_media import AttachmentReader
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.live import (
     TOPIC_CHAT,
+    TOPIC_CONSOLE,
     TOPIC_INBOX,
     TOPIC_PING,
+    TOPIC_RESOURCES,
     TOPIC_RESYNC,
     TOPIC_ROUND,
     TOPIC_TIMELINE,
@@ -156,6 +160,8 @@ SECONDS_PER_DAY = 86400
 DEFAULT_HISTORY_LIMIT = 50
 MAX_HISTORY_LIMIT = 200
 MAX_CHAT_RECOVERY_LIMIT = MAX_HISTORY_LIMIT + 1
+# 可条件请求复用的共用资源；其余共用资源仍是 no-store。
+REVALIDATED_SHARED_ASSETS = frozenset({"ark-pixel.woff2", "organ-tile.png"})
 MAX_CHAT_REQUEST_ID = 2**53 - 1
 # WebSocket 的关闭码 1008：违反策略（没登录、来源不对、登录已失效）。
 WS_POLICY_VIOLATION = 1008
@@ -665,6 +671,22 @@ def create_app(
                     {"id": record.id, "previous_id": previous, **_history_message_key(record)},
                 )
             )
+        if (
+            config.incremental_updates_enabled
+            and record.event_type == EVENT_MESSAGE
+            and record.visibility is VisibilityScope.USER_ONLY
+            and INTERNAL_REPLY_RECORD not in record.metadata
+        ):
+            # 用户私聊消息不属于回执链，不带 previous_id，网页只按 id 去重补拉（3.151）。
+            live.publish(LiveEvent(TOPIC_CHAT, {"id": record.id, **_history_message_key(record)}))
+
+    def publish_console(section: str) -> None:
+        """控制台写操作成功后通知其他标签页刷新该分区；载荷只带分区名（D202）。"""
+        live.publish(LiveEvent(TOPIC_CONSOLE, {"section": section}))
+
+    def publish_resource(resource: str) -> None:
+        """资源写操作成功后通知网页刷新；载荷只带资源名（D202）。"""
+        live.publish(LiveEvent(TOPIC_RESOURCES, {"resource": resource}))
 
     timeline.add_append_listener(publish_timeline_event)
     # 网页服务在独立线程时，钩子必须回到核心循环执行（D203）；同循环测试不改变原行为。
@@ -917,9 +939,7 @@ def create_app(
         """读取最新私聊，或从已见序号之后按顺序补读（D84）。"""
         if since_id is not None and before_id is not None:
             raise HTTPException(422, detail="不能同时指定向前和向后的翻页序号。")
-        maximum = (
-            MAX_CHAT_RECOVERY_LIMIT if replies_only and since_id is not None else MAX_HISTORY_LIMIT
-        )
+        maximum = MAX_CHAT_RECOVERY_LIMIT if since_id is not None else MAX_HISTORY_LIMIT
         bounded = min(max(limit, 1), maximum)
         records = await timeline.async_query(
             TimelineQuery(
@@ -1011,7 +1031,7 @@ def create_app(
     # ---------- 设置页接口 ----------
 
     if settings is not None:
-        register_settings_routes(app, settings, require_ready)
+        register_settings_routes(app, settings, require_ready, on_change=publish_console)
 
     def is_replying_to(conversation: ConversationKey) -> bool:
         assert heartbeat is not None
@@ -1054,6 +1074,7 @@ def create_app(
         auth,
         inbox_retention,
         allows_inbox_conversation,
+        lambda key: live.publish(LiveEvent(TOPIC_INBOX, {"conversation": asdict(key)})),
     )
     register_language_package_routes(
         app, require_ready, _same_http_origin, resource_language, clock
@@ -1077,6 +1098,7 @@ def create_app(
         clock,
         require_preview_access=require_inspection_access,
         people=resource_people,
+        on_change=publish_resource,
     )
     register_memory_graph_routes(
         app,
@@ -1087,7 +1109,13 @@ def create_app(
         display=memory_graph_display,
     )
     register_memory_graph_grant_routes(
-        app, require_ready, sessions.is_active, _same_http_origin, auth, memory_graph_display
+        app,
+        require_ready,
+        sessions.is_active,
+        _same_http_origin,
+        auth,
+        memory_graph_display,
+        publish_resource,
     )
 
     def learning_targets() -> dict[str, dict[str, Any]]:
@@ -1216,6 +1244,7 @@ def create_app(
         suggest_emoji_replacement=suggest_emoji_replacement,
         emoji_vector_coverage=embedding_progress.emoji_coverage if embedding_progress else None,
         bridge=bridge,
+        on_change=publish_resource,
     )
 
     register_learning_workbench_routes(
@@ -1230,7 +1259,13 @@ def create_app(
         app, require_ready, _same_http_origin, sessions.is_active, learning_call, bridge=bridge
     )
     register_memory_lifecycle_routes(
-        app, require_ready, resource_memory, _same_http_origin, sessions.is_active, can_show_summary
+        app,
+        require_ready,
+        resource_memory,
+        _same_http_origin,
+        sessions.is_active,
+        can_show_summary,
+        publish_resource,
     )
     register_recall_tuning_routes(
         app,
@@ -1240,9 +1275,15 @@ def create_app(
         resource_memory,
         config_files,
         can_show_summary,
+        publish_console,
     )
     register_profile_lifecycle_routes(
-        app, require_ready, resource_people, _same_http_origin, sessions.is_active
+        app,
+        require_ready,
+        resource_people,
+        _same_http_origin,
+        sessions.is_active,
+        publish_console,
     )
 
     if maintenance_paused is not None and set_maintenance_paused is not None:
@@ -1259,11 +1300,9 @@ def create_app(
                 lambda: set_maintenance_paused(action == "stop"),
                 name="heartbeat.set_maintenance_paused",
             )
-            return {
-                "maintenance_paused": await bridge.run(
-                    maintenance_paused, name="heartbeat.maintenance_paused"
-                )
-            }
+            paused = await bridge.run(maintenance_paused, name="heartbeat.maintenance_paused")
+            publish_console("power")
+            return {"maintenance_paused": paused}
 
     if heartbeat is not None and clock is not None:
         register_timeline_routes(
@@ -1310,6 +1349,7 @@ def create_app(
             planner_tool_definitions=planner_tool_definitions,
             require_active=require_inspection_access,
             bridge=bridge,
+            on_change=publish_console,
         )
         if (
             model_runtime is not None
@@ -1326,6 +1366,7 @@ def create_app(
                 clock=clock,
                 require_ready=require_ready,
                 bridge=bridge,
+                on_change=publish_console,
             )
 
     # ---------- 网页本身 ----------
@@ -1348,6 +1389,7 @@ def create_app(
         people_attention,
         bridge=bridge,
         memory=resource_memory,
+        on_change=publish_console,
     )
     register_plugin_manifest_routes(
         app,
@@ -1358,6 +1400,7 @@ def create_app(
         plugin_backends,
         plugin_data_dir,
         marketplace,
+        publish_console,
     )
     if not serve_static:
         return app
@@ -1370,13 +1413,27 @@ def create_app(
         """旧书签跳到新壳；不继续提供旧壳 HTML。"""
         return RedirectResponse("/", status_code=307, headers={"Cache-Control": "no-store"})
 
+    shared_files = StaticFiles(directory=STATIC_ROOT, check_dir=False)
+
     @app.api_route("/assets/{asset}", methods=["GET", "HEAD"], include_in_schema=False)
-    async def shared_asset(asset: str) -> Response:
+    async def shared_asset(asset: str, request: Request) -> Response:
         media_type = SHARED_ASSET_MEDIA_TYPES.get(asset)
         path = STATIC_ROOT / asset
         if media_type is None or not path.is_file():
             raise HTTPException(404)
-        return FileResponse(path, media_type=media_type, headers={"Cache-Control": "no-store"})
+        # 字体和纹理很少变，用条件请求复用；其余共用资源保持不缓存。
+        revalidated = asset in REVALIDATED_SHARED_ASSETS
+        cache_control = "private, no-cache" if revalidated else "no-store"
+        stat_result = await asyncio.to_thread(path.stat) if revalidated else None
+        response = FileResponse(
+            path,
+            media_type=media_type,
+            stat_result=stat_result,
+            headers={"Cache-Control": cache_control},
+        )
+        if revalidated and shared_files.is_not_modified(response.headers, request.headers):
+            return NotModifiedResponse(response.headers)
+        return response
 
     @app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
     async def favicon() -> FileResponse:

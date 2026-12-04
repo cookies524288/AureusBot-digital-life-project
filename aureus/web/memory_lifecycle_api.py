@@ -46,8 +46,12 @@ def register_memory_lifecycle_routes(
     same_origin: Callable[[Request], bool],
     active_session: Callable[[str], bool],
     can_show_summary: Callable[[SummaryScope], bool],
+    on_change: Callable[[str], None] | None = None,
 ) -> None:
-    """注册只按服务端当前权限及完整原件键操作的检修入口。"""
+    """注册只按服务端当前权限及完整原件键操作的检修入口。
+
+    on_change: 记忆检修应用或撤销成功后按资源名通知网页刷新（3.151）；为 None 时不通知。
+    """
     path = "/api/resources/memory/maintenance"
 
     def ready(request: Request) -> MemoryIndex:
@@ -144,6 +148,8 @@ def register_memory_lifecycle_routes(
             raise HTTPException(503, "暂时无法维护长期记忆，没有修改。") from None
         if result is None:
             raise HTTPException(404, "未找到可执行的检修计划。")
+        if on_change is not None:
+            on_change("memory")
         response.headers["Cache-Control"] = "no-store"
         return result
 
@@ -154,8 +160,12 @@ def register_profile_lifecycle_routes(
     people: PeopleDirectory | None,
     same_origin: Callable[[Request], bool],
     active_session: Callable[[str], bool],
+    on_change: Callable[[str], None] | None = None,
 ) -> None:
-    """只在真实已绑定的画像来源组上读写本机覆盖。"""
+    """只在真实已绑定的画像来源组上读写本机覆盖。
+
+    on_change: 画像检修应用或撤销成功后按分区名通知网页刷新（3.151）；为 None 时不通知。
+    """
     path = "/api/resources/profiles/maintenance"
 
     def location(value: str) -> ProfileSource:
@@ -247,5 +257,7 @@ def register_profile_lifecycle_routes(
             raise HTTPException(503, "暂时无法维护人物画像，没有修改。") from None
         if not result:
             raise HTTPException(404, "未找到画像计划。")
+        if on_change is not None:
+            on_change("people")
         response.headers["Cache-Control"] = "no-store"
         return {"ok": True}

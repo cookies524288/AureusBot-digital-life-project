@@ -37,8 +37,8 @@ export function LockEditor({ values, changed, onChange, onRestore, onSave }: {
     {growthKeys.map(layer => <div className="persona-lock-row" key={layer}>
       <span className="persona-lock-label">锁定{growthLayers[layer]}</span>
       <div className="persona-lock-controls">
-        <label className="switch"><input type="checkbox" aria-label={`锁定${growthLayers[layer]}`} checked={values[layer]} onChange={event => onChange(layer, event.target.checked)} />
-          <span className="track" aria-hidden="true" /></label>
+        <label className="ui-switch"><input type="checkbox" aria-label={`锁定${growthLayers[layer]}`} checked={values[layer]} onChange={event => onChange(layer, event.target.checked)} />
+          <span className="ui-switch-track" aria-hidden="true" /></label>
         <button type="button" className="btn small" aria-label={`锁定${growthLayers[layer]}：恢复默认`} onClick={() => onRestore(layer)}>恢复默认</button>
       </div>
     </div>)}

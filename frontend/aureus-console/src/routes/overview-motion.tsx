@@ -40,11 +40,20 @@ export function OverviewTile({ children, className = '' }: { children: ReactNode
   const slot = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const node = slot.current!;
-    const measure = () => node.style.setProperty('--ov-span', String(Math.max(1, Math.ceil((node.offsetHeight + 18) / 26))));
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      node.style.setProperty('--ov-span', String(Math.max(1, Math.ceil((node.offsetHeight + 18) / 26))));
+    };
     measure();
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    });
     observer.observe(node);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, []);
   return <article className={`ov-slot ${className}`} ref={slot}><div className="ov-face">{children}</div></article>;
 }

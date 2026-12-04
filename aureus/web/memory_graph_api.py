@@ -184,8 +184,12 @@ def register_memory_graph_grant_routes(
     same_origin: Callable[[Request], bool],
     auth: WebAuth,
     display: MemoryGraphDisplay | None,
+    on_change: Callable[[str], None] | None = None,
 ) -> None:
-    """注册独立批次授权；写入前检查同源与当前网页密码。"""
+    """注册独立批次授权；写入前检查同源与当前网页密码。
+
+    on_change: 授权变更成功后按资源名通知网页刷新（3.151）；为 None 时不通知。
+    """
 
     @app.get("/api/resources/memory/graph/grants")
     async def list_grants(token: Annotated[str, Depends(require_ready)]) -> JSONResponse:
@@ -230,6 +234,8 @@ def register_memory_graph_grant_routes(
             raise HTTPException(503, "暂时无法保存图谱展示授权。", headers=_NO_STORE) from None
         if not applied:
             raise HTTPException(404, "找不到这次发布，请刷新批次列表。", headers=_NO_STORE)
+        if on_change is not None:
+            on_change("memory")
         return JSONResponse({}, headers=_NO_STORE)
 
 

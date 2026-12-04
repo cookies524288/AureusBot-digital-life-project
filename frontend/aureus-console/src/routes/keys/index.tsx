@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
 import { getAuth } from '../../lib/auth'
+import { queryKeys } from '../../lib/query'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { KeyDialog, keyActions } from './key-dialog'
 import { keyAccessDenied, keysKey, keysOptions, keysWriteKey, keyTypes, submitKey, type KeyAction } from './keys-data'
@@ -57,6 +58,7 @@ export default function KeysPage() {
         setActive(undefined)
         setMessage(keyActions[action.type][2])
         setRestart(receipt.restart_required)
+        await client.invalidateQueries({ queryKey: queryKeys.overview })
         await client.invalidateQueries({ queryKey: ['models'], refetchType: 'none' })
         await client.cancelQueries({ queryKey: keysKey, exact: true })
         if (getAuth() === session) await reread()

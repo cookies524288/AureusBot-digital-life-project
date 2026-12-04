@@ -116,8 +116,12 @@ def register_recall_tuning_routes(
     memory: MemoryIndex | None,
     service: ConfigService | None,
     can_show_summary: Callable[[SummaryScope], bool],
+    on_change: Callable[[str], None] | None = None,
 ) -> None:
-    """复用检修登录及派生事实授权；确认只通过现有配置写入服务。"""
+    """复用检修登录及派生事实授权；确认只通过现有配置写入服务。
+
+    on_change: 应用候选值成功后按分区名通知网页刷新（3.151）；为 None 时不通知。
+    """
     path = "/api/resources/memory/recall-tuning"
     revision_key = secrets.token_bytes(32)
 
@@ -271,5 +275,7 @@ def register_recall_tuning_routes(
                 raise HTTPException(422, "已保存的运行设置无效。", headers=_NO_STORE) from None
             except (sqlite3.Error, OSError):
                 raise HTTPException(503, "暂时无法保存检索参数。", headers=_NO_STORE) from None
+        if on_change is not None:
+            on_change("recall_tuning")
         response.headers.update(_NO_STORE)
         return {"ok": True, "saved": body.candidate, "restart_required": config.restart_required}

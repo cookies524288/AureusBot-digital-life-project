@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { ApiError } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
-import { beginActiveRequest, getWaitMessage, runActiveRequest, subscribeWait, useInitialReadWait } from '../../lib/wait'
+import { queryKeys } from '../../lib/query'
+import { beginActiveRequest, runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { PROFILE_MAINTENANCE_PATH } from '../memory/paths'
 import { AccountForm, PersonEditor, PeopleCard } from './people-view'
 import { canEditPeople, changePerson, filterPeople, peopleGroups, peopleKeys, readPeople, readPerson,
@@ -25,7 +26,6 @@ function denied(error: unknown) {
 
 function PeopleDialog({ heading, children, close }: { heading: string; children: ReactNode; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const wait = useSyncExternalStore(subscribeWait, getWaitMessage)
   useEffect(() => {
     const element = dialog.current
     if (!element) return
@@ -37,7 +37,6 @@ function PeopleDialog({ heading, children, close }: { heading: string; children:
     close()
   }}>
     <header><h2 id="people-dialog-heading">{heading}</h2><button type="button" onClick={close}>关闭</button></header>
-    {wait && <p className="people-receipt" role="status">{wait}</p>}
     {children}
   </dialog>
 }
@@ -78,6 +77,8 @@ function PeopleEditor({ selection, editing, close, onReceipt }: {
         return false
       }
       await client.invalidateQueries({ queryKey: peopleKeys.root, refetchType: 'none' })
+      await client.invalidateQueries({ queryKey: queryKeys.profiles, refetchType: 'none' })
+      await client.invalidateQueries({ queryKey: queryKeys.overview, refetchType: 'none' })
       if (auth !== getAuth()) return false
       if (current()) {
         onReceipt(receipt.reason ?? '已保存。')
@@ -115,12 +116,16 @@ function PeopleEditor({ selection, editing, close, onReceipt }: {
 
 export default function PeoplePage() {
   const client = useQueryClient()
-  const { data: search } = useQuery({ queryKey: peopleKeys.search, queryFn: () => '', enabled: false,
-    initialData: '', gcTime: Infinity })
+  const [searchDraft, setSearchDraft] = useState('')
+  const [search, setSearch] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(searchDraft), 150)
+    return () => clearTimeout(timer)
+  }, [searchDraft])
   const [selection, setSelection] = useState<Selection | null>(null)
   const [receipt, setReceipt] = useState('')
   const overview = useQuery({ queryKey: peopleKeys.overview, queryFn: ({ signal }) => readPeople(signal),
-    staleTime: SAMPLE_INTERVAL_MS, refetchInterval: SAMPLE_INTERVAL_MS })
+    staleTime: SAMPLE_INTERVAL_MS, refetchInterval: query => denied(query.state.error) ? false : SAMPLE_INTERVAL_MS })
   const data = denied(overview.error) ? undefined : overview.data
   const editing = data !== undefined && canEditPeople(data)
   const close = () => setSelection(null)
@@ -143,8 +148,8 @@ export default function PeoplePage() {
       </div>
     </header>
     <label className="people-search">搜索人物或账号
-      <input type="search" value={search} onChange={event => {
-        client.setQueryData(peopleKeys.search, event.target.value)
+      <input type="search" value={searchDraft} onChange={event => {
+        setSearchDraft(event.target.value)
       }} />
     </label>
     {receipt && <p role="status" className="people-receipt">{receipt}</p>}

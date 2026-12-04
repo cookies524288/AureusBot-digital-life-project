@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../lib/api'
 import { useInitialReadWait } from '../../lib/wait'
 import { ShellIcon } from '../../shell-icons'
+import { EmptyState } from '../../ui/EmptyState'
+import { Pager } from '../../ui/Pager'
 import { browsePictures, pictureCapacity, pictureMedia, pictureQueryKey, pictureSizes, pictureSource,
   pictureStatus, pictureTitle, type PictureAvailability, type PictureEntry, type PictureSelection, type PictureSize } from './picture-data'
 import './pictures.css'
@@ -61,7 +63,6 @@ export default function PictureMemoryView() {
   const grid = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<PictureSize>('medium')
   const [draft, setDraft] = useState('')
-  const [jump, setJump] = useState('')
   const [editing, setEditing] = useState<string>()
   const [selection, setSelection] = useState<PictureSelection>({ search: '', availability: '', page: 0, limit: 0, similarTo: null })
   const queryKey = [...pictureQueryKey, selection] as const
@@ -82,7 +83,8 @@ export default function PictureMemoryView() {
     const measure = () => {
       const style = getComputedStyle(element)
       const capacity = pictureCapacity(element.clientWidth, element.clientHeight, pictureSizes[size], parseFloat(style.rowGap))
-      setSelection(current => current.limit === capacity ? current : { ...current, limit: capacity, page: 0 })
+      // 异步 ResizeObserver 只同步每页容量，不重置用户当前页码；越界由下方 pages 监听处理。
+      setSelection(current => current.limit === capacity ? current : { ...current, limit: capacity })
     }
     const observer = new ResizeObserver(measure)
     observer.observe(element)
@@ -105,7 +107,6 @@ export default function PictureMemoryView() {
 
   function select(next: PictureSelection) {
     setEditing(undefined)
-    setJump('')
     if (grid.current) grid.current.scrollTop = 0
     if (JSON.stringify(next) === JSON.stringify(selection)) void result.refetch()
     else setSelection(next)
@@ -141,31 +142,23 @@ export default function PictureMemoryView() {
         <div className="console-picture-grid" ref={grid} data-size={size} aria-label="图片结果" aria-busy={result.isFetching}>
           {result.isPending && <p role="status">正在读取图片…</p>}
           {data && !data.enabled && <p>此功能当前关闭。</p>}
-          {data?.enabled && !data.items.length && <p>{selection.similarTo !== null ? '没有找到相似图片，试试换一张图片或放宽条件。'
-            : selection.search || selection.availability ? '没有符合条件的图片，试试清空搜索或原图筛选。'
-            : '还没有图片记忆。聊天中收到并归档图片后会显示在这里。'}</p>}
+          {data?.enabled && !data.items.length && <EmptyState
+            title={selection.similarTo !== null ? '没有找到相似图片' : selection.search || selection.availability ? '没有符合条件的图片' : '还没有图片记忆'}
+            description={selection.similarTo !== null ? '试试换一张图片或放宽条件。' : selection.search || selection.availability ? '试试清空搜索或原图筛选。' : '聊天中收到并归档图片后会显示在这里。'}
+          />}
           {data?.enabled && data.items.map(item => <button key={pictureIdentity(item)} type="button" className="console-picture-tile"
             aria-label={pictureTitle(item)} aria-haspopup="dialog" onClick={() => setEditing(pictureIdentity(item))}>
             <PictureImage key={item.digest} item={item} /><span>{pictureTitle(item)}</span>
           </button>)}
         </div>
-        {!denied && <form className="console-picture-pager" aria-label="图片分页" onSubmit={event => {
-          event.preventDefault()
-          if (pages !== null && /^\d+$/.test(jump.trim()) && Number(jump) >= 1 && Number(jump) <= pages) select({ ...selection, page: Number(jump) - 1 })
-        }}>
-          <button type="button" disabled={selection.page === 0} onClick={() => select({ ...selection, page: selection.page - 1 })}>上一页</button>
-          <span role="status">第 {pages ? selection.page + 1 : 0} / {pages ?? 0} 页</span>
-          <input type="text" inputMode="numeric" enterKeyHint="go" aria-label="跳转页码（输入后按回车）" placeholder="跳页"
-            value={jump} disabled={pages === null || pages <= 1} pattern="[0-9]+" onChange={event => {
-              const field = event.currentTarget
-              const value = field.value
-              field.setCustomValidity(pages !== null && value && (Number(value) < 1 || Number(value) > pages)
-                ? `请输入 1 到 ${pages} 之间的页码。` : '')
-              setJump(value)
-            }} />
-          <button type="button" disabled={pages === null || selection.page + 1 >= pages}
-            onClick={() => select({ ...selection, page: selection.page + 1 })}>下一页</button>
-        </form>}
+        {!denied && selection.similarTo === null && data?.enabled && pages !== null && pages > 0 && <Pager
+          className="console-picture-pager"
+          page={selection.page + 1}
+          totalPages={pages}
+          hasPrev={selection.page > 0}
+          hasNext={selection.page + 1 < pages}
+          onPageChange={page => select({ ...selection, page: page - 1 })}
+        />}
       </div>
       {selected && <PictureDetails item={selected} close={() => setEditing(undefined)} similar={id => select({ ...selection, similarTo: id, page: 0 })} />}
     </section>

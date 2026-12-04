@@ -11,6 +11,26 @@ type MediaKind = keyof typeof mediaBudgets
 type Description = { description: string | null; source: 'vlm' | 'emoji_catalog' | null; reason: string | null; vlm_available?: boolean }
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
+// 全页面共享单个 IntersectionObserver，避免每张头像/图片各自创建观察器。
+const visibilityCallbacks = new WeakMap<Element, (visible: boolean) => void>()
+let sharedObserver: IntersectionObserver | undefined
+
+function observeMediaVisibility(element: Element, onChange: (visible: boolean) => void) {
+  if (typeof IntersectionObserver === 'undefined') {
+    onChange(true)
+    return () => {}
+  }
+  sharedObserver ??= new IntersectionObserver(entries => {
+    for (const entry of entries) visibilityCallbacks.get(entry.target)?.(entry.isIntersecting)
+  }, { rootMargin: '400px' })
+  visibilityCallbacks.set(element, onChange)
+  sharedObserver.observe(element)
+  return () => {
+    visibilityCallbacks.delete(element)
+    sharedObserver?.unobserve(element)
+  }
+}
+
 export function mediaPath(entry: ConversationEntry, message: ThreadMessage, kind: MediaKind, position?: number) {
   const key = message.conversation
   if (message.source !== 'inbox' || !key || !entryMatches(entry, key) || !Number.isSafeInteger(message.id) || message.id < 1) return null
@@ -100,22 +120,18 @@ export function InboxMedia({ path, kind, label, media, onDenied }: {
 
   useEffect(() => {
     if (!target.current) return
-    const observer = new IntersectionObserver(([visible]) => setNear(visible.isIntersecting), { rootMargin: '400px' })
-    observer.observe(target.current)
-    return () => observer.disconnect()
+    return observeMediaVisibility(target.current, setNear)
   }, [])
 
   useEffect(() => {
     if (!needsImage) return
     const controller = new AbortController()
     let objectUrl = ''
-    let expiry: ReturnType<typeof setTimeout> | undefined
     setError('')
-    media.load(path, kind, controller.signal).then(({ blob, expires }) => {
+    media.load(path, kind, controller.signal).then(({ blob }) => {
       if (controller.signal.aborted) return
       objectUrl = URL.createObjectURL(blob)
       setUrl(objectUrl)
-      expiry = setTimeout(() => setAttempt(previous => previous + 1), Math.max(0, expires - performance.now()))
     }).catch(reason => {
       if (controller.signal.aborted) return
       picture.current?.close()
@@ -124,7 +140,7 @@ export function InboxMedia({ path, kind, label, media, onDenied }: {
       setError(queryErrorMessage(reason))
     })
     return () => {
-      controller.abort(); clearTimeout(expiry)
+      controller.abort()
       if (objectUrl) URL.revokeObjectURL(objectUrl)
       setUrl('')
     }
@@ -153,12 +169,12 @@ export function InboxMedia({ path, kind, label, media, onDenied }: {
     {error && <button type="button" onClick={() => { setError(''); setAttempt(previous => previous + 1) }}>重试图片</button>}</div>
     <button type="button" aria-expanded={showDescription} onClick={() => { setDescription(null); setShowDescription(value => !value) }}>
       {showDescription ? '收起图片说明' : '查看图片说明'}</button>
-    {showDescription && <p role="status">{description instanceof Error ? description.message : !description ? '正在读取说明…' :
+    {showDescription && <p className="inbox-image-description" role="status">{description instanceof Error ? description.message : !description ? '正在读取说明…' :
       description.description && description.source && ['vlm', 'emoji_catalog'].includes(description.source)
         ? `来源：${description.source === 'vlm' ? '视觉模型（VLM）' : '表情资料库'}\n${description.description}`
         : '没有已保存的图片说明。'}</p>}
-    {(url || previewOpen) && <dialog className="inbox-picture-dialog" ref={picture} onClose={() => setPreviewOpen(false)} aria-labelledby={pictureTitle} {...{ closedby: 'any' }}>
-      <header><h3 id={pictureTitle}>{label}</h3><form method="dialog"><button aria-label="关闭图片预览"><ShellIcon name="close" /></button></form></header>
+    {(url || previewOpen) && <dialog className="ui-dialog inbox-picture-dialog" ref={picture} onClose={() => setPreviewOpen(false)} aria-labelledby={pictureTitle} {...{ closedby: 'any' }}>
+      <header><h3 id={pictureTitle}>{label}</h3><form method="dialog"><button className="ui-btn ui-btn-icon" aria-label="关闭图片预览"><ShellIcon name="close" /></button></form></header>
       <div className="inbox-picture-body">{url && <img src={url} alt={label} />}</div>
     </dialog>}
   </figure>

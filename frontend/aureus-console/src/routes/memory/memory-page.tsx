@@ -36,7 +36,7 @@ export function MemoryPageHeader({ current, subtitle, subnav }: {
         </div>
       </div>
       {subnav && <div className="console-memory-subtabs" role="group" aria-label="查询内容">
-        <Link preload={false} to={TEXT_MEMORY_PATH} aria-current={subnav === 'text' ? 'page' : undefined}>文字记录</Link>
+        <Link preload={false} to={TEXT_MEMORY_PATH} aria-current={subnav === 'text' ? 'page' : undefined}>文字记忆</Link>
         <Link preload={false} to={PROFILE_MAINTENANCE_PATH} aria-current={subnav === 'profiles' ? 'page' : undefined}>人物画像</Link>
         <Link preload={false} to={GRAPH_MEMORY_PATH} aria-current={subnav === 'graph' ? 'page' : undefined}>关系图</Link>
       </div>}

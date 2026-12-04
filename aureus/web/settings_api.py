@@ -155,9 +155,20 @@ def _http_error(error: Exception) -> HTTPException:
 
 
 def register_settings_routes(
-    app: FastAPI, service: SettingsService, require_ready: Callable[..., Awaitable[str]]
+    app: FastAPI,
+    service: SettingsService,
+    require_ready: Callable[..., Awaitable[str]],
+    on_change: Callable[[str], None] | None = None,
 ) -> None:
-    """注册人设设置接口；都要求已登录且不在默认密码状态。"""
+    """注册人设设置接口；都要求已登录且不在默认密码状态。
+
+    on_change: 人设写入成功后按分区名通知网页刷新（3.151）；为 None 时不通知。
+    """
+
+    def notify() -> None:
+        if on_change is not None:
+            on_change("persona")
+
     errors = (
         LoginLockedError,
         LoginRejectedError,
@@ -180,6 +191,8 @@ def register_settings_routes(
             )
         except errors as error:
             raise _http_error(error) from None
+        if result.changed_layers:
+            notify()
         return {"changed": [layer.value for layer in result.changed_layers]}
 
     @app.post("/api/settings/rollback")
@@ -194,6 +207,8 @@ def register_settings_routes(
             )
         except errors as error:
             raise _http_error(error) from None
+        if result.changed_layers:
+            notify()
         return {"changed": [layer.value for layer in result.changed_layers]}
 
     @app.post("/api/settings/locks/restore-default")
@@ -206,4 +221,5 @@ def register_settings_routes(
             )
         except errors as error:
             raise _http_error(error) from None
+        notify()
         return {"value": getattr(result.identity.persona.locks, body.layer.value)}

@@ -31,8 +31,9 @@ export function StatusView({ status }: { status: MonitorStatus }) {
   const energyText = energy == null ? '不限' : `${Math.round(energy * 100)}%`
   return <div className="monitor-status-content"><div className="monitor-status-grid">
     <StatusCard title="运行状态" code="STATUS" label="运行状态"><div className="monitor-readout">
-      <span className="monitor-state-dot" data-busy={overview.thinking} aria-hidden="true" />
-      <span>{overview.thinking ? '正在想' : '空闲'}</span></div>
+      <span className="monitor-state-dot" data-busy={overview.thinking && !overview.maintenance_paused}
+        data-paused={overview.maintenance_paused || undefined} aria-hidden="true" />
+      <span>{overview.maintenance_paused ? '维护暂停中' : overview.thinking ? '正在想' : '空闲'}</span></div>
       <p className="monitor-task">当前任务：<span>{overview.current_task || '待机'}</span></p>
     </StatusCard>
     <StatusCard title="能量" code="ENERGY" label="能量"><div className="monitor-readout">{energyText}</div>
@@ -54,6 +55,5 @@ export function StatusView({ status }: { status: MonitorStatus }) {
       </div>
     </StatusCard>)}
     </div>
-    <p className="monitor-unavailable">暂未提供身体信号曲线、激素曲线和花费。</p>
   </div>
 }

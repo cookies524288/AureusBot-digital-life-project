@@ -137,6 +137,7 @@ def test_a_timeline_record_pushes_only_its_id_and_event_type(rig: Rig) -> None:
     with rig.client.websocket_connect("/ws?events=1", headers=SAME_ORIGIN) as socket:
         socket.send_json({"text": secret})
         event = socket.receive_json()
+        chat_event = socket.receive_json()
         reply = socket.receive_json()
 
     assert event["type"] == "event"
@@ -144,6 +145,10 @@ def test_a_timeline_record_pushes_only_its_id_and_event_type(rig: Rig) -> None:
     assert set(event["data"]) == {"id", "event_type"}
     assert event["data"]["event_type"] == EVENT_MESSAGE
     assert secret not in json.dumps(event, ensure_ascii=False)
+    assert chat_event["type"] == "event"
+    assert chat_event["topic"] == "chat"
+    assert set(chat_event["data"]) == {"id"}
+    assert secret not in json.dumps(chat_event, ensure_ascii=False)
     assert reply["content"] == "收到：" + secret
 
 

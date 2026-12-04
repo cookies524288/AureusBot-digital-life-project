@@ -60,9 +60,17 @@ def register_people_routes(
     bridge: Bridge | None = None,
     *,
     memory: MemoryIndex | None = None,
+    on_change: Callable[[str], None] | None = None,
 ) -> None:
-    """复用已登录维护者和同源检查；不创建独立的名单。"""
+    """复用已登录维护者和同源检查；不创建独立的名单。
+
+    on_change: 人物写操作成功后按分区名通知网页刷新（3.151）；为 None 时不通知。
+    """
     bridge = bridge if bridge is not None else SameLoopBridge()
+
+    def notify() -> None:
+        if on_change is not None:
+            on_change("people")
 
     def linked_contacts(directory: PeopleDirectory, person_id: int) -> list[dict[str, Any]]:
         return [
@@ -237,6 +245,7 @@ def register_people_routes(
             raise HTTPException(409, "暂时无法修改人物关联，没有修改。") from error
         if not changed:
             return {"changed": False}
+        notify()
         return {"changed": True, "reason": "已建立人物关联。" if add else "已拆分人物关联。"}
 
     @app.post("/api/people/{person_id}/links")
@@ -276,6 +285,7 @@ def register_people_routes(
             name="attention.set_special",
         ):
             raise HTTPException(409, "该人物不能这样调整，或状态未变化。")
+        notify()
         return {"changed": True, "reason": "已更新特别关心。"}
 
     async def robot_update(
@@ -298,6 +308,7 @@ def register_people_routes(
             name="attention.set_robot",
         ):
             raise HTTPException(409, "不能调整主人、重复或无效的标记。")
+        notify()
         return {"changed": True, "reason": "已更新机器人标记。"}
 
     @app.post("/api/people/{person_id}/robot")

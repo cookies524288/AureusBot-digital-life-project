@@ -1,28 +1,26 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 
 import { ShellIcon } from '../shell-icons'
+import { CONNECTION_NOTICE_CATEGORY } from './toast'
 import './notices.css'
 
-// 沿用旧壳的提示条行为（aureus/web/static/index.html 的 notificationCard）。
-export const NOTICE_DURATION_MS = 5_000
-export const ERROR_NOTICE_DURATION_MS = 8_000
-// 与旧壳 .notice-card.leaving 的 toast-out 动画时长一致。
+export const NOTICE_DURATION_MS = 8_000
 export const NOTICE_LEAVE_MS = 150
 
 export type NoticeKind = 'error' | 'ok' | ''
 
-/** 普通提示 5 秒，错误提示 8 秒（退场时间也包含在总时长内）。 */
-export function noticeDuration(kind: NoticeKind) {
-  return kind === 'error' ? ERROR_NOTICE_DURATION_MS : NOTICE_DURATION_MS
+/** 普通提示 8 秒自动消失（退场时间包含在总时长内）。 */
+export function noticeDuration(_kind: NoticeKind) {
+  return NOTICE_DURATION_MS
 }
 
 export function noticeAutoDismissDelay(kind: NoticeKind) {
   return noticeDuration(kind) - NOTICE_LEAVE_MS
 }
 
-/** 所有提示都自动关闭，包括错误提示。 */
-export function autoDismisses(_kind: NoticeKind) {
-  return true
+/** 错误与断连通知持久驻留直到手动关闭或恢复，其余提示自动消失。 */
+export function autoDismisses(kind: NoticeKind, category?: string | null) {
+  return kind !== 'error' && category !== CONNECTION_NOTICE_CATEGORY
 }
 
 export function startNoticeTimer(kind: NoticeKind, onDismiss: () => void) {
@@ -50,8 +48,8 @@ export interface NoticeCardProps {
 }
 
 /**
- * 旧壳通知卡的共享实现：error/ok 左边框、4px 偏移阴影、5 秒自动关闭、
- * leaving 淡出、详情 i 按钮和像素关闭按钮。
+ * 通知卡共享实现：error/ok 左边框、4px 偏移阴影、普通提示 8 秒自动关闭、
+ * 错误与断连提示持久驻留、leaving 淡出、详情 i 按钮和像素关闭按钮。
  */
 export function NoticeCard({
   title, message, kind = '', details = false, onDetails, onDismiss, leaving: controlledLeaving, requestDismiss, category,
@@ -64,6 +62,7 @@ export function NoticeCard({
   onDismissRef.current = onDismiss
   const requestDismissRef = useRef(requestDismiss)
   requestDismissRef.current = requestDismiss
+  const transient = autoDismisses(kind, category)
 
   const request = useCallback(() => {
     if (leavingRef.current) return
@@ -72,9 +71,9 @@ export function NoticeCard({
   }, [])
 
   useEffect(() => {
-    if (!autoDismisses(kind)) return
+    if (!transient) return
     return startNoticeTimer(kind, request)
-  }, [kind, request])
+  }, [kind, request, transient])
 
   // 退场动画结束后再让父级移除，避免卡片瞬间消失。
   useEffect(() => {
@@ -82,21 +81,29 @@ export function NoticeCard({
     return startLeaveTimer(() => onDismissRef.current())
   }, [leaving])
 
-  return <div className={['notice-card', kind].filter(Boolean).join(' ')}
-    role={kind === 'error' ? 'alert' : 'status'}
-    style={{ '--notice-duration': `${noticeDuration(kind)}ms` } as CSSProperties}
-    data-message={JSON.stringify([title ?? '', message, kind])}
-    data-notice-category={category ?? undefined}>
-    <div className="notice-copy">
-      {title && <strong>{title}</strong>}
-      <span>{message}</span>
+  return (
+    <div
+      className={['notice-card', kind].filter(Boolean).join(' ')}
+      role={kind === 'error' ? 'alert' : 'status'}
+      style={transient ? { '--notice-duration': `${noticeDuration(kind)}ms` } as CSSProperties : undefined}
+      data-message={JSON.stringify([title ?? '', message, kind])}
+      data-notice-category={category ?? undefined}
+    >
+      <div className="notice-copy">
+        {title && <strong>{title}</strong>}
+        <span>{message}</span>
+      </div>
+      <div className="notice-actions">
+        {details && (
+          <button type="button" className="btn notice-info" aria-label="查看详情" onClick={onDetails}>
+            <span className="notice-sr-only">查看详情</span>
+          </button>
+        )}
+        <button type="button" className="btn notice-close" aria-label="关闭提示" onClick={request}>
+          <ShellIcon name="close" />
+        </button>
+      </div>
+      {transient && <span className="notice-progress" aria-hidden="true" />}
     </div>
-    <div className="notice-actions">
-      {details && <button type="button" className="btn notice-info" aria-label="查看详情" onClick={onDetails}>
-        <span className="notice-sr-only">查看详情</span>
-      </button>}
-      <button type="button" className="btn notice-close" aria-label="关闭提示" onClick={request}><ShellIcon name="close" /></button>
-    </div>
-    <span className="notice-progress" aria-hidden="true" />
-  </div>
+  )
 }

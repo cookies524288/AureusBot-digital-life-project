@@ -2,6 +2,7 @@
   --preview-accent: var(--gold); --preview-hover-border: var(--text-2);
   width: min(850px, calc(100% - 24px)); max-height: calc(100dvh - 32px); padding: 0;
   color: var(--text); background: var(--surface); border: 1px solid var(--rule); border-radius: 20px;
+  font-family: var(--font-body);
   box-shadow: 0 16px 64px rgba(0,0,0,.16);
 }
 :root[data-theme='dark'] .prompts-dialog { --preview-accent: var(--gold); --preview-hover-border: var(--text-2); }
@@ -40,7 +41,7 @@
 .prompts-preview-body { padding: 20px 22px; min-height: 0; flex: 1; max-height: 70dvh; overflow: auto; }
 .prompts-preview-body:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
 .prompts-preview-messages { display: flex; flex-direction: column; gap: 16px; }
-.prompts-preview-body pre { margin: 4px 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.prompts-preview-body pre { margin: 4px 0 16px; font-family: var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .prompts-preview-note, .prompts-preview-muted { color: var(--text-2); }
 .prompts-preview-error { color: var(--danger); }
 @media not all and (forced-colors: active) {

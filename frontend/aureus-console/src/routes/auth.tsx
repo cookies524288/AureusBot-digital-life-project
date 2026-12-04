@@ -15,10 +15,10 @@ export default function AuthPage() {
     event.preventDefault()
     const form = event.currentTarget
     const values = new FormData(form)
-    form.reset()
     const password = String(values.get('password') ?? '')
     const newPassword = String(values.get('new-password') ?? '')
-    await perform(() => changing ? changePassword(password, newPassword) : login(password))
+    const ok = await perform(() => changing ? changePassword(password, newPassword) : login(password))
+    if (ok) form.reset()
   }
 
   async function perform(action: () => Promise<unknown>) {
@@ -26,8 +26,10 @@ export default function AuthPage() {
     setError('')
     try {
       await runActiveRequest(action, 'save')
+      return true
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
+      return false
     } finally {
       setPending(false)
     }

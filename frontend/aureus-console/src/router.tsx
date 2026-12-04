@@ -150,15 +150,17 @@ const memoryInspectionRoute = createRoute({
   path: MEMORY_INSPECTION_PATH,
   component: lazyRouteComponent(() => import('./routes/memory/inspection')),
 })
+// 监控主视图与日志子路由共用同一懒加载组件引用，避免切换时重复挂载或拆分 chunk。
+const monitorComponent = lazyRouteComponent(() => import('./routes/monitor'))
 const monitorRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/monitor',
-  component: lazyRouteComponent(() => import('./routes/monitor')),
+  component: monitorComponent,
 })
 const monitorLogsRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/monitor/logs',
-  component: lazyRouteComponent(() => import('./routes/monitor')),
+  component: monitorComponent,
 })
 const inboxRoute = createRoute({
   getParentRoute: () => protectedRoute,

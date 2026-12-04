@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ThemeToggle } from '../Shell';
 import { ShellIcon } from '../shell-icons';
@@ -203,9 +203,12 @@ export function RoundFlow({ records, live, idle }: { records: TimelineRecord[]; 
     })),
   ];
   const eventContents = [
-    messageRows.map(record => <p className="console-flow-message" key={record.id}>
-      {String(record.metadata.sender_name ?? record.actor_id ?? '对方')}：{Array.from(record.content).slice(0, 160).join('')}
-      {Array.from(record.content).length > 160 && '…'}</p>),
+    messageRows.map(record => {
+      const sender = String(record.metadata.sender_name || record.actor_id || '').trim() || '系统';
+      return <p className="console-flow-message" key={record.id}>
+        {sender}：{Array.from(record.content).slice(0, 160).join('')}
+        {Array.from(record.content).length > 160 && '…'}</p>;
+    }),
     judgments.map(record => <p key={record.id}>{record.content}</p>),
     planningContent,
     [], [], [], [], [],
@@ -264,7 +267,6 @@ export default function Overview() {
   const page = useRef<HTMLElement>(null);
   useOverviewTilt(page);
   const client = useQueryClient();
-  const [powerNotice, setPowerNotice] = useState('');
   const [liveFailures, setLiveFailures] = useState(0);
   const snapshot = useQuery({ queryKey: snapshotKey, queryFn: ({ signal }) => apiData<OverviewSnapshot>('/api/overview', { signal }),
     refetchInterval: overviewSampleMs });
@@ -290,29 +292,10 @@ export default function Overview() {
       void client.cancelQueries({ queryKey: roundKey, exact: true });
     }
   }, [client, traceActive]);
-  const power = useMutation({
-    mutationFn: (paused: boolean) => runActiveRequest(() => apiData<{ maintenance_paused: boolean }>(
-      `/api/power/${paused ? 'start' : 'stop'}`, { method: 'POST' }), 'save'),
-    onMutate: () => setPowerNotice(''),
-    onSuccess: result => {
-      client.setQueryData<OverviewSnapshot>(snapshotKey, previous => previous && { ...previous, ...result });
-      setPowerNotice(result.maintenance_paused ? '已关机' : '已开机');
-      void client.invalidateQueries({ queryKey: snapshotKey });
-    },
-    onError: async error => {
-      if (!accessRevoked(error)) return;
-      const query = client.getQueryCache().find({ queryKey: snapshotKey, exact: true });
-      await client.cancelQueries({ queryKey: snapshotKey, exact: true });
-      if (query && client.getQueryCache().find({ queryKey: snapshotKey, exact: true }) === query) {
-        query.setState({ data: undefined, dataUpdatedAt: 0, error, status: 'error' });
-      }
-    },
-  });
-  const visible = accessRevoked(power.error) ? undefined : data;
+  const visible = data;
   const records = accessRevoked(recent.error) ? undefined : recent.data?.records;
   const signal = visible?.maintenance_paused ? 'paused' : visible?.thinking === true ? 'thinking' : visible?.thinking === false ? 'idle' : 'unknown';
   const state = { paused: '已关机', thinking: '正在想', idle: '空闲', unknown: '状态未知' }[signal];
-  const powerLabel = visible?.maintenance_paused ? '开机' : '关机';
   const stateLines = visible?.state_text.split('\n').map(line => line.trim()).filter(Boolean) ?? [];
   const percent = visible?.energy_level === null ? null : visible?.energy_level === undefined ? undefined : Math.round(visible.energy_level * 100);
   function refresh() {
@@ -324,19 +307,16 @@ export default function Overview() {
         {visible && <time>{new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })}</time>}
         {visible?.version && <details className="ov-about"><summary>关于</summary><span>AUREUS V{visible.version}</span></details>}
       </div></div>
-      <div className="ov-controls">{typeof visible?.maintenance_paused === 'boolean' && <button type="button" title={powerLabel} aria-label={powerLabel}
-        disabled={power.isPending} onClick={() => power.mutate(visible.maintenance_paused!)}><ShellIcon name="power" /></button>}
-        <ThemeToggle /></div>
+      <div className="ov-controls"><ThemeToggle /></div>
     </header>
     {visible?.restart_required && <p className="console-page-banner">配置已修改，重启后生效。</p>}
-    {Boolean(snapshot.error || power.error) && <div className="console-page-error" role="alert">
-      <p>{displayError(power.error ?? snapshot.error)}</p><button className="console-page-button" type="button" onClick={refresh}>重试</button>
+    {Boolean(snapshot.error) && <div className="console-page-error" role="alert">
+      <p>{displayError(snapshot.error)}</p><button className="console-page-button" type="button" onClick={refresh}>重试</button>
     </div>}
     <div className="ov-grid">
       <OverviewTile><div className="ov-status-body"><StatusEmitter state={signal} /><div><h2 className="ov-label">运行状态</h2>
         <div className="ov-readout" role="status" aria-atomic="true">{state}</div></div></div>
         <div className="ov-task"><span>当前任务</span><strong>{visible?.maintenance_paused ? '—' : visible ? visible.current_task || '待机' : '—'}</strong></div>
-        {powerNotice && <p role="status">{powerNotice}</p>}
         {snapshot.isPending && <p role="status">正在读取运行状态…</p>}
       </OverviewTile>
       {visible && <>
@@ -373,7 +353,7 @@ export default function Overview() {
       <nav className="ov-links" aria-label="常用页面">
         {([['/chat', 'chat', '私聊'], ['/monitor', 'pulse', '内部状态'], ['/timeline', 'timeline', '时间线'], ['/persona', 'persona', '人设']] as const)
           .map(([to, icon, label]) => <Link key={to} className="ov-slot ov-link" to={to}><span className="ov-face"><ShellIcon name={icon} />{label}
-            <svg className="ov-arrow" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 5h5V3h2v2h2v2H9v2H7V7H2z" /></svg></span></Link>)}
+            <ShellIcon name="arrowRight" /></span></Link>)}
       </nav>
     </div>
   </section>;

@@ -13,7 +13,7 @@ export function PeopleCard({ card, open }: { card: PersonCard; open: () => void 
       <summary>账号详情</summary>
       <p>{card.accounts.map(pair => pair.join(':')).join(' · ')}</p>
     </details>}
-    {card.accounts.length > 0 && <p className="people-platforms">平台：{card.accounts.map(([platform]) => platformLabel(platform)).join(' · ')}</p>}
+    {card.accounts.length > 0 && <p className="people-platforms">平台：{[...new Set(card.accounts.map(([platform]) => platformLabel(platform)))].join(' · ')}</p>}
     {Number.isInteger(card.account_count) && Number.isInteger(card.platform_count) &&
       <p>已关联 {card.account_count} 个账号 · {card.platform_count} 个平台</p>}
     <p className="people-affinity">{card.affinity === null ? '好感未启用' : `好感 ${card.affinity.toFixed(1)}`}</p>
@@ -85,8 +85,7 @@ export function PersonEditor({ person, editing, pending, save }: {
       {permissions.link && <AccountForm label="关联账号" disabled={pending}
         onAddress={address => save({ kind: 'link', personId: person.person_id, address })} />}
     </>}</section>
-    <section><h3>人物线索</h3>{person.clues.length ? person.clues.map((clue, index) => <p key={index}>{clue}</p>)
-      : <p>本页尚未接入已授权的人物线索，可前往长期记忆查看。</p>}</section>
+    {person.clues.length > 0 && <section><h3>人物线索</h3>{person.clues.map((clue, index) => <p key={index}>{clue}</p>)}</section>}
     <div className="people-actions">
       {permissions.special && <button type="button" disabled={pending}
         onClick={() => void save({ kind: 'special', personId: person.person_id, special: !person.special })}>

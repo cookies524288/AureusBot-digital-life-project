@@ -39,7 +39,7 @@
 .prompts-page :is(input, select, textarea) {
   width: 100%; min-width: 0; min-height: 0; max-width: 100%; padding: 8px 12px;
   border: 1px solid var(--rule); border-radius: 11px; background: var(--surface); color: var(--text);
-  font: inherit; transition: border-color .23s;
+  font-family: var(--font-body); font-size: var(--text-label); transition: border-color .23s;
 }
 .prompts-page select {
   appearance: none; min-height: 36px; padding-right: 30px;
@@ -48,7 +48,7 @@
 .prompts-page :is(input, select, textarea):hover { border-color: var(--prompt-scroll); }
 .prompts-page :is(input, select, textarea):focus { border-color: var(--prompt-accent); box-shadow: 0 0 0 3px var(--gold-soft); }
 .prompts-page :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--prompt-accent); outline-offset: 1px; }
-.prompts-editor textarea { min-height: 18rem; font-family: ui-monospace, monospace; resize: vertical; }
+.prompts-editor textarea { min-height: 18rem; font-family: var(--font-mono); resize: vertical; }
 .prompts-editor textarea[readonly] { background: var(--surface-2); color: var(--text-2); }
 .prompts-entries .prompts-empty {
   margin: 0; padding: 28px 16px; text-align: center; color: var(--text-2);

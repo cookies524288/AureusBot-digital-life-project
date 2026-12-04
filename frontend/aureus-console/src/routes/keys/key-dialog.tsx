@@ -36,6 +36,7 @@ export function KeyDialog({ action, busy, error, apiKeyOnly, onClose, onSubmit }
     const fields = form.current
     returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     element?.showModal()
+    fields?.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled]), select:not([disabled])')?.focus()
     return () => {
       if (fields) clearKeyInputs(fields)
       element?.close()
@@ -58,13 +59,13 @@ export function KeyDialog({ action, busy, error, apiKeyOnly, onClose, onSubmit }
   return <dialog className="key-dialog" ref={dialog} aria-labelledby={`${id}-title`} closedby={busy ? 'closerequest' : 'any'} onCancel={event => { event.preventDefault(); close() }}>
     <div className="key-dialog-shell"><header className="key-dialog-head"><h2 id={`${id}-title`}>{apiKeyOnly && action.type === 'create' ? '新增 API 密钥'
       : action.type === 'update' || action.type === 'remove' ? `${title} · ${action.entry.name}` : title}</h2>
-      <button type="button" aria-label="关闭编辑" disabled={busy} onClick={close} autoFocus={!apiKeyOnly}><ShellIcon name="close" /></button></header>
+      <button type="button" aria-label="关闭编辑" disabled={busy} onClick={close}><ShellIcon name="close" /></button></header>
     <form ref={form} onSubmit={submitForm} className="key-dialog-form">
       <div className="key-dialog-body">
         {action.type === 'remove' && <p>删除后，使用此密钥的功能将无法再引用它。</p>}
         <fieldset disabled={busy}>
         {(action.type === 'create' || action.type === 'rename') && <label>名称
-          <input name="name" required maxLength={128} defaultValue={action.type === 'rename' ? action.entry.name : ''} autoFocus={apiKeyOnly} />
+          <input name="name" required maxLength={128} defaultValue={action.type === 'rename' ? action.entry.name : ''} />
         </label>}
         {action.type === 'create' && <label>类型<select name="kind" value={kind} onChange={event => {
           const next = event.target.value as KeyKind

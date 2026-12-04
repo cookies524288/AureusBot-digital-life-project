@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiData, jsonPost } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
+import { queryKeys } from '../../lib/query'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { applyFont, currentFont } from '../../lib/font'
+import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { accessDenied, challengeKey, changeConfigValue, configError, configFields, configKey, configOptions, configSection, fontField, nestedChanges, parseConfigValue, searchConfig } from './config-data'
 import type { ConfigData, ConfigField } from './config-data'
 import { choiceLabels, configSectionGroups, configSections } from './fields'
@@ -26,9 +28,17 @@ function FieldControl({ field, raw, onChange, isQQ }: {
   const attributes = { id: field.readonly ? undefined : id, 'aria-label': field.title,
     'aria-describedby': isQQ ? `${id}-help` : `${id}-hint`, disabled: field.readonly }
   if (field.schema.type === 'boolean') {
-    const input = <input {...attributes} type="checkbox"
-      checked={typeof raw === 'boolean' ? raw : field.original === true} onChange={event => onChange(event.target.checked)} />
-    return isQQ ? <label className="qq-config-switch">{input}<span className="qq-config-track" aria-hidden="true" /></label> : input
+    return (
+      <label className="ui-switch">
+        <input
+          {...attributes}
+          type="checkbox"
+          checked={typeof raw === 'boolean' ? raw : field.original === true}
+          onChange={event => onChange(event.target.checked)}
+        />
+        <span className="ui-switch-track" aria-hidden="true" />
+      </label>
+    )
   }
   const choices = field.schema.enum ?? (field.schema.const !== undefined ? [field.schema.const] : undefined)
   if (choices) return <select {...attributes} value={String(raw ?? field.original ?? '')} onChange={event => onChange(event.target.value)}>
@@ -71,6 +81,8 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   const [search, setSearch] = useState('')
   const [restart, setRestart] = useState(false)
   const [restoreAll, setRestoreAll] = useState(false)
+  const [restoreTarget, setRestoreTarget] = useState<ConfigField>()
+  const [discardConfirm, setDiscardConfirm] = useState(false)
   const restoreDialog = useRef<HTMLDialogElement>(null)
   const password = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -93,11 +105,14 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     tabList.current?.querySelector<HTMLElement>('[aria-current="true"]')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [selected, full, data])
-  const fields = data ? configFields(data, full) : []
+  const fields = useMemo(() => (data ? configFields(data, full) : []), [data, full])
   const destination = full && focusField ? fields.find(field => field.key === focusField) : undefined
   const destinationKey = destination?.key
   const destinationTab = destination?.tab
-  const tabs = configSections.filter(([key]) => key === '' || fields.some(field => field.tab === key))
+  const tabs = useMemo(
+    () => configSections.filter(([key]) => key === '' || fields.some(field => field.tab === key)),
+    [fields],
+  )
   useEffect(() => {
     if (appliedFocus.current !== focusField) appliedFocus.current = undefined
     if (full && focusField && configSections.some(([key]) => key === focusField)
@@ -111,13 +126,15 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     locate({ key: destinationKey, tab: destinationTab })
   }, [full, focusField, destinationKey, destinationTab, busy])
   const section = tabs.find(([key]) => key === selected)
-  const matches = searchConfig(full ? [fontField, ...fields] : fields, search, full)
+  const matches = useMemo(
+    () => searchConfig(full ? [fontField, ...fields] : fields, search, full),
+    [fields, full, search],
+  )
   const count = Object.keys(draft.raw).length
   const invalid = Object.keys(draft.errors).length > 0
-  // 旧壳只在正在编辑受保护分区、或草稿碰到受保护分区时才显示密码框（cfPasswordBox）；
-  // 从平台桌面打开的 QQ 设置没有分区导航，保留始终可见的密码确认。
+  // 完整设置页只在草稿实际改动了受保护分区时才提示输入密码，避免仅浏览标签误报。
   const needsPassword = data?.password_sections.some(name => full
-    ? selected === name || Object.keys(draft.values).some(key => key.startsWith(`${name}.`))
+    ? Object.keys(draft.values).some(key => key.startsWith(`${name}.`))
     : fields.some(field => field.section === name && !field.readonly && field.tab === selected))
   const qqConfig = data && configSection(data.config, 'qq')
 
@@ -158,6 +175,14 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     return result
   }
 
+  function invalidateRelated() {
+    void client.invalidateQueries({ queryKey: queryKeys.overview })
+    void client.invalidateQueries({ queryKey: queryKeys.inbox })
+    void client.invalidateQueries({ queryKey: ['config', 'qq-status'] })
+    void client.invalidateQueries({ queryKey: queryKeys.people })
+    void client.invalidateQueries({ queryKey: queryKeys.persona })
+  }
+
   async function save() {
     if (!data || invalid || !Object.keys(draft.values).length) return
     const currentSession = getAuth()
@@ -167,6 +192,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     if (getAuth() !== currentSession) return
     updateDraft(emptyDraft())
     setRestart(result.restart_required)
+    invalidateRelated()
     try {
       await query.refetch({ throwOnError: true })
     } finally {
@@ -186,6 +212,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     delete next.raw[field.key]; delete next.values[field.key]; delete next.errors[field.key]
     updateDraft(next)
     setRestart(result.restart_required)
+    invalidateRelated()
     setMessage(result.changed ? '已恢复默认，重启后生效。' : '已使用默认值。')
   }
 
@@ -206,6 +233,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
       updateDraft(emptyDraft())
       updateFont('pixel', true)
       setRestart(result.restart_required)
+      invalidateRelated()
       setMessage(result.changed.length ? '已恢复全部可恢复运行设置，重启后生效。' : '已恢复默认设置。')
       restoreDialog.current?.close()
       setRestoreAll(false)
@@ -213,13 +241,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   }
 
   function discard() {
-    if (window.confirm('放弃所有没保存的改动？')) void perform(async () => {
-      const currentSession = getAuth()
-      await query.refetch({ throwOnError: true })
-      if (getAuth() !== currentSession) return
-      updateDraft(emptyDraft())
-      setMessage('已放弃未保存的修改。')
-    })
+    setDiscardConfirm(true)
   }
 
   async function linkAccount(event: FormEvent<HTMLFormElement>) {
@@ -271,7 +293,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
       : field.readonly ? <div id={id} tabIndex={-1}><FieldControl field={field} raw={undefined} isQQ={isQQ} onChange={() => undefined} /></div>
       : <FieldControl field={field} raw={draft.raw[field.key]} isQQ={isQQ} onChange={raw => updateField(field, raw)} />}
       {draft.errors[field.key] && <p role="alert">{draft.errors[field.key]}</p>}
-      {field.canRestore && <button className={isQQ ? 'qq-setting-restore' : undefined} type="button" aria-label={`恢复${field.title}默认值`} onClick={() => void perform(() => restoreField(field))}>恢复默认</button>}
+      {field.canRestore && <button className={isQQ ? 'qq-setting-restore' : undefined} type="button" aria-label={`恢复${field.title}默认值`} onClick={() => setRestoreTarget(field)}>恢复默认</button>}
     </div>
     if (!isQQ) return <div key={field.key} className="qq-setting-row">
       <div><label htmlFor={field.readonly ? undefined : id}>{field.title}</label><small>{effect}</small>
@@ -290,7 +312,13 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
 
   const searchState = search.trim()
     ? matches.length ? `找到 ${matches.length} 项设置。` : '没有匹配的设置，可清空搜索返回。' : ''
-  const draftsFor = (tab: string) => fields.filter(field => field.tab === tab && field.key in draft.raw).length
+  const draftCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const field of fields) {
+      if (field.key in draft.raw) counts.set(field.tab, (counts.get(field.tab) ?? 0) + 1)
+    }
+    return counts
+  }, [fields, draft.raw])
 
   // 完整设置页沿用旧壳 cfg-field 的结构：名称行（带提示的术语、生效方式标签、键路径）加控件行。
   function renderFullField(field: ConfigField) {
@@ -298,13 +326,13 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     const isQQ = field.tab === 'qq'
     const effect = field.readonly ? '只读' : '重启后生效'
     const control = <div className={isQQ ? 'qq-setting-control cfg-control' : 'qq-setting-control'}>{field.key === 'heartbeat.chat_meme_glossary'
-      ? <p id={`${id}-hint`} tabIndex={-1}>自定义 {data?.chat_meme_glossary_count ?? '条数未知'} 条 · 在数据目录的 config/aureus.toml 中编辑</p>
-      : field.source ? <div id={`${id}-hint`} tabIndex={-1}><span>{String(field.original)}</span>
+      ? <p id={id} tabIndex={-1}>自定义 {data?.chat_meme_glossary_count ?? '条数未知'} 条 · 在数据目录的 config/aureus.toml 中编辑</p>
+      : field.source ? <div id={id} tabIndex={-1}><span>{String(field.original)}</span>
         <p>开发默认值 {String(field.defaultValue)} · 来源：{field.source}</p></div>
-      : field.readonly ? <div id={`${id}-hint`} tabIndex={-1}><FieldControl field={field} raw={undefined} isQQ={isQQ} onChange={() => undefined} /></div>
+      : field.readonly ? <div id={id} tabIndex={-1}><FieldControl field={field} raw={undefined} isQQ={isQQ} onChange={() => undefined} /></div>
       : <FieldControl field={field} raw={draft.raw[field.key]} isQQ={isQQ} onChange={raw => updateField(field, raw)} />}
       {draft.errors[field.key] && <p role="alert">{draft.errors[field.key]}</p>}
-      {field.canRestore && <button className="btn small" type="button" aria-label={`恢复${field.title}默认值`} onClick={() => void perform(() => restoreField(field))}>恢复默认</button>}
+      {field.canRestore && <button className="btn small" type="button" aria-label={`恢复${field.title}默认值`} onClick={() => setRestoreTarget(field)}>恢复默认</button>}
     </div>
     if (isQQ) return <div key={field.key} className="qq-setting-row cfg-field">
       <div className="qq-setting-name name">
@@ -365,7 +393,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
       {!full && <div className="qq-settings-toolbar"><button type="button" disabled={busy} onClick={() => void perform(async () => {
         await apiData('/api/open-config-folder', { method: 'POST' }); setMessage('已打开配置文件夹。')
       })}>打开配置文件夹</button>
-        <button type="button" disabled={busy} onClick={() => { setError(''); setRestoreAll(true) }}>恢复全部默认设置</button></div>}
+        <button type="button" disabled={busy} onClick={() => { setError(''); setRestoreAll(true) }}>恢复全部默认设置（全站）</button></div>}
       {full ? <div className="full-config-workarea cfg-layout">
         <aside id="cf-sidebar" className="config-sidebar cfg-sidebar card" onKeyDown={searchKeyDown}>
           <div className="qq-settings-search-area cfg-search">
@@ -395,10 +423,10 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
               return <section className="config-group" key={group}>
                 <h2 className="config-group-title">{group}</h2>
                 {groupTabs.map(([key, title]) => {
-                  const drafts = draftsFor(key)
+                  const drafts = draftCounts.get(key) ?? 0
                   return <button type="button" key={key} className="nav-item" aria-current={selected === key}
                     aria-disabled={selected === key} disabled={busy} onClick={() => selectSection(key)}>
-                    <span>{title}</span>{drafts ? <span className="count"> · 改了 {drafts} 项</span> : null}
+                    <span>{title}</span>{drafts ? <span className="count">改了 {drafts} 项</span> : null}
                   </button>
                 })}
               </section>
@@ -464,8 +492,8 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
                       <div className="qq-setting-control">
                         <select id={fieldId(fontField.key)} aria-describedby="config-font-hint" value={font}
                           onChange={event => updateFont(event.target.value as 'mixed' | 'pixel' | 'system')}>
-                          <option value="mixed">混合（推荐）</option><option value="pixel">全部像素</option><option value="system">全部系统</option></select>
-                        <button type="button" className="btn small" aria-label="恢复界面字体默认值" onClick={() => updateFont('mixed', true)}>恢复默认</button>
+                          <option value="pixel">全部像素（默认）</option><option value="mixed">混合</option><option value="system">全部系统</option></select>
+                        <button type="button" className="btn small" aria-label="恢复界面字体默认值" onClick={() => updateFont('pixel', true)}>恢复默认</button>
                       </div>
                     </div>}
                     {fields.filter(field => field.tab === selected).map(renderFullField)}
@@ -533,15 +561,56 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
       {message && <p role="status">{message}</p>}
       {!restoreAll && error && <p role="alert">{error}</p>}
     </div>
-    {restoreAll && <dialog ref={restoreDialog} aria-labelledby="qq-restore-title" aria-describedby="qq-restore-scope"
+    {restoreAll && <dialog ref={restoreDialog} className="ui-dialog" aria-labelledby="qq-restore-title" aria-describedby="qq-restore-scope"
       onCancel={event => { if (busy) event.preventDefault() }} onClose={() => setRestoreAll(false)}>
-      <h2 id="qq-restore-title">恢复全部默认设置</h2><div id="qq-restore-scope">
-        <p>全部已保存的可恢复运行设置将恢复为默认值，重启后生效；此浏览器的界面字体会立即恢复默认，未保存的修改会丢弃。范围不限于 QQ。</p>
-        <p>只读项、没有默认值的设置、账户凭据和绑定、人设、密钥、模型及其它页面的配置和数据均保留。</p></div>
-      <form onSubmit={event => void confirmRestore(event)}><label>当前密码<input name="password" type="password" autoComplete="current-password" required disabled={busy} /></label>
+      <div className="ui-dialog-head"><h2 id="qq-restore-title">恢复全部默认设置（全站）</h2></div>
+      <div id="qq-restore-scope" className="ui-dialog-body">
+        <p>全部已保存的可恢复运行设置将恢复为默认值，重启后生效；此浏览器的界面字体会立即恢复为默认像素体，未保存的修改会丢弃。范围涵盖全站运行配置，不仅限于 QQ。</p>
+        <p>只读项、没有默认值的设置、账户凭据和绑定、人设、密钥、模型及其它页面的配置和数据均保留。</p>
+      </div>
+      <form onSubmit={event => void confirmRestore(event)} className="ui-dialog-body">
+        <label>当前密码<input name="password" type="password" autoComplete="current-password" required disabled={busy} /></label>
         {error && <p role="alert">{error}</p>}
-        <div><button type="button" className="btn" disabled={busy} autoFocus onClick={() => { restoreDialog.current?.close(); setRestoreAll(false) }}>取消</button>
-          <button type="submit" className="btn danger" disabled={busy}>确认恢复全部默认</button></div></form>
+        <div className="ui-dialog-actions">
+          <button type="button" className="ui-btn" disabled={busy} autoFocus onClick={() => { restoreDialog.current?.close(); setRestoreAll(false) }}>取消</button>
+          <button type="submit" className="ui-btn ui-btn-danger" disabled={busy}>确认恢复全部默认</button>
+        </div>
+      </form>
     </dialog>}
+    <ConfirmDialog
+      open={Boolean(restoreTarget)}
+      title="恢复默认设置"
+      message={restoreTarget ? `确定要将「${restoreTarget.title}」恢复为默认值吗？未保存的该项草稿会被丢弃。` : undefined}
+      confirmLabel="确认恢复"
+      cancelLabel="取消"
+      danger
+      pending={busy}
+      onCancel={() => setRestoreTarget(undefined)}
+      onConfirm={() => {
+        const target = restoreTarget
+        setRestoreTarget(undefined)
+        if (target) void perform(() => restoreField(target))
+      }}
+    />
+    <ConfirmDialog
+      open={discardConfirm}
+      title="放弃未保存修改"
+      message="确定要放弃所有没保存的改动吗？"
+      confirmLabel="放弃修改"
+      cancelLabel="继续编辑"
+      danger
+      pending={busy}
+      onCancel={() => setDiscardConfirm(false)}
+      onConfirm={() => {
+        setDiscardConfirm(false)
+        void perform(async () => {
+          const currentSession = getAuth()
+          await query.refetch({ throwOnError: true })
+          if (getAuth() !== currentSession) return
+          updateDraft(emptyDraft())
+          setMessage('已放弃未保存的修改。')
+        })
+      }}
+    />
   </section>
 }

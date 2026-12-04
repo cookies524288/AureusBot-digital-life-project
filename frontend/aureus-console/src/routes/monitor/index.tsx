@@ -1,8 +1,8 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useRouter } from '@tanstack/react-router'
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect } from 'react'
 
-import { getWaitMessage, runActiveRequest, subscribeWait, useInitialReadWait } from '../../lib/wait'
+import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { errorMessage, initialIssueFilter, issueLevels, issueNotices, issueSources, MONITOR_SAMPLE_MS,
   monitorKeys, permissionDenied, readIssues, readMonitorStatus, type IssueFilter } from './monitor-data'
 import { IssueCard, StatusView } from './monitor-view'
@@ -17,8 +17,6 @@ function StatusPanel() {
   const data = permissionDenied(query.error) ? undefined : query.data
   useInitialReadWait(query.isFetching, data !== undefined)
   return <div id="monitor-status-panel" role="tabpanel" aria-labelledby="monitor-status-tab">
-    <button type="button" disabled={query.isFetching}
-      onClick={() => void runActiveRequest(() => query.refetch())}>刷新状态</button>
     {query.isPending && <p role="status">正在读取状态…</p>}
     {query.error && <p role="alert" className="monitor-error">{errorMessage(query.error)}</p>}
     {data && <StatusView status={data} />}
@@ -60,18 +58,22 @@ function LogsPanel() {
 }
 
 export default function MonitorPage() {
+  const client = useQueryClient()
   const pathname = useLocation({ select: location => location.pathname })
   const router = useRouter()
   const logs = pathname === MONITOR_LOGS_PATH
-  const wait = useSyncExternalStore(subscribeWait, getWaitMessage)
+  const statusFetching = useIsFetching({ queryKey: monitorKeys.status }) > 0
   return <section className="monitor-page" data-view={logs ? 'logs' : 'status'} aria-labelledby="monitor-heading">
-    <header><h1 id="monitor-heading">观察</h1></header>
+    <header>
+      <h1 id="monitor-heading">观察</h1>
+      {!logs && <button className="ui-btn ui-btn-sm" type="button" disabled={statusFetching}
+        onClick={() => void runActiveRequest(() => client.refetchQueries({ queryKey: monitorKeys.status }))}>刷新状态</button>}
+    </header>
     <div className="monitor-tabs" role="tablist" aria-label="观察视图">
       {[['status', '状态', MONITOR_STATUS_PATH], ['logs', '日志', MONITOR_LOGS_PATH]].map(([id, title, path]) =>
         <button key={id} id={`monitor-${id}-tab`} role="tab" type="button" aria-controls={`monitor-${id}-panel`}
           aria-selected={logs === (id === 'logs')} onClick={() => void router.navigate({ href: path })}>{title}</button>)}
     </div>
-    {wait && <p className="monitor-wait" role="status">{wait}</p>}
     {logs ? <LogsPanel /> : <StatusPanel />}
   </section>
 }

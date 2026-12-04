@@ -7,14 +7,55 @@ import type { LiveEvent } from './ws'
 const REFRESH_DELAY_MS = 250
 const REFRESH_MAX_WAIT_MS = 2_000
 
+const memoryKeys: readonly QueryKey[] = [
+  queryKeys.profiles,
+  queryKeys.pictures,
+  queryKeys.textMemory,
+  queryKeys.memoryFlow,
+  queryKeys.memoryOperations,
+]
+
+const consoleSectionKeys = new Map<string, readonly QueryKey[]>([
+  ['power', [queryKeys.overview, queryKeys.monitor]],
+  ['config', [queryKeys.config, queryKeys.overview]],
+  ['models', [queryKeys.models, queryKeys.overview]],
+  ['organs', [queryKeys.organs, queryKeys.overview]],
+  ['keys', [queryKeys.keys, queryKeys.overview]],
+  ['persona', [queryKeys.persona, queryKeys.overview]],
+  ['prompts', [queryKeys.prompts, queryKeys.overview]],
+  ['people', [queryKeys.people, queryKeys.overview]],
+  ['plugins', [queryKeys.plugins, queryKeys.overview]],
+  ['recall_tuning', [queryKeys.config, queryKeys.overview]],
+])
+
 const topicKeys = new Map<string, readonly QueryKey[]>([
   ['timeline', [queryKeys.timeline, queryKeys.overview]],
-  ['inbox', [[...queryKeys.timeline, 'overview-recent']]],
+  ['inbox', [[...queryKeys.timeline, 'overview-recent'], queryKeys.inbox]],
   ['round', [queryKeys.overview]],
-  ['resources', [queryKeys.profiles, queryKeys.pictures, queryKeys.textMemory, queryKeys.memoryFlow, queryKeys.memoryOperations]],
-  ['resync', [queryKeys.timeline, queryKeys.overview, queryKeys.profiles, queryKeys.pictures, queryKeys.textMemory,
-    queryKeys.memoryFlow, queryKeys.memoryOperations]],
+  ['resources', memoryKeys],
+  ['resync', [queryKeys.timeline, queryKeys.overview, queryKeys.inbox, ...memoryKeys]],
 ])
+
+const LEARNING_RESOURCES = new Set(['language', 'expression', 'emoji'])
+
+function resolveEventKeys(event: LiveEvent): readonly QueryKey[] | undefined {
+  if (event.topic === 'console') {
+    const section = event.data && typeof event.data === 'object' ? (event.data as { section?: unknown }).section : undefined
+    return typeof section === 'string' ? consoleSectionKeys.get(section) : undefined
+  }
+  if (event.topic === 'resources') {
+    const resource = event.data && typeof event.data === 'object' ? (event.data as { resource?: unknown }).resource : undefined
+    // 语言/表达/表情包资源变更只通知学习工作台，避免冲掉主控制台记忆页与图谱弹窗。
+    if (typeof resource === 'string' && LEARNING_RESOURCES.has(resource)) {
+      if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('aureus-learning-refresh', { detail: { resource } }))
+      }
+      return undefined
+    }
+    return memoryKeys
+  }
+  return topicKeys.get(event.topic)
+}
 
 export function createLiveQueryUpdates(client: QueryClient) {
   const changed = new Map<string, QueryKey>()
@@ -45,7 +86,7 @@ export function createLiveQueryUpdates(client: QueryClient) {
   }
 
   function onEvent(event: LiveEvent) {
-    const keys = topicKeys.get(event.topic)
+    const keys = resolveEventKeys(event)
     if (!keys) return
     for (const queryKey of keys) {
       for (const query of client.getQueryCache().findAll({ queryKey })) {

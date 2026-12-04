@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../lib/api'
 import { queryClient, queryKeys } from '../../lib/query'
 import { beginActiveRequest } from '../../lib/wait'
+import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import {
   archivePath, bundleDownloadPath, bundleLabels, exportBundle, importArchive, importBundle,
   labelsForCounts, listBundleInstallations, listBundleSources, previewArchive, previewBundle,
@@ -63,8 +64,8 @@ function ArchiveControls() {
         const result = await importArchive(file, signal)
         invalidateMemory(false, signal)
         return `新增 ${result.added} 条，跳过相同记录 ${result.skipped} 条。`
-      }, '导入中…') }}>确认追加导入</button>
-      <button type="button" disabled={writing || !input.current?.files?.length} onClick={() => { setFileName(''); cancel() }}>取消</button>
+      }, '导入中…').finally(() => setFileName('')) }}>确认追加导入</button>
+      <button type="button" disabled={writing || !fileName} onClick={() => { setFileName(''); cancel() }}>取消</button>
     </div>
     <p role="status">{'status' in state ? state.status : ''}</p>
     {state.phase === 'error' && <p role="alert">{state.error}</p>}
@@ -75,6 +76,7 @@ function BundleImportCard() {
   const [pages, setPages] = useState([0])
   const [fileName, setFileName] = useState('')
   const [change, setChange] = useState<{ id: string; status?: string; error?: string; busy: boolean }>()
+  const [pendingToggle, setPendingToggle] = useState<BundleInstallation>()
   const mutation = useRef<AbortController>(null)
   const result = useQuery({ queryKey: [...installationKey, pages], queryFn: async ({ signal }) => {
     const rows: BundleInstallation[] = []
@@ -108,10 +110,11 @@ function BundleImportCard() {
       if (!signal.aborted) { invalidateMemory(true, signal); refresh() }
       return installed.already_installed ? '此包已经安装。' : `安装成功，新增 ${installed.added} 条原件及关联。`
     }, '正在安装…', current => current.status === 'new' && (mode === 'merge' || !current.restore_blocked))
+    setFileName('')
   }
 
   async function update(item: BundleInstallation) {
-    if (mutation.current || writing || !window.confirm(item.installed ? '卸载只停用该包独占资料，原件保留。继续？' : '恢复此包？')) return
+    if (mutation.current || writing) return
     const request = new AbortController()
     mutation.current = request
     setChange({ id: item.installation_id, busy: true, status: '正在更新安装记录…' })
@@ -153,7 +156,7 @@ function BundleImportCard() {
         <button type="button" disabled={change?.busy} onClick={() => { void install('merge') }}>确认合并</button>
         {!report.restore_blocked && <button type="button" disabled={change?.busy} onClick={() => { void install('restore') }}>确认空库恢复</button>}
       </>}
-      <button type="button" disabled={writing || !input.current?.files?.length} onClick={() => { setFileName(''); upload.cancel() }}>取消</button>
+      <button type="button" disabled={writing || !fileName} onClick={() => { setFileName(''); upload.cancel() }}>取消</button>
     </div>}
     <p role="status">{'status' in state ? state.status : ''}</p>
     {state.phase === 'error' && <p role="alert">{state.error}</p>}
@@ -166,12 +169,25 @@ function BundleImportCard() {
     <div className="console-transfer-list">
       {!denied && result.data?.rows.map(item => <article className="console-transfer-installation" key={item.installation_id}>
         <span>{item.name} · {levelNames[item.content_level]} · {item.installed ? '已安装' : '已卸载'}</span>
-        <button type="button" disabled={writing || change?.busy} onClick={() => { void update(item) }}>{item.installed ? '卸载' : '恢复'}</button>
+        <button type="button" disabled={writing || change?.busy} onClick={() => setPendingToggle(item)}>{item.installed ? '卸载' : '恢复'}</button>
         <a href={bundleDownloadPath(item.installation_id)} download>下载原包</a>
       </article>)}
     </div>
     {!denied && result.data?.next != null && <button type="button" disabled={result.isFetching} onClick={() =>
       setPages(current => [...current, result.data!.next!])}>加载更多</button>}
+    <ConfirmDialog
+      open={Boolean(pendingToggle)}
+      title={pendingToggle?.installed ? '确认卸载记忆包' : '确认恢复记忆包'}
+      message={pendingToggle?.installed ? '卸载只停用该包独占资料，原件保留。继续？' : '恢复此包？'}
+      danger={Boolean(pendingToggle?.installed)}
+      pending={Boolean(change?.busy)}
+      onCancel={() => setPendingToggle(undefined)}
+      onConfirm={() => {
+        const target = pendingToggle
+        setPendingToggle(undefined)
+        if (target) void update(target)
+      }}
+    />
   </>
 }
 

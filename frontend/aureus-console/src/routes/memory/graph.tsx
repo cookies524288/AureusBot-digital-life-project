@@ -2,6 +2,8 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
 import type { ConsoleLive } from '../../lib/console-live'
 import { useInitialReadWait } from '../../lib/wait'
+import { EmptyState } from '../../ui/EmptyState'
+import { Pager } from '../../ui/Pager'
 import { GraphCanvas } from './graph-canvas'
 import { graphLabel, graphPageSize, graphSourceLabel, type GraphItem, type GraphSelection } from './graph-data'
 import { GraphGrantManager } from './graph-grants'
@@ -44,20 +46,17 @@ interface GraphViewProps {
 export default function GraphMemoryView({ initialQuery = '', live, onReturnToText }: GraphViewProps) {
   const [draft, setDraft] = useState(initialQuery)
   const [selection, setSelection] = useState<GraphSelection>({ query: initialQuery, anchor: null, offset: 0 })
-  const [jump, setJump] = useState('')
   const [saving, setSaving] = useState(false)
   const resetAnchor = useCallback(() => {
     setDraft('')
-    setJump('')
     setSelection({ query: '', anchor: null, offset: 0 })
   }, [])
   const clampOffset = useCallback((offset: number) => {
-    setJump('')
     setSelection(current => ({ ...current, offset }))
   }, [])
   const reading = useGraphReading(selection, !saving, resetAnchor, clampOffset, live)
-  const grantState = useCallback((pending: boolean) => {
-    if (!pending) resetAnchor()
+  const grantState = useCallback((pending: boolean, changed = false) => {
+    if (!pending && changed) resetAnchor()
     setSaving(pending)
   }, [resetAnchor])
   const data = reading.snapshot?.data
@@ -71,12 +70,10 @@ export default function GraphMemoryView({ initialQuery = '', live, onReturnToTex
 
   function browse(anchor: string) {
     setDraft('')
-    setJump('')
     setSelection({ query: '', anchor, offset: 0 })
   }
 
   function move(page: number) {
-    setJump('')
     setSelection({ ...selection, offset: (page - 1) * graphPageSize })
   }
 
@@ -84,18 +81,21 @@ export default function GraphMemoryView({ initialQuery = '', live, onReturnToTex
     <GraphGrantManager onSaving={grantState} />
     <form className="console-graph-search" onSubmit={event => {
       event.preventDefault()
-      setJump('')
       setSelection({ ...selection, query: draft.trim(), offset: 0 })
     }}>
       <input type="search" value={draft} maxLength={200} placeholder="实体名或关系谓词" aria-label="搜索关系图"
         onChange={event => setDraft(event.currentTarget.value)} />
       <button type="button" onClick={() => setSelection({ ...selection })} disabled={reading.loading || saving}>刷新</button>
       {selection.anchor && <button type="button" onClick={resetAnchor}>返回全部图谱</button>}
-      {onReturnToText && <button type="button" onClick={onReturnToText}>返回文字记录</button>}
+      {onReturnToText && <button type="button" onClick={onReturnToText}>返回文字记忆</button>}
       <button type="submit" className="console-primary">查询</button>
     </form>
     <span className="console-graph-status console-graph-count" role="status">{countStatus}</span>
     <span className="console-graph-status" role="status">{reading.error || reading.detailError ? <span role="alert">{detailStatus}</span> : detailStatus || null}</span>
+    {data?.covered && data.items.length === 0 && <EmptyState
+      title={selection.query ? '没有符合条件的图谱资料' : '当前没有可见的图谱资料'}
+      description={selection.query ? '试试清空搜索词后重新查询。' : '在私聊积累记忆或调整图谱展示授权后会显示在这里。'}
+    />}
     {data?.covered && data.items.length > 0 && <div className="console-graph-layout">
       <GraphCanvas items={data.items} open={reading.open} />
       <section className="console-graph-directory" aria-labelledby="graph-list-title">
@@ -107,18 +107,14 @@ export default function GraphMemoryView({ initialQuery = '', live, onReturnToTex
               <span className="console-graph-meta">{item.kind === 'relation' ? '关系' : '实体'}</span></span>
           </button>)}
         </div>
-        <form className="console-graph-pager" aria-label="关系图分页" onSubmit={event => {
-          event.preventDefault()
-          const page = Number(jump)
-          if (Number.isInteger(page) && page >= 1 && page <= pages) move(page)
-        }}>
-          <button type="button" disabled={current <= 1} onClick={() => move(current - 1)}>上一页</button>
-          <span role="status">第 {current} / {pages} 页</span>
-          <input type="text" inputMode="numeric" enterKeyHint="go" aria-label="跳转页码（输入后按回车）"
-            placeholder="跳页" value={jump} disabled={pages <= 1}
-            onChange={event => setJump(event.currentTarget.value)} />
-          <button type="button" disabled={data.next_offset === null} onClick={() => move(current + 1)}>下一页</button>
-        </form>
+        <Pager
+          className="console-graph-pager"
+          page={current}
+          totalPages={pages}
+          hasPrev={current > 1}
+          hasNext={data.next_offset !== null}
+          onPageChange={move}
+        />
       </section>
     </div>}
     {reading.detail && <GraphDetail key={reading.detail.source} item={reading.detail} close={reading.close} browse={browse} open={reading.open} />}

@@ -75,8 +75,17 @@ def register_plugin_manifest_routes(
     plugin_backends: PluginBackendHost | None = None,
     plugin_data_dir: Path | None = None,
     marketplace: PluginMarketplace | None = None,
+    on_change: Callable[[str], None] | None = None,
 ) -> None:
-    """注册登录后的插件清单、确认和激活快照。"""
+    """注册登录后的插件清单、确认和激活快照。
+
+    on_change: 确认、启停、安装、卸载成功后按分区名通知网页刷新（3.151）；为 None 时不通知。
+    """
+
+    def notify() -> None:
+        if on_change is not None:
+            on_change("plugins")
+
     plugin_lock = Lock()
     snapshots: dict[str, tuple[str, dict[str, bytes]]] = {}
 
@@ -179,6 +188,7 @@ def register_plugin_manifest_routes(
             snapshot = snapshots.get(plugin_id)
             if snapshot is not None and snapshot[0] != digest:
                 snapshots.pop(plugin_id)
+        notify()
         response.headers["Cache-Control"] = "no-store"
         return _state_response(state, changed=False)
 
@@ -274,6 +284,7 @@ def register_plugin_manifest_routes(
                     plugin_backends.disable(plugin_id)
             if not state.enabled:
                 snapshots.pop(plugin_id, None)
+        notify()
         response.headers["Cache-Control"] = "no-store"
         return _state_response(state, changed=changed)
 
@@ -286,8 +297,22 @@ def register_plugin_manifest_routes(
         )
     if marketplace is not None:
         _register_marketplace_routes(
-            app, marketplace, require_ready, same_http_origin, plugin_lock, snapshots
+            app,
+            marketplace,
+            require_ready,
+            same_http_origin,
+            plugin_lock,
+            snapshots,
+            notify,
         )
+    else:
+        @app.get("/api/marketplace")
+        def list_unconfigured_marketplace(
+            response: Response,
+            _token: Annotated[str, Depends(require_ready)],
+        ) -> dict[str, object]:
+            response.headers["Cache-Control"] = "no-store"
+            return {"configured": False, "plugins": []}
 
 
 def _register_marketplace_routes(
@@ -297,6 +322,7 @@ def _register_marketplace_routes(
     same_http_origin: Callable[[Request], bool],
     plugin_lock: Lock,
     snapshots: dict[str, tuple[str, dict[str, bytes]]],
+    notify: Callable[[], None],
 ) -> None:
     """注册登录后的官方插件市场读写接口。"""
 
@@ -313,7 +339,7 @@ def _register_marketplace_routes(
                 raise HTTPException(500, str(error)) from error
             except MarketplaceError as error:
                 raise HTTPException(409, str(error)) from error
-        return {"plugins": [asdict(plugin) for plugin in plugins]}
+        return {"configured": True, "plugins": [asdict(plugin) for plugin in plugins]}
 
     @app.post("/api/marketplace/{plugin_id}/install")
     def install_marketplace_plugin(
@@ -333,6 +359,7 @@ def _register_marketplace_routes(
             except MarketplaceError as error:
                 raise _marketplace_http_error(error) from error
             snapshots.pop(plugin_id, None)
+        notify()
         response.headers["Cache-Control"] = "no-store"
         return asdict(result)
 
@@ -354,6 +381,7 @@ def _register_marketplace_routes(
             except MarketplaceError as error:
                 raise _marketplace_http_error(error) from error
             snapshots.pop(plugin_id, None)
+        notify()
         response.headers["Cache-Control"] = "no-store"
         return {"plugin_id": plugin_id, "uninstalled": True}
 

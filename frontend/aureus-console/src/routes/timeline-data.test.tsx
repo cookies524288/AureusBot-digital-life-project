@@ -41,6 +41,24 @@ describe('时间线真实接口与显示合同', () => {
     expect(params.has('since_id')).toBe(false);
     expect(result.summary).toEqual({ all: '合成滚动摘要' });
     expect(summarySource('all')).toBe('全部经历');
+    expect(summarySource('[broken-json')).toBe('[broken-json');
+  });
+
+  test('追新遇到停滞游标或超过最大页数时及时停止，防止死循环', async () => {
+    const stagnantFetch = vi.fn()
+      .mockResolvedValueOnce(Response.json(page([], { since_id: 3, has_more: true })));
+    vi.stubGlobal('fetch', stagnantFetch);
+    await refreshTimeline(page([3]), 24, 100, new AbortController().signal);
+    expect(stagnantFetch).toHaveBeenCalledTimes(1);
+
+    let cursor = 10;
+    const boundedFetch = vi.fn().mockImplementation(() => {
+      cursor += 1;
+      return Promise.resolve(Response.json(page([cursor], { since_id: cursor, has_more: true })));
+    });
+    vi.stubGlobal('fetch', boundedFetch);
+    await refreshTimeline(page([10]), 24, 100, new AbortController().signal);
+    expect(boundedFetch).toHaveBeenCalledTimes(20);
   });
 
   test('老页去重并按序合并，保留当前摘要、焦点和追新游标', () => {

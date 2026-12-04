@@ -2,8 +2,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '../../lib/api'
+import { queryKeys } from '../../lib/query'
 import { configError, configKey } from '../config/config-data'
 import { AuditPager } from './audit-pager'
+import { MemoryPageHeader } from './memory-page'
 import { applyTuning, browseTuningFacts, buildTuningSample, compareTuning, type TuningComparison, type TuningDraft, type TuningFact } from './recall-tuning-data'
 
 type Outcome = { phase: 'idle' | 'comparing' | 'applying' }
@@ -134,6 +136,7 @@ export function RecallTuning({ back }: { back: () => void }) {
     try {
       const receipt = await applyTuning(comparison, candidate, request.signal)
       void client.invalidateQueries({ queryKey: configKey, exact: true })
+      void client.invalidateQueries({ queryKey: queryKeys.overview, refetchType: 'none' })
       if (!request.signal.aborted) setOutcome({ phase: 'done', running: comparison.report.running, saved: receipt.saved, restart: receipt.restart_required })
     } catch (error) {
       if (!request.signal.aborted) {
@@ -153,8 +156,10 @@ export function RecallTuning({ back }: { back: () => void }) {
       ? draft.facts.filter(item => item.key !== fact.key) : [...draft.facts, fact] }))
   }
 
-  return <section className="console-audit" aria-labelledby="tuning-title">
-    <h2 ref={title} tabIndex={-1} id="tuning-title">检索调优</h2>
+  return <section className="console-memory-home console-memory-subpage" aria-label="检索调优">
+    <MemoryPageHeader current="inspection" subtitle="检索调优" />
+    <section className="console-memory-panel console-audit" aria-labelledby="tuning-title">
+      <h2 ref={title} tabIndex={-1} id="tuning-title">检索调优</h2>
     <div><button type="button" onClick={back} disabled={applying}>返回记忆检修</button></div>
     <p>仅比较显式查询未指定条数时的默认值；不影响自然召回或指定条数的查询。只用当前获准的会话派生事实，不读聊天原文、不调用模型。</p>
     <fieldset disabled={applying} className="console-audit">
@@ -215,5 +220,6 @@ export function RecallTuning({ back }: { back: () => void }) {
         {candidate === undefined ? '确认应用' : `确认应用 ${candidate} 条`}
       </button></div>
     </>}
+    </section>
   </section>
 }

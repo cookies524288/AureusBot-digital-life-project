@@ -38,12 +38,19 @@ export function useGraphReading(selection: GraphSelection, enabled: boolean, res
       setReading(empty)
     }
 
-    async function load() {
-      clear()
+    async function load(preserveDetail = false) {
+      if (preserveDetail) {
+        window.clearTimeout(timer)
+        page?.abort(); access?.abort()
+        page = access = undefined
+        refreshQueued = false
+      } else {
+        clear()
+      }
       if (hidden) return
       const request = new AbortController()
       page = request
-      setReading({ loading: true })
+      setReading(current => preserveDetail ? { ...current, loading: true, error: undefined } : { loading: true })
       try {
         const current = await browseGraph(selection, request.signal)
         if (page !== request) return
@@ -53,12 +60,14 @@ export function useGraphReading(selection: GraphSelection, enabled: boolean, res
         }
         snapshot = current
         sources = pageSources(current.data.items)
-        setReading({ snapshot: current })
+        setReading(prev => preserveDetail && prev.detail && sources.has(prev.detail.source)
+          ? { ...prev, snapshot: current, loading: false, error: undefined }
+          : { snapshot: current })
         timer = window.setTimeout(verifyAccess, graphAccessInterval)
       } catch (error) {
         if (page !== request) return
         if (selection.anchor && error instanceof ApiError && [403, 409].includes(error.status)) resetAnchor()
-        else setReading({ error: message(error) })
+        else setReading(prev => preserveDetail ? { ...prev, loading: false, error: message(error) } : { error: message(error) })
       } finally {
         if (page === request) { page = undefined; finishRefresh() }
       }
@@ -80,7 +89,7 @@ export function useGraphReading(selection: GraphSelection, enabled: boolean, res
         const revision = await readGraphRevision(request.signal)
         if (access !== request) return
         if (revision !== snapshot?.revision) accessChanged()
-        else if (reload) void load()
+        else if (reload) void load(true)
         else timer = window.setTimeout(verifyAccess, graphAccessInterval)
       } catch (error) {
         if (access !== request) return
@@ -142,7 +151,11 @@ export function useGraphReading(selection: GraphSelection, enabled: boolean, res
     const updates = new BroadcastChannel(graphGrantChannel)
     updates.addEventListener('message', accessChanged)
     const unsubscribe = live?.subscribe({ onEvent(event) {
-      if (event.topic === 'resources' || event.topic === 'resync') refresh()
+      if (event.topic === 'resync') refresh()
+      else if (event.topic === 'resources') {
+        const resource = event.data && typeof event.data === 'object' ? (event.data as { resource?: unknown }).resource : undefined
+        if (resource === 'memory') refresh()
+      }
     } })
     document.addEventListener('visibilitychange', visibility)
     window.addEventListener('pagehide', suspend)

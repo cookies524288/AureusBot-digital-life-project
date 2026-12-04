@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 
 import { apiData } from '../lib/api'
+import { currentTheme, subscribeTheme } from '../lib/theme'
 import { PluginBoundary, PluginPortalOutlet, PluginPortalStore } from './PluginHost'
 import { PluginManager } from './PluginManager'
 import { createLocalPluginHosts } from './loader'
@@ -86,12 +87,16 @@ function createRuntime(refreshList: () => Promise<void>) {
       if (closed || packages.has(id) || opening.has(id) || stopping.has(id) || !plugin.enabled || !plugin.trusted
         || !plugin.compatible || plugin.packageChanged || plugin.manifest.ui.host !== 'react') return
       errors = errors.filter(item => item.id !== id)
+      const container = document.createElement('div')
+      const mode = currentTheme()
+      container.classList.toggle('dark', mode === 'dark')
+      container.dataset.theme = mode
       packages.set(id, plugin)
-      containers.set(id, document.createElement('div'))
+      containers.set(id, container)
       contexts.set(id, createPluginContext(plugin.manifest, registry, storage, {
         readApi: apiData,
         locale: document.documentElement.lang,
-        theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
+        theme: mode,
         isActive: () => packages.get(id) === plugin,
       }))
       opening.add(id)
@@ -131,7 +136,21 @@ const noActive = () => emptyActive
 export function PluginRuntimeProvider({ children }: { readonly children: ReactNode }) {
   const queryClient = useQueryClient()
   const [runtime] = useState(() => createRuntime(() => queryClient.invalidateQueries({ queryKey: pluginListKey })))
-  useEffect(() => () => runtime.close(), [runtime])
+  useEffect(() => {
+    const syncContainers = () => {
+      const mode = currentTheme()
+      for (const container of runtime.containers.values()) {
+        container.classList.toggle('dark', mode === 'dark')
+        container.dataset.theme = mode
+      }
+    }
+    syncContainers()
+    const unsubscribe = subscribeTheme(syncContainers)
+    return () => {
+      unsubscribe()
+      runtime.close()
+    }
+  }, [runtime])
   return <Context.Provider value={runtime}>
     {children}
     <PluginPortalOutlet store={runtime.portals} />
@@ -173,9 +192,11 @@ export function PluginContributionView({ pluginId, component: Component }: {
   readonly component: PluginComponent
 }) {
   const runtime = usePluginRuntime()
+  const theme = useSyncExternalStore(subscribeTheme, currentTheme)
   const context = runtime?.contexts.get(pluginId)
-  return runtime && context ? <PluginBoundary pluginId={pluginId} onError={error => runtime.fail(pluginId, error)}>
-    <Component context={context} />
+  const activeContext = context && context.theme.mode !== theme ? { ...context, theme: { mode: theme } } : context
+  return runtime && activeContext ? <PluginBoundary pluginId={pluginId} onError={error => runtime.fail(pluginId, error)}>
+    <Component context={activeContext} />
   </PluginBoundary> : null
 }
 

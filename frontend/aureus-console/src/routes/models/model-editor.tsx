@@ -35,6 +35,9 @@ export function allowsReasoningOff(data: ModelsView, provider: Provider | undefi
 const prices = { price_in: '输入价', price_out: '输出价', price_cache_in: '缓存输入价' } as const
 const priceKeys = Object.keys(prices) as (keyof typeof prices)[]
 const kinds = { llm: '语言模型', embedding: '文本嵌入', image_embedding: '图片嵌入', transcription: '语音转录' }
+const reasoningLevelLabels: Record<string, string> = {
+  none: '关闭', default: '默认', minimal: '极简', low: '低', medium: '中', high: '高', xhigh: '极高',
+}
 
 function ModelSwitch({ title, description, ...input }: ComponentPropsWithoutRef<'input'> & { title: string; description: string }) {
   return <div className={`models-model-switch${input.disabled ? ' is-disabled' : ''}`}>
@@ -119,7 +122,7 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
     <fieldset disabled={editor.busy} className="models-model-fields">
       <section className="models-model-section" aria-label="基本信息"><h3>基本信息</h3><div className="models-model-grid">
       <label><span>模型名称</span><input name="model_name" value={name} onChange={event => setName(event.target.value)} placeholder={`[${providerName}]${identifier}`} /></label>
-      <label><span>API 提供商</span><select value={providerName} onChange={event => {
+      <label><span>模型厂商</span><select value={providerName} onChange={event => {
         catalogRequest.current?.abort(); setCatalog(undefined); setProvider(event.target.value)
       }}>
         {data.config.providers.map(item => <option key={item.name}>{item.name}</option>)}
@@ -166,7 +169,7 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
         }}><option value="">模型默认（不发送思考参数）</option>
           {off && <option value="none">关闭</option>}
           {effort === 'none' && !off && <option value="none" disabled>旧配置：关闭（此型号未验证）</option>}
-          {data.choices.reasoning_levels.filter(level => !['none', 'default'].includes(level) && (levels.includes(level) || level === effort)).map(level => <option key={level}>{level}</option>)}
+          {data.choices.reasoning_levels.filter(level => !['none', 'default'].includes(level) && (levels.includes(level) || level === effort)).map(level => <option key={level} value={level}>{reasoningLevelLabels[level] ?? level}</option>)}
           {hasRaw && <option value="raw" disabled>沿用厂商原始参数</option>}
         </select></label>
         <span className="models-model-hint">器官选择的等级优先。要配置更多等级，请先声明模型支持的等级。</span>
@@ -174,15 +177,15 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
           <label key={level}><input type="checkbox" checked={levels.includes(level)} onChange={event => {
             const checked = event.target.checked
             setLevels(current => checked ? [...new Set([...current, level])] : current.filter(item => item !== level))
-          }} />{level}</label>)}</div></details>}
-        <code className="models-model-effort">{effort && effort !== 'default' ? `reasoning_effort: ${effort}` : hasRaw ? '沿用额外参数中的厂商思考配置' : '不发送思考参数'}</code>
+          }} />{reasoningLevelLabels[level] ?? level}</label>)}</div></details>}
+        <code className="models-model-effort">{effort && effort !== 'default' ? `思考等级：${reasoningLevelLabels[effort] ?? effort}` : hasRaw ? '沿用额外参数中的厂商思考配置' : '不发送思考参数'}</code>
         <button type="button" aria-label="编辑额外参数" onClick={() => setExtraOpen(true)}>{Object.keys(extra).length ? `已配置 ${Object.keys(extra).length} 个参数` : '未配置额外参数'}</button>
         <div className="models-model-extra-keys" aria-label="已应用额外参数">{Object.keys(extra).slice(0, 5).map(key => <code key={key}>{key}</code>)}{Object.keys(extra).length > 5 && <span>…</span>}</div>
       </section>
       <section className="models-model-section" aria-label="生成参数"><h3>生成参数</h3><div className="models-model-grid">
-      <div className="models-model-parameter"><ModelSwitch title="自定义模型温度" description="关闭时使用服务商默认值。" checked={hasTemperature} onChange={event => setHasTemperature(event.target.checked)} />
+      <div className="models-model-parameter"><ModelSwitch title="自定义模型温度" description="关闭时使用模型厂商默认值。" checked={hasTemperature} onChange={event => setHasTemperature(event.target.checked)} />
       {hasTemperature && <label><span>模型温度</span><input name="temperature" type="number" min="0" step="any" defaultValue={before?.temperature ?? 0.7} required /></label>}</div>
-      <div className="models-model-parameter"><ModelSwitch title="自定义最大 Token" description="关闭时使用服务商默认值。" checked={hasTokens} onChange={event => setHasTokens(event.target.checked)} />
+      <div className="models-model-parameter"><ModelSwitch title="自定义最大 Token" description="关闭时使用模型厂商默认值。" checked={hasTokens} onChange={event => setHasTokens(event.target.checked)} />
       {hasTokens && <label><span>最大 Token</span><input name="max_tokens" type="number" min="1" step="1" defaultValue={before?.max_tokens ?? 2048} required /></label>}</div></div>
       <ModelSwitch title="启用联网搜索" description={provider?.protocol === 'openai_responses' ? '给支持的协议添加原生 web_search 工具。' : '当前协议不支持原生联网搜索，保存后不会生效。'} name="web_search" disabled={provider?.protocol !== 'openai_responses'} defaultChecked={before?.web_search ?? false} />
       </section>

@@ -31,8 +31,8 @@
   transition: background .23s, border-color .23s, opacity .23s, transform .23s var(--shell-ease), box-shadow .4s;
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  :is(.console-audit, .console-audit-actions, .console-audit-dialog, .console-memory-flow-shortcuts) button:not(:disabled),
-  .console-memory-flow-page [role='alert'] button:not(:disabled) {
+  :is(.console-audit, .console-audit-actions, .console-audit-dialog, .console-memory-flow-shortcuts) button:not(:disabled):hover,
+  .console-memory-flow-page [role='alert'] button:not(:disabled):hover {
     transform: translateY(-1px);
   }
 }
@@ -54,7 +54,7 @@
 .console-audit-event { display: grid; gap: 0.25rem; text-align: start; overflow-wrap: anywhere; }
 .console-audit small, .console-audit time { color: var(--text-2); }
 .console-audit-dialog { width: min(38rem, calc(100% - 2rem)); max-height: 90dvh; padding: 1rem; overflow: auto; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); color: var(--text); }
-.console-audit-dialog::backdrop { background: hsl(var(--foreground) / 0.3); }
+.console-audit-dialog::backdrop { background: var(--backdrop); }
 .console-audit-dialog p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .console-memory-flow-page { display:flex; flex-direction:column; gap:10px; min-width:0; }
 .console-memory-flow-panel { display:grid; gap:10px; min-width:0; }

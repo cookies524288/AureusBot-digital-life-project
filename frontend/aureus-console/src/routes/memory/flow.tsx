@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
 import { useInitialReadWait } from '../../lib/wait'
+import { EmptyState } from '../../ui/EmptyState'
 import { auditPageSize, eventNames, localDateTime, readFlow, type FlowEvent, type FlowFilters } from './audit-data'
 import { AuditPager } from './audit-pager'
 import { displayText, sourceKey } from './text-data'
@@ -108,7 +109,7 @@ export default function MemoryFlowView() {
           </div>
           <div className="console-memory-flow-shortcuts">
             {shortcuts.map(([hours, name]) => <button key={hours} type="button" onClick={() => apply(hours)}>{name}</button>)}
-            <button type="submit">刷新</button>
+            <button type="submit">筛选</button>
           </div>
         </fieldset>
       </form>
@@ -117,13 +118,15 @@ export default function MemoryFlowView() {
     {result.error && <div role="alert">{result.error.message} <button type="button" onClick={() => { void result.refetch() }}>重新读取</button></div>}
     {data && !data.enabled && <p>长期记忆功能当前关闭。</p>}
     {data?.enabled && <>
-      {!data.items.length && <p>没有符合条件的记忆事件。调整时间范围或事件类型后再试。</p>}
-      <div className="console-audit-list" role="region" aria-label="记忆流事件" aria-busy={result.isFetching} tabIndex={0}>
+      {!data.items.length ? <EmptyState
+        title="没有符合条件的记忆事件"
+        description="调整时间范围或事件类型后再试。"
+      /> : <div className="console-audit-list" role="region" aria-label="记忆流事件" aria-busy={result.isFetching} tabIndex={0}>
         {data.items.map(item => <button className="console-audit-event" key={eventKey(item)} type="button" onClick={event => { setOpener(event.currentTarget); setOpened(eventKey(item)) }}>
           <span>{displayText(item.summary)}</span>
           <small>{eventNames[item.event_type]} · {item.recorded_at ? profileTime(item.recorded_at) : '时间未记录'}</small>
         </button>)}
-      </div>
+      </div>}
       <AuditPager label="记忆流分页" page={page} total={data.total} move={target => {
         setOpened(undefined); setSelection({ filters, page: target })
       }} />

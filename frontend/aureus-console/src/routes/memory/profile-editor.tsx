@@ -53,7 +53,7 @@ function ProfileDetails({ item, choose }: { item: ProfileEntry; choose: (mode: M
       ['人物 ID', item.person_id], ['称呼', name], ['别名', record.aliases?.join('、')],
       ['版本', record.profile_version == null ? null : `v${record.profile_version}`],
       ['过期时间', profileTime(record.expires_at)], ['更新时间', profileTime(record.occurred_at)],
-      ['来源', `${record.instance} · ${record.kind}`], ['关联状态', item.pending_reason],
+      ['来源', sourceLabel(record)], ['关联状态', item.pending_reason],
       ['画像正文', record.summary || record.impression], ['身份设定', identity],
       ['关系设定', record.relationship_state ?? original.relationship_state ?? original.relationship],
       ['稳定了解', record.memory_points ?? original.memory_points ?? original.stable_knowledge ?? original.stable_understanding],
@@ -107,8 +107,8 @@ interface EditorProps { item: Profile; run: Run; busy: boolean; changed: () => v
 function PreviewSnapshot({ label, value, choices }: {
   label: string; value: ProfilePreview['before']; choices: ProfilePreview['choices']
 }) {
-  return <p><strong>{label}：</strong>{value.summary && `summary：${value.summary}\n`}
-    {`aliases：${value.aliases.join('、')}\n证据：`}{value.evidence.map((index, order) => <Fragment key={index}>
+  return <p><strong>{label}：</strong>{value.summary && `画像正文：${value.summary}\n`}
+    {`别名：${value.aliases.join('、') || '无'}\n证据：`}{value.evidence.map((index, order) => <Fragment key={index}>
       {order > 0 && '、'}<span title={readableProfile(choices[index])}>{index}</span>
     </Fragment>)}</p>
 }

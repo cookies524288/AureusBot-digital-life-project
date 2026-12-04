@@ -47,6 +47,10 @@ test('插件操作显示确认对应的包摘要并区分启停状态', () => {
   expect(actions({ ...plugin, trusted: true, enabled: true })).toContain('>停用</button>')
   expect(actions({ ...plugin, compatible: false })).not.toContain('确认并启用')
   expect(actions({ ...plugin, source: 'builtin', trusted: true, enabled: true })).not.toContain('卸载')
+  const userActive = renderToStaticMarkup(
+    <PluginListView plugins={[{ ...plugin, trusted: true, enabled: true }]} active={[{ ...plugin, trusted: true, enabled: true }]} errors={[]} onAction={() => {}} />,
+  )
+  expect(userActive).toContain('>关闭扩展</button>')
 })
 
 test('单独呈现坏清单并区分空安装列表', () => {

@@ -125,16 +125,23 @@ def test_legacy_redirects_and_shared_assets_remain(client: TestClient) -> None:
     assert legacy.headers["cache-control"] == "no-store"
     assert client.head("/legacy", follow_redirects=False).status_code == 307
 
-    for name, content_type in (
-        ("memory-graph.js", "text/javascript"),
-        ("ark-pixel.woff2", "font/woff2"),
-        ("organ-tile.png", "image/png"),
+    for name, content_type, expected_cache in (
+        ("memory-graph.js", "text/javascript", "no-store"),
+        ("ark-pixel.woff2", "font/woff2", REVALIDATE),
+        ("organ-tile.png", "image/png", REVALIDATE),
     ):
         response = client.get(f"/assets/{name}")
         assert response.status_code == 200, name
         assert response.headers["content-type"].startswith(content_type)
-        assert response.headers["cache-control"] == "no-store"
+        assert response.headers["cache-control"] == expected_cache
         assert client.head(f"/assets/{name}").status_code == 200
+        if expected_cache == REVALIDATE:
+            etag = response.headers["etag"]
+            assert etag
+            not_modified = client.get(f"/assets/{name}", headers={"If-None-Match": etag})
+            assert not_modified.status_code == 304
+            assert not not_modified.content
+            assert not_modified.headers["cache-control"] == REVALIDATE
 
     for name in (
         "organ-graph.js",

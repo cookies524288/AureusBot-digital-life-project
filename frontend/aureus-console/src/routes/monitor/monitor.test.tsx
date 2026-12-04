@@ -60,6 +60,10 @@ test('状态展示零能量、无限能量、当前任务与局部读取失败',
   expect(unlimited).toContain('不限')
   expect(unlimited).toContain('正在想')
   expect(unlimited).toContain('合成任务')
+  expect(unlimited).not.toContain('暂未提供身体信号曲线')
+  const paused = renderToStaticMarkup(<StatusView status={{ ...status,
+    overview: { ...status.overview, thinking: false, maintenance_paused: true } }} />)
+  expect(paused).toContain('维护暂停中')
 })
 
 test('观察状态严格读取旧版四接口，局部失败不吞权限错误', async () => {

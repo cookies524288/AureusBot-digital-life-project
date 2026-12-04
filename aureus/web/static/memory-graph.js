@@ -37,8 +37,10 @@ function graphSlice(items) {
 }
 
 function createMemoryGraphCanvas({el, open, label}) {
-  const cellWidth = 156, cellHeight = 114, nodeRadius = 17, margin = 67;
+  // 增大网格间距与画布边距，避免同名标签水平碰撞、自环标签撞上一行节点标签以及拖到边缘被裁切。
+  const cellWidth = 200, cellHeight = 148, nodeRadius = 17, margin = 96;
   const minZoom = 0.75, maxZoom = 2, zoomStep = 0.25;
+  const resolvedFont = () => getComputedStyle(document.documentElement).fontFamily || getComputedStyle(document.body).fontFamily;
   function svg(tag, attributes = {}, text) {
     const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
     for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
@@ -79,6 +81,7 @@ function createMemoryGraphCanvas({el, open, label}) {
   function draw(items) {
     const {nodes, edges, adjacent, groups, ordered} = graphSlice(items);
     if (!nodes.size) return;
+    const fontFamily = resolvedFont();
     element.classList.remove('hidden');
     description.textContent = `当前页绘制 ${nodes.size} 个节点、${edges.length} 条有向关系（含随关系返回的端点）。箭头指向关系终点。`;
 
@@ -146,6 +149,7 @@ function createMemoryGraphCanvas({el, open, label}) {
         const path = svg('path', {'marker-end':'url(#memory-graph-arrow)'});
         const hit = svg('path', {class:'memory-graph-edge-hit'});
         const caption = svg('text', {'text-anchor':'middle'}, short(edge.predicate, 10));
+        if (fontFamily) caption.style.fontFamily = fontFamily;
         view.append(svg('title', {}, label(edge)), path, hit, caption);
         edgeLayer.append(view);
         edgeViews.push({edge, view, path, hit, caption, index, count:sorted.length});
@@ -165,16 +169,17 @@ function createMemoryGraphCanvas({el, open, label}) {
         const {path, hit, caption, index, count} = record;
         let curve, labelX, labelY;
         if (record.edge.subject.source === record.edge.object.source) {
-          const reach = nodeRadius + 16 + 30 * index / count;
-          curve = `M ${x - 11} ${y - 15} C ${x - reach} ${y - reach * 1.6}, ${x + reach} ${y - reach * 1.6}, ${x + 11} ${y - 17}`;
+          const reach = nodeRadius + 14 + 22 * index / count;
+          curve = `M ${x - 11} ${y - 15} C ${x - reach} ${y - reach * 1.5}, ${x + reach} ${y - reach * 1.5}, ${x + 11} ${y - 17}`;
           labelX = x;
-          labelY = y - reach * 1.2;
+          labelY = y - reach * 1.1;
         } else {
           const dx = target.x - x, dy = target.y - y;
           const distance = Math.hypot(dx, dy) || 1;
           const ux = dx / distance, uy = dy / distance;
           const sign = record.edge.subject.source < record.edge.object.source ? 1 : -1;
-          const shift = sign * (index - (count - 1) / 2) * Math.min(26, 210 / count);
+          const spread = count > 1 ? Math.min(32, Math.max(18, 260 / count)) : 0;
+          const shift = sign * (index - (count - 1) / 2) * spread;
           const cx = (x + target.x) / 2 - uy * shift, cy = (y + target.y) / 2 + ux * shift;
           const first = Math.hypot(cx - x, cy - y) || 1;
           const last = Math.hypot(cx - target.x, cy - target.y) || 1;
@@ -182,8 +187,25 @@ function createMemoryGraphCanvas({el, open, label}) {
           const endX = target.x + (cx - target.x) * (nodeRadius + 2) / last;
           const endY = target.y + (cy - target.y) * (nodeRadius + 2) / last;
           curve = `M ${startX} ${startY} Q ${cx} ${cy} ${endX} ${endY}`;
-          labelX = (startX + 2 * cx + endX) / 4;
-          labelY = (startY + 2 * cy + endY) / 4;
+          // 多条平行边沿弧线前中后交错分布标签，避免 >=12 条边时文字堆叠。
+          const t = count > 2 ? 0.5 + ((index % 3) - 1) * 0.14 : 0.5;
+          const inv = 1 - t;
+          labelX = inv * inv * startX + 2 * inv * t * cx + t * t * endX;
+          labelY = inv * inv * startY + 2 * inv * t * cy + t * t * endY;
+          for (const pos of layouts.values()) {
+            const ndx = labelX - pos.x, ndy = labelY - pos.y;
+            const ndist = Math.hypot(ndx, ndy);
+            const minClearance = nodeRadius + 16;
+            if (ndist < minClearance) {
+              if (ndist > 0.1) {
+                labelX = pos.x + (ndx / ndist) * minClearance;
+                labelY = pos.y + (ndy / ndist) * minClearance;
+              } else {
+                labelX -= uy * minClearance;
+                labelY += ux * minClearance;
+              }
+            }
+          }
         }
         path.setAttribute('d', curve);
         hit.setAttribute('d', curve);
@@ -195,8 +217,9 @@ function createMemoryGraphCanvas({el, open, label}) {
       const node = nodes.get(source), name = captions.get(source);
       const view = svg('g', {class:'memory-graph-node', role:'button', tabindex:0, 'aria-label':`实体 · ${name}`});
       const visibleName = name === node.name ? short(name, 10) : short(node.name, 8) + name.slice(node.name.length);
-      view.append(svg('title', {}, name), svg('circle', {r:nodeRadius}),
-        svg('text', {y:nodeRadius + 16, 'text-anchor':'middle'}, visibleName));
+      const nodeText = svg('text', {y:nodeRadius + 16, 'text-anchor':'middle'}, visibleName);
+      if (fontFamily) nodeText.style.fontFamily = fontFamily;
+      view.append(svg('title', {}, name), svg('circle', {r:nodeRadius}), nodeText);
       nodeLayer.append(view);
       nodeViews.set(source, view);
       keys(view, node, () => choose(source));

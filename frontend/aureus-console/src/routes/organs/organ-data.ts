@@ -10,8 +10,8 @@ export function organConnections(value: unknown): OrganConnection[] {
     ['call', 'return', 'relay'].includes(edge.kind) && typeof edge.label === 'string')
 }
 
-export const reasoningLabels: Record<string, string> = { none: '关闭', minimal: '最低（minimal）', low: '低（low）',
-  medium: '中（medium）', high: '高（high）', xhigh: '更高（xhigh）', max: '最高（max）' }
+export const reasoningLabels: Record<string, string> = { none: '关闭', minimal: '极简', low: '低',
+  medium: '中', high: '高', xhigh: '极高', max: '最高' }
 
 export function asOrgan(view: ModelsView, name: string): Organ {
   return Object.hasOwn(view.config.organs, name) ? view.config.organs[name]

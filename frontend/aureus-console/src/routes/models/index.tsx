@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
+import { queryKeys } from '../../lib/query'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { pushToast } from '../../notices/toast'
 import { ModelConfirmDialog } from './confirm-dialog'
@@ -17,6 +18,23 @@ import './models.css'
 type Draft = { view: ModelsView } & ({ type: 'provider'; before?: Provider } | { type: 'model'; before?: Model })
 
 const kindLabels = { llm: '语言模型', embedding: '文本嵌入', image_embedding: '图片嵌入', transcription: '语音转写' }
+
+function useCompactViewport() {
+  const [compact, setCompact] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 820px)').matches
+      : false,
+  )
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const media = window.matchMedia('(max-width: 820px)')
+    const sync = () => setCompact(media.matches)
+    sync()
+    media.addEventListener('change', sync)
+    return () => media.removeEventListener('change', sync)
+  }, [])
+  return compact
+}
 
 function AddIcon() {
   return <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M7 2h2v5h5v2H9v5H7V9H2V7h5z" /></svg>
@@ -38,6 +56,7 @@ export default function ModelsPage() {
   const [selected, setSelected] = useState('')
   const [search, setSearch] = useState('')
   const [kind, setKind] = useState('')
+  const compact = useCompactViewport()
   const { notices, dismiss, probe, isPending } = useModelProbes(Boolean(data))
   useEffect(() => {
     if (!denied) return
@@ -75,6 +94,7 @@ export default function ModelsPage() {
       if (getAuth() !== session) return
       setDraft(undefined); setRemove(undefined)
       setSaved(true)
+      void client.invalidateQueries({ queryKey: queryKeys.overview })
       pushToast(success + (result.reply.restart_required ? '需重启。' : ''), 'ok')
     } catch (failure) {
       if (getAuth() === session) {
@@ -96,7 +116,7 @@ export default function ModelsPage() {
     {error && !draft && <p role="alert" className="console-error">{error}</p>}
     {data && <>
       <ProbeNotices notices={notices} dismiss={dismiss} />
-      <div className="models-library" aria-label="服务商与模型">
+      <div className="models-library" aria-label="模型厂商与模型">
         <aside className="models-vendors" aria-label="模型厂商">
           <div className="models-vendors-head"><h2>模型厂商</h2>
             <button type="button" className="models-add-provider" aria-label="添加厂商" title="添加厂商"
@@ -115,7 +135,7 @@ export default function ModelsPage() {
         </aside>
         <div className="models-main">
           <div className="models-toolbar">
-            <div className="models-search"><input type="search" aria-label="搜索模型" placeholder="搜索模型名称、标识符或提供商..."
+            <div className="models-search"><input type="search" aria-label="搜索模型" placeholder="搜索模型名称、标识符或模型厂商..."
               value={search} onChange={event => setSearch(event.target.value)} /></div>
             <span className="models-count" role="status">{query && `找到 ${models.length} 个结果`}</span>
             <select aria-label="按类型筛选" value={kind} onChange={event => setKind(event.target.value)}>
@@ -131,13 +151,13 @@ export default function ModelsPage() {
               {!data.config.providers.length && <span className="models-add-hint">先添加厂商</span>}
             </div>
           </div>
-          <div className="models-table-wrap"><table className="models-table" aria-label="模型列表">
-            <thead><tr><th>使用</th><th>模型名称</th><th>模型标识符</th><th>提供商</th><th>视觉</th><th>默认输入</th><th>默认输出</th><th>操作</th></tr></thead>
+          {!compact ? <div className="models-table-wrap"><table className="models-table" aria-label="模型列表">
+            <thead><tr><th>使用</th><th>模型名称</th><th>模型标识符</th><th>模型厂商</th><th>视觉</th><th>默认输入</th><th>默认输出</th><th>操作</th></tr></thead>
             <tbody>{models.map(model => <tr key={model.name}>
               <td className="models-center"><input type="checkbox" aria-label={`启用模型 ${model.name}`} checked={model.enabled}
                 disabled={saving || readback} onChange={event => void save(data, saveModel(model, { ...model, enabled: event.target.checked }),
                   event.target.checked ? '模型已启用。' : '模型已停用。')} /></td>
-              <td><div className="models-row-name" title={model.name}>{model.name}
+              <td><div className="models-row-name" title={model.name}><span className="models-row-name-text">{model.name}</span>
                 {!model.enabled && <span className="models-disabled">已停用</span>}</div>
                 {model.price_periods.length > 0 && <div className="models-periods">{model.price_periods.length} 个价格时段</div>}</td>
               <td className="models-identifier" title={model.identifier}>{model.identifier}</td><td className="models-row-provider" title={model.provider}>{model.provider}</td>
@@ -153,7 +173,7 @@ export default function ModelsPage() {
               </div></td>
             </tr>)}</tbody>
           </table></div>
-          <div className="models-cards" aria-label="模型列表">{models.map(model => <article className="models-model-card" key={model.name}>
+          : <div className="models-cards" aria-label="模型列表">{models.map(model => <article className="models-model-card" key={model.name}>
             <div className="models-model-card-head"><h3>{model.name}</h3><label><input type="checkbox" aria-label={`启用模型 ${model.name}`} checked={model.enabled}
               disabled={saving || readback} onChange={event => void save(data, saveModel(model, { ...model, enabled: event.target.checked }),
                 event.target.checked ? '模型已启用。' : '模型已停用。')} /> 使用</label></div>
@@ -166,7 +186,7 @@ export default function ModelsPage() {
               <ModelAction action="编辑" model={model.name} disabled={saving || readback} onClick={() => open({ type: 'model', before: model, view: data })} />
               <ModelAction action="删除" model={model.name} disabled={saving || readback} onClick={() => setRemove({ model, view: data })} />
             </div>
-          </article>)}</div>
+          </article>)}</div>}
           {!models.length && <div className="models-empty">{data.config.providers.length
             ? '没有匹配的模型。'
             : '还没有厂商。先添加厂商，再添加模型。'}</div>}

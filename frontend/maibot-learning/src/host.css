@@ -1,3 +1,9 @@
+@font-face {
+  font-family: 'Ark Pixel';
+  src: url('/assets/ark-pixel.woff2') format('woff2');
+  font-display: swap;
+}
+
 /*
  * Aureus 内联宿主样式。
  *
@@ -77,6 +83,34 @@
   /* 内联时高度来自学习页，不能沿用 iframe 里的 100dvh。 */
   min-height: 0;
   margin: 0;
+  font-family: var(--font);
+  font-synthesis: none;
+  --default-font-family: var(--font);
+  --default-mono-font-family: var(--mono);
+  --typography-font-family-base: var(--font);
+  --typography-font-family-code: var(--mono);
+  --font-sans: var(--font);
+  --font-mono: var(--mono);
+}
+
+:host :is(button, input, select, textarea) {
+  font-family: inherit;
+  font-synthesis: none;
+}
+
+:host :is(code, pre, kbd, samp) {
+  font-family: var(--mono, var(--font));
+  font-synthesis: none;
+}
+
+/* 覆盖 index.css 里两处 !important 系统字体（future-retro 状态条与一言橙卡）。 */
+:host([data-dashboard-style]) [data-dashboard-feature-status='true'],
+:host([data-dashboard-style])
+  [data-dashboard-shell='true']
+  [data-home-card-style='orange']
+  [data-home-hitokoto='true'] {
+  font-family: var(--font) !important;
+  font-synthesis: none;
 }
 
 #root {
@@ -183,4 +217,135 @@
 
 [data-dashboard-scrollbar-thumb='true']:hover {
   background-color: var(--text) !important;
+}
+
+/* 3.150/3.151: Uppy 上传界面与 Aureus 控制台统一（只覆盖颜色、字体和圆角，不改布局）。 */
+.uppy-Root {
+  font-family: var(--font, 'Ark Pixel', sans-serif) !important;
+  font-synthesis: none;
+  color: var(--text, #405258) !important;
+}
+
+.uppy-Root
+  :is(
+    .uppy-c-btn,
+    .uppy-DashboardContent-bar,
+    .uppy-StatusBar,
+    .uppy-Dashboard-Item-name,
+    .uppy-Dashboard-Item-status,
+    .uppy-Dashboard-AddFiles-title,
+    .uppy-Dashboard-AddFiles-list,
+    .uppy-DashboardContent-title,
+    .uppy-Dashboard-dropFilesHereHint
+  ) {
+  font-family: inherit !important;
+}
+
+.uppy-Root :is(.uppy-c-btn-primary, .uppy-StatusBar-actionBtn--upload) {
+  background: var(--workbench-accent, #866400) !important;
+  border-color: var(--workbench-accent, #866400) !important;
+  color: var(--on-accent, #fdf6e3) !important;
+  border-radius: var(--workbench-radius-sm, 10px) !important;
+}
+
+.uppy-Root :is(.uppy-c-btn-primary, .uppy-StatusBar-actionBtn--upload):hover {
+  background: var(--accent-strong, #6b5000) !important;
+  border-color: var(--accent-strong, #6b5000) !important;
+}
+
+.uppy-Root .uppy-DashboardContent-addMore {
+  color: var(--workbench-accent, #866400) !important;
+  background: transparent !important;
+  border: 0 !important;
+}
+
+.uppy-Root :is(.uppy-Dashboard-browse, .uppy-c-btn-link) {
+  color: var(--workbench-accent, #866400) !important;
+}
+
+.uppy-Root
+  :is(
+    .uppy-Dashboard-inner,
+    .uppy-Dashboard-AddFiles,
+    .uppy-Dashboard-AddFilesPanel,
+    .uppy-DashboardContent-bar,
+    .uppy-StatusBar,
+    .uppy-Dashboard-Item
+  ) {
+  background: var(--surface, #fffaeb) !important;
+  border-color: var(--workbench-border, #e6dec6) !important;
+  color: var(--text, #405258) !important;
+}
+
+.uppy-Root .uppy-StatusBar {
+  background: var(--surface-2, #f2ebd6) !important;
+}
+
+.uppy-Root :is(.uppy-c-textInput, .uppy-Dashboard-input) {
+  background: var(--surface, #fffaeb) !important;
+  border-color: var(--workbench-border, #e6dec6) !important;
+  color: var(--text, #405258) !important;
+  border-radius: var(--workbench-radius-sm, 10px) !important;
+}
+
+.uppy-Root .uppy-StatusBar-progress {
+  background-color: var(--workbench-accent, #866400) !important;
+}
+
+.uppy-Root :is(.uppy-DashboardContent-title, .uppy-Dashboard-Item-name, .uppy-Dashboard-AddFiles-title) {
+  color: var(--text, #405258) !important;
+}
+
+.uppy-Root :is(.uppy-Dashboard-Item-status, .uppy-Dashboard-AddFiles-info) {
+  color: var(--text-2, #566b72) !important;
+}
+
+.uppy-Root :is(.uppy-DashboardContent-back, .uppy-DashboardContent-save, .uppy-Dashboard-Item-action) {
+  color: var(--text-2, #566b72) !important;
+}
+
+.uppy-Root
+  :is(.uppy-DashboardContent-back, .uppy-DashboardContent-save, .uppy-Dashboard-Item-action):hover {
+  color: var(--text, #405258) !important;
+}
+
+.uppy-Root .uppy-Dashboard-AddFiles {
+  border-color: var(--workbench-border, #e6dec6) !important;
+}
+
+.uppy-Root .uppy-Dashboard-dropFilesHereHint {
+  background: color-mix(in srgb, var(--surface, #fffaeb) 92%, transparent) !important;
+  border-color: var(--workbench-accent, #866400) !important;
+  color: var(--text, #405258) !important;
+}
+
+:host(.dark) .uppy-Root {
+  color: var(--text, #d8d2be) !important;
+}
+
+:host(.dark)
+  .uppy-Root
+  :is(
+    .uppy-Dashboard-inner,
+    .uppy-Dashboard-AddFiles,
+    .uppy-Dashboard-AddFilesPanel,
+    .uppy-DashboardContent-bar,
+    .uppy-Dashboard-Item,
+    .uppy-c-textInput,
+    .uppy-Dashboard-input
+  ) {
+  background: var(--surface, #25292b) !important;
+  border-color: var(--workbench-border, #3e4548) !important;
+  color: var(--text, #d8d2be) !important;
+}
+
+:host(.dark) .uppy-Root .uppy-StatusBar {
+  background: var(--surface-2, #2f3436) !important;
+  border-color: var(--workbench-border, #3e4548) !important;
+  color: var(--text, #d8d2be) !important;
+}
+
+:host(.dark) .uppy-Root .uppy-Dashboard-dropFilesHereHint {
+  background: color-mix(in srgb, var(--surface, #25292b) 92%, transparent) !important;
+  color: var(--text, #d8d2be) !important;
 }

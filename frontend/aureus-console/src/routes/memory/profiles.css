@@ -10,6 +10,7 @@
 .console-profile-pagination [role=status] {font-size:13px;color:var(--text-2)}
 .console-profile-controls input[inputmode='numeric'] {width:4em;min-height:0;padding:4px;border-radius:11px;text-align:center;font-size:13px;line-height:1.6}
 .console-profile-list { display:grid;align-content:start;gap:6px;height:440px;max-height:60dvh;padding-right:2px;overflow-y:auto;overscroll-behavior:contain;contain:size; }
+.console-profile-list:empty { display:none; }
 .console-profile-list article { padding: 0.75rem; border: 1px solid hsl(var(--border)); border-radius: var(--radius); background: hsl(var(--card)); overflow-wrap: anywhere; }
 .console-profile-list article {display:grid;gap:5px;min-width:0;padding:11px 14px;transition:background .23s var(--shell-ease),border-color .23s var(--shell-ease)}
 .console-profile-list article:hover {border-color:color-mix(in srgb,var(--gold) 42%,var(--rule));background:color-mix(in srgb,var(--gold-soft) 26%,var(--surface))}
@@ -27,7 +28,7 @@
 .console-profile-dialog {position:fixed;inset:0;margin:auto;width:min(580px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:0;overflow:hidden;border:1px solid var(--rule);border-radius:20px;background:var(--surface);color:var(--text);box-shadow:0 16px 64px rgb(0 0 0 / 16%)}
 .console-profile-dialog[open] {display:flex;flex-direction:column}
 .console-profile-dialog[data-drawer] {inset:16px 16px 16px auto;margin:0;width:min(520px,calc(100vw - 32px));height:calc(100dvh - 32px)}
-.console-profile-dialog::backdrop {background:rgba(0,20,25,.28);backdrop-filter:blur(2px)}
+.console-profile-dialog::backdrop {background:var(--backdrop);backdrop-filter:blur(2px)}
 .console-profile-dialog-head {display:flex;align-items:center;justify-content:space-between;flex:none;gap:16px;padding:18px 22px;border-bottom:1px solid var(--rule)}
 .console-profile-dialog-head h3 {min-width:0;margin:0;font-size:17px;line-height:1.6;overflow-wrap:anywhere}
 .console-profile-dialog-head > button {flex:none}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 
 type Point = readonly [number, number]
 type NodeId = string | null
@@ -64,29 +64,100 @@ export function FlowBoard({ nodes, edges, core, layoutKey, onOpen, settings }: {
   const [width, setWidth] = useState(0)
   const [active, setActive] = useState<NodeId>()
   const [dragging, setDragging] = useState<NodeId>()
-  const [pointer, setPointer] = useState<Point>()
+  const board = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const routes = useRef<HTMLDetailsElement>(null)
+  const tileRefs = useRef(new Map<NodeId, HTMLSpanElement>())
+  const pointerRef = useRef<Point | undefined>(undefined)
+  const rafRef = useRef(0)
   const markerId = useId()
   const drag = useRef<{ id: NodeId; pointer: number; start: Point; origin: Point; next: Point; moved: boolean }>(undefined)
   const suppressClick = useRef(false)
   const rows = Math.ceil(nodes.length / 2)
   const height = Math.max(410, rows * 152 + 88)
   const mobileNodes = matchMedia('(max-width: 600px)').matches
-  const tileWidth = Math.min(mobileNodes ? 106 : 144, width * .32)
-  const coreWidth = Math.min(mobileNodes ? 68 : 84, width * .24)
-  const nodeHeight = mobileNodes ? 50 : 56
+  const tileWidth = Math.min(mobileNodes ? 112 : 148, width * .32)
+  const coreWidth = Math.min(mobileNodes ? 76 : 92, width * .24)
+  const nodeHeight = mobileNodes ? 68 : 76
   const coreHeight = coreWidth
-  const dimensions = (id: NodeId): Point => id === null ? [coreWidth, coreHeight] : [tileWidth, nodeHeight]
-  const known = new Map([core, ...nodes].map(node => [node.id, node]))
-  const links = edges.filter(edge => known.has(edge.source) && known.has(edge.target))
+  // 留出足够的画布边缘内距，防止自环与弧线压盖工具栏或被 overflow: hidden 裁切。
+  const stagePadX = 28
+  const stagePadY = 24
+  const dimensions = useCallback((id: NodeId): Point => id === null ? [coreWidth, coreHeight] : [tileWidth, nodeHeight], [coreHeight, coreWidth, nodeHeight, tileWidth])
+  const known = useMemo(() => new Map([core, ...nodes].map(node => [node.id, node])), [core, nodes])
+  const links = useMemo(() => edges.filter(edge => known.has(edge.source) && known.has(edge.target)), [edges, known])
+  const home = useMemo(() => new Map<NodeId, Point>([[core.id, [.5, .5]], ...nodes.map((node, index): [NodeId, Point] => {
+    const row = Math.floor(index / 2)
+    const left = index % 2 === row % 2
+    return [node.id, [left ? .13 : .87, rows === 1 ? .5 : .08 + row / (rows - 1) * .84]]
+  })]), [core.id, nodes, rows])
+  const position = useCallback((id: NodeId): Point => positions.get(id) ?? home.get(id)!, [home, positions])
+  const bounds = useCallback((id: NodeId): Point => {
+    const [nodeWidth, nodeHeight] = dimensions(id)
+    return [Math.max(1, width - 2 * (nodeWidth / 2 + stagePadX)), Math.max(1, height - 2 * (nodeHeight / 2 + stagePadY))]
+  }, [dimensions, height, width])
+  const center = useCallback((id: NodeId): Point => {
+    if (!Number.isFinite(width) || width <= 0) return [0, 0]
+    const [left, top] = position(id)
+    const [nodeWidth, nodeHeight] = dimensions(id)
+    const halfWidth = nodeWidth / 2
+    const halfHeight = nodeHeight / 2
+    const [availableWidth, availableHeight] = bounds(id)
+    return [Math.round(stagePadX + clamp(left) * availableWidth) + halfWidth,
+      Math.round(stagePadY + clamp(top) * availableHeight) + halfHeight]
+  }, [bounds, dimensions, position, width])
+
+  // 指针倾斜直接通过 rAF 写 DOM CSS 变量，避免每次 pointermove 触发整张流向图重渲染。
+  const flushTilt = useCallback(() => {
+    rafRef.current = 0
+    const pointer = pointerRef.current
+    const stageEl = stage.current
+    const boardEl = board.current
+    if (!pointer || !stageEl) {
+      boardEl?.classList.remove('organ-flow-tracking')
+      for (const el of tileRefs.current.values()) el.style.removeProperty('--organ-tilt')
+      return
+    }
+    boardEl?.classList.add('organ-flow-tracking')
+    const pointerStage = stageEl.getBoundingClientRect()
+    for (const [id, el] of tileRefs.current.entries()) {
+      if (dragging === id) {
+        el.style.removeProperty('--organ-tilt')
+        continue
+      }
+      const [x, y] = center(id)
+      const [nodeWidth, nodeSize] = dimensions(id)
+      const halfWidth = nodeWidth / 2
+      const halfHeight = nodeSize / 2
+      const dx = pointer[0] - pointerStage.x - x
+      const dy = pointer[1] - pointerStage.y - y
+      const distance = Math.hypot(Math.max(0, Math.abs(dx) - halfWidth), Math.max(0, Math.abs(dy) - halfHeight))
+      if (distance >= 480) {
+        el.style.removeProperty('--organ-tilt')
+        continue
+      }
+      const t = 1 - distance / 480
+      const horizontal = dx / halfWidth
+      const vertical = dy / halfHeight
+      const angle = 13 * t * t * (3 - 2 * t) / Math.max(1, Math.hypot(horizontal, vertical))
+      el.style.setProperty('--organ-tilt', `rotateX(${(-vertical * angle).toFixed(2)}deg) rotateY(${(horizontal * angle).toFixed(2)}deg)`)
+    }
+  }, [center, dimensions, dragging])
+
   useEffect(() => {
     const motion = matchMedia('(prefers-reduced-motion: reduce)')
-    const clear = () => setPointer(undefined)
+    const schedule = () => {
+      if (!rafRef.current) rafRef.current = requestAnimationFrame(flushTilt)
+    }
+    const clear = () => {
+      pointerRef.current = undefined
+      if (rafRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = 0 }
+      flushTilt()
+    }
     const track = (event: globalThis.PointerEvent) => {
       if (!event.isPrimary) return
       if (event.pointerType === 'touch' || motion.matches) clear()
-      else setPointer([event.clientX, event.clientY])
+      else { pointerRef.current = [event.clientX, event.clientY]; schedule() }
     }
     const page = stage.current?.closest<HTMLElement>('.console-route')
     page?.addEventListener('pointerover', track)
@@ -96,6 +167,7 @@ export function FlowBoard({ nodes, edges, core, layoutKey, onOpen, settings }: {
     motion.addEventListener('change', clear)
     window.addEventListener('blur', clear)
     return () => {
+      if (rafRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = 0 }
       page?.removeEventListener('pointerover', track)
       page?.removeEventListener('pointermove', track)
       page?.removeEventListener('pointerleave', clear)
@@ -103,27 +175,7 @@ export function FlowBoard({ nodes, edges, core, layoutKey, onOpen, settings }: {
       motion.removeEventListener('change', clear)
       window.removeEventListener('blur', clear)
     }
-  }, [])
-  const home = new Map<NodeId, Point>([[core.id, [.5, .5]], ...nodes.map((node, index): [NodeId, Point] => {
-    const row = Math.floor(index / 2)
-    const left = index % 2 === row % 2
-    return [node.id, [left ? .13 : .87, rows === 1 ? .5 : .08 + row / (rows - 1) * .84]]
-  })])
-  const position = (id: NodeId): Point => positions.get(id) ?? home.get(id)!
-  const center = (id: NodeId): Point => {
-    if (!Number.isFinite(width) || width <= 0) return [0, 0]
-    const [left, top] = position(id)
-    const [nodeWidth, nodeHeight] = dimensions(id)
-    const halfWidth = nodeWidth / 2
-    const halfHeight = nodeHeight / 2
-    const [availableWidth, availableHeight] = bounds(id)
-    return [Math.round(7 + clamp(left) * availableWidth) + halfWidth,
-      Math.round(10 + clamp(top) * availableHeight) + halfHeight]
-  }
-  const bounds = (id: NodeId): Point => {
-    const [nodeWidth, nodeHeight] = dimensions(id)
-    return [Math.max(1, width - 2 * (nodeWidth / 2 + 7)), Math.max(1, height - 2 * (nodeHeight / 2 + 10))]
-  }
+  }, [flushTilt])
   useLayoutEffect(() => {
     const element = stage.current!
     const measure = () => setWidth(element.clientWidth)
@@ -164,25 +216,21 @@ export function FlowBoard({ nodes, edges, core, layoutKey, onOpen, settings }: {
     if (gesture.moved) reposition(gesture.id, gesture.next, true)
   }
 
-  const pointerStage = pointer && stage.current?.getBoundingClientRect()
-  const tilt = (id: NodeId) => {
-    if (!pointer || !pointerStage || dragging === id) return undefined
-    const [x, y] = center(id)
-    const halfWidth = (id === null ? coreWidth : tileWidth) / 2
-    const halfHeight = dimensions(id)[1] / 2
-    const dx = pointer[0] - pointerStage.x - x, dy = pointer[1] - pointerStage.y - y
-    const distance = Math.hypot(Math.max(0, Math.abs(dx) - halfWidth), Math.max(0, Math.abs(dy) - halfHeight))
-    if (distance >= 480) return undefined
-    const t = 1 - distance / 480
-    const horizontal = dx / halfWidth, vertical = dy / halfHeight
-    const angle = 13 * t * t * (3 - 2 * t) / Math.max(1, Math.hypot(horizontal, vertical))
-    return `rotateX(${(-vertical * angle).toFixed(2)}deg) rotateY(${(horizontal * angle).toFixed(2)}deg)`
-  }
+  const wirePaths = useMemo(() => links.map(edge => {
+    const [source, sourceHeight] = dimensions(edge.source)
+    const [target, targetHeight] = dimensions(edge.target)
+    return {
+      edge,
+      path: flowCable(center(edge.source), center(edge.target), [source / 2, sourceHeight / 2],
+        [target / 2, targetHeight / 2], edge.kind === 'relay',
+        { center: center(null), radius: [coreWidth / 2, coreHeight / 2] }, edge.source === edge.target, width / 2),
+    }
+  }), [center, coreHeight, coreWidth, dimensions, links, width])
 
-  return <div className={`organ-flow${pointer ? ' organ-flow-tracking' : ''}`}>
+  return <div ref={board} className="organ-flow">
     <div className="organ-board-head"><h2>器官配置与调用关系</h2>{settings}</div>
     <div className="organ-board-tools"><div className="organ-flow-legend" aria-label="逻辑流向图例">
-      <span data-flow="call">核心调用</span><span data-flow="return">器官返回</span><span data-flow="relay">经 CORE 衔接</span></div>
+      <span data-flow="call">核心调用</span><span data-flow="return">器官返回</span><span data-flow="relay">经核心衔接</span></div>
       <button type="button" onClick={() => { const reset = new Map<NodeId, Point>(); setPositions(reset); persist(reset) }}>复位布局</button></div>
     <div ref={stage} className="organ-flow-stage" role="group" aria-label="器官逻辑流向" style={{ height }}>
       <svg className="organ-flow-wires" aria-hidden="true">
@@ -190,12 +238,7 @@ export function FlowBoard({ nodes, edges, core, layoutKey, onOpen, settings }: {
           viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">
           <path data-flow={kind} d="M0 0 L8 4 L0 8 L2 4 Z" />
         </marker>)}</defs>
-        {links.map((edge, index) => {
-          const [source, sourceHeight] = dimensions(edge.source)
-          const [target, targetHeight] = dimensions(edge.target)
-          const path = flowCable(center(edge.source), center(edge.target), [source / 2, sourceHeight / 2],
-            [target / 2, targetHeight / 2], edge.kind === 'relay',
-            { center: center(null), radius: [coreWidth / 2, coreHeight / 2] }, edge.source === edge.target, width / 2)
+        {wirePaths.map(({ edge, path }, index) => {
           if (!path) return null
           return <g key={index} data-flow={edge.kind} opacity={active !== undefined && edge.source !== active && edge.target !== active ? .21 : 1}>
             <title>{known.get(edge.source)?.label} → {known.get(edge.target)?.label} · {edge.label}</title>
@@ -236,7 +279,10 @@ export function FlowBoard({ nodes, edges, core, layoutKey, onOpen, settings }: {
               routes.current.open = !routes.current.open
               if (routes.current.open) routes.current.querySelector('summary')?.focus()
             }
-          }}><span className="organ-flow-tile" style={{ '--organ-tilt': tilt(node.id) } as React.CSSProperties}>{node.content}</span></button>
+          }}><span ref={el => {
+            if (el) tileRefs.current.set(node.id, el)
+            else tileRefs.current.delete(node.id)
+          }} className="organ-flow-tile">{node.content}</span></button>
       })}
     </div>
     <p className="organ-board-help">拖动模块调整布局，也可聚焦后用方向键移动。点击器官配置模型。</p>

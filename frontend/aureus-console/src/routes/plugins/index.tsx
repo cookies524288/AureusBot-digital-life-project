@@ -12,6 +12,7 @@ import {
   type MarketplaceVersion,
 } from '../../plugins/marketplace-api'
 import { useInitialReadWait } from '../../lib/wait'
+import { pushToast } from '../../notices/toast'
 import { asError, PluginContributionView, PluginRoot, useActivePlugins, usePluginContributions, usePluginErrors, usePluginRuntime } from '../../plugins/PluginRuntime'
 import {
   InstalledPluginDetail,
@@ -70,7 +71,7 @@ export function PluginListView({ plugins, errors, onAction, onRefresh, busy, act
                 {(plugin.enabled || plugin.packageChanged || (plugin.trusted && !plugin.compatible)) && <button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'disable' })}>停用</button>}
                 <button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'uninstall' })}>卸载</button>
               </>}
-              {plugin.source === 'builtin' && active.some(item => item.manifest.id === plugin.manifest.id)
+              {active.some(item => item.manifest.id === plugin.manifest.id)
                 ? <button type="button" onClick={() => onAction({ plugin, action: 'close' })}>关闭扩展</button>
                 : plugin.enabled && plugin.manifest.ui.host === 'react' && <button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'open' })}>打开扩展</button>}
             </div>
@@ -105,15 +106,24 @@ export default function PluginsPage() {
       : setPluginEnabled(plugin, action === 'enable'),
     onSuccess: (_result, { plugin, action }) => {
       if (action === 'disable') runtime?.stop(plugin.manifest.id)
+      const labels = { confirm: '已确认并启用', enable: '已启用', disable: '已停用' } as const
+      if (action === 'confirm' || action === 'enable' || action === 'disable') {
+        pushToast(`${labels[action]}插件「${plugin.manifest.name}」。`, 'ok')
+      }
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: pluginListKey }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: pluginListKey })
+      void queryClient.invalidateQueries({ queryKey: marketplaceKey })
+    },
   })
   const installMutation = useMutation({
     mutationFn: ({ plugin, version }: { plugin: MarketplacePlugin; version: MarketplaceVersion }) =>
       installMarketplacePlugin(plugin, version),
     onSuccess: (_result, { plugin }) => {
+      const mode = pendingInstall?.mode === 'update' ? '更新' : '安装'
       runtime?.stop(plugin.id)
       setPendingInstall(null)
+      pushToast(`已${mode}插件「${plugin.name}」。`, 'ok')
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: pluginListKey })
@@ -126,6 +136,7 @@ export default function PluginsPage() {
     onSuccess: (_result, { plugin }) => {
       runtime?.stop(plugin.manifest.id)
       setPendingUninstall(null)
+      pushToast(`已卸载插件「${plugin.manifest.name}」。`, 'ok')
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: pluginListKey })
@@ -157,8 +168,16 @@ export default function PluginsPage() {
       <div><h1 id="plugins-title">插件</h1><p>浏览官方插件市场，管理已安装插件的权限、更新和卸载。</p></div>
     </header>
     <div className="plugin-tabs" role="tablist" aria-label="插件页签">
-      <button type="button" role="tab" aria-selected={tab === 'market'} onClick={() => setTab('market')}>市场</button>
-      <button type="button" role="tab" aria-selected={tab === 'installed'} onClick={() => setTab('installed')}>已安装</button>
+      <button type="button" role="tab" aria-selected={tab === 'market'} onClick={() => {
+        setTab('market')
+        setPendingInstall(null)
+        setPendingUninstall(null)
+      }}>市场</button>
+      <button type="button" role="tab" aria-selected={tab === 'installed'} onClick={() => {
+        setTab('installed')
+        setPendingInstall(null)
+        setPendingUninstall(null)
+      }}>已安装</button>
     </div>
     {marketQuery.error && <p className="console-page-error" role="alert">{marketQuery.error.message}</p>}
     {installMutation.error && <p className="console-page-error" role="alert">{installMutation.error.message}</p>}

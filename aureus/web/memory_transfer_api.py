@@ -90,10 +90,16 @@ def register_memory_transfer_routes(
     *,
     require_preview_access: Callable[..., Awaitable[str]],
     people: PeopleDirectory | None = None,
+    on_change: Callable[[str], None] | None = None,
 ) -> None:
-    """注册记忆流及文件交换，数据库和文件操作交给后台线程。"""
+    """注册记忆流及文件交换，数据库和文件操作交给后台线程。
+
+    on_change: 导入或安装/卸载记忆包成功后按资源名通知网页刷新（3.151）；为 None 时不通知。
+    """
     flow_clock = clock or SystemClock()
-    _register_bundle_routes(app, require_ready, same_origin, memory, require_preview_access, people)
+    _register_bundle_routes(
+        app, require_ready, same_origin, memory, require_preview_access, people, on_change
+    )
 
     @app.get(_FLOW_PATH)
     async def memory_flow(
@@ -184,6 +190,8 @@ def register_memory_transfer_routes(
             raise HTTPException(409, "长期记忆功能当前关闭。")
         async with _read_upload(request) as file:
             added, skipped = await asyncio.to_thread(memory.import_archive, file)
+        if on_change is not None:
+            on_change("memory")
         return {"added": added, "skipped": skipped}
 
 
@@ -194,6 +202,7 @@ def _register_bundle_routes(
     memory: MemoryIndex | None,
     require_preview_access: Callable[..., Awaitable[str]],
     people: PeopleDirectory | None,
+    on_change: Callable[[str], None] | None = None,
 ) -> None:
     def index(request: Request | None = None) -> MemoryIndex:
         if request is not None and not same_origin(request):
@@ -218,6 +227,8 @@ def _register_bundle_routes(
         current = index(request)
         async with _read_upload(request, bundle=True) as file:
             report = await asyncio.to_thread(current.install_bundle, file, mode, people)
+        if on_change is not None:
+            on_change("memory")
         return JSONResponse(report, headers={"Cache-Control": "no-store"})
 
     @app.get(_BUNDLE_PATH)
@@ -247,6 +258,8 @@ def _register_bundle_routes(
             index(request).set_bundle_installed, installation_id, installed, people
         ):
             raise HTTPException(404, "找不到该包安装记录。")
+        if on_change is not None:
+            on_change("memory")
         return {"installed": installed}
 
     @app.get(_BUNDLE_PATH + "/sources")

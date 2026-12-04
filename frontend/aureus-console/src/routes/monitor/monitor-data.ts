@@ -44,6 +44,7 @@ export interface IssuesPage {
 
 export interface MonitorOverview {
   thinking: boolean
+  maintenance_paused?: boolean
   current_task: string
   energy_level: number | null
   energy_tier: string

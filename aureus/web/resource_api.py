@@ -218,8 +218,12 @@ def register_resource_routes(
     suggest_emoji_replacement: Callable[[OrganRequest], Awaitable[OrganResponse]] | None = None,
     emoji_vector_coverage: Callable[[], Awaitable[dict[str, object] | None]] | None = None,
     bridge: Bridge | None = None,
+    on_change: Callable[[str], None] | None = None,
 ) -> None:
-    """注册资源浏览和维护，使用工作线程里的独立数据库连接。"""
+    """注册资源浏览和维护，使用工作线程里的独立数据库连接。
+
+    on_change: 长期记忆维护成功后按资源名通知网页刷新（3.151）；为 None 时不通知。
+    """
     bridge = bridge if bridge is not None else SameLoopBridge()
     review_clock = clock if clock is not None else SystemClock()
     register_emoji_package_routes(app, require_ready, same_origin, emojis)
@@ -937,6 +941,8 @@ def register_resource_routes(
             raise HTTPException(503, "暂时无法维护长期记忆，没有修改。") from None
         if not changed:
             raise HTTPException(409, "所选记录已变更，请刷新列表再试。")
+        if on_change is not None:
+            on_change("memory")
         return {"changed": len(targets)}
 
     @app.patch("/api/resources/memory")
@@ -956,4 +962,6 @@ def register_resource_routes(
             raise HTTPException(422, str(error)) from error
         if not found:
             raise HTTPException(404, "找不到这条长期记忆。")
+        if on_change is not None:
+            on_change("memory")
         return {"ok": True}

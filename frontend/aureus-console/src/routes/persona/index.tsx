@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '../../lib/api'
 import { getAuth, updateBotPronoun } from '../../lib/auth'
+import { queryKeys } from '../../lib/query'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { baselineFields, baselineWrite, editField, finishReceipt, growthKeys, growthLayers, personaDraftKey,
   personaKey, personaWriteKey, readPersona, writePersona, type BaselineFields, type Drafts, type EditTarget } from './persona-data'
@@ -65,7 +66,6 @@ export default function PersonaPage() {
     confirm(undefined)
     setError('')
     setNotice('')
-    if (action?.target.section === 'baseline') setPassword('')
     let acknowledged = false
     try {
       await runActiveRequest(async () => {
@@ -75,6 +75,9 @@ export default function PersonaPage() {
           await action.write()
           if (getAuth() !== session) return
           acknowledged = true
+          if (action.target.section === 'baseline') setPassword('')
+          void client.invalidateQueries({ queryKey: queryKeys.people })
+          void client.invalidateQueries({ queryKey: queryKeys.monitor })
           change(previous => ({ ...previous, receipt: { target: action.target, message: action.success } }))
           setNotice(action.success)
           await client.cancelQueries({ queryKey: personaKey, exact: true })

@@ -15,7 +15,7 @@
 }
 .console-graph button.console-primary { box-shadow: 0 2px 0 var(--gold), inset 0 1px 0 rgb(255 255 255 / 35%); }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .console-graph button:not(:disabled) { transform: translateY(-1px); }
+  .console-graph button:not(:disabled):hover { transform: translateY(-1px); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .console-graph button:not(:disabled):active { transform: translateY(1px); }
@@ -42,7 +42,7 @@
 .console-graph .memory-graph-node { touch-action: none; cursor: grab; }
 .console-graph .memory-graph-node:active { cursor: grabbing; }
 .console-graph .memory-graph-node circle { stroke: currentColor; stroke-width: 2; fill: var(--surface); }
-.console-graph .memory-graph-node text, .console-graph .memory-graph-edge text { fill: currentColor; font-size: 13px; paint-order: stroke; stroke: var(--bg); stroke-width: 4; stroke-linejoin: round; }
+.console-graph .memory-graph-node text, .console-graph .memory-graph-edge text { fill: currentColor; font-family: var(--font-body); font-size: 13px; paint-order: stroke; stroke: var(--bg); stroke-width: 4; stroke-linejoin: round; }
 .console-graph .memory-graph-node:is(.is-selected, :hover, :focus-visible) circle { stroke: var(--gold); stroke-width: 4; fill: var(--gold-soft); }
 .console-graph .memory-graph-edge path { stroke: currentColor; stroke-width: 1.6; fill: none; }
 .console-graph .memory-graph-edge path.memory-graph-edge-hit { stroke: transparent; stroke-width: 12; pointer-events: stroke; }
@@ -52,8 +52,9 @@
 .console-graph .memory-graph-viewport marker path { fill: context-stroke; }
 .console-graph .memory-graph-viewport .is-muted:not(:hover, :focus-visible) { opacity: 0.27; }
 .console-graph .memory-graph-viewport .is-dense .memory-graph-edge:not(:hover, :focus) text { visibility: hidden; }
+.console-graph-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .console-graph-dialog { width: min(40rem, calc(100% - 2rem)); max-height: 90dvh; padding: 1rem; overflow: auto; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); color: var(--text); }
-.console-graph-dialog::backdrop { background: hsl(var(--foreground) / 0.3); }
+.console-graph-dialog::backdrop { background: var(--backdrop); }
 .console-graph-dialog dt { color: var(--text-2); }
 .console-graph-dialog dd { margin: 0 0 0.5rem; overflow-wrap: anywhere; }
 @media (max-width: 1050px) { .console-graph-layout { grid-template-columns: minmax(0, 1fr); } }

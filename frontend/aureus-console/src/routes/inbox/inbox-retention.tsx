@@ -33,7 +33,6 @@ export function InboxRetention({ entry, refreshThread }: { entry: Conversation; 
     if (!preview || submission.current || blocked === preview.id) return
     const form = event.currentTarget
     const password = new FormData(form).get('password')
-    form.reset()
     if (typeof password !== 'string' || !password) return
     submission.current = true
     setPending(true)
@@ -42,6 +41,7 @@ export function InboxRetention({ entry, refreshThread }: { entry: Conversation; 
       const result = await runActiveRequest(() => apiData<{ completed: true }>(path, jsonPost({ proposal_id: preview.id, password })), 'save')
       if (!mounted.current) return
       if (result.completed !== true) throw new Error('服务未确认历史清理结果。')
+      form.reset()
       setBlocked(preview.id)
       setStatus('已按确认范围清理。未读、新到消息和其他会话未更改。')
       await Promise.all([refreshThread(), query.refetch()])
@@ -64,7 +64,7 @@ export function InboxRetention({ entry, refreshThread }: { entry: Conversation; 
       <p className="inbox-muted">会话已读水位 {preview.read_water} · 原件水位 {preview.inbox_water} · 旧来源水位 {preview.timeline_water}。近期收到及只有平台时间、无法确认本地收录日期的记录不清理。</p>
       {preview.originals + preview.timeline_only > 0 && blocked !== preview.id ? <form onSubmit={event => void confirm(event)}>
         <input aria-label="确认清理的当前网页密码" name="password" type="password" autoComplete="current-password" required maxLength={256} />
-        <button type="submit" disabled={pending}>确认清理本地旧历史</button>
+        <button className="ui-btn ui-btn-danger" type="submit" disabled={pending}>确认清理本地旧历史</button>
       </form> : preview.originals + preview.timeline_only === 0 && <p>没有符合范围的历史，不需要确认。</p>}
     </>}
     <p role="status" className="inbox-muted">{status}</p>

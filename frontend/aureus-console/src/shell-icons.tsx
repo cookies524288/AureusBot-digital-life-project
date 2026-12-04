@@ -23,6 +23,9 @@ const paths = {
   theme: 'M5 1h6v1h2v1h1v2h1v6h-1v2h-1v1h-2v1H5v-1H3v-1H2v-2H1V5h1V3h1V2h2zm0 2v1H4v1H3v6h1v1h1v1h3V3z',
   logout: 'M2 1h6v2H3v10h5v2H2v-1H1V2h1zm8 3h2v1h1v1h1v1h1v2h-1v1h-1v1h-1v1h-2v-2h1V9H6V7h5V6h-1z',
   more: 'M1 7h3v3H1zm5 0h3v3H6zm5 0h3v3h-3z',
+  plugin: 'M6 1h4v2h1v1h2v3h-2v1h1v2h-2v2H8v2H6v-2H4v-2H2V8h2V7H2V4h2V3h2zm0 4H4v3h2v2h4V8h2V5h-2V3H6z',
+  password: 'M5 2h6v1h1v3h2v8H2V6h2V3h1zm1 2v2h4V4zm-2 4v4h8V8zm3 1h2v2H7z',
+  arrowRight: 'M2 7h7V5h2v2h2v2h-2v2H9V9H2z',
 }
 
 export type ShellIconName = keyof typeof paths

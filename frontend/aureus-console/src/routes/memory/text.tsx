@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
 import { useInitialReadWait } from '../../lib/wait'
+import { EmptyState } from '../../ui/EmptyState'
+import { Pager } from '../../ui/Pager'
 import { profileTime } from './profile-data'
 import { TextEditor, type TextEditorTarget } from './text-editor'
 import {
@@ -28,7 +30,6 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
   const [selection, setSelection] = useState(initialSelection)
   const [pageSize, setPageSize] = useState(4)
   const [checked, setChecked] = useState<string[]>([])
-  const [jump, setJump] = useState('')
   const [target, setTarget] = useState<TextEditorTarget>()
   const [planReceipt, setPlanReceipt] = useState(false)
   const [receipt, setReceipt] = useState('')
@@ -85,7 +86,6 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
     setTarget(undefined)
     setPlanReceipt(false)
     setChecked([])
-    setJump('')
     setReceipt('')
     if (list.current) list.current.scrollTop = 0
     if (Object.keys(next).every(key => next[key as keyof TextSelection] === selection[key as keyof TextSelection])) {
@@ -112,7 +112,7 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
         <label><input type="checkbox" checked={selection.showDisabled} disabled={selection.removed}
           onChange={event => search({ showDisabled: event.currentTarget.checked })} />显示停用</label>
         <label><input type="checkbox" checked={selection.removed} onChange={event => search({ removed: event.currentTarget.checked })} />查看已移除</label>
-        <button type="button" onClick={() => search()}>刷新</button>
+        <button type="button" onClick={() => select({ ...selection })}>刷新</button>
         <button type="submit" className="console-primary">查询</button>
       </form>
       {data?.enabled && <p className="console-text-counts console-memory-stats" role="status">{Object.entries(categories).flatMap(([key, label]) => {
@@ -136,28 +136,23 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
     {result.error && <div role="alert"><p>{result.error.message}</p>
       <button type="button" onClick={() => void result.refetch()}>重新读取</button></div>}
     {data && !data.enabled && <p>长期记忆功能当前关闭。</p>}
-    {data?.enabled && !items.length && <p>{selection.removed ? '没有已移除的文字记忆。'
-      : '没有符合条件的文字记忆。可以先在私聊里聊几句，或调整筛选条件后查询。'}</p>}
+    {data?.enabled && !items.length && <EmptyState
+      title={selection.removed ? '没有已移除的文字记忆' : '没有符合条件的文字记忆'}
+      description={selection.removed ? undefined : '可以先在私聊里聊几句，或调整筛选条件后查询。'}
+    />}
     <div ref={list} className="console-text-list" aria-label="文字记忆结果" aria-busy={result.isFetching}>
       {items.map(item => <TextCard key={memoryId(item)} item={item} checked={checked.includes(memoryId(item))} select={value => {
         const id = memoryId(item)
         setChecked(previous => value ? [...previous, id] : previous.filter(key => key !== id))
       }} open={() => { setReceipt(''); setTarget({ kind: 'detail', id: memoryId(item) }) }} />)}
     </div>
-    {data?.enabled && <form className="console-text-controls" aria-label="文字记忆分页" onSubmit={event => {
-      event.preventDefault()
-      if (/^\d+$/.test(jump.trim()) && Number(jump) >= 1 && Number(jump) <= pages) select({ ...selection, page: Number(jump) - 1 })
-    }}>
-      <button type="button" disabled={selection.page === 0} onClick={() => select({ ...selection, page: selection.page - 1 })}>上一页</button>
-      <span role="status">第 {pages ? selection.page + 1 : 0} / {pages} 页</span>
-      <input type="text" inputMode="numeric" enterKeyHint="go" pattern="[0-9]+" aria-label="跳转页码（输入后按回车）"
-        placeholder="跳页" disabled={pages <= 1} value={jump} onChange={event => {
-          const field = event.currentTarget
-          field.setCustomValidity(field.value && (Number(field.value) < 1 || Number(field.value) > pages) ? `请输入 1 到 ${pages} 之间的页码。` : '')
-          setJump(field.value)
-        }} />
-      <button type="button" disabled={data.next_offset === null} onClick={() => select({ ...selection, page: selection.page + 1 })}>下一页</button>
-    </form>}
+    {data?.enabled && pages > 0 && <Pager
+      page={selection.page + 1}
+      totalPages={pages}
+      hasPrev={selection.page > 0}
+      hasNext={data.next_offset !== null}
+      onPageChange={page => select({ ...selection, page: page - 1 })}
+    />}
     {!denied && target && (target.kind !== 'detail' || current || planReceipt) && <TextEditor target={target} item={current} openGraph={openGraph}
       close={() => { setTarget(undefined); setPlanReceipt(false) }} changed={(message, keepPlan) => {
         if (keepPlan) setPlanReceipt(true)

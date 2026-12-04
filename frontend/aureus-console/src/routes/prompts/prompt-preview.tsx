@@ -1,10 +1,18 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState } from 'react'
 
+import { organLabel } from '../../lib/organ-labels'
 import { useInitialReadWait } from '../../lib/wait'
 import { ShellIcon } from '../../shell-icons'
 import { denied, errorText, readPreview } from './prompt-data'
 import './prompt-preview.css'
+
+const roleLabels: Record<string, string> = {
+  system: '系统提示',
+  user: '用户输入',
+  assistant: '助手回复',
+  tool: '工具返回',
+}
 
 export function PromptPreview({ organ, close, closeParent, restoreParentFocus }: {
   organ: string; close: () => void; closeParent?: () => void; restoreParentFocus?: () => void
@@ -20,8 +28,6 @@ export function PromptPreview({ organ, close, closeParent, restoreParentFocus }:
   const scene = scenes?.find(item => item.id === selected) ?? scenes?.[0]
   useInitialReadWait(query.isFetching, Boolean(scenes))
   const restoreFocus = useRef<HTMLElement | null>(null)
-  const escapePending = useRef(false)
-  const restoreFocusOnClose = useRef(true)
   useEffect(() => {
     const element = dialog.current
     restoreFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -30,27 +36,19 @@ export function PromptPreview({ organ, close, closeParent, restoreParentFocus }:
   }, [])
   return <dialog ref={dialog} className="prompts-dialog" aria-labelledby={titleId} aria-describedby={descriptionId}
     closedby="any" onKeyDown={event => {
-      if (closeParent && event.key === 'Escape') escapePending.current = true
-    }} onKeyUp={event => {
-      if (event.key === 'Escape') escapePending.current = false
+      // 阻止 Esc 冒泡到外层器官抽屉，避免关闭预览时连带关掉外层抽屉。
+      if (event.key === 'Escape') event.stopPropagation()
     }} onCancel={event => {
-      if (!closeParent) return
       event.preventDefault()
-      const closeEditor = escapePending.current
-      escapePending.current = false
-      if (closeEditor) restoreFocusOnClose.current = false
+      event.stopPropagation()
       close()
-      if (closeEditor) {
-        closeParent()
-        requestAnimationFrame(() => restoreParentFocus?.())
-      }
     }} onClose={event => {
       if (event.currentTarget.open) return
       close()
-      if (restoreFocusOnClose.current) restoreFocus.current?.focus()
+      restoreFocus.current?.focus()
     }}>
     <div className="prompts-preview-shell">
-      <header className="prompts-preview-head"><h3 id={titleId}>{organ.toUpperCase()} · 完整提示词</h3>
+      <header className="prompts-preview-head"><h3 id={titleId}>{organLabel(organ)} · 完整提示词</h3>
         <form method="dialog"><button type="submit" className="prompts-preview-close" aria-label="关闭预览" autoFocus>
           <ShellIcon name="close" /></button></form></header>
       <p id={descriptionId} hidden>合成场景，仅预览组装后的提示词，不调用模型。</p>
@@ -65,7 +63,7 @@ export function PromptPreview({ organ, close, closeParent, restoreParentFocus }:
         {scene && <div className="prompts-preview-messages">
           {scene.note && <p className="prompts-preview-note">{scene.note}</p>}
           {scene.messages.map((message, index) => <section key={index}>
-            <h4>{message.role}</h4>
+            <h4>{roleLabels[message.role] ?? message.role}</h4>
             {typeof message.content === 'string' ? <pre>{message.content}</pre> : message.content.map((part, partIndex) =>
               part.type === 'image' ? <p className="prompts-preview-muted" key={partIndex}>{part.label}</p>
                 : <pre key={partIndex}>{part.text}</pre>)}

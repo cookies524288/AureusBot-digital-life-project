@@ -25,6 +25,8 @@ TOPIC_RESOURCES = "resources"  # 学习或记忆资源变了
 TOPIC_RESYNC = "resync"
 # 服务端存活信号；网页只用来判断连接还在，不触发刷新（D202）。
 TOPIC_PING = "ping"
+# 控制台配置类改动（3.151，D202）：载荷只带 {"section": ...}，不带正文，网页按 section 刷新对应页。
+TOPIC_CONSOLE = "console"
 
 # 资源事件里的资源名：网页按它刷新对应页面。
 RESOURCE_LANGUAGE = "language"

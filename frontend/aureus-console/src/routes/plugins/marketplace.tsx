@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import type { LocalPluginPackage } from '../../plugins/plugin-manifest'
 import type {
@@ -151,22 +151,42 @@ export function PermissionConfirmView({
 }: PermissionConfirmViewProps) {
   const titleId = useId()
   const checkboxId = useId()
-  return <section className="console-page-card marketplace-confirm" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-    <h2 id={titleId}>{mode === 'install' ? '安装插件' : '更新插件'}</h2>
-    <p><strong>{plugin.name}</strong> · v{version.version}</p>
-    <p>兼容范围 {version.compatibility.aureus}</p>
-    <PermissionList version={version} />
-    <p className="marketplace-digest">整包摘要 <code>{version.packageSha256}</code></p>
-    <label className="marketplace-confirm-check" htmlFor={checkboxId}>
-      <input id={checkboxId} type="checkbox" checked={confirmed} disabled={busy} onChange={event => onConfirmedChange(event.target.checked)} />
-      我已了解这些权限，并确认{mode === 'install' ? '安装' : '更新'}这个版本。
-    </label>
-    <p className="marketplace-confirm-note">安装后会记录本次版本和整包摘要；扩展仍需在插件页手动打开。</p>
-    <div className="marketplace-card-actions">
-      <button type="button" disabled={busy} onClick={onCancel}>取消</button>
-      <button type="button" disabled={busy || !confirmed} onClick={onConfirm}>确认{mode === 'install' ? '安装' : '更新'}</button>
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal()
+    return () => { if (dialog.open && typeof dialog.close === 'function') dialog.close() }
+  }, [])
+  return <dialog
+    ref={dialogRef}
+    className="ui-dialog ui-confirm-dialog marketplace-confirm-dialog"
+    aria-labelledby={titleId}
+    onCancel={event => {
+      event.preventDefault()
+      if (!busy) onCancel()
+    }}
+    onClick={event => {
+      if (event.target === dialogRef.current && !busy) onCancel()
+    }}
+  >
+    <div className="ui-dialog-head"><h2 id={titleId}>{mode === 'install' ? '安装插件' : '更新插件'}</h2></div>
+    <div className="ui-dialog-body">
+      <p><strong>{plugin.name}</strong> · v{version.version}</p>
+      <p>兼容范围 {version.compatibility.aureus}</p>
+      <PermissionList version={version} />
+      <p className="marketplace-digest">整包摘要 <code>{version.packageSha256}</code></p>
+      <label className="marketplace-confirm-check" htmlFor={checkboxId}>
+        <input id={checkboxId} type="checkbox" checked={confirmed} disabled={busy} onChange={event => onConfirmedChange(event.target.checked)} />
+        我已了解这些权限，并确认{mode === 'install' ? '安装' : '更新'}这个版本。
+      </label>
+      <p className="marketplace-confirm-note">安装后会记录本次版本和整包摘要；扩展仍需在插件页手动打开。</p>
     </div>
-  </section>
+    <div className="ui-dialog-actions">
+      <button type="button" className="ui-btn" disabled={busy} onClick={onCancel}>取消</button>
+      <button type="button" className="ui-btn ui-btn-primary" disabled={busy || !confirmed} onClick={onConfirm}>确认{mode === 'install' ? '安装' : '更新'}</button>
+    </div>
+  </dialog>
 }
 
 interface UninstallConfirmViewProps {
@@ -188,20 +208,40 @@ export function UninstallConfirmView({
 }: UninstallConfirmViewProps) {
   const titleId = useId()
   const checkboxId = useId()
-  return <section className="console-page-card marketplace-confirm" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-    <h2 id={titleId}>卸载插件</h2>
-    <p><strong>{plugin.manifest.name}</strong> · {plugin.manifest.id} · v{plugin.manifest.version}</p>
-    <p>卸载会删除插件文件、授权记录和插件数据目录。此操作不可撤销，之后需要重新安装并确认权限。</p>
-    <p className="marketplace-digest">当前整包摘要 <code>{plugin.packageSha256}</code></p>
-    <label className="marketplace-confirm-check" htmlFor={checkboxId}>
-      <input id={checkboxId} type="checkbox" checked={confirmed} disabled={busy} onChange={event => onConfirmedChange(event.target.checked)} />
-      我已了解，确认卸载这个插件。
-    </label>
-    <div className="marketplace-card-actions">
-      <button type="button" disabled={busy} onClick={onCancel}>取消</button>
-      <button type="button" disabled={busy || !confirmed} onClick={onConfirm}>确认卸载</button>
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal()
+    return () => { if (dialog.open && typeof dialog.close === 'function') dialog.close() }
+  }, [])
+  return <dialog
+    ref={dialogRef}
+    className="ui-dialog ui-confirm-dialog marketplace-confirm-dialog"
+    aria-labelledby={titleId}
+    onCancel={event => {
+      event.preventDefault()
+      if (!busy) onCancel()
+    }}
+    onClick={event => {
+      if (event.target === dialogRef.current && !busy) onCancel()
+    }}
+  >
+    <div className="ui-dialog-head"><h2 id={titleId}>卸载插件</h2></div>
+    <div className="ui-dialog-body">
+      <p><strong>{plugin.manifest.name}</strong> · {plugin.manifest.id} · v{plugin.manifest.version}</p>
+      <p>卸载会删除插件文件、授权记录和插件数据目录。此操作不可撤销，之后需要重新安装并确认权限。</p>
+      <p className="marketplace-digest">当前整包摘要 <code>{plugin.packageSha256}</code></p>
+      <label className="marketplace-confirm-check" htmlFor={checkboxId}>
+        <input id={checkboxId} type="checkbox" checked={confirmed} disabled={busy} onChange={event => onConfirmedChange(event.target.checked)} />
+        我已了解，确认卸载这个插件。
+      </label>
     </div>
-  </section>
+    <div className="ui-dialog-actions">
+      <button type="button" className="ui-btn" disabled={busy} onClick={onCancel}>取消</button>
+      <button type="button" className="ui-btn ui-btn-danger" disabled={busy || !confirmed} onClick={onConfirm}>确认卸载</button>
+    </div>
+  </dialog>
 }
 
 interface InstalledPluginDetailProps {

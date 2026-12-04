@@ -35,8 +35,12 @@ def register_inbox_retention_routes(
     auth: WebAuth,
     retention: HistoryRetention | None,
     allows: Callable[[ConversationKey], bool] | None,
+    on_cleaned: Callable[[ConversationKey], None] | None = None,
 ) -> None:
-    """展示已发表提议；必须通过同源和当前密码核验才能确认。"""
+    """展示已发表提议；必须通过同源和当前密码核验才能确认。
+
+    on_cleaned: 清理成功后通知网页刷新该会话（3.151）；为 None 时不通知。
+    """
 
     def permitted_now(key: ConversationKey, token: str) -> bool:
         """在工作线程里同步复核；数据库读不发生在事件循环上（D203）。"""
@@ -136,4 +140,6 @@ def register_inbox_retention_routes(
                 "原件、来源或读水位已有变化，请让助手重新预览。",
                 headers=_NO_STORE,
             )
+        if on_cleaned is not None:
+            on_cleaned(key)
         return JSONResponse({"completed": True, **preview.summary()}, headers=_NO_STORE)

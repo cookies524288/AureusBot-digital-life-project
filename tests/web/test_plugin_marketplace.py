@@ -221,3 +221,34 @@ def test_marketplace_uninstall_clears_snapshot_and_plugin_data(
         for item in client.get("/api/plugins").json()["plugins"]
     )
     assert client.get("/api/marketplace").json()["plugins"][0]["installed"] is None
+
+
+def test_marketplace_returns_unconfigured_state_when_plugins_dir_missing(tmp_path: Path) -> None:
+    clock = ManualClock(START)
+    config = WebConfig()
+    database = tmp_path / "aureus.db"
+    sessions = SessionStore(database, clock, config.session_days)
+    timeline = TimelineDatabase(database, clock)
+    passwords = PasswordStore(tmp_path / "web_password.argon2", FAST_HASHER)
+    passwords.set_password(GOOD)
+    sessions.open()
+    timeline.open()
+    app = create_app(
+        config=config,
+        auth=WebAuth(passwords, sessions, LoginLimiter(config, clock)),
+        sessions=sessions,
+        channel=WebChannel(FakeHeartbeat()),
+        timeline=timeline,
+        clock=clock,
+    )
+    try:
+        with TestClient(app) as client:
+            assert client.get("/api/marketplace").status_code == 401
+            _login(client)
+            listing = client.get("/api/marketplace")
+            assert listing.status_code == 200
+            assert listing.headers["cache-control"] == "no-store"
+            assert listing.json() == {"configured": False, "plugins": []}
+    finally:
+        sessions.close()
+        timeline.close()

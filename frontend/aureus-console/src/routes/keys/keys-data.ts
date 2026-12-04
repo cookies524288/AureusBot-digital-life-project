@@ -19,7 +19,7 @@ export function keyMetadata(data: KeyList): KeyList {
 export const keysOptions = queryOptions({ queryKey: keysKey, queryFn: async ({ signal }) =>
   keyMetadata(await apiData<KeyList>(keysPath, { signal })) })
 
-export function submitKey(action: KeyAction, form: HTMLFormElement) {
+export async function submitKey(action: KeyAction, form: HTMLFormElement) {
   const fields = new FormData(form)
   const password = String(fields.get('password') ?? '')
   const value = String(fields.get('value') ?? '')
@@ -30,8 +30,9 @@ export function submitKey(action: KeyAction, form: HTMLFormElement) {
     id: action.entry.id, password,
     ...(action.type === 'rename' ? { name } : action.type === 'update' ? { value } : {}),
   })
+  const receipt = await apiData<KeyReceipt>(path, request)
   clearKeyInputs(form)
-  return apiData<KeyReceipt>(path, request)
+  return receipt
 }
 
 export function clearKeyInputs(form: HTMLFormElement) {

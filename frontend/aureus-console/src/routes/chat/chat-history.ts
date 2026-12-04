@@ -31,7 +31,8 @@ export async function latestHistory(signal: AbortSignal): Promise<ChatHistory> {
 
 export async function recoverHistory(current: ChatHistory, signal: AbortSignal): Promise<ChatHistory> {
   if (current.readingOlder) return current;
-  const records = await readHistory(signal, { replies_only: 'true', since_id: String(current.cursor), limit: String(recoveryLimit + 1) });
+  // 重连/增量补拉包含用户消息与回复，避免仅拉回复导致用户消息长期缺失。
+  const records = await readHistory(signal, { since_id: String(current.cursor), limit: String(recoveryLimit + 1) });
   if (records.length > recoveryLimit) return latestHistory(signal);
   if (!records.length) return current;
   const entries = mergeEntries(current.entries, records.map(storedEntry));

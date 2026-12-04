@@ -94,6 +94,11 @@ export default function Timeline() {
 
   useEffect(() => () => olderRequest.current?.abort(), []);
 
+  useEffect(() => () => {
+    // 仅在切换筛选或离开页面时保存位置，避免 onScroll 高频写 QueryCache。
+    if (position.current) client.setQueryData(positionKey, position.current);
+  }, [client, selection.hours, selection.types]);
+
   useLayoutEffect(() => {
     const scroll = scrollRef.current;
     const list = listRef.current;
@@ -169,7 +174,6 @@ export default function Timeline() {
     <div className="console-timeline-scroll" ref={scrollRef} tabIndex={0} aria-label="时间线记录" role="region"
       onScroll={event => {
         position.current = readPosition(event.currentTarget);
-        client.setQueryData(positionKey, position.current);
       }}>
       {Boolean(query.error || olderError) && <div className="console-page-error" role="alert">
         <p>{displayError(olderError ?? query.error)}</p>

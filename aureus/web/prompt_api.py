@@ -49,8 +49,12 @@ def register_prompt_routes(
     clock: Clock,
     require_ready: Callable[..., Awaitable[str]],
     bridge: Bridge | None = None,
+    on_change: Callable[[str], None] | None = None,
 ) -> None:
-    """提示词接口继承高级配置的会话及密码状态检查。"""
+    """提示词接口继承高级配置的会话及密码状态检查。
+
+    on_change: 保存或恢复成功后按分区名通知网页刷新（3.151）；为 None 时不通知。
+    """
     bridge = bridge if bridge is not None else SameLoopBridge()
     guard = [Depends(require_ready)]
 
@@ -96,6 +100,8 @@ def register_prompt_routes(
             raise HTTPException(404, detail="找不到该提示词。") from None
         except PromptTemplateError as error:
             raise HTTPException(422, detail=str(error)) from None
+        if on_change is not None:
+            on_change("prompts")
         return view(key)
 
     @app.put("/api/prompts/{key}", dependencies=guard)

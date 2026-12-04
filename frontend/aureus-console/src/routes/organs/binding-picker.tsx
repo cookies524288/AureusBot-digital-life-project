@@ -27,7 +27,7 @@ export function BindingPicker({ view, name, organ, disabled, choose }: {
     <button ref={trigger} type="button" aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? id : undefined}
       disabled={disabled} onClick={() => { setOpen(!open); setSearch(''); setActive(-1) }}>＋ 添加模型</button>
     {open && !disabled && <div className="organ-picker-panel"><input ref={input} type="search" role="combobox" aria-expanded="true"
-      aria-label="搜索模型名称或API供应商" placeholder="搜索模型名称或API供应商" value={search} aria-controls={id}
+      aria-label="搜索模型名称或模型厂商" placeholder="搜索模型名称或模型厂商" value={search} aria-controls={id}
       aria-activedescendant={active >= 0 ? optionId(active) : undefined} onChange={event => { setSearch(event.target.value); setActive(-1) }}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing) return

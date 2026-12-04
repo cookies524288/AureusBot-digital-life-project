@@ -26,8 +26,8 @@
   --cfg-accent-soft:var(--gold-soft);--cfg-danger:var(--danger);--cfg-danger-soft:var(--danger-soft);--cfg-ink-danger:var(--danger);
   --cfg-text-2:var(--text-2);--cfg-danger-edge:color-mix(in srgb,var(--cfg-danger) 65%,black);
   --cfg-primary-hover:var(--shell-active);--cfg-nav-text:var(--text);--cfg-nav-active:var(--shell-active);
-  --cfg-mono:ui-monospace,'Cascadia Mono',Consolas,monospace;
-  height:100%;min-height:0;display:flex;flex-direction:column;gap:0;overflow:hidden;padding:0;color:var(--text);
+  --cfg-mono:var(--font-mono);
+  height:100%;min-height:0;display:flex;flex-direction:column;gap:0;overflow:visible;padding:0;color:var(--text);
 }
 [data-theme='dark'] .full-config-settings {
   --cfg-accent:var(--gold);--cfg-accent-strong:var(--gold);--cfg-on-accent:var(--on-accent);
@@ -39,7 +39,7 @@
 .full-config-settings .full-config-head-row {
   position:sticky;top:0;z-index:25;flex:none;display:flex;align-items:flex-end;justify-content:space-between;gap:16px;
   background:var(--bg);padding-block:8px 10px;
-  width:100%;max-width:960px;margin:0 auto 20px;flex-wrap:wrap;min-width:0;min-height:0;border:0;
+  width:100%;margin:0 0 20px;flex-wrap:wrap;min-width:0;min-height:0;border:0;
 }
 .full-config-settings .full-config-head-row::after {
   content:'';position:absolute;inset-inline:0;bottom:-8px;height:2px;pointer-events:none;
@@ -54,7 +54,7 @@
 .full-config-settings .btn {
   display:inline-flex;align-items:center;justify-content:center;gap:6px;width:auto;max-width:none;min-height:0;
   padding:8px 16px;border:1px solid var(--rule);border-radius:11px;background:var(--surface);color:var(--text);
-  cursor:pointer;white-space:nowrap;font:inherit;line-height:1.6;font-weight:400;
+  cursor:pointer;white-space:nowrap;font-family:var(--font-body);font-size:var(--text-label);line-height:1.6;font-weight:400;
   box-shadow:0 2px 0 var(--btn-edge,var(--rule)),inset 0 1px 0 rgba(255,255,255,.35);
   transition:background .23s,border-color .23s,opacity .23s,transform .23s var(--shell-ease),box-shadow .4s;
 }
@@ -79,7 +79,7 @@
 .full-config-settings textarea {
   box-sizing:border-box;min-width:0;max-width:100%;width:100%;min-height:0;padding:8px 12px;
   border:1px solid var(--rule);border-radius:11px;background:var(--surface);color:var(--text);
-  font:inherit;transition:border-color .23s;
+  font-family:var(--font-body);font-size:var(--text-label);transition:border-color .23s;
 }
 .full-config-settings input:not([type=checkbox]):not([type=radio]):hover,
 .full-config-settings select:hover,
@@ -127,11 +127,11 @@
 .full-config-settings .config-group {display:flex;flex-direction:column;gap:2px;min-width:0}
 .full-config-settings .config-group + .config-group {margin-top:8px;padding-top:8px;border-top:1px dashed var(--rule)}
 .full-config-settings .config-group-title {margin:0;padding:2px 12px 4px;color:var(--text-2);font-size:13px;font-weight:600}
-.full-config-settings .cfg-tabs .nav-item {flex:none;position:relative;justify-content:center;text-align:center}
-.full-config-settings .cfg-tabs .count {position:absolute;right:10px;font-size:12px;color:var(--cfg-nav-text);font-weight:400;white-space:nowrap}
+.full-config-settings .cfg-tabs .nav-item {flex:none;justify-content:space-between;text-align:start;gap:8px}
+.full-config-settings .cfg-tabs .count {flex-shrink:0;font-size:var(--text-meta);color:var(--cfg-nav-text);font-weight:400;white-space:nowrap}
 .full-config-settings .nav-item {
   display:flex;align-items:center;gap:10px;width:100%;min-height:0;padding:9px 12px;border:0;border-radius:11px;
-  background:none;color:var(--cfg-nav-text);text-align:left;cursor:pointer;font:inherit;font-weight:400;line-height:1.6;
+  background:none;color:var(--cfg-nav-text);text-align:left;cursor:pointer;font-family:var(--font-body);font-size:var(--text-label);font-weight:400;line-height:1.6;
   box-shadow:none;transition:background .4s var(--shell-ease),color .4s var(--shell-ease);
 }
 .full-config-settings .nav-item:not(:disabled):hover {background:var(--surface-2);color:var(--text)}
@@ -199,14 +199,15 @@
   font-size:12px;background:var(--surface-2);color:var(--text-2);white-space:nowrap;
 }
 .full-config-settings .setting-help {
-  position:absolute;z-index:8;left:0;bottom:100%;display:none;align-items:baseline;gap:7px;
-  width:max-content;max-width:min(270px,68vw);padding:8px 11px;color:var(--text);background:var(--surface);
-  border:1px solid var(--rule);border-radius:6px;box-shadow:0 3px 9px rgb(0 0 0 / 8%);font-size:13px;font-weight:400;line-height:1.5;
+  position:absolute;z-index:8;left:0;top:calc(100% + 4px);display:none;align-items:baseline;gap:7px;
+  width:min(270px,68vw);padding:8px 11px;color:var(--text);background:var(--surface);
+  border:1px solid var(--rule);border-radius:6px;box-shadow:0 3px 9px rgb(0 0 0 / 8%);font-size:13px;font-weight:400;line-height:1.5;white-space:normal;
 }
 .full-config-settings .qq-setting-term:is(:hover,:focus)>.setting-help {display:flex}
-.full-config-settings .setting-help b {font-family:serif}
-.full-config-settings .cfg-section-head .setting-help,
-.full-config-settings .cfg-section-head+.cfg-field .setting-help {top:100%;bottom:auto}
+.full-config-settings .setting-help b {font-family:var(--font-body);font-weight:700}
+@media(min-width:1101px) {
+  .full-config-settings .cfg-qq-fields .cfg-field:nth-child(2n) .setting-help {left:auto;right:0}
+}
 
 .full-config-settings .qq-config-switch {
   position:relative;display:inline-flex;align-items:center;justify-content:center;width:40px;height:44px;
@@ -296,7 +297,7 @@
 .qq-settings-page .qq-setting-row:first-child {border-top:0}
 .qq-settings-page .qq-setting-name {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;min-width:0}
 .qq-settings-page .qq-setting-name>label {display:inline;min-width:0;font-size:14px;font-weight:600}
-.qq-settings-page .qq-setting-name>code {grid-column:1/-1;color:var(--text-2);font:12px/1.5 var(--console-mono-font,monospace);overflow-wrap:anywhere}
+.qq-settings-page .qq-setting-name>code {grid-column:1/-1;color:var(--text-2);font-family:var(--font-mono);font-size:var(--text-meta);line-height:1.5;overflow-wrap:anywhere}
 .qq-settings-page .qq-setting-name>.cfg-tech {grid-column:1/-1;color:var(--text-2);font-size:12px}
 .qq-settings-page .qq-setting-name>.cfg-tech summary {min-height:24px;cursor:pointer}
 .qq-settings-page .qq-setting-tag {justify-self:end;padding:1px 9px;border-radius:999px;background:var(--surface-2);color:var(--text-2);font-size:12px;line-height:1.5;white-space:nowrap}
@@ -313,9 +314,9 @@
 .qq-settings-page .qq-config-switch input:focus-visible+.qq-config-track {outline:2px solid var(--gold);outline-offset:2px}
 .qq-settings-page .qq-config-switch input:disabled+.qq-config-track {opacity:.5}
 .qq-settings-page .qq-setting-term {position:relative;cursor:help;text-decoration:underline dotted var(--rule);text-underline-offset:4px}
-.qq-settings-page .qq-setting-help {position:absolute;z-index:8;left:0;bottom:100%;display:none;align-items:baseline;gap:7px;width:max-content;max-width:min(270px,68vw);padding:8px 11px;border:1px solid var(--rule);border-radius:6px;background:var(--surface);box-shadow:0 3px 9px rgb(0 0 0 / 8%);color:var(--text);font-size:13px;font-weight:400;line-height:1.5}
+.qq-settings-page .qq-setting-help {position:absolute;z-index:8;left:0;top:calc(100% + 4px);display:none;align-items:baseline;gap:7px;width:min(270px,68vw);padding:8px 11px;border:1px solid var(--rule);border-radius:6px;background:var(--surface);box-shadow:0 3px 9px rgb(0 0 0 / 8%);color:var(--text);font-size:13px;font-weight:400;line-height:1.5;white-space:normal}
 .qq-settings-page .qq-setting-term:is(:hover,:focus)>.qq-setting-help {display:flex}
-.qq-settings-page .qq-setting-help b {font-family:serif}
+.qq-settings-page .qq-setting-help b {font-family:var(--font-body);font-weight:700}
 .qq-settings-page .qq-setting-restore {min-height:0;padding:4px 10px;font-size:13px}
 .qq-settings-save {border:0;border-top:1px solid var(--rule);border-radius:0;background:var(--surface)}
 @media(min-width:1101px) {.qq-settings-page .qq-settings-grid {grid-template-columns:repeat(2,minmax(0,1fr))}.qq-settings-page .qq-setting-row {grid-template-columns:minmax(0,1fr);align-content:start}}

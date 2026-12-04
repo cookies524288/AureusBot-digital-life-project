@@ -30,6 +30,10 @@ declare global {
     __aureusWorkbenchSession?: number
     /** 主页面要求工作台只使用全局范围。 */
     __aureusWorkbenchGlobalScope?: boolean
+    /** 主壳在 ESM 模块缓存复用时调用的重新挂载入口。 */
+    __aureusWorkbenchMount?: (targetHost: HTMLElement, session?: number) => void
+    /** 主壳串行加载工作台的 Promise，存在时说明当前处于主壳宿主环境。 */
+    __aureusWorkbenchLoad?: Promise<void>
   }
 }
 
@@ -75,45 +79,86 @@ declare module '@tanstack/react-router' {
 }
 
 // 主页面传入 Shadow DOM 内的容器；独立 index.html / 开发服务器退回普通 #root。
-const expectedSession = Number(new URL(import.meta.url).searchParams.get('session'))
-if (Number.isFinite(expectedSession) &&
-  (!window.__aureusWorkbenchHost || window.__aureusWorkbenchSession !== expectedSession)) {
-  throw new Error('学习工作台会话已结束。')
+const rawSession = new URL(import.meta.url).searchParams.get('session')
+if (rawSession !== null) {
+  const expectedSession = Number(rawSession)
+  if (
+    !Number.isFinite(expectedSession)
+    || !window.__aureusWorkbenchHost
+    || window.__aureusWorkbenchSession !== expectedSession
+  ) {
+    throw new Error('学习工作台会话已结束。')
+  }
 }
-const host = window.__aureusWorkbenchHost ?? document.getElementById('root')
-if (!host) throw new Error('学习工作台缺少挂载宿主。')
-const session = window.__aureusWorkbenchSession
-if (session === undefined && window.__aureusWorkbenchHost) throw new Error('学习工作台缺少会话代号。')
-// 影子树内没有 document.body，浮层改挂到 React 根节点；普通页面继续用 Radix 默认行为。
-const portalContainer = host.getRootNode() instanceof ShadowRoot ? host : null
 
-const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: false } },
-  mutationCache: new MutationCache({
-    onError: (error, _variables, _context, mutation) => {
-      if (mutation.options.onError) return
-      const title = mutation.meta?.errorTitle
-      toast({ title: typeof title === 'string' ? title : '操作失败', description: error.message, variant: 'destructive' })
-    },
-  }),
-})
-const root = createRoot(host)
-window.addEventListener('aureus-learning-session-end', () => {
-  root.unmount()
-  queryClient.clear()
-}, {once:true})
-if (session !== undefined && window.__aureusWorkbenchSession !== session) {
-  root.unmount()
-  queryClient.clear()
-} else {
-root.render(
-  <QueryClientProvider client={queryClient}>
-    <PortalContainerContext.Provider value={portalContainer}>
-      <AnnouncerProvider>
-        <RouterProvider router={router} />
-        <Toaster />
-      </AnnouncerProvider>
-    </PortalContainerContext.Provider>
-  </QueryClientProvider>,
-)
+type MountedWorkbench = {
+  host: HTMLElement
+  session: number | undefined
+  root: ReturnType<typeof createRoot>
+  queryClient: QueryClient
+  cleanup: () => void
+}
+
+let mountedWorkbench: MountedWorkbench | null = null
+
+function unmountCurrentWorkbench() {
+  const current = mountedWorkbench
+  if (!current) return
+  mountedWorkbench = null
+  window.removeEventListener('aureus-learning-session-end', current.cleanup)
+  current.root.unmount()
+  current.queryClient.clear()
+}
+
+function mountWorkbench(targetHost: HTMLElement, session?: number) {
+  if (session !== undefined && window.__aureusWorkbenchSession !== undefined && window.__aureusWorkbenchSession !== session) {
+    return
+  }
+  if (mountedWorkbench && mountedWorkbench.host === targetHost && mountedWorkbench.session === session) {
+    return
+  }
+  unmountCurrentWorkbench()
+
+  // 影子树内没有 document.body，浮层改挂到 React 根节点；普通页面继续用 Radix 默认行为。
+  const portalContainer = targetHost.getRootNode() instanceof ShadowRoot ? targetHost : null
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+    mutationCache: new MutationCache({
+      onError: (error, _variables, _context, mutation) => {
+        if (mutation.options.onError) return
+        const title = mutation.meta?.errorTitle
+        toast({ title: typeof title === 'string' ? title : '操作失败', description: error.message, variant: 'destructive' })
+      },
+    }),
+  })
+  const root = createRoot(targetHost)
+  const cleanup = () => {
+    if (mountedWorkbench?.root === root) {
+      unmountCurrentWorkbench()
+    }
+  }
+  mountedWorkbench = { host: targetHost, session, root, queryClient, cleanup }
+  window.addEventListener('aureus-learning-session-end', cleanup, { once: true })
+
+  root.render(
+    <QueryClientProvider client={queryClient}>
+      <PortalContainerContext.Provider value={portalContainer}>
+        <AnnouncerProvider>
+          <RouterProvider router={router} />
+          <Toaster />
+        </AnnouncerProvider>
+      </PortalContainerContext.Provider>
+    </QueryClientProvider>,
+  )
+}
+
+window.__aureusWorkbenchMount = mountWorkbench
+
+if (window.__aureusWorkbenchHost) {
+  mountWorkbench(window.__aureusWorkbenchHost, window.__aureusWorkbenchSession)
+} else if (!('__aureusWorkbenchLoad' in window)) {
+  const standaloneHost = document.getElementById('root')
+  if (!standaloneHost) throw new Error('学习工作台缺少挂载宿主。')
+  mountWorkbench(standaloneHost)
 }

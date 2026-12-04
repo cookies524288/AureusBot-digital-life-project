@@ -35,7 +35,7 @@ function BatchForm({ batch, busy, save }: {
   </form>
 }
 
-export function GraphGrantManager({ onSaving }: { onSaving(saving: boolean): void }) {
+export function GraphGrantManager({ onSaving }: { onSaving(saving: boolean, changed?: boolean): void }) {
   const [expanded, setExpanded] = useState(false)
   const [result, setResult] = useState<Awaited<ReturnType<typeof listGraphGrants>>>()
   const [generation, setGeneration] = useState(0)
@@ -75,9 +75,11 @@ export function GraphGrantManager({ onSaving }: { onSaving(saving: boolean): voi
     const request = new AbortController()
     write.current = request
     flushSync(() => { setBusy(true); setReceipt(''); setError(''); onSaving(true) })
+    let succeeded = false
     try {
       await saveGraphGrant(batch, categories, password, request.signal)
       if (request.signal.aborted) return
+      succeeded = true
       const updates = new BroadcastChannel(graphGrantChannel)
       updates.postMessage('changed')
       updates.close()
@@ -89,7 +91,7 @@ export function GraphGrantManager({ onSaving }: { onSaving(saving: boolean): voi
       if (failure instanceof ApiError && failure.status === 404) setGeneration(value => value + 1)
     } finally {
       write.current = null
-      if (!request.signal.aborted) { setBusy(false); onSaving(false) }
+      if (!request.signal.aborted) { setBusy(false); onSaving(false, succeeded) }
     }
   }
 

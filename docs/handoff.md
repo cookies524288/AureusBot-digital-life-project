@@ -1,3 +1,10 @@
+## 2026-12-04 前端深度审查 3.151（源码完成，static 已构建）
+
+- 新增 D289 与 [3.151 前端深度审查](tasks/3.151-frontend-deep-audit.md)。
+- 已完成：`aureus-console`、`aureus/web/static/memory-graph.js`、`frontend/maibot-learning`（重建 `learning-workbench/`）与后端 `aureus/heartbeat/live.py`、`aureus/web/*.py` 实时事件补齐。默认字体改为全像素体（Ark Pixel，关伪粗体与模糊抗锯齿，设置页可切回系统混合）；抽取 `src/ui/` 共用组件（`ConfirmDialog`、`Pager`、`PageHeader`、`EmptyState`、`ui.css`）并清理重复样式与 370KB 死字体；修复左侧导航悬停/点击遮挡与窄屏/手机端溢出；补齐深浅色 WCAG AA 对比度与暗色悬停变化；消除无用内部术语与 `window.confirm`；补齐 `console`/`chat` 用户消息/`resources/memory`/`inbox` 实时事件与学习工作台重入挂载。
+- 验证：`aureus-console` `tsc --noEmit` 0 错误、Vitest 46/46 文件 198/198 用例通过、`npm run build` 成功；`maibot-learning` `npm run build` 成功；后端定向 `pytest` 21/21 通过、`ruff check` 0 错误、`lint-imports` 10/10 kept；临时 `--fake` 实例 3 轮浏览器实机巡检零控制台错误。已知保留项：56 项旧 3.138/3.150 浏览器对齐测试因 D289 行为变更未改；`/monitor/logs` `<select>` 无头 Chromium 下仍可见原生 `▼` 与像素箭头并存。
+- 下一步：提醒维护者用根目录 `Aureus.exe` 重启验收；所有改动留在工作区待提交（未执行 `git commit`、未推送）。
+
 ## 2026-12-04 前端视觉审查 3.150（源码完成，static 已构建）
 
 - 新增 D288 与 [3.150 前端视觉审查](tasks/3.150-frontend-visual-review.md)。维护者拍板：允许整体提质、桌面横屏优先，不再要求与旧版逐像素对齐；保留像素风与 Solarized 暖色。

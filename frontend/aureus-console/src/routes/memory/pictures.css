@@ -5,7 +5,7 @@
 .console-picture-search label { display: grid; flex: 0 1 140px; gap: 4px; min-width: 0; color: var(--text-2); font-size: 13px; }
 .console-picture-search label select { width: 100%; min-width: 0; appearance: none; min-height: 36px; padding: 8px 30px 8px 12px; border-radius: 11px; font-size: 13px; line-height: 1.6; background-color: var(--surface); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%23677980' d='M0 0h2v2H0zm8 0h2v2H8zM2 2h2v2H2zm4 0h2v2H6zM4 4h2v2H4z'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 9px center; }
 .console-picture-search button[type=submit] { margin-inline-start: auto; }
-.console-picture-search button, .console-picture-sizes button, .console-picture-pager button, .console-picture-reset { min-height: 32px; padding: 6px 12px; font-size: 13px; line-height: 1.4; border-radius: 11px; }
+.console-picture-search button, .console-picture-sizes button, .console-picture-pager button, .console-picture-reset { min-height: var(--ui-touch, 36px); padding: 6px 12px; font-size: 13px; line-height: 1.4; border-radius: 11px; }
 /* 旧版图片磁贴就是 .btn small resource-tile；查询、尺寸与分页按钮同属普通动作按钮，补回 3D 立体感。 */
 .console-picture-search button, .console-picture-sizes button, .console-picture-pager button, .console-picture-reset,
 .console-picture-tile, .console-pictures [role='alert'] button {
@@ -16,9 +16,9 @@
   box-shadow: 0 2px 0 var(--gold), inset 0 1px 0 rgb(255 255 255 / 35%);
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  :is(.console-picture-search, .console-picture-sizes, .console-picture-pager) button:not(:disabled),
-  .console-picture-reset:not(:disabled), .console-picture-tile:not(:disabled),
-  .console-pictures [role='alert'] button:not(:disabled) { transform: translateY(-1px); }
+  :is(.console-picture-search, .console-picture-sizes, .console-picture-pager) button:not(:disabled):hover,
+  .console-picture-reset:not(:disabled):hover, .console-picture-tile:not(:disabled):hover,
+  .console-pictures [role='alert'] button:not(:disabled):hover { transform: translateY(-1px); }
 }
 @media (prefers-reduced-motion: no-preference) {
   :is(.console-picture-search, .console-picture-sizes, .console-picture-pager) button:not(:disabled):active,
@@ -39,18 +39,20 @@
 .console-picture-grid[data-size=small] { --picture-size: 88px; }
 .console-picture-grid[data-size=large] { --picture-size: 176px; }
 .console-picture-grid > p { grid-column: 1 / -1; }
-.console-picture-tile { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: .25rem; padding: .35rem; min-width: 0; }
-.console-picture-tile > img, .console-picture-placeholder { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
-.console-picture-tile > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.console-picture-placeholder { display: grid; place-items: center; background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); border-radius: var(--radius); font-size: .875rem; }
+.console-picture-tile { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: .25rem; padding: .35rem; min-width: 0; overflow: hidden; }
+.console-picture-tile > img, .console-picture-placeholder { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; overflow: hidden; }
+.console-picture-tile > span:last-child { min-height: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.3; }
+.console-picture-grid[data-size=small] .console-picture-tile { gap: 2px; padding: 4px; }
+.console-picture-grid[data-size=small] .console-picture-tile > span:last-child { font-size: 11px; line-height: 1.2; }
+.console-picture-placeholder { display: grid; place-items: center; background: var(--surface-2); color: var(--text-2); border-radius: var(--radius); font-size: .875rem; }
 .console-picture-tile > .console-picture-placeholder { white-space: normal; }
 .console-picture-dialog { position: fixed; inset: 16px 16px 16px auto; display: none; flex-direction: column; margin: 0; width: min(520px, calc(100vw - 32px)); height: calc(100dvh - 32px); max-height: calc(100dvh - 32px); overflow: hidden; padding: 0; border: 1px solid var(--rule); border-radius: 20px; background: var(--surface); color: var(--text); box-shadow: 0 16px 64px rgb(0 0 0 / 16%); overflow-wrap: anywhere; }
 .console-picture-dialog[open] { display: flex; }
-.console-picture-dialog::backdrop { background: rgba(0,20,25,.28); backdrop-filter:blur(2px); }
+.console-picture-dialog::backdrop { background: var(--backdrop); backdrop-filter:blur(2px); }
 .console-picture-dialog-head { display: flex; align-items: center; justify-content: space-between; flex: none; gap: 16px; padding: 18px 22px; border-bottom: 1px solid var(--rule); }
 .console-picture-dialog-head h3 { min-width: 0; margin: 0; font-size: 17px; line-height: 1.6; overflow-wrap: anywhere; }
 .console-picture-dialog-head > form { flex: none; }
-.console-picture-dialog-head button,.console-picture-similar { display: inline-flex; align-items: center; justify-content: center; min-height: 0; padding: 4px 10px; border: 1px solid var(--rule); border-radius: 11px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; line-height: 1.6; white-space: nowrap; box-shadow: 0 2px 0 var(--rule), inset 0 1px 0 rgb(255 255 255 / 35%); }
+.console-picture-dialog-head button,.console-picture-similar { display: inline-flex; align-items: center; justify-content: center; min-width: var(--ui-touch, 36px); min-height: var(--ui-touch, 36px); padding: 4px 10px; border: 1px solid var(--rule); border-radius: 11px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; line-height: 1.6; white-space: nowrap; box-shadow: 0 2px 0 var(--rule), inset 0 1px 0 rgb(255 255 255 / 35%); }
 .console-picture-dialog-head svg { display: block; width: 16px; height: 16px; flex: none; fill: currentColor; shape-rendering: crispEdges; }
 .console-picture-dialog-body { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 22px; }
 .console-picture-detail { display: flex; flex-direction: column; gap: 12px; }

@@ -31,6 +31,7 @@ export type ChatSnapshot = {
 };
 
 export const historyWindowLimit = 500;
+const PENDING_TIMEOUT_MS = 20_000;
 
 export function storedEntry(record: ChatRecord): ChatEntry {
   return { ...record, key: record.delivery_key ?? record.message_key ?? `record:${record.id}` };
@@ -38,7 +39,13 @@ export function storedEntry(record: ChatRecord): ChatEntry {
 
 export function mergeEntries(current: ChatEntry[], incoming: ChatEntry[], keep: 'older' | 'latest' = 'latest') {
   const entries = new Map(current.map(entry => [entry.key, entry]));
-  for (const entry of incoming) entries.set(entry.key, entry);
+  for (const entry of incoming) {
+    // 服务端记录可能以 delivery_key 为主键；若与本地 accepted 的 message_key 重复则移除旧临时项。
+    if (entry.message_key && entry.message_key !== entry.key) {
+      entries.delete(entry.message_key);
+    }
+    entries.set(entry.key, entry);
+  }
   const sorted = [...entries.values()].sort((left, right) =>
     Date.parse(left.time) - Date.parse(right.time) ||
     (left.id !== undefined && right.id !== undefined ? left.id - right.id : 0));
@@ -53,7 +60,13 @@ export function createChatChannel(sendFrame: (message: ChatSend) => boolean) {
   let draftRevision = 0;
   let noticeSerial = 0;
   let historyAllowed = true;
+  let pendingTimer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
+
+  function clearPendingTimer() {
+    clearTimeout(pendingTimer);
+    pendingTimer = undefined;
+  }
 
   function update(patch: Partial<ChatSnapshot>) {
     snapshot = { ...snapshot, ...patch };
@@ -61,6 +74,7 @@ export function createChatChannel(sendFrame: (message: ChatSend) => boolean) {
   }
 
   function reject(pending: PendingSend, reason: string, uncertain: boolean) {
+    clearPendingTimer();
     update({ pending: null, failure: { reason, text: pending.text, uncertain } });
   }
 
@@ -83,7 +97,17 @@ export function createChatChannel(sendFrame: (message: ChatSend) => boolean) {
       if (!historyAllowed || !text || !snapshot.connected || snapshot.pending) return false;
       const pending = { text, request_id: ++requestId, draftRevision };
       update({ pending, failure: null });
-      if (sendFrame({ text, request_id: pending.request_id })) return true;
+      if (sendFrame({ text, request_id: pending.request_id })) {
+        // 超过 20s 未收到 accepted/error 则解除发送锁死，提示用户核对记录。
+        clearPendingTimer();
+        pendingTimer = setTimeout(() => {
+          pendingTimer = undefined;
+          if (snapshot.pending?.request_id === pending.request_id) {
+            reject(pending, '等待入队确认超时，未能确认这句话是否收到。请先查看聊天记录。', true);
+          }
+        }, PENDING_TIMEOUT_MS);
+        return true;
+      }
       reject(pending, '还没连上，稍等一下再发。', false);
       return false;
     },
@@ -99,7 +123,15 @@ export function createChatChannel(sendFrame: (message: ChatSend) => boolean) {
       const pending = snapshot.pending;
       if (frame.type === 'accepted') {
         if (!pending || frame.request_id !== pending.request_id || !frame.message_key) return;
-        const entry: ChatEntry = { key: frame.message_key, time: new Date().toISOString(), who: 'user', channel: 'web', content: pending.text };
+        clearPendingTimer();
+        const entry: ChatEntry = {
+          key: frame.message_key,
+          message_key: frame.message_key,
+          time: new Date().toISOString(),
+          who: 'user',
+          channel: 'web',
+          content: pending.text,
+        };
         update({ pending: null, draft: pending.draftRevision === draftRevision ? '' : snapshot.draft,
           entries: mergeEntries(snapshot.entries, [entry]) });
       } else if (frame.type === 'error') {
@@ -124,14 +156,19 @@ export function createChatChannel(sendFrame: (message: ChatSend) => boolean) {
       }
     },
     acknowledge(entries: ChatEntry[]) {
-      const archived = new Set(entries.map(entry => entry.key));
-      const remaining = snapshot.entries.filter(entry => !archived.has(entry.key));
+      const archived = new Set<string>();
+      for (const entry of entries) {
+        archived.add(entry.key);
+        if (entry.message_key) archived.add(entry.message_key);
+      }
+      const remaining = snapshot.entries.filter(entry => !archived.has(entry.key) && (!entry.message_key || !archived.has(entry.message_key)));
       if (remaining.length !== snapshot.entries.length) update({ entries: remaining });
     },
     historyAccess(allowed: boolean) {
       if (historyAllowed === allowed) return;
       historyAllowed = allowed;
       if (allowed) return;
+      clearPendingTimer();
       draftRevision += 1;
       update({ draft: '', entries: [], pending: null, failure: null, typing: null });
     },

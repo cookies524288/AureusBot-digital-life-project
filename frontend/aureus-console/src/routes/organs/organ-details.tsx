@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, type ReactNode } from 'react'
 
 import { useBotPronoun } from '../../lib/auth'
+import { organLabel } from '../../lib/organ-labels'
 import { ShellIcon } from '../../shell-icons'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { runtimeFields } from '../config/fields'
@@ -112,7 +113,7 @@ export function PlannerTools({ organ, close }: { organ: string; close: () => voi
   const query = useQuery({ queryKey: ['organs', 'tools', organ], staleTime: 0, gcTime: 0,
     queryFn: ({ signal }) => readTools(organ, signal) })
   useInitialReadWait(query.isFetching, query.data !== undefined)
-  return <OrganDialog title={`${organ.toUpperCase()} · 工具列表`} onClose={close}>
+  return <OrganDialog title={`${organLabel(organ)} · 工具列表`} onClose={close}>
     {query.isPending && <p role="status">正在加载…</p>}
     {query.error && <p role="alert">{organError(query.error)}</p>}
     {!query.error && query.data && (query.data.tools.length ? <>

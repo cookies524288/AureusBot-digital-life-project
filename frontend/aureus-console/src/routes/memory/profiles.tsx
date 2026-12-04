@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { ApiError } from '../../lib/api'
+import { queryKeys } from '../../lib/query'
 import { useInitialReadWait } from '../../lib/wait'
+import { EmptyState } from '../../ui/EmptyState'
+import { Pager } from '../../ui/Pager'
 import { MemoryPageHeader } from './memory-page'
 import { ProfileEditor } from './profile-editor'
 import { browseProfiles, profilePageSize, profileQueryKey, profileTime, profileTitle, readableProfile, type ProfileEntry } from './profile-data'
@@ -15,7 +18,6 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const [draft, setDraft] = useState('')
-  const [jump, setJump] = useState('')
   const [selection, setSelection] = useState({ search: '', includeVersions: false, page: 0 })
   const [editing, setEditing] = useState<ProfileEntry>()
   const queryKey = [...profileQueryKey, selection] as const
@@ -34,7 +36,6 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
 
   function select(search: string, includeVersions: boolean, page: number) {
     setEditing(undefined)
-    setJump('')
     if (list.current) list.current.scrollTop = 0
     const next = { search: search.trim(), includeVersions, page }
     if (next.search === selection.search && next.includeVersions === selection.includeVersions && next.page === selection.page) {
@@ -59,8 +60,10 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
     {result.error && <div role="alert"><p>{result.error.message}</p>
       <button type="button" onClick={() => void result.refetch()}>重新读取</button></div>}
     {data && !data.enabled && <p>人物资料当前关闭。</p>}
-    {data?.enabled && !data.items.length && <p>{selection.search ? '没有符合条件的人物画像，试试清空搜索。'
-      : '还没有人物画像。人物在聊天中出现并被整理后会显示在这里。'}</p>}
+    {data?.enabled && !data.items.length && <EmptyState
+      title={selection.search ? '没有符合条件的人物画像' : '还没有人物画像'}
+      description={selection.search ? '试试清空搜索。' : '人物在聊天中出现并被整理后会显示在这里。'}
+    />}
     <div ref={list} className="console-profile-list" aria-label="人物画像结果" aria-busy={result.isFetching}>
       {data?.items.map(item => {
         const profile = item.entry_type === 'profile' ? item.record : undefined
@@ -79,24 +82,18 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
         </article>
       })}
     </div>
-    {data?.enabled && <form className="console-profile-controls console-profile-pagination" aria-label="人物画像分页" onSubmit={event => {
-      event.preventDefault()
-      if (/^\d+$/.test(jump.trim()) && Number(jump) >= 1 && Number(jump) <= pages) {
-        select(selection.search, selection.includeVersions, Number(jump) - 1)
-      }
-    }}>
-      <button type="button" disabled={selection.page === 0} onClick={() => select(selection.search, selection.includeVersions, selection.page - 1)}>上一页</button>
-      <span role="status">第 {pages ? selection.page + 1 : 0} / {pages} 页</span>
-      <input type="text" inputMode="numeric" enterKeyHint="go" pattern="[0-9]+" aria-label="跳转页码（输入后按回车）"
-        placeholder="跳页" disabled={pages <= 1} value={jump} onChange={event => {
-          const field = event.currentTarget
-          const value = field.value
-          field.setCustomValidity(value && (Number(value) < 1 || Number(value) > pages) ? `请输入 1 到 ${pages} 之间的页码。` : '')
-          setJump(value)
-        }} />
-      <button type="button" disabled={data.next_offset === null} onClick={() => select(selection.search, selection.includeVersions, selection.page + 1)}>下一页</button>
-    </form>}
+    {data?.enabled && pages > 0 && <Pager
+      className="console-profile-pagination"
+      page={selection.page + 1}
+      totalPages={pages}
+      hasPrev={selection.page > 0}
+      hasNext={data.next_offset !== null}
+      onPageChange={page => select(selection.search, selection.includeVersions, page - 1)}
+    />}
     {!denied && editing && <ProfileEditor item={editing} close={() => setEditing(undefined)}
-      changed={() => { void client.invalidateQueries({ queryKey: profileQueryKey }) }} />}
+      changed={() => {
+        void client.invalidateQueries({ queryKey: profileQueryKey })
+        void client.invalidateQueries({ queryKey: queryKeys.people, refetchType: 'none' })
+      }} />}
   </section>
 }

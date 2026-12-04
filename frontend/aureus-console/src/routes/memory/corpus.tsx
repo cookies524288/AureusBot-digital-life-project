@@ -31,6 +31,7 @@ function ImportDialog({ kind, close }: { kind: CorpusKind; close: () => void }) 
   const writing = useRef(false)
   const [file, setFile] = useState<File>()
   const [register, setRegister] = useState(false)
+  const [imported, setImported] = useState(false)
   const [state, setState] = useState<ImportState>({ phase: 'idle' })
 
   useEffect(() => {
@@ -81,6 +82,8 @@ function ImportDialog({ kind, close }: { kind: CorpusKind; close: () => void }) 
             ? `导入完成：新增 ${receipt.added} 条，跳过 ${receipt.skipped} 条。复用资格暂时无法统计。`
             : `导入完成：新增 ${receipt.added} 条，跳过 ${receipt.skipped} 条，可参与召回 ${receipt.can_recall} 条。`
         setState({ phase: 'idle', message })
+        setImported(true)
+        window.dispatchEvent(new CustomEvent('aureus-learning-refresh'))
       }
     } catch (error) {
       if (!request.signal.aborted) setState({ phase: 'error', message: `无法确认是否已导入：${transferError(error)}` })
@@ -97,9 +100,9 @@ function ImportDialog({ kind, close }: { kind: CorpusKind; close: () => void }) 
     <form onSubmit={event => { event.preventDefault(); void preview() }}>
       <div className="console-audit-actions">
         <label>选择 JSON 文件<input ref={input} type="file" accept=".json,application/json" disabled={busy}
-          onChange={event => { clearPreview(); setFile(event.currentTarget.files?.[0]) }} /></label>
+          onChange={event => { clearPreview(); setImported(false); setFile(event.currentTarget.files?.[0]) }} /></label>
         {kind === 'emoji' && <label><input type="checkbox" checked={register} disabled={busy}
-          onChange={event => { clearPreview(); setRegister(event.currentTarget.checked) }} />导入时同时登记满足条件的新素材</label>}
+          onChange={event => { clearPreview(); setImported(false); setRegister(event.currentTarget.checked) }} />导入时同时登记满足条件的新素材</label>}
       </div>
       <div role="status">
         {state.phase === 'approved' && <><PreviewDetails preview={state.preview} /><p>预检通过，确认后才写入。</p></>}
@@ -109,7 +112,7 @@ function ImportDialog({ kind, close }: { kind: CorpusKind; close: () => void }) 
       <div className="console-audit-actions">
         <button type="submit" disabled={!file || busy || state.phase === 'previewing'}>预检</button>
         <button type="button" disabled={state.phase !== 'approved'} onClick={() => { void confirm() }}>确认导入</button>
-        <button type="button" disabled={busy} onClick={() => { if (!writing.current) close() }}>取消</button>
+        <button type="button" disabled={busy} onClick={() => { if (!writing.current) close() }}>{imported ? '关闭' : '取消'}</button>
       </div>
     </form>
   </dialog>
@@ -142,7 +145,7 @@ export function CorpusMaintenance() {
         link.href = url
         link.download = `aureus-${kind}.json`
         link.click()
-        setTimeout(() => URL.revokeObjectURL(url), 0)
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
       }
     } catch (failure) {
       if (!request.signal.aborted) {
