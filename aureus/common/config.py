@@ -237,6 +237,7 @@ class HeartbeatConfig(BaseModel):
     incomplete_reply_grace_minutes: int = Field(default=10, ge=1, le=1440)
     stop_segments_on_failure: bool = True
     typing_delay_enabled: bool = True
+    quote_once_per_message: bool = True
     quote_auto_enabled: bool = True
     quote_distance_threshold: int = Field(default=8, ge=1, le=100)
     quote_max_age_seconds: float = Field(default=120.0, ge=0, le=86400)

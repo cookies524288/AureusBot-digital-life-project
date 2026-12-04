@@ -179,6 +179,7 @@ from aureus.heartbeat.planning import (
 )
 from aureus.heartbeat.platform_history import PlatformHistory
 from aureus.heartbeat.qq_social import QQSocialReceipts
+from aureus.heartbeat.quote_distance import QuoteReceipts
 from aureus.heartbeat.recall import MemoryTracker
 from aureus.heartbeat.reply_outbox import (
     AtReplyPart,
@@ -624,6 +625,7 @@ class Heartbeat:
         )
         self._sinks: dict[str, MessageSink] = {}
         self._receipt_channels: set[str] = set()
+        self._quote_receipts = QuoteReceipts()
         self._quote_routes: dict[str, Callable[[MessageRoute], bool]] = {}
         self._sticker_followups = StickerFollowups(clock)
         self._social_receipts = QQSocialReceipts(config)
@@ -2680,6 +2682,27 @@ class Heartbeat:
         ):
             fail("表情不满足发送条件，未投递。")
             return False
+        reserved_quote = None
+        if quote_source and key is not None and self._config.quote_once_per_message:
+            assert target.route is not None
+            quote_source = self._quote_receipts.reserve(target.route)
+            if quote_source:
+                reserved_quote = target.route
+
+        def complete(platform_message_id: str = "") -> None:
+            nonlocal reserved_quote
+            if reserved_quote is not None:
+                self._quote_receipts.settle(reserved_quote, delivered=True)
+                reserved_quote = None
+            confirm(platform_message_id)
+
+        def reject(reason: str) -> None:
+            nonlocal reserved_quote
+            if reserved_quote is not None:
+                self._quote_receipts.settle(reserved_quote, delivered=False)
+                reserved_quote = None
+            fail(reason)
+
         if key is not None and segment is not None:
             self._sticker_followups.note_started(key, record.id)
         delivered = self._deliver(
@@ -2690,15 +2713,15 @@ class Heartbeat:
             emoji_digest=part.digest if isinstance(part, EmojiReplyPart) else None,
             qq_action=action,
             quote_source=quote_source,
-            confirm_delivery=confirm,
-            confirm_platform_delivery=confirm,
-            report_delivery_failure=fail,
+            confirm_delivery=complete,
+            confirm_platform_delivery=complete,
+            report_delivery_failure=reject,
             reply_segment=segment,
             can_deliver=can_deliver,
             check_qq_source=part.check_qq_source if isinstance(part, EmojiReplyPart) else None,
         )
         if not delivered:
-            fail("通道没有接收这段回复，未投递。")
+            reject("通道没有接收这段回复，未投递。")
         return delivered
 
     def _after_reply_delivery(

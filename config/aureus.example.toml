@@ -185,6 +185,8 @@ config_version = 1
 # 关掉后跳过打字等待，仍按会话顺序发送。
 # typing_delay_enabled = true
 # 自动引用只作用于 auto；相隔条数、秒数任一达到阈值即可。秒数设 0 只关闭时间判断。
+# 按 QQ 群聊和私聊分别登记已成功引用的原件。
+# quote_once_per_message = true
 # quote_auto_enabled = true
 # quote_distance_threshold = 8
 # quote_max_age_seconds = 120.0

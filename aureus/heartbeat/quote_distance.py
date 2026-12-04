@@ -1,13 +1,47 @@
 """只按已授权的同会话消息序号和时钟读数判定引用，不接触正文（D156）。"""
 
+from collections import OrderedDict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from aureus.heartbeat.perception import MessageRoute
 from aureus.timeline import ActorType, TimelineRecord
 
 QuoteMode = Literal["auto", "always", "never"]
+
+
+class QuoteReceipts:
+    """每条 QQ 原件只成功引用一次，群聊和私聊各保留最近的成功记录。"""
+
+    MAX_PER_KIND = 1024
+
+    def __init__(self) -> None:
+        self._delivered: dict[str, OrderedDict[MessageRoute, None]] = {}
+        self._pending: set[MessageRoute] = set()
+
+    def reserve(self, route: MessageRoute) -> bool:
+        """发送前暂占引用机会。"""
+        if route in self._pending:
+            return False
+        history = self._delivered.get(route.kind)
+        if history is not None and route in history:
+            history.move_to_end(route)
+            return False
+        self._pending.add(route)
+        return True
+
+    def settle(self, route: MessageRoute, *, delivered: bool) -> None:
+        """失败后归还机会；确认投递后登记。"""
+        if route not in self._pending:
+            return
+        self._pending.remove(route)
+        if delivered:
+            history = self._delivered.setdefault(route.kind, OrderedDict())
+            history[route] = None
+            if len(history) > self.MAX_PER_KIND:
+                history.popitem(last=False)
 
 
 def normalize_quote_mode(value: object) -> QuoteMode:
