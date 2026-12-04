@@ -216,7 +216,7 @@ export function TextEditor({ target, item, close, changed, openGraph }: {
     : mode.kind === 'history' ? '纠错历史' : mode.kind === 'lifecycle' ? lifecycleLabels[mode.operation]
     : item?.kind === 'summary' ? '会话总结事实' : item ? categories[item.labels[0]] : '文字记忆'
   function choose(next: EditorMode) { setError(''); setMode(next) }
-  return <dialog ref={dialog} className="console-text-dialog" aria-labelledby="console-text-dialog-title"
+  return <dialog closedby={busy ? 'closerequest' : 'any'} ref={dialog} className="console-text-dialog" aria-labelledby="console-text-dialog-title"
     onCancel={event => { event.preventDefault(); if (!busy) close() }}>
     <div className="console-text-stack">
       <h2 id="console-text-dialog-title">{label}</h2>

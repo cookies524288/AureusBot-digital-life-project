@@ -118,7 +118,7 @@ export function ExtraParamsEditor({ initial, levels, onApply, onClose }: {
     element?.showModal()
     return () => element?.close()
   }, [])
-  return <dialog ref={dialog} className="models-editor models-extra-editor" aria-labelledby={id} onCancel={event => { event.preventDefault(); onClose() }}>
+  return <dialog closedby="any" ref={dialog} className="models-editor models-extra-editor" aria-labelledby={id} onCancel={event => { event.preventDefault(); onClose() }}>
     <div className="models-model-shell">
       <header className="models-model-head"><h2 id={id}>编辑额外参数</h2>
         <button type="button" aria-label="关闭额外参数" onClick={onClose}><ShellIcon name="close" /></button></header>

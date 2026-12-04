@@ -21,7 +21,7 @@ interface Action {
 function Confirmation({ action, close, submit }: { action: Action; close: () => void; submit: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => { dialog.current?.showModal() }, [])
-  return <dialog className="persona-dialog" ref={dialog} aria-labelledby="persona-confirm-title" onCancel={close}>
+  return <dialog closedby="any" className="persona-dialog" ref={dialog} aria-labelledby="persona-confirm-title" onCancel={close}>
     <h2 id="persona-confirm-title">确认修改</h2>
     <p>{action.confirmation}</p>
     <form method="dialog" className="persona-actions">

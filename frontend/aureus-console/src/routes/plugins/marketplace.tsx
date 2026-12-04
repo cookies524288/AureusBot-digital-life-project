@@ -158,16 +158,13 @@ export function PermissionConfirmView({
     if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal()
     return () => { if (dialog.open && typeof dialog.close === 'function') dialog.close() }
   }, [])
-  return <dialog
+  return <dialog closedby={busy ? 'closerequest' : 'any'}
     ref={dialogRef}
     className="ui-dialog ui-confirm-dialog marketplace-confirm-dialog"
     aria-labelledby={titleId}
     onCancel={event => {
       event.preventDefault()
       if (!busy) onCancel()
-    }}
-    onClick={event => {
-      if (event.target === dialogRef.current && !busy) onCancel()
     }}
   >
     <div className="ui-dialog-head"><h2 id={titleId}>{mode === 'install' ? '安装插件' : '更新插件'}</h2></div>
@@ -215,16 +212,13 @@ export function UninstallConfirmView({
     if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal()
     return () => { if (dialog.open && typeof dialog.close === 'function') dialog.close() }
   }, [])
-  return <dialog
+  return <dialog closedby={busy ? 'closerequest' : 'any'}
     ref={dialogRef}
     className="ui-dialog ui-confirm-dialog marketplace-confirm-dialog"
     aria-labelledby={titleId}
     onCancel={event => {
       event.preventDefault()
       if (!busy) onCancel()
-    }}
-    onClick={event => {
-      if (event.target === dialogRef.current && !busy) onCancel()
     }}
   >
     <div className="ui-dialog-head"><h2 id={titleId}>卸载插件</h2></div>

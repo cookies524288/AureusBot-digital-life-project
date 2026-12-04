@@ -33,7 +33,9 @@ const AlertDialogContent = React.forwardRef<
   const container = usePortalContainer()
   return (
   <AlertDialogPortal container={container}>
-    <AlertDialogOverlay />
+    <AlertDialogPrimitive.Cancel asChild>
+      <AlertDialogOverlay aria-hidden="true" />
+    </AlertDialogPrimitive.Cancel>
     <AlertDialogPrimitive.Content
       ref={ref}
       data-dashboard-dialog-content="true"

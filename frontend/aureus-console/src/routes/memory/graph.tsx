@@ -17,7 +17,7 @@ function GraphDetail({ item, close, browse, open }: {
   useLayoutEffect(() => { dialog.current?.showModal() }, [])
   const endpoints = item.kind === 'entity' ? [item] : item.subject.source === item.object.source
     ? [item.subject] : [item.subject, item.object]
-  return <dialog ref={dialog} className="console-graph-dialog" aria-labelledby="graph-detail-title" onClose={close}>
+  return <dialog closedby="any" ref={dialog} className="console-graph-dialog" aria-labelledby="graph-detail-title" onClose={close}>
     <h2 id="graph-detail-title">关系图详情</h2>
     <dl>
       <dt>资料</dt><dd>{graphLabel(item)}</dd>

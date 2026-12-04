@@ -241,7 +241,6 @@ export function LearningCreateDialog({
         className={
           mode === 'auto' ? 'max-w-3xl [--dialog-width:48rem]' : 'max-w-2xl [--dialog-width:40rem]'
         }
-        preventOutsideClose
       >
         <DialogHeader>
           <DialogTitle>{mode === 'choose' ? `新增${noun}` : `自动学习${noun}`}</DialogTitle>

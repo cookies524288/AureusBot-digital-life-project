@@ -20,7 +20,7 @@ const eventKey = (entry: FlowEvent) => JSON.stringify([entry.source && sourceKey
 function EventDetail({ entry, close, opener }: { entry: FlowEvent; close(): void; opener: HTMLElement | null }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => { dialog.current?.showModal() }, [])
-  return <dialog ref={dialog} className="console-audit-dialog" aria-labelledby="memory-event-title" onClose={() => { close(); opener?.focus() }}>
+  return <dialog closedby="any" ref={dialog} className="console-audit-dialog" aria-labelledby="memory-event-title" onClose={() => { close(); opener?.focus() }}>
     <h2 id="memory-event-title">{eventNames[entry.event_type]}</h2>
     {entry.recorded_at ? <time dateTime={entry.recorded_at}>{profileTime(entry.recorded_at)}</time> : <p>时间未记录</p>}
     <p>{displayText(entry.summary)}</p>

@@ -94,7 +94,7 @@ function ImportDialog({ kind, close }: { kind: CorpusKind; close: () => void }) 
   }
 
   const busy = state.phase === 'writing'
-  return <dialog ref={dialog} className="console-audit-dialog" aria-labelledby="corpus-import-title"
+  return <dialog closedby={busy ? 'closerequest' : 'any'} ref={dialog} className="console-audit-dialog" aria-labelledby="corpus-import-title"
     onCancel={event => { event.preventDefault(); if (!writing.current) close() }}>
     <h3 id="corpus-import-title">导入{corpusTitles[kind]}</h3>
     <form onSubmit={event => { event.preventDefault(); void preview() }}>

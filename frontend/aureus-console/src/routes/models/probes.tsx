@@ -110,7 +110,7 @@ function ProbeDetails({ report, onClose }: { report: ModelReport; onClose: () =>
     element?.showModal()
     return () => element?.close()
   }, [])
-  return <dialog className="ui-dialog models-editor" ref={dialog} aria-labelledby={title} onCancel={event => { event.preventDefault(); onClose() }}>
+  return <dialog closedby="any" className="ui-dialog models-editor" ref={dialog} aria-labelledby={title} onCancel={event => { event.preventDefault(); onClose() }}>
     <div className="ui-dialog-head">
       <h2 id={title}>测速详情 · {report.model} · {report.provider}</h2>
     </div>

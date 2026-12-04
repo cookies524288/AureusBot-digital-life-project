@@ -39,7 +39,7 @@ export function ConfirmDialog({
   }, [open])
 
   return (
-    <dialog
+    <dialog closedby={pending ? 'closerequest' : 'any'}
       ref={dialogRef}
       className="ui-dialog ui-confirm-dialog"
       aria-labelledby={titleId}
@@ -47,9 +47,6 @@ export function ConfirmDialog({
       onCancel={event => {
         event.preventDefault()
         if (!pending) onCancel()
-      }}
-      onClick={event => {
-        if (event.target === dialogRef.current && !pending) onCancel()
       }}
     >
       <div className="ui-dialog-head">

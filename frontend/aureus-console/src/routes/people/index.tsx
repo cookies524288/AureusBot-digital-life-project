@@ -32,7 +32,7 @@ function PeopleDialog({ heading, children, close }: { heading: string; children:
     element.showModal()
     return () => element.close()
   }, [])
-  return <dialog className="people-dialog" ref={dialog} aria-labelledby="people-dialog-heading" onCancel={event => {
+  return <dialog closedby="any" className="people-dialog" ref={dialog} aria-labelledby="people-dialog-heading" onCancel={event => {
     event.preventDefault()
     close()
   }}>

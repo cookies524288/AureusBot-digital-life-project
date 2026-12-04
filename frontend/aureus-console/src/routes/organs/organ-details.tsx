@@ -101,7 +101,7 @@ export function OrganDialog({ title, onClose, locked = false, className = '', dr
       <button type="button" aria-label="关闭编辑" disabled={locked} autoFocus onClick={() => dialog.current?.close()}>
         <ShellIcon name="close" /></button></header><div className="organ-editor-body">{children}</div></div>
   </dialog>
-  return <dialog ref={dialog} className={`organ-dialog ${className}`} aria-label={title}
+  return <dialog closedby={locked ? 'closerequest' : 'any'} ref={dialog} className={`organ-dialog ${className}`} aria-label={title}
     onCancel={event => { event.preventDefault(); if (!locked) onClose() }}>
     <header className="console-page-card-heading"><h2 ref={heading} tabIndex={-1}>{title}</h2>
       <button type="button" onClick={onClose} disabled={locked}>关闭</button></header>

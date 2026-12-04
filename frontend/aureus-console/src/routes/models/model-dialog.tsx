@@ -19,7 +19,7 @@ export function ModelDialog({ title, busy, readback, error, onClose, onReread, o
       if (returnFocus.current?.isConnected) returnFocus.current.focus()
     }
   }, [])
-  return <dialog ref={dialog} className="models-editor models-model-dialog" aria-labelledby={titleId} closedby="closerequest"
+  return <dialog ref={dialog} className="models-editor models-model-dialog" aria-labelledby={titleId} closedby={busy ? 'closerequest' : 'any'}
     onCancel={event => { event.preventDefault(); if (!busy) onClose() }}>
     <div className="models-model-shell"><header className="models-model-head"><h2 id={titleId}>{title}</h2>
       <button type="button" aria-label="关闭编辑" disabled={busy} onClick={onClose}><ShellIcon name="close" /></button></header>
