@@ -10,7 +10,7 @@ from aureus.attention.working_memory import WorkingMemory
 from aureus.body import Body, EnergyTier
 from aureus.body.energy import EnergyReading
 from aureus.common import AgendaConfig, BodyConfig, BudgetCalendar, DiaryConfig, HeartbeatConfig
-from aureus.heartbeat import Heartbeat
+from aureus.heartbeat import Heartbeat, OutgoingMessage
 from aureus.heartbeat.diary_runner import DiaryTracker
 from aureus.heartbeat.events import EVENT_NIGHTLY_REFLECTION
 from aureus.heartbeat.nightly_reflection import reflect_at_night
@@ -18,8 +18,10 @@ from aureus.memory import DiaryBook, parse_delta
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
 from aureus.timeline import TimelineQuery, VisibilityScope
-from tests.heartbeat.test_main_loop import make_identity
+from tests.heartbeat.test_main_loop import make_identity, said
 from tests.heartbeat.test_memory_summary import _EMPTY, Rig, _answer
+from tests.planner_fixtures import plan_response
+from tests.prompt_assertions import dialogue_text
 from tests.safety.test_gateway import Harness
 
 pytest_plugins = ("tests.safety.test_gateway", "tests.heartbeat.test_memory_summary")
@@ -90,8 +92,10 @@ async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_be
         calendar,
     )
     requests: list[OrganRequest] = []
+    reflection_text = "读到一半，周五前继续。"
+    reply_text = "早上好，我在"
 
-    class Summarizer:
+    class ReplayOrgans:
         async def call(self, request: OrganRequest) -> OrganResponse:
             requests.append(request)
             if request.context["task"] == "memory_consolidation":
@@ -99,22 +103,26 @@ async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_be
                 return OrganResponse("summarizer", _EMPTY)
             if request.context["task"] == "diary":
                 return OrganResponse("summarizer", "读了一半。")
+            if request.context["task"] == "plan":
+                return plan_response(request, {"reply": True, "intent": "回应早间问候"})
+            if request.context["task"] == "reply":
+                return OrganResponse("replyer", reply_text)
             assert request.context["task"] == "nightly_reflection"
             assert json.loads(request.prompt) == {
                 "日记": "读了一半。",
                 "翻到的旧事": ["这轮复查了 1 条旧摘要、1 项旧事实，确认了 0 项新增或更正的事实。"],
                 "未竟日程": ["周五前读完。"],
             }
-            return OrganResponse("summarizer", "读到一半，周五前继续。")
+            return OrganResponse("summarizer", reflection_text)
 
     def wake() -> tuple[Heartbeat, WorkingMemory]:
-        config = HeartbeatConfig()
+        config = HeartbeatConfig(split_reply_enabled=False)
         memory = WorkingMemory(timeline, config)
         stop = EmergencyStop(rig.path.with_suffix(".halt"), rig.clock)
         heartbeat = Heartbeat(
             clock=rig.clock,
             timeline=timeline,
-            organs=Summarizer(),
+            organs=ReplayOrgans(),
             identity=make_identity(),
             config=config,
             permissions=PermissionChecker(stop),
@@ -159,7 +167,7 @@ async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_be
         [record] = timeline.query(TimelineQuery(event_type=EVENT_NIGHTLY_REFLECTION))
         assert record.metadata == {"day": "2026-11-24"}
         assert record.visibility is VisibilityScope.PRIVATE
-        assert record.content == "读到一半，周五前继续。"
+        assert record.content == reflection_text
         assert "昨晚的整理所得" not in await memory.describe_context(focus=())
         await heartbeat.shut_down()
         if night_start == 23:
@@ -177,10 +185,37 @@ async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_be
             "memory_consolidation",
         ]
         assert timeline.query(TimelineQuery(event_type=EVENT_NIGHTLY_REFLECTION)) == [record]
+        await heartbeat.wait_for_thought()  # 夜间整理的尾批已可收取，首个白天拍可以接来信。
         morning = start.replace(hour=7) + timedelta(days=night_start == 23)
         rig.clock.advance(morning - rig.clock.now())
+        incoming = said("早上好，你在吗？")
+        sent: list[OutgoingMessage] = []
+        if night_start == 23:
+            heartbeat.attach_channel(incoming.channel, sent.append)
+            heartbeat.update_available_organs(frozenset({"summarizer", "planner", "replyer"}))
+            assert heartbeat.submit(incoming)
         await heartbeat.beat()
-        assert "读到一半，周五前继续。" in await memory.describe_context(focus=())
+        assert reflection_text in await memory.describe_context(focus=())
+        if night_start == 23:
+            assert heartbeat.is_thinking
+            await finish(heartbeat)
+            [planner] = [request for request in requests if request.context["task"] == "plan"]
+            [replyer] = [request for request in requests if request.context["task"] == "reply"]
+            for request in (planner, replyer):
+                before, heading, working_prompt = dialogue_text(request).partition("【工作记忆】")
+                assert heading
+                reflection_block, _, after = working_prompt.partition("\n\n")
+                working_memory = json.loads(reflection_block.split("\n", 1)[1])
+                assert working_memory.pop("昨晚的整理所得") == record.content
+                assert record.content not in json.dumps(working_memory, ensure_ascii=False)
+                chat_prompt = before + after
+                assert incoming.content in chat_prompt
+                assert record.content not in chat_prompt
+            [message] = sent
+            assert message.content == reply_text
+            assert record.content not in {
+                entry.content for entry in timeline.query(TimelineQuery(event_type="message"))
+            }
     finally:
         await heartbeat.shut_down()
         agenda.close()
