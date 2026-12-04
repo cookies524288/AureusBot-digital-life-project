@@ -2439,7 +2439,7 @@ class ConversationFlow:
             context_parts.append(f"低频工具目录（通过 tool_search 查看参数）{directory}")
         if self._last_tool_summary:
             context_parts.append(self._last_tool_summary)
-        planner_context = "\n\n".join(context_parts)
+        planner_context = join_prompt(context_parts)
         with_monologue = self._config.inner_monologue_enabled
         schema_tokens = sum(
             estimate_tokens(
@@ -2494,9 +2494,9 @@ class ConversationFlow:
             fixed_context_tokens=estimate_tokens(planner_context) + schema_tokens,
             target_record_ids=tuple(heard.record.id for heard in job.target_candidates),
         )
-        prompt += job.social_context
+        additions = [job.social_context]
         if mention_prompt := _mention_pull_prompt(job):
-            prompt += mention_prompt
+            additions.append(mention_prompt)
             if trace is not None:
                 trace.mention_pull = job.mention_pull
                 trace.other_mention_count = job.other_mention_count
@@ -2506,14 +2506,14 @@ class ConversationFlow:
                 "wait": "之前决定等待，现在到点回看",
                 "followup": "上次回复已送达，现检查有无新内容",
             }[timed.kind]
-            prompt += (
+            additions.append(
                 f"\n【定时回看，并非新来信】{cause}。仅当有值得补充的新内容时才开口，"
                 "不重复上次答复；可以沉默，不能自行再排回看。意图："
                 + json.dumps(timed.note, ensure_ascii=False)
             )
         if trace and trace.owner_nudge:
             trace.used_platform_history = True
-            prompt += (
+            additions.append(
                 "\n【主人限时叮嘱·仅供本轮参考】不代发或复述私人原话，不覆盖权限；若当前不适合发言就停。"
                 + json.dumps(trace.owner_nudge.note, ensure_ascii=False)
             )
@@ -2521,7 +2521,7 @@ class ConversationFlow:
             job,
             organ_id=organ_id,
             task="plan",
-            prompt=prompt,
+            prompt=join_prompt([prompt, *additions], separator=""),
             system_context=planner_context,
         )
         request = replace(request, stream=self._config.planner_message_steering)
