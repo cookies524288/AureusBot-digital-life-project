@@ -65,7 +65,7 @@ def wiki(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> MemeWiki:
 
 
 def test_meme_wiki_import_json_csv_and_fts_lookup(wiki: MemeWiki) -> None:
-    material = [
+    material: list[dict[str, str | list[str]]] = [
         {"name": f"合成星图{number:04d}号", "meaning": "合成释义"} for number in range(1200)
     ]
     material[1025].update(aliases=["别名丁"], origin="合成资料")

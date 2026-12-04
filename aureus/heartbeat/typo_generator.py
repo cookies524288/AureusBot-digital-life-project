@@ -62,7 +62,8 @@ class ChineseTypoGenerator:
 
         cache.mkdir(parents=True, exist_ok=True)
         tokenizer = jieba.Tokenizer()
-        tokenizer.tmp_dir = str(cache)
+        # 结巴初始化时用 None 表示默认位置，也接受调用者设置的目录。
+        tokenizer.tmp_dir = str(cache)  # pyright: ignore[reportAttributeAccessIssue]
         tokenizer.initialize()
 
         def pronounce(text: str) -> list[str]:
