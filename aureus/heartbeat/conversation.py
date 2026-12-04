@@ -659,6 +659,7 @@ class ConversationFlow:
         )
         self._memory_config = memory_config or MemoryConfig()
         self.heuristic_prefetch = HeuristicRecallPrefetch(clock)
+        self.impression_allowed: Callable[[], bool] = lambda: False
         self.has_text_embedding = False
         self.knowledge_space: str | None = None
         self.has_fast_model = False
@@ -746,6 +747,21 @@ class ConversationFlow:
         async def load(
             words: tuple[str, ...], records: tuple[TimelineRecord, ...]
         ) -> HeuristicRecallPayload:
+            impression = (
+                await self.heuristic_prefetch.impression(
+                    key,
+                    records,
+                    self._memory_config,
+                    lambda: (
+                        self.has_fast_model
+                        and self.impression_allowed()
+                        and self._route_allowed_for_recall(key)
+                    ),
+                    self._call,
+                )
+                if self._can_recall() and self._memory_config.heuristic_recall_enabled
+                else None
+            )
             return await self._load_heuristic(
                 words,
                 records,
@@ -753,6 +769,7 @@ class ConversationFlow:
                 tuple(record.id for record in records),
                 summary_scope,
                 legacy_user_extractions,
+                impression=impression,
             )
 
         self.heuristic_prefetch.start(
@@ -761,6 +778,11 @@ class ConversationFlow:
             load,
             with_profiles=profiles
             and any(heard.record.actor_type is ActorType.PERSON for heard in batch),
+            with_impression=(
+                self.has_fast_model
+                and self._memory_config.heuristic_impression_enabled
+                and self.impression_allowed()
+            ),
         )
 
     def _route_allowed_for_recall(self, key: PrefetchKey) -> bool:
@@ -872,13 +894,15 @@ class ConversationFlow:
         exclude_ids: tuple[int, ...],
         summary_scope: tuple[str, str] | None,
         legacy_user_extractions: bool,
+        *,
+        impression: str | None = None,
     ) -> HeuristicRecallPayload:
         if not self._route_allowed_for_recall(key):
             return HeuristicRecallPayload()
 
         async def memory() -> tuple[tuple[MemoryHit, ...], tuple[MemoryHit, ...]]:
             if (
-                not words
+                not (words or impression)
                 or not self._can_recall()
                 or not (
                     self._memory_config.heuristic_recall_enabled
@@ -900,6 +924,8 @@ class ConversationFlow:
                 summary_scope,
                 legacy_user_extractions,
                 fact_only=False,
+                semantic=impression is not None,
+                query=impression,
             )
             facts = None
             if self._memory_config.heuristic_fact_max_results:
@@ -912,6 +938,8 @@ class ConversationFlow:
                     summary_scope,
                     legacy_user_extractions,
                     fact_only=True,
+                    semantic=impression is not None,
+                    query=impression,
                 )
             return tuple(hits or ()), tuple(facts or ())
 
@@ -2662,12 +2690,20 @@ class ConversationFlow:
             ):
                 return None
             memories = await self._retrieve(
-                job, words, self._memory_config.heuristic_max_results, fact_only=False
+                job,
+                words,
+                self._memory_config.heuristic_max_results,
+                fact_only=False,
+                semantic=False,
             )
             facts = None
             if self._memory_config.heuristic_fact_max_results:
                 facts = await self._retrieve(
-                    job, words, self._memory_config.heuristic_fact_max_results, fact_only=True
+                    job,
+                    words,
+                    self._memory_config.heuristic_fact_max_results,
+                    fact_only=True,
+                    semantic=False,
                 )
             return HeuristicRecallResult(
                 words, tuple(memories or ()), (), ids, self._clock.now(), tuple(facts or ())
@@ -2685,7 +2721,13 @@ class ConversationFlow:
         )
 
     async def _retrieve(
-        self, job: _ReplyJob, words: tuple[str, ...], limit: int, *, fact_only: bool | None = None
+        self,
+        job: _ReplyJob,
+        words: tuple[str, ...],
+        limit: int,
+        *,
+        fact_only: bool | None = None,
+        semantic: bool = True,
     ) -> list[MemoryHit] | None:
         return await self._search_memory(
             words,
@@ -2696,6 +2738,7 @@ class ConversationFlow:
             job.summary_scope,
             job.legacy_user_extractions,
             fact_only=fact_only,
+            semantic=semantic,
         )
 
     async def _search_memory(
@@ -2709,6 +2752,8 @@ class ConversationFlow:
         legacy_user_extractions: bool,
         *,
         fact_only: bool | None = None,
+        semantic: bool = True,
+        query: str | None = None,
     ) -> list[MemoryHit] | None:
         """后台读取有上限的检索结果，保留查询失败与无命中的区别。"""
         if self._memory is None:
@@ -2730,10 +2775,18 @@ class ConversationFlow:
                 summary_scope=summary_scope,
                 fact_only=fact_only,
             )
+            if query is not None:
+                words = (*words, query)
             sparse, vector, graph = await asyncio.gather(
                 sparse_search,
                 self._vector_recall(
-                    words, limit, fact_only, summary_scope, legacy_user_extractions, person_keys
+                    (query,) if query else words,
+                    limit,
+                    fact_only,
+                    summary_scope,
+                    legacy_user_extractions,
+                    person_keys,
+                    enabled=semantic,
                 ),
                 self._graph_recall(words, limit, fact_only, summary_scope, person_keys),
             )
@@ -2812,10 +2865,13 @@ class ConversationFlow:
         summary_scope: tuple[str, str] | None,
         legacy_user_extractions: bool,
         person_keys: tuple[str, ...] | None,
+        *,
+        enabled: bool = True,
     ) -> list[MemoryHit]:
         index, space = self._memory, self.knowledge_space
         if (
-            index is None
+            not enabled
+            or index is None
             or space is None
             or person_keys is not None
             or not words

@@ -123,6 +123,7 @@ from aureus.heartbeat.events import (
     EVENT_WOKE_UP,
 )
 from aureus.heartbeat.expression_recall import ExpressionRecall
+from aureus.heartbeat.heuristic_recall import impression_allowed
 from aureus.heartbeat.history_retention import HistoryRetention
 from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
 from aureus.heartbeat.inbox_attention import (
@@ -571,6 +572,7 @@ class Heartbeat:
         self._background_image_scope: tuple[ConversationKey, VisibilityScope] | None = None
         if self._conversation.expression_recall is not None:
             self._conversation.expression_recall.set_scope_provider(self._expression_scopes)
+        self._conversation.impression_allowed = lambda: impression_allowed(self._reading)
         self._memory = MemoryTracker(memory, memory_config or MemoryConfig(), people, findings)
         self._memory_consolidator = (
             MemoryConsolidator(memory, self._memory.config)
