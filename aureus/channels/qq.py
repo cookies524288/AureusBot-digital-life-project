@@ -48,6 +48,7 @@ from .onebot import (
 from .onebot_transport import OneBotError, OneBotTransport, decode_media_base64
 from .qq_desktop import DesktopError, QQDesktop
 from .qq_rich import attachment_mime, emoji_id, face_label, platform_media_url, short_text
+from .qzone import QzoneChannel
 from .web import HeartbeatHandle
 
 logger = logging.getLogger(__name__)
@@ -106,6 +107,7 @@ class QQChannel:
         self._transport = OneBotTransport(
             config, token.get_secret_value() if token else None, self._receive
         )
+        self.qzone = QzoneChannel(self._transport)
         self.desktop = QQDesktop(
             self._transport, self.allows_inbox_conversation, self._save_delivered
         )
@@ -450,6 +452,17 @@ class QQChannel:
             conversation.platform == QQ_CHANNEL_NAME
             and conversation.account_id == self._config.account_id
             and self._allows_route(conversation)
+        )
+
+    async def send_profile_like(self, target: str, times: int) -> None:
+        """用已连接账号向经过业务校验的 QQ 账号点赞。"""
+        if account_id(target) is None or target == self._config.account_id or not 1 <= times <= 10:
+            raise ValueError("QQ 名片点赞参数无效")
+        socket = self._transport.socket
+        if socket is None:
+            raise OneBotError("QQ 未连接，无法为名片点赞")
+        await self._transport.call_action(
+            socket, "send_like", {"user_id": int(target), "times": times}
         )
 
     def can_quote_reply(self, route: MessageRoute) -> bool:

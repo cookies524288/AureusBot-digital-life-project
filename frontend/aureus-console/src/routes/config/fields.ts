@@ -27,6 +27,7 @@ export const configSections = [
   ['snapshots', '快照', '限制保存的历史快照合计可占用多少磁盘空间。'],
   ['safety', '安全', '设置模型使用额度和调用失控时的暂停规则。'],
   ['web', '网页', '查看网页服务部署状态，设置网页登录有效期与失败锁定。'],
+  ['qzone', 'QQ 空间', '控制独立空间的浏览和互动预算。'],
   ['qq', 'QQ 设置', '连接、会话范围、聊天动作、表情与聊天工具。'],
 ] as const
 
@@ -36,10 +37,23 @@ export const configSectionGroups = [
   ['运行', ['heartbeat', 'time', 'snapshots', 'vision', 'style_guard', 'speech_rules', 'chinese_typo']],
   ['身心', ['body', 'hormones', 'cortisol', 'mood', 'empathy', 'attention_drift', 'judge', 'feedback']],
   ['记忆与学习', ['memory', 'indexing', 'language', 'diary', 'persona_growth', 'people', 'agenda', 'initiative', 'interests', 'exploration']],
-  ['网络与安全', ['web', 'safety', 'qq']],
+  ['网络与安全', ['web', 'safety', 'qq', 'qzone']],
 ] as const
 
 export const runtimeFields: Record<string, readonly [string, string]> = {
+  'qzone.enabled': ['启用 QQ 空间', ''],
+  'qzone.browse_enabled': ['允许浏览', ''],
+  'qzone.like_enabled': ['允许动态点赞', ''],
+  'qzone.comment_enabled': ['允许评论（需权限）', ''],
+  'qzone.post_enabled': ['允许发说说（需权限）', ''],
+  'qzone.browse_cooldown_seconds': ['浏览冷却（秒）', ''],
+  'qzone.post_cooldown_seconds': ['发帖冷却（秒）', ''],
+  'qzone.comment_cooldown_seconds': ['评论冷却（秒）', ''],
+  'qzone.max_browses_per_day': ['每日浏览上限', ''],
+  'qzone.max_posts_per_day': ['每日发帖上限', ''],
+  'qzone.max_comments_per_day': ['每日评论上限', ''],
+  'qzone.max_likes_per_day': ['每日动态点赞上限', ''],
+  'qzone.allowed_friend_account_ids': ['空间好友账号白名单', '填写 QQ 账号字符串的 JSON 数组。'],
   'speech_rules.groups': ['发言规则组', '填写 JSON 数组，每组包含 name、rules 和 casual，规则条目为 text 与 enabled。'],
   'speech_rules.active': ['全局规则组', '填写默认组名，空白表示未选择。'],
   'speech_rules.bindings': ['会话绑定', '填写以会话键为属性、规则组名为值的 JSON 对象。'],

@@ -92,6 +92,7 @@ from aureus.heartbeat.planner_tools import (
     PlannerAction,
     PlannerToolLoopConfig,
     PlannerToolOptions,
+    PlatformAction,
     dispatch_planner_tools,
     planner_tools,
 )
@@ -104,6 +105,7 @@ from aureus.heartbeat.planning import (
 )
 from aureus.heartbeat.platform_history import HistoryQuery, PlatformHistory
 from aureus.heartbeat.quote_distance import QuoteDistance, message_distance_records, should_quote
+from aureus.heartbeat.qzone_platform import QzonePlatform
 from aureus.heartbeat.recall import (
     MAX_RECALL_CHARS,
     format_recall_hits,
@@ -664,6 +666,7 @@ class ConversationFlow:
             else None
         )
         self.qq_actions_enabled = False
+        self.qzone: QzonePlatform | None = None
         self._call, self._timezone = call, timezone
         self.inbox_media = InboxMedia(
             call,
@@ -735,6 +738,13 @@ class ConversationFlow:
             )
         return ""
 
+    async def record_platform_monologue(
+        self, turn_id: str, action: MonologueAction, text: str
+    ) -> None:
+        """QQ 空间沿用对话的同一个独白缓冲。"""
+        if self._config.inner_monologue_enabled:
+            await self._write_monologue(turn_id, "QQ空间", action, text)
+
     async def _record_monologue(self, job: _ReplyJob, action: MonologueAction, text: str) -> None:
         route = job.history_route
         if route is None:
@@ -744,6 +754,11 @@ class ConversationFlow:
         else:
             label = "私聊"
         turn_id = str(job.round_trace.id if job.round_trace is not None else job.messages[0].id)
+        await self._write_monologue(turn_id, label, action, text)
+
+    async def _write_monologue(
+        self, turn_id: str, label: str, action: MonologueAction, text: str
+    ) -> None:
         record = await self._timeline.async_append(
             event_type=EVENT_INNER_MONOLOGUE,
             content=text,
@@ -2452,6 +2467,18 @@ class ConversationFlow:
             and job.messages
         ):
             options = replace(options, session_notes=True)
+        platform = self.qzone
+        profile_available = bool(
+            platform
+            and platform.qq.profile_like_enabled
+            and source
+            and source.channel == "qq"
+            and writable
+            and self._route_allowed(job.history_route)
+            if job.history_route
+            else False
+        )
+        options = replace(options, qq_profile_like=profile_available)
         tools = planner_tools(options, slimming=True)
         defer_tools = self._config.planner_deferred_tools_enabled
         visible_tools = tuple(tool for tool in tools if not (defer_tools and tool.deferred))
@@ -2593,6 +2620,14 @@ class ConversationFlow:
             assert chat and source
             return await chat.run(source, query, writable=bool(writable))
 
+        async def submit_platform(action: PlatformAction) -> str:
+            assert platform is not None and source is not None
+            return await platform.profile_like(
+                action.arguments["target_user_id"],
+                action.arguments["times"],
+                frozenset({source.sender_id}),
+            )
+
         pending: CleanupPreview | None = None
         trace = job.round_trace
 
@@ -2645,6 +2680,7 @@ class ConversationFlow:
                 chat_lookup=chat_lookup if options.chat_operations else None,
                 session_note=change_note if options.session_notes else None,
                 preview_cleanup=preview_cleanup if options.platform_cleanup else None,
+                platform_call=submit_platform if profile_available else None,
                 still_authorized=still_authorized
                 if options.platform_history or options.chat_operations
                 else planning_current,

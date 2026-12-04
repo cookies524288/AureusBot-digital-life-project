@@ -715,6 +715,27 @@ class WebConfig(BaseModel):
         return limit
 
 
+class QzoneConfig(BaseModel):
+    """独立的 QQ 空间开关与行动配额。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    enabled: bool = False
+    browse_enabled: bool = True
+    like_enabled: bool = True
+    comment_enabled: bool = False
+    post_enabled: bool = False
+    browse_cooldown_seconds: int = Field(default=3600, ge=300, le=86400)
+    post_cooldown_seconds: int = Field(default=21600, ge=600, le=604800)
+    comment_cooldown_seconds: int = Field(default=1800, ge=60, le=86400)
+    max_browses_per_day: int = Field(default=6, ge=0, le=48)
+    max_posts_per_day: int = Field(default=1, ge=0, le=10)
+    max_comments_per_day: int = Field(default=5, ge=0, le=50)
+    max_likes_per_day: int = Field(default=15, ge=0, le=100)
+    allowed_friend_account_ids: tuple[
+        Annotated[str, Field(pattern=r"^[1-9][0-9]{0,19}$")], ...
+    ] = ()
+
+
 class QQConfig(BaseModel):
     """QQ 正向 WebSocket 的部署参数（路线图 3.6）"""
 
@@ -726,6 +747,9 @@ class QQConfig(BaseModel):
     # 不写 = 所有群和私聊；填写后只允许该群和本人普通私聊（D136）。
     allowed_group_id: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,19}$")
     token_key: str = Field(default="", pattern=r"^(?:AUREUS_KEY_[A-Z0-9_]+)?$")
+    profile_like_enabled: bool = True
+    profile_like_max_per_target_per_day: int = Field(default=10, ge=1, le=20)
+    profile_like_max_total_per_day: int = Field(default=50, ge=1, le=500)
     action_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
     reconnect_seconds: float = Field(default=5.0, gt=0, le=120)
     inbound_event_queue_limit: int = Field(default=DEFAULT_QQ_INBOUND_EVENT_QUEUE_LIMIT, ge=1)
@@ -1224,6 +1248,7 @@ class RuntimeConfig(BaseModel):
     background: BackgroundConfig = Field(default_factory=BackgroundConfig)
     web: WebConfig = Field(default_factory=WebConfig)
     qq: QQConfig = Field(default_factory=QQConfig)
+    qzone: QzoneConfig = Field(default_factory=QzoneConfig)
     feedback: FeedbackConfig = Field(default_factory=FeedbackConfig)
     judge: JudgeConfig = Field(default_factory=JudgeConfig)
     hormones: HormonesConfig = Field(default_factory=HormonesConfig)

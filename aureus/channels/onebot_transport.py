@@ -333,6 +333,12 @@ class OneBotTransport:
         data = await self._request(socket, action, params)
         return data if isinstance(data, dict) else {}
 
+    async def call_action(
+        self, socket: ClientConnection, action: str, params: dict[str, Any]
+    ) -> Any:
+        """保留已通过 OneBot 成功码检查的原始 data。"""
+        return await self._request(socket, action, params)
+
     async def group_list(self, socket: ClientConnection) -> list[Any]:
         """群列表的成功回执是数组；缺失或错误结构不是成功的空名单。"""
         data = await self._request(socket, "get_group_list", {})

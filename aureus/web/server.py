@@ -770,6 +770,15 @@ def create_app(
         response.delete_cookie(SESSION_COOKIE, path="/")
         return {"ok": True}
 
+    @app.get("/api/qzone/status")
+    async def read_qzone_status(
+        response: Response, _token: Annotated[str, Depends(require_session)]
+    ) -> dict[str, object]:
+        response.headers["Cache-Control"] = "no-store"
+        status = getattr(heartbeat, "qzone_status", None)
+        state = await asyncio.to_thread(status) if status is not None else None
+        return state or {"enabled": False, "connected": False, "feeds": [], "actions": []}
+
     @app.get("/api/qq/status")
     async def read_qq_status(
         response: Response, _token: Annotated[str, Depends(require_session)]

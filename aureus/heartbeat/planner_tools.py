@@ -68,6 +68,9 @@ _TOOL_NAMES = CORE_TOOL_NAMES | frozenset(
         "robot_mark",
         "chat_lookup",
         "wait",
+        "qq_send_like",
+        "qzone_browse_feeds",
+        "qzone_like",
     }
 )
 
@@ -141,6 +144,28 @@ class _ReadToolResultArguments(_ToolArguments):
     result_id: str = Field(min_length=1, max_length=40)
     offset: int = Field(default=0, ge=0)
     limit: int = Field(default=READ_DEFAULT_CHARS, ge=1, le=READ_MAX_CHARS)
+
+
+class _ProfileLikeArguments(_ToolArguments):
+    target_user_id: str = Field(pattern=r"^[1-9][0-9]{0,19}$")
+    times: int = 1
+
+
+class _SpaceBrowseArguments(_ToolArguments):
+    limit: int = Field(default=10, ge=1, le=30)
+
+
+class _SpaceLikeArguments(_ToolArguments):
+    feed_id: str = Field(min_length=1, max_length=160)
+    unlike: bool = False
+
+
+@dataclass(frozen=True)
+class PlatformAction:
+    """仅在已装配的独立平台处理的工具建议。"""
+
+    name: Literal["qq_send_like", "qzone_browse_feeds", "qzone_like"]
+    arguments: dict[str, Any]
 
 
 class _ReplyArguments(_ToolArguments):
@@ -347,6 +372,10 @@ class PlannerToolOptions:
     group_play: bool = False
     qq_actions: bool = False
     session_notes: bool = False
+    qq_profile_like: bool = False
+    qzone_browse: bool = False
+    qzone_like: bool = False
+    qzone_only: bool = False
 
 
 def _interest_only_errors(error: ValidationError) -> bool:
@@ -465,6 +494,7 @@ class PlannerTool:
         | date
         | SearchPlannerTools
         | ReadToolResult
+        | PlatformAction
         | None,
     ]
     deferred: bool = False
@@ -727,6 +757,37 @@ def planner_tools(
                 brief="查看或修改本会话注意事项",
             )
         )
+    if options.qzone_only:
+        tools = [tool for tool in tools if tool.name == "stop"]
+    extra_tools: tuple[
+        tuple[
+            bool, Literal["qq_send_like", "qzone_browse_feeds", "qzone_like"], str, type[_Arguments]
+        ],
+        ...,
+    ] = (
+        (
+            options.qq_profile_like,
+            "qq_send_like",
+            "给当前或已登记的真实 QQ 账号名片点赞",
+            _ProfileLikeArguments,
+        ),
+        (options.qzone_browse, "qzone_browse_feeds", "浏览 QQ 空间好友动态", _SpaceBrowseArguments),
+        (options.qzone_like, "qzone_like", "为已读空间动态点赞或取消点赞", _SpaceLikeArguments),
+    )
+    for enabled, action, brief, model in extra_tools:
+        if enabled:
+            tools.append(
+                PlannerTool(
+                    action,
+                    brief,
+                    model,
+                    lambda args, name=action: PlatformAction(
+                        name, args.model_dump(exclude={"monologue"})
+                    ),
+                    deferred=True,
+                    brief=brief,
+                )
+            )
     if slimming:
         tools.extend(
             (
@@ -758,6 +819,7 @@ async def dispatch_planner_tools[Recall](
     chat_lookup: Callable[[ChatRequest], Awaitable[str]] | None = None,
     session_note: Callable[[NoteChange], Awaitable[str]] | None = None,
     preview_cleanup: Callable[[date], Awaitable[str]] | None = None,
+    platform_call: Callable[[PlatformAction], Awaitable[str]] | None = None,
     still_authorized: Callable[[], bool] | None = None,
     history_used: Callable[[], None] | None = None,
     summarize_reply: bool = True,
@@ -1013,6 +1075,8 @@ async def dispatch_planner_tools[Recall](
                     fetched = (store.read(result), None)
                 elif isinstance(result, NoteChange):
                     fetched = (await session_note(result), None) if session_note else None
+                elif isinstance(result, PlatformAction):
+                    fetched = (await platform_call(result), None) if platform_call else None
                 elif isinstance(result, ChatRequest):
                     fetched = (await chat_lookup(result), None) if chat_lookup is not None else None
                 elif isinstance(result, HistoryQuery):

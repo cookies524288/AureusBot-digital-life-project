@@ -42,6 +42,7 @@ from aureus.channels import (
     WEB_USER_ID,
     QQChannel,
 )
+from aureus.channels.onebot_transport import OneBotError
 from aureus.common import (
     AureusPaths,
     Clock,
@@ -72,6 +73,7 @@ from aureus.heartbeat.language_runner import (
     previous_language_scope,
 )
 from aureus.heartbeat.session_notes import SessionSettingsStore
+from aureus.heartbeat.qzone_platform import QzonePlatform
 from aureus.heartbeat.style_guard import blocked_response
 from aureus.heartbeat.typo_generator import ChineseTypoGenerator
 from aureus.hormones import Hormones
@@ -588,6 +590,22 @@ def open_core(
                 record_emoji_use=emoji_store.record_use,
                 allows_emoji_delivery=heartbeat.allows_emoji_delivery,
                 bot_names=heartbeat.bot_names,
+            )
+            heartbeat.attach_qzone(
+                QzonePlatform(
+                    paths.database_file,
+                    runtime.qzone,
+                    runtime.qq,
+                    timeline,
+                    the_clock,
+                    calendar,
+                    permissions,
+                    people,
+                    lambda: qq.qzone.connected,
+                    qq.qzone.call,
+                    qq.send_profile_like,
+                    (OneBotError,),
+                )
             )
             heartbeat.set_inbox_route_filter(qq.allows_inbox_conversation)
             heartbeat.enable_qq_actions(runtime.qq.chat_actions_enabled)
