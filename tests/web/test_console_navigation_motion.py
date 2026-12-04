@@ -49,7 +49,8 @@ const mark = nav.querySelector('.shell-brand-link');
 const label = nav.querySelector('.shell-brand .shell-label');
 const backdrop = document.querySelector('.shell-backdrop');
 const timing = node => getComputedStyle(node).transitionDelay.split(',')[0];
-const before = [timing(mark),timing(label),getComputedStyle(label).filter];
+const before = [timing(mark),timing(label),getComputedStyle(label).filter,
+  getComputedStyle(mark).transition,getComputedStyle(label).transitionDuration];
 await wait(() => getComputedStyle(label).opacity === '1', '软件名渐显');
 return {before, entries:[...nav.querySelectorAll('.shell-label')].map(e=>e.textContent),
   backdrop:getComputedStyle(backdrop).backdropFilter,color:getComputedStyle(backdrop).backgroundColor,
@@ -58,7 +59,10 @@ return {before, entries:[...nav.querySelectorAll('.shell-label')].map(e=>e.textC
     )
     assert isinstance(result, dict)
     assert not {"更多页面", "主题", "修改密码"}.intersection(result["entries"])
-    assert result["before"] == ["0.46s", "1.16s", "blur(5px)"]
+    assert result["before"][0] == "0.46s" and result["before"][2] == "blur(5px)"
+    assert result["before"][3].startswith("transform 0.47s cubic-bezier(0.22, 0.72, 0.24, 1) 0.46s")
+    assert result["before"][1] == "0.93s"
+    assert set(result["before"][4].split(", ")) == {"0.6s"}
     assert result["filter"] in {"blur(0px)", "blur(2.50678e-06px)"}
     assert result["backdrop"] == "blur(2px)" and result["color"] == "rgba(0, 0, 0, 0)"
     assert result["edge"] == "none"
@@ -123,7 +127,7 @@ const frames = animation.effect.getKeyframes().map(f=>[f.filter,f.opacity]);
 return [animation.effect.getTiming().duration,...frames];
 """,
     )
-    assert result == [360, ["blur(5px)", "0"], ["blur(0px)", "1"]]
+    assert result == [1500, ["blur(5px)", "0"], ["blur(0px)", "1"]]
     page.command(
         "Emulation.setEmulatedMedia",
         features=[{"name": "prefers-reduced-motion", "value": "reduce"}],

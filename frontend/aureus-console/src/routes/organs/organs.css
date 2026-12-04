@@ -77,10 +77,10 @@
 }
 .organ-flow .organ-flow-node .organ-flow-caption{color:var(--tile-muted);font:400 12px/1.15 var(--font-display)}
 .organ-flow .organ-flow-node .organ-flow-caption.organ-missing{color:var(--danger)}
-.organ-flow>details{border-top:1px solid hsl(var(--border));padding-top:12px}
-.organ-flow>details summary{cursor:pointer;min-height:40px;align-content:center}
+.organ-flow>details{border-top:1px solid hsl(var(--border));padding:12px 16px 16px}
+.organ-flow>details summary{cursor:pointer;min-height:40px;align-content:center;font-size:var(--text-label)}
 .organ-flow-routes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:8px 18px;padding:0;list-style:none}
-.organ-flow-routes li{display:grid;gap:3px;padding-inline-start:9px;border-inline-start:3px solid var(--organ-call);font-size:.8rem;overflow-wrap:anywhere}
+.organ-flow-routes li{display:grid;gap:3px;padding-inline-start:9px;border-inline-start:3px solid var(--organ-call);font-size:var(--text-meta);overflow-wrap:anywhere}
 .organ-flow-routes li[data-flow=return]{border-color:var(--organ-return)}
 .organ-flow-routes li[data-flow=relay]{border-color:var(--organ-relay);border-inline-start-style:dashed}
 .organ-dialog{width:min(760px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;color:hsl(var(--foreground));background:hsl(var(--card));border:1px solid hsl(var(--border));
@@ -123,7 +123,7 @@
 @media(max-width:600px){.organ-flow-tile strong{font-size:14px}
   .organ-flow .organ-flow-node[data-organ="null"] .organ-flow-tile strong{font-size:16px}
   .organ-flow .organ-flow-node .organ-flow-caption{font-size:12px}}
-@media(max-width:680px){.organ-flow>.console-page-card-heading,.organ-flow>p,.organ-flow-legend,.organ-flow>details{margin-inline:12px}.organ-dialog{width:calc(100vw - 16px);max-height:calc(100dvh - 16px);padding:14px}}
+@media(max-width:680px){.organ-flow>.console-page-card-heading,.organ-flow>p:not(.organ-board-help),.organ-flow-legend{margin-inline:12px}.organ-flow>details,.organ-flow .organ-board-help{padding-inline:12px}.organ-dialog{width:calc(100vw - 16px);max-height:calc(100dvh - 16px);padding:14px}}
 @media(max-width:820px){.organ-dialog.organ-embedding-dialog .organ-editor-body{padding-inline:16px}}
 @media(max-width:640px){.organ-dialog.organ-embedding-dialog{width:calc(100vw - 16px)}.organ-embedding-dialog .organ-editor-layout{grid-template-columns:minmax(0,1fr)}}
 .organ-editor-drawer{position:fixed;inset:16px 16px 16px auto;margin:0;width:min(520px,calc(100vw - 32px));height:calc(100dvh - 32px);max-height:calc(100dvh - 32px);padding:0;overflow:hidden;border:1px solid var(--rule);border-radius:20px;background:var(--surface);color:var(--text);box-shadow:0 16px 64px rgb(0 0 0 / 16%)}

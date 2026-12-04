@@ -1,6 +1,23 @@
+## 2026-12-04 3.153 实机验收微调完成
+
+逻辑连线标题14px、条目12px，左右留白桌面16px/手机12px；切页1500ms；Logo左滑470ms、软件名淡入600ms；设置搜索独立表单并关闭自动完成，密码区按需挂载；技术信息仅保留三角。构建与201项前端单测通过，最终浏览器回归按维护者要求取消。详见 tasks/3.153-ui-followup.md。可重启根目录 Aureus.exe 验收。
+
 ## 2026-12-04 3.153 全站前端复审
 
 [审查发现、修复清单与验证](tasks/3.153-frontend-consistency-audit.md) 已完成。两个前端包已构建，控制台 201 项单测通过，专项组合 32 项通过。关系图与学习工作台字体、共享弹层与页头、手机操作区、长会话名、重连缓存和图片请求均已修复。学习工作台首屏脚本减少 50.7%。维护者可重启根目录 Aureus.exe，查看图谱标签、手机表情卡、侧栏与切页动效，并尝试工作台页签切换。
+
+## 2026-12-04 新增智能核心全面升级规划 3.154–3.161（D293–D300，纯文档完成，待 Codex 逐项实现）
+
+- 维护者拍板在严格守住「没有装饰」与「数字生命」底线前提下，按 8 个独立模块接续在 3.153 之后推进记忆、学习、表达与 QQ 空间独立平台升级，已登记决定 `D293`–`D300`（[10-decisions.md](10-decisions.md)）与路线图条目（[08-roadmap.md](08-roadmap.md)）：
+  - [3.154](tasks/3.154-reranker-and-expression-selection.md)（D293）：本地重排序器官（`reranker`）与表达选词方案 C（Embedding 50 → Reranker 15 → 单次 `fast_model` 0–5），同时暴露统一 Reranker 接口供 3.155 复用。
+  - [3.155](tasks/3.155-hybrid-memory-and-self-correction.md)（D294，修订 D125）：精炼知识层派生向量（Alembic `0004`）、动态图谱接入、三路 RRF + Reranker 召回、精力门控语义印象预取、`replaces` 自动纠错可回滚、`EVENT_RECALL_FEEDBACK` 调权、温和默认开启夜间整理与召回强化曲线。
+  - [3.156](tasks/3.156-social-ledger-and-budget.md)（D295，扩展 D228）：`people` 关系账本（Alembic `0005`：待续话题线头、纯代码冷落度与互动温度、群友间关系边、和解台阶）及关系独立提示词小预算（默认 350 字）。
+  - [3.157](tasks/3.157-curation-memes-feedback-persona.md)（D296）：原生语料策展官（群内版，复用既有人际机器人用户标记，不做联网自证）、SQLite FTS5 本地梗百科（Alembic `0006`）、三类对话级真实反馈闭环、人设成长不变人格核验及可选日记/白名单高好感熟人取材。
+  - [3.158](tasks/3.158-inner-monologue-and-planner-slimming.md)（D297）：全局唯一 3 轮内心独白（`GlobalMonologueBuffer` 跨会话唯一意识，进 Replyer 防泄露块 + 时间线 `inner_monologue`）与主流 Agent 四层工具链瘦身（大结果截断 + `tool_result_store`、保前缀缓存微压缩、低频工具 `tool_search` 延迟发现、按 Token 控上下文）。
+  - [3.159](tasks/3.159-session-prompts-and-notes.md)（D298）：每会话独立开关、维护者只读人工提示词与 Bot 自主维护「会话注意事项」（Alembic `0007`，四道防注入护栏与控制台锁定/回退）。
+  - [3.160](tasks/3.160-expression-polish-typo-and-nightly-reflection.md)（D299）：零 Token 语气守卫与按场景去 Markdown、上游英文风控拦截计入 `stress`、多级闭环再审、同消息只引用一次、私聊事实边界与动态规则组、BPP 同款中文错别字与权重纠错（GPL-3.0 登记 `THIRD_PARTY.md`）、真实夜间沉淀笔记（醒来首拍入工作记忆）。不干涉 AI 身份回答、不做闭嘴硬静音、不做随机发疯。
+  - [3.161](tasks/3.161-qzone-platform-and-qq-like.md)（D300）：QQ 空间作为与 QQ 同级的独立平台通道（Alembic `0008`，复用 SnowLuma/OneBot 7 个 QZone 动作，Planner 自主权 + 独立总开关/发帖/评论开关与每日冷却）及 QQ 名片点赞工具 `qq_send_like`。
+- 联网阅读与 B 站相关明确留待 Phase 4；所有任务均设计为独立可运行小步，Alembic 迁移按 `0004`–`0008` 顺序递增，实施时按序交 Codex 逐个完成、复审并串行合入本地 `main`。本轮纯文档，未改代码、未构建静态产物、未推送。
 
 ## 2026-12-04 3.152 导航与二级菜单动效（源码、构建、推送完成，待实机验收）
 

@@ -511,3 +511,18 @@
 2026-12-04 路线图 3.152（D290）导航与二级菜单交互调整：**完成（源码与 `static/console`、`static/learning-workbench` 已构建，等待维护者重启 `Aureus.exe` 验收）**，任务单 [3.152-navigation-motion.md](tasks/3.152-navigation-motion.md)。本步骤取代 D289 中对应的更多页面、导航主题/密码、中文器官名和平台桌面独立设置按钮行为。
 
 2026-12-04 路线图 3.153（D291）[全站前端复审与一致性修复](tasks/3.153-frontend-consistency-audit.md) **完成，待实机体验验收**。已完成三组只读审查与38次合成路由快照，按任务单修复字体、共享动效、长文本、实时同步、图片竞态与学习工作台性能。
+
+### 3.154–3.161 · 智能核心全面升级（记忆、学习、表达与 QQ 空间独立平台，待实现）
+
+2026-12-04 按维护者拍板（D293–D300），在严格守住「没有装饰」和「数字生命」原则前提下，拆成 8 份独立模块任务接续在 3.153 之后由 Codex 逐个实现、复审并串行合入：
+
+| 步骤 | 决定 | 任务单 | 状态 |
+|---|---|---|---|
+| 3.154 | D293 | [本地重排序器官（Reranker）与表达选词方案 C](tasks/3.154-reranker-and-expression-selection.md) | 待实现 |
+| 3.155 | D294 | [长期记忆三路混合召回、语义印象预取、自动纠错与强化曲线](tasks/3.155-hybrid-memory-and-self-correction.md) | 待实现 |
+| 3.156 | D295 | [细粒度人际关系账本与独立预算](tasks/3.156-social-ledger-and-budget.md) | 待实现 |
+| 3.157 | D296 | [原生语料策展官、本地梗百科、对话反馈闭环与人设成长升级](tasks/3.157-curation-memes-feedback-persona.md) | 待实现 |
+| 3.158 | D297 | [全局唯一 3 轮内心独白与 Planner 主流 Agent 四层工具链瘦身](tasks/3.158-inner-monologue-and-planner-slimming.md) | 待实现 |
+| 3.159 | D298 | [每会话独立开关、人工提示词与 Bot 自主「会话注意事项」](tasks/3.159-session-prompts-and-notes.md) | 待实现 |
+| 3.160 | D299 | [表达纯净化、闭环升级、错别字纠错与真实夜间沉淀](tasks/3.160-expression-polish-typo-and-nightly-reflection.md) | 待实现 |
+| 3.161 | D300 | [QQ 空间独立平台通道与 QQ 名片点赞工具](tasks/3.161-qzone-platform-and-qq-like.md) | 待实现 |

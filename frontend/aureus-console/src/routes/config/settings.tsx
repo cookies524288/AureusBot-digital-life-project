@@ -135,9 +135,9 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   const count = Object.keys(draft.raw).length
   const invalid = Object.keys(draft.errors).length > 0
   // 完整设置页只在草稿实际改动了受保护分区时才提示输入密码，避免仅浏览标签误报。
-  const needsPassword = data?.password_sections.some(name => full
+  const needsPassword = Boolean(data?.password_sections.some(name => full
     ? Object.keys(draft.values).some(key => key.startsWith(`${name}.`))
-    : fields.some(field => field.section === name && !field.readonly && field.tab === selected))
+    : fields.some(field => field.section === name && !field.readonly && field.tab === selected)))
   const qqConfig = data && configSection(data.config, 'qq')
 
   function updateFont(next: 'mixed' | 'pixel' | 'system', restore = false) {
@@ -345,7 +345,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
           <span className="qq-setting-help setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {effect}。</span>
         </label>{' '}
         <span className="tag qq-setting-tag">{effect}</span>
-        <details className="cfg-tech"><summary>技术信息</summary><code className="mono cfg-path">{field.key}</code></details>
+        <details className="cfg-tech"><summary aria-label="技术信息" /><code className="mono cfg-path">{field.key}</code></details>
       </div>
       {control}
     </div>
@@ -357,7 +357,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
         </label>{' '}
         <span className="tag">{effect}</span>
         <p id={`${id}-hint`} className="qq-setting-hint">{field.hint}</p>
-        <details className="cfg-tech"><summary>技术信息</summary><code className="mono cfg-path">{field.key}</code></details>
+        <details className="cfg-tech"><summary aria-label="技术信息" /><code className="mono cfg-path">{field.key}</code></details>
       </div>
       {control}
     </div>
@@ -402,13 +402,13 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
         <button type="button" disabled={busy} onClick={() => { setError(''); setRestoreAll(true) }}>恢复全部默认设置（全站）</button></div>}
       {full ? <div className="full-config-workarea cfg-layout">
         <aside id="cf-sidebar" className="config-sidebar cfg-sidebar card" onKeyDown={searchKeyDown}>
-          <div className="qq-settings-search-area cfg-search">
+          <form className="qq-settings-search-area cfg-search" role="search" autoComplete="off" onSubmit={event => event.preventDefault()}>
             <label className="cfg-search-label" htmlFor="cf-search">搜索设置</label>
-            <input id="cf-search" ref={searchInput} type="text" inputMode="search" disabled={busy} value={search}
+            <input id="cf-search" ref={searchInput} type="search" name="settings-search" autoComplete="off" disabled={busy} value={search}
               aria-label="搜索设置" aria-controls="cf-search-results" placeholder="搜索设置"
               onChange={event => setSearch(event.target.value)} />
             <button type="button" className="btn small" hidden={!search} disabled={busy} onClick={clearSearch} aria-label="清空设置搜索">清空</button>
-          </div>
+          </form>
           <div id="cf-search-state" className="cfg-search-state" role="status">{searchState}</div>
           <div id="cf-search-results" ref={results} className="cfg-search-results" hidden={!matches.length}
             role="region" aria-label="设置搜索结果">
@@ -444,11 +444,11 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
             tabIndex={0} disabled={busy}>
             <legend className="console-sr-only">配置字段</legend>
             <div className="stack">
-              <div className={`banner config-toolbar${needsPassword ? '' : ' hidden'}`} hidden={!needsPassword}>
+              {needsPassword && <div className="banner config-toolbar">
                 你改动了「安全」或「网页」里的项，要输入当前密码：
                 <label className="config-password-field"><span className="config-password-label">当前网页密码</span><input ref={password} type="password" aria-label="当前网页密码"
                   placeholder="当前密码" autoComplete="current-password" disabled={busy} /></label>
-              </div>
+              </div>}
               <div className="card">
                 <div className="card-head cfg-section-head">
                   <div><h3>{selected === 'qq' ? 'QQ 设置' : section?.[1] ?? ''}</h3>
@@ -493,7 +493,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
                         </label>{' '}
                         <span className="tag">立即生效</span>
                         <p id="config-font-hint" className="qq-setting-hint">{fontField.hint}</p>
-                        <details className="cfg-tech"><summary>技术信息</summary><code className="mono cfg-path">{fontField.key}</code></details>
+                        <details className="cfg-tech"><summary aria-label="技术信息" /><code className="mono cfg-path">{fontField.key}</code></details>
                       </div>
                       <div className="qq-setting-control">
                         <select id={fieldId(fontField.key)} aria-describedby="config-font-hint" value={font}

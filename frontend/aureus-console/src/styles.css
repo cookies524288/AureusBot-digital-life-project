@@ -74,7 +74,7 @@
   --motion-fast: 120ms;
   --motion-base: 200ms;
   --motion-slow: 320ms;
-  --motion-route: 360ms;
+  --motion-route: 1500ms;
   --motion-dialog: 530ms;
   --motion-route-blur: 5px;
   --motion-dialog-blur: 6px;

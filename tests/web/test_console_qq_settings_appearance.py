@@ -92,6 +92,40 @@ return {selected:document.querySelector('.config-sections [aria-current=true]')?
         assert initial_tab["selected"] and initial_tab["selected"].startswith("QQ 设置"), (
             initial_tab
         )
+        search_contract = _evaluate(
+            browser,
+            """
+const input = document.querySelector('#cf-search');
+const summaries = [...document.querySelectorAll('.full-config-settings .cfg-tech summary')];
+return {type:input.type,name:input.name,autocomplete:input.autocomplete,
+  form:input.form?.getAttribute('role'),
+  mountedPasswords:document.querySelectorAll('input[type=password]').length,
+  labels:summaries.map(summary=>[summary.textContent.trim(),summary.getAttribute('aria-label'),
+    getComputedStyle(summary).listStyleType])};
+""",
+        )
+        assert search_contract["type"] == "search"
+        assert search_contract["name"] == "settings-search"
+        assert search_contract["autocomplete"] == "off"
+        assert search_contract["form"] == "search"
+        assert search_contract["mountedPasswords"] == 0
+        assert search_contract["labels"] and all(
+            not text and label == "技术信息" and marker == "disclosure-closed"
+            for text, label, marker in search_contract["labels"]
+        )
+        toggle = _evaluate(
+            browser,
+            """
+const summary = document.querySelector('.full-config-settings .cfg-tech summary');
+summary.click();
+summary.focus();
+return {open:summary.parentElement.open,marker:getComputedStyle(summary).listStyleType};
+""",
+        )
+        assert toggle == {"open": True, "marker": "disclosure-open"}
+        browser.command("Input.dispatchKeyEvent", type="keyDown", key=" ", code="Space", text=" ")
+        browser.command("Input.dispatchKeyEvent", type="keyUp", key=" ", code="Space")
+        assert browser.evaluate("!document.querySelector('.full-config-settings .cfg-tech').open")
         _evaluate(
             browser, "await wait(() => document.querySelector('.qq-settings-save'), 'QQ底栏');"
         )
@@ -163,6 +197,10 @@ return {last:rect(last),footer:rect(footer),clientHeight:fields.clientHeight,
         activate_settings(browser, "心跳与回复")
         assert browser.evaluate("!document.querySelector('.qq-settings-save')")
         assert browser.evaluate("document.querySelectorAll('input[type=password]').length") == 1
+        assert browser.evaluate(
+            "document.querySelector('#cf-search').form.getAttribute('role') === 'search' && "
+            "!document.querySelector('#cf-search').form.querySelector('input[type=password]')"
+        )
         settings_value(browser, "当前网页密码", GOOD)
         activate_settings(browser, "保存")
         _evaluate(
@@ -172,7 +210,7 @@ return {last:rect(last),footer:rect(footer),clientHeight:fields.clientHeight,
         assert fixture.service.view_runtime()["config"]["web"]["qq_avatars_enabled"] is False
         activate_settings(browser, "QQ 设置")
         toolbar_password = "document.querySelector('.config-toolbar input[type=password]')"
-        assert browser.evaluate(f"{toolbar_password}?.value === ''")
+        assert browser.evaluate(f"{toolbar_password} === null")
         settings_value(browser, "平台会话 QQ 头像", True)
         settings_value(browser, "正文后补发表情", False)
         assert browser.evaluate("document.querySelectorAll('input[type=password]').length") == 1
@@ -206,7 +244,7 @@ return {avatar:config.web.qq_avatars_enabled,followup:config.heartbeat.qq_emoji_
             "qqReadonly": True,
             "password_sections": ["safety", "web"],
         }
-        assert browser.evaluate(f"{toolbar_password}?.value === ''")
+        assert browser.evaluate(f"{toolbar_password} === null")
         settings_value(browser, "本人的 QQ 号", "123456")
         activate_settings(browser, "生成验证码")
         command = _evaluate(
