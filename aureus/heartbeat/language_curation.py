@@ -12,8 +12,14 @@ from uuid import uuid4
 
 from aureus.common import Clock, LanguageConfig
 from aureus.common.sqlite import open_connection, write_transaction
+from aureus.heartbeat.emoji_recognition import (
+    build_emoji_analysis_request,
+    parse_grouped_tags,
+    prepare_emoji_image,
+)
 from aureus.identity import Identity
-from aureus.memory import ExpressionVectorIndex, LanguageKind, LanguageStore
+from aureus.memory import EmojiStore, ExpressionVectorIndex, LanguageKind, LanguageStore
+from aureus.memory.emoji import emoji_media_type
 from aureus.memory.language_matching import LanguageEntry
 from aureus.organs import CallPurpose, OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError
@@ -50,10 +56,14 @@ class LanguageCuration:
         *,
         timeline: TimelineDatabase | None = None,
         robot: Callable[[str, str], bool] | None = None,
+        emoji: EmojiStore | None = None,
     ) -> None:
         self.store, self.index, self.clock, self.config = store, index, clock, config
         self.identity, self.call = identity, call
         self.timeline, self.robot = timeline, robot
+        self.emoji = emoji
+        self.emoji_space: str | None = None
+        self.has_vision = False
         self.space: str | None = None
         self.has_judge = False
 
@@ -268,6 +278,98 @@ class LanguageCuration:
                 )
         self._persist(report)
 
+    def _emoji_duplicates(self, emoji: EmojiStore) -> list[tuple[str, str]]:
+        if self.emoji_space is None:
+            return []
+        vectors = emoji.read_vectors("image", "", self.emoji_space)
+        candidates = sorted(
+            emoji.candidates(),
+            key=lambda entry: (
+                entry.review != "approved",
+                -entry.use_count,
+                entry.entry_key,
+            ),
+        )
+        pool: dict[str, tuple[float, ...]] = {}
+        duplicates = []
+        for entry in candidates:
+            digest = entry.digest
+            if not digest or (vector := vectors.get(digest)) is None:
+                continue
+            for key, previous in pool.items():
+                if len(vector) != len(previous):
+                    continue
+                norm = hypot(*vector) * hypot(*previous)
+                if (
+                    entry.review == "unreviewed"
+                    and norm
+                    and sumprod(vector, previous) / norm >= self.config.curation_emoji_similarity
+                ):
+                    duplicates.append((digest, key))
+                    break
+            else:
+                pool[digest] = vector
+        return duplicates[: min(200, self.config.cleanup_batch_limit)]
+
+    async def _curate_emoji(self) -> None:
+        emoji = self.emoji
+        if emoji is None:
+            return
+        pairs = await asyncio.to_thread(self._emoji_duplicates, emoji)
+        mode = self.config.curation_mode
+        details = []
+        for digest, keep in pairs:
+            if mode == "report" or await asyncio.to_thread(
+                emoji.unregister_curation_duplicate, digest
+            ):
+                details.append({"key": digest, "keep": keep, "reason": "duplicate"})
+        merged = len(details)
+        entries = await asyncio.to_thread(
+            emoji.iter_missing_emotion, min(10, self.config.cleanup_batch_limit)
+        )
+        for entry in entries if self.has_vision else ():
+            if entry.digest is None:
+                continue
+            data = await asyncio.to_thread(emoji.read_label_media, entry.digest)
+            if not data or not (mime := emoji_media_type(data)):
+                continue
+            try:
+                kind, payload, media_type = await asyncio.to_thread(prepare_emoji_image, data, mime)
+                request = build_emoji_analysis_request(kind, data=payload, mime=media_type)
+                response = await self.call(request)
+                tags = parse_grouped_tags(response.suggestion)
+            except (OrganCallError, CallRejectedError, ValueError):
+                continue
+            if tags is None or not tags.emotion or not tags.content or response.tool_calls:
+                continue
+            content, emotion = "、".join(tags.content), "、".join(tags.emotion)
+            description = f"画面：{content}｜情绪：{emotion}｜适用场景：表达{emotion}时"
+            if mode == "report" or await asyncio.to_thread(
+                emoji.fill_missing_tags,
+                entry.digest,
+                tags,
+                description=description,
+            ):
+                details.append(
+                    {"key": entry.digest, "reason": "enriched", "description": description}
+                )
+        if details:
+            await asyncio.to_thread(
+                self._persist,
+                CurationReport(
+                    uuid4().hex,
+                    mode,
+                    "emoji",
+                    len(pairs) + len(entries),
+                    merged,
+                    merged,
+                    len(details) - merged,
+                    0,
+                    tuple(details[:200]),
+                    self.clock.now().isoformat(),
+                ),
+            )
+
     async def run(self) -> tuple[int, int]:
         """汇报完整表达检查，应用仅处理未人工维护的本地学习条目。"""
         if not self.config.curation_enabled or not await asyncio.to_thread(self._available):
@@ -321,4 +423,5 @@ class LanguageCuration:
         )
         await asyncio.to_thread(self._persist, report)
         await asyncio.to_thread(self._jargon_rechecks)
+        await self._curate_emoji()
         return (merged, disabled) if mode == "apply" else (0, 0)

@@ -12,6 +12,7 @@ from aureus.common.sqlite import open_connection
 from aureus.core.migrations import _alembic_config
 from aureus.heartbeat.language_curation import LanguageCuration
 from aureus.memory import (
+    EmojiStore,
     ExpressionVectorIndex,
     LanguageKind,
     LanguageProposal,
@@ -21,6 +22,7 @@ from aureus.memory import (
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from tests.heartbeat.test_persona_growth_rules import NOW, identity
+from tests.memory.test_emoji import _png
 
 
 @pytest.mark.asyncio
@@ -147,3 +149,41 @@ async def test_curation_jargon_14d_in_group_verify_and_30d_recheck(
             assert tuple(row) == (0, 0)
     finally:
         timeline.close()
+
+
+@pytest.mark.asyncio
+async def test_curation_emoji_enrich_and_dedupe_preserves_files_and_d113(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "isolated.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), "0006_curation_memes")
+    clock = ManualClock(NOW)
+    store = LanguageStore(path, clock=clock)
+    store.open()
+    emoji = EmojiStore(path, tmp_path, clock)
+    emoji.open()
+    first, second = _png("red"), _png("blue")
+    approved = emoji.collect(first).digest
+    duplicate = emoji.collect(second).digest
+    assert approved is not None and duplicate is not None
+    assert emoji.review_catalog(approved, "approved")
+    emoji.set_status(approved, is_registered=True, is_banned=False)
+    emoji.set_status(duplicate, is_registered=True, is_banned=False)
+    for digest in (approved, duplicate):
+        assert emoji.write_vector(digest, "image", "", "fake", (1.0, 0.0))
+
+    async def vision(request: OrganRequest) -> OrganResponse:
+        return OrganResponse(request.organ_id, '{"emotion_tags":["开心"],"content_tags":["挥手"]}')
+
+    curation = LanguageCuration(
+        store, None, clock, LanguageConfig(curation_mode="apply"), identity, vision, emoji=emoji
+    )
+    curation.emoji_space = "fake"
+    curation.has_vision = True
+    await curation.run()
+    assert emoji.is_registered(approved) and not emoji.is_registered(duplicate)
+    [entry] = emoji.candidates()
+    assert entry.review == "approved" and "适用场景" in entry.description
+    assert emoji.read_media(approved) == first and emoji.read_media(duplicate) == second

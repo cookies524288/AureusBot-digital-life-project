@@ -562,6 +562,7 @@ class Heartbeat:
                 self._call_organ,
                 timeline=timeline,
                 robot=people.is_robot_account if people is not None else None,
+                emoji=emoji_store,
             )
             if language is not None and self._language_config.curation_enabled
             else None
@@ -797,6 +798,8 @@ class Heartbeat:
         if self._language_curation is not None:
             self._language_curation.space = expression_space
             self._language_curation.has_judge = "judge" in available
+            self._language_curation.has_vision = "vlm" in available
+            self._language_curation.emoji_space = image_spaces[0][1] if image_spaces else None
         self._conversation.has_fast_model = "fast_model" in available
         self._conversation.has_memory_reranker = "reranker" in available
         self._conversation.inbox_media.available = available

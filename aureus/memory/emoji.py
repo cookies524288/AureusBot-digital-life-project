@@ -576,7 +576,13 @@ class EmojiStore:
             ).fetchone()
         return self.read_media(digest) if eligible else None
 
-    def fill_missing_tags(self, digest: str, tags: EmojiTags) -> bool:
+    def fill_missing_tags(
+        self,
+        digest: str,
+        tags: EmojiTags,
+        *,
+        description: str = "",
+    ) -> bool:
         """只補缺少的情緒標籤，不覆蓋已保存的內容標籤。"""
         cleaned = self._clean_grouped_tags(tags)
         with write_transaction(
@@ -587,12 +593,14 @@ class EmojiStore:
                 (digest,),
             ).fetchone()
             changed = connection.execute(
-                f"""UPDATE emoji_assets SET emotion_tags = ?, content_tags = CASE
+                f"""UPDATE emoji_assets SET emotion_tags = ?,
+                        description = CASE WHEN trim(description) = '' THEN ? ELSE description END,
+                        content_tags = CASE
                         WHEN content_tags = '[]' THEN tags ELSE content_tags END
                     WHERE digest = ? AND emotion_tags = '[]' AND NOT is_banned
                       AND {_REVIEW} <> 'rejected' AND NOT EXISTS (
                           SELECT 1 FROM emoji_removed WHERE entry_key = 'asset:' || digest)""",
-                (json.dumps(cleaned.emotion, ensure_ascii=False), digest),
+                (json.dumps(cleaned.emotion, ensure_ascii=False), description, digest),
             ).rowcount
             if changed and previous_row is not None:
                 updated_row = connection.execute(
@@ -834,6 +842,20 @@ class EmojiStore:
                 "WHERE digest = ?",
                 (self._clock.now().timestamp(), digest),
             )
+
+    def unregister_curation_duplicate(self, digest: str) -> bool:
+        """取消尚未人工审批的重复表情登记，保留图片和审批原件。"""
+        with write_transaction(
+            self._database_file, operation="memory.emoji.curate_duplicate"
+        ) as conn:
+            changed = conn.execute(
+                f"UPDATE emoji_assets SET is_registered=0 WHERE digest=? AND {_ACTIVE} "
+                f"AND {_REVIEW}='unreviewed'",
+                (digest,),
+            ).rowcount
+            if changed:
+                _version(conn, digest)
+            return bool(changed)
 
     def set_removed(self, keys: list[str], removed: bool) -> bool:
         """整批设置或撤销移除标记，保留媒体和登记、禁用状态。"""
