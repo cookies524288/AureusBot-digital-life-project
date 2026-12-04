@@ -38,6 +38,8 @@ def test_migration_0004_upgrade_and_downgrade(
     command.upgrade(config, _HYBRID_REVISION)
     with closing(sqlite3.connect(database)) as connection, connection:
         for key, expected_sql in POST_BASELINE_OBJECTS.items():
+            if key[1].startswith(("person_", "idx_person_threads_")):
+                continue  # 0005 and later have not run yet.
             actual = connection.execute(
                 "SELECT sql FROM sqlite_master WHERE type = ? AND name = ?", key
             ).fetchone()

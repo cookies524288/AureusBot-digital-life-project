@@ -1042,6 +1042,43 @@ POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
     ("index", "ix_memory_stale_operation"): (
         "CREATE INDEX ix_memory_stale_operation ON memory_stale_marks (operation_id)"
     ),
+    ("table", "person_threads"): """CREATE TABLE person_threads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    person_id INTEGER NOT NULL REFERENCES people(id),
+    topic TEXT NOT NULL,
+    evidence_ref TEXT NOT NULL,
+    source_scope TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL CHECK (status IN ('open','fulfilled','expired','dismissed')),
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    closed_at TEXT
+)""",
+    (
+        "index",
+        "idx_person_threads_open",
+    ): """CREATE INDEX idx_person_threads_open ON person_threads(person_id, status, expires_at)""",
+    ("table", "person_interaction_stats"): """CREATE TABLE person_interaction_stats (
+    person_id INTEGER PRIMARY KEY REFERENCES people(id),
+    last_inbound_at TEXT,
+    last_outbound_at TEXT,
+    last_bidirectional_at TEXT,
+    unanswered_outbound_streak INTEGER NOT NULL DEFAULT 0,
+    recent_reply_rate REAL,
+    reply_samples TEXT NOT NULL DEFAULT '[]',
+    positive_judge_streak INTEGER NOT NULL DEFAULT 0,
+    last_judge_at TEXT,
+    updated_at TEXT NOT NULL
+)""",
+    ("table", "person_social_edges"): """CREATE TABLE person_social_edges (
+    person_a_id INTEGER NOT NULL REFERENCES people(id),
+    person_b_id INTEGER NOT NULL REFERENCES people(id),
+    relation_kind TEXT NOT NULL CHECK (relation_kind IN ('friendly','banter','conflict')),
+    strength REAL NOT NULL CHECK (strength BETWEEN 0.0 AND 1.0),
+    evidence_ref TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (person_a_id, person_b_id),
+    CHECK (person_a_id < person_b_id)
+)""",
 }
 REQUIRED = frozenset(CANONICAL_OBJECTS) - OPTIONAL.keys()
 FTS_DEPENDENCIES = {
