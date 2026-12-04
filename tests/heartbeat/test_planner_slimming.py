@@ -97,6 +97,56 @@ async def test_micro_compaction_preserves_prefix_before_threshold_and_folds_batc
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("page_limit", [100, 2500])
+async def test_micro_compaction_counts_only_visible_results_at_fourth_step(page_limit: int) -> None:
+    content = "预览" * 6000 + "归档后仍能读到这一段。"
+    threshold = 5000
+    assert len(content) > threshold
+    calls = [
+        *(("query_memory", f"query-{step}", {"keywords": [f"词项{step}"]}) for step in (1, 2, 3)),
+        (
+            "read_tool_result",
+            "page",
+            {"result_id": "result-1", "offset": 1000, "limit": page_limit},
+        ),
+        ("read_tool_result", "tail", {"result_id": "result-1", "offset": 12000, "limit": 20}),
+        ("query_memory", "query-6", {"keywords": ["词项六"]}),
+        ("stop", "stop", {}),
+    ]
+    options = PlannerToolOptions(recall=True)
+    unchanged = await _dispatch(
+        calls, options=options, result=content, settings=PlannerSlimmingConfig(compact=False)
+    )
+    requests = await _dispatch(calls, options=options, result=content)
+
+    def wire(history):
+        return json.dumps(encode_tool_history(history), ensure_ascii=False).encode("utf-8")
+
+    for earlier, later in pairwise(requests[:4]):
+        size = len(earlier.tool_history)
+        assert wire(later.tool_history[:size]) == wire(earlier.tool_history)
+    assert wire(requests[3].tool_history) == wire(unchanged[3].tool_history)
+
+    original = unchanged[4].tool_history
+    compacted = requests[4].tool_history
+    visible_chars = sum(len(result.content) for exchange in original for result in exchange.results)
+    if page_limit == 100:
+        assert visible_chars < threshold
+        assert wire(compacted) == wire(original)
+        return
+
+    assert visible_chars >= threshold
+    assert len(compacted) == 4
+    assert "已归档；result_id=result-1" in compacted[0].results[0].content
+    assert wire(compacted[1:]) == wire(original[1:])
+    return_page = json.loads(requests[5].tool_history[-1].results[0].content)
+    assert return_page["content"] == content[12000:]
+    for request in requests[5:]:
+        assert wire(request.tool_history[:4]) == wire(compacted)
+    assert wire(requests[6].tool_history[4:]) == wire(unchanged[6].tool_history[4:])
+
+
+@pytest.mark.asyncio
 async def test_deferred_tools_hidden_until_tool_search_and_retracted_after_turn():
     options = PlannerToolOptions(platform_history=True)
     requests = await _dispatch(
