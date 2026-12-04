@@ -176,11 +176,12 @@ class SessionSettingsStore:
             return
         if not note.content.strip() or len(note.content) > self.config.session_notes_max_item_chars:
             raise NoteRejectedError("注意事项为空或超过单条字数限制。")
+        replaced_id = note.note_id if note.action == "update" else None
         sizes = [
             row[0]
             for row in conn.execute(
-                "SELECT length(content) FROM session_notes WHERE scope_key=? AND id != ?",
-                (scope, note.note_id or 0),
+                "SELECT length(content) FROM session_notes WHERE scope_key=? AND id IS NOT ?",
+                (scope, replaced_id),
             )
         ]
         if (
@@ -235,6 +236,7 @@ class SessionSettingsStore:
             return await self.change(scope, note, bot=True)
         except NoteRejectedError as error:
             reason = str(error)
+            target = None if note.action == "add" else note.note_id
             now = self._clock.now().isoformat()
             await asyncio.wrap_future(
                 self._writer.submit(
@@ -245,7 +247,7 @@ class SessionSettingsStore:
                             "INSERT INTO session_note_audit(scope_key, action, actor, note_id, "
                             "reason, evidence_ref, recorded_at) "
                             "VALUES (?, 'rejected', 'bot', ?, ?, ?, ?)",
-                            (scope, note.note_id, reason, note.evidence_ref, now),
+                            (scope, target, reason, note.evidence_ref, now),
                         ).rowcount
                     ),
                 )
@@ -265,7 +267,7 @@ class SessionSettingsStore:
                 "INSERT OR IGNORE INTO session_settings(scope_key, updated_at) VALUES (?,?)",
                 (scope, now),
             )
-            target = note.note_id
+            target = None if note.action == "add" else note.note_id
             after = note.content.strip() if note.action in ("add", "update") else None
             if note.action == "rollback":
                 audit = conn.execute(

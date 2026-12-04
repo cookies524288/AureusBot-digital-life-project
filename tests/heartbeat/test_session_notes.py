@@ -121,6 +121,70 @@ async def test_note_guard_and_rollback(tmp_path, monkeypatch):
         writer.close()
 
 
+@pytest.mark.parametrize("limit", ["count", "characters", "available"])
+@pytest.mark.asyncio
+async def test_add_ignores_existing_id_for_capacity_audit_and_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: str
+) -> None:
+    from datetime import UTC, datetime
+
+    from aureus.common import HeartbeatConfig, ManualClock
+    from aureus.common.write_queue import DatabaseWriteQueue
+    from aureus.heartbeat.session_notes import NoteChange, NoteRejectedError, SessionSettingsStore
+    from aureus.organs import OrganRequest, OrganResponse
+    from aureus.timeline import TimelineDatabase, TimelineQuery
+
+    path = tmp_path / "add-note.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), _CURRENT)
+    config = HeartbeatConfig(
+        session_notes_max_items=1 if limit == "count" else 2,
+        session_notes_max_total_chars=50 if limit == "characters" else 300,
+    )
+    clock = ManualClock(datetime(2026, 12, 5, tzinfo=UTC))
+    writer = DatabaseWriteQueue(path)
+    timeline = TimelineDatabase(path, clock, write_queue=writer)
+    timeline.open()
+    store = SessionSettingsStore(path, clock, config, writer, timeline)
+    judge_calls: list[OrganRequest] = []
+
+    async def judge(request: OrganRequest) -> OrganResponse:
+        judge_calls.append(request)
+        return OrganResponse("judge", '{"allowed":true}')
+
+    try:
+        original_id = await store.change("a", NoteChange("add", "原笔记" * 9))
+        _, original, _ = store.snapshot("a")
+        note = NoteChange("add", "新笔记" * 9, original_id, "记录相处分寸", "m1")
+        evidence = {"m1": "合成来信"}
+        if limit != "available":
+            with pytest.raises(NoteRejectedError, match="条数或总字数达到上限"):
+                await store.bot_change("a", note, evidence, judge)
+            assert judge_calls == []
+            _, notes, audit = store.snapshot("a")
+            assert notes == original
+            assert audit[0]["action"] == "rejected" and audit[0]["note_id"] is None
+            assert audit[0]["before_content"] is None and audit[0]["after_content"] is None
+            assert len(timeline.query(TimelineQuery(event_type="session_note_changed"))) == 1
+            return
+
+        new_id = await store.bot_change("a", note, evidence, judge)
+        assert len(judge_calls) == 1 and isinstance(new_id, int) and new_id != original_id
+        _, notes, audit = store.snapshot("a")
+        assert [row["id"] for row in notes] == [original_id, new_id]
+        added = audit[0]
+        assert (added["action"], added["note_id"], added["before_content"]) == ("add", new_id, None)
+        assert added["after_content"] == note.content
+        await store.change("a", NoteChange("rollback", note_id=added["id"], reason="人工回退"))
+        _, notes, audit = store.snapshot("a")
+        assert notes == original
+        assert (audit[0]["action"], audit[0]["note_id"]) == ("rollback", new_id)
+        assert audit[0]["before_content"] == note.content and audit[0]["after_content"] is None
+    finally:
+        timeline.close()
+        writer.close()
+
+
 @pytest.mark.asyncio
 async def test_muted_session_archives_then_resumes(tmp_path, monkeypatch):
     from aureus.common import HeartbeatConfig
