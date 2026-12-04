@@ -509,3 +509,5 @@
 2026-12-04 前端深度审查：[3.151 前端深度审查与统一收口](tasks/3.151-frontend-deep-audit.md) **完成（D289，源码与 static/console、static/learning-workbench 已构建，待维护者重启 `Aureus.exe` 验收）**。
 
 2026-12-04 路线图 3.152（D290）导航与二级菜单交互调整：**完成（源码与 `static/console`、`static/learning-workbench` 已构建，等待维护者重启 `Aureus.exe` 验收）**，任务单 [3.152-navigation-motion.md](tasks/3.152-navigation-motion.md)。本步骤取代 D289 中对应的更多页面、导航主题/密码、中文器官名和平台桌面独立设置按钮行为。
+
+2026-12-04 路线图 3.153（D291）[全站前端复审与一致性修复](tasks/3.153-frontend-consistency-audit.md) **实现中**。已完成三组只读审查与38次合成路由快照，按任务单修复字体、共享动效、长文本、实时同步、图片竞态与学习工作台性能。
