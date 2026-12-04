@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { availableModels } from './organ-data'
 import type { ModelsView, Organ } from '../models/models-data'
 
@@ -11,8 +11,17 @@ export function BindingPicker({ view, name, organ, disabled, choose }: {
   const [active, setActive] = useState(-1)
   const trigger = useRef<HTMLButtonElement>(null)
   const input = useRef<HTMLInputElement>(null)
-  const groups = availableModels(view, name, organ, search)
-  const models = groups.flatMap(group => group.models.map(model => model.name))
+  const { groups, models } = useMemo(() => {
+    const models: string[] = []
+    const groups = open ? availableModels(view, name, organ, search).map(group => ({
+      ...group, models: group.models.map(model => {
+        const index = models.length
+        models.push(model.name)
+        return { ...model, index }
+      }),
+    })) : []
+    return { groups, models }
+  }, [view, name, organ, search, open])
   const optionId = (index: number) => `${id}-${index}`
   function close() { setOpen(false); trigger.current?.focus() }
   function select(model: string) { close(); choose(model) }
@@ -41,7 +50,7 @@ export function BindingPicker({ view, name, organ, disabled, choose }: {
       }} />
       <div id={id} role="listbox" aria-label="添加模型">{groups.map(group => <div role="group" aria-label={group.provider} key={group.provider}>
         <strong>{group.provider}</strong>{group.models.map(model => {
-          const index = models.indexOf(model.name)
+          const index = model.index
           return <button key={model.name} id={optionId(index)} role="option" aria-selected="false" type="button" tabIndex={-1}
             data-active={active === index || undefined} onMouseDown={event => event.preventDefault()}
             onClick={() => select(model.name)}>{model.name}</button>

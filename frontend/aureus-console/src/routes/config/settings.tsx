@@ -21,13 +21,14 @@ interface Draft { raw: Record<string, string | boolean>; values: Record<string, 
 const emptyDraft = (): Draft => ({ raw: {}, values: {}, errors: {} })
 interface Challenge { command: string; expires_in: number }
 
-function FieldControl({ field, raw, onChange, isQQ }: {
+function FieldControl({ field, raw, onChange, isQQ, error }: {
   field: ConfigField; raw: string | boolean | undefined; onChange: (raw: string | boolean) => void
-  isQQ: boolean
+  isQQ: boolean; error?: string
 }) {
   const id = fieldId(field.key)
   const attributes = { id: field.readonly ? undefined : id, 'aria-label': field.title,
-    'aria-describedby': isQQ ? `${id}-help` : `${id}-hint`, disabled: field.readonly }
+    'aria-describedby': [isQQ ? `${id}-help` : `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' '),
+    'aria-invalid': error ? true : undefined, disabled: field.readonly }
   if (field.schema.type === 'boolean') {
     return (
       <label className="ui-switch">
@@ -283,19 +284,29 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     document.getElementById('cf-details')?.scrollTo({ top: 0 })
   }
 
+  function renderFieldControl(field: ConfigField, isQQ: boolean, fullLayout = false) {
+    const id = fieldId(field.key)
+    const error = draft.errors[field.key]
+    return <div className={`qq-setting-control${fullLayout && isQQ ? ' cfg-control' : ''}`}>
+      {field.key === 'heartbeat.chat_meme_glossary'
+        ? <p id={id} tabIndex={-1}>自定义 {data?.chat_meme_glossary_count ?? '条数未知'} 条 · 在数据目录的 config/aureus.toml 中编辑</p>
+        : field.source ? <div id={id} tabIndex={-1}><span>{String(field.original)}</span>
+          <p>开发默认值 {String(field.defaultValue)} · 来源：{field.source}</p></div>
+        : field.readonly ? <div id={id} tabIndex={-1}>
+          <FieldControl field={field} raw={undefined} isQQ={isQQ} onChange={() => undefined} /></div>
+        : <FieldControl field={field} raw={draft.raw[field.key]} isQQ={isQQ} error={error}
+          onChange={raw => updateField(field, raw)} />}
+      {error && <p id={`${id}-error`} role="alert">{error}</p>}
+      {field.canRestore && <button className={fullLayout ? 'btn small' : isQQ ? 'qq-setting-restore' : undefined}
+        type="button" aria-label={`恢复${field.title}默认值`} onClick={() => setRestoreTarget(field)}>恢复默认</button>}
+    </div>
+  }
+
   function renderField(field: ConfigField) {
     const id = fieldId(field.key)
     const isQQ = field.tab === 'qq'
     const effect = field.readonly ? '只读' : '重启后生效'
-    const control = <div className="qq-setting-control">{field.key === 'heartbeat.chat_meme_glossary'
-      ? <p id={id} tabIndex={-1}>自定义 {data?.chat_meme_glossary_count ?? '条数未知'} 条 · 在数据目录的 config/aureus.toml 中编辑</p>
-      : field.source ? <div id={id} tabIndex={-1}><span>{String(field.original)}</span>
-        <p>开发默认值 {String(field.defaultValue)} · 来源：{field.source}</p></div>
-      : field.readonly ? <div id={id} tabIndex={-1}><FieldControl field={field} raw={undefined} isQQ={isQQ} onChange={() => undefined} /></div>
-      : <FieldControl field={field} raw={draft.raw[field.key]} isQQ={isQQ} onChange={raw => updateField(field, raw)} />}
-      {draft.errors[field.key] && <p role="alert">{draft.errors[field.key]}</p>}
-      {field.canRestore && <button className={isQQ ? 'qq-setting-restore' : undefined} type="button" aria-label={`恢复${field.title}默认值`} onClick={() => setRestoreTarget(field)}>恢复默认</button>}
-    </div>
+    const control = renderFieldControl(field, isQQ)
     if (!isQQ) return <div key={field.key} className="qq-setting-row">
       <div><label htmlFor={field.readonly ? undefined : id}>{field.title}</label><small>{effect}</small>
         <p id={`${id}-hint`}>{field.hint}</p><code>{field.key}</code></div>
@@ -326,15 +337,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     const id = fieldId(field.key)
     const isQQ = field.tab === 'qq'
     const effect = field.readonly ? '只读' : '重启后生效'
-    const control = <div className={isQQ ? 'qq-setting-control cfg-control' : 'qq-setting-control'}>{field.key === 'heartbeat.chat_meme_glossary'
-      ? <p id={id} tabIndex={-1}>自定义 {data?.chat_meme_glossary_count ?? '条数未知'} 条 · 在数据目录的 config/aureus.toml 中编辑</p>
-      : field.source ? <div id={id} tabIndex={-1}><span>{String(field.original)}</span>
-        <p>开发默认值 {String(field.defaultValue)} · 来源：{field.source}</p></div>
-      : field.readonly ? <div id={id} tabIndex={-1}><FieldControl field={field} raw={undefined} isQQ={isQQ} onChange={() => undefined} /></div>
-      : <FieldControl field={field} raw={draft.raw[field.key]} isQQ={isQQ} onChange={raw => updateField(field, raw)} />}
-      {draft.errors[field.key] && <p role="alert">{draft.errors[field.key]}</p>}
-      {field.canRestore && <button className="btn small" type="button" aria-label={`恢复${field.title}默认值`} onClick={() => setRestoreTarget(field)}>恢复默认</button>}
-    </div>
+    const control = renderFieldControl(field, isQQ, true)
     if (isQQ) return <div key={field.key} className="qq-setting-row cfg-field">
       <div className="qq-setting-name name">
         <label className="qq-setting-term setting-term" htmlFor={field.readonly ? undefined : id} tabIndex={0}

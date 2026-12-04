@@ -109,7 +109,7 @@ export function InboxThread({ entry, backToList, live }: {
   }
 
   return <div className="inbox-thread">
-    <header className="inbox-thread-heading"><h2>{entry.name}</h2><button type="button" onClick={backToList}>返回会话列表</button></header>
+    <header className="inbox-thread-heading"><h2 title={entry.name}>{entry.name}</h2><button type="button" onClick={backToList}>返回会话列表</button></header>
     {thread.error && <div role="alert"><p>{queryErrorMessage(thread.error)}</p>
       <button type="button" disabled={busy} onClick={thread.olderFailed ? readOlder : () => void thread.refresh()}>重试</button></div>}
     {thread.loading && <p role="status">正在加载消息…</p>}

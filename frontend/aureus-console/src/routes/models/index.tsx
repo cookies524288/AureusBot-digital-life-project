@@ -112,7 +112,8 @@ export default function ModelsPage() {
       <span className="models-status" role="status">{saving ? '正在保存…' : saved ? '已保存' : '未修改'}</span>
     </header>
     {resource.isPending && <p role="status">正在读取模型配置…</p>}
-    {resource.error && <p role="alert" className="console-error">{message(resource.error)}</p>}
+    {resource.error && <div role="alert" className="console-error"><p>{message(resource.error)}</p>
+      <button type="button" disabled={resource.isFetching || saving} onClick={() => void refresh()}>重新读取模型配置</button></div>}
     {error && !draft && <p role="alert" className="console-error">{error}</p>}
     {data && <>
       <ProbeNotices notices={notices} dismiss={dismiss} />

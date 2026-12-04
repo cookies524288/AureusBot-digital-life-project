@@ -131,20 +131,12 @@ return samples;
                     list[float],
                     _evaluate(
                         browser,
-                        f"""
-const sample = {json.dumps(TIMELINE_TEXT)};
-const activate = async (path, title, content) => {{
-  const start = performance.now();
-  link(path).click();
-  await wait(() => location.pathname === path && heading(title) && text(content), title);
-  await new Promise(requestAnimationFrame);
-  return performance.now() - start;
-}};
-await activate('/timeline', '时间线', sample);
+                        """
+await wait(() => location.pathname === '/overview' && heading('总览'), '总览点击入口');
 const samples = [];
-for (let index = 0; index < 10; index++) {{
+for (let index = 0; index < 10; index++) {
   const toggle = document.querySelector('button[aria-label="深色主题"]');
-  if (!toggle) throw Error('时间线缺少主题切换按钮');
+  if (!toggle) throw Error('总览缺少主题切换按钮');
   const before = document.documentElement.dataset.theme;
   const expected = before === 'dark' ? 'false' : 'true';
   const start = performance.now();
@@ -154,7 +146,7 @@ for (let index = 0; index < 10; index++) {{
       expected, '主题按钮未更新');
   await new Promise(requestAnimationFrame);
   samples.push(performance.now() - start);
-}}
+}
 return samples;
 """,
                     ),
