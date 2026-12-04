@@ -16,11 +16,13 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
 from aureus.agenda import FindingStore
-from aureus.body import Body
+from aureus.body import Body, EnergyTier
+from aureus.body.energy import EnergyReading
+from aureus.body.signals import StressReading
 from aureus.common import BodyConfig, BudgetCalendar, HeartbeatConfig, ManualClock, MemoryConfig
 from aureus.common.sqlite import open_connection
 from aureus.core.migrations import _alembic_config
-from aureus.heartbeat import Heartbeat, OutgoingMessage, Perception, TrustLevel
+from aureus.heartbeat import Heartbeat, MessageKind, OutgoingMessage, Perception, TrustLevel
 from aureus.heartbeat.context import build_initiative_plan_prompt
 from aureus.heartbeat.events import EVENT_RECALL_REPLY_DELIVERED
 from aureus.heartbeat.planning import parse_plan
@@ -36,6 +38,7 @@ from aureus.memory import (
 )
 from aureus.organs import (
     CallPurpose,
+    OrganCallError,
     OrganRequest,
     OrganResponse,
     RerankResponse,
@@ -818,6 +821,88 @@ async def test_heuristic_recall_uses_three_hits(env: MemoryEnv) -> None:
     await env.exchange(env.build(MemoryConfig(heuristic_recall_enabled=True)))
     [(_, _, limit)] = env.index.searches
     assert limit == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scenario", ["normal", "low", "high_stress", "fast_error"])
+async def test_heartbeat_impression_prefetch_gates_actual_recall(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, scenario: str
+) -> None:
+    memory_text = "我们上次讨论了木卫二的冰层。"
+    env.timeline.append("diary_written", memory_text, ActorType.ME)
+    env.index_more()
+    monkeypatch.setenv("AUREUS_DB_PATH", str(env.database))
+    migration = _alembic_config()
+    command.stamp(migration, "0003_expression_runtime_versions")
+    command.upgrade(migration, "0004_hybrid_memory")
+    env.organs.keywords = None  # 不发主动查询工具，检索只来自预取。
+    answer = env.organs.call
+    impression = "想接着聊冰下海洋的观测。"
+    space = "synthetic-impression-space"
+    impression_calls: list[OrganRequest] = []
+    embedding_inputs: list[tuple[str | bytes, ...]] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        if request.context.get("task") == "memory_recall_impression":
+            impression_calls.append(request)
+            if scenario == "fast_error":
+                raise OrganCallError("fast_model", ["合成故障"])
+            return OrganResponse("fast_model", impression)
+        if request.organ_id == "text_embedding":
+            embedding_inputs.append(request.embedding_inputs)
+            return OrganResponse(
+                "text_embedding", "", metadata={"embedding_space": space}, embeddings=((1.0, 0.0),)
+            )
+        return await answer(request)
+
+    monkeypatch.setattr(env.organs, "call", call)
+    ledger = Ledger(env.database, env.clock, calendar=env.calendar)
+    ledger.open()
+    try:
+        body = Body(
+            BodyConfig(sleep_enabled=False, stress_lowers_tier=False),
+            None,
+            ledger,
+            env.clock,
+            env.calendar,
+        )
+        tier = EnergyTier.LOW if scenario == "low" else EnergyTier.NORMAL
+        monkeypatch.setattr(body, "read_energy", lambda: EnergyReading(tier))
+        stress = (
+            StressReading(True, level=1.0, high=True)
+            if scenario == "high_stress"
+            else StressReading(True)
+        )
+        monkeypatch.setattr(body, "read_stress", lambda: stress)
+        heartbeat = env.build(
+            MemoryConfig(heuristic_recall_enabled=True, heuristic_impression_min_new_messages=1),
+            HeartbeatConfig(shutdown_grace_seconds=0, split_reply_enabled=False),
+            body=body,
+        )
+        heartbeat.update_available_organs(
+            frozenset({"planner", "replyer", "fast_model", "text_embedding"}),
+            text_spaces=((0, space),),
+        )
+        await heartbeat.beat()  # 采集身体读数，再由下一拍接收测试来信。
+        content = "还记得木卫二吗？"
+        await env.exchange(heartbeat, content=content)
+
+        [(keywords, _, _)] = env.index.searches
+        assert keywords == ("木卫二",)
+        if scenario in {"normal", "fast_error"}:
+            [fast] = impression_calls
+            assert fast.organ_id == "fast_model"
+            assert fast.purpose is CallPurpose.OPTIONAL and content in fast.prompt
+        else:
+            assert not impression_calls
+        assert embedding_inputs == ([(impression,)] if scenario == "normal" else [])
+        planner, replyer = env.organs.requests
+        assert planner.context["task"] == "plan" and memory_text in dialogue_text(planner)
+        assert replyer.context["task"] == "reply"
+        [sent] = [message for message in env.sent if message.kind is MessageKind.REPLY]
+        assert sent.content == "记得"
+    finally:
+        ledger.close()
 
 
 @pytest.mark.asyncio
