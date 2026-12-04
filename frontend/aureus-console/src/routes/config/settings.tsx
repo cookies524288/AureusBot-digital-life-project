@@ -3,10 +3,11 @@ import type { FormEvent, KeyboardEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiData, jsonPost } from '../../lib/api'
-import { getAuth } from '../../lib/auth'
+import { getAuth, requestPasswordChange } from '../../lib/auth'
 import { queryKeys } from '../../lib/query'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { applyFont, currentFont } from '../../lib/font'
+import { ThemeToggle } from '../../Shell'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { accessDenied, challengeKey, changeConfigValue, configError, configFields, configKey, configOptions, configSection, fontField, nestedChanges, parseConfigValue, searchConfig } from './config-data'
 import type { ConfigData, ConfigField } from './config-data'
@@ -375,6 +376,8 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     {full ? <div className="page-head full-config-head-row">
       <div><h1 id="inbox-qq-settings-title" tabIndex={-1} ref={heading}>设置</h1></div>
       <div className="row config-toolbar">
+        <ThemeToggle />
+        <button type="button" className="btn" disabled={busy} onClick={requestPasswordChange}>修改密码</button>
         <button type="button" className="btn" disabled={busy} onClick={() => void perform(async () => {
           await apiData('/api/open-config-folder', { method: 'POST' }); setMessage('已打开配置文件夹。')
         })}>打开配置文件夹</button>
@@ -561,7 +564,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
       {message && <p role="status">{message}</p>}
       {!restoreAll && error && <p role="alert">{error}</p>}
     </div>
-    {restoreAll && <dialog closedby="any" ref={restoreDialog} className="ui-dialog" aria-labelledby="qq-restore-title" aria-describedby="qq-restore-scope"
+    {restoreAll && <dialog closedby={busy ? 'closerequest' : 'any'} ref={restoreDialog} className="ui-dialog" aria-labelledby="qq-restore-title" aria-describedby="qq-restore-scope"
       onCancel={event => { if (busy) event.preventDefault() }} onClose={() => setRestoreAll(false)}>
       <div className="ui-dialog-head"><h2 id="qq-restore-title">恢复全部默认设置（全站）</h2></div>
       <div id="qq-restore-scope" className="ui-dialog-body">

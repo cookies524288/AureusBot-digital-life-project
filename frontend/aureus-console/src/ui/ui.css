@@ -2,6 +2,7 @@
 
 :root {
   --ui-touch: var(--touch-size, 36px);
+  --ui-backdrop-filter: blur(2px);
 }
 @media (max-width: 820px) {
   :root {
@@ -341,7 +342,7 @@ dialog.ui-drawer {
 
 dialog::backdrop {
   background: var(--backdrop);
-  backdrop-filter: blur(2px);
+  backdrop-filter: var(--ui-backdrop-filter);
 }
 
 .ui-dialog-head {
@@ -403,7 +404,7 @@ dialog::backdrop {
 
 @keyframes ui-backdrop-in {
   from { opacity: 0; backdrop-filter: blur(0); }
-  to { opacity: 1; backdrop-filter: blur(2px); }
+  to { opacity: 1; backdrop-filter: var(--ui-backdrop-filter); }
 }
 
 @media (prefers-reduced-motion: reduce) {

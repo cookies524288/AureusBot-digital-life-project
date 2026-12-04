@@ -33,28 +33,3 @@
   .inbox-catalog-layout[data-thread-open=true] .inbox-catalog-list,
   .inbox-catalog-layout[data-thread-open=false] .inbox-catalog-thread {display:none}
 }
-
-/* 平台桌面空状态的明确入口（3.150）。 */
-.inbox-catalog-tiles .inbox-settings-button {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-height: 44px; padding: 8px 16px; border: 1px solid var(--rule); border-radius: 11px;
-  background: var(--surface); color: var(--text); font: inherit; font-weight: 600;
-  cursor: pointer; box-shadow: 0 2px 0 var(--rule), inset 0 1px 0 rgb(255 255 255 / 35%);
-  transition: background var(--motion-fast, 120ms) ease, border-color var(--motion-fast, 120ms) ease;
-}
-.inbox-catalog-tiles .inbox-settings-button:not(:disabled):hover { background: var(--surface-2); }
-.inbox-catalog-tiles .inbox-settings-button:not(:disabled):active { box-shadow: inset 0 2px 3px rgb(0 0 0 / 22%); }
-
-/* 空状态入口放在 QQ 磁贴下方，保持 44px 紧凑按钮，不参与磁贴拉伸。 */
-.inbox-catalog-tiles .inbox-settings-button { order: 3; flex: 0 0 100%; width: max-content; height: 44px; align-self: flex-start; }
-
-/* 平台空状态的独立设置入口（不在磁贴容器内）。 */
-.inbox-catalog .inbox-settings-button {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: max-content; min-height: 44px; height: 44px; margin-top: 12px; padding: 8px 16px;
-  border: 1px solid var(--rule); border-radius: 11px; background: var(--surface); color: var(--text);
-  font: inherit; font-weight: 600; cursor: pointer;
-  box-shadow: 0 2px 0 var(--rule), inset 0 1px 0 rgb(255 255 255 / 35%);
-}
-.inbox-catalog .inbox-settings-button:not(:disabled):hover { background: var(--surface-2); }
-.inbox-catalog .inbox-settings-button:not(:disabled):active { box-shadow: inset 0 2px 3px rgb(0 0 0 / 22%); }

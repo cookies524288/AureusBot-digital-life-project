@@ -91,7 +91,7 @@ export default function OrgansPage() {
   const edges = data ? organConnections(data.organ_connections) : []
   const unconfigured = names.filter(name => asOrgan(data!, name).models.length === 0).length
   const missingCount = names.filter(name => missingBindings(data!.config, asOrgan(data!, name)).length > 0).length
-  const core = { id: null, label: '核心', content: <><strong>核心</strong><span className="organ-flow-code">总控调度</span></> }
+  const core = { id: null, label: 'CORE', content: <><strong>CORE</strong><span className="organ-flow-code">总控调度</span></> }
 
   return <section className="organ-page" aria-labelledby="organs-title">
     <header className="console-page-header"><h1 id="organs-title">器官</h1>
