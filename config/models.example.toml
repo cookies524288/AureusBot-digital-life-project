@@ -81,3 +81,18 @@ models = ["example-chat"]
 # 工作记忆滚动压缩只使用 utils（D103）；未配置可用模型时保留已有摘要。
 # [organs.utils]
 # models = ["example-chat"]
+
+# D293：可为表达和长期记忆候选绑定重排序模型。服务地址是示例。
+# [[providers]]
+# name = "local-rerank"
+# protocol = "openai"
+# base_url = "http://127.0.0.1:8000/v1"
+#
+# [[models]]
+# name = "local-reranker"
+# identifier = "BAAI/bge-reranker-v2-m3"
+# provider = "local-rerank"
+# kind = "reranker"
+#
+# [organs.reranker]
+# models = ["local-reranker"]

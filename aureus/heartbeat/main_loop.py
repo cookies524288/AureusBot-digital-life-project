@@ -710,6 +710,7 @@ class Heartbeat:
         self._conversation.has_text_embedding = "text_embedding" in available
         if self._conversation.expression_recall is not None:
             self._conversation.expression_recall.space = expression_space
+            self._conversation.expression_recall.has_reranker = "reranker" in available
         self._conversation.has_fast_model = "fast_model" in available
         self._conversation.inbox_media.available = available
         self._conversation.vision_organs = vision_organs

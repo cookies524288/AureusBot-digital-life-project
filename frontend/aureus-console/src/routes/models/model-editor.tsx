@@ -34,7 +34,7 @@ export function allowsReasoningOff(data: ModelsView, provider: Provider | undefi
 
 const prices = { price_in: '输入价', price_out: '输出价', price_cache_in: '缓存输入价' } as const
 const priceKeys = Object.keys(prices) as (keyof typeof prices)[]
-const kinds = { llm: '语言模型', embedding: '文本嵌入', image_embedding: '图片嵌入', transcription: '语音转录' }
+const kinds = { llm: '语言模型', embedding: '文本嵌入', image_embedding: '图片嵌入', transcription: '语音转录', reranker: '重排序' }
 const reasoningLevelLabels: Record<string, string> = {
   none: '关闭', default: '默认', minimal: '极简', low: '低', medium: '中', high: '高', xhigh: '极高',
 }

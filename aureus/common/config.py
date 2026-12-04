@@ -955,6 +955,16 @@ class LanguageConfig(BaseModel):
     expression_quality_organ: ClassVar[str] = "judge"
     # 表达向量召回最多取多少条候选，范围 1–50，默认 20（D119、D184）。
     expression_vector_candidates: int = Field(default=20, ge=1, le=50)
+    expression_rerank_enabled: bool = True
+    expression_rerank_pool_size: int = Field(default=50, ge=10, le=100)
+    expression_rerank_top_k: int = Field(default=15, ge=5, le=30)
+
+    @model_validator(mode="after")
+    def _check_rerank_limits(self) -> Self:
+        if self.expression_rerank_top_k > self.expression_rerank_pool_size:
+            raise ValueError("表达重排序返回条数不能超过粗召回条数。")
+        return self
+
     # 表达选择固定走 fast_model（D119）；没有配置时退回向量前 5，不整池注入。
     expression_selector_organ: ClassVar[str] = "fast_model"
 

@@ -74,7 +74,7 @@ API_KEY_ENV_PATTERN = r"^AUREUS_KEY_[A-Z0-9_]+$"
 
 # D24 规定的四种协议。
 ProviderProtocol = Literal["openai", "openai_responses", "anthropic", "gemini"]
-ModelKind = Literal["llm", "embedding", "image_embedding", "transcription"]
+ModelKind = Literal["llm", "embedding", "image_embedding", "transcription", "reranker"]
 # 目前只做“按顺序顺延”。D30 里的 balance、random 等用得上时再加（开发守则 2.5）；
 # 现在写别的值会直接报错，而不是悄悄当成顺序。
 OrganStrategy = Literal["sequential"]
@@ -280,6 +280,15 @@ class ModelConfig(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def _validate_reranker_fields(self) -> Self:
+        if self.kind == "reranker":
+            if self.reasoning_levels or self.web_search:
+                raise ValueError("重排序模型不支持思考等级或联网搜索。")
+            if {"query", "documents", "top_n"}.intersection(self.extra_params):
+                raise ValueError("重排序额外参数不能覆盖 query、documents 或 top_n。")
+        return self
+
+    @model_validator(mode="after")
     def _validate_price_periods(self) -> Self:
         if len(self.price_periods) > MAX_PRICE_PERIODS:
             raise ValueError(f"分时价格最多 {MAX_PRICE_PERIODS} 段。")
@@ -376,14 +385,26 @@ class ModelsConfig(BaseModel):
         provider_names = _require_unique("服务商", [item.name for item in self.providers])
         model_names = _require_unique("模型", [item.name for item in self.models])
         models_by_name = {item.name: item for item in self.models}
+        providers = {item.name: item for item in self.providers}
         for model in self.models:
             if model.provider not in provider_names:
                 raise ValueError(f"模型 {model.name} 引用了不存在的服务商 {model.provider}")
+            if model.kind == "reranker":
+                provider = providers[model.provider]
+                url = urlsplit(provider.base_url or "")
+                if provider.protocol not in ("openai", "openai_responses") or not (
+                    url.scheme in ("http", "https") and url.hostname
+                ):
+                    raise ValueError(f"重排序模型 {model.name} 需要配置兼容接口的 HTTP(S) 地址。")
         for organ_id, organ in self.organs.items():
             for model_name in organ.models:
                 if model_name not in model_names:
                     continue
                 model = models_by_name[model_name]
+                if (organ_id == "reranker") != (model.kind == "reranker"):
+                    raise ValueError(
+                        f"重排序模型和重排序器官必须相互绑定：{organ_id} / {model_name}。"
+                    )
                 # 停用的模型不进入路由，思考等级也不用为它校验（D134）。
                 if not model.enabled:
                     continue

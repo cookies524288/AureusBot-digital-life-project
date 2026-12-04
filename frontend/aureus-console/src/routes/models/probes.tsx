@@ -7,17 +7,17 @@ import { NoticeCard } from '../../notices/NoticeCard'
 import type { ModelKind } from './models-data'
 
 const capabilities: Record<string, string> = {
-  text: '文本', vision: '视觉', tools: '工具调用', embedding: '文本嵌入', image_embedding: '图片嵌入', transcription: '语音转录',
+  text: '文本', vision: '视觉', tools: '工具调用', embedding: '文本嵌入', image_embedding: '图片嵌入', transcription: '语音转录', reranker: '重排序',
 }
 const reasoningLabels: Record<string, string> = {
   none: '关闭', default: '默认', minimal: '极简', low: '低', medium: '中', high: '高', xhigh: '极高',
 }
 const latencyLabels: Record<ModelKind, string> = {
-  llm: '首字延迟', embedding: '向量响应耗时', image_embedding: '向量响应耗时', transcription: '转写响应耗时',
+  llm: '首字延迟', embedding: '向量响应耗时', image_embedding: '向量响应耗时', transcription: '转写响应耗时', reranker: '重排序响应耗时',
 }
 type ProbeKind = 'provider' | 'model'
 type Input = { messages?: { content: string | { type: string; text?: string }[] }[]; input?: unknown[];
-  tools?: { function: { name: string } }[]; file?: string; reasoning_effort?: string }
+  tools?: { function: { name: string } }[]; file?: string; reasoning_effort?: string; query?: string; documents?: string[]; top_n?: number }
 type Check = { capability: string; input: Input; reply: string; sent: boolean; error?: string; latency_ms?: number }
 export type ModelReport = { model: string; provider: string; kind: ModelKind; checks: Check[]; latency_ms?: number | null }
 type Notice = { id: number; title: string; summary: string; failed: boolean; report?: ModelReport }
@@ -86,6 +86,9 @@ function inputLines(input: Input) {
   }
   for (const item of input.input ?? []) lines.push(typeof item === 'string' ? item : '测试图片')
   for (const tool of input.tools ?? []) lines.push(`可调用工具：${tool.function.name}`)
+  if (input.query !== undefined) lines.push(`查询：${input.query}`)
+  if (input.documents) lines.push(...input.documents.map((document, index) => `候选 ${index + 1}：${document}`))
+  if (input.top_n !== undefined) lines.push(`结果条数：${input.top_n}`)
   if (input.file) lines.push(`测试音频：${input.file}`)
   if (input.reasoning_effort) lines.push(`思考等级：${reasoningLabels[input.reasoning_effort] ?? input.reasoning_effort}`)
   return lines.length ? lines : ['没有输入内容']

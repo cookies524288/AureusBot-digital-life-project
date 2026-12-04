@@ -23,6 +23,8 @@ from aureus.organs import (
     OrganCallError,
     OrganRequest,
     OrganResponse,
+    RerankRequest,
+    RerankResponse,
 )
 from aureus.safety.errors import (
     BudgetExceededError,
@@ -142,6 +144,10 @@ class SafetyGateway:
 
         async with self._call_permits:
             return await self._call_admitted(request, invoke)
+
+    async def rerank(self, request: RerankRequest) -> RerankResponse:
+        """按与其他业务器官相同的预算、权限和精力约束重排序。"""
+        return RerankResponse.from_organ_response(await self.call(request.to_organ_request()))
 
     async def test_model(self, probe: Callable[[], Awaitable[OrganResponse]]) -> OrganResponse:
         """手动测试走同一套预算和记账，独立于后台器官的失败计数和并发许可（3.53）。"""

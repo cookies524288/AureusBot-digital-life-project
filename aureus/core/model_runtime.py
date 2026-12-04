@@ -7,8 +7,10 @@ from aureus.common.clock import Clock, SystemClock
 from aureus.common.config import DEFAULT_THOUGHT_DEADLINE_SECONDS, ConfigError
 from aureus.organs import (
     LOCAL_EXPRESSION_EMBEDDING,
+    RERANKER,
     FakePlanner,
     FakeReplyer,
+    FakeReranker,
     KeyResolver,
     LLMOrgan,
     ModelsConfig,
@@ -18,6 +20,7 @@ from aureus.organs import (
 )
 from aureus.organs.llm_adapter import (
     EmbeddingOrgan,
+    RerankerOrgan,
     conversational_routes,
     local_expression_endpoint,
 )
@@ -113,6 +116,21 @@ class ModelRuntime:
             if name == LOCAL_EXPRESSION_EMBEDDING:
                 continue
             routes = config.routes_for(name)
+            if name == RERANKER:
+                if routes:
+                    organs.append(
+                        FakeReranker()
+                        if self._fake_organs
+                        else RerankerOrgan(
+                            name,
+                            routes,
+                            self._resolver,
+                            clock=self._clock,
+                            circuit_breaker=circuit_breaker,
+                        )
+                    )
+                    available.add(name)
+                continue
             kind = EMBEDDING_ORGANS.get(name)
             if kind is not None:
                 embedding_routes = tuple(route for route in routes if route.model.kind == kind)

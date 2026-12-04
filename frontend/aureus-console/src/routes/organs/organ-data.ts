@@ -29,6 +29,7 @@ export function missingBindings(config: ModelsConfig, organ: Organ) {
 export function compatible(name: string, model: Model, provider: Provider) {
   if (name === 'vlm') return model.kind === 'llm' && model.vision
   if (name === 'voice') return model.kind === 'transcription' && ['openai', 'openai_responses'].includes(provider.protocol)
+  if (name === 'reranker') return model.kind === 'reranker'
   if (name === 'text_embedding') return model.kind === 'embedding'
   if (name === 'image_embedding') return model.kind === 'image_embedding'
   return model.kind === 'llm'

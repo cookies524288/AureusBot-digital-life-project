@@ -17,7 +17,7 @@ import './models.css'
 
 type Draft = { view: ModelsView } & ({ type: 'provider'; before?: Provider } | { type: 'model'; before?: Model })
 
-const kindLabels = { llm: '语言模型', embedding: '文本嵌入', image_embedding: '图片嵌入', transcription: '语音转写' }
+const kindLabels = { llm: '语言模型', embedding: '文本嵌入', image_embedding: '图片嵌入', transcription: '语音转写', reranker: '重排序' }
 
 function useCompactViewport() {
   const [compact, setCompact] = useState(() =>

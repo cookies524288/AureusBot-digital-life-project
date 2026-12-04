@@ -2506,6 +2506,8 @@ class ConversationFlow:
                 job.language_scope_key,
                 recheck=lambda: self._require_current_recall(job, recall),
                 selected_keys=selected_keys,
+                energy_tier=job.strategy.effective_tier,
+                model_preference=job.strategy.model_preference,
             )
             if vector_reference is not None:
                 return vector_reference

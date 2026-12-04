@@ -62,3 +62,10 @@ test('index progress and planner tools use same-origin API paths and abort signa
   await expect(readTools('planner', controller.signal)).resolves.toEqual({ tools: [] })
   expect(paths).toEqual(['/api/organs/text_embedding/index-progress', '/api/organs/planner/planner-tools'])
 })
+
+test('reranker bindings offer ranking models only', () => {
+  const rankingView = { ...view, config: { ...config, models: [...config.models, model('ranker', 'reranker')] } }
+  const empty = { ...config.organs.planner, models: [] }
+  expect(availableModels(rankingView, 'reranker', empty, '').flatMap(group => group.models).map(item => item.name)).toEqual(['ranker'])
+  expect(availableModels(rankingView, 'planner', empty, '').flatMap(group => group.models).map(item => item.name)).toEqual(['chat'])
+})

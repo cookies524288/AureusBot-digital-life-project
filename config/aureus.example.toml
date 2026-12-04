@@ -575,6 +575,10 @@ recall_enabled = true
 # 合格来源可自动学习；无可用学习模型时跳过，仍受安全与预算限制。
 # 表达向量召回候选上限，范围 1～50，默认 20（D119、D184）。
 # expression_vector_candidates = 20
+# D293：配置重排序器官后的表达粗召回上限、精排上限和独立开关。
+# expression_rerank_enabled = true
+# expression_rerank_pool_size = 50
+# expression_rerank_top_k = 15
 
 [diary]
 # enabled = true

@@ -4,7 +4,15 @@ from __future__ import annotations
 
 import json
 
-from aureus.organs.interface import OrganRequest, OrganResponse, ToolCall
+from aureus.organs.interface import (
+    RERANKER,
+    OrganCallError,
+    OrganRequest,
+    OrganResponse,
+    RerankResponse,
+    RerankScore,
+    ToolCall,
+)
 
 
 class FakeReplyer:
@@ -71,4 +79,27 @@ class FakePlanner:
             suggestion=plan,
             confidence=0.8,
             metadata={"type": "fake"},
+        )
+
+
+class FakeReranker:
+    """离线为候选按共有字符计分，平局沿用输入顺序。"""
+
+    organ_id = RERANKER
+
+    async def process(self, request: OrganRequest) -> OrganResponse:
+        """提供确定性分数，无外部请求和记账。"""
+        ranking = request.rerank
+        if ranking is None:
+            raise OrganCallError(self.organ_id, ["没有重排序请求"])
+        query = set(ranking.query.casefold())
+        scores = [
+            RerankScore(index, float(len(query.intersection(document.casefold()))))
+            for index, document in enumerate(ranking.documents)
+        ]
+        scores.sort(key=lambda result: -result.score)
+        return OrganResponse(
+            self.organ_id,
+            "",
+            ranking=RerankResponse(tuple(scores[: ranking.top_n]), "fake_reranker"),
         )

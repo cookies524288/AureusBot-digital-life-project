@@ -80,6 +80,56 @@ class VisionImage:
     source_label: str
 
 
+RERANKER = "reranker"
+
+
+@dataclass(frozen=True)
+class RerankRequest:
+    """按输入位置重排文本候选（D293），默认按可选工作计入精力。"""
+
+    query: str = field(repr=False)
+    documents: tuple[str, ...] = field(repr=False)
+    top_n: int
+    organ: str = RERANKER
+    purpose: CallPurpose = CallPurpose.OPTIONAL
+    preference: ModelPreference = ModelPreference.PREFERRED
+
+    def to_organ_request(self) -> OrganRequest:
+        """用同一请求进入常规器官网关与轮次记录。"""
+        return OrganRequest(
+            self.organ,
+            "",
+            context={"task": "rerank"},
+            purpose=self.purpose,
+            model_preference=self.preference,
+            rerank=self,
+        )
+
+
+@dataclass(frozen=True)
+class RerankScore:
+    """原候选下标与服务商给出的相关性分数。"""
+
+    index: int
+    score: float
+
+
+@dataclass(frozen=True)
+class RerankResponse:
+    """按分数降序排列，同分时保留候选输入顺序。"""
+
+    scores: tuple[RerankScore, ...]
+    model_name: str
+    input_tokens: int = 0
+
+    @classmethod
+    def from_organ_response(cls, response: OrganResponse) -> RerankResponse:
+        """从公共器官响应取专用结果，不补造分数。"""
+        if response.ranking is None:
+            raise OrganCallError(response.organ_id, ["没有重排序结果"], response.attempts)
+        return response.ranking
+
+
 @dataclass
 class OrganRequest:
     """发送给器官的请求"""
@@ -103,6 +153,7 @@ class OrganRequest:
     tools: tuple[ToolDefinition, ...] = ()
     tool_history: tuple[ToolExchange, ...] = ()
     vision_images: tuple[VisionImage, ...] = field(default=(), repr=False)
+    rerank: RerankRequest | None = None
 
 
 @dataclass(frozen=True)
@@ -168,6 +219,7 @@ class OrganResponse:
     attempts: list[CallAttempt] = field(default_factory=list)
     embeddings: tuple[tuple[float, ...], ...] = ()
     tool_calls: tuple[ToolCall, ...] = ()
+    ranking: RerankResponse | None = None
 
 
 class OrganCallError(Exception):

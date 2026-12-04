@@ -5,7 +5,7 @@ import { getAuth } from '../../lib/auth'
 import type { KeyEntry } from '../keys/keys-data'
 
 export type Protocol = 'openai' | 'openai_responses' | 'anthropic' | 'gemini'
-export type ModelKind = 'llm' | 'embedding' | 'image_embedding' | 'transcription'
+export type ModelKind = 'llm' | 'embedding' | 'image_embedding' | 'transcription' | 'reranker'
 export interface Provider {
   name: string; protocol: Protocol; base_url: string | null; api_key_env: string | null; api_key_ref: string | null
   timeout_seconds: number; max_retry: number; first_token_timeout_seconds?: number

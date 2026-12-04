@@ -40,6 +40,11 @@ ORGAN_DEFINITIONS = {
     "voice": OrganDefinition("转写 QQ 来信中的语音", "返回转写文本"),
     "text_embedding": OrganDefinition("向量化记忆与检索词", "返回文本向量"),
     "image_embedding": OrganDefinition("向量化入站图片", "返回图片向量"),
+    "reranker": OrganDefinition(
+        "为表达和长期记忆候选重排相关性",
+        "返回候选下标与分数",
+        (("fast_model", "核心将重排后的表达候选交给快速模型终选"),),
+    ),
 }
 BUILTIN_ORGANS = tuple(ORGAN_DEFINITIONS)
 _FALLBACK_ORGANS = {
@@ -83,6 +88,7 @@ def organ_tasks(runtime: RuntimeConfig, available: Collection[str] = ()) -> dict
         "language_learning": runtime.language.organ,
         # 向量召回后由快速模型从候选里挑 0–5 条表达（D119）。
         "expression_selection": "fast_model",
+        "rerank": "reranker",
         "memory_consolidation": "summarizer",
         "working_memory_summary": "utils",
         "image_description": "vlm",

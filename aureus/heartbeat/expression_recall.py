@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import uuid4
 
+from aureus.body import EnergyTier
 from aureus.common import LanguageConfig
 from aureus.heartbeat.planning import Plan, first_json_object
 from aureus.heartbeat.round_trace import CURRENT_TRACE
@@ -33,9 +34,12 @@ from aureus.memory.language_matching import LanguageEntry
 from aureus.organs import (
     LOCAL_EXPRESSION_EMBEDDING,
     CallPurpose,
+    ModelPreference,
     OrganCallError,
     OrganRequest,
     OrganResponse,
+    RerankRequest,
+    RerankResponse,
 )
 from aureus.safety import CallRejectedError
 
@@ -80,6 +84,8 @@ class ExpressionRecall:
     ) -> None:
         self._language, self._index, self._config, self._call = language, index, config, call
         self.space: str | None = None
+        self.has_reranker = False
+        self._missing_reranker_logged = False
         self._backfill: asyncio.Task[None] | None = None
         self._maintenance: asyncio.Task[None] | None = None
         self._auto_building = False
@@ -110,6 +116,9 @@ class ExpressionRecall:
         *,
         recheck: Callable[[], Awaitable[None]] | None = None,
         selected_keys: list[str] | None = None,
+        context_hint: str = "",
+        energy_tier: EnergyTier | None = None,
+        model_preference: ModelPreference = ModelPreference.PREFERRED,
     ) -> str | None:
         """无可用向量结果时返回 None，调用方继续使用原有普通表达。"""
         space = self.space
@@ -117,6 +126,8 @@ class ExpressionRecall:
             return None
         avoid = plan.expression_avoid if plan is not None else ()
         query = _query_text(plan)
+        if context_hint.strip():
+            query = " ".join((query + " 内心独白：" + context_hint).split())
         try:
             entries = await asyncio.to_thread(self._candidates, scope, avoid)
             indexed = await asyncio.to_thread(self._index.indexed, space, entries) if query else []
@@ -130,8 +141,13 @@ class ExpressionRecall:
             if any(len(item.vector) != len(vector) for item in indexed):
                 await asyncio.to_thread(self._index.discard_incompatible, space, len(vector))
                 return None
+            rerank_enabled = self._config.expression_rerank_enabled
+            low_energy = energy_tier in (EnergyTier.LOW, EnergyTier.OVERDRAFT)
+            use_reranker = rerank_enabled and self.has_reranker and not low_energy
+            vector_limit = self._config.expression_vector_candidates
+            pool_size = self._config.expression_rerank_pool_size if use_reranker else vector_limit
             ordered = await asyncio.to_thread(
-                rank_expressions, indexed, vector, self._config.expression_vector_candidates
+                rank_expressions, indexed, vector, pool_size, rerank_pool=use_reranker
             )
             current = await self._current_fingerprints(scope, avoid)
             if (
@@ -145,8 +161,42 @@ class ExpressionRecall:
             eligible = [
                 entry for entry in ordered if current.get(entry.entry_key) == fingerprint(entry)
             ]
+            if not eligible:
+                return ""
             if recheck is not None:
                 await recheck()
+            if self.space != space:
+                return None
+            if use_reranker:
+                try:
+                    eligible = await self._rerank(query, eligible, model_preference)
+                except (CallRejectedError, OrganCallError, ValueError) as error:
+                    logger.warning(
+                        "表达重排序未采用（%s：%s），使用原向量候选", type(error).__name__, error
+                    )
+                    # MMR 的排列依赖候选上限。不同上限可能产生不同的前缀（D293）。
+                    if vector_limit != pool_size:
+                        ordered = await asyncio.to_thread(
+                            rank_expressions, indexed, vector, vector_limit
+                        )
+                    eligible = ordered
+                if recheck is not None:
+                    await recheck()
+                current = await self._current_fingerprints(scope, avoid)
+                if self.space != space:
+                    return None
+                eligible = [
+                    entry
+                    for entry in eligible
+                    if current.get(entry.entry_key) == fingerprint(entry)
+                ]
+            elif rerank_enabled and self.has_reranker and low_energy:
+                logger.warning("表达重排序因精力偏低跳过，使用原向量候选")
+            elif rerank_enabled and not self._missing_reranker_logged:
+                logger.warning("表达重排序器官未配置，使用原向量候选")
+                self._missing_reranker_logged = True
+            if not eligible:
+                return ""
             chosen = await self._select(query, eligible)
             current = await self._current_fingerprints(scope, avoid)
             if self.space != space:
@@ -434,6 +484,19 @@ class ExpressionRecall:
         ):
             raise ValueError("表达嵌入返回的空间或数量不符。")
         return response.embeddings
+
+    async def _rerank(
+        self, query: str, candidates: Sequence[LanguageEntry], preference: ModelPreference
+    ) -> list[LanguageEntry]:
+        request = RerankRequest(
+            query,
+            tuple(map(embedding_text, candidates)),
+            min(len(candidates), self._config.expression_rerank_top_k),
+            preference=preference,
+        )
+        response = await self._call(request.to_organ_request())
+        ranking = RerankResponse.from_organ_response(response)
+        return [candidates[result.index] for result in ranking.scores]
 
     async def _select(self, query: str, ordered: Sequence[LanguageEntry]) -> list[LanguageEntry]:
         """按 MaiBot 协议让快速模型挑 0–5 条。

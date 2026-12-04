@@ -5,7 +5,13 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from aureus.organs.interface import Organ, OrganRequest, OrganResponse
+from aureus.organs.interface import (
+    Organ,
+    OrganRequest,
+    OrganResponse,
+    RerankRequest,
+    RerankResponse,
+)
 
 if TYPE_CHECKING:
     pass
@@ -57,6 +63,10 @@ class OrganBus:
 
         organ = self._organs[request.organ_id]
         return await organ.process(request)
+
+    async def rerank(self, request: RerankRequest) -> RerankResponse:
+        """派发重排序请求；业务调用由安全网关准入并记账。"""
+        return RerankResponse.from_organ_response(await self.send(request.to_organ_request()))
 
     def list_organs(self) -> list[str]:
         """列出所有已注册的器官"""

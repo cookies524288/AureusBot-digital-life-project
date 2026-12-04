@@ -8,9 +8,10 @@ from aureus.common.prompt_text import (
 )
 
 from .api_keys import KeyResolver
-from .fake import FakePlanner, FakeReplyer
+from .fake import FakePlanner, FakeReplyer, FakeReranker
 from .interface import (
     LOCAL_EXPRESSION_EMBEDDING,
+    RERANKER,
     CallAttempt,
     CallPurpose,
     ModelPreference,
@@ -19,6 +20,9 @@ from .interface import (
     OrganCallError,
     OrganRequest,
     OrganResponse,
+    RerankRequest,
+    RerankResponse,
+    RerankScore,
     ToolCall,
     ToolDefinition,
     ToolExchange,
@@ -53,10 +57,12 @@ __all__ = [
     "BUILTIN_ORGANS",
     "EMPTY_SYSTEM_MESSAGE",
     "LOCAL_EXPRESSION_EMBEDDING",
+    "RERANKER",
     "CallAttempt",
     "CallPurpose",
     "FakePlanner",
     "FakeReplyer",
+    "FakeReranker",
     "KeyResolver",
     "LLMOrgan",
     "ModelKind",
@@ -75,6 +81,9 @@ __all__ = [
     "PromptTemplateError",
     "ProviderProtocol",
     "ReasoningLevel",
+    "RerankRequest",
+    "RerankResponse",
+    "RerankScore",
     "ToolCall",
     "ToolDefinition",
     "ToolExchange",

@@ -40,6 +40,7 @@ def test_flow_shows_builtin_planner_and_replyer_despite_legacy_names() -> None:
         ("judge", "replyer"),
         ("planner", "replyer"),
         ("replyer", "fast_model"),
+        ("reranker", "fast_model"),
     }
     assert any(
         e["source"] is None and e["target"] == "replyer" and "生成回复" in (e["label"] or "")

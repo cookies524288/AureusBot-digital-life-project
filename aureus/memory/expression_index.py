@@ -928,16 +928,20 @@ def distinct_expressions(
 
 
 def rank_expressions(
-    indexed: Sequence[IndexedExpression], raw_query: Vector, candidate_limit: int
+    indexed: Sequence[IndexedExpression],
+    raw_query: Vector,
+    candidate_limit: int,
+    *,
+    rerank_pool: bool = False,
 ) -> list[LanguageEntry]:
     """近簇召回、成员与簇中心加权，再用 MMR 避免候选集中。
 
-    candidate_limit 是本次候选上限（D119），不会超过硬上限 MAX_VECTOR_CANDIDATES。
+    普通选词保留 D119 的上限，重排序粗召回使用 D293 的配置上限。
     """
     query = _unit(raw_query, label="表达查询向量")
     if any(len(item.vector) != len(query) for item in indexed):
         raise ValueError("表达查询与索引向量维度不一致。")
-    limit = min(candidate_limit, MAX_VECTOR_CANDIDATES)
+    limit = candidate_limit if rerank_pool else min(candidate_limit, MAX_VECTOR_CANDIDATES)
     groups: dict[int, list[IndexedExpression]] = defaultdict(list)
     for item in indexed:
         groups[item.cluster].append(item)
