@@ -55,6 +55,8 @@ def decide(
     busy: bool,
     cautious: bool,
     has_channel: bool,
+    thread_reasons: Sequence[str] = (),
+    relationship_neglected: bool = False,
 ) -> InitiativeDecision:
     """按 D76 的顺序把关；原因只来自社交读数和到期约定，不让器官编造。"""
     checks = (
@@ -67,6 +69,7 @@ def decide(
             "有效精力档位不足",
         ),
         (has_channel, "还不知道用户在哪个通道"),
+        (not relationship_neglected, "对方近期多次未回应，等对方先开口"),
         (state.unanswered_streak < config.give_up_after, "连续没有回应，等用户先开口"),
         (state.pending_since is None, "还在等上一次的回应"),
         (state.contacts_today < daily_limit(config, cautious=cautious), "今天主动的次数已满"),
@@ -88,6 +91,7 @@ def decide(
         )
         reasons.append(f"{elapsed}，社交需求 {social_need.level:.0%}")
     reasons.extend(f"答应的事到期了：{item}" for item in due_items)
+    reasons.extend(thread_reasons)
     if not reasons:
         return InitiativeDecision(False, "没有要找的理由", ())
     return InitiativeDecision(True, "", tuple(reasons))

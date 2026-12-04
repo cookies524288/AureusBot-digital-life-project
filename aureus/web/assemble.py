@@ -170,6 +170,7 @@ def open_web(
             resource_people=core.people,
             people_affinity=core.affinity,
             people_attention=core.heartbeat.people_attention,
+            social_ledger=core.heartbeat.social_ledger,
             resource_memory_dir=core.paths.memory_dir,
             resource_emojis=core.emoji_store,
             suggest_emoji_replacement=(

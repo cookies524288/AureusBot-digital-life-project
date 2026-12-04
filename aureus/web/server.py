@@ -82,6 +82,7 @@ from aureus.people import (
     PeopleDirectory,
     PeopleError,
 )
+from aureus.people.social_ledger import SocialLedger
 from aureus.plugins import PluginBackendHost
 from aureus.plugins.marketplace import PluginMarketplace
 from aureus.safety import Ledger
@@ -608,6 +609,7 @@ def create_app(
     crash_summary_path: Path | None = None,
     people_affinity: AffinityBook | None = None,
     people_attention: InboxAttention | None = None,
+    social_ledger: SocialLedger | None = None,
     workbench_id_backfill: WorkbenchIdBackfill | None = None,
     background_jobs: JobQueue | None = None,
     read_models: ReadModelRegistry | None = None,
@@ -1394,6 +1396,8 @@ def create_app(
         people_attention,
         bridge=bridge,
         memory=resource_memory,
+        social_ledger=social_ledger,
+        timeline=timeline,
         on_change=publish_console,
     )
     register_plugin_manifest_routes(

@@ -100,6 +100,7 @@ from aureus.organs import (
 )
 from aureus.organs.api_keys import warn_about_plaintext_keys
 from aureus.people import AccountLink, AffinityBook, PeopleDirectory, PeopleError
+from aureus.people.social_ledger import SocialLedger
 from aureus.plugins import PluginBackendHost
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker, SafetyGateway
 from aureus.timeline import TimelineDatabase
@@ -476,6 +477,11 @@ def open_core(
             body=body,
             people=people,
             people_config=runtime.people,
+            social_ledger=(
+                SocialLedger(paths.database_file, the_clock, runtime.people, people, write_queue)
+                if runtime.people.social_ledger_enabled and not roleplay
+                else None
+            ),
             identity_history=identity_history,
             samples=samples,
             feedback=feedback,

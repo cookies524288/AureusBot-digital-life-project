@@ -2,16 +2,21 @@
 
 import sqlite3
 from collections.abc import Awaitable, Callable
+from dataclasses import asdict
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from aureus.common.sqlite import WriteGateTimeoutError
+from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_attention import InboxAttention
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.memory import MemoryIndex
 from aureus.people import AffinityBook, PeopleDirectory, PeopleError, Person, describe_affinity
 from aureus.people.directory import RobotMark
+from aureus.people.social_ledger import THREAD_TOPIC_MAX, SocialLedger
+from aureus.timeline import ActorType, TimelineDatabase
 
 from .core_bridge import Bridge, SameLoopBridge
 
@@ -49,6 +54,15 @@ class AccountLinkChange(BaseModel):
     account_id: str = Field(min_length=1, max_length=200)
 
 
+class ThreadChange(BaseModel):
+    """维护者用人物真实来信创建话题。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    topic: str = Field(min_length=1, max_length=THREAD_TOPIC_MAX)
+    record_id: int = Field(gt=0)
+    ttl_days: int | None = Field(default=None, ge=1, le=30)
+
+
 def register_people_routes(
     app: FastAPI,
     require_ready: Callable[..., Awaitable[str]],
@@ -60,6 +74,8 @@ def register_people_routes(
     bridge: Bridge | None = None,
     *,
     memory: MemoryIndex | None = None,
+    social_ledger: SocialLedger | None = None,
+    timeline: TimelineDatabase | None = None,
     on_change: Callable[[str], None] | None = None,
 ) -> None:
     """复用已登录维护者和同源检查；不创建独立的名单。
@@ -222,7 +238,86 @@ def register_people_routes(
         if not active(_token):
             raise HTTPException(401, "请先登录。")
         item["clues"] = clues
+        if social_ledger is not None:
+            item["social_ledger"] = {
+                "open_threads": [
+                    asdict(thread) for thread in social_ledger.open_threads(person_id)
+                ],
+                "interaction": asdict(
+                    social_ledger.interaction(
+                        person_id, affinity.current(person_id) if affinity else None
+                    )
+                ),
+                "edges": [asdict(edge) for edge in social_ledger.edges(person_id)],
+            }
         return item
+
+    @app.post("/api/people/{person_id}/threads")
+    async def add_thread(
+        person_id: int,
+        body: ThreadChange,
+        request: Request,
+        token: Annotated[str, Depends(require_ready)],
+    ) -> dict[str, int]:
+        if not same_origin(request):
+            raise HTTPException(403, "需要同源请求。")
+        if social_ledger is None or people is None or timeline is None:
+            raise HTTPException(409, "关系账本当前关闭。")
+        source = await timeline.async_read(timeline.get, body.record_id)
+        if (
+            source is None
+            or source.event_type != EVENT_MESSAGE
+            or source.actor_type not in (ActorType.USER, ActorType.PERSON)
+        ):
+            raise HTTPException(422, "线头需要引用人物的原始来信。")
+        metadata = source.metadata
+        source_id = metadata.get("person_id")
+        if type(source_id) is not int or source_id not in people.linked_person_ids(person_id):
+            raise HTTPException(422, "引用来信不属于该人物。")
+        platform = metadata.get("channel")
+        if not isinstance(platform, str):
+            raise HTTPException(422, "引用来信没有会话来源。")
+        key = ConversationKey(
+            platform,
+            str(metadata.get("account_id", "")),
+            str(metadata.get("message_type", "local")),
+            str(metadata.get("recipient_id", source.actor_id)),
+            metadata.get("temporary_group_id"),
+        )
+        if not active(token):
+            raise HTTPException(401, "请先登录。")
+        try:
+            thread_id = await social_ledger.add_thread(
+                person_id,
+                body.topic,
+                f"m{source.id}",
+                key.language_scope_key(),
+                body.ttl_days,
+                manual=True,
+            )
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        notify()
+        return {"id": thread_id}
+
+    @app.delete("/api/people/{person_id}/threads/{thread_id}")
+    async def close_thread(
+        person_id: int,
+        thread_id: int,
+        request: Request,
+        token: Annotated[str, Depends(require_ready)],
+        fulfilled: bool = False,
+    ) -> dict[str, bool]:
+        if not same_origin(request):
+            raise HTTPException(403, "需要同源请求。")
+        if social_ledger is None:
+            raise HTTPException(409, "关系账本当前关闭。")
+        if not active(token):
+            raise HTTPException(401, "请先登录。")
+        if not await social_ledger.close_thread(person_id, thread_id, fulfilled=fulfilled):
+            raise HTTPException(404, "未找到该人物待结案的话题。")
+        notify()
+        return {"changed": True}
 
     def change_link(
         person_id: int, platform: str, account_id: str, request: Request, token: str, *, add: bool

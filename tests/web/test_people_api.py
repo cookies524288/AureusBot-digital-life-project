@@ -15,8 +15,9 @@ from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.memory import HistoricalMemory, MemoryIndex, MemorySource
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory, PersonPlatformProfile
-from aureus.timeline import TimelineQuery
+from aureus.timeline import ActorType, TimelineQuery, VisibilityScope
 from aureus.web.server import create_app
+from tests.people.test_social_ledger import ledger_rig as ledger_rig
 from tests.web.test_server import GOOD, FakeHeartbeat, Rig, login, set_password
 
 ORIGIN = {"Origin": "http://testserver"}
@@ -579,3 +580,59 @@ def test_people_account_link_audit_failure_preserves_state(
             assert "synthetic failure" not in response.text
     assert people.find("line", "300") is None
     assert people.linked_person_ids(target.id) == (target.id, owner.id)
+
+
+def test_social_ledger_manual_thread_requires_same_origin_and_person_evidence(ledger_rig):
+    ledger, people, _, db = ledger_rig
+    rig = Rig(db.parent)
+    contact = people.meet("qq", "alice")
+    other = people.meet("qq", "bob")
+    record = rig.timeline.append(
+        event_type="message",
+        content="讨论计划",
+        actor_type=ActorType.PERSON,
+        actor_id="alice",
+        visibility=VisibilityScope.USER_ONLY,
+        metadata={
+            "person_id": contact.id,
+            "channel": "qq",
+            "account_id": "bot",
+            "message_type": "private",
+            "recipient_id": "alice",
+        },
+    )
+    rig.app = create_app(
+        config=rig.config,
+        auth=rig.auth,
+        sessions=rig.sessions,
+        channel=WebChannel(FakeHeartbeat()),
+        timeline=rig.timeline,
+        resource_people=people,
+        social_ledger=ledger,
+    )
+    detail = f"/api/people/{contact.id}"
+    payload = {"topic": "下次确认", "record_id": record.id}
+    try:
+        with rig.client() as client:
+            assert client.post(f"{detail}/threads", headers=ORIGIN, json=payload).status_code == 401
+            set_password(rig)
+            login(client, GOOD)
+            assert client.post(f"{detail}/threads", json=payload).status_code == 403
+            assert (
+                client.post(
+                    f"/api/people/{other.id}/threads", headers=ORIGIN, json=payload
+                ).status_code
+                == 422
+            )
+            response = client.post(f"{detail}/threads", headers=ORIGIN, json=payload)
+            assert response.status_code == 200, response.text
+            thread_id = response.json()["id"]
+            account = client.get(detail).json()["social_ledger"]
+            assert [thread["topic"] for thread in account["open_threads"]] == ["下次确认"]
+            assert account["interaction"]["neglect"] == 0
+            assert client.delete(
+                f"{detail}/threads/{thread_id}?fulfilled=true", headers=ORIGIN
+            ).json()["changed"]
+            assert not client.get(detail).json()["social_ledger"]["open_threads"]
+    finally:
+        rig.close()

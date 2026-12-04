@@ -80,7 +80,7 @@ from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
 from aureus.heartbeat.memory_summary_source import summary_scope_for
 from aureus.heartbeat.monologue import GlobalMonologueBuffer, InnerMonologueEntry, MonologueAction
 from aureus.heartbeat.nightly_reflection import NightlyReflection
-from aureus.heartbeat.people_context import format_people_context_group
+from aureus.heartbeat.people_context import format_people_context_group, format_social_context
 from aureus.heartbeat.perception import (
     Perception,
     QQChatAction,
@@ -115,6 +115,7 @@ from aureus.heartbeat.reply_segments import ReplyDraft, prepare_reply, strip_ter
 from aureus.heartbeat.reply_strategy import ReplyStrategy, judge_allowed
 from aureus.heartbeat.round_timing import Phase, RoundTiming, timing_now
 from aureus.heartbeat.round_trace import CURRENT_TRACE, SuggestionSnapshot
+from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.speech_rules import (
     FACT_BOUNDARY,
     fact_anomaly,
@@ -151,6 +152,7 @@ from aureus.organs import (
     join_prompt,
 )
 from aureus.people import AffinityBook, PeopleDirectory, Person, PersonRecallGroup
+from aureus.people.social_ledger import SocialLedger
 from aureus.safety import (
     CallRejectedError,
 )
@@ -283,6 +285,7 @@ class _ReplyJob:
     history_ids: tuple[int, ...] = ()
     working_context: str = ""
     people_history: PersonRecallGroup | None = None
+    social_context: str = ""
     inbox_attention: bool = False
     media_sources: tuple[Perception, ...] = ()
     image_history: Sequence[TimelineRecord] = ()
@@ -632,6 +635,7 @@ class ConversationFlow:
         expression_index: ExpressionVectorIndex | None = None,
         people: PeopleDirectory | None = None,
         people_config: PeopleConfig | None = None,
+        social_ledger: SocialLedger | None = None,
         working_memory: WorkingMemory | None = None,
         platform_history: PlatformHistory | None = None,
         history_retention: HistoryRetention | None = None,
@@ -696,6 +700,7 @@ class ConversationFlow:
         )
         self._people = people
         self._people_config = people_config or PeopleConfig()
+        self._social_ledger = social_ledger
         self._working_memory = working_memory
         self.platform_history = platform_history
         self.history_retention = history_retention
@@ -1233,6 +1238,15 @@ class ConversationFlow:
         history_ids = (*experience_ids, *(record.id for record in [*history, *messages]))
         history_route = ConversationKey.from_perception(target) if target.route else None
         route_key = history_route.language_scope_key() if history_route is not None else None
+        social_context = ""
+        if self._social_ledger is not None and person_id is not None:
+            social_context = await asyncio.to_thread(
+                format_social_context,
+                self._social_ledger,
+                person_id,
+                social_scope(target).language_scope_key(),
+                self._affinity,
+            )
         job = _ReplyJob(
             strategy=strategy,
             history=history,
@@ -1254,6 +1268,7 @@ class ConversationFlow:
             history_ids=frozen_history.history_ids if frozen_history is not None else history_ids,
             working_context=working_context,
             people_history=people_history,
+            social_context=social_context,
             inbox_attention=inbox_attention,
             can_quote=can_quote,
             history_route=history_route,
@@ -2479,6 +2494,7 @@ class ConversationFlow:
             fixed_context_tokens=estimate_tokens(planner_context) + schema_tokens,
             target_record_ids=tuple(heard.record.id for heard in job.target_candidates),
         )
+        prompt += job.social_context
         if mention_prompt := _mention_pull_prompt(job):
             prompt += mention_prompt
             if trace is not None:
@@ -3051,6 +3067,7 @@ class ConversationFlow:
                         None,
                         (
                             job.replyer_context,
+                            job.social_context,
                             FACT_BOUNDARY if self._fact_boundary(job) else "",
                             speech_rules_text(
                                 speech_rule_group(self._speech_rules, job.language_scope_key)

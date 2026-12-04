@@ -202,6 +202,7 @@ from aureus.heartbeat.reply_strategy import ReplyStrategy, choose_strategy
 from aureus.heartbeat.round_timing import RoundTiming, timing_now
 from aureus.heartbeat.round_trace import BackgroundImageTrace, OrganCaller, observed_organ_call
 from aureus.heartbeat.self_check import describe_self_check
+from aureus.heartbeat.social_observer import SocialObserver, social_scope
 from aureus.hormones import (
     HormoneEffects,
     HormoneKind,
@@ -241,6 +242,7 @@ from aureus.people import (
     Person,
     describe_affinity,
 )
+from aureus.people.social_ledger import THREAD_URGENT_IN, SocialLedger
 from aureus.safety import (
     ACTION_CALL_ORGAN,
     ACTION_REPLY_TO_USER,
@@ -373,6 +375,7 @@ class Heartbeat:
         style_guard: StyleGuardConfig | None = None,
         speech_rules: SpeechRulesConfig | None = None,
         social_random: Callable[[], float] = random,
+        social_ledger: SocialLedger | None = None,
     ) -> None:
         """创建心跳。时间线要由调用方先打开。
 
@@ -395,6 +398,7 @@ class Heartbeat:
             people: 人物档案，收感知时按（通道, 账号）认人；
                 不给就不认人，只按通道给的可信度分用户和别人。
             people_config: 人际配置，控制回复是否附带历史资料。
+            social_ledger: 可选关系账本，汇总已发生的互动及有据观察。
             identity_history: 身份的版本历史，要已经和 identity.toml 对过；醒来时据此记下用户改了
                 哪几层设定（D62）。不给就不记。
             samples: 身体信号样本存储，要已经打开；心跳按 [body] sample_interval_seconds
@@ -451,6 +455,12 @@ class Heartbeat:
         self._timezone = timezone
         self._body = body
         self._people = people
+        self._social_ledger = social_ledger
+        self._social_observer = (
+            SocialObserver(social_ledger, clock, self._call_organ)
+            if social_ledger is not None
+            else None
+        )
         self._people_attention = (
             PeopleAttention(
                 people,
@@ -556,6 +566,7 @@ class Heartbeat:
             expression_index=expression_index,
             people=people,
             people_config=people_config,
+            social_ledger=social_ledger,
             working_memory=working_memory,
             platform_history=(
                 PlatformHistory(inbox_store, timeline.platform_history) if inbox_store else None
@@ -794,6 +805,11 @@ class Heartbeat:
     def people_attention(self) -> InboxAttention | None:
         """网页使用运行中的同一份关注名单。"""
         return self._platform_inbox if self._inbox_attention_enabled() else None
+
+    @property
+    def social_ledger(self) -> SocialLedger | None:
+        """网页人物详情使用运行中的同一份关系账本。"""
+        return self._social_ledger
 
     @property
     def history_retention(self) -> HistoryRetention | None:
@@ -1171,7 +1187,17 @@ class Heartbeat:
 
         task.add_done_callback(finished)
 
+    def _social_observation_allowed(self, key: ConversationKey) -> bool:
+        return (
+            not self._stop_requested
+            and not self._maintenance_paused
+            and not self._halt_status.halted
+            and (key.kind == "local" or self._conversation._route_allowed(key))
+        )
+
     def _cancel_social_tasks(self) -> None:
+        if self._social_observer is not None:
+            self._social_observer.cancel()
         for task in self._pending_social.values():
             task.cancel()
 
@@ -1908,6 +1934,14 @@ class Heartbeat:
         if not diary_running:
             await self._maybe_start_persona_review()
         self._maybe_consolidate_memory()
+        if self._social_observer is not None:
+            self._social_observer.tick(
+                can_use_model="fast_model" in self._available_organs
+                and self._current_strategy().effective_tier
+                not in (EnergyTier.LOW, EnergyTier.OVERDRAFT)
+                and not self._halt_status.halted,
+                allows=self._social_observation_allowed,
+            )
         if self._emoji_maintenance is not None:
             self._emoji_maintenance.maybe_start(self._clock.now())
             if not self._can_label_emoji():
@@ -1977,6 +2011,7 @@ class Heartbeat:
         maintenance = self._emoji_maintenance
         language_maintenance = self._language_maintenance
         async with (
+            finish_after(self._social_observer.finish if self._social_observer else None),
             finish_after(recall.close if recall is not None else None),
             finish_after(image_worker.wait if image_worker is not None else None),
             finish_after(self._wait_for_indexing),
@@ -2766,10 +2801,17 @@ class Heartbeat:
     ) -> ReceiptTail | None:
         if heard.perception.trust is TrustLevel.VERIFIED_USER:
             self._last_conversation_at = self._clock.now()
-        if self._stop_requested or plan is None or person_id is None:
+        if person_id is None:
+            return None
+        ledger = self._social_ledger
+        if (self._stop_requested or plan is None) and ledger is None:
             return None
 
         async def finish() -> None:
+            if ledger is not None:
+                await ledger.note_interaction(person_id, outbound=True)
+            if self._stop_requested or plan is None:
+                return
             # 收尾开始后由原回执项等待；仅数据库操作离开事件循环。
             await self._agenda_hooks._apply_agenda(plan, person_id, reply_record)
             if plan.interest is not None and heard.is_user:
@@ -2896,6 +2938,20 @@ class Heartbeat:
             return
         await self._record_triggers(triggers)
         await self._record_affinity(pending.person_id, attempt.judgment, record)
+        if (
+            self._social_ledger is not None
+            and pending.person_id is not None
+            and attempt.judgment is not None
+        ):
+            minimum = self._hormones.config.min_confidence if self._hormones else 0.3
+            observations = tuple(
+                item.kind for item in attempt.judgment.toward_me if item.confidence >= minimum
+            )
+            await self._social_ledger.note_judge(
+                pending.person_id,
+                positive=bool(observations)
+                and all(kind is TowardMeKind.PRAISE for kind in observations),
+            )
 
     async def _record_adopted_judgment(
         self, pending: _PendingJudgment, attempt: _JudgeAttempt
@@ -3637,6 +3693,18 @@ class Heartbeat:
             if inbox_message is not None and inbox is not None and message_residence is None:
                 await inbox.store.async_mark_read([inbox_message.id])
             self._pending.popleft()
+            if (
+                self._social_observer is not None
+                and person is not None
+                and (perception.trust is not TrustLevel.UNVERIFIED or not person.is_user)
+                and not record.metadata.get("qq_social_notice")
+            ):
+                key = social_scope(perception)
+                if self._social_observation_allowed(key):
+                    observer = self._social_observer
+                    if key.kind != "group" or perception.mentioned:
+                        await observer.ledger.note_interaction(person.id, outbound=False)
+                    observer.note(key, person.id, record)
             priority = self._reply_priority(perception, person)
             if priority is None:
                 # 确认不了身份（或通道和档案对不上）就不回，朝安全方向倒。
@@ -4149,6 +4217,28 @@ class Heartbeat:
             reading = self._reading
             social = reading.social_need if reading is not None else None
             mood = await self._async_read_mood(person_id, viewer_is_user=True, strict=True)
+            thread_reasons = ()
+            neglected = False
+            ledger = self._social_ledger
+            if ledger is not None and target is not None and person_id is not None:
+                stats = await asyncio.to_thread(ledger.interaction, person_id)
+                neglected = stats.neglect >= ledger.config.neglect_initiative_block_at
+                affinity = (
+                    await asyncio.to_thread(self._affinity.current, person_id)
+                    if self._affinity
+                    else None
+                )
+                if affinity is not None and affinity >= ledger.config.reconciliation_affinity_below:
+                    threads = await asyncio.to_thread(
+                        ledger.open_threads,
+                        person_id,
+                        source_scope=social_scope(target).language_scope_key(),
+                    )
+                    thread_reasons = tuple(
+                        f"待续话题即将到期：{thread.topic}"
+                        for thread in threads
+                        if thread.expires_at <= now + THREAD_URGENT_IN
+                    )
             decision = decide(
                 now=now,
                 config=tracker.config,
@@ -4164,6 +4254,8 @@ class Heartbeat:
                 or (target is not None and self._reply_outbox.has_pending(target)),
                 cautious=mood.cautious if mood is not None else False,
                 has_channel=target is not None,
+                thread_reasons=thread_reasons,
+                relationship_neglected=neglected,
             )
             if decision.allowed and self._cortisol is not None and self._cortisol.should_defer(now):
                 decision = InitiativeDecision(False, "皮质醇调节读数达到延后门槛", ())
@@ -4639,7 +4731,7 @@ class Heartbeat:
                     prompt=build_initiative_plan_prompt(
                         conversation.history, conversation.user_name, job.reasons, self._timezone
                     ),
-                    system_context=conversation.full_context,
+                    system_context=conversation.full_context + conversation.social_context,
                     purpose=CallPurpose.OPTIONAL,
                 )
             )
@@ -4662,7 +4754,8 @@ class Heartbeat:
                         with_splits=self._config.split_reply_enabled,
                     ),
                     system_context=replyer_system_context(
-                        conversation.replyer_context, self._attention_drift
+                        conversation.replyer_context + conversation.social_context,
+                        self._attention_drift,
                     ),
                     purpose=CallPurpose.OPTIONAL,
                 )
@@ -4702,11 +4795,25 @@ class Heartbeat:
                 after_failure()
                 return
             interrupted = self._initiative_handoff_generation != handoff_generation
+
+            def delivered() -> None:
+                after_delivery()
+                ledger, directory = self._social_ledger, self._people
+                if ledger is None or directory is None:
+                    return
+
+                async def note() -> None:
+                    person = await asyncio.to_thread(directory.find, *_conversation_of(destination))
+                    if person is not None:
+                        await ledger.note_interaction(person.id, outbound=True)
+
+                self._defer_record(note)
+
             self._deliver_reply(
                 destination,
                 record,
                 outcome.reply_segments,
-                after_delivery,
+                delivered,
                 after_failure,
                 can_deliver=(lambda: False) if interrupted else None,
             )
