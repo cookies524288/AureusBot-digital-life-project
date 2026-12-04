@@ -612,6 +612,13 @@ config_version = 1
 
 # 每日日记（D80）：失败当天不再试，不补写；与记忆开关相互独立。
 [language]
+# curation_enabled = true
+# curation_mode = "report"
+# curation_expression_similarity = 0.92
+# curation_persona_mode = "conservative"
+# curation_jargon_window_days = 14
+# curation_jargon_recheck_days = 30
+# curation_emoji_similarity = 0.95
 expression_quality_enabled = true  # 用 judge 每批另检查最多 10 条表达，按可选模型预算计费。
 # 定期合并重复条目并停用“从未召回且无释义”的学习条目；只停用，可恢复。
 cleanup_enabled = true

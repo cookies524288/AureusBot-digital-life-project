@@ -1,6 +1,7 @@
 """D296 表达策展在报告模式只留下运行报告。"""
 
 from contextlib import closing
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -76,5 +77,73 @@ async def test_curation_report_mode_performs_zero_writes(
         loser = next(item for item in before if item.entry_key != survivor.entry_key)
         assert store.update_entry(LanguageKind.EXPRESSION, loser.entry_key, None, True)
         assert len(store.expression_pool()) == 2
+    finally:
+        timeline.close()
+
+
+@pytest.mark.asyncio
+async def test_curation_jargon_14d_in_group_verify_and_30d_recheck(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "isolated.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), "0006_curation_memes")
+    clock = ManualClock(NOW)
+    store = LanguageStore(path, clock=clock)
+    store.open()
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    try:
+        route = {"message_type": "group", "channel": "qq", "account_id": "bot", "recipient_id": "g"}
+        samples = []
+        for sender in ("friend-a", "friend-b", "friend-c", "friend-d", "robot"):
+            record = timeline.append(
+                "message", "集合打星灯", ActorType.PERSON, sender, VisibilityScope.GROUP, route
+            )
+            samples.append(LanguageSample(f"t:{record.id}", record.id, sender, record.content))
+        store.observe(
+            samples,
+            [
+                LanguageProposal(
+                    LanguageKind.JARGON,
+                    "星灯",
+                    "合成群内活动",
+                    tuple(sample.record_id for sample in samples),
+                )
+            ],
+        )
+
+        async def uncalled(request: OrganRequest) -> OrganResponse:
+            raise AssertionError(request.organ_id)
+
+        curation = LanguageCuration(
+            store,
+            None,
+            clock,
+            LanguageConfig(curation_mode="apply"),
+            identity,
+            uncalled,
+            timeline=timeline,
+            robot=lambda _platform, sender: sender == "robot",
+        )
+        await curation.run()
+        with closing(open_connection(path)) as conn:
+            row = conn.execute(
+                "SELECT evidence_count, passed FROM jargon_verification_state"
+            ).fetchone()
+            assert tuple(row) == (4, 1)
+        clock.advance(timedelta(days=15))
+        await curation.run()
+        with closing(open_connection(path)) as conn:
+            row = conn.execute("SELECT count(*) FROM curation_runs WHERE kind='jargon'").fetchone()
+            assert row[0] == 1
+        clock.advance(timedelta(days=15))
+        await curation.run()
+        with closing(open_connection(path)) as conn:
+            row = conn.execute(
+                "SELECT evidence_count, passed FROM jargon_verification_state"
+            ).fetchone()
+            assert tuple(row) == (0, 0)
     finally:
         timeline.close()

@@ -5,6 +5,7 @@ import json
 from collections.abc import Awaitable, Callable
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from math import hypot, sumprod
 from typing import Literal
 from uuid import uuid4
@@ -12,11 +13,11 @@ from uuid import uuid4
 from aureus.common import Clock, LanguageConfig
 from aureus.common.sqlite import open_connection, write_transaction
 from aureus.identity import Identity
-from aureus.memory import ExpressionVectorIndex, LanguageStore
+from aureus.memory import ExpressionVectorIndex, LanguageKind, LanguageStore
 from aureus.memory.language_matching import LanguageEntry
 from aureus.organs import CallPurpose, OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError
-from aureus.timeline import TimelineDatabase, VisibilityScope
+from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
 
 
 @dataclass(frozen=True)
@@ -176,6 +177,97 @@ class LanguageCuration:
             and self._group_evidence(item)
         ]
 
+    def _jargon_rechecks(self) -> None:
+        timeline = self.timeline
+        if timeline is None:
+            return
+        now = self.clock.now()
+        cutoff = now - timedelta(days=self.config.curation_jargon_window_days)
+        retry_before = now - timedelta(days=self.config.curation_jargon_recheck_days)
+        with closing(open_connection(self.store.database_path, read_only=True)) as conn:
+            checked = {
+                row[0]: datetime.fromisoformat(row[1])
+                for row in conn.execute(
+                    "SELECT entry_key, verified_at FROM jargon_verification_state"
+                )
+            }
+        results = []
+        for entry in self.store.entries(LanguageKind.JARGON):
+            previous = checked.get(entry.entry_key)
+            if previous is not None and previous > retry_before:
+                continue
+            if not entry.detail.strip() or not entry.evidence_ids:
+                continue
+            seeds = [timeline.get(key) for key in entry.evidence_ids]
+            routes = {
+                (record.metadata.get("account_id"), record.metadata.get("recipient_id"))
+                for record in seeds
+                if record is not None
+                and record.visibility is VisibilityScope.GROUP
+                and record.metadata.get("message_type") == "group"
+                and (self.robot is None or not self.robot("qq", record.actor_id))
+            }
+            count = 0
+            for account, recipient in routes:
+                if not isinstance(account, str) or not isinstance(recipient, str):
+                    continue
+                records = timeline.query(
+                    TimelineQuery(
+                        event_type="message",
+                        visibility=VisibilityScope.GROUP,
+                        since_time=cutoff,
+                        metadata={
+                            "channel": "qq",
+                            "account_id": account,
+                            "recipient_id": recipient,
+                            "message_type": "group",
+                        },
+                        limit=500,
+                        latest=True,
+                    )
+                )
+                speakers = {
+                    record.actor_id
+                    for record in records
+                    if record.timestamp <= now
+                    and record.actor_type in (ActorType.USER, ActorType.PERSON)
+                    and entry.text.casefold() in record.content.casefold()
+                    and (self.robot is None or not self.robot("qq", record.actor_id))
+                }
+                count = max(count, len(speakers))
+            if routes:
+                results.append((entry.entry_key, count, count >= 2))
+            if len(results) >= min(200, self.config.cleanup_batch_limit):
+                break
+        if not results:
+            return
+        report = CurationReport(
+            uuid4().hex,
+            self.config.curation_mode,
+            "jargon",
+            len(results),
+            0,
+            0,
+            0,
+            len(results),
+            tuple(
+                {"key": key, "evidence_count": str(count), "passed": str(passed)}
+                for key, count, passed in results
+            ),
+            now.isoformat(),
+        )
+        if self.config.curation_mode == "apply":
+            with write_transaction(
+                self.store.database_path, operation="memory.curation_jargon"
+            ) as conn:
+                conn.executemany(
+                    """INSERT INTO jargon_verification_state VALUES (?, ?, ?, ?)
+                    ON CONFLICT(entry_key) DO UPDATE SET verified_at=excluded.verified_at,
+                    evidence_count=excluded.evidence_count, passed=excluded.passed""",
+                    ((key, now.isoformat(), count, passed) for key, count, passed in results),
+                )
+        self._persist(report)
+
     async def run(self) -> tuple[int, int]:
         """汇报完整表达检查，应用仅处理未人工维护的本地学习条目。"""
         if not self.config.curation_enabled or not await asyncio.to_thread(self._available):
@@ -228,4 +320,5 @@ class LanguageCuration:
             self.clock.now().isoformat(),
         )
         await asyncio.to_thread(self._persist, report)
+        await asyncio.to_thread(self._jargon_rechecks)
         return (merged, disabled) if mode == "apply" else (0, 0)
