@@ -65,7 +65,8 @@ return {before, entries:[...nav.querySelectorAll('.shell-label')].map(e=>e.textC
     page.command("Input.dispatchMouseEvent", type="mouseMoved", x=400, y=200)
     _evaluate(
         page,
-        "await wait(() => getComputedStyle(document.querySelector('.shell-backdrop')).backdropFilter "
+        "await wait(() => getComputedStyle(document.querySelector('.shell-backdrop'))"
+        ".backdropFilter "
         "=== 'blur(0px)', '背景复原');",
     )
 
@@ -135,7 +136,8 @@ def test_platform_gesture_and_settings_heading(
         )
         assert not browser.evaluate(
             "!!document.querySelector('.inbox-settings-button') || "
-            "[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='打开 QQ 设置')"
+            "[...document.querySelectorAll('button')].some(b=>"
+            "b.textContent.trim()==='打开 QQ 设置')"
         )
         open_settings(browser, width)
         _navigate(browser, "/config")
