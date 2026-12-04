@@ -8,18 +8,98 @@ from pydantic import ValidationError
 
 from aureus.body import EnergyTier
 from aureus.common import LanguageConfig
+from aureus.heartbeat.events import EVENT_INNER_MONOLOGUE
 from aureus.organs import (
+    LOCAL_EXPRESSION_EMBEDDING,
     CallPurpose,
     OrganCallError,
     OrganRequest,
     OrganResponse,
     RerankResponse,
     RerankScore,
+    ToolCall,
 )
 from aureus.safety import EnergyDepletedError
+from aureus.timeline import VisibilityScope
 from tests.heartbeat.test_expression_recall import PLAN, _candidate_styles, build_recall
+from tests.heartbeat.test_main_loop import Factory, ScriptedOrgans
 
 pytestmark = pytest.mark.asyncio
+
+
+async def test_heartbeat_monologue_reaches_normal_expression_query_without_chat_leak(
+    tmp_path: Path,
+) -> None:
+    monologue = "我想用一句短短的问候拉近距离。"
+    ignored = "合成模型普通输出，不是角色自白。"
+    recall, legacy = build_recall(tmp_path, 65, selected=[1])
+    recall.has_reranker = True
+    expression_calls: list[OrganRequest] = []
+
+    async def expression_call(request: OrganRequest) -> OrganResponse:
+        expression_calls.append(request)
+        if request.rerank is None:
+            return await legacy(request)
+        scores = tuple(RerankScore(index, float(15 - index)) for index in range(15))
+        return OrganResponse(request.organ_id, "", ranking=RerankResponse(scores, "fake"))
+
+    class DialogueOrgans(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.context.get("task") == "plan":
+                self.requests.append(request)
+                return OrganResponse(
+                    "planner",
+                    ignored,
+                    tool_calls=(
+                        ToolCall(
+                            "reply",
+                            "synthetic-monologue",
+                            {"addressed_to_me": "yes", "monologue": monologue},
+                        ),
+                    ),
+                )
+            return await super().call(request)
+
+    recall._call = expression_call
+    factory = Factory(tmp_path / "timeline.sqlite")
+    harness = factory.make(DialogueOrgans("你好呀。"))
+    flow = harness.heartbeat._conversation
+    flow.expression_recall = recall
+    flow._language = recall._language
+    harness.heartbeat.wake_up()
+    try:
+        await harness.exchange("你好！")
+        embedded, reranked, selected = expression_calls
+        assert [request.organ_id for request in expression_calls] == [
+            LOCAL_EXPRESSION_EMBEDDING,
+            "reranker",
+            "fast_model",
+        ]
+        assert reranked.rerank is not None
+        (phrase,) = embedded.embedding_inputs
+        assert isinstance(phrase, str) and monologue in phrase and ignored not in phrase
+        assert reranked.rerank.query == phrase
+        assert selected.context["task"] == "expression_selection" and phrase in selected.prompt
+
+        [reply] = [
+            request for request in harness.organs.requests if request.context.get("task") == "reply"
+        ]
+        assert monologue in reply.system_context
+        assert any("可用「说法" in text for _, text in reply.preceding_messages)
+        assert all(monologue not in text for _, text in reply.preceding_messages)
+        [entry] = harness.records(EVENT_INNER_MONOLOGUE)
+        assert entry.content == monologue and entry.visibility is VisibilityScope.PRIVATE
+        assert await flow.chat_history.project(entry) is None
+        visible = [
+            row
+            for record in harness.records("message")
+            if (row := await flow.chat_history.project(record)) is not None
+        ]
+        assert visible and all(monologue not in record.content for record in visible)
+        assert [sent.content for sent in harness.sent] == ["你好呀"]
+    finally:
+        await harness.heartbeat.shut_down()
+        factory.close()
 
 
 @pytest.mark.parametrize("selected,pool_size", [([], 50), ([1, 15], 50), ([1, 15], 60)])
