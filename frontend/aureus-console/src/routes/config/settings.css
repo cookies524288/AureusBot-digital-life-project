@@ -38,7 +38,7 @@
 }
 .full-config-settings .full-config-head-row {
   position:sticky;top:0;z-index:25;flex:none;display:flex;align-items:flex-end;justify-content:space-between;gap:16px;
-  background:var(--bg);padding-block:8px 10px;
+  background:transparent;padding-block:8px 10px;
   width:100%;margin:0 0 20px;flex-wrap:wrap;min-width:0;min-height:0;border:0;
 }
 .full-config-settings .full-config-head-row::after {

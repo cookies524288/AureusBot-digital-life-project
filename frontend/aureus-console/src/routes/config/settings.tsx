@@ -561,7 +561,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
       {message && <p role="status">{message}</p>}
       {!restoreAll && error && <p role="alert">{error}</p>}
     </div>
-    {restoreAll && <dialog ref={restoreDialog} className="ui-dialog" aria-labelledby="qq-restore-title" aria-describedby="qq-restore-scope"
+    {restoreAll && <dialog closedby="any" ref={restoreDialog} className="ui-dialog" aria-labelledby="qq-restore-title" aria-describedby="qq-restore-scope"
       onCancel={event => { if (busy) event.preventDefault() }} onClose={() => setRestoreAll(false)}>
       <div className="ui-dialog-head"><h2 id="qq-restore-title">恢复全部默认设置（全站）</h2></div>
       <div id="qq-restore-scope" className="ui-dialog-body">

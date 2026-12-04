@@ -1,7 +1,7 @@
 import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
-import { logout, refreshAuth, requestPasswordChange, shutdown } from './lib/auth'
+import { logout, refreshAuth, shutdown } from './lib/auth'
 import { ConsoleLiveContext, createConsoleLive, type ConsoleLive } from './lib/console-live'
 import { createLiveQueryUpdates } from './lib/live-query'
 import { queryClient } from './lib/query'
@@ -15,29 +15,16 @@ import { BrandMark, ShellIcon } from './shell-icons'
 import { startRouteEntrance } from './shell-motion'
 import { trackScrollbarEdge } from './shell-scrollbar'
 import { ConfirmDialog } from './ui/ConfirmDialog'
-import {
-  GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_HOME_PATH, MEMORY_INSPECTION_PATH,
-  MEMORY_OPERATIONS_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH,
-} from './routes/memory/paths'
+import { MEMORY_HOME_PATH } from './routes/memory/paths'
 
 export { initializeTheme }
 
 export function ThemeToggle({ label = false, className }: { label?: boolean; className?: string }) {
   const theme = useSyncExternalStore(subscribeTheme, currentTheme, () => 'light')
   const dark = theme === 'dark'
-  return (
-    <button
-      className={className ?? 'shell-theme'}
-      type="button"
-      title={dark ? '切到浅色主题' : '切到深色主题'}
-      aria-label="深色主题"
-      aria-pressed={dark}
-      onClick={() => toggleTheme()}
-    >
-      <ShellIcon name="theme" />
-      {label && <span className="shell-label">主题</span>}
-    </button>
-  )
+  return <button className={className ?? 'shell-theme'} type="button"
+    title={dark ? '切到浅色主题' : '切到深色主题'} aria-label="深色主题" aria-pressed={dark}
+    onClick={() => toggleTheme()}><ShellIcon name="theme" />{label && <span className="shell-label">主题</span>}</button>
 }
 
 const sections = [
@@ -84,7 +71,6 @@ export function ConsoleShell() {
   const pathname = useRouterState({ select: state => state.resolvedLocation?.pathname ?? state.location.pathname })
   const navRef = useRef<HTMLElement>(null)
   const routeRef = useRef<HTMLDivElement>(null)
-  const menuRef = useRef<HTMLDetailsElement>(null)
 
   useEffect(trackScrollbarEdge, [pathname])
 
@@ -96,16 +82,7 @@ export function ConsoleShell() {
     }
   }, [pathname])
 
-  useEffect(() => {
-    function closeMenu(event: PointerEvent) {
-      if (menuRef.current?.open && !event.composedPath().includes(menuRef.current)) menuRef.current.open = false
-    }
-    document.addEventListener('pointerdown', closeMenu)
-    return () => document.removeEventListener('pointerdown', closeMenu)
-  }, [])
-
   function collapseNav() {
-    if (menuRef.current) menuRef.current.open = false
     if (navRef.current?.matches(':hover')) navRef.current.dataset.collapsed = 'true'
     const active = document.activeElement
     if (active instanceof HTMLElement && navRef.current?.contains(active)) active.blur()
@@ -141,28 +118,6 @@ export function ConsoleShell() {
           </Fragment>)}
         </div>
         <div className="shell-foot">
-          <details className="console-legacy-nav" ref={menuRef} onKeyDown={event => {
-            if (event.key === 'Escape' && menuRef.current?.open) {
-              menuRef.current.open = false
-              menuRef.current.querySelector('summary')?.focus()
-            }
-          }}>
-            <summary className="shell-item" aria-label="更多页面"><ShellIcon name="more" /><span className="shell-label">更多页面</span></summary>
-            <div className="console-legacy-links">
-              <Link to={PICTURE_MEMORY_PATH} onClick={collapseNav}>图片记忆</Link>
-              <Link to={TEXT_MEMORY_PATH} onClick={collapseNav}>文字记忆</Link>
-              <Link to={GRAPH_MEMORY_PATH} onClick={collapseNav}>关系图</Link>
-              <Link to="/memory/profiles" onClick={collapseNav}>人物画像</Link>
-              <Link to={MEMORY_TRANSFER_PATH} onClick={collapseNav}>记忆导入导出</Link>
-              <Link to={MEMORY_FLOW_PATH} onClick={collapseNav}>记忆流</Link>
-              <Link to={MEMORY_OPERATIONS_PATH} onClick={collapseNav}>移除记录</Link>
-              <Link to={MEMORY_INSPECTION_PATH} onClick={collapseNav}>记忆检修</Link>
-            </div>
-          </details>
-          <ThemeToggle label className="shell-item" />
-          <button className="shell-item" type="button" disabled={pending} title="修改密码" aria-label="修改密码" onClick={requestPasswordChange}>
-            <ShellIcon name="password" /><span className="shell-label">修改密码</span>
-          </button>
           <button className="shell-item" type="button" disabled={pending} title="退出登录" aria-label="退出登录" onClick={() => void perform(logout)}>
             <ShellIcon name="logout" /><span className="shell-label">退出登录</span>
           </button>
