@@ -51,6 +51,8 @@
 .console-audit-actions input[type=number] { width: 4.5rem; }
 .console-audit-list { display: grid; align-content: start; gap: 0.25rem; max-height: min(40rem, 60dvh); overflow: auto; overscroll-behavior: contain; }
 .console-audit-record { justify-content: space-between; padding: 0.65rem; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
+summary.console-audit-record { display: list-item; cursor: pointer; }
+summary.console-audit-record > :not(:last-child) { margin-inline-end: 0.6rem; }
 .console-audit-event { display: grid; gap: 0.25rem; text-align: start; overflow-wrap: anywhere; }
 .console-audit small, .console-audit time { color: var(--text-2); }
 .console-audit-dialog { width: min(38rem, calc(100% - 2rem)); max-height: 90dvh; padding: 1rem; overflow: auto; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); color: var(--text); }

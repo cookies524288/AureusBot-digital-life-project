@@ -25,6 +25,8 @@ from aureus.organs import CallPurpose, OrganCallError, OrganRequest, OrganRespon
 from aureus.safety import CallRejectedError
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
 
+CURATION_REPORT_ITEM_LIMIT = 200
+
 
 @dataclass(frozen=True)
 class CurationReport:
@@ -247,7 +249,7 @@ class LanguageCuration:
                 count = max(count, len(speakers))
             if routes:
                 results.append((entry.entry_key, count, count >= 2))
-            if len(results) >= min(200, self.config.cleanup_batch_limit):
+            if len(results) >= min(CURATION_REPORT_ITEM_LIMIT, self.config.cleanup_batch_limit):
                 break
         if not results:
             return
@@ -309,7 +311,7 @@ class LanguageCuration:
                     break
             else:
                 pool[digest] = vector
-        return duplicates[: min(200, self.config.cleanup_batch_limit)]
+        return duplicates[: min(CURATION_REPORT_ITEM_LIMIT, self.config.cleanup_batch_limit)]
 
     async def _curate_emoji(self) -> None:
         emoji = self.emoji
@@ -365,7 +367,7 @@ class LanguageCuration:
                     merged,
                     len(details) - merged,
                     0,
-                    tuple(details[:200]),
+                    tuple(details[:CURATION_REPORT_ITEM_LIMIT]),
                     self.clock.now().isoformat(),
                 ),
             )
@@ -387,7 +389,7 @@ class LanguageCuration:
                 keeper = None
             if keeper is None and entry.entry_key not in rejected:
                 continue
-            if len(details) >= min(200, self.config.cleanup_batch_limit):
+            if len(details) >= min(CURATION_REPORT_ITEM_LIMIT, self.config.cleanup_batch_limit):
                 break
             if keeper is not None:
                 keeper = keep_cache.get(keeper.entry_key, keeper)

@@ -37,6 +37,27 @@ export function readCorrections(page: number, signal: AbortSignal) {
   return apiData<AuditPage<CorrectionRecord>>(`${endpoint}/corrections?${pageParams(page)}`, { signal })
 }
 
+export type CurationOutcome =
+  | { outcome: 'duplicate' | 'persona' | 'enriched' }
+  | { outcome: 'passed' | 'failed'; evidence_count: number }
+
+export interface CurationReport {
+  run_id: string
+  kind: 'expression' | 'jargon' | 'emoji'
+  mode: 'report' | 'apply'
+  recorded_at: string
+  scanned: number
+  merged: number
+  disabled: number
+  enriched: number
+  reverified: number
+  items: CurationOutcome[]
+}
+
+export function readCurationReports(page: number, signal: AbortSignal) {
+  return apiData<AuditPage<CurationReport>>(`${endpoint}/curation-reports?${pageParams(page)}`, { signal })
+}
+
 export async function rollBackCorrection(id: string, signal: AbortSignal) {
   const result = await apiData<{ rolled_back: boolean }>(
     `${endpoint}/corrections/${encodeURIComponent(id)}/rollback`, { method: 'POST', signal },

@@ -117,6 +117,7 @@ from .core_bridge import (
     CoreTimeout,
     SameLoopBridge,
 )
+from .curation_report_api import register_curation_report_routes
 from .expression_cluster_api import (
     ExpressionClusterGrants,
     register_expression_cluster_grants,
@@ -1292,6 +1293,9 @@ def create_app(
     )
     register_text_learning_routes(
         app, require_ready, _same_http_origin, sessions.is_active, learning_call, bridge=bridge
+    )
+    register_curation_report_routes(
+        app, require_ready, resource_database, _same_http_origin, sessions.is_active
     )
     register_memory_lifecycle_routes(
         app,

@@ -9,6 +9,7 @@ import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { EmptyState } from '../../ui/EmptyState'
 import { auditPageSize, readCorrections, readRemovals, rollBackCorrection } from './audit-data'
 import { AuditPager } from './audit-pager'
+import { CurationReports } from './curation-reports'
 import { MemoryPageHeader } from './memory-page'
 import { TEXT_MEMORY_PATH } from './paths'
 import { profileTime } from './profile-data'
@@ -122,5 +123,6 @@ export default function MemoryOperationsView() {
       </>}
     </section>
     <CorrectionOperations />
+    <CurationReports />
   </section>
 }
