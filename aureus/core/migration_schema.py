@@ -1153,6 +1153,44 @@ POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
             INSERT INTO meme_wiki_fts(rowid, normalized_name, aliases, meaning)
             VALUES (new.id, new.normalized_name, new.aliases, new.meaning);
         END""",
+    ("table", "session_settings"): """CREATE TABLE session_settings (
+    scope_key TEXT PRIMARY KEY,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    manual_prompt TEXT NOT NULL DEFAULT '',
+    notes_locked INTEGER NOT NULL DEFAULT 0,
+    last_bot_note_at TEXT,
+    updated_at TEXT NOT NULL
+)""",
+    ("table", "session_notes"): """CREATE TABLE session_notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope_key TEXT NOT NULL REFERENCES session_settings(scope_key),
+    content TEXT NOT NULL,
+    source TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    evidence_ref TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+)""",
+    ("table", "session_note_audit"): """CREATE TABLE session_note_audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope_key TEXT NOT NULL,
+    action TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    note_id INTEGER,
+    before_content TEXT,
+    after_content TEXT,
+    reason TEXT NOT NULL,
+    evidence_ref TEXT NOT NULL DEFAULT '',
+    recorded_at TEXT NOT NULL
+)""",
+    (
+        "index",
+        "ix_session_notes_scope",
+    ): """CREATE INDEX ix_session_notes_scope ON session_notes(scope_key, id)""",
+    (
+        "index",
+        "ix_session_note_audit_scope",
+    ): """CREATE INDEX ix_session_note_audit_scope ON session_note_audit(scope_key, id)""",
 }
 REQUIRED = frozenset(CANONICAL_OBJECTS) - OPTIONAL.keys()
 FTS_DEPENDENCIES = {

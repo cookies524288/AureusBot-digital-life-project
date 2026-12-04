@@ -44,6 +44,8 @@ def test_migration_0004_upgrade_and_downgrade(
                     "idx_person_threads_",
                     "meme_wiki",
                     "curation_runs",
+                    "session_",
+                    "ix_session_",
                     "ix_curation_runs",
                     "jargon_verification_state",
                 )
