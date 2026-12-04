@@ -93,3 +93,110 @@ async def test_expiring_thread_as_only_initiative_reason_obeys_neglect_and_daily
     for _ in range(3):
         await ledger.note_interaction(person, outbound=True)
     assert "未回应" in decision(InitiativeState()).blocked_by
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_heartbeat_keeps_social_and_recall_budgets_independent(ledger_rig, enabled: bool):
+    from aureus.common import HeartbeatConfig, MemoryConfig
+    from aureus.heartbeat import Heartbeat
+    from aureus.heartbeat.recall import MAX_RECALL_CHARS
+    from aureus.memory import HistoricalMemory, MemoryIndex, MemorySource
+    from aureus.safety import EmergencyStop, PermissionChecker
+    from aureus.timeline import TimelineDatabase
+    from tests.heartbeat.test_main_loop import make_identity, said
+    from tests.heartbeat.test_recall_flow import RecallOrgans
+    from tests.prompt_assertions import dialogue_text
+
+    ledger, people, clock, db = ledger_rig
+    person = people.ensure_user("阿明", [("terminal", "local")])
+    scope = ConversationKey("terminal", "", "local", "local").language_scope_key()
+    await ledger.add_thread(person.id, "周五继续核对资料", "m1", scope)
+    await ledger.add_thread(person.id, "另一会话的约定", "m2", "different-conversation")
+    for number in range(3):
+        await ledger.add_thread(
+            person.id, f"待续话题 {number}" + "长" * 140, f"m{number + 3}", scope
+        )
+
+    timeline = TimelineDatabase(db, clock)
+    timeline.open()
+    memory_config = MemoryConfig(heuristic_recall_enabled=True, query_default_limit=8)
+    memory = MemoryIndex(db, timeline, clock, config=memory_config)
+    memory.open()
+    markers = tuple(f"历史木卫二{number}号" for number in range(6))
+    memory.publish(
+        HistoricalMemory(
+            MemorySource("fixture", "memory", "paragraphs", (number,)),
+            marker + "甲" * 170,
+            recorded_at=clock.now() - timedelta(days=1),
+        )
+        for number, marker in enumerate(markers)
+    )
+
+    class SocialReplay(RecallOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.context.get("task") == "social_observation":
+                self.requests.append(request)
+                return OrganResponse("fast_model", '{"threads":[],"closed":[],"edges":[]}')
+            return await super().call(request)
+
+    organs = SocialReplay()
+    organs.keywords = None
+    stop = EmergencyStop(db.with_suffix(".halt"), clock)
+    heartbeat = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=organs,
+        identity=make_identity(),
+        config=HeartbeatConfig(shutdown_grace_seconds=0),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        people=people,
+        memory=memory,
+        memory_config=memory_config,
+        social_ledger=ledger if enabled else None,
+    )
+    heartbeat.attach_channel("terminal", lambda _: None)
+    heartbeat.update_available_organs(frozenset({"planner", "replyer", "fast_model"}))
+    heartbeat.wake_up()
+    try:
+        assert heartbeat.submit(said("还记得木卫二吗？"))
+        await heartbeat.beat()
+        await heartbeat.wait_for_thought()
+        observer = heartbeat._social_observer
+        if observer is not None:
+            await observer.finish()  # 首拍过期清理让出观察器。
+        await heartbeat.beat()
+        if observer is not None:
+            await observer.finish()
+
+        planner = next(request for request in organs.requests if request.context["task"] == "plan")
+        replyer = next(request for request in organs.requests if request.context["task"] == "reply")
+        blocks = []
+        for text in (planner.prompt, replyer.system_context):
+            heading = "【当前对象的关系记录】"
+            assert (heading in text) is enabled
+            assert "另一会话的约定" not in text
+            if enabled:
+                relation = heading + text.split(heading, 1)[1].split("\n\n", 1)[0]
+                assert len(relation) + 2 <= ledger.config.social_ledger_budget_chars
+                assert "周五继续核对资料" in relation
+                assert all(line.endswith("。") for line in relation.splitlines())
+                assert 0 < relation.count("待续话题 ") < 3
+                blocks.append(relation)
+        if enabled:
+            assert blocks[0] == blocks[1]
+        for text in (planner.prompt, dialogue_text(replyer)):
+            recall = text[text.index("【启发式记忆") :].split("\n\n", 1)[0]
+            shown = [marker for marker in markers if marker in recall]
+            assert 0 < len(shown) < len(markers)
+            # 剩余额度少于下一条的正文，无法再纳入一个完整命中。
+            assert 0 <= MAX_RECALL_CHARS - len(recall) < 170
+        observations = [r for r in organs.requests if r.context["task"] == "social_observation"]
+        assert len(observations) == int(enabled)
+        if observations:
+            assert "还记得木卫二吗？" in observations[0].prompt
+    finally:
+        await heartbeat.shut_down()
+        memory.close()
+        timeline.close()
