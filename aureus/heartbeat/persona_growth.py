@@ -11,9 +11,10 @@ from aureus.body import EnergyTier
 from aureus.common import BudgetCalendar, DiaryConfig, PersonaGrowthConfig
 from aureus.heartbeat import events
 from aureus.heartbeat.diary_runner import past_write_hour
+from aureus.heartbeat.perception import TrustLevel
 from aureus.identity import PERSONA_LAYERS, Identity, IdentityLayer, PersonaLocks
 from aureus.organs import PromptTemplate, join_prompt
-from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery
+from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
 
 # D81 第 3、5 条：有界读取，记录和理由的长度、引用条数不另增配置。
 MATERIAL_RECORD_LIMIT = 1000
@@ -71,6 +72,7 @@ class PersonaRejection(StrEnum):
     TOO_LONG = "too_long"
     BAD_REASON = "bad_reason"
     BAD_EVIDENCE = "bad_evidence"
+    IMMUTABLE_CONFLICT = "immutable_conflict"
 
 
 def should_review(
@@ -100,7 +102,13 @@ def should_review(
 
 
 def read_material(
-    timeline: TimelineDatabase, calendar: BudgetCalendar, now: datetime, max_chars: int
+    timeline: TimelineDatabase,
+    calendar: BudgetCalendar,
+    now: datetime,
+    max_chars: int,
+    *,
+    include_diary: bool = False,
+    friend_ids: frozenset[int] = frozenset(),
 ) -> list[MaterialLine]:
     """只收用户、明确对用户说的消息及两类自身记录；超过上限删最旧整条。"""
     day = calendar.day_of(now)
@@ -112,13 +120,39 @@ def read_material(
             events.EVENT_INTEREST_CHANGED,
             events.EVENT_IDENTITY_CHANGED,
         )
-        trusted_message = record.event_type == events.EVENT_MESSAGE and (
-            record.actor_type is ActorType.USER
-            or (record.actor_type is ActorType.ME and record.metadata.get("to_user") is True)
+        private_scope = record.visibility in (VisibilityScope.USER_ONLY, VisibilityScope.PRIVATE)
+        trusted_message = (
+            record.event_type == events.EVENT_MESSAGE
+            and private_scope
+            and (
+                record.actor_type is ActorType.USER
+                or (record.actor_type is ActorType.ME and record.metadata.get("to_user") is True)
+            )
         )
-        if own_event or trusted_message:
+        friend = (
+            record.event_type == events.EVENT_MESSAGE
+            and private_scope
+            and record.actor_type is ActorType.PERSON
+            and record.metadata.get("message_type") == "private"
+            and record.metadata.get("trust") == TrustLevel.VERIFIED_CONTACT.value
+            and record.metadata.get("person_id") in friend_ids
+        )
+        diary = (
+            include_diary
+            and record.event_type == events.EVENT_DIARY_WRITTEN
+            and (record.actor_type is ActorType.ME)
+        )
+        if own_event or trusted_message or friend or diary:
             stamp = record.timestamp.astimezone(calendar.timezone).strftime("%H:%M")
-            label = "用户" if record.actor_type is ActorType.USER else "我"
+            label = (
+                "熟人"
+                if friend
+                else "日记"
+                if diary
+                else "用户"
+                if record.actor_type is ActorType.USER
+                else "我"
+            )
             text = " ".join(record.content.split())[:MATERIAL_ENTRY_CHARS]
             lines.append(MaterialLine(record.id, f"{stamp} {label}：{text}"))
     size = sum(len(f"[{line.record_id}] {line.text}") + 1 for line in lines)

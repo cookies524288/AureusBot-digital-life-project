@@ -45,11 +45,16 @@ OTHER = IdentityLayer.BEHAVIOR_STYLE
 class GrowthOrgans(DiaryOrgans):
     def __init__(self) -> None:
         super().__init__()
+        self.verdict: str | Exception = '{"conflict":false}'
         self.growth_text: str | Exception = '{"change":false}'
         self.growth_block: asyncio.Event | None = None
         self.growth_entered = asyncio.Event()
 
     async def call(self, request: OrganRequest) -> OrganResponse:
+        if request.context.get("task") == "persona_immutable_check":
+            if isinstance(self.verdict, Exception):
+                raise self.verdict
+            return OrganResponse(request.organ_id, self.verdict)
         if request.context.get("task") != "persona_review":
             return await super().call(request)
         self.requests.append(request)

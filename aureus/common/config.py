@@ -1161,6 +1161,18 @@ class PersonaGrowthConfig(BaseModel):
     max_chars_from_empty: int = Field(default=200, ge=20, le=1000)
     max_layer_chars: int = Field(default=1000, ge=100, le=5000)
 
+    check_immutable_conflict: bool = True
+    include_diary: bool = False
+    include_whitelisted_friends: bool = False
+    whitelisted_friend_person_ids: tuple[int, ...] = ()
+    whitelisted_friend_min_affinity: float = Field(default=70.0, ge=50.0, le=99.0)
+
+    @field_validator("whitelisted_friend_person_ids", mode="before")
+    @classmethod
+    def read_friend_ids(cls, value: object) -> object:
+        """TOML 数组进入不可变配置后保持稳定顺序。"""
+        return tuple(value) if isinstance(value, list) else value
+
     @model_validator(mode="before")
     @classmethod
     def ignore_legacy_organ(cls, value: object) -> object:

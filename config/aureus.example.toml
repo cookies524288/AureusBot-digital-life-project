@@ -628,6 +628,11 @@ recall_enabled = true
 # max_chars = 1500
 
 [persona_growth]
+# check_immutable_conflict = true
+# include_diary = false
+# include_whitelisted_friends = false
+# whitelisted_friend_person_ids = []
+# whitelisted_friend_min_affinity = 70.0
 # 人设成长（D81）：日记后回顾和用户的经历，小幅改三层之一；会改自己，默认关闭。
 # enabled = false
 # 材料上限，1000～50000。

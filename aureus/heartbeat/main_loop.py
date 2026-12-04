@@ -637,6 +637,7 @@ class Heartbeat:
                 calendar or BudgetCalendar(timezone),
                 has_persona_organ,
                 clock,
+                affinity=affinity.current if affinity is not None else None,
                 diary_config=diary.config if diary is not None else DiaryConfig(enabled=False),
             )
         initiative_config = initiative or InitiativeConfig()

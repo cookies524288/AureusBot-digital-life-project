@@ -60,7 +60,10 @@ def check(suggestion: PersonaSuggestion = BASE, **kwargs: Any) -> PersonaRejecti
     return check_suggestion(suggestion, **options)
 
 
-@pytest.mark.parametrize("rejection", list(PersonaRejection))
+@pytest.mark.parametrize(
+    "rejection",
+    [item for item in PersonaRejection if item is not PersonaRejection.IMMUTABLE_CONFLICT],
+)
 def test_each_rejection(rejection: PersonaRejection) -> None:
     suggestion, options = BASE, {}
     if rejection is PersonaRejection.BAD_LAYER:
