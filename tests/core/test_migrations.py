@@ -52,7 +52,7 @@ BACKGROUND_OBJECTS = {
     ("index", "ix_read_models_status"),
     ("index", "ux_background_jobs_active_unique"),
 }
-EXPRESSION_VERSION_OBJECTS = set(POST_BASELINE_OBJECTS)
+POST_BASELINE_MIGRATION_OBJECTS = set(POST_BASELINE_OBJECTS)
 SYNTHETIC_MIGRATION_PARAMETER = "synthetic private migration value"
 SYNTHETIC_MIGRATION_SQL = "INSERT INTO missing_migration_table VALUES (?)"
 HISTORICAL_BUNDLE_VECTORS_DDL = """CREATE TABLE IF NOT EXISTS memory_bundle_vectors (
@@ -409,7 +409,7 @@ def test_alembic_upgrade_head_builds_canonical_and_background_schema(
         assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (
             target_version(),
         )
-    assert actual == set(CANONICAL_OBJECTS) | BACKGROUND_OBJECTS | EXPRESSION_VERSION_OBJECTS
+    assert actual == set(CANONICAL_OBJECTS) | BACKGROUND_OBJECTS | POST_BASELINE_MIGRATION_OBJECTS
 
 
 def test_expression_index_migration_seeds_active_version_from_legacy_rows(
@@ -486,7 +486,7 @@ def test_prepare_database_builds_fresh_schema_after_backup(
                 "AND name <> 'alembic_version'"
             )
         }
-    assert objects == set(CANONICAL_OBJECTS) | BACKGROUND_OBJECTS | EXPRESSION_VERSION_OBJECTS
+    assert objects == set(CANONICAL_OBJECTS) | BACKGROUND_OBJECTS | POST_BASELINE_MIGRATION_OBJECTS
     assert ("table", "memory_bundle_vectors") not in objects
     assert ("table", "language_package_corpus") not in objects
     with closing(sqlite3.connect(result.backup_path)) as backup:
@@ -517,9 +517,9 @@ def test_prepare_database_stamps_existing_rows_unchanged(tmp_path: Path) -> None
         for key, sql in after.items()
         if key != ("table", "alembic_version")
         and key not in BACKGROUND_OBJECTS
-        and key not in EXPRESSION_VERSION_OBJECTS
+        and key not in POST_BASELINE_MIGRATION_OBJECTS
     } == before
-    assert after.keys() >= BACKGROUND_OBJECTS | EXPRESSION_VERSION_OBJECTS
+    assert after.keys() >= BACKGROUND_OBJECTS | POST_BASELINE_MIGRATION_OBJECTS
     assert ("table", "alembic_version") in after
 
 
@@ -541,7 +541,7 @@ def test_prepare_database_preserves_retired_bundle_vectors(tmp_path: Path) -> No
     del after[("table", "alembic_version")]
     for key in BACKGROUND_OBJECTS:
         del after[key]
-    for key in EXPRESSION_VERSION_OBJECTS:
+    for key in POST_BASELINE_MIGRATION_OBJECTS:
         del after[key]
     assert after == before
     for database_file in (paths.database_file, result.backup_path):
@@ -592,7 +592,7 @@ def test_prepare_database_preserves_retired_language_package_corpus(tmp_path: Pa
     assert result.backup_path is not None
     after = _database_snapshot(paths.database_file)
     del after[("table", "alembic_version")]
-    for key in BACKGROUND_OBJECTS | EXPRESSION_VERSION_OBJECTS:
+    for key in BACKGROUND_OBJECTS | POST_BASELINE_MIGRATION_OBJECTS:
         del after[key]
     assert after == before
     for database_file in (paths.database_file, result.backup_path):
@@ -745,7 +745,7 @@ def test_existing_inbox_altered_by_store_survives_import_and_baseline(
     upgraded_sql.pop(("table", "alembic_version"))
     for key in BACKGROUND_OBJECTS:
         upgraded_sql.pop(key)
-    for key in EXPRESSION_VERSION_OBJECTS:
+    for key in POST_BASELINE_MIGRATION_OBJECTS:
         upgraded_sql.pop(key)
     assert original_sql == upgraded_sql
     assert InboxStore(imported.database_file, clock).list_messages(conversation) == before
