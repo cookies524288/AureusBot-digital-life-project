@@ -62,7 +62,11 @@ from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
 from aureus.core import CognitiveObserver, CognitiveState
 from aureus.feedback import FeedbackStore, Outcome
-from aureus.feedback.store import PROACTIVE_THREAD_FOLLOWUP, STICKER_FOLLOWUP
+from aureus.feedback.store import (
+    PROACTIVE_THREAD_FOLLOWUP,
+    SELF_TALK_CONTINUATION,
+    STICKER_FOLLOWUP,
+)
 from aureus.heartbeat import exploration_runner, interest_changes, language_runner
 from aureus.heartbeat import persona_growth_runner as growth
 from aureus.heartbeat.agenda_hooks import AgendaHooks
@@ -2595,7 +2599,15 @@ class Heartbeat:
             confirmed_segments.add(segment)
             if not acknowledged:
                 acknowledged = True
-                tail = self._after_reply_delivery(selected, outcome.plan, person_id, reply_record)
+                tail = self._after_reply_delivery(
+                    selected,
+                    outcome.plan,
+                    person_id,
+                    reply_record,
+                    is_timed_followup=bool(
+                        trace and trace.timed_chat and trace.timed_chat.kind == "followup"
+                    ),
+                )
                 if (
                     sample_stay is not None
                     and self._boredom_stay is sample_stay
@@ -3030,16 +3042,33 @@ class Heartbeat:
         plan: Plan | None,
         person_id: int | None,
         reply_record: TimelineRecord,
+        *,
+        is_timed_followup: bool,
     ) -> ReceiptTail | None:
         if heard.perception.trust is TrustLevel.VERIFIED_USER:
             self._last_conversation_at = self._clock.now()
-        if person_id is None:
+        feedback = self._dialogue_feedback if is_timed_followup else None
+        if person_id is None and feedback is None:
             return None
         ledger = self._social_ledger
-        if (self._stop_requested or plan is None) and ledger is None:
+        if (self._stop_requested or plan is None) and ledger is None and feedback is None:
             return None
 
         async def finish() -> None:
+            if feedback is not None:
+                target = heard.perception
+                route = target.route
+                await feedback.delivered(
+                    SELF_TALK_CONTINUATION,
+                    channel=target.channel,
+                    account_id=route.account_id if route else None,
+                    recipient=route.recipient_id if route else None,
+                    conversation_kind=route.kind if route else None,
+                    person_account=target.sender_id,
+                    visibility=target.visibility,
+                )
+            if person_id is None:
+                return
             if ledger is not None:
                 await ledger.note_interaction(person_id, outbound=True)
             if self._stop_requested or plan is None:

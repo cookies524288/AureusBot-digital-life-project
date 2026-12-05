@@ -11,6 +11,9 @@ import pytest
 from aureus.channels import qq as qq_module
 from aureus.channels.onebot_transport import OneBotError
 from aureus.common import ManualClock
+from aureus.feedback import Outcome
+from aureus.feedback.store import SELF_TALK_CONTINUATION
+from aureus.heartbeat.events import EVENT_INNER_MONOLOGUE
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import TimelineQuery, VisibilityScope
@@ -411,6 +414,89 @@ async def test_followup_depends_on_last_confirmed_text_and_can_fall_silent(
         await replay.step()
         assert len(due_turns) == (1 if result == "both-delivered" else 0)
         assert replay.fake.messages.empty()
+
+
+@pytest.mark.parametrize(
+    "result", ["declined", "rejected", "pending_receipt", "answered", "expired"]
+)
+async def test_timed_followup_feedback_requires_confirmed_text_delivery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: str
+) -> None:
+    clock = ManualClock(START)
+    async with open_replay(tmp_path, monkeypatch, clock) as replay:
+        channel, feedback = replay.core.qq, replay.core.feedback
+        assert channel is not None and feedback is not None
+        window = feedback.dialogue_window_seconds
+        assert window is not None
+        replay.fake.receipt_ids = [6103, 6104]
+        replay.fake.reply_with = [
+            "ok",
+            {"rejected": "failed", "pending_receipt": "timeout"}.get(result, "ok"),
+        ]
+        monologue = "我先在心里理一下接下来要说的话。"
+
+        async def decide(request: OrganRequest) -> OrganResponse:
+            prompt = dialogue_text(request)
+            if "【定时回看，并非新来信】" in prompt:
+                if result == "declined":
+                    return OrganResponse(
+                        request.organ_id,
+                        "",
+                        tool_calls=(ToolCall("stop", "silent", {"monologue": monologue}),),
+                    )
+                return plan_response(request, {"reply": True, "intent": "再补充一句"})
+            if "另一会话的来信" in prompt or "我听到了，谢谢" in prompt:
+                return plan_response(request, {"reply": False})
+            if "还想听后续" in prompt:
+                return plan_response(
+                    request, {"reply": True, "intent": "先回应", "followup_seconds": 11}
+                )
+            return plan_response(request, {"reply": False})
+
+        monkeypatch.setattr(replay.planner, "process", decide)
+        await replay.receive(event(5410, 2506, "还想听后续", group=GROUP))
+        await replay.step()
+        await replay.assert_sent()
+        await replay.wait_for_archived()
+        await replay.core.heartbeat.flush_channel_records()
+        assert not replay.records("dialogue_feedback_delivered")
+
+        clock.advance(timedelta(seconds=11))
+        await replay.step()
+        [recheck] = replay.records("chat_recheck")
+        assert recheck.metadata["kind"] == "followup"
+        if result == "declined":
+            [thought] = replay.records(EVENT_INNER_MONOLOGUE)
+            assert thought.content == monologue and thought.visibility is VisibilityScope.PRIVATE
+            assert replay.fake.messages.empty()
+        else:
+            await replay.assert_sent()
+            if result != "pending_receipt":
+                await asyncio.gather(*channel._sending)
+                await replay.core.heartbeat.flush_channel_records()
+
+        if result in {"declined", "rejected", "pending_receipt"}:
+            assert len(replay.records("reply_delivered")) == 1
+            assert len(replay.records("reply_delivery_failed")) == int(result == "rejected")
+            assert not replay.records("dialogue_feedback_delivered")
+            assert not feedback.pending_dialogue()
+            return
+
+        [anchor] = replay.records("dialogue_feedback_delivered")
+        expectation = feedback.find_by_source(SELF_TALK_CONTINUATION, anchor.id)
+        assert expectation is not None and expectation.outcome is Outcome.UNKNOWN
+        assert anchor.metadata["recipient"] == "2506"
+        if result == "answered":
+            await replay.receive(event(5411, 2506, "另一会话的来信", group=GROUP + 1))
+            await replay.step()
+            assert feedback.pending_dialogue() == [expectation]
+            await replay.receive(event(5412, 2506, "我听到了，谢谢", group=GROUP))
+        else:
+            clock.advance(timedelta(seconds=window))
+        await replay.step()
+        resolved = feedback.get(expectation.id)
+        assert resolved is not None
+        assert resolved.outcome is (Outcome.SUCCESS if result == "answered" else Outcome.FAILURE)
 
 
 async def test_owner_nudge_survives_silence_and_rejection_until_real_receipt(
