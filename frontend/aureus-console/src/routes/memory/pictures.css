@@ -1,5 +1,6 @@
 .console-pictures { display: flex; flex: 1 1 0%; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
 .console-picture-search, .console-picture-sizes, .console-picture-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.console-picture-pagination[inert] { visibility: hidden; }
 .console-picture-search { align-items: flex-end; gap: 10px 12px; }
 .console-picture-search .memory-search { flex: 1 1 280px; min-width: 0; }
 .console-picture-search .memory-picture-source { flex: 0 1 140px; min-width: 0; }

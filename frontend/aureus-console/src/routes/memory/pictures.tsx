@@ -72,6 +72,7 @@ export default function PictureMemoryView() {
   const data = denied ? undefined : result.data
   const selected = data?.enabled ? data.items.find(item => pictureIdentity(item) === editing) : undefined
   const pages = data?.total === undefined ? null : Math.ceil(data.total / selection.limit)
+  const showPager = !denied && data?.enabled === true && pages !== null && pages > 0
   useInitialReadWait(result.isFetching, data !== undefined)
 
   useEffect(() => {
@@ -152,15 +153,18 @@ export default function PictureMemoryView() {
             <PictureImage key={item.digest} item={item} /><span>{pictureTitle(item)}</span>
           </Button>)}
         </div>
-        {!denied && selection.similarTo === null && data?.enabled && pages !== null && pages > 0 && <Pager
-          jumpLabel="图片记忆分页"
-          className="console-picture-pager"
-          page={selection.page + 1}
-          totalPages={pages}
-          hasPrev={selection.page > 0}
-          hasNext={selection.page + 1 < pages}
-          onPageChange={page => select({ ...selection, page: page - 1 })}
-        />}
+        {selection.similarTo === null && <div className="console-picture-pagination" inert={!showPager}>
+          {/* 查询切换期间保留分页区域的高度，避免网格容量反复改变查询。 */}
+          <Pager
+            jumpLabel="图片记忆分页"
+            className="console-picture-pager"
+            page={selection.page + 1}
+            totalPages={showPager ? pages : 1}
+            hasPrev={selection.page > 0}
+            hasNext={showPager && selection.page + 1 < pages}
+            onPageChange={page => select({ ...selection, page: page - 1 })}
+          />
+        </div>}
       </div>
       {selected && <PictureDetails item={selected} close={() => setEditing(undefined)} similar={id => select({ ...selection, similarTo: id, page: 0 })} />}
     </section>
