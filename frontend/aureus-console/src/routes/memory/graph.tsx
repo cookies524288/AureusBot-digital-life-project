@@ -1,3 +1,4 @@
+import { Button, Input } from '../../ui'
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
 import type { ConsoleLive } from '../../lib/console-live'
@@ -17,7 +18,7 @@ function GraphDetail({ item, close, browse, open }: {
   useLayoutEffect(() => { dialog.current?.showModal() }, [])
   const endpoints = item.kind === 'entity' ? [item] : item.subject.source === item.object.source
     ? [item.subject] : [item.subject, item.object]
-  return <dialog closedby="any" ref={dialog} className="console-graph-dialog" aria-labelledby="graph-detail-title" onClose={close}>
+  return <dialog closedby="any" ref={dialog} className="ui-dialog console-graph-dialog" aria-labelledby="graph-detail-title" onClose={close}>
     <h2 id="graph-detail-title">关系图详情</h2>
     <dl>
       <dt>资料</dt><dd>{graphLabel(item)}</dd>
@@ -29,10 +30,10 @@ function GraphDetail({ item, close, browse, open }: {
       {item.evidence.map((source, index) => <div key={`${source}:${index}`}><dt>证据来源</dt><dd>{graphSourceLabel(source)}</dd></div>)}
     </dl>
     <div className="console-graph-actions">
-      {endpoints.map(node => <button type="button" key={node.source} onClick={() => browse(node.source)}>浏览 {node.name} 的一跳关系</button>)}
-      {item.kind === 'relation' && endpoints.map((node, index) => <button type="button" key={node.source}
-        onClick={() => open(node.source)}>查看{index === 0 ? '起点' : '终点'}实体：{node.name}</button>)}
-      <button type="button" onClick={() => dialog.current?.close()}>关闭</button>
+      {endpoints.map(node => <Button type="button" key={node.source} onClick={() => browse(node.source)}>浏览 {node.name} 的一跳关系</Button>)}
+      {item.kind === 'relation' && endpoints.map((node, index) => <Button type="button" key={node.source}
+        onClick={() => open(node.source)}>查看{index === 0 ? '起点' : '终点'}实体：{node.name}</Button>)}
+      <Button type="button" onClick={() => dialog.current?.close()}>关闭</Button>
     </div>
   </dialog>
 }
@@ -83,12 +84,12 @@ export default function GraphMemoryView({ initialQuery = '', live, onReturnToTex
       event.preventDefault()
       setSelection({ ...selection, query: draft.trim(), offset: 0 })
     }}>
-      <input type="search" value={draft} maxLength={200} placeholder="实体名或关系谓词" aria-label="搜索关系图"
+      <Input type="search" value={draft} maxLength={200} placeholder="实体名或关系谓词" aria-label="搜索关系图"
         onChange={event => setDraft(event.currentTarget.value)} />
-      <button type="button" onClick={() => setSelection({ ...selection })} disabled={reading.loading || saving}>刷新</button>
-      {selection.anchor && <button type="button" onClick={resetAnchor}>返回全部图谱</button>}
-      {onReturnToText && <button type="button" onClick={onReturnToText}>返回文字记忆</button>}
-      <button type="submit" className="console-primary">查询</button>
+      <Button type="button" onClick={() => setSelection({ ...selection })} disabled={reading.loading || saving}>刷新</Button>
+      {selection.anchor && <Button type="button" onClick={resetAnchor}>返回全部图谱</Button>}
+      {onReturnToText && <Button type="button" onClick={onReturnToText}>返回文字记忆</Button>}
+      <Button type="submit" variant="primary">查询</Button>
     </form>
     <span className="console-graph-status console-graph-count" role="status">{countStatus}</span>
     <span className="console-graph-status" role="status">{reading.error || reading.detailError ? <span role="alert">{detailStatus}</span> : detailStatus || null}</span>
@@ -101,11 +102,11 @@ export default function GraphMemoryView({ initialQuery = '', live, onReturnToTex
       <section className="console-graph-directory" aria-labelledby="graph-list-title">
         <h3 id="graph-list-title">当前页图谱列表</h3>
         <div className="console-graph-list" role="region" aria-label="当前页图谱列表" tabIndex={0}>
-          {data.items.map(item => <button type="button" key={item.source} onClick={() => reading.open(item.source)}
+          {data.items.map(item => <Button type="button" key={item.source} onClick={() => reading.open(item.source)}
             aria-label={`${graphLabel(item)} · 来源：${graphSourceLabel(item.source)}`} title={`${graphLabel(item)} · 来源：${graphSourceLabel(item.source)}`}>
             <span className="console-graph-label"><span className="console-graph-item-title">{graphLabel(item)}</span>
               <span className="console-graph-meta">{item.kind === 'relation' ? '关系' : '实体'}</span></span>
-          </button>)}
+          </Button>)}
         </div>
         <Pager
           className="console-graph-pager"

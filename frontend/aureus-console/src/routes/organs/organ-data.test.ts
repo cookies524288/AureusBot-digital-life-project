@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, expect, test, vi } from 'vitest'
 import { allowedEfforts, availableModels, embeddingOrgan, missingBindings, moveBinding, organConnections, organNames, readIndex, readTools } from './organ-data'
 import { flowCable } from './flow-board'
@@ -16,6 +17,8 @@ const config: ModelsConfig = { config_version: 1, providers: [provider], models:
 const view = { config, builtin_organs: ['planner', 'text_embedding'], planner_organ: 'planner',
   defaults: { organs: { temperature: 0.3 } }, choices: { reasoning_levels: ['default', 'low', 'medium', 'high'],
     reasoning_off: { openai: { hostname: 'api.openai.com', identifiers: [] } } } } as unknown as ModelsView
+
+const organStyles = readFileSync(new URL('./organs.css', import.meta.url), 'utf8')
 
 test('organ cards include only saved, builtin and configured planner names', () => {
   expect(organNames(view)).toEqual(['planner', 'text_embedding'])
@@ -68,4 +71,10 @@ test('reranker bindings offer ranking models only', () => {
   const empty = { ...config.organs.planner, models: [] }
   expect(availableModels(rankingView, 'reranker', empty, '').flatMap(group => group.models).map(item => item.name)).toEqual(['ranker'])
   expect(availableModels(rankingView, 'planner', empty, '').flatMap(group => group.models).map(item => item.name)).toEqual(['chat'])
+})
+
+
+test('器官连接板使用统一的贴图和切片材质槽位', () => {
+  expect(organStyles).toContain('border-image:var(--mat-organ-tile-image) var(--mat-organ-tile-slice)')
+  expect(organStyles).not.toContain('@keyframes')
 })

@@ -17,7 +17,7 @@ export function StatusEmitter({ state }: { state: 'idle' | 'thinking' | 'paused'
   useEffect(() => {
     if (state === 'thinking') sparks.current?.querySelectorAll('use').forEach(placeSpark);
   }, [state]);
-  return <svg className="ov-emitter" data-state={state} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+  return <svg className="ov-emitter ui-anim-overview" data-motion-slot="ambient-orbit" data-state={state} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
     <defs>
       <path id={`${id}-star`} d="M15 6h2v4h1v2h2v2h2v1h4v2h-4v1h-2v2h-2v2h-1v4h-2v-4h-1v-2h-2v-2h-2v-1H6v-2h4v-1h2v-2h2v-2h1Z" />
       <path id={`${id}-rail`} d="M8 8h2V7h2V6h2V5h4v1h2v1h2v1h2v1h-2V8h-2V7h-2V6h-4v1h-2v1h-2v1H8Z" />

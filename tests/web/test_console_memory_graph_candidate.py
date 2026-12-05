@@ -210,7 +210,19 @@ if (!graphRequests.some(([name, search]) => name === 'graph'
     && new URLSearchParams(search).get('q') === '合成关系'))
   throw Error(JSON.stringify(graphRequests));
 if (plot().querySelectorAll('.memory-graph-node').length !== 2) throw Error('关系端点未绘制');
-button('切换主题').click();
+const graph = plot();
+const circle = graph.querySelector('.memory-graph-node circle');
+const path = graph.querySelector('.memory-graph-edge path');
+const initialFill = getComputedStyle(circle).fill;
+document.documentElement.dataset.theme = 'dark';
+window.dispatchEvent(new CustomEvent('aureus-theme-change', {detail:'dark'}));
+if (getComputedStyle(circle).fill === initialFill) throw Error('深色主题未更新已有节点');
+document.documentElement.style.setProperty('--mat-graph-node-fill', '#123456');
+document.documentElement.style.setProperty('--mat-graph-edge-color', '#654321');
+window.dispatchEvent(new CustomEvent('aureus-theme-pack-change'));
+if (getComputedStyle(circle).fill !== 'rgb(18, 52, 86)' ||
+    getComputedStyle(path).stroke !== 'rgb(101, 67, 33)' || plot() !== graph)
+  throw Error('材质包未刷新已有画布');
 if (document.documentElement.scrollWidth > innerWidth) throw Error('整页横向溢出');
 const before = plot().style.width;
 button('放大').click();
@@ -247,9 +259,8 @@ changed();
 await wait(() => text('共 21 项可见资料') && sources().length === 16 && plot(), '可见总数和分页');
 button('下一页').click();
 await wait(() => text('第 2 / 2 页') && sources().length === 5 && plot(), '真实第二页');
-const jump = document.querySelector('.console-graph-pager input, input[type=number]');
-fill(jump, '1'); jump.form.requestSubmit();
-await wait(() => text('第 1 / 2 页') && sources().length === 16 && plot(), '跳页');
+button('上一页').click();
+await wait(() => text('第 1 / 2 页') && sources().length === 16 && plot(), '返回第一页');
 button('下一页').click();
 await wait(() => text('第 2 / 2 页') && sources().length === 5, '撤回前第二页');
 """,

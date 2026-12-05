@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 
 import { graphLabel, type GraphItem } from './graph-data'
 
-interface Renderer { element: HTMLElement; draw(items: GraphItem[]): void; clear(): void }
+interface Renderer { element: HTMLElement; draw(items: GraphItem[]): void; connectTheme(): void; clear(): void }
 type Attributes = Record<string, string | (() => void)>
 type Factory = (options: {
   el(tag: string, attributes: Attributes, ...children: HTMLElement[]): HTMLElement
@@ -59,6 +59,7 @@ export function GraphCanvas({ items, open }: { items: GraphItem[]; open(source: 
     const canvas = factory({ el: createElement, label: graphLabel, open: source => openItem.current(source) })
     canvas.draw(items)
     mount.current.append(canvas.element)
+    canvas.connectTheme()
     return () => { canvas.clear(); canvas.element.remove() }
   }, [factory, items])
 

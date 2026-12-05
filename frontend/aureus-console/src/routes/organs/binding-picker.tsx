@@ -1,3 +1,4 @@
+import { Button, Input } from '../../ui'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { availableModels } from './organ-data'
 import type { ModelsView, Organ } from '../models/models-data'
@@ -33,9 +34,9 @@ export function BindingPicker({ view, name, organ, disabled, choose }: {
   return <div className="organ-picker" onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
   }}>
-    <button ref={trigger} type="button" aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? id : undefined}
-      disabled={disabled} onClick={() => { setOpen(!open); setSearch(''); setActive(-1) }}>＋ 添加模型</button>
-    {open && !disabled && <div className="organ-picker-panel"><input ref={input} type="search" role="combobox" aria-expanded="true"
+    <span className="ui-select-wrap"><Button data-motion-press="none" ref={trigger} type="button" aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? id : undefined}
+      disabled={disabled} onClick={() => { setOpen(!open); setSearch(''); setActive(-1) }}>＋ 添加模型</Button></span>
+    {open && !disabled && <div className="organ-picker-panel"><Input ref={input} type="search" role="combobox" aria-expanded="true"
       aria-label="搜索模型名称或模型厂商" placeholder="搜索模型名称或模型厂商" value={search} aria-controls={id}
       aria-activedescendant={active >= 0 ? optionId(active) : undefined} onChange={event => { setSearch(event.target.value); setActive(-1) }}
       onKeyDown={event => {
@@ -51,9 +52,9 @@ export function BindingPicker({ view, name, organ, disabled, choose }: {
       <div id={id} role="listbox" aria-label="添加模型">{groups.map(group => <div role="group" aria-label={group.provider} key={group.provider}>
         <strong>{group.provider}</strong>{group.models.map(model => {
           const index = model.index
-          return <button key={model.name} id={optionId(index)} role="option" aria-selected="false" type="button" tabIndex={-1}
+          return <Button variant="ghost" data-motion-press="none" key={model.name} id={optionId(index)} role="option" aria-selected="false" type="button" tabIndex={-1}
             data-active={active === index || undefined} onMouseDown={event => event.preventDefault()}
-            onClick={() => select(model.name)}>{model.name}</button>
+            onClick={() => select(model.name)}>{model.name}</Button>
         })}</div>)}{!models.length && <span role="status">没有匹配的模型</span>}</div></div>}
   </div>
 }

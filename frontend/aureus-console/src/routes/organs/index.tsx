@@ -1,3 +1,4 @@
+import { Button, Select, Input } from '../../ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
@@ -95,10 +96,11 @@ export default function OrgansPage() {
 
   return <section className="organ-page" aria-labelledby="organs-title">
     <header className="console-page-header"><h1 id="organs-title">器官</h1>
-      <button type="button" disabled={models.isFetching} onClick={() => void runActiveRequest(() => models.refetch())}>刷新器官</button></header>
+      <Button type="button" variant="ghost" data-motion-press="none" disabled={models.isFetching}
+        onClick={() => void runActiveRequest(() => models.refetch())}>刷新器官</Button></header>
     {models.isPending && <p role="status">正在读取模型与器官配置…</p>}
     {models.error && <div role="alert" className="console-page-error">{organError(models.error)}
-      <button type="button" disabled={models.isFetching} onClick={() => void runActiveRequest(() => models.refetch())}>重新读取配置</button></div>}
+      <Button type="button" disabled={models.isFetching} onClick={() => void runActiveRequest(() => models.refetch())}>重新读取配置</Button></div>}
     {receipt && !dialog && <Receipt {...receipt} />}
     {data && <>
       {!data.exists && <p role="status">模型配置文件尚未生成；下列为服务端当前生效的器官默认值。</p>}
@@ -153,7 +155,7 @@ function OrganEditor({ view, dialog, receipt, close, change, reread, preview, to
     className={embeddingOrgan(name) ? 'organ-embedding-dialog' : ''}>
     {pending && <p role="status">正在核对最新器官配置…</p>}
     {failure && <div role="alert"><p>{failure} 未自动重试。</p>
-      <button type="button" disabled={pending} onClick={reread}>放弃草稿并重新读取</button></div>}
+      <Button type="button" disabled={pending} onClick={reread}>放弃草稿并重新读取</Button></div>}
     {receipt && <Receipt {...receipt} />}
     <div className="organ-editor-layout">
     {embeddingOrgan(name) && <aside className="organ-index-panel" aria-label="当前嵌入统计">
@@ -171,37 +173,37 @@ function OrganEditor({ view, dialog, receipt, close, change, reread, preview, to
             dragIndex.current = undefined
           }}>
           <span className="organ-order">{index + 1}</span><span className={`organ-model-name${unavailable ? ' organ-missing' : ''}`}>{model}</span>
-          <button type="button" aria-label={`上移 ${model}`} disabled={blocked || index === 0} onClick={() => move(index, index - 1)}><OrderIcon /></button>
-          <button type="button" aria-label={`下移 ${model}`} disabled={blocked || index === organ.models.length - 1}
-            onClick={() => move(index, index + 1)}><OrderIcon down /></button>
-          <button type="button" aria-label={`移除 ${model}`} disabled={blocked} onClick={() => change(current => ({ ...current,
-            models: current.models.filter((_, row) => row !== index) }))}>移除</button>
+          <Button type="button" aria-label={`上移 ${model}`} disabled={blocked || index === 0} onClick={() => move(index, index - 1)}><OrderIcon /></Button>
+          <Button type="button" aria-label={`下移 ${model}`} disabled={blocked || index === organ.models.length - 1}
+            onClick={() => move(index, index + 1)}><OrderIcon down /></Button>
+          <Button type="button" aria-label={`移除 ${model}`} disabled={blocked} onClick={() => change(current => ({ ...current,
+            models: current.models.filter((_, row) => row !== index) }))}>移除</Button>
         </li>
       })}</ol> : <p className="organ-binding-empty">{organLabel(name)}未配置模型</p>}
       <BindingPicker view={view} name={name} organ={organ} disabled={blocked}
         choose={model => change(current => ({ ...current, models: [...current.models, model] }))} />
-      <button type="button" disabled={blocked || !organ.models.length} onClick={() => change(current => ({ ...current, models: [] }))}>清空模型</button>
+      <Button type="button" disabled={blocked || !organ.models.length} onClick={() => change(current => ({ ...current, models: [] }))}>清空模型</Button>
     </section>
-    <label>思考等级<select value={organ.reasoning_effort ?? ''} disabled={blocked}
+    <label>思考等级<Select value={organ.reasoning_effort ?? ''} disabled={blocked}
       onChange={event => { const value = event.currentTarget.value || null; change(current => ({ ...current, reasoning_effort: value })) }}>
       <option value="">继承模型配置</option><option value="default">模型默认（不发送思考参数）</option>
       {choices.map(level => <option key={level} value={level}>{reasoningLabels[level] ?? level}</option>)}
       {organ.reasoning_effort && organ.reasoning_effort !== 'default' && !choices.includes(organ.reasoning_effort) &&
         <option value={organ.reasoning_effort} disabled>旧配置：{reasoningLabels[organ.reasoning_effort] ?? organ.reasoning_effort}（模型不支持）</option>}
-    </select></label>
-    <label>温度<input key={`temp:${organ.temperature}`} type="number" min="0" step="any" placeholder="留空使用模型自己的值" defaultValue={organ.temperature ?? ''} disabled={blocked}
+    </Select></label>
+    <label>温度<Input key={`temp:${organ.temperature}`} type="number" min="0" step="any" placeholder="留空使用模型自己的值" defaultValue={organ.temperature ?? ''} disabled={blocked}
       onBlur={event => {
         const field = event.currentTarget
         if (field.reportValidity()) change(current => ({ ...current, temperature: field.value === '' ? null : field.valueAsNumber }))
       }} /></label>
-    <label>单次回复 token 上限<input key={`tokens:${organ.max_tokens}`} type="number" min="1" step="1" defaultValue={organ.max_tokens ?? ''} disabled={blocked}
+    <label>单次回复 token 上限<Input key={`tokens:${organ.max_tokens}`} type="number" min="1" step="1" defaultValue={organ.max_tokens ?? ''} disabled={blocked}
       onBlur={event => {
         const field = event.currentTarget
         if (field.reportValidity()) change(current => ({ ...current, max_tokens: field.value === '' ? null : field.valueAsNumber }))
       }} /></label>
     <div className="console-page-controls">
-      <button type="button" disabled={pending || blocked} onClick={preview}>预览完整提示词</button>
-      {name === view.planner_organ && <button type="button" disabled={pending} onClick={tools}>工具列表</button>}
+      <Button type="button" disabled={pending || blocked} onClick={preview}>预览完整提示词</Button>
+      {name === view.planner_organ && <Button type="button" disabled={pending} onClick={tools}>工具列表</Button>}
     </div>{warning}</div></div>
   </OrganDialog>
 }

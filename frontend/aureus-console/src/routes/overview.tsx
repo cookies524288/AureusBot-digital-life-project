@@ -1,3 +1,4 @@
+import { Button } from '../ui'
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -281,7 +282,7 @@ export default function Overview() {
     </header>
     {visible?.restart_required && <p className="console-page-banner">配置已修改，重启后生效。</p>}
     {Boolean(snapshot.error) && <div className="console-page-error" role="alert">
-      <p>{displayError(snapshot.error)}</p><button className="console-page-button" type="button" onClick={refresh}>重试</button>
+      <p>{displayError(snapshot.error)}</p><Button className="console-page-button" type="button" onClick={refresh}>重试</Button>
     </div>}
     <div className="ov-grid">
       <OverviewTile><div className="ov-status-body"><StatusEmitter state={signal} /><div><h2 className="ov-label">运行状态</h2>
@@ -314,7 +315,7 @@ export default function Overview() {
           live={traceActive && !accessRevoked(live.error) && live.data?.active ? live.data.round : null} />}
       </div></OverviewTile>
       <OverviewTile><div className="ov-card-head"><h2 className="ov-label"><ShellIcon name="timeline" />最近动态</h2><span className="ov-period">近 24 小时
-        <button className="ov-refresh" type="button" aria-label="刷新总览" title="刷新总览" onClick={refresh} disabled={snapshot.isFetching}><ShellIcon name="refresh" /></button></span></div>
+        <Button variant="ghost" iconOnly data-motion-press="none" className="ov-refresh" type="button" aria-label="刷新总览" title="刷新总览" onClick={refresh} disabled={snapshot.isFetching}><ShellIcon name="refresh" /></Button></span></div>
         {recent.isPending && <p role="status">正在读取动态…</p>}
         {recent.error && <p role="alert">{displayError(recent.error)}</p>}
         {records && (records.length ? <ul className="ov-activity">{records.slice(-3).reverse().map(record => <li key={record.id}>

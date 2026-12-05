@@ -85,8 +85,8 @@ return {
   primary: probe('', '<button class="console-primary">登录</button>', 'button'),
   pageButton: probe('', '<button class="console-page-button">重试</button>', 'button'),
   filter: probe('', '<button class="console-page-button console-filter">全部</button>', 'button'),
-  controls: probe('console-overview-page', '<div class="ov-controls"><button>刷新</button></div>', 'button'),
-  refresh: probe('console-overview-page', '<button class="ov-refresh">x</button>', 'button'),
+  controls: probe('console-overview-page', '<div class="ov-controls"><button class="ui-btn">主题</button></div>', 'button'),
+  refresh: probe('console-overview-page', '<button class="ui-btn ui-btn-ghost ov-refresh" data-motion-press="none">x</button>', 'button'),
   shellItem: measure('.shell-item'),
 };
 """,
@@ -226,16 +226,16 @@ return {
                 + """
 return {
   retry: probe('organ-page',
-    '<div class="console-page-error"><button>重新读取配置</button></div>', 'button'),
-  close: probe('organ-dialog', '<header><button>关闭</button></header>', 'button'),
+    '<div class="console-page-error"><button class="ui-btn">重新读取配置</button></div>', 'button'),
+  close: probe('organ-dialog', '<header><button class="ui-btn">关闭</button></header>', 'button'),
   openRefresh: probe('organ-page',
-    '<header class="console-page-header"><button>刷新器官</button></header>',
+    '<header class="console-page-header"><button class="ui-btn ui-btn-ghost" data-motion-press="none">刷新器官</button></header>',
     '.console-page-header button'),
   node: probe('organ-flow', '<button class="organ-flow-node">CORE</button>', 'button'),
   picker: probe('organ-editor-drawer',
-    '<div class="organ-picker"><button>＋ 添加模型</button></div>', '.organ-picker > button'),
+    '<div class="organ-picker"><span class="ui-select-wrap"><button class="ui-btn" data-motion-press="none">＋ 添加模型</button></span></div>', '.organ-picker button'),
   pickerOption: probe('organ-editor-drawer',
-    '<div class="organ-picker-panel"><button role="option">合成模型</button></div>', '[role=option]'),
+    '<div class="organ-picker-panel"><button class="ui-btn ui-btn-ghost" data-motion-press="none" role="option">合成模型</button></div>', '[role=option]'),
 };
 """,
             ),
@@ -304,9 +304,9 @@ return {
                 PROBE
                 + """
 return {
-  action: probe('plugin-page', '<div class="plugin-card-actions"><button>启用</button></div>', 'button'),
-  command: probe('plugin-page', '<section class="console-page-card"><button>合成命令</button></section>',
-    '.console-page-card > button'),
+  action: probe('plugin-page', '<div class="plugin-card-actions"><button type="button" class="ui-btn">启用</button></div>', 'button'),
+  command: probe('plugin-page', '<section class="ui-card" aria-label="插件命令"><button type="button" class="ui-btn">合成命令</button></section>',
+    '[aria-label="插件命令"] > button'),
 };
 """,
             ),

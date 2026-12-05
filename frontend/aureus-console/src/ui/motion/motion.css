@@ -243,3 +243,50 @@ button.console-page-button:not(.console-filter):not(:disabled):active{box-shadow
 @media(prefers-reduced-motion:no-preference){button.console-page-button:not(.console-filter):not(:disabled):active{transform:var(--ui-motion-press-active)}}
 .console-flow-cursor { animation: var(--motion-activity-animation); }
 @media (prefers-reduced-motion: reduce) { .console-flow-cursor { animation: none !important; } }
+
+/* 总览星盘的默认波纹保留原来的像素步进，由 ambient-orbit 统一切换。 */
+:root, [data-motion-ambient-orbit='star-wave'] {
+  --motion-overview-wave: ov-wave-travel var(--motion-overview-wave-duration) steps(5, end) infinite,
+    ov-wave-fade var(--motion-overview-wave-duration) ease-out infinite;
+  --motion-overview-glow: ov-star-glow var(--motion-overview-wave-duration) ease-out infinite;
+  --motion-overview-twinkle-name: ov-twinkle;
+  --motion-overview-thinking-name: ov-star-glow;
+  --motion-overview-seek: ov-seek var(--motion-overview-seek-duration) steps(1, end) infinite;
+}
+:root {
+  --motion-overview-wave-duration: 4.8s;
+  --motion-overview-seek-duration: 4s;
+}
+[data-motion-ambient-orbit='calm'] {
+  --motion-overview-wave: motion-soft-breath var(--motion-overview-wave-duration) ease-in-out infinite;
+  --motion-overview-glow: motion-soft-breath var(--motion-overview-wave-duration) ease-in-out infinite;
+  --motion-overview-twinkle-name: motion-soft-breath;
+  --motion-overview-thinking-name: motion-soft-breath;
+  --motion-overview-seek: motion-soft-breath var(--motion-overview-seek-duration) ease-in-out infinite;
+}
+[data-motion-ambient-orbit='none'] {
+  --motion-overview-wave: none;
+  --motion-overview-glow: none;
+  --motion-overview-twinkle-name: none;
+  --motion-overview-thinking-name: none;
+  --motion-overview-seek: none;
+}
+.ui-anim-overview[data-state='idle'] .ov-idle-arc { animation: var(--motion-overview-wave); }
+.ui-anim-overview[data-state='idle'] .ov-star-body { animation: var(--motion-overview-glow); }
+.ui-anim-overview[data-state='thinking'] .ov-thought-star {
+  animation: var(--motion-overview-twinkle-name) var(--spark-period) steps(4, end) var(--spark-phase) infinite;
+}
+.ui-anim-overview[data-state='thinking'] .ov-star-body {
+  animation: var(--motion-overview-thinking-name) var(--spark-period) steps(4, end) var(--spark-phase) infinite;
+}
+.ui-anim-overview[data-state='unknown'] .ov-unknown-arc { animation: var(--motion-overview-seek); }
+
+@keyframes ov-wave-travel { from { transform: translateY(0); } to { transform: translateY(-5px); } }
+@keyframes ov-wave-fade { 0%,100% { opacity: 0; } 16% { opacity: .82; } 80% { opacity: .16; } 95% { opacity: 0; } }
+@keyframes ov-star-glow { 0%,100% { filter: none; } 16%,24% { filter: brightness(1.18); } 80% { filter: none; } }
+@keyframes ov-twinkle { 0%,64%,100% { opacity: 0; } 12% { opacity: .55; } 24% { opacity: 1; } 44% { opacity: .78; } }
+@keyframes ov-seek { 0%,72%,100% { opacity: .52; } 78%,90% { opacity: .88; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-anim-overview[data-state] :is(.ov-idle-arc, .ov-star-body, .ov-thought-star, .ov-unknown-arc) { animation: none; }
+}

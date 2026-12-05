@@ -1,3 +1,4 @@
+import { Button, Input } from '../../ui'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
@@ -24,12 +25,12 @@ function BatchForm({ batch, busy, save }: {
     <fieldset className="stack" disabled={busy}>
       <legend>{batch.instance}</legend>
       {choices.map(([category, label]) => <label key={category} className="row">
-        <input type="checkbox" name={category} defaultChecked={batch.categories.includes(category)} />{label}
+        <input type="checkbox" className="ui-input" name={category} defaultChecked={batch.categories.includes(category)} />{label}
       </label>)}
-      <label>确认当前网页密码<input type="password" name="password" autoComplete="current-password" required /></label>
+      <label>确认当前网页密码<Input type="password" name="password" autoComplete="current-password" required /></label>
       <div className="console-graph-actions">
-        <button type="submit">保存展示授权</button>
-        <button type="button" disabled={!batch.categories.length} onClick={() => submit(true)}>撤回本批授权</button>
+        <Button type="submit">保存展示授权</Button>
+        <Button type="button" disabled={!batch.categories.length} onClick={() => submit(true)}>撤回本批授权</Button>
       </div>
     </fieldset>
   </form>
@@ -99,7 +100,7 @@ export function GraphGrantManager({ onSaving }: { onSaving(saving: boolean, chan
     <summary>管理图谱展示授权</summary>
     {expanded && <div className="stack">
       <p>只列已登记的发布批次，不预览内容。浏览授权不改变资料本身或内部召回。</p>
-      {listError ? <div role="alert">{listError} <button type="button" onClick={() => setGeneration(value => value + 1)}>重试读取批次</button></div>
+      {listError ? <div role="alert">{listError} <Button type="button" onClick={() => setGeneration(value => value + 1)}>重试读取批次</Button></div>
         : !result ? <p role="status">正在读取发布批次…</p>
         : !result.enabled ? <p role="status">当前未接入展示授权管理。</p>
         : result.items.length ? result.items.map(batch => <BatchForm key={`${generation}:${batch.batch_id}`} batch={batch} busy={busy}

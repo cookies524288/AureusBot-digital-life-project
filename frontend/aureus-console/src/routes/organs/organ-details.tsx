@@ -1,3 +1,4 @@
+import { Button } from '../../ui'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, type ReactNode } from 'react'
@@ -82,8 +83,8 @@ export function IndexProgress({ organ, revision }: { organ: string; revision: nu
   const query = useQuery({ queryKey: ['organs', 'index', organ, revision], staleTime: 0, gcTime: 0,
     queryFn: ({ signal }) => readIndex(organ, signal) })
   useInitialReadWait(query.isFetching, query.data !== undefined)
-  if (query.error) return <div role="alert">{organError(query.error)} <button type="button" disabled={query.isFetching}
-    onClick={() => void runActiveRequest(() => query.refetch())}>重读嵌入统计</button></div>
+  if (query.error) return <div role="alert">{organError(query.error)} <Button type="button" disabled={query.isFetching}
+    onClick={() => void runActiveRequest(() => query.refetch())}>重读嵌入统计</Button></div>
   if (query.isFetching || !query.data) return <p role="status">正在读取嵌入统计…</p>
   return query.data.items.length ? query.data.items.map(item => <IndexProgressRow key={`${item.kind}:${item.route}`} item={item} />)
     : <p>没有嵌入统计。</p>
@@ -95,16 +96,16 @@ export function OrganDialog({ title, onClose, locked = false, className = '', dr
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { dialog.current?.showModal(); if (!drawer) heading.current?.focus() }, [drawer])
-  if (drawer) return <dialog ref={dialog} className={`organ-dialog organ-editor-drawer ${className}`} aria-label={title}
+  if (drawer) return <dialog ref={dialog} className={`ui-drawer organ-dialog organ-editor-drawer ${className}`} aria-label={title}
     {...{ closedby: locked ? 'none' : 'any' }} onClose={onClose} onCancel={event => { if (locked) event.preventDefault() }}>
     <div className="organ-editor-shell"><header><h2>{title}</h2>
-      <button type="button" aria-label="关闭编辑" disabled={locked} autoFocus onClick={() => dialog.current?.close()}>
-        <ShellIcon name="close" /></button></header><div className="organ-editor-body">{children}</div></div>
+      <Button type="button" aria-label="关闭编辑" disabled={locked} autoFocus onClick={() => dialog.current?.close()}>
+        <ShellIcon name="close" /></Button></header><div className="organ-editor-body">{children}</div></div>
   </dialog>
-  return <dialog closedby={locked ? 'closerequest' : 'any'} ref={dialog} className={`organ-dialog ${className}`} aria-label={title}
+  return <dialog closedby={locked ? 'closerequest' : 'any'} ref={dialog} className={`ui-dialog organ-dialog ${className}`} aria-label={title}
     onCancel={event => { event.preventDefault(); if (!locked) onClose() }}>
     <header className="console-page-card-heading"><h2 ref={heading} tabIndex={-1}>{title}</h2>
-      <button type="button" onClick={onClose} disabled={locked}>关闭</button></header>
+      <Button type="button" onClick={onClose} disabled={locked}>关闭</Button></header>
     {children}
   </dialog>
 }

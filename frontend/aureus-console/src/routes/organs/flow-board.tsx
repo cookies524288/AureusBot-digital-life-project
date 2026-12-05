@@ -1,3 +1,4 @@
+import { Button } from '../../ui'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 
 type Point = readonly [number, number]
@@ -227,11 +228,11 @@ export function FlowBoard({ nodes, edges, core, layoutKey, onOpen, settings }: {
     }
   }), [center, coreHeight, coreWidth, dimensions, links, width])
 
-  return <div ref={board} className="organ-flow">
+  return <div ref={board} className="ui-panel organ-flow">
     <div className="organ-board-head"><h2>器官配置与调用关系</h2>{settings}</div>
     <div className="organ-board-tools"><div className="organ-flow-legend" aria-label="逻辑流向图例">
       <span data-flow="call">核心调用</span><span data-flow="return">器官返回</span><span data-flow="relay">经核心衔接</span></div>
-      <button type="button" onClick={() => { const reset = new Map<NodeId, Point>(); setPositions(reset); persist(reset) }}>复位布局</button></div>
+      <Button type="button" onClick={() => { const reset = new Map<NodeId, Point>(); setPositions(reset); persist(reset) }}>复位布局</Button></div>
     <div ref={stage} className="organ-flow-stage" role="group" aria-label="器官逻辑流向" style={{ height }}>
       <svg className="organ-flow-wires" aria-hidden="true">
         <defs>{[...new Set(links.map(edge => edge.kind))].map(kind => <marker key={kind} id={`${markerId}-${kind}`}
@@ -243,7 +244,7 @@ export function FlowBoard({ nodes, edges, core, layoutKey, onOpen, settings }: {
           return <g key={index} data-flow={edge.kind} opacity={active !== undefined && edge.source !== active && edge.target !== active ? .21 : 1}>
             <title>{known.get(edge.source)?.label} → {known.get(edge.target)?.label} · {edge.label}</title>
             <path className="organ-wire" d={path} markerEnd={`url(#${markerId}-${edge.kind})`} />
-            <path className="organ-pulse" d={path} pathLength={100} style={{ animationDelay: `${-index * .47}s` }} />
+            <path className="organ-pulse ui-anim-flow-dash" d={path} pathLength={100} style={{ animationDelay: `${-index * .47}s` }} />
           </g>
         })}
       </svg>
@@ -251,7 +252,7 @@ export function FlowBoard({ nodes, edges, core, layoutKey, onOpen, settings }: {
         const [left, top] = center(node.id)
         const nodeWidth = node.id === null ? coreWidth : tileWidth
         const nodeSize = node.id === null ? coreHeight : nodeHeight
-        return <button key={node.id === null ? 'core' : `organ:${node.id}`} type="button" data-organ={node.id ?? 'null'}
+        return <Button variant="ghost" data-motion-press="none" key={node.id === null ? 'core' : `organ:${node.id}`} type="button" data-organ={node.id ?? 'null'}
           data-dragging={dragging === node.id || undefined} aria-label={node.label} className="organ-flow-node"
           style={{ left: left - nodeWidth / 2, top: top - nodeSize / 2, width: nodeWidth, height: nodeSize }}
           onFocus={() => setActive(node.id)} onBlur={() => setActive(undefined)}
@@ -282,7 +283,7 @@ export function FlowBoard({ nodes, edges, core, layoutKey, onOpen, settings }: {
           }}><span ref={el => {
             if (el) tileRefs.current.set(node.id, el)
             else tileRefs.current.delete(node.id)
-          }} className="organ-flow-tile">{node.content}</span></button>
+          }} className="organ-flow-tile">{node.content}</span></Button>
       })}
     </div>
     <p className="organ-board-help">拖动模块调整布局，也可聚焦后用方向键移动。点击器官配置模型。</p>

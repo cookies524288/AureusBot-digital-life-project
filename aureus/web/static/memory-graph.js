@@ -49,16 +49,34 @@ function createMemoryGraphCanvas({el, open, label}) {
   const picture = svg('svg', {role:'group', 'aria-label':'当前页关系网络'});
   const viewport = el('div', {class:'memory-graph-viewport', tabindex:'0', role:'region', 'aria-label':'关系网络滚动区域'}, picture);
   const description = el('p', {class:'muted', id:'memory-graph-caption'});
-  const reduce = el('button', {class:'btn small', type:'button', text:'缩小', onclick:() => setZoom(zoom - zoomStep)});
-  const enlarge = el('button', {class:'btn small', type:'button', text:'放大', onclick:() => setZoom(zoom + zoomStep)});
-  const reset = el('button', {class:'btn small', type:'button', text:'复位', onclick:resetView});
-  const toggle = el('button', {class:'btn small', type:'button', text:'隐藏关系图', 'aria-expanded':'true',
+  const reduce = el('button', {class:'ui-btn ui-btn-sm', type:'button', text:'缩小', onclick:() => setZoom(zoom - zoomStep)});
+  const enlarge = el('button', {class:'ui-btn ui-btn-sm', type:'button', text:'放大', onclick:() => setZoom(zoom + zoomStep)});
+  const reset = el('button', {class:'ui-btn ui-btn-sm', type:'button', text:'复位', onclick:resetView});
+  const toggle = el('button', {class:'ui-btn ui-btn-sm', type:'button', text:'隐藏关系图', 'aria-expanded':'true',
     'aria-controls':'memory-graph-plot', onclick:() => setPlotVisible(plot.classList.contains('hidden'))});
   const plot = el('div', {id:'memory-graph-plot', class:'stack'},
     el('div', {class:'row', role:'group', 'aria-label':'关系图缩放'}, reduce, enlarge, reset), viewport);
-  const element = el('section', {class:'memory-graph-canvas stack hidden', 'aria-label':'当前页关系图'},
+  const element = el('section', {class:'ui-panel memory-graph-canvas stack hidden', 'aria-label':'当前页关系图'},
     el('div', {class:'row'}, description, toggle), plot);
   let zoom = 1, width = 0, height = 0, drawn = null;
+
+  // 只刷新材质，不重画节点，避免主题切换清除选中、拖动与缩放状态。
+  function refreshMaterials() {
+    const style = getComputedStyle(picture);
+    for (const name of ['node-fill', 'node-stroke', 'node-selected', 'node-text', 'edge-color', 'edge-highlight', 'font']) {
+      const value = style.getPropertyValue(`--mat-graph-${name}`).trim();
+      if (value) picture.style.setProperty(`--graph-render-${name}`, value);
+      else picture.style.removeProperty(`--graph-render-${name}`);
+    }
+  }
+  const themeEvents = ['aureus-theme-change', 'aureus-theme-pack-change'];
+  function connectTheme() {
+    refreshMaterials();
+    for (const event of themeEvents) window.addEventListener(event, refreshMaterials);
+  }
+  function disconnectTheme() {
+    for (const event of themeEvents) window.removeEventListener(event, refreshMaterials);
+  }
 
   function setPlotVisible(visible) {
     plot.classList.toggle('hidden', !visible);
@@ -266,7 +284,8 @@ function createMemoryGraphCanvas({el, open, label}) {
     resetView();
   }
 
-  return {element, draw, clear() {
+  return {element, draw, connectTheme, clear() {
+    disconnectTheme();
     drawn = null;
     description.textContent = '';
     picture.replaceChildren();
