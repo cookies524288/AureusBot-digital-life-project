@@ -1,0 +1,1 @@
+function o(n,r=e=>e.focus()){const e=n.closest(".console-route");if(!e?.inert){r(n);return}const t=new MutationObserver(()=>{e.inert||(t.disconnect(),n.isConnected&&e.contains(n)&&r(n))});return t.observe(e,{attributes:!0,attributeFilter:["inert"]}),()=>t.disconnect()}export{o as f};
