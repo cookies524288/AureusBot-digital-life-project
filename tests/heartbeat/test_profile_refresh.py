@@ -10,7 +10,8 @@ from alembic import command
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import open_connection, write_transaction
+from aureus.common.write_queue import DatabaseWriteQueue
 from aureus.core.migrations import _alembic_config
 from aureus.heartbeat.profile_refresh import ProfileRefresh
 from aureus.memory import SummaryScope, parse_delta
@@ -32,6 +33,8 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
     command.upgrade(migration, "0009_profile_refresh")
     people = PeopleDirectory(rig.path, rig.clock)
     people.open()
+    queue = DatabaseWriteQueue(rig.path)
+    rig.index._write_queue = queue
     try:
         person = people.meet("qq", "200", "阿青")
         rig.index.summary_person_for_claim = lambda conn, _scope, sender: (
@@ -87,6 +90,7 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
         invalid = True
         known_scope = rig.scope
         preview_place = "梧桐路"
+        generated = "画像甲"
         revoke_on_response = False
         allow_original = rig.source.allows
 
@@ -102,7 +106,9 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
             assert json.loads(request.prompt.split("\n", 1)[1]) == [
                 f"阿青：居住地点是{preview_place}。"
             ]
-            return OrganResponse("summarizer", "无效正文" if invalid else '{"summary":"画像甲"}')
+            return OrganResponse(
+                "summarizer", "无效正文" if invalid else json.dumps({"summary": generated})
+            )
 
         assert not await refresh.run(summarize, ModelPreference.CHEAPEST, lambda: False)
         assert called == 0
@@ -126,6 +132,36 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
             assert conn.execute(
                 "SELECT resolved_at FROM memory_stale_marks WHERE target_kind='profile'"
             ).fetchone()[0]
+
+        if not manual:
+            preview_place, generated = "银杏路", "画像乙"
+            excerpt = "我搬到银杏路。"
+            rig.add("m5", excerpt)
+            rig.add("m6", "合成上下文")
+            window = rig.window()
+            delta = parse_delta(_answer(preview_place, excerpt, message="m5", replaces=2), window)
+            assert await rig.index.async_commit_summary(window, delta, rig.source.check_window)
+            assert await refresh.run(summarize, ModelPreference.CHEAPEST, lambda: True)
+            with closing(open_connection(rig.path, read_only=True)) as conn:
+                second = conn.execute(
+                    "SELECT max(id) FROM people_profile_refresh_versions"
+                ).fetchone()[0]
+                second_operation = conn.execute(
+                    "SELECT operation_id FROM memory_correction_audits ORDER BY id DESC LIMIT 1"
+                ).fetchone()[0]
+            assert not await refresh.review(
+                person.id, second, "rollback", lambda _scope: False, lambda: True
+            )
+            with write_transaction(rig.path, operation="test.remove_profile_source") as conn:
+                conn.execute(
+                    "INSERT INTO memory_edits(kind,entry_id,is_removed) VALUES ('summary',2,1)"
+                )
+            assert not await refresh.review(person.id, second, "rollback", allowed, lambda: True)
+            with write_transaction(rig.path, operation="test.restore_profile_source") as conn:
+                conn.execute("DELETE FROM memory_edits WHERE kind='summary' AND entry_id=2")
+            assert await refresh.review(person.id, second, "rollback", allowed, lambda: True)
+            assert refresh.details(person.id, allowed) == details
+            assert await rig.index.rollback_memory_correction(second_operation)
 
         async def token(request: Request) -> str:
             if request.headers.get("authorization") != "maintainer":
@@ -177,10 +213,11 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
                 latest = conn.execute(
                     "SELECT max(id) FROM people_profile_refresh_versions"
                 ).fetchone()[0]
-            assert refresh.review(person.id, latest, "ignore", allowed, lambda: True)
+            assert await refresh.review(person.id, latest, "ignore", allowed, lambda: True)
             assert refresh.details(person.id, allowed) is None
         assert people.visible_profile_sections(person.id) == [original]
     finally:
+        queue.close()
         people.close()
 
 

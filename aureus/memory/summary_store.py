@@ -276,11 +276,16 @@ def profile_refresh_facts(
     evidence: EvidenceCheck,
     person_for_claim: PersonForClaim,
     fact_ids: tuple[int, ...] | None = None,
+    *,
+    historical: bool = False,
 ) -> tuple[tuple[int, str], ...]:
     """读取同一人物当前仍获准、有效且有证据的派生事实。"""
-    where = """ WHERE fact.superseded_by IS NULL
-        AND coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)
+    where = """ WHERE coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)
         AND NOT coalesce(edit.is_bundle_removed, 0)"""
+    if historical and fact_ids is not None:
+        where += " AND (fact.superseded_by IS NULL OR fact.superseded_by <> fact.id)"
+    else:
+        where += " AND fact.superseded_by IS NULL"
     if fact_ids is not None:
         if not fact_ids:
             return ()

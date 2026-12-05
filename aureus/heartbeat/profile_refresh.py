@@ -10,7 +10,7 @@ from sqlite3 import Connection, Row
 from typing import Literal
 
 from aureus.common import Clock
-from aureus.common.sqlite import open_connection, write_transaction
+from aureus.common.sqlite import open_connection
 from aureus.memory import MemoryIndex, SummaryScope
 from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganRequest, OrganResponse
 from aureus.people import profile_refresh as profiles
@@ -69,44 +69,43 @@ class ProfileRefresh:
                     return _Material(person_id, _marks(conn, person_id), facts)
         return None
 
-    def _publish(self, material: _Material, summary: str) -> bool:
+    def _publish(self, conn: Connection, material: _Material, summary: str) -> bool:
         person_id = material.person_id
         now = self.clock.now()
-        with write_transaction(self.path, operation="people.profile_refresh") as conn:
-            if (
-                _marks(conn, person_id) != material.marks
-                or self.memory.profile_refresh_facts(conn, person_id, lambda _scope: True)
-                != material.facts
-            ):
-                return False
-            manual = profiles.manual_version(conn, person_id, now)
-            row = conn.execute(
-                """INSERT INTO people_profile_refresh_versions
-                   (person_id,summary,facts,operation_ids,manual_version,recorded_at)
-                   VALUES (?,?,?,?,?,?) RETURNING id""",
-                (
-                    person_id,
-                    summary,
-                    json.dumps(_references(material.facts)),
-                    json.dumps([key for key, _, _ in material.marks]),
-                    manual,
-                    now.isoformat(),
-                ),
-            ).fetchone()
-            live, _ = profiles.state(conn, person_id)
-            profiles.event(
-                conn,
+        if (
+            _marks(conn, person_id) != material.marks
+            or self.memory.profile_refresh_facts(conn, person_id, lambda _scope: True)
+            != material.facts
+        ):
+            return False
+        manual = profiles.manual_version(conn, person_id, now)
+        row = conn.execute(
+            """INSERT INTO people_profile_refresh_versions
+               (person_id,summary,facts,operation_ids,manual_version,recorded_at)
+               VALUES (?,?,?,?,?,?) RETURNING id""",
+            (
                 person_id,
-                row["id"],
-                profiles.active_id(live),
-                "draft" if manual else "publish",
-                now,
-            )
-            conn.execute(
-                """UPDATE memory_stale_marks SET resolved_at=?
-                   WHERE target_kind='profile' AND target_key=? AND resolved_at IS NULL""",
-                (now.isoformat(), str(person_id)),
-            )
+                summary,
+                json.dumps(_references(material.facts)),
+                json.dumps([key for key, _, _ in material.marks]),
+                manual,
+                now.isoformat(),
+            ),
+        ).fetchone()
+        live, _ = profiles.state(conn, person_id)
+        profiles.event(
+            conn,
+            person_id,
+            row["id"],
+            profiles.active_id(live),
+            "draft" if manual else "publish",
+            now,
+        )
+        conn.execute(
+            """UPDATE memory_stale_marks SET resolved_at=?
+               WHERE target_kind='profile' AND target_key=? AND resolved_at IS NULL""",
+            (now.isoformat(), str(person_id)),
+        )
         return True
 
     async def run(
@@ -145,16 +144,27 @@ class ProfileRefresh:
             return False
         if not allowed():
             return False
-        return await asyncio.to_thread(self._publish, material, summary.strip())
+        return await self.memory.write_profile_refresh(
+            lambda conn: self._publish(conn, material, summary.strip())
+        )
 
     def _visible(
-        self, conn: Connection, row: Row | None, allows: Callable[[SummaryScope], bool]
+        self,
+        conn: Connection,
+        row: Row | None,
+        allows: Callable[[SummaryScope], bool],
+        *,
+        historical: bool = False,
     ) -> bool:
         if row is None:
             return False
         stored = json.loads(row["facts"])
         facts = self.memory.profile_refresh_facts(
-            conn, row["person_id"], allows, tuple(identifier for identifier, _ in stored)
+            conn,
+            row["person_id"],
+            allows,
+            tuple(identifier for identifier, _ in stored),
+            historical=historical,
         )
         return _references(facts) == stored
 
@@ -174,7 +184,7 @@ class ProfileRefresh:
             if (
                 current is not None
                 and current["manual_version"] == manual
-                and self._visible(conn, current, allows)
+                and self._visible(conn, current, allows, historical=True)
             ):
                 result["current"] = {
                     "id": current["id"],
@@ -194,7 +204,7 @@ class ProfileRefresh:
                 }
             return result or None
 
-    def review(
+    async def review(
         self,
         person_id: int,
         version_id: int,
@@ -203,14 +213,15 @@ class ProfileRefresh:
         active: Callable[[], bool],
     ) -> bool:
         """在同一事务内重查维护授权、版本和当前来源，再追加审核记录。"""
-        now = self.clock.now()
-        with write_transaction(self.path, operation="people.review_profile_refresh") as conn:
+
+        def write(conn: Connection) -> bool:
+            now = self.clock.now()
             if not profiles.available(conn) or not active():
                 return False
             live, draft = profiles.state(conn, person_id)
             current = profiles.active_id(live)
             row = profiles.version(conn, person_id, version_id)
-            if row is None or not self._visible(conn, row, allows):
+            if row is None or not self._visible(conn, row, allows, historical=action == "rollback"):
                 return False
             manual = profiles.manual_version(conn, person_id, now)
             if action == "rollback":
@@ -219,7 +230,8 @@ class ProfileRefresh:
                 previous = live["previous_id"] if live["action"] != "rollback" else None
                 older = profiles.version(conn, person_id, previous)
                 if older is not None and (
-                    older["manual_version"] != manual or not self._visible(conn, older, allows)
+                    older["manual_version"] != manual
+                    or not self._visible(conn, older, allows, historical=True)
                 ):
                     return False
             else:
@@ -231,4 +243,6 @@ class ProfileRefresh:
             if not active():
                 return False
             profiles.event(conn, person_id, version_id, previous, action, now)
-        return True
+            return True
+
+        return await self.memory.write_profile_refresh(write, review=True)

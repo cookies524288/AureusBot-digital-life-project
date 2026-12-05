@@ -999,13 +999,32 @@ class MemoryIndex:
         person_id: int,
         permission: ScopeCheck,
         fact_ids: tuple[int, ...] | None = None,
+        *,
+        historical: bool = False,
     ) -> tuple[tuple[int, str], ...]:
         """按当前人物归属和证据授权读取画像材料。"""
         access = self._summary_access(permission)
         resolve = self.summary_person_for_claim
         if access is None or resolve is None:
             return ()
-        return profile_refresh_facts(connection, person_id, *access, resolve, fact_ids)
+        return profile_refresh_facts(
+            connection, person_id, *access, resolve, fact_ids, historical=historical
+        )
+
+    async def write_profile_refresh(
+        self, write: Callable[[sqlite3.Connection], bool], *, review: bool = False
+    ) -> bool:
+        """画像版本和标脏一起进入共享写队列，审核按用户写入优先级。"""
+        operation = "people.review_profile_refresh" if review else "people.profile_refresh"
+        if self._write_queue is not None:
+            priority = WritePriority.USER if review else WritePriority.BACKGROUND
+            return await asyncio.wrap_future(self._write_queue.submit(operation, priority, write))
+
+        def standalone() -> bool:
+            with write_transaction(self._db_path, operation=operation) as conn:
+                return write(conn)
+
+        return await asyncio.to_thread(standalone)
 
     def _summary_access(
         self, permission: ScopeCheck | None

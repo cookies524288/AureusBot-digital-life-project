@@ -260,7 +260,7 @@ def register_people_routes(
         return item
 
     @app.post("/api/people/{person_id}/profile-refresh/{version_id}/{action}")
-    def review_profile_refresh(
+    async def review_profile_refresh(
         person_id: int,
         version_id: int,
         action: Literal["adopt", "ignore", "rollback"],
@@ -271,7 +271,7 @@ def register_people_routes(
             raise HTTPException(403, "需要同源请求。")
         if refresh is None or allows_profile_source is None or not 0 < version_id < 2**63:
             raise HTTPException(404, "未找到自动画像版本。")
-        if not refresh.review(
+        if not await refresh.review(
             person_id, version_id, action, allows_profile_source, lambda: active(token)
         ):
             raise HTTPException(409, "画像版本或来源许可已变化，请重新读取。")
