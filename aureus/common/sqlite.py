@@ -76,6 +76,13 @@ class WriteGateTimeoutError(TimeoutError):
         )
 
 
+def ensure_not_in_write_transaction(database: Path, operation: str) -> None:
+    """拒绝在同一线程、同一数据库内再次开始或等待写事务。"""
+    active_paths: set[str] = getattr(_active_write_paths, "paths", set())
+    if os.path.normcase(str(database.resolve())) in active_paths:
+        raise RuntimeError(f"SQLite 写事务不可嵌套：操作={operation}，数据库={database}")
+
+
 def _write_gate(key: str) -> LockType:
     with _write_gates_lock:
         gate = _write_gates.get(key)
@@ -97,8 +104,7 @@ def write_transaction(
     database = db_path.resolve()
     key = os.path.normcase(str(database))
     active_paths: set[str] = getattr(_active_write_paths, "paths", set())
-    if key in active_paths:
-        raise RuntimeError(f"SQLite 写事务不可嵌套：操作={operation}，数据库={database}")
+    ensure_not_in_write_transaction(database, operation)
 
     gate = _write_gate(key)
     wait_started = monotonic()

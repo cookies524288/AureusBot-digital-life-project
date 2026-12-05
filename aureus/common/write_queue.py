@@ -7,7 +7,7 @@ from itertools import count
 from pathlib import Path
 from queue import PriorityQueue
 from sqlite3 import Connection
-from threading import Lock, Thread
+from threading import Lock, Thread, current_thread
 from time import monotonic
 
 from aureus.common.sqlite import write_transaction
@@ -32,6 +32,15 @@ class DatabaseWriteQueue:
         self._closed = False
         self._worker = Thread(target=self._run, name="aureus-db-writes")
         self._worker.start()
+
+    @property
+    def database(self) -> Path:
+        """此队列接受写入的数据库路径。"""
+        return self._database
+
+    def is_worker_thread(self) -> bool:
+        """回调可用它避免等待同一个写线程。"""
+        return current_thread() is self._worker
 
     def submit[Result](
         self,

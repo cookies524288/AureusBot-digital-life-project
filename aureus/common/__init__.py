@@ -44,6 +44,7 @@ from aureus.common.config import (
 from aureus.common.logging_setup import configure_logging, shutdown_logging
 from aureus.common.loop_watchdog import LoopWatchdog, watch_loop
 from aureus.common.paths import AureusPaths, HomePathError, home_is_default, resolve_home
+from aureus.common.sqlite_store import SqliteStoreBase
 from aureus.common.toml_edit import apply_toml_edit
 
 __all__ = [
@@ -79,6 +80,7 @@ __all__ = [
     "SafetyConfig",
     "Settings",
     "SnapshotsConfig",
+    "SqliteStoreBase",
     "StyleGuardConfig",
     "StyleRule",
     "SystemClock",

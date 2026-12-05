@@ -3,15 +3,13 @@
 import asyncio
 import re
 from collections.abc import Awaitable, Callable
-from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from sqlite3 import Connection
 from typing import Literal
 
-from aureus.common import Clock, HeartbeatConfig
-from aureus.common.sqlite import open_connection
+from aureus.common import Clock, HeartbeatConfig, SqliteStoreBase
 from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.heartbeat.events import EVENT_SESSION_NOTE_CHANGED
 from aureus.heartbeat.planning import first_json_object
@@ -54,7 +52,7 @@ class NoteRejectedError(ValueError):
     """注意事项未被修改。"""
 
 
-class SessionSettingsStore:
+class SessionSettingsStore(SqliteStoreBase):
     """在共享写队列持久化会话规则，Bot 和维护者操作共用审计。"""
 
     def __init__(
@@ -65,9 +63,9 @@ class SessionSettingsStore:
         writer: DatabaseWriteQueue,
         timeline: TimelineDatabase,
     ) -> None:
-        self._path, self._clock, self.config = path, clock, config
-        self._writer, self._timeline = writer, timeline
-        with closing(open_connection(path, read_only=True)) as conn:
+        super().__init__(path, write_queue=writer)
+        self._clock, self.config, self._timeline = clock, config, timeline
+        with self.read_connection() as conn:
             self._muted = frozenset(
                 row[0]
                 for row in conn.execute("SELECT scope_key FROM session_settings WHERE NOT enabled")
@@ -81,7 +79,7 @@ class SessionSettingsStore:
         self, scope: str, *, include_audit: bool = True
     ) -> tuple[SessionSettings, list[dict], list[dict]]:
         """读取同一个会话的维护者设置、笔记和最近操作。"""
-        with closing(open_connection(self._path, read_only=True)) as conn:
+        with self.read_connection() as conn:
             conn.execute("BEGIN")
             record = conn.execute(
                 "SELECT * FROM session_settings WHERE scope_key=?", (scope,)
@@ -137,9 +135,7 @@ class SessionSettingsStore:
             self._muted = self._muted - {scope} if settings.enabled else self._muted | {scope}
 
         await asyncio.wrap_future(
-            self._writer.submit(
-                "session.settings", WritePriority.USER, change, after_commit=applied
-            )
+            self._submit_write("session.settings", WritePriority.USER, change, after_commit=applied)
         )
 
     def prompt(self, scope: str) -> str:
@@ -205,7 +201,7 @@ class SessionSettingsStore:
                 raise NoteRejectedError("操作需要本轮真实来信编号和理由。")
             if note.action == "list":
                 return (await asyncio.to_thread(self.snapshot, scope, include_audit=False))[1]
-            with closing(open_connection(self._path, read_only=True)) as conn:
+            with self.read_connection() as conn:
                 self._preflight(conn, scope, note, bot=True)
             if (
                 note.action == "rollback"
@@ -239,7 +235,7 @@ class SessionSettingsStore:
             target = None if note.action == "add" else note.note_id
             now = self._clock.now().isoformat()
             await asyncio.wrap_future(
-                self._writer.submit(
+                self._submit_write(
                     "session.reject_note",
                     WritePriority.FOREGROUND,
                     lambda conn: (

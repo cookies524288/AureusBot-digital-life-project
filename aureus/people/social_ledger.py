@@ -3,15 +3,13 @@
 import asyncio
 import json
 from collections.abc import Callable, Sequence
-from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from sqlite3 import Connection, Row
 from typing import Literal
 
-from aureus.common import Clock, PeopleConfig
-from aureus.common.sqlite import open_connection
+from aureus.common import Clock, PeopleConfig, SqliteStoreBase
 from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.people.directory import PeopleDirectory
 
@@ -64,7 +62,7 @@ class SocialEdge:
     updated_at: datetime
 
 
-class SocialLedger:
+class SocialLedger(SqliteStoreBase):
     """通过共享写队列维护关系资料；所有跨账号查询复用已确认关联。"""
 
     def __init__(
@@ -75,8 +73,8 @@ class SocialLedger:
         people: PeopleDirectory,
         writer: DatabaseWriteQueue,
     ) -> None:
-        self._database, self._clock, self.config = database, clock, config
-        self._people, self._writer = people, writer
+        super().__init__(database, write_queue=writer)
+        self._clock, self.config, self._people = clock, config, people
 
     def _now(self) -> datetime:
         return self._clock.now().astimezone(UTC)
@@ -88,7 +86,7 @@ class SocialLedger:
         priority: WritePriority,
     ) -> Result:
         return await asyncio.wrap_future(
-            self._writer.submit(f"people.social.{name}", priority, action)
+            self._submit_write(f"people.social.{name}", priority, action)
         )
 
     @staticmethod
@@ -189,7 +187,7 @@ class SocialLedger:
         self, person_id: int, *, source_scope: str | None = None
     ) -> tuple[TopicThread, ...]:
         """读取未过期线头；指定会话时隐藏其他会话的措辞。"""
-        with closing(open_connection(self._database, read_only=True)) as conn:
+        with self.read_connection() as conn:
             ids = self._people.linked_person_ids(person_id, connection=conn)
             values = _rows_for(
                 conn, "person_threads", ids, "AND status = 'open' ORDER BY expires_at, id"
@@ -309,7 +307,7 @@ class SocialLedger:
 
     def interaction(self, person_id: int, affinity: float | None = None) -> InteractionStats:
         """按观察到的事实计算冷落度、互动温度和和解信号。"""
-        with closing(open_connection(self._database, read_only=True)) as conn:
+        with self.read_connection() as conn:
             ids = self._people.linked_person_ids(person_id, connection=conn)
             rows = _rows_for(conn, "person_interaction_stats", ids)
         samples = sorted(sample for row in rows for sample in _samples(row))[-_REPLY_WINDOW:]
@@ -384,7 +382,7 @@ class SocialLedger:
 
     def edges(self, person_id: int) -> tuple[SocialEdge, ...]:
         """返回关联组对外的关系边。"""
-        with closing(open_connection(self._database, read_only=True)) as conn:
+        with self.read_connection() as conn:
             ids = self._people.linked_person_ids(person_id, connection=conn)
             markers = ",".join("?" for _ in ids)
             rows = conn.execute(

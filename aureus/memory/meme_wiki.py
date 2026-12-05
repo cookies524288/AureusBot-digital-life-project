@@ -4,13 +4,12 @@ import csv
 import json
 import unicodedata
 from collections.abc import Iterator
-from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from sqlite3 import Connection
 from typing import TextIO
 
-from aureus.common.sqlite import open_connection, write_transaction
+from aureus.common import SqliteStoreBase
 
 _MAX_TITLE = 100
 _MAX_MEANING = 1000
@@ -172,15 +171,15 @@ def seed_memes(connection: Connection) -> None:
     )
 
 
-class MemeWiki:
+class MemeWiki(SqliteStoreBase):
     """梗词库的批量导入和索引查询。"""
 
     def __init__(self, path: Path) -> None:
-        self._path = path
+        super().__init__(path)
 
     def initialize(self) -> None:
         """初始化内置词条；留住同名的本机维护版本。"""
-        with write_transaction(self._path, operation="memory.seed_meme_wiki") as conn:
+        with self.write_tx("memory.seed_meme_wiki") as conn:
             seed_memes(conn)
 
     def import_entries(self, source: TextIO, format: str) -> int:
@@ -203,7 +202,7 @@ class MemeWiki:
         else:
             raise ValueError("梗库只接受 JSON 或 CSV")
         count = 0
-        with write_transaction(self._path, operation="memory.import_meme_wiki") as conn:
+        with self.write_tx("memory.import_meme_wiki") as conn:
             seed_memes(conn)
             for item in records:
                 count += 1
@@ -221,7 +220,7 @@ class MemeWiki:
         text = _normalize(query[:_MAX_QUERY_CHARS])
         if not text:
             return None
-        with closing(open_connection(self._path, read_only=True)) as conn:
+        with self.read_connection() as conn:
             if not conn.execute(
                 "SELECT 1 FROM sqlite_schema WHERE name='meme_wiki_entries'"
             ).fetchone():
