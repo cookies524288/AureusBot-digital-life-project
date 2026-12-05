@@ -168,7 +168,9 @@ class _SpaceLikeArguments(_ToolArguments):
 class _SpacePostArguments(_ToolArguments):
     source_id: int = Field(gt=0, description="本次空间访问提供的真实经历编号")
     content: str = Field(min_length=1, max_length=1000)
-    image_asset_ids: list[str] | None = None
+    image_asset_ids: list[str] | None = Field(
+        default=None, max_length=9, description="可选的公开图库素材编号，来自本轮图库清单"
+    )
 
 
 class _SpaceDeleteArguments(_ToolArguments):

@@ -1,6 +1,7 @@
 """复用 QQ 连接的 SnowLuma 空间协议（D300），不持有或建立连接。"""
 
 import logging
+from base64 import b64encode
 from typing import Any, Literal
 
 from aureus.channels.onebot_transport import OneBotError, OneBotTransport, OneBotUnsupportedError
@@ -46,6 +47,13 @@ class QzoneChannel:
         socket = self._transport.socket
         if socket is None:
             raise OneBotError("QQ 未连接，无法访问 QQ 空间")
+        if action == "send_qzone_msg" and "images" in params:
+            params = {
+                **params,
+                "images": [
+                    "base64://" + b64encode(data).decode("ascii") for data in params["images"]
+                ],
+            }
         try:
             return await self._transport.call_action(socket, action, params)
         except OneBotUnsupportedError as error:

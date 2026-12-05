@@ -1,6 +1,7 @@
 """正式心跳在空闲时进入 QQ 空间的合成回放（D300）。"""
 
 import asyncio
+from base64 import b64decode
 from collections.abc import AsyncIterator
 from datetime import UTC, timedelta
 from pathlib import Path
@@ -8,6 +9,7 @@ from typing import Any, cast
 
 import pytest
 import pytest_asyncio
+from PIL import Image
 
 from aureus.body import (
     Body,
@@ -29,6 +31,7 @@ from aureus.heartbeat.events import (
     EVENT_QZONE_ACTION,
     EVENT_QZONE_FEED_READ,
 )
+from aureus.heartbeat.public_gallery import PublicGallery
 from aureus.heartbeat.qzone_platform import PublicWrite, QzonePlatform
 from aureus.organs import CallAttempt, CallPurpose, OrganRequest, OrganResponse, ToolCall
 from aureus.people import PeopleDirectory
@@ -347,6 +350,67 @@ async def test_idle_qzone_post_audits_budget_block_or_platform_rejection(
         assert await platform.own_posts() == []
     finally:
         ledger.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("removed", [False, True])
+async def test_gallery_post_reads_only_current_public_image(
+    space_rig, tmp_path, monkeypatch, removed
+):
+    rig, planner, transport, _ = space_rig
+    platform = rig.heartbeat._conversation.qzone
+    assert platform is not None
+    work = tmp_path / "个人工作目录"
+    gallery = PublicGallery(str(work))
+    asset = work / "Gallery" / "观测图.png"
+    Image.new("RGB", (3, 4), "blue").save(asset)
+    expected = asset.read_bytes()
+    chat_image = tmp_path / "聊天图片.png"
+    chat_image.write_bytes(expected)
+    (asset.parent / "伪图.png").write_bytes(b"invalid")
+    (asset.parent / "链接.png").hardlink_to(chat_image)
+    assert gallery.names() == [asset.name]
+    for invalid in ("../聊天图片.png", str(chat_image), "伪图.png", "链接.png"):
+        with pytest.raises(ValueError):
+            gallery.read(invalid)
+    platform.gallery = gallery
+    platform.config = platform.config.model_copy(update={"post_enabled": True})
+    diary = rig.timeline.append(EVENT_DIARY_WRITTEN, "合成观测收获", ActorType.ME)
+
+    async def propose(request: OrganRequest) -> OrganResponse:
+        match len(request.tool_history):
+            case 0:
+                assert asset.name in request.prompt and str(work) not in request.prompt
+                assert chat_image.name not in request.prompt
+                call = ToolCall("tool_search", "find", {"query": "qzone_post"})
+            case 1:
+                if removed:
+                    asset.unlink()
+                call = ToolCall(
+                    "qzone_post",
+                    "post",
+                    {"source_id": diary.id, "content": "合成收获", "image_asset_ids": [asset.name]},
+                )
+            case 2:
+                call = ToolCall("stop", "done", {})
+            case _:
+                pytest.fail("意外空间轮次")
+        return OrganResponse("planner", "", tool_calls=(call,))
+
+    monkeypatch.setattr(planner, "call", propose)
+    await rig.heartbeat.beat()
+    await rig.heartbeat.wait_for_thought()
+    await rig.heartbeat.beat()
+    [receipt] = rig.records(EVENT_QZONE_ACTION)
+    if removed:
+        assert not transport.calls and receipt.metadata["outcome"] == "rejected"
+    else:
+        [(action, params)] = transport.calls
+        assert action == "send_qzone_msg" and params["content"] == "合成收获"
+        [encoded] = params["images"]
+        assert encoded.startswith("base64://") and b64decode(encoded[9:]) == expected
+        assert receipt.metadata["image_asset_ids"] == [asset.name]
+        assert receipt.metadata["outcome"] == "success"
 
 
 @pytest.mark.asyncio

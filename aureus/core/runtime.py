@@ -72,6 +72,7 @@ from aureus.heartbeat.language_runner import (
     learning_evidence_current,
     previous_language_scope,
 )
+from aureus.heartbeat.public_gallery import PublicGallery
 from aureus.heartbeat.qzone_platform import QzonePlatform
 from aureus.heartbeat.session_notes import SessionSettingsStore
 from aureus.heartbeat.style_guard import blocked_response
@@ -547,6 +548,11 @@ def open_core(
         qq = None
         qq_link = None
         inbox_images = None
+        gallery = (
+            PublicGallery(runtime.qzone.bot_work_directory)
+            if runtime.qzone.bot_work_directory
+            else None
+        )
         if runtime.qq.enabled:
             token = resolver.get(runtime.qq.token_key) if runtime.qq.token_key else None
             if runtime.qq.token_key and token is None:
@@ -605,6 +611,7 @@ def open_core(
                     qq.qzone.call,
                     qq.send_profile_like,
                     (OneBotError,),
+                    gallery=gallery,
                 )
             )
             heartbeat.set_inbox_route_filter(qq.allows_inbox_conversation)

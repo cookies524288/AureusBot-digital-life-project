@@ -22,6 +22,7 @@ from aureus.heartbeat.events import (
     EVENT_QZONE_ACTION,
     EVENT_QZONE_FEED_READ,
 )
+from aureus.heartbeat.public_gallery import PublicGallery
 from aureus.people import PeopleDirectory
 from aureus.safety import PermissionChecker
 from aureus.safety.permissions import (
@@ -77,8 +78,11 @@ class QzonePlatform:
         space: Callable[[SpaceOperation, dict[str, Any]], Awaitable[Any]],
         profile_like: Callable[[str, int], Awaitable[None]],
         platform_errors: tuple[type[Exception], ...],
+        *,
+        gallery: PublicGallery | None = None,
     ) -> None:
         self.config, self.qq = config, qq
+        self.gallery = gallery
         self._database = database
         self._visit_due: datetime | None = None
         self._timeline, self._clock, self._calendar = timeline, clock, calendar
@@ -177,6 +181,7 @@ class QzonePlatform:
         feeds: tuple[dict[str, Any], ...] = (),
         *,
         source_id: int | None = None,
+        image_ids: tuple[str, ...] = (),
     ) -> list[dict[str, Any]]:
         day = self._calendar.day_of(now).isoformat()
         recorded = now.isoformat()
@@ -192,6 +197,7 @@ class QzonePlatform:
                         "action": action,
                         "target_id": target,
                         "outcome": status,
+                        **({"image_asset_ids": image_ids} if image_ids else {}),
                         **(
                             {"account_id": self.qq.account_id, "source_id": source_id}
                             if action in _WRITE_ACTIONS
@@ -317,13 +323,23 @@ class QzonePlatform:
                 and authorized()
                 and self._allowed(ACTION_WRITE_QZONE)
             ):
-                if (
-                    action == "post"
-                    and source_id in sources
-                    and content
-                    and not arguments.get("image_asset_ids")
-                ):
-                    params = {"content": content}
+                if action == "post" and source_id in sources and content:
+                    image_ids = arguments.get("image_asset_ids") or []
+                    if not image_ids:
+                        params = {"content": content}
+                    elif self.gallery is not None:
+                        gallery = self.gallery
+                        try:
+                            images = await asyncio.to_thread(
+                                lambda: [gallery.read(name) for name in image_ids]
+                            )
+                        except ValueError as error:
+                            detail = f"图库配图未获准：{error}"
+                            await self._record_space(
+                                action, target, "rejected", detail, now, source_id=source_id
+                            )
+                            return detail
+                        params = {"content": content, "images": images}
                 elif action == "comment" and content:
                     feed = await self._timeline.async_read(self._feed, target)
                     allowed_friends = self.config.allowed_friend_account_ids
@@ -353,12 +369,22 @@ class QzonePlatform:
                 detail, status = "平台确认空间公开写入。", "success"
                 if action == "post":
                     detail += f"己方帖号：{target}" if target else "平台没有返回帖号。"
+                    if params.get("images"):
+                        detail += "配图已随请求提交，回执未单独确认图片显示。"
             except self._platform_errors as error:
                 logger.warning("QQ 空间公开写入未确认（%s）", type(error).__name__)
                 detail, status = "平台未确认空间公开写入。", "failed"
             await wait_for_cleanup(
                 asyncio.create_task(
-                    self._record_space(action, target, status, detail, now, source_id=source_id)
+                    self._record_space(
+                        action,
+                        target,
+                        status,
+                        detail,
+                        now,
+                        source_id=source_id,
+                        image_ids=tuple(arguments.get("image_asset_ids") or ()),
+                    )
                 )
             )
             return detail
