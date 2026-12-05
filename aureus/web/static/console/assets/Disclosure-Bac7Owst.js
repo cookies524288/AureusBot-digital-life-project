@@ -1,0 +1,1 @@
+import{j as s,a7 as u}from"./index-fWCEYxrm.js";function l({summary:a,children:r,className:e,...i}){return s.jsxs("details",{...i,className:u("ui-disclosure",e),children:[s.jsx("summary",{className:"ui-disclosure-summary",children:a}),r]})}export{l as D};
