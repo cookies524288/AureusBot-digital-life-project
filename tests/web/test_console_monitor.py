@@ -172,7 +172,20 @@ return {statusP95:p95(samples.status), logsP95:p95(samples.logs),
         _evaluate(
             browser,
             """
-document.querySelector('[aria-label="深色主题"]').click();
+link('/overview').click();
+const theme = await wait(() => location.pathname === '/overview' &&
+  document.querySelector('.console-route:not([inert]) button[aria-label="深色主题"]:enabled'),
+  '总览主题开关');
+if (theme.getAttribute('aria-pressed') !== 'true') theme.click();
+await wait(() => document.documentElement.dataset.theme === 'dark', '深色主题生效');
+link('/monitor').click();
+const logsTab = await wait(() => location.pathname === '/monitor' &&
+  document.querySelector('.console-route:not([inert]) #monitor-logs-tab:enabled'), '观察日志入口');
+logsTab.click();
+await wait(() => location.pathname === '/monitor/logs' &&
+  document.querySelector('.console-route:not([inert]) #monitor-logs-panel') &&
+  document.documentElement.dataset.theme === 'dark' && text('回复投递失败') && monitorRefresh(),
+  '深色日志页可操作');
 if (document.documentElement.scrollWidth > innerWidth) throw Error('观察页横向溢出');
 """,
         )
