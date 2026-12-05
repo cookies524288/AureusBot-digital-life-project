@@ -524,5 +524,5 @@
 | 3.157 | D296/D303 | [原生语料策展官、本地梗百科、对话反馈闭环与人设成长升级](tasks/3.157-curation-memes-feedback-persona.md) | 定时续话反馈已合入，待实机验收 |
 | 3.158 | D297 | [全局唯一 3 轮内心独白与 Planner 主流 Agent 四层工具链瘦身](tasks/3.158-inner-monologue-and-planner-slimming.md) | 源码已合入，待实机核对开销 |
 | 3.159 | D298 | [每会话独立开关、人工提示词与 Bot 自主「会话注意事项」](tasks/3.159-session-prompts-and-notes.md) | 源码已合入，控制台静态包待构建 |
-| 3.160 | D299 | [表达纯净化、闭环升级、错别字纠错与真实夜间沉淀](tasks/3.160-expression-polish-typo-and-nightly-reflection.md) | 源码已合入，旧记忆正文使用范围待设计 |
+| 3.160 | D299/D304 | [表达纯净化、闭环升级、错别字纠错与真实夜间沉淀](tasks/3.160-expression-polish-typo-and-nightly-reflection.md) | 沉淀取材与授权复核已合入，待实机验收 |
 | 3.161 | D300 | [QQ 空间独立平台通道与 QQ 名片点赞工具](tasks/3.161-qzone-platform-and-qq-like.md) | 浏览和点赞已合入，公开写入审批待设计 |
