@@ -63,7 +63,7 @@ function createMemoryGraphCanvas({el, open, label}) {
   // 只刷新材质，不重画节点，避免主题切换清除选中、拖动与缩放状态。
   function refreshMaterials() {
     const style = getComputedStyle(picture);
-    for (const name of ['node-fill', 'node-stroke', 'node-selected', 'node-text', 'edge-color', 'edge-highlight', 'font']) {
+    for (const name of ['node-fill', 'node-stroke', 'node-selected', 'node-text', 'edge-color', 'edge-highlight']) {
       const value = style.getPropertyValue(`--mat-graph-${name}`).trim();
       if (value) picture.style.setProperty(`--graph-render-${name}`, value);
       else picture.style.removeProperty(`--graph-render-${name}`);

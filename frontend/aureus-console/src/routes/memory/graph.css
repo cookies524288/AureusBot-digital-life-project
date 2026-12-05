@@ -27,7 +27,7 @@
 .console-graph .memory-graph-node { touch-action: none; cursor: grab; }
 .console-graph .memory-graph-node:active { cursor: grabbing; }
 .console-graph .memory-graph-node circle { stroke: var(--graph-render-node-stroke, var(--text)); stroke-width: 2; fill: var(--graph-render-node-fill, var(--surface)); }
-.console-graph .memory-graph-node text, .console-graph .memory-graph-edge text { fill: var(--graph-render-node-text, var(--text)); font-family: var(--graph-render-font, var(--font-body)); font-size: 13px; paint-order: stroke; stroke: var(--bg); stroke-width: 4; stroke-linejoin: round; }
+.console-graph .memory-graph-node text, .console-graph .memory-graph-edge text { fill: var(--graph-render-node-text, var(--text)); font-family: var(--mat-graph-font, var(--font-body)); font-size: 13px; paint-order: stroke; stroke: var(--bg); stroke-width: 4; stroke-linejoin: round; }
 .console-graph .memory-graph-node:is(.is-selected, :hover, :focus-visible) circle { stroke: var(--graph-render-edge-highlight, var(--gold)); stroke-width: 4; fill: var(--graph-render-node-selected, var(--gold-soft)); }
 .console-graph .memory-graph-edge path { stroke: var(--graph-render-edge-color, var(--text)); stroke-width: 1.6; fill: none; }
 .console-graph .memory-graph-edge path.memory-graph-edge-hit { stroke: transparent; stroke-width: 12; pointer-events: stroke; }
