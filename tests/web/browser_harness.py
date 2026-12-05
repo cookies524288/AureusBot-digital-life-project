@@ -1,14 +1,35 @@
 """新壳浏览器测试共用的独立 Chromium 控制代码，不提供旧壳页面。"""
 
+import asyncio
 import json
 import os
 import shutil
+import sys
 from http.client import HTTPConnection
 from pathlib import Path
+from socket import socket
+from threading import Thread
 from time import monotonic, sleep
 
 import pytest
+import uvicorn
 from websockets.sync.client import ClientConnection
+
+
+def start_browser_server_thread(server: uvicorn.Server, listener: socket) -> Thread:
+    """启动合成浏览器服务线程，调用方负责等待就绪并关闭。"""
+
+    def serve() -> None:
+        if sys.platform == "win32":
+            # Proactor closes its listener on WinError 64 from an interrupted accept.
+            with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+                runner.run(server.serve(sockets=[listener]))
+        else:
+            server.run(sockets=[listener])
+
+    thread = Thread(target=serve, daemon=True)
+    thread.start()
+    return thread
 
 
 class Browser:

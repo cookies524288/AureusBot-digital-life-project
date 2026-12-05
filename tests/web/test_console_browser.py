@@ -1,12 +1,10 @@
 """用独立 Chromium 和合成数据验收 3.137 发布产物。"""
 
-import asyncio
 import base64
 import errno
 import json
 import socket
 import subprocess
-import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -29,7 +27,7 @@ from aureus.memory.language import LanguageStore
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
 from aureus.web.server import SESSION_COOKIE, STATIC_ROOT
-from tests.web.browser_harness import Browser, _chrome, _debug_socket
+from tests.web.browser_harness import Browser, _chrome, _debug_socket, start_browser_server_thread
 from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
 
 pytestmark = pytest.mark.browser
@@ -127,16 +125,7 @@ def _console_service(
             origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
             server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
 
-            def serve() -> None:
-                if sys.platform == "win32":
-                    # Proactor closes its listener on WinError 64 from an interrupted accept.
-                    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
-                        runner.run(server.serve(sockets=[listener]))
-                else:
-                    server.run(sockets=[listener])
-
-            thread = Thread(target=serve, daemon=True)
-            thread.start()
+            thread = start_browser_server_thread(server, listener)
             try:
                 deadline = monotonic() + 5
                 while not server.started:

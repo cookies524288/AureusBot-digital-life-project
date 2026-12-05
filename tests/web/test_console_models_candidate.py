@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
-from threading import Event, Thread
+from threading import Event
 from time import monotonic, sleep
 from typing import cast
 
@@ -25,7 +25,7 @@ from starlette.responses import Response
 
 from aureus.organs.model_catalog import list_provider_models, probe_provider
 from aureus.web import config_api
-from tests.web.browser_harness import Browser
+from tests.web.browser_harness import Browser, start_browser_server_thread
 from tests.web.config_rig import ConfigRig
 from tests.web.test_console_browser import (
     _bind_browser_listener,
@@ -244,8 +244,7 @@ def models_service(
             listener.listen()
             origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
             server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
-            thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-            thread.start()
+            thread = start_browser_server_thread(server, listener)
             try:
                 deadline = monotonic() + 5
                 while not server.started:
