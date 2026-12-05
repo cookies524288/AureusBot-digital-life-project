@@ -1,4 +1,8 @@
-## 2026-12-05 D306 拍板与控制台发布包构建完成
+## 2026-12-05 D306 已合入，待 SnowLuma 实机验收
+
+- D306 控制台路径设置 `14c5593f`、更新的静态发布包 `449d978b` 和运行时 `8d2671d4` 已合入。主线 QQ 空间、OneBot、配置和 Planner 组合 66 项通过，TypeScript 和控制台 215 项通过。用根目录 `Aureus.exe` 重启后，可在「设置 → QQ 空间 → Bot 个人工作目录」填写路径并验证 `Gallery/` 创建。向图库投放专门授权公开的图片后，可检查 SnowLuma 发帖的图片显示和回执。
+
+## 2026-12-05 D306 拍板与首次控制台发布包构建完成
 
 - **D306 已拍板**（见 [10-decisions.md](10-decisions.md) 与 [3.161](tasks/3.161-qzone-platform-and-qq-like.md)）：QQ 空间公开配图不延伸聊天图片授权，改为由用户在设置中自行选择路径开辟「Bot 个人工作目录」，在其下自动创建 `Gallery/` 子目录作为公开图库；当前仅允许用户手动放入图片供 `qzone_post` 选用，后续 Phase 4 联网后再允许 Bot 自主搜图入库。此尾步交 Codex 实施。
 - **控制台静态发布包已构建**：`frontend/aureus-console` 执行 `npm run build`（含 `tsc --noEmit`）通过，已产出至 `aureus/web/static/console/`。维护者可重启根目录 `Aureus.exe` 实机验收 3.154–3.161（人物自动画像/草稿、语料策展报告、本地梗百科导入、会话注意事项、QQ 空间配置与 SnowLuma 实机回执、正式模型 Token 与首字延迟）。

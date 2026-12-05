@@ -525,4 +525,4 @@
 | 3.158 | D297 | [全局唯一 3 轮内心独白与 Planner 主流 Agent 四层工具链瘦身](tasks/3.158-inner-monologue-and-planner-slimming.md) | 源码与静态包已就绪，待实机核对开销 |
 | 3.159 | D298 | [每会话独立开关、人工提示词与 Bot 自主「会话注意事项」](tasks/3.159-session-prompts-and-notes.md) | 源码与控制台静态包已就绪，待实机验收 |
 | 3.160 | D299/D304 | [表达纯净化、闭环升级、错别字纠错与真实夜间沉淀](tasks/3.160-expression-polish-typo-and-nightly-reflection.md) | 沉淀取材与授权复核已就绪，待实机验收 |
-| 3.161 | D300/D305/D306 | [QQ 空间独立平台通道与 QQ 名片点赞工具](tasks/3.161-qzone-platform-and-qq-like.md) | 文本公开写入与静态包已就绪；D306 个人工作目录与 `Gallery` 图库待 Codex 实施，SnowLuma 待实机验收 |
+| 3.161 | D300/D305/D306 | [QQ 空间独立平台通道与 QQ 名片点赞工具](tasks/3.161-qzone-platform-and-qq-like.md) | D306 设置、公开图库与配图发帖已合入，待 SnowLuma 实机验收 |
