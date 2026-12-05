@@ -1,33 +1,20 @@
 # Aureus 交接：当前状态与下一步
 
-> 按 [D311](10-decisions.md) 与 `AGENTS.md` 约定：本文件每次重写而非追加，总行数保持在 **120 行以内**；历史记录留在 Git 历史。
+## 当前基线（2026-12-05）
 
-## 1. 当前主线基线（2026-12-05）
+- 3.154–3.161 已经维护者实机验收。3.162–3.170 的实现均已合入本地 `main`，阶段状态以 [路线图](08-roadmap.md) 为准。
+- 3.162–3.165 的控制台部件、动效、架构检查和材质包已发布至仓库的静态包。3.169 的配置元数据也已进入静态包 `f0b7ceff`，校验覆盖 80 个产物文件。
+- 3.166 的生产 Web 装配使用 `WebAppContext`。旧 `create_app` 入口与关键字签名在 `web/app_compat.py` 保留。Web 非浏览器测试 810 通过、1 跳过。
+- 3.167 的生产心跳装配使用 `HeartbeatDeps`，四个协作器均有独立测试。`main_loop.py` 现为 1,061 行，QQ 空间任务提前取消有回归测试。心跳、运行时及阶段验收共 1,637 项通过。
+- 3.168 的 SQLite 基类和四处拆分均已验收。3.169 的 34 个配置模型拆分前后 Schema、字段顺序和默认值一致，定向回归 523 项通过。
+- 3.170 的文档和后端结构门禁已接入 `scripts/check.py`，正式基线 29 项，导入契约共 11 条。新的生产代码遵守 900 行、40 个方法、12 个参数上限。
 
-- **核心升级 3.154–3.161**：已全部合入本地 `main` 并经维护者确认实机验收通过（见 [路线图](08-roadmap.md)）。
-- **待实机复验的三项微调**（已合入 `main`，控制台静态发布包已重建，维护者从根目录 `Aureus.exe` 重启后核对）：
-  1. **D307 模型测速通知**：右上角悬浮通知卡片、淡入淡出与消失进度条（成功 5 秒 / 失败 8 秒）。
-  2. **D308 切页入场**：切页先露出原有背景，首屏数据就绪并渲染稳定后自上而下模糊淡入。
-  3. **D309 内心独白回复交接**：发送一条需要具体回应的消息，在「调用详情」核对本轮独白与最终回复表达方向是否一致。
-- **文档治理已就位（D311）**：`10-decisions.md` 已按卷归档 `D1–D200` 至 [decisions-archive-d1-d200.md](decisions-archive-d1-d200.md)；`08-roadmap.md` 已清理过程流水账；新增 `scripts/check_docs_hygiene.py` 防膨胀门禁。
+## 待验收
 
-## 2. 待实施队列（按序交 Codex 逐项实现、复审并串行合入）
+- 维护者用根目录 `Aureus.exe` 重启后查看「设置 → 外观」材质包导入与亮暗模式、QQ 冷却单项修改，以及切页骨架和内容揭示。D307 的测速通知仍按成功 5 秒和失败 8 秒核对。D309 可在「调用详情」对照本轮独白与最终回复。
+- 完整 Web 回归首次运行 905 通过、5 跳过、60 个 Chromium 用例失败。随后发布包已单独通过 QQ 冷却保存与恢复。旧 `5e83fe9c` 对照执行这 60 个用例，46 个失败、14 个因环境未进入断言。关机、慢速切页、图谱字体和记忆检修等样本已复现同类失败，其余需核对具体根因。
 
-### 第一批：前端架构重组与用户材质包（D310）
-1. **[3.162](tasks/3.162-frontend-ui-and-motion-kit.md)** 已完成源码验收。通用部件、材质槽位、语义图标与动效库已就绪，画廊在 3.165 接入设置页。
-2. **[3.163](tasks/3.163-frontend-route-migration.md)** 五批源码已合入，路由 CSS 缩减约三分之一，三处画布已接入材质槽位。控制台发布包见 708fcb0b。
-3. **[3.164](tasks/3.164-frontend-architecture-guardrails.md)** 已完成源码验收。`npm run check` 执行类型、架构和前端单测检查，当前门禁无豁免。
-4. **[3.165](tasks/3.165-user-theme-packs.md)** 材质包已完成源码验收。登录首屏、亮暗回退和设置页管理均经合成 Chromium 核对，708fcb0b 发布包可实机验收。
+## 下一步
 
-### 第二批：后端结构化治理与防膨胀门禁（D312，紧接第一批之后）
-5. **[3.166](tasks/3.166-web-app-context-and-frontend-build-workflow.md)**：Web 上下文与构建脚本已实现，定向验证通过。宽回归的基线问题见任务单。
-6. **[3.167](tasks/3.167-heartbeat-and-conversation-decomp.md)**：`Heartbeat` 与 `ConversationFlow` 职责拆解与依赖分组。
-7. **[3.168](tasks/3.168-sqlite-store-base-and-large-stores-split.md)**：`SqliteStoreBase` 统一存储基类 + 拆解 `llm_adapter`、`language`、`emoji`、`index`。
-8. **[3.169](tasks/3.169-config-metadata-single-source.md)**：`ConfigFieldMeta` 配置元数据单一来源 → 前端设置页自动渲染。
-9. **[3.170](tasks/3.170-backend-architecture-guardrails.md)**：`aureus.tools` 纳入 `import-linter` + 带棘轮基线的后端结构防膨胀门禁接入 `scripts/check.py`。
-
-## 3. 当前已知坑与协作提醒
-
-- 工作区存在会话前既有的未提交改动（含 `aureus/web/static/console/`、`model-editor.tsx` 等），执行小步提交时**严禁 `git add -A`**，只 `git add` 本步骤指定文件。
-- `docs/10-decisions.md` 与 `docs/decisions-archive-d1-d200.md` 必须保持纯 CRLF；修改核心文档后运行 `uv run python scripts/check_docs_hygiene.py`。
-- 禁止未授权推送远端、真实调用收费模型、读取 `secrets.*` / `.env` / `identity.toml` 或本机 MaiBot 私人数据。
+- Phase 4 还需决定本地主机可操作范围、Windows-MCP 的批准粒度和急停执行口径，再拆可验收任务。Phase 5 的外包与技能、Phase 6 的联网候选仍是阶段目标，分别立项。见 [路线图](08-roadmap.md#phase-4--双手)。
+- 会话前的 `docs/tasks/3.153-route-skeleton-followup.md` 改动单独保留。提交使用明确文件路径。`10-decisions.md` 保持 CRLF，核心文档更新后运行 `scripts/check_docs_hygiene.py`。

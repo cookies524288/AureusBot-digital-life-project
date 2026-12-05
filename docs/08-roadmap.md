@@ -307,7 +307,7 @@
 | 3.160 | D299/D304 | [表达纯净化、闭环升级、错别字纠错与真实夜间沉淀](tasks/3.160-expression-polish-typo-and-nightly-reflection.md) | 已合入，维护者确认实机验收通过 |
 | 3.161 | D300/D305/D306 | [QQ 空间独立平台通道与 QQ 名片点赞工具](tasks/3.161-qzone-platform-and-qq-like.md) | 已合入，维护者确认实机验收通过 |
 
-### 3.162–3.165 · 前端架构重组、通用素材库与用户材质包（D310，待实现）
+### 3.162–3.165 · 前端架构重组、通用素材库与用户材质包（D310，已合入）
 
 | 步骤 | 决定 | 任务单 | 状态 |
 |---|---|---|---|
@@ -316,15 +316,15 @@
 | 3.164 | D310 | [前端架构防退化门禁与开发规范更新](tasks/3.164-frontend-architecture-guardrails.md) | 源码验收通过 |
 | 3.165 | D310 | [用户自定义材质包引擎、安全静态服务与设置页外观管理](tasks/3.165-user-theme-packs.md) | 源码验收通过 |
 
-### 3.166–3.170 · 后端结构化治理与工程防膨胀门禁（D312，待实现，排在 3.162–3.165 之后）
+### 3.166–3.170 · 后端结构化治理与工程防膨胀门禁（D312，已合入）
 
 | 步骤 | 决定 | 任务单 | 状态 |
 |---|---|---|---|
 | 3.166 | D312 | [Web 上下文收口与前端构建脚本规范](tasks/3.166-web-app-context-and-frontend-build-workflow.md) | 已实现，定向验收通过 |
-| 3.167 | D312 | [Heartbeat 与 ConversationFlow 职责拆解](tasks/3.167-heartbeat-and-conversation-decomp.md) | 对话已拆分，HeartBeat 主循环待验收 |
+| 3.167 | D312 | [Heartbeat 与 ConversationFlow 职责拆解](tasks/3.167-heartbeat-and-conversation-decomp.md) | 源码验收通过 |
 | 3.168 | D312 | [SQLite 统一存储基类与大型存储/适配器拆分](tasks/3.168-sqlite-store-base-and-large-stores-split.md) | 源码验收通过 |
 | 3.169 | D312 | [配置项元数据单一来源与设置页自动渲染](tasks/3.169-config-metadata-single-source.md) | 已实现，定向验收通过 |
-| 3.170 | D312 | [后端架构规则补全（tools）与结构防膨胀门禁](tasks/3.170-backend-architecture-guardrails.md) | 门禁实现中，历史基线待末次生成 |
+| 3.170 | D312 | [后端架构规则补全（tools）与结构防膨胀门禁](tasks/3.170-backend-architecture-guardrails.md) | 门禁已接入，日常套件待复验 |
 
 ### Phase 4 · 双手
 
