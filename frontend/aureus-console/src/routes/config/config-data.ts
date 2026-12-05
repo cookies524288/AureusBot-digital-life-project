@@ -1,10 +1,16 @@
 import { queryOptions } from '@tanstack/react-query'
 
 import { ApiError, apiData } from '../../lib/api'
-import { configSections, runtimeFields } from './fields'
-import { qqFields, qqGroup, qqGroups } from './qq-fields'
+import { configSections } from './fields'
+import { qqGroups } from './qq-fields'
+
+export interface ConfigFieldMeta {
+  title: string; hint: string; tab: string; group?: string; effect?: 'live' | 'restart'
+  choice_labels?: Record<string, string> | null; order?: number; hidden?: boolean; readonly_reason?: string | null
+}
 
 export interface SchemaNode {
+  'x-aureus-meta'?: ConfigFieldMeta
   $ref?: string; properties?: Record<string, SchemaNode>; $defs?: Record<string, SchemaNode>
   type?: string; anyOf?: SchemaNode[]; enum?: (string | number)[]; const?: string | number
   minimum?: number; maximum?: number; exclusiveMinimum?: number; exclusiveMaximum?: number
@@ -20,7 +26,8 @@ export interface ConfigData {
 export interface ConfigField {
   key: string; section: string; field: string; title: string; hint: string
   schema: SchemaNode; original: unknown; readonly: boolean; canRestore: boolean
-  tab: string; source?: string; defaultValue: unknown
+  tab: string; group: string; effect: 'live' | 'restart'; choiceLabels?: Record<string, string>
+  readonlyReason?: string; source?: string; defaultValue: unknown
 }
 
 export const configKey = ['config', 'runtime'] as const
@@ -49,19 +56,50 @@ function configPath(key: string) {
   return field ? [first, field] as const : ['', first] as const
 }
 
-export function configFields(data: ConfigData, full = false): ConfigField[] {
-  return Object.entries(full ? { ...runtimeFields, ...qqFields } : qqFields).flatMap(([key, [title, hint]]) => {
-    const [section, field] = configPath(key)
-    const node = section ? data.schema.properties?.[section] : data.schema
-    const source = (node?.$ref ? data.schema.$defs?.[node.$ref.split('/').at(-1)!] : node)?.properties?.[field]
-    if (!source) return []
-    const variants = source.anyOf ?? [source]
-    const schema = variants.find(variant => variant.type !== 'null') ?? source
-    const tab = Object.hasOwn(qqFields, key) || key.startsWith('heartbeat.qq_emoji_') || key.startsWith('heartbeat.qq_reaction_') ? 'qq' : section
-    return [{ key, section, field, title, hint, schema, tab, defaultValue: source.default,
-      source: data.biochemical_sources?.[key], original: configSection(data.config, section)[field], readonly: data.readonly.includes(key),
-      canRestore: !data.readonly.includes(key) && !data.no_default.includes(key) && Object.hasOwn(source, 'default') }]
+/** 取 JSON Schema 声明的配置项，键沿用 TOML 实际路径。 */
+function schemaFields(schema: SchemaNode) {
+  return Object.entries(schema.properties ?? {}).flatMap(([name, node]) => {
+    const resolved = node.$ref ? schema.$defs?.[node.$ref.split('/').at(-1)!] : node
+    if (node['x-aureus-meta']) return [[name, node] as const]
+    return Object.entries(resolved?.properties ?? {}).map(([field, source]) => [`${name}.${field}`, source] as const)
   })
+}
+
+export function configFields(data: ConfigData, full = false): ConfigField[] {
+  const fields = schemaFields(data.schema).flatMap(([key, source]) => {
+    const meta = source['x-aureus-meta']
+    if (!meta || meta.hidden || (!full && meta.tab !== 'qq')) return []
+    const [section, field] = configPath(key)
+    const schema = source.anyOf?.find(variant => variant.type !== 'null') ?? source
+    const readonly = Boolean(meta.readonly_reason) || data.readonly.includes(key)
+    return [{ key, section, field, title: meta.title, hint: meta.hint, schema, tab: meta.tab,
+      group: meta.group ?? '', order: meta.order ?? 100, effect: meta.effect ?? 'restart',
+      choiceLabels: meta.choice_labels ?? undefined, readonlyReason: meta.readonly_reason ?? undefined,
+      defaultValue: source.default, source: data.biochemical_sources?.[key],
+      original: configSection(data.config, section)[field], readonly,
+      canRestore: !readonly && !data.no_default.includes(key) && Object.hasOwn(source, 'default') } satisfies ConfigField & { order: number }]
+  })
+  return fields.sort((left, right) => left.order - right.order)
+}
+
+export function configFieldEffect(field: ConfigField) {
+  return field.readonly ? '只读' : field.effect === 'live' ? '立即生效' : '重启后生效'
+}
+
+export function visibleConfigTabs(fields: readonly ConfigField[]) {
+  const known = new Set<string>(configSections.map(([key]) => key))
+  const additional = [...new Set(fields.map(field => field.tab))].filter(key => !known.has(key))
+  return [...configSections.filter(([key]) => key === '' || fields.some(field => field.tab === key)),
+    ...additional.map(key => [key, key, ''] as const)]
+}
+
+export function configGroups(fields: readonly ConfigField[], tab: string) {
+  const known = tab === 'qq' ? qqGroups : []
+  const used = [...new Set(fields.filter(field => field.tab === tab).map(field => field.group))]
+  return [...known, ...used.filter(key => !known.some(([group]) => group === key)).map(key =>
+    [key, key, ''] as const)].map(([key, title, description]) => ({
+      key, title, description, fields: fields.filter(field => field.tab === tab && field.group === key),
+    }))
 }
 
 export function searchConfig(fields: readonly (ConfigField | typeof fontField)[], search: string, full: boolean) {
@@ -69,10 +107,14 @@ export function searchConfig(fields: readonly (ConfigField | typeof fontField)[]
   if (!terms.length) return []
   return fields.flatMap(field => {
     const section = configSections.find(([key]) => key === field.tab)
-    const group = field.tab === 'qq' ? qqGroups.find(([key]) => key === qqGroup(field.key)) : undefined
-    const title = full ? [section?.[1], group?.[1]].filter(Boolean).join(' · ') : group?.[1]
-    const text = [field.title, field.hint, field.key, section?.[1], section?.[2], group?.[1], group?.[2]].join(' ').toLowerCase()
-    return terms.every(term => text.includes(term)) ? [{ key: field.key, tab: field.tab, title: `${field.title} · ${title}` }] : []
+    const groupKey = 'group' in field ? field.group : ''
+    const group = field.tab === 'qq' ? qqGroups.find(([key]) => key === groupKey) : undefined
+    const sectionTitle = section?.[1] ?? field.tab
+    const groupTitle = group?.[1] ?? groupKey
+    const path = (full ? [sectionTitle, groupTitle] : [groupTitle]).filter(Boolean)
+    const text = [field.title, field.hint, field.key, ...path, section?.[2], group?.[2]].join(' ').toLowerCase()
+    return terms.every(term => text.includes(term)) ? [{ key: field.key, tab: field.tab,
+      title: [field.title, ...path].join(' · '), path }] : []
   })
 }
 

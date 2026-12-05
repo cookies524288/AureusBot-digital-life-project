@@ -216,6 +216,14 @@ config_version = 1
 # working_memory_enabled = true
 # working_memory_capacity = 50
 # working_memory_retain = 20
+# 再审次数达到升级门槛后，增加收敛提示。达到上限后关闭本轮的再审标记。
+# reply_review_escalate_at = 2
+# reply_review_max_vetoes = 3
+# reply_review_window_seconds = 300
+# 私聊回复提示区分已确认事实与猜测。
+# fact_boundary_guard_enabled = true
+# 日记收尾后生成沉淀笔记，次日进入工作记忆。
+# nightly_reflection_enabled = true
 
 [attention_drift]
 # 回复器更容易被新鲜、好笑、反差强的细节吸引；只在最近消息有触发点时联想。
@@ -349,6 +357,10 @@ config_version = 1
 # poke_cooldown_seconds = 60.0
 # 跟撤默认关闭；打开后也只处理平台确实通知撤回且与自己的已送达回复直接关联的消息。
 # follow_recall_enabled = false
+# 控制 QQ 资料点赞及每日限额。
+# profile_like_enabled = true
+# profile_like_max_per_target_per_day = 10
+# profile_like_max_total_per_day = 50
 
 [web]
 # 全局激活的页面材质包。可在设置中切换并立即生效。
@@ -449,6 +461,17 @@ config_version = 1
 
 # 人际（好感的设计见 docs/10-decisions.md 的 D71）：好感满分 100，越高越难涨、越低越难跌，
 # 永远到不了 0 和 100。下面的值都是默认值，没有实测依据，跑起来之后按表现调整。
+[cortisol]
+# 按本地昼夜时相与承诺失败的记录，调节何时暂缓可选的主动联系。
+# enabled = false
+# 从失败结算到增量峰值的秒数，以及达到峰值后增量降低一半的秒数。
+# rise_seconds = 600.0
+# half_life_seconds = 3960.0
+# 无量纲昼夜跨度、单次结算失败的峰值增量与暂缓门槛。
+# baseline_span = 0.4
+# failure_peak = 0.55
+# defer_at = 0.75
+
 [people]
 # D295：关系账本、独立预算、话题期限和群聊观察。
 # social_ledger_enabled = true
@@ -672,6 +695,8 @@ recall_enabled = true
 # block_upstream_policy_errors = true
 # max_replace_per_rule = 3
 # rules = [{name = '示例', pattern = '^收到收到', replacement = '收到', enabled = false}]
+# 识别上游风控报错的正则列表。保留注释时使用程序内置的识别规则。
+# policy_error_patterns = []
 
 [speech_rules]
 # active = '日常闲聊'

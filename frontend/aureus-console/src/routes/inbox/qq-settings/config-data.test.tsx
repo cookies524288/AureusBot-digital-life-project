@@ -5,8 +5,9 @@ import { expect, test } from 'vitest'
 import { createConsoleQueryClient } from '../../../lib/query'
 import { configFields, configKey, nestedChanges, parseConfigValue } from '../../config/config-data'
 import type { ConfigData } from '../../config/config-data'
-import { qqGroup } from '../../config/qq-fields'
 import QQSettings from './index'
+
+const meta = (title: string, group: string) => ({ 'x-aureus-meta': { title, hint: '', tab: 'qq', group } })
 
 const sample: ConfigData = {
   exists: true, readonly: ['qq.endpoint', 'heartbeat.chat_meme_glossary'], no_default: [], password_sections: ['web'],
@@ -14,12 +15,12 @@ const sample: ConfigData = {
     heartbeat: { qq_emoji_followup_enabled: false, qq_reaction_allowed_ids: ['66'], quote_distance_threshold: 8, chat_meme_glossary: {} },
     web: { qq_avatars_enabled: false } },
   schema: { properties: { qq: { $ref: '#/$defs/QQ' }, heartbeat: { $ref: '#/$defs/Heartbeat' }, web: { $ref: '#/$defs/Web' } },
-    $defs: { QQ: { properties: { endpoint: { type: 'string', default: '' },
-      poke_cooldown_seconds: { type: 'number', exclusiveMinimum: 0, maximum: 60, default: 30 },
-      token_key: { type: 'string' } } }, Heartbeat: { properties: { qq_emoji_followup_enabled: { type: 'boolean', default: false },
-      quote_distance_threshold: { type: 'integer', minimum: 1, maximum: 100, default: 8 },
-      qq_reaction_allowed_ids: { type: 'array', default: [] }, chat_meme_glossary: { type: 'object', default: {} } } },
-      Web: { properties: { qq_avatars_enabled: { type: 'boolean', default: false } } } } },
+    $defs: { QQ: { properties: { endpoint: { type: 'string', default: '', ...meta('QQ 网关地址', 'connection') },
+      poke_cooldown_seconds: { type: 'number', exclusiveMinimum: 0, maximum: 60, default: 30, ...meta('戳一戳冷却（秒）', 'actions') },
+      token_key: { type: 'string' } } }, Heartbeat: { properties: { qq_emoji_followup_enabled: { type: 'boolean', default: false, ...meta('正文后补发表情', 'emoji') },
+      quote_distance_threshold: { type: 'integer', minimum: 1, maximum: 100, default: 8, ...meta('自动引用消息距离', 'actions') },
+      qq_reaction_allowed_ids: { type: 'array', default: [], ...meta('随机贴表情白名单', 'actions') }, chat_meme_glossary: { type: 'object', default: {}, ...meta('自定义梗词典', 'tools') } } },
+      Web: { properties: { qq_avatars_enabled: { type: 'boolean', default: false, ...meta('平台会话 QQ 头像', 'scope') } } } } },
 }
 
 test('从已提供的真实schema只展示旧QQ白名单，保留跨节分组与只读', () => {
@@ -28,10 +29,10 @@ test('从已提供的真实schema只展示旧QQ白名单，保留跨节分组与
   expect(fields.find(field => field.key === 'qq.token_key')).toBeUndefined()
   expect(fields.some(field => field.key === 'heartbeat.qq_emoji_selection_enabled')).toBe(false)
   expect(fields.find(field => field.key === 'qq.endpoint')).toMatchObject({ readonly: true, canRestore: false })
-  expect(qqGroup('web.qq_avatars_enabled')).toBe('scope')
-  expect(qqGroup('heartbeat.quote_distance_threshold')).toBe('actions')
-  expect(qqGroup('heartbeat.qq_emoji_followup_enabled')).toBe('emoji')
-  expect(qqGroup('heartbeat.chat_meme_glossary')).toBe('tools')
+  expect(fields.find(field => field.key === 'web.qq_avatars_enabled')?.group).toBe('scope')
+  expect(fields.find(field => field.key === 'heartbeat.quote_distance_threshold')?.group).toBe('actions')
+  expect(fields.find(field => field.key === 'heartbeat.qq_emoji_followup_enabled')?.group).toBe('emoji')
+  expect(fields.find(field => field.key === 'heartbeat.chat_meme_glossary')?.group).toBe('tools')
 })
 
 test('数值验证覆盖整数、闭区间及开区间，不把非法输入送出', () => {

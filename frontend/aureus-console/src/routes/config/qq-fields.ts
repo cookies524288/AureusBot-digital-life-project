@@ -1,61 +1,3 @@
-export const qqFields: Record<string, readonly [string, string]> = {
-  'qq.enabled': ['启用 QQ 通道', '决定启动时是否连接 QQ 网关收发消息。'],
-  'qq.endpoint': ['QQ 网关地址', '程序主动连接的 QQ 网关 WebSocket 服务地址。'],
-  'qq.account_id': ['QQ 机器人账号', '用于确认网关登录账号与当前配置一致的 QQ 号。'],
-  'qq.allowed_group_id': ['允许的 QQ 群（可选）', '不写表示允许所有群和私聊；填写后只允许该群和本人普通私聊。'],
-  'qq.action_timeout_seconds': ['QQ 操作超时（秒）', '向 QQ 网关发起一次操作后，最多等待多少秒取得响应。'],
-  'qq.reconnect_seconds': ['QQ 重连等待（秒）', '与 QQ 网关断开或连接失败后，等待多久再连接。'],
-  'web.qq_avatars_enabled': ['平台会话 QQ 头像', '只通过服务端读取获准会话的 QQ 头像；关闭后显示像素头像。'],
-  'qq.chat_actions_enabled': ['QQ 原生聊天动作', '允许在获准会话发原生表情、贴表情、戳一戳或撤回自己的消息；平台未确认不算成功。'],
-  'qq.poke_response_enabled': ['回应戳一戳', '收到平台通知有人戳了自己时，允许判断是否回应。'],
-  'qq.poke_cooldown_seconds': ['戳一戳冷却（秒）', '同一会话面对同一个人时，限制发戳与回应被戳的频率，避免反复打扰。'],
-  'qq.follow_recall_enabled': ['原消息撤回时跟撤', '默认关闭。只有平台通知原消息已撤回，才尝试撤掉自己直接关联且已送达的回复。'],
-  'heartbeat.quote_auto_enabled': ['自动引用较远的回复目标', '只影响 auto；规划器显式 always/never 优先。不支持引用的通道和非文字动作不会引用。'],
-  'heartbeat.quote_distance_threshold': ['自动引用消息距离', '目标之后同会话普通消息达到此数量时引用，范围 1–100；默认 8。'],
-  'heartbeat.quote_max_age_seconds': ['自动引用时间阈值（秒）', '目标达到此年龄时引用，范围 0–86400；默认 120，0 仅关闭时间条件。'],
-  'heartbeat.qq_emoji_collection_enabled': ['QQ 表情收集', '允许从收到的 QQ 消息收集表情，并识别表情内容。'],
-  'heartbeat.qq_emoji_selection_enabled': ['QQ 回复表情选择', '回复计划需要表情时，允许从可发送的候选中选取。'],
-  'heartbeat.qq_emoji_followup_enabled': ['正文后补发表情', '正文全部送达后，可补发计划中尚未选好的表情；本轮未安排表情时，按正文语气匹配，没选到合适的就不发。'],
-  'heartbeat.qq_emoji_followup_seconds': ['表情补发时限（秒）', '补发表情最多等多久。超过时限就不再补发。'],
-  'heartbeat.qq_emoji_followup_probability': ['随机补图概率', '0–1；0 关闭随机补图，不影响明确安排的表情。'],
-  'heartbeat.qq_emoji_followup_quiet_seconds': ['补图前静默（秒）', '正文全部送达之后，至少安静这么久才尝试选图；同会话新来信会取消。'],
-  'heartbeat.qq_emoji_followup_round_window_seconds': ['随机补图轮次时限（秒）', '从本轮开始投递计时，与表情补发时限相比取更早的期限。'],
-  'heartbeat.qq_emoji_followup_cooldown_seconds': ['正文补图冷却（秒）', '从同一会话最近一次补图或自动斗图成功起算；失败不刷新。范围 0–86400，默认 60，0 不限制补图间隔。'],
-  'heartbeat.qq_emoji_had_emoji_window_seconds': ['近期已发表情窗口（秒）', '本轮开始前这么久内发过图片表情或贴过表情，就不再随机补图。'],
-  'heartbeat.qq_emoji_play_enabled': ['计划斗图与复读', '允许回复计划在不同群友接连发同类内容时跟一次表情、图片或短句。'],
-  'heartbeat.qq_emoji_duel_enabled': ['随机斗图', '不同群友连续发图时，偶尔接一张相近的已登记表情。'],
-  'heartbeat.qq_emoji_duel_threshold': ['随机斗图人数', '连续发图至少来自这么多不同群友，才会尝试斗图。'],
-  'heartbeat.qq_emoji_duel_probability': ['随机斗图概率', '0–1；0 关闭随机斗图，不影响明确安排的群聊动作。'],
-  'heartbeat.qq_emoji_duel_window_seconds': ['群友连续发图窗口（秒）', '只看这段时间内的连续图片。'],
-  'heartbeat.qq_emoji_duel_cooldown_seconds': ['自动斗图冷却（秒）', '从同一会话最近一次补图或自动斗图成功起算；失败不刷新。范围 0–86400，默认 180，0 不限制斗图间隔。'],
-  'heartbeat.qq_reaction_enabled': ['随机贴原生表情', '只对获准群聊里的其他群友原消息贴表情，不发文字。'],
-  'heartbeat.qq_reaction_probability': ['普通消息贴表情概率', '0–1；用于不含明显情绪关键词的群聊消息。'],
-  'heartbeat.qq_reaction_keyword_probability': ['关键词贴表情概率', '0–1；用于包含明显情绪关键词的群聊消息。'],
-  'heartbeat.qq_reaction_cooldown_seconds': ['贴表情冷却（秒）', '独立于随机补图和斗图，只在同一会话的随机贴表情成功后开始。'],
-  'heartbeat.qq_reaction_min_text_length': ['贴表情的最短文本', '不对比此长度更短的文本贴表情。'],
-  'heartbeat.qq_reaction_allowed_ids': ['随机贴表情白名单', '填写 QQ 原生表情数字 ID，用逗号或空格分隔；留空不随机贴。'],
-  'heartbeat.qq_emoji_maintenance_enabled': ['QQ 表情定期复查', '定期检查表情库候选的可用状态，更新可发送的候选。'],
-  'heartbeat.qq_emoji_registration_limit': ['表情登记上限', '限制新增活跃登记；不自动撤销旧登记。'],
-  'heartbeat.qq_emoji_review_auto_register': ['审核后自动登记', '审核通过且有原件、描述和容量时自动登记；容量满会明确显示待登记。'],
-  'heartbeat.qq_emoji_candidate_limit': ['表情候选上限', '向量排序整个候选集之后再取此上限，范围 1–200。'],
-  'heartbeat.qq_emoji_image_similarity_enabled': ['表情图片相似选择', '仅用图片向量进行斗图或相似图选择，不用文字匹配图片向量。'],
-  'heartbeat.qq_emoji_inbound_match_enabled': ['入站表情库匹配', 'QQ 标为表情的图片先在唯一主图片向量空间中查找已登记表情；命中后复用已有说明，不调用看图器官。关闭后按原流程识别。'],
-  'heartbeat.qq_emoji_inbound_match_threshold': ['入站表情匹配阈值', '最高余弦相似度至少达到此值才命中，范围 0.50–0.99；越高越保守。'],
-  'heartbeat.qq_emoji_inbound_match_margin': ['入站表情匹配领先差距', '第一名要比第二名至少高出此差值才命中，范围 0–0.20，避免相似候选难以区分。'],
-  'heartbeat.qq_emoji_cooldown_seconds': ['表情冷却（秒）', '自动或补发表情之间的最短间隔；0 关闭冷却，范围 0–86400 秒。'],
-  'heartbeat.qq_emoji_replacement_suggestion_enabled': ['表情替换建议', '默认关闭。只在手动请求时通过表情器官建议一个旧登记，可能收费，不自动改动目录。'],
-  'heartbeat.qq_emoji_visual_enabled': ['QQ 表情视觉选择', '让视觉模型直接看候选表情图片来选择，开启后不走语义或文字选择。'],
-  'heartbeat.qq_emoji_semantic_refresh_seconds': ['表情语义缓存刷新间隔（秒）', '表情描述的向量候选使用多久后需要重新检查。'],
-  'heartbeat.qq_emoji_semantic_threshold': ['表情语义相似度下限', '表情与当前语境的相似度至少达到多少才允许按语义选中。'],
-  'heartbeat.chat_reminders_enabled': ['聊天提醒', '允许建立、查看和取消自己的提醒。到期后重新判断是否开口，不保证一定发消息。'],
-  'heartbeat.chat_nudges_enabled': ['主人的限时叮嘱', '验证过的主人可在私聊里给获准会话留叮嘱。该会话实际发言成功后，这条叮嘱就用掉。'],
-  'heartbeat.chat_rechecks_enabled': ['稍后回看与续话', '允许等一会儿再看本会话，也可以在正文送达后再看一次。新来信会取消原来的等待。'],
-  'heartbeat.chat_group_lookup_enabled': ['查询 QQ 群', '主人私聊可问账号所在的群；群友只能按完整群名或群号确认当前群，不能列群。'],
-  'heartbeat.chat_meme_lookup_enabled': ['查询通用梗', '只查内置和本机补充的公开释义；未收录时不猜，也不联网。'],
-  'heartbeat.chat_meme_glossary': ['自定义梗词典', '这里只显示本机补充的条数。要添加或更改释义，请编辑数据目录的 config/aureus.toml。'],
-  'heartbeat.chat_assets_enabled': ['受托发送素材', '只发送维护者给当前 QQ 会话放行的普通图片或文件。开启不代表能访问任意本机文件。'],
-}
-
 export const qqGroups = [
   ['connection', '连接与账号', '连接网关并核对机器人账号。部署参数在本机配置文件中修改。'],
   ['scope', '会话范围', '查看允许的群号和平台会话的显示设置。'],
@@ -64,11 +6,3 @@ export const qqGroups = [
   ['tools', '聊天工具', '选择允许的聊天查询、提醒及素材工具。'],
   ['advanced', '高级与排障', '部署参数在数据根目录的 config/aureus.toml 修改；真实令牌在本机密钥库维护。'],
 ] as const
-
-export function qqGroup(key: string) {
-  if (key === 'qq.allowed_group_id' || key === 'web.qq_avatars_enabled') return 'scope'
-  if (key.startsWith('heartbeat.qq_emoji_')) return 'emoji'
-  if (key.startsWith('heartbeat.chat_')) return 'tools'
-  if (key.startsWith('heartbeat.') || ['qq.chat_actions_enabled', 'qq.poke_response_enabled', 'qq.poke_cooldown_seconds', 'qq.follow_recall_enabled'].includes(key)) return 'actions'
-  return 'connection'
-}

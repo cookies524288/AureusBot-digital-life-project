@@ -99,6 +99,37 @@ def test_missing_config_returns_defaults_schema_readonly_and_password_sections(
     assert data["password_sections"] == ["safety", "web"]
 
 
+def test_runtime_schema_exposes_metadata_without_hidden_config_or_secret_values(
+    rig: ConfigRig,
+) -> None:
+    secret = "synthetic-private-qq-token"
+    local_path = str(rig.paths.home)
+    glossary = "synthetic-private-glossary-definition"
+    rig.paths.runtime_config_file.write_text(
+        f'[heartbeat.chat_meme_glossary]\n"测试" = "{glossary}"\n', encoding="utf-8"
+    )
+    rig.service.write_key("AUREUS_KEY_QQ_ONEBOT", secret)
+    response = rig.client.get("/api/config")
+    assert response.status_code == 200, response.text
+    data = response.json()
+    schema = data["schema"]
+    log = schema["properties"]["log_level"]["x-aureus-meta"]
+    assert log["title"] == "日志级别"
+    assert log["hint"] == "控制日志记录的详细程度。"
+    assert log["effect"] == "restart"
+    assert log["choice_labels"]["WARNING"] == "警告"
+    heartbeat = schema["$defs"]["HeartbeatConfig"]["properties"]
+    reminder = heartbeat["chat_reminders_enabled"]["x-aureus-meta"]
+    assert (reminder["tab"], reminder["group"]) == ("qq", "tools")
+    assert heartbeat["chat_meme_glossary"]["x-aureus-meta"]["readonly_reason"]
+    assert "planning_enabled" not in heartbeat
+    assert "theme_pack" not in schema["$defs"]["WebConfig"]["properties"]
+    assert data["chat_meme_glossary_count"] == 1
+    assert secret not in response.text
+    assert glossary not in response.text
+    assert local_path.replace("\\", "\\\\") not in response.text
+
+
 def test_chat_settings_save_scalars_but_only_report_glossary_size(rig: ConfigRig) -> None:
     path = rig.paths.runtime_config_file
     original = '[heartbeat.chat_meme_glossary]\n"本机测试词" = "未发布的释义" # 保留\n'

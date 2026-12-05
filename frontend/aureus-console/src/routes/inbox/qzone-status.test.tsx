@@ -37,8 +37,9 @@ test('QQ 空间设置生成可保存的嵌套白名单和开关', () => {
   const fields = configFields({ exists: false, config: {}, readonly: [], no_default: [], password_sections: [], schema: {
     properties: { qzone: { $ref: '#/$defs/QzoneConfig' } },
     $defs: { QzoneConfig: { properties: {
-      enabled: { type: 'boolean', default: false },
-      allowed_friend_account_ids: { type: 'array', default: [] },
+      enabled: { type: 'boolean', default: false, 'x-aureus-meta': { title: '启用 QQ 空间', hint: '', tab: 'qzone' } },
+      allowed_friend_account_ids: { type: 'array', default: [],
+        'x-aureus-meta': { title: '空间好友账号白名单', hint: '', tab: 'qzone' } },
     } } },
   } }, true)
   const enabled = fields.find(field => field.key === 'qzone.enabled')!

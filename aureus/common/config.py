@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from aureus.common.budget_calendar import DEFAULT_DAY_START_HOUR, BudgetCalendar, load_timezone
+from aureus.common.config_meta import FILE_ONLY_FIELD, meta_field
 from aureus.common.paths import AureusPaths
 
 # 当前软件认识的配置格式版本。以后改了配置格式就加一，并写迁移说明。
@@ -56,17 +57,55 @@ class SafetyConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     # 每月最多用多少 token（输入加输出）。None 表示不限；写 0 没有明确含义，直接报错。
-    monthly_token_limit: int | None = Field(default=None, gt=0)
+    monthly_token_limit: Annotated[
+        int | None,
+        meta_field(
+            "月度Token额度", "每月能用多少模型额度。用完后暂停新的模型调用。", "safety", order=73
+        ),
+    ] = Field(default=None, gt=0)
     # 失控拦截的总开关（D5：每个内部机制都能单独关闭）。
-    runaway_guard_enabled: bool = True
+    runaway_guard_enabled: Annotated[
+        bool, meta_field("失控保护", "调用过密或连续失败时，暂停新的调用。", "safety", order=74)
+    ] = True
     # 每分钟最多放行多少次调用；不写表示不限（默认，D135）。
-    max_calls_per_minute: int | None = Field(default=None, ge=1)
+    max_calls_per_minute: Annotated[
+        int | None,
+        meta_field(
+            "每分钟调用上限",
+            "一分钟内最多允许发起多少次模型调用。不写表示不限。",
+            "safety",
+            order=75,
+        ),
+    ] = Field(default=None, ge=1)
     # 模型测速的独立每分钟上限，不占用上面的名额；不写表示不限（默认，D135）。
-    model_test_calls_per_minute: int | None = Field(default=None, ge=1)
-    max_consecutive_failures: int = Field(default=5, ge=1)
-    failure_pause_seconds: int = Field(default=300, ge=1)
+    model_test_calls_per_minute: Annotated[
+        int | None,
+        meta_field(
+            "测速每分钟上限",
+            "一分钟内最多允许发起多少次模型测速。不写表示不限。",
+            "safety",
+            order=76,
+        ),
+    ] = Field(default=None, ge=1)
+    max_consecutive_failures: Annotated[
+        int, meta_field("连续失败上限", "连续失败达到多少次后暂停调用。", "safety", order=77)
+    ] = Field(default=5, ge=1)
+    failure_pause_seconds: Annotated[
+        int,
+        meta_field(
+            "失败暂停时长（秒）", "触发失败保护后，等多少秒才允许再试。", "safety", order=78
+        ),
+    ] = Field(default=300, ge=1)
     # 网关同时放行的器官调用数（D117，修订 D48 的串行做法）。
-    max_concurrent_organ_calls: int = Field(default=5, ge=1, le=8)
+    max_concurrent_organ_calls: Annotated[
+        int,
+        meta_field(
+            "器官并发上限",
+            "同时最多放行多少个器官调用，范围 1–8。保存后重启生效。",
+            "safety",
+            order=79,
+        ),
+    ] = Field(default=5, ge=1, le=8)
 
 
 class StyleRule(BaseModel):
@@ -92,13 +131,41 @@ class StyleGuardConfig(BaseModel):
     """回复出站前的本地语气守卫配置。"""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-    enabled: bool = True
-    strip_markdown_in_casual_chat: bool = True
-    clean_ai_tropes: bool = True
-    block_upstream_policy_errors: bool = True
-    max_replace_per_rule: int = Field(default=3, ge=1, le=20)
-    rules: tuple[StyleRule, ...] = ()
-    policy_error_patterns: tuple[str, ...] = (
+    enabled: Annotated[
+        bool, meta_field("启用语气守卫", "使用本地规则整理回复。", "style_guard", order=38)
+    ] = True
+    strip_markdown_in_casual_chat: Annotated[
+        bool,
+        meta_field("简化闲聊格式", "移除闲聊中的标题、粗体和列表符号。", "style_guard", order=39),
+    ] = True
+    clean_ai_tropes: Annotated[
+        bool, meta_field("移除客服尾句", "清理日常闲聊中多余的客服话术。", "style_guard", order=40)
+    ] = True
+    block_upstream_policy_errors: Annotated[
+        bool,
+        meta_field("拦截模型风控报错", "将命中的上游报错计为调用失败。", "style_guard", order=41),
+    ] = True
+    max_replace_per_rule: Annotated[
+        int,
+        meta_field(
+            "单条规则的替换次数", "限制一条回复内每条规则可以替换多少处。", "style_guard", order=42
+        ),
+    ] = Field(default=3, ge=1, le=20)
+    rules: Annotated[
+        tuple[StyleRule, ...],
+        meta_field(
+            "语气替换规则",
+            "填写 JSON 数组，每条规则包含 name、pattern、replacement 和 enabled。",
+            "style_guard",
+            order=43,
+        ),
+    ] = ()
+    policy_error_patterns: Annotated[
+        tuple[str, ...],
+        meta_field(
+            "风控报错识别规则", "填写由正则字符串组成的 JSON 数组。", "style_guard", order=44
+        ),
+    ] = (
         r"(?i)\b(?:i cannot|i can't|i am unable to)\b.*\b(?:policy|safety|request)\b",
         r"(?i)\bthis request (?:violates|is against) (?:our )?(?:policy|guidelines)\b",
     )
@@ -136,9 +203,24 @@ class SpeechRulesConfig(BaseModel):
     """按稳定会话键选择当前发言规则。"""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-    groups: tuple[SpeechRuleGroup, ...] = ()
-    active: str = ""
-    bindings: dict[str, str] = Field(default_factory=dict)
+    groups: Annotated[
+        tuple[SpeechRuleGroup, ...],
+        meta_field(
+            "发言规则组",
+            "填写 JSON 数组，每组包含 name、rules 和 casual，规则条目为 text 与 enabled。",
+            "speech_rules",
+            order=15,
+        ),
+    ] = ()
+    active: Annotated[
+        str, meta_field("全局规则组", "填写默认组名，空白表示未选择。", "speech_rules", order=16)
+    ] = ""
+    bindings: Annotated[
+        dict[str, str],
+        meta_field(
+            "会话绑定", "填写以会话键为属性、规则组名为值的 JSON 对象。", "speech_rules", order=17
+        ),
+    ] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def known_groups(self) -> Self:
@@ -155,21 +237,82 @@ class TypoConfig(BaseModel):
     """离线中文错别字实验配置，默认关闭。"""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-    enabled: bool = False
-    error_rate: float = Field(default=0.01, ge=0.0, le=0.5)
-    min_freq: int = Field(default=9, ge=0, le=10000)
-    tone_error_rate: float = Field(default=0.1, ge=0.0, le=1.0)
-    word_replace_rate: float = Field(default=0.006, ge=0.0, le=0.5)
-    correction_max_cjk: int = Field(default=20, ge=1, le=200)
-    blacklist: tuple[str, ...] = ()
-    weight_direct: float = Field(default=0.35, ge=0.0)
-    weight_quote: float = Field(default=0.25, ge=0.0)
-    weight_recall: float = Field(default=0.20, ge=0.0)
-    weight_none: float = Field(default=0.20, ge=0.0)
-    last_correction_enabled: bool = True
-    last_correction_probability: float = Field(default=0.5, ge=0.0, le=1.0)
-    recall_delay_seconds: float | None = Field(default=None, ge=0.0, le=30.0)
-    disable_recall_in_private: bool = True
+    enabled: Annotated[
+        bool,
+        meta_field(
+            "启用中文错别字",
+            "让 QQ 普通文字回复偶尔出现可纠正的中文错字。",
+            "chinese_typo",
+            order=22,
+        ),
+    ] = False
+    error_rate: Annotated[
+        float,
+        meta_field("单字替换概率", "单个字符被替换为易混字的概率。", "chinese_typo", order=23),
+    ] = Field(default=0.01, ge=0.0, le=0.5)
+    min_freq: Annotated[
+        int, meta_field("最低字词频", "筛选替换候选时使用的最低字词频。", "chinese_typo", order=24)
+    ] = Field(default=9, ge=0, le=10000)
+    tone_error_rate: Annotated[
+        float, meta_field("错声调概率", "替换时选取错声调候选的概率。", "chinese_typo", order=25)
+    ] = Field(default=0.1, ge=0.0, le=1.0)
+    word_replace_rate: Annotated[
+        float, meta_field("整词替换概率", "将整词替换为易混词的概率。", "chinese_typo", order=26)
+    ] = Field(default=0.006, ge=0.0, le=0.5)
+    correction_max_cjk: Annotated[
+        int,
+        meta_field("纠错汉字上限", "最多对含多少个汉字的文本尝试纠错。", "chinese_typo", order=27),
+    ] = Field(default=20, ge=1, le=200)
+    blacklist: Annotated[
+        tuple[str, ...],
+        meta_field("错字黑名单", "填写由受保护字词组成的 JSON 数组。", "chinese_typo", order=28),
+    ] = ()
+    weight_direct: Annotated[
+        float,
+        meta_field(
+            "直接纠错权重", "决定是否采用直接补发纠错的相对概率。", "chinese_typo", order=29
+        ),
+    ] = Field(default=0.35, ge=0.0)
+    weight_quote: Annotated[
+        float,
+        meta_field(
+            "引用纠错权重", "决定是否采用引用原消息纠错的相对概率。", "chinese_typo", order=30
+        ),
+    ] = Field(default=0.25, ge=0.0)
+    weight_recall: Annotated[
+        float,
+        meta_field("撤回重发权重", "决定是否采用撤回并重发的相对概率。", "chinese_typo", order=31),
+    ] = Field(default=0.20, ge=0.0)
+    weight_none: Annotated[
+        float, meta_field("保留错字权重", "决定是否保留错字的相对概率。", "chinese_typo", order=32)
+    ] = Field(default=0.20, ge=0.0)
+    last_correction_enabled: Annotated[
+        bool,
+        meta_field(
+            "允许推迟至末段纠错", "分段发送时允许把纠错延后到最后一段。", "chinese_typo", order=33
+        ),
+    ] = True
+    last_correction_probability: Annotated[
+        float,
+        meta_field(
+            "推迟纠错概率",
+            "允许延迟纠错时，决定将纠错延至最后一段的概率。",
+            "chinese_typo",
+            order=34,
+        ),
+    ] = Field(default=0.5, ge=0.0, le=1.0)
+    recall_delay_seconds: Annotated[
+        float | None,
+        meta_field(
+            "撤回延迟秒数", "错字消息送达后，至少等待多少秒再撤回。", "chinese_typo", order=35
+        ),
+    ] = Field(default=None, ge=0.0, le=30.0)
+    disable_recall_in_private: Annotated[
+        bool,
+        meta_field(
+            "私聊禁用撤回纠错", "普通私聊保留其他纠错方式，关闭撤回重发。", "chinese_typo", order=36
+        ),
+    ] = True
 
 
 class HeartbeatConfig(BaseModel):
@@ -178,85 +321,405 @@ class HeartbeatConfig(BaseModel):
     # 和 SafetyConfig 一样用严格类型：写成字符串或 true/false 的数字直接报错，不悄悄转换。
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    session_notes_enabled: bool = True
-    session_notes_max_items: int = Field(default=5, ge=1, le=15)
-    session_notes_max_item_chars: int = Field(default=80, ge=20, le=200)
-    session_notes_max_total_chars: int = Field(default=300, ge=50, le=1000)
-    session_notes_cooldown_seconds: int = Field(default=600, ge=0, le=86400)
-    session_notes_judge_guard_enabled: bool = True
+    session_notes_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    session_notes_max_items: Annotated[int, FILE_ONLY_FIELD] = Field(default=5, ge=1, le=15)
+    session_notes_max_item_chars: Annotated[int, FILE_ONLY_FIELD] = Field(default=80, ge=20, le=200)
+    session_notes_max_total_chars: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=300, ge=50, le=1000
+    )
+    session_notes_cooldown_seconds: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=600, ge=0, le=86400
+    )
+    session_notes_judge_guard_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
 
     # 没有新消息时，隔多少真实秒跳一拍（02 号文档第 3 节“例如每分钟一次”）。
     # 不许小于 1 秒：写成 0.001 之类的数字，心跳就会空转、占满一个 CPU 核。
-    tick_interval_seconds: float = Field(default=60.0, ge=1)
+    tick_interval_seconds: Annotated[
+        float,
+        meta_field("心跳间隔（秒）", "程序每隔多少秒检查一次待处理的事。", "heartbeat", order=80),
+    ] = Field(default=60.0, ge=1)
     # 已废弃（D69 第 7 条）：旧的四种神经递质模型已删，这个开关不再起作用。
     # 写了它的旧配置照常启动，启动时警告一次；下个阶段删掉这个字段。None 表示没写。
-    advance_biomodel: bool | None = None
+    advance_biomodel: Annotated[bool | None, FILE_ONLY_FIELD] = None
     # 每拍算出的认知状态是否在自述变化时写进时间线（D34、D41 第 4 条；D5 每个机制都能单独关）。
-    broadcast_cognitive_state: bool = True
+    broadcast_cognitive_state: Annotated[
+        bool, meta_field("状态变化记录", "是否把认知状态的变化记进时间线。", "heartbeat", order=87)
+    ] = True
     # 关闭时最多等进行中的器官调用多少秒，等不到就取消（D41 第 6 条）。
-    shutdown_grace_seconds: float = Field(default=60.0, ge=0)
-    thought_deadline_seconds: float = DEFAULT_THOUGHT_DEADLINE_SECONDS
+    shutdown_grace_seconds: Annotated[
+        float,
+        meta_field(
+            "关机等待上限（秒）", "关机时最多给正在执行的任务多少秒收尾。", "heartbeat", order=88
+        ),
+    ] = Field(default=60.0, ge=0)
+    thought_deadline_seconds: Annotated[
+        float,
+        meta_field(
+            "单轮思考时限（秒）",
+            "从开始思考计时，超时只结束生成，不发送假回复。填 0 关闭；保存后重启生效。",
+            "heartbeat",
+            order=108,
+        ),
+    ] = DEFAULT_THOUGHT_DEADLINE_SECONDS
     # 回复时带上最近多少条对话（包括刚收到的新消息）。
-    recent_message_limit: int = Field(default=20, ge=1)
+    recent_message_limit: Annotated[
+        int, meta_field("常规对话条数", "平时回复时可以参考最近多少条对话。", "heartbeat", order=89)
+    ] = Field(default=20, ge=1)
     # 正文就绪后最多再等表情多久，超时就只发文字（D117）。
-    emoji_selection_grace_seconds: float = Field(default=0.8, ge=0, le=5)
+    emoji_selection_grace_seconds: Annotated[
+        float,
+        meta_field(
+            "表情等待宽限（秒）",
+            "正文就绪后最多等多久让表情一起发。超过时先发文字；启用补发后，仍可在本轮稍后发表情。",
+            "heartbeat",
+            order=90,
+        ),
+    ] = Field(default=0.8, ge=0, le=5)
     reply_organ: ClassVar[str] = "replyer"
     # 兼容原配置。各档位的回复流程都先请求规划器。
-    planning_enabled: bool = True
+    planning_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
     # D94：只关闭自主翻阅及规划器的特别关心调整，保留重要来信唤醒。
-    inbox_attention_enabled: bool = True
+    inbox_attention_enabled: Annotated[
+        bool,
+        meta_field(
+            "自主翻阅和特别关心调整",
+            "允许自主翻阅收件箱，并由规划器调整特别关心；关闭后仍会因重要来信唤醒。",
+            "heartbeat",
+            order=94,
+        ),
+    ] = True
     # 每轮每会话最多读这么多条最新未读，其余自动标已读（D145）。
-    inbox_read_limit: int = Field(default=15, ge=1, le=200)
-    inbox_residence_seconds: float = Field(default=300.0, ge=0, le=3600)
-    mention_pull_enabled: bool = True
-    idle_priority_handoff_enabled: bool = True
-    conversation_boredom_enabled: bool = True
-    conversation_boredom_window_seconds: int = Field(default=600, ge=60, le=3600)
-    conversation_boredom_reply_window: int = Field(default=5, ge=2, le=20)
-    conversation_boredom_min_samples: int = Field(default=2, ge=2, le=20)
-    conversation_boredom_high_at: float = Field(default=0.6, ge=0, le=1)
+    inbox_read_limit: Annotated[
+        int,
+        meta_field(
+            "自主翻阅条数上限",
+            "每轮每会话最多读这么多条最新未读，回复针对这批；更早没读到的自动标已读，不堆积。"
+            "优先来信单独处理。保存后重启生效。",
+            "heartbeat",
+            order=95,
+        ),
+    ] = Field(default=15, ge=1, le=200)
+    inbox_residence_seconds: Annotated[
+        float,
+        meta_field(
+            "会话驻留时长（秒）",
+            "回复后留在当前会话继续接收消息的时间；设为零关闭，其他值为三十到三千六百秒。",
+            "heartbeat",
+            order=56,
+        ),
+    ] = Field(default=300.0, ge=0, le=3600)
+    mention_pull_enabled: Annotated[
+        bool,
+        meta_field(
+            "优先读取点名消息",
+            "优先读取提及自己或特别关心联系人的消息；不会授予抢占当前思考的权限。",
+            "heartbeat",
+            order=57,
+        ),
+    ] = True
+    idle_priority_handoff_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    conversation_boredom_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    conversation_boredom_window_seconds: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=600, ge=60, le=3600
+    )
+    conversation_boredom_reply_window: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=5, ge=2, le=20
+    )
+    conversation_boredom_min_samples: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=2, ge=2, le=20
+    )
+    conversation_boredom_high_at: Annotated[float, FILE_ONLY_FIELD] = Field(default=0.6, ge=0, le=1)
     # 消息防抖档位（D142）：off 不等待；fast/natural/steady 的等待规则见 heartbeat/debounce.py。
     # 群聊和私聊共用一个档位。
-    message_debounce_mode: Literal["off", "fast", "natural", "steady"] = "steady"
+    message_debounce_mode: Annotated[
+        Literal["off", "fast", "natural", "steady"],
+        meta_field(
+            "消息防抖档位",
+            "合并同一会话短时间内连续来信的等待档位：关闭不等待；快速安静 1 秒、活跃 3 秒、同人 1 "
+            "秒、换人 0.5 秒；自然 2/5/2/0.5 秒；沉稳 "
+            "4/7/4/2 秒。三档共用规则：裸图开批至少 4 秒，批次内纯表情包不延长，整批最多 8 秒，"
+            "@或提及最多 1 秒。群聊和私聊共用一个档位。保存后重启生效。",
+            "heartbeat",
+            choice_labels={"off": "关闭", "fast": "快速", "natural": "自然", "steady": "沉稳"},
+            order=96,
+        ),
+    ] = "steady"
     # 快速反应模式（D142）：规划器使用流式请求，新消息可打断并带上新消息重来。
-    planner_message_steering: bool = True
+    planner_message_steering: Annotated[
+        bool,
+        meta_field(
+            "快速反应模式",
+            "开启时规划器使用流式请求，思考期间的新消息可以打断并带上新消息重来；"
+            "关闭后规划器不被打断，只按防抖等待。保存后重启生效。",
+            "heartbeat",
+            order=97,
+        ),
+    ] = True
     # 一轮规划最多因新消息打断重来几次；0 表示从不打断（D142）。
-    planner_steering_max_interrupts: int = Field(default=0, ge=0, le=20)
+    planner_steering_max_interrupts: Annotated[
+        int,
+        meta_field(
+            "打断重来上限",
+            "一轮规划最多因新消息打断重来几次，范围 0–20；0 表示从不打断。用尽后本轮不再打断，"
+            "保证最终回复。保存后重启生效。",
+            "heartbeat",
+            order=98,
+        ),
+    ] = Field(default=0, ge=0, le=20)
     # Planner 工具循环上限（D158）；第 1 小步仍保持每轮单工具行为。
-    inner_monologue_enabled: bool = True
-    inner_monologue_max_age_seconds: int = Field(default=7200, ge=300, le=86400)
-    planner_deferred_tools_enabled: bool = True
-    tool_result_preview_chars: int = Field(default=1000, ge=300, le=4000)
-    tool_micro_compact_enabled: bool = True
-    tool_micro_compact_min_steps: int = Field(default=5, ge=3, le=16)
-    tool_micro_compact_keep_recent: int = Field(default=3, ge=1, le=8)
-    planner_context_max_tokens: int = Field(default=12000, ge=2000, le=128000)
-    planner_max_rounds: int = Field(default=8, ge=1, le=32)
-    planner_max_calls_per_round: int = Field(default=4, ge=1, le=8)
-    planner_max_total_calls: int = Field(default=12, ge=1, le=64)
-    planner_duplicate_call_limit: int = Field(default=2, ge=1, le=5)
+    inner_monologue_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    inner_monologue_max_age_seconds: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=7200, ge=300, le=86400
+    )
+    planner_deferred_tools_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    tool_result_preview_chars: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=1000, ge=300, le=4000
+    )
+    tool_micro_compact_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    tool_micro_compact_min_steps: Annotated[int, FILE_ONLY_FIELD] = Field(default=5, ge=3, le=16)
+    tool_micro_compact_keep_recent: Annotated[int, FILE_ONLY_FIELD] = Field(default=3, ge=1, le=8)
+    planner_context_max_tokens: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=12000, ge=2000, le=128000
+    )
+    planner_max_rounds: Annotated[
+        int,
+        meta_field(
+            "规划工具轮数上限",
+            "一轮思考中最多执行多少轮工具查询，达到上限后停止继续查询。",
+            "heartbeat",
+            order=60,
+        ),
+    ] = Field(default=8, ge=1, le=32)
+    planner_max_calls_per_round: Annotated[
+        int,
+        meta_field(
+            "每轮规划工具上限", "一次规划响应最多允许执行多少个工具调用。", "heartbeat", order=61
+        ),
+    ] = Field(default=4, ge=1, le=8)
+    planner_max_total_calls: Annotated[
+        int,
+        meta_field(
+            "本次规划工具总上限",
+            "一次思考的所有规划轮次合计最多执行多少个工具调用。",
+            "heartbeat",
+            order=62,
+        ),
+    ] = Field(default=12, ge=1, le=64)
+    planner_duplicate_call_limit: Annotated[
+        int,
+        meta_field(
+            "重复规划工具上限",
+            "同一工具与同一参数最多允许重复调用多少次，避免无限查询。",
+            "heartbeat",
+            order=63,
+        ),
+    ] = Field(default=2, ge=1, le=5)
     plan_organ: ClassVar[str] = "planner"
-    qq_emoji_collection_enabled: bool = False
-    qq_emoji_selection_enabled: bool = True
-    qq_emoji_followup_enabled: bool = True
-    qq_emoji_followup_seconds: float = Field(default=15.0, gt=0, le=120)
-    qq_emoji_followup_threshold: float = Field(default=0.25, ge=0, le=1)
-    qq_emoji_followup_quiet_seconds: float = Field(default=4.0, ge=0, le=120)
-    qq_emoji_followup_round_window_seconds: float = Field(default=90.0, gt=0, le=120)
-    qq_emoji_followup_cooldown_seconds: float = Field(default=60.0, ge=0, le=86400)
-    qq_emoji_duel_cooldown_seconds: float = Field(default=180.0, ge=0, le=86400)
-    qq_emoji_had_emoji_window_seconds: float = Field(default=15.0, ge=0, le=120)
-    qq_emoji_play_enabled: bool = True
-    qq_emoji_duel_enabled: bool = True
-    qq_emoji_duel_threshold: int = Field(default=2, ge=2, le=20)
-    qq_emoji_duel_probability: float = Field(default=0.4, ge=0, le=1)
-    qq_emoji_duel_window_seconds: float = Field(default=120.0, gt=0, le=3600)
-    qq_reaction_enabled: bool = True
-    qq_reaction_probability: float = Field(default=0.04, ge=0, le=1)
-    qq_reaction_keyword_probability: float = Field(default=0.1, ge=0, le=1)
-    qq_reaction_cooldown_seconds: float = Field(default=180.0, ge=0, le=86400)
-    qq_reaction_min_text_length: int = Field(default=2, ge=1, le=500)
-    qq_reaction_allowed_ids: list[QQEmojiID] = Field(
+    qq_emoji_collection_enabled: Annotated[
+        bool,
+        meta_field(
+            "QQ 表情收集",
+            "允许从收到的 QQ 消息收集表情，并识别表情内容。",
+            "qq",
+            group="emoji",
+            order=276,
+        ),
+    ] = False
+    qq_emoji_selection_enabled: Annotated[
+        bool,
+        meta_field(
+            "QQ 回复表情选择",
+            "回复计划需要表情时，允许从可发送的候选中选取。",
+            "qq",
+            group="emoji",
+            order=277,
+        ),
+    ] = True
+    qq_emoji_followup_enabled: Annotated[
+        bool,
+        meta_field(
+            "正文后补发表情",
+            "正文全部送达后，可补发计划中尚未选好的表情；本轮未安排表情时，按正文语气匹配，"
+            "没选到合适的就不发。",
+            "qq",
+            group="emoji",
+            order=278,
+        ),
+    ] = True
+    qq_emoji_followup_seconds: Annotated[
+        float,
+        meta_field(
+            "表情补发时限（秒）",
+            "补发表情最多等多久。超过时限就不再补发。",
+            "qq",
+            group="emoji",
+            order=279,
+        ),
+    ] = Field(default=15.0, gt=0, le=120)
+    qq_emoji_followup_threshold: Annotated[
+        float,
+        meta_field(
+            "补图匹配阈值",
+            "正文送达后的补图标签匹配下限，范围 0–1；不影响规划器点名的表情。",
+            "qq",
+            group="emoji",
+            order=261,
+        ),
+    ] = Field(default=0.25, ge=0, le=1)
+    qq_emoji_followup_quiet_seconds: Annotated[
+        float,
+        meta_field(
+            "补图前静默（秒）",
+            "正文全部送达之后，至少安静这么久才尝试选图；同会话新来信会取消。",
+            "qq",
+            group="emoji",
+            order=281,
+        ),
+    ] = Field(default=4.0, ge=0, le=120)
+    qq_emoji_followup_round_window_seconds: Annotated[
+        float,
+        meta_field(
+            "随机补图轮次时限（秒）",
+            "从本轮开始投递计时，与表情补发时限相比取更早的期限。",
+            "qq",
+            group="emoji",
+            order=282,
+        ),
+    ] = Field(default=90.0, gt=0, le=120)
+    qq_emoji_followup_cooldown_seconds: Annotated[
+        float,
+        meta_field(
+            "正文补图冷却（秒）",
+            "从同一会话最近一次补图或自动斗图成功起算；失败不刷新。范围 0–86400，默认 60，0 "
+            "不限制补图间隔。",
+            "qq",
+            group="emoji",
+            order=283,
+        ),
+    ] = Field(default=60.0, ge=0, le=86400)
+    qq_emoji_duel_cooldown_seconds: Annotated[
+        float,
+        meta_field(
+            "自动斗图冷却（秒）",
+            "从同一会话最近一次补图或自动斗图成功起算；失败不刷新。范围 0–86400，默认 180，0 "
+            "不限制斗图间隔。",
+            "qq",
+            group="emoji",
+            order=290,
+        ),
+    ] = Field(default=180.0, ge=0, le=86400)
+    qq_emoji_had_emoji_window_seconds: Annotated[
+        float,
+        meta_field(
+            "近期已发表情窗口（秒）",
+            "本轮开始前这么久内发过图片表情或贴过表情，就不再随机补图。",
+            "qq",
+            group="emoji",
+            order=284,
+        ),
+    ] = Field(default=15.0, ge=0, le=120)
+    qq_emoji_play_enabled: Annotated[
+        bool,
+        meta_field(
+            "计划斗图与复读",
+            "允许回复计划在不同群友接连发同类内容时跟一次表情、图片或短句。",
+            "qq",
+            group="emoji",
+            order=285,
+        ),
+    ] = True
+    qq_emoji_duel_enabled: Annotated[
+        bool,
+        meta_field(
+            "随机斗图",
+            "不同群友连续发图时，偶尔接一张相近的已登记表情。",
+            "qq",
+            group="emoji",
+            order=286,
+        ),
+    ] = True
+    qq_emoji_duel_threshold: Annotated[
+        int,
+        meta_field(
+            "随机斗图人数",
+            "连续发图至少来自这么多不同群友，才会尝试斗图。",
+            "qq",
+            group="emoji",
+            order=287,
+        ),
+    ] = Field(default=2, ge=2, le=20)
+    qq_emoji_duel_probability: Annotated[
+        float,
+        meta_field(
+            "随机斗图概率",
+            "0–1；0 关闭随机斗图，不影响明确安排的群聊动作。",
+            "qq",
+            group="emoji",
+            order=288,
+        ),
+    ] = Field(default=0.4, ge=0, le=1)
+    qq_emoji_duel_window_seconds: Annotated[
+        float,
+        meta_field(
+            "群友连续发图窗口（秒）", "只看这段时间内的连续图片。", "qq", group="emoji", order=289
+        ),
+    ] = Field(default=120.0, gt=0, le=3600)
+    qq_reaction_enabled: Annotated[
+        bool,
+        meta_field(
+            "随机贴原生表情",
+            "只对获准群聊里的其他群友原消息贴表情，不发文字。",
+            "qq",
+            group="actions",
+            order=291,
+        ),
+    ] = True
+    qq_reaction_probability: Annotated[
+        float,
+        meta_field(
+            "普通消息贴表情概率",
+            "0–1；用于不含明显情绪关键词的群聊消息。",
+            "qq",
+            group="actions",
+            order=292,
+        ),
+    ] = Field(default=0.04, ge=0, le=1)
+    qq_reaction_keyword_probability: Annotated[
+        float,
+        meta_field(
+            "关键词贴表情概率",
+            "0–1；用于包含明显情绪关键词的群聊消息。",
+            "qq",
+            group="actions",
+            order=293,
+        ),
+    ] = Field(default=0.1, ge=0, le=1)
+    qq_reaction_cooldown_seconds: Annotated[
+        float,
+        meta_field(
+            "贴表情冷却（秒）",
+            "独立于随机补图和斗图，只在同一会话的随机贴表情成功后开始。",
+            "qq",
+            group="actions",
+            order=294,
+        ),
+    ] = Field(default=180.0, ge=0, le=86400)
+    qq_reaction_min_text_length: Annotated[
+        int,
+        meta_field(
+            "贴表情的最短文本", "不对比此长度更短的文本贴表情。", "qq", group="actions", order=295
+        ),
+    ] = Field(default=2, ge=1, le=500)
+    qq_reaction_allowed_ids: Annotated[
+        list[QQEmojiID],
+        meta_field(
+            "随机贴表情白名单",
+            "填写 QQ 原生表情数字 ID，用逗号或空格分隔；留空不随机贴。",
+            "qq",
+            group="actions",
+            order=296,
+        ),
+    ] = Field(
         default=[
             "76",
             "307",
@@ -310,71 +773,412 @@ class HeartbeatConfig(BaseModel):
         ],
         max_length=100,
     )
-    qq_emoji_maintenance_enabled: bool = True
-    qq_emoji_registration_limit: int = Field(default=DEFAULT_EMOJI_REGISTRATION_LIMIT, ge=1)
-    qq_emoji_review_auto_register: bool = Field(default=True, strict=True)
-    qq_emoji_candidate_limit: int = Field(default=50, ge=1, le=200)
-    qq_emoji_image_similarity_enabled: bool = Field(default=True, strict=True)
-    qq_emoji_inbound_match_enabled: bool = Field(default=True, strict=True)
-    qq_emoji_inbound_match_threshold: float = Field(
-        default=0.90, ge=0.50, le=0.99, allow_inf_nan=False
-    )
-    qq_emoji_inbound_match_margin: float = Field(default=0.03, ge=0.0, le=0.20, allow_inf_nan=False)
-    qq_emoji_cooldown_seconds: float = Field(default=180.0, ge=0, le=86400, allow_inf_nan=False)
-    qq_emoji_replacement_suggestion_enabled: bool = False
-    qq_emoji_visual_enabled: bool = True
-    qq_emoji_semantic_refresh_seconds: float = Field(default=300.0, gt=0, allow_inf_nan=False)
-    qq_emoji_semantic_threshold: float = Field(default=0.3, ge=0, le=1, allow_inf_nan=False)
+    qq_emoji_maintenance_enabled: Annotated[
+        bool,
+        meta_field(
+            "QQ 表情定期复查",
+            "定期检查表情库候选的可用状态，更新可发送的候选。",
+            "qq",
+            group="emoji",
+            order=297,
+        ),
+    ] = True
+    qq_emoji_registration_limit: Annotated[
+        int,
+        meta_field(
+            "表情登记上限", "限制新增活跃登记；不自动撤销旧登记。", "qq", group="emoji", order=298
+        ),
+    ] = Field(default=DEFAULT_EMOJI_REGISTRATION_LIMIT, ge=1)
+    qq_emoji_review_auto_register: Annotated[
+        bool,
+        meta_field(
+            "审核后自动登记",
+            "审核通过且有原件、描述和容量时自动登记；容量满会明确显示待登记。",
+            "qq",
+            group="emoji",
+            order=299,
+        ),
+    ] = Field(default=True, strict=True)
+    qq_emoji_candidate_limit: Annotated[
+        int,
+        meta_field(
+            "表情候选上限",
+            "向量排序整个候选集之后再取此上限，范围 1–200。",
+            "qq",
+            group="emoji",
+            order=300,
+        ),
+    ] = Field(default=50, ge=1, le=200)
+    qq_emoji_image_similarity_enabled: Annotated[
+        bool,
+        meta_field(
+            "表情图片相似选择",
+            "仅用图片向量进行斗图或相似图选择，不用文字匹配图片向量。",
+            "qq",
+            group="emoji",
+            order=301,
+        ),
+    ] = Field(default=True, strict=True)
+    qq_emoji_inbound_match_enabled: Annotated[
+        bool,
+        meta_field(
+            "入站表情库匹配",
+            "QQ 标为表情的图片先在唯一主图片向量空间中查找已登记表情；命中后复用已有说明，"
+            "不调用看图器官。关闭后按原流程识别。",
+            "qq",
+            group="emoji",
+            order=302,
+        ),
+    ] = Field(default=True, strict=True)
+    qq_emoji_inbound_match_threshold: Annotated[
+        float,
+        meta_field(
+            "入站表情匹配阈值",
+            "最高余弦相似度至少达到此值才命中，范围 0.50–0.99；越高越保守。",
+            "qq",
+            group="emoji",
+            order=303,
+        ),
+    ] = Field(default=0.90, ge=0.50, le=0.99, allow_inf_nan=False)
+    qq_emoji_inbound_match_margin: Annotated[
+        float,
+        meta_field(
+            "入站表情匹配领先差距",
+            "第一名要比第二名至少高出此差值才命中，范围 0–0.20，避免相似候选难以区分。",
+            "qq",
+            group="emoji",
+            order=304,
+        ),
+    ] = Field(default=0.03, ge=0.0, le=0.20, allow_inf_nan=False)
+    qq_emoji_cooldown_seconds: Annotated[
+        float,
+        meta_field(
+            "表情冷却（秒）",
+            "自动或补发表情之间的最短间隔；0 关闭冷却，范围 0–86400 秒。",
+            "qq",
+            group="emoji",
+            order=305,
+        ),
+    ] = Field(default=180.0, ge=0, le=86400, allow_inf_nan=False)
+    qq_emoji_replacement_suggestion_enabled: Annotated[
+        bool,
+        meta_field(
+            "表情替换建议",
+            "默认关闭。只在手动请求时通过表情器官建议一个旧登记，可能收费，不自动改动目录。",
+            "qq",
+            group="emoji",
+            order=306,
+        ),
+    ] = False
+    qq_emoji_visual_enabled: Annotated[
+        bool,
+        meta_field(
+            "QQ 表情视觉选择",
+            "让视觉模型直接看候选表情图片来选择，开启后不走语义或文字选择。",
+            "qq",
+            group="emoji",
+            order=307,
+        ),
+    ] = True
+    qq_emoji_semantic_refresh_seconds: Annotated[
+        float,
+        meta_field(
+            "表情语义缓存刷新间隔（秒）",
+            "表情描述的向量候选使用多久后需要重新检查。",
+            "qq",
+            group="emoji",
+            order=308,
+        ),
+    ] = Field(default=300.0, gt=0, allow_inf_nan=False)
+    qq_emoji_semantic_threshold: Annotated[
+        float,
+        meta_field(
+            "表情语义相似度下限",
+            "表情与当前语境的相似度至少达到多少才允许按语义选中。",
+            "qq",
+            group="emoji",
+            order=309,
+        ),
+    ] = Field(default=0.3, ge=0, le=1, allow_inf_nan=False)
     # 节省档、低电量（含透支保护）时带上最近多少条对话；都不会超过 recent_message_limit。
-    saving_message_limit: int = Field(default=10, ge=1)
-    low_message_limit: int = Field(default=5, ge=1)
+    saving_message_limit: Annotated[
+        int,
+        meta_field("节省档对话条数", "节省精力时可以参考最近多少条对话。", "heartbeat", order=99),
+    ] = Field(default=10, ge=1)
+    low_message_limit: Annotated[
+        int,
+        meta_field("低电量对话条数", "低电量时可以参考最近多少条对话。", "heartbeat", order=100),
+    ] = Field(default=5, ge=1)
     # 说话方式（路线图 1.7，D60）：把一段回复拆成几条短消息发出。关掉后整段一条发出。
-    split_reply_enabled: bool = True
-    reply_split_mode: Literal["natural", "explicit"] = "natural"
-    short_reply_skip_split_max_chars: int = Field(default=0, ge=0, le=500)
-    chat_reminders_enabled: bool = True
-    chat_nudges_enabled: bool = True
-    chat_rechecks_enabled: bool = True
-    chat_group_lookup_enabled: bool = True
-    chat_meme_lookup_enabled: bool = True
-    chat_meme_glossary: dict[
-        Annotated[str, Field(min_length=1, max_length=60)],
-        Annotated[str, Field(min_length=1, max_length=300)],
+    split_reply_enabled: Annotated[
+        bool, meta_field("分条回复", "允许把一次回复拆成多条消息发出。", "heartbeat", order=101)
+    ] = True
+    reply_split_mode: Annotated[
+        Literal["natural", "explicit"],
+        meta_field(
+            "回复分段方式",
+            "自然分段选合适的停顿；仅按显式标记分段时，没有标记就整条发。"
+            "关闭分条回复时两种方式都不拆。",
+            "heartbeat",
+            choice_labels={"natural": "自然分段", "explicit": "仅按显式标记分段"},
+            order=102,
+        ),
+    ] = "natural"
+    short_reply_skip_split_max_chars: Annotated[
+        int,
+        meta_field(
+            "不分段的最长短回复",
+            "清理格式标记后不超过此字数时整条发送。填 0 关闭；保存后重启生效。",
+            "heartbeat",
+            order=103,
+        ),
+    ] = Field(default=0, ge=0, le=500)
+    chat_reminders_enabled: Annotated[
+        bool,
+        meta_field(
+            "聊天提醒",
+            "允许建立、查看和取消自己的提醒。到期后重新判断是否开口，不保证一定发消息。",
+            "qq",
+            group="tools",
+            order=310,
+        ),
+    ] = True
+    chat_nudges_enabled: Annotated[
+        bool,
+        meta_field(
+            "主人的限时叮嘱",
+            "验证过的主人可在私聊里给获准会话留叮嘱。该会话实际发言成功后，这条叮嘱就用掉。",
+            "qq",
+            group="tools",
+            order=311,
+        ),
+    ] = True
+    chat_rechecks_enabled: Annotated[
+        bool,
+        meta_field(
+            "稍后回看与续话",
+            "允许等一会儿再看本会话，也可以在正文送达后再看一次。新来信会取消原来的等待。",
+            "qq",
+            group="tools",
+            order=312,
+        ),
+    ] = True
+    chat_group_lookup_enabled: Annotated[
+        bool,
+        meta_field(
+            "查询 QQ 群",
+            "主人私聊可问账号所在的群；群友只能按完整群名或群号确认当前群，不能列群。",
+            "qq",
+            group="tools",
+            order=313,
+        ),
+    ] = True
+    chat_meme_lookup_enabled: Annotated[
+        bool,
+        meta_field(
+            "查询通用梗",
+            "只查内置和本机补充的公开释义；未收录时不猜，也不联网。",
+            "qq",
+            group="tools",
+            order=314,
+        ),
+    ] = True
+    chat_meme_glossary: Annotated[
+        dict[
+            Annotated[str, Field(min_length=1, max_length=60)],
+            Annotated[str, Field(min_length=1, max_length=300)],
+        ],
+        meta_field(
+            "自定义梗词典",
+            "这里只显示本机补充的条数。要添加或更改释义，请编辑数据目录的 config/aureus.toml。",
+            "qq",
+            group="tools",
+            order=315,
+            readonly_reason="此项只能在本机配置文件修改。",
+        ),
     ] = Field(default_factory=dict, max_length=500)
-    chat_assets_enabled: bool = True
+    chat_assets_enabled: Annotated[
+        bool,
+        meta_field(
+            "受托发送素材",
+            "只发送维护者给当前 QQ 会话放行的普通图片或文件。开启不代表能访问任意本机文件。",
+            "qq",
+            group="tools",
+            order=316,
+        ),
+    ] = True
     # 一段回复最多拆成几条。
-    max_reply_messages: int = Field(default=4, ge=1)
+    max_reply_messages: Annotated[
+        int, meta_field("回复条数上限", "一次回复最多拆成多少条。", "heartbeat", order=104)
+    ] = Field(default=4, ge=1)
     # 一条至少多少个字；更短的句子并进相邻的一句。
-    min_message_chars: int = Field(default=4, ge=1)
-    incomplete_reply_grace_minutes: int = Field(default=10, ge=1, le=1440)
-    stop_segments_on_failure: bool = True
-    typing_delay_enabled: bool = True
-    quote_once_per_message: bool = True
-    reply_review_escalate_at: int = Field(default=2, ge=1, le=5)
-    reply_review_max_vetoes: int = Field(default=3, ge=1, le=8)
-    reply_review_window_seconds: int = Field(default=300, ge=30, le=1800)
-    fact_boundary_guard_enabled: bool = True
-    nightly_reflection_enabled: bool = True
-    quote_auto_enabled: bool = True
-    quote_distance_threshold: int = Field(default=8, ge=1, le=100)
-    quote_max_age_seconds: float = Field(default=120.0, ge=0, le=86400)
-    typing_speed_multiplier: float = Field(default=1.0, ge=0.1, le=10, allow_inf_nan=False)
-    typing_han_seconds: float = Field(default=0.9, ge=0, allow_inf_nan=False)
-    typing_other_seconds: float = Field(default=0.38, ge=0, allow_inf_nan=False)
-    typing_jitter_min_seconds: float = Field(default=0.3, ge=0, allow_inf_nan=False)
-    typing_jitter_max_seconds: float = Field(default=1.7, ge=0, allow_inf_nan=False)
+    min_message_chars: Annotated[
+        int, meta_field("分条字数下限", "拆分时每条至少保留多少个字。", "heartbeat", order=105)
+    ] = Field(default=4, ge=1)
+    incomplete_reply_grace_minutes: Annotated[
+        int,
+        meta_field(
+            "旧草稿核对宽限（分钟）",
+            "启动后核对超过宽限的未结清草稿，只检查已记录内容与回执，不自动补发。",
+            "heartbeat",
+            order=58,
+        ),
+    ] = Field(default=10, ge=1, le=1440)
+    stop_segments_on_failure: Annotated[
+        bool,
+        meta_field(
+            "分段失败停止后续",
+            "文字段投递失败时停止本轮尚未发送的后续段，不自动重试。",
+            "heartbeat",
+            order=59,
+        ),
+    ] = True
+    typing_delay_enabled: Annotated[
+        bool,
+        meta_field(
+            "分段打字延迟", "模拟输入后续分段所需的用时。保存后重启生效。", "heartbeat", order=106
+        ),
+    ] = True
+    quote_once_per_message: Annotated[
+        bool,
+        meta_field(
+            "同一原件只引用一次", "以 QQ 投递回执记录已成功引用的原件。", "heartbeat", order=45
+        ),
+    ] = True
+    reply_review_escalate_at: Annotated[
+        int, meta_field("再审升级次数", "达到此次数后增加收敛提示。", "heartbeat", order=18)
+    ] = Field(default=2, ge=1, le=5)
+    reply_review_max_vetoes: Annotated[
+        int, meta_field("再审上限", "达到上限后关闭本轮的再审标记。", "heartbeat", order=19)
+    ] = Field(default=3, ge=1, le=8)
+    reply_review_window_seconds: Annotated[
+        int, meta_field("再审窗口", "单位秒。", "heartbeat", order=20)
+    ] = Field(default=300, ge=30, le=1800)
+    fact_boundary_guard_enabled: Annotated[
+        bool,
+        meta_field("私聊事实边界", "在私聊中提醒区分已确认事实与猜测。", "heartbeat", order=21),
+    ] = True
+    nightly_reflection_enabled: Annotated[
+        bool,
+        meta_field(
+            "夜间沉淀", "在日记收尾后生成沉淀笔记，次日进入工作记忆。", "heartbeat", order=37
+        ),
+    ] = True
+    quote_auto_enabled: Annotated[
+        bool,
+        meta_field(
+            "自动引用较远的回复目标",
+            "只影响 auto；规划器显式 always/never 优先。不支持引用的通道和非文字动作不会引用。",
+            "qq",
+            group="actions",
+            order=273,
+        ),
+    ] = True
+    quote_distance_threshold: Annotated[
+        int,
+        meta_field(
+            "自动引用消息距离",
+            "目标之后同会话普通消息达到此数量时引用，范围 1–100；默认 8。",
+            "qq",
+            group="actions",
+            order=274,
+        ),
+    ] = Field(default=8, ge=1, le=100)
+    quote_max_age_seconds: Annotated[
+        float,
+        meta_field(
+            "自动引用时间阈值（秒）",
+            "目标达到此年龄时引用，范围 0–86400；默认 120，0 仅关闭时间条件。",
+            "qq",
+            group="actions",
+            order=275,
+        ),
+    ] = Field(default=120.0, ge=0, le=86400)
+    typing_speed_multiplier: Annotated[
+        float,
+        meta_field(
+            "分段打字速度倍率",
+            "仅在分段打字延迟启用时生效。1 保持原速，2 表示用时减半。保存后重启生效。",
+            "heartbeat",
+            order=107,
+        ),
+    ] = Field(default=1.0, ge=0.1, le=10, allow_inf_nan=False)
+    typing_han_seconds: Annotated[
+        float,
+        meta_field(
+            "每个汉字用时（秒）",
+            "计算后续分段的打字时间时，每个汉字累加的秒数。保存后重启生效。",
+            "heartbeat",
+            order=109,
+        ),
+    ] = Field(default=0.9, ge=0, allow_inf_nan=False)
+    typing_other_seconds: Annotated[
+        float,
+        meta_field(
+            "每个其他字符用时（秒）",
+            "计算后续分段的打字时间时，每个非汉字字符累加的秒数。保存后重启生效。",
+            "heartbeat",
+            order=110,
+        ),
+    ] = Field(default=0.38, ge=0, allow_inf_nan=False)
+    typing_jitter_min_seconds: Annotated[
+        float,
+        meta_field(
+            "随机延迟下限（秒）",
+            "每个后续分段额外等待的最少秒数。保存后重启生效。",
+            "heartbeat",
+            order=111,
+        ),
+    ] = Field(default=0.3, ge=0, allow_inf_nan=False)
+    typing_jitter_max_seconds: Annotated[
+        float,
+        meta_field(
+            "随机延迟上限（秒）",
+            "每个后续分段额外等待的最多秒数。保存后重启生效。",
+            "heartbeat",
+            order=112,
+        ),
+    ] = Field(default=1.7, ge=0, allow_inf_nan=False)
     # 用户在 identity.toml 里改了设定后，这次运行的系统上下文里告诉它哪几层被改了（D62）。
     # 只说哪几层，不给旧内容；时间线照样记，关掉只影响它知不知道。
-    identity_changes_in_prompt: bool = True
+    identity_changes_in_prompt: Annotated[
+        bool,
+        meta_field("设定变更提示", "回复时提醒模型你修改过哪些人设层。", "heartbeat", order=113),
+    ] = True
     # 扮演模式（路线图 1.12，D65）：实验对照组，默认关闭。开启时 open_core 不创建身体和样本存储，
     # 所有身体信号机制都不起作用，系统上下文里只写一段固定的「你有精力和心情」让模型自己演。
     # 月度上限、失控拦截、急停、权限检查这些安全检查照常生效。
-    roleplay_mode: bool = False
-    working_memory_enabled: bool = True
+    roleplay_mode: Annotated[bool, FILE_ONLY_FIELD] = False
+    working_memory_enabled: Annotated[
+        bool,
+        meta_field(
+            "工作记忆",
+            "把已感知的近期经历和滚动摘要作为对话资料。保存后重启生效。",
+            "heartbeat",
+            order=91,
+        ),
+    ] = True
     # 每轮上下文只保留最新的这么多条，更早的丢弃出上下文，不删除时间线和收件箱原件（D146）。
-    working_memory_capacity: int = Field(default=50, ge=2, le=300)
+    working_memory_capacity: Annotated[
+        int,
+        meta_field(
+            "工作记忆容量",
+            "每轮上下文最多保留最新这么多条，更早的丢弃出上下文（不删除原件）；"
+            "累计达到此条数时整理最早的经历。默认 50。保存后重启生效。",
+            "heartbeat",
+            order=92,
+        ),
+    ] = Field(default=50, ge=2, le=300)
     # 每次整理后保留的近期原文条数；默认值随 D146 从 25 改为 20。
-    working_memory_retain: int = Field(default=20, ge=1)
+    working_memory_retain: Annotated[
+        int,
+        meta_field(
+            "保留近期经历条数",
+            "每次整理后保留在工作记忆中的原始经历条数。默认 20。保存后重启生效。",
+            "heartbeat",
+            order=93,
+        ),
+    ] = Field(default=20, ge=1)
 
     @property
     def effective_qq_emoji_duel_cooldown_seconds(self) -> float:
@@ -475,10 +1279,54 @@ class AttentionDriftConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    enabled: bool = True
-    drift_level: AttentionDriftLevel = "scattered"
-    anchor_policy: AttentionAnchorPolicy = "balanced"
-    reaction_style: AttentionReactionStyle = "lively"
+    enabled: Annotated[
+        bool,
+        meta_field(
+            "启用注意力漂移",
+            "仅在最近消息有触发点时，提示回复器可以短暂联想。",
+            "attention_drift",
+            order=46,
+        ),
+    ] = True
+    drift_level: Annotated[
+        AttentionDriftLevel,
+        meta_field(
+            "漂移档位",
+            "控制回复中联想和拐弯的强度。",
+            "attention_drift",
+            choice_labels={
+                "subtle": "轻微漂移",
+                "active": "活跃联想",
+                "scattered": "明显发散",
+                "wild": "强烈跳跃",
+            },
+            order=47,
+        ),
+    ] = "scattered"
+    anchor_policy: Annotated[
+        AttentionAnchorPolicy,
+        meta_field(
+            "回钩策略",
+            "控制联想后回到当前话题或回复对象的程度。",
+            "attention_drift",
+            choice_labels={"strict": "严格回钩", "balanced": "自然回钩", "loose": "宽松关联"},
+            order=48,
+        ),
+    ] = "balanced"
+    reaction_style: Annotated[
+        AttentionReactionStyle,
+        meta_field(
+            "短反应风格",
+            "控制是否用短句、吐槽或语气词开头。",
+            "attention_drift",
+            choice_labels={
+                "reserved": "少量短反应",
+                "natural": "自然短反应",
+                "lively": "活泼短反应",
+            },
+            order=49,
+        ),
+    ] = "lively"
 
 
 class VisionConfig(BaseModel):
@@ -486,12 +1334,51 @@ class VisionConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    enabled: bool = True
-    max_images_per_request: int = Field(default=3, ge=0, le=10)
-    history_scan_limit: int = Field(default=20, ge=1, le=50)
-    image_max_side: int = Field(default=512, ge=256, le=2048)
-    background_descriptions: bool = True
-    background_description_limit: int = Field(default=8, ge=1, le=20)
+    enabled: Annotated[
+        bool,
+        meta_field(
+            "视觉模型直接看图",
+            "只给支持看图的规划或回复模型附图，不影响后台生成说明。",
+            "vision",
+            order=50,
+        ),
+    ] = True
+    max_images_per_request: Annotated[
+        int,
+        meta_field(
+            "单次附图上限", "每次请求最多附带几张普通图片；填零不附图。", "vision", order=51
+        ),
+    ] = Field(default=3, ge=0, le=10)
+    history_scan_limit: Annotated[
+        int,
+        meta_field(
+            "选图回看条数",
+            "筛选普通图片时回看多少条历史记录，不改变规划器的文字上下文。",
+            "vision",
+            order=52,
+        ),
+    ] = Field(default=20, ge=1, le=50)
+    image_max_side: Annotated[
+        int,
+        meta_field(
+            "附图最长边（像素）",
+            "等比缩小超过此尺寸的图片，不放大小图或改变原件。",
+            "vision",
+            order=53,
+        ),
+    ] = Field(default=512, ge=256, le=2048)
+    background_descriptions: Annotated[
+        bool,
+        meta_field(
+            "后台图片说明", "在当前会话后台生成缺少的普通图片说明，不阻塞规划。", "vision", order=54
+        ),
+    ] = True
+    background_description_limit: Annotated[
+        int,
+        meta_field(
+            "每轮后台描述上限", "每轮最多处理多少张缺少说明的普通图片。", "vision", order=55
+        ),
+    ] = Field(default=8, ge=1, le=20)
 
 
 class IndexingConfig(BaseModel):
@@ -501,11 +1388,35 @@ class IndexingConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     # 总开关（D5）。关掉后回到回复后按需补建、人工维护和收到图片时索引。
-    auto_build_enabled: bool = True
+    auto_build_enabled: Annotated[
+        bool,
+        meta_field(
+            "自动构建索引",
+            "配置嵌入模型后在后台补建索引；关闭后保留按需索引和人工维护。",
+            "indexing",
+            order=64,
+        ),
+    ] = True
     # 后台构建器每批最多处理多少条表达、表情描述或图片；范围 1–200。
-    batch_size: int = Field(default=32, ge=1, le=200)
+    batch_size: Annotated[
+        int,
+        meta_field(
+            "每批索引条数",
+            "后台每批最多处理多少条表达、表情描述或图片，范围一到二百。",
+            "indexing",
+            order=65,
+        ),
+    ] = Field(default=32, ge=1, le=200)
     # 两批之间等待多少秒；0 表示不额外等待，让出一拍就继续。
-    interval_seconds: float = Field(default=5.0, ge=0, le=3600, allow_inf_nan=False)
+    interval_seconds: Annotated[
+        float,
+        meta_field(
+            "索引批次间隔（秒）",
+            "两批后台索引之间等待的秒数；零表示让出执行机会后继续。",
+            "indexing",
+            order=66,
+        ),
+    ] = Field(default=5.0, ge=0, le=3600, allow_inf_nan=False)
 
 
 class BodyConfig(BaseModel):
@@ -519,68 +1430,143 @@ class BodyConfig(BaseModel):
 
     # 精力信号的总开关（D5：每个信号都能单独关）。关掉后不再按每日额度限制调用，
     # 精力记为「不限」；月度 token 上限仍然生效，那是安全检查，不归身体管。
-    energy_enabled: bool = True
+    energy_enabled: Annotated[
+        bool, meta_field("精力调节", "是否根据剩余额度调节活动。", "body", order=114)
+    ] = True
     # 每日额度里只留给回应用户的比例（04 号文档第 4 节）：可选的调用用到
     # 额度的 (1 - 这个比例) 就停，剩下的只给用户。
-    user_reserve_fraction: float = Field(default=0.15, ge=0, lt=1)
+    user_reserve_fraction: Annotated[
+        float, meta_field("用户预留比例", "留出多大比例的额度供用户对话使用。", "body", order=115)
+    ] = Field(default=0.15, ge=0, lt=1)
     # 是否把身体状态摘要放进给大模型的系统上下文（04 号文档第 6 节，D58）。
     # 关掉后它不知道自己的身体状态，被问起时没有事实可说；行为影响不受这个开关管。
-    state_in_prompt_enabled: bool = True
+    state_in_prompt_enabled: Annotated[
+        bool, meta_field("身体状态提示", "回复前是否把当下的身体状态告诉模型。", "body", order=116)
+    ] = True
     # 档位分界，按「精力 = 今日剩余额度 ÷ 今日额度」算；低于第一个数进节省档，
     # 低于第二个进低电量，低于第三个进透支保护（04 号文档第 4 节）。
-    saving_below: float = Field(default=0.5, gt=0, le=1)
-    low_below: float = Field(default=0.2, gt=0, le=1)
-    overdraft_below: float = Field(default=0.05, ge=0, le=1)
+    saving_below: Annotated[
+        float, meta_field("节省档门槛", "剩余精力低于这个比例时进入节省档。", "body", order=117)
+    ] = Field(default=0.5, gt=0, le=1)
+    low_below: Annotated[
+        float, meta_field("低电量门槛", "剩余精力低于这个比例时进入低电量档。", "body", order=118)
+    ] = Field(default=0.2, gt=0, le=1)
+    overdraft_below: Annotated[
+        float, meta_field("透支保护门槛", "剩余精力低于这个比例时启动透支保护。", "body", order=119)
+    ] = Field(default=0.05, ge=0, le=1)
 
     # 疲劳（04 号文档第 5 节，D57、D190）：来自最近一段时间的器官调用时间，
     # 按半衰期折算成有效负荷；前 fatigue_free_calls 次有效调用不增加疲劳。
-    fatigue_enabled: bool = True
+    fatigue_enabled: Annotated[
+        bool, meta_field("疲劳调节", "是否根据近期调用情况计算疲劳。", "body", order=120)
+    ] = True
     # 看最近多少分钟的调用。
-    fatigue_window_minutes: int = Field(default=30, ge=1)
+    fatigue_window_minutes: Annotated[
+        int, meta_field("疲劳统计时段（分钟）", "计算疲劳时回看最近多少分钟。", "body", order=121)
+    ] = Field(default=30, ge=1)
     # 有效负荷超过免费额度后，再满这么多次，疲劳就是 100%。
-    fatigue_full_calls: int = Field(default=60, ge=1)
+    fatigue_full_calls: Annotated[
+        int,
+        meta_field(
+            "满疲劳调用数", "有效负荷超过免费额度后，再满这么多次算达到满疲劳。", "body", order=122
+        ),
+    ] = Field(default=60, ge=1)
     # 免费额度按有效调用计：前这么多次有效调用不增加疲劳（D190）。
-    fatigue_free_calls: int = Field(default=30, ge=0, le=1000)
+    fatigue_free_calls: Annotated[
+        int,
+        meta_field(
+            "疲劳免费调用次数",
+            "前这么多次有效调用不增加疲劳；范围 0–1000，默认 30。",
+            "body",
+            order=123,
+        ),
+    ] = Field(default=30, ge=0, le=1000)
     # 每次调用的权重按 0.5 ** (距今分钟 / 这个半衰期) 衰减；越短恢复越快（D190）。
-    fatigue_decay_half_life_minutes: float = Field(default=5.0, gt=0, le=1440)
+    fatigue_decay_half_life_minutes: Annotated[
+        float,
+        meta_field(
+            "疲劳恢复半衰期（分钟）",
+            "停止模型调用后，每过这么久负荷减半；范围大于 0 到 1440 分钟，默认 5。",
+            "body",
+            order=124,
+        ),
+    ] = Field(default=5.0, gt=0, le=1440)
     # 疲劳达到这个比例算「偏高」。
-    fatigue_high_at: float = Field(default=0.7, gt=0, le=1)
+    fatigue_high_at: Annotated[
+        float, meta_field("高疲劳门槛", "疲劳值达到多少算偏高。", "body", order=125)
+    ] = Field(default=0.7, gt=0, le=1)
     # 偏高时，收到消息后先等这么多秒再开始回，攒几条一起回。
-    fatigue_batch_seconds: float = Field(default=20.0, ge=0)
+    fatigue_batch_seconds: Annotated[
+        float,
+        meta_field(
+            "疲劳合并等待（秒）", "疲劳时等多少秒，把收到的消息合在一起回。", "body", order=126
+        ),
+    ] = Field(default=20.0, ge=0)
 
     # 压力（D57、D153）：来自最近的调用失败率。
-    stress_enabled: bool = True
+    stress_enabled: Annotated[
+        bool, meta_field("压力调节", "是否根据调用失败情况计算压力。", "body", order=127)
+    ] = True
     # 看最近多少次调用；失败次数不足这么多次时按这个数当分母，免得第一次失败就是 100%。
-    stress_window_calls: int = Field(default=20, ge=1)
+    stress_window_calls: Annotated[
+        int, meta_field("压力统计次数", "计算压力时参考最近多少次调用。", "body", order=128)
+    ] = Field(default=20, ge=1)
     # 压力达到这个比例算「偏高」，会发一次自检通知。
-    stress_high_at: float = Field(default=0.6, gt=0, le=1)
+    stress_high_at: Annotated[
+        float, meta_field("高压力门槛", "压力值达到多少算偏高。", "body", order=129)
+    ] = Field(default=0.6, gt=0, le=1)
     # 压力偏高时回复做法比精力档位低一档（D70）；回落到偏高线一半以下才恢复。
     # 关掉后压力只自检、不降档。
-    stress_lowers_tier: bool = True
+    stress_lowers_tier: Annotated[
+        bool, meta_field("高压力降档", "压力偏高时是否降低回复档位。", "body", order=130)
+    ] = True
 
     # 社交需求（D76）：距上次和用户有效对话越久，越想主动聊聊。
-    social_need_enabled: bool = True
+    social_need_enabled: Annotated[
+        bool, meta_field("社交需求", "是否随独处时间累计社交需求。", "body", order=131)
+    ] = True
     # 上涨曲线的时间常数（小时），一个时间常数后约为 63%。
-    social_need_time_constant_hours: float = Field(default=12.0, gt=0)
+    social_need_time_constant_hours: Annotated[
+        float,
+        meta_field(
+            "社交积累时间（小时）", "时间越长，独处时社交需求上升得越慢。", "body", order=132
+        ),
+    ] = Field(default=12.0, gt=0)
     # 达到这个比例，才可能成为主动联系的原因。
-    social_need_high_at: float = Field(default=0.7, gt=0, le=1)
+    social_need_high_at: Annotated[
+        float, meta_field("高社交需求门槛", "社交需求达到多少算偏高。", "body", order=133)
+    ] = Field(default=0.7, gt=0, le=1)
 
     # 睡眠（D57）：夜间时段，当地时间；开始大于结束表示跨过午夜（比如 23 到 7）。
-    sleep_enabled: bool = True
-    night_start_hour: int = Field(default=1, ge=0, le=23)
-    night_end_hour: int = Field(default=7, ge=0, le=23)
+    sleep_enabled: Annotated[
+        bool, meta_field("睡眠节律", "是否采用夜间作息。", "body", order=134)
+    ] = True
+    night_start_hour: Annotated[
+        int, meta_field("夜间开始时间", "每天几点开始夜间作息。", "body", order=135)
+    ] = Field(default=1, ge=0, le=23)
+    night_end_hour: Annotated[
+        int, meta_field("夜间结束时间", "每天几点结束夜间作息。", "body", order=136)
+    ] = Field(default=7, ge=0, le=23)
     # 夜里定时拍的间隔；只会比白天慢，不会更快。有新消息时照样马上醒来。
-    night_tick_interval_seconds: float = Field(default=300.0, ge=1)
+    night_tick_interval_seconds: Annotated[
+        float, meta_field("夜间心跳间隔（秒）", "夜里每隔多少秒检查一次待办。", "body", order=137)
+    ] = Field(default=300.0, ge=1)
 
     # 身体信号样本（D64）：心跳每隔一段时间把当时的读数记一行，观察台画曲线靠它。
     # 观察台是独立进程、只读数据库，看不到心跳内存，所以读数要先进数据库。
     # 总开关关掉后不写样本，观察台显示「没有样本」。
-    sample_enabled: bool = True
+    sample_enabled: Annotated[
+        bool, meta_field("身体采样", "是否定期记录身体状态。", "body", order=138)
+    ] = True
     # 两次记样本之间隔多少秒。
-    sample_interval_seconds: float = Field(default=60.0, ge=1)
+    sample_interval_seconds: Annotated[
+        float, meta_field("采样间隔（秒）", "两次身体状态采样之间相隔多少秒。", "body", order=139)
+    ] = Field(default=60.0, ge=1)
     # 样本留多少天，启动时清掉更早的行。样本只是读数、不是经历，
     # 所以不受时间线只追加的规则约束（D64 第 2 条）。
-    sample_retention_days: int = Field(default=30, ge=1)
+    sample_retention_days: Annotated[
+        int, meta_field("样本保留期（天）", "身体状态的历史读数保存多少天。", "body", order=140)
+    ] = Field(default=30, ge=1)
 
     @model_validator(mode="before")
     @classmethod
@@ -605,16 +1591,46 @@ class InitiativeConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     # 主动联系默认关闭，只有用户明确打开后才考虑。
-    enabled: bool = False
+    enabled: Annotated[
+        bool, meta_field("主动联系", "是否允许主动发起联系。", "initiative", order=199)
+    ] = False
     # 每个预算日最多主动发出几次；谨慎时减半，至少一次。
-    max_per_day: int = Field(default=2, ge=1)
+    max_per_day: Annotated[
+        int, meta_field("每日联系上限", "一天最多主动联系多少次。", "initiative", order=200)
+    ] = Field(default=2, ge=1)
     # 每连续一次没回应，考虑间隔翻倍，最多到上限（小时）。
-    min_interval_hours: float = Field(default=3.0, gt=0)
-    max_interval_hours: float = Field(default=48.0, gt=0)
+    min_interval_hours: Annotated[
+        float,
+        meta_field(
+            "最短联系间隔（小时）", "两次主动联系至少相隔多少小时。", "initiative", order=201
+        ),
+    ] = Field(default=3.0, gt=0)
+    max_interval_hours: Annotated[
+        float,
+        meta_field(
+            "最长联系间隔（小时）",
+            "调整联系频率时，间隔最多延长到多少小时。",
+            "initiative",
+            order=202,
+        ),
+    ] = Field(default=48.0, gt=0)
     # 发出后等用户回应多久（小时）。
-    answer_window_hours: float = Field(default=6.0, gt=0)
+    answer_window_hours: Annotated[
+        float,
+        meta_field(
+            "回应等待时间（小时）",
+            "主动联系后，多久以内的回复算作这次联系的回应。",
+            "initiative",
+            order=203,
+        ),
+    ] = Field(default=6.0, gt=0)
     # 连续几次没回应后停止，等用户先开口。
-    give_up_after: int = Field(default=3, ge=1)
+    give_up_after: Annotated[
+        int,
+        meta_field(
+            "未回应次数上限", "连续多少次联系没有收到回应后停止尝试。", "initiative", order=204
+        ),
+    ] = Field(default=3, ge=1)
 
     @model_validator(mode="after")
     def _check_consistency(self) -> Self:
@@ -630,9 +1646,13 @@ class TimeConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     # IANA 时区名，比如 "Asia/Shanghai"。不写就用这台电脑设置的时区。
-    timezone: str | None = Field(default=None, min_length=1)
+    timezone: Annotated[
+        str | None, meta_field("时区", "程序按哪个地区的当地时间运行。", "time", order=249)
+    ] = Field(default=None, min_length=1)
     # 一天从当地几点开始；每月 1 日的这个时刻算新的一个月。
-    day_start_hour: int = Field(default=DEFAULT_DAY_START_HOUR, ge=0, le=23)
+    day_start_hour: Annotated[
+        int, meta_field("换日时间", "每天从几点开始算新的一天。", "time", order=250)
+    ] = Field(default=DEFAULT_DAY_START_HOUR, ge=0, le=23)
 
     @field_validator("timezone")
     @classmethod
@@ -655,7 +1675,12 @@ class SnapshotsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     # 默认值没有实测依据，是按经验估的：一份导出包通常远小于这个数，留出十几份的余地。
-    max_total_megabytes: int = Field(default=1024, ge=1)
+    max_total_megabytes: Annotated[
+        int,
+        meta_field(
+            "快照容量上限（MB）", "所有快照加起来最多能占用多少兆字节。", "snapshots", order=251
+        ),
+    ] = Field(default=1024, ge=1)
 
 
 class BackgroundConfig(BaseModel):
@@ -665,9 +1690,9 @@ class BackgroundConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     # 关闭后核心不启动后台调度器；现有 /api/overview 和统计接口仍按原方式实时计算。
-    enabled: bool = True
+    enabled: Annotated[bool, FILE_ONLY_FIELD] = True
     # 周期刷新读模型的间隔，单位分钟；至少 1 分钟，避免后台任务空转。
-    interval_minutes: int = Field(default=15, ge=1)
+    interval_minutes: Annotated[int, FILE_ONLY_FIELD] = Field(default=15, ge=1)
 
 
 class WebConfig(BaseModel):
@@ -677,29 +1702,102 @@ class WebConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     # 网页通道的总开关（D5）；关掉后 aureus chat 不启动网页服务。
-    enabled: bool = True
+    enabled: Annotated[
+        bool,
+        meta_field(
+            "网页服务",
+            "是否启动网页管理界面。",
+            "web",
+            order=252,
+            readonly_reason="此项只能在本机配置文件修改。",
+        ),
+    ] = True
     # 默认只监听本机 127.0.0.1；打开后监听局域网，手机才能用。
     # 局域网里是不加密的 HTTP，同一 Wi-Fi 下有人抓包能看到内容（D53 第 5 条）。
-    allow_remote: bool = False
+    allow_remote: Annotated[
+        bool,
+        meta_field(
+            "局域网访问",
+            "是否允许同一局域网内的其他设备访问网页。",
+            "web",
+            order=253,
+            readonly_reason="此项只能在本机配置文件修改。",
+        ),
+    ] = False
     # 监听端口。默认值是随手挑的、不常被占用的端口，占用了可以改；
     # 不许小于 1024：那一段在不少系统上需要管理员权限。
-    port: int = Field(default=DEFAULT_WEB_PORT, ge=1024, le=65535)
+    port: Annotated[
+        int,
+        meta_field(
+            "网页端口",
+            "浏览器使用哪个端口连接网页服务。",
+            "web",
+            order=254,
+            readonly_reason="此项只能在本机配置文件修改。",
+        ),
+    ] = Field(default=DEFAULT_WEB_PORT, ge=1024, le=65535)
     # 登录状态的有效天数，从最后一次活动算起，每次请求续期（D63 第 7 条）。
-    session_days: int = Field(default=7, ge=1)
+    session_days: Annotated[
+        int, meta_field("登录有效期（天）", "登录后最多多少天需要重新验证。", "web", order=255)
+    ] = Field(default=7, ge=1)
     # 登录失败限流（按 IP）：窗口内失败这么多次，就在锁定期内拒绝这个 IP 的登录（D63 第 7 条）。
-    login_max_failures: int = Field(default=7, ge=1)
-    login_window_seconds: int = Field(default=300, ge=1)
-    login_lockout_seconds: int = Field(default=30, ge=1)
-    qq_avatars_enabled: bool = True
-    incremental_updates_enabled: bool = True
+    login_max_failures: Annotated[
+        int, meta_field("登录失败上限", "统计时段内失败多少次后暂时锁定登录。", "web", order=256)
+    ] = Field(default=7, ge=1)
+    login_window_seconds: Annotated[
+        int,
+        meta_field("失败统计时段（秒）", "统计登录失败次数时回看最近多少秒。", "web", order=257),
+    ] = Field(default=300, ge=1)
+    login_lockout_seconds: Annotated[
+        int,
+        meta_field("登录锁定时长（秒）", "触发锁定后等待多少秒才能重新登录。", "web", order=258),
+    ] = Field(default=30, ge=1)
+    qq_avatars_enabled: Annotated[
+        bool,
+        meta_field(
+            "平台会话 QQ 头像",
+            "只通过服务端读取获准会话的 QQ 头像；关闭后显示像素头像。",
+            "qq",
+            group="scope",
+            order=268,
+        ),
+    ] = True
+    incremental_updates_enabled: Annotated[
+        bool,
+        meta_field(
+            "网页增量更新",
+            "通过事件与增量读取更新聊天和时间线，避免反复重新加载完整列表。",
+            "web",
+            order=70,
+        ),
+    ] = True
     # D310：所有设备共享同一激活材质包，网页可即时切换。
-    theme_pack: str = Field(default="builtin-warm-paper", pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")
+    theme_pack: Annotated[str, FILE_ONLY_FIELD] = Field(
+        default="builtin-warm-paper", pattern=r"^[a-z0-9][a-z0-9-]{0,63}$"
+    )
     # 跨请求总览运行快照；默认关闭，维护者验收后显式启用（D261）。
-    overview_snapshot_cache_enabled: bool = False
-    inbound_queue_limit: int = Field(default=DEFAULT_WEB_INBOUND_QUEUE_LIMIT, ge=0, le=5000)
+    overview_snapshot_cache_enabled: Annotated[bool, FILE_ONLY_FIELD] = False
+    inbound_queue_limit: Annotated[
+        int,
+        meta_field(
+            "网页私聊等候上限",
+            "所有网页共享；满载明确拒收，QQ 和终端不受影响。范围 10～5000，0 关闭。重启后生效。",
+            "web",
+            order=259,
+        ),
+    ] = Field(default=DEFAULT_WEB_INBOUND_QUEUE_LIMIT, ge=0, le=5000)
     # 事件循环超过这么多秒没有响应时记录调用栈；0 关闭看门狗（D203 第 6 条）。
     # 两个循环共用这个值：网页线程和心跳所在的循环。
-    loop_stall_log_seconds: float = Field(default=0.5, ge=0, le=10)
+    loop_stall_log_seconds: Annotated[
+        float,
+        meta_field(
+            "事件循环卡顿日志",
+            "事件循环超过该秒数没有响应时，记录卡顿时长和调用栈；0 关闭。范围 0.1～10，"
+            "重启后生效。",
+            "web",
+            order=260,
+        ),
+    ] = Field(default=0.5, ge=0, le=10)
 
     @field_validator("loop_stall_log_seconds")
     @classmethod
@@ -722,21 +1820,60 @@ class QzoneConfig(BaseModel):
     """独立的 QQ 空间开关与行动配额。"""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-    enabled: bool = False
-    browse_enabled: bool = True
-    like_enabled: bool = True
-    comment_enabled: bool = False
-    post_enabled: bool = False
-    bot_work_directory: str = ""
-    browse_cooldown_seconds: int = Field(default=3600, ge=300, le=86400)
-    post_cooldown_seconds: int = Field(default=21600, ge=600, le=604800)
-    comment_cooldown_seconds: int = Field(default=1800, ge=60, le=86400)
-    max_browses_per_day: int = Field(default=6, ge=0, le=48)
-    max_posts_per_day: int = Field(default=1, ge=0, le=10)
-    max_comments_per_day: int = Field(default=5, ge=0, le=50)
-    max_likes_per_day: int = Field(default=15, ge=0, le=100)
-    allowed_friend_account_ids: tuple[
-        Annotated[str, Field(pattern=r"^[1-9][0-9]{0,19}$")], ...
+    enabled: Annotated[
+        bool,
+        meta_field("启用 QQ 空间", "开启后按下方权限和预算处理 QQ 空间动态。", "qzone", order=1),
+    ] = False
+    browse_enabled: Annotated[
+        bool, meta_field("允许浏览", "允许查看空间动态。", "qzone", order=2)
+    ] = True
+    like_enabled: Annotated[
+        bool, meta_field("允许动态点赞", "允许给空间动态点赞，受每日额度限制。", "qzone", order=3)
+    ] = True
+    comment_enabled: Annotated[
+        bool,
+        meta_field(
+            "允许评论（需权限）", "允许给空间动态留言，仍需开通评论权限。", "qzone", order=4
+        ),
+    ] = False
+    post_enabled: Annotated[
+        bool,
+        meta_field("允许发说说（需权限）", "允许发布动态，仍需开通发帖权限。", "qzone", order=5),
+    ] = False
+    bot_work_directory: Annotated[
+        str,
+        meta_field(
+            "Bot 个人工作目录",
+            "填写运行 Aureus 的本机绝对目录。保存并重启后，在 Gallery "
+            "子目录手动放入可公开发布的图片。留空关闭图库。",
+            "qzone",
+            order=6,
+        ),
+    ] = ""
+    browse_cooldown_seconds: Annotated[
+        int, meta_field("浏览冷却（秒）", "距离上一次浏览至少要等待多少秒。", "qzone", order=7)
+    ] = Field(default=3600, ge=300, le=86400)
+    post_cooldown_seconds: Annotated[
+        int, meta_field("发帖冷却（秒）", "两次发帖之间至少要等待多少秒。", "qzone", order=8)
+    ] = Field(default=21600, ge=600, le=604800)
+    comment_cooldown_seconds: Annotated[
+        int, meta_field("评论冷却（秒）", "两次评论之间至少要等待多少秒。", "qzone", order=9)
+    ] = Field(default=1800, ge=60, le=86400)
+    max_browses_per_day: Annotated[
+        int, meta_field("每日浏览上限", "每天最多可浏览空间多少次。", "qzone", order=10)
+    ] = Field(default=6, ge=0, le=48)
+    max_posts_per_day: Annotated[
+        int, meta_field("每日发帖上限", "每天最多可发布多少条动态。", "qzone", order=11)
+    ] = Field(default=1, ge=0, le=10)
+    max_comments_per_day: Annotated[
+        int, meta_field("每日评论上限", "每天最多可发布多少条评论。", "qzone", order=12)
+    ] = Field(default=5, ge=0, le=50)
+    max_likes_per_day: Annotated[
+        int, meta_field("每日动态点赞上限", "每天最多可给多少条动态点赞。", "qzone", order=13)
+    ] = Field(default=15, ge=0, le=100)
+    allowed_friend_account_ids: Annotated[
+        tuple[Annotated[str, Field(pattern=r"^[1-9][0-9]{0,19}$")], ...],
+        meta_field("空间好友账号白名单", "填写 QQ 账号字符串的 JSON 数组。", "qzone", order=14),
     ] = ()
 
     @field_validator("bot_work_directory")
@@ -757,25 +1894,129 @@ class QQConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True, allow_inf_nan=False)
 
-    enabled: bool = False
-    endpoint: str = ""
-    account_id: str = Field(default="", pattern=r"^(?:[1-9][0-9]{0,19})?$")
+    enabled: Annotated[
+        bool,
+        meta_field(
+            "启用 QQ 通道",
+            "决定启动时是否连接 QQ 网关收发消息。",
+            "qq",
+            group="connection",
+            order=262,
+            readonly_reason="此项只能在本机配置文件修改。",
+        ),
+    ] = False
+    endpoint: Annotated[
+        str,
+        meta_field(
+            "QQ 网关地址",
+            "程序主动连接的 QQ 网关 WebSocket 服务地址。",
+            "qq",
+            group="connection",
+            order=263,
+            readonly_reason="此项只能在本机配置文件修改。",
+        ),
+    ] = ""
+    account_id: Annotated[
+        str,
+        meta_field(
+            "QQ 机器人账号",
+            "用于确认网关登录账号与当前配置一致的 QQ 号。",
+            "qq",
+            group="connection",
+            order=264,
+            readonly_reason="此项只能在本机配置文件修改。",
+        ),
+    ] = Field(default="", pattern=r"^(?:[1-9][0-9]{0,19})?$")
     # 不写 = 所有群和私聊；填写后只允许该群和本人普通私聊（D136）。
-    allowed_group_id: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,19}$")
-    token_key: str = Field(default="", pattern=r"^(?:AUREUS_KEY_[A-Z0-9_]+)?$")
-    profile_like_enabled: bool = True
-    profile_like_max_per_target_per_day: int = Field(default=10, ge=1, le=20)
-    profile_like_max_total_per_day: int = Field(default=50, ge=1, le=500)
-    action_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
-    reconnect_seconds: float = Field(default=5.0, gt=0, le=120)
-    inbound_event_queue_limit: int = Field(default=DEFAULT_QQ_INBOUND_EVENT_QUEUE_LIMIT, ge=1)
-    inbound_event_backpressure_timeout_seconds: float = Field(
+    allowed_group_id: Annotated[
+        str | None,
+        meta_field(
+            "允许的 QQ 群（可选）",
+            "不写表示允许所有群和私聊；填写后只允许该群和本人普通私聊。",
+            "qq",
+            group="scope",
+            order=265,
+            readonly_reason="此项只能在本机配置文件修改。",
+        ),
+    ] = Field(default=None, pattern=r"^[1-9][0-9]{0,19}$")
+    token_key: Annotated[str, FILE_ONLY_FIELD] = Field(
+        default="", pattern=r"^(?:AUREUS_KEY_[A-Z0-9_]+)?$"
+    )
+    profile_like_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    profile_like_max_per_target_per_day: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=10, ge=1, le=20
+    )
+    profile_like_max_total_per_day: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=50, ge=1, le=500
+    )
+    action_timeout_seconds: Annotated[
+        float,
+        meta_field(
+            "QQ 操作超时（秒）",
+            "向 QQ 网关发起一次操作后，最多等待多少秒取得响应。",
+            "qq",
+            group="connection",
+            order=266,
+            readonly_reason="此项只能在本机配置文件修改。",
+        ),
+    ] = Field(default=10.0, gt=0, le=120)
+    reconnect_seconds: Annotated[
+        float,
+        meta_field(
+            "QQ 重连等待（秒）",
+            "与 QQ 网关断开或连接失败后，等待多久再连接。",
+            "qq",
+            group="connection",
+            order=267,
+            readonly_reason="此项只能在本机配置文件修改。",
+        ),
+    ] = Field(default=5.0, gt=0, le=120)
+    inbound_event_queue_limit: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=DEFAULT_QQ_INBOUND_EVENT_QUEUE_LIMIT, ge=1
+    )
+    inbound_event_backpressure_timeout_seconds: Annotated[float, FILE_ONLY_FIELD] = Field(
         default=DEFAULT_QQ_INBOUND_EVENT_BACKPRESSURE_TIMEOUT_SECONDS, gt=0
     )
-    chat_actions_enabled: bool = True
-    poke_response_enabled: bool = True
-    poke_cooldown_seconds: float = Field(default=60.0, gt=0, le=3600)
-    follow_recall_enabled: bool = False
+    chat_actions_enabled: Annotated[
+        bool,
+        meta_field(
+            "QQ 原生聊天动作",
+            "允许在获准会话发原生表情、贴表情、戳一戳或撤回自己的消息；平台未确认不算成功。",
+            "qq",
+            group="actions",
+            order=269,
+        ),
+    ] = True
+    poke_response_enabled: Annotated[
+        bool,
+        meta_field(
+            "回应戳一戳",
+            "收到平台通知有人戳了自己时，允许判断是否回应。",
+            "qq",
+            group="actions",
+            order=270,
+        ),
+    ] = True
+    poke_cooldown_seconds: Annotated[
+        float,
+        meta_field(
+            "戳一戳冷却（秒）",
+            "同一会话面对同一个人时，限制发戳与回应被戳的频率，避免反复打扰。",
+            "qq",
+            group="actions",
+            order=271,
+        ),
+    ] = Field(default=60.0, gt=0, le=3600)
+    follow_recall_enabled: Annotated[
+        bool,
+        meta_field(
+            "原消息撤回时跟撤",
+            "默认关闭。只有平台通知原消息已撤回，才尝试撤掉自己直接关联且已送达的回复。",
+            "qq",
+            group="actions",
+            order=272,
+        ),
+    ] = False
 
     @model_validator(mode="after")
     def check_endpoint(self) -> "QQConfig":
@@ -810,14 +2051,23 @@ class FeedbackConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     # 反馈的总开关（D5）；关掉后不记预期和结果，行为不受影响。
-    enabled: bool = True
+    enabled: Annotated[
+        bool, meta_field("反馈统计", "是否根据过去的结果统计反馈。", "feedback", order=191)
+    ] = True
     # 自信取每个类别最近多少次有结果的行动（结果未知的不计入）。
-    window_size: int = Field(default=50, ge=1)
+    window_size: Annotated[
+        int, meta_field("反馈统计窗口", "统计时最多参考最近多少次结果。", "feedback", order=192)
+    ] = Field(default=50, ge=1)
     # 有结果的次数少于这么多时，自信与先验 0.5 按样本数加权混合，并标「样本不足」。
-    min_samples: int = Field(default=10, ge=1)
+    min_samples: Annotated[
+        int,
+        meta_field("样本下限", "至少积累多少次结果，系统才认为样本足够。", "feedback", order=193),
+    ] = Field(default=10, ge=1)
 
-    dialogue_feedback_enabled: bool = True
-    dialogue_feedback_window_seconds: int = Field(default=600, ge=60, le=3600)
+    dialogue_feedback_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    dialogue_feedback_window_seconds: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=600, ge=60, le=3600
+    )
 
     @model_validator(mode="after")
     def _check_consistency(self) -> Self:
@@ -834,15 +2084,29 @@ class JudgeConfig(BaseModel):
 
     # 判断的总开关（D5）。默认开：2.3 激素已经读判断结果（D68 第 7 条）；
     # 没配 judge 器官时会跳过判断并只记一次日志，不报错。
-    enabled: bool = True
-    state_context_enabled: bool = True
+    enabled: Annotated[
+        bool, meta_field("事件判断", "是否让判断器官解读事件。", "judge", order=187)
+    ] = True
+    state_context_enabled: Annotated[
+        bool,
+        meta_field(
+            "判断前读取自身状态",
+            "判断时参考当前可用的身体、情绪和心情读数；关闭不影响判断器调用或回复调节。",
+            "judge",
+            order=190,
+        ),
+    ] = True
     # 固定使用 models.toml 里的 judge 器官（D107）；没配时跳过判断，不报错（D68 第 7 条）。
     organ: ClassVar[str] = "judge"
     # 判断最多等多久。判断只是回复前的参考，等太久不如直接回复；默认 120 秒，
     # 和服务商超时一致（D135，取代 D68 的 10 秒）。
-    timeout_seconds: float = Field(default=120.0, gt=0)
+    timeout_seconds: Annotated[
+        float, meta_field("判断超时（秒）", "一次判断最多等多少秒。", "judge", order=188)
+    ] = Field(default=120.0, gt=0)
     # 除了这次要回复的消息，再带之前几条对话；0 表示只看这一条。
-    context_messages: int = Field(default=5, ge=0)
+    context_messages: Annotated[
+        int, meta_field("判断参考消息数", "判断时额外参考最近多少条对话。", "judge", order=189)
+    ] = Field(default=5, ge=0)
 
     @model_validator(mode="before")
     @classmethod
@@ -861,38 +2125,192 @@ class HormonesConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     # 激素的总开关（D5）；关掉后不触发、不进状态摘要、不影响行为。
-    enabled: bool = True
+    enabled: Annotated[
+        bool, meta_field("激素调节", "是否启用整套激素反应。", "hormones", order=141)
+    ] = True
     # 四种激素各自的开关（D5）；关掉的那种不触发、不进摘要、不影响行为。
-    anger_enabled: bool = True
-    joy_enabled: bool = True
-    hurt_enabled: bool = True
-    surprise_enabled: bool = True
+    anger_enabled: Annotated[
+        bool, meta_field("怒气反应", "是否允许事件引起怒气变化。", "hormones", order=142)
+    ] = True
+    joy_enabled: Annotated[
+        bool, meta_field("愉悦反应", "是否允许事件引起愉悦变化。", "hormones", order=143)
+    ] = True
+    hurt_enabled: Annotated[
+        bool, meta_field("低落反应", "是否允许事件引起低落变化。", "hormones", order=144)
+    ] = True
+    surprise_enabled: Annotated[
+        bool, meta_field("惊讶反应", "是否允许事件引起惊讶变化。", "hormones", order=145)
+    ] = True
     # 半衰期（秒）：浓度降到一半要多久（03 号文档）。
-    anger_half_life_seconds: float = Field(default=600.0, gt=0)
-    joy_half_life_seconds: float = Field(default=900.0, gt=0)
-    hurt_half_life_seconds: float = Field(default=1800.0, gt=0)
-    surprise_half_life_seconds: float = Field(default=180.0, gt=0)
+    anger_half_life_seconds: Annotated[
+        float,
+        meta_field(
+            "怒气半衰期（秒）",
+            "没有新刺激时，怒气降到一半需要多少秒。",
+            "hormones",
+            order=146,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=600.0, gt=0)
+    joy_half_life_seconds: Annotated[
+        float,
+        meta_field(
+            "愉悦半衰期（秒）",
+            "没有新刺激时，愉悦降到一半需要多少秒。",
+            "hormones",
+            order=147,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=900.0, gt=0)
+    hurt_half_life_seconds: Annotated[
+        float,
+        meta_field(
+            "低落半衰期（秒）",
+            "没有新刺激时，低落降到一半需要多少秒。",
+            "hormones",
+            order=148,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=1800.0, gt=0)
+    surprise_half_life_seconds: Annotated[
+        float,
+        meta_field(
+            "惊讶半衰期（秒）",
+            "没有新刺激时，惊讶降到一半需要多少秒。",
+            "hormones",
+            order=149,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=180.0, gt=0)
     # 判断器官报的事：上涨量 = 基础量 × 强度 × 把握，单次不超过上限（D69 第 2 条）。
-    base_amount: float = Field(default=0.5, gt=0, le=1)
-    max_single_rise: float = Field(default=0.4, gt=0, le=1)
+    base_amount: Annotated[
+        float,
+        meta_field(
+            "基础增量",
+            "计算一次激素反应时采用的起始增量。",
+            "hormones",
+            order=150,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=0.5, gt=0, le=1)
+    max_single_rise: Annotated[
+        float,
+        meta_field(
+            "单次增幅上限",
+            "一个事件最多让激素值上涨多少。",
+            "hormones",
+            order=151,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=0.4, gt=0, le=1)
     # 把握低于这个值的判断不算，免得拿不准的猜测也让它动气。
-    min_confidence: float = Field(default=0.3, ge=0, le=1)
+    min_confidence: Annotated[
+        float,
+        meta_field(
+            "判断把握下限",
+            "判断的把握达到多少才会触发反应。",
+            "hormones",
+            order=152,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=0.3, ge=0, le=1)
     # 同一个人在窗口内反复触发，第 n 次乘以这个系数的 n − 1 次方，刷屏刷不出情绪。
-    repeat_decay: float = Field(default=0.6, gt=0, le=1)
-    repeat_window_seconds: float = Field(default=600.0, gt=0)
+    repeat_decay: Annotated[
+        float,
+        meta_field(
+            "重复触发系数",
+            "同类刺激重复出现时，后续反应按多大比例减弱。",
+            "hormones",
+            order=153,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=0.6, gt=0, le=1)
+    repeat_window_seconds: Annotated[
+        float,
+        meta_field(
+            "重复统计时段（秒）",
+            "相隔多少秒以内的同类刺激算重复触发。",
+            "hormones",
+            order=154,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=600.0, gt=0)
     # 对某个人的怒气达到回击线，允许回击；回落到平息线以下，一场冲突结束；
     # 达到冷处理线，规划器可以选择不回（D69 第 3 条）。要满足 平息 < 回击 < 冷处理。
-    calm_below: float = Field(default=0.2, ge=0, le=1)
-    retaliate_at: float = Field(default=0.5, gt=0, le=1)
-    cold_shoulder_at: float = Field(default=0.8, gt=0, le=1)
+    calm_below: Annotated[
+        float,
+        meta_field(
+            "怒气平息门槛",
+            "怒气降到多少以下算冲突平息。",
+            "hormones",
+            order=155,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=0.2, ge=0, le=1)
+    retaliate_at: Annotated[
+        float,
+        meta_field(
+            "回击门槛",
+            "怒气达到多少时允许回击。",
+            "hormones",
+            order=156,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=0.5, gt=0, le=1)
+    cold_shoulder_at: Annotated[
+        float,
+        meta_field(
+            "冷处理门槛",
+            "怒气达到多少时开始冷处理。",
+            "hormones",
+            order=157,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=0.8, gt=0, le=1)
     # 同一场冲突里最多回击几次；到了就改成冷静回应。
-    max_retaliations: int = Field(default=3, ge=0)
+    max_retaliations: Annotated[
+        int,
+        meta_field(
+            "回击次数上限",
+            "同一场冲突中最多允许回击多少次。",
+            "hormones",
+            order=158,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=3, ge=0)
     # 低落达到这个值，这次回复的长度上限降一档。
-    hurt_shorten_at: float = Field(default=0.5, gt=0, le=1)
+    hurt_shorten_at: Annotated[
+        float,
+        meta_field(
+            "低落短回复门槛",
+            "低落达到多少时缩短回复。",
+            "hormones",
+            order=159,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=0.5, gt=0, le=1)
     # 惊讶达到这个值，这一拍不等疲劳攒消息。
-    surprise_at: float = Field(default=0.5, gt=0, le=1)
+    surprise_at: Annotated[
+        float,
+        meta_field(
+            "惊讶即时回复门槛",
+            "惊讶达到多少时触发即时回复。",
+            "hormones",
+            order=160,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=0.5, gt=0, le=1)
     # 反馈里结果和预期把握差这么多，才算「差得很多」，触发惊讶。
-    surprise_gap: float = Field(default=0.5, gt=0, le=1)
+    surprise_gap: Annotated[
+        float,
+        meta_field(
+            "预期偏差门槛",
+            "实际结果和预期相差多少才算意外。",
+            "hormones",
+            order=161,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=0.5, gt=0, le=1)
 
     @model_validator(mode="after")
     def _check_conflict_levels(self) -> Self:
@@ -906,14 +2324,68 @@ class CortisolConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    enabled: bool = False
+    enabled: Annotated[
+        bool,
+        meta_field(
+            "启用调节",
+            "根据本地时相和已结算的承诺失败推迟可选主动联系。",
+            "cortisol",
+            order=81,
+            readonly_reason="此项只能在本机配置文件修改。",
+        ),
+    ] = False
     # 上升段参考应激实验的采样时程，半衰期参考内源性分泌估计。行为校准见任务 3.8。
-    rise_seconds: float = Field(default=600.0, ge=1, le=86400)
-    half_life_seconds: float = Field(default=3960.0, ge=1, le=86400)
+    rise_seconds: Annotated[
+        float,
+        meta_field(
+            "上升时间（秒）",
+            "从失败结算到该次增量达到峰值的时间。",
+            "cortisol",
+            order=82,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=600.0, ge=1, le=86400)
+    half_life_seconds: Annotated[
+        float,
+        meta_field(
+            "峰后半衰期（秒）",
+            "达到峰值后增量降到一半所需的时间。",
+            "cortisol",
+            order=83,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=3960.0, ge=1, le=86400)
     # 无量纲软件参数，行为门槛由 3.7 离线回放校准。
-    baseline_span: float = Field(default=0.4, ge=0, le=1)
-    failure_peak: float = Field(default=0.55, ge=0, le=1)
-    defer_at: float = Field(default=0.75, gt=0, le=1)
+    baseline_span: Annotated[
+        float,
+        meta_field(
+            "昼夜跨度",
+            "本地昼夜基线从谷值到峰值的无量纲跨度。",
+            "cortisol",
+            order=84,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=0.4, ge=0, le=1)
+    failure_peak: Annotated[
+        float,
+        meta_field(
+            "单次失败增量峰值",
+            "一次结算失败可带来的最大无量纲增量。",
+            "cortisol",
+            order=85,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=0.55, ge=0, le=1)
+    defer_at: Annotated[
+        float,
+        meta_field(
+            "延后门槛",
+            "读数达到门槛时，后续心跳会重新评估可选主动联系。",
+            "cortisol",
+            order=86,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=0.75, gt=0, le=1)
 
 
 class PeopleConfig(BaseModel):
@@ -926,38 +2398,94 @@ class PeopleConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     # 3.3 的迁移人物资料只影响正常回复，关掉后仍可查询来源。
-    history_in_reply_enabled: bool = True
+    history_in_reply_enabled: Annotated[
+        bool,
+        meta_field(
+            "回复参考人物资料",
+            "是否在正常回复时带上与当前对话有关的迁入人物资料；关闭后仍可查看来源。",
+            "people",
+            order=172,
+        ),
+    ] = True
     # 回复上下文里最多带几条这个人的迁移资料；与记忆检索条数分开配置（D118）。
-    history_in_reply_limit: int = Field(default=5, ge=1, le=20)
-    profile_alias_maintenance_in_reply_enabled: bool = True
-    profile_content_maintenance_in_reply_enabled: bool = True
+    history_in_reply_limit: Annotated[
+        int,
+        meta_field(
+            "回复里的人物历史条数",
+            "回复上下文里最多带几条这个人的迁移资料，范围 1–20。",
+            "people",
+            order=173,
+        ),
+    ] = Field(default=5, ge=1, le=20)
+    profile_alias_maintenance_in_reply_enabled: Annotated[
+        bool,
+        meta_field(
+            "回复使用本地人物别名",
+            "回复检索人物资料时，是否也用本地维护的别名匹配人物。",
+            "people",
+            order=174,
+        ),
+    ] = True
+    profile_content_maintenance_in_reply_enabled: Annotated[
+        bool,
+        meta_field(
+            "回复使用本地画像修订",
+            "关闭只影响回复使用本地画像正文或证据覆盖；网页仍保留维护记录。",
+            "people",
+            order=175,
+        ),
+    ] = True
     # 好感的总开关（D5）；关掉后不记变化、不进上下文。
-    affinity_enabled: bool = True
+    affinity_enabled: Annotated[
+        bool, meta_field("好感调节", "是否根据互动经历调整好感。", "people", order=171)
+    ] = True
     # 好感满分 100。初值只在第一次用到时采用，之后改配置不会回头改已有的好感（D71 第 3 条）。
     # 取不到 0 和 100：公式保证两端永远到不了，初值放在端点上就再也动不了了。
-    user_initial_affinity: float = Field(default=80.0, gt=0, lt=100)
-    stranger_affinity: float = Field(default=30.0, gt=0, lt=100)
+    user_initial_affinity: Annotated[
+        float, meta_field("用户初始好感", "首次建立用户资料时采用的好感值。", "people", order=176)
+    ] = Field(default=80.0, gt=0, lt=100)
+    stranger_affinity: Annotated[
+        float, meta_field("陌生人初始好感", "初次遇到陌生人时采用的好感值。", "people", order=177)
+    ] = Field(default=30.0, gt=0, lt=100)
     # 判断器官报的事：基础变化量 = 基础量 × 强度 × 把握，再按好感的高低打折（D66 第 3 条）。
-    praise_amount: float = Field(default=3.0, ge=0)
-    offense_amount: float = Field(default=4.0, ge=0)
-    rejection_amount: float = Field(default=2.0, ge=0)
+    praise_amount: Annotated[
+        float, meta_field("夸奖增量", "受到夸奖后好感增加多少。", "people", order=178)
+    ] = Field(default=3.0, ge=0)
+    offense_amount: Annotated[
+        float, meta_field("冒犯减量", "受到冒犯后好感减少多少。", "people", order=179)
+    ] = Field(default=4.0, ge=0)
+    rejection_amount: Annotated[
+        float, meta_field("拒绝减量", "被拒绝后好感减少多少。", "people", order=180)
+    ] = Field(default=2.0, ge=0)
     # 每个「一天」第一次有判断过的对话时，按互动量涨这么多（同样按好感打折）。
-    interaction_amount: float = Field(default=0.5, ge=0)
+    interaction_amount: Annotated[
+        float, meta_field("日常互动增量", "当天有过交流时好感增加多少。", "people", order=181)
+    ] = Field(default=0.5, ge=0)
     # 每个人每天涨、跌各自的上限，刷屏刷不动（D71 第 2 条）。
-    daily_rise_cap: float = Field(default=5.0, ge=0)
-    daily_fall_cap: float = Field(default=8.0, ge=0)
+    daily_rise_cap: Annotated[
+        float, meta_field("每日增幅上限", "一天内好感最多可以增加多少。", "people", order=182)
+    ] = Field(default=5.0, ge=0)
+    daily_fall_cap: Annotated[
+        float, meta_field("每日降幅上限", "一天内好感最多可以减少多少。", "people", order=183)
+    ] = Field(default=8.0, ge=0)
     # D295：关系块有独立预算，关闭后不执行观察或主动门禁。
-    social_ledger_enabled: bool = True
-    social_ledger_budget_chars: int = Field(default=350, ge=0, le=1200)
-    thread_default_ttl_days: int = Field(default=10, ge=1, le=30)
-    thread_max_ttl_days: int = Field(default=30, ge=1, le=30)
-    thread_max_open_per_person: int = Field(default=5, ge=1, le=15)
-    group_reflection_batch_size: int = Field(default=20, ge=5, le=100)
-    group_reflection_cooldown_seconds: int = Field(default=1800, ge=60, le=86400)
-    neglect_daily_decay: float = Field(default=0.1, ge=0, le=0.5)
-    neglect_initiative_block_at: float = Field(default=0.6, ge=0.1, le=1)
-    reconciliation_affinity_below: float = Field(default=35.0, ge=1, le=80)
-    reconciliation_positive_streak: int = Field(default=3, ge=2, le=10)
+    social_ledger_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    social_ledger_budget_chars: Annotated[int, FILE_ONLY_FIELD] = Field(default=350, ge=0, le=1200)
+    thread_default_ttl_days: Annotated[int, FILE_ONLY_FIELD] = Field(default=10, ge=1, le=30)
+    thread_max_ttl_days: Annotated[int, FILE_ONLY_FIELD] = Field(default=30, ge=1, le=30)
+    thread_max_open_per_person: Annotated[int, FILE_ONLY_FIELD] = Field(default=5, ge=1, le=15)
+    group_reflection_batch_size: Annotated[int, FILE_ONLY_FIELD] = Field(default=20, ge=5, le=100)
+    group_reflection_cooldown_seconds: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=1800, ge=60, le=86400
+    )
+    neglect_daily_decay: Annotated[float, FILE_ONLY_FIELD] = Field(default=0.1, ge=0, le=0.5)
+    neglect_initiative_block_at: Annotated[float, FILE_ONLY_FIELD] = Field(
+        default=0.6, ge=0.1, le=1
+    )
+    reconciliation_affinity_below: Annotated[float, FILE_ONLY_FIELD] = Field(
+        default=35.0, ge=1, le=80
+    )
+    reconciliation_positive_streak: Annotated[int, FILE_ONLY_FIELD] = Field(default=3, ge=2, le=10)
 
 
 class EmpathyConfig(BaseModel):
@@ -971,11 +2499,18 @@ class EmpathyConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     # 共情的开关（D5）。关掉后判断器官照常调用，只是不产生共情触发（D72 第 1 条）。
-    enabled: bool = True
+    enabled: Annotated[
+        bool, meta_field("同理心", "是否根据对方的感受产生共情反应。", "empathy", order=184)
+    ] = True
     # 基础量：共情上涨量 = 基础量 × 强度 × 把握 × 好感系数。比直接被冒犯的基础量小。
-    base_amount: float = Field(default=0.3, gt=0, le=1)
+    base_amount: Annotated[
+        float, meta_field("共情基础量", "计算一次共情反应时采用的起始强度。", "empathy", order=185)
+    ] = Field(default=0.3, gt=0, le=1)
     # 好感系数 = 下限 + (1 − 下限) × 好感 ÷ 100；下限大于 0，对讨厌的人共情变弱但不会反过来。
-    affinity_floor: float = Field(default=0.2, ge=0, le=1)
+    affinity_floor: Annotated[
+        float,
+        meta_field("好感系数下限", "好感很低时，计算共情至少使用这个系数。", "empathy", order=186),
+    ] = Field(default=0.2, ge=0, le=1)
 
 
 class MoodConfig(BaseModel):
@@ -988,21 +2523,46 @@ class MoodConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     # 心情的开关（D5）。关掉后不算心情、不进上下文、不谨慎。
-    enabled: bool = True
+    enabled: Annotated[
+        bool, meta_field("心情调节", "是否让近期经历影响心情。", "mood", order=162)
+    ] = True
     # 每件事对心情的影响按这个半衰期回落（秒），默认 6 小时：心情是几小时到几天的基调。
-    half_life_seconds: float = Field(default=21600.0, gt=0)
+    half_life_seconds: Annotated[
+        float,
+        meta_field(
+            "心情半衰期（秒）",
+            "心情偏离平常水平的幅度减半需要多少秒。",
+            "mood",
+            order=163,
+            readonly_reason="调整此项需编辑本机配置文件。",
+        ),
+    ] = Field(default=21600.0, gt=0)
     # 激素触发换成心情：贡献 = 权重 × 上涨量；愉悦记正，怒气和低落记负，惊讶不计。
-    hormone_weight: float = Field(default=0.5, ge=0)
+    hormone_weight: Annotated[
+        float, meta_field("激素影响权重", "激素变化对心情有多大影响。", "mood", order=164)
+    ] = Field(default=0.5, ge=0)
     # 反馈结果：成功加、失败减；失败分量更重。
-    success_amount: float = Field(default=0.05, ge=0)
-    failure_amount: float = Field(default=0.1, ge=0)
+    success_amount: Annotated[
+        float, meta_field("成功增量", "一次成功让心情提高多少。", "mood", order=165)
+    ] = Field(default=0.05, ge=0)
+    failure_amount: Annotated[
+        float, meta_field("失败减量", "一次失败让心情降低多少。", "mood", order=166)
+    ] = Field(default=0.1, ge=0)
     # 每件事单次贡献的上限（绝对值）。
-    max_single_change: float = Field(default=0.2, gt=0, le=1)
+    max_single_change: Annotated[
+        float, meta_field("单次变化上限", "一件事最多能让心情改变多少。", "mood", order=167)
+    ] = Field(default=0.2, gt=0, le=1)
     # 此刻的压力往下拉多少：−权重 × 压力，不累积。
-    stress_weight: float = Field(default=0.3, ge=0, le=1)
+    stress_weight: Annotated[
+        float, meta_field("压力影响权重", "压力对心情的下拉作用有多强。", "mood", order=168)
+    ] = Field(default=0.3, ge=0, le=1)
     # 低于 cautious_below 进入谨慎，回到 recover_above 以上才恢复（D73 第 5 条）。
-    cautious_below: float = Field(default=-0.3, ge=-1, le=1)
-    recover_above: float = Field(default=-0.15, ge=-1, le=1)
+    cautious_below: Annotated[
+        float, meta_field("谨慎门槛", "心情低于多少时进入谨慎状态。", "mood", order=169)
+    ] = Field(default=-0.3, ge=-1, le=1)
+    recover_above: Annotated[
+        float, meta_field("恢复门槛", "心情回升到多少时退出谨慎状态。", "mood", order=170)
+    ] = Field(default=-0.15, ge=-1, le=1)
 
     @model_validator(mode="after")
     def _check_caution_levels(self) -> Self:
@@ -1021,15 +2581,29 @@ class AgendaConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     # 日程的开关（D5）。关掉后不记承诺、不提醒、不记兑现。
-    enabled: bool = True
+    enabled: Annotated[
+        bool, meta_field("日程管理", "是否记录并跟进承诺和待办。", "agenda", order=194)
+    ] = True
     # 每个人名下未完成的条目最多几条，超过的新承诺不记（防止被刷满）。
-    max_open_per_person: int = Field(default=20, ge=1)
+    max_open_per_person: Annotated[
+        int,
+        meta_field(
+            "每人待办上限", "同一个人名下最多同时保留多少条未完成事项。", "agenda", order=195
+        ),
+    ] = Field(default=20, ge=1)
     # 到期时间最远能定在几天后；更远的只丢掉时间，条目照记。
-    max_due_days: int = Field(default=90, ge=1)
+    max_due_days: Annotated[
+        int,
+        meta_field("最远到期日（天）", "新事项的截止日期最远能定在多少天后。", "agenda", order=196),
+    ] = Field(default=90, ge=1)
     # 到期后再过几天还没交代，就算过期（承诺失败）。
-    expire_grace_days: float = Field(default=3.0, ge=0)
+    expire_grace_days: Annotated[
+        float, meta_field("逾期宽限期（天）", "到期后再等多少天才标为过期。", "agenda", order=197)
+    ] = Field(default=3.0, ge=0)
     # 回复时上下文里最多列几条这个人名下未完成的条目。
-    context_items: int = Field(default=5, ge=1)
+    context_items: Annotated[
+        int, meta_field("回复待办条数", "回复时最多带上多少条相关待办。", "agenda", order=198)
+    ] = Field(default=5, ge=1)
 
 
 class InterestsConfig(BaseModel):
@@ -1037,9 +2611,15 @@ class InterestsConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    enabled: bool = False
-    max_active: int = Field(default=10, ge=1, le=50)
-    max_changes_per_day: int = Field(default=3, ge=0)
+    enabled: Annotated[
+        bool, meta_field("兴趣管理", "是否允许记录和调整兴趣。", "interests", order=205)
+    ] = False
+    max_active: Annotated[
+        int, meta_field("活跃兴趣上限", "同时可以保留多少个活跃兴趣。", "interests", order=206)
+    ] = Field(default=10, ge=1, le=50)
+    max_changes_per_day: Annotated[
+        int, meta_field("每日兴趣变更上限", "一天最多自行调整兴趣多少次。", "interests", order=207)
+    ] = Field(default=3, ge=0)
 
 
 class ExplorationConfig(BaseModel):
@@ -1047,18 +2627,61 @@ class ExplorationConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    enabled: bool = False
+    enabled: Annotated[
+        bool, meta_field("自主探索", "是否允许围绕兴趣主动查找资料。", "exploration", order=208)
+    ] = False
     # 固定使用 summarizer 器官（D107）。
     organ: ClassVar[str] = "summarizer"
-    search_provider: Literal["none", "searxng"] = "none"
-    search_endpoint: str = ""
-    max_per_day: int = Field(default=3, ge=1)
-    min_interval_hours: float = Field(default=4.0, gt=0)
-    max_results: int = Field(default=5, ge=1, le=10)
-    fetch_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
-    max_page_bytes: int = Field(default=1048576, ge=1024, le=10485760)
-    max_page_chars: int = Field(default=6000, ge=200, le=20000)
-    share_within_days: float = Field(default=3.0, gt=0)
+    search_provider: Annotated[
+        Literal["none", "searxng"],
+        meta_field(
+            "搜索服务",
+            "探索时使用哪个搜索服务。",
+            "exploration",
+            choice_labels={"none": "不使用搜索服务", "searxng": "SearXNG 搜索"},
+            order=209,
+        ),
+    ] = "none"
+    search_endpoint: Annotated[
+        str,
+        meta_field(
+            "搜索服务地址",
+            "填写 SearXNG 的完整搜索地址，例如 https://search.example.com/search。",
+            "exploration",
+            order=210,
+        ),
+    ] = ""
+    max_per_day: Annotated[
+        int, meta_field("每日探索上限", "一天最多发起多少次探索。", "exploration", order=211)
+    ] = Field(default=3, ge=1)
+    min_interval_hours: Annotated[
+        float,
+        meta_field("探索间隔下限（小时）", "两次探索至少相隔多少小时。", "exploration", order=212),
+    ] = Field(default=4.0, gt=0)
+    max_results: Annotated[
+        int,
+        meta_field("搜索结果上限", "一次探索最多查看多少条搜索结果。", "exploration", order=213),
+    ] = Field(default=5, ge=1, le=10)
+    fetch_timeout_seconds: Annotated[
+        float,
+        meta_field("网页读取超时（秒）", "读取一个网页最多等待多少秒。", "exploration", order=214),
+    ] = Field(default=10.0, gt=0, le=60)
+    max_page_bytes: Annotated[
+        int,
+        meta_field(
+            "网页体积上限（字节）", "读取一个网页时最多接收多少字节。", "exploration", order=215
+        ),
+    ] = Field(default=1048576, ge=1024, le=10485760)
+    max_page_chars: Annotated[
+        int,
+        meta_field("网页字数上限", "每个网页最多提取多少字符作为资料。", "exploration", order=216),
+    ] = Field(default=6000, ge=200, le=20000)
+    share_within_days: Annotated[
+        float,
+        meta_field(
+            "发现分享期限（天）", "多少天以内的探索发现可以在对话中分享。", "exploration", order=217
+        ),
+    ] = Field(default=3.0, gt=0)
 
     @model_validator(mode="before")
     @classmethod
@@ -1095,41 +2718,150 @@ class MemoryConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    enabled: bool = True
-    recall_enabled: bool = True
-    heuristic_recall_enabled: bool = True
-    graph_recall_enabled: bool = True
-    recall_feedback_enabled: bool = True
-    removal_operations_enabled: bool = True
+    enabled: Annotated[
+        bool, meta_field("记忆索引", "是否为记忆建立可搜索的索引。", "memory", order=218)
+    ] = True
+    recall_enabled: Annotated[
+        bool, meta_field("回复记忆检索", "回复前是否查找相关旧记忆。", "memory", order=219)
+    ] = True
+    heuristic_recall_enabled: Annotated[
+        bool,
+        meta_field(
+            "规划前自动召回",
+            "按当前对话里的回忆提示词预取记忆，并为规划器补充当前批次发送者的简略画像。",
+            "memory",
+            order=220,
+        ),
+    ] = True
+    graph_recall_enabled: Annotated[
+        bool,
+        meta_field(
+            "关系图谱检索", "允许检索关系图中的人物和关联证据作为回复参考。", "memory", order=221
+        ),
+    ] = True
+    recall_feedback_enabled: Annotated[
+        bool,
+        meta_field(
+            "人工召回评价",
+            "允许评价已投递回复使用的召回依据，不改变召回结果。",
+            "memory",
+            order=230,
+        ),
+    ] = True
+    removal_operations_enabled: Annotated[
+        bool,
+        meta_field(
+            "允许可逆移除记忆资料",
+            "是否开放对记忆资料的移除与撤销操作；不是删除原始记录。",
+            "memory",
+            order=222,
+        ),
+    ] = True
     # 普通检索与融合后的最终条数；自然召回和查询工具各有自己的上限（D118）。
-    max_results: int = Field(default=6, ge=1, le=20)
+    max_results: Annotated[
+        int, meta_field("记忆检索上限", "一次最多找回多少条相关记忆。", "memory", order=223)
+    ] = Field(default=6, ge=1, le=20)
     # 每轮规划前按回忆提示词自然召回的条数（D118）。
-    heuristic_max_results: int = Field(default=3, ge=1, le=20)
-    heuristic_profile_max_results: int = Field(default=2, ge=0, le=5)
-    heuristic_fact_max_results: int = Field(default=0, ge=0, le=20)
-    heuristic_profile_chars: int = Field(default=120, ge=40, le=300)
+    heuristic_max_results: Annotated[
+        int,
+        meta_field(
+            "自然召回条数", "每轮规划前按回忆提示词自然召回的条数，范围 1–20。", "memory", order=224
+        ),
+    ] = Field(default=3, ge=1, le=20)
+    heuristic_profile_max_results: Annotated[
+        int,
+        meta_field(
+            "简略画像条数",
+            "每轮规划前最多提供几位已认识发送者的画像，范围 0–5，0 关闭。",
+            "memory",
+            order=225,
+        ),
+    ] = Field(default=2, ge=0, le=5)
+    heuristic_fact_max_results: Annotated[
+        int,
+        meta_field(
+            "自然召回事实条数",
+            "每轮规划前单独提供的事实条数，范围 0–20，0 关闭，不影响主动查询。",
+            "memory",
+            order=226,
+        ),
+    ] = Field(default=0, ge=0, le=20)
+    heuristic_profile_chars: Annotated[
+        int,
+        meta_field(
+            "简略画像字数", "每位发送者的简略画像字数上限，范围 40–300。", "memory", order=227
+        ),
+    ] = Field(default=120, ge=40, le=300)
     # 规划器的 query_memory 不传 limit 时的条数（D118）。
-    query_default_limit: int = Field(default=8, ge=1, le=20)
+    query_default_limit: Annotated[
+        int,
+        meta_field(
+            "查询工具默认条数",
+            "规划器查询记忆时没有指定条数，就使用这个默认条数，范围 1–20。",
+            "memory",
+            order=228,
+        ),
+    ] = Field(default=8, ge=1, le=20)
     # 多轮规划器记忆召回合并后的完整条目字符预算（D172）。
-    max_recall_chars: int = Field(default=4000, ge=100, le=20000)
-    index_batch: int = Field(default=200, ge=1, le=5000)
-    consolidation_enabled: bool = True
-    consolidation_batch: int = Field(default=64, ge=1, le=500)
-    consolidation_half_life_days: float = Field(default=30.0, gt=0, allow_inf_nan=False)
-    consolidation_extract_enabled: bool = True
-    knowledge_vector_enabled: bool = True
-    knowledge_vector_backfill_batch: int = Field(default=32, ge=1, le=200)
-    rrf_k: int = Field(default=60, ge=1, le=200)
-    rrf_sparse_weight: float = Field(default=0.40, ge=0, le=1)
-    rrf_vector_weight: float = Field(default=0.45, ge=0, le=1)
-    rrf_graph_weight: float = Field(default=0.15, ge=0, le=1)
-    rerank_enabled: bool = True
-    heuristic_impression_enabled: bool = True
-    heuristic_impression_ttl_seconds: int = Field(default=120, ge=10, le=600)
-    heuristic_impression_min_new_messages: int = Field(default=3, ge=1, le=20)
-    reinforcement_enabled: bool = True
-    reinforcement_max_half_life_days: float = Field(default=180.0, ge=30.0, le=730.0)
-    auto_correction_enabled: bool = True
+    max_recall_chars: Annotated[
+        int,
+        meta_field(
+            "多轮召回字符上限",
+            "规划器合并多轮记忆查询时的总字符预算，范围 100–20000；只保留放得下的完整条目。",
+            "memory",
+            order=229,
+        ),
+    ] = Field(default=4000, ge=100, le=20000)
+    index_batch: Annotated[
+        int, meta_field("索引批量条数", "每次最多把多少条记录加入索引。", "memory", order=231)
+    ] = Field(default=200, ge=1, le=5000)
+    consolidation_enabled: Annotated[
+        bool,
+        meta_field("后台记忆整理", "允许在后台整理之前尚未处理的记忆记录。", "memory", order=232),
+    ] = True
+    consolidation_batch: Annotated[
+        int,
+        meta_field("记忆整理批量条数", "每批后台整理最多读取多少条候选记录。", "memory", order=233),
+    ] = Field(default=64, ge=1, le=500)
+    consolidation_half_life_days: Annotated[
+        float,
+        meta_field(
+            "记忆权重半衰期（天）",
+            "整理记忆时，按这个时长计算时间衰减：经过一个半衰期，记忆的时间权重减半。",
+            "memory",
+            order=234,
+        ),
+    ] = Field(default=30.0, gt=0, allow_inf_nan=False)
+    consolidation_extract_enabled: Annotated[
+        bool,
+        meta_field(
+            "整理时提取记忆要点",
+            "开启后台记忆整理后，是否再用总结器官提取事实或关系。",
+            "memory",
+            order=235,
+        ),
+    ] = True
+    knowledge_vector_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    knowledge_vector_backfill_batch: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=32, ge=1, le=200
+    )
+    rrf_k: Annotated[int, FILE_ONLY_FIELD] = Field(default=60, ge=1, le=200)
+    rrf_sparse_weight: Annotated[float, FILE_ONLY_FIELD] = Field(default=0.40, ge=0, le=1)
+    rrf_vector_weight: Annotated[float, FILE_ONLY_FIELD] = Field(default=0.45, ge=0, le=1)
+    rrf_graph_weight: Annotated[float, FILE_ONLY_FIELD] = Field(default=0.15, ge=0, le=1)
+    rerank_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    heuristic_impression_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    heuristic_impression_ttl_seconds: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=120, ge=10, le=600
+    )
+    heuristic_impression_min_new_messages: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=3, ge=1, le=20
+    )
+    reinforcement_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    reinforcement_max_half_life_days: Annotated[float, FILE_ONLY_FIELD] = Field(
+        default=180.0, ge=30.0, le=730.0
+    )
+    auto_correction_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
 
 
 class LanguageConfig(BaseModel):
@@ -1137,27 +2869,83 @@ class LanguageConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    recall_enabled: bool = True
-    cleanup_enabled: bool = True
-    curation_enabled: bool = True
-    curation_mode: Literal["report", "apply"] = "report"
-    curation_expression_similarity: float = Field(default=0.92, ge=0.7, le=0.99)
-    curation_persona_mode: Literal["conservative", "adapt"] = "conservative"
-    curation_jargon_window_days: int = Field(default=14, ge=1, le=90)
-    curation_jargon_recheck_days: int = Field(default=30, ge=7, le=365)
-    curation_emoji_similarity: float = Field(default=0.95, ge=0.8, le=0.99)
-    cleanup_interval_hours: int = Field(default=24, ge=1, le=168)
-    cleanup_batch_limit: int = Field(default=200, ge=1, le=1000)
+    recall_enabled: Annotated[
+        bool,
+        meta_field(
+            "回复参考习得语言",
+            "回复前检索可用的表达方式和黑话。配好本机嵌入模型后，自动使用表达向量；"
+            "没有向量结果时使用普通候选。",
+            "language",
+            order=236,
+        ),
+    ] = True
+    cleanup_enabled: Annotated[
+        bool,
+        meta_field(
+            "定期整理学习条目",
+            "合并重复表达与黑话，停用无释义且从未进入回复参考的学习条目；不删除，可恢复。",
+            "language",
+            order=67,
+        ),
+    ] = True
+    curation_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    curation_mode: Annotated[Literal["report", "apply"], FILE_ONLY_FIELD] = "report"
+    curation_expression_similarity: Annotated[float, FILE_ONLY_FIELD] = Field(
+        default=0.92, ge=0.7, le=0.99
+    )
+    curation_persona_mode: Annotated[Literal["conservative", "adapt"], FILE_ONLY_FIELD] = (
+        "conservative"
+    )
+    curation_jargon_window_days: Annotated[int, FILE_ONLY_FIELD] = Field(default=14, ge=1, le=90)
+    curation_jargon_recheck_days: Annotated[int, FILE_ONLY_FIELD] = Field(default=30, ge=7, le=365)
+    curation_emoji_similarity: Annotated[float, FILE_ONLY_FIELD] = Field(
+        default=0.95, ge=0.8, le=0.99
+    )
+    cleanup_interval_hours: Annotated[
+        int,
+        meta_field(
+            "学习整理间隔（小时）",
+            "后台检查重复和无用学习条目的间隔；恢复的条目至少保护一天。",
+            "language",
+            order=68,
+        ),
+    ] = Field(default=24, ge=1, le=168)
+    cleanup_batch_limit: Annotated[
+        int,
+        meta_field(
+            "每批学习整理上限",
+            "每次维护最多停用的条目总数，由表达和黑话共享，余下留到后续批次。",
+            "language",
+            order=69,
+        ),
+    ] = Field(default=200, ge=1, le=1000)
     # 器官绑定固定（D107）；向量索引随嵌入模型自动启用，不再有开关。
     organ: ClassVar[str] = "summarizer"
-    expression_quality_enabled: bool = True
+    expression_quality_enabled: Annotated[
+        bool,
+        meta_field(
+            "独立质检表达",
+            "默认开启。判断器官每批最多额外检查 10 个表达，按可选模型预算计费。"
+            "不合适、检查失败或预算拒绝的条目不入库；质检通过的条目无需人工批准。",
+            "language",
+            order=237,
+        ),
+    ] = True
     # 质检固定走 judge：原默认为空时，开启质检会拒收全部新表达。
     expression_quality_organ: ClassVar[str] = "judge"
     # 表达向量召回最多取多少条候选，范围 1–50，默认 20（D119、D184）。
-    expression_vector_candidates: int = Field(default=20, ge=1, le=50)
-    expression_rerank_enabled: bool = True
-    expression_rerank_pool_size: int = Field(default=50, ge=10, le=100)
-    expression_rerank_top_k: int = Field(default=15, ge=5, le=30)
+    expression_vector_candidates: Annotated[
+        int,
+        meta_field(
+            "表达召回候选数",
+            "表达向量召回时最多取多少条候选，范围 1–50，默认 20。",
+            "language",
+            order=238,
+        ),
+    ] = Field(default=20, ge=1, le=50)
+    expression_rerank_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    expression_rerank_pool_size: Annotated[int, FILE_ONLY_FIELD] = Field(default=50, ge=10, le=100)
+    expression_rerank_top_k: Annotated[int, FILE_ONLY_FIELD] = Field(default=15, ge=5, le=30)
 
     @model_validator(mode="after")
     def _check_rerank_limits(self) -> Self:
@@ -1190,12 +2978,20 @@ class DiaryConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    enabled: bool = True
+    enabled: Annotated[
+        bool, meta_field("日记", "是否根据当天的经历写日记。", "diary", order=239)
+    ] = True
     # 固定使用 summarizer 器官（D107）。
     organ: ClassVar[str] = "summarizer"
-    write_after_hour: int = Field(default=22, ge=0, le=23)
-    max_input_chars: int = Field(default=6000, ge=1000, le=50000)
-    max_chars: int = Field(default=1500, ge=100, le=10000)
+    write_after_hour: Annotated[
+        int, meta_field("日记起写时间", "每天几点以后可以开始写日记。", "diary", order=240)
+    ] = Field(default=22, ge=0, le=23)
+    max_input_chars: Annotated[
+        int, meta_field("经历字数上限", "写日记时最多参考多少字符的经历。", "diary", order=241)
+    ] = Field(default=6000, ge=1000, le=50000)
+    max_chars: Annotated[
+        int, meta_field("日记字数上限", "单篇日记最多保留多少字符。", "diary", order=242)
+    ] = Field(default=1500, ge=100, le=10000)
 
     @model_validator(mode="before")
     @classmethod
@@ -1209,20 +3005,54 @@ class PersonaGrowthConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    enabled: bool = False
+    enabled: Annotated[
+        bool,
+        meta_field("人设成长", "是否允许根据经历调整可成长的人设层。", "persona_growth", order=243),
+    ] = False
     # 固定使用 summarizer 器官（D107）。
     organ: ClassVar[str] = "summarizer"
-    max_input_chars: int = Field(default=6000, ge=1000, le=50000)
-    layer_cooldown_days: int = Field(default=7, ge=1, le=365)
-    min_similarity: float = Field(default=0.7, ge=0.3, le=0.99)
-    max_chars_from_empty: int = Field(default=200, ge=20, le=1000)
-    max_layer_chars: int = Field(default=1000, ge=100, le=5000)
+    max_input_chars: Annotated[
+        int,
+        meta_field(
+            "材料字数上限", "提出建议前最多参考多少字符的材料。", "persona_growth", order=244
+        ),
+    ] = Field(default=6000, ge=1000, le=50000)
+    layer_cooldown_days: Annotated[
+        int,
+        meta_field(
+            "同层调整间隔（天）", "同一层人设两次调整至少相隔多少天。", "persona_growth", order=245
+        ),
+    ] = Field(default=7, ge=1, le=365)
+    min_similarity: Annotated[
+        float,
+        meta_field(
+            "新旧相似度下限",
+            "新内容和原内容至少要有多相似才允许采用。",
+            "persona_growth",
+            order=246,
+        ),
+    ] = Field(default=0.7, ge=0.3, le=0.99)
+    max_chars_from_empty: Annotated[
+        int,
+        meta_field(
+            "空层首写字数上限",
+            "首次填写空白人设层时最多可以写多少字符。",
+            "persona_growth",
+            order=247,
+        ),
+    ] = Field(default=200, ge=20, le=1000)
+    max_layer_chars: Annotated[
+        int,
+        meta_field("单层字数上限", "一层人设最多可以保留多少字符。", "persona_growth", order=248),
+    ] = Field(default=1000, ge=100, le=5000)
 
-    check_immutable_conflict: bool = True
-    include_diary: bool = False
-    include_whitelisted_friends: bool = False
-    whitelisted_friend_person_ids: tuple[int, ...] = ()
-    whitelisted_friend_min_affinity: float = Field(default=70.0, ge=50.0, le=99.0)
+    check_immutable_conflict: Annotated[bool, FILE_ONLY_FIELD] = True
+    include_diary: Annotated[bool, FILE_ONLY_FIELD] = False
+    include_whitelisted_friends: Annotated[bool, FILE_ONLY_FIELD] = False
+    whitelisted_friend_person_ids: Annotated[tuple[int, ...], FILE_ONLY_FIELD] = ()
+    whitelisted_friend_min_affinity: Annotated[float, FILE_ONLY_FIELD] = Field(
+        default=70.0, ge=50.0, le=99.0
+    )
 
     @field_validator("whitelisted_friend_person_ids", mode="before")
     @classmethod
@@ -1248,8 +3078,26 @@ class RuntimeConfig(BaseModel):
     # 也不要悄悄忽略、让人以为设置生效了。
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    config_version: int = Field(default=CONFIG_FORMAT_VERSION, ge=1)
-    log_level: LogLevel = "INFO"
+    config_version: Annotated[
+        int,
+        meta_field(
+            "配置版本",
+            "标记程序应按哪个版本的格式读取这份配置。",
+            "",
+            order=72,
+            readonly_reason="配置格式由程序维护，网页仅显示当前版本。",
+        ),
+    ] = Field(default=CONFIG_FORMAT_VERSION, ge=1)
+    log_level: Annotated[
+        LogLevel,
+        meta_field(
+            "日志级别",
+            "控制日志记录的详细程度。",
+            "",
+            choice_labels={"DEBUG": "调试", "INFO": "信息", "WARNING": "警告", "ERROR": "错误"},
+            order=71,
+        ),
+    ] = "INFO"
     safety: SafetyConfig = Field(default_factory=SafetyConfig)
     style_guard: StyleGuardConfig = Field(default_factory=StyleGuardConfig)
     speech_rules: SpeechRulesConfig = Field(default_factory=SpeechRulesConfig)

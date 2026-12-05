@@ -1,26 +1,29 @@
 import { expect, test } from 'vitest'
 
-import { configFields, nestedChanges, parseConfigValue, searchConfig, type ConfigData } from './config-data'
+import { configFieldEffect, configFields, configGroups, visibleConfigTabs, nestedChanges, parseConfigValue, searchConfig, type ConfigData } from './config-data'
 
 test('补图阈值由schema控制；通用与QQ分区可共同搜索，写回真实配置节', () => {
   const data: ConfigData = {
     exists: true, readonly: ['config_version'], password_sections: [], no_default: [],
     config: { config_version: 1, log_level: 'INFO', heartbeat: { qq_emoji_followup_threshold: 0.25 } },
     schema: { properties: {
-      config_version: { type: 'integer', const: 1 },
-      log_level: { type: 'string', enum: ['INFO', 'DEBUG'], default: 'INFO' },
+      config_version: { type: 'integer', const: 1, 'x-aureus-meta': { title: '配置版本', hint: '配置版本。', tab: '' } },
+      log_level: { type: 'string', enum: ['INFO', 'DEBUG'], default: 'INFO',
+        'x-aureus-meta': { title: '日志级别', hint: '日志设置。', tab: '', effect: 'live', choice_labels: { INFO: '普通', DEBUG: '调试' }, order: 1 } },
       heartbeat: { $ref: '#/$defs/Heartbeat' },
     }, $defs: { Heartbeat: { properties: {
-      qq_emoji_followup_threshold: { type: 'number', minimum: 0, maximum: 1, default: 0.25 },
+      qq_emoji_followup_threshold: { type: 'number', minimum: 0, maximum: 1, default: 0.25,
+        'x-aureus-meta': { title: '补图匹配阈值', hint: '补图参数。', tab: 'qq', group: 'emoji' } },
     } } } },
   }
   const fields = configFields(data, true)
   const threshold = fields.find(item => item.key === 'heartbeat.qq_emoji_followup_threshold')!
   expect(fields.find(item => item.key === 'config_version')).toMatchObject({ readonly: true, canRestore: false })
   expect(searchConfig(fields, '补图 匹配阈值', true)).toEqual([
-    { key: threshold.key, tab: 'qq', title: '补图匹配阈值 · QQ 设置 · 表情' },
+    { key: threshold.key, tab: 'qq', title: '补图匹配阈值 · QQ 设置 · 表情', path: ['QQ 设置', '表情'] },
   ])
-  expect(searchConfig(fields, 'log_level', true)).toEqual([{ key: 'log_level', tab: '', title: '日志级别 · 通用' }])
+  expect(searchConfig(fields, 'log_level', true)).toEqual([{ key: 'log_level', tab: '', title: '日志级别 · 通用', path: ['通用'] }])
+  expect(fields[0]).toMatchObject({ key: 'log_level', effect: 'live', choiceLabels: { DEBUG: '调试' } })
   expect(threshold).toMatchObject({ original: 0.25, tab: 'qq', canRestore: true })
   expect(parseConfigValue(threshold, '0.7')).toEqual({ value: 0.7 })
   expect(parseConfigValue(threshold, '1.1').error).toBeTruthy()
@@ -34,8 +37,10 @@ test('QQ 补图与斗图冷却分别显示有效值，并按真实配置键保�
     exists: true, readonly: [], password_sections: [], no_default: [],
     config: { heartbeat: { qq_emoji_followup_cooldown_seconds: 75, qq_emoji_duel_cooldown_seconds: 75 } },
     schema: { properties: { heartbeat: { $ref: '#/$defs/HeartbeatConfig' } }, $defs: { HeartbeatConfig: { properties: {
-      qq_emoji_followup_cooldown_seconds: { ...cooldown, default: 60 },
-      qq_emoji_duel_cooldown_seconds: { ...cooldown, default: 180 },
+      qq_emoji_followup_cooldown_seconds: { ...cooldown, default: 60,
+        'x-aureus-meta': { title: '正文补图冷却（秒）', hint: '', tab: 'qq', group: 'emoji' } },
+      qq_emoji_duel_cooldown_seconds: { ...cooldown, default: 180,
+        'x-aureus-meta': { title: '自动斗图冷却（秒）', hint: '', tab: 'qq', group: 'emoji' } },
     } } } },
   }
   for (const full of [false, true]) {
@@ -57,7 +62,8 @@ test('QQ 空间工作目录支持填写和清空', () => {
     exists: true, readonly: [], password_sections: [], no_default: [],
     config: { qzone: { bot_work_directory: 'E:/Aureus' } },
     schema: { properties: { qzone: { $ref: '#/$defs/QzoneConfig' } }, $defs: { QzoneConfig: { properties: {
-      bot_work_directory: { type: 'string', default: '' },
+      bot_work_directory: { type: 'string', default: '',
+        'x-aureus-meta': { title: 'Bot 个人工作目录', hint: 'Gallery 子目录', tab: 'qzone' } },
     } } } },
   }
   const [field] = configFields(data, true)
@@ -66,4 +72,28 @@ test('QQ 空间工作目录支持填写和清空', () => {
   for (const path of ['E:/合成图库', '']) {
     expect(nestedChanges({ [field.key]: parseConfigValue(field, path).value })).toEqual({ qzone: { bot_work_directory: path } })
   }
+})
+
+
+test('元数据新增分组无需登记前端映射，并遵守隐藏与只读理由', () => {
+  const data: ConfigData = {
+    exists: false, readonly: [], no_default: [], password_sections: [], config: {},
+    schema: { properties: {
+      preview: { type: 'boolean', default: false, 'x-aureus-meta': {
+        title: '预览开关', hint: '将预览设为可见。', tab: '新区域', group: '可见性', effect: 'live',
+      } },
+      managed: { anyOf: [{ type: 'string' }, { type: 'null' }], default: null, 'x-aureus-meta': {
+        title: '实例标签', hint: '由实例管理员配置。', tab: '新区域', group: '可见性', readonly_reason: '请在实例启动前配置。',
+      } },
+      hidden: { type: 'boolean', 'x-aureus-meta': { title: '隐藏选项', hint: '', tab: '新区域', hidden: true } },
+      internal: { type: 'string' },
+    } },
+  }
+  const fields = configFields(data, true)
+  expect(fields.map(field => field.key)).toEqual(['preview', 'managed'])
+  expect(configFields(data)).toEqual([])
+  expect(visibleConfigTabs(fields).some(([key]) => key === '新区域')).toBe(true)
+  expect(configGroups(fields, '新区域').map(group => [group.title, group.fields.length])).toEqual([['可见性', 2]])
+  expect(configFieldEffect(fields[0])).toBe('立即生效')
+  expect(fields[1]).toMatchObject({ readonly: true, canRestore: false, readonlyReason: '请在实例启动前配置。', schema: { type: 'string' } })
 })

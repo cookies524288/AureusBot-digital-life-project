@@ -7,8 +7,7 @@ import { useBotPronoun } from '../../lib/auth'
 import { organLabel } from '../../lib/organ-labels'
 import { ShellIcon } from '../../shell-icons'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
-import { runtimeFields } from '../config/fields'
-import { qqFields } from '../config/qq-fields'
+import { configFields, configOptions } from '../config/config-data'
 import { readIndex, readTools, type IndexItem } from './organ-data'
 
 const indexLabels = { expression: '本地表达 · 持久索引', images: '收件图片 · 持久索引',
@@ -16,7 +15,6 @@ const indexLabels = { expression: '本地表达 · 持久索引', images: '收�
 const indexStates = { disabled: '功能未启用', no_model: '没有适用的已接管模型', unavailable: '暂时无法统计',
   on_demand: '按请求编码，不建立全库向量索引', empty: '没有适用候选', missing: '尚未建立', partial: '部分已建立', complete: '已建立' }
 const cacheStates = { missing: '尚未缓存', partial: '部分已缓存', complete: '已缓存' }
-const title = (key: string) => `「${(qqFields[key] ?? runtimeFields[key])[0]}」`
 const expression = 'language.recall_enabled'
 const emoji = 'heartbeat.qq_emoji_visual_enabled'
 const progressSegments = 12
@@ -61,6 +59,13 @@ function IndexProgressRow({ item }: { item: IndexItem }) {
   const filled = item.eligible !== null && item.eligible > 0 && item.established !== null
     ? Math.floor(item.established / item.eligible * progressSegments) : 0
   const focus = item.kind === 'expression' ? expression : cache ? emoji : undefined
+  const { data: settings } = useQuery({ ...configOptions, enabled: item.state === 'disabled' && Boolean(focus) })
+  const fields = settings ? configFields(settings, true) : []
+  const settingNames = (focus === expression ? [expression] : ['qq.enabled', 'heartbeat.qq_emoji_selection_enabled', emoji])
+    .map(key => fields.find(field => field.key === key)?.title)
+  const instruction = settingNames.every(Boolean)
+    ? focus === expression ? `需「${settingNames[0]}」开启。` : `需「${settingNames[0]}」和「${settingNames[1]}」开启，且「${settingNames[2]}」保持关闭。`
+    : ''
   return <section className="organ-index-row">
     <h4>{label}</h4>
     {item.eligible !== null && item.established !== null && <>
@@ -73,8 +78,7 @@ function IndexProgressRow({ item }: { item: IndexItem }) {
       <p>{countLabel}：{item.established} / {item.eligible}</p>
     </>}
     <p className="console-page-muted">{state}{item.kind === 'memory_rerank' && item.state !== 'on_demand' && '；此用途不建立全库向量索引'}</p>
-    {item.state === 'disabled' && focus && <p className="console-page-muted">配置嵌入模型后自动建立；{focus === expression ? `需${title(expression)}开启` :
-      `需${title('qq.enabled')}和${title('heartbeat.qq_emoji_selection_enabled')}开启，且${title(emoji)}保持关闭`}（设置页「{focus === expression ? '语言学习' : 'QQ 设置'}」分组）。保存后重启生效。{' '}
+    {item.state === 'disabled' && focus && <p className="console-page-muted">配置嵌入模型后自动建立。{instruction}{' '}
       <Link to="/config" search={{ focus }}>去设置页查看</Link></p>}
   </section>
 }

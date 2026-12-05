@@ -10,10 +10,9 @@ import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { applyFont, currentFont } from '../../lib/font'
 import { ThemeToggle } from '../../Shell'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
-import { accessDenied, challengeKey, changeConfigValue, configError, configFields, configKey, configOptions, configSection, fontField, nestedChanges, parseConfigValue, searchConfig } from './config-data'
+import { accessDenied, challengeKey, changeConfigValue, configError, configFieldEffect, configFields, configGroups, configKey, configOptions, configSection, fontField, nestedChanges, parseConfigValue, searchConfig, visibleConfigTabs } from './config-data'
 import type { ConfigData, ConfigField } from './config-data'
-import { choiceLabels, configSectionGroups, configSections } from './fields'
-import { qqGroup, qqGroups } from './qq-fields'
+import { configSectionGroups } from './fields'
 import { AppearancePanel } from './AppearancePanel'
 import './settings.css'
 
@@ -42,7 +41,7 @@ function FieldControl({ field, raw, onChange, isQQ, error }: {
   }
   const choices = field.schema.enum ?? (field.schema.const !== undefined ? [field.schema.const] : undefined)
   if (choices) return <Select {...attributes} value={String(raw ?? field.original ?? '')} onChange={event => onChange(event.target.value)}>
-    {choices.map(choice => <option key={choice} value={choice}>{choiceLabels[field.key]?.[choice] ?? choice}</option>)}
+    {choices.map(choice => <option key={choice} value={choice}>{field.choiceLabels?.[choice] ?? choice}</option>)}
   </Select>
   if (['array', 'object'].includes(field.schema.type ?? '') && field.key !== 'heartbeat.qq_reaction_allowed_ids') {
     return <Textarea {...attributes} rows={4} value={String(raw ?? JSON.stringify(field.original ?? [], null, 2))}
@@ -113,13 +112,16 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   const destination = full && focusField ? fields.find(field => field.key === focusField) : undefined
   const destinationKey = destination?.key
   const destinationTab = destination?.tab
-  const tabs = useMemo(
-    () => configSections.filter(([key]) => key === '' || fields.some(field => field.tab === key)),
-    [fields],
-  )
+  const tabs = useMemo(() => visibleConfigTabs(fields), [fields])
+  const qqGroups = useMemo(() => configGroups(fields, 'qq'), [fields])
+  const sidebarGroups = useMemo(() => {
+    const known = new Set<string>(configSectionGroups.flatMap(([, keys]) => [...keys]))
+    const extra = tabs.map(([key]) => key).filter(key => !known.has(key))
+    return extra.length ? [...configSectionGroups, ['其它', extra] as const] : configSectionGroups
+  }, [tabs])
   useEffect(() => {
     if (appliedFocus.current !== focusField) appliedFocus.current = undefined
-    if (full && focusField && configSections.some(([key]) => key === focusField)
+    if (full && focusField && tabs.some(([key]) => key === focusField)
       && appliedFocus.current !== focusField) {
       appliedFocus.current = focusField
       setSelected(focusField)
@@ -128,7 +130,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     if (!destinationKey || destinationTab === undefined || busy || appliedFocus.current === destinationKey) return
     appliedFocus.current = destinationKey
     locate({ key: destinationKey, tab: destinationTab })
-  }, [full, focusField, destinationKey, destinationTab, busy])
+  }, [full, focusField, destinationKey, destinationTab, busy, tabs])
   const section = tabs.find(([key]) => key === selected)
   const matches = useMemo(
     () => searchConfig(full ? [fontField, ...fields] : fields, search, full),
@@ -307,18 +309,18 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   function renderField(field: ConfigField) {
     const id = fieldId(field.key)
     const isQQ = field.tab === 'qq'
-    const effect = field.readonly ? '只读' : '重启后生效'
+    const effect = configFieldEffect(field)
     const control = renderFieldControl(field, isQQ)
     if (!isQQ) return <div key={field.key} className="qq-setting-row">
       <div><label htmlFor={field.readonly ? undefined : id}>{field.title}</label><small>{effect}</small>
-        <p id={`${id}-hint`}>{field.hint}</p><code>{field.key}</code></div>
+        <p id={`${id}-hint`}>{[field.hint, field.readonlyReason].filter(Boolean).join(' ')}</p><code>{field.key}</code></div>
       {control}
     </div>
     return <div key={field.key} className="qq-setting-row cfg-field">
       <div className="qq-setting-name">
         <label className="qq-setting-term" htmlFor={field.readonly ? undefined : id} tabIndex={0}
           aria-describedby={`${id}-help`}>{field.title}
-          <span className="qq-setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {effect}。</span>
+          <span className="qq-setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {field.readonlyReason ?? `${effect}。`}</span>
         </label><Badge className="qq-setting-tag">{effect}</Badge>
         <span className="qq-setting-hint" id={`${id}-hint`}>{field.hint}</span><code>{field.key}</code></div>
       {control}</div>
@@ -338,13 +340,13 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   function renderFullField(field: ConfigField) {
     const id = fieldId(field.key)
     const isQQ = field.tab === 'qq'
-    const effect = field.readonly ? '只读' : '重启后生效'
+    const effect = configFieldEffect(field)
     const control = renderFieldControl(field, isQQ, true)
     if (isQQ) return <div key={field.key} className="qq-setting-row cfg-field">
       <div className="qq-setting-name name">
         <label className="qq-setting-term setting-term" htmlFor={field.readonly ? undefined : id} tabIndex={0}
           aria-describedby={`${id}-help`}>{field.title}
-          <span className="qq-setting-help setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {effect}。</span>
+          <span className="qq-setting-help setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {field.readonlyReason ?? `${effect}。`}</span>
         </label>{' '}
         <Badge className="qq-setting-tag">{effect}</Badge>
         <details className="cfg-tech"><summary aria-label="技术信息" /><code className="mono cfg-path">{field.key}</code></details>
@@ -355,7 +357,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
       <div className="qq-setting-name">
         <label className="qq-setting-term setting-term" htmlFor={field.readonly ? undefined : id} tabIndex={0}
           aria-describedby={`${id}-help`}>{field.title}
-          <span className="setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {effect}。</span>
+          <span className="setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {field.readonlyReason ?? `${effect}。`}</span>
         </label>{' '}
         <Badge>{effect}</Badge>
         <p id={`${id}-hint`} className="qq-setting-hint">{field.hint}</p>
@@ -415,17 +417,15 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
           <div id="cf-search-results" ref={results} className="cfg-search-results" hidden={!matches.length}
             role="region" aria-label="设置搜索结果">
             {matches.map(match => {
-              const section = configSections.find(([key]) => key === match.tab)
-              const group = match.tab === 'qq' ? qqGroups.find(([key]) => key === qqGroup(match.key)) : undefined
               return <Button variant="ghost" data-motion-press="none" type="button" data-result key={match.key} className="nav-item" disabled={busy} onClick={() => locate(match)}>
                 <span>{match.key === fontField.key ? fontField.title
                   : fields.find(field => field.key === match.key)?.title ?? match.title}</span>
-                <span className="cfg-path">{[section?.[1], group?.[1], match.key].filter(Boolean).join(' · ')}</span>
+                <span className="cfg-path">{[...match.path, match.key].join(' · ')}</span>
               </Button>
             })}
           </div>
           <nav ref={tabList} className="cfg-tabs config-sections" aria-label="设置分区">
-            {configSectionGroups.map(([group, keys]) => {
+            {sidebarGroups.map(([group, keys]) => {
               const groupTabs = tabs.filter(([key]) => keys.some(candidate => candidate === key))
               if (!groupTabs.length) return null
               return <section className="config-group" key={group}>
@@ -465,13 +465,12 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
                     {status.data?.last_error && !status.error && <p>最近错误：{status.data.last_error}</p>}
                     {status.error && <p role="alert">{configError(status.error)}</p>}
                   </section>
-                  {qqGroups.map(([group, title, description]) => <section key={group}
+                  {qqGroups.map(({ key: group, title, description, fields: groupFields }) => <section key={group}
                     className="qq-settings-group cfg-qq-group" data-qq-group={group} aria-label={title}>
                     <h4>{title}</h4><p className="muted">{description}</p>
-                    <small className="cfg-path">{fields.some(field => field.tab === 'qq'
-                      && qqGroup(field.key) === group && !field.readonly) ? '保存配置后重启生效' : '配置只读'}</small>
-                    <div className="qq-settings-grid cfg-qq-fields">{fields.filter(field => field.tab === 'qq'
-                      && qqGroup(field.key) === group).map(renderFullField)}</div>
+                    <small className="cfg-path">{groupFields.some(field => !field.readonly && field.effect === 'restart') ? '保存配置后重启生效'
+                      : groupFields.some(field => !field.readonly) ? '保存配置后立即生效' : '配置只读'}</small>
+                    <div className="qq-settings-grid cfg-qq-fields">{groupFields.map(renderFullField)}</div>
                     {group === 'connection' && session.data?.qq_link && !session.error
                       && <section className="qq-settings-link" aria-label="QQ 账号关联">
                       <h3>QQ 账号关联</h3>
@@ -504,7 +503,9 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
                         <Button type="button" size="sm" aria-label="恢复界面字体默认值" onClick={() => updateFont('pixel', true)}>恢复默认</Button>
                       </div>
                     </div>}
-                    {fields.filter(field => field.tab === selected).map(renderFullField)}
+                    {configGroups(fields, selected).map(({ key, title, fields: groupFields }) => key
+                      ? <section key={key} aria-label={title}><h4>{title}</h4>{groupFields.map(renderFullField)}</section>
+                      : groupFields.map(renderFullField))}
                   </div>
                   {selected === '' && <AppearancePanel />}
                 </section>}
@@ -538,10 +539,10 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
       </section>}
       <fieldset disabled={busy} className="qq-settings-fields"><legend className="console-sr-only">配置字段</legend>
         {selected === 'qq' && <section className="qq-settings-page">
-        {qqGroups.map(([group, title, description]) => <section key={group} className="qq-settings-group"
+        {qqGroups.map(({ key: group, title, description, fields: groupFields }) => <section key={group} className="qq-settings-group"
           data-qq-group={group} aria-label={title}>
           <h2>{title}</h2><p>{description}</p>
-          <div className="qq-settings-grid">{fields.filter(field => field.tab === 'qq' && qqGroup(field.key) === group).map(renderField)}</div>
+          <div className="qq-settings-grid">{groupFields.map(renderField)}</div>
           {group === 'connection' && <section className="qq-settings-link" aria-label="QQ 账号关联">
             <h3>QQ 账号关联</h3>
             {session.error && <p role="alert">{configError(session.error)}</p>}
