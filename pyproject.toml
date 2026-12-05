@@ -297,6 +297,22 @@ type = "forbidden"
 source_modules = ["aureus.memory"]
 forbidden_modules = ["aureus.heartbeat", "aureus.agenda", "aureus.people", "aureus.organs"]
 
+[[tool.importlinter.contracts]]
+name = "工具层不反向依赖业务及界面层"
+type = "forbidden"
+source_modules = ["aureus.tools"]
+forbidden_modules = [
+    "aureus.heartbeat",
+    "aureus.web",
+    "aureus.core",
+    "aureus.channels",
+    "aureus.host",
+    "aureus.cli",
+    "aureus.plugins",
+    "aureus.monitor",
+    "aureus.lab",
+]
+
 [dependency-groups]
 dev = [
     "import-linter>=2.16",

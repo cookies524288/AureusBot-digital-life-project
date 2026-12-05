@@ -3,15 +3,21 @@
 import json
 import sqlite3
 from collections import Counter
+from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
 
 from pydantic import JsonValue
 
 from aureus.common import AureusPaths, Clock, ConfigError
-from aureus.core.runtime import open_people
-from aureus.identity import IdentityError, IdentityService, SingleInstanceLockError
-from aureus.people import HistoricalKind, HistoricalPublication, HistoricalRecord, PeopleError
+from aureus.identity import Identity, IdentityError, IdentityService, SingleInstanceLockError
+from aureus.people import (
+    HistoricalKind,
+    HistoricalPublication,
+    HistoricalRecord,
+    PeopleDirectory,
+    PeopleError,
+)
 from aureus.tools.migrate.maibot_catalog import MigrationError, encode_row, read_rows, read_tables
 from aureus.tools.migrate.maibot_package import Source
 from aureus.tools.migrate.maibot_staging import open_staged_snapshot, open_staging
@@ -215,7 +221,13 @@ def _report(publications: list[HistoricalPublication]) -> dict[str, object]:
     return {"operation": "publish-people", "tables": tables}
 
 
-def publish_people(staging: Path, instance: str, home: Path, clock: Clock) -> dict[str, object]:
+def publish_people(
+    staging: Path,
+    instance: str,
+    home: Path,
+    clock: Clock,
+    open_people: Callable[[AureusPaths, Clock, Identity, ExitStack], PeopleDirectory],
+) -> dict[str, object]:
     """从显式暂存库和目标目录发布人物资料，返回脱敏的按表对账。"""
     if not instance.strip():
         raise MigrationError("invalid_source")

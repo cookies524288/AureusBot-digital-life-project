@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from aureus.cli.inspect_commands import EXIT_FAILURE, EXIT_OK
 from aureus.common import AureusPaths, SystemClock
+from aureus.core.runtime import open_people
 from aureus.memory import MemoryIndex
 from aureus.timeline import TimelineDatabase
 from aureus.tools.migrate.maibot import inspect_database, open_readonly_database
@@ -81,7 +82,7 @@ def configure_maibot_parser(parser: argparse.ArgumentParser) -> None:
 
 def _run_migration(args: argparse.Namespace) -> dict[str, object]:
     if args.action == "publish-people":
-        return publish_people(args.staging, args.instance, args.home, SystemClock())
+        return publish_people(args.staging, args.instance, args.home, SystemClock(), open_people)
     if args.action == "publish-language":
         return publish_language(args.instance, args.staging, args.target)
     if args.action in {"publish-memory", "publish-memory-events"}:
