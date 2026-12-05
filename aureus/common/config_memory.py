@@ -1,0 +1,454 @@
+"""图片视觉、索引、长期记忆与语言学习配置。"""
+
+from typing import Annotated, ClassVar, Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from aureus.common.config_meta import FILE_ONLY_FIELD, meta_field
+from aureus.common.config_types import (
+    drop_legacy_keys,
+)
+
+
+class VisionConfig(BaseModel):
+    """普通会话图片的直连预算与后台描述开关（D185）。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    enabled: Annotated[
+        bool,
+        meta_field(
+            "视觉模型直接看图",
+            "只给支持看图的规划或回复模型附图，不影响后台生成说明。",
+            "vision",
+            order=50,
+        ),
+    ] = True
+    max_images_per_request: Annotated[
+        int,
+        meta_field(
+            "单次附图上限", "每次请求最多附带几张普通图片；填零不附图。", "vision", order=51
+        ),
+    ] = Field(default=3, ge=0, le=10)
+    history_scan_limit: Annotated[
+        int,
+        meta_field(
+            "选图回看条数",
+            "筛选普通图片时回看多少条历史记录，不改变规划器的文字上下文。",
+            "vision",
+            order=52,
+        ),
+    ] = Field(default=20, ge=1, le=50)
+    image_max_side: Annotated[
+        int,
+        meta_field(
+            "附图最长边（像素）",
+            "等比缩小超过此尺寸的图片，不放大小图或改变原件。",
+            "vision",
+            order=53,
+        ),
+    ] = Field(default=512, ge=256, le=2048)
+    background_descriptions: Annotated[
+        bool,
+        meta_field(
+            "后台图片说明", "在当前会话后台生成缺少的普通图片说明，不阻塞规划。", "vision", order=54
+        ),
+    ] = True
+    background_description_limit: Annotated[
+        int,
+        meta_field(
+            "每轮后台描述上限", "每轮最多处理多少张缺少说明的普通图片。", "vision", order=55
+        ),
+    ] = Field(default=8, ge=1, le=20)
+
+
+class IndexingConfig(BaseModel):
+    """配置好嵌入模型后自动持续建索引（aureus.toml 的 [indexing]，设计见 D125）。"""
+
+    # 严格类型，理由同 SafetyConfig：开关写成数字、条数写成字符串要报错，不悄悄转换。
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    # 总开关（D5）。关掉后回到回复后按需补建、人工维护和收到图片时索引。
+    auto_build_enabled: Annotated[
+        bool,
+        meta_field(
+            "自动构建索引",
+            "配置嵌入模型后在后台补建索引；关闭后保留按需索引和人工维护。",
+            "indexing",
+            order=64,
+        ),
+    ] = True
+    # 后台构建器每批最多处理多少条表达、表情描述或图片；范围 1–200。
+    batch_size: Annotated[
+        int,
+        meta_field(
+            "每批索引条数",
+            "后台每批最多处理多少条表达、表情描述或图片，范围一到二百。",
+            "indexing",
+            order=65,
+        ),
+    ] = Field(default=32, ge=1, le=200)
+    # 两批之间等待多少秒；0 表示不额外等待，让出一拍就继续。
+    interval_seconds: Annotated[
+        float,
+        meta_field(
+            "索引批次间隔（秒）",
+            "两批后台索引之间等待的秒数；零表示让出执行机会后继续。",
+            "indexing",
+            order=66,
+        ),
+    ] = Field(default=5.0, ge=0, le=3600, allow_inf_nan=False)
+
+
+class MemoryConfig(BaseModel):
+    """增量记忆索引和按关键词召回的开关与上限（D80）。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    enabled: Annotated[
+        bool, meta_field("记忆索引", "是否为记忆建立可搜索的索引。", "memory", order=218)
+    ] = True
+    recall_enabled: Annotated[
+        bool, meta_field("回复记忆检索", "回复前是否查找相关旧记忆。", "memory", order=219)
+    ] = True
+    heuristic_recall_enabled: Annotated[
+        bool,
+        meta_field(
+            "规划前自动召回",
+            "按当前对话里的回忆提示词预取记忆，并为规划器补充当前批次发送者的简略画像。",
+            "memory",
+            order=220,
+        ),
+    ] = True
+    graph_recall_enabled: Annotated[
+        bool,
+        meta_field(
+            "关系图谱检索", "允许检索关系图中的人物和关联证据作为回复参考。", "memory", order=221
+        ),
+    ] = True
+    recall_feedback_enabled: Annotated[
+        bool,
+        meta_field(
+            "人工召回评价",
+            "允许评价已投递回复使用的召回依据，不改变召回结果。",
+            "memory",
+            order=230,
+        ),
+    ] = True
+    removal_operations_enabled: Annotated[
+        bool,
+        meta_field(
+            "允许可逆移除记忆资料",
+            "是否开放对记忆资料的移除与撤销操作；不是删除原始记录。",
+            "memory",
+            order=222,
+        ),
+    ] = True
+    # 普通检索与融合后的最终条数；自然召回和查询工具各有自己的上限（D118）。
+    max_results: Annotated[
+        int, meta_field("记忆检索上限", "一次最多找回多少条相关记忆。", "memory", order=223)
+    ] = Field(default=6, ge=1, le=20)
+    # 每轮规划前按回忆提示词自然召回的条数（D118）。
+    heuristic_max_results: Annotated[
+        int,
+        meta_field(
+            "自然召回条数", "每轮规划前按回忆提示词自然召回的条数，范围 1–20。", "memory", order=224
+        ),
+    ] = Field(default=3, ge=1, le=20)
+    heuristic_profile_max_results: Annotated[
+        int,
+        meta_field(
+            "简略画像条数",
+            "每轮规划前最多提供几位已认识发送者的画像，范围 0–5，0 关闭。",
+            "memory",
+            order=225,
+        ),
+    ] = Field(default=2, ge=0, le=5)
+    heuristic_fact_max_results: Annotated[
+        int,
+        meta_field(
+            "自然召回事实条数",
+            "每轮规划前单独提供的事实条数，范围 0–20，0 关闭，不影响主动查询。",
+            "memory",
+            order=226,
+        ),
+    ] = Field(default=0, ge=0, le=20)
+    heuristic_profile_chars: Annotated[
+        int,
+        meta_field(
+            "简略画像字数", "每位发送者的简略画像字数上限，范围 40–300。", "memory", order=227
+        ),
+    ] = Field(default=120, ge=40, le=300)
+    # 规划器的 query_memory 不传 limit 时的条数（D118）。
+    query_default_limit: Annotated[
+        int,
+        meta_field(
+            "查询工具默认条数",
+            "规划器查询记忆时没有指定条数，就使用这个默认条数，范围 1–20。",
+            "memory",
+            order=228,
+        ),
+    ] = Field(default=8, ge=1, le=20)
+    # 多轮规划器记忆召回合并后的完整条目字符预算（D172）。
+    max_recall_chars: Annotated[
+        int,
+        meta_field(
+            "多轮召回字符上限",
+            "规划器合并多轮记忆查询时的总字符预算，范围 100–20000；只保留放得下的完整条目。",
+            "memory",
+            order=229,
+        ),
+    ] = Field(default=4000, ge=100, le=20000)
+    index_batch: Annotated[
+        int, meta_field("索引批量条数", "每次最多把多少条记录加入索引。", "memory", order=231)
+    ] = Field(default=200, ge=1, le=5000)
+    consolidation_enabled: Annotated[
+        bool,
+        meta_field("后台记忆整理", "允许在后台整理之前尚未处理的记忆记录。", "memory", order=232),
+    ] = True
+    consolidation_batch: Annotated[
+        int,
+        meta_field("记忆整理批量条数", "每批后台整理最多读取多少条候选记录。", "memory", order=233),
+    ] = Field(default=64, ge=1, le=500)
+    consolidation_half_life_days: Annotated[
+        float,
+        meta_field(
+            "记忆权重半衰期（天）",
+            "整理记忆时，按这个时长计算时间衰减：经过一个半衰期，记忆的时间权重减半。",
+            "memory",
+            order=234,
+        ),
+    ] = Field(default=30.0, gt=0, allow_inf_nan=False)
+    consolidation_extract_enabled: Annotated[
+        bool,
+        meta_field(
+            "整理时提取记忆要点",
+            "开启后台记忆整理后，是否再用总结器官提取事实或关系。",
+            "memory",
+            order=235,
+        ),
+    ] = True
+    knowledge_vector_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    knowledge_vector_backfill_batch: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=32, ge=1, le=200
+    )
+    rrf_k: Annotated[int, FILE_ONLY_FIELD] = Field(default=60, ge=1, le=200)
+    rrf_sparse_weight: Annotated[float, FILE_ONLY_FIELD] = Field(default=0.40, ge=0, le=1)
+    rrf_vector_weight: Annotated[float, FILE_ONLY_FIELD] = Field(default=0.45, ge=0, le=1)
+    rrf_graph_weight: Annotated[float, FILE_ONLY_FIELD] = Field(default=0.15, ge=0, le=1)
+    rerank_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    heuristic_impression_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    heuristic_impression_ttl_seconds: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=120, ge=10, le=600
+    )
+    heuristic_impression_min_new_messages: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=3, ge=1, le=20
+    )
+    reinforcement_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    reinforcement_max_half_life_days: Annotated[float, FILE_ONLY_FIELD] = Field(
+        default=180.0, ge=30.0, le=730.0
+    )
+    auto_correction_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+
+
+class LanguageConfig(BaseModel):
+    """习得语言的召回、增量学习与表达向量候选上限（D89、D119）。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    recall_enabled: Annotated[
+        bool,
+        meta_field(
+            "回复参考习得语言",
+            "回复前检索可用的表达方式和黑话。配好本机嵌入模型后，自动使用表达向量；"
+            "没有向量结果时使用普通候选。",
+            "language",
+            order=236,
+        ),
+    ] = True
+    cleanup_enabled: Annotated[
+        bool,
+        meta_field(
+            "定期整理学习条目",
+            "合并重复表达与黑话，停用无释义且从未进入回复参考的学习条目；不删除，可恢复。",
+            "language",
+            order=67,
+        ),
+    ] = True
+    curation_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    curation_mode: Annotated[Literal["report", "apply"], FILE_ONLY_FIELD] = "report"
+    curation_expression_similarity: Annotated[float, FILE_ONLY_FIELD] = Field(
+        default=0.92, ge=0.7, le=0.99
+    )
+    curation_persona_mode: Annotated[Literal["conservative", "adapt"], FILE_ONLY_FIELD] = (
+        "conservative"
+    )
+    curation_jargon_window_days: Annotated[int, FILE_ONLY_FIELD] = Field(default=14, ge=1, le=90)
+    curation_jargon_recheck_days: Annotated[int, FILE_ONLY_FIELD] = Field(default=30, ge=7, le=365)
+    curation_emoji_similarity: Annotated[float, FILE_ONLY_FIELD] = Field(
+        default=0.95, ge=0.8, le=0.99
+    )
+    cleanup_interval_hours: Annotated[
+        int,
+        meta_field(
+            "学习整理间隔（小时）",
+            "后台检查重复和无用学习条目的间隔；恢复的条目至少保护一天。",
+            "language",
+            order=68,
+        ),
+    ] = Field(default=24, ge=1, le=168)
+    cleanup_batch_limit: Annotated[
+        int,
+        meta_field(
+            "每批学习整理上限",
+            "每次维护最多停用的条目总数，由表达和黑话共享，余下留到后续批次。",
+            "language",
+            order=69,
+        ),
+    ] = Field(default=200, ge=1, le=1000)
+    # 器官绑定固定（D107）；向量索引随嵌入模型自动启用，不再有开关。
+    organ: ClassVar[str] = "summarizer"
+    expression_quality_enabled: Annotated[
+        bool,
+        meta_field(
+            "独立质检表达",
+            "默认开启。判断器官每批最多额外检查 10 个表达，按可选模型预算计费。"
+            "不合适、检查失败或预算拒绝的条目不入库；质检通过的条目无需人工批准。",
+            "language",
+            order=237,
+        ),
+    ] = True
+    # 质检固定走 judge：原默认为空时，开启质检会拒收全部新表达。
+    expression_quality_organ: ClassVar[str] = "judge"
+    # 表达向量召回最多取多少条候选，范围 1–50，默认 20（D119、D184）。
+    expression_vector_candidates: Annotated[
+        int,
+        meta_field(
+            "表达召回候选数",
+            "表达向量召回时最多取多少条候选，范围 1–50，默认 20。",
+            "language",
+            order=238,
+        ),
+    ] = Field(default=20, ge=1, le=50)
+    expression_rerank_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    expression_rerank_pool_size: Annotated[int, FILE_ONLY_FIELD] = Field(default=50, ge=10, le=100)
+    expression_rerank_top_k: Annotated[int, FILE_ONLY_FIELD] = Field(default=15, ge=5, le=30)
+
+    @model_validator(mode="after")
+    def _check_rerank_limits(self) -> Self:
+        if self.expression_rerank_top_k > self.expression_rerank_pool_size:
+            raise ValueError("表达重排序返回条数不能超过粗召回条数。")
+        return self
+
+    # 表达选择固定走 fast_model（D119）；没有配置时退回向量前 5，不整池注入。
+    expression_selector_organ: ClassVar[str] = "fast_model"
+
+    @model_validator(mode="before")
+    @classmethod
+    def ignore_legacy_keys(cls, value: object) -> object:
+        """旧配置里已删除或已固定的键照常读取、忽略（D107、D109、D120）。"""
+        return drop_legacy_keys(
+            value,
+            (
+                "organ",
+                "expression_quality_organ",
+                "expression_selector_organ",
+                "use_vector_expression",
+                "learning_enabled",
+                "reference_chars",
+            ),
+        )
+
+
+class DiaryConfig(BaseModel):
+    """每日日记的器官、当地写作时刻和长度限制（D80）。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    enabled: Annotated[
+        bool, meta_field("日记", "是否根据当天的经历写日记。", "diary", order=239)
+    ] = True
+    # 固定使用 summarizer 器官（D107）。
+    organ: ClassVar[str] = "summarizer"
+    write_after_hour: Annotated[
+        int, meta_field("日记起写时间", "每天几点以后可以开始写日记。", "diary", order=240)
+    ] = Field(default=22, ge=0, le=23)
+    max_input_chars: Annotated[
+        int, meta_field("经历字数上限", "写日记时最多参考多少字符的经历。", "diary", order=241)
+    ] = Field(default=6000, ge=1000, le=50000)
+    max_chars: Annotated[
+        int, meta_field("日记字数上限", "单篇日记最多保留多少字符。", "diary", order=242)
+    ] = Field(default=1500, ge=100, le=10000)
+
+    @model_validator(mode="before")
+    @classmethod
+    def ignore_legacy_organ(cls, value: object) -> object:
+        """旧配置里的 organ 照常读取、忽略（D107）。"""
+        return drop_legacy_keys(value, ("organ",))
+
+
+class PersonaGrowthConfig(BaseModel):
+    """人设成长的慢速调整规则；会改自己的行为默认关闭（D81）。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    enabled: Annotated[
+        bool,
+        meta_field("人设成长", "是否允许根据经历调整可成长的人设层。", "persona_growth", order=243),
+    ] = False
+    # 固定使用 summarizer 器官（D107）。
+    organ: ClassVar[str] = "summarizer"
+    max_input_chars: Annotated[
+        int,
+        meta_field(
+            "材料字数上限", "提出建议前最多参考多少字符的材料。", "persona_growth", order=244
+        ),
+    ] = Field(default=6000, ge=1000, le=50000)
+    layer_cooldown_days: Annotated[
+        int,
+        meta_field(
+            "同层调整间隔（天）", "同一层人设两次调整至少相隔多少天。", "persona_growth", order=245
+        ),
+    ] = Field(default=7, ge=1, le=365)
+    min_similarity: Annotated[
+        float,
+        meta_field(
+            "新旧相似度下限",
+            "新内容和原内容至少要有多相似才允许采用。",
+            "persona_growth",
+            order=246,
+        ),
+    ] = Field(default=0.7, ge=0.3, le=0.99)
+    max_chars_from_empty: Annotated[
+        int,
+        meta_field(
+            "空层首写字数上限",
+            "首次填写空白人设层时最多可以写多少字符。",
+            "persona_growth",
+            order=247,
+        ),
+    ] = Field(default=200, ge=20, le=1000)
+    max_layer_chars: Annotated[
+        int,
+        meta_field("单层字数上限", "一层人设最多可以保留多少字符。", "persona_growth", order=248),
+    ] = Field(default=1000, ge=100, le=5000)
+
+    check_immutable_conflict: Annotated[bool, FILE_ONLY_FIELD] = True
+    include_diary: Annotated[bool, FILE_ONLY_FIELD] = False
+    include_whitelisted_friends: Annotated[bool, FILE_ONLY_FIELD] = False
+    whitelisted_friend_person_ids: Annotated[tuple[int, ...], FILE_ONLY_FIELD] = ()
+    whitelisted_friend_min_affinity: Annotated[float, FILE_ONLY_FIELD] = Field(
+        default=70.0, ge=50.0, le=99.0
+    )
+
+    @field_validator("whitelisted_friend_person_ids", mode="before")
+    @classmethod
+    def read_friend_ids(cls, value: object) -> object:
+        """TOML 数组进入不可变配置后保持稳定顺序。"""
+        return tuple(value) if isinstance(value, list) else value
+
+    @model_validator(mode="before")
+    @classmethod
+    def ignore_legacy_organ(cls, value: object) -> object:
+        """旧配置里的 organ 照常读取、忽略（D107）。"""
+        return drop_legacy_keys(value, ("organ",))

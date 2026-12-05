@@ -1,0 +1,212 @@
+"""心跳节奏、消息防抖和规划器控制。"""
+
+from typing import Annotated, ClassVar, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from aureus.common.config_meta import FILE_ONLY_FIELD, meta_field
+from aureus.common.config_types import (
+    DEFAULT_THOUGHT_DEADLINE_SECONDS,
+)
+
+
+class HeartbeatPlanningConfig(BaseModel):
+    """心跳的配置（aureus.toml 的 [heartbeat]，设计见 docs/10-decisions.md 的 D41）。"""
+
+    # 和 SafetyConfig 一样用严格类型：写成字符串或 true/false 的数字直接报错，不悄悄转换。
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    session_notes_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    session_notes_max_items: Annotated[int, FILE_ONLY_FIELD] = Field(default=5, ge=1, le=15)
+    session_notes_max_item_chars: Annotated[int, FILE_ONLY_FIELD] = Field(default=80, ge=20, le=200)
+    session_notes_max_total_chars: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=300, ge=50, le=1000
+    )
+    session_notes_cooldown_seconds: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=600, ge=0, le=86400
+    )
+    session_notes_judge_guard_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+
+    # 没有新消息时，隔多少真实秒跳一拍（02 号文档第 3 节“例如每分钟一次”）。
+    # 不许小于 1 秒：写成 0.001 之类的数字，心跳就会空转、占满一个 CPU 核。
+    tick_interval_seconds: Annotated[
+        float,
+        meta_field("心跳间隔（秒）", "程序每隔多少秒检查一次待处理的事。", "heartbeat", order=80),
+    ] = Field(default=60.0, ge=1)
+    # 已废弃（D69 第 7 条）：旧的四种神经递质模型已删，这个开关不再起作用。
+    # 写了它的旧配置照常启动，启动时警告一次；下个阶段删掉这个字段。None 表示没写。
+    advance_biomodel: Annotated[bool | None, FILE_ONLY_FIELD] = None
+    # 每拍算出的认知状态是否在自述变化时写进时间线（D34、D41 第 4 条；D5 每个机制都能单独关）。
+    broadcast_cognitive_state: Annotated[
+        bool, meta_field("状态变化记录", "是否把认知状态的变化记进时间线。", "heartbeat", order=87)
+    ] = True
+    # 关闭时最多等进行中的器官调用多少秒，等不到就取消（D41 第 6 条）。
+    shutdown_grace_seconds: Annotated[
+        float,
+        meta_field(
+            "关机等待上限（秒）", "关机时最多给正在执行的任务多少秒收尾。", "heartbeat", order=88
+        ),
+    ] = Field(default=60.0, ge=0)
+    thought_deadline_seconds: Annotated[
+        float,
+        meta_field(
+            "单轮思考时限（秒）",
+            "从开始思考计时，超时只结束生成，不发送假回复。填 0 关闭；保存后重启生效。",
+            "heartbeat",
+            order=108,
+        ),
+    ] = DEFAULT_THOUGHT_DEADLINE_SECONDS
+    # 回复时带上最近多少条对话（包括刚收到的新消息）。
+    recent_message_limit: Annotated[
+        int, meta_field("常规对话条数", "平时回复时可以参考最近多少条对话。", "heartbeat", order=89)
+    ] = Field(default=20, ge=1)
+    # 正文就绪后最多再等表情多久，超时就只发文字（D117）。
+    emoji_selection_grace_seconds: Annotated[
+        float,
+        meta_field(
+            "表情等待宽限（秒）",
+            "正文就绪后最多等多久让表情一起发。超过时先发文字；启用补发后，仍可在本轮稍后发表情。",
+            "heartbeat",
+            order=90,
+        ),
+    ] = Field(default=0.8, ge=0, le=5)
+    reply_organ: ClassVar[str] = "replyer"
+    # 兼容原配置。各档位的回复流程都先请求规划器。
+    planning_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    # D94：只关闭自主翻阅及规划器的特别关心调整，保留重要来信唤醒。
+    inbox_attention_enabled: Annotated[
+        bool,
+        meta_field(
+            "自主翻阅和特别关心调整",
+            "允许自主翻阅收件箱，并由规划器调整特别关心；关闭后仍会因重要来信唤醒。",
+            "heartbeat",
+            order=94,
+        ),
+    ] = True
+    # 每轮每会话最多读这么多条最新未读，其余自动标已读（D145）。
+    inbox_read_limit: Annotated[
+        int,
+        meta_field(
+            "自主翻阅条数上限",
+            "每轮每会话最多读这么多条最新未读，回复针对这批；更早没读到的自动标已读，不堆积。"
+            "优先来信单独处理。保存后重启生效。",
+            "heartbeat",
+            order=95,
+        ),
+    ] = Field(default=15, ge=1, le=200)
+    inbox_residence_seconds: Annotated[
+        float,
+        meta_field(
+            "会话驻留时长（秒）",
+            "回复后留在当前会话继续接收消息的时间；设为零关闭，其他值为三十到三千六百秒。",
+            "heartbeat",
+            order=56,
+        ),
+    ] = Field(default=300.0, ge=0, le=3600)
+    mention_pull_enabled: Annotated[
+        bool,
+        meta_field(
+            "优先读取点名消息",
+            "优先读取提及自己或特别关心联系人的消息；不会授予抢占当前思考的权限。",
+            "heartbeat",
+            order=57,
+        ),
+    ] = True
+    idle_priority_handoff_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    conversation_boredom_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    conversation_boredom_window_seconds: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=600, ge=60, le=3600
+    )
+    conversation_boredom_reply_window: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=5, ge=2, le=20
+    )
+    conversation_boredom_min_samples: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=2, ge=2, le=20
+    )
+    conversation_boredom_high_at: Annotated[float, FILE_ONLY_FIELD] = Field(default=0.6, ge=0, le=1)
+    # 消息防抖档位（D142）：off 不等待；fast/natural/steady 的等待规则见 heartbeat/debounce.py。
+    # 群聊和私聊共用一个档位。
+    message_debounce_mode: Annotated[
+        Literal["off", "fast", "natural", "steady"],
+        meta_field(
+            "消息防抖档位",
+            "合并同一会话短时间内连续来信的等待档位：关闭不等待；快速安静 1 秒、活跃 3 秒、同人 1 "
+            "秒、换人 0.5 秒；自然 2/5/2/0.5 秒；沉稳 "
+            "4/7/4/2 秒。三档共用规则：裸图开批至少 4 秒，批次内纯表情包不延长，整批最多 8 秒，"
+            "@或提及最多 1 秒。群聊和私聊共用一个档位。保存后重启生效。",
+            "heartbeat",
+            choice_labels={"off": "关闭", "fast": "快速", "natural": "自然", "steady": "沉稳"},
+            order=96,
+        ),
+    ] = "steady"
+    # 快速反应模式（D142）：规划器使用流式请求，新消息可打断并带上新消息重来。
+    planner_message_steering: Annotated[
+        bool,
+        meta_field(
+            "快速反应模式",
+            "开启时规划器使用流式请求，思考期间的新消息可以打断并带上新消息重来；"
+            "关闭后规划器不被打断，只按防抖等待。保存后重启生效。",
+            "heartbeat",
+            order=97,
+        ),
+    ] = True
+    # 一轮规划最多因新消息打断重来几次；0 表示从不打断（D142）。
+    planner_steering_max_interrupts: Annotated[
+        int,
+        meta_field(
+            "打断重来上限",
+            "一轮规划最多因新消息打断重来几次，范围 0–20；0 表示从不打断。用尽后本轮不再打断，"
+            "保证最终回复。保存后重启生效。",
+            "heartbeat",
+            order=98,
+        ),
+    ] = Field(default=0, ge=0, le=20)
+    # Planner 工具循环上限（D158）；第 1 小步仍保持每轮单工具行为。
+    inner_monologue_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    inner_monologue_max_age_seconds: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=7200, ge=300, le=86400
+    )
+    planner_deferred_tools_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    tool_result_preview_chars: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=1000, ge=300, le=4000
+    )
+    tool_micro_compact_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    tool_micro_compact_min_steps: Annotated[int, FILE_ONLY_FIELD] = Field(default=5, ge=3, le=16)
+    tool_micro_compact_keep_recent: Annotated[int, FILE_ONLY_FIELD] = Field(default=3, ge=1, le=8)
+    planner_context_max_tokens: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=12000, ge=2000, le=128000
+    )
+    planner_max_rounds: Annotated[
+        int,
+        meta_field(
+            "规划工具轮数上限",
+            "一轮思考中最多执行多少轮工具查询，达到上限后停止继续查询。",
+            "heartbeat",
+            order=60,
+        ),
+    ] = Field(default=8, ge=1, le=32)
+    planner_max_calls_per_round: Annotated[
+        int,
+        meta_field(
+            "每轮规划工具上限", "一次规划响应最多允许执行多少个工具调用。", "heartbeat", order=61
+        ),
+    ] = Field(default=4, ge=1, le=8)
+    planner_max_total_calls: Annotated[
+        int,
+        meta_field(
+            "本次规划工具总上限",
+            "一次思考的所有规划轮次合计最多执行多少个工具调用。",
+            "heartbeat",
+            order=62,
+        ),
+    ] = Field(default=12, ge=1, le=64)
+    planner_duplicate_call_limit: Annotated[
+        int,
+        meta_field(
+            "重复规划工具上限",
+            "同一工具与同一参数最多允许重复调用多少次，避免无限查询。",
+            "heartbeat",
+            order=63,
+        ),
+    ] = Field(default=2, ge=1, le=5)
+    plan_organ: ClassVar[str] = "planner"
