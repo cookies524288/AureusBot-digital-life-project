@@ -635,7 +635,8 @@ def test_console_browser_pages_load_and_cached_switch_meets_budget(
         assert not any("/console/assets/persona-" in url for url in first_module_loads)
         assert all(
             "/api/" not in url
-            or url.split("/api/", 1)[1].split("?", 1)[0] in {"status", "overview", "timeline"}
+            or url.split("/api/", 1)[1].split("?", 1)[0]
+            in {"status", "overview", "timeline", "theme-packs/active"}
             for url in first_module_loads
         )
         browser.command("Page.reload")
@@ -658,7 +659,10 @@ return performance.now();
                 browser,
                 f"""
 const sample = {json.dumps(TIMELINE_TEXT)};
-const theme = document.querySelector('button[aria-label="深色主题"]');
+const theme = await wait(() => {{
+  const toggle = document.querySelector('button[aria-label="深色主题"]');
+  return toggle && !toggle.closest('[inert]') && toggle;
+}}, '总览入场后主题可操作');
 if ({json.dumps(dark)}) theme.click();
 const expectedTheme = {json.dumps("dark" if dark else "light")};
 await wait(() => document.documentElement.dataset.theme === expectedTheme, '主题未生效');

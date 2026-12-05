@@ -536,6 +536,7 @@ if (request.searchParams.get('availability') !== 'archived') throw Error('实时
 if (!document.getElementById('console-wait-status').hidden) throw Error('后台资源刷新显示等待');
 """,
         )
+        browser.evaluate(f"window.pictureDark = {str(dark).lower()}")
         metrics = cast(
             dict[str, float],
             _evaluate(
@@ -550,13 +551,22 @@ const go = async (path, predicate) => {
   return performance.now() - start;
 };
 const picture = () => ready() && text('生产入口更新图片');
+const memory = () => heading('长期记忆') && link('/memory/images');
 const overview = () => heading('总览') && text('测试状态');
 await go('/overview', overview);
+if (window.pictureDark) {
+  const theme = await wait(() => {
+    const toggle = document.querySelector('[aria-label=深色主题]');
+    return toggle && !toggle.closest('[inert]') && toggle;
+  }, '总览主题按钮');
+  if (theme.getAttribute('aria-pressed') !== 'true') theme.click();
+}
+await go('/memory', memory);
 await go('/memory/images', picture);
 const before = pictureRequests.length;
 const samples = [];
 for (let index = 0; index < 20; index++) {
-  await go('/overview', overview);
+  await go('/memory', memory);
   samples.push(await go('/memory/images', picture));
 }
 samples.sort((left, right) => left - right);
@@ -567,10 +577,10 @@ return {
 """,
             ),
         )
-        assert metrics["requests"] == 0
+        assert metrics["requests"] == 0, metrics
         assert metrics["p95"] <= 300, f"{width}px 图片缓存切页 p95 {metrics['p95']:.1f}ms"
         if dark:
-            _evaluate(browser, "document.querySelector('[aria-label=深色主题]').click();")
+            assert browser.evaluate("document.documentElement.dataset.theme") == "dark"
         _evaluate(
             browser,
             """

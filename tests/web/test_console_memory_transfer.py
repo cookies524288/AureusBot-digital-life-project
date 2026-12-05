@@ -254,8 +254,11 @@ await wait(() => button('卸载'), '只刷新');
 if (writes().length !== 1 || writes()[0].mode !== 'merge' ||
     writes()[0].file !== '实际安装.amembundle')
   throw Error('补发或写入旧文件');
-window.confirm = () => false;
 button('卸载').click();
+await wait(() => document.querySelector('dialog[open]')?.innerText.includes('确认卸载记忆包'),
+  '卸载确认框');
+(await wait(() => button('取消'), '取消卸载')).click();
+await wait(() => !document.querySelector('dialog[open]'), '关闭卸载确认框');
 if (transferCalls.some(call => call.path.endsWith('/uninstall'))) throw Error('取消后仍卸载');
 """,
         )
@@ -268,7 +271,10 @@ if (transferCalls.some(call => call.path.endsWith('/uninstall'))) throw Error('�
         _evaluate(
             browser,
             """
-window.confirm = () => true; button('卸载').click();
+button('卸载').click();
+await wait(() => document.querySelector('dialog[open]')?.innerText.includes('确认卸载记忆包'),
+  '卸载确认框');
+(await wait(() => button('确认'), '确认卸载')).click();
 await wait(() => text('卸载完成。') && button('恢复'), '真实撤回');
 button('确认生成并下载').click();
 await wait(() => text('交给浏览器下载'), '实际导出');
@@ -293,7 +299,11 @@ if (generated.selection.content_level !== 'full' || !generated.selection.preview
         _evaluate(
             browser,
             """
-button('恢复').click(); await wait(() => text('恢复完成。') && button('卸载'), '真实恢复');
+button('恢复').click();
+await wait(() => document.querySelector('dialog[open]')?.innerText.includes('确认恢复记忆包'),
+  '恢复确认框');
+(await wait(() => button('确认'), '确认恢复')).click();
+await wait(() => text('恢复完成。') && button('卸载'), '真实恢复');
 """,
         )
         assert service.memory.search(["海岛旅行"], set(), 10)
@@ -309,7 +319,8 @@ button('确认合并').click();
 await wait(() => transferRelease && text('正在安装'), '离页前写入在途');
 link('/overview').click(); await wait(() => heading('总览'), '离开交换页');
 transferRelease(); transferRelease = null;
-link('/memory/transfer').click();
+link('/memory').click();
+(await wait(() => link('/memory/transfer'), '长期记忆导入导出入口')).click();
 await wait(() => heading('导入导出'), '重新进入');
 if (text('安装成功') || text('已取消，未安装。') || document.querySelector(bundle).files.length)
   throw Error('上一页回执污染新页面');
