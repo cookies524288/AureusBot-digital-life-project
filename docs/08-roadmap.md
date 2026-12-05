@@ -512,17 +512,17 @@
 
 2026-12-04 路线图 3.153（D291）[全站前端复审与一致性修复](tasks/3.153-frontend-consistency-audit.md) **完成，待实机体验验收**。已完成三组只读审查与38次合成路由快照，按任务单修复字体、共享动效、长文本、实时同步、图片竞态与学习工作台性能。
 
-### 3.154–3.161 · 智能核心全面升级（实施中）
+### 3.154–3.161 · 智能核心全面升级（已完成）
 
 2026-12-04 按维护者拍板（D293–D300），在严格守住「没有装饰」和「数字生命」原则前提下，拆成 8 份独立模块任务接续在 3.153 之后由 Codex 逐个实现、复审并串行合入：
 
 | 步骤 | 决定 | 任务单 | 状态 |
 |---|---|---|---|
-| 3.154 | D293 | [本地重排序器官（Reranker）与表达选词方案 C](tasks/3.154-reranker-and-expression-selection.md) | 源码与控制台静态包已就绪，待实机验收 |
-| 3.155 | D294/D301 | [长期记忆三路混合召回、语义印象预取、自动纠错与强化曲线](tasks/3.155-hybrid-memory-and-self-correction.md) | 自动画像分层发布与静态包已就绪，待实机验收 |
-| 3.156 | D295/D302 | [细粒度人际关系账本与独立预算](tasks/3.156-social-ledger-and-budget.md) | 多人关系块与静态包已就绪，待实机验收 |
-| 3.157 | D296/D303 | [原生语料策展官、本地梗百科、对话反馈闭环与人设成长升级](tasks/3.157-curation-memes-feedback-persona.md) | 定时续话反馈与静态包已就绪，待实机验收 |
-| 3.158 | D297 | [全局唯一 3 轮内心独白与 Planner 主流 Agent 四层工具链瘦身](tasks/3.158-inner-monologue-and-planner-slimming.md) | 源码与静态包已就绪，待实机核对开销 |
-| 3.159 | D298 | [每会话独立开关、人工提示词与 Bot 自主「会话注意事项」](tasks/3.159-session-prompts-and-notes.md) | 源码与控制台静态包已就绪，待实机验收 |
-| 3.160 | D299/D304 | [表达纯净化、闭环升级、错别字纠错与真实夜间沉淀](tasks/3.160-expression-polish-typo-and-nightly-reflection.md) | 沉淀取材与授权复核已就绪，待实机验收 |
-| 3.161 | D300/D305/D306 | [QQ 空间独立平台通道与 QQ 名片点赞工具](tasks/3.161-qzone-platform-and-qq-like.md) | D306 设置、公开图库与配图发帖已合入，待 SnowLuma 实机验收 |
+| 3.154 | D293 | [本地重排序器官（Reranker）与表达选词方案 C](tasks/3.154-reranker-and-expression-selection.md) | 已合入，维护者确认实机验收通过 |
+| 3.155 | D294/D301 | [长期记忆三路混合召回、语义印象预取、自动纠错与强化曲线](tasks/3.155-hybrid-memory-and-self-correction.md) | 已合入，维护者确认实机验收通过 |
+| 3.156 | D295/D302 | [细粒度人际关系账本与独立预算](tasks/3.156-social-ledger-and-budget.md) | 已合入，维护者确认实机验收通过 |
+| 3.157 | D296/D303 | [原生语料策展官、本地梗百科、对话反馈闭环与人设成长升级](tasks/3.157-curation-memes-feedback-persona.md) | 已合入，维护者确认实机验收通过 |
+| 3.158 | D297 | [全局唯一 3 轮内心独白与 Planner 主流 Agent 四层工具链瘦身](tasks/3.158-inner-monologue-and-planner-slimming.md) | 已合入，维护者确认实机验收通过 |
+| 3.159 | D298 | [每会话独立开关、人工提示词与 Bot 自主「会话注意事项」](tasks/3.159-session-prompts-and-notes.md) | 已合入，维护者确认实机验收通过 |
+| 3.160 | D299/D304 | [表达纯净化、闭环升级、错别字纠错与真实夜间沉淀](tasks/3.160-expression-polish-typo-and-nightly-reflection.md) | 已合入，维护者确认实机验收通过 |
+| 3.161 | D300/D305/D306 | [QQ 空间独立平台通道与 QQ 名片点赞工具](tasks/3.161-qzone-platform-and-qq-like.md) | 已合入，维护者确认实机验收通过 |
