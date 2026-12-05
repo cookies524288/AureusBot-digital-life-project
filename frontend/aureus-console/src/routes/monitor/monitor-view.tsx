@@ -1,28 +1,29 @@
+import { Card, Disclosure } from '../../ui'
 import type { ReactNode } from 'react'
 import { formatRecordTime } from '../timeline-data'
 import { TimelineItem } from '../timeline-item'
 import { issueLevels, issueSources, statusFeeds, type Issue, type MonitorStatus } from './monitor-data'
 
 export function IssueCard({ issue }: { issue: Issue }) {
-  return <article className="monitor-issue" data-issue-key={issue.key} data-level={issue.level}>
+  return <Card role="article" className="monitor-issue" data-issue-key={issue.key} data-level={issue.level}>
     <h2>{issue.title} · {issueLevels[issue.level]} · {issueSources[issue.source]} · {issue.count} 次</h2>
     <p>首次 <time dateTime={issue.first_seen}>{formatRecordTime(issue.first_seen)}</time>｜最近{' '}
       <time dateTime={issue.last_seen}>{formatRecordTime(issue.last_seen)}</time></p>
     <p>影响：{issue.impact}</p>
     <p>建议：{issue.suggestion}</p>
-    <details><summary>详情</summary>
+    <Disclosure summary="详情">
       <p>{[issue.category, issue.module, issue.function].filter(Boolean).join(' · ')}</p>
-    </details>
-  </article>
+    </Disclosure>
+  </Card>
 }
 
 function StatusCard({ title, label, children, full = false }: {
   title: string; label: string; children: ReactNode; full?: boolean
 }) {
-  return <section className={`monitor-card${full ? ' monitor-state' : ''}`} aria-label={label}>
+  return <Card role="region" className={`monitor-card${full ? ' monitor-state' : ''}`} aria-label={label}>
     <header className="monitor-card-bar"><h2>{title}</h2></header>
     <div className="monitor-card-body">{children}</div>
-  </section>
+  </Card>
 }
 
 export function StatusView({ status }: { status: MonitorStatus }) {
@@ -31,7 +32,7 @@ export function StatusView({ status }: { status: MonitorStatus }) {
   const energyText = energy == null ? '不限' : `${Math.round(energy * 100)}%`
   return <div className="monitor-status-content"><div className="monitor-status-grid">
     <StatusCard title="运行状态" label="运行状态"><div className="monitor-readout">
-      <span className="monitor-state-dot" data-busy={overview.thinking && !overview.maintenance_paused}
+      <span className={`monitor-state-dot${!overview.thinking && !overview.maintenance_paused ? ' ui-anim-status-pulse' : ''}`} data-busy={overview.thinking && !overview.maintenance_paused}
         data-paused={overview.maintenance_paused || undefined} aria-hidden="true" />
       <span>{overview.maintenance_paused ? '维护暂停中' : overview.thinking ? '正在想' : '空闲'}</span></div>
       <p className="monitor-task">当前任务：<span>{overview.current_task || '待机'}</span></p>

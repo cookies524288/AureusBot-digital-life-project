@@ -1,3 +1,4 @@
+import { Button } from '../../ui'
 import { SessionSettingsPanel } from './session-settings'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -110,9 +111,9 @@ export function InboxThread({ entry, backToList, live }: {
   }
 
   return <div className="inbox-thread">
-    <header className="inbox-thread-heading"><h2 title={entry.name}>{entry.name}</h2><button type="button" onClick={backToList}>返回会话列表</button></header>
+    <header className="inbox-thread-heading"><h2 title={entry.name}>{entry.name}</h2><Button type="button" onClick={backToList}>返回会话列表</Button></header>
     {thread.error && <div role="alert"><p>{queryErrorMessage(thread.error)}</p>
-      <button type="button" disabled={busy} onClick={thread.olderFailed ? readOlder : () => void thread.refresh()}>重试</button></div>}
+      <Button type="button" disabled={busy} onClick={thread.olderFailed ? readOlder : () => void thread.refresh()}>重试</Button></div>}
     {thread.loading && <p role="status">正在加载消息…</p>}
     {!thread.accessDenied && <>
       {!('archive' in entry) && <SessionSettingsPanel conversation={entry.key} />}
@@ -125,8 +126,8 @@ export function InboxThread({ entry, backToList, live }: {
           if (element.scrollTop <= olderThreshold) readOlder()
           else if (element.scrollTop <= element.clientHeight * 1.5) void thread.warmOlder()
         }}>
-        {thread.data?.older && <button type="button" className="inbox-load-older" disabled={busy} onClick={readOlder}>
-          {thread.loadingOlder ? '正在加载更早的消息…' : '加载更早的消息'}</button>}
+        {thread.data?.older && <Button type="button" className="inbox-load-older" size="sm" disabled={busy} onClick={readOlder}>
+          {thread.loadingOlder ? '正在加载更早的消息…' : '加载更早的消息'}</Button>}
         {thread.data?.messages.length === 0 && <p>没有可查看的消息。</p>}
         {thread.data?.messages.map(message => <MessageRow key={threadMessageKey(message)} message={message} entry={entry}
           media={media} onDenied={onDenied} />)}

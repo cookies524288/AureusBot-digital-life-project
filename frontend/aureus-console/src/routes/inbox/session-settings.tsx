@@ -1,3 +1,4 @@
+import { Button, Disclosure, Field, Switch, Textarea } from '../../ui'
 import { useEffect, useState } from 'react'
 import { apiData, jsonPost } from '../../lib/api'
 import type { Conversation } from './inbox-data'
@@ -46,30 +47,29 @@ export function SessionSettingsPanel({ conversation, title = "会话设置" }: {
       setError(failure instanceof Error ? failure.message : String(failure))
     } finally { setBusy(false) }
   }
-  return <details onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>{title}</summary>
+  return <Disclosure summary={title} onToggle={event => setOpen(event.currentTarget.open)}>
     {error && <p role="alert">{error}</p>}
     {open && !snapshot && !error && <p role="status">正在读取会话设置…</p>}
     {open && snapshot && draft && <>
       <form onSubmit={event => { event.preventDefault(); void change('settings', { ...jsonPost(draft), method: 'PUT' }) }}>
-        <label><input type="checkbox" checked={draft.enabled} onChange={event => setDraft({ ...draft, enabled: event.target.checked })} />启用自动回复</label>
-        <label><input type="checkbox" checked={draft.notes_locked} onChange={event => setDraft({ ...draft, notes_locked: event.target.checked })} />锁定 Bot 修改</label>
-        <label>人工固定提示词<textarea value={draft.manual_prompt} maxLength={1500} onChange={event => setDraft({ ...draft, manual_prompt: event.target.value })} /></label>
-        <button type="submit" disabled={busy}>保存设置</button>
+        <Field label="启用自动回复"><Switch checked={draft.enabled} onChange={event => setDraft({ ...draft, enabled: event.target.checked })} /></Field>
+        <Field label="锁定 Bot 修改"><Switch checked={draft.notes_locked} onChange={event => setDraft({ ...draft, notes_locked: event.target.checked })} /></Field>
+        <label>人工固定提示词<Textarea value={draft.manual_prompt} maxLength={1500} onChange={event => setDraft({ ...draft, manual_prompt: event.target.value })} /></label>
+        <Button type="submit" disabled={busy}>保存设置</Button>
       </form>
       <h3>会话注意事项</h3>
       <ul>{snapshot.notes.map(note => <li key={note.id}>{note.content} · {note.source === 'bot' ? 'Bot' : '维护者'}
-        <button type="button" disabled={busy} onClick={() => { setEditing(note.id); setContent(note.content) }}>编辑</button>
-        <button type="button" disabled={busy} onClick={() => void change(`notes/${note.id}`, { method: 'DELETE' })}>移除</button>
+        <Button type="button" disabled={busy} onClick={() => { setEditing(note.id); setContent(note.content) }}>编辑</Button>
+        <Button type="button" disabled={busy} onClick={() => void change(`notes/${note.id}`, { method: 'DELETE' })}>移除</Button>
       </li>)}</ul>
       <form onSubmit={event => { event.preventDefault(); void change(editing == null ? 'notes' : `notes/${editing}`, { ...jsonPost({ content }), method: editing == null ? 'POST' : 'PUT' }) }}>
-        <label>{editing == null ? '新增注意事项' : '编辑注意事项'}<textarea value={content} maxLength={200} required onChange={event => setContent(event.target.value)} /></label>
-        <button type="submit" disabled={busy || !content.trim()}>保存注意事项</button>
+        <label>{editing == null ? '新增注意事项' : '编辑注意事项'}<Textarea value={content} maxLength={200} required onChange={event => setContent(event.target.value)} /></label>
+        <Button type="submit" disabled={busy || !content.trim()}>保存注意事项</Button>
       </form>
-      <details><summary>修改历史</summary><ul>{snapshot.audit.map(item => <li key={item.id}>
+      <Disclosure summary="修改历史"><ul>{snapshot.audit.map(item => <li key={item.id}>
         {item.before_content ?? '空'} → {item.after_content ?? '空'}
-        {item.action !== 'rejected' && <button type="button" disabled={busy} onClick={() => void change('notes/rollback', jsonPost({ audit_id: item.id }))}>恢复此操作前</button>}
-      </li>)}</ul></details>
+        {item.action !== 'rejected' && <Button type="button" disabled={busy} onClick={() => void change('notes/rollback', jsonPost({ audit_id: item.id }))}>恢复此操作前</Button>}
+      </li>)}</ul></Disclosure>
     </>}
-  </details>
+  </Disclosure>
 }

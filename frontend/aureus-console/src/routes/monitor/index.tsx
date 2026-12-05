@@ -1,3 +1,4 @@
+import { Button, PageHeader, Select } from '../../ui'
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useRouter } from '@tanstack/react-router'
 import { useEffect } from 'react'
@@ -38,17 +39,17 @@ function LogsPanel() {
   const update = (patch: Partial<IssueFilter>) => client.setQueryData(monitorKeys.filter, { ...filter, ...patch })
   return <div id="monitor-logs-panel" role="tabpanel" aria-labelledby="monitor-logs-tab">
     <div className="monitor-filters">
-      <label>时间范围<select value={filter.hours} onChange={event => update({ hours: Number(event.target.value) as IssueFilter['hours'] })}>
+      <label>时间范围<Select size="sm" value={filter.hours} onChange={event => update({ hours: Number(event.target.value) as IssueFilter['hours'] })}>
         <option value={1}>1 小时</option><option value={24}>24 小时</option><option value={168}>7 天</option>
-      </select></label>
-      <label>级别<select value={filter.level} onChange={event => update({ level: event.target.value as IssueFilter['level'] })}>
+      </Select></label>
+      <label>级别<Select size="sm" value={filter.level} onChange={event => update({ level: event.target.value as IssueFilter['level'] })}>
         <option value="">全部</option>{Object.entries(issueLevels).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
-      </select></label>
-      <label>来源<select value={filter.source} onChange={event => update({ source: event.target.value as IssueFilter['source'] })}>
+      </Select></label>
+      <label>来源<Select size="sm" value={filter.source} onChange={event => update({ source: event.target.value as IssueFilter['source'] })}>
         <option value="">全部</option>{Object.entries(issueSources).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
-      </select></label>
-      <button type="button" disabled={query.isFetching} aria-label="刷新日志"
-        onClick={() => void runActiveRequest(() => query.refetch())}>刷新</button>
+      </Select></label>
+      <Button type="button" disabled={query.isFetching} aria-label="刷新日志"
+        onClick={() => void runActiveRequest(() => query.refetch())}>刷新</Button>
     </div>
     {query.isPending && <p role="status">正在读取日志…</p>}
     {query.error && <p role="alert" className="monitor-error">日志刷新失败。{errorMessage(query.error)}</p>}
@@ -64,14 +65,11 @@ export default function MonitorPage() {
   const logs = pathname === MONITOR_LOGS_PATH
   const statusFetching = useIsFetching({ queryKey: monitorKeys.status }) > 0
   return <section className="monitor-page" data-view={logs ? 'logs' : 'status'} aria-labelledby="monitor-heading">
-    <header>
-      <h1 id="monitor-heading">观察</h1>
-      {!logs && <button className="ui-btn ui-btn-sm" type="button" disabled={statusFetching}
-        onClick={() => void runActiveRequest(() => client.refetchQueries({ queryKey: monitorKeys.status }))}>刷新状态</button>}
-    </header>
+    <PageHeader title="观察" headingId="monitor-heading" actions={!logs && <Button size="sm" type="button" disabled={statusFetching}
+        onClick={() => void runActiveRequest(() => client.refetchQueries({ queryKey: monitorKeys.status }))}>刷新状态</Button>} />
     <div className="monitor-tabs" role="tablist" aria-label="观察视图">
       {[['status', '状态', MONITOR_STATUS_PATH], ['logs', '日志', MONITOR_LOGS_PATH]].map(([id, title, path]) =>
-        <button key={id} id={`monitor-${id}-tab`} role="tab" type="button" aria-controls={`monitor-${id}-panel`}
+        <button className="ui-tab" key={id} id={`monitor-${id}-tab`} role="tab" type="button" aria-controls={`monitor-${id}-panel`}
           aria-selected={logs === (id === 'logs')} onClick={() => void router.navigate({ href: path })}>{title}</button>)}
     </div>
     {logs ? <LogsPanel /> : <StatusPanel />}

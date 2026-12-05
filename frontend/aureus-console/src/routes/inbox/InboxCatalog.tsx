@@ -1,3 +1,4 @@
+import { Badge, Button } from '../../ui'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -100,23 +101,23 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
   return <section className="inbox-catalog" aria-labelledby="inbox-catalog-title">
     <header className="inbox-catalog-header">
       <h1 id="inbox-catalog-title" ref={heading} tabIndex={-1}>{titles[showing]}</h1>
-      {showing !== 'desktop' && <button className="inbox-home" type="button" aria-label="返回平台桌面" title="返回平台桌面" onClick={() => enter('desktop')}><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" shapeRendering="crispEdges" aria-hidden="true"><path transform="rotate(-90 8 8)" d="M7 2h2v1h1v1h1v1h1v1h1v2h-2V7h-1V6H9v8H7V6H6v1H5v1H3V6h1V5h1V4h1V3h1z"/></svg></button>}
+      {showing !== 'desktop' && <Button className="inbox-home" iconOnly type="button" aria-label="返回平台桌面" title="返回平台桌面" onClick={() => enter('desktop')}><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" shapeRendering="crispEdges" aria-hidden="true"><path transform="rotate(-90 8 8)" d="M7 2h2v1h1v1h1v1h1v1h1v2h-2V7h-1V6H9v8H7V6H6v1H5v1H3V6h1V5h1V4h1V3h1z"/></svg></Button>}
     </header>
     {query.isPending && <p role="status">正在读取平台会话…</p>}
     {query.error && <div role="alert"><p>{queryErrorMessage(query.error)}</p>
-      <button type="button" disabled={query.isFetching} onClick={() => void runActiveRequest(() => query.refetch())}>重试</button>
+      <Button type="button" disabled={query.isFetching} onClick={() => void runActiveRequest(() => query.refetch())}>重试</Button>
     </div>}
     {(missingSelection || selectionLost) && <p role="status">原来的平台会话已不存在，已返回平台桌面。</p>}
     {catalog && showing === 'desktop' && <>
       <div className="inbox-catalog-tiles">
       <p>点击图标进入会话；右键图标打开平台设置。</p>
-      <button type="button" aria-expanded={showSpace} onClick={() => setShowSpace(value => !value)}>QQ 空间</button>
+      <Button type="button" aria-expanded={showSpace} onClick={() => setShowSpace(value => !value)}>QQ 空间</Button>
       {showSpace && <section aria-label="QQ 空间状态">
         {space.isPending && <p role="status">正在读取 QQ 空间状态…</p>}
         {space.error && <p role="alert">{queryErrorMessage(space.error)}</p>}
         {space.data && <QzoneStatusPanel status={space.data} />}
       </section>}
-      <button type="button" aria-label="进入 QQ 会话" title="右键配置" aria-description="右键配置" onClick={platformClick}
+      <Button type="button" aria-label="进入 QQ 会话" title="右键配置" aria-description="右键配置" onClick={platformClick}
         onPointerDown={event => {
           configured.current = false
           if (event.pointerType !== 'touch') return
@@ -143,8 +144,8 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
             openSettings()
             configured.current = false
           }
-        }}><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" shapeRendering="crispEdges"><path d="M5 1h6v1h2v2h1v5h1v3h-2v2h1v1H9v-1H7v1H2v-1h1v-2H1V9h1V4h1V2h2z"/><path fill="var(--surface,#fff)" d="M5 5h2v2H5zm4 0h2v2H9zm-4 5h6v3H5z"/><path fill="#d17b33" d="M6 8h4v1H6z"/></svg>QQ</button>
-      {Boolean(catalog.archives?.length) && <button type="button" onClick={() => enter('archive')}><ShellIcon name="inbox" />未归类历史</button>}
+        }}><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" shapeRendering="crispEdges"><path d="M5 1h6v1h2v2h1v5h1v3h-2v2h1v1H9v-1H7v1H2v-1h1v-2H1V9h1V4h1V2h2z"/><path fill="var(--surface,#fff)" d="M5 5h2v2H5zm4 0h2v2H9zm-4 5h6v3H5z"/><path fill="#d17b33" d="M6 8h4v1H6z"/></svg>QQ</Button>
+      {Boolean(catalog.archives?.length) && <Button type="button" onClick={() => enter('archive')}><ShellIcon name="inbox" />未归类历史</Button>}
       </div>
     </>}
     {catalog && showing !== 'desktop' && !groups.length && <p role="status">{showing === 'qq' && !catalog.enabled
@@ -155,11 +156,11 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
           <h2>{group.title}</h2><ul>{group.entries.map(entry => {
             const id = conversationId(entry)
             const unread = 'unread_count' in entry ? entry.unread_count : 0
-            return <li key={id}><button type="button" ref={id === selectedId ? activeButton : undefined}
+            return <li key={id}><Button type="button" ref={id === selectedId ? activeButton : undefined}
               aria-pressed={id === selectedId} onClick={() => choose(entry)}>
-              <span>{entry.name}</span>{unread > 0 && <span className="inbox-catalog-unread" aria-label={`${unread} 条未读消息`}>
-                {unread > 99 ? '99+' : unread}</span>}
-            </button></li>
+              <span>{entry.name}</span>{unread > 0 && <Badge className="inbox-catalog-unread" tone="danger" aria-label={`${unread} 条未读消息`}>
+                {unread > 99 ? '99+' : unread}</Badge>}
+            </Button></li>
           })}</ul>
         </section>)}
       </nav>

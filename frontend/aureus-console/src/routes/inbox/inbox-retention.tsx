@@ -1,3 +1,4 @@
+import { Button, Input } from '../../ui'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -63,8 +64,8 @@ export function InboxRetention({ entry, refreshThread }: { entry: Conversation; 
       <p>仅从本会话平台视图移除：{preview.timeline_only} 条旧时间线记录。时间线与迁入备份仍保留，不撤回 QQ 服务器消息。其他原件仍使用的媒体不删除。</p>
       <p className="inbox-muted">会话已读水位 {preview.read_water} · 原件水位 {preview.inbox_water} · 旧来源水位 {preview.timeline_water}。近期收到及只有平台时间、无法确认本地收录日期的记录不清理。</p>
       {preview.originals + preview.timeline_only > 0 && blocked !== preview.id ? <form onSubmit={event => void confirm(event)}>
-        <input aria-label="确认清理的当前网页密码" name="password" type="password" autoComplete="current-password" required maxLength={256} />
-        <button className="ui-btn ui-btn-danger" type="submit" disabled={pending}>确认清理本地旧历史</button>
+        <Input aria-label="确认清理的当前网页密码" name="password" type="password" autoComplete="current-password" required maxLength={256} />
+        <Button variant="danger" type="submit" disabled={pending}>确认清理本地旧历史</Button>
       </form> : preview.originals + preview.timeline_only === 0 && <p>没有符合范围的历史，不需要确认。</p>}
     </>}
     <p role="status" className="inbox-muted">{status}</p>

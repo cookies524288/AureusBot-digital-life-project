@@ -1,3 +1,4 @@
+import { Button, ButtonGroup, Card, EmptyState, Select } from '../ui'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { runActiveRequest, useInitialReadWait } from '../lib/wait';
@@ -168,7 +169,7 @@ export default function Timeline() {
   return <section className="console-timeline-page" aria-labelledby="console-timeline-title">
     <header className="console-page-header"><div className="console-timeline-header-inner">
       <h1 id="console-timeline-title">时间线</h1>
-      <button className="console-page-button" type="button" onClick={refresh} disabled={query.isFetching}>刷新时间线</button>
+      <Button size="sm" type="button" onClick={refresh} disabled={query.isFetching}>刷新时间线</Button>
     </div>
     </header>
     <div className="console-timeline-scroll" ref={scrollRef} tabIndex={0} aria-label="时间线记录" role="region"
@@ -177,34 +178,34 @@ export default function Timeline() {
       }}>
       {Boolean(query.error || olderError) && <div className="console-page-error" role="alert">
         <p>{displayError(olderError ?? query.error)}</p>
-        <button className="console-page-button" type="button" onClick={olderError && data ? () => void loadOlder() : refresh}
-          disabled={query.isFetching || loadingOlder}>重试</button>
+        <Button size="sm" type="button" onClick={olderError && data ? () => void loadOlder() : refresh}
+          disabled={query.isFetching || loadingOlder}>重试</Button>
       </div>}
       {query.isPending && <p className="console-page-empty" role="status">正在读取时间线…</p>}
       {visibleData && <>
-        <div className="console-timeline-more">{visibleData.next_before_id !== null && <button className="console-page-button"
+        <div className="console-timeline-more">{visibleData.next_before_id !== null && <Button size="sm"
           type="button" onClick={() => void loadOlder()} disabled={loadingOlder || query.isFetching}>
-          {loadingOlder ? '正在读取更早的记录…' : '加载更早的'}</button>}</div>
-        <div className="console-page-card console-timeline-list" ref={listRef} aria-busy={query.isFetching || loadingOlder}>
-          {visibleData.records.length ? <TimelineRecords data={visibleData} /> : <p className="console-page-empty">这个时间范围里没有记录。</p>}
-        </div>
-        <section className="console-page-card console-summary-card" aria-labelledby="console-summary-title">
+          {loadingOlder ? '正在读取更早的记录…' : '加载更早的'}</Button>}</div>
+        <Card className="console-timeline-list" ref={listRef} aria-busy={query.isFetching || loadingOlder}>
+          {visibleData.records.length ? <TimelineRecords data={visibleData} /> : <EmptyState title="这个时间范围里没有记录。" />}
+        </Card>
+        <Card className="console-summary-card" aria-labelledby="console-summary-title">
           <h2 id="console-summary-title">滚动摘要</h2>
           {Object.entries(visibleData.summary).length ? Object.entries(visibleData.summary).map(([source, text]) =>
             <div key={source}><h3>{summarySource(source)}</h3><p className="console-record-content">{text}</p></div>)
             : <p className="console-page-muted">暂无滚动摘要。</p>}
-        </section>
+        </Card>
       </>}
     </div>
     <div className="console-timeline-toolbar"><div className="console-timeline-toolbar-inner">
-      <select value={selection.hours} aria-label="时间范围"
+      <Select value={selection.hours} aria-label="时间范围"
         onChange={event => select({ ...selection, hours: Number(event.target.value) })}>
         {ranges.map(([hours, label]) => <option value={hours} key={hours}>{label}</option>)}
-      </select>
-      <div className="console-page-controls" role="group" aria-label="事件筛选">
-        {timelineFilters.map(([label, types]) => <button className="console-page-button console-filter" type="button"
+      </Select>
+      <ButtonGroup className="console-page-controls" aria-label="事件筛选">
+        {timelineFilters.map(([label, types]) => <button className="ui-tab console-filter" type="button"
           key={label} aria-pressed={types === selection.types} onClick={() => select({ ...selection, types })}>{label}</button>)}
-      </div></div>
+      </ButtonGroup></div>
     </div>
   </section>;
 }

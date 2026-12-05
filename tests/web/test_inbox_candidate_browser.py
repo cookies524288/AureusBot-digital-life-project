@@ -769,8 +769,35 @@ def test_real_inbox_candidate(tmp_path: Path, built_console: None, width: int) -
                 )
             _evaluate(
                 browser,
-                "await wait(() => {const img = document.querySelector('figure img');"
-                "return img?.complete && img.naturalWidth;}, 'image');",
+                """
+const figure = await wait(() => document.querySelector('.inbox-private-image'), '图片区域');
+figure.scrollIntoView({block:'center'});
+await wait(() => {const img = figure.querySelector('img'); return img?.complete && img.naturalWidth;}, 'image');
+""",
+            )
+            _evaluate(
+                browser,
+                """
+const preview = await wait(() => {
+  const node = document.querySelector('.inbox-image-preview button');
+  return node?.getClientRects().length && !node.closest('[inert]') && node;
+}, '图片预览按钮可交互');
+preview.focus();
+if (document.activeElement !== preview) throw Error(`缩略图未获得焦点：${document.activeElement.outerHTML.slice(0, 100)}`);
+preview.click();
+await wait(() => document.querySelector('.inbox-picture-dialog:modal'), '图片预览打开');
+""",
+            )
+            browser.command(
+                "Input.dispatchKeyEvent", type="rawKeyDown", key="Escape", windowsVirtualKeyCode=27
+            )
+            browser.command(
+                "Input.dispatchKeyEvent", type="keyUp", key="Escape", windowsVirtualKeyCode=27
+            )
+            _evaluate(
+                browser,
+                "await wait(() => !document.querySelector('.inbox-picture-dialog:modal') && "
+                "document.activeElement.matches('.inbox-image-preview button'), '预览关闭后还原焦点');",
             )
             activate(browser, "查看图片说明")
             _evaluate(browser, "await wait(() => text('合成说明'), 'description');")

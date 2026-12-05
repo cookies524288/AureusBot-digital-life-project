@@ -37,7 +37,7 @@ test('日志仅渲染安全聚合字段，samples 即使存在也不显示', () 
     expect(markup).toContain(value)
   }
   expect(markup).not.toContain('原始私有异常')
-  expect(markup).toContain('<details>')
+  expect(markup).toMatch(/<details\b[^>]*><summary\b[^>]*>详情<\/summary>/)
 })
 
 test('未装配、空列表、不可读与截断分别显示真实状态', () => {

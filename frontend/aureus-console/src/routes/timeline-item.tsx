@@ -1,3 +1,4 @@
+import { Badge, Button } from '../ui'
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiData } from '../lib/api';
@@ -110,9 +111,9 @@ function RecallFeedback({ replyId }: { replyId: number }) {
       {items?.map(item => <div className="console-record-evidence" key={item.key}>
         <strong>{item.label}</strong>
         <span role="status">{item.rating === 'useful' ? '已标有用' : item.rating === 'not_useful' ? '已标无用' : '未评价'}</span>
-        <div className="console-page-controls">{ratings.map(([label, rating]) => <button
-          className="console-page-button" key={label} type="button" disabled={update.isPending || item.rating === rating}
-          onClick={() => update.mutate({ evidenceKey: item.key, rating })}>{label}</button>)}</div>
+        <div className="console-page-controls">{ratings.map(([label, rating]) => <Button
+          size="sm" key={label} type="button" disabled={update.isPending || item.rating === rating}
+          onClick={() => update.mutate({ evidenceKey: item.key, rating })}>{label}</Button>)}</div>
       </div>)}
     </>}
   </details>;
@@ -137,7 +138,7 @@ export function TimelineItem({ record, inContext, feedbackId }: {
   return <article className="console-timeline-item" data-record-id={record.id} data-in-context={inContext || undefined}>
     <div className="console-record-header">
       <strong>{eventName(record)}</strong>
-      <span className="console-record-visibility">{visibility[record.visibility] ?? record.visibility}</span>
+      <Badge className="console-record-visibility">{visibility[record.visibility] ?? record.visibility}</Badge>
     <div className="console-record-meta">
       <time dateTime={record.time}>{formatRecordTime(record.time)}</time>
       <span>{actor}{record.actor_id && `（${record.actor_id}）`}</span>
@@ -147,8 +148,8 @@ export function TimelineItem({ record, inContext, feedbackId }: {
     <p className="console-record-content" id={`console-record-${record.id}`}>
       {expanded || !truncated ? content : `${preview}…`}
     </p>
-    {truncated && <button className="console-page-button" type="button" aria-controls={`console-record-${record.id}`}
-      aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '收起正文' : '展开正文'}</button>}
+    {truncated && <Button size="sm" type="button" aria-controls={`console-record-${record.id}`}
+      aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '收起正文' : '展开正文'}</Button>}
     {actions.length > 0 && <ol className="console-record-actions">
       {actions.map((action, index) => <li key={index}>
         <strong>{plannerAction(String(action.action))} · {callStatus(String(action.status))}</strong>

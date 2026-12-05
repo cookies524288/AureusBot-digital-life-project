@@ -5,7 +5,7 @@
   --motion-press-active: 1px;
   --motion-press-shadow: inset 0 2px 3px rgb(0 0 0 / 22%);
   --motion-notice-offset: 8px;
-  --motion-status-duration: 1.6s;
+  --motion-status-duration: 3.4s;
   --motion-activity-duration: 1.2s;
   --motion-flow-duration: 1s;
   --motion-flow-distance: -100;
@@ -133,11 +133,23 @@ dialog.organ-editor-drawer[open]::backdrop, dialog.console-picture-dialog[open]:
 }
 @keyframes motion-soft-breath { 50% { opacity: .45; } }
 
-:root, [data-motion-activity-blink='pixel-step'] { --motion-activity-animation: motion-pixel-step var(--motion-activity-duration) steps(2, jump-none) infinite; }
-[data-motion-activity-blink='smooth-fade'] { --motion-activity-animation: motion-soft-breath var(--motion-activity-duration) ease-in-out infinite; }
-[data-motion-activity-blink='none'] { --motion-activity-animation: none; }
+:root, [data-motion-activity-blink='pixel-step'] {
+  --motion-activity-animation: motion-pixel-step var(--motion-activity-duration) step-end infinite;
+  --motion-activity-dots-animation: motion-activity-dots var(--motion-activity-duration) step-end infinite;
+}
+[data-motion-activity-blink='smooth-fade'] {
+  --motion-activity-animation: motion-soft-breath var(--motion-activity-duration) ease-in-out infinite;
+  --motion-activity-dots-animation: var(--motion-activity-animation);
+}
+[data-motion-activity-blink='none'] { --motion-activity-animation: none; --motion-activity-dots-animation: none; }
 .ui-anim-activity-blink { animation: var(--motion-activity-animation); }
-@keyframes motion-pixel-step { from { opacity: 1; } to { opacity: .12; } }
+.ui-anim-activity-dots { display:block; width:3ch; overflow:hidden; animation: var(--motion-activity-dots-animation); }
+@keyframes motion-pixel-step { 50%, 100% { opacity: var(--motion-activity-floor, 0); } }
+@keyframes motion-activity-dots {
+  from { width: 1ch; }
+  33.333% { width: 2ch; }
+  66.667%, 100% { width: 3ch; }
+}
 
 :root, [data-motion-flow-dash='march'] { --motion-flow-animation: motion-flow-march var(--motion-flow-duration) linear infinite; }
 [data-motion-flow-dash='slow-march'] { --motion-flow-animation: motion-flow-march calc(var(--motion-flow-duration) * 2) linear infinite; }

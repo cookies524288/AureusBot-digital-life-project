@@ -129,7 +129,7 @@ return {
                 PROBE
                 + """
 return {
-  status: measure('#monitor-status-panel > button'),
+  status: measure('.monitor-page .ui-page-header-actions > button'),
   tab: measure('.monitor-tabs [role=tab]'),
 };
 """,
@@ -149,14 +149,14 @@ return {
                 PROBE
                 + """
 return {
-  catalog: probe('inbox-catalog', '<div role="alert"><button>重试</button></div>', 'button'),
-  back: probe('inbox-thread', '<header class="inbox-thread-heading"><button>返回会话列表</button></header>',
+  catalog: probe('inbox-catalog', '<div role="alert"><button class="ui-btn">重试</button></div>', 'button'),
+  back: probe('inbox-thread', '<header class="inbox-thread-heading"><button class="ui-btn">返回会话列表</button></header>',
     '.inbox-thread-heading button'),
-  retry: probe('inbox-thread', '<div role="alert"><button>重试</button></div>', 'button'),
-  older: probe('inbox-thread', '<button class="inbox-load-older">加载更早的消息</button>', 'button'),
-  toggle: probe('inbox-private-image', '<button aria-expanded="false">收起说明</button>', 'button'),
+  retry: probe('inbox-thread', '<div role="alert"><button class="ui-btn">重试</button></div>', 'button'),
+  older: probe('inbox-thread', '<button class="ui-btn ui-btn-sm inbox-load-older">加载更早的消息</button>', 'button'),
+  toggle: probe('inbox-private-image', '<button class="ui-btn ui-btn-sm" aria-expanded="false">收起说明</button>', 'button'),
   imageRetry: probe('inbox-private-image',
-    '<div class="inbox-image-preview"><button>重试图片</button></div>',
+    '<div class="inbox-image-preview"><button class="ui-btn">重试图片</button></div>',
     '.inbox-image-preview > button'),
   imagePreview: probe('inbox-private-image',
     '<div class="inbox-image-preview"><button><img alt=""></button></div>',

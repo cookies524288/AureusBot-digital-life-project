@@ -1,4 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+
+import { Button, Dialog } from '../../ui'
 
 import { apiData, apiFile, ApiError } from '../../lib/api'
 import { ShellIcon } from '../../shell-icons'
@@ -107,8 +109,6 @@ export function InboxMedia({ path, kind, label, media, onDenied }: {
   path: string; kind: MediaKind; label: string; media: MediaSession; onDenied: (error: unknown) => void
 }) {
   const target = useRef<HTMLElement>(null)
-  const picture = useRef<HTMLDialogElement>(null)
-  const pictureTitle = useId()
   const [near, setNear] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
   const needsImage = near || previewOpen
@@ -134,7 +134,7 @@ export function InboxMedia({ path, kind, label, media, onDenied }: {
       setUrl(objectUrl)
     }).catch(reason => {
       if (controller.signal.aborted) return
-      picture.current?.close()
+      setPreviewOpen(false)
       // 401 已由公共请求层按会话处理，当前会话只在收到 403 时撤掉内容。
       if (reason instanceof ApiError && reason.status === 403) onDenied(reason)
       setError(queryErrorMessage(reason))
@@ -163,19 +163,19 @@ export function InboxMedia({ path, kind, label, media, onDenied }: {
     {url && !error ? <img src={url} alt="" decoding="async" referrerPolicy="no-referrer" /> : '•'}
   </span>
   return <figure className="inbox-private-image" ref={target} aria-label={label}>
-    <div className="inbox-image-preview">{url && !error ? <button type="button" onClick={() => { picture.current?.showModal(); setPreviewOpen(true) }} aria-label={`查看${label}`}>
+    <div className="inbox-image-preview">{url && !error ? <button type="button" onClick={() => setPreviewOpen(true)} aria-label={`查看${label}`}>
       <img src={url} alt={label} decoding="async" referrerPolicy="no-referrer" />
     </button> : <p role="status">{error || `${label} · 等待加载`}</p>}
-    {error && <button type="button" onClick={() => { setError(''); setAttempt(previous => previous + 1) }}>重试图片</button>}</div>
-    <button type="button" aria-expanded={showDescription} onClick={() => { setDescription(null); setShowDescription(value => !value) }}>
-      {showDescription ? '收起图片说明' : '查看图片说明'}</button>
+    {error && <Button onClick={() => { setError(''); setAttempt(previous => previous + 1) }}>重试图片</Button>}</div>
+    <Button size="sm" aria-expanded={showDescription} onClick={() => { setDescription(null); setShowDescription(value => !value) }}>
+      {showDescription ? '收起图片说明' : '查看图片说明'}</Button>
     {showDescription && <p className="inbox-image-description" role="status">{description instanceof Error ? description.message : !description ? '正在读取说明…' :
       description.description && description.source && ['vlm', 'emoji_catalog'].includes(description.source)
         ? `来源：${description.source === 'vlm' ? '视觉模型（VLM）' : '表情资料库'}\n${description.description}`
         : '没有已保存的图片说明。'}</p>}
-    {(url || previewOpen) && <dialog className="ui-dialog inbox-picture-dialog" ref={picture} onClose={() => setPreviewOpen(false)} aria-labelledby={pictureTitle} {...{ closedby: 'any' }}>
-      <header><h3 id={pictureTitle}>{label}</h3><form method="dialog"><button className="ui-btn ui-btn-icon" aria-label="关闭图片预览"><ShellIcon name="close" /></button></form></header>
+    {(url || previewOpen) && <Dialog className="inbox-picture-dialog" open={previewOpen} onOpenChange={setPreviewOpen} title={label}
+      headerAction={<Button iconOnly onClick={() => setPreviewOpen(false)} aria-label="关闭图片预览"><ShellIcon name="close" /></Button>}>
       <div className="inbox-picture-body">{url && <img src={url} alt={label} />}</div>
-    </dialog>}
+    </Dialog>}
   </figure>
 }
