@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator
-from datetime import UTC
+from datetime import UTC, timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -21,12 +21,17 @@ from aureus.channels.onebot_transport import OneBotError, OneBotTransport
 from aureus.channels.qzone import QzoneChannel
 from aureus.common import AureusPaths, BudgetCalendar, QQConfig
 from aureus.common.config import QzoneConfig
-from aureus.heartbeat.events import EVENT_INNER_MONOLOGUE, EVENT_QZONE_ACTION, EVENT_QZONE_FEED_READ
-from aureus.heartbeat.qzone_platform import QzonePlatform
+from aureus.heartbeat.events import (
+    EVENT_DIARY_WRITTEN,
+    EVENT_INNER_MONOLOGUE,
+    EVENT_QZONE_ACTION,
+    EVENT_QZONE_FEED_READ,
+)
+from aureus.heartbeat.qzone_platform import PublicWrite, QzonePlatform
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.people import PeopleDirectory
 from aureus.safety import PermissionChecker
-from aureus.timeline import VisibilityScope
+from aureus.timeline import ActorType, VisibilityScope
 from tests.database_fixtures import prepare_test_database
 from tests.heartbeat.test_main_loop import Factory, Harness, ScriptedOrgans, said
 
@@ -39,8 +44,17 @@ class FakeOneBot:
     async def call_action(self, socket: object, action: str, params: dict[str, Any]) -> object:
         assert socket is self.socket
         self.calls.append((action, params))
-        assert action == "get_qzone_feeds"
-        return [{"tid": "feed-1", "uin": 2000, "nickname": "合成好友", "content": "离线动态"}]
+        match action:
+            case "get_qzone_feeds":
+                return [
+                    {"tid": "feed-1", "uin": 2000, "nickname": "合成好友", "content": "离线动态"}
+                ]
+            case "send_qzone_msg":
+                return {"tid": "own-1"}
+            case "comment_qzone" | "delete_qzone_msg":
+                return None
+            case _:
+                pytest.fail(f"意外空间动作 {action}")
 
 
 class SpacePlanner(ScriptedOrgans):
@@ -144,6 +158,111 @@ async def test_idle_heartbeat_planner_browses_and_attaches_person(space_rig) -> 
     assert receipt.metadata["outcome"] == "success"
     [monologue] = rig.records(EVENT_INNER_MONOLOGUE)
     assert monologue.metadata["conversation_label"] == "QQ空间"
+
+
+@pytest.mark.asyncio
+async def test_idle_heartbeat_discovers_preapproved_public_writes(space_rig, monkeypatch) -> None:
+    rig, planner, transport, _ = space_rig
+    platform = rig.heartbeat._conversation.qzone
+    assert platform is not None
+    platform.config = platform.config.model_copy(
+        update={
+            "post_enabled": True,
+            "comment_enabled": True,
+            "browse_cooldown_seconds": 300,
+            "post_cooldown_seconds": 600,
+            "max_posts_per_day": 2,
+        }
+    )
+    entry = rig.timeline.append(EVENT_DIARY_WRITTEN, "今天整理了合成学习笔记", ActorType.ME)
+    action = "qzone_post"
+    arguments: dict[str, Any] = {"source_id": entry.id, "content": "整理笔记有了新收获"}
+    results: list[str] = []
+
+    async def write(request: OrganRequest) -> OrganResponse:
+        assert request.context["task"] == "qzone_visit"
+        names = {tool.name for tool in request.tools}
+        match len(request.tool_history):
+            case 0:
+                assert action not in names
+                if action == "qzone_post":
+                    assert f"{entry.id}:" in request.prompt and entry.content in request.prompt
+                if action == "qzone_delete_post":
+                    assert "own-1" in request.prompt
+                call = ToolCall("tool_search", "find", {"query": action})
+            case 1:
+                assert action in names
+                call = ToolCall(action, "write", arguments)
+            case 2:
+                results.append(request.tool_history[-1].results[0].content)
+                call = ToolCall("stop", "done", {})
+            case _:
+                pytest.fail("空间 Planner 调用超出回放脚本")
+        return OrganResponse("planner", "", tool_calls=(call,))
+
+    async def visit() -> None:
+        await rig.heartbeat.beat()
+        await rig.heartbeat.wait_for_thought()
+        await rig.heartbeat.beat()
+
+    monkeypatch.setattr(planner, "call", write)
+    await visit()
+    assert "己方帖号：own-1" in results[-1]
+    assert await platform.own_posts() == ["own-1"]
+
+    action, arguments = "qzone_delete_post", {"feed_id": "own-1"}
+    rig.clock.advance(timedelta(seconds=300))
+    await visit()
+    assert "冷却" in results[-1]
+    assert [name for name, _ in transport.calls] == ["send_qzone_msg"]
+
+    rig.clock.advance(timedelta(seconds=300))
+    await visit()
+    assert "平台确认" in results[-1]
+    assert await platform.own_posts() == []
+
+    await platform.browse(1)
+    rig.clock.advance(timedelta(seconds=300))
+    action, arguments = "qzone_comment", {"feed_id": "feed-1", "content": "谢谢分享"}
+    await visit()
+    assert "平台确认" in results[-1]
+    assert transport.calls == [
+        ("send_qzone_msg", {"content": "整理笔记有了新收获"}),
+        ("delete_qzone_msg", {"tid": "own-1"}),
+        ("get_qzone_feeds", {"limit": 1}),
+        ("comment_qzone", {"tid": "feed-1", "uin": 2000, "content": "谢谢分享"}),
+    ]
+    receipts = rig.records(EVENT_QZONE_ACTION)
+    assert [(row.metadata["action"], row.metadata["outcome"]) for row in receipts] == [
+        ("post", "success"),
+        ("delete", "rejected"),
+        ("delete", "success"),
+        ("browse", "success"),
+        ("comment", "success"),
+    ]
+    assert receipts[0].metadata["source_id"] == entry.id
+    assert all(row.visibility is VisibilityScope.PRIVATE for row in receipts)
+
+    sources = await platform.post_sources()
+    assert entry.id in sources
+    cases: tuple[tuple[PublicWrite, dict[str, Any]], ...] = (
+        ("post", {"source_id": entry.id + 100, "content": "虚构来源"}),
+        ("post", {"source_id": entry.id, "content": "重复发帖"}),
+        ("comment", {"feed_id": "unknown", "content": "评论未知动态"}),
+        ("comment", {"feed_id": "feed-1", "content": "冷却内再次评论"}),
+        ("delete", {"feed_id": "feed-1"}),
+    )
+    rig.clock.advance(timedelta(seconds=300))
+    for kind, proposed in cases:
+        assert "未获准" in await platform.public_write(kind, proposed, sources, lambda: True)
+    rig.clock.advance(timedelta(seconds=platform.config.comment_cooldown_seconds))
+    rig.heartbeat.halt("合成急停")
+    assert "未获准" in await platform.public_write("comment", arguments, sources, lambda: True)
+    assert len(transport.calls) == 4
+    assert all(
+        event.metadata["outcome"] == "rejected"
+        for event in rig.records(EVENT_QZONE_ACTION)[len(receipts) :]
+    )
 
 
 @pytest.mark.asyncio

@@ -71,6 +71,9 @@ _TOOL_NAMES = CORE_TOOL_NAMES | frozenset(
         "qq_send_like",
         "qzone_browse_feeds",
         "qzone_like",
+        "qzone_post",
+        "qzone_comment",
+        "qzone_delete_post",
     }
 )
 
@@ -162,11 +165,35 @@ class _SpaceLikeArguments(_ToolArguments):
     unlike: bool = False
 
 
+class _SpacePostArguments(_ToolArguments):
+    source_id: int = Field(gt=0, description="本次空间访问提供的真实经历编号")
+    content: str = Field(min_length=1, max_length=1000)
+    image_asset_ids: list[str] | None = None
+
+
+class _SpaceDeleteArguments(_ToolArguments):
+    feed_id: str = Field(min_length=1, max_length=160)
+
+
+class _SpaceCommentArguments(_SpaceDeleteArguments):
+    content: str = Field(min_length=1, max_length=500)
+
+
+type PlatformActionName = Literal[
+    "qq_send_like",
+    "qzone_browse_feeds",
+    "qzone_like",
+    "qzone_post",
+    "qzone_comment",
+    "qzone_delete_post",
+]
+
+
 @dataclass(frozen=True)
 class PlatformAction:
     """仅在已装配的独立平台处理的工具建议。"""
 
-    name: Literal["qq_send_like", "qzone_browse_feeds", "qzone_like"]
+    name: PlatformActionName
     arguments: dict[str, Any]
 
 
@@ -377,6 +404,8 @@ class PlannerToolOptions:
     qq_profile_like: bool = False
     qzone_browse: bool = False
     qzone_like: bool = False
+    qzone_post: bool = False
+    qzone_comment: bool = False
     qzone_only: bool = False
 
 
@@ -762,9 +791,7 @@ def planner_tools(
     if options.qzone_only:
         tools = [tool for tool in tools if tool.name == "stop"]
     extra_tools: tuple[
-        tuple[
-            bool, Literal["qq_send_like", "qzone_browse_feeds", "qzone_like"], str, type[_Arguments]
-        ],
+        tuple[bool, PlatformActionName, str, type[_Arguments]],
         ...,
     ] = (
         (
@@ -775,6 +802,24 @@ def planner_tools(
         ),
         (options.qzone_browse, "qzone_browse_feeds", "浏览 QQ 空间好友动态", _SpaceBrowseArguments),
         (options.qzone_like, "qzone_like", "为已读空间动态点赞或取消点赞", _SpaceLikeArguments),
+        (
+            options.qzone_only and options.qzone_post,
+            "qzone_post",
+            "引用真实经历发表 QQ 空间说说",
+            _SpacePostArguments,
+        ),
+        (
+            options.qzone_only and options.qzone_comment,
+            "qzone_comment",
+            "评论已读的空间动态",
+            _SpaceCommentArguments,
+        ),
+        (
+            options.qzone_only and options.qzone_post,
+            "qzone_delete_post",
+            "删除平台确认登记的己方说说",
+            _SpaceDeleteArguments,
+        ),
     )
     for enabled, action, brief, model in extra_tools:
         if enabled:

@@ -78,10 +78,10 @@ def test_qzone_status_distinguishes_enabled_and_disconnected(tmp_path: Path) -> 
 
 
 @pytest.mark.asyncio
-async def test_qzone_status_uses_committed_receipts_and_public_writes_stay_unavailable(
+async def test_qzone_status_uses_committed_receipts_and_disabled_writes_stay_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    parsed = QzoneConfig(enabled=True, post_enabled=True, comment_enabled=True)
+    parsed = QzoneConfig(enabled=True)
     rig = ConfigRig(tmp_path, runtime=RuntimeConfig(qzone=parsed))
     people = PeopleDirectory(rig.paths.database_file, rig.clock)
     people.open()
@@ -122,8 +122,8 @@ async def test_qzone_status_uses_committed_receipts_and_public_writes_stay_unava
         assert (
             state["enabled"]
             and state["connected"]
-            and state["post_enabled"]
-            and state["comment_enabled"]
+            and not state["post_enabled"]
+            and not state["comment_enabled"]
         )
         [feed] = state["feeds"]
         assert (
@@ -137,7 +137,14 @@ async def test_qzone_status_uses_committed_receipts_and_public_writes_stay_unava
         ]
         assert rig.client.post("/api/qzone/status", json={}).status_code == 405
         tools = planner_tools(
-            PlannerToolOptions(qzone_only=True, qzone_browse=True, qzone_like=True), slimming=True
+            PlannerToolOptions(
+                qzone_only=True,
+                qzone_browse=True,
+                qzone_like=True,
+                qzone_post=parsed.post_enabled,
+                qzone_comment=parsed.comment_enabled,
+            ),
+            slimming=True,
         )
         assert {tool.name for tool in tools} == {
             "stop",
@@ -169,8 +176,8 @@ async def test_qzone_status_uses_committed_receipts_and_public_writes_stay_unava
             actions=actions,
         )
         assert [(action.action, action.status) for action in actions] == [
-            ("unknown_tool", "requested"),
-            ("unknown_tool", "rejected"),
+            ("qzone_post", "requested"),
+            ("qzone_post", "rejected"),
         ]
         assert calls == ["get_qzone_feeds", "like_qzone"]
     finally:

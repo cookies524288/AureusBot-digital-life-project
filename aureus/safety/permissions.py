@@ -23,6 +23,7 @@ ACTION_REPLY_TO_USER = "reply_to_user"  # 回复用户的消息
 ACTION_WEB_SEARCH = "web_search"  # 只读搜索（D79）
 ACTION_BROWSE_QZONE = "browse_qzone"
 ACTION_LIKE_QZONE = "like_qzone"
+ACTION_WRITE_QZONE = "write_qzone"  # D305：平台开关和配额提供预授权。
 ACTION_LIKE_QQ_PROFILE = "like_qq_profile"
 ACTION_READ_WEB = "read_web"  # 只读网页（D79）
 
@@ -47,6 +48,7 @@ DEFAULT_ACTION_LEVELS: Mapping[str, PermissionLevel] = MappingProxyType(
         ACTION_READ_WEB: PermissionLevel.ROUTINE,
         ACTION_BROWSE_QZONE: PermissionLevel.ROUTINE,
         ACTION_LIKE_QZONE: PermissionLevel.TRACEABLE,
+        ACTION_WRITE_QZONE: PermissionLevel.TRACEABLE,
         ACTION_LIKE_QQ_PROFILE: PermissionLevel.ROUTINE,
     }
 )

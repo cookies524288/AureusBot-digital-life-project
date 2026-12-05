@@ -15,16 +15,40 @@ from aureus.common import BudgetCalendar, Clock, QQConfig
 from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.common.config import QzoneConfig
 from aureus.common.sqlite import open_connection
-from aureus.heartbeat.events import EVENT_QQ_PROFILE_LIKE, EVENT_QZONE_ACTION, EVENT_QZONE_FEED_READ
+from aureus.heartbeat.events import (
+    EVENT_DIARY_WRITTEN,
+    EVENT_NIGHTLY_REFLECTION,
+    EVENT_QQ_PROFILE_LIKE,
+    EVENT_QZONE_ACTION,
+    EVENT_QZONE_FEED_READ,
+)
 from aureus.people import PeopleDirectory
 from aureus.safety import PermissionChecker
-from aureus.safety.permissions import ACTION_BROWSE_QZONE, ACTION_LIKE_QQ_PROFILE, ACTION_LIKE_QZONE
-from aureus.timeline import ActorType, TimelineDatabase
+from aureus.safety.permissions import (
+    ACTION_BROWSE_QZONE,
+    ACTION_LIKE_QQ_PROFILE,
+    ACTION_LIKE_QZONE,
+    ACTION_WRITE_QZONE,
+)
+from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery
 from aureus.timeline.database import PrivateEvent
 
 logger = logging.getLogger(__name__)
 _ACCOUNT = re.compile(r"[1-9][0-9]{0,19}")
-type SpaceOperation = Literal["get_qzone_feeds", "like_qzone", "unlike_qzone"]
+type SpaceOperation = Literal[
+    "get_qzone_feeds",
+    "like_qzone",
+    "unlike_qzone",
+    "send_qzone_msg",
+    "comment_qzone",
+    "delete_qzone_msg",
+]
+type PublicWrite = Literal["post", "comment", "delete"]
+_WRITE_ACTIONS: dict[PublicWrite, SpaceOperation] = {
+    "post": "send_qzone_msg",
+    "comment": "comment_qzone",
+    "delete": "delete_qzone_msg",
+}
 
 
 def _short(value: object, size: int) -> str:
@@ -80,19 +104,30 @@ class QzonePlatform:
                 (day,),
             ).fetchone()[0]
             return count < self.config.max_likes_per_day
+        match action:
+            case "post" | "delete":
+                kinds = ("post", "delete")
+                maximum, cooldown = self.config.max_posts_per_day, self.config.post_cooldown_seconds
+            case "comment":
+                kinds = ("comment", "comment")
+                maximum = self.config.max_comments_per_day
+                cooldown = self.config.comment_cooldown_seconds
+            case _:
+                kinds = ("browse", "browse")
+                maximum = self.config.max_browses_per_day
+                cooldown = self.config.browse_cooldown_seconds
         (count,) = connection.execute(
             "SELECT count(*) FROM qzone_action_ledger WHERE budget_day=? AND outcome='success' "
-            "AND action_kind='browse'",
-            (day,),
+            "AND action_kind IN (?, ?)",
+            (day, *kinds),
         ).fetchone()
         (last,) = connection.execute(
             "SELECT max(recorded_at) FROM qzone_action_ledger "
-            "WHERE action_kind='browse' AND outcome!='rejected'"
+            "WHERE action_kind IN (?, ?) AND outcome!='rejected'",
+            kinds,
         ).fetchone()
-        return count < self.config.max_browses_per_day and (
-            last is None
-            or (now - datetime.fromisoformat(last)).total_seconds()
-            >= self.config.browse_cooldown_seconds
+        return count < maximum and (
+            last is None or (now - datetime.fromisoformat(last)).total_seconds() >= cooldown
         )
 
     def _read[T](self, read: Callable[[Connection], T]) -> T:
@@ -129,6 +164,8 @@ class QzonePlatform:
         detail: str,
         now: datetime,
         feeds: tuple[dict[str, Any], ...] = (),
+        *,
+        source_id: int | None = None,
     ) -> list[dict[str, Any]]:
         day = self._calendar.day_of(now).isoformat()
         recorded = now.isoformat()
@@ -139,7 +176,17 @@ class QzonePlatform:
                     EVENT_QZONE_ACTION,
                     detail,
                     ActorType.ME,
-                    {"channel": "qzone", "action": action, "target_id": target, "outcome": status},
+                    {
+                        "channel": "qzone",
+                        "action": action,
+                        "target_id": target,
+                        "outcome": status,
+                        **(
+                            {"account_id": self.qq.account_id, "source_id": source_id}
+                            if action in _WRITE_ACTIONS
+                            else {}
+                        ),
+                    },
                 )
             ]
             connection.execute(
@@ -181,9 +228,116 @@ class QzonePlatform:
                     "UPDATE qzone_feeds SET liked_by_me=? WHERE feed_id=?",
                     (action == "like", target),
                 )
+            if status == "success" and action == "comment":
+                connection.execute(
+                    "UPDATE qzone_feeds SET commented_by_me=1 WHERE feed_id=?", (target,)
+                )
             return new, events
 
         return await self._timeline.audited_change(change)
+
+    async def post_sources(self) -> dict[int, str]:
+        """提供近期真实的整理经历，只供本次自主访问引用。"""
+        records = await self._timeline.async_query(
+            TimelineQuery(
+                event_types=(EVENT_DIARY_WRITTEN, EVENT_NIGHTLY_REFLECTION),
+                actor_type=ActorType.ME,
+                limit=3,
+                latest=True,
+            )
+        )
+        return {
+            record.id: _short(record.content, 300) for record in records if record.content.strip()
+        }
+
+    async def own_posts(self) -> list[str]:
+        """从本账号确认的发帖和删除回执重建可操作的帖号。"""
+        ids: dict[str, None] = {}
+        since = 0
+        while records := await self._timeline.async_query(
+            TimelineQuery(
+                since_id=since,
+                event_type=EVENT_QZONE_ACTION,
+                metadata={"account_id": self.qq.account_id, "outcome": "success"},
+            )
+        ):
+            for record in records:
+                target = record.metadata["target_id"]
+                if record.metadata["action"] == "post" and target:
+                    ids[target] = None
+                elif record.metadata["action"] == "delete":
+                    ids.pop(target, None)
+            since = records[-1].id
+        return list(ids)
+
+    async def public_write(
+        self,
+        action: PublicWrite,
+        arguments: dict[str, Any],
+        sources: dict[int, str],
+        authorized: Callable[[], bool],
+    ) -> str:
+        """在共享空间锁内验证原件、开关、授权与额度，再核对真实回执。"""
+        target = arguments.get("feed_id", "")
+        source_id = arguments.get("source_id")
+        content = arguments.get("content", "").strip()
+        async with self._space_lock:
+            now = self._clock.now()
+            enabled = (
+                self.config.comment_enabled if action == "comment" else self.config.post_enabled
+            )
+            params: dict[str, Any] | None = None
+            if (
+                self.config.enabled
+                and enabled
+                and authorized()
+                and self._allowed(ACTION_WRITE_QZONE)
+            ):
+                if (
+                    action == "post"
+                    and source_id in sources
+                    and content
+                    and not arguments.get("image_asset_ids")
+                ):
+                    params = {"content": content}
+                elif action == "comment" and content:
+                    feed = await self._timeline.async_read(self._feed, target)
+                    allowed_friends = self.config.allowed_friend_account_ids
+                    if feed and (not allowed_friends or feed[0] in allowed_friends):
+                        params = {"tid": target, "uin": int(feed[0]), "content": content}
+                elif action == "delete" and target in await self.own_posts():
+                    params = {"tid": target}
+            if (
+                params is None
+                or not await self._timeline.async_read(self._read_budget, action, now)
+                or not authorized()
+                or not self._allowed(ACTION_WRITE_QZONE)
+            ):
+                detail = "空间公开写入未获准，或缺少可核验原件、冷却未结束、配额已用完。"
+                await self._record_space(
+                    action, target, "rejected", detail, now, source_id=source_id
+                )
+                return detail
+            try:
+                response = await self._space(_WRITE_ACTIONS[action], params)
+                if action == "post" and isinstance(response, dict):
+                    identifier = response.get("tid", response.get("id"))
+                    if isinstance(identifier, (str, int)) and not isinstance(identifier, bool):
+                        identifier = str(identifier)
+                        if 0 < len(identifier) <= 160 and not any(c.isspace() for c in identifier):
+                            target = identifier
+                detail, status = "平台确认空间公开写入。", "success"
+                if action == "post":
+                    detail += f"己方帖号：{target}" if target else "平台没有返回帖号。"
+            except self._platform_errors as error:
+                logger.warning("QQ 空间公开写入未确认（%s）", type(error).__name__)
+                detail, status = "平台未确认空间公开写入。", "failed"
+            await wait_for_cleanup(
+                asyncio.create_task(
+                    self._record_space(action, target, status, detail, now, source_id=source_id)
+                )
+            )
+            return detail
 
     async def browse(self, limit: int) -> str:
         """读取并原子去重持久化动态。"""
