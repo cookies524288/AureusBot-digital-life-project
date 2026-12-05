@@ -123,9 +123,46 @@ def knowledge_summaries(
     connection: Connection,
     check: EvidenceCheck,
     allows: ScopeCheck,
+    *,
+    since: datetime | None = None,
+    through: datetime | None = None,
+    sources: Sequence[MemorySource] = (),
 ) -> Iterator[tuple[Literal["summary", "fact"], HistoricalMemory]]:
     """读取仍具活跃原件和有效平台证据的摘要与事实。"""
-    rows = connection.execute(_RESOURCE_ROWS + " ORDER BY fact.delta_id, fact.id")
+    filters = []
+    arguments: list[int | str] = []
+    if since is not None and through is not None:
+        filters.append("delta.recorded_at BETWEEN ? AND ?")
+        arguments.extend((since.isoformat(), through.isoformat()))
+    if sources:
+        # 按来源定位整批，摘要仍必须检查该批所有事实。
+        keys = [
+            (source.table, source.key[0])
+            for source in sources
+            if len(source.key) == 1 and type(source.key[0]) is int and 0 < source.key[0] < 2**63
+        ]
+        if not keys:
+            return
+        source_filters = []
+        for table in ("summary_deltas", "summary_facts"):
+            ids = [identifier for kind, identifier in keys if kind == table]
+            if not ids:
+                continue
+            placeholders = ",".join("?" for _ in ids)
+            if table == "summary_deltas":
+                source_filters.append(f"delta.id IN ({placeholders})")
+            else:
+                source_filters.append(
+                    "delta.id IN (SELECT delta_id FROM memory_summary_facts "
+                    f"WHERE id IN ({placeholders}))"
+                )
+            arguments.extend(ids)
+        if not source_filters:
+            return
+        filters.append("(" + " OR ".join(source_filters) + ")")
+    where = " WHERE " + " AND ".join(filters) if filters else ""
+    order = " ORDER BY fact.delta_id, fact.id"
+    rows = connection.execute(_RESOURCE_ROWS + where + order, arguments)
     for delta_id, group in groupby(rows, key=lambda row: row["delta_id"]):
         facts = tuple(group)
         scope = _scope(facts[0])

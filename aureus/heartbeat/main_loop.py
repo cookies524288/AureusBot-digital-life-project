@@ -650,10 +650,17 @@ class Heartbeat:
             and not config.roleplay_mode
             else None
         )
-        if self._memory_consolidator is not None and memory is not None:
+        self._platform_summary_source: PlatformSummarySource | None = None
+        if (
+            memory is not None
+            and (self._memory_consolidator is not None or config.nightly_reflection_enabled)
+            and not config.roleplay_mode
+        ):
             source = PlatformSummarySource(inbox_store, memory, timeline)
+            self._platform_summary_source = source
             source.web_enabled = lambda: WEB_CHANNEL_NAME in self._sinks
-            self._memory_consolidator.source = source
+            if self._memory_consolidator is not None:
+                self._memory_consolidator.source = source
             memory.summary_evidence = source.check_evidence
             memory.summary_scope_allowed = source.allows_scope
             if people is not None:
@@ -963,8 +970,8 @@ class Heartbeat:
             )
         if self._conversation.platform_history is not None:
             self._conversation.platform_history.allows = allows
-        if (consolidator := self._memory_consolidator) is not None and consolidator.source:
-            consolidator.source.allows = allows
+        if self._platform_summary_source is not None:
+            self._platform_summary_source.allows = allows
 
     def attach_qzone(self, platform: QzonePlatform) -> None:
         """把独立空间通道接到已有 QQ 连接。"""
@@ -2290,7 +2297,10 @@ class Heartbeat:
                             outcome.text,
                             ActorType.ME,
                             visibility=VisibilityScope.PRIVATE,
-                            metadata={"day": outcome.day.isoformat()},
+                            metadata={
+                                "day": outcome.day.isoformat(),
+                                "source_ids": outcome.source_ids,
+                            },
                         )
                     )
                 )
@@ -4654,7 +4664,17 @@ class Heartbeat:
                 limit=1,
             )
         )
-        memory.note_nightly_reflection(records[0].content if records else "")
+        text = ""
+        if records:
+            record = records[0]
+            sources = record.metadata.get("source_ids", ())
+            index = self._memory.index
+            if not sources or (
+                index is not None
+                and await asyncio.to_thread(index.reflection_sources_current, sources)
+            ):
+                text = record.content
+        memory.note_nightly_reflection(text)
         self._reflection_visible_day = day
 
     def _maybe_start_nightly_reflection(self) -> None:
@@ -4698,12 +4718,19 @@ class Heartbeat:
             )
             agenda = self._agenda
             unfinished = await asyncio.to_thread(agenda.open_items) if agenda is not None else ()
+            index = self._memory.index
+            material = (
+                await asyncio.to_thread(index.recent_reflection_material)
+                if index is not None
+                else ()
+            )
             return await reflect_at_night(
                 day,
                 diaries[0].content if diaries else "",
-                (recalled,) if recalled else (),
+                ([recalled] if recalled else []) + [entry.text for entry in material],
                 [item.content for item in unfinished[:8]],
                 self._call_organ,
+                source_ids=tuple(entry.source.encode() for entry in material),
             )
 
         task = asyncio.create_task(collect_material(), name=REFLECTION_TASK)

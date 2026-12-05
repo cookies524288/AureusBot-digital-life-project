@@ -5,7 +5,7 @@ import sqlite3
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import closing
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -1005,6 +1005,34 @@ class MemoryIndex:
         with self._read_pool.connection() as conn:
             conn.execute("BEGIN")
             return summary_detail(conn, source, *access)
+
+    def recent_reflection_material(self) -> tuple[HistoricalMemory, ...]:
+        """取近 24 小时内当前获准、仍有原件的摘要和事实正文。"""
+        allows, check = self.summary_scope_allowed, self.summary_evidence
+        if allows is None or check is None:
+            return ()
+        now = self._clock.now().astimezone(UTC)
+        with self._read_pool.connection() as conn:
+            conn.execute("BEGIN")
+            return tuple(
+                memory
+                for _, memory in knowledge_summaries(
+                    conn, check, allows, since=now - timedelta(hours=24), through=now
+                )
+            )
+
+    def reflection_sources_current(self, encoded: Sequence[str]) -> bool:
+        """原取材窗口已经结束，只复核所引来源是否至少有一个仍可用。"""
+        allows, check = self.summary_scope_allowed, self.summary_evidence
+        if allows is None or check is None:
+            return False
+        sources = tuple(MemorySource.decode(item) for item in encoded)
+        with self._read_pool.connection() as conn:
+            conn.execute("BEGIN")
+            return any(
+                memory.source in sources
+                for _, memory in knowledge_summaries(conn, check, allows, sources=sources)
+            )
 
     def compare_summary_recall(
         self,

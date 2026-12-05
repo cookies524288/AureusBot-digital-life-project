@@ -9,11 +9,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from alembic import command
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from aureus.channels import WebChannel
 from aureus.common import AureusPaths, ManualClock, MemoryConfig, RuntimeConfig, WebConfig
+from aureus.core.migrations import _alembic_config
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.memory_consolidation import MemoryConsolidator, summary_material
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource, summary_scope_for
@@ -95,8 +97,13 @@ class Rig:
 
 
 @pytest.fixture
-def rig(tmp_path: Path) -> Iterator[Rig]:
+def rig(
+    tmp_path: Path, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Rig]:
     path = tmp_path / "isolated.db"
+    if getattr(request, "param", False):
+        monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+        command.upgrade(_alembic_config(), "0004_hybrid_memory")
     clock = ManualClock(datetime(2026, 11, 24, tzinfo=UTC))
     timeline = TimelineDatabase(path, clock)
     timeline.open()

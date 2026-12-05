@@ -1,6 +1,8 @@
 """夜间沉淀的材料边界与工作记忆注入。"""
 
 import json
+import sqlite3
+from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -14,7 +16,7 @@ from aureus.heartbeat import Heartbeat, OutgoingMessage
 from aureus.heartbeat.diary_runner import DiaryTracker
 from aureus.heartbeat.events import EVENT_NIGHTLY_REFLECTION
 from aureus.heartbeat.nightly_reflection import reflect_at_night
-from aureus.memory import DiaryBook, parse_delta
+from aureus.memory import DiaryBook, MemorySource, parse_delta
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
 from aureus.timeline import TimelineQuery, VisibilityScope
@@ -59,10 +61,14 @@ async def test_nightly_reflection_appears_in_working_memory_without_new_messages
     assert "昨晚的整理所得" not in await memory.describe_context(focus=())
 
 
-@pytest.mark.parametrize(("night_start", "overdraft"), [(1, False), (23, False), (23, True)])
+@pytest.mark.parametrize("rig", [True], indirect=True)
+@pytest.mark.parametrize(
+    ("night_start", "overdraft", "revoked"),
+    [(1, False, ""), (23, False, ""), (23, True, ""), (23, False, "some"), (23, False, "all")],
+)
 @pytest.mark.asyncio
 async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_beat(
-    rig: Rig, night_start: int, overdraft: bool, monkeypatch: pytest.MonkeyPatch
+    rig: Rig, night_start: int, overdraft: bool, revoked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rig.add("m1", "我现在住在晴桂巷。")
     rig.add("m2", "合成上下文。")
@@ -70,6 +76,13 @@ async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_be
     assert rig.index.commit_summary(
         first, parse_delta(_answer("晴桂巷", "我现在住在晴桂巷"), first), rig.source.check_window
     )
+    rig.add("legacy3", "我住在松园街。", sender="201")
+    rig.add("legacy4", "另一段已核查的合成资料。")
+    second = rig.window()
+    second_delta = parse_delta(
+        _answer("松园街", "我住在松园街", message="legacy3", sender="201"), second
+    )
+    assert rig.index.commit_summary(second, second_delta, rig.source.check_window)
     rig.add("m3", "这轮没有新事实。")
     rig.add("m4", "只聊了天气。")
     start = datetime(2026, 11, 24, night_start, tzinfo=UTC)
@@ -108,11 +121,18 @@ async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_be
             if request.context["task"] == "reply":
                 return OrganResponse("replyer", reply_text)
             assert request.context["task"] == "nightly_reflection"
-            assert json.loads(request.prompt) == {
-                "日记": "读了一半。",
-                "翻到的旧事": ["这轮复查了 1 条旧摘要、1 项旧事实，确认了 0 项新增或更正的事实。"],
-                "未竟日程": ["周五前读完。"],
-            }
+            material = json.loads(request.prompt)
+            assert material["日记"] == "读了一半。" and material["未竟日程"] == ["周五前读完。"]
+            assert (
+                material["翻到的旧事"][0]
+                == "这轮复查了 2 条旧摘要、2 项旧事实，确认了 0 项新增或更正的事实。"
+            )
+            if night_start == 23:
+                assert all(place in request.prompt for place in ("晴桂巷", "松园街"))
+                assert "我现在住在晴桂巷" not in request.prompt
+                assert "提炼高层次抽象收获" in request.system_context
+            else:
+                assert len(material["翻到的旧事"]) == 5
             return OrganResponse("summarizer", reflection_text)
 
     def wake() -> tuple[Heartbeat, WorkingMemory]:
@@ -165,7 +185,12 @@ async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_be
         diary_day = calendar.day_of(rig.clock.now())
         assert (diary_folder / f"{diary_day}.md").read_text(encoding="utf-8") == "读了一半。"
         [record] = timeline.query(TimelineQuery(event_type=EVENT_NIGHTLY_REFLECTION))
-        assert record.metadata == {"day": "2026-11-24"}
+        assert record.metadata["day"] == "2026-11-24"
+        assert {MemorySource.decode(value).table for value in record.metadata["source_ids"]} == {
+            "summary_deltas",
+            "summary_facts",
+        }
+        assert len(set(record.metadata["source_ids"])) == 4
         assert record.visibility is VisibilityScope.PRIVATE
         assert record.content == reflection_text
         assert "昨晚的整理所得" not in await memory.describe_context(focus=())
@@ -185,6 +210,11 @@ async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_be
             "memory_consolidation",
         ]
         assert timeline.query(TimelineQuery(event_type=EVENT_NIGHTLY_REFLECTION)) == [record]
+        if revoked:
+            with closing(sqlite3.connect(rig.path)) as conn, conn:
+                conn.execute("DELETE FROM inbox_messages WHERE message_id='m1'")
+            if revoked == "all":
+                heartbeat.set_inbox_route_filter(lambda _: False)
         await heartbeat.wait_for_thought()  # 夜间整理的尾批已可收取，首个白天拍可以接来信。
         morning = start.replace(hour=7) + timedelta(days=night_start == 23)
         rig.clock.advance(morning - rig.clock.now())
@@ -195,7 +225,8 @@ async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_be
             heartbeat.update_available_organs(frozenset({"summarizer", "planner", "replyer"}))
             assert heartbeat.submit(incoming)
         await heartbeat.beat()
-        assert reflection_text in await memory.describe_context(focus=())
+        assert (reflection_text in await memory.describe_context(focus=())) is (revoked != "all")
+        assert timeline.query(TimelineQuery(event_type=EVENT_NIGHTLY_REFLECTION)) == [record]
         if night_start == 23:
             assert heartbeat.is_thinking
             await finish(heartbeat)
@@ -203,10 +234,15 @@ async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_be
             [replyer] = [request for request in requests if request.context["task"] == "reply"]
             for request in (planner, replyer):
                 before, heading, working_prompt = dialogue_text(request).partition("【工作记忆】")
+                if revoked == "all" and not heading:
+                    assert record.content not in dialogue_text(request)
+                    continue
                 assert heading
                 reflection_block, _, after = working_prompt.partition("\n\n")
                 working_memory = json.loads(reflection_block.split("\n", 1)[1])
-                assert working_memory.pop("昨晚的整理所得") == record.content
+                assert working_memory.pop("昨晚的整理所得", None) == (
+                    None if revoked == "all" else record.content
+                )
                 assert record.content not in json.dumps(working_memory, ensure_ascii=False)
                 chat_prompt = before + after
                 assert incoming.content in chat_prompt
@@ -220,3 +256,33 @@ async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_be
         await heartbeat.shut_down()
         agenda.close()
         ledger.close()
+
+
+@pytest.mark.parametrize("rig", [True], indirect=True)
+def test_reflection_material_has_closed_24_hour_window(rig: Rig) -> None:
+    for number, (value, advance) in enumerate(
+        (
+            ("旧街", timedelta()),
+            ("界街", timedelta(microseconds=1)),
+            ("新街", timedelta(hours=24)),
+        )
+    ):
+        rig.clock.advance(advance)
+        message = f"src{number}"
+        sender = str(200 + number)
+        rig.add(message, f"我住在{value}。", sender=sender)
+        rig.add(f"context{number}", "合成上下文。")
+        window = rig.window()
+        delta = parse_delta(
+            _answer(value, f"我住在{value}", message=message, sender=sender), window
+        )
+        assert rig.index.commit_summary(window, delta, rig.source.check_window)
+    rig.index.summary_scope_allowed = rig.source.allows_scope
+    material = rig.index.recent_reflection_material()
+    assert len(material) == 4
+    assert all("旧街" not in item.text for item in material)
+    assert sum("界街" in item.text for item in material) == 2
+    assert sum("新街" in item.text for item in material) == 2
+    rig.clock.advance(timedelta(microseconds=1))
+    assert all("新街" in item.text for item in rig.index.recent_reflection_material())
+    assert rig.index.reflection_sources_current(tuple(item.source.encode() for item in material))
