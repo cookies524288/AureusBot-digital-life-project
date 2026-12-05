@@ -28,7 +28,7 @@ from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.platform_history import HistoryQuery, PlatformHistory
 from aureus.identity import Identity
 from aureus.memory import MemoryHit, MemoryIndex, MemorySource
-from aureus.organs import OrganRequest, OrganResponse, ToolCall
+from aureus.organs import OrganRequest, OrganResponse, ToolCall, assemble_messages
 from aureus.people import (
     LINK_COMMAND,
     AccountLink,
@@ -568,8 +568,9 @@ async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
         assert all(marker not in text for marker in (previous, unrelated, third, owner))
         assert loaded_batches == [(f"{own}；{linked}", stable)]
         [reply] = [request for request in organs.requests if request.context["task"] == "reply"]
+        [system] = [message for message in assemble_messages(reply) if message["role"] == "system"]
+        assert "我想回应实际消息" in system["content"]
         reply_text = dialogue_text(reply)
-        assert "我想回应实际消息" in reply_text
         assert "人物画像（简略）" not in reply_text
         assert unrelated not in reply_text and owner not in reply_text
         assert (linked in reply_text) is (change not in {"unlink", "disable"})
