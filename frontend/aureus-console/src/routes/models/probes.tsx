@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import { apiData, jsonPost } from '../../lib/api'
 import { runActiveRequest } from '../../lib/wait'
-import { ShellIcon } from '../../shell-icons'
 import { NoticeCard } from '../../notices/NoticeCard'
 import type { ModelKind } from './models-data'
 
@@ -15,12 +15,14 @@ const reasoningLabels: Record<string, string> = {
 const latencyLabels: Record<ModelKind, string> = {
   llm: '首字延迟', embedding: '向量响应耗时', image_embedding: '向量响应耗时', transcription: '转写响应耗时', reranker: '重排序响应耗时',
 }
+const MODEL_PROBE_SUCCESS_MS = 5_000
+const MODEL_PROBE_FAILURE_MS = 8_000
 type ProbeKind = 'provider' | 'model'
 type Input = { messages?: { content: string | { type: string; text?: string }[] }[]; input?: unknown[];
   tools?: { function: { name: string } }[]; file?: string; reasoning_effort?: string; query?: string; documents?: string[]; top_n?: number }
 type Check = { capability: string; input: Input; reply: string; sent: boolean; error?: string; latency_ms?: number }
 export type ModelReport = { model: string; provider: string; kind: ModelKind; checks: Check[]; latency_ms?: number | null }
-type Notice = { id: number; title: string; summary: string; failed: boolean; report?: ModelReport }
+type Notice = { id: number; probe: ProbeKind; title: string; summary: string; failed: boolean; report?: ModelReport }
 
 export function useModelProbes(allowed: boolean) {
   const [notices, setNotices] = useState<Notice[]>([])
@@ -41,10 +43,10 @@ export function useModelProbes(allowed: boolean) {
     requests.current.set(key, request)
     setPending([...requests.current.keys()])
     const id = ++sequence.current
-    function publish(next: Omit<Notice, 'id'>) {
+    function publish(next: Omit<Notice, 'id' | 'probe'>) {
       if (request.signal.aborted) return
       setNotices(current => current.some(notice => notice.title === next.title && notice.summary === next.summary
-        && notice.failed === next.failed) ? current : [...current, { id, ...next }])
+        && notice.failed === next.failed) ? current : [...current, { id, probe: kind, ...next }])
     }
     try {
       if (kind === 'provider') {
@@ -133,38 +135,20 @@ function ProbeDetails({ report, onClose }: { report: ModelReport; onClose: () =>
 }
 
 function ProbeCard({ notice, dismiss, onDetails }: { notice: Notice; dismiss: (id: number) => void; onDetails: (value: ModelReport) => void }) {
-  const { id, title, summary, failed, report } = notice
-  // 付费模型测速报告持久保留，不走 NoticeCard 的自动关闭计时器，避免用户来不及看清或点开详情就销毁。
-  if (report) {
-    const kind = failed ? 'error' : 'ok'
-    return (
-      <div className={`notice-card ${kind}`} role={failed ? 'alert' : 'status'}>
-        <div className="notice-copy">
-          <strong>{title}</strong>
-          <span>{summary}</span>
-        </div>
-        <div className="notice-actions">
-          <button type="button" className="btn notice-info" aria-label="查看详情" onClick={() => onDetails(report)}>
-            <span className="notice-sr-only">查看详情</span>
-          </button>
-          <button type="button" className="btn notice-close" aria-label="关闭提示" onClick={() => dismiss(id)}>
-            <ShellIcon name="close" />
-          </button>
-        </div>
-      </div>
-    )
-  }
-  // 厂商网络测试无详情，沿用自动消失的通知卡。
-  return <NoticeCard message={`${title} · ${summary}`}
-    kind={failed ? 'error' : 'ok'} onDismiss={() => dismiss(id)} />
+  const { id, probe, title, summary, failed, report } = notice
+  const durationMs = probe === 'model' ? (failed ? MODEL_PROBE_FAILURE_MS : MODEL_PROBE_SUCCESS_MS) : undefined
+  return <NoticeCard title={report ? title : undefined} message={report ? summary : `${title} · ${summary}`}
+    kind={failed ? 'error' : 'ok'} durationMs={durationMs} details={Boolean(report)}
+    onDetails={report ? () => onDetails(report) : undefined} onDismiss={() => dismiss(id)} />
 }
 
 export function ProbeNotices({ notices, dismiss }: { notices: Notice[]; dismiss: (id: number) => void }) {
   const [details, setDetails] = useState<ModelReport>()
+  const cards = notices.length > 0 ? <section className="models-probes" aria-live="polite" aria-label="测试结果">
+    {notices.map(notice => <ProbeCard key={notice.id} notice={notice} dismiss={dismiss} onDetails={setDetails} />)}
+  </section> : null
   return <>
-    {notices.length > 0 && <section className="models-probes" role="status" aria-live="polite" aria-label="测试结果">
-      {notices.map(notice => <ProbeCard key={notice.id} notice={notice} dismiss={dismiss} onDetails={setDetails} />)}
-    </section>}
+    {typeof document === 'undefined' ? cards : createPortal(cards, document.body)}
     {details && <ProbeDetails report={details} onClose={() => setDetails(undefined)} />}
   </>
 }

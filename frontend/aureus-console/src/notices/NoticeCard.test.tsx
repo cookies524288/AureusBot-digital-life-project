@@ -54,6 +54,17 @@ test('普通提示 7.85 秒请求退场', () => {
   expect(ok).toHaveBeenCalledTimes(1)
 })
 
+test('指定 5 秒总时长的提示在 4.85 秒开始淡出', () => {
+  const dismiss = vi.fn()
+  startNoticeTimer('ok', dismiss, 5_000)
+  vi.advanceTimersByTime(4_849)
+  expect(dismiss).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(1)
+  expect(dismiss).toHaveBeenCalledTimes(1)
+  const markup = renderToStaticMarkup(<NoticeCard message="模型测试通过" kind="ok" leaving onDismiss={vi.fn()} />)
+  expect(markup).toContain('class="notice-card ok leaving"')
+})
+
 test('退场 150ms 后移除', () => {
   const remove = vi.fn()
   startLeaveTimer(remove)

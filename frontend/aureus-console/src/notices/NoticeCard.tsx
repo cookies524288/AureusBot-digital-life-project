@@ -14,8 +14,8 @@ export function noticeDuration(_kind: NoticeKind) {
   return NOTICE_DURATION_MS
 }
 
-export function noticeAutoDismissDelay(kind: NoticeKind) {
-  return noticeDuration(kind) - NOTICE_LEAVE_MS
+export function noticeAutoDismissDelay(kind: NoticeKind, durationMs = noticeDuration(kind)) {
+  return durationMs - NOTICE_LEAVE_MS
 }
 
 /** 错误与断连通知持久驻留直到手动关闭或恢复，其余提示自动消失。 */
@@ -23,8 +23,8 @@ export function autoDismisses(kind: NoticeKind, category?: string | null) {
   return kind !== 'error' && category !== CONNECTION_NOTICE_CATEGORY
 }
 
-export function startNoticeTimer(kind: NoticeKind, onDismiss: () => void) {
-  const timer = setTimeout(onDismiss, noticeAutoDismissDelay(kind))
+export function startNoticeTimer(kind: NoticeKind, onDismiss: () => void, durationMs?: number) {
+  const timer = setTimeout(onDismiss, noticeAutoDismissDelay(kind, durationMs))
   return () => clearTimeout(timer)
 }
 
@@ -45,6 +45,8 @@ export interface NoticeCardProps {
   /** 父级接管关闭请求（例如全局 toast 先标记 leaving 再移除）。 */
   requestDismiss?: () => void
   category?: string | null
+  /** 指定总时长时启用消失计时，包括错误提示。 */
+  durationMs?: number
 }
 
 /**
@@ -52,7 +54,7 @@ export interface NoticeCardProps {
  * 错误与断连提示持久驻留、leaving 淡出、详情 i 按钮和像素关闭按钮。
  */
 export function NoticeCard({
-  title, message, kind = '', details = false, onDetails, onDismiss, leaving: controlledLeaving, requestDismiss, category,
+  title, message, kind = '', details = false, onDetails, onDismiss, leaving: controlledLeaving, requestDismiss, category, durationMs,
 }: NoticeCardProps) {
   const [internalLeaving, setInternalLeaving] = useState(false)
   const leaving = controlledLeaving ?? internalLeaving
@@ -62,7 +64,7 @@ export function NoticeCard({
   onDismissRef.current = onDismiss
   const requestDismissRef = useRef(requestDismiss)
   requestDismissRef.current = requestDismiss
-  const transient = autoDismisses(kind, category)
+  const transient = durationMs !== undefined || autoDismisses(kind, category)
 
   const request = useCallback(() => {
     if (leavingRef.current) return
@@ -72,8 +74,8 @@ export function NoticeCard({
 
   useEffect(() => {
     if (!transient) return
-    return startNoticeTimer(kind, request)
-  }, [kind, request, transient])
+    return startNoticeTimer(kind, request, durationMs)
+  }, [kind, request, transient, durationMs])
 
   // 退场动画结束后再让父级移除，避免卡片瞬间消失。
   useEffect(() => {
@@ -83,9 +85,9 @@ export function NoticeCard({
 
   return (
     <div
-      className={['notice-card', kind].filter(Boolean).join(' ')}
+      className={['notice-card', kind, leaving && 'leaving'].filter(Boolean).join(' ')}
       role={kind === 'error' ? 'alert' : 'status'}
-      style={transient ? { '--notice-duration': `${noticeDuration(kind)}ms` } as CSSProperties : undefined}
+      style={transient ? { '--notice-duration': `${durationMs ?? noticeDuration(kind)}ms` } as CSSProperties : undefined}
       data-message={JSON.stringify([title ?? '', message, kind])}
       data-notice-category={category ?? undefined}
     >

@@ -103,11 +103,19 @@
 .models-editor details p { margin-block: .5rem; }
 .models-editor pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* 探测结果放在文档流中，避免压盖顶部工具栏或底部 Toast。 */
+/* 右下边缘留出内边距，避免滚动区域裁掉卡片投影。 */
 .models-probes {
+  position: fixed;
+  z-index: 900;
+  top: max(18px, env(safe-area-inset-top));
+  right: 12px;
   display: grid;
-  gap: 8px;
-  min-width: 0;
+  gap: 6px;
+  width: min(326px, calc(100vw - 30px));
+  max-height: 75dvh;
+  padding: 0 6px 6px 0;
+  overflow: auto;
+  pointer-events: none;
 }
 
 .models-extra-node {
