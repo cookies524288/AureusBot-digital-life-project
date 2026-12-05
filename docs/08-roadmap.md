@@ -324,7 +324,7 @@
 | 3.167 | D312 | [Heartbeat 与 ConversationFlow 职责拆解](tasks/3.167-heartbeat-and-conversation-decomp.md) | 源码验收通过 |
 | 3.168 | D312 | [SQLite 统一存储基类与大型存储/适配器拆分](tasks/3.168-sqlite-store-base-and-large-stores-split.md) | 源码验收通过 |
 | 3.169 | D312 | [配置项元数据单一来源与设置页自动渲染](tasks/3.169-config-metadata-single-source.md) | 已实现，定向验收通过 |
-| 3.170 | D312 | [后端架构规则补全（tools）与结构防膨胀门禁](tasks/3.170-backend-architecture-guardrails.md) | 门禁已接入，日常套件待复验 |
+| 3.170 | D312 | [后端架构规则补全（tools）与结构防膨胀门禁](tasks/3.170-backend-architecture-guardrails.md) | 源码验收通过 |
 
 ### Phase 4 · 双手
 
