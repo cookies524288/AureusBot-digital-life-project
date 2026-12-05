@@ -153,6 +153,12 @@ AureusBot Project/
 - 下拉箭头、弹层背景、立体按钮与部件内部节点的样式在通用部件中维护。通用部件可以依赖工具库，但不能导入业务路由、插件层或 `Shell.tsx`。
 - 在 `frontend/aureus-console` 运行 `npm run check`，执行类型检查、样式与依赖边界检查及前端单测。门禁例外必须登记具体文件、规则和原因。
 
+### 2.8 控制台发布包（D312）
+
+- 日常小步提交前端源码和测试。实机验收或发布时，用 `uv run python scripts/build_console.py` 统一检查并重新生成 `aureus/web/static/console/`，将静态包单独提交。
+- 使用 `uv run python scripts/build_console.py --verify-only` 核对已有静态包。脚本检查入口引用、哈希资源和构建清单。
+- Web 装配通过 `WebAppContext` 按核心设施、存储、服务和功能开关传入依赖。新增依赖加入对应分组，路由注册仍显式声明自己用到的依赖。
+
 ## 3. 时刻保持代码可读
 
 ### 3.1 名字

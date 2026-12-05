@@ -17,12 +17,13 @@ from aureus.core.runtime import Core
 from aureus.identity import IdentityEditor
 from aureus.organs import OrganCallError, OrganRequest, OrganResponse
 
+from .app_context import WebAppContext, WebCoreDeps, WebFeatureFlags, WebServiceDeps, WebStoreDeps
 from .auth import LoginLimiter, PasswordStore, WebAuth
 from .config_files import ConfigService
 from .core_bridge import Bridge, CoreBridge
 from .expression_cluster_grants import ExpressionClusterDisplay
 from .runner import WebServer, check_can_start
-from .server import create_app
+from .server import create_app_from_context
 from .session import SessionStore
 from .settings import SettingsService
 
@@ -122,85 +123,98 @@ def open_web(
             auth=auth,
             bridge=bridge,
         )
-        app = create_app(
-            config=config,
-            auth=auth,
-            sessions=sessions,
-            channel=channel,
-            timeline=core.timeline,
-            ledger=core.ledger,
-            log_dir=core.paths.log_dir,
-            crash_summary_path=crash_summary_path(core.paths.log_dir),
-            settings=settings,
-            heartbeat=core.heartbeat,
-            clock=clock,
-            config_files=ConfigService(core.paths, core.settings.runtime),
-            model_runtime=core.models,
-            prompt_identity=lambda: core.heartbeat.identity,
-            planner_tool_definitions=core.heartbeat.planner_tool_definitions,
-            open_terminal=open_terminal,
-            request_shutdown=request_shutdown or core.heartbeat.request_stop,
-            request_restart=request_restart,
-            maintenance_paused=lambda: core.heartbeat.maintenance_paused,
-            set_maintenance_paused=core.heartbeat.set_maintenance_paused,
-            run_model_test=core.gateway.test_model,
-            qq_link=core.qq_link,
-            qq_status=core.qq.status if core.qq is not None else None,
-            inbox_store=core.inbox_store,
-            inbox_retention=core.heartbeat.history_retention,
-            allows_inbox_conversation=(
-                core.qq.allows_inbox_conversation if core.qq is not None else None
-            ),
-            inbox_archive_account_id=(
-                core.settings.runtime.qq.account_id if core.qq is not None else None
-            ),
-            read_inbox_attachment=core.qq.read_inbox_attachment if core.qq is not None else None,
-            qq_desktop=core.qq.desktop if core.qq is not None else None,
-            qq_avatars=(
-                QQAvatars(core.qq.desktop, clock)
-                if core.qq is not None and config.qq_avatars_enabled
-                else None
-            ),
-            allows_qq_delivery=core.heartbeat.allows_emoji_delivery,
-            resource_language=core.language,
-            learning_language_config=core.settings.runtime.language,
-            resource_memory=core.memory,
-            memory_graph_display=core.memory.graph_display if core.memory is not None else None,
-            resource_images=core.inbox_images,
-            resource_people=core.people,
-            people_affinity=core.affinity,
-            people_attention=core.heartbeat.people_attention,
-            social_ledger=core.heartbeat.social_ledger,
-            session_settings=core.heartbeat.session_settings,
-            resource_memory_dir=core.paths.memory_dir,
-            resource_emojis=core.emoji_store,
-            suggest_emoji_replacement=(
-                suggest_emoji_replacement
-                if core.settings.runtime.heartbeat.qq_emoji_replacement_suggestion_enabled
-                else None
-            ),
-            resource_database=core.paths.database_file,
+        flags = WebFeatureFlags(
             recall_feedback_enabled=core.settings.runtime.memory.recall_feedback_enabled,
-            embedding_progress=core.embedding_progress,
-            expression_recall=core.heartbeat.expression_recall,
-            learning_call=learning_call,
-            live_events=core.heartbeat.live_events,
-            expression_cluster_display=(
-                ExpressionClusterDisplay(core.paths.database_file, core.language)
-                if core.language is not None
-                and core.embedding_progress is not None
-                and core.embedding_progress.expression_index is not None
-                else None
-            ),
-            workbench_id_backfill=core.workbench_id_backfill,
-            background_jobs=core.background.jobs if core.background is not None else None,
-            read_models=core.read_models,
-            bridge=bridge,
             overview_snapshot_cache_enabled=config.overview_snapshot_cache_enabled,
-            plugins_dir=core.paths.plugins_dir,
-            plugin_data_dir=core.paths.plugin_data_dir,
-            plugin_backends=core.plugin_backends,
             serve_static=serve_static,
+            qq_avatars_enabled=config.qq_avatars_enabled,
+            incremental_updates_enabled=config.incremental_updates_enabled,
+        )
+        app = create_app_from_context(
+            WebAppContext(
+                core=WebCoreDeps(
+                    config=config,
+                    auth=auth,
+                    clock=clock,
+                    bridge=bridge,
+                    live_hub=core.heartbeat.live_events,
+                    channel=channel,
+                    heartbeat=core.heartbeat,
+                ),
+                stores=WebStoreDeps(
+                    timeline_db=core.timeline,
+                    session_store=sessions,
+                    inbox_store=core.inbox_store,
+                    resource_language=core.language,
+                    resource_memory=core.memory,
+                    resource_images=core.inbox_images,
+                    people_directory=core.people,
+                    resource_emojis=core.emoji_store,
+                    resource_database=core.paths.database_file,
+                    resource_memory_dir=core.paths.memory_dir,
+                    ledger=core.ledger,
+                    log_dir=core.paths.log_dir,
+                    crash_summary_path=crash_summary_path(core.paths.log_dir),
+                    people_affinity=core.affinity,
+                    social_ledger=core.heartbeat.social_ledger,
+                    session_settings=core.heartbeat.session_settings,
+                    plugins_dir=core.paths.plugins_dir,
+                    plugin_data_dir=core.paths.plugin_data_dir,
+                    background_jobs=core.background.jobs if core.background is not None else None,
+                    read_models=core.read_models,
+                ),
+                services=WebServiceDeps(
+                    settings_service=settings,
+                    config_service=ConfigService(core.paths, core.settings.runtime),
+                    model_runtime=core.models,
+                    prompt_identity=lambda: core.heartbeat.identity,
+                    planner_tool_definitions=core.heartbeat.planner_tool_definitions,
+                    open_terminal=open_terminal,
+                    request_shutdown=request_shutdown or core.heartbeat.request_stop,
+                    request_restart=request_restart,
+                    maintenance_paused=lambda: core.heartbeat.maintenance_paused,
+                    set_maintenance_paused=core.heartbeat.set_maintenance_paused,
+                    run_model_test=core.gateway.test_model,
+                    qq_link=core.qq_link,
+                    qq_status=core.qq.status if core.qq is not None else None,
+                    inbox_retention=core.heartbeat.history_retention,
+                    allows_inbox_conversation=core.qq.allows_inbox_conversation
+                    if core.qq is not None
+                    else None,
+                    inbox_archive_account_id=core.settings.runtime.qq.account_id
+                    if core.qq is not None
+                    else None,
+                    read_inbox_attachment=core.qq.read_inbox_attachment
+                    if core.qq is not None
+                    else None,
+                    qq_desktop=core.qq.desktop if core.qq is not None else None,
+                    qq_avatars=QQAvatars(core.qq.desktop, clock)
+                    if core.qq is not None and flags.qq_avatars_enabled
+                    else None,
+                    allows_qq_delivery=core.heartbeat.allows_emoji_delivery,
+                    learning_language_config=core.settings.runtime.language,
+                    suggest_emoji_replacement=suggest_emoji_replacement
+                    if core.settings.runtime.heartbeat.qq_emoji_replacement_suggestion_enabled
+                    else None,
+                    memory_graph_display=core.memory.graph_display
+                    if core.memory is not None
+                    else None,
+                    expression_cluster_display=ExpressionClusterDisplay(
+                        core.paths.database_file, core.language
+                    )
+                    if core.language is not None
+                    and core.embedding_progress is not None
+                    and (core.embedding_progress.expression_index is not None)
+                    else None,
+                    embedding_progress=core.embedding_progress,
+                    expression_recall=core.heartbeat.expression_recall,
+                    learning_call=learning_call,
+                    people_attention=core.heartbeat.people_attention,
+                    workbench_id_backfill=core.workbench_id_backfill,
+                    plugin_backends=core.plugin_backends,
+                ),
+                flags=flags,
+            )
         )
         core_bridge = bridge if isinstance(bridge, CoreBridge) else None
         yield WebServer(

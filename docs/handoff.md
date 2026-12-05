@@ -15,12 +15,12 @@
 
 ### 第一批：前端架构重组与用户材质包（D310）
 1. **[3.162](tasks/3.162-frontend-ui-and-motion-kit.md)** 已完成源码验收。通用部件、材质槽位、语义图标与动效库已就绪，画廊在 3.165 接入设置页。
-2. **[3.163](tasks/3.163-frontend-route-migration.md)** 五批源码已合入，路由 CSS 缩减约三分之一，三处画布已接入材质槽位。已完成隔离构建，控制台发布包待后续统一构建。
+2. **[3.163](tasks/3.163-frontend-route-migration.md)** 五批源码已合入，路由 CSS 缩减约三分之一，三处画布已接入材质槽位。控制台发布包见 708fcb0b。
 3. **[3.164](tasks/3.164-frontend-architecture-guardrails.md)** 已完成源码验收。`npm run check` 执行类型、架构和前端单测检查，当前门禁无豁免。
-4. **[3.165](tasks/3.165-user-theme-packs.md)** 材质包已完成源码验收。登录首屏、亮暗回退和设置页管理均经合成 Chromium 核对，待统一构建静态包。
+4. **[3.165](tasks/3.165-user-theme-packs.md)** 材质包已完成源码验收。登录首屏、亮暗回退和设置页管理均经合成 Chromium 核对，708fcb0b 发布包可实机验收。
 
 ### 第二批：后端结构化治理与防膨胀门禁（D312，紧接第一批之后）
-5. **[3.166](tasks/3.166-web-app-context-and-frontend-build-workflow.md)**：`create_app` 64 参数收口为 `WebAppContext` + `scripts/build_console.py` 构建分离规范。
+5. **[3.166](tasks/3.166-web-app-context-and-frontend-build-workflow.md)**：Web 上下文与构建脚本已实现，定向验证通过。宽回归的基线问题见任务单。
 6. **[3.167](tasks/3.167-heartbeat-and-conversation-decomp.md)**：`Heartbeat` 与 `ConversationFlow` 职责拆解与依赖分组。
 7. **[3.168](tasks/3.168-sqlite-store-base-and-large-stores-split.md)**：`SqliteStoreBase` 统一存储基类 + 拆解 `llm_adapter`、`language`、`emoji`、`index`。
 8. **[3.169](tasks/3.169-config-metadata-single-source.md)**：`ConfigFieldMeta` 配置元数据单一来源 → 前端设置页自动渲染。

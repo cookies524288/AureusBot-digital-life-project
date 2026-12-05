@@ -32,6 +32,7 @@ from aureus.heartbeat.events import (
     EVENT_REPLY_DELIVERED,
 )
 from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.live import LiveEventHub
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.heartbeat.round_trace import BackgroundImageTrace
 from aureus.people import AccountLink, PeopleDirectory
@@ -43,9 +44,17 @@ from aureus.timeline import (
     VisibilityScope,
 )
 from aureus.timeline import database as timeline_module
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
+from aureus.web.app_context import (
+    WebAppContext,
+    WebCoreDeps,
+    WebFeatureFlags,
+    WebServiceDeps,
+    WebStoreDeps,
+)
 from aureus.web.config_files import ConfigService
 from aureus.web.core_bridge import Bridge, CoreBusy, CoreNotRunning, CoreTimeout, SameLoopBridge
+from aureus.web.server import create_app_from_context
 
 NOW = datetime(2026, 11, 21, 12, tzinfo=UTC)
 GOOD = "correct horse"
@@ -149,25 +158,38 @@ class Rig:
         self.timeline = TimelineDatabase(tmp_path / "aureus.db", self.clock)
         self.timeline.open()
         auth = WebAuth(passwords, self.sessions, LoginLimiter(config, self.clock))
-        app = create_app(
-            config=config,
-            config_files=config_files,
-            auth=auth,
-            sessions=self.sessions,
-            channel=self.channel,
-            timeline=self.timeline,
-            heartbeat=self.heartbeat,
-            clock=self.clock,
-            maintenance_paused=lambda: self.heartbeat.maintenance_paused,
-            set_maintenance_paused=self.heartbeat.set_maintenance_paused,
-            recall_feedback_enabled=recall_feedback_enabled,
-            qq_link=qq_link,
-            bridge=bridge,
-            overview_snapshot_cache_enabled=overview_snapshot_cache_enabled,
-            allows_inbox_conversation=(
-                (allows if allows is not None else lambda _key: True) if scope_checker else None
+        self.context = WebAppContext(
+            core=WebCoreDeps(
+                config=config,
+                auth=auth,
+                channel=self.channel,
+                heartbeat=self.heartbeat,
+                clock=self.clock,
+                bridge=bridge if bridge is not None else SameLoopBridge(),
+                live_hub=LiveEventHub(),
+            ),
+            stores=WebStoreDeps(timeline_db=self.timeline, session_store=self.sessions),
+            services=WebServiceDeps(
+                config_service=config_files,
+                maintenance_paused=lambda: self.heartbeat.maintenance_paused,
+                set_maintenance_paused=self.heartbeat.set_maintenance_paused,
+                qq_link=qq_link,
+                allows_inbox_conversation=(
+                    (allows if allows is not None else lambda _key: True) if scope_checker else None
+                ),
+            ),
+            flags=WebFeatureFlags(
+                incremental_updates_enabled=config.incremental_updates_enabled,
+                qq_avatars_enabled=config.qq_avatars_enabled,
+                recall_feedback_enabled=recall_feedback_enabled,
+                overview_snapshot_cache_enabled=(
+                    config.overview_snapshot_cache_enabled
+                    if overview_snapshot_cache_enabled is None
+                    else overview_snapshot_cache_enabled
+                ),
             ),
         )
+        app = create_app_from_context(self.context)
         self.client = TestClient(app, client=("127.0.0.1", 50000))
 
     def log_in(self, password: str = GOOD) -> None:

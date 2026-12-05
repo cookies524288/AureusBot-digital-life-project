@@ -44,6 +44,7 @@ from aureus.organs import CallPurpose, OrganRequest
 from aureus.people import HistoricalKind, HistoricalRecord
 from aureus.timeline import ActorType, TimelineQuery, TimelineRecord
 from aureus.web import PasswordStore, assemble
+from aureus.web.app_context import WebAppContext
 from aureus.web.assemble import open_web
 from aureus.web.core_bridge import SameLoopBridge
 from aureus.web.runner import WebServer
@@ -121,11 +122,16 @@ def test_open_web_passes_overview_snapshot_config(
     write_web_config(paths, f"overview_snapshot_cache_enabled = {str(enabled).lower()}\n")
     received: list[bool] = []
 
-    def build_app(**kwargs: Any) -> FastAPI:
-        received.append(kwargs["overview_snapshot_cache_enabled"])
-        return FastAPI()
+    build = assemble.create_app_from_context
 
-    monkeypatch.setattr(assemble, "create_app", build_app)
+    def build_app(context: WebAppContext) -> FastAPI:
+        received.append(context.flags.overview_snapshot_cache_enabled)
+        assert context.core.clock is clock
+        assert context.core.live_hub is core.heartbeat.live_events
+        assert context.stores.timeline_db is core.timeline
+        return build(context)
+
+    monkeypatch.setattr(assemble, "create_app_from_context", build_app)
     clock = ManualClock(START)
     with (
         open_core(paths, fake_organs=True, clock=clock, to_console=False) as core,
@@ -176,7 +182,7 @@ def test_web_exit_waits_for_workbench_id_connection(
                 raise TimeoutError("未释放编号整理的 SQLite 连接")
         return connection
 
-    def fail_assembly(**_options: Any) -> FastAPI:
+    def fail_assembly(_context: WebAppContext) -> FastAPI:
         assert connection_opened.wait(timeout=5)
         raise ValueError("合成网页装配失败")
 
@@ -198,7 +204,7 @@ def test_web_exit_waits_for_workbench_id_connection(
     monkeypatch.setattr(assemble, "Thread", ObservedWorker)
     monkeypatch.setattr(language_module, "open_connection", hold_backfill_read)
     if mode == "assembly_error":
-        monkeypatch.setattr(assemble, "create_app", fail_assembly)
+        monkeypatch.setattr(assemble, "create_app_from_context", fail_assembly)
     web_runner = Thread(target=run_web)
     web_runner.start()
     try:

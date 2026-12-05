@@ -98,6 +98,7 @@ from aureus.timeline import (
     VisibilityScope,
 )
 
+from .app_context import WebAppContext, WebCoreDeps, WebFeatureFlags, WebServiceDeps, WebStoreDeps
 from .auth import (
     MAX_PASSWORD_LENGTH,
     LoginLockedError,
@@ -630,14 +631,158 @@ def create_app(
     marketplace: PluginMarketplace | None = None,
     serve_static: bool = True,
 ) -> FastAPI:
-    """建网页服务的 FastAPI 应用。依赖都由核心组装时传进来，这里不自己打开任何东西。
+    """兼容既有关键字调用，新装配使用 create_app_from_context（D312）。"""
+    return create_app_from_context(
+        WebAppContext(
+            core=WebCoreDeps(
+                config=config,
+                auth=auth,
+                clock=clock,
+                bridge=bridge if bridge is not None else SameLoopBridge(),
+                live_hub=live_events if live_events is not None else LiveEventHub(),
+                channel=channel,
+                heartbeat=heartbeat,
+            ),
+            stores=WebStoreDeps(
+                timeline_db=timeline,
+                session_store=sessions,
+                inbox_store=inbox_store,
+                resource_language=resource_language,
+                resource_memory=resource_memory,
+                resource_images=resource_images,
+                people_directory=resource_people,
+                resource_emojis=resource_emojis,
+                resource_database=resource_database,
+                resource_memory_dir=resource_memory_dir,
+                expression_cluster_store=expression_cluster_store,
+                ledger=ledger,
+                log_dir=log_dir,
+                crash_summary_path=crash_summary_path,
+                people_affinity=people_affinity,
+                social_ledger=social_ledger,
+                session_settings=session_settings,
+                plugins_dir=plugins_dir,
+                plugin_data_dir=plugin_data_dir,
+                background_jobs=background_jobs,
+                read_models=read_models,
+            ),
+            services=WebServiceDeps(
+                settings_service=settings,
+                config_service=config_files,
+                model_runtime=model_runtime,
+                prompt_identity=prompt_identity,
+                planner_tool_definitions=planner_tool_definitions,
+                open_terminal=open_terminal,
+                request_shutdown=request_shutdown,
+                request_restart=request_restart,
+                maintenance_paused=maintenance_paused,
+                set_maintenance_paused=set_maintenance_paused,
+                run_model_test=run_model_test,
+                qq_link=qq_link,
+                qq_status=qq_status,
+                inbox_retention=inbox_retention,
+                allows_inbox_conversation=allows_inbox_conversation,
+                inbox_archive_account_id=inbox_archive_account_id,
+                read_inbox_attachment=read_inbox_attachment,
+                qq_desktop=qq_desktop,
+                qq_avatars=qq_avatars,
+                allows_qq_delivery=allows_qq_delivery,
+                learning_language_config=learning_language_config,
+                suggest_emoji_replacement=suggest_emoji_replacement,
+                memory_graph_grants=memory_graph_grants,
+                memory_graph_display=memory_graph_display,
+                expression_cluster_grants=expression_cluster_grants,
+                expression_cluster_display=expression_cluster_display,
+                embedding_progress=embedding_progress,
+                expression_recall=expression_recall,
+                learning_call=learning_call,
+                people_attention=people_attention,
+                workbench_id_backfill=workbench_id_backfill,
+                plugin_backends=plugin_backends,
+                marketplace=marketplace,
+            ),
+            flags=WebFeatureFlags(
+                recall_feedback_enabled=recall_feedback_enabled,
+                overview_snapshot_cache_enabled=(
+                    config.overview_snapshot_cache_enabled
+                    if overview_snapshot_cache_enabled is None
+                    else overview_snapshot_cache_enabled
+                ),
+                serve_static=serve_static,
+                qq_avatars_enabled=config.qq_avatars_enabled,
+                incremental_updates_enabled=config.incremental_updates_enabled,
+            ),
+        )
+    )
 
-    `bridge` 是网页访问核心对象的唯一入口；生产由 assemble 传 CoreBridge，
-    单接口测试可以省略，默认用同循环实现。
-    """
-    bridge = bridge if bridge is not None else SameLoopBridge()
-    if overview_snapshot_cache_enabled is None:
-        overview_snapshot_cache_enabled = config.overview_snapshot_cache_enabled
+
+def create_app_from_context(context: WebAppContext) -> FastAPI:
+    """用已装配的依赖注册网页服务，不在这里打开存储。"""
+    config = context.core.config
+    auth = context.core.auth
+    clock = context.core.clock
+    bridge = context.core.bridge
+    live = context.core.live_hub
+    channel = context.core.channel
+    heartbeat = context.core.heartbeat
+    timeline = context.stores.timeline_db
+    sessions = context.stores.session_store
+    inbox_store = context.stores.inbox_store
+    resource_language = context.stores.resource_language
+    resource_memory = context.stores.resource_memory
+    resource_images = context.stores.resource_images
+    resource_people = context.stores.people_directory
+    resource_emojis = context.stores.resource_emojis
+    resource_database = context.stores.resource_database
+    resource_memory_dir = context.stores.resource_memory_dir
+    expression_cluster_store = context.stores.expression_cluster_store
+    ledger = context.stores.ledger
+    log_dir = context.stores.log_dir
+    crash_summary_path = context.stores.crash_summary_path
+    people_affinity = context.stores.people_affinity
+    social_ledger = context.stores.social_ledger
+    session_settings = context.stores.session_settings
+    plugins_dir = context.stores.plugins_dir
+    plugin_data_dir = context.stores.plugin_data_dir
+    background_jobs = context.stores.background_jobs
+    read_models = context.stores.read_models
+    settings = context.services.settings_service
+    config_files = context.services.config_service
+    model_runtime = context.services.model_runtime
+    prompt_identity = context.services.prompt_identity
+    planner_tool_definitions = context.services.planner_tool_definitions
+    open_terminal = context.services.open_terminal
+    request_shutdown = context.services.request_shutdown
+    request_restart = context.services.request_restart
+    maintenance_paused = context.services.maintenance_paused
+    set_maintenance_paused = context.services.set_maintenance_paused
+    run_model_test = context.services.run_model_test
+    qq_link = context.services.qq_link
+    qq_status = context.services.qq_status
+    inbox_retention = context.services.inbox_retention
+    allows_inbox_conversation = context.services.allows_inbox_conversation
+    inbox_archive_account_id = context.services.inbox_archive_account_id
+    read_inbox_attachment = context.services.read_inbox_attachment
+    qq_desktop = context.services.qq_desktop
+    qq_avatars = context.services.qq_avatars
+    allows_qq_delivery = context.services.allows_qq_delivery
+    learning_language_config = context.services.learning_language_config
+    suggest_emoji_replacement = context.services.suggest_emoji_replacement
+    memory_graph_grants = context.services.memory_graph_grants
+    memory_graph_display = context.services.memory_graph_display
+    expression_cluster_grants = context.services.expression_cluster_grants
+    expression_cluster_display = context.services.expression_cluster_display
+    embedding_progress = context.services.embedding_progress
+    expression_recall = context.services.expression_recall
+    learning_call = context.services.learning_call
+    people_attention = context.services.people_attention
+    workbench_id_backfill = context.services.workbench_id_backfill
+    plugin_backends = context.services.plugin_backends
+    marketplace = context.services.marketplace
+    recall_feedback_enabled = context.flags.recall_feedback_enabled
+    overview_snapshot_cache_enabled = context.flags.overview_snapshot_cache_enabled
+    serve_static = context.flags.serve_static
+
     # 接口文档会把所有接口列给没登录的人看，关掉。
     app = FastAPI(title="AureusBot", docs_url=None, redoc_url=None, openapi_url=None)
     # 慢请求只记方法、路由模板、状态码和毫秒数，不含实际编号和查询串（D207）。
@@ -647,7 +792,6 @@ def create_app(
     app.add_exception_handler(CoreTimeout, _core_timeout)
     max_age = config.session_days * SECONDS_PER_DAY
     instance = uuid4().hex
-    live = live_events if live_events is not None else LiveEventHub()
     last_chat_delivery = 0
 
     def publish_timeline_event(record: TimelineRecord) -> None:
@@ -655,7 +799,7 @@ def create_app(
         nonlocal last_chat_delivery
         live.publish(LiveEvent(TOPIC_TIMELINE, {"id": record.id, "event_type": record.event_type}))
         if (
-            config.incremental_updates_enabled
+            context.flags.incremental_updates_enabled
             and record.event_type == EVENT_REPLY_DELIVERED
             and record.visibility is not VisibilityScope.PRIVATE
             and record.metadata.get("channel") == "qq"
@@ -670,7 +814,7 @@ def create_app(
             if all(fields[name] for name in ("account_id", "kind", "recipient_id")):
                 live.publish(LiveEvent(TOPIC_INBOX, {"conversation": fields}))
         if (
-            config.incremental_updates_enabled
+            context.flags.incremental_updates_enabled
             and record.event_type == EVENT_REPLY_DELIVERED
             and record.visibility is VisibilityScope.USER_ONLY
         ):
@@ -683,7 +827,7 @@ def create_app(
                 )
             )
         if (
-            config.incremental_updates_enabled
+            context.flags.incremental_updates_enabled
             and record.event_type == EVENT_MESSAGE
             and record.visibility is VisibilityScope.USER_ONLY
             and INTERNAL_REPLY_RECORD not in record.metadata
@@ -889,7 +1033,7 @@ def create_app(
         must_change_password = auth.password_is_default
         result: dict[str, Any] = {"must_change_password": must_change_password}
         if not must_change_password:
-            result["incremental_updates"] = config.incremental_updates_enabled
+            result["incremental_updates"] = context.flags.incremental_updates_enabled
         if settings is not None and not auth.password_is_default:
             settings_service = settings
             result["bot_pronoun"] = await bridge.run(
