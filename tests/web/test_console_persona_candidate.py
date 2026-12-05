@@ -308,8 +308,9 @@ await wait(() => field('她怎么称呼你'), '切回人设');
         rig.sessions.revoke_all()
         _evaluate(
             browser,
-            """
-button('刷新人设').click();
+            FIELDS
+            + """
+await press('刷新人设');
 await wait(() => heading('登录 Aureus') && text('登录已失效'), '真实 401');
 if (new URLSearchParams(location.search).get('next') !== '/persona') throw Error('回跳位置不正确');
 """,
@@ -347,8 +348,12 @@ await prepare('保存可变人格'); await press('确认');
         rig.sessions.revoke_all()
         _evaluate(
             browser,
-            "button('退出登录').click(); "
-            "await wait(() => heading('登录 Aureus'), '退出已撤销会话');",
+            """
+const logout = await wait(() => document.querySelector('nav button[aria-label="退出登录"]:enabled'),
+  '主导航退出登录');
+logout.click();
+await wait(() => heading('登录 Aureus'), '退出已撤销会话');
+""",
         )
         _form(browser, GOOD)
         _evaluate(

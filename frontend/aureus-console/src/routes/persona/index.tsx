@@ -65,6 +65,7 @@ export default function PersonaPage() {
     if (client.getQueryData(personaWriteKey) || session.mode !== 'ready') return
     client.setQueryData(personaWriteKey, true)
     confirm(undefined)
+    if (action?.target.section === 'baseline') setPassword('')
     setError('')
     setNotice('')
     let acknowledged = false
@@ -76,7 +77,6 @@ export default function PersonaPage() {
           await action.write()
           if (getAuth() !== session) return
           acknowledged = true
-          if (action.target.section === 'baseline') setPassword('')
           void client.invalidateQueries({ queryKey: queryKeys.people })
           void client.invalidateQueries({ queryKey: queryKeys.monitor })
           change(previous => ({ ...previous, receipt: { target: action.target, message: action.success } }))
