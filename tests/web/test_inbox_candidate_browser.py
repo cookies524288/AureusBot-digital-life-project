@@ -716,7 +716,7 @@ await wait(() => names.every((name, index) => {{
                 (duel_title, duel_field, 210, (30, 210)),
             ):
                 settings_value(browser, title, str(value))
-                activate(browser, "保存设置")
+                activate(browser, "保存")
                 _evaluate(
                     browser, "await wait(() => text('配置已保存（改了 1 项）'), 'cooldown save');"
                 )
@@ -732,6 +732,7 @@ await wait(() => names.every((name, index) => {{
                 (duel_title, duel_field, (60, 180)),
             ):
                 activate(browser, f"恢复{title}默认值")
+                activate(browser, "确认恢复")
                 _evaluate(
                     browser,
                     "await wait(() => text('已恢复默认，重启后生效。'), 'cooldown restoration');",
