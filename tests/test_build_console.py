@@ -1,0 +1,111 @@
+"""D312 控制台发布包核验和构建失败隔离。"""
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from scripts import build_console
+
+
+def _bundle(path: Path) -> None:
+    assets = path / "assets"
+    assets.mkdir(parents=True)
+    (path / "index.html").write_text(
+        '<script type="module" src="/console/assets/index-12345678.js"></script>'
+        '<link rel="stylesheet" href="./assets/index-12345678.css">'
+        '<link rel="preload" href="/assets/ark-pixel.woff2">',
+        encoding="utf-8",
+    )
+    (assets / "index-12345678.js").write_text('import("./route-12345678.js")', encoding="utf-8")
+    (assets / "route-12345678.js").write_text("export {}", encoding="utf-8")
+    (assets / "index-12345678.css").write_text(":root { color: black; }", encoding="utf-8")
+
+
+def test_legacy_and_manifest_bundles(tmp_path: Path) -> None:
+    _bundle(tmp_path)
+    hashes = build_console.verify_console_bundle(tmp_path)
+    assert set(hashes) == {
+        "index.html",
+        "assets/index-12345678.js",
+        "assets/index-12345678.css",
+        "assets/route-12345678.js",
+    }
+    manifest = tmp_path / build_console.MANIFEST_NAME
+    assert not manifest.exists()
+    manifest.write_text(json.dumps({"version": 1, "files": hashes}), encoding="utf-8")
+    assert build_console.verify_console_bundle(tmp_path) == hashes
+    (tmp_path / "assets/route-12345678.js").write_text(
+        "export const changed = true", encoding="utf-8"
+    )
+    with pytest.raises(build_console.ConsoleBuildError, match="发布清单"):
+        build_console.verify_console_bundle(tmp_path)
+
+
+@pytest.mark.parametrize("name", ["index-12345678.js", "index-12345678.css", "route-12345678.js"])
+def test_missing_references(tmp_path: Path, name: str) -> None:
+    _bundle(tmp_path)
+    (tmp_path / "assets" / name).unlink()
+    with pytest.raises(build_console.ConsoleBuildError, match=name):
+        build_console.verify_console_bundle(tmp_path)
+
+
+def test_orphan_and_empty_asset(tmp_path: Path) -> None:
+    _bundle(tmp_path)
+    extra = tmp_path / "assets/extra-12345678.css"
+    extra.write_bytes(b"unreferenced")
+    with pytest.raises(build_console.ConsoleBuildError, match="未引用资源"):
+        build_console.verify_console_bundle(tmp_path)
+    extra.unlink()
+    (tmp_path / "assets/index-12345678.css").write_bytes(b"")
+    with pytest.raises(build_console.ConsoleBuildError, match="发布文件为空"):
+        build_console.verify_console_bundle(tmp_path)
+
+
+def test_checked_staging_is_published_and_failed_build_isolated(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "source"
+    (source / "node_modules").mkdir(parents=True)
+    dest = tmp_path / "console"
+    _bundle(dest)
+    initial = build_console.verify_console_bundle(dest)
+    commands: list[list[str]] = []
+    monkeypatch.setattr(build_console.shutil, "which", lambda name: name)
+
+    def simulate(command: list[str], cwd: Path) -> None:
+        assert cwd == source
+        commands.append(command)
+        if "build" in command:
+            staging = Path(command[-1])
+            assert staging != dest
+            _bundle(staging)
+            (staging / "assets/index-12345678.css").write_bytes(b"")
+
+    monkeypatch.setattr(build_console, "_run", simulate)
+    with pytest.raises(build_console.ConsoleBuildError, match="发布文件为空"):
+        build_console.build_console_bundle(source, dest)
+    assert build_console.verify_console_bundle(dest) == initial
+    assert not (dest / build_console.MANIFEST_NAME).exists()
+    assert [command[-1] for command in commands[:3]] == ["--noEmit", "check:ui", "run"]
+
+    def simulate_success(command: list[str], cwd: Path) -> None:
+        assert cwd == source
+        if "build" in command:
+            _bundle(Path(command[-1]))
+
+    monkeypatch.setattr(build_console, "_run", simulate_success)
+    assert build_console.build_console_bundle(source, dest) == len(initial)
+    assert (dest / build_console.MANIFEST_NAME).is_file()
+    assert build_console.verify_console_bundle(dest) == initial
+
+    def simulate_command_failure(command: list[str], cwd: Path) -> None:
+        assert cwd == source
+        raise subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(build_console, "_run", simulate_command_failure)
+    with pytest.raises(subprocess.CalledProcessError):
+        build_console.build_console_bundle(source, dest)
+    assert build_console.verify_console_bundle(dest) == initial
