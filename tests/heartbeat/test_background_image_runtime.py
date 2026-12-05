@@ -2,6 +2,7 @@
 
 import asyncio
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -108,6 +109,7 @@ async def test_background_trace_write_failure_does_not_stop_live_group_reply(
             actor_id: str,
             visibility: VisibilityScope,
             metadata: dict | None,
+            in_transaction: Callable[[sqlite3.Connection], None] | None = None,
         ) -> TimelineRecord:
             if event_type == EVENT_BACKGROUND_IMAGES:
                 raise WriteGateTimeoutError("timeline.write", path, 30.0)
@@ -120,6 +122,7 @@ async def test_background_trace_write_failure_does_not_stop_live_group_reply(
                 actor_id,
                 visibility,
                 metadata,
+                in_transaction,
             )
 
         monkeypatch.setattr(timeline, "_write_record", write_with_timeout)

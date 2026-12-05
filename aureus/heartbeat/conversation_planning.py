@@ -5,12 +5,9 @@ import json
 import logging
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import date, tzinfo
+from datetime import date
 
-from aureus.agenda import AgendaStore
 from aureus.common import (
-    Clock,
-    HeartbeatConfig,
     MemoryConfig,
 )
 from aureus.heartbeat.chat_plugins import ChatPluginTools, ChatRequest
@@ -18,7 +15,12 @@ from aureus.heartbeat.context import (
     build_plan_prompt,
 )
 from aureus.heartbeat.conversation_context import ConversationContext
-from aureus.heartbeat.conversation_deps import ConversationCapabilities, OrganCall
+from aureus.heartbeat.conversation_deps import (
+    ConversationCapabilities,
+    ConversationChannelDeps,
+    ConversationCoreDeps,
+    ConversationSocialDeps,
+)
 from aureus.heartbeat.conversation_feedback import ConversationFeedback
 from aureus.heartbeat.conversation_recall import ConversationRecall
 from aureus.heartbeat.conversation_round import (
@@ -36,8 +38,8 @@ from aureus.heartbeat.heuristic_recall import (
     HeuristicRecallPayload,
     format_heuristic_recall,
 )
-from aureus.heartbeat.history_retention import CleanupPreview, HistoryRetention
-from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
+from aureus.heartbeat.history_retention import CleanupPreview
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.people_context import (
     format_candidate_social_context,
 )
@@ -55,12 +57,12 @@ from aureus.heartbeat.planner_tools import (
 from aureus.heartbeat.planning import (
     Plan,
 )
-from aureus.heartbeat.platform_history import HistoryQuery, PlatformHistory
+from aureus.heartbeat.platform_history import HistoryQuery
 from aureus.heartbeat.recall import (
     MAX_RECALL_CHARS,
     format_recall_hits,
 )
-from aureus.heartbeat.session_notes import NoteChange, NoteRejectedError, SessionSettingsStore
+from aureus.heartbeat.session_notes import NoteChange, NoteRejectedError
 from aureus.memory import (
     MemoryHit,
 )
@@ -70,8 +72,6 @@ from aureus.organs import (
     OrganResponse,
     join_prompt,
 )
-from aureus.people import AffinityBook, PeopleDirectory
-from aureus.people.social_ledger import SocialLedger
 from aureus.safety import (
     CallRejectedError,
 )
@@ -89,41 +89,32 @@ class ConversationPlanning:
     def __init__(
         self,
         *,
-        affinity: AffinityBook | None,
-        agenda: AgendaStore | None,
-        call: OrganCall,
-        clock: Clock,
-        config: HeartbeatConfig,
+        channels: ConversationChannelDeps,
+        social: ConversationSocialDeps,
+        core: ConversationCoreDeps,
         memory_config: MemoryConfig,
-        people: PeopleDirectory | None,
-        session_settings: SessionSettingsStore | None,
-        social_ledger: SocialLedger | None,
-        timezone: tzinfo | None,
         chat_plugins: ChatPluginTools | None,
         emoji_selector: EmojiSelector | None,
-        history_retention: HistoryRetention | None,
-        inbox_store: InboxStore | None,
-        platform_history: PlatformHistory | None,
         context: ConversationContext,
         feedback: ConversationFeedback,
         recall: ConversationRecall,
         capabilities: ConversationCapabilities,
     ) -> None:
-        self._affinity = affinity
-        self._agenda = agenda
-        self._call = call
-        self._clock = clock
-        self._config = config
+        self._affinity = social.affinity
+        self._agenda = social.agenda
+        self._call = core.call
+        self._clock = core.clock
+        self._config = core.config
         self._memory_config = memory_config
-        self._people = people
-        self._session_settings = session_settings
-        self._social_ledger = social_ledger
-        self._timezone = timezone
+        self._people = social.people
+        self._session_settings = social.session_settings
+        self._social_ledger = social.social_ledger
+        self._timezone = core.timezone
         self.chat_plugins = chat_plugins
         self.emoji_selector = emoji_selector
-        self.history_retention = history_retention
-        self.inbox_store = inbox_store
-        self.platform_history = platform_history
+        self.history_retention = channels.history_retention
+        self.inbox_store = channels.inbox_store
+        self.platform_history = channels.platform_history
         self._context = context
         self._feedback = feedback
         self._recall = recall

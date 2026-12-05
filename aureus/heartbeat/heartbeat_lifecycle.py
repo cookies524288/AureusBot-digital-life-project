@@ -1,0 +1,424 @@
+"""心跳启动、运行及关闭时的任务收尾（D312）。"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from datetime import datetime, timedelta
+from enum import Enum, auto
+from typing import TYPE_CHECKING
+
+from aureus.attention.working_memory import TASK as WORKING_MEMORY_TASK
+from aureus.common.async_cleanup import finish_after, wait_for_cleanup
+from aureus.heartbeat import language_runner
+from aureus.heartbeat.conversation import (
+    _Thought,
+    _ThoughtOutcome,
+)
+from aureus.heartbeat.downtime import Downtime, assess_downtime
+from aureus.heartbeat.events import (
+    EVENT_HORMONE_TRIGGERED,
+    EVENT_IDENTITY_CHANGED,
+    EVENT_ORGAN_CALL_ABANDONED,
+    EVENT_SHUT_DOWN,
+    EVENT_WOKE_UP,
+)
+from aureus.heartbeat.inbox_attention import (
+    SELECTION_TASK,
+)
+from aureus.heartbeat.initiative_runner import read_last_conversation
+from aureus.heartbeat.nightly_reflection import REFLECTION_TASK
+from aureus.heartbeat.perception import (
+    MessageKind,
+)
+from aureus.heartbeat.profile_refresh import TASK as PROFILE_REFRESH_TASK
+from aureus.heartbeat.reply_records import (
+    reconcile_incomplete_replies,
+)
+from aureus.timeline import (
+    ActorType,
+    TimelineQuery,
+    VisibilityScope,
+)
+
+if TYPE_CHECKING:
+    from aureus.heartbeat.main_loop import Heartbeat
+
+logger = logging.getLogger(__name__)
+
+
+# 写进关闭记录的原因。
+SHUTDOWN_REQUESTED = "按要求关闭"
+
+
+SHUTDOWN_INTERRUPTED = "被中断（比如按了 Ctrl+C）"
+
+
+SHUTDOWN_AFTER_ERROR = "心跳出错后关闭"
+
+
+# 取消进行中的器官调用后，最多再等它这么多秒。正常情况下取消会立刻生效；
+# 万一器官代码吞掉了取消，也不能让关闭流程永远卡住。
+_CANCEL_WAIT_SECONDS = 5.0
+
+
+# 重启时最多读多少条激素触发记录；超过半衰期 8 倍的会被 Hormones 丢掉，这里只防读得太多。
+_HORMONE_RESTORE_LIMIT = 1000
+
+
+class _Phase(Enum):
+    NOT_STARTED = auto()
+    RUNNING = auto()
+    STOPPING = auto()
+    STOPPED = auto()
+
+
+async def run(self: Heartbeat, *, finalize: bool = True) -> None:
+    """醒来，一直跳到 request_stop()；通道仍在运行时由组装层完成最后收尾。"""
+    self.wake_up()
+    reason = SHUTDOWN_REQUESTED
+    async with finish_after(lambda: self.shut_down(reason, finalize=finalize)):
+        try:
+            while not self._stop_requested:
+                beat = asyncio.create_task(self.beat(), name="aureus-beat")
+                try:
+                    await asyncio.shield(beat)
+                except asyncio.CancelledError:
+                    self.request_stop()
+                    if not beat.cancelled():
+                        async with finish_after(lambda beat=beat: wait_for_cleanup(beat)):
+                            raise
+                    raise
+                if not self._stop_requested:
+                    await self._wait_for_next_beat()
+        except (asyncio.CancelledError, KeyboardInterrupt):
+            reason = SHUTDOWN_INTERRUPTED
+            raise
+        except Exception:
+            reason = SHUTDOWN_AFTER_ERROR
+            logger.exception("心跳出错，开始关闭")
+            raise
+
+
+def request_stop(self: Heartbeat) -> None:
+    """请心跳停下来：跳完当前这一拍就开始关闭。"""
+    if self._stop_requested:
+        return
+    self._stop_requested = True
+    self._conversation.heuristic_prefetch.cancel_all()
+    self._cancel_background_images()
+    self._cancel_language_maintenance()
+    self._cancel_emoji_label()
+    self.live_events.pause()
+    self._cancel_language_task()
+    self._cancel_indexing()
+    if self._platform_inbox is not None:
+        self._interrupt_inbox(self._platform_inbox, "关闭时取消本批回复，未投递。")
+    self._sticker_followups.clear()
+    self._cancel_social_tasks()
+    self._cancel_random_actions()
+    self._reply_outbox.clear()
+    self._wake.set()
+
+
+def wake_up(self: Heartbeat) -> Downtime:
+    """醒来：算出停了多久，记进时间线。
+
+    Returns:
+        停机情况。
+
+    Raises:
+        RuntimeError: 已经醒来过了。
+    """
+    if self._phase is not _Phase.NOT_STARTED:
+        raise RuntimeError("心跳已经醒来过了，一个心跳对象只能运行一次")
+    now = self._clock.now()
+    latest = self._timeline.query(TimelineQuery(limit=1, latest=True))
+    downtime = assess_downtime(latest[0] if latest else None, now)
+    if self._working_memory is not None:
+        self._working_memory.restore()
+    self._timeline.append(
+        event_type=EVENT_WOKE_UP,
+        content=f"醒来了。{downtime.describe(self._timezone)}",
+        actor_type=ActorType.ME,
+        visibility=VisibilityScope.PRIVATE,
+        metadata=downtime.to_metadata(),
+    )
+    # 写在 woke_up 之后：停机时长看的是醒来前的最后一条记录，不能被这条挡住。
+    reconcile_incomplete_replies(
+        self._timeline, now - timedelta(minutes=self._config.incomplete_reply_grace_minutes)
+    )
+    self._record_identity_changes()
+    self._restore_hormones(now)
+    self._conversation.restore_monologue(now)
+    self._restore_last_conversation()
+    self._initiative.restore(self._clock.now())
+    if self._platform_inbox is not None:
+        self._platform_inbox.restore()
+    elif self._people_attention is not None:
+        self._people_attention.restore()
+    self._nightly.restore(now)
+    self._downtime = downtime
+    self._phase = _Phase.RUNNING
+    logger.info("心跳醒来：%s", downtime.describe(self._timezone))
+    return downtime
+
+
+def _restore_hormones(self: Heartbeat, now: datetime) -> None:
+    """醒来时从时间线上的触发记录还原激素浓度；停机的时间照样算作消退（D69 第 5 条）。"""
+    if self._hormones is None and self._mood is None:
+        return
+    records = self._timeline.query(
+        TimelineQuery(event_type=EVENT_HORMONE_TRIGGERED, limit=_HORMONE_RESTORE_LIMIT, latest=True)
+    )
+    metadata = [record.metadata for record in records]
+    if self._hormones is not None:
+        restored = self._hormones.restore(metadata, now)
+        if restored:
+            logger.info("还原了 %s 条还没消退的激素触发", restored)
+    if self._mood is not None:
+        # 心情的半衰期比激素长得多，同一批记录里激素已经消退的，心情还记着（D73 第 3 条）。
+        self._mood.restore(metadata, now)
+
+
+def _restore_last_conversation(self: Heartbeat) -> bool:
+    """恢复社交需求的起点；读失败时本拍不主动。"""
+    try:
+        self._last_conversation_at = read_last_conversation(self._timeline)
+        return True
+    except Exception:
+        logger.exception("上次有效对话读不了，不凭空当作刚聊过")
+        return False
+
+
+def _record_identity_changes(self: Heartbeat) -> None:
+    """醒来时：用户在 identity.toml 里改过设定的话，记一条「用户修改了我的设定」（D62）。
+
+    从上一条这种记录写下的版本号之后找新的用户修改，所以每次修改只记一次；
+    上次改完没来得及记就停了机，这次醒来也会补上。
+    """
+    if self._identity_history is None:
+        return
+    changes = self._identity_history.user_changes_after(self._announced_version())
+    if not changes:
+        return
+    layers = list(dict.fromkeys(change.layer for change in changes))
+    names = "、".join(layer.describe() for layer in layers)
+    self._timeline.append(
+        event_type=EVENT_IDENTITY_CHANGED,
+        content=f"用户修改了我的设定：{names}。",
+        actor_type=ActorType.USER,
+        visibility=VisibilityScope.PRIVATE,
+        metadata={
+            "layers": [layer.value for layer in layers],
+            "version_ids": [change.id for change in changes],
+            "up_to_version_id": changes[-1].id,
+        },
+    )
+    self._identity_changes = layers
+    logger.info("用户修改了设定：%s", names)
+
+
+def _announced_version(self: Heartbeat) -> int:
+    """上一条「用户修改了我的设定」记到了哪个版本；没有、或者读不懂时是 0。
+
+    读不懂时从头找：最多把以前的修改再说一遍，不会漏掉。
+    """
+    latest = self._timeline.query(
+        TimelineQuery(event_type=EVENT_IDENTITY_CHANGED, limit=1, latest=True)
+    )
+    if not latest:
+        return 0
+    value = latest[0].metadata.get("up_to_version_id")
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    logger.warning("上一条设定修改记录里的版本号读不懂，从头找用户的修改")
+    return 0
+
+
+async def shut_down(
+    self: Heartbeat, reason: str = SHUTDOWN_REQUESTED, *, finalize: bool = True
+) -> None:
+    """停止新工作并收尾；通道仍在运行时，把最后留痕交给组装层。
+
+    Args:
+        self: 协调运行状态的心跳。
+        reason: 为什么关闭，写进关闭记录。
+        finalize: 是否在这里排空最后的回执并写关闭记录。
+    """
+    if self._phase is _Phase.RUNNING:
+        self.request_stop()
+    async with self._beat_lock:
+        await wait_for_cleanup(
+            asyncio.create_task(self._finish_shutdown(reason, finalize), name="aureus-shutdown")
+        )
+
+
+async def _finish_shutdown(self: Heartbeat, reason: str, finalize: bool) -> None:
+    """持有拍锁收尾，等待方取消时仍排空已收到的消息。"""
+    async with finish_after(self._finalize_shutdown if finalize else None):
+        await self._shut_down(reason)
+
+
+async def _shut_down(self: Heartbeat, reason: str) -> None:
+    if self._phase is _Phase.NOT_STARTED:
+        # 没醒来过就没有什么可收尾的；也不写关闭记录，免得下次醒来误以为运行过。
+        self._phase = _Phase.STOPPED
+        return
+    if self._phase is not _Phase.RUNNING:
+        return
+    self._phase = _Phase.STOPPING
+    self._cancel_background_images()
+    image_worker = self._background_image_worker
+    recall = self._conversation.expression_recall
+    maintenance = self._emoji_maintenance
+    language_maintenance = self._language_maintenance
+    async with (
+        finish_after(self._social_observer.finish if self._social_observer else None),
+        finish_after(recall.close if recall is not None else None),
+        finish_after(image_worker.wait if image_worker is not None else None),
+        finish_after(self._wait_for_indexing),
+        finish_after(maintenance.wait if maintenance is not None else None),
+        finish_after(language_maintenance.wait if language_maintenance is not None else None),
+        finish_after(self._settle_judgments_before_shutdown),
+    ):
+        await self._settle_thought_before_shutdown()
+    if self._pending_social:
+        await asyncio.gather(*self._pending_social.values(), return_exceptions=True)
+    await self._sticker_followups.wait()
+    await self._take_in_perceptions()
+    self._shutdown_reason = reason
+
+
+async def finalize_shutdown(self: Heartbeat) -> None:
+    """通道退出后落最后的回执和关闭记录；不开始新工作。"""
+    async with self._beat_lock:
+        await wait_for_cleanup(
+            asyncio.create_task(self._finalize_shutdown(), name="aureus-finalize-shutdown")
+        )
+
+
+async def _finalize_shutdown(self: Heartbeat) -> None:
+    if self._phase is not _Phase.STOPPING:
+        return
+    try:
+        await self._flush_deferred_records()
+        if (reason := self._shutdown_reason) is not None:
+            await self._timeline.async_append(
+                event_type=EVENT_SHUT_DOWN,
+                content=f"关闭：{reason}。",
+                actor_type=ActorType.ME,
+                visibility=VisibilityScope.PRIVATE,
+                metadata={"reason": reason, "unanswered_messages": len(self._unanswered)},
+            )
+            logger.info("心跳已关闭：%s", reason)
+    finally:
+        self._phase = _Phase.STOPPED
+
+
+async def _wait_for_next_beat(self: Heartbeat) -> None:
+    """等到有事（新感知、想法有结果、要求停下）或者到了定时拍。"""
+    with contextlib.suppress(TimeoutError):
+        timeout = None if self._maintenance_paused else await self.seconds_until_next_beat()
+        if timeout is not None and self._typo_due:
+            due = min(deadline for deadline, _ in self._typo_due)
+            timeout = min(timeout, max(0.0, (due - self._clock.now()).total_seconds()))
+        if timeout is not None and self._has_language_organ():
+            due = self._language_due_at()
+            now = self._clock.now()
+            if due is not None and due > now:
+                timeout = min(timeout, (due - now).total_seconds())
+        await asyncio.wait_for(self._wake.wait(), timeout=timeout)
+    # 先清掉再跳：清掉之后才来的事会重新叫醒；之前来的事，接下来这一拍都会处理。
+    self._wake.clear()
+
+
+async def _settle_thought_before_shutdown(self: Heartbeat) -> None:
+    """关闭前：等进行中的想法最多 shutdown_grace_seconds 秒，等不到就取消（D41 第 6 条）。"""
+    thought = self._thought
+    if thought is None:
+        return
+    if not thought.task.done():
+        logger.info("等进行中的器官调用结束，最多 %s 秒", self._config.shutdown_grace_seconds)
+        await asyncio.wait({thought.task}, timeout=self._config.shutdown_grace_seconds)
+    if not thought.task.done():
+        thought.task.cancel()
+        await asyncio.wait({thought.task}, timeout=_CANCEL_WAIT_SECONDS)
+        if not thought.task.done():
+            logger.warning("器官调用取消后 %s 秒还没停下，不再等它", _CANCEL_WAIT_SECONDS)
+    if thought.task.done() and not thought.task.cancelled():
+        await self._collect_finished_thought()
+        return
+    self._thought = None
+    await self._record_abandoned(thought, halted=False)
+
+
+async def _settle_judgments_before_shutdown(self: Heartbeat) -> None:
+    """关闭前给后台判断一段时间，收下已完成的有效结果，再取消其余的（D41、D110）。"""
+    running = {pending.task for pending in self._pending_judgments if not pending.task.done()}
+    if running:
+        await asyncio.wait(running, timeout=self._config.shutdown_grace_seconds)
+    await self._collect_finished_judgments()
+    remaining = [pending for pending in self._pending_judgments if not pending.task.done()]
+    for pending in remaining:
+        pending.invalidated = True
+        pending.task.cancel()
+    if remaining:
+        await asyncio.wait({pending.task for pending in remaining}, timeout=_CANCEL_WAIT_SECONDS)
+        if any(not pending.task.done() for pending in remaining):
+            logger.warning("判断任务取消后 %s 秒还没停下，不再等它", _CANCEL_WAIT_SECONDS)
+    self._pending_judgments.clear()
+
+
+async def _record_abandoned(self: Heartbeat, thought: _Thought, *, halted: bool) -> None:
+    """记下被取消的想法：网关没机会记账，这次可能用掉的 token 不在账本里（0.8 已知缺口）。
+
+    Args:
+        self: 协调运行状态的心跳。
+        thought: 被取消的想法。
+        halted: 是因为急停取消的；否则是关闭时等不到。
+    """
+    self._invalidate_judgments(round_trace=thought.round_trace)
+    if thought.inbox_discard_reason is not None:
+        self._record_interrupted_round(thought, thought.inbox_discard_reason)
+        return
+    if thought.task.get_name() == SELECTION_TASK:
+        return
+    if thought.exploration is not None or thought.task.get_name() in (
+        "aureus-diary",
+        REFLECTION_TASK,
+    ):
+        return  # 取消探索或日记不写结果，也不补记（D79、D80）。
+    if thought.task.get_name() in ("aureus-persona-review", language_runner.TASK_NAME):
+        return  # D81：取消不写结果，重启后允许再试。
+    if thought.task.get_name() in (
+        "aureus-memory-consolidation",
+        PROFILE_REFRESH_TASK,
+        WORKING_MEMORY_TASK,
+        "aureus-qzone-visit",
+    ):
+        return
+    if thought.initiative is not None:
+        await self._collect_initiative(
+            thought, _ThoughtOutcome(notice="急停时取消" if halted else "关闭时取消")
+        )
+        return
+    cause = "急停时" if halted else "关闭时等不到进行中的器官调用，只好"
+    self._record_interrupted_round(thought, "急停或关闭时取消，未投递。")
+    await self._flush_deferred_records()
+    await self._timeline.async_append(
+        event_type=EVENT_ORGAN_CALL_ABANDONED,
+        content=f"{cause}取消了进行中的器官调用；这次可能已经用掉的 token 没有记进账本。",
+        actor_type=ActorType.ME,
+        visibility=VisibilityScope.PRIVATE,
+        metadata={
+            "organ_id": self._config.reply_organ,
+            **self._round_metadata(thought),
+        },
+    )
+    self._deliver(
+        thought.replying_to[-1].perception,
+        "急停中，这条消息已经记下，没有回复。" if halted else "正在关闭，这条消息来不及回复了。",
+        MessageKind.NOTICE,
+    )

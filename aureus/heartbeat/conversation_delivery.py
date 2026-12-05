@@ -5,15 +5,12 @@ import contextlib
 import logging
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import timedelta, tzinfo
+from datetime import timedelta
 from functools import partial
 from hashlib import sha256
 from uuid import uuid4
 
 from aureus.common import (
-    AttentionDriftConfig,
-    Clock,
-    HeartbeatConfig,
     MemoryConfig,
     StyleGuardConfig,
 )
@@ -25,7 +22,11 @@ from aureus.heartbeat.context import (
     build_reply_request,
 )
 from aureus.heartbeat.conversation_context import ConversationContext
-from aureus.heartbeat.conversation_deps import ConversationCapabilities, OrganCall
+from aureus.heartbeat.conversation_deps import (
+    ConversationCapabilities,
+    ConversationChannelDeps,
+    ConversationCoreDeps,
+)
 from aureus.heartbeat.conversation_feedback import ConversationFeedback
 from aureus.heartbeat.conversation_recall import ConversationRecall
 from aureus.heartbeat.conversation_round import (
@@ -45,7 +46,6 @@ from aureus.heartbeat.events import (
     EVENT_REPLY_DELIVERED,
 )
 from aureus.heartbeat.inbox_media import InboxMedia
-from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.people_context import (
     format_people_context_group,
 )
@@ -77,7 +77,6 @@ from aureus.heartbeat.speech_rules import (
 )
 from aureus.heartbeat.style_guard import apply_style_guard
 from aureus.memory import (
-    EmojiStore,
     MemoryHit,
 )
 from aureus.organs import (
@@ -91,7 +90,6 @@ from aureus.safety import (
 )
 from aureus.timeline import (
     ActorType,
-    TimelineDatabase,
     TimelineQuery,
 )
 
@@ -104,39 +102,31 @@ class ConversationDelivery:
     def __init__(
         self,
         *,
-        attention_drift: AttentionDriftConfig,
-        call: OrganCall,
-        clock: Clock,
-        config: HeartbeatConfig,
-        emoji_store: EmojiStore | None,
+        channels: ConversationChannelDeps,
+        core: ConversationCoreDeps,
         memory_config: MemoryConfig,
-        speech_rules: SpeechRulesConfig,
-        style_guard: StyleGuardConfig,
-        timeline: TimelineDatabase,
-        timezone: tzinfo | None,
         chat_plugins: ChatPluginTools | None,
         emoji_selector: EmojiSelector | None,
         inbox_media: InboxMedia,
-        inbox_store: InboxStore | None,
         context: ConversationContext,
         feedback: ConversationFeedback,
         recall: ConversationRecall,
         capabilities: ConversationCapabilities,
     ) -> None:
-        self._attention_drift = attention_drift
-        self._call = call
-        self._clock = clock
-        self._config = config
-        self._emoji_store = emoji_store
+        self._attention_drift = core.attention_drift
+        self._call = core.call
+        self._clock = core.clock
+        self._config = core.config
+        self._emoji_store = channels.emoji_store
         self._memory_config = memory_config
-        self._speech_rules = speech_rules
-        self._style_guard = style_guard
-        self._timeline = timeline
-        self._timezone = timezone
+        self._speech_rules = core.speech_rules or SpeechRulesConfig()
+        self._style_guard = core.style_guard or StyleGuardConfig()
+        self._timeline = core.timeline
+        self._timezone = core.timezone
         self.chat_plugins = chat_plugins
         self.emoji_selector = emoji_selector
         self.inbox_media = inbox_media
-        self.inbox_store = inbox_store
+        self.inbox_store = channels.inbox_store
         self._context = context
         self._feedback = feedback
         self._recall = recall

@@ -149,6 +149,23 @@ async def space_rig(
 
 
 @pytest.mark.asyncio
+async def test_idle_qzone_cancel_before_work_starts(
+    space_rig, recwarn: pytest.WarningsRecorder
+) -> None:
+    rig, planner, transport, _ = space_rig
+    await rig.heartbeat._maybe_visit_qzone()
+    thought = rig.heartbeat._thought
+    assert thought is not None
+    thought.task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await thought.task
+    await rig.heartbeat.wait_for_thought()
+    assert planner.space_requests == []
+    assert transport.calls == []
+    assert not [warning for warning in recwarn if "was never awaited" in str(warning.message)]
+
+
+@pytest.mark.asyncio
 async def test_idle_heartbeat_planner_browses_and_attaches_person(space_rig) -> None:
     rig, planner, transport, people = space_rig
     await rig.heartbeat.beat()

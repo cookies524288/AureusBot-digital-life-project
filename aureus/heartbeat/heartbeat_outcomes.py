@@ -1,0 +1,529 @@
+"""按回合类型采用结果及安排后续工作（D312）。"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any, cast
+
+from aureus.attention import (
+    SummaryOutcome,
+)
+from aureus.common.async_cleanup import wait_for_cleanup
+from aureus.heartbeat import (
+    exploration_runner,
+    language_runner,
+)
+from aureus.heartbeat import persona_growth_runner as growth
+from aureus.heartbeat.conversation import (
+    _person_id_of,
+    _Thought,
+    _ThoughtOutcome,
+)
+from aureus.heartbeat.delivery_options import ReplyDeliveryOptions
+from aureus.heartbeat.diary_runner import DiaryOutcome
+from aureus.heartbeat.events import (
+    EVENT_MESSAGE,
+)
+from aureus.heartbeat.heartbeat_lifecycle import (
+    _Phase,
+)
+from aureus.heartbeat.heartbeat_routing import (
+    _platform_key,
+)
+from aureus.heartbeat.inbox_attention import (
+    InboxSelection,
+)
+from aureus.heartbeat.live import (
+    RESOURCE_MEMORY,
+    TOPIC_CONSOLE,
+    TOPIC_RESOURCES,
+    LiveEvent,
+)
+from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
+from aureus.heartbeat.nightly_reflection import NightlyReflection
+from aureus.heartbeat.perception import (
+    MessageKind,
+    TrustLevel,
+)
+from aureus.heartbeat.planning import (
+    robot_reason,
+)
+from aureus.heartbeat.profile_refresh import TASK as PROFILE_REFRESH_TASK
+from aureus.heartbeat.reply_outbox import (
+    EmojiReplyPart,
+    PartReceipt,
+    ReceiptTail,
+)
+from aureus.heartbeat.reply_records import (
+    INTERNAL_REPLY_RECORD,
+    PLANNED_REPLY_EMOJI,
+)
+from aureus.heartbeat.social_observer import social_scope
+from aureus.heartbeat.typo_generator import TypoPlan
+from aureus.hormones import (
+    RetaliationMode,
+)
+from aureus.safety import (
+    ACTION_CALL_ORGAN,
+    ACTION_REPLY_TO_USER,
+)
+from aureus.timeline import (
+    ActorType,
+    TimelineRecord,
+)
+
+if TYPE_CHECKING:
+    from aureus.heartbeat.main_loop import Heartbeat
+
+logger = logging.getLogger(__name__)
+
+
+async def _collect_finished_thought(self: Heartbeat) -> None:
+    """对结果：想法有结果了，把它说的话记进时间线、发回通道；失败就发系统通知。"""
+    thought = self._thought
+    if thought is None or not thought.task.done():
+        return
+    self._thought = None
+    try:
+        await self._collect_outcome(thought)
+    finally:
+        if thought.round_trace:
+            thought.round_trace.cancel_sticker()
+
+
+async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
+    inbox = self._platform_inbox
+    bound_arrivals = self._bound_arrivals
+    residence = thought.replying_to[-1].residence if thought.replying_to else None
+    target_key = self._thought_conversation(thought)
+    route_allowed = inbox is not None and target_key is not None and inbox.allows(target_key)
+    lost_permission = residence is not None and (
+        inbox is None
+        or not route_allowed
+        or (not thought.preserve_inbox_batch and not inbox.permits(residence))
+    )
+    if thought.inbox_discard_reason is not None or lost_permission:
+        if lost_permission:
+            self._clear_planner_restarts(self._thought_conversation(thought))
+        reason = thought.inbox_discard_reason or "会话已失去阅读权限，未投递。"
+        self._record_interrupted_round(thought, reason)
+        if thought.initiative is not None:
+            await self._collect_initiative(thought, _ThoughtOutcome(notice=reason))
+        if thought.preserve_inbox_batch and not lost_permission and not self._halt_status.halted:
+            self._requeue_reply(thought)
+        if not thought.task.cancelled():
+            thought.task.exception()
+        return
+    if thought.planner_run is not None and thought.planner_run.restart_requested:
+        self._record_interrupted_round(thought, "新消息中断了本次规划，未投递。")
+        if not self._halt_status.halted:
+            self._requeue_reply(thought)
+        if not thought.task.cancelled():
+            thought.task.exception()
+        return
+    if thought.task.cancelled():
+        # 先看是不是被取消的：急停取消不该清掉重开上限（D138）。
+        await self._record_abandoned(thought, halted=self._halt_status.halted)
+        return
+    if (conversation := self._thought_conversation(thought)) is not None:
+        self._planner_restarts.pop(conversation, None)
+    if thought.task.get_name() == language_runner.TASK_NAME:
+        return
+    if thought.task.get_name() == PROFILE_REFRESH_TASK:
+        if thought.task.result():
+            self.live_events.publish(LiveEvent(TOPIC_CONSOLE, {"section": "people"}))
+        return
+    outcome = thought.task.result()
+    assert outcome is not None and not isinstance(outcome, bool)
+    if isinstance(outcome, _ThoughtOutcome) and outcome.timed_out:
+        self._record_interrupted_round(thought, "思考超时，本轮未完成。", reason_code="deadline")
+        return
+    if isinstance(outcome, InboxSelection):
+        if (
+            inbox is not None
+            and outcome.conversation is not None
+            and outcome.conversation.platform in self._sinks
+            and not self._unanswered
+            and self.allows_emoji_delivery()
+            and self._permissions.check(ACTION_CALL_ORGAN).allowed
+        ):
+            messages = await inbox.read_selection(
+                outcome,
+                now=self._clock.now(),
+                can_enter=lambda: (
+                    self._bound_arrivals == bound_arrivals
+                    and self.allows_emoji_delivery()
+                    and self._permissions.check(ACTION_CALL_ORGAN).allowed
+                ),
+            )
+            self._submit_inbox(messages)
+            await self._take_in_perceptions(browsing=True, residence=inbox.residence)
+        return
+    if isinstance(outcome, SummaryOutcome):
+        assert self._working_memory is not None
+        trimmed = await self._working_memory.finish(outcome, self._clock.now())
+        self._collect_trimmed_learning(trimmed)
+        return
+    if isinstance(outcome, ConsolidationOutcome):
+        assert self._memory_consolidator is not None
+        self._memory_consolidator.finish(outcome, self._clock.now())
+        if outcome.completed:
+            self.live_events.publish(LiveEvent(TOPIC_RESOURCES, {"resource": RESOURCE_MEMORY}))
+            self._nightly.queue_reflection(recalled=outcome.reflection_material)
+        return
+    if isinstance(outcome, growth.PersonaReviewOutcome):
+        await wait_for_cleanup(
+            asyncio.create_task(self._finish_persona_review(outcome), name="aureus-persona-finish")
+        )
+        return
+    if isinstance(outcome, DiaryOutcome):
+        await self._nightly.finish_diary(outcome)
+        return
+    if isinstance(outcome, NightlyReflection):
+        await self._nightly.finish_reflection(outcome)
+        return
+    if isinstance(outcome, exploration_runner.ExplorationOutcome):
+        await wait_for_cleanup(
+            asyncio.create_task(
+                self._exploration.finish(cast(TimelineRecord, thought.exploration), outcome),
+                name="aureus-exploration-finish",
+            )
+        )
+        return
+    if thought.task.get_name() == "aureus-qzone-visit":
+        return
+    if thought.initiative is not None:
+        await self._collect_initiative(thought, outcome)
+        return
+    selected = thought.replying_to[-1]
+    if outcome.target_record_id is not None:
+        candidate = next(
+            (heard for heard in thought.replying_to if heard.record.id == outcome.target_record_id),
+            None,
+        )
+        if candidate is None:
+            self._record_interrupted_round(thought, "回复目标不在本批，未投递。")
+            return
+        selected = candidate
+    if len(thought.replying_to) > 1 and _platform_key(selected) is not None:
+        failure = outcome.notice
+        if not failure and outcome.declined and outcome.plan is None and thought.round_trace:
+            failure = next(
+                (
+                    action.reason
+                    for action in reversed(thought.round_trace.actions)
+                    if action.action == "planner" and action.status == "failed"
+                ),
+                "",
+            )
+        if failure:
+            self._record_interrupted_round(thought, failure)
+            return
+    target, target_key = selected.perception, _platform_key(selected)
+    if not self._conversation.source_available(selected) or not self._conversation.history_current(
+        thought.round_trace
+    ):
+        self._record_interrupted_round(thought, "回复原件已不可用，未投递。")
+        return
+    if target_key is not None and inbox is not None and not inbox.allows(target_key):
+        self._clear_planner_restarts(target_key)
+        self._record_interrupted_round(thought, "会话已失去阅读权限，未投递。")
+        return
+    trace, retention = thought.round_trace, self.history_retention
+    if trace and not self._chat_round_current(trace, selected):
+        self._record_interrupted_round(thought, "回看已被新来信替代或叮嘱已失效，不投递。")
+        return
+    used_platform_history = trace is not None and trace.used_platform_history
+    if used_platform_history:
+        plan = outcome.plan
+        if plan is not None:
+            outcome = replace(outcome, plan=replace(plan, reason=""))
+    if trace is not None and retention is not None and not self._halt_status.halted:
+        preview, history = trace.cleanup_preview, self._conversation.platform_history
+        if preview is not None and history is not None and history.permits(preview.scope.key):
+            retention.publish(preview)
+    person_id = _person_id_of(selected.record)
+    if inbox is not None and outcome.plan is not None and not self._halt_status.halted:
+        plan = outcome.plan
+        queued = self._peek_reply_batch()
+        if plan.stay_in_conversation and not (
+            self._permissions.check(ACTION_CALL_ORGAN).allowed and self.allows_emoji_delivery()
+        ):
+            plan = replace(plan, stay_in_conversation=None)
+        elif (
+            target_key is not None
+            and not self._peek_reply_batch(target_key)
+            and any(
+                _platform_key(heard) not in (None, target_key)
+                and inbox.yields_to_when_idle(heard.perception)
+                for heard in queued
+            )
+        ):
+            plan = replace(plan, stay_in_conversation=False)
+        was_active = inbox.active_conversation == target_key and target_key is not None
+        await inbox.apply_plan(plan, target, selected.record, now=self._clock.now())
+        self._sync_conversation_boredom(inbox)
+        if inbox.residence is not None and inbox.residence.conversation == target_key:
+            residence = inbox.residence
+            if was_active and inbox.active_conversation is None:
+                self._release_residence_batches(residence)
+    elif (
+        self._people_attention is not None
+        and outcome.plan is not None
+        and outcome.plan.robot is not None
+        and outcome.plan.robot_target is not None
+        and target.trust is not TrustLevel.UNVERIFIED
+        and target.route is None
+        and not self._halt_status.halted
+    ):
+        await self._people_attention.set_robot(
+            outcome.plan.robot_target,
+            outcome.plan.robot,
+            by="planner",
+            verified=False,
+            reason=robot_reason(outcome.plan.reason),
+            source_record_id=selected.record.id,
+        )
+    sample_stay = self._boredom_stay
+    await self._flush_deferred_records()
+    await self._record_reply_reference(thought, outcome.reference_plan, target)
+    if self._bound_arrivals != bound_arrivals:
+        self._record_interrupted_round(thought, "绑定用户的来信抢占了注意力，未投递。")
+        return
+    if outcome.declined:
+        if (
+            outcome.plan
+            and outcome.plan.wait_seconds
+            and trace
+            and not trace.timed_chat
+            and self.allows_emoji_delivery()
+            and (chat := self._conversation.chat_plugins)
+        ):
+            await chat.recheck("wait", target, outcome.plan.wait_seconds)
+        if outcome.plan is not None:
+            if self._hormones is not None:
+                self._hormones.note_decline(person_id, self._clock.now())
+            await self._record_declined(thought, outcome.plan, outcome.effects)
+        return
+    if outcome.response is None and outcome.emoji is None and outcome.qq_action is None:
+        if outcome.notice:
+            self._deliver(target, outcome.notice, MessageKind.NOTICE)
+        return
+    segments = outcome.reply_segments
+    if not segments and outcome.emoji is None and outcome.qq_action is None:
+        return
+    reply_permission = self._permissions.check(ACTION_REPLY_TO_USER)
+    if not reply_permission.allowed:
+        # 器官已经返回了，但此刻不允许说话：这句话不进时间线（它没有说出口）。
+        logger.warning("回复被权限检查拦下：%s", reply_permission.reason)
+        await self._record_round_delivery_block(thought, "回复权限检查未通过，未投递。")
+        self._deliver(
+            target,
+            f"{reply_permission.reason}。这条消息已经记下，没有回复。",
+            MessageKind.NOTICE,
+        )
+        return
+    typo_plans: tuple[TypoPlan, ...] = ()
+    if (
+        self._typos is not None
+        and segments
+        and target.channel == "qq"
+        and target.route is not None
+        and outcome.qq_action is None
+        and (outcome.plan is None or outcome.plan.reply_mode == "text")
+        and (outcome.response is None or "<!>" not in outcome.response.suggestion)
+    ):
+        typo_plans = tuple(
+            self._typos.plan(
+                part,
+                quote=self._can_quote_reply(target),
+                recall=self._conversation.qq_actions_enabled
+                and target.route.temporary_group_id is None,
+                private=target.route.kind == "private",
+            )
+            for part in segments
+        )
+        segments = tuple(part.text for part in typo_plans)
+    text = "\n".join(segments)
+    metadata: dict[str, Any] = {
+        "channel": target.channel,
+        **self._round_metadata(thought),
+        INTERNAL_REPLY_RECORD: True,
+        "organ_id": outcome.response.organ_id if outcome.response is not None else "planner",
+        "strategy": thought.strategy.to_metadata(),
+    }
+    if outcome.target_record_id is not None:
+        metadata["in_reply_to"] = [selected.record.id]
+    if not segments:
+        metadata["nontext_reply"] = True
+    elif outcome.emoji is not None:
+        metadata[PLANNED_REPLY_EMOJI] = True
+    if outcome.qq_action is not None:
+        metadata["qq_action"] = outcome.qq_action.kind
+    if outcome.plan and outcome.plan.reply_mode in ("repeat", "sticker_duel"):
+        metadata["chat_play"] = True
+    if len(segments) > 1:
+        metadata["reply_segments"] = list(segments)
+    if trace and trace.owner_nudge:
+        metadata["chat_nudge_id"] = trace.owner_nudge.id
+    if trace and not trace.timed_chat and outcome.plan and outcome.plan.followup_seconds:
+        metadata["followup_seconds"] = outcome.plan.followup_seconds
+    if outcome.plan is not None and not used_platform_history:
+        metadata["plan"] = outcome.plan.to_metadata()
+    if outcome.recall_keywords:
+        metadata["recall_keywords"] = list(outcome.recall_keywords)
+        metadata["recall_record_ids"] = list(outcome.recall_record_ids)
+    if outcome.recall_source_keys:
+        metadata["recall_source_keys"] = list(outcome.recall_source_keys)
+    if outcome.recall_feedback_refs:
+        metadata["recall_feedback_refs"] = list(outcome.recall_feedback_refs)
+    if outcome.effects is not None:
+        metadata["hormones"] = outcome.effects.to_metadata()
+        if self._hormones is not None:
+            retaliated = outcome.effects.retaliation is RetaliationMode.ALLOWED
+            self._hormones.note_reply(person_id, self._clock.now(), retaliated=retaliated)
+    if target.trust is TrustLevel.VERIFIED_USER:
+        metadata["to_user"] = True
+    if target.route is not None:
+        metadata.update(
+            account_id=target.route.account_id,
+            recipient_id=target.route.recipient_id,
+            message_type=target.route.kind,
+            temporary_group_id=target.route.temporary_group_id,
+        )
+    reply_record = await self._timeline.async_append(
+        event_type=EVENT_MESSAGE,
+        content=text,
+        actor_type=ActorType.ME,
+        visibility=target.visibility,
+        metadata=metadata,
+    )
+
+    acknowledged = False
+    graceful_local_delivery = (
+        self._phase is _Phase.STOPPING and target_key is None and residence is None
+    )
+
+    def route_permitted() -> bool:
+        return (
+            (residence is None or (inbox is not None and inbox.permits(residence)))
+            and (target_key is None or inbox is None or inbox.allows(target_key))
+            and self.allows_emoji_delivery()
+        )
+
+    def check_original() -> bool:
+        return (
+            self._conversation.source_available(selected)
+            and self._conversation.history_current(thought.round_trace)
+            and (trace is None or self._chat_round_current(trace, selected, acknowledged))
+        )
+
+    def can_deliver() -> bool:
+        return (
+            self._session_enabled(social_scope(target)) and route_permitted() and check_original()
+        )
+
+    receipt: PartReceipt | None = None
+    source_ids = [
+        identifier
+        for heard in thought.replying_to
+        if type(identifier := heard.record.metadata.get("inbox_message_id")) is int
+    ]
+    if (
+        segments
+        and target_key is not None
+        and target_key.platform == "qq"
+        and inbox is not None
+        and outcome.emoji is None
+        and (outcome.emoji_task is not None or outcome.after_text_selection is not None)
+        and source_ids
+        and len(source_ids) == len(thought.replying_to)
+    ):
+        receipt = self._register_sticker_followup(
+            target_key,
+            selected,
+            inbox.store,
+            max(source_ids),
+            reply_record,
+            outcome,
+            len(segments),
+            route_permitted,
+            check_original,
+        )
+        if trace is not None:
+            trace.sticker_selection = None
+    elif outcome.emoji_task is not None:
+        outcome.emoji_task.cancel()
+
+    confirmed_segments: set[int] = set()
+    correction_receipt = self._typo_receipt(target, typo_plans, route_permitted)
+
+    def after_receipt(segment: int | None, accepted: bool) -> ReceiptTail | None:
+        nonlocal acknowledged
+        tail = None
+        if receipt is not None:
+            receipt(segment, accepted)
+        if not accepted:
+            return None
+        if segment is None:
+            if (
+                isinstance(outcome.emoji, EmojiReplyPart)
+                and (emoji_selector := self._conversation.emoji_selector) is not None
+            ):
+                emoji_selector.record_sent(outcome.emoji.digest)
+            if not segments and target.trust is TrustLevel.VERIFIED_USER:
+                self._last_conversation_at = self._clock.now()
+            return None
+        confirmed_segments.add(segment)
+        if not acknowledged:
+            acknowledged = True
+            tail = self._after_reply_delivery(
+                selected,
+                outcome.plan,
+                person_id,
+                reply_record,
+                is_timed_followup=bool(
+                    trace and trace.timed_chat and trace.timed_chat.kind == "followup"
+                ),
+            )
+            if (
+                sample_stay is not None
+                and self._boredom_stay is sample_stay
+                and inbox is not None
+                and inbox.residence is sample_stay[0]
+                and inbox.residence_started_at == sample_stay[1]
+                and sample_stay[0].conversation == target_key
+                and outcome.plan is not None
+                and outcome.plan.addressed_to_me is not None
+            ):
+                self._boredom.record_reply(outcome.plan.addressed_to_me)
+        chat = self._conversation.chat_plugins
+        if chat is not None and target_key is not None:
+            nudge_target = target_key
+            if nudge_id := metadata.get("chat_nudge_id"):
+                self._defer_record(lambda: chat.consume_nudge(nudge_target, nudge_id))
+            if len(confirmed_segments) == len(segments) and (
+                seconds := metadata.get("followup_seconds")
+            ):
+                self._defer_record(lambda: chat.recheck("followup", target, seconds))
+        return tail
+
+    if self._bound_arrivals != bound_arrivals:
+        self._record_interrupted_round(thought, "绑定用户的来信抢占了注意力，未投递。")
+        return
+    self._deliver_reply(
+        target,
+        reply_record,
+        segments,
+        options=ReplyDeliveryOptions(
+            emoji=outcome.emoji,
+            qq_action=outcome.qq_action,
+            quote_source=outcome.quote_source,
+            can_deliver=None if graceful_local_delivery else can_deliver,
+            on_receipt=after_receipt,
+            on_platform_receipt=correction_receipt,
+            timing=trace.timing if trace is not None else None,
+        ),
+    )

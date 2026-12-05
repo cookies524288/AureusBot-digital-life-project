@@ -1,0 +1,421 @@
+"""回复任务的准备、等待与阶段门控（D312）。"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Sequence
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any
+
+from aureus.heartbeat.conversation import (
+    _Heard,
+    _PlannerRun,
+    _ReplyJob,
+    _RoundTrace,
+    _Thought,
+    with_mention_pull,
+)
+from aureus.heartbeat.conversation import (
+    _reply_job as build_reply_job,
+)
+from aureus.heartbeat.conversation_context import ConversationRoundMaterial
+from aureus.heartbeat.downtime import Downtime
+from aureus.heartbeat.events import (
+    EVENT_CONTEXT_TRIMMED,
+)
+from aureus.heartbeat.heartbeat_routing import (
+    _conversation_of,
+    _platform_key,
+)
+from aureus.heartbeat.inbox_attention import (
+    InboxAttention,
+)
+from aureus.heartbeat.perception import (
+    MessageKind,
+    Perception,
+    TrustLevel,
+)
+from aureus.heartbeat.reply_strategy import ReplyStrategy, choose_strategy
+from aureus.heartbeat.round_timing import RoundTiming
+from aureus.heartbeat.social_observer import social_scope
+from aureus.identity import (
+    IdentityLayer,
+)
+from aureus.safety import (
+    ACTION_CALL_ORGAN,
+)
+from aureus.timeline import (
+    ActorType,
+    TimelineRecord,
+)
+
+if TYPE_CHECKING:
+    from aureus.heartbeat.main_loop import Heartbeat
+
+logger = logging.getLogger(__name__)
+
+
+def _sync_conversation_boredom(self: Heartbeat, inbox: InboxAttention) -> None:
+    conversation = inbox.active_conversation
+    residence = inbox.residence
+    started_at = inbox.residence_started_at
+    if not self._config.conversation_boredom_enabled:
+        return
+    if (
+        residence is None
+        or conversation is None
+        or conversation.kind != "group"
+        or started_at is None
+    ):
+        self._boredom.leave()
+        self._boredom_stay = None
+    elif self._boredom_stay != (residence, started_at):
+        self._boredom.enter(conversation, started_at)
+        self._boredom_stay = (residence, started_at)
+
+
+async def _maybe_start_thought(self: Heartbeat) -> None:
+    """定焦点、想一想：有没回复的消息、又没在想别的，就在后台调用器官。"""
+    if self._thought is not None or not self._unanswered or self._stop_requested:
+        return
+    permission = self._permissions.check(ACTION_CALL_ORGAN)
+    if not permission.allowed:
+        self._decline_unanswered(permission.reason)
+        return
+    inbox = self._platform_inbox
+    active = inbox.active_conversation if inbox is not None else None
+    handed_off = False
+    waiting = None
+    if (
+        inbox is not None
+        and self._config.idle_priority_handoff_enabled
+        and active is not None
+        and active.kind == "group"
+        and not self._peek_reply_batch(active)
+        and not self._residence_waiting_for_delivery()
+    ):
+        waiting = self._unanswered.peek_first(
+            lambda heard: (
+                _platform_key(heard) not in (None, active)
+                and inbox.is_idle_handoff_candidate(heard.perception)
+            )
+        )
+        if waiting is not None:
+            self._interrupt_inbox(
+                inbox,
+                "当前群空闲驻留让位给其他会话的优先来信",
+                preserve_queued=True,
+            )
+            active = None
+            handed_off = True
+    if not handed_off and await self._batch_wait_remaining() > 0:
+        return  # 疲劳偏高：再等等，攒几条一起回（到点后下一拍会开始）
+    if (
+        inbox is not None
+        and active is not None
+        and not self._peek_reply_batch(active)
+        and not self._residence_waiting_for_delivery()
+        and any(
+            _platform_key(heard) not in (None, active)
+            and inbox.yields_to_when_idle(heard.perception)
+            for heard in self._unanswered
+        )
+    ):
+        self._conversation.heuristic_prefetch.cancel_route(active)
+        inbox.interrupt()
+        self._sync_conversation_boredom(inbox)
+        active = None
+    queued = self._peek_reply_batch(active, candidate=waiting if handed_off else None)
+    unique: dict[int, _Heard] = {}
+    for heard in queued:
+        unique.setdefault(heard.record.id, heard)
+    batch = list(unique.values())
+    if not batch or (not handed_off and self._debounce_remaining(batch) > 0):
+        return
+    if not self._session_enabled(social_scope(batch[-1].perception)):
+        self._unanswered.remove(queued)
+        return
+    residence = batch[-1].residence
+    key = _platform_key(batch[-1])
+    trimmed: list[_Heard] = []
+    if inbox is not None and key is not None and not inbox.allows(key):
+        self._conversation.heuristic_prefetch.cancel_route(key)
+        self._clear_planner_restarts(key)
+        self._unanswered.remove(queued)
+        return
+    if residence is not None and (inbox is None or not inbox.permits(residence)):
+        self._conversation.heuristic_prefetch.cancel_route(residence.conversation)
+        self._clear_planner_restarts(residence.conversation)
+        self._unanswered.remove(queued)
+        return
+    if inbox is not None and inbox.residence is not None and residence is None:
+        if self._residence_waiting_for_delivery():
+            # 旧驻留还有分段在打字：先让它发完，下一拍再切换，别丢掉正在投递的回复。
+            return
+        self._interrupt_inbox(inbox, "会话已切换，原批次未投递。")
+    if self._config.working_memory_enabled and (
+        key is not None or self._working_memory is not None
+    ):
+        # 最新 capacity 条进本轮上下文，更早的丢弃出上下文（D146）。
+        # 丢弃只移出上下文，不删除时间线/收件箱原件，引用或 planner 查历史仍能取回。
+        capacity = self._config.working_memory_capacity
+        if len(batch) > capacity:
+            trimmed = batch[:-capacity]
+            batch = batch[-capacity:]
+    # 先组装材料再出队：组装出错时（比如读不了时间线），这些消息还留在队里。
+    debouncer = self._debouncers.get(key) if key is not None else None
+    timing = RoundTiming(
+        min(heard.queued_at for heard in batch),
+        debouncer.measured_deadline if debouncer is not None else None,
+    )
+    trace = _RoundTrace(
+        batch[0].record.id,
+        residence_deadline=(
+            inbox.deadline if inbox is not None and residence is not None else None
+        ),
+        timing=timing,
+        started_at=self._clock.now(),
+        record_ids=tuple(heard.record.id for heard in batch),
+    )
+    with timing.phase("context_ms"):
+        bound_arrivals = self._bound_arrivals
+        job = replace(await self._reply_job(batch), round_trace=trace)
+    if self._stop_requested or self._maintenance_paused or self._bound_arrivals != bound_arrivals:
+        return
+    if not self._permissions.check(ACTION_CALL_ORGAN).allowed:
+        return
+    if inbox is not None and key is not None and not inbox.allows(key):
+        return
+    if residence is not None and (inbox is None or not inbox.permits(residence)):
+        return
+    if key is not None and trimmed:
+        await self._timeline.async_append(
+            EVENT_CONTEXT_TRIMMED,
+            "超出工作记忆容量，未进入本轮",
+            ActorType.SYSTEM,
+            visibility=batch[-1].perception.visibility,
+            metadata={
+                "round_id": trace.id,
+                "trimmed_record_ids": [heard.record.id for heard in trimmed],
+            },
+        )
+    self._unanswered.remove(queued)
+    if debouncer is not None:
+        # 批次已经取走：清掉这一批的起点和截止时间，保留上一条供下一批判断（D142）。
+        debouncer.consume()
+    run = None
+    if self._config.planner_message_steering and key is not None:
+        run = _PlannerRun()
+        job = replace(job, planner_run=run)
+    self._start_background_images(job, trace.id)
+    task = asyncio.create_task(
+        self._conversation._think(job, self._register_judgment), name="aureus-thought"
+    )
+    task.add_done_callback(self._on_thought_done)
+    self._thought = _Thought(
+        task=task,
+        replying_to=batch,
+        strategy=job.strategy,
+        planner_run=run,
+        round_trace=trace,
+    )
+
+
+def _decline_unanswered(self: Heartbeat, reason: str) -> None:
+    """不允许调用器官时（急停中）：没回复的消息已经在时间线里，这里只通知，之后也不补回复。
+
+    每个对话对象只通知一次，不管他在这一拍里说了几句。
+    """
+    self._conversation.heuristic_prefetch.cancel_all()
+    latest: dict[tuple[str, str], Perception] = {}
+    for heard in self._unanswered.drain():
+        latest[_conversation_of(heard.perception)] = heard.perception
+    for target in latest.values():
+        self._deliver(target, f"{reason}。这条消息已经记下，不会回复。", MessageKind.NOTICE)
+
+
+async def _batch_wait_remaining(self: Heartbeat) -> float:
+    """疲劳偏高时，最早没回复的那条消息还要再等多少秒才开始回；0 表示现在就回。
+
+    只拖延开始，不丢消息：到点后同一个人的几条消息一起回，少调用几次，让负荷降下来。
+    """
+    reading = self._reading
+    if reading is None or self._body is None or not reading.fatigue.high:
+        return 0.0
+    if await self._surprised():
+        # 惊讶时这件事的注意力优先级上升：不等疲劳攒消息，马上处理（D69 第 3 条）。
+        return 0.0
+    oldest = self._unanswered.peek_oldest()
+    if oldest is None:
+        return 0.0
+    batch_seconds = self._body.config.fatigue_batch_seconds
+    waited = (self._clock.now() - oldest.record.timestamp).total_seconds()
+    # 时钟往回调过时 waited 是负数：最多等 batch_seconds，不会无限等下去。
+    return max(min(batch_seconds - waited, batch_seconds), 0.0)
+
+
+async def seconds_until_next_beat(self: Heartbeat) -> float:
+    """到下一个定时拍还有多少秒：夜里放慢；攒消息等到点的话，提前到点那一刻。"""
+    interval = self._config.tick_interval_seconds
+    reading = self._reading
+    if reading is not None and reading.sleep.night and self._body is not None:
+        interval = max(interval, self._body.config.night_tick_interval_seconds)
+    if self._thought is None:
+        inbox = self._platform_inbox
+        active = inbox.active_conversation if inbox is not None else None
+        if (
+            inbox is not None
+            and (deadline := inbox.deadline) is not None
+            and not self._residence_waiting_for_delivery()
+        ):
+            interval = min(interval, max(0.0, (deadline - self._clock.now()).total_seconds()))
+        if (
+            not self._unanswered
+            and not self._pending
+            and not self._halt_status.halted
+            and not self._stop_requested
+            and not self._maintenance_paused
+            and (chat := self._conversation.chat_plugins)
+            and self._permissions.check(ACTION_CALL_ORGAN).allowed
+        ):
+            interval = min(interval, chat.remaining())
+        remaining = max(
+            await self._batch_wait_remaining(),
+            self._debounce_remaining(self._peek_reply_batch(active)),
+        )
+        if remaining > 0:
+            interval = min(interval, remaining)
+    return min(
+        interval,
+        self._reply_outbox.seconds_until_due(),
+        self._sticker_followups.seconds_until_due(),
+    )
+
+
+def _debounce_remaining(self: Heartbeat, batch: Sequence[_Heard]) -> float:
+    """这一批还要等多久才开始规划；关闭防抖、没有状态或已到期时是 0（D142）。"""
+    key = _platform_key(batch[-1]) if batch else None
+    if self._config.message_debounce_mode == "off" or key is None:
+        return 0.0
+    debouncer = self._debouncers.get(key)
+    if debouncer is None or debouncer.deadline is None:
+        return 0.0
+    return max(0.0, debouncer.deadline - self._clock.now().timestamp())
+
+
+def _current_strategy(self: Heartbeat) -> ReplyStrategy:
+    """按此刻的精力档位选这次回复的做法；没有身体读数时按正常档（D59）。
+
+    压力偏高时降一档（D70）。
+    """
+    tier = self._reading.energy.tier if self._reading is not None else None
+    return choose_strategy(tier, self._config, stress_high=self._stress_lowering)
+
+
+async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
+    changes = tuple(self._live_identity_changes)
+    inbox = self._platform_inbox
+    boredom_state = ""
+    if inbox is not None and self._config.conversation_boredom_enabled:
+        self._sync_conversation_boredom(inbox)
+        residence = batch[-1].residence
+        if (
+            residence is not None
+            and residence is inbox.residence
+            and residence.conversation.kind == "group"
+            and residence.conversation == inbox.active_conversation
+            and inbox.residence_started_at is not None
+            and self._boredom.conversation == residence.conversation
+        ):
+            boredom_state = self._boredom.prompt_text(self._clock.now())
+
+    async def build(*args: Any, **kwargs: Any) -> _ReplyJob:
+        return await self._conversation_job(
+            *args, **kwargs, live_changes=changes, boredom_state=boredom_state
+        )
+
+    job = await build_reply_job(batch, build)
+    if changes == tuple(self._live_identity_changes):
+        self._live_identity_changes.clear()
+    inbox = self._platform_inbox
+    if job.residence is not None and inbox is not None:
+        # D145 的已读水位与待答队列是两回事；已经上桌的提及也要纳入摘要。
+        pending_ids = (
+            message_id
+            for heard in self._unanswered
+            if type(message_id := heard.record.metadata.get("inbox_message_id")) is int
+        )
+        mentions = await inbox.mention_pull_summary(
+            job.residence.conversation, limit=None, pending_ids=pending_ids
+        )
+        job = with_mention_pull(job, mentions, self._clock.now())
+    return job
+
+
+async def _conversation_job(
+    self: Heartbeat,
+    target: Perception,
+    messages: Sequence[TimelineRecord],
+    person_id: int | None,
+    *,
+    viewer_is_user: bool,
+    initiative_note: str = "",
+    mood_state: str | None = None,
+    agenda_state: str | None = None,
+    live_changes: Sequence[IdentityLayer] | None = None,
+    boredom_state: str = "",
+    frozen_history: _ReplyJob | None = None,
+) -> _ReplyJob:
+    return await self._conversation._conversation_job(
+        target,
+        messages,
+        person_id,
+        viewer_is_user=viewer_is_user,
+        initiative_note=initiative_note,
+        boredom_state=boredom_state,
+        mood_state=mood_state,
+        agenda_state=agenda_state,
+        frozen_history=frozen_history,
+        material=ConversationRoundMaterial(
+            strategy=self._current_strategy(),
+            identity=self._identity,
+            body=self._body,
+            reading=self._reading,
+            downtime=self._downtime_for_context(),
+            identity_layers=self._identity_changes,
+            live_identity_changes=self._live_identity_changes
+            if live_changes is None
+            else list(live_changes),
+            interests=self._interests,
+            findings=self._findings,
+            affinity_for_context=lambda person_id: self._affinity_for_context(
+                person_id, is_user=target.trust is TrustLevel.VERIFIED_USER
+            ),
+            read_mood=(
+                await self._async_prepare_mood(
+                    person_id, viewer_is_user=target.trust is TrustLevel.VERIFIED_USER
+                )
+                if mood_state is None
+                else None
+            ),
+            agenda_for_context=self._agenda_for_context,
+        ),
+        can_quote=bool(messages) and self._can_quote_reply(target),
+        inbox_attention=self._inbox_attention_enabled(),
+    )
+
+
+async def _agenda_for_context(self: Heartbeat, person_id: int | None) -> str:
+    if self._agenda is None or person_id is None:
+        return ""
+    return await self._timeline.async_read(self._agenda_hooks._agenda_for_context, person_id)
+
+
+def _downtime_for_context(self: Heartbeat) -> Downtime | None:
+    """放进系统上下文的停机情况。睡眠信号关掉后不告诉它睡了多久（04 号文档第 7 节）。"""
+    if self._config.roleplay_mode:
+        return None  # 扮演模式没有睡眠信号（D65）
+    if self._body is not None and not self._body.config.sleep_enabled:
+        return None
+    return self._downtime

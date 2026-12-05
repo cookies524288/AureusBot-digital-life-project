@@ -129,7 +129,7 @@ async def test_core_wires_diary_config_and_restores_the_daily_attempt(
     paths: AureusPaths, monkeypatch: pytest.MonkeyPatch, enabled: bool
 ) -> None:
     paths.runtime_config_file.write_text(
-        '[time]\ntimezone = "UTC"\n[diary]\n'
+        '[time]\ntimezone = "UTC"\n[memory]\nauto_correction_enabled = false\n[diary]\n'
         f"enabled = {str(enabled).lower()}\nwrite_after_hour = 10\n",
         encoding="utf-8",
     )

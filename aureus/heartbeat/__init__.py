@@ -38,7 +38,7 @@ from .judging import (
     TowardMeKind,
     parse_judgment,
 )
-from .main_loop import Heartbeat, OrganCaller
+from .main_loop import Heartbeat
 from .perception import (
     InboundQueueFullError,
     MediaReference,
@@ -56,7 +56,7 @@ from .perception import (
 from .planning import Plan, ReplyLength, parse_plan
 from .prompt_preview import build_prompt_scenes, catalog_template_keys, registered_templates
 from .reply_strategy import ReplyStrategy, choose_strategy, judge_allowed
-from .round_trace import BackgroundImageTrace
+from .round_trace import BackgroundImageTrace, OrganCaller
 
 __all__ = [
     "EVENT_AGENDA_ADDED",

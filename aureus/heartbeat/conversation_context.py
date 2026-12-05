@@ -4,17 +4,14 @@ import asyncio
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import replace
-from datetime import datetime, tzinfo
+from dataclasses import dataclass, replace
+from datetime import datetime
 
 from aureus.agenda.findings import FindingStore
 from aureus.agenda.interests import InterestStore
 from aureus.attention import WorkingMemory
 from aureus.body import Body, BodyReading
 from aureus.common import (
-    Clock,
-    HeartbeatConfig,
-    JudgeConfig,
     PeopleConfig,
     VisionConfig,
 )
@@ -26,7 +23,13 @@ from aureus.heartbeat.context import (
     build_system_context,
     prompt_speakers,
 )
-from aureus.heartbeat.conversation_deps import ConversationCapabilities
+from aureus.heartbeat.conversation_deps import (
+    ConversationCapabilities,
+    ConversationChannelDeps,
+    ConversationCoreDeps,
+    ConversationMemoryDeps,
+    ConversationSocialDeps,
+)
 from aureus.heartbeat.conversation_feedback import ConversationFeedback
 from aureus.heartbeat.conversation_round import (
     _Heard,
@@ -41,7 +44,7 @@ from aureus.heartbeat.events import (
     EVENT_MESSAGE,
 )
 from aureus.heartbeat.inbox_media import InboxMedia
-from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.language_runner import local_language_scope
 from aureus.heartbeat.memory_summary_source import summary_scope_for
 from aureus.heartbeat.people_context import (
@@ -54,9 +57,7 @@ from aureus.heartbeat.perception import (
 from aureus.heartbeat.planning import (
     Plan,
 )
-from aureus.heartbeat.platform_history import PlatformHistory
 from aureus.heartbeat.reply_strategy import ReplyStrategy
-from aureus.heartbeat.session_notes import SessionSettingsStore
 from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.vision_selection import visible_images
 from aureus.hormones import (
@@ -67,10 +68,7 @@ from aureus.mood import MoodReading
 from aureus.organs import (
     OrganRequest,
 )
-from aureus.people import AffinityBook, PeopleDirectory
-from aureus.people.social_ledger import SocialLedger
 from aureus.timeline import (
-    TimelineDatabase,
     TimelineQuery,
     TimelineRecord,
     VisibilityScope,
@@ -79,47 +77,56 @@ from aureus.timeline import (
 logger = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ConversationRoundMaterial:
+    """本轮组装上下文时使用的状态快照和读取能力。"""
+
+    strategy: ReplyStrategy
+    identity: Identity
+    body: Body | None
+    reading: BodyReading | None
+    downtime: Downtime | None
+    identity_layers: Sequence[IdentityLayer]
+    live_identity_changes: list[IdentityLayer]
+    interests: InterestStore | None
+    findings: FindingStore | None
+    affinity_for_context: Callable[[int | None], str]
+    read_mood: Callable[[datetime, Sequence[HormoneTrigger]], MoodReading] | None
+    agenda_for_context: Callable[[int | None], Awaitable[str]]
+
+
 class ConversationContext:
     """准备回复材料，校验会话来源和可见范围。"""
 
     def __init__(
         self,
         *,
-        affinity: AffinityBook | None,
-        clock: Clock,
-        config: HeartbeatConfig,
-        judge: JudgeConfig | None,
-        people: PeopleDirectory | None,
-        people_config: PeopleConfig,
-        session_settings: SessionSettingsStore | None,
-        social_ledger: SocialLedger | None,
-        timeline: TimelineDatabase,
-        timezone: tzinfo | None,
-        working_memory: WorkingMemory | None,
+        memory: ConversationMemoryDeps,
+        channels: ConversationChannelDeps,
+        social: ConversationSocialDeps,
+        core: ConversationCoreDeps,
         emoji_selector: EmojiSelector | None,
         inbox_media: InboxMedia,
-        inbox_store: InboxStore | None,
-        platform_history: PlatformHistory | None,
         vision: VisionConfig,
         feedback: ConversationFeedback,
         capabilities: ConversationCapabilities,
     ) -> None:
-        self._affinity = affinity
-        self._clock = clock
-        self._config = config
-        self._judge = judge
-        self._people = people
-        self._people_config = people_config
-        self._session_settings = session_settings
-        self._social_ledger = social_ledger
-        self._timeline = timeline
-        self._timezone = timezone
-        self._working_memory = working_memory
-        self.chat_history = ChatHistory(timeline, inbox_store, self._route_allowed)
+        self._affinity = social.affinity
+        self._clock = core.clock
+        self._config = core.config
+        self._judge = social.judge
+        self._people = social.people
+        self._people_config = social.people_config or PeopleConfig()
+        self._session_settings = social.session_settings
+        self._social_ledger = social.social_ledger
+        self._timeline = core.timeline
+        self._timezone = core.timezone
+        self._working_memory = memory.working_memory
+        self.chat_history = ChatHistory(core.timeline, channels.inbox_store, self._route_allowed)
         self.emoji_selector = emoji_selector
         self.inbox_media = inbox_media
-        self.inbox_store = inbox_store
-        self.platform_history = platform_history
+        self.inbox_store = channels.inbox_store
+        self.platform_history = channels.platform_history
         self.vision = vision
         self._feedback = feedback
         self._capabilities = capabilities
@@ -233,18 +240,7 @@ class ConversationContext:
         person_id: int | None,
         *,
         viewer_is_user: bool,
-        strategy: ReplyStrategy,
-        identity: Identity,
-        body: Body | None,
-        reading: BodyReading | None,
-        downtime: Downtime | None,
-        identity_layers: Sequence[IdentityLayer],
-        live_identity_changes: list[IdentityLayer],
-        interests: InterestStore | None,
-        findings: FindingStore | None,
-        affinity_for_context: Callable[[int | None], str],
-        read_mood: Callable[[datetime, Sequence[HormoneTrigger]], MoodReading] | None,
-        agenda_for_context: Callable[[int | None], Awaitable[str]],
+        material: ConversationRoundMaterial,
         initiative_note: str = "",
         boredom_state: str = "",
         mood_state: str | None = None,
@@ -254,6 +250,9 @@ class ConversationContext:
         frozen_history: _ReplyJob | None = None,
     ) -> _ReplyJob:
         """回复和主动联系共用相同的身份、身体、激素、心情和日程背景（D76）。"""
+        strategy = material.strategy
+        identity = material.identity
+        body, reading = material.body, material.reading
         batch_ids = {record.id for record in messages}
         contact = target.trust is not TrustLevel.VERIFIED_USER
         contact_account = f"{target.channel}:{target.sender_id}" if contact else None
@@ -294,23 +293,23 @@ class ConversationContext:
         body_state = self._body_state_for_context(strategy, body, reading)
         now = self._clock.now()
         identity_changes = (
-            [layer.describe() for layer in identity_layers]
+            [layer.describe() for layer in material.identity_layers]
             if self._config.identity_changes_in_prompt
             else []
         )
         live_changes = (
-            [layer.describe() for layer in live_identity_changes]
+            [layer.describe() for layer in material.live_identity_changes]
             if self._config.identity_changes_in_prompt
             else []
         )
-        live_identity_changes.clear()  # 只在刚改完的这一次回复里说
+        material.live_identity_changes.clear()  # 只在刚改完的这一次回复里说
 
-        affinity_state = affinity_for_context(person_id)
+        affinity_state = material.affinity_for_context(person_id)
         if agenda_state is None:
-            agenda_state = await agenda_for_context(person_id)
+            agenda_state = await material.agenda_for_context(person_id)
         interests_state = interest_changes.interest_context(
-            interests,
-            findings,
+            material.interests,
+            material.findings,
             is_user=viewer_is_user,
             visibility=target.visibility,
             timezone=self._timezone,
@@ -326,7 +325,7 @@ class ConversationContext:
             return build_system_context(
                 identity,
                 now,
-                downtime,
+                material.downtime,
                 self._timezone,
                 body_state,
                 include_behavior_style=include_behavior_style,
@@ -419,7 +418,7 @@ class ConversationContext:
             person_id=person_id,
             viewer_is_user=not contact,
             build_contexts=build_contexts,
-            read_mood=read_mood,
+            read_mood=material.read_mood,
             empathy_detail_for_all=viewer_is_user
             and target.visibility is VisibilityScope.USER_ONLY,
             with_interests=bool(interests_state),

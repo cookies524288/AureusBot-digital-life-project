@@ -64,6 +64,14 @@ from aureus.core.snapshots import BYTES_PER_MEGABYTE, prune_snapshots
 from aureus.feedback import FeedbackStore
 from aureus.heartbeat import Heartbeat, Perception, registered_templates
 from aureus.heartbeat.chat_assets import ApprovedAssets
+from aureus.heartbeat.deps import (
+    HeartbeatChannelDeps,
+    HeartbeatConfigDeps,
+    HeartbeatCoreDeps,
+    HeartbeatDeps,
+    HeartbeatMemoryDeps,
+    HeartbeatSocialDeps,
+)
 from aureus.heartbeat.diary_runner import DiaryTracker
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_store import InboxStore
@@ -466,72 +474,84 @@ def open_core(
             findings=findings,
             has_organ=runtime.diary.organ in models.available_organs,
         )
-        heartbeat = Heartbeat(
-            clock=the_clock,
-            timeline=timeline,
-            working_memory=WorkingMemory(timeline, runtime.heartbeat),
-            organs=gateway,
-            identity=identity,
-            config=heartbeat_config,
-            indexing=runtime.indexing,
-            attention_drift=runtime.attention_drift,
-            style_guard=runtime.style_guard,
-            speech_rules=runtime.speech_rules,
-            typo_generator=(
-                ChineseTypoGenerator.from_dictionaries(
-                    runtime.chinese_typo, paths.data_dir / "cache"
-                )
-                if runtime.chinese_typo.enabled
-                else None
-            ),
-            vision=runtime.vision,
-            timezone=calendar.timezone,
-            permissions=permissions,
-            emergency_stop=emergency_stop,
-            body=body,
-            people=people,
-            people_config=runtime.people,
-            session_settings=SessionSettingsStore(
-                paths.database_file, the_clock, heartbeat_config, write_queue, timeline
-            ),
-            social_ledger=(
-                SocialLedger(paths.database_file, the_clock, runtime.people, people, write_queue)
-                if runtime.people.social_ledger_enabled and not roleplay
-                else None
-            ),
-            identity_history=identity_history,
-            samples=samples,
-            feedback=feedback,
-            judge=runtime.judge,
-            hormones=hormones,
-            affinity=affinity,
-            empathy=runtime.empathy,
-            mood=mood,
-            agenda=agenda,
-            initiative=None if roleplay else runtime.initiative,
-            cortisol=runtime.cortisol,
-            calendar=calendar,
-            interests=interests,
-            findings=findings,
-            exploration=exploration,
-            search=(
-                SearxngSearch(exploration.search_endpoint, exploration.fetch_timeout_seconds)
-                if exploration.search_provider == "searxng" and not fake_organs and not roleplay
-                else None
-            ),
-            reader=WebReader(exploration),
-            has_exploration_organ=exploration.organ in models.available_organs,
-            memory=memory,
-            memory_config=runtime.memory,
-            language=language,
-            language_config=runtime.language,
-            expression_index=expression_index,
-            diary=diary,
-            persona_growth=persona_growth,
-            has_persona_organ=persona_growth.organ in models.available_organs,
-            inbox_store=inbox_store,
-            emoji_store=emoji_store,
-            web_inbound_queue_limit=runtime.web.inbound_queue_limit,
+        heartbeat = Heartbeat.from_deps(
+            HeartbeatDeps(
+                core=HeartbeatCoreDeps(
+                    clock=the_clock,
+                    timeline=timeline,
+                    organs=gateway,
+                    identity=identity,
+                    permissions=permissions,
+                    emergency_stop=emergency_stop,
+                    timezone=calendar.timezone,
+                    body=body,
+                    identity_history=identity_history,
+                    samples=samples,
+                    feedback=feedback,
+                    hormones=hormones,
+                    mood=mood,
+                ),
+                memory=HeartbeatMemoryDeps(
+                    memory=memory,
+                    emoji_store=emoji_store,
+                    language=language,
+                    expression_index=expression_index,
+                    diary=diary,
+                    working_memory=WorkingMemory(timeline, runtime.heartbeat),
+                ),
+                social=HeartbeatSocialDeps(
+                    people=people,
+                    affinity=affinity,
+                    agenda=agenda,
+                    calendar=calendar,
+                    interests=interests,
+                    findings=findings,
+                    search=SearxngSearch(
+                        exploration.search_endpoint, exploration.fetch_timeout_seconds
+                    )
+                    if exploration.search_provider == "searxng"
+                    and (not fake_organs)
+                    and (not roleplay)
+                    else None,
+                    reader=WebReader(exploration),
+                    social_ledger=SocialLedger(
+                        paths.database_file, the_clock, runtime.people, people, write_queue
+                    )
+                    if runtime.people.social_ledger_enabled and (not roleplay)
+                    else None,
+                ),
+                channels=HeartbeatChannelDeps(
+                    inbox_store=inbox_store,
+                    session_settings=SessionSettingsStore(
+                        paths.database_file, the_clock, heartbeat_config, write_queue, timeline
+                    ),
+                    web_inbound_queue_limit=runtime.web.inbound_queue_limit,
+                ),
+                options=HeartbeatConfigDeps(
+                    config=heartbeat_config,
+                    indexing=runtime.indexing,
+                    vision=runtime.vision,
+                    people_config=runtime.people,
+                    judge=runtime.judge,
+                    empathy=runtime.empathy,
+                    initiative=None if roleplay else runtime.initiative,
+                    cortisol=runtime.cortisol,
+                    exploration=exploration,
+                    has_exploration_organ=exploration.organ in models.available_organs,
+                    memory_config=runtime.memory,
+                    language_config=runtime.language,
+                    persona_growth=persona_growth,
+                    has_persona_organ=persona_growth.organ in models.available_organs,
+                    attention_drift=runtime.attention_drift,
+                    style_guard=runtime.style_guard,
+                    speech_rules=runtime.speech_rules,
+                    typo_generator=ChineseTypoGenerator.from_dictionaries(
+                        runtime.chinese_typo, paths.data_dir / "cache"
+                    )
+                    if runtime.chinese_typo.enabled
+                    else None,
+                ),
+            )
         )
 
         def update_organs(available: frozenset[str]) -> None:

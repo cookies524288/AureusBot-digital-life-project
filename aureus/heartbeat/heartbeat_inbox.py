@@ -1,0 +1,671 @@
+"""收件箱选取、抢占与消息分批（D312）。"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Sequence
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any
+
+from aureus.attention import (
+    Priority,
+)
+from aureus.heartbeat.conversation import (
+    _Heard,
+    _RoundTrace,
+    _Thought,
+)
+from aureus.heartbeat.debounce import MessageDebouncer
+from aureus.heartbeat.events import (
+    EVENT_MESSAGE,
+    EVENT_PLANNING_INTERRUPTED,
+)
+from aureus.heartbeat.heartbeat_routing import (
+    _actor_type_of,
+    _debounce_shape,
+    _platform_key,
+    _priority_of,
+    _reply_address,
+    _reply_route,
+)
+from aureus.heartbeat.inbox_attention import (
+    SELECTION_TASK,
+    InboxAttention,
+    InboxResidence,
+    select_conversations,
+)
+from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
+from aureus.heartbeat.perception import (
+    Perception,
+    TrustLevel,
+)
+from aureus.heartbeat.round_timing import RoundTiming, timing_now
+from aureus.heartbeat.social_observer import social_scope
+from aureus.people import (
+    Person,
+)
+from aureus.safety import (
+    ACTION_CALL_ORGAN,
+)
+from aureus.timeline import (
+    ActorType,
+    TimelineQuery,
+    VisibilityScope,
+)
+
+if TYPE_CHECKING:
+    from aureus.heartbeat.main_loop import Heartbeat
+
+logger = logging.getLogger(__name__)
+
+
+def _submit_inbox(self: Heartbeat, messages: Sequence[InboxMessage]) -> None:
+    existing_ids = {message.id for _, message in self._pending if message is not None}
+    self._pending.extend(
+        (message.perception, message)
+        for message in messages
+        if message.perception.channel in self._sinks and message.id not in existing_ids
+    )
+
+
+def _thought_conversation(
+    self: Heartbeat, thought: _Thought | None = None
+) -> ConversationKey | None:
+    thought = self._thought if thought is None else thought
+    return _platform_key(thought.replying_to[-1]) if thought and thought.replying_to else None
+
+
+def _accepts_inbox_followup(self: Heartbeat, key: ConversationKey) -> bool:
+    """同会话来信继续排队；防抖和重开设置不决定是否收进下一批（D175）。"""
+    inbox = self._platform_inbox
+    return (
+        key == self._thought_conversation()
+        or (inbox is not None and key == inbox.active_conversation)
+        or any(_platform_key(heard) == key for heard in self._unanswered)
+    )
+
+
+def _debouncer_for(self: Heartbeat, key: ConversationKey) -> MessageDebouncer:
+    """按会话取防抖状态；每个会话单独计时（D142）。"""
+    debouncer = self._debouncers.get(key)
+    if debouncer is None:
+        debouncer = MessageDebouncer()
+        self._debouncers[key] = debouncer
+    return debouncer
+
+
+def _observe_debounce(self: Heartbeat, message: InboxMessage) -> None:
+    """把一条新来信交给该会话的防抖计时；关闭档位时不等（D142）。"""
+    mode = self._config.message_debounce_mode
+    if mode == "off":
+        return
+    perception = message.perception
+    is_bare_image, is_pure_emoji = _debounce_shape(perception)
+    now = self._clock.now().timestamp()
+    received_at = message.received_at if message.received_at is not None else message.timestamp
+    self._debouncer_for(message.conversation).observe(
+        author=perception.sender_id,
+        is_bare_image=is_bare_image,
+        is_pure_emoji=is_pure_emoji,
+        at_bot=perception.mentioned,
+        received_at=received_at.timestamp(),
+        wall_time=now,
+        now=now,
+        mode=mode,
+        monotonic_now=timing_now(),
+    )
+
+
+async def _take_inbox_priority(self: Heartbeat, inbox: InboxAttention) -> None:
+    if inbox.residence is not None and not (
+        inbox.permits(inbox.residence)
+        and self._permissions.check(ACTION_CALL_ORGAN).allowed
+        and self.allows_emoji_delivery()
+    ):
+        self._clear_planner_restarts(inbox.residence.conversation)
+        self._interrupt_inbox(inbox, "会话已失去处理权限，未投递。")
+    batch = await inbox.priority_messages()
+    for message in batch.messages:
+        if inbox.preempts(message.perception):
+            self._preempt_inbox(inbox, message.conversation)
+    messages = {message.id: message for message in batch.messages}
+    for conversation in dict.fromkeys(message.conversation for message in batch.messages):
+        recent = await asyncio.to_thread(
+            inbox.store.read_latest_and_clear,
+            conversation,
+            limit=inbox.read_limit,
+            through=batch.through[conversation],
+        )
+        for message in recent:
+            messages.setdefault(message.id, message)
+    self._submit_inbox(
+        [
+            message
+            for message in sorted(messages.values(), key=lambda message: message.id)
+            if inbox.allows(message.conversation)
+        ]
+    )
+
+
+def _preempt_inbox(self: Heartbeat, inbox: InboxAttention, conversation: ConversationKey) -> None:
+    reason = "绑定用户的来信抢占了注意力，未投递。"
+    if self._background_image_scope and self._background_image_scope[0] != conversation:
+        self._cancel_background_images()
+    if inbox.residence is not None and conversation != inbox.residence.conversation:
+        self._interrupt_inbox(inbox, reason, preserve_queued=True)
+    thought = self._thought
+    if thought is not None and self._thought_conversation(thought) != conversation:
+        if (
+            thought.replying_to
+            or thought.initiative is not None
+            or thought.task.get_name() == SELECTION_TASK
+        ):
+            self._discard_inbox_thought(thought, reason, preserve_batch=True)
+        elif not thought.task.done():
+            thought.task.cancel()
+
+
+def _interrupt_inbox(
+    self: Heartbeat, inbox: InboxAttention, reason: str, *, preserve_queued: bool = False
+) -> None:
+    # 这里不清 _planner_restarts：抢占、切换、急停打断都不该重置重开上限，
+    # 只有正常完成一轮才清零（D138）。失去阅读权限时由调用方单独清。
+    residence = inbox.residence
+    if residence is None:
+        return
+    self._conversation.heuristic_prefetch.cancel_route(residence.conversation)
+    if self._background_image_scope and self._background_image_scope[0] == residence.conversation:
+        self._cancel_background_images()
+    inbox.interrupt()
+    self._sync_conversation_boredom(inbox)
+    self._invalidate_judgments(residence=residence)
+    if preserve_queued:
+        self._release_residence_batches(residence)
+    else:
+        self._discard_residence_batches(residence, reason)
+    thought = self._thought
+    if (
+        thought is not None
+        and thought.replying_to
+        and thought.replying_to[-1].residence is residence
+    ):
+        self._discard_inbox_thought(thought, reason, preserve_batch=preserve_queued)
+
+
+def _release_residence_batches(self: Heartbeat, residence: InboxResidence) -> None:
+    self._unanswered.replace_items(
+        {
+            id(heard): replace(heard, residence=None)
+            for heard in self._unanswered
+            if heard.residence is residence
+        }
+    )
+
+
+def _discard_residence_batches(self: Heartbeat, residence: InboxResidence, reason: str) -> None:
+    queued = [heard for heard in self._unanswered if heard.residence is residence]
+    if queued:
+        target = queued[-1].perception
+        self._defer_timeline(
+            EVENT_PLANNING_INTERRUPTED,
+            reason,
+            visibility=target.visibility,
+            metadata={
+                "round_id": queued[0].record.id,
+                "in_reply_to": [heard.record.id for heard in queued],
+                "channel": target.channel,
+                "actions": [],
+            },
+        )
+        self._unanswered.remove(queued)
+
+
+def _discard_inbox_thought(
+    self: Heartbeat, thought: _Thought, reason: str, *, preserve_batch: bool = False
+) -> None:
+    if thought.inbox_discard_reason is None:
+        self._invalidate_judgments(round_trace=thought.round_trace)
+        self._thought = replace(
+            thought,
+            inbox_discard_reason=reason,
+            preserve_inbox_batch=preserve_batch,
+        )
+        thought.task.cancel()
+
+
+async def _take_inbox_followups(self: Heartbeat, inbox: InboxAttention) -> None:
+    if self._halt_status.halted or self._stop_requested:
+        return
+    arrivals, self._inbox_followups = self._inbox_followups, {}
+    for conversation in arrivals:
+        if conversation == inbox.active_conversation:
+            self._submit_inbox(await inbox.active_messages(now=self._clock.now()))
+            await self._take_in_perceptions(browsing=True, residence=inbox.residence)
+        else:
+            self._submit_inbox(await inbox.debounce_messages(conversation))
+            await self._take_in_perceptions(browsing=True)
+    conversation = self._thought_conversation()
+    if (
+        not self._config.planner_message_steering
+        or conversation is None
+        or not arrivals.get(conversation)
+    ):
+        return
+    thought = self._thought
+    assert thought is not None
+    visibility = thought.replying_to[-1].perception.visibility
+    count = self._planner_restarts.get(conversation, 0)
+    if (
+        count < self._config.planner_steering_max_interrupts
+        and any(
+            _platform_key(heard) == conversation and heard.perception.visibility is visibility
+            for heard in self._unanswered
+        )
+        and self._restart_planner()
+    ):
+        self._planner_restarts[conversation] = count + 1
+
+
+async def _take_active_inbox(self: Heartbeat, inbox: InboxAttention) -> None:
+    conversation = inbox.active_conversation
+    if (
+        conversation is not None
+        and conversation.platform in self._sinks
+        and not self._stop_requested
+        and self._permissions.check(ACTION_CALL_ORGAN).allowed
+    ):
+        # D116：思考或待回复批次进行中同样补读新到未读，交给 _maybe_start_thought 合入下一批。
+        self._submit_inbox(await inbox.active_messages(now=self._clock.now()))
+        await self._take_in_perceptions(browsing=True, residence=inbox.residence)
+
+
+def _restart_planner(self: Heartbeat) -> bool:
+    thought = self._thought
+    if thought is None or thought.planner_run is None or thought.task.done():
+        return False
+    run = thought.planner_run
+    if not run.is_planning or run.restart_requested:
+        return False
+    run.restart_requested = True
+    self._invalidate_judgments(round_trace=thought.round_trace)
+    thought.task.cancel()
+    return True
+
+
+def _requeue_reply(self: Heartbeat, thought: _Thought) -> None:
+    for heard in thought.replying_to:
+        if thought.preserve_inbox_batch:
+            heard = replace(heard, residence=None)
+        person = (
+            self._people.find(heard.perception.channel, heard.perception.sender_id)
+            if self._people is not None
+            else None
+        )
+        priority = self._reply_priority(heard.perception, person)
+        if priority is not None:
+            self._enqueue_reply(heard, priority)
+
+
+def _is_bound_user(self: Heartbeat, perception: Perception) -> bool:
+    if perception.route is None:
+        return perception.trust is TrustLevel.VERIFIED_USER
+    return self._platform_inbox is not None and self._platform_inbox.preempts(perception)
+
+
+def _session_enabled(self: Heartbeat, key: ConversationKey) -> bool:
+    return self.session_settings is None or self.session_settings.enabled(key.language_scope_key())
+
+
+def _reply_priority(
+    self: Heartbeat, perception: Perception, person: Person | None
+) -> Priority | None:
+    """首次入队和规划重开共用同一份绑定与优先判断。"""
+    if not self._session_enabled(social_scope(perception)):
+        return None
+    inbox = self._platform_inbox
+    if perception.route is None or inbox is None:
+        return _priority_of(perception, person)
+    if perception.trust is TrustLevel.UNVERIFIED:
+        return None
+    if inbox.preempts(perception):
+        return Priority.USER
+    if perception.trust is TrustLevel.VERIFIED_USER:
+        return None
+    return Priority.MENTION if inbox.is_priority(perception) else Priority.CONTACT
+
+
+def _clear_planner_restarts(self: Heartbeat, conversation: ConversationKey | None) -> None:
+    """会话失去阅读权限后忘掉它的重开计数，重新获准后从头计算（D138）。"""
+    if conversation is not None:
+        self._planner_restarts.pop(conversation, None)
+
+
+async def _maybe_select_inbox(self: Heartbeat, inbox: InboxAttention, *, had_thought: bool) -> None:
+    def can_browse() -> bool:
+        reading = self._reading
+        return (
+            not had_thought
+            and self._thought is None
+            and not self._unanswered
+            and not self._pending
+            and self.allows_emoji_delivery()
+            and not self._residence_waiting_for_delivery()
+            and (reading is None or not reading.sleep.night)
+            and self._permissions.check(ACTION_CALL_ORGAN).allowed
+        )
+
+    bound_arrivals = self._bound_arrivals
+    candidates = await inbox.browse(can_browse=can_browse())
+    if not candidates or not can_browse() or self._bound_arrivals != bound_arrivals:
+        return
+    strategy = self._current_strategy()
+    task = asyncio.create_task(
+        select_conversations(
+            candidates,
+            self._call_organ,
+            self._config.plan_organ,
+            strategy.model_preference,
+            read_limit=inbox.read_limit,
+            stream=self._config.planner_message_steering,
+        ),
+        name=SELECTION_TASK,
+    )
+    task.add_done_callback(self._on_thought_done)
+    self._thought = _Thought(task=task, replying_to=(), strategy=strategy)
+
+
+async def _take_in_perceptions(
+    self: Heartbeat, *, browsing: bool = False, residence: InboxResidence | None = None
+) -> None:
+    """收感知：把新消息记进时间线。先记再出队，记不进去时消息还留在队里。"""
+    await self._flush_deferred_records()
+    inbox = self._platform_inbox
+    received_for_residence = False
+    for _ in range(len(self._pending)):
+        perception, inbox_message = self._pending[0]
+        message_residence = (
+            residence
+            if residence is not None
+            and inbox_message is not None
+            and inbox_message.conversation == residence.conversation
+            else None
+        )
+        if inbox_message is not None and inbox is not None:
+            previous = await self._timeline.async_query(
+                TimelineQuery(
+                    event_type=EVENT_MESSAGE,
+                    metadata={"inbox_message_id": inbox_message.id},
+                    limit=1,
+                )
+            )
+            if previous:
+                if message_residence is None:
+                    await inbox.store.async_mark_read([inbox_message.id])
+                self._pending.popleft()
+                continue
+        person = await self._identify(
+            perception, "" if inbox_message is None else inbox_message.sender_name
+        )
+        metadata: dict[str, Any] = {
+            "channel": perception.channel,
+            "trust": perception.trust.value,
+        }
+        if person is not None:
+            metadata["person_id"] = person.id
+        if route := perception.route:
+            metadata.update(
+                account_id=route.account_id,
+                recipient_id=route.recipient_id,
+                message_id=route.message_id,
+                message_type=route.kind,
+                mentioned=perception.mentioned,
+                quoted_message_id=perception.quoted_message_id,
+                source_timestamp=perception.source_timestamp,
+                temporary_group_id=route.temporary_group_id,
+            )
+        if perception.source_message_id:
+            metadata["source_message_id"] = perception.source_message_id
+        if any(component.kind == "reaction" for component in perception.components):
+            metadata["qq_social_notice"] = "reaction"
+        if inbox_message is not None:
+            metadata.update(
+                inbox_message_id=inbox_message.id, sender_name=inbox_message.sender_name
+            )
+            if browsing:
+                metadata["inbox_browsed"] = True
+            if person is not None and person.name:
+                metadata["person_name"] = person.name
+        record = await self._timeline.async_append(
+            event_type=EVENT_MESSAGE,
+            content=perception.content,
+            actor_type=_actor_type_of(perception),
+            actor_id=perception.sender_id,
+            visibility=perception.visibility,
+            metadata=metadata,
+        )
+        received_for_residence |= message_residence is not None
+        if inbox_message is not None and inbox is not None and message_residence is None:
+            await inbox.store.async_mark_read([inbox_message.id])
+        self._pending.popleft()
+        if (
+            self._social_observer is not None
+            and person is not None
+            and (perception.trust is not TrustLevel.UNVERIFIED or not person.is_user)
+            and not record.metadata.get("qq_social_notice")
+        ):
+            key = social_scope(perception)
+            if self._social_observation_allowed(key):
+                observer = self._social_observer
+                if key.kind != "group" or perception.mentioned:
+                    await observer.ledger.note_interaction(person.id, outbound=False)
+                observer.note(key, person.id, record)
+        priority = self._reply_priority(perception, person)
+        if priority is None:
+            # 确认不了身份（或通道和档案对不上）就不回，朝安全方向倒。
+            logger.info("收到来自 %s 上未确认身份的账号的消息：只记录，不回复", perception.channel)
+            continue
+        if (
+            self._config.conversation_boredom_enabled
+            and inbox is not None
+            and (key := _reply_route(perception)) is not None
+            and key.kind == "group"
+            and key == inbox.active_conversation
+            and inbox.allows(key)
+            and (perception.mentioned or perception.quoted_message_id)
+            and not any(part.kind == "reaction" for part in perception.components)
+        ):
+            self._sync_conversation_boredom(inbox)
+            direct_stay = self._boredom_stay
+            if (
+                await asyncio.to_thread(inbox.is_direct_contact, perception)
+                and direct_stay is not None
+                and self._boredom_stay is direct_stay
+                and inbox.residence is direct_stay[0]
+                and inbox.residence_started_at == direct_stay[1]
+            ):
+                self._boredom.note_direct_contact()
+        heard = _Heard(
+            perception,
+            record,
+            person is not None and person.is_user and perception.trust is TrustLevel.VERIFIED_USER,
+            message_residence,
+        )
+        self._enqueue_reply(heard, priority)
+        if priority is Priority.USER and perception.trust is TrustLevel.VERIFIED_USER:
+            self._last_user_contact = perception
+            await self._initiative.note_user_message_async(record.timestamp)
+    if received_for_residence and inbox is not None and inbox.residence is residence:
+        inbox.renew(self._clock.now())
+
+
+def _enqueue_reply(self: Heartbeat, heard: _Heard, priority: Priority) -> None:
+    thought = self._thought
+    if thought is not None and any(
+        source.record.id == heard.record.id for source in thought.replying_to
+    ):
+        return
+    key = _reply_route(heard.perception)
+    inbox = self._platform_inbox
+    group_by_route = key is not None and (
+        heard.record.metadata.get("inbox_browsed") is True
+        or self._config.message_debounce_mode != "off"
+        or self._config.planner_message_steering
+        or (inbox is not None and key == inbox.active_conversation)
+        or (
+            thought is not None
+            and any(_reply_route(source.perception) == key for source in thought.replying_to)
+        )
+        or any(_reply_route(source.perception) == key for source in self._unanswered)
+    )
+    self._unanswered.add(
+        heard,
+        priority,
+        _reply_address(heard.perception, browsed=group_by_route),
+        arrival=heard.record.id,
+    )
+    if (
+        not self._stop_requested
+        and not self._maintenance_paused
+        and self._permissions.check(ACTION_CALL_ORGAN).allowed
+    ):
+        prefetch_key = heard.recall_key()
+        self._conversation.prefetch_recall(
+            [item for item in self._unanswered if item.recall_key() == prefetch_key]
+        )
+
+
+def _peek_reply_batch(
+    self: Heartbeat, conversation: ConversationKey | None = None, *, candidate: _Heard | None = None
+) -> list[_Heard]:
+    """优先级选会话和可见范围；同一平台批次按到达顺序聚合，不受入队地址影响（D175）。"""
+    first = candidate or self._unanswered.peek_first(
+        None
+        if conversation is None
+        else lambda heard: _reply_route(heard.perception) == conversation
+    )
+    if first is None:
+        return []
+    route = _reply_route(first.perception)
+    if route is None:
+        return self._unanswered.peek_batch(_reply_address(first.perception))
+    return [
+        heard
+        for heard in self._unanswered
+        if (
+            _reply_route(heard.perception) == route
+            and heard.perception.visibility is first.perception.visibility
+        )
+    ]
+
+
+async def _identify(
+    self: Heartbeat, perception: Perception, sender_name: str = ""
+) -> Person | None:
+    """按（通道, 账号）认人；没有人物档案时返回 None。
+
+    sender_name 是来信显示的名字，只用来称呼，不参与认人（D130）。
+    用户的账号只查不建：没登记的话，宁可认不出，也不把用户建成一个陌生的联系人。
+    """
+    if self._people is None:
+        return None
+    if perception.trust is TrustLevel.VERIFIED_USER:
+        return self._people.find(perception.channel, perception.sender_id)
+    return await asyncio.to_thread(
+        self._people.meet, perception.channel, perception.sender_id, sender_name
+    )
+
+
+def _chat_round_current(
+    self: Heartbeat, trace: _RoundTrace, selected: _Heard, confirmed: bool = False
+) -> bool:
+    chat = self._conversation.chat_plugins
+    if chat is None:
+        return not (trace.timed_chat or trace.owner_nudge)
+    if trace.timed_chat and not chat.current(trace.timed_chat, selected.perception):
+        return False
+    nudge = trace.owner_nudge
+    if not nudge or chat.nudge(nudge.target) == nudge:
+        return True
+    return confirmed and chat.nudge_authorized(nudge)
+
+
+async def _maybe_recheck_chat(self: Heartbeat) -> None:
+    chat = self._conversation.chat_plugins
+    if (
+        not chat
+        or chat.remaining() > 0
+        or self._thought
+        or self._pending
+        or self._unanswered
+        or self._stop_requested
+        or self._halt_status.halted
+        or self._residence_waiting_for_delivery()
+        or not self._permissions.check(ACTION_CALL_ORGAN).allowed
+    ):
+        return
+    due = await chat.take_due()
+    if due is None:
+        return
+    item, anchor = due
+    if item.target.platform not in self._sinks:
+        return
+    records = await self._timeline.async_query(
+        TimelineQuery(event_type=EVENT_MESSAGE, metadata={"inbox_message_id": anchor.id}, limit=1)
+    )
+    if not records:
+        return
+    heard = _Heard(
+        anchor.perception, records[0], anchor.perception.trust is TrustLevel.VERIFIED_USER
+    )
+    attempt = await self._timeline.async_append(
+        "chat_recheck",
+        "到期，仅重新判断原会话。",
+        ActorType.SYSTEM,
+        visibility=VisibilityScope.PRIVATE,
+        metadata={"kind": item.kind, "anchor_id": records[0].id},
+    )
+    timing = RoundTiming(heard.queued_at)
+    trace = _RoundTrace(
+        attempt.id,
+        timed_chat=item,
+        used_platform_history=True,
+        timing=timing,
+        started_at=self._clock.now(),
+        record_ids=(heard.record.id,),
+    )
+    with timing.phase("context_ms"):
+        job = replace(await self._reply_job((heard,)), round_trace=trace, media_sources=())
+    if (
+        self._stop_requested
+        or self._maintenance_paused
+        or not self._permissions.check(ACTION_CALL_ORGAN).allowed
+        or not chat.current(item, heard.perception)
+    ):
+        return
+    task = asyncio.create_task(self._conversation._think(job), name="aureus-chat-recheck")
+    task.add_done_callback(self._on_thought_done)
+    self._thought = _Thought(task, (heard,), job.strategy, round_trace=trace)
+
+
+def _residence_waiting_for_delivery(self: Heartbeat) -> bool:
+    inbox = self._platform_inbox
+    return (
+        inbox is not None
+        and inbox.residence is not None
+        and self._reply_outbox.has_pending_conversation(inbox.residence.conversation)
+    )
+
+
+def _expire_inbox_residence(self: Heartbeat, inbox: InboxAttention) -> bool:
+    residence = inbox.residence
+    if (
+        residence is None
+        or self._thought is not None
+        or self._residence_waiting_for_delivery()
+        or not inbox.expire_if_due(self._clock.now())
+    ):
+        return False
+    self._discard_residence_batches(residence, "会话驻留到期，未开始这批规划。")
+    self._sync_conversation_boredom(inbox)
+    return True

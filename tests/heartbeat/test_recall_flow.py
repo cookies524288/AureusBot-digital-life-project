@@ -239,7 +239,10 @@ async def test_sleep_consolidation_keeps_messages_out_of_legacy_sorting(
     env: MemoryEnv, enabled: bool, extract: bool
 ) -> None:
     config = MemoryConfig(
-        consolidation_enabled=enabled, consolidation_batch=2, consolidation_extract_enabled=extract
+        consolidation_enabled=enabled,
+        consolidation_batch=2,
+        consolidation_extract_enabled=extract,
+        auto_correction_enabled=False,
     )
     ledger = Ledger(env.path / "aureus.db", env.clock, calendar=env.calendar)
     ledger.open()

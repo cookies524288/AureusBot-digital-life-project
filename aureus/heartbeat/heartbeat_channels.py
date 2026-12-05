@@ -1,0 +1,334 @@
+"""渠道接线、收件箱入口与能力更新（D312）。"""
+
+from __future__ import annotations
+
+import logging
+import sqlite3
+from collections.abc import Awaitable, Callable
+from dataclasses import asdict
+from typing import TYPE_CHECKING
+
+from aureus.common.web_identity import WEB_CHANNEL_NAME
+from aureus.heartbeat import (
+    interest_changes,
+    language_runner,
+)
+from aureus.heartbeat.chat_plugins import AssetNames, GroupReader
+from aureus.heartbeat.heartbeat_lifecycle import (
+    _Phase,
+)
+from aureus.heartbeat.heartbeat_routing import (
+    _debounce_shape,
+)
+from aureus.heartbeat.inbox_images import InboxImageIndex
+from aureus.heartbeat.inbox_media import AttachmentReader
+from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
+from aureus.heartbeat.live import (
+    TOPIC_INBOX,
+    LiveEvent,
+)
+from aureus.heartbeat.memory_consolidation import (
+    ORGAN as MEMORY_CONSOLIDATION_ORGAN,
+)
+from aureus.heartbeat.perception import (
+    InboundQueueFullError,
+    MessageRoute,
+    MessageSink,
+    Perception,
+)
+from aureus.heartbeat.planner_tools import (
+    planner_tools,
+)
+from aureus.heartbeat.qzone_platform import QzonePlatform
+from aureus.organs import (
+    ToolDefinition,
+)
+from aureus.organs.topology import resolve_task_organ
+
+if TYPE_CHECKING:
+    from aureus.heartbeat.main_loop import Heartbeat
+
+logger = logging.getLogger(__name__)
+
+
+def update_available_organs(
+    self: Heartbeat,
+    available: frozenset[str],
+    *,
+    expression_space: str | None = None,
+    text_spaces: tuple[tuple[int, str], ...] = (),
+    image_spaces: tuple[tuple[int, str], ...] = (),
+    vision_organs: frozenset[str] = frozenset(),
+) -> None:
+    """模型热重载后同步可选总结任务的可用性，不改当天执行记录（D86）。
+
+    嵌入路线变化时先停下后台构建；下一拍按新空间重新开始（D125）。
+    """
+    self._cancel_indexing()
+    self._indexing_retry_at = None
+    self._text_spaces = text_spaces
+    self._image_spaces = image_spaces
+    if (self._available_organs ^ available) & {"vlm", "image_embedding"}:
+        self._cancel_background_images()
+    self._available_organs = available
+    if selector := self._conversation.emoji_selector:
+        selector.update_spaces(text_spaces, image_spaces)
+    if "vlm" not in available:
+        self._cancel_emoji_label()
+    if (
+        self._thought is not None
+        and self._thought.task.get_name() == language_runner.TASK_NAME
+        and not self._has_language_organ()
+    ):
+        self._thought.task.cancel()
+    self._conversation.has_text_embedding = "text_embedding" in available
+    self._conversation.knowledge_space = (
+        text_spaces[0][1] if text_spaces and "text_embedding" in available else None
+    )
+    if self._conversation.expression_recall is not None:
+        self._conversation.expression_recall.space = expression_space
+        self._conversation.expression_recall.has_reranker = "reranker" in available
+    if self._language_curation is not None:
+        self._language_curation.space = expression_space
+        self._language_curation.has_judge = "judge" in available
+        self._language_curation.has_vision = "vlm" in available
+        self._language_curation.emoji_space = image_spaces[0][1] if image_spaces else None
+    self._conversation.has_fast_model = "fast_model" in available
+    self._conversation.has_memory_reranker = "reranker" in available
+    self._conversation.inbox_media.available = available
+    self._conversation.vision_organs = vision_organs
+    self._conversation.inbox_media.image_spaces = image_spaces
+    for task, tracker in (
+        ("diary", self._diary),
+        ("persona_review", self._persona_growth),
+        ("exploration_summary", self._exploration),
+    ):
+        if tracker is not None:
+            tracker.has_organ = (
+                resolve_task_organ(tracker.config.organ, task, available) in available
+            )
+    if self._memory_consolidator is not None:
+        self._memory_consolidator.has_organ = (
+            resolve_task_organ(MEMORY_CONSOLIDATION_ORGAN, "memory_consolidation", available)
+            in available
+        )
+
+
+def _inbox_attention_enabled(self: Heartbeat) -> bool:
+    return (
+        self._platform_inbox is not None
+        and self._config.inbox_attention_enabled
+        and not self._config.roleplay_mode
+    )
+
+
+def planner_tool_definitions(self: Heartbeat) -> tuple[ToolDefinition, ...]:
+    """返回当前运行中任一适用会话可声明的规划工具，不读取会话或调用模型。"""
+    if self._config.plan_organ not in self._available_organs:
+        return ()
+    options = self._conversation.planner_tool_options(
+        interests=interest_changes.interests_enabled(self._interests),
+        emoji=self._platform_inbox is not None,
+        inbox=self._inbox_attention_enabled(),
+        special_contact=self._people is not None,
+        robot_marks=self._people_attention is not None,
+        stay_in_conversation=self._platform_inbox is not None,
+        quote_source=bool(self._quote_routes),
+        platform_history=True,
+        platform_cleanup=True,
+    )
+    return tuple(
+        tool.definition(with_monologue=self._config.inner_monologue_enabled)
+        for tool in planner_tools(options, slimming=True)
+    )
+
+
+def attach_channel(
+    self: Heartbeat,
+    name: str,
+    sink: MessageSink,
+    *,
+    can_quote: Callable[[MessageRoute], bool] | None = None,
+    confirms_delivery: bool = False,
+) -> None:
+    """接上消息通道，并可提供按目的路由检查引用能力的接口。
+
+    confirms_delivery 表示通道接手后会报告成功或失败，不能把接手当作发完。
+
+    Raises:
+        ValueError: 同名的通道已经接上了。
+    """
+    if name in self._sinks:
+        raise ValueError(f"通道 {name} 已经接上了")
+    self._sinks[name] = sink
+    if confirms_delivery:
+        self._receipt_channels.add(name)
+    if can_quote is not None:
+        self._quote_routes[name] = can_quote
+
+
+def _can_quote_reply(self: Heartbeat, target: Perception) -> bool:
+    can_quote = self._quote_routes.get(target.channel)
+    return target.route is not None and can_quote is not None and can_quote(target.route)
+
+
+def submit(self: Heartbeat, perception: Perception) -> bool:
+    """通道交来一条感知。心跳会立即跳一拍来处理它。
+
+    Returns:
+        收下了返回 True；正在关闭或已经关闭时不再收，返回 False。
+
+    Raises:
+        ValueError: 感知来自没有接上的通道（回复没处发，是程序写错了）。
+        InboundQueueFullError: 网页共享的待处理来信已满，本条没有入队。
+    """
+    if perception.channel not in self._sinks:
+        raise ValueError(f"通道 {perception.channel} 没有接到心跳上")
+    if self._stop_requested or self._maintenance_paused or self._phase is _Phase.STOPPED:
+        logger.info("心跳正在关闭，没有收下来自 %s 的消息", perception.channel)
+        return False
+    if perception.channel == WEB_CHANNEL_NAME and self._web_inbound_full():
+        raise InboundQueueFullError("网页待处理消息已满，这句没有收到。请稍后再发。")
+    self._pending.append((perception, None))
+    self._cancel_language_maintenance()
+    self._cancel_emoji_label()
+    self._wake.set()
+    return True
+
+
+def _web_inbound_full(self: Heartbeat) -> bool:
+    """待写时间线和已记下但未开始处理的网页消息共用容量。"""
+    limit = self._web_inbound_queue_limit
+    if not limit or len(self._pending) + len(self._unanswered) < limit:
+        return False
+    queued = sum(perception.channel == WEB_CHANNEL_NAME for perception, _ in self._pending)
+    queued += sum(heard.perception.channel == WEB_CHANNEL_NAME for heard in self._unanswered)
+    return queued >= limit
+
+
+def set_inbox_route_filter(self: Heartbeat, allows: Callable[[ConversationKey], bool]) -> None:
+    """让已保存的未读也继续遵守当前通道允许的会话范围。"""
+    if self._background_image_scope and not allows(self._background_image_scope[0]):
+        self._cancel_background_images()
+    if chat := self._conversation.chat_plugins:
+        chat.allows = allows
+    if self._platform_inbox is not None:
+        self._platform_route_allowed = allows
+        self._platform_inbox.allows = lambda key: allows(key) and self._session_enabled(key)
+        if self._platform_inbox.residence is not None:
+            self._wake.set()
+    if self._language is not None:
+        self._language.set_learning_source_filter(
+            lambda scope: language_runner.allows_learning_scope(scope, allows)
+        )
+    if self._conversation.platform_history is not None:
+        self._conversation.platform_history.allows = allows
+    if self._platform_summary_source is not None:
+        self._platform_summary_source.allows = allows
+
+
+def attach_qzone(self: Heartbeat, platform: QzonePlatform) -> None:
+    """把独立空间通道接到已有 QQ 连接。"""
+    self._conversation.qzone = platform
+
+
+def qzone_status(self: Heartbeat) -> dict[str, object] | None:
+    """向控制台提供只读的平台状态。"""
+    platform = self._conversation.qzone
+    return platform.snapshot() if platform is not None else None
+
+
+def set_chat_group_reader(
+    self: Heartbeat, reader: GroupReader, *, is_owner: Callable[[str], bool]
+) -> None:
+    """绑定通道的当前群名单与热更新后的真实主人身份。"""
+    if chat := self._conversation.chat_plugins:
+        chat.groups, chat.is_owner = reader, is_owner
+
+
+def set_chat_asset_names(self: Heartbeat, names: AssetNames) -> None:
+    """规划器只能查看当前会话的素材名，不获取路径或文件字节。"""
+    if chat := self._conversation.chat_plugins:
+        chat.assets = names
+
+
+def enable_qq_actions(self: Heartbeat, enabled: bool) -> None:
+    """只有已装配、允许动作的通道才向规划器开放原生动作。"""
+    self._conversation.qq_actions_enabled = enabled
+
+
+def set_inbox_attachment_reader(self: Heartbeat, reader: AttachmentReader) -> None:
+    """接上通道提供的后台收件箱附件读取器。"""
+    self._conversation.inbox_media.read = reader
+
+
+def set_inbox_image_indexer(self: Heartbeat, indexer: InboxImageIndex) -> None:
+    """把已经取回的图片交给同一收件箱的图像索引，并保留后台回填入口。"""
+    self._inbox_image_index = indexer
+    self._conversation.inbox_media.index_image = indexer.index
+
+
+def on_inbox_message(self: Heartbeat, message: InboxMessage) -> Awaitable[None] | None:
+    """来信已保存，重要来信立即叫醒心跳；提及只唤醒，不抢占（D94、D137）。
+
+    这个回调由 OneBot 读取任务直接调用；查库或认人失败只记日志，不能让它把读取任务带崩。
+    """
+    inbox = self._platform_inbox
+    if self._maintenance_paused or inbox is None:
+        return
+    chat_write: Awaitable[None] | None = None
+    try:
+        allowed = inbox.allows(message.conversation)
+        if self._platform_route_allowed(message.conversation):
+            self.live_events.publish(
+                LiveEvent(
+                    TOPIC_INBOX,
+                    {"id": message.id, "conversation": asdict(message.conversation)},
+                )
+            )
+        if (
+            not self._session_enabled(message.conversation)
+            and self._platform_route_allowed(message.conversation)
+            and message.direction == "incoming"
+        ):
+            self._submit_inbox((message,))
+            self._wake.set()
+        if allowed and message.direction == "incoming":
+            self._cancel_language_maintenance()
+            self._cancel_emoji_label()
+            if message.conversation.platform == "qq":
+                self._social_receipts.note_incoming(
+                    message.conversation, message.id, self._clock.now()
+                )
+                self._cancel_social_conversation(message.conversation, action="duel")
+            self._sticker_followups.cancel(message.conversation)
+            self._observe_qq_social(message, inbox.store)
+            if (chat := self._conversation.chat_plugins) and chat.has_timed_items():
+                chat_write = self._schedule_chat_write(self._cancel_chat_rechecks(chat, message))
+            # 命令、通知和机器人自己不会走到这里；它们由通道直接归档（D142）。
+            self._observe_debounce(message)
+        if allowed and inbox.is_priority(message.perception):
+            if inbox.preempts(message.perception):
+                self._bound_arrivals += 1
+                self._preempt_inbox(inbox, message.conversation)
+            self._wake.set()
+        if (
+            allowed
+            and message.direction == "incoming"
+            and self._accepts_inbox_followup(message.conversation)
+        ):
+            perception = message.perception
+            media_only = (
+                any(_debounce_shape(perception))
+                and all(item.kind == "image" for item in perception.attachments)
+                and all(item.kind in ("image", "text") for item in perception.components)
+            )
+            self._inbox_followups[message.conversation] = (
+                self._inbox_followups.get(message.conversation, False)
+                or not media_only
+                or inbox.is_priority(perception)
+            )
+            self._wake.set()
+    except (sqlite3.Error, RuntimeError):
+        logger.exception("处理收件箱来信时读库失败，消息已保存，下一拍照常处理")
+    return chat_write

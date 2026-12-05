@@ -9,10 +9,8 @@ from aureus.common import (
     LanguageConfig,
     MemoryConfig,
     PeopleConfig,
-    StyleGuardConfig,
     VisionConfig,
 )
-from aureus.common.config import SpeechRulesConfig
 from aureus.heartbeat.chat_plugins import ChatPluginTools
 from aureus.heartbeat.conversation_context import ConversationContext
 from aureus.heartbeat.conversation_delivery import ConversationDelivery
@@ -103,7 +101,6 @@ class ConversationFlow:
         affinity = deps.social.affinity
         empathy = deps.social.empathy
         empathy_focus = deps.social.empathy_focus
-        agenda = deps.social.agenda
         memory = deps.memory.memory
         emoji_store = deps.channels.emoji_store
         memory_config = deps.memory.memory_config
@@ -112,16 +109,12 @@ class ConversationFlow:
         expression_index = deps.memory.expression_index
         people = deps.social.people
         people_config = deps.social.people_config
-        social_ledger = deps.social.social_ledger
         session_settings = deps.social.session_settings
         working_memory = deps.memory.working_memory
         platform_history = deps.channels.platform_history
         history_retention = deps.channels.history_retention
         inbox_store = deps.channels.inbox_store
         vision = deps.channels.vision
-        attention_drift = deps.core.attention_drift
-        style_guard = deps.core.style_guard
-        speech_rules = deps.core.speech_rules
         self._config, self._clock = config, clock
         self._memory_config = memory_config or MemoryConfig()
         language_config = language_config or LanguageConfig()
@@ -177,21 +170,12 @@ class ConversationFlow:
             capabilities=self._capabilities,
         )
         self.context = ConversationContext(
-            affinity=affinity,
-            clock=clock,
-            config=config,
-            judge=judge,
-            people=people,
-            people_config=people_config or PeopleConfig(),
-            session_settings=session_settings,
-            social_ledger=social_ledger,
-            timeline=timeline,
-            timezone=timezone,
-            working_memory=working_memory,
+            memory=deps.memory,
+            channels=deps.channels,
+            social=deps.social,
+            core=deps.core,
             emoji_selector=self.emoji_selector,
             inbox_media=self.inbox_media,
-            inbox_store=self.inbox_store,
-            platform_history=self.platform_history,
             vision=self.vision,
             feedback=self.feedback,
             capabilities=self._capabilities,
@@ -215,41 +199,24 @@ class ConversationFlow:
             capabilities=self._capabilities,
         )
         self.planning = ConversationPlanning(
-            affinity=affinity,
-            agenda=agenda,
-            call=call,
-            clock=clock,
-            config=config,
+            channels=deps.channels,
+            social=deps.social,
+            core=deps.core,
             memory_config=self._memory_config,
-            people=people,
-            session_settings=session_settings,
-            social_ledger=social_ledger,
-            timezone=timezone,
             chat_plugins=self.chat_plugins,
             emoji_selector=self.emoji_selector,
-            history_retention=self.history_retention,
-            inbox_store=self.inbox_store,
-            platform_history=self.platform_history,
             context=self.context,
             feedback=self.feedback,
             recall=self.recall,
             capabilities=self._capabilities,
         )
         self.delivery = ConversationDelivery(
-            attention_drift=attention_drift,
-            call=call,
-            clock=clock,
-            config=config,
-            emoji_store=emoji_store,
+            channels=deps.channels,
+            core=deps.core,
             memory_config=self._memory_config,
-            speech_rules=speech_rules or SpeechRulesConfig(),
-            style_guard=style_guard or StyleGuardConfig(),
-            timeline=timeline,
-            timezone=timezone,
             chat_plugins=self.chat_plugins,
             emoji_selector=self.emoji_selector,
             inbox_media=self.inbox_media,
-            inbox_store=self.inbox_store,
             context=self.context,
             feedback=self.feedback,
             recall=self.recall,
