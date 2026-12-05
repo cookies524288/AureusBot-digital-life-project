@@ -412,7 +412,7 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
                                 "reply",
                                 {
                                     "addressed_to_me": "yes",
-                                    "reply_reference": "根据查询结果回应",
+                                    "monologue": "我想根据查询结果回应",
                                     "intent": "简短回应",
                                     "reason": "用户请求查看历史",
                                 },

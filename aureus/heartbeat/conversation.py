@@ -730,28 +730,42 @@ class ConversationFlow:
                 self._timeline, now, max_age_seconds=self._config.inner_monologue_max_age_seconds
             )
 
-    def _recent_monologues(self) -> tuple[InnerMonologueEntry, ...]:
+    def _recent_monologues(self, plan: Plan) -> tuple[InnerMonologueEntry, ...]:
         if self._config.inner_monologue_enabled:
             return self._monologue.recent(
-                self._clock.now(), max_age_seconds=self._config.inner_monologue_max_age_seconds
+                self._clock.now(),
+                max_age_seconds=self._config.inner_monologue_max_age_seconds,
+                reply_event_id=plan.monologue_event_id,
             )
         return ()
 
-    def _monologue_reference(self) -> str:
+    def _monologue_reference(self, plan: Plan) -> str:
+        parts = []
         if self._config.inner_monologue_enabled:
-            return self._monologue.format_for_replyer(
-                self._clock.now(), max_age_seconds=self._config.inner_monologue_max_age_seconds
+            parts.append(
+                self._monologue.format_for_replyer(
+                    self._clock.now(),
+                    max_age_seconds=self._config.inner_monologue_max_age_seconds,
+                    reply_event_id=plan.monologue_event_id,
+                )
             )
-        return ""
+        if plan.monologue:
+            parts.append(
+                "【本次回复的内心独白】\n"
+                "按这个意思自然说出来，可以自行组织措辞。不要直接复述独白或透露私人细节。\n"
+                f"{plan.monologue}"
+            )
+        return "\n\n".join(filter(None, parts))
 
     async def record_platform_monologue(
         self, turn_id: str, action: MonologueAction, text: str
-    ) -> None:
+    ) -> int | None:
         """QQ 空间沿用对话的同一个独白缓冲。"""
         if self._config.inner_monologue_enabled:
-            await self._write_monologue(turn_id, "QQ空间", action, text)
+            return await self._write_monologue(turn_id, "QQ空间", action, text)
+        return None
 
-    async def _record_monologue(self, job: _ReplyJob, action: MonologueAction, text: str) -> None:
+    async def _record_monologue(self, job: _ReplyJob, action: MonologueAction, text: str) -> int:
         route = job.history_route
         if route is None:
             label = "网页" if job.messages[-1].metadata.get("channel") == "web" else "本地"
@@ -760,11 +774,11 @@ class ConversationFlow:
         else:
             label = "私聊"
         turn_id = str(job.round_trace.id if job.round_trace is not None else job.messages[0].id)
-        await self._write_monologue(turn_id, label, action, text)
+        return await self._write_monologue(turn_id, label, action, text)
 
     async def _write_monologue(
         self, turn_id: str, label: str, action: MonologueAction, text: str
-    ) -> None:
+    ) -> int:
         record = await self._timeline.async_append(
             event_type=EVENT_INNER_MONOLOGUE,
             content=text,
@@ -772,7 +786,10 @@ class ConversationFlow:
             visibility=VisibilityScope.PRIVATE,
             metadata={"turn_id": turn_id, "action_kind": action, "conversation_label": label},
         )
-        self._monologue.push(InnerMonologueEntry(turn_id, record.timestamp, label, action, text))
+        self._monologue.push(
+            InnerMonologueEntry(turn_id, record.timestamp, label, action, text, record.id)
+        )
+        return record.id
 
     def _route_allowed(self, key: ConversationKey) -> bool:
         history = self.platform_history
@@ -1788,7 +1805,9 @@ class ConversationFlow:
                 reason = "本轮已连续驳回，请收敛到有客观依据的最简答复或选择结束。" + reason
             try:
                 with _time_phase(job, "planner_ms"):
-                    revised, recalled = await self._plan(job, recall, review_reason=reason)
+                    revised, recalled = await self._plan(
+                        job, recall, review_reason=reason, reviewed_monologue=decision.monologue
+                    )
             except CallRejectedError:
                 return _ThoughtOutcome(declined=True, reference_plan=decision)
             if job.round_trace is not None and revised is not None:
@@ -1977,7 +1996,7 @@ class ConversationFlow:
             image_query = None
         selection = self._start_emoji_selection(
             job,
-            replace(plan, emoji=plan.emoji or EmojiIntent(plan.intent)),
+            replace(plan, emoji=plan.emoji or EmojiIntent(plan.monologue or plan.intent)),
             image_query=image_query,
         )
         emoji = await selection if selection is not None else None
@@ -2371,6 +2390,7 @@ class ConversationFlow:
         recall: _RoundRecall,
         *,
         review_reason: str = "",
+        reviewed_monologue: str = "",
     ) -> tuple[Plan | None, _Recalled | None]:
         """调用有界的工具规划；失败不发言，网关的拒绝照常抛出。"""
         organ_id = self._config.plan_organ
@@ -2559,6 +2579,7 @@ class ConversationFlow:
             with_expressions=options.expressions,
             heuristic_recall=heuristic_recall,
             review_reason=review_reason,
+            reviewed_monologue=reviewed_monologue,
             tools=visible_tools,
             with_monologue=with_monologue,
             context_max_tokens=self._config.planner_context_max_tokens,
@@ -2794,14 +2815,14 @@ class ConversationFlow:
                 job.language_scope_key,
                 recheck=lambda: self._require_current_recall(job, recall),
                 selected_keys=selected_keys,
-                context_hint="\n".join(entry.text for entry in self._recent_monologues()),
+                context_hint="\n".join(entry.text for entry in self._recent_monologues(plan)),
                 energy_tier=job.strategy.effective_tier,
                 model_preference=job.strategy.model_preference,
             )
             if vector_reference is not None:
                 return vector_reference
         topic = "\n".join(record.content for record in job.messages)
-        intent = " ".join((plan.intent, *plan.expression_focus))
+        intent = " ".join((plan.monologue or plan.intent, *plan.expression_focus))
         try:
             return await asyncio.to_thread(
                 self._language.expression_reference,
@@ -3183,10 +3204,9 @@ class ConversationFlow:
                 ),
                 attention_drift=build_attention_drift_block(self._attention_drift),
                 working_context=job.working_context,
-                inner_monologue=self._monologue_reference(),
-                intent=plan.intent,
-                plan_reason=plan.reason,
-                reply_reference=plan.reply_reference,
+                inner_monologue=self._monologue_reference(plan),
+                intent="" if plan.monologue else plan.intent,
+                plan_reason="" if plan.monologue else plan.reason,
                 addressed_to_me=plan.addressed_to_me,
                 review_sentinel=sentinel,
                 with_splits=self._config.split_reply_enabled,

@@ -15,7 +15,7 @@ from aureus.heartbeat import (
     TrustLevel,
     round_timing,
 )
-from aureus.heartbeat.events import EVENT_REPLY_DELIVERED
+from aureus.heartbeat.events import EVENT_INNER_MONOLOGUE, EVENT_REPLY_DELIVERED
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import VisibilityScope
@@ -111,9 +111,9 @@ async def test_live_snapshot_includes_suggestion_before_reply_finishes(
     allow_reply = asyncio.Event()
     suggestion = {
         "should_reply": True,
-        "intent": "简短回应",
+        "intent": "",
         "reason": "对方在等确认",
-        "reply_reference": "先确认收到 再问下一步",
+        "monologue": "我想先确认收到 再问下一步",
         "length": "短",
     }
 
@@ -128,7 +128,7 @@ async def test_live_snapshot_includes_suggestion_before_reply_finishes(
                         "reply": True,
                         "intent": suggestion["intent"],
                         "reason": suggestion["reason"],
-                        "reply_reference": "先确认收到\n再问下一步",
+                        "monologue": "我想先确认收到 再问下一步",
                         "length": suggestion["length"],
                     },
                 )
@@ -164,11 +164,11 @@ async def test_live_snapshot_includes_suggestion_before_reply_finishes(
             assert harness.sent == [] and harness.records(EVENT_REPLY_REFERENCE) == []
         else:
             [record] = harness.records(EVENT_REPLY_REFERENCE)
-            assert record.content == "建议回复：简短回应\n依据：对方在等确认\n建议篇幅：短"
-            assert any(
-                action.get("reference") == suggestion["reply_reference"]
-                for action in record.metadata["actions"]
-            )
+            assert record.content == "建议回复\n依据：对方在等确认\n建议篇幅：短"
+            [entry] = harness.records(EVENT_INNER_MONOLOGUE)
+            assert record.metadata["reply_monologue_event_id"] == entry.id
+            assert entry.content == suggestion["monologue"]
+            assert entry.content not in str(record.metadata) + record.content
 
         planner_started.clear()
         allow_planning.clear()
@@ -205,7 +205,7 @@ async def test_silence_suggestion_is_distinct_from_no_plan(factory: Factory) -> 
         "should_reply": False,
         "intent": "",
         "reason": "",
-        "reply_reference": "",
+        "monologue": "",
         "length": None,
     }
     await heartbeat.beat()

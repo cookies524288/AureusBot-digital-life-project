@@ -94,7 +94,7 @@ class LanguageOrgan:
             unknown_topic = "陌生主题" in request.prompt
             arguments: dict[str, str | dict[str, str]] = {
                 "addressed_to_me": "yes",
-                "reply_reference": "问好" if unknown_topic else "回应消息",
+                "monologue": "我想问好" if unknown_topic else "我想回应消息",
             }
             if not unknown_topic and "expression_intent" in reply.parameters["properties"]:
                 arguments["expression_intent"] = {"scene": "庆祝跑步成绩"}

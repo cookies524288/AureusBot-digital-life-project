@@ -23,7 +23,10 @@ def plan_response(request: OrganRequest, fixture: str | dict[str, Any]) -> Organ
         call = ToolCall("query_memory", "synthetic_query", {"keywords": keywords})
     elif reply is True:
         data.setdefault("addressed_to_me", "yes")
-        data.setdefault("reply_reference", data.get("intent"))
+        direction = data.pop("intent", None)
+        reference = data.pop("reply_reference", None)
+        if direction or reference:
+            data.setdefault("monologue", f"我想{reference or direction}")
         call = ToolCall("reply", "synthetic_reply", data)
     elif reply is False:
         attention = {

@@ -21,7 +21,7 @@ def _query(call_id: str, word: str = "木卫二") -> ToolCall:
     return ToolCall("query_memory", call_id, {"keywords": [word]})
 
 
-_REPLY = ToolCall("reply", "reply", {"addressed_to_me": "yes", "reply_reference": "回应"})
+_REPLY = ToolCall("reply", "reply", {"addressed_to_me": "yes", "monologue": "我想回应"})
 
 
 @pytest.mark.asyncio
@@ -303,7 +303,7 @@ async def test_normalized_arguments_keep_order_and_termination() -> None:
                     "reply",
                     {
                         "addressed_to_me": "是",
-                        "reply_reference": "回应",
+                        "monologue": "我想回应",
                         "length": "short",
                         "thought": "内部草稿",
                     },
@@ -372,7 +372,7 @@ async def test_duplicate_detection_uses_normalized_arguments() -> None:
 
 
 @pytest.mark.asyncio
-async def test_reply_after_platform_history_keeps_reference_in_action() -> None:
+async def test_reply_after_platform_history_keeps_monologue_in_plan() -> None:
     responses = iter(
         (
             (ToolCall("read_platform_history", "history", {"limit": 2}),),
@@ -411,4 +411,5 @@ async def test_reply_after_platform_history_keeps_reference_in_action() -> None:
         ("reply", "completed"),
     ]
     assert actions[-1].reason == "已选择回复"
-    assert actions[-1].reference == "回应"
+    assert plan.monologue == "我想回应"
+    assert plan.monologue not in str(actions[-1].to_metadata())

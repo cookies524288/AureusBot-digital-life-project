@@ -194,6 +194,8 @@ async def test_normal_fatigue_replies_at_once(made: list[Rig], tmp_path: Path) -
     rig.record_calls(5)
     rig.say("在吗")
     await rig.beat()
+    assert rig.heartbeat.is_thinking
+    await rig.settle()
     assert [request.organ_id for request in rig.organs.requests] == ["planner", "replyer"]
 
 
@@ -204,6 +206,8 @@ async def test_disabled_fatigue_replies_at_once_even_when_busy(
     rig.record_calls(200)
     rig.say("在吗")
     await rig.beat()
+    assert rig.heartbeat.is_thinking
+    await rig.settle()
     assert [request.organ_id for request in rig.organs.requests] == ["planner", "replyer"]
 
 

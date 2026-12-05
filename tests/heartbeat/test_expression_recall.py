@@ -23,7 +23,7 @@ PLAN = Plan(
     intent="回应",
     length=None,
     reason="",
-    reply_reference="合成回复参考",
+    monologue="我想表达合成方向",
 )
 
 

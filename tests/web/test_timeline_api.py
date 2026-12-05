@@ -25,6 +25,7 @@ from aureus.heartbeat import EVENT_REPLY_REFERENCE, Perception, recent_dialogue
 from aureus.heartbeat.events import (
     EVENT_BACKGROUND_IMAGES,
     EVENT_CONTEXT_TRIMMED,
+    EVENT_INNER_MONOLOGUE,
     EVENT_JUDGMENT,
     EVENT_RECALL_FEEDBACK,
     EVENT_RECALL_REPLY_DELIVERED,
@@ -818,6 +819,103 @@ def test_background_images_history_keeps_original_round_and_scope(tmp_path: Path
             "/api/timeline", params={"conversation": json.dumps(asdict(other))}
         )
         assert response.status_code == 404
+    finally:
+        rig.close()
+
+
+@pytest.mark.parametrize("timed_recheck", [False, True])
+def test_call_details_reads_only_the_selected_private_monologue(
+    tmp_path: Path, timed_recheck: bool
+) -> None:
+    route = ConversationKey("qq", "bot", "temporary", "contact", "allowed")
+    other = ConversationKey("qq", "bot", "temporary", "contact", "other")
+    allowed = True
+    rig = Rig(tmp_path, allows=lambda key: allowed and key == route)
+    try:
+        metadata = {
+            "channel": route.platform,
+            "account_id": route.account_id,
+            "message_type": route.kind,
+            "recipient_id": route.recipient_id,
+            "temporary_group_id": route.temporary_group_id,
+        }
+        anchor = rig.timeline.append("message", "合成来信", ActorType.USER, metadata=metadata)
+        other_anchor = rig.timeline.append(
+            "message",
+            "另一轮来信",
+            ActorType.USER,
+            metadata={**metadata, "temporary_group_id": other.temporary_group_id},
+        )
+        round_id = (
+            rig.timeline.append(
+                "chat_recheck", "合成定时回看", ActorType.SYSTEM, metadata={"anchor_id": anchor.id}
+            ).id
+            if timed_recheck
+            else anchor.id
+        )
+        cases = [
+            (round_id, "reply", "我想按这个意思回复。"),
+            (round_id, "reply", "我后来还考虑过另一种说法。"),
+            (round_id, "tool", "我先找找旧消息。"),
+            (other_anchor.id, "reply", "我在另一轮想这么说。"),
+        ]
+        entries = [
+            rig.timeline.append(
+                EVENT_INNER_MONOLOGUE,
+                text,
+                ActorType.ME,
+                metadata={"turn_id": str(turn), "action_kind": action},
+            )
+            for turn, action, text in cases
+        ]
+        plans = [
+            rig.timeline.append(
+                EVENT_REPLY_REFERENCE,
+                "建议回复",
+                ActorType.ME,
+                visibility=VisibilityScope.GROUP,
+                metadata={**metadata, "round_id": round_id, "reply_monologue_event_id": entry.id},
+            )
+            for entry in (entries[0], entries[2], entries[3])
+        ]
+        params = {"include_reply_monologues": "true", "types": EVENT_REPLY_REFERENCE}
+        assert rig.client.get("/api/timeline", params=params).status_code == 401
+        rig.log_in()
+
+        for scoped in (
+            {},
+            {"conversation": json.dumps(asdict(route))},
+            {"since_id": entries[-1].id},
+        ):
+            data = (
+                rig.client.get("/api/timeline", params={**params, **scoped})
+                .raise_for_status()
+                .json()
+            )
+            assert data["reply_monologues"] == [
+                {"plan_id": plans[0].id, "content": entries[0].content}
+            ]
+            assert [row["id"] for row in data["records"]] == [plan.id for plan in plans]
+            assert all(entry.content not in repr(data["records"]) for entry in entries)
+
+        default = rig.client.get("/api/timeline").raise_for_status().json()
+        assert "reply_monologues" not in default
+        assert any(row["id"] == entries[0].id for row in default["records"])
+        details = (
+            rig.client.get("/api/timeline", params={"include_reply_monologues": "true", "limit": 4})
+            .raise_for_status()
+            .json()
+        )
+        assert all(row["event_type"] != EVENT_INNER_MONOLOGUE for row in details["records"])
+        assert anchor.id < details["records"][0]["id"] < entries[0].id
+        allowed = False
+        assert rig.client.get("/api/timeline", params=params).json()["reply_monologues"] == []
+        assert (
+            rig.client.get(
+                "/api/timeline", params={**params, "conversation": json.dumps(asdict(route))}
+            ).status_code
+            == 404
+        )
     finally:
         rig.close()
 

@@ -42,7 +42,7 @@ def test_live_round_without_filter_authorizes_snapshot_conversation(tmp_path) ->
         rig.close()
 
 
-def test_live_round_returns_safe_suggestion_for_authorized_route(tmp_path: Path) -> None:
+def test_live_round_returns_monologue_for_authorized_route(tmp_path: Path) -> None:
     authorized = True
     route = {
         "platform": "qq",
@@ -53,10 +53,7 @@ def test_live_round_returns_safe_suggestion_for_authorized_route(tmp_path: Path)
     }
     suggestion = {
         "should_reply": True,
-        "intent": "确认收到",
-        "reason": "对方在等确认",
-        "reply_reference": "先确认收到\n再问下一步",
-        "length": "短",
+        "monologue": "我想先确认收到，再问下一步。",
     }
     rig = Rig(tmp_path, allows=lambda key: authorized and key.recipient_id == "group-1")
     try:

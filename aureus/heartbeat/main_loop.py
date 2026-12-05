@@ -3421,6 +3421,8 @@ class Heartbeat:
         content = "这轮没有可用的规划建议。"
         if plan is not None:
             content = "建议回复" if plan.should_reply else "建议不回复"
+            if plan.monologue_event_id is not None:
+                metadata["reply_monologue_event_id"] = plan.monologue_event_id
             trace = thought.round_trace
             used_history = trace is not None and trace.used_platform_history
             if plan.should_reply and plan.intent and not used_history:

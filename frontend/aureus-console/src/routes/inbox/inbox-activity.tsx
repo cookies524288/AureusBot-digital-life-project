@@ -26,7 +26,7 @@ export function InboxActivity({ entry, live, setTyping, onDenied }: {
   const [failureCount, setFailureCount] = useState(0)
   const scoped = new URLSearchParams({ conversation: JSON.stringify(entry.key) })
   const [activityKey, roundKey] = activityKeys(identity)
-  const archivedPath = `/api/timeline?hours=1&limit=60&${scoped}`
+  const archivedPath = `/api/timeline?hours=1&limit=60&include_reply_monologues=true&${scoped}`
   const activity = useQuery({ queryKey: activityKey,
     queryFn: ({ signal }) => sample<TimelinePage & { background_images_running?: boolean }>(archivedPath, signal),
     refetchInterval: online ? false : 15_000 })
@@ -68,7 +68,8 @@ export function InboxActivity({ entry, live, setTyping, onDenied }: {
       <span className="inbox-activity-state" role="status">{activity.error ? '重试中' : activity.isPending ? '同步中' : '实时'}</span></header>
     {activity.isPending && <p role="status">正在读取活动…</p>}
     {failureCount >= 3 && <p role="alert">实时读取失败。</p>}
-    {activity.data && <RoundFlow records={activity.data.records} idle={<div className="inbox-activity-idle"><span aria-hidden="true"><i/><i/><i/><i/></span>待机中<b aria-hidden="true"/></div>}
+    {activity.data && <RoundFlow records={activity.data.records} replyMonologues={activity.error ? undefined : activity.data.reply_monologues}
+      idle={<div className="inbox-activity-idle"><span aria-hidden="true"><i/><i/><i/><i/></span>待机中<b aria-hidden="true"/></div>}
       live={sampleRound && round.data?.active ? round.data.round : null} />}
   </section>
 }

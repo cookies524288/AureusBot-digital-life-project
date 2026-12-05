@@ -414,7 +414,7 @@ async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
                 {
                     "reply": True,
                     "target_record_id": request.context["in_reply_to"][0],
-                    "reply_reference": "实际回复参考",
+                    "monologue": "我想回应实际消息",
                 },
             )
 
@@ -564,7 +564,7 @@ async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
         assert loaded_batches == [(f"{own}；{linked}", stable)]
         [reply] = [request for request in organs.requests if request.context["task"] == "reply"]
         reply_text = dialogue_text(reply)
-        assert "实际回复参考" in reply_text
+        assert "我想回应实际消息" in reply_text
         assert "人物画像（简略）" not in reply_text
         assert unrelated not in reply_text and owner not in reply_text
         assert (linked in reply_text) is (change not in {"unlink", "disable"})
@@ -1129,7 +1129,7 @@ async def test_off_mode_still_interrupts_with_quick_reaction(
                                 ToolCall(
                                     "reply",
                                     "stale-reply",
-                                    {"addressed_to_me": "yes", "reply_reference": "已作废回复"},
+                                    {"addressed_to_me": "yes", "monologue": "我想说已作废回复"},
                                 ),
                             ),
                         )

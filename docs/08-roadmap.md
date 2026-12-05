@@ -522,7 +522,7 @@
 | 3.155 | D294/D301 | [长期记忆三路混合召回、语义印象预取、自动纠错与强化曲线](tasks/3.155-hybrid-memory-and-self-correction.md) | 已合入，维护者确认实机验收通过 |
 | 3.156 | D295/D302 | [细粒度人际关系账本与独立预算](tasks/3.156-social-ledger-and-budget.md) | 已合入，维护者确认实机验收通过 |
 | 3.157 | D296/D303 | [原生语料策展官、本地梗百科、对话反馈闭环与人设成长升级](tasks/3.157-curation-memes-feedback-persona.md) | 已合入，维护者确认实机验收通过 |
-| 3.158 | D297 | [全局唯一 3 轮内心独白与 Planner 主流 Agent 四层工具链瘦身](tasks/3.158-inner-monologue-and-planner-slimming.md) | 已合入，维护者确认实机验收通过 |
+| 3.158 | D297 | [全局唯一 3 轮内心独白与 Planner 主流 Agent 四层工具链瘦身](tasks/3.158-inner-monologue-and-planner-slimming.md) | 原步骤已验收，D309 回复交接已合入，待实机复验 |
 | 3.159 | D298 | [每会话独立开关、人工提示词与 Bot 自主「会话注意事项」](tasks/3.159-session-prompts-and-notes.md) | 已合入，维护者确认实机验收通过 |
 | 3.160 | D299/D304 | [表达纯净化、闭环升级、错别字纠错与真实夜间沉淀](tasks/3.160-expression-polish-typo-and-nightly-reflection.md) | 已合入，维护者确认实机验收通过 |
 | 3.161 | D300/D305/D306 | [QQ 空间独立平台通道与 QQ 名片点赞工具](tasks/3.161-qzone-platform-and-qq-like.md) | 已合入，维护者确认实机验收通过 |

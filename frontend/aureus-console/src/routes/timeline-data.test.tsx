@@ -156,12 +156,12 @@ describe('时间线真实接口与显示合同', () => {
     expect(html).toContain('2');
   });
 
-  test('总览和收件箱共享九类调用分组并优先显示实时建议', () => {
+  test('总览和收件箱共享九类调用分组并优先显示实时独白', () => {
     const records = [record(10), record(11, 'reply_reference', {
       round_id: 10,
       metadata: { actions: [{ action: 'reply', status: 'completed', reference: '历史参考' }] },
     })];
-    const html = renderToStaticMarkup(<RoundFlow records={records} live={{
+    const html = renderToStaticMarkup(<RoundFlow records={records} replyMonologues={[{ plan_id: 11, content: '历史独白' }]} live={{
       id: 10,
       calls: [
         { organ: 'judge', label: '判断', model: '判定模型', status: 'completed', duration_ms: 120 },
@@ -173,16 +173,17 @@ describe('时间线真实接口与显示合同', () => {
         { organ: 'image_embedding', label: '图片向量', model: '向量模型', status: 'completed', duration_ms: 10 },
       ],
       tools: [{ action: 'query_memory', status: 'completed', duration_ms: 31 }],
-      suggestion: { should_reply: true, intent: '安慰并追问', reason: '对方正在倾诉', reply_reference: '先回应情绪', length: '短' },
+      suggestion: { should_reply: true, monologue: '我想先安慰，然后问问她。' },
       total_first_token_ms: null,
     }} />);
     expect(html).toContain('向量召回');
     expect(html).toContain('表达选择');
     expect(html).toContain('生成回复');
     expect(html).toContain('<strong>其它</strong>');
-    expect(html).toContain('建议回复：安慰并追问');
-    expect(html).toContain('依据：对方正在倾诉');
-    expect(html).toContain('回复信息参考：先回应情绪');
+    expect(html).toContain('<strong>内心独白</strong>');
+    expect(html).toContain('我想先安慰，然后问问她。');
+    expect(html).not.toContain('历史独白');
+    expect(html).not.toContain('回复建议');
     expect(html).toContain('0.8 秒<span class="console-flow-cursor"');
     expect(html).toContain('失败 · 0.3 秒 · 合成失败');
     expect(html).not.toContain('完成 ·');
@@ -204,46 +205,30 @@ describe('时间线真实接口与显示合同', () => {
     expect(html).not.toContain('完成');
   });
 
-  test('历史建议按行恢复一次；规划中断不混入建议，空规划不生成阶段', () => {
-    const suggestion = record(11, 'reply_reference', {
+  test('历史调用详情只显示同轮最终规划的独白，保留规划中断', () => {
+    const previous = record(9, 'reply_reference', { round_id: 8 });
+    const plan = record(11, 'reply_reference', {
       round_id: 10,
-      content: '建议回复：历史意图\n依据：历史依据\n建议篇幅：短',
-      metadata: { actions: [
-        { action: 'reply', status: 'completed', reference: '历史参考' },
-        { action: 'review', status: 'completed', reference: '历史参考' },
-        { action: 'planner', status: 'completed', reference: '历史依据' },
-      ] },
+      content: '建议回复：历史意图\n回复信息参考：历史参考',
+      metadata: { actions: [{ action: 'reply', status: 'completed', reference: '历史动作参考' }] },
     });
     const interrupted = record(12, 'planning_interrupted', {
       round_id: 10,
       content: '规划中断：合成原因',
     });
-    const html = renderToStaticMarkup(<RoundFlow records={[record(10), suggestion, interrupted]} live={null} />);
-    const advice = html.slice(html.indexOf('<strong>回复建议</strong>'), html.indexOf('<strong>向量召回</strong>'));
-    expect(advice).toContain('建议回复：历史意图');
-    expect(advice).toContain('依据：历史依据');
-    expect(advice).toContain('回复信息参考：历史参考');
-    expect(advice.match(/历史参考/g)).toHaveLength(1);
-    expect(advice).not.toContain('规划中断');
+    const records = [previous, record(10), plan, interrupted];
+    const html = renderToStaticMarkup(<RoundFlow records={records} replyMonologues={[
+      { plan_id: 9, content: '其他轮次独白' }, { plan_id: 11, content: '我想先回应他的疑问。' },
+    ]} live={null} />);
+    expect(html).toContain('<strong>内心独白</strong>');
+    expect(html.match(/我想先回应他的疑问。/g)).toHaveLength(1);
+    expect(html).not.toContain('其他轮次独白');
+    expect(html).not.toContain('历史参考');
+    expect(html).not.toContain('历史动作参考');
     expect(html).toContain('规划中断：合成原因');
-    expect(html).not.toContain('<li data-state="done"><strong>规划</strong><div></div>');
-  });
-
-  test('只按完整的历史参考字段去重，不因意图包含参考而隐藏它', () => {
-    const suggestion = record(11, 'reply_reference', {
-      round_id: 10,
-      content: '建议回复：这本书很好\n依据：读过书评\n回复信息参考：已收录\n第二行\n建议篇幅：短',
-      metadata: { actions: [
-        { action: 'reply', status: 'completed', reference: '好' },
-        { action: 'review', status: 'completed', reference: '已收录\n第二行' },
-        { action: 'review', status: 'completed', reference: '新参考\n补充细节' },
-      ] },
-    });
-    const html = renderToStaticMarkup(<RoundFlow records={[record(10), suggestion]} live={null} />);
-    expect(html).toContain('<p>回复信息参考：好</p>');
-    expect(html.match(/回复信息参考：已收录/g)).toHaveLength(1);
-    expect(html).toContain('<p>第二行</p>');
-    expect(html).toContain('<p>回复信息参考：新参考\n补充细节</p>');
+    const oldRound = renderToStaticMarkup(<RoundFlow records={records} live={null} />);
+    expect(oldRound).not.toContain('<strong>内心独白</strong>');
+    expect(oldRound).toContain('规划中断：合成原因');
   });
 
   test('实时详情轮询只受自己的五秒上限限制，离页可取消', async () => {

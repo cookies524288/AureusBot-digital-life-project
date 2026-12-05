@@ -153,7 +153,6 @@ export function TimelineItem({ record, inContext, feedbackId }: {
       {actions.map((action, index) => <li key={index}>
         <strong>{plannerAction(String(action.action))} · {callStatus(String(action.status))}</strong>
         {typeof action.reason === 'string' && action.reason && <div>依据或结果：{action.reason}</div>}
-        {typeof action.reference === 'string' && action.reference && <div>回复建议：{action.reference}</div>}
       </li>)}
     </ol>}
     {(details.length > 0 || showPlan) && <details className="console-record-disclosure">

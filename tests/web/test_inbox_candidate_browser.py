@@ -923,15 +923,12 @@ class InboxSuggestionHeartbeat(FakeHeartbeat):
             "total_first_token_ms": None,
             "suggestion": {
                 "should_reply": True,
-                "intent": "先问对方读了哪一本",
-                "reason": "合成依据",
-                "reply_reference": "只在这条群会话显示的参考",
-                "length": "短",
+                "monologue": "我想问对方读了哪一本。",
             },
         }
 
 
-def test_inbox_shows_live_suggestion_in_selected_conversation(
+def test_inbox_shows_live_monologue_in_selected_conversation(
     tmp_path: Path, built_console: None
 ) -> None:
     with (
@@ -969,10 +966,10 @@ def test_inbox_shows_live_suggestion_in_selected_conversation(
             browser,
             """
 const activity = document.querySelector('[aria-label="Bot 活动"]');
-await wait(() => activity?.textContent.includes('建议回复：先问对方读了哪一本'),
-  'selected group live suggestion');
-if (!activity.textContent.includes('回复信息参考：只在这条群会话显示的参考')) {
-  throw Error('scoped reply reference missing');
+await wait(() => activity?.textContent.includes('我想问对方读了哪一本。'),
+  'selected group live monologue');
+if (!activity.textContent.includes('内心独白')) {
+  throw Error('scoped reply monologue missing');
 }
 if (!activity.querySelector('.console-flow-call-timer .console-flow-cursor')) {
   throw Error('replyer should still be running');

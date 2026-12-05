@@ -21,7 +21,13 @@ export interface TimelinePage {
   next_before_id: number | null;
   since_id: number;
   has_more: boolean;
+  reply_monologues?: ReplyMonologue[];
   context: { message_limit: number; boundary_id: number | null; working_memory?: boolean };
+}
+
+export interface ReplyMonologue {
+  plan_id: number;
+  content: string;
 }
 
 export const timelineFilters = [
@@ -72,10 +78,12 @@ export function mergeTimelinePages(older: TimelinePage, current: TimelinePage): 
 export function readTimeline(
   hours: number, limit: number, signal: AbortSignal, types = '',
   cursor?: { before_id: number } | { since_id: number },
+  includeReplyMonologues = false,
 ): Promise<TimelinePage> {
   const params = new URLSearchParams({ hours: String(hours), limit: String(limit) });
   if (types) params.set('types', types);
   for (const [key, value] of Object.entries(cursor ?? {})) params.set(key, String(value));
+  if (includeReplyMonologues) params.set('include_reply_monologues', 'true');
   return apiData<TimelinePage>(`/api/timeline?${params}`, { signal });
 }
 

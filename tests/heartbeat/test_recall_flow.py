@@ -120,7 +120,7 @@ class RecallOrgans:
             call = ToolCall(
                 "reply",
                 "synthetic_reply",
-                {"addressed_to_me": "yes", "reply_reference": "聊聊以前的约定"},
+                {"addressed_to_me": "yes", "monologue": "我想聊聊以前的约定"},
             )
         return OrganResponse(request.organ_id, "", tool_calls=(call,))
 
@@ -346,7 +346,7 @@ async def test_multi_round_memory_recall_reaches_replyer_in_query_order(
             tool = ToolCall(
                 "reply",
                 "reply-memories",
-                {"addressed_to_me": "yes", "reply_reference": "结合检索到的两件事。"},
+                {"addressed_to_me": "yes", "monologue": "我想结合检索到的两件事。"},
             )
         return OrganResponse("planner", "", tool_calls=(tool,))
 

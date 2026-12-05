@@ -125,7 +125,7 @@ _REPLY_REVIEW = PromptTemplate(
     "reply_review_protocol",
     "回复再审协议",
     _ReplyReviewTemplate(
-        r'你拥有一条回复检查通道。你收到的回复理由与回复参考信息来自你的\\"规划器\\"——'
+        r'你拥有一条回复检查通道。本次的回复方向来自你的\\"规划器\\"——'
         "负责分析聊天并决定何时回复的决策过程（它不是你，也看不到这条说明）。"
         "当你认为规划器提供的回复请求与你掌握的聊天流严重不符时，可以驳回本次回复并要求规划器重新思考，附上再审理由。"
         "典型情形包括：规划器把你自己发送的消息错认成了别人的消息；规划器没有理解你之前发送某条消息的理由或意义；"
@@ -224,6 +224,13 @@ _PLAN_INSTRUCTION = _template(
     "- 没有更多操作时调用 stop 显式结束本轮并等待新消息，"
     "不发送回复，也不设置定时等待。\n"
     "如果下一步依赖工具结果，等待结果再行动。工具参数按 JSON 声明填写。不要输出草稿或推理过程。",
+    editable=False,
+)
+_PLAN_REPLY_MONOLOGUE = _template(
+    "plan_reply_monologue",
+    "回复独白输出要求",
+    "调用 reply 时，用 monologue 字段写 1–160 字第一人称自白，说清这次具体想表达什么。"
+    "例如‘我想告诉她我周六下午有空，再问她要不要一起喝咖啡’。避免复述私密对话或写出最终发言。",
     editable=False,
 )
 _PLAN_MONOLOGUE = _template(
@@ -647,7 +654,6 @@ def build_reply_request(
     working_context: str = "",
     intent: str = "",
     plan_reason: str = "",
-    reply_reference: str = "",
     addressed_to_me: Literal["yes", "no", "uncertain"] | None = None,
     review_sentinel: str = "",
     length: ReplyLength | str | None = None,
@@ -671,7 +677,6 @@ def build_reply_request(
         working_context: 已按会话范围筛选的工作记忆摘要和其他经历。
         intent: 规划器想好的意思；空字符串表示没有规划（合并成一次调用）。
         plan_reason: 规划器决定回复的理由。
-        reply_reference: 规划器提供的上下文关键信息和回复方向。
         addressed_to_me: 规划器对新消息是否在对自己说话的判断。
         review_sentinel: 规划后的回复器用于内部驳回的标记名。
         length: 回复的长度要求；None 表示不限。
@@ -714,8 +719,6 @@ def build_reply_request(
     if addressed_to_me is not None:
         judgment = {"yes": "是", "no": "否", "uncertain": "不确定"}[addressed_to_me]
         references.append(f"规划器判断新消息是否在对你说话：{judgment}。")
-    if reply_reference:
-        references.append(f"【回复信息参考】\n{_one_line(reply_reference)}")
     if references:
         dialogue.append(("user", join_prompt(references)))
     if length is not None:
@@ -748,6 +751,7 @@ def build_plan_prompt(
     with_expressions: bool = False,
     heuristic_recall: str = "",
     review_reason: str = "",
+    reviewed_monologue: str = "",
     tools: tuple[PlannerTool, ...] | None = None,
     target_record_ids: tuple[int, ...] = (),
     with_session_notes: bool = False,
@@ -769,6 +773,7 @@ def build_plan_prompt(
         with_expressions: 是否请 Planner 在需要时描述表达意图。
         heuristic_recall: 按本轮回忆线索取得的记忆参考。
         review_reason: 回复器提出的内部再审理由。
+        reviewed_monologue: 正在再审的本轮回复独白。
         tools: 本轮工具目录；未提供时按前面的能力选项生成（预览）。
         target_record_ids: 允许选择的本批时间线编号，不是平台消息号。
         with_session_notes: 在最新来信区标记注意事项工具可引用的编号。
@@ -799,6 +804,8 @@ def build_plan_prompt(
         parts.append(jargon)
     if review_reason:
         parts.append(_PLAN_REVIEW_REASON.fill(reason=_one_line(review_reason)))
+        if reviewed_monologue:
+            parts.append(f"【刚才想表达的意思】\n{_one_line(reviewed_monologue)}")
     if heuristic_recall:
         parts.append(heuristic_recall)
     if tools is None:
@@ -812,10 +819,9 @@ def build_plan_prompt(
             slimming=True,
         )
     parts.extend((_PLAN_TASK.fill(), _PLAN_INSTRUCTION.fill()))
+    parts.append(_PLAN_REPLY_MONOLOGUE.fill())
     if with_monologue:
         parts.append(_PLAN_MONOLOGUE.fill())
-    else:
-        parts.append("调用 reply 时用 reply_reference 提供回复所需的上下文关键信息与方向。")
     parts.append(
         "当前可用工具：\n" + "\n".join(f"- {tool.name}：{tool.description}" for tool in tools)
     )

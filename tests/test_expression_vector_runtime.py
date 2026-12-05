@@ -115,7 +115,7 @@ async def test_local_expression_vectors_reach_actual_reply(
         if "你需要对当前局面进行判断" in text:
             arguments = (
                 '{"addressed_to_me":"yes","intent":"继续聊天","reason":"不应嵌入的理由",'
-                '"reply_reference":"合成回复参考",'
+                '"monologue":"我想表达合成方向",'
                 '"expression_intent":{"scene":"普通跑步","avoid":["禁用暗号"]}}'
             )
             message = {
@@ -245,9 +245,12 @@ async def test_local_expression_vectors_reach_actual_reply(
                 second = await reply(core, 3)
                 expected_query = (
                     "表达选择意图： - 表达场景：普通跑步 - 避免表达：禁用暗号 "
-                    "回复信息参考： 合成回复参考"
+                    "本次回复的内心独白： 我想表达合成方向"
                 )
-                assert batches[1:] == [[expected_query], [expected_query]]
+                assert batches[1:] == [
+                    [expected_query + " 内心独白：我想表达合成方向"],
+                    [expected_query + " 内心独白：我想表达合成方向 我想表达合成方向"],
+                ]
                 assert first.index("向量暗号-00") < first.index("向量暗号-01")
                 assert second.index("向量暗号-01") < second.index("向量暗号-00")
                 assert "不要向对方透露用户的称呼、聊天内容" in second and "禁用暗号" not in second

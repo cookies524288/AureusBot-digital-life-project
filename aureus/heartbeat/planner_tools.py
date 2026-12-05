@@ -200,6 +200,11 @@ class PlatformAction:
 
 
 class _ReplyArguments(_ToolArguments):
+    monologue: str | None = Field(
+        min_length=1,
+        max_length=MONOLOGUE_MAX_CHARS,
+        description="第一人称内心独白。说清这次想表达的具体意思，供你组织成自然的发言。",
+    )
     addressed_to_me: Literal["yes", "no", "uncertain"] = Field(
         description="先判断是否在对你说话：yes 是，no 否，uncertain 不确定；"
         "也接受 是/否/不确定 或 true/false。"
@@ -448,17 +453,17 @@ def _reply(arguments: _Arguments) -> Plan | None:
         or data.get("select_emoji")
     ):
         return None
-    if "reply_reference" in data:
-        data.setdefault("intent", data["reply_reference"])
-    elif "monologue" not in data:
-        return None
-    plan = parse_plan_data({"reply": True, **data}, allow_empty_intent=bool(data.get("monologue")))
+    monologue = data.pop("monologue")
+    data.pop("reply_reference", None)
+    data.pop("intent", None)
+    plan = parse_plan_data({"reply": True, **data}, allow_empty_intent=True)
     if plan is None:
         return None
     if len(data.get("resolve", ())) != len(plan.resolutions):
         return None
     return replace(
         plan,
+        monologue=monologue,
         addressed_to_me=data["addressed_to_me"],
         target_record_id=data.get("target_record_id"),
         followup_seconds=data.get("followup_seconds", 0),
@@ -536,16 +541,19 @@ class PlannerTool:
     def definition(self, *, with_monologue: bool = True) -> ToolDefinition:
         """供模型或管理端使用的同源参数声明。"""
         schema = self.arguments.model_json_schema()
+        if self.name == "reply":
+            del schema["properties"]["reply_reference"]
+            del schema["properties"]["intent"]
         if "monologue" in schema.get("properties", {}):
-            if with_monologue:
-                schema["required"] = [*schema.get("required", ()), "monologue"]
+            if with_monologue or self.name == "reply":
+                required = schema.setdefault("required", [])
+                if "monologue" not in required:
+                    required.append("monologue")
                 monologue_type = schema["properties"]["monologue"]
                 monologue_type.update(monologue_type.pop("anyOf")[0])
-                del monologue_type["default"]
+                monologue_type.pop("default", None)
             else:
                 del schema["properties"]["monologue"]
-                if self.name == "reply":
-                    schema["required"].append("reply_reference")
         return ToolDefinition(self.name, self.description, schema)
 
 
@@ -876,7 +884,7 @@ async def dispatch_planner_tools[Recall](
     tool_timing: RoundTiming | None = None,
     slimming: PlannerSlimmingConfig | None = None,
     with_monologue: bool = True,
-    record_monologue: Callable[[MonologueAction, str], Awaitable[None]] | None = None,
+    record_monologue: Callable[[MonologueAction, str], Awaitable[int | None]] | None = None,
 ) -> tuple[Plan | None, tuple[Recall, ...] | None]:
     """按声明顺序执行有界工具调用，结果通过请求历史回填。"""
     by_name = {tool.name: tool for tool in tools}
@@ -1052,7 +1060,9 @@ async def dispatch_planner_tools[Recall](
                 action_kind: MonologueAction = "tool"
                 if call.name in ("reply", "wait", "stop"):
                     action_kind = call.name
-                await record_monologue(action_kind, arguments.monologue)
+                event_id = await record_monologue(action_kind, arguments.monologue)
+                if isinstance(result, Plan) and action_kind == "reply":
+                    result = replace(result, monologue_event_id=event_id)
                 if still_authorized is not None and not still_authorized():
                     reason = "会话已被抢占或失去读取权限"
                     finish_tool("rejected", reason)
@@ -1077,7 +1087,6 @@ async def dispatch_planner_tools[Recall](
                             name,
                             "completed",
                             "已选择回复",
-                            reference=result.reply_reference,
                             duration_ms=tool_entry.duration_ms if tool_entry else None,
                         )
                     )
@@ -1088,8 +1097,7 @@ async def dispatch_planner_tools[Recall](
                             name,
                             "completed",
                             reason,
-                            result.reply_reference,
-                            tool_entry.duration_ms if tool_entry else None,
+                            duration_ms=tool_entry.duration_ms if tool_entry else None,
                         )
                     )
                 for later in selected[index + 1 :]:

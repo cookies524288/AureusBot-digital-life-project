@@ -547,7 +547,7 @@ async def test_group_replay_silence_then_addressed_reply_with_quote(
             assert "引用消息 101" in text
             assert "点名你" in text
         text = dialogue_text(reply)
-        assert "你已经想好要表达的意思：确认东门" in text
+        assert "我想确认东门" in reply.system_context
         assert f"[person_info #{profile.id}]" in text
         assert "喜欢银杏" in text
 

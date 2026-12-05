@@ -32,6 +32,15 @@ def test_global_monologue_buffer_keeps_latest_three_across_conversations() -> No
     ]
 
 
+@pytest.mark.parametrize("reply_event_id", [1, 4])
+def test_recent_monologue_reserves_one_slot_for_current_reply(reply_event_id: int) -> None:
+    buffer = GlobalMonologueBuffer()
+    for number in range(1, 5):
+        buffer.push(InnerMonologueEntry(str(number), NOW, "网页", "tool", "我先看看。", number))
+    recent = buffer.recent(NOW, max_age_seconds=7200, reply_event_id=reply_event_id)
+    assert [entry.event_id for entry in recent] == ([3, 4] if reply_event_id == 1 else [2, 3])
+
+
 def test_monologue_expires_by_fake_clock_and_recovers_from_timeline(tmp_path: Path) -> None:
     clock = ManualClock(NOW)
     timeline = TimelineDatabase(tmp_path / "timeline.db", clock)
@@ -124,6 +133,7 @@ async def test_query_and_wait_emit_only_explicit_valid_monologues():
 
     async def record(kind, text):
         recorded.append((kind, text))
+        return None
 
     plan, _ = await dispatch_planner_tools(
         OrganRequest("planner", "输入"),

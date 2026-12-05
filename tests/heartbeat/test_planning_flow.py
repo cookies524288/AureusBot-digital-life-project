@@ -24,7 +24,11 @@ from aureus.heartbeat import (
     Perception,
     TrustLevel,
 )
-from aureus.heartbeat.events import EVENT_REPLY_DELIVERED, EVENT_REPLY_DELIVERY_FAILED
+from aureus.heartbeat.events import (
+    EVENT_INNER_MONOLOGUE,
+    EVENT_REPLY_DELIVERED,
+    EVENT_REPLY_DELIVERY_FAILED,
+)
 from aureus.identity import Identity
 from aureus.organs import (
     CallAttempt,
@@ -198,10 +202,15 @@ async def test_context_message_limit_follows_the_current_energy_tier(
     assert rig.timeline.count_records() == count
 
 
-async def test_normal_tier_plans_then_replies_with_the_planned_intent(
-    made: list[Rig], tmp_path: Path
+@pytest.mark.parametrize("history_enabled", [True, False])
+async def test_normal_tier_replies_with_monologue_even_when_history_is_off(
+    made: list[Rig], tmp_path: Path, history_enabled: bool
 ) -> None:
-    rig = make_rig(made, tmp_path)
+    def respond(request: OrganRequest) -> str:
+        assert "我想安慰一下，问问细节" in request.system_context
+        return "先别太难过，面试时发生了什么？"
+
+    rig = make_rig(made, tmp_path, inner_monologue_enabled=history_enabled, replyer=[respond])
     await rig.exchange("今天面试被拒了")
 
     assert rig.organ_ids() == ["planner", "replyer"]
@@ -210,18 +219,37 @@ async def test_normal_tier_plans_then_replies_with_the_planned_intent(
     assert planner.model_preference is ModelPreference.PREFERRED
     assert "# Using your tools" in planner.prompt
     assert "是否在对你说话" in planner.prompt
-    assert "reply" in {tool.name for tool in planner.tools}
-    assert "你已经想好要表达的意思：安慰一下，问问细节" in assemble_messages(replyer)[-2]["content"]
+    [reply_tool] = [tool for tool in planner.tools if tool.name == "reply"]
+    assert "monologue" in reply_tool.parameters["required"]
+    assert "reply_reference" not in reply_tool.parameters["properties"]
+    assert "intent" not in reply_tool.parameters["properties"]
+    assert "reply_reference" not in planner.prompt
+    assert "【本次回复的内心独白】" in replyer.system_context
+    assert "按这个意思自然说出来" in replyer.system_context
+    assert replyer.system_context.count("我想安慰一下，问问细节") == 1
     assert "规划器判断新消息是否在对你说话：是" in assemble_messages(replyer)[-2]["content"]
-    assert "【回复信息参考】" in assemble_messages(replyer)[-2]["content"]
+    rendered = str(assemble_messages(replyer))
+    assert "回复信息参考" not in rendered
+    assert "规划器的回复理由" not in rendered
+    [planning] = rig.records(EVENT_REPLY_REFERENCE)
+    history = rig.records(EVENT_INNER_MONOLOGUE)
+    if history_enabled:
+        [entry] = history
+        assert planning.metadata["reply_monologue_event_id"] == entry.id
+        assert entry.visibility is VisibilityScope.PRIVATE
+        assert entry.content not in str(planning.metadata) + planning.content
+    else:
+        assert history == []
+        assert "reply_monologue_event_id" not in planning.metadata
     assert "长度：一两句话。" in replyer.prompt
     # 规划器看四层人设；回复器不看行为风格：什么时候开口、怎么回应已经由规划器定了。
     assert "【行为风格】" in planner.system_context
     assert "【行为风格】" not in replyer.system_context
     assert "【表达风格】" in replyer.system_context
     [reply] = rig.my_messages()
-    assert reply.content == "好的"
-    assert reply.metadata["plan"]["intent"] == "安慰一下，问问细节"
+    assert reply.content == "先别太难过，面试时发生了什么？"
+    assert [item.content for item in rig.sent] == [reply.content]
+    assert reply.metadata["plan"]["intent"] == ""
     assert reply.metadata["strategy"]["plan_first"] is True
     assert [m.kind for m in rig.sent] == [MessageKind.REPLY]
 
@@ -231,7 +259,7 @@ def review_reply(form: str) -> Callable[[OrganRequest], str]:
         match = re.search(r"<(reply_review_[0-9a-f]{32})>", request.prompt)
         assert match is not None
         sentinel = match.group(1)
-        assert "规划器的回复理由：" in assemble_messages(request)[-2]["content"]
+        assert "【本次回复的内心独白】" in request.system_context
         assert f"\\</{sentinel}>" in request.prompt
         return form.format(sentinel=sentinel, reason=REVIEW_REASON)
 
@@ -269,20 +297,28 @@ async def test_review_reason_returns_only_to_planner_then_sends_rewrite(
     first_plan, first_reply, second_plan, second_reply = rig.organs.requests
     assert first_plan.context["in_reply_to"] == second_plan.context["in_reply_to"]
     assert REVIEW_REASON in second_plan.prompt
+    assert "我想安慰一下，问问细节" in second_plan.prompt
     assert all(
         REVIEW_REASON not in message["content"]
         for request in (first_plan, first_reply, second_reply)
         for message in assemble_messages(request)
     )
-    assert "自然地问后来呢" in assemble_messages(second_reply)[-2]["content"]
+    assert second_reply.system_context.count("我想自然地问后来呢") == 1
+    assert "我想安慰一下，问问细节" in second_reply.system_context
     [record] = rig.my_messages()
     assert record.content == "后来呢"
-    assert record.metadata["plan"]["intent"] == "自然地问后来呢"
+    assert record.metadata["plan"]["intent"] == ""
     assert [(item.kind, item.content) for item in rig.sent] == [(MessageKind.REPLY, "后来呢")]
     [planning] = rig.records(EVENT_REPLY_REFERENCE)
-    assert [item["intent"] for item in suggestions] == ["安慰一下，问问细节", "自然地问后来呢"]
+    assert [item["monologue"] for item in suggestions] == [
+        "我想安慰一下，问问细节",
+        "我想自然地问后来呢",
+    ]
+    first_entry, revised_entry = rig.records(EVENT_INNER_MONOLOGUE)
+    assert planning.metadata["reply_monologue_event_id"] == revised_entry.id
+    assert revised_entry.metadata["turn_id"] == first_entry.metadata["turn_id"]
+    assert revised_entry.content not in str(planning.metadata) + planning.content
     assert suggestions[-1]["reason"] == "还有话想聊"
-    assert suggestions[-1]["reply_reference"] == "自然地问后来呢"
     assert REVIEW_REASON not in str(suggestions)
     [delivered] = rig.records(EVENT_REPLY_DELIVERED)
     assert planning.metadata["round_id"] == delivered.metadata["round_id"]
@@ -306,7 +342,9 @@ async def test_round_keeps_reference_but_no_sent_text_when_channel_refuses(
     [planning] = rig.records(EVENT_REPLY_REFERENCE)
     [failure] = rig.records(EVENT_REPLY_DELIVERY_FAILED)
     assert failure.metadata["round_id"] == planning.metadata["round_id"]
-    assert any(action.get("reference") for action in planning.metadata["actions"])
+    [entry] = rig.records(EVENT_INNER_MONOLOGUE)
+    assert planning.metadata["reply_monologue_event_id"] == entry.id
+    assert entry.content not in str(planning.metadata) + planning.content
     assert rig.records(EVENT_REPLY_DELIVERED) == []
 
 
@@ -319,14 +357,14 @@ async def test_low_energy_review_silence_or_repeat_rejection_does_not_send(
         made,
         tmp_path,
         used_today=90_000,
-        planner=[PLAN, second_plan],
+        planner=[PLAN, second_plan, DECLINE],
         replyer=[rejecting, rejecting],
     )
     await rig.exchange("今天面试被拒了")
 
     expected = ["planner", "replyer", "planner"]
     if second_plan == REVISED_PLAN:
-        expected.append("replyer")
+        expected.extend(("replyer", "planner"))
     assert rig.organ_ids() == expected
     assert all(call.model_preference is ModelPreference.CHEAPEST for call in rig.organs.requests)
     assert REVIEW_REASON in rig.organs.requests[2].prompt

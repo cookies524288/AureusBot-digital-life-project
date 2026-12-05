@@ -503,7 +503,7 @@ await wait(() => text('合成慢后台事件'), '后台刷新未显示真实追�
 
 
 @pytest.mark.parametrize(("width", "height"), [(390, 844), (1280, 800)])
-def test_console_browser_activity_flow_grouping_and_live_suggestion(
+def test_console_browser_activity_flow_grouping_and_live_monologue(
     tmp_path: Path, built_console: None, width: int, height: int
 ) -> None:
     with (
@@ -553,8 +553,7 @@ window.fetch = async (input, options) => {
       {organ:'replyer',label:'回复器',model:'回复模型',status:'running',duration_ms:830},
       {organ:'other',label:'合成其它',model:'其它模型',status:'completed',duration_ms:80}
     ],tools:[{action:'query_memory',status:'completed',duration_ms:90}],
-    suggestion:{should_reply:true,intent:'安慰并追问',reason:'合成依据',
-      reply_reference:'合成参考',length:'短'},total_first_token_ms:null}
+    suggestion:{should_reply:true,monologue:'我想先安慰，然后问问她。'},total_first_token_ms:null}
   });
   return nativeFetch(input, options);
 };
@@ -569,12 +568,11 @@ await wait(() => document.querySelectorAll('.console-overview-flow>li').length =
   '九个活动阶段未渲染');
 const flow = document.querySelector('.console-overview-flow');
 const labels = [...flow.querySelectorAll(':scope > li > strong')].map(node => node.innerText);
-const expected = ['收到消息','判断','规划','回复建议','向量召回',
+const expected = ['收到消息','判断','规划','内心独白','向量召回',
   '表达选择','生成回复','其它','投递'];
 if (JSON.stringify(labels) !== JSON.stringify(expected)) throw Error('活动阶段顺序不符：' + labels);
 const detail = flow.innerText;
-for (const value of ['建议回复：安慰并追问','依据：合成依据','回复信息参考：合成参考',
-  '建议篇幅：短','查询记忆','0.8 秒','合成其它']) {
+for (const value of ['我想先安慰，然后问问她。','查询记忆','0.8 秒','合成其它']) {
   if (!detail.includes(value)) throw Error('调用详情缺少：' + value);
 }
 if (detail.includes('完成')) throw Error('调用行不应展示完成状态词');

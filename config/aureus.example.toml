@@ -95,6 +95,7 @@ config_version = 1
 # 一轮规划最多被打断重来几次，范围 0–20；0 表示从不打断。
 # planner_steering_max_interrupts = 0
 # 最近 3 条内心独白全局共用，默认 2 小时淡出。
+# 是否保留和注入最近三条历史独白。关闭后，Planner 的本次回复独白仍会交给 Replyer。
 # inner_monologue_enabled = true
 # inner_monologue_max_age_seconds = 7200
 # Planner 大结果预览按字符计，较早工具结果在阈值触发时批量折叠。

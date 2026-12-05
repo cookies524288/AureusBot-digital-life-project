@@ -25,7 +25,7 @@ class SuggestionSnapshot:
     should_reply: bool
     intent: str
     reason: str
-    reply_reference: str
+    monologue: str
     length: str | None
 
     @classmethod
@@ -35,7 +35,7 @@ class SuggestionSnapshot:
             plan.should_reply,
             plan.intent,
             plan.reason,
-            plan.reply_reference,
+            plan.monologue,
             plan.length.value if plan.length is not None else None,
         )
 

@@ -27,13 +27,13 @@ def _validated(
     [("short", "短"), ("MEDIUM", "中"), (" Long ", "长"), ("中", "中")],
 )
 def test_length_accepts_chinese_and_english(raw: str, expected: str) -> None:
-    data = _validated("reply", {"addressed_to_me": "yes", "reply_reference": "回应", "length": raw})
+    data = _validated("reply", {"addressed_to_me": "yes", "monologue": "我想回应", "length": raw})
     assert data["length"] == expected
 
 
 def test_length_synonym_is_still_rejected() -> None:
     with pytest.raises(ValidationError) as caught:
-        _validated("reply", {"addressed_to_me": "yes", "reply_reference": "回应", "length": "中等"})
+        _validated("reply", {"addressed_to_me": "yes", "monologue": "我想回应", "length": "中等"})
     assert caught.value.errors()[0]["loc"] == ("length",)
 
 
@@ -50,13 +50,13 @@ def test_length_synonym_is_still_rejected() -> None:
     ],
 )
 def test_addressed_to_me_accepts_chinese_and_boolean(raw: Any, expected: str) -> None:
-    data = _validated("reply", {"addressed_to_me": raw, "reply_reference": "回应"})
+    data = _validated("reply", {"addressed_to_me": raw, "monologue": "我想回应"})
     assert data["addressed_to_me"] == expected
 
 
 def test_addressed_to_me_unknown_word_is_still_rejected() -> None:
     with pytest.raises(ValidationError) as caught:
-        _validated("reply", {"addressed_to_me": "maybe", "reply_reference": "回应"})
+        _validated("reply", {"addressed_to_me": "maybe", "monologue": "我想回应"})
     assert caught.value.errors()[0]["loc"] == ("addressed_to_me",)
 
 
@@ -65,7 +65,7 @@ def test_blank_optional_fields_are_dropped() -> None:
         "reply",
         {
             "addressed_to_me": "yes",
-            "reply_reference": "回应",
+            "monologue": "我想回应",
             "intent": "  ",
             "reason": "",
             "length": "",
@@ -76,10 +76,10 @@ def test_blank_optional_fields_are_dropped() -> None:
     assert data["length"] is None
 
 
-def test_blank_reply_reference_is_still_rejected() -> None:
+def test_blank_monologue_is_still_rejected() -> None:
     with pytest.raises(ValidationError) as caught:
-        _validated("reply", {"addressed_to_me": "yes", "reply_reference": ""})
-    assert caught.value.errors()[0]["loc"] == ("reply_reference",)
+        _validated("reply", {"addressed_to_me": "yes", "monologue": ""})
+    assert caught.value.errors()[0]["loc"] == ("monologue",)
 
 
 def test_numeric_string_limit_is_converted() -> None:
@@ -138,7 +138,7 @@ def test_emoji_id_extracts_trailing_digits() -> None:
         "reply",
         {
             "addressed_to_me": "yes",
-            "reply_reference": "回应",
+            "monologue": "我想回应",
             "qq_action": {"kind": "face", "emoji_id": "微笑14"},
         },
         PlannerToolOptions(qq_actions=True),
@@ -152,7 +152,7 @@ def test_emoji_id_without_digits_is_still_rejected() -> None:
             "reply",
             {
                 "addressed_to_me": "yes",
-                "reply_reference": "回应",
+                "monologue": "我想回应",
                 "qq_action": {"kind": "face", "emoji_id": "微笑"},
             },
             PlannerToolOptions(qq_actions=True),
@@ -167,7 +167,7 @@ def test_emoji_id_with_ambiguous_number_is_still_rejected(raw: str) -> None:
             "reply",
             {
                 "addressed_to_me": "yes",
-                "reply_reference": "回应",
+                "monologue": "我想回应",
                 "qq_action": {"kind": "face", "emoji_id": raw},
             },
             PlannerToolOptions(qq_actions=True),
@@ -180,7 +180,7 @@ def test_numeric_emoji_id_becomes_string() -> None:
         "reply",
         {
             "addressed_to_me": "yes",
-            "reply_reference": "回应",
+            "monologue": "我想回应",
             "qq_action": {"kind": "face", "emoji_id": 14},
         },
         PlannerToolOptions(qq_actions=True),
@@ -193,7 +193,7 @@ def test_nested_qq_action_numbers_are_converted() -> None:
         "reply",
         {
             "addressed_to_me": "yes",
-            "reply_reference": "回应",
+            "monologue": "我想回应",
             "qq_action": {
                 "kind": "recall",
                 "source": "history",
@@ -212,7 +212,7 @@ def test_nested_resolve_id_numeric_string_is_converted() -> None:
         "reply",
         {
             "addressed_to_me": "yes",
-            "reply_reference": "回应",
+            "monologue": "我想回应",
             "resolve": [{"id": "3", "result": "done"}],
         },
         PlannerToolOptions(agenda=True),
@@ -237,7 +237,7 @@ def test_legacy_planning_fields_are_dropped_and_logged(
             "reply",
             {
                 "addressed_to_me": "yes",
-                "reply_reference": "回应",
+                "monologue": "我想回应",
                 "reply": True,
                 "should_reply": True,
                 "thought": "不该记录",
@@ -255,7 +255,7 @@ def test_other_unknown_top_level_field_is_still_rejected(field: str) -> None:
     with pytest.raises(ValidationError) as caught:
         _validated(
             "reply",
-            {"addressed_to_me": "yes", "reply_reference": "回应", field: "不该记录"},
+            {"addressed_to_me": "yes", "monologue": "我想回应", field: "不该记录"},
         )
     assert caught.value.errors()[0]["loc"] == (field,)
     assert caught.value.errors()[0]["type"] == "extra_forbidden"

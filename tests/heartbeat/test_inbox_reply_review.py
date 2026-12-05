@@ -83,7 +83,7 @@ class _StreamingOrgans:
         sentinel = marker.group(1)
         text = (
             f"<{sentinel}>{_REVIEW_REASON}\\</{sentinel}>"
-            if "用系统通知口吻确认" in dialogue_text(request)
+            if "用系统通知口吻确认" in request.system_context.split("【本次回复的内心独白】")[-1]
             else _FINAL_REPLY
         )
         return OrganResponse(request.organ_id, text)
@@ -226,7 +226,7 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
         assert reference.visibility is VisibilityScope.GROUP
         assert reference.metadata["recipient_id"] == "home-group"
         assert reference.metadata["in_reply_to"] == review.context["in_reply_to"]
-        assert reference.content == ("建议回复：简短答应周六见" if speak else "建议不回复")
+        assert reference.content == ("建议回复" if speak else "建议不回复")
         assert _REVIEW_REASON not in reference.content
 
         recorded = [

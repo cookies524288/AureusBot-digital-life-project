@@ -175,6 +175,8 @@ class Plan:
     qq_action: QQActionIntent | None = None
     robot: bool | None = None
     robot_target: tuple[str, str] | None = None
+    monologue: str = ""
+    monologue_event_id: int | None = None
 
     @property
     def quote_source(self) -> bool:

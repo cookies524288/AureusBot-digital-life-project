@@ -65,8 +65,8 @@ def _query_text(plan: Plan | None) -> str:
     parts = []
     if plan.expression_intent_lines:
         parts.append("表达选择意图：\n" + "\n".join(plan.expression_intent_lines))
-    if plan.reply_reference:
-        parts.append(f"回复信息参考：\n{plan.reply_reference}")
+    if plan.monologue:
+        parts.append(f"本次回复的内心独白：\n{plan.monologue}")
     elif plan.reason:
         parts.append(f"Planner 推理：\n{plan.reason}")
     return " ".join("\n\n".join(parts).split())

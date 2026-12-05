@@ -12,10 +12,20 @@ from aureus import __version__
 from aureus.common import Clock
 from aureus.core import CognitiveState
 from aureus.heartbeat import EVENT_REPLY_REFERENCE, recent_dialogue
-from aureus.heartbeat.events import EVENT_BACKGROUND_IMAGES, EVENT_REPLY_DELIVERED
+from aureus.heartbeat.events import (
+    EVENT_BACKGROUND_IMAGES,
+    EVENT_INNER_MONOLOGUE,
+    EVENT_REPLY_DELIVERED,
+)
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
-from aureus.timeline import TimelineDatabase, TimelineQuery, TimelineRecord, VisibilityScope
+from aureus.timeline import (
+    ActorType,
+    TimelineDatabase,
+    TimelineQuery,
+    TimelineRecord,
+    VisibilityScope,
+)
 from aureus.web.core_bridge import Bridge, SameLoopBridge
 from aureus.web.recall_feedback_api import feedback_available
 
@@ -170,12 +180,33 @@ def _conversation_delta(
     return selected
 
 
+@dataclass(frozen=True)
+class _ReplyMonologue:
+    """授权判断使用最终规划的目标会话键，正文只来自关联的私有记录。"""
+
+    plan_id: int
+    content: str
+    conversation: ConversationKey | None
+
+    def allowed(
+        self, requested: ConversationKey | None, allows: Callable[[ConversationKey], bool] | None
+    ) -> bool:
+        if self.conversation is None:
+            return requested is None
+        return (
+            (requested is None or requested == self.conversation)
+            and allows is not None
+            and allows(self.conversation)
+        )
+
+
 def _read_timeline_page(
     timeline: TimelineDatabase,
     query: TimelineQuery,
     conversation: ConversationMetadata | None,
     recall_feedback_enabled: bool,
-) -> tuple[Sequence[TimelineRecord], list[dict[str, Any]], int, bool]:
+    include_reply_monologues: bool,
+) -> tuple[Sequence[TimelineRecord], list[dict[str, Any]], int, bool, list[_ReplyMonologue]]:
     """快照在读前取游标；之后写入的记录要么已经出现在快照里，要么能在下一页读到。"""
     if query.latest:
         cursor = timeline.get_latest_id()
@@ -192,7 +223,52 @@ def _read_timeline_page(
         has_more = len(page) > query.limit
         records = _conversation_delta(timeline, scanned, conversation) if conversation else scanned
     items = [_timeline_item(row, timeline, recall_feedback_enabled) for row in records]
-    return records, items, cursor, has_more
+    monologues = _reply_monologues(timeline, records) if include_reply_monologues else []
+    return records, items, cursor, has_more, monologues
+
+
+def _reply_monologues(
+    timeline: TimelineDatabase, records: Sequence[TimelineRecord]
+) -> list[_ReplyMonologue]:
+    result: list[_ReplyMonologue] = []
+    for plan in records:
+        if plan.event_type != EVENT_REPLY_REFERENCE or plan.actor_type is not ActorType.ME:
+            continue
+        round_id = plan.metadata.get("round_id")
+        monologue_id = plan.metadata.get("reply_monologue_event_id")
+        if type(round_id) is not int or type(monologue_id) is not int:
+            continue
+        if not 0 < round_id < monologue_id < plan.id:
+            continue
+        record = timeline.get(monologue_id)
+        if (
+            record is None
+            or record.event_type != EVENT_INNER_MONOLOGUE
+            or record.actor_type is not ActorType.ME
+            or record.visibility is not VisibilityScope.PRIVATE
+            or record.metadata.get("turn_id") != str(round_id)
+            or record.metadata.get("action_kind") != "reply"
+        ):
+            continue
+        # 定时回看的轮次编号属于回看事件，实际会话由规划保存的目标路由确定。
+        metadata = plan.metadata
+        key = None
+        if metadata.get("channel") == "qq" or "recipient_id" in metadata:
+            key = _snapshot_conversation(
+                {
+                    "conversation": {
+                        "platform": metadata.get("channel"),
+                        "account_id": metadata.get("account_id"),
+                        "kind": metadata.get("message_type"),
+                        "recipient_id": metadata.get("recipient_id"),
+                        "temporary_group_id": metadata.get("temporary_group_id"),
+                    }
+                }
+            )
+            if key is None:
+                continue
+        result.append(_ReplyMonologue(plan.id, record.content, key))
+    return result
 
 
 def _timeline_item(
@@ -390,6 +466,7 @@ def register_timeline_routes(
         limit: str = str(DEFAULT_LIMIT),
         types: str = "",
         conversation: str | None = None,
+        include_reply_monologues: bool = False,
     ) -> dict[str, Any]:
         try:
             bounded_hours = min(max(int(hours), 1), MAX_HOURS)
@@ -402,6 +479,12 @@ def register_timeline_routes(
             raise HTTPException(422, detail="不能同时指定两个方向的游标，追新序号不能为负数。")
         since = clock.now() - timedelta(hours=bounded_hours)
         event_types = tuple({item.strip() for item in types.split(",") if item.strip()})
+        # 调用详情通过规划索引取最终独白，独白原件不占该页的时间线配额。
+        excluded = (
+            (INTERNAL_REPLY_RECORD, "turn_id")
+            if include_reply_monologues
+            else (INTERNAL_REPLY_RECORD,)
+        )
         query = TimelineQuery(
             since_time=since,
             before_id=before if before is not None and before > 0 else None,
@@ -409,7 +492,7 @@ def register_timeline_routes(
             latest=after is None,
             limit=bounded_limit,
             event_types=event_types,
-            without_metadata=(INTERNAL_REPLY_RECORD,),
+            without_metadata=excluded,
         )
         key = _conversation_key(conversation) if conversation is not None else None
         if key is not None and (allows_conversation is None or not allows_conversation(key)):
@@ -425,8 +508,13 @@ def register_timeline_routes(
             if key is not None
             else None
         )
-        records, items, cursor, has_more = await timeline.async_read(
-            _read_timeline_page, timeline, query, scope, recall_feedback_enabled
+        records, items, cursor, has_more, monologues = await timeline.async_read(
+            _read_timeline_page,
+            timeline,
+            query,
+            scope,
+            recall_feedback_enabled,
+            include_reply_monologues,
         )
 
         message_limit, boundary_id, working_memory, summary, background_key = await bridge.call(
@@ -446,7 +534,12 @@ def register_timeline_routes(
             boundary_id = context[0].id if context else None
         if key is not None and (allows_conversation is None or not allows_conversation(key)):
             raise HTTPException(404, detail="会话不可用。")
-        items = [item for item in items if _timeline_item_allowed(item, key, allows_conversation)]
+        items = [
+            item
+            for item in items
+            if not (include_reply_monologues and item["event_type"] == EVENT_INNER_MONOLOGUE)
+            and _timeline_item_allowed(item, key, allows_conversation)
+        ]
         return {
             "summary": summary,
             "records": items,
@@ -455,6 +548,17 @@ def register_timeline_routes(
             ),
             "since_id": cursor,
             "has_more": has_more,
+            **(
+                {
+                    "reply_monologues": [
+                        {"plan_id": item.plan_id, "content": item.content}
+                        for item in monologues
+                        if item.allowed(key, allows_conversation)
+                    ]
+                }
+                if include_reply_monologues
+                else {}
+            ),
             **(
                 {"background_images_running": True}
                 if key is not None and background_key == key
@@ -569,11 +673,13 @@ def register_timeline_routes(
             }
         if snapshot is not None:
             snapshot_key = _snapshot_conversation(snapshot)
-            if snapshot.get("conversation") is not None and (
-                snapshot_key is None
-                or (key is not None and key != snapshot_key)
-                or allows_conversation is None
-                or not allows_conversation(snapshot_key)
+            if (key is not None and key != snapshot_key) or (
+                snapshot.get("conversation") is not None
+                and (
+                    snapshot_key is None
+                    or allows_conversation is None
+                    or not allows_conversation(snapshot_key)
+                )
             ):
                 return {"active": False, "round": None}
             if (

@@ -277,7 +277,7 @@ async def test_a_message_is_recorded_and_answered(harness: Harness) -> None:
     assert reply.visibility is VisibilityScope.USER_ONLY
     assert reply.metadata["in_reply_to"] == [user.id]
     [reference] = harness.records(EVENT_REPLY_REFERENCE)
-    assert reference.content == "建议回复：回应"
+    assert reference.content == "建议回复"
     assert reference.visibility is user.visibility
     assert (reference.metadata["channel"], reference.metadata["in_reply_to"]) == (
         CHANNEL,
@@ -435,7 +435,7 @@ async def test_failures_become_a_notice_not_a_reply(
     assert [r.actor_type for r in harness.records(EVENT_MESSAGE)] == [ActorType.USER]
     assert not harness.heartbeat.is_thinking
     [reference] = harness.records(EVENT_REPLY_REFERENCE)
-    assert reference.content == "建议回复：回应"
+    assert reference.content == "建议回复"
 
 
 async def test_a_broken_channel_does_not_stop_the_heartbeat(factory: Factory) -> None:

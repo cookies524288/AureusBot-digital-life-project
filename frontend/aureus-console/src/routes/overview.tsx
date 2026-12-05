@@ -7,8 +7,8 @@ import { OverviewTile, StatusEmitter, useOverviewTilt } from './overview-motion'
 import { apiData } from '../lib/api';
 import { queryKeys } from '../lib/query';
 import { runActiveRequest, useInitialReadWait } from '../lib/wait';
-import { accessRevoked, displayError, eventName, formatRecordTime, readTimeline, refreshTimeline } from './timeline-data';
-import type { TimelinePage, TimelineRecord } from './timeline-data';
+import { accessRevoked, displayError, eventName, formatRecordTime, readTimeline } from './timeline-data';
+import type { ReplyMonologue, TimelineRecord } from './timeline-data';
 import { callStatus, durationText, objectEntries, plannerAction } from './timeline-item';
 import './console-pages.css';
 import './overview.css';
@@ -22,7 +22,6 @@ interface OverviewSnapshot {
   energy_tier: string;
   current_task: string;
   working_memory_capacity: number | null;
-  reply_reference: { content: string; time: string; visibility: string; channel: string } | null;
   restart_required: boolean;
   maintenance_paused?: boolean;
 }
@@ -41,10 +40,7 @@ interface BackgroundTrace { status: string; image_count: number; duration_ms?: n
 
 interface SuggestionSnapshot {
   should_reply: boolean;
-  intent: string;
-  reason: string;
-  reply_reference: string;
-  length: string | null;
+  monologue: string;
 }
 
 const snapshotKey = [...queryKeys.overview, 'snapshot'] as const;
@@ -99,7 +95,7 @@ export function latestRound(records: TimelineRecord[], live: LiveRound | null) {
 }
 
 const flowStages = [
-  '收到消息', '判断', '规划', '回复建议', '向量召回', '表达选择', '生成回复', '其它', '投递',
+  '收到消息', '判断', '规划', '内心独白', '向量召回', '表达选择', '生成回复', '其它', '投递',
 ] as const;
 
 function callStage(call: Record<string, unknown>, tool: boolean): number {
@@ -153,27 +149,9 @@ function BackgroundImages({ trace }: { trace: BackgroundTrace | undefined }) {
   </section>;
 }
 
-const referencePrefix = '回复信息参考：';
-const suggestionField = /^(?:建议回复：|建议不回复$|依据：|回复信息参考：|建议篇幅：)/;
-
-function historicalSuggestion(record: TimelineRecord) {
-  const lines = record.content.split('\n');
-  const shown = new Set(lines.flatMap((line, index) => {
-    if (!line.startsWith(referencePrefix)) return [];
-    const nextField = lines.findIndex((candidate, position) => position > index && suggestionField.test(candidate));
-    return [lines.slice(index, nextField < 0 ? undefined : nextField).join('\n')];
-  }));
-  for (const action of objectEntries(record.metadata.actions)) {
-    if (typeof action.reference !== 'string' || !action.reference) continue;
-    const field = `${referencePrefix}${action.reference}`;
-    if (shown.has(field)) continue;
-    shown.add(field);
-    lines.push(field);
-  }
-  return lines.map((line, index) => <p key={`${record.id}-${index}`}>{line}</p>);
-}
-
-export function RoundFlow({ records, live, idle }: { records: TimelineRecord[]; live: LiveRound | null; idle?: ReactNode }) {
+export function RoundFlow({ records, live, idle, replyMonologues }: {
+  records: TimelineRecord[]; live: LiveRound | null; idle?: ReactNode; replyMonologues?: ReplyMonologue[];
+}) {
   const round = latestRound(records, live);
   const background = live?.background_images;
   if (!round) return <>
@@ -184,6 +162,7 @@ export function RoundFlow({ records, live, idle }: { records: TimelineRecord[]; 
   const plans = round.events.filter(record => ['reply_reference', 'reply_declined', 'planning_interrupted'].includes(record.event_type));
   const suggestions = plans.filter(record => record.event_type === 'reply_reference');
   const planningOutcomes = plans.filter(record => record.event_type !== 'reply_reference');
+  const finalPlan = suggestions.at(-1);
   const deliveries = round.events.filter(record => ['reply_delivered', 'reply_delivery_failed'].includes(record.event_type));
   const liveDetail = live?.id === round.id && !live.background_only ? live : null;
   const terminal = deliveries.length > 0 || planningOutcomes.length > 0
@@ -214,16 +193,10 @@ export function RoundFlow({ records, live, idle }: { records: TimelineRecord[]; 
     [], [], [], [], [],
     deliveries.map(record => <p key={record.id}>{record.event_type === 'reply_delivered' ? '已送达' : record.content}</p>),
   ];
-  const liveSuggestion = liveDetail?.suggestion ?? null;
-  const suggestionContent = liveSuggestion
-    ? [
-      <p key="reply">{liveSuggestion.should_reply ? `建议回复${liveSuggestion.intent ? `：${liveSuggestion.intent}` : ''}` : '建议不回复'}</p>,
-      ...(liveSuggestion.reason ? [<p key="reason">依据：{liveSuggestion.reason}</p>] : []),
-      ...(liveSuggestion.reply_reference ? [<p key="reference">回复信息参考：{liveSuggestion.reply_reference}</p>] : []),
-      ...(liveSuggestion.length ? [<p key="length">建议篇幅：{liveSuggestion.length}</p>] : []),
-    ]
-    : suggestions.slice(-1).flatMap(historicalSuggestion);
-  const contents = [eventContents[0], eventContents[1], eventContents[2], suggestionContent,
+  const historicalMonologue = replyMonologues?.find(item => item.plan_id === finalPlan?.id);
+  const liveSuggestion = liveDetail?.suggestion;
+  const monologue = liveSuggestion?.should_reply ? liveSuggestion.monologue : historicalMonologue?.content;
+  const contents = [eventContents[0], eventContents[1], eventContents[2], monologue ? [<p key="monologue">{monologue}</p>] : [],
     eventContents[4], eventContents[5], eventContents[6], eventContents[7], eventContents[8]];
   const lastContent = contents.reduce((latest, content, index) => content.length ? index : latest, -1);
   const callStages = calls.map(call => callStage(call, false));
@@ -270,12 +243,9 @@ export default function Overview() {
   const [liveFailures, setLiveFailures] = useState(0);
   const snapshot = useQuery({ queryKey: snapshotKey, queryFn: ({ signal }) => apiData<OverviewSnapshot>('/api/overview', { signal }),
     refetchInterval: overviewSampleMs });
-  const recent = useQuery({ queryKey: recentKey, queryFn: async ({ signal }) => {
-    const cached = client.getQueryData<TimelinePage>(recentKey);
-    const page = cached && !accessRevoked(client.getQueryState(recentKey)?.error)
-      ? await refreshTimeline(cached, 24, recentLimit, signal) : await readTimeline(24, recentLimit, signal);
-    return { ...page, records: page.records.slice(-recentLimit) };
-  }, refetchInterval: overviewSampleMs });
+  const recent = useQuery({ queryKey: recentKey,
+    queryFn: ({ signal }) => readTimeline(24, recentLimit, signal, '', undefined, true),
+    refetchInterval: overviewSampleMs });
   const data = accessRevoked(snapshot.error) ? undefined : snapshot.data;
   useInitialReadWait(snapshot.isFetching || recent.isFetching, data !== undefined && recent.data !== undefined);
   const traceActive = Boolean(data && !data.maintenance_paused && (data.thinking || data.background_images_running));
@@ -340,7 +310,8 @@ export default function Overview() {
         {recent.error && <p role="alert">{displayError(recent.error)}</p>}
         {traceActive && live.error && (accessRevoked(live.error) || liveFailures >= liveRoundFailureThreshold)
           && <p role="alert">调用详情暂时无法更新：{displayError(live.error)}</p>}
-        {records && <RoundFlow records={records} live={traceActive && !accessRevoked(live.error) && live.data?.active ? live.data.round : null} />}
+        {records && <RoundFlow records={records} replyMonologues={recent.error ? undefined : recent.data?.reply_monologues}
+          live={traceActive && !accessRevoked(live.error) && live.data?.active ? live.data.round : null} />}
       </div></OverviewTile>
       <OverviewTile><div className="ov-card-head"><h2 className="ov-label"><ShellIcon name="timeline" />最近动态</h2><span className="ov-period">近 24 小时
         <button className="ov-refresh" type="button" aria-label="刷新总览" title="刷新总览" onClick={refresh} disabled={snapshot.isFetching}><ShellIcon name="refresh" /></button></span></div>
