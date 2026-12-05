@@ -156,6 +156,7 @@ from aureus.heartbeat.live import (
     RESOURCE_IMAGES,
     RESOURCE_LANGUAGE,
     RESOURCE_MEMORY,
+    TOPIC_CONSOLE,
     TOPIC_INBOX,
     TOPIC_RESOURCES,
     TOPIC_ROUND,
@@ -196,6 +197,8 @@ from aureus.heartbeat.planning import (
     robot_reason,
 )
 from aureus.heartbeat.platform_history import PlatformHistory
+from aureus.heartbeat.profile_refresh import TASK as PROFILE_REFRESH_TASK
+from aureus.heartbeat.profile_refresh import ProfileRefresh
 from aureus.heartbeat.qq_social import QQSocialReceipts
 from aureus.heartbeat.quote_distance import QuoteReceipts
 from aureus.heartbeat.qzone_platform import QzonePlatform
@@ -676,6 +679,15 @@ class Heartbeat:
                     return person.id if person is not None else None
 
                 memory.summary_person_for_claim = claim_person
+        self._profile_refresh = (
+            ProfileRefresh(memory, clock)
+            if memory is not None
+            and people is not None
+            and self._memory.config.auto_correction_enabled
+            and not config.roleplay_mode
+            else None
+        )
+        self._next_profile_refresh = clock.now()
         self._diary = diary
         self._persona_growth: growth.PersonaGrowthTracker | None = None
         if identity_history is not None:
@@ -2023,6 +2035,7 @@ class Heartbeat:
         if not diary_running:
             await self._maybe_start_persona_review()
         self._maybe_consolidate_memory()
+        self._maybe_refresh_profiles()
         if self._social_observer is not None:
             self._social_observer.tick(
                 can_use_model="fast_model" in self._available_organs
@@ -2233,6 +2246,10 @@ class Heartbeat:
         if (conversation := self._thought_conversation(thought)) is not None:
             self._planner_restarts.pop(conversation, None)
         if thought.task.get_name() == language_runner.TASK_NAME:
+            return
+        if thought.task.get_name() == PROFILE_REFRESH_TASK:
+            if thought.task.result():
+                self.live_events.publish(LiveEvent(TOPIC_CONSOLE, {"section": "people"}))
             return
         outcome = thought.task.result()
         assert outcome is not None and not isinstance(outcome, bool)
@@ -4906,6 +4923,44 @@ class Heartbeat:
         task.add_done_callback(self._on_thought_done)
         self._thought = _Thought(task, (), strategy)
 
+    def _profile_refresh_allowed(self) -> bool:
+        reading = self._reading
+        return (
+            reading is not None
+            and self._current_strategy().effective_tier is not EnergyTier.OVERDRAFT
+            and not (
+                reading.energy.optional_ceiling is not None
+                and reading.energy.used_today is not None
+                and reading.energy.used_today >= reading.energy.optional_ceiling
+            )
+            and not self._halt_status.halted
+            and not self._stop_requested
+            and not self._maintenance_paused
+            and not self._unanswered
+            and not self._pending
+            and self._permissions.check(ACTION_CALL_ORGAN).allowed
+        )
+
+    def _maybe_refresh_profiles(self) -> None:
+        refresh = self._profile_refresh
+        now = self._clock.now()
+        if (
+            refresh is None
+            or self._thought
+            or now < self._next_profile_refresh
+            or "summarizer" not in self._available_organs
+            or not self._profile_refresh_allowed()
+        ):
+            return
+        self._next_profile_refresh = now + timedelta(minutes=1)
+        strategy = self._current_strategy()
+        task = asyncio.create_task(
+            refresh.run(self._call_organ, strategy.model_preference, self._profile_refresh_allowed),
+            name=PROFILE_REFRESH_TASK,
+        )
+        task.add_done_callback(self._on_thought_done)
+        self._thought = _Thought(task, (), strategy)
+
     # ---------- 自动建索引（D125） ----------
 
     def _can_label_emoji(self) -> bool:
@@ -5713,6 +5768,7 @@ class Heartbeat:
             return  # D81：取消不写结果，重启后允许再试。
         if thought.task.get_name() in (
             "aureus-memory-consolidation",
+            PROFILE_REFRESH_TASK,
             WORKING_MEMORY_TASK,
             "aureus-qzone-visit",
         ):

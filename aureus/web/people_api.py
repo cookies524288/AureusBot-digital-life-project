@@ -12,7 +12,8 @@ from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_store import ConversationKey
-from aureus.memory import MemoryIndex
+from aureus.heartbeat.profile_refresh import ProfileRefresh
+from aureus.memory import MemoryIndex, SummaryScope
 from aureus.people import AffinityBook, PeopleDirectory, PeopleError, Person, describe_affinity
 from aureus.people.directory import RobotMark
 from aureus.people.social_ledger import THREAD_TOPIC_MAX, SocialLedger
@@ -76,6 +77,8 @@ def register_people_routes(
     memory: MemoryIndex | None = None,
     social_ledger: SocialLedger | None = None,
     timeline: TimelineDatabase | None = None,
+    refresh: ProfileRefresh | None = None,
+    allows_profile_source: Callable[[SummaryScope], bool] | None = None,
     on_change: Callable[[str], None] | None = None,
 ) -> None:
     """复用已登录维护者和同源检查；不创建独立的名单。
@@ -237,6 +240,10 @@ def register_people_routes(
                 clues = selected
         if not active(_token):
             raise HTTPException(401, "请先登录。")
+        if refresh is not None and allows_profile_source is not None:
+            item["profile_refresh"] = refresh.details(person_id, allows_profile_source)
+            if not active(_token):
+                raise HTTPException(401, "请先登录。")
         item["clues"] = clues
         if social_ledger is not None:
             item["social_ledger"] = {
@@ -251,6 +258,25 @@ def register_people_routes(
                 "edges": [asdict(edge) for edge in social_ledger.edges(person_id)],
             }
         return item
+
+    @app.post("/api/people/{person_id}/profile-refresh/{version_id}/{action}")
+    def review_profile_refresh(
+        person_id: int,
+        version_id: int,
+        action: Literal["adopt", "ignore", "rollback"],
+        request: Request,
+        token: Annotated[str, Depends(require_ready)],
+    ) -> dict[str, bool]:
+        if not same_origin(request):
+            raise HTTPException(403, "需要同源请求。")
+        if refresh is None or allows_profile_source is None or not 0 < version_id < 2**63:
+            raise HTTPException(404, "未找到自动画像版本。")
+        if not refresh.review(
+            person_id, version_id, action, allows_profile_source, lambda: active(token)
+        ):
+            raise HTTPException(409, "画像版本或来源许可已变化，请重新读取。")
+        notify()
+        return {"changed": True}
 
     @app.post("/api/people/{person_id}/threads")
     async def add_thread(

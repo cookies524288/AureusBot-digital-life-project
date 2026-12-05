@@ -133,6 +133,7 @@ from aureus.memory.summary_store import (
     knowledge_summaries,
     open_summaries,
     previous_summary,
+    profile_refresh_facts,
     save_summary,
     search_authorized_summaries,
     search_summaries,
@@ -986,6 +987,25 @@ class MemoryIndex:
             return []
         with self._read_pool.connection() as conn:
             return migrated_person_clues(conn, subjects, self._clock.now())
+
+    @property
+    def database_path(self) -> Path:
+        """返回与纠错审计共用的本地数据库路径。"""
+        return self._db_path
+
+    def profile_refresh_facts(
+        self,
+        connection: sqlite3.Connection,
+        person_id: int,
+        permission: ScopeCheck,
+        fact_ids: tuple[int, ...] | None = None,
+    ) -> tuple[tuple[int, str], ...]:
+        """按当前人物归属和证据授权读取画像材料。"""
+        access = self._summary_access(permission)
+        resolve = self.summary_person_for_claim
+        if access is None or resolve is None:
+            return ()
+        return profile_refresh_facts(connection, person_id, *access, resolve, fact_ids)
 
     def _summary_access(
         self, permission: ScopeCheck | None

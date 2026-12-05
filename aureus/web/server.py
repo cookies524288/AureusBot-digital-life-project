@@ -63,6 +63,7 @@ from aureus.heartbeat.live import (
     LiveEventHub,
 )
 from aureus.heartbeat.memory_summary_source import VISIBLE_SUMMARY_SCOPES, WEB_PRIVATE_SCOPE
+from aureus.heartbeat.profile_refresh import ProfileRefresh
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.heartbeat.session_notes import SessionSettingsStore
 from aureus.identity import Identity
@@ -1445,6 +1446,10 @@ def create_app(
         memory=resource_memory,
         social_ledger=social_ledger,
         timeline=timeline,
+        refresh=ProfileRefresh(resource_memory, clock)
+        if resource_memory is not None and clock is not None
+        else None,
+        allows_profile_source=can_show_summary,
         on_change=publish_console,
     )
     register_plugin_manifest_routes(

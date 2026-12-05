@@ -66,3 +66,21 @@ test('已验证机器人登记沿用 qq 默认值、既有字段长度和键盘�
   expect(markup).toContain('maxLength="200"')
   expect(markup).toContain('<button type="submit">确认登记</button>')
 })
+
+
+test('自动画像与待确认草稿分别提供回退和审核操作', () => {
+  const draft = { id: 2, summary: '合成草稿', recorded_at: '2026-12-05T00:00:00Z' }
+  const current = { ...draft, id: 1, summary: '已发布画像', can_rollback: true }
+  const pending = renderEditor({ ...person, profile_refresh: { draft } })
+  expect(pending).toContain('qq：最新画像')
+  expect(pending).toContain('待审核的自动画像草稿')
+  expect(pending).toContain('合成草稿')
+  expect(pending).toContain('采用草稿')
+  expect(pending).toContain('忽略草稿')
+  expect(pending).not.toContain('回退自动画像')
+  const published = renderEditor({ ...person, profile_refresh: { current } })
+  expect(published).toContain('已发布画像')
+  expect(published).toContain('回退自动画像')
+  expect(published).toContain('原始画像')
+  expect(published).not.toContain('合成草稿')
+})

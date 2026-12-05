@@ -61,7 +61,7 @@ function PeopleEditor({ selection, editing, close, onReceipt }: {
   useInitialReadWait(detail.isFetching, person !== undefined)
 
   async function save(change: PeopleChange) {
-    if (!editing || inFlight.current) return false
+    if ((!editing && change.kind !== 'profile-refresh') || inFlight.current) return false
     const auth = getAuth()
     const current = () => mounted.current && auth === getAuth()
     inFlight.current = true
@@ -82,7 +82,7 @@ function PeopleEditor({ selection, editing, close, onReceipt }: {
       if (auth !== getAuth()) return false
       if (current()) {
         onReceipt(receipt.reason ?? '已保存。')
-        if (change.kind === 'link' || change.kind === 'unlink') void detail.refetch()
+        if (change.kind === 'link' || change.kind === 'unlink' || change.kind === 'profile-refresh') void detail.refetch()
         else close()
       }
       void client.refetchQueries({ queryKey: peopleKeys.overview, type: 'active' })

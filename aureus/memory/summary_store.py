@@ -269,6 +269,37 @@ def summary_catalog(
     ]
 
 
+def profile_refresh_facts(
+    connection: Connection,
+    person_id: int,
+    allows: ScopeCheck,
+    evidence: EvidenceCheck,
+    person_for_claim: PersonForClaim,
+    fact_ids: tuple[int, ...] | None = None,
+) -> tuple[tuple[int, str], ...]:
+    """读取同一人物当前仍获准、有效且有证据的派生事实。"""
+    where = """ WHERE fact.superseded_by IS NULL
+        AND coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)
+        AND NOT coalesce(edit.is_bundle_removed, 0)"""
+    if fact_ids is not None:
+        if not fact_ids:
+            return ()
+        where += " AND fact.id IN (" + ",".join("?" for _ in fact_ids) + ")"
+    rows = connection.execute(_RESOURCE_ROWS + where + " ORDER BY fact.id DESC", fact_ids or ())
+    facts = []
+    for row in rows:
+        scope = _scope(row)
+        if (
+            allows(scope)
+            and person_for_claim(connection, scope, row["sender_id"]) == person_id
+            and _source_exists(connection, scope, row, evidence)
+        ):
+            facts.append((row["id"], row["edited_content"] or row["text"]))
+            if len(facts) == _REFERENCE_LIMIT:
+                break
+    return tuple(facts)
+
+
 def _resource_status(
     connection: Connection, row: Row, check: EvidenceCheck
 ) -> Literal["active", "missing", "superseded"]:

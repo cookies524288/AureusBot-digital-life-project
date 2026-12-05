@@ -1226,6 +1226,25 @@ POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
         "index",
         "idx_qq_like_day",
     ): """CREATE INDEX idx_qq_like_day ON qq_like_ledger(budget_day, target_account_id)""",
+    ("table", "people_profile_refresh_versions"): """CREATE TABLE people_profile_refresh_versions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        person_id INTEGER NOT NULL REFERENCES people(id),
+        summary TEXT NOT NULL,
+        facts TEXT NOT NULL,
+        operation_ids TEXT NOT NULL,
+        manual_version TEXT NOT NULL,
+        recorded_at TEXT NOT NULL
+    )""",
+    ("table", "people_profile_refresh_events"): """CREATE TABLE people_profile_refresh_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        person_id INTEGER NOT NULL REFERENCES people(id),
+        version_id INTEGER NOT NULL REFERENCES people_profile_refresh_versions(id),
+        previous_id INTEGER REFERENCES people_profile_refresh_versions(id),
+        action TEXT NOT NULL CHECK (action IN ('publish','draft','adopt','ignore','rollback')),
+        recorded_at TEXT NOT NULL
+    )""",
+    ("index", "ix_profile_refresh_events_person"): """CREATE INDEX ix_profile_refresh_events_person
+        ON people_profile_refresh_events(person_id, id DESC)""",
 }
 REQUIRED = frozenset(CANONICAL_OBJECTS) - OPTIONAL.keys()
 FTS_DEPENDENCIES = {

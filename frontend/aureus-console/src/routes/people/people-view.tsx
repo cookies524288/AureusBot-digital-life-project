@@ -1,7 +1,9 @@
 import { type FormEvent, useState } from 'react'
 
+import { ConfirmDialog } from '../../ui/ConfirmDialog'
+
 import { accountKey, accountWidth, linkCounts, personActions, type AccountAddress, type PeopleChange,
-  type PersonCard, type PersonDetail } from './people-data'
+  type PersonCard, type PersonDetail, type ProfileReviewAction } from './people-data'
 
 const firstSeenFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
 const platformLabel = (name: string) => ({ qq: 'QQ', web: '网页', terminal: '终端' } as Record<string, string>)[name] ?? name
@@ -57,6 +59,10 @@ export function AccountForm({ label, defaultPlatform = '', disabled, onAddress }
 export function PersonEditor({ person, editing, pending, save }: {
   person: PersonDetail; editing: boolean; pending: boolean; save: (change: PeopleChange) => Promise<boolean>;
 }) {
+  const [review, setReview] = useState<{ version: number; action: ProfileReviewAction }>()
+  const currentProfile = person.profile_refresh?.current
+  const draft = person.profile_refresh?.draft
+  const reviewLabel = { adopt: '采用草稿', ignore: '忽略草稿', rollback: '回退自动画像' }
   const permissions = personActions(person, editing)
   const counts = linkCounts(person.links)
   const profiles = person.profile_platforms?.map(profile => `${profile.platform || '未知平台'}：${profile.summary}`)
@@ -70,7 +76,25 @@ export function PersonEditor({ person, editing, pending, save }: {
     <section><h3>账号</h3>{person.accounts.map((pair, index) => <p key={index}>{pair.join(':')}</p>)}</section>
     <section><h3>首次记录</h3><p>{Number.isFinite(firstSeen.getTime()) ? firstSeenFormat.format(firstSeen) : person.first_seen}</p></section>
     <section><h3>好感</h3><p>{person.affinity_text}</p></section>
-    <section><h3>画像</h3>{profiles.length ? profiles.map((profile, index) => <p key={index}>{profile}</p>) : <p>暂无画像</p>}</section>
+    <section><h3>画像</h3>
+      {currentProfile ? <>
+        <p>{currentProfile.summary}</p>
+        {currentProfile.can_rollback && <button type="button" disabled={pending}
+          onClick={() => setReview({ version: currentProfile.id, action: 'rollback' })}>回退自动画像</button>}
+        {!!profiles.length && <details><summary>原始画像</summary>{profiles.map((profile, index) => <p key={index}>{profile}</p>)}</details>}
+      </> : profiles.length ? profiles.map((profile, index) => <p key={index}>{profile}</p>) : <p>暂无画像</p>}
+      {draft && <div>
+        <h4>待审核的自动画像草稿</h4>
+        <p>{draft.summary}</p>
+        <button type="button" disabled={pending} onClick={() => setReview({ version: draft.id, action: 'adopt' })}>采用草稿</button>
+        <button type="button" disabled={pending} onClick={() => setReview({ version: draft.id, action: 'ignore' })}>忽略草稿</button>
+      </div>}
+    </section>
+    {review && <ConfirmDialog open title={reviewLabel[review.action]}
+      message={<p>确认更新这位人物的自动画像？</p>} pending={pending}
+      onCancel={() => setReview(undefined)} onConfirm={async () => {
+        if (review && await save({ kind: 'profile-refresh', personId: person.person_id, ...review })) setReview(undefined)
+      }} />}
     <section><h3>跨平台关联</h3>{person.is_user ? <p>主人账号只能通过验证码绑定。</p> : <>
       {person.links.length === 0 && <p>暂无关联账号。</p>}
       {person.links.map((link, index) => {

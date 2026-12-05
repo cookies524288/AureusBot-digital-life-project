@@ -30,7 +30,11 @@ export interface AccountLink extends AccountAddress {
   direction: 'incoming' | 'outgoing'
 }
 
+type ProfileVersion = { id: number; summary: string; recorded_at: string }
+export type ProfileReviewAction = 'adopt' | 'ignore' | 'rollback'
+
 export interface PersonDetail extends PersonCard {
+  profile_refresh?: { current?: ProfileVersion & { can_rollback: boolean }; draft?: ProfileVersion } | null
   profile_sections: string[]
   profile_platforms?: { platform: string; summary: string }[]
   clues: string[]
@@ -101,6 +105,7 @@ export type PeopleChange =
   | { kind: 'special'; personId: number; special: boolean }
   | { kind: 'robot'; personId: number; robot: boolean; verified: boolean }
   | { kind: 'register'; address: AccountAddress }
+  | { kind: 'profile-refresh'; personId: number; version: number; action: ProfileReviewAction }
 
 export interface ChangeReceipt {
   changed: boolean
@@ -117,6 +122,11 @@ export function changePerson(change: PeopleChange) {
     const path = `/api/people/${change.personId}/links`
     return change.kind === 'link' ? apiData<ChangeReceipt>(path, jsonPost(address))
       : apiData<ChangeReceipt>(`${path}?${new URLSearchParams(address)}`, { method: 'DELETE' })
+  }
+  if (change.kind === 'profile-refresh') {
+    return apiData<ChangeReceipt>(
+      `/api/people/${change.personId}/profile-refresh/${change.version}/${change.action}`, { method: 'POST' },
+    )
   }
   const path = `/api/people/${change.personId}/${change.kind}`
   return apiData<ChangeReceipt>(path, jsonPost(change.kind === 'special' ? { special: change.special }

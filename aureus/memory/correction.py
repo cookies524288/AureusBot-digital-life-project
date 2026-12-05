@@ -151,4 +151,13 @@ def rollback_correction(connection: Connection, operation: str, timestamp: datet
         "WHERE operation_id=?",
         (when, operation),
     )
+    if connection.execute(
+        "SELECT 1 FROM sqlite_schema WHERE name='people_profile_refresh_versions'"
+    ).fetchone():
+        connection.execute(
+            """UPDATE memory_stale_marks
+               SET reason='correction_rollback', marked_at=?, resolved_at=NULL
+               WHERE operation_id=? AND target_kind='profile'""",
+            (when, operation),
+        )
     return True
