@@ -1,3 +1,8 @@
+## 2026-12-05 D306 拍板与控制台发布包构建完成
+
+- **D306 已拍板**（见 [10-decisions.md](10-decisions.md) 与 [3.161](tasks/3.161-qzone-platform-and-qq-like.md)）：QQ 空间公开配图不延伸聊天图片授权，改为由用户在设置中自行选择路径开辟「Bot 个人工作目录」，在其下自动创建 `Gallery/` 子目录作为公开图库；当前仅允许用户手动放入图片供 `qzone_post` 选用，后续 Phase 4 联网后再允许 Bot 自主搜图入库。此尾步交 Codex 实施。
+- **控制台静态发布包已构建**：`frontend/aureus-console` 执行 `npm run build`（含 `tsc --noEmit`）通过，已产出至 `aureus/web/static/console/`。维护者可重启根目录 `Aureus.exe` 实机验收 3.154–3.161（人物自动画像/草稿、语料策展报告、本地梗百科导入、会话注意事项、QQ 空间配置与 SnowLuma 实机回执、正式模型 Token 与首字延迟）。
+
 ## 2026-12-05 D301–D305 已合入本地 main
 
 - D305 回放 `3dedfaf3` 验证发帖工具发现后额度耗尽会阻止平台请求，平台拒绝会写入账本和私有时间线，己方帖目录为空。主线组合 64 项通过。
