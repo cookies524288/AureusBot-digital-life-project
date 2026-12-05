@@ -591,12 +591,22 @@ return {first, p95: durations.sort((left, right) => left - right)[18],
             print(f"/config {width}px: {metrics}")
             _evaluate(browser, "await wait(() => text('搜索设置'), 'config controls');")
             settings_value(browser, "搜索设置", "补图 匹配阈值")
-            activate(browser, "补图匹配阈值 · QQ 设置 · 表情")
+            _evaluate(
+                browser,
+                """
+const result = await wait(() => [...document.querySelectorAll('#cf-search-results [data-result]')]
+  .find(node => node.querySelector('.cfg-path')?.textContent ===
+    'QQ 设置 · 表情 · heartbeat.qq_emoji_followup_threshold' && !node.closest('[inert]')),
+  '补图匹配阈值搜索结果');
+result.click();
+await wait(() => document.activeElement?.getAttribute('aria-label') === '补图匹配阈值', '聚焦');
+""",
+            )
             assert browser.evaluate(
                 "document.activeElement.getAttribute('aria-label') === '补图匹配阈值'"
             )
             settings_value(browser, "补图匹配阈值", "0.7")
-            activate(browser, "保存设置")
+            activate(browser, "保存")
             _evaluate(
                 browser, "await wait(() => text('配置已保存（改了 1 项）'), 'threshold save');"
             )
@@ -624,15 +634,33 @@ return {first, p95: durations.sort((left, right) => left - right)[18],
             _evaluate(
                 browser, "link('/config').click(); await wait(() => heading('设置'), 'settings');"
             )
-            activate(browser, "QQ 设置 · 改了 1 项")
+            _evaluate(
+                browser,
+                """
+const tab = await wait(() => [...document.querySelectorAll('.config-sections button')]
+  .find(node => node.firstElementChild?.textContent === 'QQ 设置' &&
+    node.querySelector('.count')?.textContent === '改了 1 项' && !node.closest('[inert]')),
+  'QQ 设置草稿分区');
+tab.click();
+""",
+            )
             assert (
                 browser.evaluate("document.querySelector('[aria-label=\"补图匹配阈值\"]').value")
                 == "0.8"
             )
             writes = len(fixture.config_writes)
-            _evaluate(browser, "window.confirm = () => false; button('放弃修改').click();")
+            activate(browser, "放弃修改")
+            activate(browser, "继续编辑")
             assert browser.evaluate("document.body.textContent.includes('未保存 1 项')")
-            _evaluate(browser, "window.confirm = () => true; button('放弃修改').click();")
+            activate(browser, "放弃修改")
+            _evaluate(
+                browser,
+                """
+const confirm = await wait(() => [...document.querySelectorAll('dialog[open] button')]
+  .find(node => node.textContent === '放弃修改'), 'discard dialog');
+confirm.click();
+""",
+            )
             _evaluate(
                 browser,
                 "await wait(() => text('未保存 0 项') && "
@@ -643,14 +671,14 @@ return {first, p95: durations.sort((left, right) => left - right)[18],
             activate(browser, "通用")
             settings_value(browser, "界面字体", "system")
             assert browser.evaluate("document.documentElement.dataset.font") == "system"
-            activate(browser, "恢复全部默认设置")
+            activate(browser, "恢复默认设置")
             _evaluate(
                 browser,
                 "await wait(() => document.querySelector('dialog[open]'), 'restore dialog');",
             )
             activate(browser, "取消")
             assert len(fixture.config_writes) == writes
-            activate(browser, "恢复全部默认设置")
+            activate(browser, "恢复默认设置")
             _form(browser, GOOD)
             _evaluate(
                 browser,
@@ -666,6 +694,8 @@ return {first, p95: durations.sort((left, right) => left - right)[18],
             _evaluate(
                 browser,
                 "document.querySelector('button[aria-label=\"恢复日志级别默认值\"]').click();"
+                "await wait(() => document.querySelector('dialog[open]'), 'restore field');"
+                "button('确认恢复').click();"
                 "await wait(() => location.pathname === '/auth' && "
                 "location.search.includes('config'), '401 keeps settings destination');",
             )

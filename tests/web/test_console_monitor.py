@@ -54,7 +54,11 @@ if (monitorReads.some(path => path.startsWith('/api/monitor/issues'))) throw Err
 if (document.querySelector('nav a[href="/legacy#monitor"]')) throw Error('观察入口仍回退');
 if (!document.querySelector('nav a[href="/learning"]') ||
     !document.querySelector('nav a[href="/memory"]')) throw Error('原有页面入口丢失');
-if (!link('/memory/images')) throw Error('图片入口未接通');
+link('/memory').click();
+await wait(() => document.querySelector('.console-memory-nav a[href="/memory/images"]'),
+  '长期记忆工作台内的图片入口');
+link('/overview').click();
+await wait(() => heading('总览') && text('空闲'), '从长期记忆返回总览');
 const shortcuts = () => document.querySelector('nav.ov-links[aria-label="常用页面"]');
 if (!shortcuts()?.querySelector('a[href="/persona"]')) throw Error('人设快捷入口未接通');
 if (shortcuts().querySelector('a[href="/legacy#chat"]')) throw Error('已迁私聊快捷入口仍回退');
