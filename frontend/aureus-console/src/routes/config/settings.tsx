@@ -1,3 +1,4 @@
+import { Badge, Button, Input, Select, Textarea, Switch } from '../../ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -31,27 +32,23 @@ function FieldControl({ field, raw, onChange, isQQ, error }: {
     'aria-invalid': error ? true : undefined, disabled: field.readonly }
   if (field.schema.type === 'boolean') {
     return (
-      <label className="ui-switch">
-        <input
-          {...attributes}
-          type="checkbox"
-          checked={typeof raw === 'boolean' ? raw : field.original === true}
-          onChange={event => onChange(event.target.checked)}
-        />
-        <span className="ui-switch-track" aria-hidden="true" />
-      </label>
+      <Switch
+        {...attributes}
+        checked={typeof raw === 'boolean' ? raw : field.original === true}
+        onChange={event => onChange(event.target.checked)}
+      />
     )
   }
   const choices = field.schema.enum ?? (field.schema.const !== undefined ? [field.schema.const] : undefined)
-  if (choices) return <select {...attributes} value={String(raw ?? field.original ?? '')} onChange={event => onChange(event.target.value)}>
+  if (choices) return <Select {...attributes} value={String(raw ?? field.original ?? '')} onChange={event => onChange(event.target.value)}>
     {choices.map(choice => <option key={choice} value={choice}>{choiceLabels[field.key]?.[choice] ?? choice}</option>)}
-  </select>
+  </Select>
   if (['array', 'object'].includes(field.schema.type ?? '') && field.key !== 'heartbeat.qq_reaction_allowed_ids') {
-    return <textarea {...attributes} rows={4} value={String(raw ?? JSON.stringify(field.original ?? [], null, 2))}
+    return <Textarea {...attributes} rows={4} value={String(raw ?? JSON.stringify(field.original ?? [], null, 2))}
       onChange={event => onChange(event.target.value)} />
   }
   const numeric = field.schema.type === 'integer' || field.schema.type === 'number'
-  return <input {...attributes} type={numeric ? 'number' : 'text'} step={field.schema.type === 'integer' ? 1 : 'any'}
+  return <Input {...attributes} type={numeric ? 'number' : 'text'} step={field.schema.type === 'integer' ? 1 : 'any'}
     min={field.schema.minimum ?? field.schema.exclusiveMinimum} max={field.schema.maximum ?? field.schema.exclusiveMaximum}
     value={raw === undefined ? Array.isArray(field.original) ? field.original.join(', ') : String(field.original ?? '') : String(raw)}
     onChange={event => onChange(event.target.value)} />
@@ -301,8 +298,8 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
         : <FieldControl field={field} raw={draft.raw[field.key]} isQQ={isQQ} error={error}
           onChange={raw => updateField(field, raw)} />}
       {error && <p id={`${id}-error`} role="alert">{error}</p>}
-      {field.canRestore && <button className={fullLayout ? 'btn small' : isQQ ? 'qq-setting-restore' : undefined}
-        type="button" aria-label={`恢复${field.title}默认值`} onClick={() => setRestoreTarget(field)}>恢复默认</button>}
+      {field.canRestore && <Button size="sm" className={isQQ ? 'qq-setting-restore' : undefined}
+        type="button" aria-label={`恢复${field.title}默认值`} onClick={() => setRestoreTarget(field)}>恢复默认</Button>}
     </div>
   }
 
@@ -321,7 +318,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
         <label className="qq-setting-term" htmlFor={field.readonly ? undefined : id} tabIndex={0}
           aria-describedby={`${id}-help`}>{field.title}
           <span className="qq-setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {effect}。</span>
-        </label><span className="qq-setting-tag">{effect}</span>
+        </label><Badge className="qq-setting-tag">{effect}</Badge>
         <span className="qq-setting-hint" id={`${id}-hint`}>{field.hint}</span><code>{field.key}</code></div>
       {control}</div>
   }
@@ -348,7 +345,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
           aria-describedby={`${id}-help`}>{field.title}
           <span className="qq-setting-help setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {effect}。</span>
         </label>{' '}
-        <span className="tag qq-setting-tag">{effect}</span>
+        <Badge className="qq-setting-tag">{effect}</Badge>
         <details className="cfg-tech"><summary aria-label="技术信息" /><code className="mono cfg-path">{field.key}</code></details>
       </div>
       {control}
@@ -359,7 +356,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
           aria-describedby={`${id}-help`}>{field.title}
           <span className="setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {effect}。</span>
         </label>{' '}
-        <span className="tag">{effect}</span>
+        <Badge>{effect}</Badge>
         <p id={`${id}-hint`} className="qq-setting-hint">{field.hint}</p>
         <details className="cfg-tech"><summary aria-label="技术信息" /><code className="mono cfg-path">{field.key}</code></details>
       </div>
@@ -384,34 +381,34 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
       <div><h1 id="inbox-qq-settings-title" tabIndex={-1} ref={heading}>设置</h1></div>
       <div className="row config-toolbar">
         <ThemeToggle />
-        <button type="button" className="btn" disabled={busy} onClick={requestPasswordChange}>修改密码</button>
-        <button type="button" className="btn" disabled={busy} onClick={() => void perform(async () => {
+        <Button type="button" disabled={busy} onClick={requestPasswordChange}>修改密码</Button>
+        <Button type="button" disabled={busy} onClick={() => void perform(async () => {
           await apiData('/api/open-config-folder', { method: 'POST' }); setMessage('已打开配置文件夹。')
-        })}>打开配置文件夹</button>
-        <button type="button" className="btn danger" disabled={busy || !data} onClick={() => { setError(''); setRestoreAll(true) }}>恢复默认设置</button>
-        <button type="button" className="btn" disabled={busy || (!count && !invalid)} onClick={discard}>放弃修改</button>
-        <button type="button" className="btn primary" disabled={busy || invalid || !Object.keys(draft.values).length} onClick={() => void perform(save)}>保存</button>
+        })}>打开配置文件夹</Button>
+        <Button type="button" variant="danger" disabled={busy || !data} onClick={() => { setError(''); setRestoreAll(true) }}>恢复默认设置</Button>
+        <Button type="button" disabled={busy || (!count && !invalid)} onClick={discard}>放弃修改</Button>
+        <Button type="button" variant="primary" disabled={busy || invalid || !Object.keys(draft.values).length} onClick={() => void perform(save)}>保存</Button>
       </div>
       <span className="config-draft-status" role="status">未保存 {count} 项</span>
     </div> : <header><h1 id="inbox-qq-settings-title" tabIndex={-1} ref={heading}>QQ 设置</h1>
-      {onBack && <button type="button" onClick={onBack} disabled={busy}>返回平台桌面</button>}</header>}
+      {onBack && <Button type="button" onClick={onBack} disabled={busy}>返回平台桌面</Button>}</header>}
     {!full && <p>连接、会话范围、聊天动作、表情与聊天工具。</p>}
     {query.isPending && <p role="status">正在读取设置…</p>}
-    {query.error && <div role="alert">{configError(query.error)} <button type="button" disabled={busy || query.isFetching} onClick={() => void runActiveRequest(() => query.refetch())}>重试读取设置</button></div>}
+    {query.error && <div role="alert">{configError(query.error)} <Button type="button" disabled={busy || query.isFetching} onClick={() => void runActiveRequest(() => query.refetch())}>重试读取设置</Button></div>}
     {data && <>
       {!data.exists && <p role="status">配置文件尚未生成；下列为服务端当前生效的配置默认值。</p>}
-      {!full && <div className="qq-settings-toolbar"><button type="button" disabled={busy} onClick={() => void perform(async () => {
+      {!full && <div className="qq-settings-toolbar"><Button type="button" disabled={busy} onClick={() => void perform(async () => {
         await apiData('/api/open-config-folder', { method: 'POST' }); setMessage('已打开配置文件夹。')
-      })}>打开配置文件夹</button>
-        <button type="button" disabled={busy} onClick={() => { setError(''); setRestoreAll(true) }}>恢复全部默认设置（全站）</button></div>}
+      })}>打开配置文件夹</Button>
+        <Button type="button" disabled={busy} onClick={() => { setError(''); setRestoreAll(true) }}>恢复全部默认设置（全站）</Button></div>}
       {full ? <div className="full-config-workarea cfg-layout">
         <aside id="cf-sidebar" className="config-sidebar cfg-sidebar card" onKeyDown={searchKeyDown}>
           <form className="qq-settings-search-area cfg-search" role="search" autoComplete="off" onSubmit={event => event.preventDefault()}>
             <label className="cfg-search-label" htmlFor="cf-search">搜索设置</label>
-            <input id="cf-search" ref={searchInput} type="search" name="settings-search" autoComplete="off" disabled={busy} value={search}
+            <Input id="cf-search" ref={searchInput} type="search" name="settings-search" autoComplete="off" disabled={busy} value={search}
               aria-label="搜索设置" aria-controls="cf-search-results" placeholder="搜索设置"
               onChange={event => setSearch(event.target.value)} />
-            <button type="button" className="btn small" hidden={!search} disabled={busy} onClick={clearSearch} aria-label="清空设置搜索">清空</button>
+            <Button type="button" size="sm" hidden={!search} disabled={busy} onClick={clearSearch} aria-label="清空设置搜索">清空</Button>
           </form>
           <div id="cf-search-state" className="cfg-search-state" role="status">{searchState}</div>
           <div id="cf-search-results" ref={results} className="cfg-search-results" hidden={!matches.length}
@@ -419,11 +416,11 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
             {matches.map(match => {
               const section = configSections.find(([key]) => key === match.tab)
               const group = match.tab === 'qq' ? qqGroups.find(([key]) => key === qqGroup(match.key)) : undefined
-              return <button type="button" data-result key={match.key} className="nav-item" disabled={busy} onClick={() => locate(match)}>
+              return <Button variant="ghost" data-motion-press="none" type="button" data-result key={match.key} className="nav-item" disabled={busy} onClick={() => locate(match)}>
                 <span>{match.key === fontField.key ? fontField.title
                   : fields.find(field => field.key === match.key)?.title ?? match.title}</span>
                 <span className="cfg-path">{[section?.[1], group?.[1], match.key].filter(Boolean).join(' · ')}</span>
-              </button>
+              </Button>
             })}
           </div>
           <nav ref={tabList} className="cfg-tabs config-sections" aria-label="设置分区">
@@ -434,10 +431,10 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
                 <h2 className="config-group-title">{group}</h2>
                 {groupTabs.map(([key, title]) => {
                   const drafts = draftCounts.get(key) ?? 0
-                  return <button type="button" key={key} className="nav-item" aria-current={selected === key}
+                  return <Button variant="ghost" data-motion-press="none" type="button" key={key} className="nav-item" aria-current={selected === key}
                     aria-disabled={selected === key} disabled={busy} onClick={() => selectSection(key)}>
                     <span>{title}</span>{drafts ? <span className="count">改了 {drafts} 项</span> : null}
-                  </button>
+                  </Button>
                 })}
               </section>
             })}
@@ -450,7 +447,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
             <div className="stack">
               {needsPassword && <div className="banner config-toolbar">
                 你改动了「安全」或「网页」里的项，要输入当前密码：
-                <label className="config-password-field"><span className="config-password-label">当前网页密码</span><input ref={password} type="password" aria-label="当前网页密码"
+                <label className="config-password-field"><span className="config-password-label">当前网页密码</span><Input ref={password} type="password" aria-label="当前网页密码"
                   placeholder="当前密码" autoComplete="current-password" disabled={busy} /></label>
               </div>}
               <div className="card">
@@ -478,12 +475,12 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
                       && <section className="qq-settings-link" aria-label="QQ 账号关联">
                       <h3>QQ 账号关联</h3>
                       <p>绑定本人的 QQ 账号。在网页生成验证码后，到 QQ 私聊本助手并发送验证命令。</p>
-                      <form className="row" onSubmit={event => void linkAccount(event)}><label>本人的 QQ 号<input name="account_id" inputMode="numeric" pattern="[1-9][0-9]{0,19}" required /></label>
-                        <button type="submit" className="btn">生成验证码</button></form>
-                      {challenge && <div><label>到 QQ 私聊发送的验证命令<input readOnly value={challenge.command} /></label>
+                      <form className="row" onSubmit={event => void linkAccount(event)}><label>本人的 QQ 号<Input name="account_id" inputMode="numeric" pattern="[1-9][0-9]{0,19}" required /></label>
+                        <Button type="submit" >生成验证码</Button></form>
+                      {challenge && <div><label>到 QQ 私聊发送的验证命令<Input readOnly value={challenge.command} /></label>
                         <p>验证码有效期 {challenge.expires_in} 秒（通常为 5 分钟）。到 QQ 私聊发送后，再回网页确认。</p>
-                        <button type="button" className="btn primary" onClick={() => void perform(() => finishLink(true))}>确认已发送</button>
-                        <button type="button" className="btn" onClick={() => void perform(() => finishLink(false))}>撤销验证码</button></div>}
+                        <Button type="button" variant="primary" onClick={() => void perform(() => finishLink(true))}>确认已发送</Button>
+                        <Button type="button" onClick={() => void perform(() => finishLink(false))}>撤销验证码</Button></div>}
                     </section>}
                   </section>)}
                 </> : <section className="cfg-section-body" aria-label={section?.[1]}>
@@ -495,15 +492,15 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
                           aria-describedby="config-font-help">{fontField.title}
                           <span className="setting-help" id="config-font-help" role="tooltip"><b aria-hidden="true">i</b>{fontField.hint}</span>
                         </label>{' '}
-                        <span className="tag">立即生效</span>
+                        <Badge>立即生效</Badge>
                         <p id="config-font-hint" className="qq-setting-hint">{fontField.hint}</p>
                         <details className="cfg-tech"><summary aria-label="技术信息" /><code className="mono cfg-path">{fontField.key}</code></details>
                       </div>
                       <div className="qq-setting-control">
-                        <select id={fieldId(fontField.key)} aria-describedby="config-font-hint" value={font}
+                        <Select id={fieldId(fontField.key)} aria-describedby="config-font-hint" value={font}
                           onChange={event => updateFont(event.target.value as 'mixed' | 'pixel' | 'system')}>
-                          <option value="pixel">全部像素（默认）</option><option value="mixed">混合</option><option value="system">全部系统</option></select>
-                        <button type="button" className="btn small" aria-label="恢复界面字体默认值" onClick={() => updateFont('pixel', true)}>恢复默认</button>
+                          <option value="pixel">全部像素（默认）</option><option value="mixed">混合</option><option value="system">全部系统</option></Select>
+                        <Button type="button" size="sm" aria-label="恢复界面字体默认值" onClick={() => updateFont('pixel', true)}>恢复默认</Button>
                       </div>
                     </div>}
                     {fields.filter(field => field.tab === selected).map(renderFullField)}
@@ -514,17 +511,17 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
           </fieldset>
           {selected === 'qq' && <footer className="qq-settings-save cfg-qq-footer" aria-label="QQ 设置操作">
             <span role="status">未保存 {count} 项</span>
-            <button type="button" className="btn" disabled={busy || !count} onClick={discard}>放弃修改</button>
-            <button type="button" className="btn primary" disabled={busy || invalid || !Object.keys(draft.values).length} onClick={() => void perform(save)}>保存</button>
+            <Button type="button" disabled={busy || !count} onClick={discard}>放弃修改</Button>
+            <Button type="button" variant="primary" disabled={busy || invalid || !Object.keys(draft.values).length} onClick={() => void perform(save)}>保存</Button>
           </footer>}
         </div>
       </div> : <div className="qq-settings-workarea">
       <aside className="config-sidebar"><div className="qq-settings-search-area" onKeyDown={searchKeyDown}>
-        <label className="qq-settings-search">搜索 QQ 设置<input ref={searchInput} type="search" disabled={busy} value={search} onChange={event => setSearch(event.target.value)} /></label>
+        <label className="qq-settings-search">搜索 QQ 设置<Input ref={searchInput} type="search" disabled={busy} value={search} onChange={event => setSearch(event.target.value)} /></label>
         {search.trim() && <div className="qq-settings-results" aria-label="设置搜索结果" ref={results}>
           <p role="status">{matches.length ? `找到 ${matches.length} 项设置。` : '没有匹配的设置，可清空搜索返回。'}</p>
-          {matches.map(match => <button type="button" data-result key={match.key} disabled={busy} onClick={() => locate(match)}>{match.title}</button>)}
-          <button type="button" disabled={busy} onClick={clearSearch}>清空搜索</button>
+          {matches.map(match => <Button variant="ghost" data-motion-press="none" type="button" data-result key={match.key} disabled={busy} onClick={() => locate(match)}>{match.title}</Button>)}
+          <Button type="button" disabled={busy} onClick={clearSearch}>清空搜索</Button>
         </div>}
       </div>
       </aside>
@@ -548,21 +545,21 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
             {session.error && <p role="alert">{configError(session.error)}</p>}
             {session.data?.qq_link && !session.error ? <>
               <p>绑定本人的 QQ 账号。在网页生成验证码后，到 QQ 私聊本助手并发送验证命令。</p>
-              <form onSubmit={event => void linkAccount(event)}><label>本人的 QQ 号<input name="account_id" inputMode="numeric" pattern="[1-9][0-9]{0,19}" required /></label>
-                <button type="submit">生成验证码</button></form>
-              {challenge && <div><label>到 QQ 私聊发送的验证命令<input readOnly value={challenge.command} /></label>
+              <form onSubmit={event => void linkAccount(event)}><label>本人的 QQ 号<Input name="account_id" inputMode="numeric" pattern="[1-9][0-9]{0,19}" required /></label>
+                <Button type="submit">生成验证码</Button></form>
+              {challenge && <div><label>到 QQ 私聊发送的验证命令<Input readOnly value={challenge.command} /></label>
                 <p>验证码有效期 {challenge.expires_in} 秒（通常为 5 分钟）。到 QQ 私聊发送后，再回网页确认。</p>
-                <button type="button" onClick={() => void perform(() => finishLink(true))}>确认已发送</button>
-                <button type="button" onClick={() => void perform(() => finishLink(false))}>撤销验证码</button></div>}
+                <Button type="button" onClick={() => void perform(() => finishLink(true))}>确认已发送</Button>
+                <Button type="button" onClick={() => void perform(() => finishLink(false))}>撤销验证码</Button></div>}
             </> : !session.isPending && !session.error && <p>当前会话未开放 QQ 账号关联。</p>}
           </section>}
         </section>)}
         </section>}
       </fieldset>
       <footer className="qq-settings-save"><span role="status">未保存 {count} 项</span>
-        {needsPassword && <label>当前网页密码<input type="password" ref={password} autoComplete="current-password" disabled={busy} /></label>}
-        <button type="button" disabled={busy || !count} onClick={discard}>放弃修改</button>
-        <button type="button" disabled={busy || invalid || !Object.keys(draft.values).length} onClick={() => void perform(save)}>保存设置</button></footer>
+        {needsPassword && <label>当前网页密码<Input type="password" ref={password} autoComplete="current-password" disabled={busy} /></label>}
+        <Button type="button" disabled={busy || !count} onClick={discard}>放弃修改</Button>
+        <Button type="button" disabled={busy || invalid || !Object.keys(draft.values).length} onClick={() => void perform(save)}>保存设置</Button></footer>
       </div>
       </div>}
     </>}
@@ -579,11 +576,11 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
         <p>只读项、没有默认值的设置、账户凭据和绑定、人设、密钥、模型及其它页面的配置和数据均保留。</p>
       </div>
       <form onSubmit={event => void confirmRestore(event)} className="ui-dialog-body">
-        <label>当前密码<input name="password" type="password" autoComplete="current-password" required disabled={busy} /></label>
+        <label>当前密码<Input name="password" type="password" autoComplete="current-password" required disabled={busy} /></label>
         {error && <p role="alert">{error}</p>}
         <div className="ui-dialog-actions">
-          <button type="button" className="ui-btn" disabled={busy} autoFocus onClick={() => { restoreDialog.current?.close(); setRestoreAll(false) }}>取消</button>
-          <button type="submit" className="ui-btn ui-btn-danger" disabled={busy}>确认恢复全部默认</button>
+          <Button type="button" disabled={busy} autoFocus onClick={() => { restoreDialog.current?.close(); setRestoreAll(false) }}>取消</Button>
+          <Button type="submit" variant="danger" disabled={busy}>确认恢复全部默认</Button>
         </div>
       </form>
     </dialog>}

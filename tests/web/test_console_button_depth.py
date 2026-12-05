@@ -197,14 +197,14 @@ return {
                 browser,
                 PROBE
                 + """
-const editor = '<div class="models-catalog"><button>选择厂商模型</button>' +
-  '<div class="models-catalog-options"><button role="option">合成模型</button></div></div>' +
-  '<div class="models-model-foot"><button>保存模型</button></div>';
+const editor = '<div class="models-catalog"><button class="ui-btn" data-motion-press="none">选择厂商模型</button>' +
+  '<div class="models-catalog-options"><button class="ui-btn ui-btn-ghost" data-motion-press="none" role="option">合成模型</button></div></div>' +
+  '<div class="models-model-foot"><button class="ui-btn ui-btn-primary">保存模型</button></div>';
 return {
   action: probe('models-editor', editor, '.models-model-foot button'),
   trigger: probe('models-editor', editor, '.models-catalog > button'),
   option: probe('models-editor', editor, '[role=option]'),
-  provider: probe('models-page', '<button class="models-provider">厂商</button>', 'button'),
+  provider: probe('models-page', '<button class="ui-btn ui-btn-ghost models-provider" data-motion-press="none">厂商</button>', 'button'),
 };
 """,
             ),
@@ -279,13 +279,13 @@ return {
                 + """
 return {
   refresh: probe('persona-page',
-    '<header class="console-page-header"><button>刷新人设</button></header>',
+    '<header class="console-page-header"><button class="ui-btn">刷新人设</button></header>',
     '.console-page-header button'),
-  version: probe('persona-page', '<button class="btn small persona-version-restore">用这个版本</button>',
+  version: probe('persona-page', '<button class="ui-btn ui-btn-sm persona-version-restore">用这个版本</button>',
     'button'),
-  restore: probe('persona-page', '<button class="btn small">恢复默认</button>', 'button'),
+  restore: probe('persona-page', '<button class="ui-btn ui-btn-sm">恢复默认</button>', 'button'),
   cancel: probe('persona-dialog',
-    '<form class="persona-actions"><button>取消</button><button class="console-primary">确认</button></form>',
+    '<form class="persona-actions"><button class="ui-btn">取消</button><button class="ui-btn ui-btn-primary">确认</button></form>',
     'button'),
 };
 """,
@@ -335,7 +335,7 @@ return {
         _assert_depth(learning["retry"], "学习页重试")
 
         # 设置：紧凑 QQ 设置的普通动作按钮有立体感，搜索结果和分区导航扁平；
-        # 完整设置的恢复默认弹窗按钮套用 .btn。
+        # 完整设置的恢复默认弹窗按钮使用共享部件。
         _navigate(browser, "/config")
         _evaluate(
             browser, "await wait(() => document.querySelector('.inbox-qq-settings'), '设置页');"
@@ -346,21 +346,21 @@ return {
                 browser,
                 PROBE
                 + """
-const compact = '<div class="qq-settings-toolbar"><button>恢复全部默认设置</button></div>' +
-  '<div class="qq-settings-results"><button>搜索结果</button></div>' +
-  '<button class="nav-item">分区</button>';
-const full = '<dialog><button class="btn">取消</button>' +
-  '<button class="btn danger">确认恢复全部默认</button></dialog>' +
-  '<button class="nav-item">分区</button>';
+const compact = '<div class="qq-settings-toolbar"><button class="ui-btn">恢复全部默认设置</button></div>' +
+  '<div class="qq-settings-results"><button class="ui-btn ui-btn-ghost" data-motion-press="none">搜索结果</button></div>' +
+  '<button class="ui-btn ui-btn-ghost nav-item" data-motion-press="none">分区</button>';
+const full = '<dialog class="ui-dialog"><button class="ui-btn">取消</button>' +
+  '<button class="ui-btn ui-btn-danger">确认恢复全部默认</button></dialog>' +
+  '<button class="ui-btn ui-btn-ghost nav-item" data-motion-press="none">分区</button>';
 return {
   compactAction: probe('inbox-qq-settings', compact,
     '.qq-settings-toolbar button'),
-  compactSave: probe('inbox-qq-settings', '<footer class="qq-settings-save"><button>保存设置</button></footer>',
+  compactSave: probe('inbox-qq-settings', '<footer class="qq-settings-save"><button class="ui-btn">保存设置</button></footer>',
     'button'),
   compactResult: probe('inbox-qq-settings', compact, '.qq-settings-results button'),
   compactNav: probe('inbox-qq-settings', compact, '.nav-item'),
-  dialogCancel: probe('inbox-qq-settings full-config-settings', full, 'dialog button.btn'),
-  dialogConfirm: probe('inbox-qq-settings full-config-settings', full, 'dialog button.btn.danger'),
+  dialogCancel: probe('inbox-qq-settings full-config-settings', full, 'dialog button.ui-btn'),
+  dialogConfirm: probe('inbox-qq-settings full-config-settings', full, 'dialog button.ui-btn-danger'),
   fullNav: probe('inbox-qq-settings full-config-settings', full, '.nav-item'),
 };
 """,

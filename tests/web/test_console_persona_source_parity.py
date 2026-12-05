@@ -39,7 +39,10 @@ def test_persona_source_saves_locks_and_confirmed_settings(tmp_path: Path) -> No
             browser,
             FIELDS
             + """
-const input = await wait(() => field('锁定可变人格'), '锁定控件');
+const input = await wait(() => {
+  const node = field('锁定可变人格');
+  return node && !node.closest('[inert]') && node;
+}, '锁定控件可交互');
 input.focus();
 const track = input.nextElementSibling;
 if (document.activeElement !== input || getComputedStyle(track).outlineStyle !== 'solid' ||

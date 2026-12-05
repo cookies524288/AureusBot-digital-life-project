@@ -319,16 +319,21 @@ identifier = "manual-model"
             browser,
             CONTROLS
             + """
-const edit = await wait(() => action('编辑'), '模型操作图标');
+const edit = await wait(() => {
+  const control = action('编辑');
+  return control && !control.closest('[inert]') && control;
+}, '模型操作图标可交互');
 edit.scrollIntoView({block:'center'});
 const verbs = ['测速', '编辑', '删除'];
 for (const verb of verbs) {
   const control = action(verb);
   const rect = control.getBoundingClientRect(), svg = control.firstElementChild;
   check(control.getAttribute('aria-label') === `${verb}模型 fixture-row`, '名称包含具体模型');
-  check(rect.width === 36 && rect.height === 36, '按钮规格');
+  const touch = innerWidth <= 820 ? 44 : 36;
+  check(rect.width >= touch && rect.height >= touch, '按钮触控规格');
   check(svg.getAttribute('aria-hidden') === 'true', '图标对读屏隐藏');
-  check(svg.getAttribute('width') === '16' && svg.getAttribute('height') === '16', '像素图标规格');
+  const iconRect = svg.getBoundingClientRect();
+  check(iconRect.width === 16 && iconRect.height === 16, '像素图标规格');
 }
 check(action('删除').classList.contains('models-icon-delete'), '危险按钮样式');
 action('测速').focus();
@@ -389,7 +394,6 @@ await wait(() => new DOMMatrix(shift() === 'none' ? undefined : shift()).m42 ===
             CONTROLS
             + """
 await wait(dialog, '通过键盘打开编辑');
-dialog().querySelector('details').open = true;
 await pressAria('读取目录'); await press('选择厂商模型');
 await wait(() => document.activeElement?.getAttribute('role') === 'combobox', '搜索框取得焦点');
 """,

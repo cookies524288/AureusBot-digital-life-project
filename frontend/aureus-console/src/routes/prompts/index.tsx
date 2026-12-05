@@ -1,3 +1,4 @@
+import { Button, Input, Select, Textarea } from '../../ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useRef, useState } from 'react'
 
@@ -106,47 +107,47 @@ export default function PromptsPage() {
 
   return <section className="prompts-page" aria-labelledby="prompts-title">
     <PageHeader headingId="prompts-title" title="Prompt 管理" actions={
-      <button type="button" className="ui-btn ui-btn-sm prompts-refresh" disabled={busy || catalog.isFetching} onClick={() => void run()}>
-        {receipt || catalog.error ? '重新读取提示词' : '刷新提示词'}</button>} />
+      <Button type="button" size="sm" className="prompts-refresh" disabled={busy || catalog.isFetching} onClick={() => void run()}>
+        {receipt || catalog.error ? '重新读取提示词' : '刷新提示词'}</Button>} />
     {notice && <p role="status" className="console-page-banner">{notice}</p>}
     {receipt && <p role="status">{receipt.message} 等待重新读取。</p>}
     {(error || catalog.error) && <p role="alert" className="console-page-error">{error || errorText(catalog.error)}</p>}
     {catalog.isPending && <p role="status">正在读取提示词…</p>}
     {data && <div className="prompts-layout">
-      <div className="prompts-directory">
-        <label>器官<select value={organ} onChange={event => setOrganFilter(event.target.value)}><option value="">全部器官</option>
-          {Object.keys(data.organs).map(name => <option key={name} value={name}>{organLabel(name)}</option>)}</select></label>
-        <label>搜索模板<input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
+      <div className="ui-card prompts-directory">
+        <label>器官<Select value={organ} onChange={event => setOrganFilter(event.target.value)}><option value="">全部器官</option>
+          {Object.keys(data.organs).map(name => <option key={name} value={name}>{organLabel(name)}</option>)}</Select></label>
+        <label>搜索模板<Input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
         <div className="prompts-entries" role="group" aria-label="提示词目录">
           {[...groups].map(([group, groupEntries]) => <section className="prompts-group" key={group || 'other'}>
             <h3>{group ? organLabel(group) : '其他'}</h3>
             <div className="prompts-group-list">
-              {groupEntries.map(entry => <button key={entry.key} type="button" aria-pressed={entry.key === template?.key} onClick={() => {
+              {groupEntries.map(entry => <Button variant={entry.key === template?.key ? 'default' : 'ghost'} data-motion-press="none" key={entry.key} type="button" aria-pressed={entry.key === template?.key} onClick={() => {
                 setSelected(entry.key)
                 setNotice(undefined)
                 setError(undefined)
                 sourceInput.current?.focus()
-              }}>{(labelCounts.get(entry.label) ?? 0) > 1 ? `${organLabel(group)} · ${entry.label}` : entry.label}</button>)}
+              }}>{(labelCounts.get(entry.label) ?? 0) > 1 ? `${organLabel(group)} · ${entry.label}` : entry.label}</Button>)}
             </div>
           </section>)}
           {!entries.length && <p className="prompts-empty">没有匹配的提示词。</p>}
         </div>
       </div>
-      {template && source !== undefined && <div className="prompts-editor">
+      {template && source !== undefined && <div className="ui-card prompts-editor">
         <label htmlFor="prompt-source">{templateGroup ? `${organLabel(templateGroup)} · ` : ''}{template.label}</label>
         <span className="prompts-muted" role="status">{template.editable ? template.customized ? '自定义' : '默认' : '固定片段'}</span>
         <div className="prompts-muted" id="prompt-variables">{template.variables.length
           ? `变量　${template.variables.map(variable => `$${variable}`).join('、')}` : '无变量'}</div>
-        <textarea id="prompt-source" ref={sourceInput} aria-describedby="prompt-variables" value={source}
+        <Textarea id="prompt-source" ref={sourceInput} aria-describedby="prompt-variables" value={source}
           readOnly={!template.editable || busy || Boolean(receipt)} onChange={event => {
             const value = event.target.value
             setDrafts(previous => ({ ...previous, [template.key]: value }))
           }} />
         <div className="prompts-actions">
-          {template.editable && <button type="button" className="ui-btn ui-btn-primary console-primary" disabled={busy || Boolean(receipt) || source === template.source}
-            onClick={() => void run({ template, source })}>保存</button>}
-          <button type="button" className="ui-btn" disabled={!template.editable || !template.customized || busy || Boolean(receipt)}
-            onClick={() => setRestoreTarget(template)}>恢复默认</button>
+          {template.editable && <Button type="button" variant="primary" disabled={busy || Boolean(receipt) || source === template.source}
+            onClick={() => void run({ template, source })}>保存</Button>}
+          <Button type="button" disabled={!template.editable || !template.customized || busy || Boolean(receipt)}
+            onClick={() => setRestoreTarget(template)}>恢复默认</Button>
         </div>
       </div>}
     </div>}

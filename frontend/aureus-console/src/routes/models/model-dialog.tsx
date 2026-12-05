@@ -1,3 +1,4 @@
+import { Button } from '../../ui'
 import { useEffect, useId, useRef, type FormEventHandler, type ReactNode } from 'react'
 
 import { ShellIcon } from '../../shell-icons'
@@ -19,13 +20,13 @@ export function ModelDialog({ title, busy, readback, error, onClose, onReread, o
       if (returnFocus.current?.isConnected) returnFocus.current.focus()
     }
   }, [])
-  return <dialog ref={dialog} className="models-editor models-model-dialog" aria-labelledby={titleId} closedby={busy ? 'closerequest' : 'any'}
+  return <dialog ref={dialog} className="ui-dialog models-editor models-model-dialog" aria-labelledby={titleId} closedby={busy ? 'closerequest' : 'any'}
     onCancel={event => { event.preventDefault(); if (!busy) onClose() }}>
     <div className="models-model-shell"><header className="models-model-head"><h2 id={titleId}>{title}</h2>
-      <button type="button" aria-label="关闭编辑" disabled={busy} onClick={onClose}><ShellIcon name="close" /></button></header>
+      <Button type="button" aria-label="关闭编辑" disabled={busy} onClick={onClose}><ShellIcon name="close" /></Button></header>
       <form onSubmit={onSubmit} className="models-model-form"><div className="models-model-body">
         {error && <p role="alert" className="models-model-error">{error}</p>}
-        {readback && <button type="button" disabled={busy} onClick={onReread}>重新读取配置</button>}
+        {readback && <Button type="button" disabled={busy} onClick={onReread}>重新读取配置</Button>}
         {children}
       </div><footer className="models-model-foot">{actions}</footer></form>
     </div>

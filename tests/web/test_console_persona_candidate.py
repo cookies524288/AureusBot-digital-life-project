@@ -152,31 +152,33 @@ def _authenticate(client: httpx.Client) -> str:
 
 
 def test_persona_lock_switch_source_css_geometry(tmp_path: Path) -> None:
-    styles = (FRONTEND / "src/styles.css").read_text(encoding="utf-8")
-    persona = (FRONTEND / "src/routes/persona/persona.css").read_text(encoding="utf-8")
-    html = f"""<!doctype html><meta charset="utf-8"><style>{styles}\n{persona}</style>
-<section class="persona-page"><section class="persona-lock-card"><div class="persona-lock-row">
-  <label class="switch"><input type="checkbox"><span class="track" aria-hidden="true"></span>
-    <span>锁定行为风格</span></label>
-</div></section></section>"""
+    source = FRONTEND / "src"
+    styles = "\n".join(
+        (source / filename).read_text(encoding="utf-8")
+        for filename in ("ui/tokens.css", "ui/surfaces.css", "ui/motion/motion.css", "ui/ui.css")
+    )
+    html = f"""<!doctype html><meta charset="utf-8">
+<style>* {{ box-sizing: border-box; }} {styles}</style>
+<label class="ui-switch"><input type="checkbox">
+<span class="ui-switch-track" aria-hidden="true"></span>锁定行为风格</label>"""
     with _console_browser(tmp_path / "chrome", "http://127.0.0.1", 1280, 800) as browser:
         frame_id = browser.command("Page.getFrameTree")["frameTree"]["frame"]["id"]
         browser.command("Page.setDocumentContent", frameId=frame_id, html=html)
         metrics = browser.evaluate("""
 (() => {
   const input = document.querySelector('input');
-  const track = document.querySelector('.track');
+  const track = document.querySelector('.ui-switch-track');
   const rect = track.getBoundingClientRect();
   return {track: [rect.width, rect.height], thumb: getComputedStyle(track,'::after').width,
     opacity: getComputedStyle(input).opacity, off: getComputedStyle(track).backgroundColor,
     duration: getComputedStyle(track,'::after').transitionDuration};
 })()""")
         assert metrics == {
-            "track": [40, 22],
+            "track": [42, 24],
             "thumb": "18px",
             "opacity": "0",
-            "off": "rgb(230, 222, 198)",
-            "duration": "0.23s",
+            "off": "rgb(242, 235, 214)",
+            "duration": "0.2s, 0.2s",
         }
         browser.command(
             "Emulation.setEmulatedMedia",
@@ -190,13 +192,13 @@ def test_persona_lock_switch_source_css_geometry(tmp_path: Path) -> None:
         assert browser.evaluate("""
 (() => {
   const input = document.querySelector('input');
-  const track = document.querySelector('.track');
+  const track = document.querySelector('.ui-switch-track');
   input.focus();
   document.querySelector('label').click();
   return {checked: input.checked, on: getComputedStyle(track).backgroundColor,
     focus: getComputedStyle(track).outlineStyle,
     duration: getComputedStyle(track,'::after').transitionDuration};
-})()""") == {"checked": True, "on": "rgb(143, 108, 0)", "focus": "solid", "duration": "0s"}
+})()""") == {"checked": True, "on": "rgb(134, 100, 0)", "focus": "solid", "duration": "0s"}
 
 
 @pytest.mark.parametrize("width", [390, 1280])

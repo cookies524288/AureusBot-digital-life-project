@@ -116,16 +116,32 @@ return {type:input.type,name:input.name,autocomplete:input.autocomplete,
         toggle = _evaluate(
             browser,
             """
-const summary = document.querySelector('.full-config-settings .cfg-tech summary');
+const summary = await wait(() => {
+  const node = document.querySelector('.full-config-settings .cfg-tech summary');
+  return node && !node.closest('[inert]') && node;
+}, '技术信息可交互');
 summary.click();
 summary.focus();
 return {open:summary.parentElement.open,marker:getComputedStyle(summary).listStyleType};
 """,
         )
         assert toggle == {"open": True, "marker": "disclosure-open"}
-        browser.command("Input.dispatchKeyEvent", type="keyDown", key=" ", code="Space", text=" ")
-        browser.command("Input.dispatchKeyEvent", type="keyUp", key=" ", code="Space")
-        assert browser.evaluate("!document.querySelector('.full-config-settings .cfg-tech').open")
+        browser.command(
+            "Input.dispatchKeyEvent",
+            type="keyDown",
+            key=" ",
+            code="Space",
+            text=" ",
+            windowsVirtualKeyCode=32,
+        )
+        browser.command(
+            "Input.dispatchKeyEvent", type="keyUp", key=" ", code="Space", windowsVirtualKeyCode=32
+        )
+        _evaluate(
+            browser,
+            "await wait(() => !document.querySelector('.full-config-settings .cfg-tech').open,"
+            " '空格折叠技术信息');",
+        )
         _evaluate(
             browser, "await wait(() => document.querySelector('.qq-settings-save'), 'QQ底栏');"
         )
@@ -186,8 +202,15 @@ return {last:rect(last),footer:rect(footer),clientHeight:fields.clientHeight,
         assert current["qq"]["enabled"] is True
         assert current["heartbeat"]["qq_emoji_followup_enabled"] is True
         settings_value(browser, "正文后补发表情", False)
-        browser.evaluate("window.confirm = () => true")
         activate_settings(browser, "放弃修改")
+        _evaluate(
+            browser,
+            """
+const confirm = await wait(() => [...document.querySelectorAll('dialog[open] button')]
+  .find(node => node.textContent === '放弃修改'), '确认放弃草稿');
+confirm.click();
+""",
+        )
         _evaluate(browser, "await wait(() => text('未保存 0 项'), '撤销QQ草稿');")
         assert browser.evaluate("document.querySelector('[aria-label=\"正文后补发表情\"]').checked")
         activate_settings(browser, "打开配置文件夹")
@@ -316,8 +339,8 @@ return { parent:input.parentElement.tagName, parentClass:input.parentElement.cla
 """,
         )
         assert result == {
-            "parent": "DIV",
-            "parentClass": "qq-setting-control",
+            "parent": "LABEL",
+            "parentClass": "ui-switch",
             "nameTag": "LABEL",
             "hint": "config-setting-heartbeat.split_reply_enabled-hint",
             "tooltip": None,

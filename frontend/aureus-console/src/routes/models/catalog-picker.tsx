@@ -1,3 +1,4 @@
+import { Button, Input } from '../../ui'
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 
 export function CatalogPicker({ models, current, onChoose }: {
@@ -56,13 +57,13 @@ export function CatalogPicker({ models, current, onChoose }: {
   return <div className="models-catalog" ref={root} onBlur={event => {
     if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpen(false)
   }}>
-    <button ref={trigger} type="button" aria-expanded={open} aria-haspopup="listbox" aria-controls={open ? id : undefined}
+    <Button data-motion-press="none" ref={trigger} type="button" aria-expanded={open} aria-haspopup="listbox" aria-controls={open ? id : undefined}
       disabled={!models.length} onClick={() => {
         if (open) close()
         else { setQuery(''); setActive(models.indexOf(current)); setOpen(true) }
-      }}>选择厂商模型</button>
+      }}>选择厂商模型</Button>
     {open && <div className="models-catalog-panel">
-      <input ref={search} type="search" role="combobox" aria-label="搜索厂商模型" aria-autocomplete="list" aria-expanded="true"
+      <Input ref={search} type="search" role="combobox" aria-label="搜索厂商模型" aria-autocomplete="list" aria-expanded="true"
         aria-controls={id} aria-activedescendant={matching[active] === undefined ? undefined : option(active)} value={query}
         onChange={event => {
           const text = event.target.value
@@ -70,9 +71,9 @@ export function CatalogPicker({ models, current, onChoose }: {
           setActive(models.filter(name => name.toLowerCase().includes(text.trim().toLowerCase())).indexOf(current))
         }} onKeyDown={handleKey} />
       <div id={id} ref={list} className="models-catalog-options" role="listbox" aria-label="厂商可选模型">
-        {matching.map((identifier, index) => <button type="button" key={identifier} role="option" tabIndex={-1}
+        {matching.map((identifier, index) => <Button variant="ghost" data-motion-press="none" type="button" key={identifier} role="option" tabIndex={-1}
           id={option(index)} aria-selected={identifier === current} data-active={index === active || undefined}
-          onMouseDown={event => event.preventDefault()} onClick={() => choose(identifier)}>{identifier}</button>)}
+          onMouseDown={event => event.preventDefault()} onClick={() => choose(identifier)}>{identifier}</Button>)}
       </div>
       {!matching.length && <p role="status">没有匹配的模型</p>}
     </div>}

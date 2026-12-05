@@ -1,3 +1,4 @@
+import { Button } from '../../ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
@@ -21,12 +22,12 @@ interface Action {
 function Confirmation({ action, close, submit }: { action: Action; close: () => void; submit: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => { dialog.current?.showModal() }, [])
-  return <dialog closedby="any" className="persona-dialog" ref={dialog} aria-labelledby="persona-confirm-title" onCancel={close}>
+  return <dialog closedby="any" className="ui-dialog persona-dialog" ref={dialog} aria-labelledby="persona-confirm-title" onCancel={close}>
     <h2 id="persona-confirm-title">确认修改</h2>
     <p>{action.confirmation}</p>
     <form method="dialog" className="persona-actions">
-      <button type="submit" autoFocus onClick={close}>取消</button>
-      <button type="button" className="console-primary" onClick={submit}>确认</button>
+      <Button type="submit" autoFocus onClick={close}>取消</Button>
+      <Button type="button" variant="primary" onClick={submit}>确认</Button>
     </form>
   </dialog>
 }
@@ -104,7 +105,7 @@ export default function PersonaPage() {
   const canEdit = !busy && !drafts.receipt
   return <section className="persona-page" aria-labelledby="persona-heading">
     <header className="console-page-header"><h1 id="persona-heading">人设</h1>
-      <button type="button" disabled={busy || query.isFetching} onClick={() => void run()}>{drafts.receipt || query.error ? '重新读取人设' : '刷新人设'}</button>
+      <Button type="button" disabled={busy || query.isFetching} onClick={() => void run()}>{drafts.receipt || query.error ? '重新读取人设' : '刷新人设'}</Button>
     </header>
     {notice && <p className="console-page-banner" role="status">{notice}</p>}
     {drafts.receipt && !busy && !error && <p role="status">已收到保存回执，等待重新读取。</p>}

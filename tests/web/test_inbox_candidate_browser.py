@@ -420,7 +420,12 @@ def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, 
             _evaluate(
                 browser,
                 "document.querySelector('button[aria-label=\"恢复平台会话 QQ 头像默认值\"]')"
-                ".click(); await wait(() => text('已恢复默认，重启后生效。'), 'field restore');",
+                ".click(); await wait(() => document.querySelector('dialog[open]'),"
+                " 'field restore dialog');",
+            )
+            activate(browser, "确认恢复")
+            _evaluate(
+                browser, "await wait(() => text('已恢复默认，重启后生效。'), 'field restore');"
             )
             assert fixture.service.view_runtime()["config"]["web"]["qq_avatars_enabled"] is True
             activate(browser, "打开配置文件夹")
@@ -464,17 +469,27 @@ def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, 
             _evaluate(browser, "await wait(() => text('验证码已撤销。'), 'revoke');")
             settings_value(browser, "正文后补发表情", False)
             observed = len(fixture.config_writes)
-            _evaluate(browser, "window.confirm = () => false; button('放弃修改').click();")
+            activate(browser, "放弃修改")
+            activate(browser, "继续编辑")
             assert browser.evaluate("document.body.innerText.includes('未保存 1 项')")
-            _evaluate(browser, "window.confirm = () => true; button('放弃修改').click();")
-            _evaluate(browser, "await wait(() => text('未保存 0 项'), 'discard confirmed');")
+            activate(browser, "放弃修改")
+            _evaluate(
+                browser,
+                """
+const confirm = await wait(() => [...document.querySelectorAll('dialog[open] button')]
+  .find(node => node.textContent === '放弃修改'), 'discard dialog');
+confirm.click();
+await wait(() => text('未保存 0 项'), 'discard confirmed');
+""",
+            )
             assert len(fixture.config_writes) == observed
             settings_value(browser, "正文后补发表情", False)
             observed = len(fixture.config_writes)
-            activate(browser, "恢复全部默认设置")
+            activate(browser, "恢复全部默认设置（全站）")
             _evaluate(
                 browser,
-                "await wait(() => document.querySelector('dialog[open]') && text('范围不限于 QQ'),"
+                "await wait(() => document.querySelector('dialog[open]') && "
+                "text('范围涵盖全站运行配置，不仅限于 QQ。'),"
                 "'full restore scope');",
             )
             activate(browser, "取消")
@@ -486,7 +501,7 @@ def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, 
                 is False
             )
             _evaluate(browser, "localStorage.setItem('aureus-font','system');")
-            activate(browser, "恢复全部默认设置")
+            activate(browser, "恢复全部默认设置（全站）")
             _form(browser, GOOD)
             _evaluate(
                 browser,
@@ -504,7 +519,9 @@ def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, 
             (tmp_path / f"qq-settings-{width}.png").write_bytes(
                 base64.b64decode(screenshot["data"])
             )
-            _evaluate(browser, "document.querySelector('button[aria-label=深色主题]').click();")
+            _evaluate(browser, """
+window.dispatchEvent(new StorageEvent('storage', {key: 'aureus-theme', newValue: 'dark'}));
+""")
             _evaluate(
                 browser,
                 "const route=document.querySelector('.console-route');"
@@ -525,6 +542,7 @@ def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, 
                 browser,
                 "document.querySelector('button[aria-label=\"恢复戳一戳冷却（秒）默认值\"]').click();",
             )
+            activate(browser, "确认恢复")
             _evaluate(
                 browser,
                 "await wait(() => location.pathname === '/auth' && "

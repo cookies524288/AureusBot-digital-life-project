@@ -1,3 +1,4 @@
+import { Button, Select } from '../../ui'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState } from 'react'
 
@@ -34,7 +35,7 @@ export function PromptPreview({ organ, close, closeParent, restoreParentFocus }:
     element?.showModal()
     return () => element?.close()
   }, [])
-  return <dialog ref={dialog} className="prompts-dialog" aria-labelledby={titleId} aria-describedby={descriptionId}
+  return <dialog ref={dialog} className="ui-dialog prompts-dialog" aria-labelledby={titleId} aria-describedby={descriptionId}
     closedby="any" onKeyDown={event => {
       // 阻止 Esc 冒泡到外层器官抽屉，避免关闭预览时连带关掉外层抽屉。
       if (event.key === 'Escape') event.stopPropagation()
@@ -49,17 +50,17 @@ export function PromptPreview({ organ, close, closeParent, restoreParentFocus }:
     }}>
     <div className="prompts-preview-shell">
       <header className="prompts-preview-head"><h3 id={titleId}>{organLabel(organ)} · 完整提示词</h3>
-        <form method="dialog"><button type="submit" className="prompts-preview-close" aria-label="关闭预览" autoFocus>
-          <ShellIcon name="close" /></button></form></header>
+        <form method="dialog"><Button type="submit" className="prompts-preview-close" aria-label="关闭预览" autoFocus>
+          <ShellIcon name="close" /></Button></form></header>
       <p id={descriptionId} hidden>合成场景，仅预览组装后的提示词，不调用模型。</p>
-      {scene && <label className="prompts-preview-scene"><span>运行场景</span><select aria-label="运行场景" value={scene.id} onChange={event => {
+      {scene && <label className="prompts-preview-scene"><span>运行场景</span><Select aria-label="运行场景" value={scene.id} onChange={event => {
         select(event.target.value)
         if (body.current) body.current.scrollTop = 0
-      }}>{scenes?.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>}
+      }}>{scenes?.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</Select></label>}
       <div className="prompts-preview-body" ref={body} tabIndex={0}>
         {query.isPending && <p role="status">正在加载…</p>}
-        {query.error && <p className="prompts-preview-error" role="alert">{errorText(query.error)} <button type="button"
-          onClick={() => void query.refetch()}>重试预览</button></p>}
+        {query.error && <p className="prompts-preview-error" role="alert">{errorText(query.error)} <Button type="button"
+          onClick={() => void query.refetch()}>重试预览</Button></p>}
         {scene && <div className="prompts-preview-messages">
           {scene.note && <p className="prompts-preview-note">{scene.note}</p>}
           {scene.messages.map((message, index) => <section key={index}>

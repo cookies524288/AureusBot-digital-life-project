@@ -1,3 +1,4 @@
+import { Button } from '../../ui'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -120,7 +121,7 @@ function ProbeDetails({ report, onClose }: { report: ModelReport; onClose: () =>
       <h2 id={title}>测速详情 · {report.model} · {report.provider}</h2>
     </div>
     <div className="ui-dialog-body">
-      {report.checks.map(check => <section className="models-card" key={check.capability}>
+      {report.checks.map(check => <section className="ui-card models-card" key={check.capability}>
         <h3>{capabilities[check.capability] ?? check.capability.replace('reasoning/', '思考等级 · ')}</h3>
         <p>{check.error ?? `通过 · ${check.latency_ms ?? '—'} ms`}</p>
         <strong>{check.sent ? '发送内容' : '预定输入（未确认发出）'}</strong>
@@ -129,7 +130,7 @@ function ProbeDetails({ report, onClose }: { report: ModelReport; onClose: () =>
       </section>)}
     </div>
     <div className="ui-dialog-actions">
-      <button type="button" className="ui-btn" onClick={onClose}>关闭详情</button>
+      <Button type="button" onClick={onClose}>关闭详情</Button>
     </div>
   </dialog>
 }

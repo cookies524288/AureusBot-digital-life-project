@@ -1,3 +1,4 @@
+import { Button, Input, Select, Switch } from '../../ui'
 import { useEffect, useEffectEvent, useRef, useState, type ComponentPropsWithoutRef, type FormEvent } from 'react'
 
 import { ApiError, apiData, jsonPost } from '../../lib/api'
@@ -42,7 +43,7 @@ const reasoningLevelLabels: Record<string, string> = {
 function ModelSwitch({ title, description, ...input }: ComponentPropsWithoutRef<'input'> & { title: string; description: string }) {
   return <div className={`models-model-switch${input.disabled ? ' is-disabled' : ''}`}>
     <div><strong>{title}</strong><small>{description}</small></div>
-    <label className="models-model-toggle"><input {...input} type="checkbox" aria-label={title} /><span /></label>
+    <Switch className="models-model-toggle" {...input} aria-label={title} />
   </div>
 }
 
@@ -122,51 +123,51 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
   }
 
   return <><ModelDialog {...editor} title={before ? '编辑模型' : '添加模型'} onSubmit={save} actions={<>
-    <button type="button" disabled={editor.busy} onClick={editor.onClose}>取消</button>
-    <button type="submit" aria-label="保存模型" className="console-primary" disabled={editor.busy || editor.readback}>保存模型</button>
+    <Button type="button" disabled={editor.busy} onClick={editor.onClose}>取消</Button>
+    <Button type="submit" aria-label="保存模型" variant="primary" disabled={editor.busy || editor.readback}>保存模型</Button>
   </>}>
     <fieldset disabled={editor.busy} className="models-model-fields">
       <section className="models-model-section" aria-label="基本信息"><h3>基本信息</h3><div className="models-model-grid">
-      <label><span>模型名称</span><input name="model_name" value={name} onChange={event => setName(event.target.value)} placeholder={`[${providerName}]${identifier}`} /></label>
-      <label><span>模型厂商</span><select value={providerName} onChange={event => {
+      <label><span>模型名称</span><Input name="model_name" value={name} onChange={event => setName(event.target.value)} placeholder={`[${providerName}]${identifier}`} /></label>
+      <label><span>模型厂商</span><Select value={providerName} onChange={event => {
         catalogRequest.current?.abort(); setCatalog(undefined); setProvider(event.target.value)
       }}>
         {data.config.providers.map(item => <option key={item.name}>{item.name}</option>)}
-      </select></label></div>
-      <div className="models-model-grid"><div className="models-model-full"><label><span>模型标识符</span><input required value={identifier} placeholder="从厂商目录选择，或手动填写" onChange={event => setIdentifier(event.target.value)} /></label>
+      </Select></label></div>
+      <div className="models-model-grid"><div className="models-model-full"><label><span>模型标识符</span><Input required value={identifier} placeholder="从厂商目录选择，或手动填写" onChange={event => setIdentifier(event.target.value)} /></label>
         <div className="models-model-catalog">
           <CatalogPicker models={catalogState?.models ?? []} current={identifier} onChoose={choice => {
             setIdentifier(choice); if (!name.trim()) setName(choice)
           }} />
-          <button type="button" aria-label={catalogState ? '刷新目录' : '读取目录'} disabled={catalogState?.busy} onClick={() => void loadCatalog()}><ShellIcon name="refresh" />刷新</button>
+          <Button type="button" aria-label={catalogState ? '刷新目录' : '读取目录'} disabled={catalogState?.busy} onClick={() => void loadCatalog()}><ShellIcon name="refresh" />刷新</Button>
         </div>
         {catalogState?.busy && <p role="status">正在读取目录…</p>}
         {catalogState?.error && <p role="alert">{catalogState.error} 可以手动填写标识符。</p>}
         {catalogState && !catalogState.busy && !catalogState.error && !catalogState.models.length && <p role="status">厂商没有返回可选模型。</p>}
       </div></div>
-      <div className="models-model-grid"><label><span>模型类型</span><select value={kind} onChange={event => setKind(event.target.value as ModelKind)}>{data.choices.kinds.map(value => <option key={value} value={value}>{kinds[value]}</option>)}</select></label></div>
+      <div className="models-model-grid"><label><span>模型类型</span><Select value={kind} onChange={event => setKind(event.target.value as ModelKind)}>{data.choices.kinds.map(value => <option key={value} value={value}>{kinds[value]}</option>)}</Select></label></div>
       {kind === 'llm' && <ModelSwitch title="启用视觉" description="仅语言模型可以开启。" name="vision" defaultChecked={before?.vision ?? false} />}
       </section>
       <section className="models-model-section" aria-label="默认价格"><div className="models-model-section-head"><h3>默认价格</h3><span className="models-model-hint">元 / 百万 token</span></div>
-        <div className="models-model-grid three">{priceKeys.map(key => <label key={key}><span>{key === 'price_cache_in' ? '缓存价格' : key === 'price_in' ? '输入价格' : '输出价格'}（¥/M token）</span><input name={key} type="number" step="any" min="0" placeholder={key === 'price_cache_in' ? '留空按输入价计算' : '留空表示未知'} defaultValue={before?.[key] ?? ''} /></label>)}</div>
+        <div className="models-model-grid three">{priceKeys.map(key => <label key={key}><span>{key === 'price_cache_in' ? '缓存价格' : key === 'price_in' ? '输入价格' : '输出价格'}（¥/M token）</span><Input name={key} type="number" step="any" min="0" placeholder={key === 'price_cache_in' ? '留空按输入价计算' : '留空表示未知'} defaultValue={before?.[key] ?? ''} /></label>)}</div>
       </section>
       <section className="models-model-section" aria-label="分时价格"><div className="models-model-section-head"><div><h3>分时价格</h3><span className="models-model-hint">每日 · 服务器本地时间 · 左闭右开 · 未命中时段使用默认价格</span></div>
-        <button type="button" className="models-model-small" disabled={periods.length >= 12} onClick={() => setPeriods(current => [...current, {
+        <Button type="button" className="models-model-small" disabled={periods.length >= 12} onClick={() => setPeriods(current => [...current, {
           id: Math.max(-1, ...current.map(item => item.id)) + 1, start: '08:00', end: '12:00', price_in: 0, price_out: 0, price_cache_in: 0,
-        }])}><ShellIcon name="plus" />添加时段</button></div>
+        }])}><ShellIcon name="plus" />添加时段</Button></div>
         <div className="models-model-periods">{!periods.length && <p className="models-model-note">未配置分时价格，所有时间使用默认价格。</p>}
         {periods.map((period, index) => <fieldset key={period.id} className="models-model-period" aria-label={`时段 ${index + 1}`}>
-          {(['start', 'end'] as const).map(key => <label key={key}><span>{key === 'start' ? '开始' : '结束'}</span><input required aria-label={`时段 ${index + 1} ${key === 'start' ? '开始时间' : '结束时间'}`} value={period[key]}
+          {(['start', 'end'] as const).map(key => <label key={key}><span>{key === 'start' ? '开始' : '结束'}</span><Input required aria-label={`时段 ${index + 1} ${key === 'start' ? '开始时间' : '结束时间'}`} value={period[key]}
             pattern={key === 'start' ? '(?:[01][0-9]|2[0-3]):[0-5][0-9]' : '(?:(?:[01][0-9]|2[0-3]):[0-5][0-9]|24:00)'}
             onChange={event => setPeriods(current => current.map(item => item.id === period.id ? { ...item, [key]: event.target.value } : item))} /></label>)}
-          {priceKeys.map(key => <label key={key}><span>{prices[key]}</span><input aria-label={`时段 ${index + 1} ${prices[key]}`} type="number" min="0" step="any" required value={Number.isNaN(period[key]) ? '' : period[key]}
+          {priceKeys.map(key => <label key={key}><span>{prices[key]}</span><Input aria-label={`时段 ${index + 1} ${prices[key]}`} type="number" min="0" step="any" required value={Number.isNaN(period[key]) ? '' : period[key]}
             onChange={event => { const value = event.target.valueAsNumber; setPeriods(current => current.map(item => item.id === period.id ? { ...item, [key]: value } : item)) }} /></label>)}
-          <button type="button" className="models-model-small" aria-label={`删除时段 ${index + 1}`} onClick={() => setPeriods(current => current.filter(item => item.id !== period.id))}>
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M6 1h4v2h5v2H1V3h5zM3 6h2v6h1v1h4v-1h1V6h2v7h-1v1h-1v1H5v-1H4v-1H3zm3 0h1v5H6zm3 0h1v5H9z" /></svg></button>
+          <Button type="button" className="models-model-small" aria-label={`删除时段 ${index + 1}`} onClick={() => setPeriods(current => current.filter(item => item.id !== period.id))}>
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M6 1h4v2h5v2H1V3h5zM3 6h2v6h1v1h4v-1h1V6h2v7h-1v1h-1v1H5v-1H4v-1H3zm3 0h1v5H6zm3 0h1v5H9z" /></svg></Button>
         </fieldset>)}
         </div></section>
       <section className="models-model-section" aria-label="思考与参数"><h3>思考与参数</h3>
-        <label><span>思考等级</span><select disabled={kind !== 'llm'} value={hasRaw ? 'raw' : effort === 'default' ? '' : effort ?? ''} onChange={event => {
+        <label><span>思考等级</span><Select disabled={kind !== 'llm'} value={hasRaw ? 'raw' : effort === 'default' ? '' : effort ?? ''} onChange={event => {
           const level = event.target.value
           const next = withoutReasoning(extra)
           if (level) next.reasoning_effort = level
@@ -177,7 +178,7 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
           {effort === 'none' && !off && <option value="none" disabled>旧配置：关闭（此型号未验证）</option>}
           {data.choices.reasoning_levels.filter(level => !['none', 'default'].includes(level) && (levels.includes(level) || level === effort)).map(level => <option key={level} value={level}>{reasoningLevelLabels[level] ?? level}</option>)}
           {hasRaw && <option value="raw" disabled>沿用厂商原始参数</option>}
-        </select></label>
+        </Select></label>
         <span className="models-model-hint">器官选择的等级优先。要配置更多等级，请先声明模型支持的等级。</span>
         {kind === 'llm' && <details className="models-model-levels"><summary>声明此模型支持的等级</summary><div>{data.choices.reasoning_levels.filter(level => level !== 'default' && (level !== 'none' || off)).map(level =>
           <label key={level}><input type="checkbox" checked={levels.includes(level)} onChange={event => {
@@ -185,14 +186,14 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
             setLevels(current => checked ? [...new Set([...current, level])] : current.filter(item => item !== level))
           }} />{reasoningLevelLabels[level] ?? level}</label>)}</div></details>}
         <code className="models-model-effort">{effort && effort !== 'default' ? `思考等级：${reasoningLevelLabels[effort] ?? effort}` : hasRaw ? '沿用额外参数中的厂商思考配置' : '不发送思考参数'}</code>
-        <button type="button" aria-label="编辑额外参数" onClick={() => setExtraOpen(true)}>{Object.keys(extra).length ? `已配置 ${Object.keys(extra).length} 个参数` : '未配置额外参数'}</button>
+        <Button type="button" aria-label="编辑额外参数" onClick={() => setExtraOpen(true)}>{Object.keys(extra).length ? `已配置 ${Object.keys(extra).length} 个参数` : '未配置额外参数'}</Button>
         <div className="models-model-extra-keys" aria-label="已应用额外参数">{Object.keys(extra).slice(0, 5).map(key => <code key={key}>{key}</code>)}{Object.keys(extra).length > 5 && <span>…</span>}</div>
       </section>
       <section className="models-model-section" aria-label="生成参数"><h3>生成参数</h3><div className="models-model-grid">
       <div className="models-model-parameter"><ModelSwitch title="自定义模型温度" description="关闭时使用模型厂商默认值。" checked={hasTemperature} onChange={event => setHasTemperature(event.target.checked)} />
-      {hasTemperature && <label><span>模型温度</span><input name="temperature" type="number" min="0" step="any" defaultValue={before?.temperature ?? 0.7} required /></label>}</div>
+      {hasTemperature && <label><span>模型温度</span><Input name="temperature" type="number" min="0" step="any" defaultValue={before?.temperature ?? 0.7} required /></label>}</div>
       <div className="models-model-parameter"><ModelSwitch title="自定义最大 Token" description="关闭时使用模型厂商默认值。" checked={hasTokens} onChange={event => setHasTokens(event.target.checked)} />
-      {hasTokens && <label><span>最大 Token</span><input name="max_tokens" type="number" min="1" step="1" defaultValue={before?.max_tokens ?? 2048} required /></label>}</div></div>
+      {hasTokens && <label><span>最大 Token</span><Input name="max_tokens" type="number" min="1" step="1" defaultValue={before?.max_tokens ?? 2048} required /></label>}</div></div>
       <ModelSwitch title="启用联网搜索" description={provider?.protocol === 'openai_responses' ? '给支持的协议添加原生 web_search 工具。' : '当前协议不支持原生联网搜索，保存后不会生效。'} name="web_search" disabled={provider?.protocol !== 'openai_responses'} defaultChecked={before?.web_search ?? false} />
       </section>
     </fieldset>
