@@ -1,18 +1,19 @@
 import { Link, Outlet, useRouterState } from '@tanstack/react-router'
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 import { logout, refreshAuth, shutdown } from './lib/auth'
 import { ConsoleLiveContext, createConsoleLive, type ConsoleLive } from './lib/console-live'
 import { createLiveQueryUpdates } from './lib/live-query'
 import { queryClient } from './lib/query'
 import { currentTheme, initializeTheme, subscribeTheme, toggleTheme } from './lib/theme'
-import { getWaitMessage, runActiveRequest, subscribeWait } from './lib/wait'
+import { getWaitMessage, hasInitialReads, runActiveRequest, subscribeInitialReads, subscribeWait } from './lib/wait'
 import type { LiveStatus } from './lib/ws'
 import { ToastHost } from './notices/ToastHost'
 import { CONNECTION_NOTICE_CATEGORY, dismissNotices, pushToast } from './notices/toast'
 import { ChatProvider } from './routes/chat/chat-context'
 import { BrandMark, ShellIcon } from './shell-icons'
-import { startRouteEntrance } from './shell-motion'
+import { revealReadyRoute } from './shell-motion'
 import { trackScrollbarEdge } from './shell-scrollbar'
 import { ConfirmDialog } from './ui/ConfirmDialog'
 import { MEMORY_HOME_PATH } from './routes/memory/paths'
@@ -67,20 +68,31 @@ export function ConsoleShell() {
   const [liveSession] = useState(createConsoleLive)
   const [pending, setPending] = useState(false)
   const [confirmShutdown, setConfirmShutdown] = useState(false)
-  // 滚动置顶与入场动画按已解析路由触发，避免加载过渡期误触发。
-  const pathname = useRouterState({ select: state => state.resolvedLocation?.pathname ?? state.location.pathname })
+  const pathname = useRouterState({ select: state => state.location.pathname })
+  const resolvedPathname = useRouterState({ select: state => state.resolvedLocation?.pathname })
+  const queries = useQueryClient()
   const navRef = useRef<HTMLElement>(null)
   const routeRef = useRef<HTMLDivElement>(null)
 
-  useEffect(trackScrollbarEdge, [pathname])
+  useEffect(trackScrollbarEdge, [resolvedPathname])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const page = routeRef.current
+    if (!page) return
+    // 保留主内容区的背景，在浏览器绘制下一帧前先隐藏旧页和加载占位。
+    page.dataset.routeWaiting = ''
+    page.inert = true
+    if (pathname !== resolvedPathname) return
     collapseNav()
-    if (routeRef.current) {
-      routeRef.current.scrollTop = 0
-      return startRouteEntrance(routeRef.current)
-    }
-  }, [pathname])
+    page.scrollTop = 0
+    return revealReadyRoute(page, () => !hasInitialReads() && queries.isFetching({
+      type: 'active', predicate: query => query.state.data === undefined,
+    }) === 0, onChange => {
+      const unsubscribeQueries = queries.getQueryCache().subscribe(onChange)
+      const unsubscribeReads = subscribeInitialReads(onChange)
+      return () => { unsubscribeQueries(); unsubscribeReads() }
+    })
+  }, [pathname, resolvedPathname, queries])
 
   function collapseNav() {
     if (navRef.current?.matches(':hover')) navRef.current.dataset.collapsed = 'true'
@@ -129,7 +141,7 @@ export function ConsoleShell() {
       <div className="shell-backdrop" aria-hidden="true" onClick={collapseNav} />
       <main className="console-main" id="main-content" tabIndex={-1}>
         <WaitStatus />
-        <div className="console-route" ref={routeRef} data-page={pathname.split('/')[1]}>
+        <div className="console-route" ref={routeRef} data-page={(resolvedPathname ?? pathname).split('/')[1]}>
           <ConsoleLiveContext.Provider value={live}><ChatProvider><Outlet /></ChatProvider></ConsoleLiveContext.Provider>
         </div>
       </main>

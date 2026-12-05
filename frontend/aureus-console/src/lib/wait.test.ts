@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 
-import { beginActiveRequest, clearActiveRequests, getWaitMessage, runActiveRequest } from './wait'
+import { beginActiveRequest, beginInitialRead, clearActiveRequests, getWaitMessage, hasInitialReads, runActiveRequest, subscribeInitialReads } from './wait'
 
 afterEach(() => {
   clearActiveRequests()
@@ -31,4 +31,18 @@ test('主动写入显示保存；离页或会话结束清状态', async () => {
   finish()
   expect(getWaitMessage()).toBe('')
   expect(vi.getTimerCount()).toBe(0)
+})
+
+test('首屏就绪只等待首读，离页清理后立即释放', () => {
+  const changes: boolean[] = []
+  const unsubscribe = subscribeInitialReads(() => changes.push(hasInitialReads()))
+  const finishSave = beginActiveRequest('save')
+  const finishRead = beginInitialRead()
+  expect(getWaitMessage()).toBe('')
+  expect(hasInitialReads()).toBe(true)
+  finishSave()
+  clearActiveRequests()
+  finishRead()
+  expect(changes).toEqual([true, false])
+  unsubscribe()
 })

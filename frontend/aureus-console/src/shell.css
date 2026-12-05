@@ -61,6 +61,7 @@ button.shell-theme:active { transform:translateY(2px); box-shadow:none; }
 .console-layout > .console-main { position:relative; display:flex; flex-direction:column; grid-column:2; grid-row:1; min-width:0; min-height:0; overflow:hidden; margin:8px 8px 8px 12px; background-color:var(--bg); border:1px solid var(--rule); border-radius:16px; box-shadow:var(--shell-shadow); }
 .console-layout > .console-main,.console-auth { --crossing:conic-gradient(at 4px 1px,transparent 75%,var(--shell-glint) 0); background-image:var(--crossing),var(--crossing),linear-gradient(90deg,var(--shell-warp) 1px,transparent 1px),linear-gradient(var(--shell-weft) 1px,transparent 1px); background-size:12px 12px,12px 12px,6px 6px,6px 6px; background-position:0 0,6px 6px,0 0,0 0; }
 .console-route { flex:1; min-height:0; overflow:auto; padding:28px clamp(20px,2.5vw,36px) 28px; }
+.console-route[data-route-waiting] { visibility:hidden; }
 .console-route > :first-child { width:100%; max-width:1280px; margin-inline:auto; }
 .console-route:is([data-page='inbox'],[data-page='memory'],[data-page='monitor'],[data-page='models'],[data-page='organs'],[data-page='prompts']) > :first-child { max-width:1400px; }
 .console-route[data-page='people'] { font-size:1rem; line-height:1.55; }

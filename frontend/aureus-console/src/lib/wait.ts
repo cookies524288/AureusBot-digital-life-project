@@ -4,8 +4,10 @@ const SLOW_SECONDS = 3
 const STALLED_SECONDS = 60
 
 type WaitKind = 'read' | 'save'
-const pending = new Map<symbol, { kind: WaitKind; start: number }>()
+type RequestKind = WaitKind | 'initial-read'
+const pending = new Map<symbol, { kind: RequestKind; start: number }>()
 const listeners = new Set<() => void>()
+const initialReadListeners = new Set<() => void>()
 let snapshot = ''
 let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -25,13 +27,37 @@ function updateWait() {
   if (request) timer = setTimeout(updateWait, Math.ceil((Math.max(SLOW_SECONDS, seconds + 1) - elapsed) * 1000))
 }
 
-export function beginActiveRequest(kind: WaitKind = 'read') {
+function trackRequest(kind: RequestKind) {
   const id = Symbol()
   pending.set(id, { kind, start: performance.now() })
   updateWait()
+  if (kind === 'initial-read') notifyInitialReads()
   return () => {
-    if (pending.delete(id)) updateWait()
+    if (!pending.delete(id)) return
+    updateWait()
+    if (kind === 'initial-read') notifyInitialReads()
   }
+}
+
+export function beginActiveRequest(kind: WaitKind = 'read') {
+  return trackRequest(kind)
+}
+
+export function beginInitialRead() {
+  return trackRequest('initial-read')
+}
+
+export function hasInitialReads() {
+  return Array.from(pending.values()).some(request => request.kind === 'initial-read')
+}
+
+export function subscribeInitialReads(listener: () => void) {
+  initialReadListeners.add(listener)
+  return () => { initialReadListeners.delete(listener) }
+}
+
+function notifyInitialReads() {
+  for (const listener of initialReadListeners) listener()
 }
 
 export async function runActiveRequest<Result>(request: () => Promise<Result>, kind: WaitKind = 'read') {
@@ -44,8 +70,10 @@ export async function runActiveRequest<Result>(request: () => Promise<Result>, k
 }
 
 export function clearActiveRequests() {
+  const initial = hasInitialReads()
   pending.clear()
   updateWait()
+  if (initial) notifyInitialReads()
 }
 
 export function subscribeWait(listener: () => void) {
@@ -61,10 +89,10 @@ export function useInitialReadWait(isFetching: boolean, hasData: boolean) {
   const firstRead = useRef(!hasData)
   useEffect(() => {
     if (!firstRead.current) return
-    if (!isFetching || hasData) {
+    if (hasData) {
       firstRead.current = false
       return
     }
-    return beginActiveRequest()
+    if (isFetching) return beginInitialRead()
   }, [isFetching, hasData])
 }

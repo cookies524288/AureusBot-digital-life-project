@@ -116,18 +116,33 @@ return {x:rect.left+8,y:rect.top+8};
     _evaluate(page, "await wait(() => document.querySelector('dialog:modal'), '重新打开确认框');")
 
 
-def test_route_blur_fade_and_reduced_motion(page: Browser) -> None:
+def test_route_top_down_blur_and_reduced_motion(page: Browser) -> None:
     result = _evaluate(
         page,
         """
+const route = document.querySelector('.console-route');
+await wait(() => !route.hasAttribute('data-route-waiting'), '总览内容出现');
+const visibility = [];
+const observer = new MutationObserver(() => {
+  const content = getComputedStyle(route).visibility;
+  const background = getComputedStyle(route.parentElement).visibility;
+  visibility.push([content, background]);
+});
+observer.observe(route, {attributeFilter: ['data-route-waiting']});
 link('/timeline').click();
-await wait(() => location.pathname === '/timeline' && heading('时间线'), '时间线');
-const animation=document.querySelector('.console-route').getAnimations()[0];
-const frames = animation.effect.getKeyframes().map(f=>[f.filter,f.opacity]);
-return [animation.effect.getTiming().duration,...frames];
+await wait(() => location.pathname === '/timeline' && heading('时间线')
+  && !route.hasAttribute('data-route-waiting'), '时间线内容出现');
+observer.disconnect();
+const animation = route.getAnimations()[0];
+const frames = animation.effect.getKeyframes().map(frame => [frame.filter, frame.maskPosition]);
+return [visibility, animation.effect.getTiming().duration, ...frames];
 """,
     )
-    assert result == [1500, ["blur(5px)", "0"], ["blur(0px)", "1"]]
+    visibility, duration, first, last = result
+    assert ["hidden", "visible"] in visibility
+    assert duration == 1500
+    assert first == ["blur(5px)", "50% 100%"]
+    assert last == ["blur(0px)", "50% 0%"]
     page.command(
         "Emulation.setEmulatedMedia",
         features=[{"name": "prefers-reduced-motion", "value": "reduce"}],
@@ -135,9 +150,11 @@ return [animation.effect.getTiming().duration,...frames];
     result = _evaluate(
         page,
         """
+const route = document.querySelector('.console-route');
 link('/overview').click();
-await wait(() => location.pathname === '/overview' && heading('总览'), '总览');
-return document.querySelector('.console-route').getAnimations().length;
+await wait(() => location.pathname === '/overview' && heading('总览')
+  && !route.hasAttribute('data-route-waiting'), '总览内容出现');
+return route.getAnimations().length;
 """,
     )
     assert result == 0

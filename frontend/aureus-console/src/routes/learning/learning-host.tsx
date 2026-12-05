@@ -5,6 +5,7 @@ import { requestLogin, useAuth } from '../../lib/auth'
 import { useConsoleLive } from '../../lib/console-live'
 import { currentFont } from '../../lib/font'
 import { currentTheme, subscribeTheme } from '../../lib/theme'
+import { beginInitialRead } from '../../lib/wait'
 import '../console-pages.css'
 import './learning-host.css'
 
@@ -91,12 +92,20 @@ export default function LearningHost() {
     style.rel = 'stylesheet'
     style.href = '/learning-workbench/workbench.css'
     style.crossOrigin = 'anonymous'
+    const styled = new Promise<void>((resolve, reject) => {
+      style.onload = () => resolve()
+      style.onerror = () => reject(new Error('学习工作台样式加载失败。'))
+    })
     shadow.append(style)
     const session = ++sessionNumber
     activeSession.current = session
-    void loadWorkbench(root, session, () => mounted.current && activeSession.current === session).catch(failure => {
-      if (mounted.current && activeSession.current === session) setError(failure instanceof Error ? failure.message : '学习工作台加载失败。')
-    })
+    const initialReadDone = beginInitialRead()
+    const isActive = () => mounted.current && activeSession.current === session
+    void Promise.all([styled, loadWorkbench(root, session, isActive)])
+      .catch(failure => {
+        if (isActive()) setError(failure instanceof Error ? failure.message : '学习工作台加载失败。')
+      })
+      .finally(initialReadDone)
     window.dispatchEvent(new Event('aureus-learning-enter'))
     const unauthorized = (event: Event) => {
       const next = (event as CustomEvent<{ next?: unknown }>).detail?.next
@@ -106,6 +115,8 @@ export default function LearningHost() {
     window.addEventListener('aureus-login-required', unauthorized)
     return () => {
       mounted.current = false
+      initialReadDone()
+      style.onload = style.onerror = null
       window.dispatchEvent(new Event('aureus-learning-leave'))
       endWorkbench()
       window.removeEventListener('aureus-login-required', unauthorized)
