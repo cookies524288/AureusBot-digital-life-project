@@ -329,11 +329,18 @@ def test_console_chat_auth_loss_drops_private_state_and_returns_to_chat(
         _console_browser(tmp_path / "chrome", service.origin, 390, 844) as browser,
     ):
         _open_chat(browser, service.origin)
-        _evaluate(browser, "chatDraft('合成会话隐私草稿'); await sleep(16);")
+        _evaluate(
+            browser,
+            "await wait(() => button('更早的消息')?.closest('.console-route')?.inert === false, "
+            "'历史翻页按钮可交互'); "
+            "chatDraft('合成会话隐私草稿'); await sleep(16);",
+        )
         service.sessions.revoke_all()
         _evaluate(
             browser,
-            "button('更早的消息').click(); "
+            "await wait(() => location.pathname === '/auth' || button('更早的消息'), "
+            "'会话已回登录或可以请求更早历史'); "
+            "button('更早的消息')?.click(); "
             "await wait(() => heading('登录 Aureus'), '401未回登录');",
         )
         assert browser.evaluate("new URL(location.href).searchParams.get('next')") == "/chat"
