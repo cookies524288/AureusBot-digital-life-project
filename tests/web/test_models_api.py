@@ -31,7 +31,7 @@ from aureus.organs import (
     OrganStrategy,
     ProviderProtocol,
     ReasoningLevel,
-    llm_adapter,
+    model_probe,
 )
 from aureus.organs.model_config import VERIFIED_REASONING_OFF
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker, SafetyGateway
@@ -243,7 +243,7 @@ def test_model_probe_distinguishes_ledger_write_failure_from_rejection(
         return chunks()
 
     monkeypatch.setattr(
-        llm_adapter, "_import_litellm", lambda: SimpleNamespace(acompletion=complete)
+        model_probe, "_import_litellm", lambda: SimpleNamespace(acompletion=complete)
     )
     ledger = Ledger(rig.paths.database_file, rig.clock, calendar=BudgetCalendar(UTC))
     ledger.open()

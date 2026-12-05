@@ -23,7 +23,16 @@ SOURCE_HELP = {
 }
 _MODULES = {
     "channel": ("channels.qq", "channels.onebot_transport", "heartbeat.inbox_media"),
-    "model": ("organs.llm_adapter", "safety.gateway", "safety.ledger"),
+    "model": (
+        "organs.llm_adapter",
+        "organs.http_transport",
+        "organs.llm_organ",
+        "organs.embedding_organ",
+        "organs.reranker_organ",
+        "organs.model_probe",
+        "safety.gateway",
+        "safety.ledger",
+    ),
     "startup": ("core.runtime", "web.runner", "cli.launcher", "cli.main"),
     "background": ("heartbeat.main_loop", "heartbeat.language_runner", "heartbeat.emoji_selection"),
 }

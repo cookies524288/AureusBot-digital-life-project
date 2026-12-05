@@ -81,7 +81,7 @@ def test_model_assembly_compares_effective_first_token_limit_to_thought_limit(
         config = config.replace("[[models]]", f"first_token_timeout_seconds = {first}\n[[models]]")
     paths.models_config_file.write_text(config, encoding="utf-8")
     completion = FakeCompletion()
-    monkeypatch.setattr("aureus.organs.llm_adapter._load_litellm_completion", lambda: completion)
+    monkeypatch.setattr("aureus.organs.llm_organ._load_litellm_completion", lambda: completion)
 
     def assemble() -> ModelRuntime:
         return _build_organ_bus(
@@ -115,8 +115,8 @@ async def test_preparing_does_not_apply_and_switching_keeps_inflight_calls(
             await release.wait()
         return make_response(model)
 
-    monkeypatch.setattr("aureus.organs.llm_adapter._load_litellm_completion", lambda: complete)
-    monkeypatch.setattr("aureus.organs.llm_adapter.count_prompt_tokens", lambda _: 4)
+    monkeypatch.setattr("aureus.organs.llm_organ._load_litellm_completion", lambda: complete)
+    monkeypatch.setattr("aureus.organs.llm_organ.count_prompt_tokens", lambda _: 4)
     bus = OrganBus()
     runtime = ModelRuntime(bus, KeyResolver(tmp_path / "absent.env", environ={}), fake_organs=False)
     original = runtime.prepare(config_for("old"))
@@ -143,7 +143,7 @@ async def test_unconfigured_routes_never_load_or_call_a_model(
     def reject_loading() -> None:
         raise AssertionError("不应加载真实调用函数")
 
-    monkeypatch.setattr("aureus.organs.llm_adapter._load_litellm_completion", reject_loading)
+    monkeypatch.setattr("aureus.organs.llm_organ._load_litellm_completion", reject_loading)
     runtime = ModelRuntime(
         OrganBus(), KeyResolver(tmp_path / "absent.env", environ={}), fake_organs=False
     )
@@ -163,7 +163,7 @@ async def test_all_disabled_models_make_the_organ_call_fail_with_a_clear_error(
     def reject_loading() -> None:
         raise AssertionError("停用的模型不应加载真实调用函数")
 
-    monkeypatch.setattr("aureus.organs.llm_adapter._load_litellm_completion", reject_loading)
+    monkeypatch.setattr("aureus.organs.llm_organ._load_litellm_completion", reject_loading)
     raw = config_for("chosen").model_dump(mode="json")
     raw["models"][0]["enabled"] = False
     runtime = ModelRuntime(
@@ -189,8 +189,8 @@ async def test_disabled_model_is_skipped_and_reenabling_restores_it(
             raise RuntimeError("仅供测试的模型失败")
         return make_response(kwargs["model"])
 
-    monkeypatch.setattr("aureus.organs.llm_adapter._load_litellm_completion", lambda: complete)
-    monkeypatch.setattr("aureus.organs.llm_adapter.count_prompt_tokens", lambda _: 4)
+    monkeypatch.setattr("aureus.organs.llm_organ._load_litellm_completion", lambda: complete)
+    monkeypatch.setattr("aureus.organs.llm_organ.count_prompt_tokens", lambda _: 4)
     raw = config_for("first").model_dump(mode="json")
     raw["models"][0]["name"] = "first"
     raw["models"].append(
@@ -233,7 +233,7 @@ def test_partial_preparation_failure_preserves_organs_and_availability(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "aureus.organs.llm_adapter._load_litellm_completion", lambda: FakeCompletion()
+        "aureus.organs.llm_organ._load_litellm_completion", lambda: FakeCompletion()
     )
     runtime = ModelRuntime(
         OrganBus(), KeyResolver(tmp_path / "absent.env", environ={}), fake_organs=False
@@ -273,7 +273,7 @@ async def test_removing_an_organ_keeps_its_inflight_call(
         await release.wait()
         return make_response(kwargs["model"])
 
-    monkeypatch.setattr("aureus.organs.llm_adapter._load_litellm_completion", lambda: complete)
+    monkeypatch.setattr("aureus.organs.llm_organ._load_litellm_completion", lambda: complete)
     runtime = ModelRuntime(
         OrganBus(), KeyResolver(tmp_path / "absent.env", environ={}), fake_organs=False
     )
@@ -308,8 +308,8 @@ async def test_inflight_fallback_uses_the_original_routes_after_reload(
             raise RuntimeError("仅供测试的模型失败")
         return make_response(model)
 
-    monkeypatch.setattr("aureus.organs.llm_adapter._load_litellm_completion", lambda: complete)
-    monkeypatch.setattr("aureus.organs.llm_adapter.count_prompt_tokens", lambda _: 4)
+    monkeypatch.setattr("aureus.organs.llm_organ._load_litellm_completion", lambda: complete)
+    monkeypatch.setattr("aureus.organs.llm_organ.count_prompt_tokens", lambda _: 4)
     runtime = ModelRuntime(
         OrganBus(), KeyResolver(tmp_path / "absent.env", environ={}), fake_organs=False
     )
@@ -339,7 +339,7 @@ async def test_fake_reload_never_loads_the_real_adapter(
     def reject_loading() -> None:
         raise AssertionError("假器官模式不应加载真实模型")
 
-    monkeypatch.setattr("aureus.organs.llm_adapter._load_litellm_completion", reject_loading)
+    monkeypatch.setattr("aureus.organs.llm_organ._load_litellm_completion", reject_loading)
     runtime = ModelRuntime(
         OrganBus(), KeyResolver(tmp_path / "absent.env", environ={}), fake_organs=True
     )
@@ -364,7 +364,7 @@ async def test_loading_a_completion_does_not_run_on_the_event_loop(
         loaded_threads.append(threading.get_ident())
         return complete
 
-    monkeypatch.setattr("aureus.organs.llm_adapter._load_litellm_completion", load_completion)
+    monkeypatch.setattr("aureus.organs.llm_organ._load_litellm_completion", load_completion)
     runtime = ModelRuntime(
         OrganBus(), KeyResolver(tmp_path / "absent.env", environ={}), fake_organs=False
     )

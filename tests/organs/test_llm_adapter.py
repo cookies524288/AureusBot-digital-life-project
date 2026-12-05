@@ -18,7 +18,7 @@ from PIL import Image
 
 from aureus.common import ManualClock
 from aureus.common.config import ConfigError
-from aureus.organs import llm_adapter
+from aureus.organs import embedding_organ, http_transport, model_probe
 from aureus.organs.api_keys import KeyResolver
 from aureus.organs.interface import (
     CallAttempt,
@@ -445,7 +445,7 @@ async def test_image_embedding_passes_loopback_flag(
             usage=SimpleNamespace(prompt_tokens=4, completion_tokens=0),
         )
 
-    monkeypatch.setattr(llm_adapter, "_post_embeddings", fake_post)
+    monkeypatch.setattr(embedding_organ, "_post_embeddings", fake_post)
     organ = EmbeddingOrgan(
         "image_embedding",
         [image_embedding_route(base_url=base_url)],
@@ -472,7 +472,7 @@ async def test_image_embedding_converts_in_worker_thread(
         assert data_uri is False
         return tuple(base64.b64encode(value).decode("ascii") for value in inputs)
 
-    monkeypatch.setattr(llm_adapter, "_embedding_images", fake_images)
+    monkeypatch.setattr(embedding_organ, "_embedding_images", fake_images)
 
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"data": [{"index": 0, "embedding": [1.0]}]})
@@ -981,7 +981,7 @@ async def test_model_probe_stream_records_visible_text_and_final_usage(
 
     completion = FakeCompletion(chunks())
     monkeypatch.setattr(
-        llm_adapter, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
+        model_probe, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
     )
     config = make_config(protocol=protocol)
     result = await probe_model(config.models[0], config.providers[0], keys)
@@ -1018,7 +1018,7 @@ async def test_text_probe_accepts_a_streamed_test_tool_call(
 
     completion = FakeCompletion(chunks())
     monkeypatch.setattr(
-        llm_adapter, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
+        model_probe, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
     )
     config = make_config()
     result = await probe_model(config.models[0], config.providers[0], keys)
@@ -1053,7 +1053,7 @@ async def test_model_probe_closes_failed_stream_and_sanitizes_error(
 
     completion = FakeCompletion(chunks())
     monkeypatch.setattr(
-        llm_adapter, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
+        model_probe, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
     )
     config = make_config()
     with pytest.raises(OrganCallError, match="超时") as error:
@@ -1080,7 +1080,7 @@ async def test_probe_falls_back_to_non_streaming_when_stream_has_no_content(
 
     completion = FakeCompletion(chunks(), make_response("OK", 8, 2))
     monkeypatch.setattr(
-        llm_adapter, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
+        model_probe, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
     )
     config = make_config()
     result = await probe_model(config.models[0], config.providers[0], keys)
@@ -1114,7 +1114,7 @@ async def test_probe_accepts_reasoning_only_and_says_so(
     setattr(fallback.choices[0].message, field, "再想一想")
     completion = FakeCompletion(chunks(), fallback)
     monkeypatch.setattr(
-        llm_adapter, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
+        model_probe, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
     )
     config = make_config()
     result = await probe_model(config.models[0], config.providers[0], keys)
@@ -1155,7 +1155,7 @@ async def test_local_embedding_probe_uses_direct_client(
     def fail_import() -> Any:
         raise AssertionError("本地嵌入不应导入 litellm")
 
-    monkeypatch.setattr(llm_adapter, "_import_litellm", fail_import)
+    monkeypatch.setattr(model_probe, "_import_litellm", fail_import)
     bodies: list[dict[str, Any]] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
@@ -1226,14 +1226,14 @@ async def test_probe_latency_excludes_client_creation(
     keys: KeyResolver, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     clock = FakeEmbeddingClock()
-    monkeypatch.setattr(llm_adapter, "_request_time", clock)
+    monkeypatch.setattr(http_transport, "_request_time", clock)
 
     class SlowClient(httpx.AsyncClient):
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             clock.seconds += 0.5
             super().__init__(*args, **kwargs)
 
-    monkeypatch.setattr(llm_adapter.httpx, "AsyncClient", SlowClient)
+    monkeypatch.setattr(http_transport.httpx, "AsyncClient", SlowClient)
 
     def respond(request: httpx.Request) -> httpx.Response:
         clock.seconds += 0.007
@@ -1265,7 +1265,7 @@ async def test_embedding_client_is_reused_between_calls(
             created.append(self)
             super().__init__(*args, **kwargs)
 
-    monkeypatch.setattr(llm_adapter.httpx, "AsyncClient", CountingClient)
+    monkeypatch.setattr(http_transport.httpx, "AsyncClient", CountingClient)
     organ = EmbeddingOrgan(
         "text_embedding",
         [local_embedding_route()],
@@ -1292,7 +1292,7 @@ async def test_embedding_client_closes_on_shutdown(
             created.append(self)
             super().__init__(*args, **kwargs)
 
-    monkeypatch.setattr(llm_adapter.httpx, "AsyncClient", CountingClient)
+    monkeypatch.setattr(http_transport.httpx, "AsyncClient", CountingClient)
 
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"data": [{"index": 0, "embedding": [1.0]}]})
@@ -1323,7 +1323,7 @@ async def test_remote_embedding_still_uses_litellm(
     result = SimpleNamespace(data=[{"embedding": [0.1]}], usage=make_response(None, 5, 0).usage)
     embedding = FakeCompletion(result)
     monkeypatch.setattr(
-        llm_adapter, "_import_litellm", lambda: SimpleNamespace(aembedding=embedding)
+        model_probe, "_import_litellm", lambda: SimpleNamespace(aembedding=embedding)
     )
     config = make_config(protocol="openai_responses", big_kind="embedding", organ_models=("small",))
     response = await probe_model(config.models[0], config.providers[0], keys)
@@ -1340,7 +1340,7 @@ async def test_remote_embedding_does_not_report_nonnumeric_vector_as_success(
 ) -> None:
     result = SimpleNamespace(data=[{"embedding": ["not a number"]}], usage=None)
     monkeypatch.setattr(
-        llm_adapter, "_import_litellm", lambda: SimpleNamespace(aembedding=FakeCompletion(result))
+        model_probe, "_import_litellm", lambda: SimpleNamespace(aembedding=FakeCompletion(result))
     )
     config = make_config(protocol="openai_responses", big_kind="embedding", organ_models=("small",))
     with pytest.raises(OrganCallError, match="返回内容为空或格式异常") as error:
@@ -1414,7 +1414,7 @@ async def test_local_chat_probe_uses_direct_http(
     def fail_import() -> Any:
         raise AssertionError("本地对话不应导入 litellm")
 
-    monkeypatch.setattr(llm_adapter, "_import_litellm", fail_import)
+    monkeypatch.setattr(model_probe, "_import_litellm", fail_import)
     bodies: list[dict[str, Any]] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
@@ -1550,7 +1550,7 @@ async def test_tool_probe_uses_the_shared_tool_parsing(
     ]
     completion = FakeCompletion(raw)
     monkeypatch.setattr(
-        llm_adapter, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
+        model_probe, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
     )
     config = make_config()
     result = await probe_model(config.models[0], config.providers[0], keys, capability="tools")
@@ -1581,7 +1581,7 @@ async def test_tool_probe_requires_the_maibot_test_tool(
     ]
     completion = FakeCompletion(raw)
     monkeypatch.setattr(
-        llm_adapter, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
+        model_probe, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
     )
     config = make_config()
     with pytest.raises(ModelProbeError, match=MODEL_TEST_TOOL_MISSING_REASON):
@@ -1603,7 +1603,7 @@ async def test_reasoning_probe_requires_the_maibot_test_tool(
     raw.choices[0].message.reasoning_content = "先想一想"
     completion = FakeCompletion(raw)
     monkeypatch.setattr(
-        llm_adapter, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
+        model_probe, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
     )
     config = make_config()
     result = await probe_model(
@@ -1624,7 +1624,7 @@ async def test_reasoning_probe_rejects_reasoning_without_tool_call(
     raw.choices[0].message.reasoning_content = "只想不做"
     completion = FakeCompletion(raw)
     monkeypatch.setattr(
-        llm_adapter, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
+        model_probe, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
     )
     config = make_config()
     with pytest.raises(ModelProbeError, match=MODEL_TEST_TOOL_MISSING_REASON) as error:
@@ -1816,7 +1816,7 @@ async def test_circuit_breaker_records_skip_reason(keys: KeyResolver) -> None:
 async def test_probe_first_chunk_timeout_falls_back_to_non_streaming(
     keys: KeyResolver, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(llm_adapter, "PROBE_FIRST_CHUNK_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(model_probe, "PROBE_FIRST_CHUNK_TIMEOUT_SECONDS", 0.05)
     bodies: list[dict[str, Any]] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
@@ -1858,7 +1858,7 @@ async def test_probe_first_chunk_timeout_falls_back_to_non_streaming(
 async def test_probe_first_chunk_with_data_does_not_fall_back(
     keys: KeyResolver, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(llm_adapter, "PROBE_FIRST_CHUNK_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(model_probe, "PROBE_FIRST_CHUNK_TIMEOUT_SECONDS", 0.05)
 
     async def partial() -> AsyncIterator[Any]:
         yield make_stream_chunk(content="O")
@@ -1867,7 +1867,7 @@ async def test_probe_first_chunk_with_data_does_not_fall_back(
 
     completion = FakeCompletion(partial(), make_response("OK", 8, 2))
     monkeypatch.setattr(
-        llm_adapter, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
+        model_probe, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
     )
     config = make_config()
     with pytest.raises(OrganCallError, match="超时"):
@@ -2093,7 +2093,7 @@ async def test_local_calls_stay_direct_and_proxy_free(
             created.append((self, bool(kwargs.get("trust_env"))))
             super().__init__(*args, **kwargs)
 
-    monkeypatch.setattr(llm_adapter.httpx, "AsyncClient", RecordingClient)
+    monkeypatch.setattr(http_transport.httpx, "AsyncClient", RecordingClient)
 
     def respond(request: httpx.Request) -> httpx.Response:
         requests.append(request)
@@ -2167,14 +2167,14 @@ async def test_remote_calls_reuse_one_client(
             created.append((self, bool(kwargs.get("trust_env"))))
             super().__init__(*args, **kwargs)
 
-    monkeypatch.setattr(llm_adapter.httpx, "AsyncClient", RecordingClient)
+    monkeypatch.setattr(http_transport.httpx, "AsyncClient", RecordingClient)
 
     async def chunks() -> AsyncIterator[Any]:
         yield make_stream_chunk(content="远程")
 
     library = ModuleType("litellm")
     library.acompletion = FakeCompletion(chunks(), chunks())  # type: ignore[attr-defined]
-    monkeypatch.setattr(llm_adapter, "_import_litellm", lambda: library)
+    monkeypatch.setattr(model_probe, "_import_litellm", lambda: library)
     config = make_config()
     route = ModelRoute(config.models[0], config.providers[0], None, None)
 
@@ -2225,7 +2225,7 @@ async def test_remote_chat_still_uses_litellm(
 
     completion = FakeCompletion(chunks())
     monkeypatch.setattr(
-        llm_adapter, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
+        model_probe, "_import_litellm", lambda: SimpleNamespace(acompletion=completion)
     )
     config = make_config()
     result = await probe_model(config.models[0], config.providers[0], keys)
