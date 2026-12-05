@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from PIL import Image
 
-import aureus.memory.emoji as emoji_module
+import aureus.memory.emoji_store as emoji_module
 from aureus.common import ManualClock
 from aureus.memory.emoji import EmojiStore
 
