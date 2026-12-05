@@ -91,6 +91,7 @@ class Trace:
     probing: Event = field(default_factory=Event)
     release_probe: Event = field(default_factory=Event)
     probe_failure: str = ""
+    probe_passes: bool = False
 
 
 @pytest.fixture(scope="module")
@@ -191,13 +192,19 @@ def models_service(
                             "reply": "合成测速回复",
                             "latency_ms": 12,
                         },
-                        {
-                            "capability": "tools",
-                            "input": {"tools": [{"function": {"name": "fixture_tool"}}]},
-                            "sent": False,
-                            "reply": "",
-                            "error": "合成工具失败",
-                        },
+                        *(
+                            []
+                            if trace.probe_passes
+                            else [
+                                {
+                                    "capability": "tools",
+                                    "input": {"tools": [{"function": {"name": "fixture_tool"}}]},
+                                    "sent": False,
+                                    "reply": "",
+                                    "error": "合成工具失败",
+                                }
+                            ]
+                        ),
                     ],
                 }
             )
@@ -498,7 +505,8 @@ await press('保存厂商');
 await wait(() => !dialog() && text('厂商已添加。'), '厂商读回');
 await selectProvider('合成厂商');
 await press('网络测速');
-await wait(() => text('服务商网络测试'), '厂商网络回执');
+await wait(() => /模型厂商网络测试 · 合成厂商 · [0-9]+ ms/.test(document.body.innerText),
+  '厂商网络回执');
 await press('添加模型');
 await wait(dialog, '模型草稿');
 dialog().querySelector('details').open = true;
@@ -512,7 +520,7 @@ await press('保存模型');
 await wait(() => !dialog() && text('模型已添加。'), '模型读回');
 await invoke('测速');
 await wait(() => text('模型测试 1/2 通过'), '模型探测摘要');
-await press('查看详情');
+await pressAria('查看详情');
 await wait(() => text('合成测速回复') && text('合成工具失败'), '模型探测结果');
 check(dialog().innerText.includes('合成发送内容') && dialog().innerText.includes('fixture_tool'),
   '输入详情');
@@ -701,6 +709,7 @@ def test_probe_cards_expire_close_individually_and_suppress_duplicate_requests(
         models_service(tmp_path, models_bundle, monkeypatch) as (origin, _rig, trace),
         _console_browser(tmp_path / "chrome", origin, 1280, 800) as browser,
     ):
+        trace.probe_passes = True
         _navigate(browser, "/models-candidate")
         _form(browser, GOOD)
         _evaluate(
@@ -715,7 +724,15 @@ change(field('模型名称'), '测速模型'); change(field('模型标识符'), 
 await press('保存模型'); await wait(() => !dialog(), '模型读回');
 await selectProvider('测速厂商');
 await press('网络测速');
-await wait(() => text('服务商网络测试 ·'), '成功结果');
+window.successfulProviderProbe = await wait(() => [
+  ...document.querySelectorAll('.models-probes [role=status]')
+].find(node => /模型厂商网络测试 · 测速厂商 · [0-9]+ ms/.test(node.textContent)), '厂商成功结果');
+await invoke('测速');
+const success = await wait(() => [...document.querySelectorAll('.models-probes [role=status]')]
+  .find(node => node.textContent.includes('模型测试通过')), '模型成功结果');
+check(success.style.getPropertyValue('--notice-duration') === '5000ms'
+  && success.querySelector('.notice-progress'), '模型成功卡五秒与进度条');
+window.successfulModelProbe = success;
 """,
         )
         trace.hold_probe = True
@@ -730,7 +747,7 @@ await wait(() => probe.disabled && probe.getAttribute('aria-busy') === 'true', '
 """,
         )
         assert trace.probing.wait(5)
-        assert trace.probes.count("/api/models/test") == 1
+        assert trace.probes.count("/api/models/test") == 2
         trace.release_probe.set()
         _evaluate(browser, CONTROLS + "await wait(() => text('第一条合成错误'), '第一张错误卡');")
         trace.probe_failure = "第二条合成错误"
@@ -740,17 +757,20 @@ await wait(() => probe.disabled && probe.getAttribute('aria-busy') === 'true', '
             + """
 await invoke('测速'); await wait(() => text('第二条合成错误'), '第二张错误卡');
 const results = document.querySelector('[aria-label="测试结果"]');
-await wait(() => !results.querySelector('[role=status]'), '成功卡自动过期');
+await wait(() => !window.successfulModelProbe.isConnected, '模型成功卡自动过期');
 const errors = [...results.querySelectorAll('[role=alert]')];
 check(errors.length === 2, '所有错误卡保留');
-errors[0].querySelector('button').click();
+check(errors.every(card => card.style.getPropertyValue('--notice-duration') === '8000ms'
+  && card.querySelector('.notice-progress')), '模型失败卡八秒与进度条');
+errors[0].querySelector('button[aria-label="关闭提示"]').click();
 await wait(() => !text('第一条合成错误'), '仅关闭第一张');
 check(text('第二条合成错误'), '第二张错误仍在');
-errors[1].querySelector('button').click();
+errors[1].querySelector('button[aria-label="关闭提示"]').click();
+await wait(() => !window.successfulProviderProbe.isConnected, '厂商成功卡自动过期');
 await wait(() => !document.querySelector('[aria-label="测试结果"]'), '全部手动关闭');
 """,
         )
-        assert trace.probes.count("/api/models/test") == 2
+        assert trace.probes.count("/api/models/test") == 3
 
 
 @pytest.mark.parametrize("width", [390, 1280])
@@ -805,9 +825,8 @@ change(search, 'UNIQUE-ID');
 await wait(() => counts() === '全部:1;North:1;South:0', '唯一标识匹配，不隐藏零结果厂商');
 check(empty()?.checkVisibility() && empty().textContent === '没有匹配的模型。', '选中厂商为空');
 await selectProvider('North');
-const row = document.querySelector('.models-table tbody tr');
-const card = document.querySelector('.models-model-card');
-check((row.checkVisibility() ? row : card).innerText.includes('First'), '按厂商显示真实匹配项');
+await wait(() => [...document.querySelectorAll('.models-table tbody tr, .models-model-card')]
+  .some(node => node.checkVisibility() && node.innerText.includes('First')), '按厂商显示匹配项');
 change(search, 'no-such-model');
 await wait(() => counts() === '全部:0;North:0;South:0', '无匹配仍保留所有厂商');
 check(empty()?.checkVisibility() && empty().textContent === '没有匹配的模型。', '零结果提示可见');
