@@ -134,7 +134,9 @@ def mock_models(*, vision: bool = False) -> ModelsConfig:
                     "vision": vision,
                 }
             ],
-            "organs": {organ: {"models": ["sample"]} for organ in BUILTIN_ORGANS},
+            "organs": {
+                organ: {"models": ["sample"]} for organ in BUILTIN_ORGANS if organ != "reranker"
+            },
         }
     )
 
@@ -886,7 +888,7 @@ async def test_live_chat_http_uses_fixed_maibot_prompt_fragments(
                     "reply",
                     {
                         "addressed_to_me": "yes",
-                        "reply_reference": "聊聊观测计划",
+                        "monologue": "我想聊聊观测计划",
                         "length": "短",
                     },
                 )
@@ -967,6 +969,7 @@ async def test_live_chat_http_uses_fixed_maibot_prompt_fragments(
                     recent_message_limit=5,
                     message_debounce_mode="off",
                     planner_message_steering=False,
+                    planner_deferred_tools_enabled=False,
                     split_reply_enabled=True,
                     shutdown_grace_seconds=0,
                 )
@@ -1033,7 +1036,7 @@ async def test_live_chat_http_uses_fixed_maibot_prompt_fragments(
                 assert planner_text.index(planner_task) < planner_text.index(
                     "发言必须通过reply工具"
                 )
-                assert "不输出草稿或推理过程" in planner_text
+                assert "不要输出草稿或推理过程" in planner_text
             else:
                 assert reply_tone in reply_text.splitlines()
                 assert reply_task in reply_text.splitlines()
@@ -1547,7 +1550,7 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
         assert baseline["plan"].index("制定下一步计划") < baseline["plan"].index(
             "发言必须通过reply工具"
         )
-        assert "不输出草稿或推理过程" in baseline["plan"]
+        assert "不要输出草稿或推理过程" in baseline["plan"]
         assert "日常且口语化的回复" in baseline["reply"]
         rich_reply = baseline["reply_references"]
         assert rich_reply.index("对方说到了旅行") < rich_reply.index("日常且口语化的回复")
