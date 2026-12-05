@@ -5,7 +5,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from threading import Thread
 from time import monotonic, sleep
 
 import httpx
@@ -19,7 +18,7 @@ from aureus.heartbeat.live import LiveEventHub
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
 from aureus.web.server import SESSION_COOKIE
-from tests.web.browser_harness import Browser
+from tests.web.browser_harness import Browser, start_browser_server_thread
 from tests.web.test_console_browser import (
     _bind_browser_listener,
     _console_browser,
@@ -100,8 +99,7 @@ def _chat_service(tmp_path: Path, *, incremental_updates: bool = False) -> Itera
             listener.listen()
             origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
             server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
-            thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-            thread.start()
+            thread = start_browser_server_thread(server, listener)
             try:
                 deadline = monotonic() + 5
                 while not server.started:

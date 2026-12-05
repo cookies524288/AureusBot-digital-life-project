@@ -6,7 +6,6 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
-from threading import Thread
 from time import monotonic, sleep
 
 import pytest
@@ -23,6 +22,7 @@ from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, creat
 from aureus.web.config_files import ConfigService
 from tests.heartbeat.test_memory_summary import Rig, _answer
 from tests.heartbeat.test_memory_summary import rig as rig
+from tests.web.browser_harness import start_browser_server_thread
 from tests.web.test_console_browser import (
     _bind_browser_listener,
     _console_browser,
@@ -141,8 +141,7 @@ def _serve(app: FastAPI) -> Iterator[str]:
         _bind_browser_listener(listener)
         listener.listen()
         server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
-        thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-        thread.start()
+        thread = start_browser_server_thread(server, listener)
         try:
             deadline = monotonic() + 5
             while not server.started:

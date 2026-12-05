@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from threading import Event, Thread
+from threading import Event
 from time import monotonic, sleep
 
 import httpx
@@ -26,6 +26,7 @@ from aureus.common import WebConfig
 from aureus.core.embedding_progress import EmbeddingProgress
 from aureus.web import create_app
 from aureus.web.server import SESSION_COOKIE
+from tests.web.browser_harness import start_browser_server_thread
 from tests.web.config_rig import ConfigRig
 from tests.web.test_console_browser import (
     _bind_browser_listener,
@@ -176,8 +177,7 @@ def _service(tmp_path: Path, bundle: Path | None) -> Iterator[tuple[str, ConfigR
             listener.listen()
             origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
             server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
-            thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-            thread.start()
+            thread = start_browser_server_thread(server, listener)
             try:
                 deadline = monotonic() + 5
                 while not server.started:

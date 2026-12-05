@@ -6,7 +6,6 @@ import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from threading import Thread
 from time import monotonic, sleep
 
 import httpx
@@ -18,6 +17,7 @@ from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
 from aureus.web.server import SESSION_COOKIE
+from tests.web.browser_harness import start_browser_server_thread
 from tests.web.test_console_browser import (
     _bind_browser_listener,
     _console_browser,
@@ -98,8 +98,7 @@ def _people_service(tmp_path: Path, bundle: Path) -> Iterator[tuple[str, Rig]]:
             listener.listen()
             origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
             server = uvicorn.Server(uvicorn.Config(rig.app, access_log=False, log_level="warning"))
-            thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-            thread.start()
+            thread = start_browser_server_thread(server, listener)
             try:
                 deadline = monotonic() + 5
                 while not server.started:
