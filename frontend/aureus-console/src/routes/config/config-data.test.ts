@@ -51,3 +51,19 @@ test('QQ 补图与斗图冷却分别显示有效值，并按真实配置键保�
       .toEqual({ heartbeat: { qq_emoji_duel_cooldown_seconds: 210.5 } })
   }
 })
+
+test('QQ 空间工作目录支持填写和清空', () => {
+  const data: ConfigData = {
+    exists: true, readonly: [], password_sections: [], no_default: [],
+    config: { qzone: { bot_work_directory: 'E:/Aureus' } },
+    schema: { properties: { qzone: { $ref: '#/$defs/QzoneConfig' } }, $defs: { QzoneConfig: { properties: {
+      bot_work_directory: { type: 'string', default: '' },
+    } } } },
+  }
+  const [field] = configFields(data, true)
+  expect(field).toMatchObject({ key: 'qzone.bot_work_directory', tab: 'qzone', title: 'Bot 个人工作目录', defaultValue: '' })
+  expect(searchConfig([field], 'Gallery', true)).toHaveLength(1)
+  for (const path of ['E:/合成图库', '']) {
+    expect(nestedChanges({ [field.key]: parseConfigValue(field, path).value })).toEqual({ qzone: { bot_work_directory: path } })
+  }
+})

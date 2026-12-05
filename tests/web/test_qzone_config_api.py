@@ -28,6 +28,7 @@ def test_qzone_configuration_is_authenticated_validated_and_persisted(tmp_path: 
             "post_enabled": True,
             "comment_enabled": True,
             "browse_cooldown_seconds": 1800,
+            "bot_work_directory": str(tmp_path / "我的工作目录"),
             "allowed_friend_account_ids": ["20000"],
         }
         assert rig.client.get("/api/qzone/status").status_code == 401
@@ -46,12 +47,26 @@ def test_qzone_configuration_is_authenticated_validated_and_persisted(tmp_path: 
         stored = load_runtime_config(rig.paths).qzone.model_dump(mode="json")
         assert rig.client.get("/api/config").json()["config"]["qzone"] == stored
         assert changes.items() <= stored.items()
+        for path in ("relative/Gallery", r"\\server\share", "bad\0path"):
+            response = rig.client.put(
+                "/api/config", json={"changes": {"qzone": {"bot_work_directory": path}}}
+            )
+            assert response.status_code == 422
+            assert (
+                load_runtime_config(rig.paths).qzone.bot_work_directory
+                == stored["bot_work_directory"]
+            )
         invalid = rig.client.put(
             "/api/config", json={"changes": {"qzone": {"allowed_friend_account_ids": ["not-qq"]}}}
         )
         assert invalid.status_code == 422
         assert load_runtime_config(rig.paths).qzone.model_dump(mode="json") == stored
         assert rig.client.get("/api/qzone/status").json()["enabled"] is False
+        cleared = rig.client.put(
+            "/api/config", json={"changes": {"qzone": {"bot_work_directory": ""}}}
+        )
+        assert cleared.status_code == 200 and cleared.json()["restart_required"] is True
+        assert load_runtime_config(rig.paths).qzone.bot_work_directory == ""
     finally:
         rig.close()
 

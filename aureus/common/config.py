@@ -12,6 +12,7 @@ import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal, Self
 from urllib.parse import urlsplit
 
@@ -724,6 +725,7 @@ class QzoneConfig(BaseModel):
     like_enabled: bool = True
     comment_enabled: bool = False
     post_enabled: bool = False
+    bot_work_directory: str = ""
     browse_cooldown_seconds: int = Field(default=3600, ge=300, le=86400)
     post_cooldown_seconds: int = Field(default=21600, ge=600, le=604800)
     comment_cooldown_seconds: int = Field(default=1800, ge=60, le=86400)
@@ -734,6 +736,18 @@ class QzoneConfig(BaseModel):
     allowed_friend_account_ids: tuple[
         Annotated[str, Field(pattern=r"^[1-9][0-9]{0,19}$")], ...
     ] = ()
+
+    @field_validator("bot_work_directory")
+    @classmethod
+    def check_bot_work_directory(cls, value: str) -> str:
+        """空值停用图库，填写时只接受运行主机上的本地绝对路径。"""
+        directory = value.strip()
+        path = Path(directory)
+        if directory and (
+            "\0" in directory or not path.is_absolute() or path.drive.startswith("\\\\")
+        ):
+            raise ValueError("Bot 个人工作目录须填写本机绝对路径，或留空关闭公开图库")
+        return directory
 
 
 class QQConfig(BaseModel):

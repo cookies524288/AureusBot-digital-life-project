@@ -85,7 +85,7 @@ export function parseConfigValue(field: ConfigField, raw: string | boolean): { v
     return ids.some(id => !/^(?:0|[1-9][0-9]{0,9})$/.test(id))
       ? { error: '每个表情 ID 须为 1–10 位数字，不含多余前导零。' } : { value: ids }
   }
-  if (field.key === 'speech_rules.active') return { value: text }
+  if (field.key === 'speech_rules.active' || field.key === 'qzone.bot_work_directory') return { value: text }
   if (field.schema.type === 'object') {
     try {
       const value: unknown = JSON.parse(text)

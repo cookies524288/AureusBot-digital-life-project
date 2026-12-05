@@ -46,6 +46,7 @@ export const runtimeFields: Record<string, readonly [string, string]> = {
   'qzone.like_enabled': ['允许动态点赞', ''],
   'qzone.comment_enabled': ['允许评论（需权限）', ''],
   'qzone.post_enabled': ['允许发说说（需权限）', ''],
+  'qzone.bot_work_directory': ['Bot 个人工作目录', '填写运行 Aureus 的本机绝对目录。保存并重启后，在 Gallery 子目录手动放入可公开发布的图片。留空关闭图库。'],
   'qzone.browse_cooldown_seconds': ['浏览冷却（秒）', ''],
   'qzone.post_cooldown_seconds': ['发帖冷却（秒）', ''],
   'qzone.comment_cooldown_seconds': ['评论冷却（秒）', ''],

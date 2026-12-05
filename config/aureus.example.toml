@@ -697,6 +697,9 @@ recall_enabled = true
 # browse_enabled = true
 # like_enabled = true
 # post_enabled = false
+# Bot 个人工作目录，填写运行 Aureus 的本机绝对路径。重启后在其中创建 Gallery，留空关闭图库。
+# 放入 Gallery 的图片可用于公开发说说。
+# bot_work_directory = ""
 # comment_enabled = false
 # browse_cooldown_seconds = 3600
 # post_cooldown_seconds = 21600
