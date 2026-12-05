@@ -23,12 +23,15 @@
 ├── .env                   旧的明文密钥，最低优先级回退（D36）
 ├── plugins/               本地插件包，按插件 ID 分目录（D229/D263）
 ├── plugin-data/           插件后端 storage，按插件 ID 隔离，不写进插件包
+├── themes/                用户自定义前端材质包，按材质包 ID 分目录（D310）
 ├── data/
 │   ├── aureus.db  diary/  memory/  skills/  snapshots/  logs/  experiments/（实验台的结果，每个实验留最近 20 次，不进导出包，D82）
 └── manifest.json          记录数据格式版本，升级和导入时用来判断
 ```
 
 插件后端 storage 在 `plugin-data/<插件 ID>/storage.json`，与插件包和 `plugin-state.json` 分开；当前 3.141 只实现单 Bot 命名空间和卸载清理，尚未把它纳入导出/导入包（待后续任务决定格式与冲突规则）。3.142 起导出包会带上形式化插件目录（manifest、代码和资源），但不带 `plugin-state.json` 授权/启用状态（D280）；导入只把目录放到 `plugins/<插件 ID>/`，不恢复授权或启用，用户需要在插件页重新安装/确认对应版本。
+
+`themes/<pack_id>/` 只存放声明式静态材质资源（`pack.json`、CSS、贴图、图标、字体，严禁脚本），不污染程序目录；`aureus export` / `import` 按常规用户数据规则一并携带与校验（沿用现有大小、文件数与防路径穿越上限）。
 
 仓库里只放配置示例。初始化命令创建目录，身份和模型条目按需填写。运行配置可以省略，程序启动时读取当前版本默认值。运行配置和模型配置里的有效显式值作为覆盖。设置页仅为有系统默认的运行设置提供“恢复默认”，只移除选中的覆盖。自建供应商、模型和器官模型绑定没有恢复入口；更新程序不会改写这些条目。旧 `[heartbeat] plan_organ` 和 `reply_organ` 仍可读取但不生效，运行固定使用 `models.toml` 的 `[organs.planner]`、`[organs.replyer]` 绑定。
 

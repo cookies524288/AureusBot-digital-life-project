@@ -3,16 +3,6 @@
 > 分两部分、若干阶段推进。每个阶段都交付一个能跑起来的东西，验收通过再进入下一阶段。
 > 不设固定工期，以验收为准。
 
-2026-12-02 当前审计：[三批同构建验收、3.139 隔离实现和 3.143 迁移修复](tasks/evidence/3.138-3.143-closeout.md)。3.138 的人设样式、交换控件样式符合原版，但三批均登记了 >2px 非阻塞几何例外，页面覆盖仍不全，不能关全站任务。3.139 后续宿主/导入候选尚未入 main。3.143 的 canonical baseline 与六项复审修复已进入 main 的非启动路径版本，CLI/runtime 接线仍在隔离树。3.144 未开始，仍受 3.143 整体集成门槛约束。
-
-2026-12-02 当前事实：以上三项有源文件和受控 bundle 证据，不等于3.138全站视觉完成。隔离插件候选至 `cf0c2e7c`，隔离迁移候选至 `6d2db31b`，均未整体合入 main；main 只选入3.138的小步与3.143数据库 baseline，无 runtime 启动迁移或db CLI。迁移124项隔离测试，记忆33项同包、设置9过/4个已登记几何失败、外壳16项加入口通过。3.139同bundle3项浏览器、14 Vitest及35后端/1平台跳过。未跑正式数据或实例。3.144等3.143集成通过后，3.145等3.144。
-
-2026-12-03 3.145 host/worker 最小闭环已在隔离分支 `codex/3145-host-worker` 实现，待复审：C# → host → worker 启动链、回环随机端口/一次性令牌、静态与 HTTP/WS 代理、cookie/上传/下载、单实例附着、迁移前加载页、迁移失败停止、worker 退避重启、正常关停、`aureus chat` 统一运行时和现有实例终端附着均有合成测试。host 不读数据库/身份/密钥、不创建 scheduler；worker 持有 `aureus.lock` 并继续运行 3.143 迁移与 3.144 scheduler。插件后端/市场联调仍按依赖留给 3.141/3.142；`aureus.cli.debug_restart` 的旧三层进程链核验尚未适配 host/worker，列为本分支未覆盖项。未构建或替换根目录 `Aureus.exe`，未推送，未访问正式数据或实例。
-
-2026-12-03 3.141 插件后端能力已在隔离分支 `codex/3141-plugin-backend` 实现，待复审：manifest 后端入口/scope 校验、内置后端进程内加载、用户后端独立子进程与回环 JSON 行 IPC、storage/schedule/http/model 四类能力、确认/启停/卸载生命周期和合成故障隔离测试均已落地。官方示例后端使用 storage/schedule；用户后端崩溃/超时只终止自身，默认有限重启。插件数据放在数据根 `plugin-data/<插件 ID>/`，不写进插件包。导出/导入、卸载 UI 和操作系统级沙箱未覆盖；未构建 static、未替换根 exe、未访问正式数据或实例、未推送。
-
-2026-12-03 3.138 完成与旧壳退役：用户确认 3.138 完成；隔离分支 `codex/remove-legacy-shell` 从 `ca3cb637` 移除旧壳 HTML 和旧壳专用脚本，保留新壳共用字体/贴图/`memory-graph.js`、favicon、学习工作台和 `console/`。`/legacy` 在 host 与 worker 都改为 307 跳转 `/`，根 `/assets` 只允许共用资源；旧壳视觉/轮询/截图测试删除，新壳认证、路由、API/WS 代理和插件行为断言保留。最终 `static/console` 构建仍由 3.138 负责人交付，本分支不重建。3.139 的旧壳隔离项改为“旧书签只跳转新壳”。
-
 ---
 
 ## 总览
@@ -206,7 +196,7 @@
 
 ### Phase 2 验收后的公开发布
 
-2026-11-22，2.13 八项整体验收与公开发布整理均通过复审。接下来进入 Phase 3。
+已完成（2026-11-22）：2.13 八项整体验收与公开发布整理均通过复审，随后进入 Phase 3。
 
 - 盘点工作目录。确认已弃用且没有引用的文件移入系统回收站，保留项目资料、开发环境和用户数据。
 - 通读公开项目文档，把会话指令和交接口吻改写为面向读者的项目说明、开发流程或历史记录，保留技术决策、出处与验收事实。
@@ -290,161 +280,51 @@
 
 第 21 项按 [D110](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.15-parallel-judge.md) 将判断与规划并行，延后的情绪更新由心跳独立收取，实际回复无需等待判断。
 
-**当前优先交付：[学习与表达整模块移植](tasks/3.15-modular-learning.md)（D111）。** 前端从原学习工作台源码构建，表达、黑话和表情页面的操作与数据服务整体验收；旧半成品保留，不据此宣称对齐。
 
-2026-11-25：本地 `main` 已接入原工作台（`2836d7e`）、共享资料与跨会话实际回复（`bcb0537`）、页面统计与黑话定性（`145c51b`）、原簇与向量接口（`fe6bae1`）、已核定学习默认值（`fa88456`）及实际会话学习／召回状态（`c981b7c`）。缩略图缓存、批量上传、旧版导入与覆盖导入等管理缺口已补齐（`bd6f671` 至 `63ee540`），过时测试夹具已更新（`f0716fa`、`06ad02c`）。[D114](10-decisions.md) 登记收尾决定，lint、第三方登记与过时用例已由[收尾任务](tasks/3.15-modular-learning-finish.md)完成并通过复审（`86d391d` 至 `0ab05a7`），隔离 `--home --fake` 端到端验收已通过，收尾后的隔离全量为 11 失败、3107 通过、5 跳过（11 项均为 QQ 通道与启动器的既有基线）。兴趣参数按 [D115](10-decisions.md) 处理为丢弃不合格字段、回复照常，已实现并复审（[任务](tasks/3.15-interest-fallback.md)）。项目 `.venv` 已重建，`Aureus.exe` 可正常启动。
-
-同日第二轮：活跃会话的防抖合并与规划打断按 [D116](10-decisions.md) 修复（[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.15-inbox-aggregation.md)，`57e9300`–`ece9e01`）；发言快速路径按 [D117](10-decisions.md) 实现（[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.15-reply-fast-path.md)、[判断并行](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.15-parallel-judge.md)，网关有界并发默认 5、表情与回复器并行、判断不再阻塞回复）；长期记忆召回条数按 [D118](10-decisions.md) 拆成自然 3、普通 6、工具 8（[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.15-memory-recall-counts.md)）；表达召回按 [D119](10-decisions.md)、[D120](10-decisions.md) 对齐 MaiBot 并去掉字数上限设置（[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.15-expression-recall-alignment.md)）；平台页卡死按 [D121](10-decisions.md) 修复根因并加固（[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.15-platform-freeze.md)）。前端交互按维护者清单分四批重做，见[前端重做任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.16-frontend-redesign.md)：批次 1–4 已完成（滚动条、平台图标、消息顺序与气泡、会话固定窗口与游标加载、学习/记忆信息流、设置项与配置文件夹按钮、栏框），另有长按配置与窄屏收起列表的收尾。按维护者要求本轮未跑单项测试，待实机验收。
-
-2026-11-26：继续完成 [D122](10-decisions.md) 学习页内联工作台与长期记忆页重排（[学习页](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.17-learning-inline-workbench.md)、[记忆页](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.18-memory-page-redesign.md)）、[D123](10-decisions.md) 平台会话活动面板（[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.19-inbox-activity-panel.md)）、[D124](10-decisions.md) 时间线详情中文格式化（[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.20-timeline-detail-formatting.md)）、[D125](10-decisions.md) 自动建索引（[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.22-auto-index-building.md)）、[D126](10-decisions.md) 账本锁重试（[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.24-ledger-lock-retry.md)）、[D127](10-decisions.md) 模型流式回退（[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.25-model-stream-fallback.md)）、[D128](10-decisions.md) 本地嵌入低延迟（[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.26-local-embedding-latency.md)）、[D129](10-decisions.md) 网页性能收尾（[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.27-web-performance.md)）、[D130](10-decisions.md) 联系人命名与记忆前缀清理（[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.28-person-names-and-memory-prefix.md)）、[D131](10-decisions.md) 本地网关直连（[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.29-local-gateway-direct.md)），以及滚动条悬停与学习页留白（[3.21](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.21-scrollbar-hover-expand.md)、[3.23](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.23-learning-left-gutter.md)）。全部复审通过并合入本地 main；发布前的全量检查与推送待办，维护者实机验收未进行。
-
-同日第三轮：模型调用按 [D132](10-decisions.md) 对齐 MaiBot（90 秒超时、默认非流式、共享连接、一次重试），[D134](10-decisions.md) 补齐模型启用/分时价格/思考/联网/额外参数字段并重做[模型配置页](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.36-model-page-redesign.md)；模型测速按 [3.53](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.53-model-test-align-mai.md) 移植 MaiBot 的提示词、测试工具与图片并使用独立限流；[D133](10-decisions.md) 完成滚动条边缘触发与切页过渡动画；[3.52](tasks/3.52-model-test-and-reply-latency.md) 调查了测速失败与回复延迟并记录后续建议（分段/打字提速、按会话并发、首包超时暂未做）。平台会话完成活动面板、图片预览、媒体缓存、两栏等高、圆形头像、输入中气泡与 WebSocket 实时同步；时间线完成详情中文化、吸顶标题与筛选滚动保持；网页性能切页 0–13ms；重启遮罩与启动器附着修复。发布前全量检查与推送待办。
-同日第四轮：按 [D135](10-decisions.md) 把服务商默认超时改为 120 秒、判断超时改为 120 秒，失控拦截的每分钟限流默认关闭（模型测速使用独立的 `model_test_calls_per_minute`，同样默认不限），并让网页模型测速与供应商测速的请求超时按服务商超时推算（[任务](tasks/3.54-model-timeout-and-rate-limit-defaults.md)）。
-同日第五轮：按 [D136](10-decisions.md) 解除 QQ 会话限制，默认允许所有群和私聊；按 [D137](10-decisions.md) 让 @ 与名字/昵称提及必然唤醒（[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.55-qq-all-conversations.md)、[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.56-mention-wake.md)）。
-同日第六轮：按 [D142](10-decisions.md) 把消息防抖与打断对齐 MaiBot（off/fast/natural/steady、快速反应、打断上限，默认取本机 MaiBot 的 steady/true/4），按 [D143](10-decisions.md) 在图片嵌入前统一转 PNG 修复 GIF/WebP 500（[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.59-debounce-alignment.md)、[任务](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.60-image-embedding-format.md)）。
-
-[3.61 启动器残留进程](tasks/3.61-launcher-stale-process.md)、[3.62 收件箱读取上限](tasks/3.62-inbox-read-cap.md)、[3.63 工作记忆上下文上限](tasks/3.63-working-memory-context-cap.md) 已实现，仍待各自的专项评审。
-
-[3.60a 图片嵌入输入格式](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.60a-image-embedding-input-format.md) **完成（2026-11-27）**。按 [D150](10-decisions.md) 允许图片嵌入模型用 `extra_params.image_embedding_input = "{data_uri}"` 改发 OpenAI 兼容的 data URI 字符串数组，默认 Jina 对象不变；回填遇到服务商熔断时停止本批。本地 main 已合入；复审复跑定向三份 221 过、`tests/organs` 305 过、模型/配置网页接口 105 过；未跑全量。本机 `models.toml` 补键并重启后由维护者观察图片索引与账本。
-[3.60b 图片回填退避](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.60b-image-backfill-retry.md)、[3.60c 取消调用按正常记账](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.60c-cancelled-calls-normal.md) **完成（2026-11-27）**。按 D151 给读不到的图片附件加 30 分钟→24 小时退避，扫描窗口继续找可读图片，本轮无写入就结束；按 D152 让被取消的模型调用仍记用量但记成功，不计入压力和失败。本地 main 已合入；复审复跑合并后八份 287 过、3 个既有页面脚本失败（合入前同一组 ID）；未跑全量，未重启、未推送。
-[3.67 去掉压力积压](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.67-remove-stress-backlog.md) **完成（2026-11-27）**。按 D153 让压力只按最近调用的失败率计算，消息再多不再单独提高压力；删除 `[body] stress_backlog_full` 和设置页条目，旧配置键静默忽略；身体摘要、自检和前端不再显示积压；样本旧列保留但不读写，`inbox_count` 继续记录。本地 main 已合入；复审复跑 464 过；未跑全量、未重启、未推送。
-
-[3.68–3.73 聊天健壮性与 MaiBot 活泼度](tasks/3.68-3.73-chat-upgrade-plan.md)：3.68、3.69 已专项验收；[3.69a](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.69a-emoji-vector-crash.md) 已修复超限 GIF 导致的启动后心跳退出。3.70 补图、主动贴表情与斗图生产动作已按 D171 接线并通过合成回放；3.71 多轮工具与有界召回合并已通过后端复审；3.72 自动引用配置及实际投递已验；3.73 配置页布局、账号关联和只读连接状态均已实现并通过专项实屏/API 检查。QQ 设置页最终旧版视觉 parity 随 3.138 全站验收；3.93 入站表情精确目录复用在 2026-12-01 修复收集开关与目录读取失败后的原流程回退，主树专项 429 passed，任务级功能验收通过。整批发布门禁未通过，未推送。
-
-[3.75 测试基线清理](tasks/3.75-test-baseline-cleanup.md) **进行中，未通过发布验收**。历史冻结点 `e31b2841` 日常 4216 过、2 跳过；`83fc5c9d` 完整 4500 过、25 败、2 跳过。维护页内「学习语料」分区和完整保留真实回复参考已拍板。旧报告的 24 项浏览器失败和 1 项叮嘱断言应按现行合同复验，不是当前主线的失败数。
-
-[3.64 前端审查与回归](tasks/3.64-frontend-audit.md) **完成（2026-11-27）**。本地 `main` 已修收件箱历史、输入提示、前台追新、长文和版本阅读、可见字段标签与文字对比。续审修正时间线慢读覆盖新快照、总览有缓存却报错、平台会话改名不同步，以及筛选按下状态和极长文字。组合产品版 `e19c411` 共 22 个修复提交，16 份合成回归 57 项通过。实屏 A/B 已确认空行动规划正文、同前缀版本、极长会话名与未读数、慢读不回填和推送后的阅读状态；两版各自冷打开/重开 5 次，可测指标（TTFB、DOMContentLoaded、首屏数据就绪）中位差 2–3ms、无可信差异，绘制类指标受预览器影响不参与比较。真实键盘、触摸、窗口隐藏/恢复和减少动画已用 gstack 浏览器补测通过，隐藏期间的推送在恢复后自动出现；13 页深色扫查、器官方向键、模型选中配色和记忆详情也已实测。残余限制只有夹具隐藏的配置分区、真实硬件触摸、器官滑鼠拖拽和套接字到绘制时刻。[本轮证据](tasks/evidence/3.64-frontend-review.md)。
-
-[3.65 聊天基本功与插件效果](tasks/3.65-chat-parity.md) **实现完成、离线验收通过（2026-11-27）**。按[本机 MaiBot 对照表](maibot-chat-parity-plan.md)完成 01–22、24–28 共 27 项，23 不做。聊天专项 132 过；基础流程 154 过；旧 QQ/心跳与扩展回归分别保留基线相同的 12、6 个失败，无新增失败用例。实屏验证了 14 项聊天设置保存与刷新。实际 QQ 表现与对话质量仍待维护者试聊，不能由离线结果推断。
-
-[3.66 单意识体驻留、响应效率与前端流畅性](tasks/3.66-residence-and-responsiveness.md) **实现已合入，门禁结果见任务单（2026-11-27）**。滑动 5 分钟驻留；只有已验证的绑定创建者能强制抢占，特别关心与提及、@ 同级排队（D149）。已合入异步数据库、模型与整轮时限、服务商熔断、前端增量更新、索引监督和有序停机。[浏览器对照](tasks/evidence/3.66/README.md)验证了持续推送下的列表上限与滚动稳定性；尚未证实冷启动不回退。真实聊天效果待维护者试聊。
-
-2026-11-28 界面收口批次：[3.76–3.87 总清单](tasks/3.76-3.87-ui-and-experience-plan.md)。3.77、3.79、3.82、3.83、3.86 通过原任务专项。维护者已确认 D170–D174，包含前述 3.70、3.71、3.73 和本批界面取舍；按[统一收口合同](tasks/3.88-approved-completion.md)实施。3.74 不在本批；3.69a 崩溃修复不重做。整批仍未通过发布门禁。
-
-2026-11-29 台账2 批次：[3.89–3.95 界面与召回收口](tasks/3.89-3.95-ledger2-plan.md)。3.91 总览布局、3.92 按钮/表头/输入框、3.95 矢量图标已合入并通过专项回归；3.89 批次、3.93 入站表情复用及 3.94 注意力漂移已有定向回归，3.90 的运行时预取、配额和主动查询排序已专项通过，未完成预取的等待策略仍待设计。人际页 UI 重做和器官页流程图不纳入本批。
-
-2026-11-28 Planner 参数修复单：[3.96 Planner 工具参数归一化](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.96-planner-argument-normalization.md) **完成（离线验收通过，待运行观察）**。按 D180 在模型输出边界归一化常见写法并严格校验；拒绝原因带字段名，日志不含用户值。
-
-2026-11-28 调用标签修复单：[3.97 表达选择与回复分段的调用标签](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.97-planner-call-labels.md) **完成（离线验收通过，待运行观察）**。按 D181 让同用 `fast_model` 的“表达选择”和“回复切段”在调用详情中显示不同标签；不改调用次数、时机或分段算法。
-
-2026-11-28 回复参考修复单：[3.98 调用详情始终显示回复参考](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.98-reply-reference-always.md) **完成（离线验收通过，待运行观察）**。按 D183 在成功 reply 的两条分支都保留 `reply_reference`；不改回复器请求、调用次数或事件正文。
-
-2026-11-28 表达候选默认值：[3.99 表达召回候选默认 20](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.99-expression-candidates-default.md) **完成（离线验收通过，待运行观察）**。按 D184 把默认 50 降到 20，范围仍 1–50；最终选中 5 条、排序和回退不变。
-
-2026-11-28 视觉流程：[3.100 视觉模型直连与后台图片描述](tasks/3.100-vision-planner-flow.md) **专项验收完成并已推送**。D185 配置、同会话选图、四协议请求与文字回退、真实心跳 planner/replyer、非阻塞后台描述和索引、独立图片历史窗口、跨轮图注、切会话/关机取消、并行轨迹 UI 和纯媒体防抖均已专项通过。22文件定向组合279项过；7项旧失败已在固定主线重现。额外修复辅助轨迹写失败中止回复（`0761c23e`）；表达索引写门闩现场已由 3.102 修复。整批双门禁结果见 3.75。
-
-2026-11-28 启动器托管与调试控制：[3.101 启动器托管进程树与本地调试控制](tasks/3.101-launcher-supervision-and-debug-control.md) **代码已合入本地 main（2026-11-29），正式 GUI/托盘手测留维护者**。按 D186 由 C# 启动器用命名互斥量、命名管道和 Job Object 托管整棵 Python 树；新增 `debug-shutdown.ps1`，重启/关闭只做本地确认，正常请求超时后第二次确认才强制结束；终端实例继续用 `/restart`、`/quit`。任务单仍明确 C# 临时 EXE 隔离手测与根 `Aureus.exe` 更新由维护者执行；D204 两处冲突按方案 A 实施。2026-12-02 只读查源码确认协议实现存在，未重启/替换正式程序，且当前根 EXE 是否含最新源码未逐字节验证。
-
-2026-11-28 SQLite 写事务：[3.102 共享 SQLite 写事务串行化与慢事务诊断](tasks/3.102-sqlite-write-coordination.md) **表达索引长持锁修复已合入并完成双门禁复核，仍保留待设计边界**。数据库路径共享写门闩、运行库主要写路径和已明确的事件循环迁移均已接入；`fb085d75`、`fe744d32` 覆盖现场确认的表达索引持锁与跨进程冲突。QQ 持续过载测量显示回执仍及时但队列可增长；大快照拆批、过载队列、身份编辑/成长及回执后收尾顺序仍待设计。正式实例未重启。
-
-2026-11-28 疲劳曲线：[3.103 疲劳热身额度与快速恢复](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.103-fatigue-warmup-and-recovery.md) **专项验收通过，已合入（2026-11-28）**。按 D190 把疲劳从 30 分钟原始调用计数改为带 30 次热身额度和 5 分钟半衰期的有效负荷；停止模型调用约 10 分钟回到低水平，保留全局计算和现有攒消息行为。实现见 `61eadb28`；未重启正式实例，实际大群效果待观察。
-
-
-2026-11-29 台账3 批次：[3.104–3.112 台账3 总清单](tasks/3.104-3.112-ledger3-plan.md)。3.104、3.108、3.109、3.110、3.112 已专项通过；3.106 完成只读审计，3.107 已合入装配收件箱时的工具路径，3.111 已合入群贴表情修复。3.105 的目录、画像、上下文和关联表单已专项通过；启发式预取共用视图仍待设计，整批发布看 3.75 门禁。
-
-2026-11-29 台账4 批次：[3.113–3.118 网页稳定与流畅](tasks/3.113-3.118-ledger4-plan.md) **任务文档已写，待实现**。按 D199–D206 对比 MaiBot 1.4.8 后拆为：3.113 表情审批按页读取、3.114 页面缓存只标过期、3.115 平台会话同步与连接提示、3.116 网页服务独立线程、3.117 崩溃可见与自动重启（依赖 3.101，D204 已拍板 3.101 两处冲突）、3.118 启动预热（依赖 3.114）。切页入场动画按维护者选择保持不变。 3.113 已合入本地 main（2026-11-29）；3.114、3.101 实现中。 3.114 已合入本地 main（2026-11-29）；3.117 实现中。 3.117 已合入本地 main（2026-11-29）；C# 隔离手测与自动重启实机验证留维护者。 3.115 已合入本地 main（2026-11-29）。 3.118 已合入本地 main（2026-11-29）。 3.116 已合入本地 main（2026-11-29）；本批 3.113–3.118、3.101 全部合入，待维护者重启验收。
-
-2026-11-29 台账5 批次：[3.119–3.125 网页卡顿根因修复](tasks/3.119-3.125-ledger5-plan.md) **七项全部合入本地 main，等待维护者重启验收**。按 D207–D213 完成：读接口不再在写门闩里补编号（3.121，主因）、写事务拆短且最长持有 ≤1 秒（3.122）、SQLite NORMAL（3.120）、表情统计走 SQL 且缩略图命中直出、未命中 202 后台生成（3.123）、学习页乐观审批与资源缓存（3.124）、主网页去硬超时改等待状态（3.125）、慢请求日志与压测脚本（3.119）。合并后统一压测（默认规模假数据）：表情统计 p95 83 ms、单张审批 245 ms、表达列表 p95 228–339 ms。已知遗留：黑话与表情列表在全场并发下 p95 0.7–2.4 秒（黑话整类读取不分页、表情列表逐条建投影），缩略图命中全场并发 p95 191 ms（单路 41.5 ms）；真实单用户点击下不影响，如仍慢另立分页/投影任务。
-2026-11-29 3.126 工作台列表分页与投影：[3.126 任务文档](tasks/3.126-workbench-list-pagination-and-projection.md) **黑话和表情分页已合入，原并发性能指标未通过**（D214）；旧负载不再复测，不等于性能达标。
-2026-11-29 3.127 调用详情改版：[3.127 任务文档](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.127-activity-detail-grouping-and-timer.md) **实时规划建议后端已合入**（`cf974a53`，D215）；分组、计时与光标等展示留给新壳，不再扩展旧界面。
-2026-11-29 3.128 回复去句号：[3.128 任务文档](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.128-strip-trailing-period.md) **已合入并通过专项验收**（`7bcf8f8d`，D216）。每个气泡末尾只去一个中文句号；出现 `<!>` 的整条不动；主动联系归档实际投递文字，不改通知。
-2026-11-30 3.129 表情补发学 MaiBot：[3.129 任务文档](tasks/3.129-emoji-followup-match-based.md) **正文回执后按匹配度选图与 D232 冷却均已合入**（`08291c81`、`6fc5bf35`）。共用成功时间，补图默认 60 秒、斗图 180 秒；旧配置显式时长保留。设置页字段说明随 3.138 核验。
-2026-11-29 3.130 滚动摘要整体压缩：[3.130 任务文档](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.130-single-rolling-summary.md) **后端与 API 已验收**（`5ad858a8`，D218、D219）。每批只调一次器官；共享摘要与近期焦点，聊天历史仍限当前会话。新壳时间线的「全部经历」标题与浏览器验收待做。
-2026-11-29 3.131 人物概览批量查询：[3.131 任务文档](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.131-people-overview-batch.md) **已完成并合入**（`4e87784e` 至 `dbc8f9f2`）。概览使用固定 1 个只读连接、6 条 SELECT；任务单记录合成 500 人 p95 123.2ms 和内容等效检查。无需重复实现。
-2026-11-29 网页流畅度收口批次：[3.132–3.138 总清单（已归档）](archive/tasks/3.132-3.137-web-smoothness-plan.md) **部分完成：3.131/3.132 已合入；3.133/3.134 旧壳部分停止；前端转 D225 迁移**（D220–D225）。按维护者选择：刷新/登录当前页先开、后台预热；先完成 3.131 人际批量、3.126 黑话分页、3.132 页面优先进入、3.133 后台等待状态、3.134 性能基线；验收目标刷新 1 秒内可操作、切页/点击 p95 ≤300ms、正常使用无「后端忙」。之后再做只读连接池、核心状态快照、专用写队列、前端拆分和持久缓存。
-
-2026-11-29 3.132 页面优先进入：已合入 main（`f84a73ee`）作为最小临时补丁；全屏预热删除、当前页先开、学习工作台按需加载；复审后定向 51 过。
-2026-11-29 3.131 人物概览：已合入 main（`dbc8f9f2`）；500 人概览 p95 123ms，固定 1 个只读连接、6 条 SELECT；本机画像正文覆盖已补齐。
-2026-11-29 前端迁移决定：D225——旧壳冻结，改用 React 19 + Vite + TanStack Router/Query 新壳分阶段迁移；3.133/3.137 旧壳架构取消，3.135/3.136 后端继续。总清单 [3.137–3.139](tasks/3.137-3.139-react-migration-plan.md)。
-
-2026-11-30 3.135 已验收记忆网页只读连接池与在线导出、离线导入的实例边界（`45ea5760`）。跨请求核心快照仍留在[任务单待设计问题](tasks/3.135-read-path.md)，不计入本次完成。
-
-2026-11-30 3.90 / 3.105 关联画像预取共用视图已验收（`bbf0ac0e`），消费时重新核对、沿用 D228 的 900 字总额，不改变已有授权或人际页样式。
-
-2026-11-29 前端入口与插件架构：D226——新壳占 `/`、旧壳 `/legacy`、未迁页自动跳；新壳自带登录；插件运行时 ESM、同进程 React 宿主 + 预留 iframe 宿主、首版只做 UI；3.141 后端能力/3.142 市场 UI 后做。
-2026-11-29 新壳视觉与迁移顺序：D227——视觉沿用 Aureus/学习工作台 token；垂直切片代表页选时间线；页面迁移常用页先迁。
-
-2026-11-30：[3.137](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.137-react-shell-vertical-slice.md) 登录、总览、时间线验收通过，默认入口已切新壳，旧版保留。下一步为 [3.138](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.138-page-migration-and-parity.md) 平台会话和私聊逐页迁移，未迁页仍可使用旧版。
-
-2026-11-30：[3.138 私聊](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.138-page-migration-and-parity.md) 已通过实屏收发、恢复及性能验收，`/#chat` 切新 `/chat`。平台会话、人际及存量页面仍按页推进，不以私聊通过代替其他页验收。
-
-2026-11-30：3.138 人际与画像维护联合切换，`/#people` 与 `/memory/profiles` 已通过旧书签、实屏点击、授权回跳及性能验收；尚未接管整个长期记忆页。
-
-2026-11-30：3.138 观察状态和日志切换至新壳，旧日志书签保留精确目的地；总览私聊、内部状态快捷入口已验证。平台与图片仍各自验收。
-
-2026-11-30：3.138 平台会话及其 QQ 设置入口通过手机手势、桌面右键、授权、历史清理与性能验收，新壳接管 `/#inbox`；长期记忆图片入口仍待验收。
-
-2026-11-30：3.138 图片记忆子页通过联合验收，新壳 `/memory/images` 承接 `/#images`，长期记忆主页仍保留旧入口。
-
-2026-11-30：[3.101](tasks/3.101-launcher-supervision-and-debug-control.md) 二次打开的管道回执修复已随 `f573ece6` 进入根目录发行文件；没有更改重启策略，也不代替正式桌面观察。
-
-2026-11-30：[3.138](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.138-page-migration-and-parity.md) 完整运行配置迁至 `/config`，接管旧书签并复用 QQ 配置表单；独立配置文件的保存、整页读回及全局恢复均通过验收，其他管理页面未随之切换。
-2026-11-30：[3.138](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.138-page-migration-and-parity.md) 人设页迁至 `/persona`，原书签和重新登录均保留目的地；[3.101](tasks/3.101-launcher-supervision-and-debug-control.md) 的隔离挂起子树已验证真实 180 秒宽限、回收和单次重启，不改变正式启动器。2026-12-02 对锁定卡与基础设定卡做旧版对照：隔离候选四组几何和保存/恢复读回通过并已选摘源码到主树；主树新增矩阵仍未得到有效局部卡片结果，不能宣布该局部 parity 完成。
-
-2026-11-30：[3.138](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.138-page-migration-and-parity.md) 独立密钥管理已切换到 `/keys`；元数据读取、写入回执与失败后重读均经隔离临时库验证。服务商草稿内嵌创建密钥留待模型页验收。
-
-2026-11-30：[3.138](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.138-page-migration-and-parity.md) 提示词管理迁至 `/prompts`，旧书签、筛选、只读片段与逐项写回通过验收；器官卡的完整预览入口不在此步。
-
-2026-11-30：[3.138](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.138-page-migration-and-parity.md) 文字记忆与关系图子页已可从新壳进入；保留旧长期记忆主页，图谱关键词不写入网址，撤权后清除画布与详情。
-
-2026-11-30：[3.138](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.138-page-migration-and-parity.md) 记忆包导入导出子页通过合成文件与临时库验收；新壳可进入 `/memory/transfer`，不接管旧长期记忆主页。
-
-2026-11-30：3.138 新壳接通记忆流和移除日志；筛选、撤权、分页与恢复已验收。检修及语料维护仍保留旧入口。
-
-2026-11-30：3.138 模型和器官通过联合验收并切换；现有记忆子页保留。长期记忆主页、学习工作台宿主及后续插件任务未完成。
-
-2026-12-01：3.147（`02f4dd3e`、`619faa47`、`38f15581`、`4c2cb7ea`、`fe78c347`）会话无聊值/空闲优先交接全部完成；关闭新开关仍保持旧驻留行为，真实成功交付才累计样本，无聊提示仅进入 Planner；最终七文件定向回归 258 passed。模型管理列表主区四组旧新版几何一致（`d70c6126`、`9ef98886`、`6e571263`、`0a38b76e`）；文字记忆卡片与动态容量分页部分还原（`d4b1fc73`、`f742f081`），常规窗口4条、500px高度2条，专属七项通过。3.138 全站视觉仍未完成，首卡上游位置、图片抽屉和各未验页面继续追踪。
-
-2026-11-30：3.138 检修及学习语料页面已在模型/器官联合版本上完成隔离浏览器复验，待合入发布；全记忆主页 parity 与学习工作台宿主尚未完成。3.117 另补倒计时内 `open` 精确一次的隔离证明；无核心进程时脚本控制目标的边界待设计。
-
-2026-11-30：3.138 长期记忆主页通过 14 个新壳合同文件并切换 `/#memory`；图片旧书签和所有已迁记忆子页保留。学习工作台仍是 `/legacy#learning`，不计入迁移完成。
-
-2026-11-30：后端复审收口 3.71 多轮召回、3.73 QQ 实时状态、3.62 收件箱读取上限和 3.63 工作记忆容量；仅补证据与任务状态，不恢复旧前端、门闩或待设计项。
-
-2026-11-30：3.138 学习工作台宿主接入 `/learning`，按需 Shadow DOM 挂载、离页/重入/退出清理与 401 精确回登录已通过合同；插件 UI 及市场仍未开始。
-
-2026-11-30：3.139 D229 已定案，React/路由/Query 单例、token 样式、本地插件路径均已落实；隔离宿主基础与登录后静态资源路由部分通过。manifest 发现/坏包列表表现和信任/启用投影仍待设计，清单 API 与真实安装包加载未完成；不提前执行 3.141/3.142。详见 [3.139 任务](tasks/3.139-plugin-ui-extension-points.md)。
-
-2026-11-30：3.130 React 时间线「全部经历」摘要实屏合同通过；3.127 新壳调用详情已完成九类分组、实时建议、逐调用计时与光标，总览与平台会话合同通过，旧界面不再扩展。
-
-2026-11-30 架构硬化规划：D246–D249；新增 3.143 Alembic 迁移框架、3.144 后台读模型/任务调度、3.145 host/worker、3.146 观测/发布门禁；顺序 3.135/3.136 → 3.143 → 3.144 → 3.145 → 3.141/3.142 → 3.146，3.139 可并行。
-
-2026-11-30：[3.138 原版外观](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.138-original-appearance.md) 平台桌面在手机/桌面、亮/暗四组均与原版入口几何一致，QQ 短按和设置手势保留。选中会话、手机图片和活动面板另行验收，不计整页完成。
-
-2026-11-30：[3.107](tasks/3.107-robot-marks-any-account.md) D236 的无 QQ 网页/终端真实来信标记路径已在本地合入；来源和权限复核通过，未放开网页管理入口。2026-12-01 又放宽平台账号 ID 的 ASCII 限制，支持 Matrix/Unicode opaque ID，同时保留长度、成对字段、空白/路径/SQL 片段拒绝；规划工具 50 项、机器人相关五文件 194 项及 Ruff/format/Pyright 通过。
-
-2026-11-30：[3.138](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.138-original-appearance.md) 选中平台会话的卡片、清理预览、消息区、附件及活动面板已通过桌面/手机亮暗四组原版对照。另，[3.136](tasks/3.136-dedicated-write-queue.md) 已接入两条表情审批入口，其他写者和排队计时仍在实施。
-
-2026-11-30：[3.138 密钥页添加弹窗](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.138-original-appearance.md) 原版像素加号、按钮与弹窗视觉已还原；桌面/手机亮暗四组逐值对照及真实回环合同 8 项通过（本地 `b0536e30`）。这仅关闭 `/keys` 添加弹窗差异，不代表密钥整页之外的其余页面通过。
-
-2026-11-30：[3.139 本地插件静态读取](tasks/3.139-plugin-ui-extension-points.md) 已加入登录后静态资源读取路由；路径限制、`nosniff`、不缓存与认证边界专项 15 过、1 跳过（本地 `6f693321`）。不列清单、不执行/激活插件；待设计问题仍未解决，不代表插件宿主整体完成。
-
-2026-11-30：3.139 合成插件宿主、Portal、注册表/权限/存储和本地入口检查已在当前主线源码整合；Vitest 4 文件 11 过，TypeScript/Vite 构建通过。宿主 Chromium 合成流程、`/keys`、插件静态资源/路径及 Console 资源合并 36 过、1 项因 Windows 符号链接权限跳过。真实数据根包发现/执行仍未接入；兼容范围、清单发现和启用持久化待设计并绕过，故 3.139 未完成。静态产物按当前主线统一重建，提交及推送未进行。
-
-2026-11-30：[3.138 器官板](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.138-original-appearance.md)在当前工作区恢复原版节点/线缆、像素板面、动效与操作；真实页面桌机/手机亮暗八组 15 项浏览器及 6 项 Vitest 通过，构建后器官项包含在合并的 74 过/1 跳过定向回归中。器官配置弹窗未计入，不代表整站验收完成。
-2026-12-01：[3.138 QQ 设置](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.138-original-appearance.md)在原局部字段样式（`f5e43e6d`）基础上，整合完整页分区栏/独立滚动/固定保存条；无构建 Vite 源码与旧页桌机/手机亮暗矩阵及混合受保护保存专测 8 过。全站仍未完成，发布 bundle 未更新。
-2026-12-01：[3.138 模型编辑弹窗](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.138-original-appearance.md)整合无构建源码外观/键盘关闭/焦点/减少动态和 enabled 保存回读专项；桌机/手机亮暗矩阵 6 项主树复验通过。旧弹窗无启用控件，编辑保留现有值、新建取默认值。模型 CRUD 其他流程与全站视觉未完成。
-2026-12-01：[3.138 图片记忆详情抽屉](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.138-original-appearance.md)主树 D252 队列夹具下 Vite dev source 对照旧版通过：桌机/手机×亮暗四组几何逐值一致，加旧页短屏共 5 过；关闭回焦、滚动、0.53 秒动画及 reduce-motion 验证。Ruff/format/diff-check 通过。静态发布 bundle 未改；完整图片页和全站仍未通过。
-2026-12-01：[3.138 关系图](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.138-original-appearance.md)严格几何矩阵 4 组失败，候选不合入。旧图在记忆整页与新独立路由容器不同，桌面画布高差 68.406px、手机 y 差 143.594px；需修复页面布局差异，不能放宽断言。
-
-2026-11-30：[3.138 人物画像维护窗](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.138-original-appearance.md)的别名、检修和预览已通过四组新旧实屏对照。预览登记计划，只有确认后才应用修改；返回保留草稿与证据。`tests/web/test_console_memory_profiles.py` 最新 7 过。未改 `/people`，不代表整站验收完成。
-
-2026-11-30：[3.138 原版还原](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.138-original-appearance.md)提示词目录、观察日志、普通及嵌入器官配置抽屉已在主工作区恢复并重建。提示词三尺寸亮暗对照3过；日志四组外观/操作7过，总览真实快捷入口2过；器官三文件联合24过（包含此前图板与普通抽屉回归）。完整提示词预览、观察状态和QQ设置仍在独立检出实施；其他记忆/管理页面仍需逐页对照，不将新壳功能迁移当作全站外观通过。未提交或推送。
-2026-11-30 复审状态勘误：3.102 的 D241 身份并发问题已有 `e5e6bd83` 实现并通过七文件 185 项专项，不再列为待设计；D242 已开始的多步收尾如何应对取消/关机仍待拍板。D237 过载测量完成但可接受积压/延迟未定；D238 暂存位置、失败清理及 schema 例外未定。见 [3.102 任务单](tasks/3.102-sqlite-write-coordination.md)。
-
-2026-12-01：3.102 的 D260 召回评价并发排序已实现并合入 `98f2c259`；路由级锁只串行同一回复/依据键的读—比—追加，不同键可并发。主线定向回归 9 passed、43 deselected，Ruff、格式、Pyright 与差异检查通过。D258 有界 QQ 队列、D259 大快照同库暂存和 D253 回执收尾仍待实现；崩溃根因修复不因这些后续项而重新打开。
-
-2026-12-01：3.135 D251 显式快照小步已合入 `b8c948dc`：overview 仅缓存批准的非敏感状态字段且 TTL <5 秒，逐请求重新检查背景会话授权；timeline 不缓存，桥错误不回退。生产默认开关仍待维护者确认；三文件主线回归 65 passed。此项不表示 3.135 的所有目标（包括核心阻塞时网页可用）均已验收。
-
-2026-12-01 更新：3.136 D252 时间线三类写入口已接共享核心队列，主树 `test_timeline.py` + `test_runtime.py` 72 passed；D253 文字回执日程/兴趣局部迁移主树五文件 86 passed，主动联系仍因任务单待设计项绕过。D258 入站有界队列及 D262 独立背压预算通过 OneBot/配置/API 450 项。3.135 D261 生产开关接线配置/装配/快照 511 passed；3.139 D263 状态投影 27 passed、1 项 Windows symlink 跳过。3.143 Alembic runner/备份基础主树 6 passed、静态与 lock 检查通过，但 canonical baseline optional schema 待设计，未做 baseline 或启动/CLI 接线。以上未提交；3.102 不重跑旧门闩、旧前端或旧负载验证。D259 的 `LanguageStore.publish` 追加导入/快照替换边界已登记待设计问题，暂停实现。3.138 全站原版 UI parity 仍为硬验收条件，图片抽屉候选 bundle 四组实屏尚未测。
-
-2026-12-01 接续更新：3.139 已确认包启停 API 在主树工作区通过 17 passed、1 Windows 符号链接权限跳过；确认 HTTP 请求尚须绑定维护者看到的 manifest 版本和整包摘要，待设计选择，受信导入/真实 ESM 加载未完成。3.143 runner 与备份异常路径经修复后 `tests/core/test_migrations.py` 13 passed、Ruff/format/Pyright 通过；canonical baseline、恢复及运行时/CLI 接线仍待设计/实现。旧 UI 全站对照继续在隔离源码服务进行，不构建或改动现有静态产物。
-
-2026-12-01 恢复续接：[3.139 已确认包启停 HTTP 接口](tasks/3.139-plugin-ui-extension-points.md)已在当前工作区实现，主会话状态/API 专项 17 passed、1 skipped（Windows 符号链接权限）。无摘要绑定的确认入口不交付，待设计问题已登记；真实 ESM 加载、受信导入和浏览器启停仍未完成。QQ 设置和模型编辑弹窗在隔离源码服务并行对照，未构建或更改发布资源，不以源码候选替代全站 3.138 验收。
-
-2026-12-02 接续复验：3.143 `current_version` 使用绝对 script_location 并拒绝迁移 revision 简写/别名；主树 `tests/core/test_migrations.py` 16 passed，Ruff/format/Pyright 通过。仍不生成 baseline、不接 runtime/CLI，schema 范围待设计。3.138 图片页在隔离源码的390×360操作合同 1 passed（归档/引用/相似详情、分页、短屏抽屉）；不含几何矩阵。关系图多余分页按钮已在隔离候选去除，但操作 harness 未找到旧页动态 pager，视觉修复尚未验。记忆包页桌面单点确认标题和卡片几何差异，隔离实现者正按旧版修复；记忆流旧页 seed harness 尚无有效矩阵。全站 3.138 仍未完成。
-
-2026-12-02 图片页初始四矩阵测到整页标题层级/列表高度/分页行实差、抽屉几何一致。删查询子导航后的最终候选只运行一次，5 项因serializer缺key/旧版标题matcher不一致中断，最终几何无结论；候选不合入。记忆包页四矩阵仍4败且操作证据不完整；检修页 Vite 停止超时、未测量。记忆流页面获准的桌面亮色单点有效通过（1 passed）：公共记忆工作台父级、导航、标题与筛选几何一致；列表首行及分页存在小差异（行宽差12、高差2；分页44对32px）。暗色/手机仍待有效对照；候选不合入。以上候选未构建发布 bundle。
+### 3.16–3.153 · 阶段 3 演进与收口里程碑（已完成）
+
+> 阶段 3 后期交互对齐、性能整治、插件宿主与数据库迁移的详细过程记录已留存在 Git 历史与对应任务单中，此处仅保留结构化里程碑索引。
+
+| 范围 | 主题 | 状态 |
+|---|---|---|
+| 3.15–3.100 | 学习工作台内联、QQ 通道、模型测速与视觉直连（D111–D153） | 已完成 |
+| 3.101–3.137 | Windows 启动器托管、SQLite 写事务门闩与网页流畅度收口（D187–D253） | 已完成 |
+| 3.138–3.146 | 控制台新壳与旧壳退役、插件 UI/后端宿主、Alembic 迁移、host/worker 与发布门禁（D263–D286） | 已完成（3.139/3.141/3.145 局部按后续批次持续迭代） |
+| 3.148–3.153 | 模块复用与解耦、整体鲁棒性、前端深度审查、导航动效与全站复审（D288–D291） | 已完成 |
+
+### 3.154–3.161 · 智能核心全面升级（已完成）
+
+按维护者拍板（D293–D300），在严格守住「没有装饰」和「数字生命」原则前提下，拆成 8 份独立模块任务接续在 3.153 之后逐个实现、复审并串行合入：
+
+| 步骤 | 决定 | 任务单 | 状态 |
+|---|---|---|---|
+| 3.154 | D293 | [本地重排序器官（Reranker）与表达选词方案 C](tasks/3.154-reranker-and-expression-selection.md) | 已合入，维护者确认实机验收通过 |
+| 3.155 | D294/D301 | [长期记忆三路混合召回、语义印象预取、自动纠错与强化曲线](tasks/3.155-hybrid-memory-and-self-correction.md) | 已合入，维护者确认实机验收通过 |
+| 3.156 | D295/D302 | [细粒度人际关系账本与独立预算](tasks/3.156-social-ledger-and-budget.md) | 已合入，维护者确认实机验收通过 |
+| 3.157 | D296/D303 | [原生语料策展官、本地梗百科、对话反馈闭环与人设成长升级](tasks/3.157-curation-memes-feedback-persona.md) | 已合入，维护者确认实机验收通过 |
+| 3.158 | D297 | [全局唯一 3 轮内心独白与 Planner 主流 Agent 四层工具链瘦身](tasks/3.158-inner-monologue-and-planner-slimming.md) | 原步骤已验收，D309 回复交接已合入，待实机复验 |
+| 3.159 | D298 | [每会话独立开关、人工提示词与 Bot 自主「会话注意事项」](tasks/3.159-session-prompts-and-notes.md) | 已合入，维护者确认实机验收通过 |
+| 3.160 | D299/D304 | [表达纯净化、闭环升级、错别字纠错与真实夜间沉淀](tasks/3.160-expression-polish-typo-and-nightly-reflection.md) | 已合入，维护者确认实机验收通过 |
+| 3.161 | D300/D305/D306 | [QQ 空间独立平台通道与 QQ 名片点赞工具](tasks/3.161-qzone-platform-and-qq-like.md) | 已合入，维护者确认实机验收通过 |
+
+### 3.162–3.165 · 前端架构重组、通用素材库与用户材质包（D310，待实现）
+
+| 步骤 | 决定 | 任务单 | 状态 |
+|---|---|---|---|
+| 3.162 | D310 | [前端通用功能部件库、图标注册表、结构化动效库与部件预览画廊](tasks/3.162-frontend-ui-and-motion-kit.md) | 待实现 |
+| 3.163 | D310 | [全站控制台页面分批迁移至通用素材库与路由 CSS 瘦身](tasks/3.163-frontend-route-migration.md) | 待实现 |
+| 3.164 | D310 | [前端架构防退化门禁与开发规范更新](tasks/3.164-frontend-architecture-guardrails.md) | 待实现 |
+| 3.165 | D310 | [用户自定义材质包引擎、安全静态服务与设置页外观管理](tasks/3.165-user-theme-packs.md) | 待实现 |
+
+### 3.166–3.170 · 后端结构化治理与工程防膨胀门禁（D312，待实现，排在 3.162–3.165 之后）
+
+| 步骤 | 决定 | 任务单 | 状态 |
+|---|---|---|---|
+| 3.166 | D312 | [Web 上下文收口与前端构建脚本规范](tasks/3.166-web-app-context-and-frontend-build-workflow.md) | 待实现 |
+| 3.167 | D312 | [Heartbeat 与 ConversationFlow 职责拆解](tasks/3.167-heartbeat-and-conversation-decomp.md) | 待实现 |
+| 3.168 | D312 | [SQLite 统一存储基类与大型存储/适配器拆分](tasks/3.168-sqlite-store-base-and-large-stores-split.md) | 待实现 |
+| 3.169 | D312 | [配置项元数据单一来源与设置页自动渲染](tasks/3.169-config-metadata-single-source.md) | 待实现 |
+| 3.170 | D312 | [后端架构规则补全（tools）与结构防膨胀门禁](tasks/3.170-backend-architecture-guardrails.md) | 待实现 |
 
 ### Phase 4 · 双手
 
@@ -490,39 +370,3 @@
 - 它自己的长期小项目
 
 **验收**：逐个项目另定。
-
-2026-12-02 3.138 视觉收口勘误：图片、记忆流、记忆包、检修、关系图及人设局部仍未达到旧版硬验收，不能以已迁移路由或宿主合同标记完成。有效证据：记忆流 selector 修正后桌面亮暗通过、手机筛选区高71.797px；记忆包操作2通过但几何4败；图片操作1通过但几何4败；检修移除重复边距后宽度对齐但四组仍有小型几何差；关系图分页已恢复旧控件结构但最终四组测试被登录夹具阻断；学习工作台尚无新旧四组视觉矩阵。所有候选不合入主树、不构建发布静态资源。
-
-2026-12-02 3.138 记忆流：旧版工作台页头/六项导航及筛选、快捷项、事件列表、分页结构在新路由对齐；主树 source-only 旧新版桌面/手机×亮暗四组矩阵及操作合同 5 passed（固定时间窗、翻页保留、迟到响应、筛选、详情、撤权、401回跳）。未更新静态发布 bundle，其他记忆子页 parity 仍未完成。
-
-2026-12-02 3.138/3.139 续进：图片页 source-only 四矩阵几何失败，列表高度链仍有结构差异；学习页旧全局范围标记同时改变 UI 与查询/操作语义，待维护者决定接受旧范围或拆 presentation-only 开关。记忆包页 JSONL/MaiBot 操作通过、最终四组几何仍失败（网格桌面高约64px、手机68px）；检修页修正错误测点后四组仍有语料卡位置/高度差；人设单卡矩阵4项几何失败，成长卡标题约差5px、设定标签仍超1.5px。图谱最终矩阵4组停在“正在打开页面…”的 lazy route 等待，cookie/status成功但没有保留请求/控制台错误，根因未证实。插件状态文件拒绝非法 ID；`/plugins` 只读状态页通过22项测试，不含授权确认、启停或真实 ESM 加载。全站原版 UI parity 未完成。
-
-2026-12-02 续接：3.139 发布 adapter 的 `loader.ts` 缺依赖已用纯 manifest 模块修复并接入主树；Vitest 4文件14过、前端 TypeScript 通过、插件 API/state 合成18过1跳过；未构建或触碰发布 bundle。3.138 最新一次记忆包和检修隔离布局修正仍各有4组几何差；图片父级 flex 尝试过冲并已撤销；图谱诊断确认请求200且无浏览器异常，但 Suspense 子树仍未挂载，未查明挂起模块；长期记忆主页 source-only 四组已测，桌面列表/首卡低于旧版约102px、手机约97px，部分标题/导航 selector 尚不等价。视觉任务保持开放，隔离候选不合入。3.143 canonical schema 范围、3.102 D259/主动联系错误合同、3.139 确认/导入授权边界等按待设计问题继续绕过；不恢复废弃验证。
-
-2026-12-02 执行计划：维护者定视觉几何容差 ≤2px，颜色/字体/关键交互一致，超过2px的非关键差异登记后不再阻塞合入。3.138 以三个区域 worktree 批次并行（记忆；设置/人设/QQ；外壳杂项），每批一个实现者和唯一构建负责人；源码对照与定向回归先行，所有源码修正收敛后按批次串行受控 build，验证只使用该批同一构建产物，不允许其他代理改静态 bundle。轻量脚本/模型采集几何，强模型用于根因/复杂修复。3.143 按 D270 在独立迁移 worktree 与视觉并行；3.144 等3.143，3.145 等3.144，3.141/3.142 仍依3.145；待设计只阻塞关联部分。当前 worktree 所有人/范围见 `docs/handoff.md`。
-
-2026-12-02 3.143 D270 canonical schema/baseline 小步已在隔离 worktree `b74000e9` 完成并通过 23 项定向测试、DDL 矩阵及 wheel 资产检查；本地待审、未合入主线。该小步不包含 `open_core`/CLI 接线与迁移失败恢复全流程，因此 3.143 总任务仍进行中。
-
-2026-12-02 UI 批次进度：外壳/器官/模型源码几何及交互矩阵 16/16，临时构建63文件并做哈希核验未变；构建 bundle 的 Chromium 交互夹具资源加载但 React root 为空、未请求 API，故 same-build 操作验证待夹具诊断。设置/人设/QQ 源码矩阵：QQ8项通过、人设操作通过，手机局部标题偏差3.61px（已知差异）；同批临时 build 槽待执行。记忆区域候选只通过 Vitest7项，旧版导航夹具两次均在几何前超时，产品差异仍未获得候选后矩阵；图片/检修/图谱均未复验。所有批次均未写入仓库静态目录。3.138 尚未关闭。
-
-阶段 3 整体验收：[3.148 模块复用与解耦](tasks/3.148-module-reuse.md) 八项完成；[3.149 鲁棒性验收](tasks/3.149-robustness.md) 完成专项与严格发布门禁。
-2026-12-04 前端深度审查：[3.151 前端深度审查与统一收口](tasks/3.151-frontend-deep-audit.md) **完成（D289，源码与 static/console、static/learning-workbench 已构建，待维护者重启 `Aureus.exe` 验收）**。
-
-2026-12-04 路线图 3.152（D290）导航与二级菜单交互调整：**完成（源码与 `static/console`、`static/learning-workbench` 已构建，等待维护者重启 `Aureus.exe` 验收）**，任务单 [3.152-navigation-motion.md](tasks/3.152-navigation-motion.md)。本步骤取代 D289 中对应的更多页面、导航主题/密码、中文器官名和平台桌面独立设置按钮行为。
-
-2026-12-04 路线图 3.153（D291）[全站前端复审与一致性修复](tasks/3.153-frontend-consistency-audit.md) **完成，待实机体验验收**。已完成三组只读审查与38次合成路由快照，按任务单修复字体、共享动效、长文本、实时同步、图片竞态与学习工作台性能。
-
-### 3.154–3.161 · 智能核心全面升级（已完成）
-
-2026-12-04 按维护者拍板（D293–D300），在严格守住「没有装饰」和「数字生命」原则前提下，拆成 8 份独立模块任务接续在 3.153 之后由 Codex 逐个实现、复审并串行合入：
-
-| 步骤 | 决定 | 任务单 | 状态 |
-|---|---|---|---|
-| 3.154 | D293 | [本地重排序器官（Reranker）与表达选词方案 C](tasks/3.154-reranker-and-expression-selection.md) | 已合入，维护者确认实机验收通过 |
-| 3.155 | D294/D301 | [长期记忆三路混合召回、语义印象预取、自动纠错与强化曲线](tasks/3.155-hybrid-memory-and-self-correction.md) | 已合入，维护者确认实机验收通过 |
-| 3.156 | D295/D302 | [细粒度人际关系账本与独立预算](tasks/3.156-social-ledger-and-budget.md) | 已合入，维护者确认实机验收通过 |
-| 3.157 | D296/D303 | [原生语料策展官、本地梗百科、对话反馈闭环与人设成长升级](tasks/3.157-curation-memes-feedback-persona.md) | 已合入，维护者确认实机验收通过 |
-| 3.158 | D297 | [全局唯一 3 轮内心独白与 Planner 主流 Agent 四层工具链瘦身](tasks/3.158-inner-monologue-and-planner-slimming.md) | 原步骤已验收，D309 回复交接已合入，待实机复验 |
-| 3.159 | D298 | [每会话独立开关、人工提示词与 Bot 自主「会话注意事项」](tasks/3.159-session-prompts-and-notes.md) | 已合入，维护者确认实机验收通过 |
-| 3.160 | D299/D304 | [表达纯净化、闭环升级、错别字纠错与真实夜间沉淀](tasks/3.160-expression-polish-typo-and-nightly-reflection.md) | 已合入，维护者确认实机验收通过 |
-| 3.161 | D300/D305/D306 | [QQ 空间独立平台通道与 QQ 名片点赞工具](tasks/3.161-qzone-platform-and-qq-like.md) | 已合入，维护者确认实机验收通过 |
