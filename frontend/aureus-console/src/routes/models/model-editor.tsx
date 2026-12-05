@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type FormEvent } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ComponentPropsWithoutRef, type FormEvent } from 'react'
 
 import { ApiError, apiData, jsonPost } from '../../lib/api'
 import { runActiveRequest } from '../../lib/wait'
@@ -65,8 +65,6 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
   const effort = extra.reasoning_effort as string | undefined
   const hasRaw = !effort && JSON.stringify(extra) !== JSON.stringify(withoutReasoning(extra))
   const catalogState = catalog?.provider === providerName ? catalog : undefined
-  useEffect(() => () => catalogRequest.current?.abort(), [])
-
   async function loadCatalog() {
     catalogRequest.current?.abort()
     const request = new AbortController()
@@ -87,6 +85,14 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
       }
     }
   }
+
+  const loadInitialCatalog = useEffectEvent(() => {
+    if (!before && provider) void loadCatalog()
+  })
+  useEffect(() => {
+    loadInitialCatalog()
+    return () => catalogRequest.current?.abort()
+  }, [])
 
   function applyExtra(next: JsonObject) {
     if (next.reasoning_effort === '' || next.reasoning_effort === null) delete next.reasoning_effort
