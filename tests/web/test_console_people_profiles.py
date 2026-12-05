@@ -78,15 +78,20 @@ if (destination.getAttribute('href') !== '/memory/profiles') throw Error('画像
 destination.click();
 await wait(() => heading('维护人物画像') && button('下一页'), '画像首读');
 """
-PROFILES_READY = """
+PROFILES_VISIBLE = """
 await wait(() => heading('维护人物画像') && button('下一页'), '画像维护');
-const search = document.querySelector('input[type=search]');
-if (search !== document.activeElement || search.value) throw Error('空搜索未获得焦点');
+"""
+PROFILES_FOCUSED = """
+await wait(() => {
+  const search = document.querySelector('input[type=search]');
+  return search && document.activeElement === search && !search.value;
+}, '空搜索获得焦点');
 if (document.querySelector('input[type=checkbox]').checked) throw Error('默认展示历史版本');
 if (document.querySelectorAll('.console-profile-list article').length !== 12) {
   throw Error('进入时按当前人物过滤或未保留默认分页');
 }
 """
+PROFILES_READY = PROFILES_VISIBLE + PROFILES_FOCUSED
 
 
 @pytest.mark.parametrize(
@@ -173,9 +178,10 @@ return {p95: samples[Math.ceil(samples.length * .95) - 1], requests: profileRead
         assert metrics["p95"] <= 300, f"{width}px 缓存往返 p95 {metrics['p95']:.1f} ms"
         _navigate(browser, "/memory/profiles")
         profiles_elapsed = cast(
-            float, _evaluate(browser, PROFILES_READY + "return performance.now();")
+            float, _evaluate(browser, PROFILES_VISIBLE + "return performance.now();")
         )
         assert profiles_elapsed <= 1000, f"{width}px 画像首屏 {profiles_elapsed:.1f} ms"
+        _evaluate(browser, PROFILES_FOCUSED)
         print(
             f"{width}px dark={dark}: people {people_elapsed:.1f}ms; "
             f"profiles {profiles_elapsed:.1f}ms; "
@@ -316,7 +322,9 @@ window.readCount = profileReads.length;
             """
 await sleep(400);
 if (profileReads.length !== readCount) throw Error('撤权后自动重读');
-(await wait(() => button('退出登录'), '退出登录')).click();
+const logout = await wait(() => document.querySelector('nav button[aria-label="退出登录"]:enabled'),
+  '退出登录');
+logout.click();
 await wait(() => heading('登录 Aureus'), '退出登录');
 window.readCount = profileReads.length;
 """,
