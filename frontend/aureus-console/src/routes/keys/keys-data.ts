@@ -30,9 +30,8 @@ export async function submitKey(action: KeyAction, form: HTMLFormElement) {
     id: action.entry.id, password,
     ...(action.type === 'rename' ? { name } : action.type === 'update' ? { value } : {}),
   })
-  const receipt = await apiData<KeyReceipt>(path, request)
   clearKeyInputs(form)
-  return receipt
+  return apiData<KeyReceipt>(path, request)
 }
 
 export function clearKeyInputs(form: HTMLFormElement) {
