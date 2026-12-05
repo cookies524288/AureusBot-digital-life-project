@@ -1115,7 +1115,9 @@ async def test_rrf_fusion_and_optional_reranker_ordering(env: MemoryEnv) -> None
     conversation = rig._conversation
 
     async def search() -> list[MemoryHit] | None:
-        return await conversation._search_memory(("合成星图",), 2, (), None, "星图", None, False)
+        return await conversation.recall._search_memory(
+            ("合成星图",), 2, (), None, "星图", None, False
+        )
 
     original = await search()
     assert original is not None and len(original) == 2
@@ -1134,7 +1136,7 @@ async def test_rrf_fusion_and_optional_reranker_ordering(env: MemoryEnv) -> None
             ),
         )
 
-    conversation._call = call
+    conversation.recall._call = call
     rig.update_available_organs(frozenset({"reranker"}))
     reordered = await search()
     assert reordered == original[::-1]

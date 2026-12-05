@@ -211,7 +211,7 @@ async def test_vector_selection_records_usage_off_event_loop_and_waits(
     try:
         harness = factory.make()
         harness.heartbeat._conversation.expression_recall = recall
-        harness.heartbeat._conversation._language = recall._language
+        harness.heartbeat._conversation._capabilities._language = recall._language
         harness.heartbeat.wake_up()
         await harness.exchange("测试场景")
         replies = [r for r in harness.organs.requests if r.context.get("task") == "reply"]
@@ -260,7 +260,7 @@ async def test_planner_only_is_read_only_and_reply_records_its_prompt_once(
     factory = Factory(tmp_path / "timeline.sqlite")
     try:
         harness = factory.make(Caller())
-        harness.heartbeat._conversation._language = store
+        harness.heartbeat._conversation._capabilities._language = store
         harness.heartbeat.wake_up()
         await harness.exchange("GG 跑步")
         plans = [r for r in harness.organs.requests if r.context.get("task") == "plan"]

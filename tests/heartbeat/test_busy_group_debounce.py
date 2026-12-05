@@ -212,7 +212,10 @@ async def test_enqueue_prefetch_is_ready_before_debounce(
     calls: list[tuple[int, ...]] = []
 
     async def load(
-        words: tuple[str, ...], records: tuple[TimelineRecord, ...], *scope: object
+        words: tuple[str, ...],
+        records: tuple[TimelineRecord, ...],
+        *scope: object,
+        **options: object,
     ) -> HeuristicRecallPayload:
         assert words == ("木卫二",)
         calls.append(tuple(record.id for record in records))
@@ -228,8 +231,8 @@ async def test_enqueue_prefetch_is_ready_before_debounce(
             adopted.set()
         return result
 
-    monkeypatch.setattr(heart._conversation, "_can_recall", lambda: True)
-    monkeypatch.setattr(heart._conversation, "_load_heuristic", load)
+    monkeypatch.setattr(heart._conversation.recall, "_can_recall", lambda: True)
+    monkeypatch.setattr(heart._conversation.recall, "_load_heuristic", load)
     monkeypatch.setattr(prefetch, "take_ready", observe_take_ready)
     try:
         message = store.add(
@@ -298,11 +301,11 @@ async def test_ready_prefetch_only_uses_profiles_of_current_contacts(
     stable_memory = "木卫二独立记忆材料"
     stable_fact = "木卫二独立事实材料"
     ready = asyncio.Event()
-    load = heart._conversation._load_heuristic
+    load = heart._conversation.recall._load_heuristic
     loaded_batches: list[tuple[str, ...]] = []
 
-    async def observe_load(words, records, *scope):
-        result = await load(words, records, *scope)
+    async def observe_load(words, records, *scope, **options):
+        result = await load(words, records, *scope, **options)
         if len(records) == 2:
             loaded_batches.append(tuple(profile.text for profile in result.profiles))
             ready.set()
@@ -314,9 +317,9 @@ async def test_ready_prefetch_only_uses_profiles_of_current_contacts(
             return [MemoryHit(None, None, "合成来源", stable_fact, source=source)]
         return [MemoryHit(1000, None, "合成来源", stable_memory)]
 
-    monkeypatch.setattr(heart._conversation, "_load_heuristic", observe_load)
-    monkeypatch.setattr(heart._conversation, "_can_recall", lambda: True)
-    monkeypatch.setattr(heart._conversation, "_search_memory", search_memory)
+    monkeypatch.setattr(heart._conversation.recall, "_load_heuristic", observe_load)
+    monkeypatch.setattr(heart._conversation.recall, "_can_recall", lambda: True)
+    monkeypatch.setattr(heart._conversation.recall, "_search_memory", search_memory)
     try:
         web = ("web", "local")
         user = people.ensure_user("维护者", [web])
@@ -365,14 +368,16 @@ async def test_ready_prefetch_only_uses_profiles_of_current_contacts(
             binding = AccountLink(people, clock, web, "qq", "bot")
             code = binding.issue("synthetic-session", "2000")
             assert binding.receive("2000", f"{LINK_COMMAND} {code}", is_direct=True)
-            consume = heart._conversation._heuristic_for_plan
+            consume = heart._conversation.recall._heuristic_for_plan
 
             async def confirm_then_consume(job, originals):
                 assert await binding.confirm("synthetic-session") == "2000"
                 assert people.find("qq", "2000") == user
                 return await consume(job, originals)
 
-            monkeypatch.setattr(heart._conversation, "_heuristic_for_plan", confirm_then_consume)
+            monkeypatch.setattr(
+                heart._conversation.recall, "_heuristic_for_plan", confirm_then_consume
+            )
 
         clock.advance(timedelta(seconds=8))
         await heart.beat()
@@ -501,16 +506,16 @@ async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
     assert people.link_person_account(person.id, "wechat", "3000")
     ready = asyncio.Event()
     loaded_batches: list[tuple[str, ...]] = []
-    load = heart._conversation._load_heuristic
+    load = heart._conversation.recall._load_heuristic
 
-    async def observe_load(words, records, *scope):
-        result = await load(words, records, *scope)
+    async def observe_load(words, records, *scope, **options):
+        result = await load(words, records, *scope, **options)
         if len(records) == 4:
             loaded_batches.append(tuple(profile.text for profile in result.profiles))
             ready.set()
         return result
 
-    monkeypatch.setattr(heart._conversation, "_load_heuristic", observe_load)
+    monkeypatch.setattr(heart._conversation.recall, "_load_heuristic", observe_load)
     try:
         messages = []
         for account in ("2000", "2001", "2002", "2003"):
@@ -534,7 +539,7 @@ async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
         assert loaded_batches == [(f"{own}；{linked}", stable)]
         assert not organs.requests
 
-        consume = heart._conversation._heuristic_for_plan
+        consume = heart._conversation.recall._heuristic_for_plan
 
         async def change_then_consume(job, originals):
             if change == "unlink":
@@ -548,7 +553,7 @@ async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
                     )
             return await consume(job, originals)
 
-        monkeypatch.setattr(heart._conversation, "_heuristic_for_plan", change_then_consume)
+        monkeypatch.setattr(heart._conversation.recall, "_heuristic_for_plan", change_then_consume)
         clock.advance(timedelta(seconds=8))
         await heart.beat()
         await asyncio.wait_for(heart.wait_for_thought(), timeout=3)

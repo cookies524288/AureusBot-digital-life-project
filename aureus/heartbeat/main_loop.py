@@ -95,6 +95,13 @@ from aureus.heartbeat.conversation import (
     _ThoughtOutcome,
     with_mention_pull,
 )
+from aureus.heartbeat.conversation_deps import (
+    ConversationChannelDeps,
+    ConversationCoreDeps,
+    ConversationDeps,
+    ConversationMemoryDeps,
+    ConversationSocialDeps,
+)
 from aureus.heartbeat.cortisol import CortisolTiming
 from aureus.heartbeat.debounce import MessageDebouncer
 from aureus.heartbeat.dialogue_feedback import DialogueFeedback
@@ -591,41 +598,53 @@ class Heartbeat:
             else None
         )
         self._conversation = ConversationFlow(
-            vision=vision,
-            clock=clock,
-            timeline=timeline,
-            config=config,
-            attention_drift=self._attention_drift,
-            style_guard=style_guard,
-            speech_rules=speech_rules,
-            call=self._call_organ,
-            timezone=timezone,
-            judge=judge,
-            hormones=hormones,
-            affinity=affinity,
-            empathy=empathy,
-            empathy_focus=self._empathy_focus,
-            agenda=agenda,
-            memory=memory,
-            emoji_store=emoji_store,
-            memory_config=memory_config,
-            language=language,
-            language_config=self._language_config,
-            expression_index=expression_index,
-            people=people,
-            people_config=people_config,
-            social_ledger=social_ledger,
-            session_settings=session_settings,
-            working_memory=working_memory,
-            platform_history=(
-                PlatformHistory(inbox_store, timeline.platform_history) if inbox_store else None
-            ),
-            history_retention=(
-                HistoryRetention(inbox_store, timeline.platform_history, clock, timezone)
-                if inbox_store is not None
-                else None
-            ),
-            inbox_store=inbox_store,
+            ConversationDeps(
+                core=ConversationCoreDeps(
+                    clock=clock,
+                    timeline=timeline,
+                    config=config,
+                    call=self._call_organ,
+                    timezone=timezone,
+                    attention_drift=self._attention_drift,
+                    style_guard=style_guard,
+                    speech_rules=speech_rules,
+                ),
+                social=ConversationSocialDeps(
+                    judge=judge,
+                    hormones=hormones,
+                    affinity=affinity,
+                    empathy=empathy,
+                    empathy_focus=self._empathy_focus,
+                    agenda=agenda,
+                    people=people,
+                    people_config=people_config,
+                    social_ledger=social_ledger,
+                    session_settings=session_settings,
+                ),
+                memory=ConversationMemoryDeps(
+                    memory=memory,
+                    memory_config=memory_config,
+                    language=language,
+                    language_config=self._language_config,
+                    expression_index=expression_index,
+                    working_memory=working_memory,
+                ),
+                channels=ConversationChannelDeps(
+                    emoji_store=emoji_store,
+                    vision=vision,
+                    platform_history=(
+                        PlatformHistory(inbox_store, timeline.platform_history)
+                        if inbox_store
+                        else None
+                    ),
+                    history_retention=(
+                        HistoryRetention(inbox_store, timeline.platform_history, clock, timezone)
+                        if inbox_store is not None
+                        else None
+                    ),
+                    inbox_store=inbox_store,
+                ),
+            )
         )
         vision_config = self._conversation.vision
         self._background_image_worker = (

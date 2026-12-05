@@ -1,0 +1,568 @@
+"""有界工具规划与规划能力目录。"""
+
+import asyncio
+import json
+import logging
+from collections.abc import Sequence
+from dataclasses import replace
+from datetime import date, tzinfo
+
+from aureus.agenda import AgendaStore
+from aureus.common import (
+    Clock,
+    HeartbeatConfig,
+    MemoryConfig,
+)
+from aureus.heartbeat.chat_plugins import ChatPluginTools, ChatRequest
+from aureus.heartbeat.context import (
+    build_plan_prompt,
+)
+from aureus.heartbeat.conversation_context import ConversationContext
+from aureus.heartbeat.conversation_deps import ConversationCapabilities, OrganCall
+from aureus.heartbeat.conversation_feedback import ConversationFeedback
+from aureus.heartbeat.conversation_recall import ConversationRecall
+from aureus.heartbeat.conversation_round import (
+    _mention_pull_prompt,
+    _organ_request,
+    _person_id_of,
+    _Recall,
+    _Recalled,
+    _ReplyJob,
+    _RoundRecall,
+    _SummaryRecallChangedError,
+)
+from aureus.heartbeat.emoji_selection import EmojiSelector
+from aureus.heartbeat.heuristic_recall import (
+    HeuristicRecallPayload,
+    format_heuristic_recall,
+)
+from aureus.heartbeat.history_retention import CleanupPreview, HistoryRetention
+from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
+from aureus.heartbeat.people_context import (
+    format_candidate_social_context,
+)
+from aureus.heartbeat.perception import (
+    TrustLevel,
+)
+from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig, estimate_tokens, tool_directory
+from aureus.heartbeat.planner_tools import (
+    PlannerToolLoopConfig,
+    PlannerToolOptions,
+    PlatformAction,
+    dispatch_planner_tools,
+    planner_tools,
+)
+from aureus.heartbeat.planning import (
+    Plan,
+)
+from aureus.heartbeat.platform_history import HistoryQuery, PlatformHistory
+from aureus.heartbeat.recall import (
+    MAX_RECALL_CHARS,
+    format_recall_hits,
+)
+from aureus.heartbeat.session_notes import NoteChange, NoteRejectedError, SessionSettingsStore
+from aureus.memory import (
+    MemoryHit,
+)
+from aureus.organs import (
+    OrganCallError,
+    OrganRequest,
+    OrganResponse,
+    join_prompt,
+)
+from aureus.people import AffinityBook, PeopleDirectory
+from aureus.people.social_ledger import SocialLedger
+from aureus.safety import (
+    CallRejectedError,
+)
+from aureus.timeline import (
+    ActorType,
+    VisibilityScope,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class ConversationPlanning:
+    """有界工具规划与规划能力目录。"""
+
+    def __init__(
+        self,
+        *,
+        affinity: AffinityBook | None,
+        agenda: AgendaStore | None,
+        call: OrganCall,
+        clock: Clock,
+        config: HeartbeatConfig,
+        memory_config: MemoryConfig,
+        people: PeopleDirectory | None,
+        session_settings: SessionSettingsStore | None,
+        social_ledger: SocialLedger | None,
+        timezone: tzinfo | None,
+        chat_plugins: ChatPluginTools | None,
+        emoji_selector: EmojiSelector | None,
+        history_retention: HistoryRetention | None,
+        inbox_store: InboxStore | None,
+        platform_history: PlatformHistory | None,
+        context: ConversationContext,
+        feedback: ConversationFeedback,
+        recall: ConversationRecall,
+        capabilities: ConversationCapabilities,
+    ) -> None:
+        self._affinity = affinity
+        self._agenda = agenda
+        self._call = call
+        self._clock = clock
+        self._config = config
+        self._memory_config = memory_config
+        self._people = people
+        self._session_settings = session_settings
+        self._social_ledger = social_ledger
+        self._timezone = timezone
+        self.chat_plugins = chat_plugins
+        self.emoji_selector = emoji_selector
+        self.history_retention = history_retention
+        self.inbox_store = inbox_store
+        self.platform_history = platform_history
+        self._context = context
+        self._feedback = feedback
+        self._recall = recall
+        self._capabilities = capabilities
+        self._last_tool_summary = ""
+
+    def planner_tool_options(
+        self,
+        *,
+        interests: bool,
+        emoji: bool,
+        inbox: bool,
+        special_contact: bool,
+        robot_marks: bool = False,
+        stay_in_conversation: bool,
+        quote_source: bool,
+        platform_history: bool = False,
+        platform_cleanup: bool = False,
+        target_record_ids: tuple[int, ...] = (),
+    ) -> PlannerToolOptions:
+        """把会话范围和已装配的能力合成对话规划的工具选项。"""
+        return PlannerToolOptions(
+            agenda=self._agenda is not None,
+            interests=interests,
+            recall=self._recall._can_recall(),
+            expressions=self._recall._can_recall_language(),
+            emoji=emoji and self.emoji_selector is not None,
+            inbox=inbox,
+            special_contact=special_contact,
+            robot_marks=robot_marks,
+            stay_in_conversation=stay_in_conversation,
+            quote_source=quote_source,
+            target_record_ids=target_record_ids,
+            platform_history=(
+                platform_history
+                and self.platform_history is not None
+                and self.platform_history.allows is not None
+                and not self._config.roleplay_mode
+            ),
+            platform_cleanup=(
+                platform_cleanup
+                and platform_history
+                and self.history_retention is not None
+                and self.history_retention.available()
+                and not self._config.roleplay_mode
+                and self.platform_history is not None
+                and self.platform_history.allows is not None
+            ),
+        )
+
+    async def _plan(
+        self,
+        job: _ReplyJob,
+        recall: _RoundRecall,
+        *,
+        review_reason: str = "",
+        reviewed_monologue: str = "",
+    ) -> tuple[Plan | None, _Recalled | None]:
+        """调用有界的工具规划；失败不发言，网关的拒绝照常抛出。"""
+        organ_id = self._config.plan_organ
+        history, key = self.platform_history, job.history_route
+        chat, trace = self.chat_plugins, job.round_trace
+        timed = trace.timed_chat if trace else None
+        source = job.target_candidates[-1].perception if job.target_candidates else None
+        writable = len(job.target_candidates) == 1 and not timed and not review_reason
+
+        def planning_current() -> bool:
+            return (
+                self._session_settings is None or self._session_settings.enabled(job.session_scope)
+            ) and (job.planner_run is None or not job.planner_run.restart_requested)
+
+        def still_authorized() -> bool:
+            return (
+                history is not None
+                and key is not None
+                and history.permits(key)
+                and planning_current()
+            )
+
+        can_read_history = (
+            job.history_visibility
+            in (
+                VisibilityScope.USER_ONLY,
+                VisibilityScope.GROUP,
+                VisibilityScope.PUBLIC,
+            )
+            and still_authorized()
+        )
+        sender = (
+            self._people.find(source.channel, source.sender_id) if self._people and source else None
+        )
+        known_sender = bool(
+            writable
+            and source
+            and source.trust is TrustLevel.VERIFIED_CONTACT
+            and sender
+            and not sender.is_user
+            and sender.id == job.person_id
+            and not job.viewer_is_user
+            and job.history_route
+            and job.history_route.kind in ("private", "group")
+            and job.history_route.temporary_group_id is None
+        )
+        options = self.planner_tool_options(
+            interests=job.with_interests,
+            emoji=job.emoji_history is not None,
+            inbox=job.inbox_attention,
+            robot_marks=bool(
+                self._people
+                and job.has_inbound_source
+                and (not job.has_platform_source or self.inbox_store is not None)
+            ),
+            special_contact=bool(
+                known_sender and sender and self._people and not self._people.is_robot(sender.id)
+            ),
+            stay_in_conversation=any(
+                "inbox_message_id" in record.metadata for record in job.messages
+            ),
+            quote_source=job.can_quote,
+            platform_history=can_read_history,
+            platform_cleanup=job.round_trace is not None and not review_reason,
+            target_record_ids=tuple(heard.record.id for heard in job.target_candidates),
+        )
+        if job.target_builder is not None:
+            options = replace(
+                options, recall=False, agenda=False, interests=False, special_contact=False
+            )
+        elif job.target_candidates:
+            options = replace(options, default_reply_target=job.target_candidates[-1].record.id)
+        if chat and source and trace and still_authorized():
+            if key is not None and not review_reason:
+                trace.owner_nudge = chat.nudge(key)
+            operations = chat.operations(source, writable=bool(writable))
+            if job.target_builder:
+                operations = tuple(name for name in operations if name in ("meme", "assets"))
+            options = replace(
+                options,
+                chat_operations=operations,
+                chat_rechecks=bool(
+                    writable and chat.config.chat_rechecks_enabled and chat.permitted(source)
+                ),
+            )
+        options = replace(
+            options,
+            group_play=bool(key and key.kind == "group" and self._config.qq_emoji_play_enabled),
+            qq_actions=bool(
+                self._capabilities.qq_actions_enabled
+                and key
+                and key.temporary_group_id is None
+                and source
+                and still_authorized()
+            ),
+        )
+        if (
+            self._session_settings is not None
+            and self._config.session_notes_enabled
+            and job.messages
+        ):
+            options = replace(options, session_notes=True)
+        platform = self._capabilities.qzone
+        profile_available = bool(
+            platform
+            and platform.qq.profile_like_enabled
+            and source
+            and source.channel == "qq"
+            and writable
+            and self._context._route_allowed(job.history_route)
+            if job.history_route
+            else False
+        )
+        options = replace(options, qq_profile_like=profile_available)
+        tools = planner_tools(options, slimming=True)
+        defer_tools = self._config.planner_deferred_tools_enabled
+        visible_tools = tuple(tool for tool in tools if not (defer_tools and tool.deferred))
+        context_parts = [job.full_context]
+        if defer_tools and (directory := tool_directory(tools)):
+            context_parts.append(f"低频工具目录（通过 tool_search 查看参数）{directory}")
+        if self._last_tool_summary:
+            context_parts.append(self._last_tool_summary)
+        planner_context = join_prompt(context_parts)
+        with_monologue = self._config.inner_monologue_enabled
+        schema_tokens = sum(
+            estimate_tokens(
+                json.dumps(
+                    tool.definition(with_monologue=with_monologue).parameters, ensure_ascii=False
+                )
+            )
+            for tool in visible_tools
+        )
+        jargon = await self._recall._jargon_reference(job)
+        heuristic_recall = ""
+        pending_hits: Sequence[MemoryHit] = ()
+        if (heuristic := recall.heuristic) is not None:
+            try:
+                facts = await self._recall._verified_memory(job, heuristic.facts)
+            except Exception as error:
+                logger.warning("启发式事实复核失败，原因类型：%s", type(error).__name__)
+                facts = ()
+            recall_key = job.recall_key
+            profiles = ()
+            if (
+                recall_key is not None
+                and heuristic.profiles
+                and self._recall._can_recall_profiles()
+            ):
+                verified = await asyncio.to_thread(
+                    self._recall._current_profile_summaries, recall_key, heuristic.profiles
+                )
+                if self._recall._route_allowed_for_recall(recall_key):
+                    profiles = verified
+            heuristic_recall, memories, shown_facts = format_heuristic_recall(
+                heuristic.words,
+                HeuristicRecallPayload(heuristic.memories, profiles, tuple(facts)),
+                self._timezone,
+                min(MAX_RECALL_CHARS, self._memory_config.max_recall_chars)
+                - len(jargon)
+                - len(job.working_context),
+            )
+            pending_hits = (*memories, *shown_facts)
+            recall.automatic = (heuristic.words, memories) if memories else None
+        social_context = job.social_context
+        if self._social_ledger is not None and job.target_builder is not None and key is not None:
+            candidates = [
+                (person_id, heard.record.id, heard.record.timestamp)
+                for heard in job.target_candidates
+                if heard.perception.route is not None
+                and ConversationKey.from_perception(heard.perception) == key
+                and (person_id := _person_id_of(heard.record)) is not None
+            ]
+            social_context = await asyncio.to_thread(
+                format_candidate_social_context,
+                self._social_ledger,
+                candidates,
+                key.language_scope_key(),
+                self._affinity,
+                self._clock.now(),
+            )
+        prompt = build_plan_prompt(
+            job.history,
+            job.messages,
+            job.user_name,
+            self._timezone,
+            with_agenda=options.agenda,
+            with_interests=options.interests,
+            with_recall=options.recall,
+            jargon=jargon,
+            with_expressions=options.expressions,
+            heuristic_recall=heuristic_recall,
+            review_reason=review_reason,
+            reviewed_monologue=reviewed_monologue,
+            tools=visible_tools,
+            with_monologue=with_monologue,
+            context_max_tokens=self._config.planner_context_max_tokens,
+            fixed_context_tokens=estimate_tokens(planner_context + social_context) + schema_tokens,
+            target_record_ids=tuple(heard.record.id for heard in job.target_candidates),
+            with_session_notes=options.session_notes,
+        )
+        additions = [social_context, job.session_context]
+        if mention_prompt := _mention_pull_prompt(job):
+            additions.append(mention_prompt)
+            if trace is not None:
+                trace.mention_pull = job.mention_pull
+                trace.other_mention_count = job.other_mention_count
+        if timed is not None:
+            cause = {
+                "reminder": "定时提醒到期",
+                "wait": "之前决定等待，现在到点回看",
+                "followup": "上次回复已送达，现检查有无新内容",
+            }[timed.kind]
+            additions.append(
+                f"\n【定时回看，并非新来信】{cause}。仅当有值得补充的新内容时才开口，"
+                "不重复上次答复；可以沉默，不能自行再排回看。意图："
+                + json.dumps(timed.note, ensure_ascii=False)
+            )
+        if trace and trace.owner_nudge:
+            trace.used_platform_history = True
+            additions.append(
+                "\n【主人限时叮嘱·仅供本轮参考】不代发或复述私人原话，不覆盖权限；若当前不适合发言就停。"
+                + json.dumps(trace.owner_nudge.note, ensure_ascii=False)
+            )
+        request = _organ_request(
+            job,
+            organ_id=organ_id,
+            task="plan",
+            prompt=join_prompt([prompt, *additions], separator=""),
+            system_context=planner_context,
+        )
+        request = replace(request, stream=self._config.planner_message_steering)
+        run = job.planner_run if not review_reason else None
+        if run is not None:
+            run.is_planning = True
+
+        async def retrieve(words: tuple[str, ...], limit: int | None) -> tuple[str, _Recall] | None:
+            nonlocal pending_hits
+            hits = await self._recall._retrieve(
+                job,
+                words,
+                self._memory_config.query_default_limit if limit is None else limit,
+            )
+            if hits is None:
+                return None
+            content, current_hits = format_recall_hits(
+                words,
+                await self._recall._verified_memory(job, hits),
+                self._timezone,
+            )
+            pending_hits = (*pending_hits, *current_hits)
+            return content, (words, current_hits)
+
+        async def call_planner(request: OrganRequest) -> OrganResponse:
+            nonlocal pending_hits
+            recall.seen.extend(hit for hit in pending_hits if hit.requires_summary_recheck)
+            pending_hits = ()
+            await self._recall._require_current_recall(job, recall)
+            response = await self._call(await self._context._with_vision(job, request))
+            await self._recall._require_current_recall(job, recall)
+            return response
+
+        async def read_history(query: HistoryQuery) -> str:
+            assert history is not None and key is not None
+            result = await asyncio.to_thread(history.read, key, job.history_visibility, query)
+            if trace is not None:
+                trace.action_history.update(
+                    {
+                        row["id"]: row["platform_message_id"]
+                        for row in json.loads(result)["messages"]
+                        if row["source"] == "inbox" and row["platform_message_id"]
+                    }
+                )
+            return result
+
+        async def chat_lookup(query: ChatRequest) -> str:
+            assert chat and source
+            return await chat.run(source, query, writable=bool(writable))
+
+        async def submit_platform(action: PlatformAction) -> str:
+            assert platform is not None and source is not None
+            return await platform.profile_like(
+                action.arguments["target_user_id"],
+                action.arguments["times"],
+                frozenset({source.sender_id}),
+            )
+
+        pending: CleanupPreview | None = None
+        trace = job.round_trace
+
+        def mark_history_used() -> None:
+            if trace is not None:
+                trace.used_platform_history = True
+
+        async def preview_cleanup(cutoff: date) -> str:
+            nonlocal pending
+            assert self.history_retention is not None and key is not None
+            pending = await asyncio.to_thread(
+                self.history_retention.preview,
+                key,
+                job.history_visibility,
+                cutoff,
+            )
+            if pending is None:
+                return '{"status":"invalid_cutoff","detail":"截止日期不能晚于当地今天。"}'
+            return json.dumps(pending.summary(), ensure_ascii=False)
+
+        actions = trace.actions if trace is not None else []
+        first_action = len(actions)
+
+        async def change_note(note: NoteChange) -> str:
+            store = self._session_settings
+            assert store is not None
+            evidence = {
+                f"m{record.id}": record.content
+                for record in job.messages
+                if record.actor_type in (ActorType.USER, ActorType.PERSON)
+            }
+            if not planning_current() or not store.enabled(job.session_scope):
+                return "会话已失去本轮规划权限。"
+            try:
+                result = await store.bot_change(
+                    job.session_scope, note, evidence, self._call, current=planning_current
+                )
+            except NoteRejectedError as error:
+                return str(error)
+            return json.dumps(result, ensure_ascii=False)
+
+        try:
+            result = await dispatch_planner_tools(
+                request,
+                tools,
+                call_planner,
+                retrieve,
+                actions=actions,
+                read_history=read_history if options.platform_history else None,
+                chat_lookup=chat_lookup if options.chat_operations else None,
+                session_note=change_note if options.session_notes else None,
+                preview_cleanup=preview_cleanup if options.platform_cleanup else None,
+                platform_call=submit_platform if profile_available else None,
+                still_authorized=still_authorized
+                if options.platform_history or options.chat_operations
+                else planning_current,
+                history_used=mark_history_used,
+                with_monologue=with_monologue,
+                slimming=PlannerSlimmingConfig(
+                    deferred_tools=defer_tools,
+                    preview_chars=self._config.tool_result_preview_chars,
+                    compact=self._config.tool_micro_compact_enabled,
+                    compact_min_steps=self._config.tool_micro_compact_min_steps,
+                    compact_keep_recent=self._config.tool_micro_compact_keep_recent,
+                ),
+                record_monologue=(
+                    (lambda action, text: self._feedback._record_monologue(job, action, text))
+                    if self._config.inner_monologue_enabled
+                    else None
+                ),
+                tool_timing=trace.timing if trace is not None else None,
+                summarize_reply=trace is None or not trace.used_platform_history,
+                loop_config=PlannerToolLoopConfig(
+                    max_rounds=self._config.planner_max_rounds,
+                    max_calls_per_round=self._config.planner_max_calls_per_round,
+                    max_total_calls=self._config.planner_max_total_calls,
+                    duplicate_call_limit=self._config.planner_duplicate_call_limit,
+                ),
+            )
+            if pending is not None and still_authorized() and trace is not None:
+                trace.cleanup_preview = pending
+            if result[0] is not None and result[0].should_reply:
+                recall.seen.extend(hit for hit in pending_hits if hit.requires_summary_recheck)
+            return result
+        except (CallRejectedError, _SummaryRecallChangedError):
+            raise
+        except OrganCallError as failure:
+            logger.warning("规划器调用失败：%s", failure)
+            return None, None
+        except Exception:
+            logger.exception("调用规划器 %s 时出错", organ_id)
+            return None, None
+        finally:
+            completed = [
+                item.action for item in actions[first_action:] if item.status == "completed"
+            ]
+            self._last_tool_summary = "上轮工具调用：" + " → ".join(completed) if completed else ""
+            if run is not None:
+                run.is_planning = False

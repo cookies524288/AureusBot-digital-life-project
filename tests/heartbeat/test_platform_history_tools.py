@@ -149,8 +149,8 @@ async def test_private_fact_reaches_group_planner_and_replyer(
         return "合成表达参考"
 
     monkeypatch.setattr(index, "search", search_and_revoke)
-    monkeypatch.setattr(heart._conversation, "_jargon_reference", jargon_reference)
-    monkeypatch.setattr(heart._conversation, "_expression_reference", expression_reference)
+    monkeypatch.setattr(heart._conversation.recall, "_jargon_reference", jargon_reference)
+    monkeypatch.setattr(heart._conversation.recall, "_expression_reference", expression_reference)
     try:
         old = store.add(private_message, sender_name="阿禾")
         assert old is not None

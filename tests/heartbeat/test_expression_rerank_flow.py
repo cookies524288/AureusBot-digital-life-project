@@ -65,7 +65,7 @@ async def test_heartbeat_monologue_reaches_normal_expression_query_without_chat_
     harness = factory.make(DialogueOrgans("你好呀。"))
     flow = harness.heartbeat._conversation
     flow.expression_recall = recall
-    flow._language = recall._language
+    flow._capabilities._language = recall._language
     harness.heartbeat.wake_up()
     try:
         await harness.exchange("你好！")
