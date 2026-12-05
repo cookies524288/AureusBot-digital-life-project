@@ -80,7 +80,11 @@ from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
 from aureus.heartbeat.memory_summary_source import summary_scope_for
 from aureus.heartbeat.monologue import GlobalMonologueBuffer, InnerMonologueEntry, MonologueAction
 from aureus.heartbeat.nightly_reflection import NightlyReflection
-from aureus.heartbeat.people_context import format_people_context_group, format_social_context
+from aureus.heartbeat.people_context import (
+    format_candidate_social_context,
+    format_people_context_group,
+    format_social_context,
+)
 from aureus.heartbeat.perception import (
     Perception,
     QQChatAction,
@@ -2526,6 +2530,23 @@ class ConversationFlow:
             )
             pending_hits = (*memories, *shown_facts)
             recall.automatic = (heuristic.words, memories) if memories else None
+        social_context = job.social_context
+        if self._social_ledger is not None and job.target_builder is not None and key is not None:
+            candidates = [
+                (person_id, heard.record.id, heard.record.timestamp)
+                for heard in job.target_candidates
+                if heard.perception.route is not None
+                and ConversationKey.from_perception(heard.perception) == key
+                and (person_id := _person_id_of(heard.record)) is not None
+            ]
+            social_context = await asyncio.to_thread(
+                format_candidate_social_context,
+                self._social_ledger,
+                candidates,
+                key.language_scope_key(),
+                self._affinity,
+                self._clock.now(),
+            )
         prompt = build_plan_prompt(
             job.history,
             job.messages,
@@ -2541,11 +2562,11 @@ class ConversationFlow:
             tools=visible_tools,
             with_monologue=with_monologue,
             context_max_tokens=self._config.planner_context_max_tokens,
-            fixed_context_tokens=estimate_tokens(planner_context) + schema_tokens,
+            fixed_context_tokens=estimate_tokens(planner_context + social_context) + schema_tokens,
             target_record_ids=tuple(heard.record.id for heard in job.target_candidates),
             with_session_notes=options.session_notes,
         )
-        additions = [job.social_context, job.session_context]
+        additions = [social_context, job.session_context]
         if mention_prompt := _mention_pull_prompt(job):
             additions.append(mention_prompt)
             if trace is not None:

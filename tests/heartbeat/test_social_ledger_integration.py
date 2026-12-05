@@ -295,3 +295,106 @@ async def test_heartbeat_keeps_social_and_recall_budgets_independent(ledger_rig,
         await heartbeat.shut_down()
         memory.close()
         timeline.close()
+
+
+@pytest.mark.asyncio
+async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person(ledger_rig):
+    from datetime import UTC
+
+    from aureus.common import BudgetCalendar, HeartbeatConfig
+    from aureus.heartbeat import Heartbeat, Perception, TrustLevel
+    from aureus.heartbeat.perception import MessageRoute
+    from aureus.people import AffinityBook, AffinityEvent, AffinityReason
+    from aureus.safety import EmergencyStop, PermissionChecker
+    from aureus.timeline import TimelineDatabase, TimelineQuery, VisibilityScope
+    from tests.heartbeat.test_main_loop import make_identity
+    from tests.planner_fixtures import plan_response
+
+    ledger, people, clock, db = ledger_rig
+    people.ensure_user("主人", [])
+    known = {name: people.meet("qq", name, name).id for name in ("甲", "乙", "丙", "场外")}
+    scope = ConversationKey("qq", "bot", "group", "room").language_scope_key()
+    affinity = AffinityBook(db, clock, ledger.config, BudgetCalendar(UTC), min_confidence=0.3)
+    affinity.open()
+    for name in ("甲", "场外"):
+        affinity.record_judgment(known[name], [AffinityEvent(AffinityReason.PRAISE, 1, 1)], None)
+    for name, person_id in known.items():
+        await ledger.note_interaction(person_id, outbound=True)
+        await ledger.add_thread(person_id, f"{name}最临期线头", f"{name}1", scope, 1)
+        await ledger.add_thread(person_id, f"{name}另一临期线头", f"{name}2", scope, 2)
+        await ledger.add_thread(person_id, f"{name}尚早线头", f"{name}3", scope)
+        await ledger.add_thread(person_id, f"{name}别处私下线头", f"{name}4", "private", 1)
+
+    timeline = TimelineDatabase(db, clock)
+    timeline.open()
+    requests: list[OrganRequest] = []
+
+    class Organs:
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            requests.append(request)
+            if request.context["task"] == "plan":
+                candidates = timeline.query(TimelineQuery(event_type="message"))
+                selected = next(record.id for record in candidates if record.content == "乙发言")
+                return plan_response(
+                    request, {"reply": True, "intent": "回应", "target_record_id": selected}
+                )
+            assert request.context["task"] == "reply"
+            return OrganResponse("replyer", "收到。")
+
+    stop = EmergencyStop(db.with_suffix(".halt"), clock)
+    heartbeat = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=Organs(),
+        identity=make_identity(),
+        config=HeartbeatConfig(message_debounce_mode="off", split_reply_enabled=False),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        people=people,
+        social_ledger=ledger,
+        affinity=affinity,
+    )
+    heartbeat.attach_channel("qq", lambda _: None)
+    heartbeat.wake_up()
+    try:
+        for number, name in enumerate(("甲", "乙", "丙", "陌生人", "丙")):
+            clock.advance(timedelta(seconds=1))
+            assert heartbeat.submit(
+                Perception(
+                    "qq",
+                    name,
+                    f"{name}发言",
+                    VisibilityScope.GROUP,
+                    TrustLevel.VERIFIED_CONTACT,
+                    route=MessageRoute("bot", "group", "room", f"incoming-{number}"),
+                    mentioned=True,
+                )
+            )
+        await heartbeat.beat()
+        await heartbeat.wait_for_thought()
+        await heartbeat.beat()
+        planner, replyer = requests
+        records = timeline.query(TimelineQuery(event_type="message"))
+        first = next(record.id for record in records if record.content == "甲发言")
+        newest = [record.id for record in records if record.content == "丙发言"][-1]
+        block = planner.prompt.split("【候选发言人的关系记录】", 1)[1].split("\n\n", 1)[0]
+        _, top, second = block.splitlines()
+        assert top.startswith(f"候选记录 {first}：") and "甲最临期线头" in top
+        assert second.startswith(f"候选记录 {newest}：") and "丙最临期线头" in second
+        assert "最近双向互动" in top and "最近双向互动" in second
+        assert all(len(line) <= 175 for line in (top, second))
+        for text in (planner.prompt, replyer.system_context):
+            assert "别处私下线头" not in text and "场外最临期线头" not in text
+        assert (
+            "另一临期线头" not in block and "尚早线头" not in block and "乙最临期线头" not in block
+        )
+        assert "【当前对象的关系记录】" in replyer.system_context
+        assert "乙最临期线头" in replyer.system_context and "乙尚早线头" in replyer.system_context
+        assert (
+            "甲最临期线头" not in replyer.system_context
+            and "丙最临期线头" not in replyer.system_context
+        )
+    finally:
+        await heartbeat.shut_down()
+        affinity.close()
+        timeline.close()
