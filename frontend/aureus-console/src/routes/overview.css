@@ -1,10 +1,10 @@
 .console-overview-page {
   --tile-finish: sepia(.42) saturate(1.45) brightness(.96);
-  --tile-ink: #465a57;
-  --tile-muted: #626c5c;
-  --tile-rule: #c5b995;
-  --tile-shadow: rgb(90 77 43 / 18%);
-  --signal: #aa7916;
+  --tile-ink: var(--mat-overview-tile-text);
+  --tile-muted: var(--mat-overview-tile-muted);
+  --tile-rule: var(--mat-overview-tile-rule);
+  --tile-shadow: var(--mat-overview-tile-shadow);
+  --signal: var(--mat-overview-signal);
   --signal-track: var(--mat-overview-ring-color);
   --ov-stitch: color-mix(in srgb, var(--gold) 24%, var(--rule));
   --ov-ease: cubic-bezier(.22,.72,.24,1);
@@ -12,12 +12,6 @@
 }
 :root[data-theme='dark'] .console-overview-page {
   --tile-finish: grayscale(1) sepia(.22) hue-rotate(120deg) brightness(.24) contrast(1.15);
-  --tile-ink: var(--text);
-  --tile-muted: var(--text-2);
-  --tile-rule: var(--rule);
-  --tile-shadow: rgb(9 14 13 / 42%);
-  --signal: var(--gold);
-
 }
 .ov-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
 .ov-head::after { content: ''; position: absolute; inset-inline: 0; bottom: -8px; height: 2px; pointer-events: none; background: linear-gradient(90deg,var(--ov-stitch) 16px,transparent 16px 19px,var(--ov-stitch) 19px) left bottom / 22px 2px no-repeat,linear-gradient(90deg,var(--rule),transparent 85%) left bottom / 100% 1px no-repeat; }
@@ -49,10 +43,8 @@
 .ov-readout { font-size: clamp(28px,3.1vw,44px); font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
 .ov-task { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 12px; align-items: baseline; margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--tile-rule); font-size: 14px; overflow-wrap: anywhere; }
 .ov-task span { color: var(--tile-muted); }
-.ov-emitter { display: block; flex: none; width: 160px; height: auto; shape-rendering: crispEdges; --star-gold: var(--mat-overview-star-color); --star-glint: #ffe295; --star-edge: #796023; --spark-period: 3.2s; --spark-phase: -.7s; color: var(--star-gold); }
-:root[data-theme='dark'] .ov-emitter { --star-glint: #ffedaa; --star-edge: #765216; }
-.ov-emitter[data-state='paused'] { --star-gold: #786132; --star-glint: #b59b61; --star-edge: #5d4b2b; }
-:root[data-theme='dark'] .ov-emitter[data-state='paused'] { --star-gold: #8b703a; --star-glint: #c3a467; --star-edge: #624c27; }
+.ov-emitter { display: block; flex: none; width: 160px; height: auto; shape-rendering: crispEdges; --star-gold: var(--mat-overview-star-color); --star-glint: var(--mat-overview-star-glint); --star-edge: var(--mat-overview-star-edge); --spark-period: 3.2s; --spark-phase: -.7s; color: var(--star-gold); }
+.ov-emitter[data-state='paused'] { --star-gold: var(--mat-overview-star-paused); --star-glint: var(--mat-overview-star-glint-paused); --star-edge: var(--mat-overview-star-edge-paused); }
 .ov-idle-arc { fill: var(--mat-overview-wave-color); }
 .ov-thought-stars,.ov-unknown-arc { display: none; }
 .ov-emitter:not([data-state='idle']) .ov-idle-arc { display: none; }
@@ -63,7 +55,7 @@
 .ov-period,.ov-activity time { color: var(--tile-muted); font-size: 12px; }
 .ov-gauge { position: relative; height: 14px; margin: 2px 4px 4px 0; padding: 2px; border: 2px solid var(--tile-muted); }
 .ov-gauge::after { content: ''; position: absolute; right: -5px; top: 2px; bottom: 2px; width: 3px; background: var(--tile-muted); }
-.ov-cells { height: 100%; background: var(--signal-track); mask-image: repeating-linear-gradient(90deg,#000 0 calc(8.33333% - 2px),transparent calc(8.33333% - 2px) 8.33333%); }
+.ov-cells { height: 100%; background: var(--signal-track); mask-image: repeating-linear-gradient(90deg,black 0 calc(8.33333% - 2px),transparent calc(8.33333% - 2px) 8.33333%); }
 .ov-cells i { display: block; height: 100%; background: var(--signal); transition: width .71s var(--ov-ease); }
 .ov-gauge.unlimited .ov-cells { background: repeating-linear-gradient(135deg,var(--signal-track) 0 3px,transparent 3px 6px); }
 .ov-state,.ov-activity { font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }

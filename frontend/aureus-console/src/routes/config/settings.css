@@ -152,7 +152,7 @@
 .full-config-settings .setting-help {
   position:absolute;z-index:8;left:0;top:calc(100% + 4px);display:none;align-items:baseline;gap:7px;
   width:min(270px,68vw);padding:8px 11px;color:var(--text);background:var(--surface);
-  border:1px solid var(--rule);border-radius:6px;box-shadow:0 3px 9px rgb(0 0 0 / 8%);font-size:13px;font-weight:400;line-height:1.5;white-space:normal;
+  border:1px solid var(--rule);border-radius:6px;box-shadow:var(--shadow-tooltip);font-size:13px;font-weight:400;line-height:1.5;white-space:normal;
 }
 .full-config-settings .qq-setting-term:is(:hover,:focus)>.setting-help {display:flex}
 .full-config-settings .setting-help b {font-family:var(--font-body);font-weight:700}
@@ -233,7 +233,7 @@
 .qq-settings-page .qq-setting-control {margin-top:0;flex-wrap:wrap;align-items:center}
 .qq-settings-page .qq-setting-control>input:not([type=checkbox]),.qq-settings-page .qq-setting-control>select {width:auto;max-width:100%;min-width:0}
 .qq-settings-page .qq-setting-term {position:relative;cursor:help;text-decoration:underline dotted var(--rule);text-underline-offset:4px}
-.qq-settings-page .qq-setting-help {position:absolute;z-index:8;left:0;top:calc(100% + 4px);display:none;align-items:baseline;gap:7px;width:min(270px,68vw);padding:8px 11px;border:1px solid var(--rule);border-radius:6px;background:var(--surface);box-shadow:0 3px 9px rgb(0 0 0 / 8%);color:var(--text);font-size:13px;font-weight:400;line-height:1.5;white-space:normal}
+.qq-settings-page .qq-setting-help {position:absolute;z-index:8;left:0;top:calc(100% + 4px);display:none;align-items:baseline;gap:7px;width:min(270px,68vw);padding:8px 11px;border:1px solid var(--rule);border-radius:6px;background:var(--surface);box-shadow:var(--shadow-tooltip);color:var(--text);font-size:13px;font-weight:400;line-height:1.5;white-space:normal}
 .qq-settings-page .qq-setting-term:is(:hover,:focus)>.qq-setting-help {display:flex}
 .qq-settings-page .qq-setting-help b {font-family:var(--font-body);font-weight:700}
 .qq-settings-page .qq-setting-restore {min-height:0;padding:4px 10px;font-size:13px}

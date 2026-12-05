@@ -327,7 +327,7 @@ return {
                 + """
 return {
   retry: probe('learning-host-page',
-    '<div class="console-page-error"><button>重新加载学习工作台</button></div>', 'button'),
+    '<div class="console-page-error"><button class="ui-btn">重新加载学习工作台</button></div>', 'button'),
 };
 """,
             ),

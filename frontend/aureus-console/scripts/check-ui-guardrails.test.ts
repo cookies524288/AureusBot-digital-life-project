@@ -1,0 +1,115 @@
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { afterEach, expect, test } from 'vitest'
+
+const script = fileURLToPath(new URL('./check-ui-guardrails.mjs', import.meta.url))
+const directories: string[] = []
+
+afterEach(() => {
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true })
+})
+
+function run(files: Record<string, string>, config: unknown = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'aureus-ui-'))
+  directories.push(root)
+  mkdirSync(join(root, 'src', 'routes'), { recursive: true })
+  mkdirSync(join(root, 'src', 'ui'), { recursive: true })
+  for (const [filename, source] of Object.entries(files)) {
+    const file = join(root, filename)
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, source, 'utf8')
+  }
+  const configPath = join(root, 'custom.json')
+  writeFileSync(configPath, JSON.stringify(config), 'utf8')
+  return spawnSync(process.execPath, [script, '--root', root, '--config', configPath], { encoding: 'utf8' })
+}
+
+test('允许页面布局、变量色、注释和单向导入', () => {
+  const result = run({
+    'src/routes/settings/page.css': [
+      '/* #fff; @keyframes demo {}; dialog::backdrop {} */',
+      '#abc { display: grid; color: var(--mat-card-text); }',
+      '.page :is(.ui-select, .ui-select-wrap) { width: 100%; }',
+      '.page { box-shadow: 0 0 0 rgb(var(--ping-rgb) / .45); color: hsl(var(--primary)); }',
+      '.page::before { content: "/* #fff */"; background: transparent; }',
+      '.page { filter: url(#abc); }',
+    ].join('\n'),
+    'src/routes/settings/index.tsx': 'import { Button } from "../../ui"',
+    'src/ui/nested/Card.tsx': [
+      '/* import "../../routes/old.ts" */',
+      'const sample = `import("../../plugins/old")`',
+      'import { Card } from "../Card"',
+      'export { useTheme } from "../../lib/theme"',
+      '// export * from "../../Shell"',
+    ].join('\n'),
+  })
+  expect(result.status).toBe(0)
+  expect(result.stderr).toBe('')
+})
+
+test('报告颜色、控件皮肤与关键帧的相对路径及原始行号', () => {
+  const result = run({
+    'src/routes/bad.css': [
+      '/* 文档里的 #fff 不是 CSS 声明。',
+      '   rgb(1 2 3) */',
+      '.page { color: #fff; }',
+      '.page { box-shadow: 0 2px 0 rgba(0,0,0,.5); }',
+      '.page { background: hsl(15 50% 50%); }',
+      '.page select { background: url("data:image/svg+xml,%3Csvg%3E"); }',
+      'dialog::backdrop { color: currentColor; }',
+      'dialog[open] { animation: flip 1s; }',
+      '.page button:active { box-shadow: 0 2px 0 var(--gold); }',
+      '.page .ui-switch-track { inline-size: 15px; }',
+      '@media (prefers-reduced-motion: no-preference) {',
+      '  @keyframes flip { from { opacity: 0; } to { opacity: 1; } }',
+      '}',
+    ].join('\n'),
+  })
+  expect(result.status).toBe(1)
+  for (const line of [3, 4, 5]) expect(result.stderr).toContain(`[no-hardcoded-color] src/routes/bad.css:${line} —`)
+  for (const line of [6, 7, 8, 9, 10]) expect(result.stderr).toContain(`[no-route-widget-skin] src/routes/bad.css:${line} —`)
+  expect(result.stderr).toContain('[no-route-keyframes] src/routes/bad.css:12 —')
+  expect(result.stderr.split('\n').filter(Boolean)).toHaveLength(9)
+})
+
+test('拦截静态、重新导出、动态及仅副作用导入的反向依赖', () => {
+  const result = run({
+    'src/ui/nested/bad.tsx': [
+      'import {',
+      '  makeRoute as build,',
+      '} from "../../routes/overview"',
+      'export type { Plugin } from "../../plugins/PluginHost"',
+      'const lazy = () => import("../../Shell.tsx")',
+      'import "..\\..\\routes\\shared.css"',
+    ].join('\r\n'),
+  })
+  expect(result.status).toBe(1)
+  for (const line of [3, 4, 5, 6]) expect(result.stderr).toContain(`[ui-no-reverse-import] src/ui/nested/bad.tsx:${line} —`)
+  expect(result.stderr.split('\n').filter(Boolean)).toHaveLength(4)
+})
+
+test('例外按规范化后的精确文件路径与规则匹配', () => {
+  const result = run({
+    'src/routes/graph.css': '.graph { color: #fff; }\n@keyframes x {}',
+    'src/routes/sibling/graph.css': '.graph { color: #fff; }',
+  }, { exceptions: [{ file: 'src\\routes\\graph.css', rule: 'no-hardcoded-color', reason: '测试例外只作用于指定文件和指定规则。' }] })
+  expect(result.status).toBe(1)
+  expect(result.stderr).not.toContain('[no-hardcoded-color] src/routes/graph.css:1')
+  expect(result.stderr).toContain('[no-route-keyframes] src/routes/graph.css:2')
+  expect(result.stderr).toContain('[no-hardcoded-color] src/routes/sibling/graph.css:1')
+})
+
+test.each([
+  { file: 'src/routes/*.css', rule: 'no-hardcoded-color', reason: '不允许通配符' },
+  { file: 'src/routes/subdir', rule: 'no-hardcoded-color', reason: '不允许目录' },
+  { file: 'src/routes/ok.css', rule: 'no-hardcoded-color', reason: '            ' },
+  { file: 'src/routes/ok.css', rule: 'misspelled', reason: '不允许未知规则' },
+])('拒绝无效的精确例外 $file $rule $reason', entry => {
+  const result = run({}, { exceptions: [entry] })
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('[configuration]')
+})

@@ -20,10 +20,9 @@
 .organ-heartbeat li>section{border-inline-start:3px solid hsl(var(--primary));padding-inline-start:12px}
 .organ-heartbeat li>section[data-conditional=true]{border-inline-start-style:dashed}
 .organ-missing{color:hsl(var(--destructive));overflow-wrap:anywhere}
-.organ-flow{--organ-call:var(--mat-organ-cable-color);--organ-return:var(--info);--organ-relay:#817499;overflow:hidden;padding:0}
-:root[data-theme=dark] .organ-flow{--tile-finish:grayscale(1) sepia(.17) hue-rotate(43deg) brightness(.75);--tile-ink:#293430;--tile-muted:#414e45}
-:root:not([data-theme=dark]) .organ-flow{--tile-finish:sepia(.42) saturate(1.45) brightness(.96);--tile-ink:#465a57;--tile-muted:#626c5c}
-:root[data-theme=dark] .organ-flow{--organ-return:#86b8a8;--organ-relay:#ad9ac6}
+.organ-flow{--organ-call:var(--mat-organ-cable-color);--organ-return:var(--mat-organ-cable-return);--organ-relay:var(--mat-organ-cable-relay);--tile-ink:var(--mat-organ-tile-text);--tile-muted:var(--mat-organ-tile-muted);overflow:hidden;padding:0}
+:root[data-theme=dark] .organ-flow{--tile-finish:grayscale(1) sepia(.17) hue-rotate(43deg) brightness(.75)}
+:root:not([data-theme=dark]) .organ-flow{--tile-finish:sepia(.42) saturate(1.45) brightness(.96)}
 .organ-board-tools .organ-flow-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0}
 .organ-flow-legend span{display:inline-flex;align-items:center;gap:6px}
 .organ-flow-legend span::before{content:'';width:16px;border-top:2px solid var(--organ-call)}
@@ -47,8 +46,7 @@
   background:transparent;color:var(--tile-ink);font-family:var(--font-body);cursor:grab;
   perspective:340px;touch-action:none;user-select:none;-webkit-user-select:none}
 .organ-flow .organ-flow-node:hover{background:transparent}
-.organ-flow .organ-flow-node::before{content:'';position:absolute;inset:4px 3px 0;border-radius:6px;background:rgb(33 44 38 / 16%);filter:blur(2px);translate:0 3px;pointer-events:none}
-:root[data-theme=dark] .organ-flow-node::before{background:rgb(0 0 0 / 40%)}
+.organ-flow .organ-flow-node::before{content:'';position:absolute;inset:4px 3px 0;border-radius:6px;background:var(--mat-organ-tile-shadow);filter:blur(2px);translate:0 3px;pointer-events:none}
 .organ-flow .organ-flow-node[data-dragging]{cursor:grabbing;z-index:2}
 .organ-flow .organ-flow-node:focus-visible{outline:2px dashed hsl(var(--ring));outline-offset:4px}
 .organ-flow-tile{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:10px 10px 14px;

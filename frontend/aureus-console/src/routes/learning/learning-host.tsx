@@ -6,6 +6,7 @@ import { useConsoleLive } from '../../lib/console-live'
 import { currentFont } from '../../lib/font'
 import { currentTheme, subscribeTheme } from '../../lib/theme'
 import { beginInitialRead } from '../../lib/wait'
+import { Button, PageHeader } from '../../ui'
 import '../console-pages.css'
 import './learning-host.css'
 
@@ -155,8 +156,8 @@ export default function LearningHost() {
   }, [auth.mode, router])
 
   return <section className="learning-host-page" aria-labelledby="learning-title">
-    <header className="console-page-header"><h1 id="learning-title">学习</h1></header>
-    {error && <div className="console-page-error" role="alert">{error}<button type="button" onClick={() => location.reload()}>重新加载学习工作台</button></div>}
+    <PageHeader className="learning-host-heading" title="学习" headingId="learning-title" />
+    {error && <div className="console-page-error" role="alert">{error}<Button onClick={() => location.reload()}>重新加载学习工作台</Button></div>}
     <div ref={host} className="learning-workbench-host" data-dashboard-style="aureus" aria-label="学习工作台" />
   </section>
 }

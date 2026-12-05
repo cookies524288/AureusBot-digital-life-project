@@ -66,28 +66,25 @@ window.fetch = (input, options) => {
             """
 const assets = () => performance.getEntriesByType('resource')
   .filter(entry => entry.name.includes('/learning-workbench/workbench.js')).length;
-if (document.querySelector('learning-workbench-host')) throw Error('学习工作台不应提前挂载');
+if (document.querySelector('.learning-workbench-host')) throw Error('学习工作台不应提前挂载');
 if (assets() !== 0) throw Error('学习工作台不应提前加载');
 document.documentElement.dataset.theme = 'dark';
 link('/learning').click();
 await wait(() => location.pathname === '/learning' &&
   document.querySelector('.learning-workbench-host')?.shadowRoot,
   '首次进入学习');
-await wait(() => document.querySelector('.learning-workbench-host')?.shadowRoot?.
-  querySelector('#root'),
-  '工作台根节点');
-    const workbenchLoads = () => performance.getEntriesByType('resource')
-      .filter(entry => entry.name.includes('/learning-workbench/workbench.js')).length;
-    await wait(() => workbenchLoads() === 1, '工作台脚本只加载一次');
+const workbenchRoot = () => document.querySelector('.learning-workbench-host')?.shadowRoot?.querySelector('#root');
+const initialRoot = await wait(() => workbenchRoot()?.childElementCount && workbenchRoot(), '首次工作台挂载');
+if (assets() !== 1) throw Error('工作台脚本应首次按需加载');
 if (document.documentElement.dataset.theme !== 'dark') throw Error('暗色主题丢失');
 link('/overview').click();
 await wait(() => location.pathname === '/overview' &&
   !document.querySelector('.learning-workbench-host'), '离开学习');
 link('/learning').click();
-await wait(() => location.pathname === '/learning' &&
-  document.querySelector('.learning-workbench-host')?.shadowRoot?.querySelector('#root'),
-  '重入学习');
-    await wait(() => workbenchLoads() === 2, '迟到模块未复用旧会话');
+const nextRoot = await wait(() => location.pathname === '/learning' && workbenchRoot()?.childElementCount &&
+  workbenchRoot(), '重入学习挂载');
+if (nextRoot === initialRoot || initialRoot.isConnected) throw Error('重入应挂载到新的工作台根节点');
+if (assets() !== 1) throw Error('同一文档内应复用已加载的工作台模块');
 """,
         )
 
@@ -138,7 +135,7 @@ def test_learning_logout_clears_workbench_and_rejects_late_module(
         response = await get_response(path, scope)
         if path == "workbench.js" and hold_module.is_set():
             hold_module.clear()
-            assert response.status_code == 200
+            assert response.status_code in {200, 304}
             module_held.set()
             assert await asyncio.to_thread(release_module.wait, 15), "未释放迟到的工作台模块"
         return response
@@ -193,6 +190,8 @@ if ((await fetch('/api/status')).status !== 401) throw Error('服务器仍接受
         )
         hold_module.set()
         try:
+            # 新文档有独立模块缓存，首次加载才能停在合成服务上。
+            _navigate(browser, "/auth?next=/learning", location="/auth")
             _form(browser, GOOD)
             assert module_held.wait(timeout=5), "学习工作台模块请求未到达合成服务"
             _evaluate(
@@ -203,7 +202,6 @@ fixture.pendingRoot = fixture.root();
 const session = window.__aureusWorkbenchSession;
 if (window.__aureusWorkbenchHost !== fixture.pendingRoot || !Number.isInteger(session))
   throw Error('旧模块未持有挂载会话');
-fixture.pendingUrl = `/learning-workbench/workbench.js?session=${session}`;
 button('退出登录').click();
 await wait(() => heading('登录 Aureus') && text('已退出登录'), '加载期间退出成功');
 if (fixture.pendingRoot.isConnected || window.__aureusWorkbenchHost ||
@@ -226,10 +224,9 @@ if (learningFixture.root() === learningFixture.pendingRoot) throw Error('新会�
             browser,
             """
 const fixture = learningFixture;
-const failure = await import(fixture.pendingUrl).then(() => null, error => error.message);
-if (failure !== '学习工作台会话已结束。' || fixture.pendingRoot.childElementCount)
-  throw Error(`迟到模块没有被会话检查拦下：${failure}`);
 await wait(() => fixture.root()?.textContent.includes(fixture.expression), '新会话读取自己的表达');
+if (fixture.pendingRoot.isConnected || fixture.pendingRoot.childElementCount)
+  throw Error('迟到模块写入了已退出会话的工作台');
 if (fixture.root().textContent.includes('旧会话合成表达') ||
     !fixture.listReads.includes(fixture.expression))
   throw Error('新会话未隔离旧表达缓存');

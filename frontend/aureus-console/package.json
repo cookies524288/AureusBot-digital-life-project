@@ -5,7 +5,9 @@
   "type": "module",
   "license": "AGPL-3.0-only",
   "scripts": {
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && npm run check:ui && vite build",
+    "check": "tsc --noEmit && npm run check:ui && vitest run",
+    "check:ui": "node scripts/check-ui-guardrails.mjs",
     "test": "vitest run"
   },
   "dependencies": {

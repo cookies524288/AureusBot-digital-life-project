@@ -115,9 +115,24 @@
   --mat-organ-tile-slice: 7 7 11 fill / 7px 7px 11px stretch;
   --mat-organ-cable-color: #a77e2f;
   --mat-organ-cable-active: var(--gold);
+  --mat-organ-cable-return: var(--info);
+  --mat-organ-cable-relay: #817499;
+  --mat-organ-tile-text: #465a57;
+  --mat-organ-tile-muted: #626c5c;
+  --mat-organ-tile-shadow: rgb(33 44 38 / 16%);
   --mat-overview-ring-color: #ded1a7;
   --mat-overview-star-color: #b87e18;
   --mat-overview-wave-color: var(--mat-overview-star-color);
+  --mat-overview-tile-text: var(--mat-organ-tile-text);
+  --mat-overview-tile-muted: var(--mat-organ-tile-muted);
+  --mat-overview-tile-rule: #c5b995;
+  --mat-overview-tile-shadow: rgb(90 77 43 / 18%);
+  --mat-overview-signal: #aa7916;
+  --mat-overview-star-glint: #ffe295;
+  --mat-overview-star-edge: #796023;
+  --mat-overview-star-paused: #786132;
+  --mat-overview-star-glint-paused: #b59b61;
+  --mat-overview-star-edge-paused: #5d4b2b;
   --mat-graph-node-fill: var(--surface);
   --mat-graph-node-stroke: var(--text);
   --mat-graph-node-selected: var(--gold-soft);
@@ -130,6 +145,21 @@
 :root[data-theme='dark'],
 [data-ui-preview-theme='dark'] {
   --mat-organ-cable-color: #d3b65e;
+  --mat-organ-cable-return: #86b8a8;
+  --mat-organ-cable-relay: #ad9ac6;
+  --mat-organ-tile-text: #293430;
+  --mat-organ-tile-muted: #414e45;
+  --mat-organ-tile-shadow: rgb(0 0 0 / 40%);
   --mat-overview-ring-color: var(--surface-2);
   --mat-overview-star-color: #d4a13a;
+  --mat-overview-tile-text: var(--text);
+  --mat-overview-tile-muted: var(--text-2);
+  --mat-overview-tile-rule: var(--rule);
+  --mat-overview-tile-shadow: rgb(9 14 13 / 42%);
+  --mat-overview-signal: var(--gold);
+  --mat-overview-star-glint: #ffedaa;
+  --mat-overview-star-edge: #765216;
+  --mat-overview-star-paused: #8b703a;
+  --mat-overview-star-glint-paused: #c3a467;
+  --mat-overview-star-edge-paused: #624c27;
 }
