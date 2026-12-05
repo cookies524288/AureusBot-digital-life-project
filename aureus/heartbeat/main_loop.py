@@ -4782,7 +4782,7 @@ class Heartbeat:
         tools = planner_tools(
             PlannerToolOptions(
                 qzone_only=True,
-                qzone_browse=True,
+                qzone_browse=platform.config.browse_enabled,
                 qzone_like=platform.config.like_enabled,
                 qzone_post=platform.config.post_enabled,
                 qzone_comment=platform.config.comment_enabled,

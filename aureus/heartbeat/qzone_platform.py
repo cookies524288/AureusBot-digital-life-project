@@ -139,10 +139,21 @@ class QzonePlatform:
         self._visit_due = self._clock.now() + timedelta(seconds=self.config.browse_cooldown_seconds)
 
     async def ready_for_planner(self) -> bool:
-        """只在自主决策冷却结束后查询浏览余量。"""
-        return (
-            self._visit_due is None or self._clock.now() >= self._visit_due
-        ) and await self.visit_available()
+        """自主访问沿用统一节奏，各动作分别检查开关和配额。"""
+        now = self._clock.now()
+        if not self.enabled() or (self._visit_due is not None and now < self._visit_due):
+            return False
+        if await self.visit_available():
+            return True
+        if not self._allowed(ACTION_WRITE_QZONE):
+            return False
+        for action, enabled in (
+            ("post", self.config.post_enabled),
+            ("comment", self.config.comment_enabled),
+        ):
+            if enabled and await self._timeline.async_read(self._read_budget, action, now):
+                return True
+        return False
 
     def _read_budget(self, action: str, now: datetime) -> bool:
         return self._read(lambda connection: self._budget(connection, action, now))
@@ -238,17 +249,30 @@ class QzonePlatform:
 
     async def post_sources(self) -> dict[int, str]:
         """提供近期真实的整理经历，只供本次自主访问引用。"""
-        records = await self._timeline.async_query(
-            TimelineQuery(
-                event_types=(EVENT_DIARY_WRITTEN, EVENT_NIGHTLY_REFLECTION),
-                actor_type=ActorType.ME,
-                limit=3,
-                latest=True,
+        sources: dict[int, str] = {}
+        before: int | None = None
+        while len(sources) < 3:
+            records = await self._timeline.async_query(
+                TimelineQuery(
+                    before_id=before,
+                    event_types=(EVENT_DIARY_WRITTEN, EVENT_NIGHTLY_REFLECTION),
+                    actor_type=ActorType.ME,
+                    limit=3 - len(sources),
+                    latest=True,
+                )
             )
-        )
-        return {
-            record.id: _short(record.content, 300) for record in records if record.content.strip()
-        }
+            if not records:
+                break
+            before = records[0].id
+            for record in reversed(records):
+                # D304 只允许在工作记忆中使用引用了旧记忆的沉淀。
+                if record.event_type == EVENT_NIGHTLY_REFLECTION and record.metadata.get(
+                    "source_ids"
+                ):
+                    continue
+                if record.content.strip():
+                    sources[record.id] = _short(record.content, 300)
+        return sources
 
     async def own_posts(self) -> list[str]:
         """从本账号确认的发帖和删除回执重建可操作的帖号。"""

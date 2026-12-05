@@ -24,6 +24,7 @@ from aureus.common.config import QzoneConfig
 from aureus.heartbeat.events import (
     EVENT_DIARY_WRITTEN,
     EVENT_INNER_MONOLOGUE,
+    EVENT_NIGHTLY_REFLECTION,
     EVENT_QZONE_ACTION,
     EVENT_QZONE_FEED_READ,
 )
@@ -263,6 +264,50 @@ async def test_idle_heartbeat_discovers_preapproved_public_writes(space_rig, mon
         event.metadata["outcome"] == "rejected"
         for event in rig.records(EVENT_QZONE_ACTION)[len(receipts) :]
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("browse_enabled", [False, True])
+async def test_public_write_visit_does_not_depend_on_browsing(
+    space_rig, monkeypatch: pytest.MonkeyPatch, browse_enabled: bool
+) -> None:
+    rig, planner, transport, _ = space_rig
+    platform = rig.heartbeat._conversation.qzone
+    assert platform is not None
+    platform.config = platform.config.model_copy(
+        update={"browse_enabled": browse_enabled, "max_browses_per_day": 0, "post_enabled": True}
+    )
+    diary = rig.timeline.append(EVENT_DIARY_WRITTEN, "普通日记", ActorType.ME)
+    reflection = rig.timeline.append(
+        EVENT_NIGHTLY_REFLECTION, "普通沉淀", ActorType.ME, metadata={"source_ids": []}
+    )
+    for number in range(3):
+        rig.timeline.append(
+            EVENT_NIGHTLY_REFLECTION,
+            "仅供工作记忆",
+            ActorType.ME,
+            metadata={"source_ids": [number + 1]},
+        )
+    assert await platform.post_sources() == {
+        diary.id: diary.content,
+        reflection.id: reflection.content,
+    }
+    requests: list[OrganRequest] = []
+
+    async def leave(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "leave", {}),))
+
+    monkeypatch.setattr(planner, "call", leave)
+    await rig.heartbeat.beat()
+    await rig.heartbeat.wait_for_thought()
+    [request] = requests
+    assert request.context["task"] == "qzone_visit"
+    assert "qzone_post" in request.system_context
+    assert ("qzone_browse_feeds" in request.system_context) is browse_enabled
+    assert diary.content in request.prompt and reflection.content in request.prompt
+    assert "仅供工作记忆" not in request.prompt
+    assert not transport.calls
 
 
 @pytest.mark.asyncio
