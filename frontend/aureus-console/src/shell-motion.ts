@@ -1,37 +1,63 @@
-// 三倍高的渐变在贴底时完全透明，移至顶部时完全可见。
-const routeMask = 'linear-gradient(to bottom, black 35%, transparent 65%)'
-const routeMaskSize = '100% 300%'
+interface RouteEntranceLayers {
+  viewport: HTMLElement
+  page: HTMLElement
+  skeleton: HTMLElement
+  blur: HTMLElement
+}
 
-/** 推进视口内的渐变遮罩，让下方内容晚于上方显现。 */
-export function startRouteEntrance(page: HTMLElement) {
-  const preference = matchMedia('(prefers-reduced-motion: reduce)')
-  if (preference.matches) return
-  const style = getComputedStyle(page)
-  const routeDuration = style.getPropertyValue('--motion-route').trim()
-  const duration = routeDuration.endsWith('ms')
-    ? Number.parseFloat(routeDuration)
-    : Number.parseFloat(routeDuration) * 1000
-  const animation = page.animate(
-    [
-      { maskImage: routeMask, maskSize: routeMaskSize, maskPosition: '50% 100%',
-        filter: `blur(${style.getPropertyValue('--motion-route-blur').trim()})`,
-        translate: `0 ${style.getPropertyValue('--motion-route-offset').trim()}` },
-      { maskImage: routeMask, maskSize: routeMaskSize, maskPosition: '50% 0%', filter: 'blur(0)', translate: 'none' },
-    ],
-    { duration, easing: 'linear', fill: 'backwards' },
-  )
-  function removeListener() { preference.removeEventListener('change', stop) }
-  function stop() {
-    removeListener()
-    animation.cancel()
+function motionDuration(style: CSSStyleDeclaration, name: string) {
+  const value = style.getPropertyValue(name).trim()
+  return Number.parseFloat(value) * (value.endsWith('ms') ? 1 : 1000)
+}
+
+/** 首屏就绪后先显示骨架，再让同一条边缘逐行替换成实际内容。 */
+function startRouteEntrance({ viewport, page, skeleton, blur }: RouteEntranceLayers) {
+  function showPage() {
+    delete page.dataset.routeWaiting
+    page.inert = false
   }
-  animation.onfinish = removeListener
+  const preference = matchMedia('(prefers-reduced-motion: reduce)')
+  if (preference.matches) {
+    showPage()
+    return
+  }
+  const style = getComputedStyle(page)
+  const duration = motionDuration(style, '--motion-route')
+  const fadeDuration = motionDuration(style, '--motion-route-skeleton')
+  skeleton.hidden = false
+  const fade = skeleton.animate([{ opacity: 0 }, { opacity: 1 }], { duration: fadeDuration, fill: 'both' })
+  const animations = [fade]
+
+  fade.onfinish = () => {
+    // 边缘多走一段模糊带的高度，让最后三行同样有时间变清晰。
+    const reveal = viewport.animate([
+      { '--route-reveal-edge': '0%' },
+      { '--route-reveal-edge': 'calc(100% + var(--route-reveal-depth))' },
+    ], { duration, easing: 'linear', fill: 'both' })
+    animations.push(reveal)
+    reveal.onfinish = stop
+    viewport.dataset.routeRevealing = ''
+    blur.hidden = false
+    delete page.dataset.routeWaiting
+  }
+
+  function stop() {
+    preference.removeEventListener('change', stop)
+    delete viewport.dataset.routeRevealing
+    skeleton.hidden = blur.hidden = true
+    for (const animation of animations.splice(0)) {
+      animation.onfinish = null
+      animation.cancel()
+    }
+    showPage()
+  }
   preference.addEventListener('change', stop)
   return stop
 }
 
-export function revealReadyRoute(page: HTMLElement, ready: () => boolean, subscribe: (listener: () => void) => () => void) {
+export function revealReadyRoute(layers: RouteEntranceLayers, ready: () => boolean, subscribe: (listener: () => void) => () => void) {
   let frame = 0
+  let waiting = true
   let stopAnimation: (() => void) | undefined
   const unsubscribe = subscribe(schedule)
   schedule()
@@ -43,17 +69,16 @@ export function revealReadyRoute(page: HTMLElement, ready: () => boolean, subscr
     frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
         if (!ready()) return
+        waiting = false
         unsubscribe()
-        stopAnimation = startRouteEntrance(page)
-        delete page.dataset.routeWaiting
-        page.inert = false
+        stopAnimation = startRouteEntrance(layers)
       })
     })
   }
 
   return () => {
     cancelAnimationFrame(frame)
-    if (stopAnimation) stopAnimation()
-    else unsubscribe()
+    if (waiting) unsubscribe()
+    stopAnimation?.()
   }
 }

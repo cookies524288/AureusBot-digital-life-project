@@ -72,20 +72,26 @@ export function ConsoleShell() {
   const resolvedPathname = useRouterState({ select: state => state.resolvedLocation?.pathname })
   const queries = useQueryClient()
   const navRef = useRef<HTMLElement>(null)
+  const viewportRef = useRef<HTMLDivElement>(null)
   const routeRef = useRef<HTMLDivElement>(null)
+  const skeletonRef = useRef<HTMLDivElement>(null)
+  const blurRef = useRef<HTMLDivElement>(null)
 
   useEffect(trackScrollbarEdge, [resolvedPathname])
 
   useLayoutEffect(() => {
     const page = routeRef.current
-    if (!page) return
+    const viewport = viewportRef.current
+    const skeleton = skeletonRef.current
+    const blur = blurRef.current
+    if (!viewport || !page || !skeleton || !blur) return
     // 保留主内容区的背景，在浏览器绘制下一帧前先隐藏旧页和加载占位。
     page.dataset.routeWaiting = ''
     page.inert = true
     if (pathname !== resolvedPathname) return
     collapseNav()
     page.scrollTop = 0
-    return revealReadyRoute(page, () => !hasInitialReads() && queries.isFetching({
+    return revealReadyRoute({ viewport, page, skeleton, blur }, () => !hasInitialReads() && queries.isFetching({
       type: 'active', predicate: query => query.state.data === undefined,
     }) === 0, onChange => {
       const unsubscribeQueries = queries.getQueryCache().subscribe(onChange)
@@ -141,8 +147,19 @@ export function ConsoleShell() {
       <div className="shell-backdrop" aria-hidden="true" onClick={collapseNav} />
       <main className="console-main" id="main-content" tabIndex={-1}>
         <WaitStatus />
-        <div className="console-route" ref={routeRef} data-page={(resolvedPathname ?? pathname).split('/')[1]}>
-          <ConsoleLiveContext.Provider value={live}><ChatProvider><Outlet /></ChatProvider></ConsoleLiveContext.Provider>
+        <div className="console-route-viewport" ref={viewportRef}>
+          <div className="console-route" ref={routeRef} data-page={(resolvedPathname ?? pathname).split('/')[1]}>
+            <ConsoleLiveContext.Provider value={live}><ChatProvider><Outlet /></ChatProvider></ConsoleLiveContext.Provider>
+          </div>
+          <div className="console-route-skeleton" ref={skeletonRef} aria-hidden="true" hidden>
+            <div className="console-route-skeleton-content">
+              <div className="console-route-skeleton-title" />
+              <div className="console-route-skeleton-line" />
+              <div className="console-route-skeleton-cards"><span /><span /><span /></div>
+              <div className="console-route-skeleton-panel" />
+            </div>
+          </div>
+          <div className="console-route-blur" ref={blurRef} aria-hidden="true" hidden />
         </div>
       </main>
       <ToastHost />

@@ -18,14 +18,21 @@ function routeFixture(reducedMotion = false) {
   }
   const preference = { matches: reducedMotion, addEventListener: vi.fn(), removeEventListener: vi.fn() }
   vi.stubGlobal('matchMedia', () => preference)
-  const style = { '--motion-route': '1500ms', '--motion-route-blur': '5px', '--motion-route-offset': '7px' }
+  const style = { '--motion-route': '500ms', '--motion-route-skeleton': '200ms' }
   vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: (name: keyof typeof style) => style[name] }))
-  const animation = { cancel: vi.fn(), onfinish: () => {} }
-  const animate = vi.fn((_keyframes: Keyframe[], _timing: KeyframeAnimationOptions) => animation)
-  const page = { dataset: { routeWaiting: '' }, inert: true, animate }
+  function layer() {
+    return { hidden: true, animate: vi.fn((_frames: Keyframe[], _timing: KeyframeAnimationOptions) => ({
+      cancel: vi.fn(), onfinish: null as (() => void) | null,
+    })) }
+  }
+  const page = { ...layer(), dataset: { routeWaiting: '' }, inert: true }
+  const viewport = { ...layer(), dataset: {} as DOMStringMap }
+  const skeleton = layer()
+  const blur = layer()
+  const layers = { viewport, page, skeleton, blur }
   const listeners = new Set<() => void>()
   let ready = false
-  const stop = revealReadyRoute(page as unknown as HTMLElement, () => ready, listener => {
+  const stop = revealReadyRoute(layers as unknown as Record<keyof typeof layers, HTMLElement>, () => ready, listener => {
     listeners.add(listener)
     return () => listeners.delete(listener)
   })
@@ -33,36 +40,52 @@ function routeFixture(reducedMotion = false) {
     ready = value
     listeners.forEach(listener => listener())
   }
-  return { page, paint, setReady, stop, animate, animation, listeners, preference }
+  return { ...layers, paint, setReady, stop, listeners, preference }
 }
 
 afterEach(() => vi.unstubAllGlobals())
 
-test('首屏仍在加载时保持隐藏，就绪并绘制后按从上到下的顺序显现', () => {
+test('首屏就绪后先淡入骨架，再同步推进揭示和局部模糊', () => {
   const route = routeFixture()
   route.paint()
   expect(route.page.inert).toBe(true)
-  expect(route.animate).not.toHaveBeenCalled()
+  expect(route.skeleton.hidden).toBe(true)
   route.setReady(true)
   route.paint()
   expect(route.page.dataset.routeWaiting).toBe('')
   route.setReady(false)
   route.paint()
-  expect(route.animate).not.toHaveBeenCalled()
+  expect(route.skeleton.animate).not.toHaveBeenCalled()
 
   route.setReady(true)
   route.paint()
   route.paint()
-  expect(route.page.inert).toBe(false)
-  expect(route.page.dataset.routeWaiting).toBeUndefined()
-  expect(route.animate).toHaveBeenCalledExactlyOnceWith([
-    expect.objectContaining({ maskPosition: '50% 100%', filter: 'blur(5px)' }),
-    expect.objectContaining({ maskPosition: '50% 0%', filter: 'blur(0)' }),
-  ], expect.objectContaining({ duration: 1500, easing: 'linear' }))
+  expect(route.skeleton.hidden).toBe(false)
+  expect(route.skeleton.animate).toHaveBeenCalledExactlyOnceWith([{ opacity: 0 }, { opacity: 1 }], {
+    duration: 200, fill: 'both',
+  })
+  expect(route.viewport.animate).not.toHaveBeenCalled()
+  expect(route.blur.hidden).toBe(true)
   expect(route.listeners.size).toBe(0)
-  route.setReady(false)
+
+  const fade = route.skeleton.animate.mock.results[0].value
+  fade.onfinish?.()
+  expect(route.page.inert).toBe(true)
+  expect(route.page.dataset.routeWaiting).toBeUndefined()
+  expect(route.blur.hidden).toBe(false)
+  expect(route.viewport.dataset.routeRevealing).toBe('')
+  expect(route.viewport.animate).toHaveBeenCalledExactlyOnceWith([
+    { '--route-reveal-edge': '0%' },
+    { '--route-reveal-edge': 'calc(100% + var(--route-reveal-depth))' },
+  ], { duration: 500, easing: 'linear', fill: 'both' })
+  const reveal = route.viewport.animate.mock.results[0].value
+  reveal.onfinish?.()
   expect(route.page.inert).toBe(false)
-  route.animation.onfinish()
+  expect(route.skeleton.hidden).toBe(true)
+  expect(route.blur.hidden).toBe(true)
+  expect(route.viewport.dataset.routeRevealing).toBeUndefined()
+  expect(fade.cancel).toHaveBeenCalledOnce()
+  expect(reveal.cancel).toHaveBeenCalledOnce()
   expect(route.preference.removeEventListener).toHaveBeenCalledWith('change', expect.any(Function))
 })
 
@@ -74,7 +97,20 @@ test('切走等待中的路由会解除监听并取消待绘制帧', () => {
   route.paint()
   expect(route.listeners.size).toBe(0)
   expect(route.page.inert).toBe(true)
-  expect(route.animate).not.toHaveBeenCalled()
+  expect(route.skeleton.animate).not.toHaveBeenCalled()
+})
+
+test('切走正在淡入骨架的路由会解除监听并丢弃后续揭示', () => {
+  const route = routeFixture()
+  route.setReady(true)
+  route.paint()
+  route.paint()
+  const fade = route.skeleton.animate.mock.results[0].value
+  route.stop()
+  expect(route.skeleton.hidden).toBe(true)
+  expect(fade.cancel).toHaveBeenCalledOnce()
+  expect(fade.onfinish).toBeNull()
+  expect(route.viewport.animate).not.toHaveBeenCalled()
 })
 
 test('减少动态效果时仍等待首屏，但就绪后直接显示', () => {
@@ -84,6 +120,6 @@ test('减少动态效果时仍等待首屏，但就绪后直接显示', () => {
   route.paint()
   route.paint()
   expect(route.page.inert).toBe(false)
-  expect(route.animate).not.toHaveBeenCalled()
+  expect(route.skeleton.animate).not.toHaveBeenCalled()
   expect(route.listeners.size).toBe(0)
 })

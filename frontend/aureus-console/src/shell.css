@@ -60,8 +60,58 @@ button.shell-theme { display:inline-flex; align-items:center; justify-content:ce
 button.shell-theme:active { transform:translateY(2px); box-shadow:none; }
 .console-layout > .console-main { position:relative; display:flex; flex-direction:column; grid-column:2; grid-row:1; min-width:0; min-height:0; overflow:hidden; margin:8px 8px 8px 12px; background-color:var(--bg); border:1px solid var(--rule); border-radius:16px; box-shadow:var(--shell-shadow); }
 .console-layout > .console-main,.console-auth { --crossing:conic-gradient(at 4px 1px,transparent 75%,var(--shell-glint) 0); background-image:var(--crossing),var(--crossing),linear-gradient(90deg,var(--shell-warp) 1px,transparent 1px),linear-gradient(var(--shell-weft) 1px,transparent 1px); background-size:12px 12px,12px 12px,6px 6px,6px 6px; background-position:0 0,6px 6px,0 0,0 0; }
-.console-route { flex:1; min-height:0; overflow:auto; padding:28px clamp(20px,2.5vw,36px) 28px; }
+@property --route-reveal-edge {
+  syntax:'<length-percentage>';
+  inherits:true;
+  initial-value:0%;
+}
+.console-route-viewport {
+  --route-reveal-depth: 3lh;
+  --route-reveal-fade: calc(var(--route-reveal-edge) - 1lh);
+  position:relative;
+  display:flex;
+  flex:1;
+  min-height:0;
+  overflow:hidden;
+}
+.console-route { flex:1; min-width:0; min-height:0; overflow:auto; padding:28px clamp(20px,2.5vw,36px) 28px; }
 .console-route[data-route-waiting] { visibility:hidden; }
+.console-route-viewport[data-route-revealing] > .console-route {
+  mask-image:linear-gradient(to bottom,black var(--route-reveal-fade),transparent var(--route-reveal-edge));
+}
+.console-route-viewport[data-route-revealing] > .console-route-skeleton {
+  mask-image:linear-gradient(to bottom,transparent var(--route-reveal-fade),black var(--route-reveal-edge));
+}
+.console-route-skeleton {
+  position:absolute;
+  inset:0;
+  z-index:2;
+  padding:28px clamp(20px,2.5vw,36px);
+  pointer-events:none;
+}
+.console-route-skeleton-content { max-width:1280px; margin-inline:auto; }
+.console-route-skeleton-title, .console-route-skeleton-line, .console-route-skeleton-cards > span, .console-route-skeleton-panel {
+  display:block;
+  border-radius:11px;
+  background:var(--surface-2);
+  border:1px solid var(--rule);
+}
+.console-route-skeleton-title { width:clamp(100px,20%,220px); height:1.5rem; }
+.console-route-skeleton-line { width:clamp(144px,32%,360px); height:.75rem; margin-block:1rem 1.5rem; }
+.console-route-skeleton-cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.console-route-skeleton-cards > span { height:clamp(48px,12dvh,100px); }
+.console-route-skeleton-panel { height:clamp(120px,26dvh,260px); margin-top:12px; }
+.console-route-blur {
+  position:absolute;
+  z-index:1;
+  top:var(--route-reveal-edge);
+  inset-inline:0;
+  height:var(--route-reveal-depth);
+  transform:translateY(-100%);
+  pointer-events:none;
+  backdrop-filter:blur(var(--motion-route-blur));
+  mask-image:linear-gradient(to bottom,transparent,black);
+}
 .console-route > :first-child { width:100%; max-width:1280px; margin-inline:auto; }
 .console-route:is([data-page='inbox'],[data-page='memory'],[data-page='monitor'],[data-page='models'],[data-page='organs'],[data-page='prompts']) > :first-child { max-width:1400px; }
 .console-route[data-page='people'] { font-size:1rem; line-height:1.55; }
@@ -109,6 +159,7 @@ button.shell-theme:active { transform:translateY(2px); box-shadow:none; }
   .console-nav .shell-item .shell-label { display:none; }
   .console-nav .shell-item[aria-current='page'] .shell-label { display:inline; opacity:1; transform:none; }
   .console-route { padding:18px 16px 24px; }
+  .console-route-skeleton { padding:18px 16px 24px; }
   .console-route[data-page='learning'] { padding:0 8px 8px; }
 }
 @media(prefers-reduced-motion:reduce) { .console-layout *, .console-layout *::before,.console-layout *::after,.console-auth * { transition:none!important; animation:none!important; } }

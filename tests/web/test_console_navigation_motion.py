@@ -120,29 +120,29 @@ def test_route_top_down_blur_and_reduced_motion(page: Browser) -> None:
     result = _evaluate(
         page,
         """
-const route = document.querySelector('.console-route');
-await wait(() => !route.hasAttribute('data-route-waiting'), '总览内容出现');
-const visibility = [];
-const observer = new MutationObserver(() => {
-  const content = getComputedStyle(route).visibility;
-  const background = getComputedStyle(route.parentElement).visibility;
-  visibility.push([content, background]);
-});
-observer.observe(route, {attributeFilter: ['data-route-waiting']});
+const viewport = document.querySelector('.console-route-viewport');
+const route = viewport.querySelector('.console-route');
+const skeleton = viewport.querySelector('.console-route-skeleton');
+const blur = viewport.querySelector('.console-route-blur');
+await wait(() => !route.inert, '总览内容出现');
 link('/timeline').click();
-await wait(() => location.pathname === '/timeline' && heading('时间线')
-  && !route.hasAttribute('data-route-waiting'), '时间线内容出现');
-observer.disconnect();
-const animation = route.getAnimations()[0];
-const frames = animation.effect.getKeyframes().map(frame => [frame.filter, frame.maskPosition]);
-return [visibility, animation.effect.getTiming().duration, ...frames];
+await wait(() => !skeleton.hidden && route.hasAttribute('data-route-waiting'), '骨架先淡入');
+const fadeDuration = skeleton.getAnimations()[0].effect.getTiming().duration;
+await wait(() => viewport.hasAttribute('data-route-revealing'), '逐行揭示开始');
+const revealDuration = viewport.getAnimations()[0].effect.getTiming().duration;
+const localBlur = getComputedStyle(blur).backdropFilter;
+const pageFilter = getComputedStyle(route).filter;
+const masks = [route, skeleton].map(node => getComputedStyle(node).maskImage);
+await wait(() => !route.inert && skeleton.hidden && blur.hidden, '动画结束后恢复交互');
+return [fadeDuration, revealDuration, localBlur, pageFilter, ...masks];
 """,
     )
-    visibility, duration, first, last = result
-    assert ["hidden", "visible"] in visibility
-    assert duration == 1500
-    assert first == ["blur(5px)", "50% 100%"]
-    assert last == ["blur(0px)", "50% 0%"]
+    fade_duration, reveal_duration, local_blur, page_filter, page_mask, skeleton_mask = result
+    assert (fade_duration, reveal_duration) == (200, 500)
+    assert local_blur == "blur(5px)"
+    assert page_filter == "none"
+    assert page_mask.startswith("linear-gradient(")
+    assert skeleton_mask.startswith("linear-gradient(")
     page.command(
         "Emulation.setEmulatedMedia",
         features=[{"name": "prefers-reduced-motion", "value": "reduce"}],
@@ -150,11 +150,11 @@ return [visibility, animation.effect.getTiming().duration, ...frames];
     result = _evaluate(
         page,
         """
-const route = document.querySelector('.console-route');
+const viewport = document.querySelector('.console-route-viewport');
+const route = viewport.querySelector('.console-route');
 link('/overview').click();
-await wait(() => location.pathname === '/overview' && heading('总览')
-  && !route.hasAttribute('data-route-waiting'), '总览内容出现');
-return route.getAnimations().length;
+await wait(() => location.pathname === '/overview' && heading('总览') && !route.inert, '总览出现');
+return viewport.getAnimations({subtree:true}).length;
 """,
     )
     assert result == 0
