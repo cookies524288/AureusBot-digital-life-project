@@ -1,9 +1,10 @@
 import { Button, Input, Select, Textarea } from '../../ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { getAuth } from '../../lib/auth'
 import { organLabel } from '../../lib/organ-labels'
+import { focusAfterRouteEntrance } from '../../lib/route-focus'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { PageHeader } from '../../ui/PageHeader'
@@ -13,6 +14,8 @@ import '../console-pages.css'
 import './prompts.css'
 
 const catalogOptions = { queryKey: catalogKey, queryFn: ({ signal }: { signal: AbortSignal }) => readCatalog(signal), staleTime: 60_000 }
+const filterKey = ['prompts', 'filters'] as const
+interface PromptFilters { organ: string; search: string }
 
 interface Change {
   template: PromptTemplate
@@ -22,8 +25,8 @@ interface Change {
 export default function PromptsPage() {
   const client = useQueryClient()
   const catalog = useQuery(catalogOptions)
-  const [organFilter, setOrganFilter] = useState('')
-  const [search, setSearch] = useState('')
+  const [filters, setFilters] = useState<PromptFilters>(() => client.getQueryData(filterKey) ?? { organ: '', search: '' })
+  const { organ: organFilter, search } = filters
   const [selected, setSelected] = useState('')
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
@@ -35,6 +38,7 @@ export default function PromptsPage() {
   const selectedRef = useRef('')
   selectedRef.current = selected
   const sourceInput = useRef<HTMLTextAreaElement>(null)
+  const focusAfterRead = useRef(false)
   const data = denied(catalog.error) ? undefined : catalog.data
   const template = data && selectTemplate(data, selected)
   const source = template && (drafts[template.key] ?? template.source)
@@ -58,6 +62,17 @@ export default function PromptsPage() {
     ? Object.entries(data.organs).find(([, keys]) => keys.includes(template.key))?.[0]
     : undefined
   useInitialReadWait(catalog.isFetching, Boolean(data))
+
+  useLayoutEffect(() => {
+    if (busy || !focusAfterRead.current) return
+    focusAfterRead.current = false
+    if (sourceInput.current) return focusAfterRouteEntrance(sourceInput.current)
+  }, [busy])
+
+  function updateFilters(next: PromptFilters) {
+    client.setQueryData(filterKey, next)
+    setFilters(next)
+  }
 
   async function run(change?: Change) {
     const session = getAuth()
@@ -92,7 +107,7 @@ export default function PromptsPage() {
           setReceipt(undefined)
         }
         if (nextReceipt && selectTemplate(refreshedCatalog, selectedRef.current)?.key === nextReceipt.key) {
-          sourceInput.current?.focus()
+          focusAfterRead.current = true
         }
       }, change ? 'save' : 'read')
     } catch (failure) {
@@ -115,9 +130,9 @@ export default function PromptsPage() {
     {catalog.isPending && <p role="status">正在读取提示词…</p>}
     {data && <div className="prompts-layout">
       <div className="ui-card prompts-directory">
-        <label>器官<Select value={organ} onChange={event => setOrganFilter(event.target.value)}><option value="">全部器官</option>
+        <label>器官<Select value={organ} onChange={event => updateFilters({ ...filters, organ: event.target.value })}><option value="">全部器官</option>
           {Object.keys(data.organs).map(name => <option key={name} value={name}>{organLabel(name)}</option>)}</Select></label>
-        <label>搜索模板<Input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
+        <label>搜索模板<Input type="search" value={search} onChange={event => updateFilters({ ...filters, search: event.target.value })} /></label>
         <div className="prompts-entries" role="group" aria-label="提示词目录">
           {[...groups].map(([group, groupEntries]) => <section className="prompts-group" key={group || 'other'}>
             <h3>{group ? organLabel(group) : '其他'}</h3>

@@ -42,6 +42,8 @@ export function PromptPreview({ organ, close, closeParent, restoreParentFocus }:
     }} onCancel={event => {
       event.preventDefault()
       event.stopPropagation()
+      event.currentTarget.close()
+      restoreFocus.current?.focus()
       close()
     }} onClose={event => {
       if (event.currentTarget.open) return

@@ -59,9 +59,8 @@ const press = async title => {
 };
 const ready = () => location.pathname === '/prompts' && heading('Prompt 管理') && editor();
 const open = async () => {
-  const more = document.querySelector('nav details');
-  if (!more.open) more.querySelector('summary').click();
-  link('/prompts').click();
+  const entry = await wait(() => link('/prompts'), '提示词入口');
+  entry.click();
   await wait(ready, '完整目录与编辑器');
 };
 const pick = async (key, label) => {
@@ -276,7 +275,7 @@ if (editor().value !== marker + window.originalPrompt) throw Error('读回失败
 await press('重新读取提示词');
 await wait(() => text('已保存提示词。') && !editor().readOnly && text('自定义'), '只重试读取');
 if (!editor().value.startsWith(marker)) throw Error('重读未显示落盘文本');
-if (document.activeElement !== editor()) throw Error('保存读回后未回焦编辑框');
+await wait(() => document.activeElement === editor(), '保存读回后回焦编辑框');
 """,
         )
         assert counts.writes == 2 and counts.catalog == 3
@@ -301,6 +300,7 @@ if (editor().value !== modified || document.activeElement !== editor()) {
             FIELDS
             + """
 await press('恢复默认');
+await press('确认恢复');
 await wait(() => text('已恢复默认模板。') && editor().value === window.originalPrompt &&
   !editor().readOnly, '恢复后读回');
 if (document.activeElement !== editor()) throw Error('恢复默认读回后未回焦编辑框');
