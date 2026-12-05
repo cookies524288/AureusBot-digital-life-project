@@ -38,7 +38,7 @@ from aureus.memory import (
     MemoryGraphSource,
     MemorySource,
 )
-from aureus.memory import language as language_module
+from aureus.memory import language_store as language_module
 from aureus.memory.emoji import ImportedEmoji
 from aureus.organs import CallPurpose, OrganRequest
 from aureus.people import HistoricalKind, HistoricalRecord

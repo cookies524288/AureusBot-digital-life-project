@@ -14,7 +14,7 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 import aureus.common.sqlite as sqlite_module
-import aureus.memory.language as language_module
+import aureus.memory.language_store as language_module
 from aureus.common import ManualClock
 from aureus.common.sqlite import write_transaction
 from aureus.memory import LanguageContent, LanguageKind, LanguageStore

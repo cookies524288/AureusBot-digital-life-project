@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 import aureus.common.sqlite as sqlite_module
-import aureus.memory.language as language_module
+import aureus.memory.language_store as language_module
 from aureus.common import ManualClock
 from aureus.core.embedding_progress import EmbeddingProgress
 from aureus.core.model_runtime import ModelRuntime
