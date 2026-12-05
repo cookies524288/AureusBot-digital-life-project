@@ -7,6 +7,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from aureus.web import create_app as public_create_app
+from aureus.web.app_compat import create_app as compat_create_app
 from aureus.web.app_context import WebAppContext
 from aureus.web.server import create_app, create_app_from_context
 from tests.web.test_timeline_api import GOOD, Rig
@@ -36,6 +38,10 @@ def test_required_groups_are_explicit() -> None:
     options: dict[str, Any] = {}
     with pytest.raises(TypeError, match=r"core.*stores.*services.*flags"):
         WebAppContext(**options)
+
+
+def test_legacy_create_app_imports_share_the_typed_adapter() -> None:
+    assert public_create_app is create_app is compat_create_app
 
 
 def test_legacy_create_app_keeps_omitted_clock_behavior(tmp_path: Path) -> None:
