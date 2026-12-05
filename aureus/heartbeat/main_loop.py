@@ -653,10 +653,15 @@ class Heartbeat:
             and not config.roleplay_mode
             else None
         )
+        profile_refresh_enabled = people is not None and self._memory.config.auto_correction_enabled
         self._platform_summary_source: PlatformSummarySource | None = None
         if (
             memory is not None
-            and (self._memory_consolidator is not None or config.nightly_reflection_enabled)
+            and (
+                self._memory_consolidator is not None
+                or config.nightly_reflection_enabled
+                or profile_refresh_enabled
+            )
             and not config.roleplay_mode
         ):
             source = PlatformSummarySource(inbox_store, memory, timeline)
@@ -681,10 +686,7 @@ class Heartbeat:
                 memory.summary_person_for_claim = claim_person
         self._profile_refresh = (
             ProfileRefresh(memory, clock)
-            if memory is not None
-            and people is not None
-            and self._memory.config.auto_correction_enabled
-            and not config.roleplay_mode
+            if memory is not None and profile_refresh_enabled and not config.roleplay_mode
             else None
         )
         self._next_profile_refresh = clock.now()

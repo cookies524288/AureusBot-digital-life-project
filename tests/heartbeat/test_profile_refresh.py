@@ -2,24 +2,34 @@
 
 import json
 from contextlib import closing
-from datetime import timedelta
+from datetime import UTC, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 from alembic import command
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
+from aureus.body import Body, EnergyReading, EnergyTier
+from aureus.channels import WebChannel
+from aureus.common import BodyConfig, BudgetCalendar, HeartbeatConfig, WebConfig
 from aureus.common.sqlite import open_connection, write_transaction
 from aureus.common.write_queue import DatabaseWriteQueue
 from aureus.core.migrations import _alembic_config
-from aureus.heartbeat.profile_refresh import ProfileRefresh
+from aureus.heartbeat import Heartbeat
+from aureus.heartbeat.live import TOPIC_CONSOLE, LiveEvent
+from aureus.heartbeat.profile_refresh import TASK, ProfileRefresh
 from aureus.memory import SummaryScope, parse_delta
 from aureus.organs import CallPurpose, ModelPreference, OrganRequest, OrganResponse
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
+from aureus.safety import EmergencyStop, Ledger, PermissionChecker
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
 from aureus.web.people_api import register_people_routes
+from tests.heartbeat.test_main_loop import make_identity
 from tests.heartbeat.test_memory_summary import Rig, _answer
 from tests.heartbeat.test_memory_summary import rig as rig
+from tests.web.test_server import FAST_HASHER, GOOD
 
 
 @pytest.mark.asyncio
@@ -238,3 +248,137 @@ def test_profile_refresh_migration_keeps_people_on_downgrade(
         assert (
             conn.execute("SELECT count(*) FROM people_profile_refresh_versions").fetchone()[0] == 0
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "blocked_energy",
+    [
+        EnergyReading(EnergyTier.OVERDRAFT),
+        EnergyReading(EnergyTier.NORMAL, used_today=50, optional_ceiling=50),
+    ],
+    ids=["overdraft", "optional-ceiling"],
+)
+async def test_heartbeat_resumes_persisted_profile_refresh_after_budget_recovers(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, blocked_energy: EnergyReading
+) -> None:
+    monkeypatch.setenv("AUREUS_DB_PATH", str(rig.path))
+    migration = _alembic_config()
+    command.stamp(migration, "0003_expression_runtime_versions")
+    command.upgrade(migration, "0009_profile_refresh")
+    calendar = BudgetCalendar(UTC)
+    ledger = Ledger(rig.path, rig.clock, calendar=calendar)
+    ledger.open()
+    body = Body(BodyConfig(), None, ledger, rig.clock, calendar)
+    energy = blocked_energy
+    monkeypatch.setattr(body, "read_energy", lambda: energy)
+    people = PeopleDirectory(rig.path, rig.clock)
+    people.open()
+    person = people.meet("qq", "200", "阿青")
+    sessions = SessionStore(rig.path, rig.clock, WebConfig().session_days)
+    sessions.open()
+    queue = DatabaseWriteQueue(rig.path)
+    rig.index._write_queue = queue
+    requests: list[OrganRequest] = []
+    events: list[LiveEvent] = []
+
+    class ReplayOrgans:
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            requests.append(request)
+            assert request.organ_id == "summarizer" and request.purpose is CallPurpose.OPTIONAL
+            assert request.context["task"] == "profile_refresh"
+            assert json.loads(request.prompt.split("\n", 1)[1]) == ["阿青：居住地点是梧桐路。"]
+            return OrganResponse("summarizer", '{"summary":"合成画像"}')
+
+    stop = EmergencyStop(rig.path.with_suffix(".halt"), rig.clock)
+    heart = Heartbeat(
+        clock=rig.clock,
+        timeline=rig.timeline,
+        organs=ReplayOrgans(),
+        identity=make_identity(),
+        config=HeartbeatConfig(nightly_reflection_enabled=False),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        memory=rig.index,
+        memory_config=rig.runner.config.model_copy(update={"consolidation_enabled": False}),
+        people=people,
+        inbox_store=rig.inbox,
+        body=body,
+        calendar=calendar,
+    )
+    heart.set_inbox_route_filter(lambda key: key == rig.key)
+    heart.update_available_organs(frozenset({"summarizer"}))
+    unsubscribe = heart.live_events.subscribe(events.append)
+    try:
+        for offset, place, excerpt, replaces in (
+            (1, "晴桂巷", "我住在晴桂巷。", None),
+            (3, "梧桐路", "我搬到梧桐路。", 1),
+        ):
+            message = f"m{offset}"
+            rig.add(message, excerpt)
+            rig.add(f"m{offset + 1}", "合成上下文")
+            window = rig.window()
+            delta = parse_delta(_answer(place, excerpt, message=message, replaces=replaces), window)
+            assert await rig.index.async_commit_summary(window, delta, rig.source.check_window)
+
+        def mark() -> tuple[str, str | None]:
+            with closing(open_connection(rig.path, read_only=True)) as conn:
+                [row] = conn.execute(
+                    "SELECT operation_id,resolved_at FROM memory_stale_marks "
+                    "WHERE target_kind='profile' AND target_key=?",
+                    (str(person.id),),
+                ).fetchall()
+                return row["operation_id"], row["resolved_at"]
+
+        original = mark()
+        assert original[1] is None
+        heart.wake_up()
+        await heart.beat()
+        assert heart._thought is None
+        assert requests == [] and mark() == original
+
+        energy = EnergyReading(EnergyTier.NORMAL, used_today=49, optional_ceiling=50)
+        await heart.beat()
+        assert heart._thought is not None and heart._thought.task.get_name() == TASK
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert len(requests) == 1
+        resolved = mark()
+        assert resolved[0] == original[0] and resolved[1] is not None
+        assert LiveEvent(TOPIC_CONSOLE, {"section": "people"}) in events
+
+        config = WebConfig()
+        passwords = PasswordStore(rig.path.with_suffix(".password"), FAST_HASHER)
+        passwords.set_password(GOOD)
+        permit_details = True
+        app = create_app(
+            config=config,
+            auth=WebAuth(passwords, sessions, LoginLimiter(config, rig.clock)),
+            sessions=sessions,
+            channel=WebChannel(heart),
+            timeline=rig.timeline,
+            clock=rig.clock,
+            inbox_store=rig.inbox,
+            allows_inbox_conversation=lambda key: permit_details and key == rig.key,
+            resource_memory=rig.index,
+            resource_people=people,
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 50000)),
+            base_url="http://testserver",
+        ) as client:
+            path = f"/api/people/{person.id}"
+            assert (await client.get(path)).status_code == 401
+            assert (await client.post("/api/login", json={"password": GOOD})).status_code == 200
+            response = await client.get(path)
+            assert response.status_code == 200
+            assert response.json()["profile_refresh"]["current"]["summary"] == "合成画像"
+            permit_details = False
+            assert (await client.get(path)).json()["profile_refresh"] is None
+    finally:
+        unsubscribe()
+        await heart.shut_down()
+        queue.close()
+        sessions.close()
+        people.close()
+        ledger.close()
