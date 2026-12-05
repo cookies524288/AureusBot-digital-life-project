@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 
+import { Button } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
 import { beginActiveRequest, useInitialReadWait } from '../../lib/wait'
@@ -62,14 +63,14 @@ function CorrectionOperations() {
     <h2 id="corrections-title">自动纠错记录</h2>
     <p>回滚会恢复更正前的事实，并保留本次更正的审计记录。</p>
     {result.isPending && <p role="status">正在读取纠错记录…</p>}
-    {result.error && <div role="alert">{result.error.message} <button type="button" onClick={() => { void result.refetch() }}>重新读取</button></div>}
+    {result.error && <div role="alert">{result.error.message} <Button type="button" onClick={() => { void result.refetch() }}>重新读取</Button></div>}
     {data && !data.enabled && <p>长期记忆功能当前关闭。</p>}
     {data?.enabled && <>
       {data.items.length ? <div className="console-audit-list" aria-label="自动纠错操作" role="region" aria-busy={result.isFetching}>
         {data.items.map(item => <div className="console-audit-record" key={item.operation_id}>
           <code style={{ overflowWrap: 'anywhere' }}>{item.operation_id}</code>
           <time dateTime={item.created_at}>{profileTime(item.created_at)}</time>
-          {item.can_rollback ? <button type="button" disabled={pending} onClick={() => { setNotice(undefined); setSelected(item.operation_id) }}>回滚</button>
+          {item.can_rollback ? <Button type="button" disabled={pending} onClick={() => { setNotice(undefined); setSelected(item.operation_id) }}>回滚</Button>
             : <span>{item.status === 'rolled_back' ? '已回滚' : '有后续更正或状态已变更'}</span>}
         </div>)}
       </div> : <p>没有可见的纠错记录。</p>}
@@ -104,10 +105,10 @@ export default function MemoryOperationsView() {
     <section className="console-audit" aria-labelledby="removal-title">
       <h2 id="removal-title">移除记录</h2>
       <p>在文字查询中选中本页记录后移除，或查看已移除记录并恢复。不永久删除原件。</p>
-      <div className="console-audit-actions"><Link to={TEXT_MEMORY_PATH}>选择文字记忆</Link></div>
+      <div className="console-audit-actions"><Link className="ui-btn" to={TEXT_MEMORY_PATH}>选择文字记忆</Link></div>
       <p>仅显示启用后成功移除或恢复的、在当前可见范围内的本地文字记忆。不含迁入记录或旧历史。</p>
       {result.isPending && <p role="status">正在读取移除记录…</p>}
-      {result.error && <div role="alert">{result.error.message} <button type="button" onClick={() => { void result.refetch() }}>重新读取</button></div>}
+      {result.error && <div role="alert">{result.error.message} <Button type="button" onClick={() => { void result.refetch() }}>重新读取</Button></div>}
       {data && !data.enabled && <p>长期记忆功能当前关闭。</p>}
       {data?.enabled && <>
         {!data.items.length ? <EmptyState

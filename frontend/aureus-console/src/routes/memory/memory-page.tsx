@@ -26,19 +26,19 @@ export function MemoryPageHeader({ current, subtitle, subnav }: {
     </div>
     <nav className="console-memory-nav" aria-label="长期记忆工作台">
       <div className="console-memory-main-tabs">
-        <Link preload={false} to={MEMORY_HOME_PATH} {...mainCurrent('text')}>记忆查询</Link>
-        <Link preload={false} to={PICTURE_MEMORY_PATH} {...mainCurrent('pictures')}>图片记忆</Link>
-        <Link preload={false} to={MEMORY_FLOW_PATH} {...mainCurrent('flow')}>记忆流</Link>
-        <Link preload={false} to={MEMORY_TRANSFER_PATH} {...mainCurrent('transfer')}>导入导出</Link>
+        <Link className="ui-nav-item" preload={false} to={MEMORY_HOME_PATH} {...mainCurrent('text')}>记忆查询</Link>
+        <Link className="ui-nav-item" preload={false} to={PICTURE_MEMORY_PATH} {...mainCurrent('pictures')}>图片记忆</Link>
+        <Link className="ui-nav-item" preload={false} to={MEMORY_FLOW_PATH} {...mainCurrent('flow')}>记忆流</Link>
+        <Link className="ui-nav-item" preload={false} to={MEMORY_TRANSFER_PATH} {...mainCurrent('transfer')}>导入导出</Link>
         <div className="console-memory-maintenance" role="group" aria-label="记忆维护">
-          <Link preload={false} to={MEMORY_INSPECTION_PATH} {...mainCurrent('inspection')}>记忆检修</Link>
-          <Link preload={false} to={MEMORY_OPERATIONS_PATH} {...mainCurrent('operations')}>记忆移除</Link>
+          <Link className="ui-nav-item" preload={false} to={MEMORY_INSPECTION_PATH} {...mainCurrent('inspection')}>记忆检修</Link>
+          <Link className="ui-nav-item" preload={false} to={MEMORY_OPERATIONS_PATH} {...mainCurrent('operations')}>记忆移除</Link>
         </div>
       </div>
       {subnav && <div className="console-memory-subtabs" role="group" aria-label="查询内容">
-        <Link preload={false} to={TEXT_MEMORY_PATH} aria-current={subnav === 'text' ? 'page' : undefined}>文字记忆</Link>
-        <Link preload={false} to={PROFILE_MAINTENANCE_PATH} aria-current={subnav === 'profiles' ? 'page' : undefined}>人物画像</Link>
-        <Link preload={false} to={GRAPH_MEMORY_PATH} aria-current={subnav === 'graph' ? 'page' : undefined}>关系图</Link>
+        <Link className="ui-nav-item" preload={false} to={TEXT_MEMORY_PATH} aria-current={subnav === 'text' ? 'page' : undefined}>文字记忆</Link>
+        <Link className="ui-nav-item" preload={false} to={PROFILE_MAINTENANCE_PATH} aria-current={subnav === 'profiles' ? 'page' : undefined}>人物画像</Link>
+        <Link className="ui-nav-item" preload={false} to={GRAPH_MEMORY_PATH} aria-current={subnav === 'graph' ? 'page' : undefined}>关系图</Link>
       </div>}
     </nav>
   </header>

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 
+import { Button } from '../../ui'
 import { queryKeys } from '../../lib/query'
 import { readCurationReports } from './audit-data'
 import type { CurationReport } from './audit-data'
@@ -24,7 +25,7 @@ export function CurationReports() {
   return <section className="console-audit" aria-labelledby="curation-reports-title">
     <h2 id="curation-reports-title">语料策展报告</h2>
     {result.isPending && <p role="status">正在读取策展报告…</p>}
-    {result.error && <div role="alert">{result.error.message} <button type="button" onClick={() => { void result.refetch() }}>重新读取</button></div>}
+    {result.error && <div role="alert">{result.error.message} <Button type="button" onClick={() => { void result.refetch() }}>重新读取</Button></div>}
     {data && !data.enabled && <p>策展报告库当前不可用。</p>}
     {data?.enabled && <>
       {data.items.length ? <div className="console-audit-list" role="region" aria-label="策展运行记录" aria-busy={result.isFetching}>

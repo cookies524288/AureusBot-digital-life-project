@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { Button, Input, SearchField } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
 import { useInitialReadWait } from '../../lib/wait'
@@ -49,16 +50,16 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
       event.preventDefault()
       select(draft, selection.includeVersions, 0)
     }}>
-      <input ref={input} value={draft} type="search" maxLength={200} aria-label="搜索人物画像"
+      <SearchField className="memory-search" ref={input} value={draft} maxLength={200} aria-label="搜索人物画像"
         placeholder="搜索名称、群名片或人物 ID" onChange={event => setDraft(event.currentTarget.value)} />
-      <label><input type="checkbox" checked={selection.includeVersions} onChange={event => {
+      <label><Input type="checkbox" checked={selection.includeVersions} onChange={event => {
         select(draft, event.currentTarget.checked, 0)
       }} />显示历史版本</label>
-      <button type="submit" className="console-primary">搜索</button>
+      <Button type="submit" variant="primary">搜索</Button>
     </form>
     {result.isPending && <p role="status">正在读取人物画像…</p>}
     {result.error && <div role="alert"><p>{result.error.message}</p>
-      <button type="button" onClick={() => void result.refetch()}>重新读取</button></div>}
+      <Button type="button" onClick={() => void result.refetch()}>重新读取</Button></div>}
     {data && !data.enabled && <p>人物资料当前关闭。</p>}
     {data?.enabled && !data.items.length && <EmptyState
       title={selection.search ? '没有符合条件的人物画像' : '还没有人物画像'}
@@ -68,10 +69,10 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
       {data?.items.map(item => {
         const profile = item.entry_type === 'profile' ? item.record : undefined
         const card = profile?.group_cardname ?? profile?.original?.group_cardname
-        return <article key={item.entry_type === 'profile' ? `profile-${item.id}` : `person-${item.person_id}`}>
+        return <article className="ui-card" key={item.entry_type === 'profile' ? `profile-${item.id}` : `person-${item.person_id}`}>
           <div className="console-profile-actions">
             <span className="console-profile-type" data-type={item.entry_type}>{profile ? '画像' : '人物'}</span>
-            <button type="button" onClick={() => setEditing(item)}>{profileTitle(item)}</button>
+            <button className="ui-nav-item" type="button" onClick={() => setEditing(item)}>{profileTitle(item)}</button>
             {item.entry_type === 'person' ? <span>暂无画像</span> : item.pending_reason && <span>待关联</span>}
           </div>
           <p>{profile ? profile.summary || profile.impression || '暂无画像正文' : '人物档案已建立，画像会在聊天整理后出现。'}</p>
@@ -83,6 +84,7 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
       })}
     </div>
     {data?.enabled && pages > 0 && <Pager
+      jumpLabel="人物画像分页"
       className="console-profile-pagination"
       page={selection.page + 1}
       totalPages={pages}

@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
+import { Button, Field, SearchField, Select } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { useInitialReadWait } from '../../lib/wait'
 import { ShellIcon } from '../../shell-icons'
@@ -29,13 +30,13 @@ function PictureDetails({ item, close, similar }: {
   useEffect(() => { dialog.current?.showModal() }, [])
   const source = pictureSource(item)
   const date = item.timestamp ? pictureTime(item.timestamp) : null
-  return <dialog ref={dialog} className="console-picture-dialog" closedby="any"
+  return <dialog ref={dialog} className="ui-drawer console-picture-dialog" closedby="any"
     aria-labelledby="console-picture-title" onClose={close}>
-    <header className="console-picture-dialog-head">
+    <header className="ui-dialog-head console-picture-dialog-head">
       <h3 id="console-picture-title">{pictureTitle(item)}</h3>
-      <form method="dialog"><button type="submit" aria-label="关闭图片详情" autoFocus><ShellIcon name="close" /></button></form>
+      <form method="dialog"><Button type="submit" iconOnly aria-label="关闭图片详情" autoFocus><ShellIcon name="close" /></Button></form>
     </header>
-    <div className="console-picture-dialog-body">
+    <div className="ui-dialog-body console-picture-dialog-body">
       <div className="console-picture-detail">
         {item.digest && <PictureImage key={item.digest} item={item} full />}
         {date && <p><strong>时间：</strong>{date}</p>}
@@ -43,8 +44,8 @@ function PictureDetails({ item, close, similar }: {
         {item.status && <p><strong>状态：</strong>{pictureStatus(item.status)}</p>}
         {!item.digest && <p><strong>原图：</strong>未归档</p>}
         {item.score !== undefined && <p><strong>相似度：</strong>{item.score.toFixed(3)}</p>}
-        {item.kind === 'inbox' && item.score === undefined && <button type="button" className="console-picture-similar"
-          onClick={() => similar(item.id)}>查找相似图片</button>}
+        {item.kind === 'inbox' && item.score === undefined && <Button type="button" className="console-picture-similar"
+          onClick={() => similar(item.id)}>查找相似图片</Button>}
       </div>
     </div>
   </dialog>
@@ -124,21 +125,21 @@ export default function PictureMemoryView() {
           event.preventDefault()
           select({ ...selection, search: draft.trim(), page: 0 })
         }}>
-          <input type="search" aria-label="搜索图片" maxLength={200} value={draft} placeholder="搜索描述、会话或附件"
+          <SearchField className="memory-search" aria-label="搜索图片" maxLength={200} value={draft} placeholder="搜索描述、会话或附件"
             onChange={event => setDraft(event.currentTarget.value)} />
-          <label>原图 <select aria-label="原图可用性" value={selection.availability} onChange={event => {
+          <Field label="原图" className="memory-picture-source"><Select aria-label="原图可用性" value={selection.availability} onChange={event => {
             select({ ...selection, search: draft.trim(), availability: event.currentTarget.value as PictureAvailability, page: 0 })
           }}>
             <option value="">全部</option><option value="archived">已归档</option><option value="reference">仅有引用</option>
-          </select></label>
-          <button type="submit" className="console-primary">查询</button>
-        </form> : <button type="button" className="console-picture-reset" onClick={() => select({ ...selection, similarTo: null, page: 0 })}>返回图片列表</button>}
+          </Select></Field>
+          <Button type="submit" variant="primary">查询</Button>
+        </form> : <Button type="button" className="console-picture-reset" onClick={() => select({ ...selection, similarTo: null, page: 0 })}>返回图片列表</Button>}
         <div className="console-picture-sizes" role="group" aria-label="缩略图大小">
-          {(Object.keys(pictureSizes) as PictureSize[]).map((value, index) => <button key={value} type="button" aria-pressed={size === value}
-            className={size === value ? 'console-primary' : undefined}
-            onClick={() => setSize(value)}>{['小', '中', '大'][index]}</button>)}
+          {(Object.keys(pictureSizes) as PictureSize[]).map((value, index) => <Button key={value} type="button" aria-pressed={size === value}
+            variant={size === value ? 'primary' : 'default'}
+            onClick={() => setSize(value)}>{['小', '中', '大'][index]}</Button>)}
         </div>
-        {result.error && <div role="alert"><p>{result.error.message}</p><button type="button" onClick={() => void result.refetch()}>重新读取</button></div>}
+        {result.error && <div role="alert"><p>{result.error.message}</p><Button type="button" onClick={() => void result.refetch()}>重新读取</Button></div>}
         <div className="console-picture-grid" ref={grid} data-size={size} aria-label="图片结果" aria-busy={result.isFetching}>
           {result.isPending && <p role="status">正在读取图片…</p>}
           {data && !data.enabled && <p>此功能当前关闭。</p>}
@@ -146,12 +147,13 @@ export default function PictureMemoryView() {
             title={selection.similarTo !== null ? '没有找到相似图片' : selection.search || selection.availability ? '没有符合条件的图片' : '还没有图片记忆'}
             description={selection.similarTo !== null ? '试试换一张图片或放宽条件。' : selection.search || selection.availability ? '试试清空搜索或原图筛选。' : '聊天中收到并归档图片后会显示在这里。'}
           />}
-          {data?.enabled && data.items.map(item => <button key={pictureIdentity(item)} type="button" className="console-picture-tile"
+          {data?.enabled && data.items.map(item => <Button key={pictureIdentity(item)} type="button" className="console-picture-tile"
             aria-label={pictureTitle(item)} aria-haspopup="dialog" onClick={() => setEditing(pictureIdentity(item))}>
             <PictureImage key={item.digest} item={item} /><span>{pictureTitle(item)}</span>
-          </button>)}
+          </Button>)}
         </div>
         {!denied && selection.similarTo === null && data?.enabled && pages !== null && pages > 0 && <Pager
+          jumpLabel="图片记忆分页"
           className="console-picture-pager"
           page={selection.page + 1}
           totalPages={pages}

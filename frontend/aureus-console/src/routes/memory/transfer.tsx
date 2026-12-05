@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
+import { Button, Field, FilePicker, Input, Select } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryClient, queryKeys } from '../../lib/query'
 import { beginActiveRequest } from '../../lib/wait'
@@ -44,7 +45,7 @@ function ArchiveControls() {
   const writing = state.phase === 'writing'
   return <div className="console-transfer-controls">
     <label className="console-transfer-file">
-      <input ref={input} type="file" accept=".jsonl,application/x-ndjson" disabled={writing} aria-label="选择记忆包"
+      <FilePicker ref={input} accept=".jsonl,application/x-ndjson" disabled={writing} aria-label="选择记忆包"
         onChange={event => {
           setFileName(event.currentTarget.files?.[0]?.name ?? '')
           void choose(event.currentTarget.files?.[0])
@@ -60,12 +61,12 @@ function ArchiveControls() {
       </div>}
     </div>
     <div className="console-transfer-actions">
-      <button type="button" className="transfer-confirm" disabled={state.phase !== 'approved'} onClick={() => { void confirm(async (file, signal) => {
+      <Button type="button" variant="primary" disabled={state.phase !== 'approved'} onClick={() => { void confirm(async (file, signal) => {
         const result = await importArchive(file, signal)
         invalidateMemory(false, signal)
         return `新增 ${result.added} 条，跳过相同记录 ${result.skipped} 条。`
-      }, '导入中…').finally(() => setFileName('')) }}>确认追加导入</button>
-      <button type="button" disabled={writing || !fileName} onClick={() => { setFileName(''); cancel() }}>取消</button>
+      }, '导入中…').finally(() => setFileName('')) }}>确认追加导入</Button>
+      <Button type="button" disabled={writing || !fileName} onClick={() => { setFileName(''); cancel() }}>取消</Button>
     </div>
     <p role="status">{'status' in state ? state.status : ''}</p>
     {state.phase === 'error' && <p role="alert">{state.error}</p>}
@@ -78,12 +79,12 @@ function MemeWikiImportCard() {
     async file => memeImportFormat(file), '正在检查文件格式…',
     () => '文件已选定，请确认导入。', '已取消，未导入。',
   )
-  return <section className="console-transfer-card" aria-labelledby="meme-wiki-title">
+  return <section className="ui-card console-transfer-card" aria-labelledby="meme-wiki-title">
     <h4 id="meme-wiki-title">本地梗百科</h4>
     <p>支持 JSON 或 CSV。导入时，同名词条会更新释义、别名和出处。</p>
     <div className="console-transfer-controls">
       <label className="console-transfer-file">
-        <input ref={input} type="file" accept=".json,.csv,application/json,text/csv"
+        <FilePicker ref={input} accept=".json,.csv,application/json,text/csv"
           disabled={state.phase === 'writing'} aria-label="选择梗库文件" onChange={event => {
             setFileName(event.currentTarget.files?.[0]?.name ?? '')
             void choose(event.currentTarget.files?.[0])
@@ -92,12 +93,12 @@ function MemeWikiImportCard() {
         <span className="console-transfer-file-name">{fileName || '未选择文件'}</span>
       </label>
       <div className="console-transfer-actions">
-        <button type="button" className="transfer-confirm" disabled={state.phase !== 'approved'} onClick={() => {
+        <Button type="button" variant="primary" disabled={state.phase !== 'approved'} onClick={() => {
           void confirm(async (file, signal) => {
             const { imported } = await importMemeWiki(file, signal)
             return `导入完成，共处理 ${imported} 条词条。`
           }, '正在导入梗库…').finally(() => setFileName(''))
-        }}>确认导入梗库</button>
+        }}>确认导入梗库</Button>
       </div>
       <p role="status">{'status' in state ? state.status : ''}</p>
       {state.phase === 'error' && <p role="alert">{state.error}</p>}
@@ -166,7 +167,7 @@ function BundleImportCard() {
 
   return <>
     <label className="console-transfer-file">
-      <input ref={input} type="file" accept=".amembundle" disabled={writing} aria-label="选择 MaiBot 记忆包"
+      <FilePicker ref={input} accept=".amembundle" disabled={writing} aria-label="选择 MaiBot 记忆包"
         onChange={event => {
           setFileName(event.currentTarget.files?.[0]?.name ?? '')
           void upload.choose(event.currentTarget.files?.[0])
@@ -186,15 +187,15 @@ function BundleImportCard() {
     </div>
     {state.phase !== 'idle' && <div className="console-transfer-actions">
       {report?.status === 'new' && <>
-        <button type="button" disabled={change?.busy} onClick={() => { void install('merge') }}>确认合并</button>
-        {!report.restore_blocked && <button type="button" disabled={change?.busy} onClick={() => { void install('restore') }}>确认空库恢复</button>}
+        <Button type="button" disabled={change?.busy} onClick={() => { void install('merge') }}>确认合并</Button>
+        {!report.restore_blocked && <Button type="button" disabled={change?.busy} onClick={() => { void install('restore') }}>确认空库恢复</Button>}
       </>}
-      <button type="button" disabled={writing || !fileName} onClick={() => { setFileName(''); upload.cancel() }}>取消</button>
+      <Button type="button" disabled={writing || !fileName} onClick={() => { setFileName(''); upload.cancel() }}>取消</Button>
     </div>}
     <p role="status">{'status' in state ? state.status : ''}</p>
     {state.phase === 'error' && <p role="alert">{state.error}</p>}
     <h4>安装记录</h4>
-    <button type="button" disabled={result.isFetching} onClick={refresh}>刷新安装记录</button>
+    <Button type="button" disabled={result.isFetching} onClick={refresh}>刷新安装记录</Button>
     {result.error && <p role="alert">{result.error.message}</p>}
     {change?.status && <p role="status">{change.status}</p>}
     {change?.error && <p role="alert">{change.error}</p>}
@@ -202,12 +203,12 @@ function BundleImportCard() {
     <div className="console-transfer-list">
       {!denied && result.data?.rows.map(item => <article className="console-transfer-installation" key={item.installation_id}>
         <span>{item.name} · {levelNames[item.content_level]} · {item.installed ? '已安装' : '已卸载'}</span>
-        <button type="button" disabled={writing || change?.busy} onClick={() => setPendingToggle(item)}>{item.installed ? '卸载' : '恢复'}</button>
-        <a href={bundleDownloadPath(item.installation_id)} download>下载原包</a>
+        <Button type="button" disabled={writing || change?.busy} onClick={() => setPendingToggle(item)}>{item.installed ? '卸载' : '恢复'}</Button>
+        <a className="ui-btn" href={bundleDownloadPath(item.installation_id)} download>下载原包</a>
       </article>)}
     </div>
-    {!denied && result.data?.next != null && <button type="button" disabled={result.isFetching} onClick={() =>
-      setPages(current => [...current, result.data!.next!])}>加载更多</button>}
+    {!denied && result.data?.next != null && <Button type="button" disabled={result.isFetching} onClick={() =>
+      setPages(current => [...current, result.data!.next!])}>加载更多</Button>}
     <ConfirmDialog
       open={Boolean(pendingToggle)}
       title={pendingToggle?.installed ? '确认卸载记忆包' : '确认恢复记忆包'}
@@ -290,20 +291,20 @@ function BundleExportCard() {
 
   return <div className="console-transfer-controls">
     <h4>从本库新生成</h4>
-    <label className="row console-transfer-level">内容层级<select value={selection.content_level} disabled={exporting} onChange={event => {
+    <Field label="内容层级" className="console-transfer-level"><Select value={selection.content_level} disabled={exporting} onChange={event => {
       clear(); setSelection({ ...selection, content_level: event.currentTarget.value as BundleExportSelection['content_level'] })
-    }}><option value="knowledge">知识包</option><option value="full">完整包</option></select></label>
-    <label className="row"><input type="checkbox" checked={selection.include_images} disabled={exporting} onChange={event => {
+    }}><option value="knowledge">知识包</option><option value="full">完整包</option></Select></Field>
+    <label className="row"><Input type="checkbox" checked={selection.include_images} disabled={exporting} onChange={event => {
       clear(); setSelection({ ...selection, include_images: event.currentTarget.checked })
     }} />包含获准的归档图片</label>
-    <button type="button" disabled={exporting || sources.isFetching} onClick={() => {
+    <Button type="button" disabled={exporting || sources.isFetching} onClick={() => {
       clear(); setSelection({ ...selection, source_ids: [] }); void sources.refetch()
-    }}>刷新可信来源</button>
+    }}>刷新可信来源</Button>
     <div className="console-transfer-choices">
       {sources.error ? <p role="alert">{sources.error.message}</p>
         : sources.data?.items.length === 0 && <div>没有可选择的可信迁入批次。先导入或迁移资料后再生成。</div>}
       {sources.data?.items.map(item => <label className="row" key={item.source_id}>
-        <input type="checkbox" checked={selection.source_ids.includes(item.source_id)} disabled={exporting} onChange={event => {
+        <Input type="checkbox" checked={selection.source_ids.includes(item.source_id)} disabled={exporting} onChange={event => {
           const checked = event.currentTarget.checked
           clear()
           setSelection(current => ({ ...current, source_ids: checked ? [...current.source_ids, item.source_id]
@@ -311,7 +312,7 @@ function BundleExportCard() {
         }} />{item.instance}
       </label>)}
     </div>
-    <button type="button" disabled={phase !== 'idle' || !ready} onClick={review}>预检生成范围</button>
+    <Button type="button" disabled={phase !== 'idle' || !ready} onClick={review}>预检生成范围</Button>
     <div className="console-transfer-result">
       {reviewed && <div className="console-transfer-report">
         <Counts counts={reviewed.result.counts} />
@@ -321,8 +322,8 @@ function BundleExportCard() {
       {status && <p role="status">{status}</p>}
       {problem && <p role="alert">{problem}</p>}
       {(phase === 'reviewing' || reviewed) && <div className="console-transfer-actions">
-        {phase === 'reviewing' && <button type="button" onClick={clear}>取消预检</button>}
-        <button type="button" disabled={phase !== 'idle' || !ready || !reviewed?.result.can_export} onClick={generate}>确认生成并下载</button>
+        {phase === 'reviewing' && <Button type="button" onClick={clear}>取消预检</Button>}
+        <Button type="button" disabled={phase !== 'idle' || !ready || !reviewed?.result.can_export} onClick={generate}>确认生成并下载</Button>
       </div>}
     </div>
   </div>
@@ -337,13 +338,13 @@ export default function MemoryTransferView() {
         <p>文字记忆包与 MaiBot 知识包只做全局导入导出，确认预检后写入。</p>
       </header>
       <div className="console-transfer-grid">
-        <section className="console-transfer-card" aria-labelledby="archive-title">
+        <section className="ui-card console-transfer-card" aria-labelledby="archive-title">
           <h4 id="archive-title">文字记忆包</h4>
           <p>包含文字原件、来源、证据和网页修订；不包含图片、媒体和时间线。</p>
-          <a className="console-transfer-download" href={archivePath} download>导出文字记忆包</a>
+          <a className="ui-btn console-transfer-download" href={archivePath} download>导出文字记忆包</a>
           <ArchiveControls />
         </section>
-        <section className="console-transfer-card" aria-labelledby="bundle-title">
+        <section className="ui-card console-transfer-card" aria-labelledby="bundle-title">
           <h4 id="bundle-title">MaiBot 知识包与完整包</h4>
           <p>支持 .amembundle；确认预检后安装。</p>
           <BundleExportCard />

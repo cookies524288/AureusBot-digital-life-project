@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 
+import { Button, Field, Input, Textarea } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
 import { runActiveRequest } from '../../lib/wait'
@@ -20,7 +21,7 @@ export function ProfileFields({ fields }: { fields: [string, unknown][] }) {
   </div>)}</dl>
 }
 
-function Field({ label, value }: { label: string; value: string }) {
+function ProfileValue({ label, value }: { label: string; value: string }) {
   return <p><strong>{label}：</strong>{value}</p>
 }
 
@@ -63,8 +64,8 @@ function ProfileDetails({ item, choose }: { item: ProfileEntry; choose: (mode: M
       ['关联证据', record.evidence],
     ]} />
     {item.can_edit_aliases && <div className="console-profile-actions">
-      <button type="button" onClick={() => choose('maintenance')}>检修画像</button>
-      <button type="button" onClick={() => choose('aliases')}>维护别名</button>
+      <Button type="button" onClick={() => choose('maintenance')}>检修画像</Button>
+      <Button type="button" onClick={() => choose('aliases')}>维护别名</Button>
     </div>}
   </>
 }
@@ -87,17 +88,17 @@ function AliasEditor({ item, run, busy, changed, notify, close }: EditorProps) {
     event.preventDefault()
     write(draft.split('\n'))
   }}>
-    <Field label="画像来源" value={sourceLabel(item.record)} />
-    <Field label="原有别名" value={details.original_aliases.join('、') || '无'} />
-    <Field label="当前别名" value={details.effective_aliases.join('、') || '无'} />
-    <Field label="本机维护" value={details.local_aliases === null ? '未覆盖' : '已覆盖'} />
-    <label>人工别名（每行一个）<textarea required rows={4} value={draft} disabled={busy}
-      onChange={event => setDraft(event.currentTarget.value)} /></label>
+    <ProfileValue label="画像来源" value={sourceLabel(item.record)} />
+    <ProfileValue label="原有别名" value={details.original_aliases.join('、') || '无'} />
+    <ProfileValue label="当前别名" value={details.effective_aliases.join('、') || '无'} />
+    <ProfileValue label="本机维护" value={details.local_aliases === null ? '未覆盖' : '已覆盖'} />
+    <Field label="人工别名（每行一个）"><Textarea required rows={4} value={draft} disabled={busy}
+      onChange={event => setDraft(event.currentTarget.value)} /></Field>
     <p>保存会替换当前别名。撤销只移除本机覆盖，原画像和证据均保留。</p>
     <div className="console-profile-actions" role="group" aria-label="人物别名维护">
-      <button className="console-primary" disabled={busy}>保存别名</button>
-      <button type="button" disabled={busy || details.local_aliases === null} onClick={() => write(null)}>撤销本机别名</button>
-      <button type="button" disabled={busy} onClick={close}>关闭</button>
+      <Button type="submit" variant="primary" disabled={busy}>保存别名</Button>
+      <Button type="button" disabled={busy || details.local_aliases === null} onClick={() => write(null)}>撤销本机别名</Button>
+      <Button type="button" disabled={busy} onClick={close}>关闭</Button>
     </div>
   </form>
 }
@@ -144,8 +145,8 @@ function MaintenanceEditor({ item, run, busy, changed, notify, preview, setPrevi
       <PreviewSnapshot label="新画像" value={preview.after} choices={preview.choices} />
       <p role="status">{busy && '正在处理…'}</p>
       <div className="console-profile-actions" role="group" aria-label="画像纠错计划">
-        <button disabled={busy} type="button" onClick={() => setPreview(undefined)}>返回草稿</button>
-        <button disabled={busy} type="button" onClick={() => operate(preview.plan_id, 'apply')}>确认应用</button>
+        <Button disabled={busy} type="button" onClick={() => setPreview(undefined)}>返回草稿</Button>
+        <Button disabled={busy} type="button" onClick={() => operate(preview.plan_id, 'apply')}>确认应用</Button>
       </div>
     </div>
   }
@@ -154,25 +155,25 @@ function MaintenanceEditor({ item, run, busy, changed, notify, preview, setPrevi
       const edit = draftProfileEdit(details, summary, aliases, evidence)
       run(signal => previewMaintenance(item.record, edit, signal), setPreview)
     }}>
-      <Field label="画像来源" value={sourceLabel(item.record)} />
-      <label>画像正文（留空使用来源值）<textarea rows={6} maxLength={20000} value={summary} disabled={busy}
-        onChange={event => setSummary(event.currentTarget.value)} /></label>
-      <label>人工别名（每行一个，留空使用来源值）<textarea rows={6} maxLength={13000} value={aliases} disabled={busy}
-        onChange={event => setAliases(event.currentTarget.value)} /></label>
+      <ProfileValue label="画像来源" value={sourceLabel(item.record)} />
+      <Field label="画像正文（留空使用来源值）"><Textarea rows={6} maxLength={20000} value={summary} disabled={busy}
+        onChange={event => setSummary(event.currentTarget.value)} /></Field>
+      <Field label="人工别名（每行一个，留空使用来源值）"><Textarea rows={6} maxLength={13000} value={aliases} disabled={busy}
+        onChange={event => setAliases(event.currentTarget.value)} /></Field>
       <fieldset><legend>引用已有证据</legend>{details.choices.map((choice, index) => <label key={index}>
-        <input type="checkbox" checked={evidence.includes(index)} disabled={busy} onChange={event => {
+        <Input type="checkbox" checked={evidence.includes(index)} disabled={busy} onChange={event => {
           const checked = event.currentTarget.checked
           setEvidence(current => checked ? [...current, index].sort((left, right) => left - right)
             : current.filter(value => value !== index))
         }} />{readableProfile(choice)}
       </label>)}</fieldset>
-      <button className="console-primary" disabled={busy}>生成预览</button>
+      <Button type="submit" variant="primary" disabled={busy}>生成预览</Button>
       <p role="status" />
       <h4>纠错历史</h4>
     {details.history.map(operation => <div key={operation.id} className="console-profile-actions">
-      <Field label="执行日期" value={profileTime(operation.applied_at)} />
-      {operation.undone_at && <Field label="撤销日期" value={profileTime(operation.undone_at)} />}
-      {operation.can_undo && <button type="button" disabled={busy} onClick={() => operate(operation.id, 'undo')}>撤销此操作</button>}
+      <ProfileValue label="执行日期" value={profileTime(operation.applied_at)} />
+      {operation.undone_at && <ProfileValue label="撤销日期" value={profileTime(operation.undone_at)} />}
+      {operation.can_undo && <Button type="button" disabled={busy} onClick={() => operate(operation.id, 'undo')}>撤销此操作</Button>}
     </div>)}
   </form>
 }
@@ -235,20 +236,20 @@ export function ProfileEditor({ item, close, changed }: { item: ProfileEntry; cl
       : item.entry_type === 'profile' && mode === 'maintenance' ? <MaintenanceEditor item={item} {...props} preview={preview} setPreview={setPreview} />
       : <ProfileDetails item={item} choose={choose} />
   }
-  return <dialog className="console-profile-dialog" data-drawer={mode === 'details' || undefined}
+  return <dialog className="ui-dialog console-profile-dialog" data-drawer={mode === 'details' || undefined}
     {...{ closedby: busy ? 'closerequest' : 'any' }} aria-labelledby="console-profile-editor-title"
     ref={dialog} onClose={close} onCancel={event => { if (request.current) event.preventDefault() }}>
-    <header className="console-profile-dialog-head"><h3 id="console-profile-editor-title">{unavailable ? '画像维护不可用' : mode === 'aliases' ? '维护人物别名'
+    <header className="ui-dialog-head console-profile-dialog-head"><h3 id="console-profile-editor-title">{unavailable ? '画像维护不可用' : mode === 'aliases' ? '维护人物别名'
       : preview ? '画像检修预览' : mode === 'maintenance' ? '检修人物画像' : item.entry_type === 'person' ? '人物档案' : profileTitle(item)}</h3>
-      <button ref={closeButton} aria-label="关闭编辑" type="button" aria-disabled={busy || undefined} onClick={closeEditor}><ShellIcon name="close" /></button>
+      <Button ref={closeButton} iconOnly aria-label="关闭编辑" type="button" aria-disabled={busy || undefined} onClick={closeEditor}><ShellIcon name="close" /></Button>
     </header>
-    <div className="console-profile-dialog-body" key={mode}>
+    <div className="ui-dialog-body console-profile-dialog-body" key={mode}>
     {busy && !preview && <p role="status">正在处理…</p>}
     {error && <p role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
     {content}
     {mode === 'details' && <div className="console-profile-actions">
-      <form method="dialog"><button disabled={busy}>关闭</button></form>
+      <form method="dialog"><Button type="submit" disabled={busy}>关闭</Button></form>
     </div>}
     </div>
   </dialog>

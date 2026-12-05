@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { Button, Input } from '../../ui'
 import {
   exportLanguage, importCorpus, inspectIntegrity, previewCorpus,
   type CorpusKind, type IntegrityReport, type LanguageCorpus, type LanguagePreview, type MaterialReport,
@@ -94,14 +95,14 @@ function ImportDialog({ kind, close }: { kind: CorpusKind; close: () => void }) 
   }
 
   const busy = state.phase === 'writing'
-  return <dialog closedby={busy ? 'closerequest' : 'any'} ref={dialog} className="console-audit-dialog" aria-labelledby="corpus-import-title"
+  return <dialog closedby={busy ? 'closerequest' : 'any'} ref={dialog} className="ui-dialog console-audit-dialog" aria-labelledby="corpus-import-title"
     onCancel={event => { event.preventDefault(); if (!writing.current) close() }}>
     <h3 id="corpus-import-title">导入{corpusTitles[kind]}</h3>
     <form onSubmit={event => { event.preventDefault(); void preview() }}>
       <div className="console-audit-actions">
-        <label>选择 JSON 文件<input ref={input} type="file" accept=".json,application/json" disabled={busy}
+        <label>选择 JSON 文件<Input ref={input} type="file" accept=".json,application/json" disabled={busy}
           onChange={event => { clearPreview(); setImported(false); setFile(event.currentTarget.files?.[0]) }} /></label>
-        {kind === 'emoji' && <label><input type="checkbox" checked={register} disabled={busy}
+        {kind === 'emoji' && <label><Input type="checkbox" checked={register} disabled={busy}
           onChange={event => { clearPreview(); setImported(false); setRegister(event.currentTarget.checked) }} />导入时同时登记满足条件的新素材</label>}
       </div>
       <div role="status">
@@ -110,9 +111,9 @@ function ImportDialog({ kind, close }: { kind: CorpusKind; close: () => void }) 
       </div>
       {state.phase === 'error' && <p role="alert">{state.message}</p>}
       <div className="console-audit-actions">
-        <button type="submit" disabled={!file || busy || state.phase === 'previewing'}>预检</button>
-        <button type="button" disabled={state.phase !== 'approved'} onClick={() => { void confirm() }}>确认导入</button>
-        <button type="button" disabled={busy} onClick={() => { if (!writing.current) close() }}>{imported ? '关闭' : '取消'}</button>
+        <Button type="submit" disabled={!file || busy || state.phase === 'previewing'}>预检</Button>
+        <Button type="button" disabled={state.phase !== 'approved'} onClick={() => { void confirm() }}>确认导入</Button>
+        <Button type="button" disabled={busy} onClick={() => { if (!writing.current) close() }}>{imported ? '关闭' : '取消'}</Button>
       </div>
     </form>
   </dialog>
@@ -157,18 +158,18 @@ export function CorpusMaintenance() {
     }
   }
 
-  return <section className="console-audit console-corpus-card" aria-labelledby="corpus-maintenance-title">
+  return <section className="ui-card console-audit console-corpus-card" aria-labelledby="corpus-maintenance-title">
     <h3 id="corpus-maintenance-title">学习语料</h3>
     <p>导入表达、黑话或表情素材前先预览。预览和取消不会写入；原件检查只在点击后运行。</p>
     <div className="console-audit-actions" role="group" aria-label="语言包">
       {(['expression', 'jargon'] as const).map(kind => <span className="console-audit-actions" key={kind}>
-        <button type="button" onClick={() => setImportKind(kind)}>导入{corpusTitles[kind]}</button>
-        <button type="button" disabled={!!activity} onClick={() => { void read(kind) }}>导出{corpusTitles[kind]}</button>
+        <Button type="button" onClick={() => setImportKind(kind)}>导入{corpusTitles[kind]}</Button>
+        <Button type="button" disabled={!!activity} onClick={() => { void read(kind) }}>导出{corpusTitles[kind]}</Button>
       </span>)}
     </div>
     <div className="console-audit-actions" role="group" aria-label="表情维护">
-      <button type="button" onClick={() => setImportKind('emoji')}>导入素材集</button>
-      <button type="button" disabled={!!activity} onClick={() => { void read('integrity') }}>完整性预览</button>
+      <Button type="button" onClick={() => setImportKind('emoji')}>导入素材集</Button>
+      <Button type="button" disabled={!!activity} onClick={() => { void read('integrity') }}>完整性预览</Button>
     </div>
     <div role="status">
       {activity === 'integrity' && <p>正在检查已登记的表情原件…</p>}

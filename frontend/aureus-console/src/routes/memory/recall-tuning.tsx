@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
+import { Button, Field, Input, SearchField, Select } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
 import { configError, configKey } from '../config/config-data'
@@ -26,7 +27,7 @@ function ComparisonResults({ comparison, drafts, candidate, choose }: {
     <p>共比较 {sample.cases.length} 个查询。多返回的条数只是可能增加的阅读代价，不代表整体质量提升。</p>
     <ul>{report.results.map(result => <li key={result.limit}>
       <strong>{result.is_running ? '当前运行值' : '候选值'}：{result.limit} 条</strong>
-      {sample.candidates.includes(result.limit) && <label><input type="radio" name="tuning-candidate"
+      {sample.candidates.includes(result.limit) && <label><Input type="radio" name="tuning-candidate"
         checked={candidate === result.limit} onChange={() => choose(result.limit)} />选用 {result.limit} 条</label>}
       <p>命中 {result.found_total} 条期望资料；共返回 {result.result_count_total} 条；{result.empty_cases} 个查询没有结果。
         {!result.is_running && ` 比运行值${result.found_delta > 0 ? `多命中 ${result.found_delta} 条` : result.found_delta < 0
@@ -160,32 +161,32 @@ export function RecallTuning({ back }: { back: () => void }) {
     <MemoryPageHeader current="inspection" subtitle="检索调优" />
     <section className="console-memory-panel console-audit" aria-labelledby="tuning-title">
       <h2 ref={title} tabIndex={-1} id="tuning-title">检索调优</h2>
-    <div><button type="button" onClick={back} disabled={applying}>返回记忆检修</button></div>
+    <div><Button type="button" onClick={back} disabled={applying}>返回记忆检修</Button></div>
     <p>仅比较显式查询未指定条数时的默认值；不影响自然召回或指定条数的查询。只用当前获准的会话派生事实，不读聊天原文、不调用模型。</p>
     <fieldset disabled={applying} className="console-audit">
       <legend>查询样本（最多 5 个）</legend>
       {drafts.map((draft, index) => <section className="console-audit" key={index} aria-label={`样本 ${index + 1}`}>
         <div className="console-audit-actions">
-          <label>样本 {index + 1} 的关键词<input type="text" maxLength={62} value={draft.keywords}
+          <label>样本 {index + 1} 的关键词<Input type="text" maxLength={62} value={draft.keywords}
             onChange={event => editDrafts(drafts.map((item, position) => position === index ? { ...item, keywords: event.target.value } : item))} /></label>
-          <button type="button" disabled={drafts.length === 1} onClick={() => {
+          <Button type="button" disabled={drafts.length === 1} onClick={() => {
             editDrafts(drafts.filter((_, position) => position !== index)); setActive(active === index ? 0 : active > index ? active - 1 : active)
-          }} aria-label={`移除样本 ${index + 1}`}>移除样本</button>
+          }} aria-label={`移除样本 ${index + 1}`}>移除样本</Button>
         </div>
         <ul className="console-audit-event">{draft.facts.map(fact => <li key={fact.key}>{fact.text}{' '}
-          <button type="button" onClick={() => editDrafts(drafts.map((item, position) => position === index
-            ? { ...item, facts: item.facts.filter(selected => selected.key !== fact.key) } : item))}>移出样本</button></li>)}</ul>
+          <Button type="button" onClick={() => editDrafts(drafts.map((item, position) => position === index
+            ? { ...item, facts: item.facts.filter(selected => selected.key !== fact.key) } : item))}>移出样本</Button></li>)}</ul>
       </section>)}
-      <div><button type="button" disabled={drafts.length >= 5} onClick={() => {
+      <div><Button type="button" disabled={drafts.length >= 5} onClick={() => {
         editDrafts([...drafts, emptyDraft()]); setActive(drafts.length)
-      }}>添加查询样本</button></div>
+      }}>添加查询样本</Button></div>
       <p>输入 1–3 个关键词，以空格分隔；每个样本选 1–5 条期望资料。</p>
       <form className="console-audit-actions" onSubmit={event => { event.preventDefault(); void loadFacts(search.trim(), 0) }}>
-        <label>样本资料搜索<input type="search" value={search} maxLength={100} onChange={event => setSearch(event.target.value)} /></label>
-        <button type="submit">查找可用资料</button>
-        <label>将资料加入<select value={active} onChange={event => setActive(Number(event.target.value))}>
+        <Field label="样本资料搜索"><SearchField value={search} maxLength={100} onChange={event => setSearch(event.target.value)} /></Field>
+        <Button type="submit">查找可用资料</Button>
+        <Field label="将资料加入"><Select value={active} onChange={event => setActive(Number(event.target.value))}>
           {drafts.map((_, index) => <option key={index} value={index}>样本 {index + 1}</option>)}
-        </select></label>
+        </Select></Field>
       </form>
       {loading && <p role="status">正在读取可用资料…</p>}
       {catalogError && <p role="alert">{catalogError}</p>}
@@ -194,7 +195,7 @@ export function RecallTuning({ back }: { back: () => void }) {
         <div className="console-audit-list">{facts.items.map(fact => {
           const checked = drafts[active].facts.some(item => item.key === fact.key)
           return <label className="console-audit-record" key={fact.key}>
-            <input type="checkbox" checked={checked} disabled={!checked && drafts[active].facts.length >= 5} onChange={() => toggleFact(fact)} />{fact.text}
+            <Input type="checkbox" checked={checked} disabled={!checked && drafts[active].facts.length >= 5} onChange={() => toggleFact(fact)} />{fact.text}
           </label>
         })}</div>
         {facts.total > 0 && <AuditPager label="可用资料分页" page={facts.page} total={facts.total} move={page => { void loadFacts(facts.search, page) }} />}
@@ -203,9 +204,9 @@ export function RecallTuning({ back }: { back: () => void }) {
     <form className="console-audit" onSubmit={event => { event.preventDefault(); void compare() }}>
       <fieldset disabled={applying} className="console-audit-actions">
         <legend>候选条数（1–20，最多 3 个）</legend>
-        {limits.map((limit, index) => <label key={index}>候选 {index + 1}<input type="number" min={1} max={20} step={1}
+        {limits.map((limit, index) => <label key={index}>候选 {index + 1}<Input type="number" min={1} max={20} step={1}
           value={limit} onChange={event => { clearComparison(); setLimits(limits.map((value, position) => position === index ? event.target.value : value)) }} /></label>)}
-        <button type="submit" disabled={outcome.phase === 'comparing'}>比较候选</button>
+        <Button type="submit" disabled={outcome.phase === 'comparing'}>比较候选</Button>
       </fieldset>
     </form>
     <div role="status">
@@ -216,9 +217,9 @@ export function RecallTuning({ back }: { back: () => void }) {
     {outcome.phase === 'failed' && <p role="alert">{outcome.message}</p>}
     {outcome.phase === 'compared' && <>
       <ComparisonResults comparison={outcome.comparison} drafts={drafts} candidate={candidate} choose={setCandidate} />
-      <div><button type="button" disabled={candidate === undefined || loading} onClick={() => { void apply() }}>
+      <div><Button type="button" disabled={candidate === undefined || loading} onClick={() => { void apply() }}>
         {candidate === undefined ? '确认应用' : `确认应用 ${candidate} 条`}
-      </button></div>
+      </Button></div>
     </>}
     </section>
   </section>

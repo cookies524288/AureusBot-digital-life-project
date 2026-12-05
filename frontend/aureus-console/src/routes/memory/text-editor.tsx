@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
+import { Button, Field, Textarea } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { runActiveRequest } from '../../lib/wait'
 import { profileTime } from './profile-data'
@@ -54,21 +55,21 @@ function Details({ item, seeGraph, choose, run, busy, changed, close }: {
       ['关系状态', relation ? item.is_frozen ? '已冻结' : item.is_protected ? '受保护' : '正常' : null],
     ]} />
     <div className="console-text-controls" role="group" aria-label="记忆操作">
-      {seeGraph && <button type="button" disabled={busy} onClick={() => {
+      {seeGraph && <Button type="button" disabled={busy} onClick={() => {
         close()
         seeGraph((item.actor_label || item.person_key || item.text || '').trim().split(/\s+/)[0].slice(0, 60))
-      }}>图谱</button>}
+      }}>图谱</Button>}
       {guided && source ? <>
-        {lifecycleActions(item).map(operation => <button type="button" key={operation} disabled={busy}
-          onClick={() => choose({ kind: 'lifecycle', operation, source, initialText: displayText(item.text) })}>{lifecycleLabels[operation]}</button>)}
-        <button type="button" disabled={busy} onClick={() => choose({ kind: 'history' })}>纠错历史</button>
-      </> : item.is_removed ? <button type="button" disabled={busy}
-        onClick={() => choose({ kind: 'remove', items: [item], removed: false })}>恢复</button> : <>
-        <button type="button" disabled={busy} onClick={() => choose({ kind: 'correct', items: [item] })}>修正</button>
-        <button type="button" disabled={busy} onClick={() => choose({ kind: 'remove', items: [item], removed: true })}>删除</button>
-        <button type="button" disabled={busy} onClick={() => run(signal => updateText(item, { is_enabled: !item.is_enabled }, signal), () => {
+        {lifecycleActions(item).map(operation => <Button type="button" key={operation} disabled={busy}
+          onClick={() => choose({ kind: 'lifecycle', operation, source, initialText: displayText(item.text) })}>{lifecycleLabels[operation]}</Button>)}
+        <Button type="button" disabled={busy} onClick={() => choose({ kind: 'history' })}>纠错历史</Button>
+      </> : item.is_removed ? <Button type="button" disabled={busy}
+        onClick={() => choose({ kind: 'remove', items: [item], removed: false })}>恢复</Button> : <>
+        <Button type="button" disabled={busy} onClick={() => choose({ kind: 'correct', items: [item] })}>修正</Button>
+        <Button type="button" disabled={busy} onClick={() => choose({ kind: 'remove', items: [item], removed: true })}>删除</Button>
+        <Button type="button" disabled={busy} onClick={() => run(signal => updateText(item, { is_enabled: !item.is_enabled }, signal), () => {
           changed(item.is_enabled ? '已停用召回' : '已恢复召回'); close()
-        })}>{item.is_enabled ? '停用召回' : '恢复召回'}</button>
+        })}>{item.is_enabled ? '停用召回' : '恢复召回'}</Button>
       </>}
     </div>
   </>
@@ -96,11 +97,11 @@ function Correct({ items, run, busy, changed, close }: { items: TextMemory[]; ru
     }, () => close())
   }}>
     {items.map((item, index) => <label key={memoryId(item)}>{categories[item.labels[0]]}
-      <textarea required maxLength={20000} rows={5} value={draft[index]} disabled={busy} onChange={event => {
+      <Textarea required maxLength={20000} rows={5} value={draft[index]} disabled={busy} onChange={event => {
         const value = event.currentTarget.value
         setDraft(previous => previous.map((text, position) => position === index ? value : text))
       }} /></label>)}
-    <button className="console-primary" disabled={busy || draft.every((text, index) => text === saved[index])}>保存修正</button>
+    <Button type="submit" variant="primary" disabled={busy || draft.every((text, index) => text === saved[index])}>保存修正</Button>
   </form>
 }
 
@@ -118,13 +119,13 @@ function Lifecycle({ initialText, source, operation, visible, busy, run, changed
       ['影响', `召回${recall(plan.before)} → ${recall(plan.state)}；原件保留`], ['过期时间', profileTime(plan.expires_at)],
     ]} />}
     <div className="console-text-controls" role="group" aria-label="纠错计划">
-      {!status && <><button type="button" disabled={busy} onClick={() => setPlan(undefined)}>返回草稿</button>
-        <button type="button" className="console-primary" disabled={busy} onClick={() => run(signal => changeLifecycle(plan.plan_id, 'apply', signal), receipt => {
+      {!status && <><Button type="button" disabled={busy} onClick={() => setPlan(undefined)}>返回草稿</Button>
+        <Button type="button" variant="primary" disabled={busy} onClick={() => run(signal => changeLifecycle(plan.plan_id, 'apply', signal), receipt => {
           setStatus(receipt.status); changed('已执行', true)
-        })}>确认{label}</button></>}
-      {status === 'applied' && <button type="button" disabled={busy} onClick={() => run(signal => changeLifecycle(plan.plan_id, 'undo', signal), receipt => {
+        })}>确认{label}</Button></>}
+      {status === 'applied' && <Button type="button" disabled={busy} onClick={() => run(signal => changeLifecycle(plan.plan_id, 'undo', signal), receipt => {
         setStatus(receipt.status); changed('已撤销', true)
-      })}>撤销本次操作</button>}
+      })}>撤销本次操作</Button>}
     </div>
     {status && <p role="status">{status === 'applied' ? '已执行' : '已撤销'}</p>}
   </>
@@ -133,9 +134,9 @@ function Lifecycle({ initialText, source, operation, visible, busy, run, changed
     run(signal => previewLifecycle(source, operation, operation === 'correct' ? draft : undefined, signal), setPlan)
   }}>
     <Fields fields={[[ '来源', sourceLabel(source) ]]} />
-    {operation === 'correct' && <label>修正正文<textarea required rows={6} maxLength={20000} value={draft} disabled={busy}
-      onChange={event => setDraft(event.currentTarget.value)} /></label>}
-    <button className="console-primary" disabled={busy}>生成预览</button>
+    {operation === 'correct' && <Field label="修正正文"><Textarea required rows={6} maxLength={20000} value={draft} disabled={busy}
+      onChange={event => setDraft(event.currentTarget.value)} /></Field>}
+    <Button type="submit" variant="primary" disabled={busy}>生成预览</Button>
   </form>
 }
 
@@ -154,13 +155,13 @@ function History({ source, run, busy, changed }: { source: MemorySource; run: Ru
         [lifecycleLabels[operation.action], profileTime(operation.applied_at)],
         ['撤销日期', operation.undone_at && profileTime(operation.undone_at)],
       ]} />
-      {operation.can_undo && <button type="button" disabled={busy} onClick={() => run(signal => changeLifecycle(operation.plan_id, 'undo', signal), () => {
+      {operation.can_undo && <Button type="button" disabled={busy} onClick={() => run(signal => changeLifecycle(operation.plan_id, 'undo', signal), () => {
         setRevision(previous => previous + 1); changed('已撤销')
-      })}>撤销此操作</button>}
+      })}>撤销此操作</Button>}
     </section>)}
     <div className="console-text-controls" role="group" aria-label="纠错历史分页">
-      <button type="button" disabled={busy || offset === 0} onClick={() => setOffset(offset - historyPageSize)}>上一页</button>
-      <button type="button" disabled={busy || offset + historyPageSize >= total} onClick={() => setOffset(offset + historyPageSize)}>下一页</button>
+      <Button type="button" disabled={busy || offset === 0} onClick={() => setOffset(offset - historyPageSize)}>上一页</Button>
+      <Button type="button" disabled={busy || offset + historyPageSize >= total} onClick={() => setOffset(offset + historyPageSize)}>下一页</Button>
     </div>
   </>
 }
@@ -216,7 +217,7 @@ export function TextEditor({ target, item, close, changed, openGraph }: {
     : mode.kind === 'history' ? '纠错历史' : mode.kind === 'lifecycle' ? lifecycleLabels[mode.operation]
     : item?.kind === 'summary' ? '会话总结事实' : item ? categories[item.labels[0]] : '文字记忆'
   function choose(next: EditorMode) { setError(''); setMode(next) }
-  return <dialog closedby={busy ? 'closerequest' : 'any'} ref={dialog} className="console-text-dialog" aria-labelledby="console-text-dialog-title"
+  return <dialog closedby={busy ? 'closerequest' : 'any'} ref={dialog} className="ui-dialog console-text-dialog" aria-labelledby="console-text-dialog-title"
     onCancel={event => { event.preventDefault(); if (!busy) close() }}>
     <div className="console-text-stack">
       <h2 id="console-text-dialog-title">{label}</h2>
@@ -229,17 +230,17 @@ export function TextEditor({ target, item, close, changed, openGraph }: {
           {mode.kind === 'remove' && <>
             <p>仅{mode.removed ? '移除' : '恢复'}本页选中的 {mode.items.length} 条文字记忆，不影响其他记录。</p>
             <p>{mode.removed ? '原件、证据和时间线保留，移除后不再参与召回或导出。' : '恢复仅撤销移除，不会启用原已停用、过期或受限的记录。'}</p>
-            <button type="button" className="console-primary" disabled={busy} onClick={() => run(signal => setTextRemoved(mode.items, mode.removed, signal), receipt => {
+            <Button type="button" variant="primary" disabled={busy} onClick={() => run(signal => setTextRemoved(mode.items, mode.removed, signal), receipt => {
               changed(`已${mode.removed ? '移除' : '恢复'} ${receipt.changed} 条文字记忆`); close()
-            })}>{mode.removed ? '确认移除' : '确认恢复'}</button>
+            })}>{mode.removed ? '确认移除' : '确认恢复'}</Button>
           </>}
           {mode.kind === 'lifecycle' && <Lifecycle initialText={mode.initialText} source={mode.source} visible={!!detailed}
             operation={mode.operation} run={run} busy={busy} changed={changed} />}
           {mode.kind === 'history' && detailed?.source && <History source={detailed.source} run={run} busy={busy} changed={changed} />}
         </>}
       <div className="console-text-controls">
-        {!blocked && detailed && target.kind === 'detail' && mode.kind !== 'detail' && <button type="button" disabled={busy} onClick={() => choose({ kind: 'detail' })}>返回详情</button>}
-        <button type="button" disabled={busy} onClick={close}>{mode.kind === 'remove' ? '取消' : '关闭'}</button>
+        {!blocked && detailed && target.kind === 'detail' && mode.kind !== 'detail' && <Button type="button" disabled={busy} onClick={() => choose({ kind: 'detail' })}>返回详情</Button>}
+        <Button type="button" disabled={busy} onClick={close}>{mode.kind === 'remove' ? '取消' : '关闭'}</Button>
       </div>
     </div>
   </dialog>

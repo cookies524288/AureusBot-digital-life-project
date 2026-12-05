@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { Button, Input, SearchField, Select } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
 import { useInitialReadWait } from '../../lib/wait'
@@ -102,18 +103,18 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
     {showHeading && <h1 id="console-text-title">文字记忆</h1>}
     <div className="console-text-toolbar console-memory-query-toolbar">
       <form className="console-text-controls console-text-search" onSubmit={event => { event.preventDefault(); search() }}>
-        <input ref={searchInput} value={draft} type="search" aria-label="搜索文字记忆" maxLength={200}
+        <SearchField className="memory-search" ref={searchInput} value={draft} aria-label="搜索文字记忆" maxLength={200}
           placeholder="搜索内容、名称、关系、事实、情节或 ID" onChange={event => setDraft(event.currentTarget.value)} />
-        <select aria-label="记忆类型" value={selection.category}
+        <Select className="memory-select" aria-label="记忆类型" value={selection.category}
           onChange={event => search({ category: event.currentTarget.value as TextSelection['category'] })}>
           <option value="">全部类型</option>
           {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-        <label><input type="checkbox" checked={selection.showDisabled} disabled={selection.removed}
+        </Select>
+        <label><Input type="checkbox" checked={selection.showDisabled} disabled={selection.removed}
           onChange={event => search({ showDisabled: event.currentTarget.checked })} />显示停用</label>
-        <label><input type="checkbox" checked={selection.removed} onChange={event => search({ removed: event.currentTarget.checked })} />查看已移除</label>
-        <button type="button" onClick={() => select({ ...selection })}>刷新</button>
-        <button type="submit" className="console-primary">查询</button>
+        <label><Input type="checkbox" checked={selection.removed} onChange={event => search({ removed: event.currentTarget.checked })} />查看已移除</label>
+        <Button type="button" onClick={() => select({ ...selection })}>刷新</Button>
+        <Button type="submit" variant="primary">查询</Button>
       </form>
       {data?.enabled && <p className="console-text-counts console-memory-stats" role="status">{Object.entries(categories).flatMap(([key, label]) => {
         const count = data.counts[key as keyof typeof categories]
@@ -121,20 +122,20 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
       }).join('　')}</p>}
     </div>
     <div className="console-text-controls" role="group" aria-label="所选文字记忆">
-      <label><input type="checkbox" ref={selectAll} checked={selectable.length > 0 && selected.length === selectable.length}
+      <label><Input type="checkbox" ref={selectAll} checked={selectable.length > 0 && selected.length === selectable.length}
         disabled={!selectable.length} onChange={event => setChecked(event.currentTarget.checked ? selectable.map(memoryId) : [])} />全选本页</label>
-      <button type="button" disabled={selection.removed || !selected.length} onClick={() => {
+      <Button type="button" disabled={selection.removed || !selected.length} onClick={() => {
         setReceipt(''); setTarget({ kind: 'correct', items: selected })
-      }}>修正所选</button>
-      <button type="button" disabled={!selected.length} onClick={() => {
+      }}>修正所选</Button>
+      <Button type="button" disabled={!selected.length} onClick={() => {
         setReceipt(''); setTarget({ kind: 'remove', items: selected, removed: !selection.removed })
-      }}>{selection.removed ? '恢复所选' : '移除所选'}</button>
+      }}>{selection.removed ? '恢复所选' : '移除所选'}</Button>
       <span role="status">{selected.length ? `已选 ${selected.length} 条` : ''}</span>
     </div>
     {receipt && <p role="status">{receipt}</p>}
     {result.isPending && <p role="status">正在读取文字记忆…</p>}
     {result.error && <div role="alert"><p>{result.error.message}</p>
-      <button type="button" onClick={() => void result.refetch()}>重新读取</button></div>}
+      <Button type="button" onClick={() => void result.refetch()}>重新读取</Button></div>}
     {data && !data.enabled && <p>长期记忆功能当前关闭。</p>}
     {data?.enabled && !items.length && <EmptyState
       title={selection.removed ? '没有已移除的文字记忆' : '没有符合条件的文字记忆'}
@@ -147,6 +148,7 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
       }} open={() => { setReceipt(''); setTarget({ kind: 'detail', id: memoryId(item) }) }} />)}
     </div>
     {data?.enabled && pages > 0 && <Pager
+      jumpLabel="文字记忆分页"
       page={selection.page + 1}
       totalPages={pages}
       hasPrev={selection.page > 0}
@@ -176,13 +178,13 @@ function TextCard({ item, checked, select, open }: { item: TextMemory; checked: 
   const summary = (fact && factHash(text) ? '' : text) || (fact ? item.status === 'superseded' ? '已更正的事实' : '没有证据的事实' : '空文本')
   const source = item.source ? `${item.source.instance} · ${categories[item.source.table as keyof typeof categories] ?? item.source.table}` : '本地经历'
   const time = item.recorded_at ? new Date(item.recorded_at).toLocaleString('zh-CN', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : ''
-  return <article data-memory-id={memoryId(item)} data-removed={item.is_removed || undefined}>
-      <input type="checkbox" aria-label={`选择${type}`} disabled={isGuided(item)} checked={checked}
+  return <article className="ui-card" data-memory-id={memoryId(item)} data-removed={item.is_removed || undefined}>
+      <Input type="checkbox" aria-label={`选择${type}`} disabled={isGuided(item)} checked={checked}
         title={isGuided(item) ? '此类型在详情中修正或移除' : undefined} onChange={event => select(event.currentTarget.checked)} />
       <div className="console-text-card-main">
         <div className="console-text-card-head">
           <span className="console-text-type" data-type={category}>{type}</span>
-          <button type="button" onClick={open}>{actor || type}</button>
+          <button className="ui-nav-item" type="button" onClick={open}>{actor || type}</button>
           {item.is_removed ? <span className="console-text-card-status">已移除</span> : !item.is_recallable && <span className="console-text-card-status">未参与召回</span>}
         </div>
         <p>{summary}</p>

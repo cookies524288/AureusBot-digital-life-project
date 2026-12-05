@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 
+import { Button } from '../../ui'
 import { apiData } from '../../lib/api'
 import { CorpusMaintenance } from './corpus'
 import { MemoryPageHeader } from './memory-page'
@@ -51,12 +52,12 @@ export default function MemoryInspectionView() {
     <section className="console-memory-panel console-inspection-panel">
       <p>核对本地文字索引；内容、召回状态和人物别名在对应记录上维护。</p>
       <div className="console-audit-actions console-inspection-actions" role="group" aria-label="检修操作">
-        <button type="button" disabled={result.state === 'running'} onClick={() => { void inspect() }}>只读检修</button>
-        <button type="button" ref={tuningButton} onClick={() => setTuning(true)}>检索调优</button>
-        <Link to={TEXT_MEMORY_PATH}>维护文字记忆</Link>
-        <Link to={PROFILE_MAINTENANCE_PATH}>维护人物画像</Link>
+        <Button type="button" disabled={result.state === 'running'} onClick={() => { void inspect() }}>只读检修</Button>
+        <Button type="button" ref={tuningButton} onClick={() => setTuning(true)}>检索调优</Button>
+        <Link className="ui-btn" to={TEXT_MEMORY_PATH}>维护文字记忆</Link>
+        <Link className="ui-btn" to={PROFILE_MAINTENANCE_PATH}>维护人物画像</Link>
       </div>
-      <p>如需查看原始聊天，请前往 <Link to="/inbox">平台会话</Link>。</p>
+      <p>如需查看原始聊天，请前往 <Link className="ui-btn" to="/inbox">平台会话</Link>。</p>
       {result.state !== 'idle' && <div role="status">
         {result.state === 'running' && <p>正在核对本地文字索引…</p>}
         {result.state === 'done' && <>

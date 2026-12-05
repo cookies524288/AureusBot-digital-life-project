@@ -280,6 +280,7 @@
   gap: 10px;
 }
 
+.ui-pager .ui-pager-jump { width: 5em; text-align: center; }
 .ui-pager-info {
   color: var(--text-2);
   font-size: var(--text-label);

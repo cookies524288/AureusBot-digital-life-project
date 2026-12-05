@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
+import { Button, Field, Input, Select } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
 import { useInitialReadWait } from '../../lib/wait'
@@ -20,12 +21,12 @@ const eventKey = (entry: FlowEvent) => JSON.stringify([entry.source && sourceKey
 function EventDetail({ entry, close, opener }: { entry: FlowEvent; close(): void; opener: HTMLElement | null }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => { dialog.current?.showModal() }, [])
-  return <dialog closedby="any" ref={dialog} className="console-audit-dialog" aria-labelledby="memory-event-title" onClose={() => { close(); opener?.focus() }}>
+  return <dialog closedby="any" ref={dialog} className="ui-dialog console-audit-dialog" aria-labelledby="memory-event-title" onClose={() => { close(); opener?.focus() }}>
     <h2 id="memory-event-title">{eventNames[entry.event_type]}</h2>
     {entry.recorded_at ? <time dateTime={entry.recorded_at}>{profileTime(entry.recorded_at)}</time> : <p>时间未记录</p>}
     <p>{displayText(entry.summary)}</p>
     {entry.conversations.length > 0 && <p>聊天流：{entry.conversations.join(' · ')}</p>}
-    <form method="dialog"><button type="submit">关闭</button></form>
+    <form method="dialog"><Button type="submit">关闭</Button></form>
   </dialog>
 }
 
@@ -100,32 +101,32 @@ export default function MemoryFlowView() {
       <form className="console-memory-flow-filter-form" onSubmit={event => { event.preventDefault(); apply() }}>
         <fieldset className="console-memory-flow-filter-groups">
           <div className="console-memory-flow-filter-fields">
-            <label>事件类型<select value={draft.type} onChange={event => changeDraft({ type: event.currentTarget.value as FlowFilters['type'] })}>
+            <Field label="事件类型" className="memory-flow-field"><Select value={draft.type} onChange={event => changeDraft({ type: event.currentTarget.value as FlowFilters['type'] })}>
               <option value="">全部事件</option>
               {Object.entries(eventNames).map(([value, name]) => <option value={value} key={value}>{name}</option>)}
-            </select></label>
-            <label>开始时间<input name="start" type="datetime-local" step={1} value={draft.start} onChange={event => changeDraft({ start: event.currentTarget.value })} /></label>
-            <label>结束时间<input name="end" type="datetime-local" step={1} value={draft.end} onChange={event => changeDraft({ end: event.currentTarget.value })} /></label>
+            </Select></Field>
+            <Field label="开始时间" className="memory-flow-field"><Input name="start" type="datetime-local" step={1} value={draft.start} onChange={event => changeDraft({ start: event.currentTarget.value })} /></Field>
+            <Field label="结束时间" className="memory-flow-field"><Input name="end" type="datetime-local" step={1} value={draft.end} onChange={event => changeDraft({ end: event.currentTarget.value })} /></Field>
           </div>
           <div className="console-memory-flow-shortcuts">
-            {shortcuts.map(([hours, name]) => <button key={hours} type="button" onClick={() => apply(hours)}>{name}</button>)}
-            <button type="submit">筛选</button>
+            {shortcuts.map(([hours, name]) => <Button key={hours} type="button" onClick={() => apply(hours)}>{name}</Button>)}
+            <Button type="submit">筛选</Button>
           </div>
         </fieldset>
       </form>
     {error && <p role="alert">{error}</p>}
     {result.isPending && <p role="status">正在读取记忆流…</p>}
-    {result.error && <div role="alert">{result.error.message} <button type="button" onClick={() => { void result.refetch() }}>重新读取</button></div>}
+    {result.error && <div role="alert">{result.error.message} <Button type="button" onClick={() => { void result.refetch() }}>重新读取</Button></div>}
     {data && !data.enabled && <p>长期记忆功能当前关闭。</p>}
     {data?.enabled && <>
       {!data.items.length ? <EmptyState
         title="没有符合条件的记忆事件"
         description="调整时间范围或事件类型后再试。"
       /> : <div className="console-audit-list" role="region" aria-label="记忆流事件" aria-busy={result.isFetching} tabIndex={0}>
-        {data.items.map(item => <button className="console-audit-event" key={eventKey(item)} type="button" onClick={event => { setOpener(event.currentTarget); setOpened(eventKey(item)) }}>
+        {data.items.map(item => <Button className="console-audit-event" key={eventKey(item)} type="button" onClick={event => { setOpener(event.currentTarget); setOpened(eventKey(item)) }}>
           <span>{displayText(item.summary)}</span>
           <small>{eventNames[item.event_type]} · {item.recorded_at ? profileTime(item.recorded_at) : '时间未记录'}</small>
-        </button>)}
+        </Button>)}
       </div>}
       <AuditPager label="记忆流分页" page={page} total={data.total} move={target => {
         setOpened(undefined); setSelection({ filters, page: target })
