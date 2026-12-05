@@ -40,16 +40,25 @@ async def query_from_chat(
     offered: list[bool] = []
 
     async def planner(request: OrganRequest) -> OrganResponse:
-        if request.tool_history:
-            results.append(request.tool_history[-1].results[0].content)
+        if len(request.tool_history) == 2:
+            [result] = request.tool_history[-1].results
+            assert result.call_id == "lookup"
+            results.append(result.content)
             return plan_response(request, {"reply": False})
-        tool = next(tool for tool in request.tools if tool.name == "chat_lookup")
-        offered.append(operation in tool.parameters["properties"]["operation"]["enum"])
-        return OrganResponse(
-            request.organ_id,
-            "",
-            tool_calls=(ToolCall(tool.name, "lookup", {"operation": operation, **arguments}),),
-        )
+        tools = {tool.name: tool for tool in request.tools}
+        if not request.tool_history:
+            assert "tool_search" in tools and "chat_lookup" not in tools
+            call = ToolCall("tool_search", "find-lookup", {"query": "chat_lookup"})
+        else:
+            assert len(request.tool_history) == 1
+            [discovery] = request.tool_history[0].results
+            assert discovery.call_id == "find-lookup"
+            tool = tools.get("chat_lookup")
+            offered.append(
+                tool is not None and operation in tool.parameters["properties"]["operation"]["enum"]
+            )
+            call = ToolCall("chat_lookup", "lookup", {"operation": operation, **arguments})
+        return OrganResponse(request.organ_id, "", tool_calls=(call,))
 
     with patch.context() as local_patch:
         local_patch.setattr(replay.planner, "process", planner)
