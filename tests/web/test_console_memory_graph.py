@@ -113,7 +113,7 @@ if (location.href.includes(encodeURIComponent('合成关系')) ||
     JSON.stringify(history.state).includes('合成关系') ||
     localStorage.length || sessionStorage.length)
   throw Error('关键词被写入可回放存储');
-button('返回文字记录').click();
+(await wait(() => button('返回文字记忆'), '返回文字记忆按钮')).click();
 await wait(() => document.querySelector('.console-memory-text-page')
   && text('合成文字图谱入口'), '返回文字');
 link('/memory/graph').click();
@@ -129,7 +129,7 @@ if (document.querySelector('input[type=search]').value) throw Error('重复使�
             CLIENT
             + """
 await wait(() => missing() && !plot() && graphRequests.length > beforeEvent, '资源事件撤权');
-button('返回文字记录').click();
+(await wait(() => button('返回文字记忆'), '返回文字记忆按钮')).click();
 await wait(() => document.querySelector('.console-memory-text-page'), '从图谱离页');
 window.afterLeave = graphRequests.length;
 """,

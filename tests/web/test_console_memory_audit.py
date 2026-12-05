@@ -77,7 +77,7 @@ def test_console_memory_flow_fixed_window_late_pagination_and_permission(
             browser,
             """
 const rows = () => [...document.querySelectorAll('.console-audit-event')];
-await wait(() => rows().length === 12, '真实首页');
+await wait(() => rows().length === 12 && !rows()[0].closest('[inert]'), '真实首页');
 if (!rows()[0].innerText.includes('合成事件 00') || !text('第 1 / 2 页')) throw Error('排序');
 button('最近24小时').click();
 await wait(() => document.querySelector('[name=start]').value, '应用服务端快捷时间');
@@ -87,16 +87,16 @@ const previous = auditRequests.at(-1);
 if (previous.offset !== '12' || !previous.start || !previous.end || previous.hours)
   throw Error('翻页没有沿用固定时间窗');
 const type = document.querySelector('select'); type.value = 'relation_frozen';
-type.dispatchEvent(new Event('change', {bubbles:true})); button('刷新').click();
+type.dispatchEvent(new Event('change', {bubbles:true})); button('筛选').click();
 await wait(() => text('没有符合条件'), '最新筛选');
 auditRelease(); await sleep(80);
 if (rows().length) throw Error('旧第二页覆盖了当前筛选');
 type.value = 'profile_created'; type.dispatchEvent(new Event('change', {bubbles:true}));
-button('刷新').click(); await wait(() => rows().length === 12, '恢复实际筛选');
+button('筛选').click(); await wait(() => rows().length === 12, '恢复实际筛选');
 rows()[0].click();
 await wait(() => document.querySelector('dialog[open]')?.textContent.includes('合成会话'), '详情');
 document.querySelector('dialog[open] button').click();
-window.auditDenied = true; button('刷新').click();
+window.auditDenied = true; button('筛选').click();
 await wait(() => text('合成资源权限撤回') && !rows().length, '403 清旧列表');
 window.auditDenied = false;
 """,
@@ -156,7 +156,7 @@ if (!rows()[0].innerText.includes('恢复 1 条') || rows().some(row => row.quer
   throw Error('审计不是恢复目标');
 button('下一页').click(); await wait(() => rows().length === 2 && text('第 2 / 2 页'), '分页');
 document.querySelector('.console-audit a[href="/memory/text"]').click();
-await wait(() => heading('文字记录') && document.activeElement?.type === 'search', '进入文字目录');
+await wait(() => heading('文字记忆') && document.activeElement?.type === 'search', '进入文字目录');
 if (text('不可见目标') || button('恢复所选')) throw Error('进入时不应选中还原目标');
 const find = async () => wait(() => [...document.querySelectorAll('[data-memory-id]')].find(row =>
   row.textContent.includes('受试移除目标')), '原件在当前可见目录');

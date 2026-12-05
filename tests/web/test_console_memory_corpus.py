@@ -63,6 +63,7 @@ const select = (name, payload) => {
 const writes = () => corpusCalls.filter(call => call.confirmed);
 const preview = () => button('预检').click();
 const cancel = () => button('取消').click();
+const closeCompleted = () => button('关闭').click();
 """
 
 
@@ -147,7 +148,7 @@ if (button('取消') || !field().disabled || !field().closest('dialog').open)
 corpusRelease();
 await wait(() => text('导入完成：新增 1 条') && !button('确认导入'), '真实表达回执');
 if (writes().length !== 1 || writes()[0].file !== '确认.json') throw Error('确认文件');
-cancel();
+closeCompleted();
 """,
         )
         assert len(store.entries(LanguageKind.EXPRESSION, include_disabled=True)) == 1
@@ -165,7 +166,7 @@ await wait(
   '写入成功且统计不可用'
 );
 if (writes().length !== 2) throw Error('统计失败不得重发');
-window.corpusUnavailableStats = false; cancel();
+window.corpusUnavailableStats = false; closeCompleted();
 button('导入黑话').click(); await wait(() => field(), '再次选择黑话包');
 select('重复.json', jargon); preview();
 await wait(() => text('可参与召回 1 条') && button('确认导入'), '重复包预检');
@@ -246,7 +247,7 @@ if (!text('合成蓝莓') || !text('合成 CC0') || writes().length) throw Error
 button('确认导入').click();
 await wait(() => text('导入完成：新增 1 张，登记 1 张'), '真实登记回执');
 if (writes().length !== 1 || writes()[0].register !== 'true') throw Error('登记确认选择');
-cancel();
+closeCompleted();
 """,
         )
         assert store.read_media(digest) == image
