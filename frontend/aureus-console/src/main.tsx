@@ -8,6 +8,7 @@ import { prepareEntryLocation } from './lib/bookmarks'
 import { initializeFont } from './lib/font'
 import { claimLauncherReceipt, watchLauncherExit } from './lib/launcher'
 import { queryClient } from './lib/query'
+import { initializeThemePack } from './lib/theme-pack'
 import { createConsoleRouter } from './router'
 import './styles.css'
 
@@ -19,9 +20,9 @@ if (prepareEntryLocation()) {
   if (!host) throw new Error('Aureus 控制台缺少挂载节点。')
   void refreshAuth()
   if (receipt) watchLauncherExit(receipt, showShutdown)
-  createRoot(host).render(
+  void initializeThemePack().then(() => createRoot(host).render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={createConsoleRouter()} />
     </QueryClientProvider>,
-  )
+  ))
 }

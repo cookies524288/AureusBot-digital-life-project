@@ -692,6 +692,8 @@ class WebConfig(BaseModel):
     login_lockout_seconds: int = Field(default=30, ge=1)
     qq_avatars_enabled: bool = True
     incremental_updates_enabled: bool = True
+    # D310：所有设备共享同一激活材质包，网页可即时切换。
+    theme_pack: str = Field(default="builtin-warm-paper", pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")
     # 跨请求总览运行快照；默认关闭，维护者验收后显式启用（D261）。
     overview_snapshot_cache_enabled: bool = False
     inbound_queue_limit: int = Field(default=DEFAULT_WEB_INBOUND_QUEUE_LIMIT, ge=0, le=5000)

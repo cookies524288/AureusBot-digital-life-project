@@ -44,6 +44,7 @@ from aureus.timeline import (
 )
 from aureus.timeline import database as timeline_module
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web.config_files import ConfigService
 from aureus.web.core_bridge import Bridge, CoreBusy, CoreNotRunning, CoreTimeout, SameLoopBridge
 
 NOW = datetime(2026, 11, 21, 12, tzinfo=UTC)
@@ -134,6 +135,7 @@ class Rig:
         bridge: Bridge | None = None,
         overview_snapshot_cache_enabled: bool | None = None,
         config: WebConfig | None = None,
+        config_files: ConfigService | None = None,
     ) -> None:
         self.clock = ManualClock(NOW)
         self.heartbeat = FakeHeartbeat()
@@ -149,6 +151,7 @@ class Rig:
         auth = WebAuth(passwords, self.sessions, LoginLimiter(config, self.clock))
         app = create_app(
             config=config,
+            config_files=config_files,
             auth=auth,
             sessions=self.sessions,
             channel=self.channel,

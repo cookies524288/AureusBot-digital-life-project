@@ -71,12 +71,8 @@ button.console-primary:not(:disabled,[aria-disabled=true]):active {
   width: min(100%, 380px);
   margin: auto;
   padding: 18px 20px;
-  box-shadow: var(--shell-shadow);
   display: flex; flex-direction: column; gap: 14px;
-  background: hsl(var(--card));
   color: hsl(var(--card-foreground));
-  border: 1px solid hsl(var(--border));
-  border-radius: var(--radius);
 }
 
 .console-auth-card form { display: grid; gap: 14px; }

@@ -351,6 +351,8 @@ config_version = 1
 # follow_recall_enabled = false
 
 [web]
+# 全局激活的页面材质包。可在设置中切换并立即生效。
+# theme_pack = "builtin-warm-paper"
 # 网页通道的总开关。关掉后 aureus chat 不启动网页服务。
 # enabled = true
 # 是否允许局域网里的其他设备访问（比如手机）。默认只有本机能打开。

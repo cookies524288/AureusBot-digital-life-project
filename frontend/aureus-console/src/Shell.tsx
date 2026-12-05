@@ -7,6 +7,7 @@ import { ConsoleLiveContext, createConsoleLive, type ConsoleLive } from './lib/c
 import { createLiveQueryUpdates } from './lib/live-query'
 import { queryClient } from './lib/query'
 import { currentTheme, initializeTheme, subscribeTheme, toggleTheme } from './lib/theme'
+import { refreshThemePack, reportThemePackReadFailure, THEME_PACK_QUERY_KEY, themePackMessage, useThemePackState } from './lib/theme-pack'
 import { getWaitMessage, hasInitialReads, runActiveRequest, subscribeInitialReads, subscribeWait } from './lib/wait'
 import type { LiveStatus } from './lib/ws'
 import { ToastHost } from './notices/ToastHost'
@@ -15,6 +16,7 @@ import { ChatProvider } from './routes/chat/chat-context'
 import { BrandMark } from './ui/icons/marks'
 import { Icon } from './ui/icons/Icon'
 import { Button } from './ui/Button'
+import { NoticeSurface } from './ui/NoticeSurface'
 import { revealReadyRoute } from './ui/motion/controller'
 import { trackScrollbarEdge } from './shell-scrollbar'
 import { ConfirmDialog } from './ui/ConfirmDialog'
@@ -50,7 +52,14 @@ function LiveConnectionBridge({ liveSession }: { liveSession: ReturnType<typeof 
     const updates = createLiveQueryUpdates(queryClient)
     const stop = liveSession.start({
       onStatus: setLive,
-      onEvent: updates.onEvent,
+      onEvent(event) {
+        updates.onEvent(event)
+        const data = event.data as { section?: string } | null
+        if (event.topic === 'console' && data?.section === 'theme-packs') {
+          void refreshThemePack().catch(reportThemePackReadFailure)
+          void queryClient.invalidateQueries({ queryKey: THEME_PACK_QUERY_KEY })
+        }
+      },
       onPasswordRequired: () => { void refreshAuth() },
     })
     return () => { stop(); updates.stop() }
@@ -67,6 +76,7 @@ function LiveConnectionBridge({ liveSession }: { liveSession: ReturnType<typeof 
 }
 
 export function ConsoleShell() {
+  const appearanceMessage = themePackMessage(useThemePackState())
   const [liveSession] = useState(createConsoleLive)
   const [pending, setPending] = useState(false)
   const [confirmShutdown, setConfirmShutdown] = useState(false)
@@ -145,6 +155,7 @@ export function ConsoleShell() {
       <div className="shell-backdrop" aria-hidden="true" onClick={collapseNav} />
       <main className="console-main" id="main-content" tabIndex={-1}>
         <WaitStatus />
+        {appearanceMessage && <NoticeSurface tone="warn">{appearanceMessage}</NoticeSurface>}
         <div className="console-route-viewport">
           <div className="console-route" ref={routeRef} data-page={(resolvedPathname ?? pathname).split('/')[1]}>
             <ConsoleLiveContext.Provider value={live}><ChatProvider><Outlet /></ChatProvider></ConsoleLiveContext.Provider>

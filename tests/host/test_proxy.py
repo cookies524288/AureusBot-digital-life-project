@@ -116,6 +116,16 @@ def test_host_proxy_http_ws_upload_cookie(client: TestClient) -> None:
     assert TOKEN not in health.text
 
 
+def test_host_proxies_theme_asset_and_preserves_headers(client: TestClient) -> None:
+    response = client.get("/themes/synthetic/icon.svg")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/svg+xml"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["Cross-Origin-Resource-Policy"] == "same-origin"
+    assert response.headers["Cache-Control"] == "private, no-cache"
+    assert response.headers["Content-Security-Policy"] == "sandbox; default-src 'none'"
+
+
 def test_host_proxy_websocket_forwards_browser_origin_and_host(client: TestClient) -> None:
     """浏览器 Host 走 X-Forwarded-Host；上游 Host 保持 worker 自己的地址。"""
     with client.websocket_connect(

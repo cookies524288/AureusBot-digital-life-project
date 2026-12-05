@@ -244,3 +244,9 @@
 /* 校验错误跟随字段，输入恢复有效后由 React 移除。 */
 .inbox-qq-settings [aria-invalid=true] {border-color:var(--danger)}
 .inbox-qq-settings [id$="-error"] {color:var(--danger);overflow-wrap:anywhere}
+
+.cfg-appearance { display: grid; gap: var(--space-md); min-width: 0; margin-block-start: var(--space-lg); }
+.cfg-theme-list { display: grid; gap: var(--space-sm); padding: 0; margin: 0; list-style: none; }
+.cfg-theme-list li, .cfg-theme-upload { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-sm); }
+.cfg-theme-list li { justify-content: space-between; align-items: center; }
+.cfg-theme-upload > .ui-field { flex: 1 1 12rem; min-width: 0; }

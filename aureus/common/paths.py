@@ -123,6 +123,7 @@ class AureusPaths:
     chat_assets_dir: Path = field(init=False)
     snapshots_dir: Path = field(init=False)  # 定期快照
     plugins_dir: Path = field(init=False)  # 本地 UI 插件目录（D229）
+    themes_dir: Path = field(init=False)  # 用户材质包（D310）
     plugin_data_dir: Path = field(init=False)  # 插件后端数据，按插件 ID 隔离
 
     def __post_init__(self) -> None:
@@ -149,6 +150,7 @@ class AureusPaths:
             "chat_assets_dir": data_dir / "chat_assets",
             "snapshots_dir": data_dir / "snapshots",
             "plugins_dir": self.home / "plugins",
+            "themes_dir": self.home / "themes",
             "plugin_data_dir": self.home / "plugin-data",
         }
         # 语法：frozen=True 的类不能直接给属性赋值，这里用 object.__setattr__ 填一次，
@@ -171,6 +173,7 @@ class AureusPaths:
             self.memory_dir,
             self.skills_dir,
             self.snapshots_dir,
+            self.themes_dir,
         )
         for folder in folders:
             folder.mkdir(parents=True, exist_ok=True)

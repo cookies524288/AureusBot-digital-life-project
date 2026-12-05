@@ -164,6 +164,11 @@ def create_host_app(
         del path
         return await proxy.http(request)
 
+    @app.api_route("/themes/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    async def theme_assets_proxy(path: str, request: Request) -> Response:
+        del path
+        return await proxy.http(request)
+
     @app.websocket("/ws")
     async def websocket_proxy(socket: WebSocket) -> None:
         if not _browser_same_origin(socket):

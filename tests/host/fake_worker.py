@@ -64,6 +64,19 @@ def build_app(home: Path, *, version: str, crash: bool) -> FastAPI:
     app = FastAPI()
     state = {"restart": False, "server": None}
 
+    @app.get("/themes/synthetic/icon.svg")
+    async def theme_asset() -> Response:
+        return Response(
+            '<svg xmlns="http://www.w3.org/2000/svg"/>',
+            media_type="image/svg+xml",
+            headers={
+                "X-Content-Type-Options": "nosniff",
+                "Cross-Origin-Resource-Policy": "same-origin",
+                "Cache-Control": "private, no-cache",
+                "Content-Security-Policy": "sandbox; default-src 'none'",
+            },
+        )
+
     @app.get("/api/health")
     async def health() -> dict[str, object]:
         return {

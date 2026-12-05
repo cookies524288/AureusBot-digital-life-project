@@ -14,6 +14,7 @@ import { accessDenied, challengeKey, changeConfigValue, configError, configField
 import type { ConfigData, ConfigField } from './config-data'
 import { choiceLabels, configSectionGroups, configSections } from './fields'
 import { qqGroup, qqGroups } from './qq-fields'
+import { AppearancePanel } from './AppearancePanel'
 import './settings.css'
 
 const draftKey = ['config', 'draft'] as const
@@ -505,6 +506,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
                     </div>}
                     {fields.filter(field => field.tab === selected).map(renderFullField)}
                   </div>
+                  {selected === '' && <AppearancePanel />}
                 </section>}
               </div>
             </div>

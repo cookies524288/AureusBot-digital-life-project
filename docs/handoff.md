@@ -17,7 +17,7 @@
 1. **[3.162](tasks/3.162-frontend-ui-and-motion-kit.md)** 已完成源码验收。通用部件、材质槽位、语义图标与动效库已就绪，画廊在 3.165 接入设置页。
 2. **[3.163](tasks/3.163-frontend-route-migration.md)** 五批源码已合入，路由 CSS 缩减约三分之一，三处画布已接入材质槽位。已完成隔离构建，控制台发布包待后续统一构建。
 3. **[3.164](tasks/3.164-frontend-architecture-guardrails.md)** 已完成源码验收。`npm run check` 执行类型、架构和前端单测检查，当前门禁无豁免。
-4. **[3.165](tasks/3.165-user-theme-packs.md)**：落地 `<数据根目录>/themes/` 声明式材质包（`.zip` 导入、模板导出、全局持久化 `[web] theme_pack`、`/auth` 首屏生效、单模式回退、host `/themes/` 代理与设置页外观面板）。
+4. **[3.165](tasks/3.165-user-theme-packs.md)** 材质包已完成源码验收。登录首屏、亮暗回退和设置页管理均经合成 Chromium 核对，待统一构建静态包。
 
 ### 第二批：后端结构化治理与防膨胀门禁（D312，紧接第一批之后）
 5. **[3.166](tasks/3.166-web-app-context-and-frontend-build-workflow.md)**：`create_app` 64 参数收口为 `WebAppContext` + `scripts/build_console.py` 构建分离规范。

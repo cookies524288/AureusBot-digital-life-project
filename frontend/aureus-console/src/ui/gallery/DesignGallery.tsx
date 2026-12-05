@@ -5,6 +5,7 @@ import {
   Field, FilePicker, Input, ListRow, NavItem, NoticeSurface, PageHeader, Pager, Panel, Progress,
   SearchField, Section, Select, Switch, Tabs, Textarea,
 } from '..'
+import { currentTheme, subscribeTheme } from '../../lib/theme'
 import { NoticeCard } from '../../notices/NoticeCard'
 import { Icon } from '../icons/Icon'
 import { ICON_NAMES } from '../icons/registry'
@@ -194,12 +195,15 @@ function MotionCard({ slot, playback, play, stop, reduced }: {
 
 export interface DesignGalleryProps {
   initialTheme?: PreviewTheme
+  inheritTheme?: boolean
 }
 
 /** 在局部亮暗主题下查看部件、图标与共享动效预设。 */
-export function DesignGallery({ initialTheme = 'light' }: DesignGalleryProps) {
+export function DesignGallery({ initialTheme = 'light', inheritTheme = false }: DesignGalleryProps) {
   const heading = useId()
-  const [theme, setTheme] = useState(initialTheme)
+  const systemTheme = useSyncExternalStore(subscribeTheme, currentTheme, () => initialTheme)
+  const [selectedTheme, setTheme] = useState<PreviewTheme>()
+  const theme = selectedTheme ?? (inheritTheme ? systemTheme : initialTheme)
   const [playback, setPlayback] = useState<MotionPlayback>()
   const run = useRef(0)
   const reduced = useSyncExternalStore(subscribeReducedMotion, () => matchMedia(reducedMotionQuery).matches, () => false)
@@ -222,7 +226,7 @@ export function DesignGallery({ initialTheme = 'light' }: DesignGalleryProps) {
           <Button variant={theme === 'dark' ? 'primary' : 'default'} aria-pressed={theme === 'dark'} onClick={() => setTheme('dark')}>深色</Button>
         </ButtonGroup>
       </div>
-      <div className="ui-gallery-preview" data-ui-preview-theme={theme}>
+      <div className="ui-gallery-preview" data-ui-preview-theme={!inheritTheme || theme !== systemTheme ? theme : undefined}>
         <Tabs aria-label="预览类别" onValueChange={stop} items={[
           { id: 'components', label: '部件', content: <ComponentSamples /> },
           { id: 'icons', label: '图标', content: <IconSamples /> },

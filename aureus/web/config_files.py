@@ -76,6 +76,7 @@ READONLY_CONFIG = (
 PASSWORD_SECTIONS = ("safety", "web")
 HIDDEN_CONFIG = frozenset(
     {
+        "web.theme_pack",  # D310：外观接口校验包后即时应用，普通设置不写入。
         "heartbeat.advance_biomodel",
         "heartbeat.planning_enabled",
         "heartbeat.roleplay_mode",
@@ -456,6 +457,25 @@ class ConfigService:
             "no_default": sorted(NO_DEFAULT_CONFIG),
             "password_sections": list(PASSWORD_SECTIONS),
         }
+
+    def activate_theme_pack(self, pack_id: str) -> None:
+        """保存已校验的材质包 ID，并即时更新当前进程的外观配置。"""
+
+        def edit(document: TOMLDocument) -> None:
+            if "web" not in document:
+                document["web"] = tomlkit.table()
+            document["web"]["theme_pack"] = pack_id
+
+        config = apply_toml_edit(
+            self.paths.runtime_config_file,
+            edit,
+            lambda raw: validate_runtime_config(raw, "材质包配置"),
+        )
+        self._runtime = self._runtime.model_copy(
+            update={
+                "web": self._runtime.web.model_copy(update={"theme_pack": config.web.theme_pack})
+            }
+        )
 
     def changed_runtime(self, changes: dict[str, Any]) -> dict[str, Any]:
         """按当前文件的有效值去掉没变的字段；布尔不能冒充整数。"""

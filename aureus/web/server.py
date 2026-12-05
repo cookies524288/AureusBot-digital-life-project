@@ -159,6 +159,7 @@ from .session_settings_api import register_session_settings_routes
 from .settings import SettingsService
 from .settings_api import register_settings_routes
 from .text_learning import register_text_learning_routes
+from .theme_pack_api import register_theme_pack_routes
 from .timeline_api import HeartbeatView, register_timeline_routes
 
 logger = logging.getLogger(__name__)
@@ -1461,6 +1462,24 @@ def create_app(
         plugin_backends,
         plugin_data_dir,
         marketplace,
+        publish_console,
+    )
+
+    async def may_preview_theme(request: Request) -> bool:
+        token = request.cookies.get(SESSION_COOKIE, "")
+        return (
+            bool(token)
+            and not auth.password_is_default
+            and await asyncio.to_thread(sessions.is_active, token)
+        )
+
+    register_theme_pack_routes(
+        app,
+        config_files,
+        config.theme_pack,
+        require_ready,
+        _same_http_origin,
+        may_preview_theme,
         publish_console,
     )
     if not serve_static:

@@ -55,6 +55,41 @@ def names(archive: Path) -> set[str]:
         return set(bundle.namelist())
 
 
+def test_export_import_roundtrips_theme_directory(tmp_path: Path) -> None:
+    source = AureusPaths(tmp_path / "source")
+    target = AureusPaths(tmp_path / "target")
+    populate(source)
+    source.runtime_config_file.write_text(
+        '[web]\ntheme_pack = "synthetic-paper"\n', encoding="utf-8"
+    )
+    files = {
+        "pack.json": b'{"id":"synthetic-paper","schema_version":1}',
+        "textures/sample.svg": b'<svg xmlns="http://www.w3.org/2000/svg"/>',
+        "tokens.css": b":root { --mat-card-bg: currentColor; }",
+        "README.md": b"Synthetic theme",
+    }
+    for name, content in files.items():
+        path = source.themes_dir / "synthetic-paper" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    staged = source.themes_dir / ".staging-synthetic"
+    staged.mkdir()
+    (staged / "pack.json").write_bytes(b"{}")
+
+    archive = tmp_path / "data.zip"
+    export_data(source, archive, CLOCK)
+    import_data(target, archive, CLOCK)
+
+    assert {name for name in names(archive) if name.startswith("themes/")} == {
+        f"themes/synthetic-paper/{name}" for name in files
+    }
+    assert target.runtime_config_file.read_bytes() == source.runtime_config_file.read_bytes()
+    assert all(
+        (target.themes_dir / "synthetic-paper" / name).read_bytes() == content
+        for name, content in files.items()
+    )
+
+
 def records(paths: AureusPaths) -> list[str]:
     database = TimelineDatabase(paths.database_file)
     database.open()

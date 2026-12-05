@@ -105,6 +105,7 @@ def exportable_paths(paths: AureusPaths, *, include_logs: bool) -> list[Path]:
     for folder in folders:
         candidates.extend(_files_under(folder))
     candidates.extend(_plugin_export_paths(paths.plugins_dir))
+    candidates.extend(_theme_export_paths(paths.themes_dir))
     candidates.append(paths.database_file)
     return [
         path
@@ -114,6 +115,24 @@ def exportable_paths(paths: AureusPaths, *, include_logs: bool) -> list[Path]:
         and path.resolve().is_relative_to(home)
         and path not in lock_markers
     ]
+
+
+def _theme_export_paths(themes_dir: Path) -> list[Path]:
+    """只携带可移植的材质目录，排除隐藏的安装暂存路径和链接。"""
+    if not themes_dir.is_dir() or themes_dir.is_symlink() or themes_dir.is_junction():
+        return []
+    files: list[Path] = []
+    for parent, directories, filenames in themes_dir.walk():
+        directories[:] = sorted(
+            name
+            for name in directories
+            if not name.startswith(".") and not (parent / name).is_junction()
+        )
+        for name in sorted(filenames):
+            file = parent / name
+            if file.is_file() and _theme_member(file.relative_to(themes_dir.parent).as_posix()):
+                files.append(file)
+    return files
 
 
 def _plugin_export_paths(plugins_dir: Path) -> list[Path]:
@@ -257,8 +276,44 @@ def _check_member_name(name: str) -> None:
         and _valid_plugin_id(parts[1])
         and all(not part.endswith((".", " ")) for part in parts)
     )
-    if unsafe or not (name in _ALLOWED_FILES or name.startswith(_ALLOWED_FOLDERS) or plugin_member):
+    if unsafe or not (
+        name in _ALLOWED_FILES
+        or name.startswith(_ALLOWED_FOLDERS)
+        or plugin_member
+        or _theme_member(name)
+    ):
         raise PortabilityError(f"导出包里有不允许的路径 {name!r}，拒绝导入。")
+
+
+def _theme_member(name: str) -> bool:
+    parts = name.split("/")
+    return (
+        len(parts) >= 3
+        and parts[0] == "themes"
+        and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", parts[1]) is not None
+        and parts[1] != "builtin-warm-paper"
+        and all(
+            part and not part.startswith(".") and not part.endswith((".", " ")) for part in parts
+        )
+        and (
+            Path(parts[-1]).suffix.lower()
+            in {
+                ".json",
+                ".css",
+                ".png",
+                ".webp",
+                ".jpg",
+                ".jpeg",
+                ".gif",
+                ".svg",
+                ".woff2",
+                ".woff",
+                ".ttf",
+                ".otf",
+            }
+            or (len(parts) == 3 and parts[-1] == "README.md")
+        )
+    )
 
 
 def _valid_plugin_id(value: str) -> bool:
