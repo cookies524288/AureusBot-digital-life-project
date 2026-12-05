@@ -104,6 +104,7 @@ return {type:input.type,name:input.name,autocomplete:input.autocomplete,
     getComputedStyle(summary).listStyleType])};
 """,
         )
+        assert isinstance(search_contract, dict)
         assert search_contract["type"] == "search"
         assert search_contract["name"] == "settings-search"
         assert search_contract["autocomplete"] == "off"

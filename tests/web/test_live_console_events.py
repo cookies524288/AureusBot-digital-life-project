@@ -300,9 +300,7 @@ def test_power_and_console_config_routes_publish_console_sections(rig: _EventRig
         "prompts",
     ]
     assert all(
-        set(event.data) == {"section"}
-        for event in rig.events
-        if event.topic == TOPIC_CONSOLE
+        set(event.data) == {"section"} for event in rig.events if event.topic == TOPIC_CONSOLE
     )
 
 

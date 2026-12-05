@@ -519,9 +519,12 @@ await wait(() => text('未保存 0 项'), 'discard confirmed');
             (tmp_path / f"qq-settings-{width}.png").write_bytes(
                 base64.b64decode(screenshot["data"])
             )
-            _evaluate(browser, """
+            _evaluate(
+                browser,
+                """
 window.dispatchEvent(new StorageEvent('storage', {key: 'aureus-theme', newValue: 'dark'}));
-""")
+""",
+            )
             _evaluate(
                 browser,
                 "const route=document.querySelector('.console-route');"
@@ -773,7 +776,10 @@ def test_real_inbox_candidate(tmp_path: Path, built_console: None, width: int) -
                 """
 const figure = await wait(() => document.querySelector('.inbox-private-image'), '图片区域');
 figure.scrollIntoView({block:'center'});
-await wait(() => {const img = figure.querySelector('img'); return img?.complete && img.naturalWidth;}, 'image');
+await wait(() => {
+  const img = figure.querySelector('img');
+  return img?.complete && img.naturalWidth;
+}, 'image');
 """,
             )
             _evaluate(
@@ -784,7 +790,9 @@ const preview = await wait(() => {
   return node?.getClientRects().length && !node.closest('[inert]') && node;
 }, '图片预览按钮可交互');
 preview.focus();
-if (document.activeElement !== preview) throw Error(`缩略图未获得焦点：${document.activeElement.outerHTML.slice(0, 100)}`);
+if (document.activeElement !== preview) {
+  throw Error(`缩略图未获得焦点：${document.activeElement.outerHTML.slice(0, 100)}`);
+}
 preview.click();
 await wait(() => document.querySelector('.inbox-picture-dialog:modal'), '图片预览打开');
 """,
@@ -798,7 +806,8 @@ await wait(() => document.querySelector('.inbox-picture-dialog:modal'), '图片�
             _evaluate(
                 browser,
                 "await wait(() => !document.querySelector('.inbox-picture-dialog:modal') && "
-                "document.activeElement.matches('.inbox-image-preview button'), '预览关闭后还原焦点');",
+                "document.activeElement.matches('.inbox-image-preview button'), "
+                "'预览关闭后还原焦点');",
             )
             activate(browser, "查看图片说明")
             _evaluate(browser, "await wait(() => text('合成说明'), 'description');")

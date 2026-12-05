@@ -120,6 +120,7 @@ return {full:threadTitle.title === threadTitle.textContent && threadTitle.title.
  overflow:document.documentElement.scrollWidth > innerWidth};
 """,
         )
+        assert isinstance(result, dict)
         assert result["full"] and result["back"] and not result["overflow"], result
         assert result["titleHeight"] < 100 and result["messageHeight"] >= 80, result
 

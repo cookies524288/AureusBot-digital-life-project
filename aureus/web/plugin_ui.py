@@ -306,6 +306,7 @@ def register_plugin_manifest_routes(
             notify,
         )
     else:
+
         @app.get("/api/marketplace")
         def list_unconfigured_marketplace(
             response: Response,

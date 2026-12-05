@@ -98,6 +98,7 @@ const rect = dialog.getBoundingClientRect();
 return {x:rect.left+8,y:rect.top+8};
 """,
     )
+    assert isinstance(padding, dict)
     for event in ("mousePressed", "mouseReleased"):
         page.command("Input.dispatchMouseEvent", type=event, **padding, button="left", clickCount=1)
     assert page.evaluate("!!document.querySelector('.ui-confirm-dialog:modal')")
@@ -142,6 +143,7 @@ await wait(() => !route.inert && skeleton.hidden, '动画结束后恢复交互')
 return [fadeDuration, fadeOutDuration, rootsStatic, new Set(starts).size];
 """,
     )
+    assert isinstance(result, list)
     fade_duration, fade_out_duration, roots_static, start_count = result
     assert (fade_duration, fade_out_duration) == (200, 500)
     assert roots_static
@@ -187,6 +189,7 @@ const style = getComputedStyle(label);
 return {opacity:Number(style.opacity),filter:style.filter,transform:style.transform};
 """,
     )
+    assert isinstance(result, dict)
     assert 0 < result["opacity"] < 1
     assert result["filter"] not in {"none", "blur(0px)", "blur(5px)"}
     assert result["transform"] != "none"

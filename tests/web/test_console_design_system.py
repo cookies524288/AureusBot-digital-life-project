@@ -43,6 +43,7 @@ const pixel = fonts(); document.documentElement.dataset.font = 'system';
 return [pixel, fonts()];
 """,
         )
+        assert isinstance(result, list)
         pixel, system = result
         assert len(set(pixel)) == len(set(system)) == 1
         assert "Ark Pixel" in pixel[0] and "Ark Pixel" not in system[0]

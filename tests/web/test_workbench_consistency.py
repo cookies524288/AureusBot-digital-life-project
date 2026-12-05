@@ -293,6 +293,8 @@ return {sizes,below:toolbar.top>=image.bottom,
         browser.evaluate(
             "window.auditHost.dataset.font='system';window.auditHost.style.setProperty('--font','system-ui')"
         )
-        assert "Ark Pixel" not in browser.evaluate(
+        font = browser.evaluate(
             "getComputedStyle(window.auditHost.shadowRoot.querySelector('.workbench-markdown')).fontFamily"
         )
+        assert isinstance(font, str)
+        assert "Ark Pixel" not in font

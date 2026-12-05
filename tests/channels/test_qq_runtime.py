@@ -21,6 +21,7 @@ from aureus.common import AureusPaths, HeartbeatConfig, ManualClock, QQConfig
 from aureus.core import runtime
 from aureus.core.model_runtime import ModelRuntime
 from aureus.heartbeat import main_loop
+from aureus.heartbeat.delivery_options import ReplyDeliveryOptions
 from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_store import InboxConversation
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
@@ -613,13 +614,22 @@ async def test_qq_emoji_order_scope_and_successful_use(tmp_path: Path) -> None:
                 other = decode_message(event(2, 2100, "表情", group=GROUP + 1), str(ACCOUNT))
                 assert target is not None and other is not None
                 delivered = core.heartbeat._deliver_reply
-                assert not delivered(other, record, ("拒绝",), emoji=EmojiReplyPart(digest))
+                emoji = ReplyDeliveryOptions(emoji=EmojiReplyPart(digest))
+                assert not delivered(other, record, ("拒绝",), options=emoji)
 
                 assert delivered(
-                    target, record, ("前置",), emoji=EmojiReplyPart(digest, True), quote_source=True
+                    target,
+                    record,
+                    ("前置",),
+                    options=ReplyDeliveryOptions(
+                        emoji=EmojiReplyPart(digest, True), quote_source=True
+                    ),
                 )
                 assert delivered(
-                    target, record, ("后置",), emoji=EmojiReplyPart(digest), quote_source=True
+                    target,
+                    record,
+                    ("后置",),
+                    options=ReplyDeliveryOptions(emoji=EmojiReplyPart(digest), quote_source=True),
                 )
                 messages = [await fake.messages.get() for _ in range(3)]
                 await asyncio.gather(*channel._sending)
@@ -643,7 +653,7 @@ async def test_qq_emoji_order_scope_and_successful_use(tmp_path: Path) -> None:
                 await asyncio.gather(*channel._sending)
                 assert store.browse("", 0, 10)[0].use_count == 1
 
-                assert delivered(target, record, ("暂停前",), emoji=EmojiReplyPart(digest))
+                assert delivered(target, record, ("暂停前",), options=emoji)
                 core.heartbeat.set_maintenance_paused(True)
                 assert (await fake.messages.get())["message"][0]["data"]["text"] == "暂停前"
                 await asyncio.gather(*channel._sending)
@@ -651,7 +661,7 @@ async def test_qq_emoji_order_scope_and_successful_use(tmp_path: Path) -> None:
                 assert fake.messages.empty() and store.browse("", 0, 10)[0].use_count == 1
 
                 core.heartbeat.set_maintenance_paused(False)
-                assert delivered(target, record, ("急停前",), emoji=EmojiReplyPart(digest))
+                assert delivered(target, record, ("急停前",), options=emoji)
                 assert core.heartbeat.halt("合成急停")
                 assert (await fake.messages.get())["message"][0]["data"]["text"] == "急停前"
                 await asyncio.gather(*channel._sending)

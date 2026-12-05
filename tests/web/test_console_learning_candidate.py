@@ -73,17 +73,21 @@ link('/learning').click();
 await wait(() => location.pathname === '/learning' &&
   document.querySelector('.learning-workbench-host')?.shadowRoot,
   '首次进入学习');
-const workbenchRoot = () => document.querySelector('.learning-workbench-host')?.shadowRoot?.querySelector('#root');
-const initialRoot = await wait(() => workbenchRoot()?.childElementCount && workbenchRoot(), '首次工作台挂载');
+const workbenchRoot = () =>
+  document.querySelector('.learning-workbench-host')?.shadowRoot?.querySelector('#root');
+const initialRoot = await wait(
+  () => workbenchRoot()?.childElementCount && workbenchRoot(), '首次工作台挂载');
 if (assets() !== 1) throw Error('工作台脚本应首次按需加载');
 if (document.documentElement.dataset.theme !== 'dark') throw Error('暗色主题丢失');
 link('/overview').click();
 await wait(() => location.pathname === '/overview' &&
   !document.querySelector('.learning-workbench-host'), '离开学习');
 link('/learning').click();
-const nextRoot = await wait(() => location.pathname === '/learning' && workbenchRoot()?.childElementCount &&
-  workbenchRoot(), '重入学习挂载');
-if (nextRoot === initialRoot || initialRoot.isConnected) throw Error('重入应挂载到新的工作台根节点');
+const nextRoot = await wait(() => location.pathname === '/learning' &&
+  workbenchRoot()?.childElementCount && workbenchRoot(), '重入学习挂载');
+if (nextRoot === initialRoot || initialRoot.isConnected) {
+  throw Error('重入应挂载到新的工作台根节点');
+}
 if (assets() !== 1) throw Error('同一文档内应复用已加载的工作台模块');
 """,
         )
