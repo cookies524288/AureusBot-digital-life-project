@@ -14,6 +14,7 @@ from threading import Event
 from time import monotonic, sleep
 
 import pytest
+from PIL import Image
 
 from aureus.attention.working_memory import CHECKPOINT
 from aureus.common import (
@@ -74,6 +75,28 @@ def paths(tmp_path: Path) -> AureusPaths:
     paths.ensure_directories()
     paths.identity_file.write_text(IDENTITY, encoding="utf-8")
     return paths
+
+
+def test_core_creates_public_gallery_without_qq_and_preserves_images_on_reopen(
+    paths: AureusPaths, tmp_path: Path
+) -> None:
+    work_directory = tmp_path / "Bot 工作目录"
+    paths.runtime_config_file.write_text(
+        f"[qq]\nenabled = false\n[qzone]\nbot_work_directory = '{work_directory.as_posix()}'\n",
+        encoding="utf-8",
+    )
+    gallery = work_directory / "Gallery"
+    image = gallery / "合成图.png"
+    assert not gallery.exists()
+    with open_core(paths, fake_organs=True, clock=ManualClock(START), to_console=False) as core:
+        assert core.qq is None
+        assert gallery.is_dir()
+        Image.new("RGB", (3, 4), "blue").save(image)
+        expected = image.read_bytes()
+
+    with open_core(paths, fake_organs=True, clock=ManualClock(START), to_console=False) as core:
+        assert core.qq is None
+        assert image.read_bytes() == expected
 
 
 @pytest.mark.asyncio
