@@ -123,26 +123,25 @@ def test_route_top_down_blur_and_reduced_motion(page: Browser) -> None:
 const viewport = document.querySelector('.console-route-viewport');
 const route = viewport.querySelector('.console-route');
 const skeleton = viewport.querySelector('.console-route-skeleton');
-const blur = viewport.querySelector('.console-route-blur');
 await wait(() => !route.inert, '总览内容出现');
 link('/timeline').click();
 await wait(() => !skeleton.hidden && route.hasAttribute('data-route-waiting'), '骨架先淡入');
 const fadeDuration = skeleton.getAnimations()[0].effect.getTiming().duration;
-await wait(() => viewport.hasAttribute('data-route-revealing'), '逐行揭示开始');
-const revealDuration = viewport.getAnimations()[0].effect.getTiming().duration;
-const localBlur = getComputedStyle(blur).backdropFilter;
-const pageFilter = getComputedStyle(route).filter;
-const masks = [route, skeleton].map(node => getComputedStyle(node).maskImage);
-await wait(() => !route.inert && skeleton.hidden && blur.hidden, '动画结束后恢复交互');
-return [fadeDuration, revealDuration, localBlur, pageFilter, ...masks];
+await wait(() => !route.hasAttribute('data-route-waiting'), '内容原位入场开始');
+const fadeOutDuration = skeleton.getAnimations().at(-1).effect.getTiming().duration;
+const rootsStatic = [viewport, route].every(node => !node.getAnimations().length
+  && getComputedStyle(node).filter === 'none' && getComputedStyle(node).maskImage === 'none');
+const content = route.getAnimations({subtree:true}).map(animation => animation.effect)
+  .filter(effect => effect.getKeyframes()[0]?.filter === 'blur(5px)');
+const starts = content.map(effect => effect.getTiming().delay);
+await wait(() => !route.inert && skeleton.hidden, '动画结束后恢复交互');
+return [fadeDuration, fadeOutDuration, rootsStatic, new Set(starts).size];
 """,
     )
-    fade_duration, reveal_duration, local_blur, page_filter, page_mask, skeleton_mask = result
-    assert (fade_duration, reveal_duration) == (200, 500)
-    assert local_blur == "blur(5px)"
-    assert page_filter == "none"
-    assert page_mask.startswith("linear-gradient(")
-    assert skeleton_mask.startswith("linear-gradient(")
+    fade_duration, fade_out_duration, roots_static, start_count = result
+    assert (fade_duration, fade_out_duration) == (200, 500)
+    assert roots_static
+    assert start_count > 1
     page.command(
         "Emulation.setEmulatedMedia",
         features=[{"name": "prefers-reduced-motion", "value": "reduce"}],
