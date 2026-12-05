@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Input, SearchField } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
+import { focusAfterRouteEntrance } from '../../lib/route-focus'
 import { useInitialReadWait } from '../../lib/wait'
 import { EmptyState } from '../../ui/EmptyState'
 import { Pager } from '../../ui/Pager'
@@ -27,7 +28,9 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
   const data = denied ? undefined : result.data
   const pages = Math.ceil((data?.total ?? 0) / profilePageSize)
   useInitialReadWait(result.isFetching, data !== undefined)
-  useEffect(() => { if (focusSearch) input.current?.focus() }, [focusSearch])
+  useEffect(() => {
+    if (focusSearch && input.current) return focusAfterRouteEntrance(input.current)
+  }, [focusSearch])
   useEffect(() => {
     if (!denied) return
     setEditing(undefined)

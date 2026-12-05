@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiData, jsonPost } from '../../lib/api'
 import { getAuth, requestPasswordChange } from '../../lib/auth'
 import { queryKeys } from '../../lib/query'
+import { focusAfterRouteEntrance } from '../../lib/route-focus'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { applyFont, currentFont } from '../../lib/font'
 import { ThemeToggle } from '../../Shell'
@@ -92,16 +93,24 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   const searchInput = useRef<HTMLInputElement>(null)
   const results = useRef<HTMLDivElement>(null)
   const tabList = useRef<HTMLElement>(null)
-  useEffect(() => { heading.current?.focus() }, [])
+  useEffect(() => {
+    if (heading.current) return focusAfterRouteEntrance(heading.current)
+  }, [])
   useEffect(() => {
     if (restoreAll) restoreDialog.current?.showModal()
   }, [restoreAll])
   useEffect(() => {
     if (!located) return
     const target = document.getElementById(fieldId(located))
-    target?.closest('.qq-setting-row')?.scrollIntoView({ block: 'center', inline: 'nearest' })
-    target?.focus({ preventScroll: true })
-    setLocated(undefined)
+    if (!target) {
+      setLocated(undefined)
+      return
+    }
+    return focusAfterRouteEntrance(target, element => {
+      element.closest('.qq-setting-row')?.scrollIntoView({ block: 'center', inline: 'nearest' })
+      element.focus({ preventScroll: true })
+      setLocated(undefined)
+    })
   }, [located, selected])
   // 窄屏分区导航横向滚动；深链或保存后让当前分区保持可见（旧壳 focusConfigSection 同样会带入视野）。
   useEffect(() => {

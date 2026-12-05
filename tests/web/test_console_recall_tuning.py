@@ -203,6 +203,7 @@ def test_console_recall_tuning_requires_bound_confirmation_and_reads_saved_value
         _evaluate(
             browser,
             """
+await wait(() => button('检索调优') && !button('检索调优').closest('[inert]'), '调优入口可交互');
 button('检索调优').click();
 await wait(() => document.activeElement.id === 'tuning-title', 'focus tuning');
 if (tuningRequests.length) throw Error('automatic request');
@@ -299,6 +300,7 @@ button('比较候选').click();
 await wait(() => window.releaseTuning, 'controlled response before leaving panel');
 button('返回记忆检修').click();
 await wait(() => document.activeElement === button('检索调优'), 'focus returned');
+await wait(() => button('检索调优') && !button('检索调优').closest('[inert]'), '调优入口可交互');
 button('检索调优').click();
 await wait(() => document.activeElement.id === 'tuning-title', 'focus tuning');
 window.releaseTuning();

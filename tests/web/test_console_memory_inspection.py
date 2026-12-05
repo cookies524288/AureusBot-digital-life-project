@@ -109,7 +109,6 @@ for (const [path, label] of targets) {
   await wait(() => location.pathname === path && document.activeElement.type === 'search'
     && (document.activeElement.getAttribute('aria-label')
       || document.activeElement.labels[0]?.textContent || '').includes(label), `聚焦 ${label}`);
-  document.querySelector('nav summary').parentElement.open = true;
   link('/memory/inspection').click();
   await wait(() => text('核对本地文字索引'), '返回检修');
 }
@@ -141,7 +140,6 @@ if (inspections.length !== 6) throw Error('重登不自动执行');
         cached_p95 = _evaluate(
             browser,
             """
-document.querySelector('nav summary').parentElement.open = true;
 const paint = () => new Promise(resolve => {
   requestAnimationFrame(() => requestAnimationFrame(resolve));
 });

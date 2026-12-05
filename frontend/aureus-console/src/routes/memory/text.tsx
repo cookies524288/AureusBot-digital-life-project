@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Input, SearchField, Select } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
+import { focusAfterRouteEntrance } from '../../lib/route-focus'
 import { useInitialReadWait } from '../../lib/wait'
 import { EmptyState } from '../../ui/EmptyState'
 import { Pager } from '../../ui/Pager'
@@ -45,7 +46,9 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
   const pages = Math.ceil((data?.total ?? 0) / pageSize)
   useInitialReadWait(result.isFetching, data !== undefined)
 
-  useEffect(() => { if (focusSearch) searchInput.current?.focus() }, [focusSearch])
+  useEffect(() => {
+    if (focusSearch && searchInput.current) return focusAfterRouteEntrance(searchInput.current)
+  }, [focusSearch])
   const updateCapacity = useCallback(() => {
     const node = list.current
     if (!node?.clientHeight) return
