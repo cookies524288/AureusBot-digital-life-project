@@ -10,6 +10,7 @@ import pytest
 import pytest_asyncio
 
 from aureus.body import (
+    Body,
     BodyReading,
     EnergyReading,
     EnergyTier,
@@ -19,7 +20,7 @@ from aureus.body import (
 )
 from aureus.channels.onebot_transport import OneBotError, OneBotTransport
 from aureus.channels.qzone import QzoneChannel
-from aureus.common import AureusPaths, BudgetCalendar, QQConfig
+from aureus.common import AureusPaths, BodyConfig, BudgetCalendar, QQConfig
 from aureus.common.config import QzoneConfig
 from aureus.heartbeat.events import (
     EVENT_DIARY_WRITTEN,
@@ -29,9 +30,9 @@ from aureus.heartbeat.events import (
     EVENT_QZONE_FEED_READ,
 )
 from aureus.heartbeat.qzone_platform import PublicWrite, QzonePlatform
-from aureus.organs import OrganRequest, OrganResponse, ToolCall
+from aureus.organs import CallAttempt, CallPurpose, OrganRequest, OrganResponse, ToolCall
 from aureus.people import PeopleDirectory
-from aureus.safety import PermissionChecker
+from aureus.safety import Ledger, PermissionChecker
 from aureus.timeline import ActorType, VisibilityScope
 from tests.database_fixtures import prepare_test_database
 from tests.heartbeat.test_main_loop import Factory, Harness, ScriptedOrgans, said
@@ -41,6 +42,7 @@ class FakeOneBot:
     def __init__(self) -> None:
         self.socket = object()
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.reject_post = False
 
     async def call_action(self, socket: object, action: str, params: dict[str, Any]) -> object:
         assert socket is self.socket
@@ -51,6 +53,8 @@ class FakeOneBot:
                     {"tid": "feed-1", "uin": 2000, "nickname": "合成好友", "content": "离线动态"}
                 ]
             case "send_qzone_msg":
+                if self.reject_post:
+                    raise OneBotError("合成平台拒绝发帖")
                 return {"tid": "own-1"}
             case "comment_qzone" | "delete_qzone_msg":
                 return None
@@ -264,6 +268,85 @@ async def test_idle_heartbeat_discovers_preapproved_public_writes(space_rig, mon
         event.metadata["outcome"] == "rejected"
         for event in rig.records(EVENT_QZONE_ACTION)[len(receipts) :]
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("exhausted", [True, False], ids=["budget", "platform-rejection"])
+async def test_idle_qzone_post_audits_budget_block_or_platform_rejection(
+    space_rig: tuple[Harness, SpacePlanner, FakeOneBot, PeopleDirectory],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    exhausted: bool,
+) -> None:
+    rig, planner, transport, _ = space_rig
+    platform = rig.heartbeat._conversation.qzone
+    assert platform is not None
+    platform.config = platform.config.model_copy(update={"post_enabled": True})
+    transport.reject_post = True
+    entry = rig.timeline.append(EVENT_DIARY_WRITTEN, "整理了学习笔记", ActorType.ME)
+    content = "整理笔记有了新收获"
+    results: list[str] = []
+    calendar = BudgetCalendar(UTC)
+    ledger = Ledger(AureusPaths(tmp_path).database_file, rig.clock, calendar=calendar)
+    ledger.open()
+    try:
+        body = Body(
+            BodyConfig(sleep_enabled=False, user_reserve_fraction=0.5),
+            10_000,
+            ledger,
+            rig.clock,
+            calendar,
+        )
+        monkeypatch.setattr(rig.heartbeat, "_body", body)
+
+        async def propose(request: OrganRequest) -> OrganResponse:
+            assert request.context["task"] == "qzone_visit"
+            names = {tool.name for tool in request.tools}
+            match len(request.tool_history):
+                case 0:
+                    assert "qzone_post" not in names
+                    assert body.refusal_reason(CallPurpose.OPTIONAL) is None
+                    call = ToolCall("tool_search", "find", {"query": "qzone_post"})
+                case 1:
+                    assert "qzone_post" in names
+                    if exhausted:
+                        # 当轮规划已经获准，计入合成用量后才耗尽可选额度。
+                        ceiling = body.read_energy().optional_ceiling
+                        assert ceiling is not None and ceiling > 0
+                        ledger.record("planner", [CallAttempt("fake", "fake", ceiling, 0)])
+                        assert body.refusal_reason(CallPurpose.OPTIONAL)
+                        assert body.read_energy().tier not in (EnergyTier.LOW, EnergyTier.OVERDRAFT)
+                    call = ToolCall(
+                        "qzone_post", "post", {"source_id": entry.id, "content": content}
+                    )
+                case 2:
+                    [result] = request.tool_history[-1].results
+                    assert result.call_id == "post"
+                    results.append(result.content)
+                    call = ToolCall("stop", "done", {})
+                case _:
+                    pytest.fail("空间 Planner 调用超出回放脚本")
+            return OrganResponse("planner", "", tool_calls=(call,))
+
+        monkeypatch.setattr(planner, "call", propose)
+        await rig.heartbeat.beat()
+        await rig.heartbeat.wait_for_thought()
+        await rig.heartbeat.beat()
+
+        [result] = results
+        assert ("未获准" if exhausted else "平台未确认") in result
+        assert transport.calls == ([] if exhausted else [("send_qzone_msg", {"content": content})])
+        outcome = "rejected" if exhausted else "failed"
+        [receipt] = rig.records(EVENT_QZONE_ACTION)
+        assert receipt.metadata["outcome"] == outcome
+        assert receipt.metadata["action"] == "post" and receipt.metadata["target_id"] == ""
+        assert receipt.metadata["source_id"] == entry.id
+        assert receipt.visibility is VisibilityScope.PRIVATE
+        [action] = platform.snapshot()["actions"]
+        assert (action["action_kind"], action["outcome"]) == ("post", outcome)
+        assert await platform.own_posts() == []
+    finally:
+        ledger.close()
 
 
 @pytest.mark.asyncio
