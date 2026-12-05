@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
+import { Button, Dialog, EmptyState, Field, NoticeSurface, PageHeader, SearchField } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
 import { queryKeys } from '../../lib/query'
@@ -25,20 +26,10 @@ function denied(error: unknown) {
 }
 
 function PeopleDialog({ heading, children, close }: { heading: string; children: ReactNode; close: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const element = dialog.current
-    if (!element) return
-    element.showModal()
-    return () => element.close()
-  }, [])
-  return <dialog closedby="any" className="people-dialog" ref={dialog} aria-labelledby="people-dialog-heading" onCancel={event => {
-    event.preventDefault()
-    close()
-  }}>
-    <header><h2 id="people-dialog-heading">{heading}</h2><button type="button" onClick={close}>关闭</button></header>
+  return <Dialog open className="people-dialog" title={heading} onOpenChange={close}
+    headerAction={<Button onClick={close}>关闭</Button>}>
     {children}
-  </dialog>
+  </Dialog>
 }
 
 function PeopleEditor({ selection, editing, close, onReceipt }: {
@@ -100,11 +91,11 @@ function PeopleEditor({ selection, editing, close, onReceipt }: {
 
   const retry = () => { void runActiveRequest(() => detail.refetch()) }
   return <PeopleDialog heading={selection.kind === 'register' ? '登记已验证机器人' : person?.name ?? '人物详情'} close={close}>
-    {error && <p className="people-error" role="alert">{error}</p>}
+    {error && <NoticeSurface tone="danger">{error}</NoticeSurface>}
     {selection.kind === 'register' ? editing && <AccountForm label="确认登记" defaultPlatform="qq" disabled={pending}
       onAddress={address => save({ kind: 'register', address })} /> : <>
-      {detail.error && <div role="alert" className="people-error">{errorText(detail.error)}
-        <button type="button" onClick={retry}>重试</button></div>}
+      {detail.error && <NoticeSurface tone="danger">{errorText(detail.error)}
+        <Button onClick={retry}>重试</Button></NoticeSurface>}
       {detail.isPending && <p role="status">正在读取人物详情…</p>}
       {person && <>
         <PersonEditor person={person} editing={editing && !detail.isError} pending={pending || detail.isFetching} save={save} />
@@ -140,29 +131,27 @@ export default function PeoplePage() {
 
   const refresh = () => { void runActiveRequest(() => overview.refetch()) }
   return <section aria-labelledby="people-heading" className="people-page">
-    <header className="people-page-header">
-      <div><h1 id="people-heading">人际</h1><p>查阅人物、平台账号与已确认的关联。</p></div>
-      <div className="people-actions">
-        <button type="button" onClick={refresh} disabled={overview.isFetching}>刷新</button>
-        {editing && <button type="button" aria-haspopup="dialog" onClick={() => setSelection({ kind: 'register' })}>登记已验证机器人</button>}
-      </div>
-    </header>
-    <label className="people-search">搜索人物或账号
-      <input type="search" value={searchDraft} onChange={event => {
+    <PageHeader headingId="people-heading" title="人际" subtitle="查阅人物、平台账号与已确认的关联。"
+      actions={<div className="people-actions">
+        <Button type="button" onClick={refresh} disabled={overview.isFetching}>刷新</Button>
+        {editing && <Button type="button" aria-haspopup="dialog" onClick={() => setSelection({ kind: 'register' })}>登记已验证机器人</Button>}
+      </div>} />
+    <Field className="people-search" label="搜索人物或账号">
+      <SearchField value={searchDraft} onChange={event => {
         setSearchDraft(event.target.value)
       }} />
-    </label>
-    {receipt && <p role="status" className="people-receipt">{receipt}</p>}
-    {overview.error && <p role="alert" className="people-error">{errorText(overview.error)}</p>}
+    </Field>
+    {receipt && <NoticeSurface tone="ok">{receipt}</NoticeSurface>}
+    {overview.error && <NoticeSurface tone="danger">{errorText(overview.error)}</NoticeSurface>}
     {overview.isPending && <p role="status">正在读取人物概览…</p>}
     {data && !data.enabled && <p>人物资料当前关闭。</p>}
     {data?.enabled && <div className="people-groups">{peopleGroups.map(([group, heading]) => {
       const cards = filterPeople(data[group], search)
-      return <section className="people-group" key={group} aria-labelledby={`people-${group}`}>
+      return <section className="ui-section people-group" key={group} aria-labelledby={`people-${group}`}>
         <h2 id={`people-${group}`}>{heading}</h2>
         {cards.length ? <ul>{cards.map(card => <PeopleCard key={card.person_id} card={card}
           open={() => setSelection({ kind: 'person', personId: card.person_id })} />)}</ul>
-          : <p>没有符合条件的人物。</p>}
+          : <EmptyState title="没有符合条件的人物。" />}
       </section>
     })}</div>}
     {data?.enabled && selection && (selection.kind !== 'register' || editing) && <PeopleEditor

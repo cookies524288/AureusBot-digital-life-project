@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 
-import { ShellIcon } from '../shell-icons'
+import { Button } from '../ui/Button'
+import { Icon } from '../ui/icons/Icon'
 import { CONNECTION_NOTICE_CATEGORY } from './toast'
 import './notices.css'
 
@@ -97,13 +98,13 @@ export function NoticeCard({
       </div>
       <div className="notice-actions">
         {details && (
-          <button type="button" className="btn notice-info" aria-label="查看详情" onClick={onDetails}>
+          <Button iconOnly className="btn notice-info" aria-label="查看详情" onClick={onDetails}>
             <span className="notice-sr-only">查看详情</span>
-          </button>
+          </Button>
         )}
-        <button type="button" className="btn notice-close" aria-label="关闭提示" onClick={request}>
-          <ShellIcon name="close" />
-        </button>
+        <Button iconOnly className="btn notice-close" aria-label="关闭提示" onClick={request}>
+          <Icon name="close" />
+        </Button>
       </div>
       {transient && <span className="notice-progress" aria-hidden="true" />}
     </div>

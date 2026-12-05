@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react'
 
+import { Button, Field, Input, NoticeSurface } from '../ui'
 import { cancelPasswordChange, changePassword, login, logout, useAuth } from '../lib/auth'
 import { runActiveRequest } from '../lib/wait'
 import { BrandMark, LoginMark } from '../shell-icons'
@@ -41,20 +42,20 @@ export default function AuthPage() {
       {state.mode === 'change' && state.mandatory && <p>现在使用的是默认密码，请先修改密码。</p>}
       {state.mode === 'login' && state.message && <p role="status">{state.message}</p>}
       <form onSubmit={submit} key={state.mode}>
-        <label>{changing ? '当前密码' : '密码'}
-          <input name="password" type="password" autoComplete="current-password" required autoFocus />
-        </label>
-        {changing && <label>新密码
-          <input name="new-password" type="password" autoComplete="new-password" required />
-        </label>}
-        {error && <p className="console-error" role="alert">{error}</p>}
-        <button type="submit" className="console-primary" disabled={pending}>
+        <Field label={changing ? '当前密码' : '密码'}>
+          <Input name="password" type="password" autoComplete="current-password" required autoFocus />
+        </Field>
+        {changing && <Field label="新密码">
+          <Input name="new-password" type="password" autoComplete="new-password" required />
+        </Field>}
+        {error && <NoticeSurface tone="danger">{error}</NoticeSurface>}
+        <Button type="submit" variant="primary" disabled={pending}>
           {changing ? '修改密码' : '登录'}
-        </button>
+        </Button>
       </form>
       {state.mode === 'change' && (state.mandatory
-        ? <button type="button" disabled={pending} onClick={() => void perform(logout)}>退出登录</button>
-        : <button type="button" disabled={pending} onClick={cancelPasswordChange}>返回</button>)}
+        ? <Button type="button" disabled={pending} onClick={() => void perform(logout)}>退出登录</Button>
+        : <Button type="button" disabled={pending} onClick={cancelPasswordChange}>返回</Button>)}
     </section>
   )
 }

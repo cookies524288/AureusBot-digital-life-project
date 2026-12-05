@@ -159,7 +159,7 @@ await open('合成主人');
 if (!dialog().innerText.includes('只能通过验证码绑定') || dialog().querySelector('form')) {
   throw Error('主人权限不对');
 }
-dialog().querySelector('header button').click();
+await click('关闭');
 await wait(() => !dialog(), '关闭主人详情');
 await open('visitor');
 const form = dialog().querySelector('form');

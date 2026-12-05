@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
+import { Button, EmptyState, ListRow, NoticeSurface } from '../../ui'
 import { getAuth } from '../../lib/auth'
 import { queryKeys } from '../../lib/query'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { KeyDialog, keyActions } from './key-dialog'
 import { keyAccessDenied, keysKey, keysOptions, keysWriteKey, keyTypes, submitKey, type KeyAction } from './keys-data'
-import { ShellIcon } from '../../shell-icons'
+import { Icon } from '../../ui/icons/Icon'
 import { PageHeader } from '../../ui/PageHeader'
 import './keys.css'
 
@@ -72,27 +73,25 @@ export default function KeysPage() {
   }
 
   return <section className="key-page" aria-labelledby="keys-title">
-    <PageHeader headingId="keys-title" title="密钥库" actions={<button type="button" className="ui-btn ui-btn-primary key-add" disabled={!writable}
-      onClick={() => open({ type: 'create' })}><ShellIcon name="plus" />添加密钥</button>} />
+    <PageHeader headingId="keys-title" title="密钥库" actions={<Button type="button" variant="primary" className="key-add" disabled={!writable}
+      onClick={() => open({ type: 'create' })}><Icon name="plus" />添加密钥</Button>} />
     <p>这里仅显示名称和类型，不显示密钥原文。修改需要在本机操作并确认当前网页登录密码。</p>
     {list.isPending && <p role="status">正在读取密钥库…</p>}
-    {(readError || list.error) && <div role="alert" className="console-error">
+    {(readError || list.error) && <NoticeSurface tone="danger" className="key-read-error">
       {readError && message ? `已收到操作回执，但重新读取失败：${readError}` : readError || errorMessage(list.error)}
-      <button type="button" disabled={busy || list.isFetching} onClick={() => void runActiveRequest(reread)}>重新读取</button>
-    </div>}
-    {keys?.vault === 'unreadable' && <p role="alert" className="console-error">密钥库无法解锁，请检查主密钥和容器文件。</p>}
-    {keys && keys.vault !== 'unreadable' && !keys.entries.length && <p role="status">
-      还没有密钥。 <button type="button" disabled={!writable} onClick={() => open({ type: 'create' })}>添加第一个密钥</button>
-    </p>}
+      <Button type="button" disabled={busy || list.isFetching} onClick={() => void runActiveRequest(reread)}>重新读取</Button>
+    </NoticeSurface>}
+    {keys?.vault === 'unreadable' && <NoticeSurface tone="danger">密钥库无法解锁，请检查主密钥和容器文件。</NoticeSurface>}
+    {keys && keys.vault !== 'unreadable' && !keys.entries.length && <EmptyState title="还没有密钥。" action={<Button disabled={!writable} onClick={() => open({ type: 'create' })}>添加第一个密钥</Button>} />}
     {keys && keys.entries.length > 0 && <ul className="key-list" aria-label="密钥列表">
-      {keys.entries.map(entry => <li key={entry.id}>
+      {keys.entries.map(entry => <ListRow className="key-entry" key={entry.id}>
         <div><h2>{entry.name}</h2><span>{keyTypes[entry.kind]}</span></div>
         <div className="key-actions">
-          <button type="button" aria-label={`改名：${entry.name}`} disabled={!writable} onClick={() => open({ type: 'rename', entry })}>改名</button>
-          <button type="button" aria-label={`修改密钥值：${entry.name}`} disabled={!writable} onClick={() => open({ type: 'update', entry })}>修改密钥值</button>
-          <button type="button" aria-label={`删除：${entry.name}`} className="key-danger" disabled={!writable} onClick={() => open({ type: 'remove', entry })}>删除</button>
+          <Button type="button" aria-label={`改名：${entry.name}`} disabled={!writable} onClick={() => open({ type: 'rename', entry })}>改名</Button>
+          <Button type="button" aria-label={`修改密钥值：${entry.name}`} disabled={!writable} onClick={() => open({ type: 'update', entry })}>修改密钥值</Button>
+          <Button type="button" aria-label={`删除：${entry.name}`} variant="danger" disabled={!writable} onClick={() => open({ type: 'remove', entry })}>删除</Button>
         </div>
-      </li>)}
+      </ListRow>)}
     </ul>}
     {message && <p role="status">{message}{restart ? ' 重启程序后生效。' : ''}</p>}
     {active && !blocked && <KeyDialog action={active} busy={busy} error={dialogError}

@@ -12,8 +12,10 @@ import type { LiveStatus } from './lib/ws'
 import { ToastHost } from './notices/ToastHost'
 import { CONNECTION_NOTICE_CATEGORY, dismissNotices, pushToast } from './notices/toast'
 import { ChatProvider } from './routes/chat/chat-context'
-import { BrandMark, ShellIcon } from './shell-icons'
-import { revealReadyRoute } from './shell-motion'
+import { BrandMark } from './ui/icons/marks'
+import { Icon } from './ui/icons/Icon'
+import { Button } from './ui/Button'
+import { revealReadyRoute } from './ui/motion/controller'
 import { trackScrollbarEdge } from './shell-scrollbar'
 import { ConfirmDialog } from './ui/ConfirmDialog'
 import { MEMORY_HOME_PATH } from './routes/memory/paths'
@@ -23,9 +25,9 @@ export { initializeTheme }
 export function ThemeToggle({ label = false, className }: { label?: boolean; className?: string }) {
   const theme = useSyncExternalStore(subscribeTheme, currentTheme, () => 'light')
   const dark = theme === 'dark'
-  return <button className={className ?? 'shell-theme'} type="button"
+  return <Button className={className ?? 'shell-theme'}
     title={dark ? '切到浅色主题' : '切到深色主题'} aria-label="深色主题" aria-pressed={dark}
-    onClick={() => toggleTheme()}><ShellIcon name="theme" />{label && <span className="shell-label">主题</span>}</button>
+    onClick={() => toggleTheme()}><Icon className="shell-icon" name="theme" />{label && <span className="shell-label">主题</span>}</Button>
 }
 
 const sections = [
@@ -128,15 +130,15 @@ export function ConsoleShell() {
         <div className="shell-scroll">
           {sections.map(([group, items]) => <Fragment key={group}>
             {group && <div className="shell-group"><span className="shell-label">{group}</span></div>}
-            {items.map(([to, text, icon]) => <Link key={to} to={to} aria-label={text} className="shell-item" title={text} onClick={collapseNav}><ShellIcon name={icon} /><span className="shell-label">{text}</span></Link>)}
+            {items.map(([to, text, icon]) => <Link key={to} to={to} aria-label={text} className="ui-nav-item shell-item" title={text} onClick={collapseNav}><Icon className="shell-icon" name={icon} /><span className="shell-label">{text}</span></Link>)}
           </Fragment>)}
         </div>
         <div className="shell-foot">
-          <button className="shell-item" type="button" disabled={pending} title="退出登录" aria-label="退出登录" onClick={() => void perform(logout)}>
-            <ShellIcon name="logout" /><span className="shell-label">退出登录</span>
+          <button className="ui-nav-item shell-item" type="button" disabled={pending} title="退出登录" aria-label="退出登录" onClick={() => void perform(logout)}>
+            <Icon className="shell-icon" name="logout" /><span className="shell-label">退出登录</span>
           </button>
-          <button className="shell-item" type="button" disabled={pending} title="关闭程序" aria-label="关闭程序" onClick={() => setConfirmShutdown(true)}>
-            <ShellIcon name="power" /><span className="shell-label">关机</span>
+          <button className="ui-nav-item shell-item" type="button" disabled={pending} title="关闭程序" aria-label="关闭程序" onClick={() => setConfirmShutdown(true)}>
+            <Icon className="shell-icon" name="power" /><span className="shell-label">关机</span>
           </button>
         </div>
       </nav>

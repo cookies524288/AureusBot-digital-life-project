@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom'
 
-import { ShellIcon } from '../../shell-icons'
+import { Button, Field, Input, Select, Textarea } from '../../ui'
+import { Icon } from '../../ui/icons/Icon'
 import { clearKeyInputs, keyTypes, type KeyAction, type KeyKind } from './keys-data'
 import './keys.css'
 
@@ -56,18 +57,18 @@ export function KeyDialog({ action, busy, error, apiKeyOnly, onClose, onSubmit }
   }
 
   const assignValue = (element: HTMLInputElement | HTMLTextAreaElement | null) => { valueField.current = element }
-  return <dialog className="key-dialog" ref={dialog} aria-labelledby={`${id}-title`} closedby={busy ? 'closerequest' : 'any'} onCancel={event => { event.preventDefault(); close() }}>
-    <div className="key-dialog-shell"><header className="key-dialog-head"><h2 id={`${id}-title`}>{apiKeyOnly && action.type === 'create' ? '新增 API 密钥'
+  return <dialog className="ui-dialog key-dialog" ref={dialog} aria-labelledby={`${id}-title`} closedby={busy ? 'closerequest' : 'any'} onCancel={event => { event.preventDefault(); close() }}>
+    <div className="key-dialog-shell"><header className="ui-dialog-head key-dialog-head"><h2 id={`${id}-title`}>{apiKeyOnly && action.type === 'create' ? '新增 API 密钥'
       : action.type === 'update' || action.type === 'remove' ? `${title} · ${action.entry.name}` : title}</h2>
-      <button type="button" aria-label="关闭编辑" disabled={busy} onClick={close}><ShellIcon name="close" /></button></header>
+      <Button type="button" iconOnly aria-label="关闭编辑" disabled={busy} onClick={close}><Icon name="close" /></Button></header>
     <form ref={form} onSubmit={submitForm} className="key-dialog-form">
-      <div className="key-dialog-body">
+      <div className="ui-dialog-body key-dialog-body">
         {action.type === 'remove' && <p>删除后，使用此密钥的功能将无法再引用它。</p>}
         <fieldset disabled={busy}>
-        {(action.type === 'create' || action.type === 'rename') && <label>名称
-          <input name="name" required maxLength={128} defaultValue={action.type === 'rename' ? action.entry.name : ''} />
-        </label>}
-        {action.type === 'create' && <label>类型<select name="kind" value={kind} onChange={event => {
+        {(action.type === 'create' || action.type === 'rename') && <Field label="名称">
+          <Input name="name" required maxLength={128} defaultValue={action.type === 'rename' ? action.entry.name : ''} />
+        </Field>}
+        {action.type === 'create' && <Field label="类型"><Select name="kind" value={kind} onChange={event => {
           const next = event.target.value as KeyKind
           const previous = valueField.current
           const value = previous?.value ?? ''
@@ -75,16 +76,16 @@ export function KeyDialog({ action, busy, error, apiKeyOnly, onClose, onSubmit }
           flushSync(() => setKind(next))
           if (valueField.current) valueField.current.value = value
         }}>{(apiKeyOnly ? ['api_key'] as const : Object.keys(keyTypes) as KeyKind[]).map(type =>
-          <option key={type} value={type}>{keyTypes[type]}</option>)}</select></label>}
-        {wantsValue && <label htmlFor={fieldProps.id}>{action.type === 'update' ? '新密钥值' : '密钥原文'}
-          {kind === 'other' ? <textarea {...fieldProps} ref={assignValue} rows={5} /> : <input {...fieldProps} ref={assignValue} type="password" />}
-        </label>}
-        <label>当前密码<input type="password" data-key-sensitive name="password" autoComplete="off" required /></label>
+          <option key={type} value={type}>{keyTypes[type]}</option>)}</Select></Field>}
+        {wantsValue && <Field label={action.type === 'update' ? '新密钥值' : '密钥原文'}>
+          {kind === 'other' ? <Textarea {...fieldProps} ref={assignValue} rows={5} /> : <Input {...fieldProps} ref={assignValue} type="password" />}
+        </Field>}
+        <Field label="当前密码"><Input type="password" data-key-sensitive name="password" autoComplete="off" required /></Field>
         </fieldset>
       {error && <p role="alert" className="console-error">{error}</p>}
-      </div><div className="key-actions key-dialog-actions">
-        <button type="submit" disabled={busy} className={action.type === 'remove' ? 'key-danger' : 'console-primary'}>{submit}</button>
-        {apiKeyOnly && <button type="button" disabled={busy} onClick={close}>取消</button>}
+      </div><div className="ui-dialog-actions key-dialog-actions">
+        <Button type="submit" disabled={busy} variant={action.type === 'remove' ? 'danger' : 'primary'}>{submit}</Button>
+        {apiKeyOnly && <Button type="button" disabled={busy} onClick={close}>取消</Button>}
       </div>
     </form>
     </div>

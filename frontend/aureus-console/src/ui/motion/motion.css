@@ -218,7 +218,16 @@ dialog.organ-editor-drawer[open]::backdrop, dialog.console-picture-dialog[open]:
     animation: none !important;
   }
   .notice-progress { display: none; }
-  .ui-btn, .ui-anim-nav-expand, .console-nav, .console-nav::after,
+  .ui-btn, .ui-switch-track, .ui-switch-track::after, .ui-anim-nav-expand, .console-nav, .console-nav::after,
   .shell-brand-link, .shell-label, .shell-group::before, .shell-group::after,
   .console-nav .shell-item, .console-nav .shell-item::before, .shell-backdrop { transition: none !important; }
 }
+
+/* 3.163 迁移期间，时间线和总览仍使用旧标记。 */
+button.console-page-button:not(.console-filter){box-shadow:0 2px 0 var(--btn-edge,var(--rule)),inset 0 1px 0 var(--mat-btn-highlight);transition:background .23s,border-color .23s,opacity .23s,transform .23s var(--shell-ease),box-shadow .4s}
+button.console-page-button:not(.console-filter):disabled{transition:none}
+button.console-page-button:not(.console-filter):not(:disabled):active{box-shadow:var(--ui-motion-press-shadow)}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){button.console-page-button:not(.console-filter):not(:disabled):hover{transform:var(--ui-motion-press-hover)}}
+@media(prefers-reduced-motion:no-preference){button.console-page-button:not(.console-filter):not(:disabled):active{transform:var(--ui-motion-press-active)}}
+.console-flow-cursor { animation: var(--motion-activity-animation); }
+@media (prefers-reduced-motion: reduce) { .console-flow-cursor { animation: none !important; } }

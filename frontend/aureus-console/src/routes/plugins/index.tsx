@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
+import { Button, Tabs } from '../../ui'
 import { confirmPlugin, fetchPluginList, pluginListKey, setPluginEnabled, type PluginListResponse } from '../../plugins/plugin-api'
 import type { LocalPluginPackage } from '../../plugins/plugin-manifest'
 import {
@@ -46,10 +47,10 @@ export function PluginListView({ plugins, errors, onAction, onRefresh, busy, act
     {plugins.length === 0
       ? <div className="console-page-empty" role="status">
         <p>{errors.length ? '没有可显示的插件。' : '尚未安装本地插件。'}</p>
-        {onRefresh && <button type="button" disabled={busy} onClick={onRefresh}>刷新列表</button>}
+        {onRefresh && <Button type="button" disabled={busy} onClick={onRefresh}>刷新列表</Button>}
       </div>
       : <ul className="plugin-list" aria-label="插件列表">
-        {plugins.map(plugin => <li className="console-page-card plugin-card" key={plugin.manifest.id}>
+        {plugins.map(plugin => <li className="ui-card plugin-card" key={plugin.manifest.id}>
           <header className="plugin-card-heading">
             <div><h2>{plugin.manifest.name}</h2><p>{plugin.manifest.id} · v{plugin.manifest.version}</p></div>
           </header>
@@ -65,16 +66,16 @@ export function PluginListView({ plugins, errors, onAction, onRefresh, busy, act
           {onAction && <>
             {plugin.compatible && !plugin.trusted && <p className="plugin-digest">包摘要 <code>{plugin.packageSha256}</code></p>}
             <div className="plugin-card-actions">
-              <button type="button" onClick={() => onAction({ plugin, action: 'detail' })}>详情</button>
+              <Button type="button" onClick={() => onAction({ plugin, action: 'detail' })}>详情</Button>
               {plugin.source === 'user' && <>
-                {plugin.compatible && !plugin.trusted && <button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'confirm' })}>确认并启用</button>}
-                {plugin.compatible && plugin.trusted && !plugin.enabled && <button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'enable' })}>启用</button>}
-                {(plugin.enabled || plugin.packageChanged || (plugin.trusted && !plugin.compatible)) && <button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'disable' })}>停用</button>}
-                <button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'uninstall' })}>卸载</button>
+                {plugin.compatible && !plugin.trusted && <Button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'confirm' })}>确认并启用</Button>}
+                {plugin.compatible && plugin.trusted && !plugin.enabled && <Button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'enable' })}>启用</Button>}
+                {(plugin.enabled || plugin.packageChanged || (plugin.trusted && !plugin.compatible)) && <Button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'disable' })}>停用</Button>}
+                <Button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'uninstall' })}>卸载</Button>
               </>}
               {active.some(item => item.manifest.id === plugin.manifest.id)
-                ? <button type="button" onClick={() => onAction({ plugin, action: 'close' })}>关闭扩展</button>
-                : plugin.enabled && plugin.manifest.ui.host === 'react' && <button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'open' })}>打开扩展</button>}
+                ? <Button type="button" onClick={() => onAction({ plugin, action: 'close' })}>关闭扩展</Button>
+                : plugin.enabled && plugin.manifest.ui.host === 'react' && <Button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'open' })}>打开扩展</Button>}
             </div>
           </>}
         </li>)}
@@ -166,55 +167,49 @@ export default function PluginsPage() {
 
   return <section className="console-overview-page plugin-page" aria-labelledby="plugins-title">
     <PageHeader headingId="plugins-title" title="插件" subtitle="浏览官方插件市场，管理已安装插件的权限、更新和卸载。" />
-    <div className="plugin-tabs" role="tablist" aria-label="插件页签">
-      <button type="button" role="tab" aria-selected={tab === 'market'} onClick={() => {
-        setTab('market')
-        setPendingInstall(null)
-        setPendingUninstall(null)
-      }}>市场</button>
-      <button type="button" role="tab" aria-selected={tab === 'installed'} onClick={() => {
-        setTab('installed')
-        setPendingInstall(null)
-        setPendingUninstall(null)
-      }}>已安装</button>
-    </div>
     {marketQuery.error && <p className="console-page-error" role="alert">{marketQuery.error.message}</p>}
     {installMutation.error && <p className="console-page-error" role="alert">{installMutation.error.message}</p>}
     {uninstallMutation.error && <p className="console-page-error" role="alert">{uninstallMutation.error.message}</p>}
-    {tab === 'market' && <>
-      {marketQuery.isPending && <p role="status">正在读取官方插件市场…</p>}
-      {marketQuery.data && (selectedMarket
-        ? <MarketplaceDetailView
-          plugin={selectedMarket}
-          onBack={() => setSelectedMarketId(null)}
-          onInstall={(plugin, version) => setPendingInstall({ plugin, version, mode: 'install' })}
-          onUpdate={(plugin, version) => setPendingInstall({ plugin, version, mode: 'update' })}
-          busy={installMutation.isPending}
-        />
-        : <MarketplaceListView
-          plugins={marketQuery.data.plugins}
-          onDetail={plugin => setSelectedMarketId(plugin.id)}
-          onInstall={(plugin, version) => setPendingInstall({ plugin, version, mode: 'install' })}
-          onUpdate={(plugin, version) => setPendingInstall({ plugin, version, mode: 'update' })}
-          onRefresh={() => void marketQuery.refetch()}
-          busy={installMutation.isPending}
-        />)}
-    </>}
-    {tab === 'installed' && <>
-      {query.isPending && <p role="status">正在读取插件清单…</p>}
-      {query.error && <p className="console-page-error" role="alert">{query.error.message}</p>}
-      {mutation.error && <p className="console-page-error" role="alert">{mutation.error.message}</p>}
-      {query.data && (selectedInstalled
-        ? <InstalledPluginDetail
-          plugin={selectedInstalled}
-          onBack={() => setSelectedInstalledId(null)}
-          onAction={handlePluginAction}
-          busy={mutation.isPending || uninstallMutation.isPending}
-          active={active.some(item => item.manifest.id === selectedInstalled.manifest.id)}
-        />
-        : <PluginListView {...query.data} active={active} onAction={handlePluginAction} onRefresh={() => void query.refetch()}
-          busy={mutation.isPending || query.isFetching || uninstallMutation.isPending} />)}
-    </>}
+    <Tabs className="plugin-tabs" aria-label="插件页签" value={tab} onValueChange={next => {
+      setTab(next === 'installed' ? 'installed' : 'market')
+      setPendingInstall(null)
+      setPendingUninstall(null)
+    }} items={[
+      { id: 'market', label: '市场', content: tab === 'market' && <>
+        {marketQuery.isPending && <p role="status">正在读取官方插件市场…</p>}
+        {marketQuery.data && (selectedMarket
+          ? <MarketplaceDetailView
+            plugin={selectedMarket}
+            onBack={() => setSelectedMarketId(null)}
+            onInstall={(plugin, version) => setPendingInstall({ plugin, version, mode: 'install' })}
+            onUpdate={(plugin, version) => setPendingInstall({ plugin, version, mode: 'update' })}
+            busy={installMutation.isPending}
+          />
+          : <MarketplaceListView
+            plugins={marketQuery.data.plugins}
+            onDetail={plugin => setSelectedMarketId(plugin.id)}
+            onInstall={(plugin, version) => setPendingInstall({ plugin, version, mode: 'install' })}
+            onUpdate={(plugin, version) => setPendingInstall({ plugin, version, mode: 'update' })}
+            onRefresh={() => void marketQuery.refetch()}
+            busy={installMutation.isPending}
+          />)}
+      </> },
+      { id: 'installed', label: '已安装', content: tab === 'installed' && <>
+        {query.isPending && <p role="status">正在读取插件清单…</p>}
+        {query.error && <p className="console-page-error" role="alert">{query.error.message}</p>}
+        {mutation.error && <p className="console-page-error" role="alert">{mutation.error.message}</p>}
+        {query.data && (selectedInstalled
+          ? <InstalledPluginDetail
+            plugin={selectedInstalled}
+            onBack={() => setSelectedInstalledId(null)}
+            onAction={handlePluginAction}
+            busy={mutation.isPending || uninstallMutation.isPending}
+            active={active.some(item => item.manifest.id === selectedInstalled.manifest.id)}
+          />
+          : <PluginListView {...query.data} active={active} onAction={handlePluginAction} onRefresh={() => void query.refetch()}
+            busy={mutation.isPending || query.isFetching || uninstallMutation.isPending} />)}
+      </> },
+    ]} />
     {runtimeErrors.map(error => <p key={error.id} className="console-page-error" role="alert">{error.id} · {error.reason}</p>)}
     {pendingInstall && <PermissionConfirm
       key={`${pendingInstall.plugin.id}:${pendingInstall.version.version}:${pendingInstall.mode}`}
@@ -233,19 +228,19 @@ export default function PluginsPage() {
       onConfirm={() => uninstallMutation.mutate({ plugin: pendingUninstall })}
       onCancel={() => setPendingUninstall(null)}
     />}
-    {active.map(plugin => <section key={`${plugin.manifest.id}:${plugin.packageSha256}`} className="console-page-card" aria-label={`${plugin.manifest.name} 扩展`}>
+    {active.map(plugin => <section key={`${plugin.manifest.id}:${plugin.packageSha256}`} className="ui-card" aria-label={`${plugin.manifest.name} 扩展`}>
       <PluginRoot plugin={plugin} />
       {contributions.panels.filter(panel => panel.pluginId === plugin.manifest.id && panel.slot === 'plugins').map(panel =>
         <PluginContributionView key={panel.id} pluginId={panel.pluginId} component={panel.component} />,
       )}
     </section>)}
-    {contributions.commands.length > 0 && <section className="console-page-card" aria-label="插件命令">
+    {contributions.commands.length > 0 && <section className="ui-card" aria-label="插件命令">
       <h2>插件命令</h2>
-      {contributions.commands.map(command => <button key={`${command.pluginId}:${command.id}`} type="button" disabled={runningCommand !== null} onClick={async () => {
+      {contributions.commands.map(command => <Button key={`${command.pluginId}:${command.id}`} type="button" disabled={runningCommand !== null} onClick={async () => {
         setRunningCommand(command.id)
         try { await command.run() } catch (error) { runtime?.fail(command.pluginId, asError(error)) }
         finally { setRunningCommand(null) }
-      }}>{command.label}</button>)}
+      }}>{command.label}</Button>)}
     </section>}
   </section>
 }

@@ -5,6 +5,7 @@ import { uiClassName } from './class-name'
 export interface DialogProps extends Omit<ComponentPropsWithRef<'dialog'>, 'title' | 'closedby'> {
   open: boolean
   title: ReactNode
+  headerAction?: ReactNode
   actions?: ReactNode
   dismissible?: boolean
   onOpenChange: (open: boolean) => void
@@ -12,7 +13,7 @@ export interface DialogProps extends Omit<ComponentPropsWithRef<'dialog'>, 'titl
 
 /** 共用弹层结构，原生模态对话框管理焦点范围、背景点击和关闭后焦点回归。 */
 export function ModalSurface({
-  surface, open, title, actions, dismissible = true, onOpenChange, className, children,
+  surface, open, title, headerAction, actions, dismissible = true, onOpenChange, className, children,
   ref, onCancel, onClose, ...props
 }: DialogProps & { surface: 'dialog' | 'drawer' }) {
   const element = useRef<HTMLDialogElement>(null)
@@ -47,7 +48,7 @@ export function ModalSurface({
         if (open && !event.currentTarget.open) onOpenChange(false)
       }}
     >
-      <div className="ui-dialog-head"><h2 id={titleId}>{title}</h2></div>
+      <div className="ui-dialog-head"><h2 id={titleId}>{title}</h2>{headerAction}</div>
       {children != null && <div className="ui-dialog-body">{children}</div>}
       {actions != null && <div className="ui-dialog-actions">{actions}</div>}
     </dialog>

@@ -6,7 +6,7 @@
 }
 .console-layout { position:relative; display:grid; grid-template-columns:var(--shell-rail) minmax(0,1fr); height:calc(100dvh - env(safe-area-inset-top)); min-height:0; background:var(--console-frame); }
 #root .console-layout { grid-template-rows:minmax(0,1fr); }
-.console-nav { position:relative; z-index:30; grid-column:1; grid-row:1; width:var(--shell-rail); height:100dvh; display:flex; flex-direction:column; gap:2px; padding:10px 8px; background:var(--console-frame); border-right:1px solid var(--rule); overflow:hidden; }
+.console-nav { position:relative; z-index:30; grid-column:1; grid-row:1; width:var(--shell-rail); height:100dvh; display:flex; flex-direction:column; gap:2px; padding:10px 8px; background:var(--mat-nav-bg); border-right:1px solid var(--mat-nav-border); border-image:var(--mat-nav-border-image); overflow:hidden; }
 .shell-backdrop { display:none; }
 .shell-brand { position:relative; height:40px; flex:none; margin-bottom:6px; font-weight:700; font-size:17px; letter-spacing:.3px; white-space:nowrap; }
 .shell-brand-link { position:absolute; inset-block:0; left:50%; width:40px; display:flex; align-items:center; padding:0; border:0; background:transparent; transform:translateX(-50%); color:inherit; font:inherit; text-decoration:none; cursor:pointer; }
@@ -37,16 +37,14 @@
 .shell-group { position:relative; display:flex; justify-content:flex-start; align-items:center; flex:none; height:24px; margin:6px 0 2px; padding:0 12px; font-size:var(--text-meta, 12px); letter-spacing:.5px; white-space:nowrap; }
 .shell-group::before,.shell-group::after { content:''; position:absolute; left:12px; right:12px; height:1px; background:var(--rule); }
 .shell-group::before { top:50%; } .shell-group::after { bottom:0; opacity:0; }
-.console-nav .shell-item { position:relative; display:grid; align-items:center; grid-template-columns:20px minmax(0,1fr) 20px; justify-content:initial; gap:10px; height:36px; min-height:0; padding:0 10px; width:100%; flex:none; color:var(--text); background:none; border:0; border-radius:11px; text-align:left; text-decoration:none; white-space:nowrap; }
+.console-nav .shell-item { position:relative; display:grid; align-items:center; grid-template-columns:20px minmax(0,1fr) 20px; justify-content:initial; gap:10px; height:36px; min-height:0; padding:0 10px; width:100%; flex:none; color:var(--text); background:none; border:0; border-radius:var(--mat-btn-radius); text-align:left; text-decoration:none; white-space:nowrap; }
 .console-nav .shell-item .shell-label { min-width:0; overflow:hidden; white-space:nowrap; }
 [data-theme='dark'] .console-nav :is(.shell-item,.shell-group) { color:var(--text-2); }
-.console-nav .shell-item:not(:disabled):hover { background:var(--surface-2); color:var(--text); }
-.console-nav .shell-item[aria-current='page'] { background:var(--gold-soft); color:var(--shell-active); font-weight:600; }
+.console-nav .shell-item:not(:disabled):hover { background:var(--mat-btn-default-bg-hover); color:var(--mat-btn-default-text); }
+.console-nav .shell-item[aria-current='page'] { background:var(--mat-nav-item-active-bg); color:var(--mat-nav-item-active-text); font-weight:600; }
 .console-nav .shell-item::before { content:''; position:absolute; left:-8px; top:50%; width:3px; height:18px; margin-top:-9px; border-radius:0 3px 3px 0; background:var(--shell-accent); transform:scaleY(0); }
 .console-nav .shell-item[aria-current='page']::before { transform:scaleY(1); }
 .shell-foot { position:relative; display:flex; flex-direction:column; gap:2px; padding-top:8px; border-top:1px dashed var(--shell-stitch); }
-button.shell-theme { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:5px 10px; min-height:var(--touch-size, 36px); border-radius:11px; background:var(--surface); border:1px solid var(--rule); color:var(--text); box-shadow:0 2px 0 var(--rule),inset 0 1px 0 rgba(255,255,255,.35); transition:transform .23s var(--shell-ease),background .23s; }
-button.shell-theme:active { transform:translateY(2px); box-shadow:none; }
 .console-layout > .console-main { position:relative; display:flex; flex-direction:column; grid-column:2; grid-row:1; min-width:0; min-height:0; overflow:hidden; margin:8px 8px 8px 12px; background-color:var(--bg); border:1px solid var(--rule); border-radius:16px; box-shadow:var(--shell-shadow); }
 .console-layout > .console-main,.console-auth { --crossing:conic-gradient(at 4px 1px,transparent 75%,var(--shell-glint) 0); background-image:var(--crossing),var(--crossing),linear-gradient(90deg,var(--shell-warp) 1px,transparent 1px),linear-gradient(var(--shell-weft) 1px,transparent 1px); background-size:12px 12px,12px 12px,6px 6px,6px 6px; background-position:0 0,6px 6px,0 0,0 0; }
 .console-route-viewport {
@@ -91,8 +89,8 @@ button.shell-theme:active { transform:translateY(2px); box-shadow:none; }
   .console-nav { overflow:visible; }
   .shell-brand { overflow:hidden; }
   .shell-backdrop { display:block; position:fixed; inset:0; z-index:25; background:transparent; backdrop-filter:blur(0); pointer-events:none; }
-  .console-layout:has(.console-nav:not([data-collapsed='true']):is(:hover,:has(:focus-visible))) .shell-backdrop { backdrop-filter:var(--ui-backdrop-filter); }
-  .console-nav:not([data-collapsed='true']):is(:hover,:has(:focus-visible)) { width:var(--shell-open); border-right-color:var(--rule); box-shadow:var(--shell-nav-shadow); }
+  .console-layout:has(.console-nav:not([data-collapsed='true']):is(:hover,:has(:focus-visible))) .shell-backdrop { backdrop-filter:var(--mat-nav-blur); }
+  .console-nav:not([data-collapsed='true']):is(:hover,:has(:focus-visible)) { width:var(--shell-open); border-right-color:var(--mat-nav-border); box-shadow:var(--shell-nav-shadow); }
   .console-nav::after { content:''; position:absolute; inset-block:0; left:100%; width:18px; pointer-events:none; opacity:0; background:linear-gradient(90deg,var(--console-frame),transparent); filter:blur(5px); }
   .console-nav:not([data-collapsed='true']):is(:hover,:has(:focus-visible))::after { opacity:1; }
   .console-nav:not([data-collapsed='true']):is(:hover,:has(:focus-visible)) .shell-label { opacity:1; transform:none; }

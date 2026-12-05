@@ -56,15 +56,15 @@ test('真人、主人、机器人与只读权限渲染不同操作，保存期�
   expect(renderEditor({ ...person, is_robot: true, robot_verified: true })).not.toContain('>验证机器人</button>')
   expect(renderEditor(person, false)).not.toMatch(/<button|关联平台/)
   const pending = renderEditor(person, true, true)
-  expect(pending).toContain('<button type="submit" disabled="">关联账号</button>')
-  expect(pending).toContain('<button type="button" disabled="">拆分</button>')
+  expect(pending).toMatch(/<button type="submit"[^>]* disabled=""[^>]*>关联账号<\/button>/)
+  expect(pending).toMatch(/<button type="button"[^>]* disabled=""[^>]*>拆分<\/button>/)
 })
 
 test('已验证机器人登记沿用 qq 默认值、既有字段长度和键盘表单', () => {
   const markup = renderToStaticMarkup(<AccountForm label="确认登记" defaultPlatform="qq" disabled={false} onAddress={vi.fn()} />)
-  expect(markup).toContain('maxLength="64" value="qq"')
+  expect(markup).toMatch(/<input[^>]*maxLength="64"[^>]*value="qq"/)
   expect(markup).toContain('maxLength="200"')
-  expect(markup).toContain('<button type="submit">确认登记</button>')
+  expect(markup).toMatch(/<button type="submit"[^>]*>确认登记<\/button>/)
 })
 
 

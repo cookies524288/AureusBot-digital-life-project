@@ -80,7 +80,7 @@ def test_console_action_buttons_keep_legacy_depth(tmp_path: Path) -> None:
                 PROBE
                 + """
 return {
-  auth: probe('console-auth-card', '<button>登录</button>', 'button'),
+  auth: probe('console-auth-card', '<button class="ui-btn ui-btn-primary">登录</button>', 'button'),
   authAlert: probe('console-auth', '<div role="alert"><button>重试</button></div>', 'button'),
   primary: probe('', '<button class="console-primary">登录</button>', 'button'),
   pageButton: probe('', '<button class="console-page-button">重试</button>', 'button'),
@@ -179,8 +179,8 @@ return {
                 PROBE
                 + """
 return {
-  reread: probe('key-page', '<div class="console-error"><button>重新读取</button></div>', 'button'),
-  rename: probe('key-page', '<div class="key-actions"><button>改名</button></div>', 'button'),
+  reread: probe('key-page', '<div class="ui-notice-surface"><button class="ui-btn">重新读取</button></div>', 'button'),
+  rename: probe('key-page', '<div class="key-actions"><button class="ui-btn">改名</button></div>', 'button'),
 };
 """,
             ),
@@ -255,11 +255,11 @@ return {
                 PROBE
                 + """
 return {
-  refresh: probe('people-page', '<div class="people-actions"><button>刷新</button></div>', 'button'),
-  retry: probe('people-page', '<div class="people-error"><button>重试</button></div>', 'button'),
-  link: probe('people-page', '<form class="people-account-form"><button>关联账号</button></form>', 'button'),
-  close: probe('people-dialog', '<header><button>关闭</button></header>', 'button'),
-  title: probe('people-page', '<button class="people-card-title">合成人物</button>', 'button'),
+  refresh: probe('people-page', '<div class="people-actions"><button class="ui-btn">刷新</button></div>', 'button'),
+  retry: probe('people-page', '<div class="ui-notice-surface"><button class="ui-btn">重试</button></div>', 'button'),
+  link: probe('people-page', '<form class="people-account-form"><button class="ui-btn">关联账号</button></form>', 'button'),
+  close: probe('people-dialog', '<div class="ui-dialog-head"><button class="ui-btn">关闭</button></div>', 'button'),
+  title: probe('people-page', '<button class="ui-nav-item people-card-title">合成人物</button>', 'button'),
 };
 """,
             ),
