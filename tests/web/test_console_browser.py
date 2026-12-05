@@ -1,10 +1,12 @@
 """用独立 Chromium 和合成数据验收 3.137 发布产物。"""
 
+import asyncio
 import base64
 import errno
 import json
 import socket
 import subprocess
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -124,7 +126,16 @@ def _console_service(
             listener.listen()
             origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
             server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
-            thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+
+            def serve() -> None:
+                if sys.platform == "win32":
+                    # Proactor closes its listener on WinError 64 from an interrupted accept.
+                    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+                        runner.run(server.serve(sockets=[listener]))
+                else:
+                    server.run(sockets=[listener])
+
+            thread = Thread(target=serve, daemon=True)
             thread.start()
             try:
                 deadline = monotonic() + 5
