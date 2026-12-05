@@ -2044,3 +2044,23 @@ QQ 在 D93 的接收范围内先保存到用户数据目录，网页可按平台
 维护者拍板将 QQ 空间纳入本批任务，定位为与 QQ 聊天同级的独立平台通道，复用现有 SnowLuma / OneBot 提供的空间接口，赋予 Planner 自主阅读与发空间的自主权，同时配独立总开关、主动发帖/评论独立开关和每日频率冷却；另接入 QQ 名片点赞工具供 Planner 调用。
 
 决定：一、**QQ 空间独立平台通道**：在 `channels` 层新增与 `qq` 同级的 `qzone` 平台通道模块，复用现有 SnowLuma/OneBot 传输连接的 7 个 QZone 动作（`get_qzone_feeds`、`get_qzone_msg_list`、`send_qzone_msg`、`delete_qzone_msg`、`like_qzone`、`unlike_qzone`、`comment_qzone`）；对端不支持 QZone 时显式报错暴露，不静默伪造。二、**Planner 自主权与经历沉淀**：空闲且精力/冷却允许时，Planner 可自主决定进入 QQ 空间阅读好友动态、点赞、评论或基于自身真实经历/日记/获准图片发说说（不编造虚构线下生活）；读到的好友动态沉淀进唯一时间线与对应 `people` 档案，己方发帖与互动全部留痕并受急停、预算和权限约束。三、**开关与冷却**：配置独立 `qzone.enabled` 总开关、独立的 `qzone.post_enabled` 与 `qzone.comment_enabled`（默认均关闭，验收后开启）以及每日发帖/评论/点赞/刷动态次数上限与最小冷却间隔。四、**QQ 名片点赞工具**：复用 SnowLuma/OneBot `send_like(user_id, times)` 接口，向 Planner 暴露 `qq_send_like` 工具（走 `tool_search` 延迟发现），校验真实目标账号与单日次数上限（默认单人 ≤10 次/天、全局每日限额），返回真实平台回执。实现见 [3.161](tasks/3.161-qzone-platform-and-qq-like.md)。
+
+### D301 · 3.155 记忆纠错后自动画像刷新的分层发布规则（2026-12-05）
+
+维护者拍板 3.155 方案 A：记忆纠错标脏受影响人物后，后台消费 `memory_stale_marks` 由 `summarizer` 基于最新有效事实重新生成该人物的自动画像：一、对**无人工覆盖正文**的人物，新自动画像直接生效发布，同时保留旧版快照与审计链支持一键回退；二、对**已有维护者人工覆盖正文**的人物，绝不覆写人工正文，仅保存待确认草稿并在控制台人物详情/检修处提醒维护者审核采用或忽略；三、受 `OVERDRAFT` 与可选预算约束，生成失败保留标脏等待后续重试，不静默清除标脏。实现见 [3.155](tasks/3.155-hybrid-memory-and-self-correction.md)。
+
+### D302 · 3.156 QQ 多人批次初次规划的关系块选人与预算分配（2026-12-05）
+
+维护者拍板 3.156 方案 A 并明确优先级：在 QQ 多人批次初次 Planner 尚未选定回复对象时，从本批已认识的候选发言人中**按好感度（`affinity`）从高到低优先选取最多 2 位**，平分独立 350 字关系预算（每人最多约 175 字，整条裁剪），每人提供 1 行精简版（关系温度/冷落摘要 + 最多 1 条临期线头）供 Planner 选人与拿捏态度；同好感按最近发言时间决胜。选定回复对象后，仍向 Replyer 组装该单人的完整 350 字关系块。实现见 [3.156](tasks/3.156-social-ledger-and-budget.md)。
+
+### D303 · 3.157 `self_talk_continuation` 续话反馈的真实对外行动锚点（2026-12-05）
+
+维护者拍板 3.157 方案 A：`self_talk_continuation` 反馈专门绑定在既有 `followup_seconds` 定时回看触发后，由 Planner 在未收到新消息的情况下**主动追发「续一句回复」的真实平台投递回执**上（私密内心独白不触发）。追发段确认送达后登记预期，在 `dialogue_feedback_window_seconds` 窗口内收到同会话对方真实接话则自动结算 `SUCCESS`，超时无回应结算 `FAILURE`，真实汇入 `FeedbackStore` 自信与心情调节。实现见 [3.157](tasks/3.157-curation-memes-feedback-persona.md)。
+
+### D304 · 3.160 夜间沉淀笔记读取近 24 小时旧记忆正文的边界（2026-12-05）
+
+维护者拍板 3.160 方案 A：遵循 D218「记忆完整性优先」，夜间沉淀生成允许读取近 24 小时内有效且未撤权的 3.155 旧摘要与旧事实正文作为输入材料（不限于计数），要求 `summarizer` 提炼高层次抽象收获、不照抄原始聊天逐字稿。沉淀记录留存引用的来源 ID 列表；次日白天首拍注入工作记忆前重核关联来源是否已被撤权或移除，若来源已全部撤权则不注入该段沉淀（不删除只追加时间线原件）。实现见 [3.160](tasks/3.160-expression-polish-typo-and-nightly-reflection.md)。
+
+### D305 · 3.161 QQ 空间公开写入采用「开关 + 冷却即预授权」（2026-12-05）
+
+维护者拍板 3.161 方案 A：QQ 空间的公开发说说、评论与删除己方说说，不再做逐条控制台人工弹窗审批，改用「显式开关 + 每日上限与冷却即预授权」模式——维护者显式打开 `qzone.enabled` 以及对应的 `qzone.post_enabled` / `qzone.comment_enabled` 并配置每日上限与冷却后，即可向 Planner 开放 `qzone_post`、`qzone_comment`、`qzone_delete_post` 运行时工具入口。所有公开写入必须基于真实经历、受每日上限/冷却/预算/急停硬约束，并完整写入 `qzone_action_ledger` 与时间线审计；未开对应开关时仍硬拒绝。实现见 [3.161](tasks/3.161-qzone-platform-and-qq-like.md)。
