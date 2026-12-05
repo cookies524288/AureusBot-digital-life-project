@@ -15,7 +15,7 @@
 
 ### 第一批：前端架构重组与用户材质包（D310）
 1. **[3.162](tasks/3.162-frontend-ui-and-motion-kit.md)** 已完成源码验收。通用部件、材质槽位、语义图标与动效库已就绪，画廊在 3.165 接入设置页。
-2. **[3.163](tasks/3.163-frontend-route-migration.md)**：分 5 批将全站 25 个路由及外壳迁至 `src/ui/`，清除重复下拉箭头与散落 `@keyframes`，三大专属画布接入材质槽位。
+2. **[3.163](tasks/3.163-frontend-route-migration.md)** 五批源码已合入，路由 CSS 缩减约三分之一，三处画布已接入材质槽位。已完成隔离构建，控制台发布包待后续统一构建。
 3. **[3.164](tasks/3.164-frontend-architecture-guardrails.md)**：新增零依赖 `check-ui-guardrails.mjs` 防退化门禁并更新 `docs/11-dev-guide.md`。
 4. **[3.165](tasks/3.165-user-theme-packs.md)**：落地 `<数据根目录>/themes/` 声明式材质包（`.zip` 导入、模板导出、全局持久化 `[web] theme_pack`、`/auth` 首屏生效、单模式回退、host `/themes/` 代理与设置页外观面板）。
 
