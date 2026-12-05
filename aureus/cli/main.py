@@ -29,6 +29,7 @@ from aureus.cli.portability_commands import (
     run_export_command,
     run_import_command,
 )
+from aureus.cli.skills_command import run_skills_list
 from aureus.common.paths import AureusPaths, HomePathError, home_is_default, resolve_home
 from aureus.identity import IdentityLayer
 
@@ -104,6 +105,9 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"和 --all 一起用，最多显示几条，默认 {DEFAULT_AGENDA_LIMIT}",
     )
     agenda.add_argument("--cancel", type=positive_int, metavar="编号", help="取消这一条约定")
+    skills = commands.add_parser("skills", help="盘点本地说明书类技能")
+    skill_actions = skills.add_subparsers(dest="action", required=True)
+    skill_actions.add_parser("list", help="列出本地技能及格式诊断")
     interests = commands.add_parser("interests", help="查看兴趣和最近收获")
     interests.add_argument("--remove", type=positive_int, metavar="编号", help="结束这一条兴趣")
     monitor = commands.add_parser(
@@ -222,6 +226,8 @@ def main(
         return run_persona_command(args, paths)
     if args.command == "agenda":
         return run_agenda_command(args, paths)
+    if args.command == "skills":
+        return run_skills_list(paths)
     if args.command == "interests":
         return run_interests_command(args, paths)
     if args.command == "memes":

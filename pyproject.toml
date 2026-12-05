@@ -29,6 +29,7 @@ dependencies = [
     "pypinyin>=0.55.0",
     "python-dotenv>=1.2.4",
     "python-multipart>=0.0.34",
+    "pyyaml>=6.0.3",
     "semantic-version>=2.10.0",
     "sqlalchemy>=2.1.9",
     "tinycss2>=1.4,<2",
@@ -149,7 +150,7 @@ layers = [
     (aureus.cli) : (aureus.lab) : (aureus.core) : (aureus.plugins) : (aureus.background) : (aureus.identity) : (aureus.body) : (aureus.hormones) : \
     (aureus.mood) : (aureus.timeline) : (aureus.memory) : (aureus.people) : \
     (aureus.heartbeat) : (aureus.attention) : (aureus.agenda) : (aureus.organs) : \
-    (aureus.actions) : (aureus.feedback) : (aureus.channels) : (aureus.safety)\
+    (aureus.actions) : (aureus.feedback) : (aureus.channels) : (aureus.safety) : (aureus.skills)\
     """,
     "aureus.common",
 ]
