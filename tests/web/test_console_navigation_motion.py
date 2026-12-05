@@ -51,7 +51,11 @@ const backdrop = document.querySelector('.shell-backdrop');
 const timing = node => getComputedStyle(node).transitionDelay.split(',')[0];
 const before = [timing(mark),timing(label),getComputedStyle(label).filter,
   getComputedStyle(mark).transition,getComputedStyle(label).transitionDuration];
-await wait(() => getComputedStyle(label).opacity === '1', '软件名渐显');
+// Opacity can round to 1 before the filter transition finishes.
+await wait(() => {
+  const style = getComputedStyle(label);
+  return style.opacity === '1' && style.filter === 'blur(0px)';
+}, '软件名渐显并清晰');
 return {before, entries:[...nav.querySelectorAll('.shell-label')].map(e=>e.textContent),
   backdrop:getComputedStyle(backdrop).backdropFilter,color:getComputedStyle(backdrop).backgroundColor,
   edge:getComputedStyle(nav,'::after').pointerEvents,filter:getComputedStyle(label).filter};
@@ -63,7 +67,7 @@ return {before, entries:[...nav.querySelectorAll('.shell-label')].map(e=>e.textC
     assert result["before"][3].startswith("transform 0.47s cubic-bezier(0.22, 0.72, 0.24, 1) 0.46s")
     assert result["before"][1] == "0.93s"
     assert set(result["before"][4].split(", ")) == {"0.6s"}
-    assert result["filter"] in {"blur(0px)", "blur(2.50678e-06px)"}
+    assert result["filter"] == "blur(0px)"
     assert result["backdrop"] == "blur(2px)" and result["color"] == "rgba(0, 0, 0, 0)"
     assert result["edge"] == "none"
     page.command("Input.dispatchMouseEvent", type="mouseMoved", x=400, y=200)
