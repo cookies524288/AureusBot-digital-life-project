@@ -70,7 +70,12 @@ def test_console_memory_home_real_shell_initial_read_destinations_and_cached_swi
             CONTROLS
             + """
 await wait(home, '旧书签进入主页');
-(await wait(() => document.querySelector('button[aria-label="深色主题"]'), '主题按钮')).click();
+link('/overview').click();
+const theme = await wait(() => {
+  const toggle = document.querySelector('button[aria-label="深色主题"]');
+  return location.pathname === '/overview' && toggle && !toggle.closest('[inert]') && toggle;
+}, '总览主题按钮');
+if (theme.getAttribute('aria-pressed') !== 'true') theme.click();
 if (document.documentElement.dataset.theme !== 'dark') throw Error('深色主题未启用');
 """,
         )
@@ -107,7 +112,7 @@ return elapsed;
 const initialReads = reads().length;
 const targets = {
   图片记忆:'/memory/images', 记忆流:'/memory/flow', 导入导出:'/memory/transfer',
-  记忆检修:'/memory/inspection', 记忆移除:'/memory/operations', 文字记录:'/memory/text',
+  记忆检修:'/memory/inspection', 记忆移除:'/memory/operations', 文字记忆:'/memory/text',
   人物画像:'/memory/profiles', 关系图:'/memory/graph',
 };
 for (const [title, path] of Object.entries(targets)) {
@@ -123,7 +128,7 @@ for (const path of ['/chat', '/people', '/monitor', '/inbox', '/config',
 }
 const headings = {'/memory/images':'图片记忆', '/memory/flow':'记忆流',
   '/memory/transfer':'导入导出', '/memory/operations':'记忆移除',
-  '/memory/text':'文字记录', '/memory/profiles':'维护人物画像', '/memory/graph':'关系图'};
+  '/memory/text':'文字记忆', '/memory/profiles':'维护人物画像', '/memory/graph':'关系图'};
 for (const [path, title] of Object.entries(headings)) {
   mainLink(path).click();
   await wait(() => location.pathname === path && heading(title), `打开 ${title}`);
@@ -216,8 +221,8 @@ await wait(() => location.pathname === '/memory/graph' && heading('关系图') &
   document.querySelector('input[type=search]')?.value === '合成段落', '主页详情原关键词交接');
 if (location.href.includes(encodeURIComponent('合成段落')) ||
     JSON.stringify(history.state).includes('合成段落')) throw Error('详情词写入网址或历史');
-button('返回文字记录').click();
-await wait(() => location.pathname === '/memory/text' && heading('文字记录'), '详情图谱返回文字');
+button('返回文字记忆').click();
+await wait(() => location.pathname === '/memory/text' && heading('文字记忆'), '详情图谱返回文字');
 link('/memory').click(); await wait(home, '详情链返回主页');
 const pageStatus = () => document.querySelector(
   'form[aria-label="文字记忆分页"] [role=status]')?.textContent ?? '';

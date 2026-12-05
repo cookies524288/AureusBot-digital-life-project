@@ -89,7 +89,7 @@ if (first.pathname !== '/api/resources/memory' || first.searchParams.get('offset
     first.searchParams.get('q') !== '') throw Error(`错误初次查询: ${memoryReads}`);
 const expected = {
   图片记忆:'/memory/images', 记忆流:'/memory/flow', 导入导出:'/memory/transfer',
-  记忆检修:'/memory/inspection', 记忆移除:'/memory/operations', 文字记录:'/memory/text',
+  记忆检修:'/memory/inspection', 记忆移除:'/memory/operations', 文字记忆:'/memory/text',
   人物画像:'/memory/profiles', 关系图:'/memory/graph',
 };
 for (const [title, path] of Object.entries(expected)) {
