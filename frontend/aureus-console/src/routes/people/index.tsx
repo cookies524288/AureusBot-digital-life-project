@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
@@ -14,6 +14,7 @@ import { canEditPeople, changePerson, filterPeople, peopleGroups, peopleKeys, re
 import './people.css'
 
 const SAMPLE_INTERVAL_MS = 15_000
+const searchKey = [...queryKeys.people, 'search'] as const
 
 type Selection = { kind: 'person'; personId: number } | { kind: 'register' }
 
@@ -107,8 +108,8 @@ function PeopleEditor({ selection, editing, close, onReceipt }: {
 
 export default function PeoplePage() {
   const client = useQueryClient()
-  const [searchDraft, setSearchDraft] = useState('')
-  const [search, setSearch] = useState('')
+  const { data: searchDraft = '' } = useQuery<string>({ queryKey: searchKey, queryFn: skipToken, gcTime: Infinity })
+  const [search, setSearch] = useState(searchDraft)
   useEffect(() => {
     const timer = setTimeout(() => setSearch(searchDraft), 150)
     return () => clearTimeout(timer)
@@ -137,9 +138,7 @@ export default function PeoplePage() {
         {editing && <Button type="button" aria-haspopup="dialog" onClick={() => setSelection({ kind: 'register' })}>登记已验证机器人</Button>}
       </div>} />
     <Field className="people-search" label="搜索人物或账号">
-      <SearchField value={searchDraft} onChange={event => {
-        setSearchDraft(event.target.value)
-      }} />
+      <SearchField value={searchDraft} onChange={event => client.setQueryData(searchKey, event.target.value)} />
     </Field>
     {receipt && <NoticeSurface tone="ok">{receipt}</NoticeSurface>}
     {overview.error && <NoticeSurface tone="danger">{errorText(overview.error)}</NoticeSurface>}
