@@ -1,125 +1,8 @@
-@import './shell.css';
+@import './ui/tokens.css';
+@import './ui/surfaces.css';
+@import './ui/motion/motion.css';
 @import './ui/ui.css';
-
-@font-face {
-  font-family: 'Ark Pixel';
-  src: url('/assets/ark-pixel.woff2') format('woff2');
-  font-display: swap;
-}
-
-/* 配色对比度（D289）：文字/徽章色对各自底色按 WCAG 计算 ≥ 4.5:1；
-   浅色 --text-2 比 --text 浅但仍达标，所以 --text 同步压深一档。 */
-:root {
-  color-scheme: light;
-  --bg: #fdf6e3;
-  --text: #405258;
-  --surface: #fffaeb;
-  --surface-2: #f2ebd6;
-  --rule: #e6dec6;
-  --text-2: #566b72;
-  --gold: #866400;
-  --gold-hover: #6b5000;
-  --gold-soft: #f6ebc6;
-  --danger: #b62927;
-  --danger-soft: #fae0d3;
-  --ok: #5f6e00;
-  --ok-soft: #eef0c6;
-  --warn: #b23d0e;
-  --warn-soft: #fbe3cb;
-  --info: #3d6b62;
-  --info-soft: #e3efec;
-  --event-blue: #268bd2;
-  --event-orange: #cb4b16;
-  --event-green: #859900;
-  --gold-strong: #d9c200;
-  --on-accent: #25292b;
-  --backdrop: rgb(37 41 43 / 45%);
-  --ping-rgb: 114 131 0;
-  --background: from var(--bg) h s l;
-  --foreground: from var(--text) h s l;
-  --card: from var(--surface) h s l;
-  --card-foreground: var(--foreground);
-  --popover: var(--card);
-  --popover-foreground: var(--foreground);
-  --muted: from var(--surface-2) h s l;
-  --muted-foreground: from var(--text-2) h s l;
-  --secondary: var(--muted);
-  --secondary-foreground: var(--foreground);
-  --border: from var(--rule) h s l;
-  --input: var(--border);
-  --primary: from var(--gold) h s l;
-  --primary-foreground: from var(--bg) h s l;
-  --accent: from var(--gold-soft) h s l;
-  --accent-foreground: var(--foreground);
-  --destructive: from var(--danger) h s l;
-  --destructive-foreground: 0 0% 100%;
-  --ring: var(--primary);
-  --radius: 1rem;
-  --console-frame: #f4edd8;
-  /* 字体：默认像素体，正文、等宽、多行输入全部走 Ark Pixel；设置里可切到系统混合。 */
-  --font-pixel: 'Ark Pixel', 'Microsoft YaHei', sans-serif;
-  --font-system: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  --font-system-mono: ui-monospace, 'Cascadia Mono', Consolas, 'Microsoft YaHei', monospace;
-  --console-pixel-font: var(--font-pixel);
-  --font-display: var(--font-body);
-  --font-body: var(--font-pixel);
-  --font-mono: var(--font-pixel);
-  /* 字号只用 12/14/16/20/24 五档。 */
-  --text-h1: 24px;
-  --text-h2: 20px;
-  --text-h3: 16px;
-  --text-body: 16px;
-  --text-label: 14px;
-  --text-meta: 12px;
-  --motion-fast: 120ms;
-  --motion-base: 200ms;
-  --motion-slow: 320ms;
-  --motion-route: 500ms;
-  --motion-route-skeleton: 200ms;
-  --motion-dialog: 530ms;
-  --motion-route-blur: 5px;
-  --motion-dialog-blur: 6px;
-  --motion-drawer-blur: 5px;
-  --motion-dialog-offset: 7px;
-  --motion-drawer-offset: 12px;
-  --motion-ease: cubic-bezier(.22,.72,.24,1);
-  --touch-size: 36px;
-}
-
-:root[data-font='system'] {
-  --font-body: var(--font-system);
-  --font-mono: var(--font-system-mono);
-  --console-pixel-font: var(--font-system);
-}
-
-:root[data-theme='dark'] {
-  color-scheme: dark;
-  --bg: #2e3436;
-  --text: #eeeeec;
-  --surface: #373d3f;
-  --surface-2: #414749;
-  --rule: #555753;
-  --text-2: #babdb6;
-  --gold: #edd400;
-  --gold-hover: #fff09a;
-  --gold-soft: #48421f;
-  --danger: #f7a0a0;
-  --danger-soft: #4d2828;
-  --ok: #8ae234;
-  --ok-soft: #303f23;
-  --warn: #fcaf3e;
-  --warn-soft: #493521;
-  --info: #8bd5c8;
-  --info-soft: #293a37;
-  --event-blue: #6fb8e8;
-  --event-orange: #fcaf3e;
-  --event-green: #b8d84a;
-  --gold-strong: var(--gold-hover);
-  --on-accent: #2e3436;
-  --backdrop: rgb(0 0 0 / 60%);
-  --ping-rgb: 138 226 52;
-  --console-frame: #25292b;
-}
+@import './shell.css';
 
 *, *::before, *::after { box-sizing: border-box; }
 html { font-synthesis: none; }
@@ -146,7 +29,7 @@ a { color: hsl(var(--primary)); text-underline-offset: 0.16em; }
 h1 { font-size: var(--text-h1); }
 h2 { font-size: var(--text-h2); }
 h3 { font-size: var(--text-h3); }
-:is(button, select, input:not([type='checkbox'], [type='radio'])) {
+:is(button, select, input:not([type='checkbox'], [type='radio'])):where(:not(.ui-btn, .ui-tab, .ui-select, .ui-input, .ui-file-picker)) {
   min-height: 2.75rem;
   padding: 0.45rem 0.75rem;
   background: hsl(var(--card));
@@ -156,7 +39,7 @@ h3 { font-size: var(--text-h3); }
 
 button, summary { cursor: pointer; }
 button:disabled { cursor: default; opacity: 0.65; }
-button:not(:disabled):hover { background: hsl(var(--accent)); }
+button:not(:disabled):where(:not(.ui-btn, .ui-tab)):hover { background: hsl(var(--accent)); }
 button.console-primary { color: hsl(var(--primary-foreground)); background: hsl(var(--primary)); }
 /* 暗色下默认金色已是最亮档，悬停必须换成另一档才看得出变化。 */
 button.console-primary:not(:disabled):hover { color: hsl(var(--primary-foreground)); background: var(--gold-hover); border-color: var(--gold-hover); }
@@ -165,7 +48,7 @@ button.console-primary:not(:disabled):hover { color: hsl(var(--primary-foregroun
    新页面优先用 src/ui/ui.css 的 .ui-btn；这里只兜住尚未迁移的 console-primary 与登录卡片。 */
 :is(.console-auth, .console-auth-card) button,
 button.console-primary {
-  box-shadow: 0 2px 0 var(--btn-edge, var(--rule)), inset 0 1px 0 rgb(255 255 255 / 35%);
+  box-shadow: 0 2px 0 var(--btn-edge, var(--rule)), inset 0 1px 0 var(--mat-btn-highlight);
   transition: background .23s, border-color .23s, opacity .23s, transform .23s var(--shell-ease), box-shadow .4s;
 }
 button.console-primary { --btn-edge: var(--gold); }
@@ -182,7 +65,7 @@ button.console-primary:not(:disabled,[aria-disabled=true]):active {
   button.console-primary:not(:disabled,[aria-disabled=true]):active { transform: translateY(1px); }
 }
 
-.console-skip { position: absolute; z-index: 31; padding: 0.5rem; background: hsl(var(--card)); }
+.console-skip { position: absolute; z-index: var(--layer-skip); padding: 0.5rem; background: hsl(var(--card)); }
 .console-skip:not(:focus) { clip-path: inset(50%); }
 .console-auth-card {
   width: min(100%, 380px);

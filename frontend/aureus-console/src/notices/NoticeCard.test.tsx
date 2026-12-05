@@ -11,6 +11,7 @@ import {
 import { CONNECTION_NOTICE_CATEGORY } from './toast'
 
 const noticesCss = readFileSync(fileURLToPath(new URL('./notices.css', import.meta.url)), 'utf8')
+const motionCss = readFileSync(fileURLToPath(new URL('../ui/motion/motion.css', import.meta.url)), 'utf8')
 
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
@@ -94,13 +95,14 @@ test('普通提示带 8 秒进度条，断连与错误提示不带进度条', ()
 
 test('进度条是 2px 绝对定位的线性动画，并按类型着色', () => {
   expect(noticesCss).toMatch(
-    /\.notice-progress\s*\{[^}]*position:\s*absolute;[^}]*height:\s*2px;[^}]*animation:\s*notice-progress var\(--notice-duration\) linear forwards;/s,
+    /\.notice-progress\s*\{[^}]*position:\s*absolute;[^}]*height:\s*2px;/s,
   )
-  expect(noticesCss).toMatch(/@keyframes notice-progress\s*\{[\s\S]*?scaleX\(1\)[\s\S]*?scaleX\(0\)/)
+  expect(motionCss).toMatch(/\.notice-progress\s*\{[^}]*animation:\s*var\(--motion-notice-progress-animation\) var\(--notice-duration\) linear forwards;/s)
+  expect(motionCss).toMatch(/@keyframes notice-progress\s*\{[\s\S]*?scaleX\(1\)[\s\S]*?scaleX\(0\)/)
   expect(noticesCss).toMatch(/\.notice-progress\s*\{[^}]*background:\s*var\(--gold, var\(--rule\)\);/s)
   expect(noticesCss).toMatch(/\.notice-card\.error \.notice-progress\s*\{\s*background:\s*var\(--danger\);\s*\}/)
   expect(noticesCss).toMatch(/\.notice-card\.ok \.notice-progress\s*\{\s*background:\s*var\(--notice-ok\);\s*\}/)
-  expect(noticesCss).toMatch(
+  expect(motionCss).toMatch(
     /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\.notice-progress\s*\{\s*display:\s*none;\s*\}/,
   )
 })

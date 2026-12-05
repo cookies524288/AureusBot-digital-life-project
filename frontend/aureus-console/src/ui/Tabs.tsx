@@ -1,0 +1,84 @@
+import { useId, useState, type ComponentPropsWithRef, type ReactNode } from 'react'
+
+import { uiClassName } from './class-name'
+
+export interface TabItem {
+  id: string
+  label: ReactNode
+  content: ReactNode
+  disabled?: boolean
+}
+
+export interface TabsProps extends Omit<ComponentPropsWithRef<'div'>, 'children'> {
+  items: readonly TabItem[]
+  value?: string
+  defaultValue?: string
+  onValueChange?: (value: string) => void
+}
+
+/** 计算水平方向键与首尾键的目标，轮转时跳过已禁用的项。 */
+export function tabForKey(items: readonly TabItem[], current: string, key: string, rtl: boolean): string | undefined {
+  const enabled = items.filter(item => !item.disabled)
+  if (key === 'Home') return enabled[0]?.id
+  if (key === 'End') return enabled.at(-1)?.id
+  if (key !== 'ArrowLeft' && key !== 'ArrowRight') return undefined
+  const index = enabled.findIndex(item => item.id === current)
+  if (index < 0) return undefined
+  const direction = (key === 'ArrowRight') !== rtl ? 1 : -1
+  return enabled[(index + direction + enabled.length) % enabled.length]?.id
+}
+
+/** 水平页签，方向键移动焦点时同步打开对应内容。 */
+export function Tabs({
+  items, value, defaultValue, onValueChange, className, 'aria-label': label, 'aria-labelledby': labelledBy, ...props
+}: TabsProps) {
+  const prefix = useId()
+  const [localValue, setLocalValue] = useState(defaultValue)
+  const current = value ?? localValue
+  const selected = items.find(item => item.id === current && !item.disabled) ?? items.find(item => !item.disabled)
+  const tabId = (id: string) => `${prefix}-tab-${id}`
+  const panelId = (id: string) => `${prefix}-panel-${id}`
+
+  function select(id: string) {
+    if (id === selected?.id) return
+    if (value === undefined) setLocalValue(id)
+    onValueChange?.(id)
+  }
+
+  return (
+    <div {...props} className={uiClassName('ui-tabs', className)}>
+      <div role="tablist" aria-label={label} aria-labelledby={labelledBy} className="ui-tab-list">
+        {items.map(item => (
+          <button
+            key={item.id}
+            className="ui-tab"
+            id={tabId(item.id)}
+            type="button"
+            role="tab"
+            aria-selected={item.id === selected?.id}
+            aria-controls={panelId(item.id)}
+            tabIndex={item.id === selected?.id ? 0 : -1}
+            disabled={item.disabled}
+            onClick={() => select(item.id)}
+            onKeyDown={event => {
+              const tab = event.currentTarget
+              const key = event.key
+              const rtl = ['ArrowLeft', 'ArrowRight'].includes(key) && getComputedStyle(tab).direction === 'rtl'
+              const next = tabForKey(items, item.id, key, rtl)
+              if (next === undefined) return
+              event.preventDefault()
+              tab.ownerDocument.getElementById(tabId(next))?.focus()
+              select(next)
+            }}
+          >{item.label}</button>
+        ))}
+      </div>
+      {items.map(item => (
+        <div key={item.id} id={panelId(item.id)} role="tabpanel" aria-labelledby={tabId(item.id)}
+          hidden={item.id !== selected?.id} tabIndex={0} className="ui-tab-panel">
+          {item.content}
+        </div>
+      ))}
+    </div>
+  )
+}

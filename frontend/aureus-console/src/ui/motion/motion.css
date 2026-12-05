@@ -1,0 +1,224 @@
+/* D310：命名预设可由全站根节点或单个画廊样本提供。 */
+:root {
+  --motion-route-offset: 12px;
+  --motion-press-hover: -1px;
+  --motion-press-active: 1px;
+  --motion-press-shadow: inset 0 2px 3px rgb(0 0 0 / 22%);
+  --motion-notice-offset: 8px;
+  --motion-status-duration: 1.6s;
+  --motion-activity-duration: 1.2s;
+  --motion-flow-duration: 1s;
+  --motion-flow-distance: -100;
+  --motion-ambient-duration: 2.8s;
+}
+:root, [data-motion-nav-expand='bezier-reveal'] {
+  --motion-nav-duration: .4s;
+  --motion-nav-width: var(--shell-brand);
+  --motion-nav-opacity: .23s;
+  --motion-nav-edge: .3s;
+  --motion-nav-brand-label: .25s;
+  --motion-nav-label-delay: 55ms;
+  --motion-nav-logo-delay: .46s;
+  --motion-nav-logo-reveal: var(--shell-logo-slide);
+  --motion-nav-title-reveal: .6s;
+  --motion-nav-title-delay: .93s;
+  --motion-nav-backdrop: var(--motion-base, 200ms);
+}
+
+:root, [data-motion-dialog-enter='blur-scale'] { --motion-dialog-keyframe: ui-dialog-in; --motion-dialog-backdrop: ui-backdrop-in; }
+[data-motion-dialog-enter='pop'] { --motion-dialog-keyframe: motion-dialog-pop; --motion-dialog-backdrop: motion-fade-in; }
+[data-motion-dialog-enter='fade'] { --motion-dialog-keyframe: motion-fade-in; --motion-dialog-backdrop: motion-fade-in; }
+[data-motion-dialog-enter='instant'] { --motion-dialog-keyframe: none; --motion-dialog-backdrop: none; }
+:root, [data-motion-drawer-enter='blur-slide'] { --motion-drawer-keyframe: ui-drawer-in; --motion-drawer-backdrop: ui-backdrop-in; }
+[data-motion-drawer-enter='slide'] { --motion-drawer-keyframe: motion-drawer-slide; --motion-drawer-backdrop: motion-fade-in; }
+[data-motion-drawer-enter='fade'] { --motion-drawer-keyframe: motion-fade-in; --motion-drawer-backdrop: motion-fade-in; }
+[data-motion-drawer-enter='instant'] { --motion-drawer-keyframe: none; --motion-drawer-backdrop: none; }
+
+dialog[open], .ui-anim-dialog-enter {
+  animation: var(--motion-dialog-keyframe) var(--motion-dialog) var(--motion-ease);
+}
+dialog[open]::backdrop {
+  animation: var(--motion-dialog-backdrop) var(--motion-dialog) var(--motion-ease);
+}
+dialog.ui-drawer[open], dialog[data-drawer][open], dialog.organ-editor-drawer[open],
+dialog.console-picture-dialog[open], .ui-anim-drawer-enter {
+  animation: var(--motion-drawer-keyframe) var(--motion-dialog) var(--motion-ease);
+}
+dialog.ui-drawer[open]::backdrop, dialog[data-drawer][open]::backdrop,
+dialog.organ-editor-drawer[open]::backdrop, dialog.console-picture-dialog[open]::backdrop {
+  animation: var(--motion-drawer-backdrop) var(--motion-dialog) var(--motion-ease);
+}
+
+@keyframes ui-dialog-in {
+  from { opacity: 0; filter: blur(var(--motion-dialog-blur)); translate: 0 var(--motion-dialog-offset); scale: .985; }
+  to { opacity: 1; filter: none; translate: 0; scale: 1; }
+}
+@keyframes ui-drawer-in {
+  from { opacity: 0; filter: blur(var(--motion-drawer-blur)); translate: var(--motion-drawer-offset) 0; }
+  to { opacity: 1; filter: none; translate: 0; }
+}
+@keyframes ui-backdrop-in {
+  from { opacity: 0; backdrop-filter: blur(0); }
+  to { opacity: 1; backdrop-filter: var(--ui-backdrop-filter); }
+}
+@keyframes motion-dialog-pop { from { opacity: 0; scale: .94; } to { opacity: 1; scale: 1; } }
+@keyframes motion-drawer-slide { from { translate: var(--motion-drawer-offset) 0; } to { translate: 0; } }
+@keyframes motion-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes motion-fade-out { from { opacity: 1; } to { opacity: 0; } }
+
+:root, [data-motion-press='tactile-3d'] {
+  --ui-motion-press-hover: translateY(var(--motion-press-hover));
+  --ui-motion-press-active: translateY(var(--motion-press-active));
+  --ui-motion-press-shadow: var(--motion-press-shadow);
+  --ui-motion-press-rest-shadow: initial;
+}
+[data-motion-press='flat'], [data-motion-press='none'] {
+  --ui-motion-press-hover: none;
+  --ui-motion-press-active: none;
+  --ui-motion-press-rest-shadow: none;
+}
+[data-motion-press='flat'] { --ui-motion-press-shadow: var(--motion-press-shadow); }
+[data-motion-press='none'] { --ui-motion-press-shadow: none; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .ui-btn:not(:disabled, [aria-disabled='true']):hover { transform: var(--ui-motion-press-hover); }
+}
+.ui-btn:not(:disabled, [aria-disabled='true']):is(:active, [data-motion-pressed]) {
+  box-shadow: var(--ui-motion-press-shadow);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ui-btn:not(:disabled, [aria-disabled='true']):is(:active, [data-motion-pressed]) { transform: var(--ui-motion-press-active); }
+}
+
+:root, [data-motion-notice='fade-progress'] {
+  --motion-notice-in: motion-fade-in;
+  --motion-notice-out: motion-fade-out;
+  --motion-notice-progress-display: block;
+  --motion-notice-progress-animation: notice-progress;
+}
+[data-motion-notice='slide-progress'] {
+  --motion-notice-in: motion-notice-slide-in;
+  --motion-notice-out: motion-notice-slide-out;
+  --motion-notice-progress-display: block;
+  --motion-notice-progress-animation: notice-progress;
+}
+[data-motion-notice='instant'] {
+  --motion-notice-in: none;
+  --motion-notice-out: none;
+  --motion-notice-progress-display: none;
+  --motion-notice-progress-animation: none;
+}
+.notice-card { animation: var(--motion-notice-in) var(--motion-fast) ease both; }
+.notice-card.leaving { animation: var(--motion-notice-out) var(--motion-fast) ease both; }
+.notice-progress {
+  display: var(--motion-notice-progress-display);
+  animation: var(--motion-notice-progress-animation) var(--notice-duration) linear forwards;
+}
+@keyframes motion-notice-slide-in {
+  from { opacity: 0; translate: var(--motion-notice-offset) 0; }
+  to { opacity: 1; translate: 0; }
+}
+@keyframes motion-notice-slide-out {
+  from { opacity: 1; translate: 0; }
+  to { opacity: 0; translate: var(--motion-notice-offset) 0; }
+}
+@keyframes notice-progress { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+:root, [data-motion-status-pulse='ring-ping'] { --motion-status-animation: motion-ring-ping var(--motion-status-duration) ease-out infinite; }
+[data-motion-status-pulse='soft-breath'] { --motion-status-animation: motion-soft-breath var(--motion-status-duration) ease-in-out infinite; }
+[data-motion-status-pulse='none'] { --motion-status-animation: none; }
+.ui-anim-status-pulse { animation: var(--motion-status-animation); }
+@keyframes motion-ring-ping {
+  from { box-shadow: 0 0 0 0 rgb(var(--ping-rgb) / 45%); }
+  to { box-shadow: 0 0 0 7px rgb(var(--ping-rgb) / 0%); }
+}
+@keyframes motion-soft-breath { 50% { opacity: .45; } }
+
+:root, [data-motion-activity-blink='pixel-step'] { --motion-activity-animation: motion-pixel-step var(--motion-activity-duration) steps(2, jump-none) infinite; }
+[data-motion-activity-blink='smooth-fade'] { --motion-activity-animation: motion-soft-breath var(--motion-activity-duration) ease-in-out infinite; }
+[data-motion-activity-blink='none'] { --motion-activity-animation: none; }
+.ui-anim-activity-blink { animation: var(--motion-activity-animation); }
+@keyframes motion-pixel-step { from { opacity: 1; } to { opacity: .12; } }
+
+:root, [data-motion-flow-dash='march'] { --motion-flow-animation: motion-flow-march var(--motion-flow-duration) linear infinite; }
+[data-motion-flow-dash='slow-march'] { --motion-flow-animation: motion-flow-march calc(var(--motion-flow-duration) * 2) linear infinite; }
+[data-motion-flow-dash='none'] { --motion-flow-animation: none; }
+.ui-anim-flow-dash { animation: var(--motion-flow-animation); }
+@keyframes motion-flow-march { to { stroke-dashoffset: var(--motion-flow-distance); } }
+
+:root, [data-motion-ambient-orbit='star-wave'] { --motion-ambient-animation: motion-star-wave var(--motion-ambient-duration) var(--motion-ease) infinite; }
+[data-motion-ambient-orbit='calm'] { --motion-ambient-animation: motion-soft-breath var(--motion-ambient-duration) ease-in-out infinite; }
+[data-motion-ambient-orbit='none'] { --motion-ambient-animation: none; }
+.ui-anim-ambient-orbit { animation: var(--motion-ambient-animation); }
+@keyframes motion-star-wave {
+  0%, 100% { filter: none; translate: 0; }
+  20% { filter: brightness(1.18); translate: 0 -2px; }
+  80% { filter: none; translate: 0 -5px; }
+}
+
+/* 同一套宽度曲线用于外壳导航和画廊中的缩放样本。 */
+.console-nav {
+  transition: width var(--motion-nav-width), border-color var(--motion-nav-duration) var(--shell-ease), box-shadow var(--motion-nav-duration) var(--shell-ease);
+}
+.shell-brand-link { transition: transform var(--motion-nav-width); }
+.shell-label { transition: opacity var(--motion-nav-opacity) ease, transform var(--motion-nav-duration) var(--shell-ease); }
+.shell-brand .shell-label {
+  transition: opacity var(--motion-nav-brand-label) ease, transform var(--motion-nav-brand-label) var(--shell-ease),
+    filter var(--motion-nav-brand-label) var(--shell-ease), clip-path var(--motion-nav-brand-label) var(--shell-ease);
+}
+.shell-group::before, .shell-group::after { transition: opacity var(--motion-nav-opacity), top var(--motion-nav-duration) var(--shell-ease); }
+.console-nav .shell-item { transition: background var(--motion-nav-duration) var(--shell-ease), color var(--motion-nav-duration) var(--shell-ease); }
+.console-nav .shell-item::before { transition: transform var(--motion-nav-duration) var(--shell-ease); }
+.shell-backdrop { transition: backdrop-filter var(--motion-nav-backdrop) var(--shell-ease); }
+.console-nav::after { transition: opacity var(--motion-nav-edge) var(--shell-ease); }
+@media (min-width: 821px) {
+  .console-nav:not([data-collapsed='true']):is(:hover,:has(:focus-visible)) .shell-label { transition-delay: var(--motion-nav-label-delay); }
+  .console-nav:not([data-collapsed='true']):is(:hover,:has(:focus-visible)) .shell-brand-link {
+    transition: transform var(--motion-nav-logo-reveal) cubic-bezier(.22,.72,.24,1) var(--motion-nav-logo-delay);
+  }
+  .console-nav:not([data-collapsed='true']):is(:hover,:has(:focus-visible)) .shell-brand .shell-label {
+    transition: opacity var(--motion-nav-title-reveal) var(--shell-ease) var(--motion-nav-title-delay),
+      transform var(--motion-nav-title-reveal) var(--shell-ease) var(--motion-nav-title-delay),
+      filter var(--motion-nav-title-reveal) var(--shell-ease) var(--motion-nav-title-delay),
+      clip-path var(--motion-nav-title-reveal) var(--shell-ease) var(--motion-nav-title-delay);
+  }
+}
+.ui-anim-nav-expand { width: var(--motion-nav-preview-rail, 36px); transition: width var(--motion-nav-width); }
+.ui-anim-nav-expand[data-motion-expanded] { width: var(--motion-nav-preview-open, 100%); }
+[data-motion-nav-expand='snappy'] {
+  --motion-nav-width: var(--motion-fast) var(--motion-ease);
+  --motion-nav-duration: var(--motion-fast);
+  --motion-nav-opacity: var(--motion-fast);
+  --motion-nav-edge: var(--motion-fast);
+  --motion-nav-brand-label: var(--motion-fast);
+  --motion-nav-label-delay: 0s;
+  --motion-nav-logo-delay: 0s;
+  --motion-nav-logo-reveal: var(--motion-fast);
+  --motion-nav-title-reveal: var(--motion-fast);
+  --motion-nav-title-delay: 0s;
+  --motion-nav-backdrop: var(--motion-fast);
+}
+[data-motion-nav-expand='instant'] {
+  --motion-nav-width: 0s;
+  --motion-nav-duration: 0s;
+  --motion-nav-opacity: 0s;
+  --motion-nav-edge: 0s;
+  --motion-nav-brand-label: 0s;
+  --motion-nav-label-delay: 0s;
+  --motion-nav-logo-delay: 0s;
+  --motion-nav-logo-reveal: 0s;
+  --motion-nav-title-reveal: 0s;
+  --motion-nav-title-delay: 0s;
+  --motion-nav-backdrop: 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog[open], dialog[open]::backdrop, .ui-anim-dialog-enter, .ui-anim-drawer-enter,
+  .notice-card, .notice-card.leaving, .notice-progress,
+  .ui-anim-status-pulse, .ui-anim-activity-blink, .ui-anim-flow-dash, .ui-anim-ambient-orbit {
+    animation: none !important;
+  }
+  .notice-progress { display: none; }
+  .ui-btn, .ui-anim-nav-expand, .console-nav, .console-nav::after,
+  .shell-brand-link, .shell-label, .shell-group::before, .shell-group::after,
+  .console-nav .shell-item, .console-nav .shell-item::before, .shell-backdrop { transition: none !important; }
+}

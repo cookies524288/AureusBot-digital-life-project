@@ -14,11 +14,10 @@
   box-shadow: 4px 4px 0 var(--rule);
   overflow-wrap: anywhere;
   font: 14px/1.6 var(--font-body);
-  animation: notice-in var(--motion-fast) ease both;
 }
 .notice-card.error { border-left: 3px solid var(--danger); }
 .notice-card.ok { border-left: 3px solid var(--notice-ok); }
-.notice-card.leaving { pointer-events: none; opacity: 0; animation: notice-out var(--motion-fast) ease both; }
+.notice-card.leaving { pointer-events: none; opacity: 0; }
 .notice-copy { flex: 1; min-width: 0; }
 .notice-copy strong { display: block; }
 .notice-actions { display: flex; gap: 4px; }
@@ -50,19 +49,10 @@
   height: 2px;
   background: var(--gold, var(--rule));
   transform-origin: left center;
-  animation: notice-progress var(--notice-duration) linear forwards;
   pointer-events: none;
 }
 .notice-card.error .notice-progress { background: var(--danger); }
 .notice-card.ok .notice-progress { background: var(--notice-ok); }
-@keyframes notice-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes notice-out { from { opacity: 1; } to { opacity: 0; } }
-@keyframes notice-progress { from { transform: scaleX(1); } to { transform: scaleX(0); } }
-@media (prefers-reduced-motion: reduce) {
-  .notice-card, .notice-card.leaving { animation: none; }
-  .notice-progress { display: none; }
-}
-
 /* 右下角的全局提示区，留出阴影内边距避免裁切 4px 像素投影，并避开底部操作区（D289）。 */
 .toast-host {
   position: fixed;

@@ -1,4 +1,7 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
+
+import { Button } from './Button'
+import { Dialog } from './Dialog'
 
 export interface ConfirmDialogProps {
   open: boolean
@@ -24,48 +27,24 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null)
-  const titleId = useId()
   const descId = useId()
 
-  useEffect(() => {
-    const dialog = dialogRef.current
-    if (!dialog) return
-    if (open) {
-      if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal()
-    } else if (dialog.open && typeof dialog.close === 'function') {
-      dialog.close()
-    }
-  }, [open])
-
   return (
-    <dialog closedby={pending ? 'closerequest' : 'any'}
-      ref={dialogRef}
-      className="ui-dialog ui-confirm-dialog"
-      aria-labelledby={titleId}
+    <Dialog
+      open={open}
+      title={title}
+      className="ui-confirm-dialog"
+      dismissible={!pending}
+      onOpenChange={onCancel}
       aria-describedby={message ? descId : undefined}
-      onCancel={event => {
-        event.preventDefault()
-        if (!pending) onCancel()
-      }}
-    >
-      <div className="ui-dialog-head">
-        <h2 id={titleId}>{title}</h2>
-      </div>
-      {message && <div className="ui-dialog-body" id={descId}>{message}</div>}
-      <div className="ui-dialog-actions">
-        <button type="button" className="ui-btn" disabled={pending} onClick={onCancel}>
-          {cancelLabel}
-        </button>
-        <button
-          type="button"
-          className={danger ? 'ui-btn ui-btn-danger' : 'ui-btn ui-btn-primary'}
-          disabled={pending}
-          onClick={() => void onConfirm()}
-        >
+      actions={<>
+        <Button disabled={pending} onClick={onCancel}>{cancelLabel}</Button>
+        <Button variant={danger ? 'danger' : 'primary'} disabled={pending} onClick={() => void onConfirm()}>
           {confirmLabel}
-        </button>
-      </div>
-    </dialog>
+        </Button>
+      </>}
+    >
+      {message ? <div id={descId}>{message}</div> : null}
+    </Dialog>
   )
 }

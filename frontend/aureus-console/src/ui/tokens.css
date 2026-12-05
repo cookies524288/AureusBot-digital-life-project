@@ -1,0 +1,167 @@
+@font-face {
+  font-family: 'Ark Pixel';
+  src: url('/assets/ark-pixel.woff2') format('woff2');
+  font-display: swap;
+}
+
+/* 配色对比度（D289）：文字/徽章色对各自底色按 WCAG 计算 ≥ 4.5:1；
+   浅色 --text-2 比 --text 浅但仍达标，所以 --text 同步压深一档。 */
+:root,
+[data-ui-preview-theme] {
+  --background: from var(--bg) h s l;
+  --foreground: from var(--text) h s l;
+  --card: from var(--surface) h s l;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --muted: from var(--surface-2) h s l;
+  --muted-foreground: from var(--text-2) h s l;
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --border: from var(--rule) h s l;
+  --input: var(--border);
+  --primary: from var(--gold) h s l;
+  --primary-foreground: from var(--bg) h s l;
+  --accent: from var(--gold-soft) h s l;
+  --accent-foreground: var(--foreground);
+  --destructive: from var(--danger) h s l;
+  --destructive-foreground: 0 0% 100%;
+  --ring: var(--primary);
+}
+
+:root,
+[data-ui-preview-theme='light'] {
+  color-scheme: light;
+  --bg: #fdf6e3;
+  --text: #405258;
+  --surface: #fffaeb;
+  --surface-2: #f2ebd6;
+  --rule: #e6dec6;
+  --text-2: #566b72;
+  --gold: #866400;
+  --gold-hover: #6b5000;
+  --gold-soft: #f6ebc6;
+  --danger: #b62927;
+  --danger-soft: #fae0d3;
+  --ok: #5f6e00;
+  --ok-soft: #eef0c6;
+  --warn: #b23d0e;
+  --warn-soft: #fbe3cb;
+  --info: #3d6b62;
+  --info-soft: #e3efec;
+  --event-blue: #268bd2;
+  --event-orange: #cb4b16;
+  --event-green: #859900;
+  --gold-strong: #d9c200;
+  --on-accent: #25292b;
+  --backdrop: rgb(37 41 43 / 45%);
+  --ping-rgb: 114 131 0;
+  --console-frame: #f4edd8;
+}
+
+:root {
+  --radius: 1rem;
+  /* 字体：默认像素体，正文、等宽、多行输入全部走 Ark Pixel；设置里可切到系统混合。 */
+  --font-pixel: 'Ark Pixel', 'Microsoft YaHei', sans-serif;
+  --font-system: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-system-mono: ui-monospace, 'Cascadia Mono', Consolas, 'Microsoft YaHei', monospace;
+  --console-pixel-font: var(--font-pixel);
+  --font-display: var(--font-body);
+  --font-body: var(--font-pixel);
+  --font-mono: var(--font-pixel);
+  /* 字号只用 12/14/16/20/24 五档。 */
+  --text-h1: 24px;
+  --text-h2: 20px;
+  --text-h3: 16px;
+  --text-body: 16px;
+  --text-label: 14px;
+  --text-meta: 12px;
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-slow: 320ms;
+  --motion-route: 500ms;
+  --motion-route-skeleton: 200ms;
+  --motion-dialog: 530ms;
+  --motion-route-blur: 5px;
+  --motion-dialog-blur: 6px;
+  --motion-drawer-blur: 5px;
+  --motion-dialog-offset: 7px;
+  --motion-drawer-offset: 12px;
+  --motion-ease: cubic-bezier(.22,.72,.24,1);
+  --touch-size: 36px;
+  --radius-control: 11px;
+  --radius-panel: 16px;
+  --radius-pill: 999px;
+  --space-xs: 6px;
+  --space-sm: 10px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --layer-sticky: 1;
+  --layer-nav: 30;
+  --layer-skip: 31;
+  --layer-toast: 900;
+  --ui-touch: var(--touch-size);
+  --ui-backdrop-filter: blur(2px);
+  --ui-btn-highlight: rgb(255 255 255 / 35%);
+}
+
+@media (max-width: 820px), (pointer: coarse) {
+  :root { --ui-touch: 44px; }
+}
+
+:root[data-font='system'] {
+  --font-body: var(--font-system);
+  --font-mono: var(--font-system-mono);
+  --console-pixel-font: var(--font-system);
+}
+
+:root[data-theme='dark'],
+[data-ui-preview-theme='dark'] {
+  color-scheme: dark;
+  --bg: #2e3436;
+  --text: #eeeeec;
+  --surface: #373d3f;
+  --surface-2: #414749;
+  --rule: #555753;
+  --text-2: #babdb6;
+  --gold: #edd400;
+  --gold-hover: #fff09a;
+  --gold-soft: #48421f;
+  --danger: #f7a0a0;
+  --danger-soft: #4d2828;
+  --ok: #8ae234;
+  --ok-soft: #303f23;
+  --warn: #fcaf3e;
+  --warn-soft: #493521;
+  --info: #8bd5c8;
+  --info-soft: #293a37;
+  --event-blue: #6fb8e8;
+  --event-orange: #fcaf3e;
+  --event-green: #b8d84a;
+  --gold-strong: var(--gold-hover);
+  --on-accent: #2e3436;
+  --backdrop: rgb(0 0 0 / 60%);
+  --ping-rgb: 138 226 52;
+  --console-frame: #25292b;
+}
+
+/* 保留控制台外壳的语义颜色和阴影别名。 */
+:root,
+[data-ui-preview-theme='light'] {
+  --shell-shadow: 0 1px 2px rgba(88,110,117,.06),0 2px 10px rgba(88,110,117,.06);
+  --shell-nav-shadow: 8px 0 28px rgba(88,110,117,.18);
+  --shell-warp: rgb(116 89 53 / 6%); --shell-weft: rgb(116 89 53 / 4%); --shell-glint: rgb(255 255 255 / 42%);
+  --shell-accent: #b58900; --shell-active: #755800;
+}
+:root[data-theme='dark'],
+[data-ui-preview-theme='dark'] {
+  --shell-shadow: 0 1px 2px rgba(0,0,0,.4),0 4px 16px rgba(0,0,0,.35);
+  --shell-nav-shadow: 8px 0 28px rgba(0,0,0,.48);
+  --shell-warp: rgb(211 215 207 / 3.5%); --shell-weft: rgb(0 0 0 / 7%); --shell-glint: rgb(211 215 207 / 4%);
+  --shell-accent: #edd400; --shell-active: #edd400;
+}
+
+:root,
+[data-ui-preview-theme] {
+  --shell-stitch: color-mix(in srgb,var(--gold) 24%,var(--rule));
+}

@@ -299,7 +299,8 @@ def platform_position(browser) -> dict[str, float]:
     _evaluate(
         browser,
         "const selector = 'button[aria-label=\"进入 QQ 会话\"]';"
-        "(await wait(() => document.querySelector(selector), 'QQ tile'))"
+        "(await wait(() => {const tile = document.querySelector(selector);"
+        "return tile && !tile.closest('[inert]') && tile;}, 'QQ tile 可交互'))"
         ".scrollIntoView({block:'center'});",
     )
     position = browser.evaluate(
