@@ -393,15 +393,20 @@ window.fetch = async (input, options) => {
   if (input === '/api/shutdown') window.shutdownResponses.push(response.status);
   return response;
 };
-window.confirm = () => false;
-const exitButton = document.querySelector('nav button[aria-label="退出程序"]');
+const exitButton = document.querySelector('nav button[aria-label="关闭程序"]');
 if (!exitButton || !exitButton.getClientRects().length) throw Error('主导航缺少退出按钮');
+const dialog = () => document.querySelector('.ui-confirm-dialog:modal');
+const action = label => [...(dialog()?.querySelectorAll('button:enabled') ?? [])]
+  .find(node => node.textContent.trim() === label);
 exitButton.click();
-await new Promise(requestAnimationFrame);
+await wait(dialog, '关机确认');
+if (shutdownRequests.length) throw Error('确认前已发送关机请求');
+(await wait(() => action('取消'), '取消按钮')).click();
+await wait(() => !dialog(), '取消后关闭确认框');
 if (shutdownRequests.length) throw Error('取消确认仍发送退出请求');
 if (!heading('总览')) throw Error('取消确认仍离开了应用');
-window.confirm = () => true;
 exitButton.click();
+(await wait(() => action('确定关机'), '确认按钮')).click();
 await wait(() => window.shutdownResponses.length === 1, '退出程序没有等待真实响应');
 if (shutdownRequests.join() !== 'POST') throw Error('确认后应只发送一次 POST');
 """,
@@ -465,10 +470,16 @@ window.fetch = async (input, options) => {
             """
 window.consoleSlow.holdNext = true;
 link('/timeline').click();
-await wait(() => heading('时间线') && window.consoleSlow.held === 1, '慢首读没有开始');
+await wait(() => location.pathname === '/timeline' && window.consoleSlow.held === 1,
+  '慢首读没有开始');
+const route = () => document.querySelector('.console-route');
+const skeleton = () => document.querySelector('.console-route-skeleton');
 const status = () => document.getElementById('console-wait-status');
 await wait(() => status() && !status().hidden && /后端忙/.test(status().innerText),
   '首读没有等待提示');
+if (!route().inert || !route().hasAttribute('data-route-waiting') || !skeleton().hidden) {
+  throw Error('首读未就绪时提前开始入场');
+}
 const initial = status().innerText;
 await sleep(1100);
 if (status().innerText === initial) throw Error('等待提示秒数没有递增');
@@ -476,7 +487,8 @@ link('/overview').click();
 await wait(() => heading('总览') && status().hidden, '离页后等待提示未清理');
 window.consoleSlow.releaseAll();
 link('/timeline').click();
-await wait(() => heading('时间线') && text('合成控制台活动记录'), '重新进入时间线');
+await wait(() => heading('时间线') && text('合成控制台活动记录') && !route().inert
+  && skeleton().hidden, '重新进入时间线并完成入场');
 if (!status().hidden) throw Error('首读完成后残留等待提示');
 window.consoleSlow.holdNext = true;
 """,
