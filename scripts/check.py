@@ -75,6 +75,14 @@ def has_import_contracts() -> bool:
 def build_checks(suite: str, *, release: bool = False) -> list[tuple[str, list[str]]]:
     """列出本次要跑的检查，每一项是（显示名称，命令），按从快到慢排列。"""
     checks = [
+        (
+            "文档卫生（check_docs_hygiene）",
+            [sys.executable, str(PROJECT_ROOT / "scripts" / "check_docs_hygiene.py")],
+        ),
+        (
+            "后端结构门禁（check_backend_guardrails）",
+            [sys.executable, str(PROJECT_ROOT / "scripts" / "check_backend_guardrails.py")],
+        ),
         ("格式（ruff format）", ["ruff", "format", "--check", "."]),
         ("代码规范（ruff check）", ["ruff", "check", "."]),
         ("类型（pyright）", [sys.executable, "-m", "pyright"]),

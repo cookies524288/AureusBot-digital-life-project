@@ -1,0 +1,42 @@
+{
+  "classes": {
+    "aureus/heartbeat/inbox_store.py::InboxStore": 43,
+    "aureus/people/directory.py::PeopleDirectory": 65
+  },
+  "files": {
+    "aureus/channels/qq.py": 1076,
+    "aureus/cli/debug_restart.py": 1135,
+    "aureus/core/migration_schema.py": 1345,
+    "aureus/heartbeat/context.py": 962,
+    "aureus/heartbeat/inbox_store.py": 1137,
+    "aureus/heartbeat/main_loop.py": 1061,
+    "aureus/heartbeat/planner_tools.py": 1214,
+    "aureus/memory/expression_index.py": 995,
+    "aureus/people/directory.py": 1171,
+    "aureus/people/history.py": 1351,
+    "aureus/web/learning_workbench_api.py": 1042,
+    "aureus/web/resource_api.py": 967,
+    "aureus/web/server.py": 1483
+  },
+  "functions": {
+    "aureus/channels/qq.py::QQChannel.__init__": 15,
+    "aureus/heartbeat/context.py::build_plan_prompt": 18,
+    "aureus/heartbeat/context.py::build_reply_request": 19,
+    "aureus/heartbeat/context.py::build_system_context": 17,
+    "aureus/heartbeat/initiative.py::decide": 13,
+    "aureus/heartbeat/planner_tools.py::dispatch_planner_tools": 18,
+    "aureus/heartbeat/qzone_platform.py::QzonePlatform.__init__": 13,
+    "aureus/heartbeat/reply_outbox.py::ReplyOutbox.enqueue": 15,
+    "aureus/plugins/host.py::PluginBackendHost.__init__": 15,
+    "aureus/web/app_compat.py::create_app": 64,
+    "aureus/web/inbox_api.py::register_inbox_routes": 15,
+    "aureus/web/learning_workbench_api.py::register_learning_workbench_routes.register_language.listing": 13,
+    "aureus/web/people_api.py::register_people_routes": 14,
+    "aureus/web/resource_api.py::register_resource_routes": 17
+  },
+  "thresholds": {
+    "max_class_methods": 40,
+    "max_file_lines": 900,
+    "max_func_args": 12
+  }
+}
