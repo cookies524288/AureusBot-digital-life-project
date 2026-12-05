@@ -1,0 +1,1 @@
+import{j as s,a7 as t}from"./index-Dyqf-7WQ.js";function c({className:a,...i}){return s.jsxs("label",{className:t("ui-switch",a),children:[s.jsx("input",{...i,type:"checkbox",role:"switch"}),s.jsx("span",{className:"ui-switch-track","aria-hidden":"true"})]})}export{c as S};
