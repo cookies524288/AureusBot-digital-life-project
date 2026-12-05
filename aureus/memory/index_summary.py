@@ -1,0 +1,569 @@
+"""总结记忆、知识向量及生命周期操作。"""
+
+import asyncio
+import sqlite3
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import closing
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from aureus.common.sqlite import (
+    open_connection,
+    write_transaction,
+)
+from aureus.common.write_queue import WritePriority
+from aureus.memory.consolidation import (
+    read_candidates,
+)
+from aureus.memory.correction import (
+    CorrectionOperation,
+    may_view_correction,
+    rollback_correction,
+    visible_operations,
+)
+from aureus.memory.history import (
+    HistoricalMemory,
+    MemoryEvidence,
+    MemorySource,
+    decode_history_row,
+)
+from aureus.memory.index_store import (
+    MAX_HIT_CHARS,
+    MemoryHit,
+    MemoryIndexStore,
+)
+from aureus.memory.knowledge_vectors import (
+    KnowledgeItem,
+    find_vectors,
+    missing_items,
+    store_vectors,
+    vector_available,
+)
+from aureus.memory.lifecycle import (
+    LifecycleAction,
+    LifecycleOperation,
+    change_plan,
+    operation_history,
+    preview_change,
+    recallable_summary_versions,
+)
+from aureus.memory.resources import (
+    browse_text_resources,
+)
+from aureus.memory.summary_protocol import PreviousFact, SummaryDelta, SummaryScope, SummaryWindow
+from aureus.memory.summary_store import (
+    EvidenceCheck,
+    ScopeCheck,
+    WindowCheck,
+    knowledge_summaries,
+    previous_summary,
+    profile_refresh_facts,
+    save_summary,
+    search_authorized_summaries,
+    summary_cursor,
+    summary_detail,
+)
+
+
+class MemorySummaryIndex(MemoryIndexStore):
+    """管理总结与知识向量的证据和可见范围。"""
+
+    def _knowledge_items(
+        self,
+        conn: sqlite3.Connection,
+        summary_scope: SummaryScope | None,
+    ) -> Iterator[KnowledgeItem]:
+        point = self._clock.now().timestamp()
+        rows = conn.execute(
+            """SELECT h.*, coalesce(edit.edited_content, h.content) AS effective_content
+            FROM memory_history h LEFT JOIN memory_edits edit
+                ON edit.kind='history' AND edit.entry_id=h.id
+            WHERE json_extract(h.source_key, '$[2]') = 'paragraphs'
+                AND h.status = 'active'
+                AND (h.valid_from IS NULL OR h.valid_from <= ?)
+                AND (h.valid_to IS NULL OR h.valid_to > ?)
+                AND coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)
+                AND NOT coalesce(edit.is_bundle_removed, 0) ORDER BY h.id""",
+            (point, point),
+        )
+        for row in rows:
+            yield KnowledgeItem(
+                "history", replace(decode_history_row(row), text=row["effective_content"])
+            )
+        allows, check = self.summary_scope_allowed, self.summary_evidence
+        if check is not None and (allows is not None or summary_scope is not None):
+            for kind, memory in knowledge_summaries(
+                conn,
+                check,
+                allows or (lambda source_scope: source_scope == summary_scope),
+            ):
+                yield KnowledgeItem(kind, memory)
+        if (
+            self._config.consolidation_enabled
+            and conn.execute("SELECT 1 FROM sqlite_schema WHERE name='timeline'").fetchone()
+            is not None
+        ):
+            for candidate in read_candidates(
+                conn, point, self._config.consolidation_half_life_days, -1
+            ):
+                timestamp = (
+                    datetime.fromtimestamp(candidate.last_seen, UTC)
+                    if candidate.last_seen is not None
+                    else None
+                )
+                yield KnowledgeItem(
+                    "candidate",
+                    HistoricalMemory(
+                        MemorySource(
+                            "aureus", "memory", "extracted_facts", (candidate.fingerprint,)
+                        ),
+                        candidate.text,
+                        "整理记忆",
+                        recorded_at=timestamp,
+                        evidence=tuple(
+                            MemoryEvidence("derived_source", source)
+                            for source in candidate.evidence
+                        ),
+                    ),
+                )
+
+        if self._profile_summaries is not None:
+            for person_id, name, summary in self._profile_summaries():
+                yield KnowledgeItem(
+                    "profile",
+                    HistoricalMemory(
+                        MemorySource("aureus", "people", "profile_summary", (person_id,)),
+                        summary,
+                        name,
+                        person_key=f"aureus:{person_id}",
+                    ),
+                )
+
+    def knowledge_missing(self, space: str) -> list[KnowledgeItem]:
+        """后台读取当前空间的一批待嵌入内容。"""
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            conn.execute("BEGIN")
+            if not vector_available(conn):
+                return []
+            return missing_items(
+                conn,
+                space,
+                self._knowledge_items(conn, None),
+                self._config.knowledge_vector_backfill_batch,
+            )
+
+    async def publish_knowledge_vectors(
+        self,
+        space: str,
+        items: Sequence[KnowledgeItem],
+        vectors: Sequence[Sequence[float]],
+    ) -> None:
+        """通过专用写队列短事务保存派生向量。"""
+
+        def write(conn: sqlite3.Connection) -> None:
+            store_vectors(conn, space, items, vectors, self._clock.now().timestamp())
+
+        if self._write_queue is not None:
+            await asyncio.wrap_future(
+                self._write_queue.submit(
+                    "memory.knowledge_vectors",
+                    WritePriority.BACKGROUND,
+                    write,
+                )
+            )
+        else:
+
+            def write_standalone() -> None:
+                with write_transaction(self._db_path, operation="memory.knowledge_vectors") as conn:
+                    write(conn)
+
+            await asyncio.to_thread(write_standalone)
+
+    def search_knowledge_vectors(
+        self,
+        space: str,
+        query: Sequence[float],
+        limit: int,
+        *,
+        summary_scope: SummaryScope | None = None,
+        fact_only: bool | None = None,
+        include_user_extractions: bool = True,
+    ) -> list[MemoryHit]:
+        """只召回所选空间中当前内容和启用状态仍匹配的知识。"""
+        if not self._config.knowledge_vector_enabled or limit <= 0:
+            return []
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            conn.execute("BEGIN")
+            if not vector_available(conn):
+                return []
+            items = (
+                item
+                for item in self._knowledge_items(conn, summary_scope)
+                if (fact_only is None or (item.kind in ("fact", "candidate")) == fact_only)
+                and (include_user_extractions or item.kind != "candidate")
+                and (summary_scope is not None or item.kind not in ("summary", "fact"))
+            )
+            matches = find_vectors(conn, space, query, items, limit)
+        return [
+            MemoryHit(
+                None,
+                item.recorded_at,
+                item.actor_label,
+                item.text[:MAX_HIT_CHARS],
+                item.source,
+                item.time_precision,
+                item.evidence,
+                score,
+            )
+            for item, score in matches
+        ]
+
+    def summary_reference(
+        self, scope: SummaryScope
+    ) -> tuple[int, tuple[str, ...], tuple[PreviousFact, ...]]:
+        """在同一只读快照获取会话游标与当前已采纳参考。"""
+        check = self.summary_evidence
+        with closing(open_connection(self._db_path)) as conn:
+            conn.execute("BEGIN")
+            cursor = summary_cursor(conn, scope)
+            summaries, facts = previous_summary(conn, scope, check) if check else ((), ())
+            return cursor, summaries, facts
+
+    def _commit_summary(
+        self,
+        conn: sqlite3.Connection,
+        window: SummaryWindow,
+        delta: SummaryDelta,
+        check_window: WindowCheck,
+    ) -> bool:
+        check = self.summary_evidence
+        return check is not None and save_summary(
+            conn,
+            window,
+            delta,
+            self._clock.now(),
+            check_window,
+            check,
+            audit_corrections=self._config.auto_correction_enabled,
+            person_for_claim=self.summary_person_for_claim,
+        )
+
+    def commit_summary(
+        self, window: SummaryWindow, delta: SummaryDelta, check_window: WindowCheck
+    ) -> bool:
+        """整批写入派生事实及来源；没有授权读取器时不推进游标。"""
+        with write_transaction(self._db_path, operation="memory.commit_summary") as conn:
+            return self._commit_summary(conn, window, delta, check_window)
+
+    async def async_commit_summary(
+        self,
+        window: SummaryWindow,
+        delta: SummaryDelta,
+        check_window: WindowCheck,
+    ) -> bool:
+        """生产运行的记忆总结经专用写队列提交。"""
+        if self._write_queue is None:
+            return await asyncio.to_thread(self.commit_summary, window, delta, check_window)
+        return await asyncio.wrap_future(
+            self._write_queue.submit(
+                "memory.commit_summary",
+                WritePriority.BACKGROUND,
+                lambda conn: self._commit_summary(conn, window, delta, check_window),
+            )
+        )
+
+    def list_memory_corrections(
+        self,
+        allows: ScopeCheck,
+        active: Callable[[], bool],
+        offset: int,
+        limit: int,
+    ) -> tuple[list[CorrectionOperation], int] | None:
+        """只返回当前授权的纠错元数据以及分页总数。"""
+        if not active():
+            return None
+        with self._read_pool.connection() as conn:
+            items = list(visible_operations(conn, allows))
+        return (items[offset : offset + limit], len(items)) if active() else None
+
+    async def rollback_memory_correction(
+        self,
+        operation_id: str,
+        *,
+        allows: ScopeCheck | None = None,
+        active: Callable[[], bool] | None = None,
+    ) -> bool | None:
+        """按操作 ID 原子回滚最新有效更正，保留发生记录。"""
+
+        def write(conn: sqlite3.Connection) -> bool | None:
+            if (active is not None and not active()) or (
+                allows is not None and not may_view_correction(conn, operation_id, allows)
+            ):
+                return None
+            return rollback_correction(conn, operation_id, self._clock.now())
+
+        if self._write_queue is not None:
+            return await asyncio.wrap_future(
+                self._write_queue.submit(
+                    "memory.rollback_correction",
+                    WritePriority.USER,
+                    write,
+                )
+            )
+
+        def write_standalone() -> bool | None:
+            with write_transaction(self._db_path, operation="memory.rollback_correction") as conn:
+                return write(conn)
+
+        return await asyncio.to_thread(write_standalone)
+
+    def browse_text_resources(
+        self,
+        query: str,
+        category: str,
+        status: str,
+        recall: str,
+        offset: int,
+        limit: int,
+        *,
+        removed: bool = False,
+        can_show_summary: ScopeCheck | None = None,
+        summary_only: bool = False,
+    ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
+        """浏览同一目录下的新旧文字原件，保留各自的维护定位键。"""
+        with self._read_pool.connection() as conn:
+            return browse_text_resources(
+                conn,
+                query,
+                category,
+                status,
+                recall,
+                offset,
+                limit,
+                self._clock.now(),
+                removed=removed,
+                summary_access=self._summary_access(can_show_summary),
+                summary_only=summary_only,
+            )
+
+    def profile_refresh_facts(
+        self,
+        connection: sqlite3.Connection,
+        person_id: int,
+        permission: ScopeCheck,
+        fact_ids: tuple[int, ...] | None = None,
+        *,
+        historical: bool = False,
+    ) -> tuple[tuple[int, str], ...]:
+        """按当前人物归属和证据授权读取画像材料。"""
+        access = self._summary_access(permission)
+        resolve = self.summary_person_for_claim
+        if access is None or resolve is None:
+            return ()
+        return profile_refresh_facts(
+            connection, person_id, *access, resolve, fact_ids, historical=historical
+        )
+
+    async def write_profile_refresh(
+        self, write: Callable[[sqlite3.Connection], bool], *, review: bool = False
+    ) -> bool:
+        """画像版本和标脏一起进入共享写队列，审核按用户写入优先级。"""
+        operation = "people.review_profile_refresh" if review else "people.profile_refresh"
+        if self._write_queue is not None:
+            priority = WritePriority.USER if review else WritePriority.BACKGROUND
+            return await asyncio.wrap_future(self._write_queue.submit(operation, priority, write))
+
+        def standalone() -> bool:
+            with write_transaction(self._db_path, operation=operation) as conn:
+                return write(conn)
+
+        return await asyncio.to_thread(standalone)
+
+    def _summary_access(
+        self, permission: ScopeCheck | None
+    ) -> tuple[ScopeCheck, EvidenceCheck] | None:
+        allows, check = self.summary_scope_allowed, self.summary_evidence
+        if allows is None or check is None or permission is None:
+            return None
+        return lambda scope: allows(scope) and permission(scope), check
+
+    def summary_resource(
+        self, source: MemorySource, can_show_summary: ScopeCheck
+    ) -> HistoricalMemory | None:
+        """读取当前管理者可知的派生事实详情，不查原文正文。"""
+        access = self._summary_access(can_show_summary)
+        if access is None:
+            return None
+        with self._read_pool.connection() as conn:
+            conn.execute("BEGIN")
+            return summary_detail(conn, source, *access)
+
+    def recent_reflection_material(self) -> tuple[HistoricalMemory, ...]:
+        """取近 24 小时内当前获准、仍有原件的摘要和事实正文。"""
+        allows, check = self.summary_scope_allowed, self.summary_evidence
+        if allows is None or check is None:
+            return ()
+        now = self._clock.now().astimezone(UTC)
+        with self._read_pool.connection() as conn:
+            conn.execute("BEGIN")
+            return tuple(
+                memory
+                for _, memory in knowledge_summaries(
+                    conn, check, allows, since=now - timedelta(hours=24), through=now
+                )
+            )
+
+    def reflection_sources_current(self, encoded: Sequence[str]) -> bool:
+        """原取材窗口已经结束，只复核所引来源是否至少有一个仍可用。"""
+        allows, check = self.summary_scope_allowed, self.summary_evidence
+        if allows is None or check is None:
+            return False
+        sources = tuple(MemorySource.decode(item) for item in encoded)
+        with self._read_pool.connection() as conn:
+            conn.execute("BEGIN")
+            return any(
+                memory.source in sources
+                for _, memory in knowledge_summaries(conn, check, allows, sources=sources)
+            )
+
+    def compare_summary_recall(
+        self,
+        cases: Sequence[tuple[Sequence[str], Sequence[MemorySource]]],
+        limit: int,
+        permission: ScopeCheck,
+    ) -> tuple[list[list[str]], dict[MemorySource, str]] | None:
+        """只比较管理域中当前获准的派生事实，不返回证据或正文。"""
+        access = self._summary_access(permission)
+        if access is None:
+            return None
+        with self._read_pool.connection() as conn:
+            conn.execute("BEGIN")
+            expected = tuple(dict.fromkeys(source for _, sources in cases for source in sources))
+            if recallable_summary_versions(conn, expected, self._clock.now(), access) is None:
+                return None
+            allows, check = access
+            rankings = [
+                [
+                    hit.source
+                    for hit in search_authorized_summaries(
+                        conn, terms, check, allows, limit, since=None, before=None
+                    )
+                ]
+                for terms, _ in cases
+            ]
+            sources = tuple(dict.fromkeys([*expected, *(item for row in rankings for item in row)]))
+            versions = recallable_summary_versions(conn, sources, self._clock.now(), access)
+            if versions is None:
+                return None
+            return (
+                [[source.encode() for source in row] for row in rankings],
+                dict(zip(sources, versions, strict=True)),
+            )
+
+    def confirm_summary_recall(
+        self,
+        versions: dict[MemorySource, str],
+        permission: ScopeCheck,
+    ) -> bool:
+        """通过现有只读检修规则，重新核对授权会话事实及原件版本。"""
+        access = self._summary_access(permission)
+        if access is None:
+            return False
+        with self._read_pool.connection() as conn:
+            conn.execute("BEGIN")
+            current = recallable_summary_versions(conn, tuple(versions), self._clock.now(), access)
+            return current == tuple(versions.values())
+
+    def preview_lifecycle(
+        self,
+        source: MemorySource,
+        action: LifecycleAction,
+        text: str | None,
+        can_show_summary: ScopeCheck | None,
+        session_active: Callable[[], bool],
+    ) -> dict[str, object] | None:
+        """预览可信事实、关系或情景的单项变更。"""
+        return preview_change(
+            self._db_path,
+            source,
+            action,
+            text,
+            self._clock.now(),
+            self._summary_access(can_show_summary),
+            session_active,
+        )
+
+    def lifecycle_history(
+        self,
+        source: MemorySource,
+        can_show_summary: ScopeCheck | None,
+        session_active: Callable[[], bool],
+        offset: int,
+        limit: int,
+    ) -> tuple[list[LifecycleOperation], int] | None:
+        """查询可追溯的检修历史，不公开已替代正文。"""
+        with self._read_pool.connection() as conn:
+            return operation_history(
+                conn,
+                source,
+                self._clock.now(),
+                self._summary_access(can_show_summary),
+                session_active,
+                offset,
+                limit,
+            )
+
+    def apply_lifecycle(
+        self,
+        plan: str,
+        can_show_summary: ScopeCheck | None,
+        session_active: Callable[[], bool],
+        *,
+        undo: bool,
+    ) -> dict[str, object] | None:
+        """应用或撤销服务端计划，原子复核有效来源和版本。"""
+        return change_plan(
+            self._db_path,
+            plan,
+            self._clock.now(),
+            self._summary_access(can_show_summary),
+            session_active,
+            undo=undo,
+        )
+
+    def recheck_summary_hits(
+        self, hits: Sequence[MemoryHit], target: SummaryScope | None
+    ) -> list[MemoryHit]:
+        """规划之后再次核对已选会话事实，不把撤权的材料送给回复器。"""
+        if not any(hit.requires_summary_recheck for hit in hits):
+            return list(hits)
+        allows, check = self.summary_scope_allowed, self.summary_evidence
+        if allows is None or check is None or target is None or not allows(target):
+            return [hit for hit in hits if not hit.requires_summary_recheck]
+        with closing(open_connection(self._db_path)) as conn:
+            conn.execute("BEGIN")
+            verified = []
+            for hit in hits:
+                if not hit.requires_summary_recheck or hit.source is None:
+                    verified.append(hit)
+                    continue
+                if hit.is_summary_fact:
+                    row = summary_detail(conn, hit.source, allows, check)
+                    valid = (
+                        row is not None
+                        and row.is_recallable
+                        and row.text[:MAX_HIT_CHARS] == hit.text
+                    )
+                else:
+                    valid = any(
+                        candidate.source == hit.source
+                        and candidate.text[:MAX_HIT_CHARS] == hit.text
+                        for kind, candidate in knowledge_summaries(conn, check, allows)
+                        if kind == "summary"
+                    )
+                if valid:
+                    verified.append(hit)
+            if not allows(target):
+                return [hit for hit in verified if not hit.requires_summary_recheck]
+            return verified

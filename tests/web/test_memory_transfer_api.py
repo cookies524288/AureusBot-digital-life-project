@@ -23,7 +23,7 @@ from aureus.memory import (
     MemoryIndex,
     MemorySource,
 )
-from aureus.memory import index as memory_index
+from aureus.memory import index_store as memory_index
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
 from aureus.timeline import ActorType, TimelineDatabase
 from aureus.web import create_app

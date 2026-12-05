@@ -20,7 +20,7 @@ from aureus.memory import (
     MemoryIndex,
     MemorySource,
 )
-from aureus.memory import index as index_module
+from aureus.memory import index_store as index_module
 from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord
 
 
