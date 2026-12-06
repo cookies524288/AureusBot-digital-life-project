@@ -47,7 +47,6 @@
 .console-nav .shell-item[aria-current='page']::before { transform:scaleY(1); }
 .shell-foot { position:relative; display:flex; flex-direction:column; gap:2px; padding-top:var(--space-xs-plus); border-top:1px dashed var(--shell-stitch); }
 .console-layout > .console-main { position:relative; display:flex; flex-direction:column; grid-column:2; grid-row:1; min-width:0; min-height:0; overflow:hidden; margin:var(--space-xs-plus) var(--space-xs-plus) var(--space-xs-plus) var(--layout-row-pad-x); background-color:var(--bg); border:1px solid var(--rule); border-radius:var(--radius-panel); box-shadow:var(--shadow-card); }
-.console-layout > .console-main,.console-auth { --crossing:conic-gradient(at 4px 1px,transparent 75%,var(--shell-glint) 0); background-image:var(--crossing),var(--crossing),linear-gradient(90deg,var(--shell-warp) 1px,transparent 1px),linear-gradient(var(--shell-weft) 1px,transparent 1px); background-size:12px 12px,12px 12px,6px 6px,6px 6px; background-position:0 0,6px 6px,0 0,0 0; }
 /* 正文和骨架由同一份路由元信息控制外边距和版心。 */
 .console-route-viewport {
   position:relative;
