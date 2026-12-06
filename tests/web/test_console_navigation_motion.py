@@ -284,7 +284,7 @@ const server = await createServer({root:process.cwd(),configFile:false,base:'/',
  resolveId(id){if(id.endsWith('__alert_fixture.tsx'))
    return process.cwd()+'/src/__alert_fixture.tsx'},
  load(id){if(id.endsWith('/src/__alert_fixture.tsx'))return entry}}],
- server:{host:'127.0.0.1',port:Number(process.env.ALERT_PORT),strictPort:true}});
+ server:{host:'127.0.0.1',port:Number(process.env.ALERT_PORT),strictPort:false}});
 await server.listen();console.log('ALERT_ORIGIN='+server.resolvedUrls.local[0]);
 process.stdin.once('data',async()=>{await server.close();process.exit(0)});
 """
@@ -300,12 +300,14 @@ process.stdin.once('data',async()=>{await server.close();process.exit(0)});
     )
     try:
         assert process.stdout is not None
+        startup_output: list[str] = []
         while True:
             line = process.stdout.readline()
-            assert line, "合成学习弹层服务启动失败"
+            assert line, "合成学习弹层服务启动失败\n" + "".join(startup_output)
             if line.startswith("ALERT_ORIGIN="):
                 origin = line.partition("=")[2].strip().rstrip("/")
                 break
+            startup_output.append(line)
         with _console_browser(tmp_path / "browser", origin, 1280, 800) as browser:
             _navigate(browser, "/synthetic-alert.html")
             _evaluate(
