@@ -110,7 +110,7 @@
   --mat-progress-track: var(--surface-2);
   --mat-progress-track-shadow: var(--shadow-inset);
   --mat-progress-fill: var(--gold);
-  --mat-row-hover-bg: rgb(134 100 0 / 7%);
+  --mat-row-hover-bg: rgb(88 110 117 / 8%);
 
   --mat-nav-bg: var(--console-frame);
   --mat-nav-blur: var(--ui-backdrop-filter);
@@ -125,18 +125,18 @@
   --mat-organ-cable-color: #a77e2f;
   --mat-organ-cable-active: var(--gold);
   --mat-organ-cable-return: var(--info);
-  --mat-organ-cable-relay: #817499;
-  --mat-organ-tile-text: #465a57;
-  --mat-organ-tile-muted: #626c5c;
-  --mat-organ-tile-shadow: rgb(33 44 38 / 16%);
-  --mat-overview-ring-color: #ded1a7;
-  --mat-overview-star-color: #b87e18;
+  --mat-organ-cable-relay: #6c71c4;
+  --mat-organ-tile-text: var(--text);
+  --mat-organ-tile-muted: var(--text-2);
+  --mat-organ-tile-shadow: rgb(7 54 66 / 16%);
+  --mat-overview-ring-color: #e2dac2;
+  --mat-overview-star-color: #b58900;
   --mat-overview-wave-color: var(--mat-overview-star-color);
   --mat-overview-tile-text: var(--mat-organ-tile-text);
   --mat-overview-tile-muted: var(--mat-organ-tile-muted);
-  --mat-overview-tile-rule: #c5b995;
-  --mat-overview-tile-shadow: rgb(90 77 43 / 18%);
-  --mat-overview-signal: #aa7916;
+  --mat-overview-tile-rule: #cbc4ac;
+  --mat-overview-tile-shadow: rgb(7 54 66 / 18%);
+  --mat-overview-signal: var(--gold);
   --mat-overview-star-glint: #ffe295;
   --mat-overview-star-edge: #796023;
   --mat-overview-star-paused: #786132;

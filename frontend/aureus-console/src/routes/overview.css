@@ -1,5 +1,5 @@
 .console-overview-page {
-  --tile-finish: sepia(.42) saturate(1.45) brightness(.96);
+  --tile-finish: brightness(.9) sepia(.3) saturate(.7) brightness(1.02);
   --tile-ink: var(--mat-overview-tile-text);
   --tile-muted: var(--mat-overview-tile-muted);
   --tile-rule: var(--mat-overview-tile-rule);
