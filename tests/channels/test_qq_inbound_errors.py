@@ -135,6 +135,8 @@ async def test_reaction_notice_timeline_error_does_not_close_transport(
             remote, post_type="notice", self_id=ACCOUNT, group_id=GROUP, user_id=2200, **fields
         )
         await peer.send(remote, **event(31, 2200, "下一条", group=GROUP))
+        notice = await messages.get()
+        assert notice.direction == "notice" and notice.perception.components[0].kind == kind
         assert (await messages.get()).perception.content == "下一条" and len(peer.handshakes) == 1
         fail.assert_called_once()
         assert f"{kind} 通知回调失败" in caplog.text and "database is locked" in caplog.text

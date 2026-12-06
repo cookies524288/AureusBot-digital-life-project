@@ -48,6 +48,7 @@ from .onebot import (
 )
 from .onebot_transport import OneBotError, OneBotTransport, decode_media_base64
 from .qq_desktop import DesktopError, QQDesktop
+from .qq_inbox import describe_poke, display_name, save_delivered
 from .qq_rich import attachment_mime, emoji_id, face_label, platform_media_url, short_text
 from .qzone import QzoneChannel
 from .web import HeartbeatHandle
@@ -61,10 +62,6 @@ _MP3_LIMIT = 700 * 1024
 
 type _ActionKey = tuple[ConversationKey, str, QQChatAction]
 type _PokeTimes = OrderedDict[tuple[ConversationKey, str], datetime]
-
-
-def _display_name(value: object) -> str:
-    return " ".join(value.split()) if isinstance(value, str) else ""
 
 
 class QQChannel:
@@ -353,6 +350,9 @@ class QQChannel:
         if notice_key in self._recent_notices:
             return
         component = perception.components[0]
+        if component.kind == "poke":
+            perception = describe_poke(perception, route, payload, self._bot_names())
+            component = perception.components[0]
         store = self._inbox_store
         target = component.target_message_id
         original = (
@@ -402,7 +402,6 @@ class QQChannel:
             await self._notify_social(
                 replace(
                     perception,
-                    content="对方戳了你一下。",
                     trust=TrustLevel.VERIFIED_CONTACT,
                     mentioned=True,
                 )
@@ -590,31 +589,31 @@ class QQChannel:
     ) -> bool:
         assert self._inbox_store is not None
         sender = payload.get("sender")
-        nickname = _display_name(sender.get("nickname")) if isinstance(sender, dict) else ""
-        card = _display_name(sender.get("card")) if isinstance(sender, dict) else ""
+        nickname = display_name(sender.get("nickname")) if isinstance(sender, dict) else ""
+        card = display_name(sender.get("card")) if isinstance(sender, dict) else ""
         group = route.kind == "group"
         group_id = route.recipient_id
-        name = _display_name(payload.get("group_name")) if group else nickname
+        name = display_name(payload.get("group_name")) if group else nickname
         if group and name:
             self._group_names[group_id] = name
         sender_name = (card or nickname) if group else nickname
         conversation_name = (name or self._group_names.get(group_id, "")) if group else name
         try:
             if archive is not None:
-                await asyncio.to_thread(
+                message = await asyncio.to_thread(
                     self._inbox_store.archive,
                     perception,
                     sender_name=sender_name,
                     conversation_name=conversation_name,
                     notice=archive == "notice",
                 )
-                return True
-            message = await asyncio.to_thread(
-                self._inbox_store.add,
-                perception,
-                sender_name=sender_name,
-                conversation_name=conversation_name,
-            )
+            else:
+                message = await asyncio.to_thread(
+                    self._inbox_store.add,
+                    perception,
+                    sender_name=sender_name,
+                    conversation_name=conversation_name,
+                )
         except (SQLiteError, WriteGateTimeoutError):
             logger.exception("QQ 收件箱写入失败")
             return False
@@ -640,7 +639,7 @@ class QQChannel:
         group_id = key.recipient_id
         try:
             data = await self._transport.call(socket, "get_group_info", {"group_id": group_id})
-            name = _display_name(data.get("group_name"))
+            name = display_name(data.get("group_name"))
             if name and group_id not in self._group_names:
                 assert self._inbox_store is not None
                 await asyncio.to_thread(self._inbox_store.rename, key, name)
@@ -1048,46 +1047,12 @@ class QQChannel:
         *,
         direction: str = "outgoing",
     ) -> None:
-        if self._inbox_store is None:
-            return
-        identifier = message_id(receipt_id)
-        if identifier is None:
-            logger.warning("QQ 发送回执缺少有效消息键，无法归档外发消息")
-            return
-        text, _, quoted, _, components = read_message_segments(segments, route.account_id)
-        perception = Perception(
-            message.channel,
-            route.account_id,
-            "[表情]" if message.emoji_digest is not None else text or message.content or "[图片]",
-            message.visibility,
-            TrustLevel.VERIFIED_CONTACT,
-            route=replace(route, message_id=identifier),
-            quoted_message_id=quoted,
-            source_message_id=message_id(route.message_id)
-            if message.timeline_id is not None
-            else None,
-            components=components,
+        await save_delivered(
+            self._inbox_store,
+            self._on_inbox_message,
+            message,
+            route,
+            receipt_id,
+            segments,
+            direction=direction,
         )
-        if direction == "incoming":
-            saved = await asyncio.to_thread(
-                self._inbox_store.add,
-                perception,
-                sender_name=message.sender_name,
-                conversation_name="",
-            )
-            if saved is not None and self._on_inbox_message is not None:
-                result = self._on_inbox_message(saved)
-                if inspect.isawaitable(result):
-                    await result
-        else:
-            result = await asyncio.to_thread(
-                self._inbox_store._add,
-                perception,
-                message.sender_name,
-                "",
-                "outgoing",
-            )
-            if result is not None and message.timeline_id is not None and self._on_inbox_message:
-                notification = self._on_inbox_message(result)
-                if inspect.isawaitable(notification):
-                    await notification

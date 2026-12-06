@@ -137,7 +137,8 @@ def decode_poke_notice(payload: dict[str, Any], receiving_account: str) -> Perce
     return Perception(
         QQ_CHANNEL_NAME,
         actor or "",
-        "[戳一戳]",
+        f"{actor}{_notice_text(payload.get('action')) or '戳了戳'}{target}"
+        f"{_notice_text(payload.get('suffix')) or ''}",
         visibility,
         TrustLevel.UNVERIFIED,
         route=MessageRoute(receiving_account, kind, recipient, f"poke:{uuid4().hex}"),

@@ -161,7 +161,19 @@ async def test_snowluma_components_are_scoped_archived_and_replayed(tmp_path: Pa
                     ],
                 ),
             )
+            poke_notice = await notified.get()
+            assert (
+                poke_notice.perception.content
+                == str(FRIEND) + "<img src=https://invalid.example/>" + str(THIRD_PARTY) + "肩膀"
+            )
+            assert poke_notice.perception.components[0].target_name == str(THIRD_PARTY)
             await fake.send(remote, **event(14, OWNER, "同步屏障"))
+            other_notices = [await notified.get() for _ in range(3)]
+            assert {item.perception.content for item in other_notices} >= {
+                str(OWNER) + "戳了戳" + str(ACCOUNT),
+                str(ACCOUNT) + "戳了戳" + str(OWNER),
+            }
+            await fake.send(remote, **event(15, OWNER, "同步屏障"))
             assert (await notified.get()).perception.content == "同步屏障"
             assert notified.empty() and fake.messages.empty()
             route = mixed.perception.route

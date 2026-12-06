@@ -91,6 +91,7 @@ class MessageComponent:
     text: str | None = None
     attachment_index: int | None = None
     target_account_id: str | None = None
+    target_name: str | None = None
     target_message_id: str | None = None
     all_members: bool = False
     poke_type: int | None = None

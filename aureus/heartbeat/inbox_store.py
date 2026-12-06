@@ -380,9 +380,9 @@ class InboxStore:
         """保存入站消息，重复投递返回 None。"""
         return self._add(perception, sender_name, conversation_name, "incoming")
 
-    def add_delivered(self, perception: Perception, *, sender_name: str) -> None:
+    def add_delivered(self, perception: Perception, *, sender_name: str) -> InboxMessage | None:
         """保存平台已确认的外发消息，不增加未读数。"""
-        self._add(perception, sender_name, "", "outgoing")
+        return self._add(perception, sender_name, "", "outgoing")
 
     def find_platform_message(
         self, conversation: ConversationKey, platform_message_id: str
@@ -494,9 +494,10 @@ class InboxStore:
 
     def archive(
         self, perception: Perception, *, sender_name: str, conversation_name: str, notice: bool
-    ) -> None:
+    ) -> InboxMessage | None:
         """只保存平台事件，不进入未读、特别关心和回复流程。"""
-        self._add(perception, sender_name, conversation_name, "notice" if notice else "archived")
+        direction = "notice" if notice else "archived"
+        return self._add(perception, sender_name, conversation_name, direction)
 
     def _add(
         self, perception: Perception, sender_name: str, conversation_name: str, direction: str
@@ -515,7 +516,6 @@ class InboxStore:
         fallback = f"群 {key.recipient_id}" if key.kind == "group" else key.recipient_id
         scope = key.language_scope_key()
         attachments = json.dumps([_attachment_data(item) for item in perception.attachments])
-        operation = "inbox.add"
 
         def insert(database: Connection) -> InboxMessage | None:
             if (
@@ -538,9 +538,9 @@ class InboxStore:
             ).fetchone()
             added = database.execute(
                 """INSERT INTO inbox_messages (id, conversation_id, message_id, sender_id,
-                sender_name,
-                content, visibility, trust, mentioned, quoted_message_id, source_timestamp,
-                source_message_id, timestamp, received_at, attachments, direction, components)
+                sender_name, content, visibility, trust, mentioned, quoted_message_id,
+                source_timestamp, source_message_id, timestamp, received_at, attachments,
+                direction, components)
                 VALUES ((SELECT high_water + 1 FROM inbox_message_sequence WHERE id=1),
                         ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (conversation_id, message_id) DO NOTHING RETURNING id""",
@@ -570,8 +570,8 @@ class InboxStore:
             return _message(row)
 
         if self._write_queue is not None:
-            return self._write_queue.submit(operation, WritePriority.FOREGROUND, insert).result()
-        with write_transaction(self._path, operation=operation) as database:
+            return self._write_queue.submit("inbox.add", WritePriority.FOREGROUND, insert).result()
+        with write_transaction(self._path, operation="inbox.add") as database:
             return insert(database)
 
     def rename(self, conversation: ConversationKey, name: str) -> None:

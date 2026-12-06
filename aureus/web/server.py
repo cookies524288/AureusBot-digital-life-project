@@ -604,7 +604,6 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         if (
             context.flags.incremental_updates_enabled
             and record.event_type == EVENT_REPLY_DELIVERED
-            and record.visibility is not VisibilityScope.PRIVATE
             and record.metadata.get("channel") == "qq"
         ):
             fields = {

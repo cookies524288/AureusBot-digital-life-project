@@ -295,7 +295,11 @@ async def test_qq_history_only_accepts_platform_deliveries(tmp_path: Path) -> No
                 )
             await asyncio.gather(*channel._sending)
             await fake.send(remote, **event(32, 2200, "迟到", group=GROUP, time=1))
+            delivered = await notified.get()
+            assert delivered.direction == "outgoing"
+            assert delivered.perception.content == "真正发送"
             late = await notified.get()
+            assert late.direction == "incoming"
             assert late.timestamp < inbound.timestamp
     reopened = InboxStore(path, clock)
     history = reopened.list_messages(inbound.conversation)
