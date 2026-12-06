@@ -42,7 +42,7 @@
 .console-nav .shell-item .shell-label { min-width:0; overflow:hidden; white-space:nowrap; }
 [data-theme='dark'] .console-nav :is(.shell-item,.shell-group) { color:var(--text-2); }
 .console-nav .shell-item:not(:disabled):hover { background:var(--mat-btn-default-bg-hover); color:var(--mat-btn-default-text); }
-.console-nav .shell-item[aria-current='page'] { background:var(--mat-nav-item-active-bg); color:var(--mat-nav-item-active-text); font-weight:600; }
+.console-nav .shell-item[aria-current='page'] { background:var(--mat-nav-item-active-bg); color:var(--mat-nav-item-active-text); font-weight:600; box-shadow:inset 0 1px 0 var(--highlight); }
 .console-nav .shell-item::before { content:''; position:absolute; left:-8px; top:calc(50% - 9px); width:3px; height:18px; border-radius:0 var(--radius-marker) var(--radius-marker) 0; background:var(--shell-accent); transform:scaleY(0); }
 .console-nav .shell-item[aria-current='page']::before { transform:scaleY(1); }
 .shell-foot { position:relative; display:flex; flex-direction:column; gap:2px; padding-top:var(--space-xs-plus); border-top:1px dashed var(--shell-stitch); }

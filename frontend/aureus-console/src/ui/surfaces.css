@@ -10,7 +10,7 @@
   --mat-panel-bg: var(--surface);
   --mat-panel-border: var(--rule);
   --mat-panel-radius: var(--radius-panel);
-  --mat-panel-shadow: none;
+  --mat-panel-shadow: var(--shadow-inset);
   --mat-panel-border-image: none;
   --mat-panel-texture: none;
   --mat-section-bg: transparent;
@@ -21,9 +21,11 @@
   --mat-section-texture: none;
 
   --mat-btn-radius: var(--radius-control);
-  --mat-btn-edge: var(--rule);
+  --mat-btn-edge: var(--edge-strong);
   --mat-btn-highlight: var(--ui-btn-highlight);
-  --shadow-auth-button: 0 2px 0 var(--rule), inset 0 1px 0 var(--mat-btn-highlight);
+  /* 深色按钮上的高光要弱，否则亮底上会出现一条白线。 */
+  --mat-btn-highlight-strong: var(--ui-btn-highlight-strong);
+  --shadow-auth-button: 0 2px 0 var(--mat-btn-edge), inset 0 1px 0 var(--mat-btn-highlight);
   --mat-btn-border-image: none;
   --mat-btn-default-bg: var(--surface);
   --mat-btn-default-bg-hover: var(--surface-2);
@@ -36,14 +38,14 @@
   --mat-btn-primary-border: var(--gold);
   --mat-btn-primary-border-hover: var(--gold-hover);
   --mat-btn-primary-text: var(--bg);
-  --mat-btn-primary-edge: var(--gold);
+  --mat-btn-primary-edge: var(--gold-edge);
   --mat-btn-danger-bg: var(--danger-soft);
   --mat-btn-danger-bg-hover: var(--danger);
   --mat-btn-danger-border: var(--danger);
   --mat-btn-danger-border-hover: var(--danger);
   --mat-btn-danger-text: var(--danger);
   --mat-btn-danger-text-hover: var(--bg);
-  --mat-btn-danger-edge: var(--danger);
+  --mat-btn-danger-edge: var(--danger-edge);
   --mat-btn-ghost-bg: transparent;
   --mat-btn-ghost-bg-hover: var(--surface-2);
   --mat-btn-ghost-border: transparent;
@@ -57,23 +59,27 @@
   --mat-field-border-focus: var(--gold);
   --mat-field-radius: var(--radius-control);
   --mat-field-border-image: none;
+  --mat-field-shadow: var(--shadow-inset);
+  --mat-field-focus-ring: var(--ring-soft);
   --mat-select-arrow-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1 3h8v1H8v1H7v1H6v1H4V6H3V5H2V4H1z'/%3E%3C/svg%3E");
   --mat-switch-track-bg: var(--surface-2);
   --mat-switch-track-bg-checked: var(--gold);
   --mat-switch-track-border: var(--rule);
   --mat-switch-thumb-bg: var(--text-2);
   --mat-switch-thumb-bg-checked: var(--bg);
+  --mat-switch-track-shadow: var(--shadow-inset);
+  --mat-switch-thumb-shadow: 0 1px 2px rgb(0 0 0 / 28%);
 
   --mat-dialog-bg: var(--surface);
   --mat-dialog-border: var(--rule);
   --mat-dialog-radius: var(--radius-panel);
-  --mat-dialog-shadow: var(--shadow-card);
+  --mat-dialog-shadow: var(--shadow-overlay);
   --mat-dialog-backdrop: var(--backdrop);
   --mat-dialog-border-image: none;
   --mat-drawer-bg: var(--surface);
   --mat-drawer-border: var(--rule);
   --mat-drawer-radius: var(--radius-panel);
-  --mat-drawer-shadow: var(--shadow-card);
+  --mat-drawer-shadow: var(--shadow-overlay);
   --mat-drawer-border-image: none;
   --mat-notice-bg: var(--surface);
   --mat-notice-border: var(--rule);
@@ -102,7 +108,9 @@
   --mat-divider-color: var(--rule);
   --mat-divider-stitch: var(--shell-stitch);
   --mat-progress-track: var(--surface-2);
+  --mat-progress-track-shadow: var(--shadow-inset);
   --mat-progress-fill: var(--gold);
+  --mat-row-hover-bg: rgb(134 100 0 / 7%);
 
   --mat-nav-bg: var(--console-frame);
   --mat-nav-blur: var(--ui-backdrop-filter);
@@ -163,4 +171,5 @@
   --mat-overview-star-paused: #8b703a;
   --mat-overview-star-glint-paused: #c3a467;
   --mat-overview-star-edge-paused: #624c27;
+  --mat-row-hover-bg: rgb(237 212 0 / 8%);
 }

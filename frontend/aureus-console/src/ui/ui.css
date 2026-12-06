@@ -21,7 +21,10 @@
   --ui-btn-text: var(--mat-btn-default-text);
   --ui-btn-text-hover: var(--ui-btn-text);
   --ui-btn-edge: var(--mat-btn-default-edge);
-  --ui-btn-rest-shadow: var(--ui-btn-shadow, 0 2px 0 var(--btn-edge, var(--ui-btn-edge)), inset 0 1px 0 var(--mat-btn-highlight));
+  --ui-btn-highlight: var(--mat-btn-highlight);
+  --ui-btn-rest-shadow: var(--ui-btn-shadow, 0 2px 0 var(--btn-edge, var(--ui-btn-edge)), inset 0 1px 0 var(--ui-btn-highlight));
+  /* 悬停时底边加厚一像素，按钮整体离纸面更高；按压态由动效层更高优先级的规则接管。 */
+  --ui-btn-hover-shadow: var(--ui-btn-shadow, 0 3px 0 var(--btn-edge, var(--ui-btn-edge)), inset 0 1px 0 var(--ui-btn-highlight));
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -49,6 +52,16 @@
   color: var(--ui-btn-text-hover);
 }
 
+/* 用 :where() 压低优先级，动效层的按压阴影仍然优先。 */
+:where(.ui-btn):hover:not(:disabled) {
+  box-shadow: var(--ui-btn-hover-shadow);
+}
+
+/* 扁平与无按压预设不保留立体底边。 */
+:is([data-motion-press='flat'], [data-motion-press='none']) .ui-btn {
+  --ui-btn-hover-shadow: none;
+}
+
 .ui-btn:disabled,
 .ui-btn[aria-disabled='true'] {
   cursor: default;
@@ -65,6 +78,7 @@
   --ui-btn-border-hover: var(--mat-btn-primary-border-hover);
   --ui-btn-text: var(--mat-btn-primary-text);
   --ui-btn-edge: var(--mat-btn-primary-edge);
+  --ui-btn-highlight: var(--mat-btn-highlight-strong);
 }
 
 .ui-btn-danger {
@@ -75,6 +89,7 @@
   --ui-btn-text: var(--mat-btn-danger-text);
   --ui-btn-text-hover: var(--mat-btn-danger-text-hover);
   --ui-btn-edge: var(--mat-btn-danger-edge);
+  --ui-btn-highlight: var(--mat-btn-highlight-strong);
 }
 
 .ui-btn-ghost {
@@ -181,6 +196,7 @@
   color: var(--text);
   font-family: var(--font-body);
   font-size: var(--text-label);
+  box-shadow: var(--mat-field-shadow);
 }
 
 .ui-select {
@@ -197,6 +213,16 @@
 
 :is(.ui-select, .ui-input, .ui-textarea, .ui-file-picker):focus-visible {
   border-color: var(--mat-field-border-focus);
+  outline: none;
+  box-shadow: var(--mat-field-shadow), 0 0 0 3px var(--mat-field-focus-ring);
+}
+
+/* 高对比模式下投影会被去掉，聚焦仍要有硬边。 */
+@media (forced-colors: active) {
+  :is(.ui-select, .ui-input, .ui-textarea, .ui-file-picker):focus-visible {
+    outline: 2px solid;
+    outline-offset: 2px;
+  }
 }
 
 :is(.ui-select, .ui-input, .ui-textarea, .ui-file-picker)[aria-invalid='true'] {
@@ -236,6 +262,7 @@
   border-radius: var(--radius-pill);
   background: var(--mat-switch-track-bg);
   border: 1px solid var(--mat-switch-track-border);
+  box-shadow: var(--mat-switch-track-shadow);
   transition: background var(--motion-base) var(--motion-ease), border-color var(--motion-base) var(--motion-ease);
 }
 
@@ -248,6 +275,7 @@
   height: 18px;
   border-radius: 50%;
   background: var(--mat-switch-thumb-bg);
+  box-shadow: var(--mat-switch-thumb-shadow);
   transition: transform var(--motion-base) var(--motion-ease), background var(--motion-base) var(--motion-ease);
 }
 
@@ -632,7 +660,7 @@ dialog::backdrop {
   background: var(--mat-progress-track);
   overflow: hidden;
 }
-.ui-progress[value]::-webkit-progress-bar { background: var(--mat-progress-track); }
+.ui-progress[value]::-webkit-progress-bar { background: var(--mat-progress-track); box-shadow: var(--mat-progress-track-shadow); }
 .ui-progress[value]::-webkit-progress-value { background: var(--mat-progress-fill); }
 .ui-progress[value]::-moz-progress-bar { background: var(--mat-progress-fill); }
 
@@ -641,6 +669,11 @@ dialog::backdrop {
   padding: var(--space-sm);
   border-bottom: 1px solid var(--mat-divider-color);
   overflow-wrap: anywhere;
+  transition: background var(--motion-fast);
+}
+
+.ui-list-row:hover {
+  background: var(--mat-row-hover-bg);
 }
 
 .ui-disclosure-summary {
@@ -657,6 +690,7 @@ dialog::backdrop {
   background: transparent;
   color: var(--text);
   font-size: var(--text-label);
+  transition: background var(--motion-fast), color var(--motion-fast);
 }
 .ui-nav-item {
   display: inline-flex;
