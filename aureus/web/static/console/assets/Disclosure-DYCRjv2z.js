@@ -1,0 +1,1 @@
+import{j as s,a9 as u}from"./index-BA66zi3y.js";function l({summary:a,children:r,className:e,...i}){return s.jsxs("details",{...i,className:u("ui-disclosure",e),children:[s.jsx("summary",{className:"ui-disclosure-summary",children:a}),r]})}export{l as D};
