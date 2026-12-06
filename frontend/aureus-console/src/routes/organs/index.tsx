@@ -24,7 +24,6 @@ export default function OrgansPage() {
   const models = useQuery(modelsOptions)
   const [dialog, renderDialog] = useState<Dialog>()
   const editor = useRef<Dialog>(undefined)
-  const organTrigger = useRef<HTMLElement | null>(null)
   const [tools, setTools] = useState('')
   const [preview, setPreview] = useState('')
   const revision = useRef(0)
@@ -48,7 +47,6 @@ export default function OrgansPage() {
 
   function openOrgan(name: string) {
     if (!data || models.error) return
-    organTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setDialog({ name, value: asOrgan(data, name), revision: ++revision.current, pending: false })
   }
 
@@ -123,8 +121,7 @@ export default function OrgansPage() {
       {dialog && <OrganEditor key={dialog.name} view={data} dialog={dialog} receipt={receipt?.name === dialog.name ? receipt : undefined}
         close={() => setDialog(undefined)} change={update => void save(update)} reread={() => void reread()}
         preview={() => setPreview(dialog.name)} tools={() => setTools(dialog.name)} />}
-      {preview && <PromptPreview organ={preview} close={() => setPreview('')}
-        closeParent={() => setDialog(undefined)} restoreParentFocus={() => organTrigger.current?.focus()} />}
+      {preview && <PromptPreview organ={preview} nested close={() => setPreview('')} />}
       {tools && <PlannerTools organ={tools} close={() => setTools('')} />}
     </>}
   </section>

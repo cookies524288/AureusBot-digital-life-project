@@ -15,8 +15,8 @@ const roleLabels: Record<string, string> = {
   tool: '工具返回',
 }
 
-export function PromptPreview({ organ, close, closeParent, restoreParentFocus }: {
-  organ: string; close: () => void; closeParent?: () => void; restoreParentFocus?: () => void
+export function PromptPreview({ organ, close, nested = false }: {
+  organ: string; close: () => void; nested?: boolean
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
@@ -35,16 +35,24 @@ export function PromptPreview({ organ, close, closeParent, restoreParentFocus }:
     element?.showModal()
     return () => element?.close()
   }, [])
+  function dismiss(element: HTMLDialogElement) {
+    element.close()
+    restoreFocus.current?.focus()
+    close()
+  }
   return <dialog ref={dialog} className="ui-dialog prompts-dialog" aria-labelledby={titleId} aria-describedby={descriptionId}
     closedby="any" onKeyDown={event => {
-      // 阻止 Esc 冒泡到外层器官抽屉，避免关闭预览时连带关掉外层抽屉。
-      if (event.key === 'Escape') event.stopPropagation()
+      if (event.key !== 'Escape') return
+      event.stopPropagation()
+      if (nested) {
+        // 两个原生弹窗可能共享一次关闭请求。嵌套预览直接消费按键，只关自己（D313）。
+        event.preventDefault()
+        dismiss(event.currentTarget)
+      }
     }} onCancel={event => {
       event.preventDefault()
       event.stopPropagation()
-      event.currentTarget.close()
-      restoreFocus.current?.focus()
-      close()
+      dismiss(event.currentTarget)
     }} onClose={event => {
       if (event.currentTarget.open) return
       close()

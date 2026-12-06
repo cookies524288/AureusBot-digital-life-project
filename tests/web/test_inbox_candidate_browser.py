@@ -552,22 +552,63 @@ window.dispatchEvent(new StorageEvent('storage', {key: 'aureus-theme', newValue:
             )
 
 
+SETTINGS_FIRST_PAINT = """
+if (location.pathname === '/config') {
+  const timing = window.settingsFirstPaint = {first: null, interactive: null};
+  const visible = element => {
+    if (!element.checkVisibility({opacityProperty: true, visibilityProperty: true})) return false;
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < innerHeight
+      && rect.right > 0 && rect.left < innerWidth;
+  };
+  const sample = () => {
+    const title = document.getElementById('inbox-qq-settings-title');
+    const search = document.querySelector('#cf-search:enabled');
+    if (title?.textContent.trim() === '设置' && search && !title.closest('[data-route-waiting]')) {
+      if (timing.first === null && visible(title)) timing.first = performance.now();
+      if (timing.first !== null && !search.closest('[inert]') && visible(search)) {
+        timing.interactive = performance.now();
+        return;
+      }
+    }
+    requestAnimationFrame(sample);
+  };
+  requestAnimationFrame(sample);
+}
+"""
+
+
 @pytest.mark.parametrize("width", [375, 1280])
 def test_runtime_config_search_save_and_reload_emoji_threshold(
     tmp_path: Path, built_console: None, width: int
 ) -> None:
-    with app_fixture(tmp_path) as (origin, fixture, sessions):
+    with (
+        app_fixture(tmp_path) as (origin, fixture, _sessions),
+        httpx.Client(base_url=origin, trust_env=False) as client,
+    ):
         assert fixture.service is not None
+        assert client.post("/api/login", json={"password": GOOD}).status_code == 200
         with _console_browser(tmp_path / "browser", origin, width, 820) as browser:
-            _navigate(browser, "/#config", location="/config")
-            _form(browser, GOOD)
-            _wait_head(browser, "设置")
+            browser.command(
+                "Network.setCookie",
+                url=origin,
+                name=SESSION_COOKIE,
+                value=client.cookies[SESSION_COOKIE],
+                httpOnly=True,
+                sameSite="Strict",
+            )
+            probe = browser.command(
+                "Page.addScriptToEvaluateOnNewDocument", source=SETTINGS_FIRST_PAINT
+            )
+            _navigate(browser, "/config")
             metrics = _evaluate(
                 browser,
                 """
 const ready = () => heading('设置') && document.querySelector('input[type=search]:enabled');
-await wait(ready, 'configuration first interaction');
-const first = performance.now();
+const {first, interactive} = await wait(() => {
+  const timing = window.settingsFirstPaint;
+  return timing?.interactive !== null && timing;
+}, '设置首屏可见与可交互');
 await wait(() => link('/overview'), 'overview link');
 const durations = [];
 for (let index = 0; index < 20; index++) {
@@ -578,13 +619,17 @@ for (let index = 0; index < 20; index++) {
   await wait(ready, 'cached settings');
   durations.push(performance.now() - start);
 }
-return {first, p95: durations.sort((left, right) => left - right)[18],
+return {first, interactive, p95: durations.sort((left, right) => left - right)[18],
   reads: performance.getEntriesByType('resource').filter(entry =>
     new URL(entry.name).pathname === '/api/config').length};
 """,
             )
+            browser.command(
+                "Page.removeScriptToEvaluateOnNewDocument", identifier=probe["identifier"]
+            )
             assert isinstance(metrics, dict)
             assert metrics["first"] <= 1_000, metrics
+            assert metrics["interactive"] <= 1_500, metrics
             assert metrics["p95"] <= 300, metrics
             assert metrics["reads"] == 1, metrics
             print(f"/config {width}px: {metrics}")
@@ -689,17 +734,46 @@ confirm.click();
             assert config["log_level"] == "INFO"
             assert config["qq"]["account_id"] == "9000"
             assert browser.evaluate("localStorage.getItem('aureus-font')") is None
-            sessions.revoke_all()
-            _evaluate(
-                browser,
-                "document.querySelector('button[aria-label=\"恢复日志级别默认值\"]').click();"
-                "await wait(() => document.querySelector('dialog[open]'), 'restore field');"
-                "button('确认恢复').click();"
-                "await wait(() => location.pathname === '/auth' && "
-                "location.search.includes('config'), '401 keeps settings destination');",
-            )
-            _form(browser, GOOD)
-            _wait_head(browser, "设置")
+
+
+@pytest.mark.parametrize("width", [375, 1280])
+def test_runtime_config_login_returns_to_settings(
+    tmp_path: Path, built_console: None, width: int
+) -> None:
+    with (
+        app_fixture(tmp_path) as (origin, _fixture, sessions),
+        _console_browser(tmp_path / "browser", origin, width, 820) as browser,
+    ):
+        _navigate(browser, "/#config", location="/auth")
+        _evaluate(
+            browser,
+            "await wait(() => location.pathname === '/auth' && "
+            "new URLSearchParams(location.search).get('next') === '/config', '设置书签登录回跳');",
+        )
+        _form(browser, GOOD)
+        _evaluate(
+            browser,
+            "await wait(() => location.pathname === '/config' && heading('设置'), '登录回到设置');",
+        )
+        activate(browser, "通用")
+        sessions.revoke_all()
+        _evaluate(
+            browser,
+            "const restore = await wait(() => {"
+            "  const control = document.querySelector('button[aria-label=\"恢复日志级别默认值\"]');"
+            "  return control && !control.closest('[inert]') && control;"
+            "}, '恢复日志级别按钮'); restore.click();"
+            "await wait(() => document.querySelector('dialog[open]'), '恢复单项确认框');"
+            "button('确认恢复').click();"
+            "await wait(() => location.pathname === '/auth' && "
+            "new URLSearchParams(location.search).get('next') === '/config', '401 保留设置地址');",
+        )
+        _form(browser, GOOD)
+        _evaluate(
+            browser,
+            "await wait(() => location.pathname === '/config' && heading('设置'), "
+            "'401 后返回设置');",
+        )
 
 
 def test_qq_cooldowns_keep_legacy_value_and_save_and_restore_independently(

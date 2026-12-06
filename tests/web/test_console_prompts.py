@@ -508,7 +508,7 @@ await wait(() => window.previewSignal.aborted && !document.querySelector('dialog
         assert counts.previews == 1 and counts.writes == 0
 
 
-def test_organ_prompt_preview_escape_closes_both_dialogs_and_aborts_read(
+def test_organ_prompt_preview_escape_closes_only_top_dialog_and_aborts_read(
     tmp_path: Path,
 ) -> None:
     with (
@@ -527,16 +527,20 @@ def test_organ_prompt_preview_escape_closes_both_dialogs_and_aborts_read(
         _navigate(browser, "/organs")
         _evaluate(
             browser,
-            """
-const organ = await wait(
-  () => document.querySelector('button[data-organ="replyer"]'), '回复器节点');
-organ.focus();
-organ.click();
-const editor = await wait(() => [...document.querySelectorAll('dialog[open]')]
+            FIELDS
+            + """
+const organNode = await wait(
+  () => {
+    const node = document.querySelector('button[data-organ="replyer"]');
+    return node && !node.closest('[inert]') && node;
+  }, '回复器节点可交互');
+organNode.focus();
+organNode.click();
+const drawer = await wait(() => [...document.querySelectorAll('dialog[open]')]
   .find(dialog => dialog.classList.contains('organ-editor-drawer')), '器官编辑器');
-const previewTrigger = await wait(() => [...editor.querySelectorAll('button')]
+const previewTrigger = await wait(() => [...drawer.querySelectorAll('button')]
   .find(button => button.textContent.trim() === '预览完整提示词'), '提示词预览入口');
-await wait(() => editor.open, '父编辑器保持打开');
+await wait(() => drawer.open, '父编辑器保持打开');
 const nativeFetch = window.fetch;
 window.previewWrites = [];
 window.fetch = (input, options) => {
@@ -552,12 +556,18 @@ window.fetch = (input, options) => {
   return nativeFetch(input, options);
 };
 previewTrigger.focus();
-window.organTrigger = organ;
-window.editor = editor;
+const temperature = drawer.querySelector('input[type=number][min="0"]');
+if (!temperature || temperature.value === '0.375') throw Error('需要未保存的温度草稿');
+// 温度框在失焦时提交。把焦点留在预览入口，保留输入框里的草稿。
+change(temperature, '0.375');
+window.organTrigger = organNode;
+window.organEditor = drawer;
+window.temperatureDraft = temperature;
+window.previewTrigger = previewTrigger;
 previewTrigger.click();
 await wait(
   () => window.previewSignal && document.querySelector('.prompts-dialog[open]'), '预览与在途请求');
-if (!editor.open || document.querySelectorAll('dialog[open]').length !== 2) {
+if (!drawer.open || document.querySelectorAll('dialog[open]').length !== 2) {
   throw Error('预览打开后应有两层弹窗');
 }
 """,
@@ -567,15 +577,30 @@ if (!editor.open || document.querySelectorAll('dialog[open]').length !== 2) {
             assert monotonic() < deadline, "合成服务未收到器官提示词预览请求"
             sleep(0.02)
         _press_preview_key(browser, "Escape", 27)
+        _release_preview_key(browser, "Escape", 27)
         _evaluate(
             browser,
             """
 await wait(() => window.previewSignal.aborted && window.previewFetchError === 'AbortError' &&
-  !document.querySelector('dialog[open]'), '取消请求并关闭两层弹窗');
-if (window.previewWrites.length) throw Error('预览或 Escape 产生了写请求');
-await wait(() => document.activeElement === window.organTrigger, '焦点退出到原器官节点');
+  !document.querySelector('.prompts-dialog[open]'), '取消请求并关闭预览');
+if (!window.organEditor.open || document.querySelectorAll('dialog[open]').length !== 1) {
+  throw Error('一次 Escape 应保留父编辑器');
+}
+if (!window.organEditor.contains(window.temperatureDraft) ||
+  window.temperatureDraft.value !== '0.375') throw Error('预览关闭后丢失父编辑器草稿');
+await wait(() => document.activeElement === window.previewTrigger, '焦点返回预览入口');
+if (window.previewWrites.length) throw Error('预览或第一次 Escape 产生了写请求');
 """,
         )
+        _press_preview_key(browser, "Escape", 27)
         _release_preview_key(browser, "Escape", 27)
+        _evaluate(
+            browser,
+            """
+await wait(() => !document.querySelector('dialog[open]'), '第二次 Escape 关闭父编辑器');
+await wait(() => document.activeElement === window.organTrigger, '焦点退出到原器官节点');
+if (window.previewWrites.length) throw Error('第二次 Escape 产生了写请求');
+""",
+        )
         counts.preview_release.set()
         assert counts.previews == 1 and counts.writes == 0
