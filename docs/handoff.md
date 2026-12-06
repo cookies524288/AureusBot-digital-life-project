@@ -19,3 +19,7 @@
 - 3.162–3.168 已收尾。3.169 及以后的工作暂缓。D314、D315 见[设计决定](10-decisions.md)。
 - D313 已实现。设置登录回跳独立验功能，已认证直达验可见 ≤ 1,000 ms、可交互 ≤ 1,500 ms。观察页分别验 10 秒缓存有效期内零额外 GET 和到期刷新。嵌套 Prompt 第一次 Escape 只关闭预览、取消读取、回焦并保留父抽屉与草稿，第二次关闭父抽屉。
 - 会话前的 `docs/tasks/3.153-route-skeleton-followup.md` 改动单独保留。提交使用明确文件路径。`10-decisions.md` 保持 CRLF，核心文档更新后运行 `scripts/check_docs_hygiene.py`。
+
+## 3.173 待实机验收
+
+- [3.173](tasks/3.173-frontend-layout-geometry-and-guardrails.md) 的三档密度、路由版心与门禁已通过自动验收，正式包核验 165 个文件。维护者重启后确认外观密度、画廊预览和切页对齐。
