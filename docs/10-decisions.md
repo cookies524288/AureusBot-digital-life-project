@@ -15,7 +15,7 @@
 | 平台与 QQ 空间（QZone 通道/预授权/Gallery 图库） | D300, D305, D306 | 本页 |
 | 主机、迁移与并发（Alembic/WAL 备份/host-worker/门闩） | D246–D248, D272–D273 | 本页 |
 | 插件宿主与安全边界（UI 扩展点/后端能力/摘要绑定） | D263–D268 | 本页 |
-| 前端体系、材质包与排版几何（像素暖纸/动效/通用素材库/布局标尺） | D288–D291, D307, D308, D310, D316 | 本页 |
+| 前端体系、材质包与排版几何（像素暖纸/动效/通用素材库/布局标尺） | D288–D291, D307, D308, D310, D316, D318 | 本页 |
 | 文档卫生与后端治理（防膨胀规则/架构减负/单源配置/门禁） | D311, D312 | 本页 |
 
 ---
@@ -583,3 +583,12 @@
 2. **外壳收敛**：清除 `shell.css` 中按 `[data-page='...']` 散落的硬编码宽度与页边距补丁，统一改为 `data-layout-width="standard|wide|full"` 与 `data-layout-bleed="true"`，并让骨架屏共用同一套 `--layout-*` 标尺以消除切页跳动。
 3. **通用布局积木**：在 `src/ui/` 新增 `PageFrame`、`Stack`、`Inline`、`Grid`、`FormRow`（经 `src/ui/index.ts` 导出），与现有 `ui.css` 容器一起消费 `--layout-*` 变量。
 4. **路由清零与护栏升级**：将 `src/routes/` 的硬编码间距和字号迁移到全局布局/字号变量；在 `scripts/check-ui-guardrails.mjs` 新增 `no-hardcoded-spacing` 与 `no-hardcoded-font-size` 两条门禁（精确豁免 `0`、`auto`、`1px`/`2px` 边框或像素对齐微调及登记在 `check-ui-guardrails.config.json` 的极少数图形例外）。`frontend/maibot-learning/` 仍按 D310 暂不动。详情见 [3.173](tasks/3.173-frontend-layout-geometry-and-guardrails.md)。
+
+### D318 · 主控制台前端深度收口（积木普及、圆角/层级/阴影门禁、断点与旧样式清理）（2026-12-06）
+
+在 `3.173` 统一全局排版标尺之后，对主控制台 `frontend/aureus-console/` 进行最后一次全站结构性收干，使新页面开发完全摆脱手写布局与散落样式规则：
+
+1. **布局积木普及**：将 `3.173` 新增的 `PageFrame`、`Stack`、`Inline`、`Grid`、`FormRow` 推广到高频路由页面（设置、器官、模型、总览、监控、插件、人设、密钥等），压缩路由 CSS 中重复的 flex/grid 壳子与行对齐样式。
+2. **圆角、层级与阴影 Token 化与门禁**：在 `src/ui/tokens.css` 补齐语义化 `--radius-*`、`--layer-*`、`--shadow-*` 变量；清零全站路由与外壳中手写的 `border-radius`、`z-index` 与 `box-shadow`；并在 `scripts/check-ui-guardrails.mjs` 新增 `no-hardcoded-radius` 与 `no-hardcoded-z-index` 门禁。
+3. **响应式断点收敛**：全站 `@media` 宽度断点统一收口为 `820px`（移动端/窄屏）与 `640px`（小屏，宽屏多栏折行统一 `1100px`），清除 `680px`、`600px`、`1101px` 等散落阈值。
+4. **旧壳残余样式清理**：移除 `routes/console-pages.css` 中与路由 CSS 重复定义、靠加载顺序覆盖的旧规则（如重复的 `.console-timeline-*`），清理 `styles.css` 中已无调用的旧按钮/旧表单兜底规则。详情见 [3.175](tasks/3.175-frontend-console-deep-unification.md)。
