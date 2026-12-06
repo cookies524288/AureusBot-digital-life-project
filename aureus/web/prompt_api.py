@@ -20,6 +20,7 @@ from aureus.organs import (
     organ_tasks,
 )
 
+from .api_contracts import PromptPreviewResponse
 from .config_files import ConfigService
 from .core_bridge import Bridge, SameLoopBridge
 
@@ -112,7 +113,11 @@ def register_prompt_routes(
     async def reset_prompt(key: str) -> dict[str, Any]:
         return await update(key, None)
 
-    @app.get("/api/organs/{organ}/prompt-preview", dependencies=guard)
+    @app.get(
+        "/api/organs/{organ}/prompt-preview",
+        dependencies=guard,
+        response_model=PromptPreviewResponse,
+    )
     async def preview_prompt(organ: str) -> dict[str, Any]:
         registered = await organs()
         if organ not in registered:

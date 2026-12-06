@@ -1,0 +1,326 @@
+"""控制台试点接口的请求与响应契约（D317）。"""
+
+from datetime import datetime
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator
+from typing_extensions import TypedDict
+
+from aureus.core.crash_report import CrashSummary
+from aureus.core.embedding_progress import ProgressKind, ProgressState
+
+from .auth import MAX_PASSWORD_LENGTH
+from .theme_packs import InvalidThemePack, ThemeIcon
+
+
+class LoginRequest(BaseModel):
+    """登录请求。密码长度有上限，超长的请求在算哈希之前就被拒绝。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    password: str = Field(max_length=MAX_PASSWORD_LENGTH)
+
+
+class ChangePasswordRequest(BaseModel):
+    """改密码请求。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    old_password: str = Field(max_length=MAX_PASSWORD_LENGTH)
+    new_password: str = Field(max_length=MAX_PASSWORD_LENGTH)
+
+
+class LoginResponse(BaseModel):
+    """登录后是否需要先修改默认密码。"""
+
+    must_change_password: bool
+
+
+class OkResponse(BaseModel):
+    """操作成功回执。"""
+
+    ok: bool
+
+
+class SessionStatusResponse(LoginResponse):
+    """当前会话，以及在当前运行模式可用的控制台能力。"""
+
+    incremental_updates: bool = False
+    bot_pronoun: str = ""
+    qq_link: bool = False
+    restart_instance: str = ""
+    can_open_terminal: bool = False
+    last_crash: CrashSummary | None = None
+
+
+class ReplyReferenceResponse(BaseModel):
+    """总览显示的最近回复参考。"""
+
+    content: str
+    time: str
+    visibility: str
+    channel: Any
+
+
+class OverviewResponse(BaseModel):
+    """总览的核心状态快照。"""
+
+    version: str
+    state_text: str
+    thinking: bool
+    energy_level: float | None
+    energy_tier: str
+    current_task: str
+    working_memory_capacity: int | None
+    maintenance_paused: bool
+    restart_required: bool
+    built_at: str
+    stale: bool
+    background_images_running: bool = False
+    reply_reference: ReplyReferenceResponse | None
+
+
+class RuntimeFieldMetadata(BaseModel):
+    """设置界面读取的 JSON Schema 扩展。"""
+
+    model_config = ConfigDict(extra="allow")
+
+    title: str
+    hint: str
+    tab: str
+    group: str = ""
+    effect: Literal["live", "restart"] = "restart"
+    choice_labels: dict[str, str] | None = None
+    order: int = 100
+    hidden: bool = False
+    readonly_reason: str | None = None
+
+
+# 设置界面消费的 JSON Schema 字段。别名含有 Python 标识符不能使用的字符。
+RuntimeSchemaNode = TypedDict(
+    "RuntimeSchemaNode",
+    {
+        "x-aureus-meta": RuntimeFieldMetadata,
+        "$ref": str,
+        "properties": dict[str, "RuntimeSchemaNode"],
+        "$defs": dict[str, "RuntimeSchemaNode"],
+        "type": str,
+        "description": str,
+        "required": list[str],
+        "anyOf": list["RuntimeSchemaNode"],
+        "enum": list[str | int | float],
+        "const": str | int | float,
+        "minimum": int | float,
+        "maximum": int | float,
+        "exclusiveMinimum": int | float,
+        "exclusiveMaximum": int | float,
+        "default": Any,
+    },
+    total=False,
+)
+RuntimeSchemaNode.__pydantic_config__ = ConfigDict(extra="allow")  # pyright: ignore[reportAttributeAccessIssue]
+
+
+class RuntimeConfigResponse(BaseModel):
+    """配置值、设置界面使用的 Schema 和编辑权限。"""
+
+    exists: bool
+    config: dict[str, Any]
+    schema_document: RuntimeSchemaNode = Field(alias="schema")
+    readonly: list[str]
+    password_sections: list[str]
+    no_default: list[str]
+    chat_meme_glossary_count: int
+    biochemical_sources: dict[str, str]
+
+
+class RuntimePasswordRequest(BaseModel):
+    """配置操作的可选确认密码，缺失和非字符串仍按未提供处理。"""
+
+    password: str | None = None
+
+    @field_validator("password", mode="before")
+    @classmethod
+    def normalize_password(cls, value: object) -> str | None:
+        """沿用配置接口对非字符串密码的处理。"""
+        return value if isinstance(value, str) else None
+
+
+class RuntimeEditRequest(RuntimePasswordRequest):
+    """按运行配置节提交的改动。"""
+
+    changes: dict[str, Any]
+
+
+class RuntimeRestoreRequest(RuntimePasswordRequest):
+    """一项要恢复默认值的配置路径。"""
+
+    field: str
+
+
+class RuntimeEditResponse(OkResponse):
+    """成功保存的配置项和重启状态。"""
+
+    changed: list[str]
+    restart_required: bool
+
+
+class RuntimeRestoreResponse(BaseModel):
+    """单个配置恢复后的有效值。"""
+
+    value: Any
+    changed: bool
+    restart_required: bool
+
+
+class RuntimeRestoreAllResponse(BaseModel):
+    """批量恢复后的配置和发生变化的项。"""
+
+    config: dict[str, Any]
+    changed: list[str]
+    restart_required: bool
+
+
+class ThemePackMetadata(BaseModel):
+    """对外公布的材质包清单，资源使用同源 URL。"""
+
+    schema_version: Literal[1]
+    id: str
+    name: str
+    version: str
+    author: str
+    description: str
+    modes: list[Literal["light", "dark"]]
+    entry_css: list[str]
+    motion_presets: dict[str, str]
+    icons: dict[str, ThemeIcon]
+
+
+class ActiveThemePackResponse(BaseModel):
+    """当前材质、版本和回退原因。"""
+
+    active_id: str
+    pack: ThemePackMetadata
+    fallback_to_default: bool
+    fallback_reason: str | None
+    revision: str
+
+
+class ThemePackCatalogResponse(BaseModel):
+    """可选择的材质包与无效包的诊断。"""
+
+    active_id: str
+    packs: list[ThemePackMetadata]
+    invalid_packs: list[InvalidThemePack]
+
+
+class IndexProgressItemResponse(BaseModel):
+    """一种器官索引的公开统计。"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    kind: ProgressKind
+    state: ProgressState
+    route: int | None
+    established: int | None
+    eligible: int | None
+
+
+class IndexProgressResponse(BaseModel):
+    """器官的索引覆盖情况。"""
+
+    items: list[IndexProgressItemResponse]
+
+
+class PlannerToolResponse(BaseModel):
+    """工具的名称、说明与参数契约。"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    name: str
+    description: str
+    parameters: RuntimeSchemaNode
+
+
+class PlannerToolsResponse(BaseModel):
+    """器官可以使用的规划工具。"""
+
+    tools: tuple[PlannerToolResponse, ...]
+
+
+class PromptImagePart(BaseModel):
+    """预览中的图片占位。"""
+
+    type: Literal["image"]
+    label: str
+
+
+class PromptTextPart(BaseModel):
+    """带有图片的消息中的文字部分。"""
+
+    type: Literal["text"]
+    text: str
+
+
+class PromptMessageResponse(BaseModel):
+    """带角色的文字或多模态预览消息。"""
+
+    role: str
+    content: str | list[PromptImagePart | PromptTextPart]
+
+
+class PromptSceneResponse(BaseModel):
+    """一个提示词预览场景及发送给模型的消息。"""
+
+    id: str
+    label: str
+    note: str
+    messages: list[PromptMessageResponse]
+
+
+class PromptPreviewResponse(BaseModel):
+    """可供查看的器官提示词场景。"""
+
+    scenes: list[PromptSceneResponse]
+
+
+# FastAPI 的旧 JSON 编码用 ISO 8601 的 +00:00，继续保留相同格式。
+MonitorTimestamp = Annotated[datetime, PlainSerializer(datetime.isoformat, return_type=str)]
+MonitorLevel = Literal["error", "warn"]
+MonitorSource = Literal["model", "channel", "background", "startup"]
+
+
+class MonitorWindow(BaseModel):
+    """监控问题查询的时间范围。"""
+
+    hours: int
+    start: MonitorTimestamp = Field(alias="from")
+    end: MonitorTimestamp = Field(alias="to")
+
+
+class MonitorIssueResponse(BaseModel):
+    """同一类问题的公开汇总信息。"""
+
+    key: str
+    source: MonitorSource
+    level: MonitorLevel
+    category: str
+    title: str
+    impact: str
+    suggestion: str
+    module: str
+    function: str
+    count: int
+    first_seen: MonitorTimestamp
+    last_seen: MonitorTimestamp
+    samples: list[str]
+
+
+class MonitorIssuesResponse(BaseModel):
+    """只读监控汇总及日志读取状态。"""
+
+    window: MonitorWindow
+    enabled: bool
+    items: list[MonitorIssueResponse]
+    truncated: bool
+    log_readable: bool

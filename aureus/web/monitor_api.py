@@ -19,6 +19,7 @@ from aureus.safety import Ledger
 from aureus.safety.gateway import EVENT_CALL_FAILED, EVENT_CALL_REJECTED
 from aureus.timeline import TimelineDatabase
 
+from .api_contracts import MonitorIssuesResponse, MonitorLevel, MonitorSource
 from .log_digest import SOURCE_HELP, Problem, diagnose, group_key, read_recent_problems
 
 _EVENTS = {
@@ -83,12 +84,12 @@ def register_monitor_routes(
 ) -> None:
     """接入现有已打开的账本、时间线和数据根目录，不另建数据库。"""
 
-    @app.get("/api/monitor/issues")
+    @app.get("/api/monitor/issues", response_model=MonitorIssuesResponse)
     async def issues(
         _token: Annotated[str, Depends(require_ready)],
         hours: int = 24,
-        level: Literal["", "error", "warn"] = "",
-        source: Literal["", "model", "channel", "background", "startup"] = "",
+        level: Literal[""] | MonitorLevel = "",
+        source: Literal[""] | MonitorSource = "",
         limit: Annotated[int, Query(ge=1, le=100)] = 100,
     ) -> dict[str, Any]:
         if hours not in {1, 24, 168}:

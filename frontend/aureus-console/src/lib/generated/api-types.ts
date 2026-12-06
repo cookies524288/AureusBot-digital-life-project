@@ -1,0 +1,2083 @@
+// 自动生成，请勿手改。运行 uv run python scripts/export_openapi.py 重新生成。
+export interface components {
+  schemas: {
+    "AccountLinkChange": {
+      "account_id": string;
+      "platform": string;
+    };
+    "AccountRequest": {
+      "id": string;
+      "platform": string;
+    };
+    "ActiveThemePackResponse": {
+      "active_id": string;
+      "fallback_reason": (string) | (null);
+      "fallback_to_default": boolean;
+      "pack": components["schemas"]["ThemePackMetadata"];
+      "revision": string;
+    };
+    "Body_import_pack_api_theme_packs_import_post": {
+      "file": Blob;
+      "overwrite"?: boolean;
+    };
+    "Body_legacy_preview_api_webui_expression_legacy_import_preview_file_post": {
+      "file": Blob;
+    };
+    "Body_upload_emoji_api_webui_emoji_upload_post": {
+      "description": string;
+      "file": Blob;
+    };
+    "BundleExportSelection": {
+      "content_level"?: components["schemas"]["ContentLevel"];
+      "include_images"?: boolean;
+      "preview_digest"?: (string) | (null);
+      "source_ids": Array<string>;
+    };
+    "ChangePasswordRequest": {
+      "new_password": string;
+      "old_password": string;
+    };
+    "ContentLevel": "knowledge" | "full";
+    "CrashSummary": {
+      "exception_type": string;
+      "location": string;
+      "log_file": string;
+      "task_name": string;
+      "time": string;
+    };
+    "EditRequest": {
+      "facts"?: (components["schemas"]["FactsRequest"]) | (null);
+      "locks"?: (components["schemas"]["LocksRequest"]) | (null);
+      "password"?: (string) | (null);
+      "text"?: components["schemas"]["TextRequest"];
+      "user"?: (components["schemas"]["UserRequest"]) | (null);
+    };
+    "EmojiBatch": {
+      "emoji_ids": Array<number>;
+    };
+    "EmojiFields": {
+      "description"?: (string) | (null);
+      "emotion"?: (string) | (null);
+      "is_banned"?: (boolean) | (null);
+      "is_registered"?: (boolean) | (null);
+    };
+    "EmojiFormat": "" | "png" | "jpeg" | "gif" | "webp";
+    "EmojiIntegrityPreview": {
+      "checked": number;
+      "examples": Array<string>;
+      "unavailable": number;
+    };
+    "EmojiReplacementConfirm": {
+      "expires": number;
+      "incoming": string;
+      "incoming_version": number;
+      "outgoing": string;
+      "outgoing_version": number;
+      "token": string;
+    };
+    "EmojiReviewResult": {
+      "is_registered": boolean;
+      "reason"?: (string) | (null);
+      "review": components["schemas"]["EmojiVerdict"];
+    };
+    "EmojiReviewUpdate": {
+      "verdict": components["schemas"]["EmojiVerdict"];
+    };
+    "EmojiUpdate": {
+      "description"?: (string) | (null);
+      "is_banned"?: (boolean) | (null);
+      "is_registered"?: (boolean) | (null);
+      "tags"?: (Array<string>) | (null);
+    };
+    "EmojiVerdict": "approved" | "rejected";
+    "ExpressionFields": {
+      "chat_id"?: (string) | (null);
+      "is_enabled"?: (boolean) | (null);
+      "is_global"?: boolean;
+      "situation"?: (string) | (null);
+      "style"?: (string) | (null);
+    };
+    "ExpressionQualityAction": "rescued" | "withdrawn";
+    "ExpressionQualityStatus": "passed" | "rejected" | "error";
+    "ExtractText": {
+      "kind": components["schemas"]["LanguageKind"];
+      "text": string;
+    };
+    "FactsRequest": {
+      "alias_names"?: Array<string>;
+      "birthday": string;
+      "gender"?: ("男" | "女" | "其它") | (null);
+      "name": string;
+    };
+    "HTTPValidationError": {
+      "detail"?: Array<components["schemas"]["ValidationError"]>;
+    };
+    "IdentityLayer": "facts" | "immutable" | "mutable" | "behavior_style" | "expression_style";
+    "IndexProgressItemResponse": {
+      "eligible": (number) | (null);
+      "established": (number) | (null);
+      "kind": components["schemas"]["ProgressKind"];
+      "route": (number) | (null);
+      "state": components["schemas"]["ProgressState"];
+    };
+    "IndexProgressResponse": {
+      "items": Array<components["schemas"]["IndexProgressItemResponse"]>;
+    };
+    "InvalidThemePack": {
+      "directory": string;
+      "errors": Array<string>;
+      "id": string;
+    };
+    "JargonBatch": {
+      "ids": Array<number>;
+      "is_jargon": boolean;
+    };
+    "JargonClassification": {
+      "entry_keys": Array<string>;
+      "status": "confirmed" | "non_jargon";
+    };
+    "JargonFields": {
+      "content"?: (string) | (null);
+      "created_by"?: ("AI" | "MANUAL") | (null);
+      "is_enabled"?: (boolean) | (null);
+      "is_global"?: (boolean) | (null);
+      "is_jargon"?: (boolean) | (null);
+      "meaning"?: (string) | (null);
+      "session_id"?: (string) | (null);
+      "session_ids"?: (Array<string>) | (null);
+    };
+    "JargonStatus": "candidate" | "confirmed" | "non_jargon";
+    "LanguageBatch": {
+      "chat_id"?: (string) | (null);
+      "ids"?: (Array<number>) | (null);
+      "include_chat_info"?: boolean;
+      "is_global"?: boolean;
+      "session_id"?: (string) | (null);
+    };
+    "LanguageExport": {
+      "chat_id"?: (string) | (null);
+      "ids"?: (Array<number>) | (null);
+      "include_chat_info"?: boolean;
+      "is_global"?: boolean;
+    };
+    "LanguageFields": {
+      "detail": string;
+      "example"?: string;
+      "text": string;
+    };
+    "LanguageKind": "expression" | "jargon";
+    "LearningBatch": {
+      "entry_keys": Array<string>;
+      "kind": components["schemas"]["LanguageKind"];
+      "removed": boolean;
+    };
+    "LearningCreate": {
+      "content": components["schemas"]["LanguageFields"];
+      "kind": components["schemas"]["LanguageKind"];
+    };
+    "LearningScopeUpdate": {
+      "confirm"?: boolean;
+      "conversation_keys": Array<string>;
+      "entry_key": string;
+      "kind": components["schemas"]["LanguageKind"];
+    };
+    "LearningUpdate": {
+      "content"?: (components["schemas"]["LanguageFields"]) | (null);
+      "entry_key": string;
+      "is_enabled"?: (boolean) | (null);
+      "kind": components["schemas"]["LanguageKind"];
+    };
+    "LegacyConfirmation": {
+      "db_path": string;
+      "mappings": Array<components["schemas"]["LegacyMapping"]>;
+    };
+    "LegacyMapping": {
+      "old_chat_id": string;
+      "target_chat_id"?: (string) | (null);
+      "target_chat_ids"?: Array<string>;
+    };
+    "LifecycleAction": "correct" | "enable" | "disable" | "freeze" | "unfreeze" | "protect" | "unprotect" | "remove" | "restore";
+    "LifecyclePreview": {
+      "action": components["schemas"]["LifecycleAction"];
+      "source": string;
+      "text"?: (string) | (null);
+    };
+    "LocksRequest": {
+      "behavior_style": boolean;
+      "expression_style": boolean;
+      "mutable": boolean;
+    };
+    "LoginRequest": {
+      "password": string;
+    };
+    "LoginResponse": {
+      "must_change_password": boolean;
+    };
+    "MemoryBatch": {
+      "removed": boolean;
+      "targets": Array<components["schemas"]["MemoryTarget"]>;
+    };
+    "MemoryEventType": "profile_created" | "profile_updated" | "profile_snapshot" | "profile_override_set" | "person_merged" | "relation_frozen" | "delete_executed" | "delete_restored";
+    "MemoryKind": "history" | "live";
+    "MemoryTarget": {
+      "entry_id": number;
+      "kind": components["schemas"]["MemoryKind"];
+    };
+    "MemoryUpdate": {
+      "entry_id": number;
+      "is_enabled"?: (boolean) | (null);
+      "kind": components["schemas"]["MemoryKind"];
+      "text"?: (string) | (null);
+    };
+    "MonitorIssueResponse": {
+      "category": string;
+      "count": number;
+      "first_seen": string;
+      "function": string;
+      "impact": string;
+      "key": string;
+      "last_seen": string;
+      "level": "error" | "warn";
+      "module": string;
+      "samples": Array<string>;
+      "source": "model" | "channel" | "background" | "startup";
+      "suggestion": string;
+      "title": string;
+    };
+    "MonitorIssuesResponse": {
+      "enabled": boolean;
+      "items": Array<components["schemas"]["MonitorIssueResponse"]>;
+      "log_readable": boolean;
+      "truncated": boolean;
+      "window": components["schemas"]["MonitorWindow"];
+    };
+    "MonitorWindow": {
+      "from": string;
+      "hours": number;
+      "to": string;
+    };
+    "NoteBody": {
+      "content": string;
+      "reason"?: string;
+    };
+    "OkResponse": {
+      "ok": boolean;
+    };
+    "OverviewResponse": {
+      "background_images_running"?: boolean;
+      "built_at": string;
+      "current_task": string;
+      "energy_level": (number) | (null);
+      "energy_tier": string;
+      "maintenance_paused": boolean;
+      "reply_reference": (components["schemas"]["ReplyReferenceResponse"]) | (null);
+      "restart_required": boolean;
+      "stale": boolean;
+      "state_text": string;
+      "thinking": boolean;
+      "version": string;
+      "working_memory_capacity": (number) | (null);
+    };
+    "PlannerToolResponse": {
+      "description": string;
+      "name": string;
+      "parameters": components["schemas"]["RuntimeSchemaNode"];
+    };
+    "PlannerToolsResponse": {
+      "tools": Array<components["schemas"]["PlannerToolResponse"]>;
+    };
+    "PokeOperation": {
+      "confirmed": true;
+      "member"?: (number) | (null);
+    };
+    "PrepareText": {
+      "text": string;
+    };
+    "ProfileAliasUpdate": {
+      "aliases": (Array<string>) | (null);
+    };
+    "ProfileEdit": {
+      "aliases"?: (Array<string>) | (null);
+      "anchor"?: (number) | (null);
+      "evidence"?: (Array<number>) | (null);
+      "summary"?: (string) | (null);
+    };
+    "ProfilePreview": {
+      "edit": components["schemas"]["ProfileEdit"];
+      "source": string;
+    };
+    "ProgressKind": "expression" | "images" | "emoji_cache" | "memory_rerank";
+    "ProgressState": "disabled" | "no_model" | "unavailable" | "on_demand" | "empty" | "missing" | "partial" | "complete";
+    "PromptImagePart": {
+      "label": string;
+      "type": "image";
+    };
+    "PromptMessageResponse": {
+      "content": (string) | (Array<(components["schemas"]["PromptImagePart"]) | (components["schemas"]["PromptTextPart"])>);
+      "role": string;
+    };
+    "PromptPreviewResponse": {
+      "scenes": Array<components["schemas"]["PromptSceneResponse"]>;
+    };
+    "PromptSceneResponse": {
+      "id": string;
+      "label": string;
+      "messages": Array<components["schemas"]["PromptMessageResponse"]>;
+      "note": string;
+    };
+    "PromptTextPart": {
+      "text": string;
+      "type": "text";
+    };
+    "PromptUpdate": {
+      "source": string;
+    };
+    "QQLinkRequest": {
+      "account_id": string;
+    };
+    "QualityOperation": {
+      "action": components["schemas"]["ExpressionQualityAction"];
+      "version"?: (string) | (null);
+    };
+    "Rating": "useful" | "not_useful";
+    "RecallFeedbackUpdate": {
+      "evidence_key": string;
+      "rating": (components["schemas"]["Rating"]) | (null);
+    };
+    "ReplyReferenceResponse": {
+      "channel": unknown;
+      "content": string;
+      "time": string;
+      "visibility": string;
+    };
+    "ResourceRemoval": {
+      "entry_keys": Array<string>;
+      "removed": boolean;
+    };
+    "RestoreLockRequest": {
+      "layer": components["schemas"]["IdentityLayer"];
+    };
+    "RobotChange": {
+      "robot": boolean;
+      "verified"?: boolean;
+    };
+    "RollbackBody": {
+      "audit_id": number;
+    };
+    "RollbackRequest": {
+      "layer": components["schemas"]["IdentityLayer"];
+      "version_id": number;
+    };
+    "RuntimeConfigResponse": {
+      "biochemical_sources": Record<string, string>;
+      "chat_meme_glossary_count": number;
+      "config": Record<string, unknown>;
+      "exists": boolean;
+      "no_default": Array<string>;
+      "password_sections": Array<string>;
+      "readonly": Array<string>;
+      "schema": components["schemas"]["RuntimeSchemaNode"];
+    };
+    "RuntimeEditResponse": {
+      "changed": Array<string>;
+      "ok": boolean;
+      "restart_required": boolean;
+    };
+    "RuntimeFieldMetadata": {
+      "choice_labels"?: (Record<string, string>) | (null);
+      "effect"?: "live" | "restart";
+      "group"?: string;
+      "hidden"?: boolean;
+      "hint": string;
+      "order"?: number;
+      "readonly_reason"?: (string) | (null);
+      "tab": string;
+      "title": string;
+    } & Record<string, unknown>;
+    "RuntimeRestoreAllResponse": {
+      "changed": Array<string>;
+      "config": Record<string, unknown>;
+      "restart_required": boolean;
+    };
+    "RuntimeRestoreResponse": {
+      "changed": boolean;
+      "restart_required": boolean;
+      "value": unknown;
+    };
+    "RuntimeSchemaNode": {
+      "$defs"?: Record<string, components["schemas"]["RuntimeSchemaNode"]>;
+      "$ref"?: string;
+      "anyOf"?: Array<components["schemas"]["RuntimeSchemaNode"]>;
+      "const"?: (string) | (number) | (number);
+      "default"?: unknown;
+      "description"?: string;
+      "enum"?: Array<(string) | (number) | (number)>;
+      "exclusiveMaximum"?: (number) | (number);
+      "exclusiveMinimum"?: (number) | (number);
+      "maximum"?: (number) | (number);
+      "minimum"?: (number) | (number);
+      "properties"?: Record<string, components["schemas"]["RuntimeSchemaNode"]>;
+      "required"?: Array<string>;
+      "type"?: string;
+      "x-aureus-meta"?: components["schemas"]["RuntimeFieldMetadata"];
+    } & Record<string, unknown>;
+    "SessionStatusResponse": {
+      "bot_pronoun"?: string;
+      "can_open_terminal"?: boolean;
+      "incremental_updates"?: boolean;
+      "last_crash"?: (components["schemas"]["CrashSummary"]) | (null);
+      "must_change_password": boolean;
+      "qq_link"?: boolean;
+      "restart_instance"?: string;
+    };
+    "SettingsBody": {
+      "enabled": boolean;
+      "manual_prompt": string;
+      "notes_locked": boolean;
+    };
+    "SpecialChange": {
+      "special": boolean;
+    };
+    "StartBackfill": {
+      "space": string;
+    };
+    "TextOperation": {
+      "confirmed": true;
+      "mention"?: (number) | (null);
+      "quote"?: (number) | (null);
+      "text": string;
+    };
+    "TextRequest": {
+      "behavior_style"?: (string) | (null);
+      "expression_style"?: (string) | (null);
+      "immutable"?: (string) | (null);
+      "mutable"?: (string) | (null);
+    };
+    "ThemeIcon": {
+      "mode"?: "mask" | "image";
+      "src": string;
+    };
+    "ThemePackActivation": {
+      "pack_id": string;
+    };
+    "ThemePackCatalogResponse": {
+      "active_id": string;
+      "invalid_packs": Array<components["schemas"]["InvalidThemePack"]>;
+      "packs": Array<components["schemas"]["ThemePackMetadata"]>;
+    };
+    "ThemePackMetadata": {
+      "author": string;
+      "description": string;
+      "entry_css": Array<string>;
+      "icons": Record<string, components["schemas"]["ThemeIcon"]>;
+      "id": string;
+      "modes": Array<"light" | "dark">;
+      "motion_presets": Record<string, string>;
+      "name": string;
+      "schema_version": 1;
+      "version": string;
+    };
+    "ThreadChange": {
+      "record_id": number;
+      "topic": string;
+      "ttl_days"?: (number) | (null);
+    };
+    "TuningApply": {
+      "candidate": components["schemas"]["_Limit"];
+      "revision": string;
+      "sample": components["schemas"]["TuningSample"];
+    };
+    "TuningCase": {
+      "expected": Array<string>;
+      "keywords": Array<string>;
+    };
+    "TuningSample": {
+      "candidates": Array<components["schemas"]["_Limit"]>;
+      "cases": Array<components["schemas"]["TuningCase"]>;
+    };
+    "UserRequest": {
+      "accounts"?: Array<components["schemas"]["AccountRequest"]>;
+      "name": string;
+    };
+    "ValidationError": {
+      "ctx"?: Record<string, unknown>;
+      "input"?: unknown;
+      "loc": Array<(string) | (number)>;
+      "msg": string;
+      "type": string;
+    };
+    "VerifiedRobot": {
+      "account_id": string;
+      "platform": string;
+      "verified": true;
+    };
+    "_Confirmation": {
+      "password": string;
+      "proposal_id": string;
+    };
+    "_ExportSelection": {
+      "keys": Array<string>;
+      "source_license": string;
+    };
+    "_Limit": number;
+    "_MarketplaceInstallRequest": {
+      "package_sha256": string;
+      "version": string;
+    };
+    "_MarketplaceUninstallRequest": {
+      "package_sha256": string;
+    };
+    "_PluginActivation": {
+      "manifest_version": string;
+      "package_sha256": string;
+      "source"?: "builtin" | "user";
+    };
+    "_PluginConfirmation": {
+      "manifest_version": string;
+      "package_sha256": string;
+    };
+    "_PluginEnabledRequest": {
+      "enabled": boolean;
+      "expected_package_sha256"?: (string) | (null);
+    };
+    "aureus__memory__emoji_types__EmojiReview": "unreviewed" | "approved" | "rejected";
+    "aureus__web__learning_workbench_api__EmojiReview": {
+      "verdict": "approved" | "rejected";
+    };
+  };
+}
+
+export interface ApiEndpoints {
+  "GET /api/background/read-models/{name}": {
+    path: {
+      "name": string;
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/background/status": {
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/chat/typing": {
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/config": {
+    response: components["schemas"]["RuntimeConfigResponse"];
+    responseContent: "application/json";
+  };
+  "PUT /api/config": {
+    body: {
+      "changes": Record<string, unknown>;
+      "password"?: (string) | (null);
+    };
+    bodyContent: "application/json";
+    response: components["schemas"]["RuntimeEditResponse"];
+    responseContent: "application/json";
+  };
+  "POST /api/config/restore-default": {
+    body: {
+      "field": string;
+      "password"?: (string) | (null);
+    };
+    bodyContent: "application/json";
+    response: components["schemas"]["RuntimeRestoreResponse"];
+    responseContent: "application/json";
+  };
+  "POST /api/config/restore-defaults": {
+    body: {
+      "password"?: (string) | (null);
+    };
+    bodyContent: "application/json";
+    response: components["schemas"]["RuntimeRestoreAllResponse"];
+    responseContent: "application/json";
+  };
+  "POST /api/crash/ack": {
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "GET /api/history": {
+    query?: {
+      "before_id"?: (number) | (null);
+      "limit"?: number;
+      "replies_only"?: boolean;
+      "since_id"?: (number) | (null);
+    };
+    response: Array<Record<string, unknown>>;
+    responseContent: "application/json";
+  };
+  "GET /api/inbox/conversations": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/inbox/history-cleanup": {
+    query: {
+      "account_id": string;
+      "kind": string;
+      "platform": string;
+      "recipient_id": string;
+      "temporary_group_id"?: (string) | (null);
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "POST /api/inbox/history-cleanup": {
+    query: {
+      "account_id": string;
+      "kind": string;
+      "platform": string;
+      "recipient_id": string;
+      "temporary_group_id"?: (string) | (null);
+    };
+    body: components["schemas"]["_Confirmation"];
+    bodyContent: "application/json";
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/inbox/messages": {
+    query: {
+      "account_id": string;
+      "before_id"?: (number) | (null);
+      "before_source"?: "inbox" | "timeline";
+      "kind": string;
+      "limit"?: number;
+      "page"?: (number) | (null);
+      "platform": string;
+      "recipient_id": string;
+      "temporary_group_id"?: (string) | (null);
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/inbox/messages/{identifier}/avatar": {
+    path: {
+      "identifier": number;
+    };
+    query: {
+      "account_id": string;
+      "kind": string;
+      "platform": string;
+      "recipient_id": string;
+      "temporary_group_id"?: (string) | (null);
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/inbox/messages/{identifier}/images/{position}": {
+    path: {
+      "identifier": number;
+      "position": number;
+    };
+    query: {
+      "account_id": string;
+      "kind": string;
+      "platform": string;
+      "recipient_id": string;
+      "temporary_group_id"?: (string) | (null);
+      "view"?: "image" | "description";
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/inbox/operations": {
+    query: {
+      "account_id": string;
+      "kind": string;
+      "platform": string;
+      "recipient_id": string;
+      "temporary_group_id"?: (string) | (null);
+    };
+    response: Record<string, (boolean) | (string)>;
+    responseContent: "application/json";
+  };
+  "POST /api/inbox/operations/file": {
+    query: {
+      "account_id": string;
+      "confirmed": "yes";
+      "kind": string;
+      "name": string;
+      "platform": string;
+      "recipient_id": string;
+      "temporary_group_id"?: (string) | (null);
+    };
+    response: Record<string, string>;
+    responseContent: "application/json";
+  };
+  "POST /api/inbox/operations/poke": {
+    query: {
+      "account_id": string;
+      "kind": string;
+      "platform": string;
+      "recipient_id": string;
+      "temporary_group_id"?: (string) | (null);
+    };
+    body: components["schemas"]["PokeOperation"];
+    bodyContent: "application/json";
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "POST /api/inbox/operations/text": {
+    query: {
+      "account_id": string;
+      "kind": string;
+      "platform": string;
+      "recipient_id": string;
+      "temporary_group_id"?: (string) | (null);
+    };
+    body: components["schemas"]["TextOperation"];
+    bodyContent: "application/json";
+    response: Record<string, string>;
+    responseContent: "application/json";
+  };
+  "GET /api/inbox/typing": {
+    query: {
+      "account_id": string;
+      "kind": string;
+      "platform": string;
+      "recipient_id": string;
+      "temporary_group_id"?: (string) | (null);
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/inbox/uncategorized": {
+    query: {
+      "before_id"?: (number) | (null);
+      "limit"?: number;
+      "page"?: (number) | (null);
+      "source": "timeline" | "imported";
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/keys": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/keys": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "PUT /api/keys": {
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "POST /api/keys/remove": {
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "POST /api/keys/rename": {
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "POST /api/keys/update": {
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "GET /api/live-round": {
+    query?: {
+      "conversation"?: (string) | (null);
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/login": {
+    body: components["schemas"]["LoginRequest"];
+    bodyContent: "application/json";
+    response: components["schemas"]["LoginResponse"];
+    responseContent: "application/json";
+  };
+  "POST /api/logout": {
+    response: components["schemas"]["OkResponse"];
+    responseContent: "application/json";
+  };
+  "GET /api/marketplace": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/marketplace/{plugin_id}/install": {
+    path: {
+      "plugin_id": string;
+    };
+    body: components["schemas"]["_MarketplaceInstallRequest"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/marketplace/{plugin_id}/uninstall": {
+    path: {
+      "plugin_id": string;
+    };
+    body: components["schemas"]["_MarketplaceUninstallRequest"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/memes/import": {
+    query: {
+      "format": "json" | "csv";
+    };
+    response: Record<string, number>;
+    responseContent: "application/json";
+  };
+  "GET /api/models": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "PUT /api/models": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/models/catalog": {
+    response: Record<string, Array<string>>;
+    responseContent: "application/json";
+  };
+  "POST /api/models/provider-test": {
+    response: Record<string, number>;
+    responseContent: "application/json";
+  };
+  "POST /api/models/test": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/monitor/issues": {
+    query?: {
+      "hours"?: number;
+      "level"?: ("") | ("error" | "warn");
+      "limit"?: number;
+      "source"?: ("") | ("model" | "channel" | "background" | "startup");
+    };
+    response: components["schemas"]["MonitorIssuesResponse"];
+    responseContent: "application/json";
+  };
+  "POST /api/open-config-folder": {
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "GET /api/organs/{organ}/index-progress": {
+    path: {
+      "organ": string;
+    };
+    response: components["schemas"]["IndexProgressResponse"];
+    responseContent: "application/json";
+  };
+  "GET /api/organs/{organ}/planner-tools": {
+    path: {
+      "organ": string;
+    };
+    response: components["schemas"]["PlannerToolsResponse"];
+    responseContent: "application/json";
+  };
+  "GET /api/organs/{organ}/prompt-preview": {
+    path: {
+      "organ": string;
+    };
+    response: components["schemas"]["PromptPreviewResponse"];
+    responseContent: "application/json";
+  };
+  "GET /api/overview": {
+    response: components["schemas"]["OverviewResponse"];
+    responseContent: "application/json";
+  };
+  "POST /api/password": {
+    body: components["schemas"]["ChangePasswordRequest"];
+    bodyContent: "application/json";
+    response: components["schemas"]["OkResponse"];
+    responseContent: "application/json";
+  };
+  "GET /api/people/overview": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/people/robots": {
+    body: components["schemas"]["VerifiedRobot"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/people/{person_id}": {
+    path: {
+      "person_id": number;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "DELETE /api/people/{person_id}/links": {
+    path: {
+      "person_id": number;
+    };
+    query: {
+      "account_id": string;
+      "platform": string;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/people/{person_id}/links": {
+    path: {
+      "person_id": number;
+    };
+    body: components["schemas"]["AccountLinkChange"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/people/{person_id}/profile-refresh/{version_id}/{action}": {
+    path: {
+      "action": "adopt" | "ignore" | "rollback";
+      "person_id": number;
+      "version_id": number;
+    };
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "POST /api/people/{person_id}/robot": {
+    path: {
+      "person_id": number;
+    };
+    body: components["schemas"]["RobotChange"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/people/{person_id}/special": {
+    path: {
+      "person_id": number;
+    };
+    body: components["schemas"]["SpecialChange"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/people/{person_id}/threads": {
+    path: {
+      "person_id": number;
+    };
+    body: components["schemas"]["ThreadChange"];
+    bodyContent: "application/json";
+    response: Record<string, number>;
+    responseContent: "application/json";
+  };
+  "DELETE /api/people/{person_id}/threads/{thread_id}": {
+    path: {
+      "person_id": number;
+      "thread_id": number;
+    };
+    query?: {
+      "fulfilled"?: boolean;
+    };
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "GET /api/plugins": {
+    response: Record<string, Array<Record<string, unknown>>>;
+    responseContent: "application/json";
+  };
+  "POST /api/plugins/{plugin_id}/activate": {
+    path: {
+      "plugin_id": string;
+    };
+    body: components["schemas"]["_PluginActivation"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/plugins/{plugin_id}/confirm": {
+    path: {
+      "plugin_id": string;
+    };
+    body: components["schemas"]["_PluginConfirmation"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/plugins/{plugin_id}/enabled": {
+    path: {
+      "plugin_id": string;
+    };
+    body: components["schemas"]["_PluginEnabledRequest"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/power/{action}": {
+    path: {
+      "action": string;
+    };
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "GET /api/prompts": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "DELETE /api/prompts/{key}": {
+    path: {
+      "key": string;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "PUT /api/prompts/{key}": {
+    path: {
+      "key": string;
+    };
+    body: components["schemas"]["PromptUpdate"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "DELETE /api/qq-link": {
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "POST /api/qq-link": {
+    body: components["schemas"]["QQLinkRequest"];
+    bodyContent: "application/json";
+    response: Record<string, (string) | (number)>;
+    responseContent: "application/json";
+  };
+  "POST /api/qq-link/confirm": {
+    response: Record<string, string>;
+    responseContent: "application/json";
+  };
+  "GET /api/qq/status": {
+    response: Record<string, (boolean) | (string) | (null)>;
+    responseContent: "application/json";
+  };
+  "GET /api/qzone/status": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/emoji": {
+    response: Record<string, (string) | (boolean)>;
+    responseContent: "application/json";
+  };
+  "PATCH /api/resources/emoji/batch": {
+    body: components["schemas"]["ResourceRemoval"];
+    bodyContent: "application/json";
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/emoji/integrity-preview": {
+    response: components["schemas"]["EmojiIntegrityPreview"];
+    responseContent: "application/json";
+  };
+  "POST /api/resources/emoji/materials/export": {
+    body: components["schemas"]["_ExportSelection"];
+    bodyContent: "application/json";
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/emoji/materials/import": {
+    query?: {
+      "confirmed"?: (string) | (null);
+      "register"?: boolean;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/emoji/replacement/confirm": {
+    body: components["schemas"]["EmojiReplacementConfirm"];
+    bodyContent: "application/json";
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/emoji/replacement/{incoming}": {
+    path: {
+      "incoming": string;
+    };
+    query?: {
+      "offset"?: number;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/emoji/replacement/{incoming}/suggest": {
+    path: {
+      "incoming": string;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/emoji/thumbnail-cache": {
+    response: Record<string, (boolean) | (number)>;
+    responseContent: "application/json";
+  };
+  "PATCH /api/resources/emoji/{digest}": {
+    path: {
+      "digest": string;
+    };
+    body: components["schemas"]["EmojiUpdate"];
+    bodyContent: "application/json";
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "PATCH /api/resources/emoji/{digest}/review": {
+    path: {
+      "digest": string;
+    };
+    body: components["schemas"]["EmojiReviewUpdate"];
+    bodyContent: "application/json";
+    response: components["schemas"]["EmojiReviewResult"];
+    responseContent: "application/json";
+  };
+  "GET /api/resources/images": {
+    query?: {
+      "before"?: (number) | (null);
+      "limit"?: number;
+      "similar_to"?: (number) | (null);
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/learning": {
+    query?: {
+      "authorized_conversation_key"?: string;
+      "conversation_key"?: string;
+      "jargon_status"?: (components["schemas"]["JargonStatus"]) | (null);
+      "kind"?: components["schemas"]["LanguageKind"];
+      "limit"?: number;
+      "offset"?: number;
+      "origin_conversation_key"?: string;
+      "q"?: string;
+      "recall"?: "" | "enabled" | "disabled";
+      "removed"?: boolean;
+      "shared"?: boolean;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "PATCH /api/resources/learning": {
+    body: components["schemas"]["LearningUpdate"];
+    bodyContent: "application/json";
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/learning": {
+    body: components["schemas"]["LearningCreate"];
+    bodyContent: "application/json";
+    response: Record<string, string>;
+    responseContent: "application/json";
+  };
+  "PATCH /api/resources/learning/batch": {
+    body: components["schemas"]["LearningBatch"];
+    bodyContent: "application/json";
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/learning/clusters": {
+    query?: {
+      "limit"?: number;
+      "offset"?: number;
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/learning/clusters/detail": {
+    query?: {
+      "limit"?: number;
+      "location"?: string;
+      "offset"?: number;
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/learning/clusters/grants": {
+    query: {
+      "entry_key": string;
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "PUT /api/resources/learning/clusters/grants": {
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "PATCH /api/resources/learning/jargon/classification": {
+    body: components["schemas"]["JargonClassification"];
+    bodyContent: "application/json";
+    response: Record<string, (number) | (components["schemas"]["JargonStatus"])>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/learning/origins": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/learning/package/{kind}": {
+    path: {
+      "kind": components["schemas"]["LanguageKind"];
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/learning/package/{kind}": {
+    path: {
+      "kind": components["schemas"]["LanguageKind"];
+    };
+    query?: {
+      "confirmed"?: (string) | (null);
+    };
+    response: Record<string, (string) | (number) | (null)>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/learning/quality": {
+    query?: {
+      "end"?: (string) | (null);
+      "limit"?: number;
+      "offset"?: number;
+      "scope"?: string;
+      "start"?: (string) | (null);
+      "status"?: (components["schemas"]["ExpressionQualityStatus"]) | (null);
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/learning/quality/{identifier}": {
+    path: {
+      "identifier": number;
+    };
+    body: components["schemas"]["QualityOperation"];
+    bodyContent: "application/json";
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/learning/scope": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/learning/scope": {
+    body: components["schemas"]["LearningScopeUpdate"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/learning/vector-spaces": {
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/learning/vector-spaces/backfill": {
+    body: components["schemas"]["StartBackfill"];
+    bodyContent: "application/json";
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "DELETE /api/resources/learning/vector-spaces/backfill/{job}": {
+    path: {
+      "job": string;
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/media": {
+    query?: {
+      "format"?: components["schemas"]["EmojiFormat"];
+      "kind"?: "emoji" | "image_assets";
+      "limit"?: number;
+      "offset"?: number;
+      "q"?: string;
+      "removed"?: boolean;
+      "review"?: (components["schemas"]["aureus__memory__emoji_types__EmojiReview"]) | ("");
+      "sort"?: "recent" | "most_used" | "most_collected" | "last_used";
+      "status"?: "" | "registered" | "unregistered" | "known" | "unknown" | "banned";
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/media/{digest}": {
+    path: {
+      "digest": string;
+    };
+    query?: {
+      "kind"?: "emoji" | "image_assets";
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/memory": {
+    query?: {
+      "category"?: "" | "messages" | "experiences" | "paragraphs" | "relations" | "fact_claims" | "episodes";
+      "kind"?: "all" | "history" | "live";
+      "limit"?: number;
+      "offset"?: number;
+      "q"?: string;
+      "recall"?: "" | "enabled" | "disabled";
+      "removed"?: boolean;
+      "source_table"?: string;
+      "status"?: "" | "active" | "inactive" | "conflicted" | "superseded" | "retracted" | "deleted" | "missing";
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "PATCH /api/resources/memory": {
+    body: components["schemas"]["MemoryUpdate"];
+    bodyContent: "application/json";
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "PATCH /api/resources/memory/batch": {
+    body: components["schemas"]["MemoryBatch"];
+    bodyContent: "application/json";
+    response: Record<string, number>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/memory/bundles": {
+    query?: {
+      "limit"?: number;
+      "offset"?: number;
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/memory/bundles": {
+    query?: {
+      "mode"?: "merge" | "restore";
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/memory/bundles/export": {
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/memory/bundles/export": {
+    body: components["schemas"]["BundleExportSelection"];
+    bodyContent: "application/json";
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/memory/bundles/export-preview": {
+    body: components["schemas"]["BundleExportSelection"];
+    bodyContent: "application/json";
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/memory/bundles/preview": {
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/memory/bundles/sources": {
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/memory/bundles/{installation_id}/download": {
+    path: {
+      "installation_id": string;
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/memory/bundles/{installation_id}/{action}": {
+    path: {
+      "action": "uninstall" | "restore";
+      "installation_id": string;
+    };
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/memory/corrections": {
+    query?: {
+      "limit"?: number;
+      "offset"?: number;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/memory/corrections/{operation_id}/rollback": {
+    path: {
+      "operation_id": string;
+    };
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/memory/curation-reports": {
+    query?: {
+      "limit"?: number;
+      "offset"?: number;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/memory/facts/detail": {
+    query: {
+      "source": string;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/memory/flow": {
+    query?: {
+      "conversation"?: string;
+      "end"?: (string) | (null);
+      "event_type"?: (components["schemas"]["MemoryEventType"]) | (null);
+      "hours"?: (number) | (null);
+      "limit"?: number;
+      "offset"?: number;
+      "start"?: (string) | (null);
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/memory/graph": {
+    query?: {
+      "limit"?: number;
+      "neighbor_of"?: (string) | (null);
+      "offset"?: number;
+      "q"?: string;
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/memory/graph/access": {
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/memory/graph/detail": {
+    query?: {
+      "source"?: string;
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/memory/graph/grants": {
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "PUT /api/resources/memory/graph/grants/{batch_id}": {
+    path: {
+      "batch_id": string;
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/memory/inspection": {
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/memory/maintenance/history": {
+    query: {
+      "limit"?: number;
+      "offset"?: number;
+      "source": string;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/memory/maintenance/preview": {
+    body: components["schemas"]["LifecyclePreview"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/memory/maintenance/{plan}/{operation}": {
+    path: {
+      "operation": string;
+      "plan": string;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/memory/operations": {
+    query?: {
+      "limit"?: number;
+      "offset"?: number;
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/memory/recall-tuning/apply": {
+    body: components["schemas"]["TuningApply"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/memory/recall-tuning/compare": {
+    body: components["schemas"]["TuningSample"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/memory/recall-tuning/samples": {
+    query?: {
+      "limit"?: number;
+      "offset"?: number;
+      "q"?: string;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/memory/transfer": {
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/memory/transfer": {
+    response: Record<string, number>;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/memory/transfer/preview": {
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/pictures": {
+    query?: {
+      "availability"?: "" | "archived" | "reference";
+      "limit"?: number;
+      "offset"?: number;
+      "q"?: string;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/profiles": {
+    query?: {
+      "include_versions"?: boolean;
+      "limit"?: number;
+      "offset"?: number;
+      "q"?: string;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/profiles/maintenance": {
+    query: {
+      "source": string;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/profiles/maintenance/preview": {
+    body: components["schemas"]["ProfilePreview"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/profiles/maintenance/{plan}/{operation}": {
+    path: {
+      "operation": string;
+      "plan": string;
+    };
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "GET /api/resources/profiles/{profile_id}/aliases": {
+    path: {
+      "profile_id": number;
+    };
+    response: Record<string, (Array<string>) | (null)>;
+    responseContent: "application/json";
+  };
+  "PATCH /api/resources/profiles/{profile_id}/aliases": {
+    path: {
+      "profile_id": number;
+    };
+    body: components["schemas"]["ProfileAliasUpdate"];
+    bodyContent: "application/json";
+    response: Record<string, (Array<string>) | (null)>;
+    responseContent: "application/json";
+  };
+  "POST /api/restart": {
+    response: Record<string, string>;
+    responseContent: "application/json";
+  };
+  "POST /api/sessions/{scope_key}/notes": {
+    path: {
+      "scope_key": string;
+    };
+    body: components["schemas"]["NoteBody"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/sessions/{scope_key}/notes/rollback": {
+    path: {
+      "scope_key": string;
+    };
+    body: components["schemas"]["RollbackBody"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "DELETE /api/sessions/{scope_key}/notes/{note_id}": {
+    path: {
+      "note_id": number;
+      "scope_key": string;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "PUT /api/sessions/{scope_key}/notes/{note_id}": {
+    path: {
+      "note_id": number;
+      "scope_key": string;
+    };
+    body: components["schemas"]["NoteBody"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/sessions/{scope_key}/settings": {
+    path: {
+      "scope_key": string;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "PUT /api/sessions/{scope_key}/settings": {
+    path: {
+      "scope_key": string;
+    };
+    body: components["schemas"]["SettingsBody"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/settings": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "PUT /api/settings": {
+    body: components["schemas"]["EditRequest"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/settings/locks/restore-default": {
+    body: components["schemas"]["RestoreLockRequest"];
+    bodyContent: "application/json";
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "POST /api/settings/rollback": {
+    body: components["schemas"]["RollbackRequest"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/shutdown": {
+    response: components["schemas"]["OkResponse"];
+    responseContent: "application/json";
+  };
+  "GET /api/status": {
+    response: components["schemas"]["SessionStatusResponse"];
+    responseContent: "application/json";
+  };
+  "POST /api/terminal/open": {
+    response: Record<string, boolean>;
+    responseContent: "application/json";
+  };
+  "GET /api/theme-packs": {
+    response: components["schemas"]["ThemePackCatalogResponse"];
+    responseContent: "application/json";
+  };
+  "GET /api/theme-packs/active": {
+    response: components["schemas"]["ActiveThemePackResponse"];
+    responseContent: "application/json";
+  };
+  "PUT /api/theme-packs/active": {
+    body: components["schemas"]["ThemePackActivation"];
+    bodyContent: "application/json";
+    response: components["schemas"]["ActiveThemePackResponse"];
+    responseContent: "application/json";
+  };
+  "POST /api/theme-packs/import": {
+    body: components["schemas"]["Body_import_pack_api_theme_packs_import_post"];
+    bodyContent: "multipart/form-data";
+    response: components["schemas"]["ThemePackMetadata"];
+    responseContent: "application/json";
+  };
+  "GET /api/theme-packs/template.zip": {
+    response: Blob;
+    responseContent: "application/zip";
+  };
+  "DELETE /api/theme-packs/{pack_id}": {
+    path: {
+      "pack_id": string;
+    };
+    response: void;
+  };
+  "GET /api/timeline": {
+    query?: {
+      "before_id"?: (string) | (null);
+      "conversation"?: (string) | (null);
+      "hours"?: string;
+      "include_reply_monologues"?: boolean;
+      "limit"?: string;
+      "since_id"?: (string) | (null);
+      "types"?: string;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/timeline/{reply_id}/recall-feedback": {
+    path: {
+      "reply_id": number;
+    };
+    response: Array<Record<string, (string) | (null)>>;
+    responseContent: "application/json";
+  };
+  "PATCH /api/timeline/{reply_id}/recall-feedback": {
+    path: {
+      "reply_id": number;
+    };
+    body: components["schemas"]["RecallFeedbackUpdate"];
+    bodyContent: "application/json";
+    response: Record<string, (components["schemas"]["Rating"]) | (null)>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/emoji/batch/delete": {
+    body: components["schemas"]["EmojiBatch"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/emoji/batch/upload": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/emoji/list": {
+    query?: {
+      "format"?: (string) | (null);
+      "is_banned"?: (boolean) | (null);
+      "is_registered"?: (boolean) | (null);
+      "page"?: number;
+      "page_size"?: number;
+      "removed"?: boolean;
+      "review"?: ("approved" | "rejected" | "unreviewed") | (null);
+      "search"?: string;
+      "sort_by"?: "recent" | "most_used" | "most_collected" | "last_used";
+      "sort_order"?: "asc" | "desc";
+      "status"?: (string) | (null);
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/emoji/stats/summary": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/emoji/stats/vector-coverage": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/emoji/thumbnail-cache/cleanup": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "DELETE /api/webui/emoji/thumbnail-cache/clear": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/emoji/thumbnail-cache/preheat": {
+    query?: {
+      "limit"?: number;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/emoji/thumbnail-cache/stats": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/emoji/upload": {
+    body: components["schemas"]["Body_upload_emoji_api_webui_emoji_upload_post"];
+    bodyContent: "multipart/form-data";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "DELETE /api/webui/emoji/{identifier}": {
+    path: {
+      "identifier": number;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/emoji/{identifier}": {
+    path: {
+      "identifier": number;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "PATCH /api/webui/emoji/{identifier}": {
+    path: {
+      "identifier": number;
+    };
+    body: components["schemas"]["EmojiFields"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/emoji/{identifier}/ban": {
+    path: {
+      "identifier": number;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/emoji/{identifier}/register": {
+    path: {
+      "identifier": number;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "PATCH /api/webui/emoji/{identifier}/review": {
+    path: {
+      "identifier": number;
+    };
+    body: components["schemas"]["aureus__web__learning_workbench_api__EmojiReview"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/emoji/{identifier}/thumbnail": {
+    path: {
+      "identifier": number;
+    };
+    query?: {
+      "original"?: boolean;
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/expression/": {
+    body: components["schemas"]["ExpressionFields"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/expression/batch/delete": {
+    body: components["schemas"]["LanguageBatch"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/expression/chat-targets": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/expression/chats": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/expression/clear": {
+    body: Record<string, string>;
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/expression/clusters": {
+    query?: {
+      "limit"?: number;
+      "offset"?: number;
+      "search"?: string;
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/expression/clusters/{cluster_id}/members": {
+    path: {
+      "cluster_id": number;
+    };
+    query: {
+      "limit"?: number;
+      "offset"?: number;
+      "profile_marker": string;
+    };
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/expression/export": {
+    body: components["schemas"]["LanguageExport"];
+    bodyContent: "application/json";
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/expression/groups": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/expression/import": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/expression/legacy-import/import": {
+    body: components["schemas"]["LegacyConfirmation"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/expression/legacy-import/preview": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/expression/legacy-import/preview-file": {
+    body: components["schemas"]["Body_legacy_preview_api_webui_expression_legacy_import_preview_file_post"];
+    bodyContent: "multipart/form-data";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/expression/list": {
+    query?: {
+      "chat_id"?: string;
+      "chat_ids"?: (Array<string>) | (null);
+      "is_complete"?: (boolean) | (null);
+      "is_global"?: (boolean) | (null);
+      "is_jargon"?: (boolean) | (null);
+      "jargon_status"?: (string) | (null);
+      "page"?: number;
+      "page_size"?: number;
+      "removed"?: boolean;
+      "search"?: string;
+      "session_id"?: string;
+      "session_ids"?: (Array<string>) | (null);
+      "sort_by"?: "time" | "time_asc" | "created" | "created_asc";
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/expression/runtime/vectors/spaces": {
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/expression/stats/summary": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/expression/vector-build-progress": {
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "DELETE /api/webui/expression/{identifier}": {
+    path: {
+      "identifier": number;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/expression/{identifier}": {
+    path: {
+      "identifier": number;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "PATCH /api/webui/expression/{identifier}": {
+    path: {
+      "identifier": number;
+    };
+    body: components["schemas"]["ExpressionFields"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/jargon/": {
+    body: components["schemas"]["JargonFields"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/jargon/batch/delete": {
+    body: components["schemas"]["LanguageBatch"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/jargon/batch/set-jargon": {
+    body: components["schemas"]["JargonBatch"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/jargon/chat-targets": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/jargon/chats": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/jargon/clear": {
+    body: Record<string, string>;
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/jargon/export": {
+    body: components["schemas"]["LanguageExport"];
+    bodyContent: "application/json";
+    response: unknown;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/jargon/groups": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/jargon/import": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/jargon/list": {
+    query?: {
+      "chat_id"?: string;
+      "chat_ids"?: (Array<string>) | (null);
+      "is_complete"?: (boolean) | (null);
+      "is_global"?: (boolean) | (null);
+      "is_jargon"?: (boolean) | (null);
+      "jargon_status"?: (string) | (null);
+      "page"?: number;
+      "page_size"?: number;
+      "removed"?: boolean;
+      "search"?: string;
+      "session_id"?: string;
+      "session_ids"?: (Array<string>) | (null);
+      "sort_by"?: "time" | "time_asc" | "created" | "created_asc";
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/jargon/stats/summary": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "DELETE /api/webui/jargon/{identifier}": {
+    path: {
+      "identifier": number;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/jargon/{identifier}": {
+    path: {
+      "identifier": number;
+    };
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "PATCH /api/webui/jargon/{identifier}": {
+    path: {
+      "identifier": number;
+    };
+    body: components["schemas"]["JargonFields"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/learning/text/extract": {
+    body: components["schemas"]["ExtractText"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/learning/text/prepare": {
+    body: components["schemas"]["PrepareText"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/webui/workbench-ids/status": {
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+}

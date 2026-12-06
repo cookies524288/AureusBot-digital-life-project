@@ -26,6 +26,7 @@ from aureus.timeline import (
     TimelineRecord,
     VisibilityScope,
 )
+from aureus.web.api_contracts import OverviewResponse
 from aureus.web.core_bridge import Bridge, SameLoopBridge
 from aureus.web.recall_feedback_api import feedback_available
 
@@ -571,7 +572,7 @@ def register_timeline_routes(
             },
         }
 
-    @app.get("/api/overview")
+    @app.get("/api/overview", response_model=OverviewResponse, response_model_exclude_unset=True)
     async def overview(_token: Annotated[str, Depends(require_ready)]) -> dict[str, Any]:
         references = await timeline.async_query(
             TimelineQuery(event_type=EVENT_REPLY_REFERENCE, latest=True, limit=1)

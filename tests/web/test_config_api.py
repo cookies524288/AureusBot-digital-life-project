@@ -50,6 +50,38 @@ def test_runtime_routes_require_login_and_a_changed_password(tmp_path: Path, met
         rig.close()
 
 
+@pytest.mark.parametrize(
+    ("method", "route", "content", "detail"),
+    [
+        ("PUT", "/api/config", b"{", "请求内容不是合法的 JSON。"),
+        ("PUT", "/api/config", b"[]", "请求内容必须是对象。"),
+        ("PUT", "/api/config", b'{"changes": []}', "提交的配置改动必须是对象。"),
+        (
+            "POST",
+            "/api/config/restore-default",
+            b'{"field": 123}',
+            "需要指定一项要恢复默认的设置。",
+        ),
+        ("POST", "/api/config/restore-defaults", b"[]", "请求内容必须是对象。"),
+    ],
+)
+def test_configuration_json_is_validated_after_login(
+    tmp_path: Path, method: str, route: str, content: bytes, detail: str
+) -> None:
+    rig = ConfigRig(tmp_path)
+    headers = {"Content-Type": "application/json"}
+    try:
+        assert (
+            rig.client.request(method, route, content=content, headers=headers).status_code == 401
+        )
+        rig.log_in()
+        response = rig.client.request(method, route, content=content, headers=headers)
+        assert response.status_code == 422
+        assert response.json() == {"detail": detail}
+    finally:
+        rig.close()
+
+
 def test_missing_config_returns_defaults_schema_readonly_and_password_sections(
     rig: ConfigRig,
 ) -> None:
@@ -112,6 +144,7 @@ def test_runtime_schema_exposes_metadata_without_hidden_config_or_secret_values(
     response = rig.client.get("/api/config")
     assert response.status_code == 200, response.text
     data = response.json()
+    assert data == rig.service.view_runtime()
     schema = data["schema"]
     log = schema["properties"]["log_level"]["x-aureus-meta"]
     assert log["title"] == "日志级别"

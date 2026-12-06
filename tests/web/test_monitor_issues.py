@@ -49,6 +49,7 @@ def test_monitor_aggregates_only_safe_summaries(tmp_path: Path) -> None:
         attempt = make_attempt(
             succeeded=False, failure_reason="timeout PRIVATE with key", model="PRIVATE model"
         )
+        first_attempt = rig.clock.now()
         ledger.record("planner", [attempt, attempt, make_attempt()])
         rig.timeline.append(
             "reply_delivery_failed",
@@ -60,6 +61,7 @@ def test_monitor_aggregates_only_safe_summaries(tmp_path: Path) -> None:
             line("connection to PRIVATE sender 123"), encoding="utf-8"
         )
         rig.clock.advance(timedelta(minutes=1))
+        last_attempt = rig.clock.now()
         ledger.record(
             "planner", [attempt, make_attempt(succeeded=False, failure_reason="authentication")]
         )
@@ -72,14 +74,18 @@ def test_monitor_aggregates_only_safe_summaries(tmp_path: Path) -> None:
                 "PRIVATE" not in response.text and "123" not in response.json()["items"][0]["title"]
             )
             result = response.json()
+            assert result["window"] == {
+                "hours": 24,
+                "from": (last_attempt - timedelta(hours=24)).isoformat(),
+                "to": last_attempt.isoformat(),
+            }
             assert result["enabled"] and result["log_readable"] and not result["truncated"]
             items = result["items"]
             assert len(items) == 4 and all(row["samples"] == [] for row in items)
             repeated = next(row for row in items if row["count"] == 3)
-            assert (
-                repeated["first_seen"] < repeated["last_seen"]
-                and repeated["category"] == "请求超时"
-            )
+            assert repeated["first_seen"] == first_attempt.isoformat()
+            assert repeated["last_seen"] == last_attempt.isoformat()
+            assert repeated["category"] == "请求超时"
             only = client.get(endpoint, params={"level": "error", "source": "channel"}).json()[
                 "items"
             ]

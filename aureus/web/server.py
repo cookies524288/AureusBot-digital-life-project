@@ -32,7 +32,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 from starlette.staticfiles import NotModifiedResponse
 
 from aureus.channels import WEB_CHANNEL_NAME, WebChannel
@@ -71,10 +71,17 @@ from aureus.timeline import (
     VisibilityScope,
 )
 
+from .api_contracts import (
+    ChangePasswordRequest,
+    IndexProgressResponse,
+    LoginRequest,
+    LoginResponse,
+    OkResponse,
+    SessionStatusResponse,
+)
 from .app_compat import create_app as create_app
 from .app_context import WebAppContext
 from .auth import (
-    MAX_PASSWORD_LENGTH,
     LoginLockedError,
     LoginRejectedError,
     PasswordPolicyError,
@@ -302,23 +309,6 @@ class QQLinkRequest(BaseModel):
     """网页发起绑定时提供的 QQ 账号"""
 
     account_id: str = Field(pattern=r"^[1-9][0-9]{0,19}$")
-
-
-class LoginRequest(BaseModel):
-    """登录请求。密码长度有上限，超长的请求在算哈希之前就被拒绝。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    password: str = Field(max_length=MAX_PASSWORD_LENGTH)
-
-
-class ChangePasswordRequest(BaseModel):
-    """改密码请求。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    old_password: str = Field(max_length=MAX_PASSWORD_LENGTH)
-    new_password: str = Field(max_length=MAX_PASSWORD_LENGTH)
 
 
 def _remote_address(request: Request) -> str:
@@ -681,10 +671,10 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             raise HTTPException(403, detail="请先修改默认密码。")
         return token
 
-    @app.get("/api/organs/{organ}/index-progress")
+    @app.get("/api/organs/{organ}/index-progress", response_model=IndexProgressResponse)
     async def read_index_progress(
-        organ: str, token: Annotated[str, Depends(require_inspection_access)]
-    ) -> JSONResponse:
+        organ: str, token: Annotated[str, Depends(require_inspection_access)], response: Response
+    ) -> dict[str, object]:
         if organ not in {"text_embedding", "image_embedding"}:
             raise HTTPException(404, "该器官没有嵌入统计。")
         if embedding_progress is None:
@@ -698,14 +688,12 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             raise HTTPException(401, "请先登录。")
         if progress is None:
             raise HTTPException(409, "模型路线已切换，请重新打开配置。")
-        return JSONResponse(
-            {"items": [asdict(item) for item in progress]},
-            headers={"Cache-Control": "no-store"},
-        )
+        response.headers["Cache-Control"] = "no-store"
+        return {"items": progress}
 
     # ---------- 登录、退出、改密码 ----------
 
-    @app.post("/api/login")
+    @app.post("/api/login", response_model=LoginResponse)
     async def login(body: LoginRequest, request: Request, response: Response) -> dict[str, bool]:
         try:
             result = await asyncio.to_thread(auth.login, body.password, _remote_address(request))
@@ -721,7 +709,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         )
         return {"must_change_password": result.must_change_password}
 
-    @app.post("/api/logout")
+    @app.post("/api/logout", response_model=OkResponse)
     async def logout(
         token: Annotated[str, Depends(require_session)], response: Response
     ) -> dict[str, bool]:
@@ -765,7 +753,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
 
     if request_shutdown is not None:
 
-        @app.post("/api/shutdown")
+        @app.post("/api/shutdown", response_model=OkResponse)
         async def shutdown(
             request: Request, _token: Annotated[str, Depends(require_ready)]
         ) -> dict[str, bool]:
@@ -840,7 +828,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             await bridge.run(request_restart, name="core.request_restart")
             return {"instance": instance}
 
-    @app.get("/api/status")
+    @app.get("/api/status", response_model=SessionStatusResponse, response_model_exclude_unset=True)
     async def status(
         request: Request, _token: Annotated[str, Depends(require_session)]
     ) -> dict[str, Any]:
@@ -895,7 +883,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
                 raise HTTPException(500, detail="无法打开 CLI 窗口，请查看日志。") from None
             return {"ok": True}
 
-    @app.post("/api/password")
+    @app.post("/api/password", response_model=OkResponse)
     async def change_password(
         body: ChangePasswordRequest,
         request: Request,

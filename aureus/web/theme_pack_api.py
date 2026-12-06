@@ -7,9 +7,10 @@ from pathlib import PurePosixPath
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from .api_contracts import ActiveThemePackResponse, ThemePackCatalogResponse, ThemePackMetadata
 from .config_api import _translate_errors
 from .config_files import ConfigService
 from .theme_packs import (
@@ -79,8 +80,8 @@ def register_theme_pack_routes(
         if not same_origin(request):
             raise HTTPException(403, detail="请求来源不匹配。")
 
-    @app.get("/api/theme-packs/active")
-    async def read_active() -> JSONResponse:
+    @app.get("/api/theme-packs/active", response_model=ActiveThemePackResponse)
+    async def read_active(response: Response) -> dict[str, object]:
         requested = active_id()
         reason = None
         pack = builtin_theme_pack()
@@ -92,11 +93,10 @@ def register_theme_pack_routes(
                     pack = await asyncio.to_thread(service.load, requested)
                 except ThemePackError as error:
                     reason = "；".join(error.errors)
-        return JSONResponse(
-            _active_state(requested, pack, reason), headers={"Cache-Control": "no-store"}
-        )
+        response.headers["Cache-Control"] = "no-store"
+        return _active_state(requested, pack, reason)
 
-    @app.get("/api/theme-packs")
+    @app.get("/api/theme-packs", response_model=ThemePackCatalogResponse)
     async def list_packs(_token: Annotated[str, Depends(require_ready)]) -> dict[str, object]:
         _, manager = management_service()
         try:
@@ -109,7 +109,7 @@ def register_theme_pack_routes(
             "invalid_packs": [asdict(pack) for pack in invalid],
         }
 
-    @app.put("/api/theme-packs/active")
+    @app.put("/api/theme-packs/active", response_model=ActiveThemePackResponse)
     async def activate(
         payload: ThemePackActivation,
         request: Request,
@@ -129,7 +129,7 @@ def register_theme_pack_routes(
         on_change("theme-packs")
         return _active_state(payload.pack_id, pack)
 
-    @app.post("/api/theme-packs/import")
+    @app.post("/api/theme-packs/import", response_model=ThemePackMetadata)
     async def import_pack(
         request: Request,
         _token: Annotated[str, Depends(require_ready)],
@@ -172,7 +172,15 @@ def register_theme_pack_routes(
         on_change("theme-packs")
         return Response(status_code=204)
 
-    @app.get("/api/theme-packs/template.zip")
+    @app.get(
+        "/api/theme-packs/template.zip",
+        response_class=Response,
+        responses={
+            200: {
+                "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}
+            }
+        },
+    )
     async def download_template(_token: Annotated[str, Depends(require_ready)]) -> Response:
         _, manager = management_service()
         content = await asyncio.to_thread(manager.template_zip)

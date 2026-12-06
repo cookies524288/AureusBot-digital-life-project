@@ -83,6 +83,10 @@ def build_checks(suite: str, *, release: bool = False) -> list[tuple[str, list[s
             "后端结构门禁（check_backend_guardrails）",
             [sys.executable, str(PROJECT_ROOT / "scripts" / "check_backend_guardrails.py")],
         ),
+        (
+            "契约漂移（export_openapi --check）",
+            [sys.executable, str(PROJECT_ROOT / "scripts" / "export_openapi.py"), "--check"],
+        ),
         ("格式（ruff format）", ["ruff", "format", "--check", "."]),
         ("代码规范（ruff check）", ["ruff", "check", "."]),
         ("类型（pyright）", [sys.executable, "-m", "pyright"]),

@@ -27,6 +27,16 @@ from aureus.organs.llm_adapter import ModelProbeError, model_probe_inputs, probe
 from aureus.organs.model_catalog import list_provider_models, probe_provider
 from aureus.safety import CallRejectedError
 
+from .api_contracts import (
+    PlannerToolsResponse,
+    RuntimeConfigResponse,
+    RuntimeEditRequest,
+    RuntimeEditResponse,
+    RuntimePasswordRequest,
+    RuntimeRestoreAllResponse,
+    RuntimeRestoreRequest,
+    RuntimeRestoreResponse,
+)
 from .auth import LoginLockedError, LoginRejectedError, WebAuth, is_loopback
 from .config_files import (
     HIDDEN_CONFIG,
@@ -87,6 +97,16 @@ async def _body(request: Request) -> dict[str, Any]:
     return raw
 
 
+def _request_contract(model: type[RuntimePasswordRequest]) -> dict[str, Any]:
+    # 配置路由先检查登录再手动校验 JSON，让 422 保留原文而且不回显密码。
+    return {
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": model.model_json_schema()}},
+        }
+    }
+
+
 async def _confirm(auth: WebAuth, body: dict[str, Any], request: Request) -> None:
     password = body.get("password")
     await asyncio.to_thread(
@@ -118,10 +138,7 @@ def _entry_id(body: dict[str, Any]) -> str:
     return value
 
 
-def _runtime_changes(body: dict[str, Any]) -> dict[str, Any]:
-    changes = body.get("changes")
-    if not isinstance(changes, dict):
-        raise HTTPException(422, detail="提交的配置改动必须是对象。")
+def _runtime_changes(changes: dict[str, Any]) -> dict[str, Any]:
     check_biochemical_write(changes)
     _check_hidden_runtime_fields(runtime_field_names(changes))
     for section, value in changes.items():
@@ -143,7 +160,7 @@ def _check_hidden_runtime_fields(names: list[str]) -> None:
 
 
 async def _confirm_runtime_edit(
-    names: list[str], auth: WebAuth, body: dict[str, Any], request: Request
+    names: list[str], auth: WebAuth, body: RuntimePasswordRequest, request: Request
 ) -> None:
     check_biochemical_write(names)
     _check_hidden_runtime_fields(names)
@@ -153,7 +170,7 @@ async def _confirm_runtime_edit(
             detail="这一项只能在本机直接编辑 config/aureus.toml。",
         )
     if any(name.split(".")[0] in PASSWORD_SECTIONS for name in names):
-        await _confirm(auth, body, request)
+        await _confirm(auth, {"password": body.password}, request)
 
 
 def _model_rename(
@@ -208,7 +225,7 @@ def register_config_routes(
             models["planner_organ"] = service.runtime.heartbeat.plan_organ
         return models
 
-    @app.get("/api/organs/{organ}/planner-tools")
+    @app.get("/api/organs/{organ}/planner-tools", response_model=PlannerToolsResponse)
     async def view_planner_tools(
         organ: str, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, tuple[ToolDefinition, ...]]:
@@ -436,18 +453,25 @@ def register_config_routes(
             notify("keys")
             return {"ok": True, "restart_required": service.restart_required}
 
-    @app.get("/api/config")
+    @app.get("/api/config", response_model=RuntimeConfigResponse, response_model_exclude_unset=True)
     async def view_config(_token: Annotated[str, Depends(require_active)]) -> dict[str, Any]:
         with _translate_errors(service):
             return await asyncio.to_thread(service.view_runtime)
 
-    @app.put("/api/config")
+    @app.put(
+        "/api/config",
+        response_model=RuntimeEditResponse,
+        openapi_extra=_request_contract(RuntimeEditRequest),
+    )
     async def edit_config(
         request: Request, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, Any]:
         with _translate_errors(service):
-            body = await _body(request)
-            changes = _runtime_changes(body)
+            raw = await _body(request)
+            if not isinstance(raw.get("changes"), dict):
+                raise HTTPException(422, detail="提交的配置改动必须是对象。")
+            body = RuntimeEditRequest.model_validate(raw)
+            changes = _runtime_changes(body.changes)
             async with service.write_lock:
                 changed = await asyncio.to_thread(service.changed_runtime, changes)
                 names = runtime_field_names(changed)
@@ -457,15 +481,20 @@ def register_config_routes(
                     notify("config")
             return {"ok": True, "changed": names, "restart_required": service.restart_required}
 
-    @app.post("/api/config/restore-default")
+    @app.post(
+        "/api/config/restore-default",
+        response_model=RuntimeRestoreResponse,
+        openapi_extra=_request_contract(RuntimeRestoreRequest),
+    )
     async def restore_runtime_default(
         request: Request, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, Any]:
         with _translate_errors(service):
-            body = await _body(request)
-            field = body.get("field")
+            raw = await _body(request)
+            field = raw.get("field")
             if not isinstance(field, str):
                 raise HTTPException(422, detail="需要指定一项要恢复默认的设置。")
+            body = RuntimeRestoreRequest.model_validate(raw)
             async with service.write_lock:
                 await _confirm_runtime_edit([field], auth, body, request)
                 value, changed = await asyncio.to_thread(service.restore_runtime, field)
@@ -477,14 +506,18 @@ def register_config_routes(
                 "restart_required": service.restart_required,
             }
 
-    @app.post("/api/config/restore-defaults")
+    @app.post(
+        "/api/config/restore-defaults",
+        response_model=RuntimeRestoreAllResponse,
+        openapi_extra=_request_contract(RuntimePasswordRequest),
+    )
     async def restore_runtime_defaults(
         request: Request, _token: Annotated[str, Depends(require_active)]
     ) -> dict[str, Any]:
         with _translate_errors(service):
-            body = await _body(request)
+            body = RuntimePasswordRequest.model_validate(await _body(request))
             async with service.write_lock:
-                await _confirm(auth, body, request)
+                await _confirm(auth, {"password": body.password}, request)
                 config, changed = await asyncio.to_thread(service.restore_all_runtime)
                 if changed:
                     notify("config")
