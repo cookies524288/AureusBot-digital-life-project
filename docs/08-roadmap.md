@@ -339,7 +339,7 @@
 | 3.173 | D316 | [前端全局排版几何体系、通用布局积木与间距/字号门禁](tasks/3.173-frontend-layout-geometry-and-guardrails.md) | 已完成，维护者确认实机验收通过 |
 | 3.174 | D317 | [前后端接口契约单一真相源（OpenAPI 自动生成 TS 类型与漂移门禁）](tasks/3.174-api-contract-openapi-ts-codegen.md) | 已完成，维护者确认实机验收通过 |
 | 3.175 | D318 | [主控制台前端深度收口（积木普及、圆角/层级/阴影门禁、断点与旧样式清理）](tasks/3.175-frontend-console-deep-unification.md) | 已完成，维护者确认实机验收通过 |
-| 3.176 | D319 | [学习工作台功能等价重写并入主控制台架构](tasks/3.176-learning-workbench-console-rewrite.md) | 待实现（下一步） |
+| 3.176 | D319 | [学习工作台功能等价重写并入主控制台架构](tasks/3.176-learning-workbench-console-rewrite.md) | 已实现，自动验收通过，待维护者实机验收 |
 
 ### Phase 4 · 双手
 
