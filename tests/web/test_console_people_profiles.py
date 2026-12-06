@@ -1,6 +1,7 @@
 """已发布新壳的人际与画像维护联合路由，使用合成数据和独立 Chromium。"""
 
 import base64
+import json
 from pathlib import Path
 from typing import cast
 
@@ -68,6 +69,30 @@ def _login_cookie(browser: Browser, origin: str) -> None:
 PEOPLE_READY = """
 await wait(() => heading('人际') && document.querySelector('.people-card-title'), '人际概览');
 """
+PEOPLE_FIRST_PAINT = """
+localStorage.setItem('aureus-theme', expectedTheme);
+if (location.hash === '#people') {
+  const visible = element => {
+    if (!element?.checkVisibility({opacityProperty: true, visibilityProperty: true})) return false;
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < innerHeight
+      && rect.right > 0 && rect.left < innerWidth;
+  };
+  const sample = () => {
+    const route = document.querySelector(
+      '.console-route[data-page="people"]:not([data-route-waiting])');
+    const title = route?.querySelector('h1');
+    const card = route?.querySelector('.people-card-title');
+    if (location.pathname === '/people' && document.documentElement.dataset.theme === expectedTheme
+      && title?.textContent.trim() === '人际' && visible(title) && visible(card)) {
+      window.peopleFirstPaint = performance.now();
+      return;
+    }
+    requestAnimationFrame(sample);
+  };
+  requestAnimationFrame(sample);
+}
+"""
 OPEN_PROFILES = """
 const card = [...document.querySelectorAll('.people-card')]
   .find(card => card.innerText.includes('synthetic-0'));
@@ -106,13 +131,21 @@ def test_people_details_open_profiles_and_cached_routes_meet_budget(
     ):
         _login_cookie(browser, service.origin)
         browser.command("Page.addScriptToEvaluateOnNewDocument", source=CONTROL)
+        theme = "dark" if dark else "light"
+        probe = browser.command(
+            "Page.addScriptToEvaluateOnNewDocument",
+            source=f"const expectedTheme = {json.dumps(theme)};" + PEOPLE_FIRST_PAINT,
+        )
         _navigate(browser, "/#people", location="/people")
-        people_elapsed = cast(float, _evaluate(browser, PEOPLE_READY + "return performance.now();"))
+        people_elapsed = cast(
+            float,
+            _evaluate(browser, "return await wait(() => window.peopleFirstPaint, '人际首屏可见');"),
+        )
         assert people_elapsed <= 1000, f"{width}px 人际首屏 {people_elapsed:.1f} ms"
+        browser.command("Page.removeScriptToEvaluateOnNewDocument", identifier=probe["identifier"])
         _evaluate(
             browser,
-            f"document.documentElement.dataset.theme = {'dark' if dark else 'light'!r};"
-            + PEOPLE_READY
+            PEOPLE_READY
             + r"if (profileReads.some(url => /resources\/profiles|people\/\d/.test(url))) "
             "throw Error('概览预读了详情或画像');",
         )
