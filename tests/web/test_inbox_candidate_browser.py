@@ -1165,12 +1165,22 @@ const painted = () => new Promise(resolve =>
 """
 
 
+class InboxCachedSample(TypedDict):
+    overview_ms: float
+    navigation_ms: float
+    paint_ms: float
+    total_ms: float
+    overview_gets: list[str]
+    inbox_gets: list[str]
+
+
 class InboxMetrics(TypedDict):
     p95: float
     min: float
     max: float
     thread: float
     cached_gets: list[str]
+    cached_samples: list[InboxCachedSample]
     cancelled_background_reads: int
 
 
@@ -1249,8 +1259,11 @@ const navigate = async (path, ready) => {
   const started = performance.now();
   link(path).click();
   await wait(ready, path);
+  const readyAt = performance.now();
   await painted();
-  return performance.now() - started;
+  const paintedAt = performance.now();
+  return {navigation_ms: readyAt - started, paint_ms: paintedAt - readyAt,
+    total_ms: paintedAt - started};
 };
 await navigate('/overview', overviewReady);
 await wait(() => !text('正在读取运行状态') && !text('正在读取活动') && !text('正在读取动态'),
@@ -1258,12 +1271,17 @@ await wait(() => !text('正在读取运行状态') && !text('正在读取活动'
 await navigate('/inbox', platformReady);
 const requests = inboxReads.length;
 const cancellations = inboxCancellations.length;
-const samples = [];
+const cached_samples = [];
 for (let index = 0; index < 20; index++) {
-  await navigate('/overview', overviewReady);
-  samples.push(await navigate('/inbox', platformReady));
+  const before = inboxReads.length;
+  const overview = await navigate('/overview', overviewReady);
+  const overviewEnd = inboxReads.length;
+  const sample = await navigate('/inbox', platformReady);
+  cached_samples.push({...sample, overview_ms: overview.total_ms,
+    overview_gets: inboxReads.slice(before, overviewEnd),
+    inbox_gets: inboxReads.slice(overviewEnd)});
 }
-samples.sort((left, right) => left - right);
+const samples = cached_samples.map(sample => sample.total_ms).sort((left, right) => left - right);
 const cached_gets = inboxReads.slice(requests);
 const cancelled_background_reads = inboxCancellations.length - cancellations;
 const threadStart = performance.now();
@@ -1273,15 +1291,10 @@ await painted();
 if (inboxFailures.length) throw Error(JSON.stringify(inboxFailures));
 return {p95: samples[Math.ceil(samples.length * .95) - 1], min: samples[0],
   max: samples.at(-1), thread: performance.now() - threadStart,
-  cached_gets, cancelled_background_reads};
+  cached_gets, cached_samples, cancelled_background_reads};
 """,
             ),
         )
-        assert max(first_reads) <= 1000, first_reads
-        assert metrics["p95"] <= 300 and not metrics["cached_gets"], metrics
-        assert metrics["thread"] <= 1000, metrics
-        assert sum(path == "/api/inbox/conversations" for path, _ in fixture.paths) == 5
-        assert any(path == "/api/inbox/messages" for path, _ in fixture.paths)
         report = {
             "width": width,
             "first_paint_ms": first_reads,
@@ -1289,6 +1302,7 @@ return {p95: samples[Math.ceil(samples.length * .95) - 1], min: samples[0],
             "cached_p95_ms": metrics["p95"],
             "cached_min_ms": metrics["min"],
             "cached_max_ms": metrics["max"],
+            "cached_samples": metrics["cached_samples"],
             "cached_catalog_gets": metrics["cached_gets"].count("/api/inbox/conversations"),
             "cached_all_api_gets": len(metrics["cached_gets"]),
             "cached_api_paths": metrics["cached_gets"],
@@ -1297,3 +1311,8 @@ return {p95: samples[Math.ceil(samples.length * .95) - 1], min: samples[0],
         }
         (tmp_path / "inbox-metrics.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
         print(json.dumps(report))
+        assert max(first_reads) <= 1000, first_reads
+        assert metrics["p95"] <= 300 and not metrics["cached_gets"], metrics
+        assert metrics["thread"] <= 1000, metrics
+        assert sum(path == "/api/inbox/conversations" for path, _ in fixture.paths) == 5
+        assert any(path == "/api/inbox/messages" for path, _ in fixture.paths)
