@@ -11,7 +11,7 @@
 | 核心原则（独立进程/无装饰/器官只给建议/时钟/数据根目录） | D1, D5, D6, D26, D28, D31, D38 | [归档 D1–D200](decisions-archive-d1-d200.md) |
 | 开发与交付流程（设计-实现-复审/不兜底/小步合入/模型分工） | D75, D77, D78, D102–D104, D112 | [归档 D1–D200](decisions-archive-d1-d200.md) |
 | 记忆与学习（工作记忆边界/Reranker/混合召回/语料策展） | D125, D218, D293, D294, D296 | 归档 + 本页 |
-| 人际、独白与表达（社交账本/内心独白/会话提示/语气纠错） | D295, D297–D299, D301–D304, D309 | 本页 |
+| 人际、独白与表达（社交账本/内心独白/会话提示/语气纠错） | D295, D297–D299, D301–D304, D309, D320 | 本页 |
 | 平台与 QQ 空间（QZone 通道/预授权/Gallery 图库） | D300, D305, D306 | 本页 |
 | 主机、迁移与并发（Alembic/WAL 备份/host-worker/门闩） | D246–D248, D272–D273 | 本页 |
 | 插件宿主与安全边界（UI 扩展点/后端能力/摘要绑定） | D263–D268 | 本页 |
@@ -642,3 +642,10 @@
 1. **功能 100% 等价迁移**：将原 `maibot-learning` 的四大业务子域（学习总览/文本学习、表情包管理与审批、表达方式与质检/向量/聚类、黑话管理）完整重写为 `frontend/aureus-console/src/routes/learning/` 原生路由模块，后端接口保持完全兼容。
 2. **架构与素材库完全统一**：统一采用主控制台的 `src/ui/` 部件与布局积木、`tokens.css` 语义变量、`lib/api.ts`、`@tanstack/react-query` 与三档排版密度，严格通过 `3.175` 升级后的全部 `check:ui` 门禁，严禁搬运旧 `index.css` 或行内 `style={{}}`。
 3. **UI 设计解耦**：本阶段只追求「功能齐全 + 架构与素材统一 + 数据 hook 与展示层解耦」，不做复杂定制视觉，为维护者后续交由专业 UI 设计 AI 调整版面提供干净底座；验收后下线 `learning-host.tsx` 外挂加载与旧构建产物依赖。详情见 [3.176](tasks/3.176-learning-workbench-console-rewrite.md)。
+
+### D320 · Planner 工具参数归一化补全与 2 次纠错重试机制（2026-12-06）
+
+针对 Planner 调用工具时因参数格式差异或缺少第一人称 `monologue` 导致单次校验失败即中断整轮规划的问题，补全显式归一化与有界纠错重试：
+
+1. **全量工具参数归一化补全**：在 `aureus/heartbeat/planner_arguments.py` 为 3.158/3.159/3.161 新增的 9 个工具与既有工具补全 `_KNOWN_FIELDS`（含 `monologue`）及 `_INT_FIELDS`；新增空白可选字段清理、`reply.target_record_id` `"m123"` 前缀转换、`manage_session_notes.evidence_ref` 编号补全、QQ/空间 ID 整数转字符串及 `unlike` 布尔字符串转换，同时保持 Pydantic 严格校验与安全边界不变。
+2. **Schema 说明与 2 次纠错重试**：在 `aureus/heartbeat/planner_tools.py` 明确 `monologue` 须为 1–160 字第一人称自白；`PlannerToolLoopConfig` 新增 `max_error_retries: int = 2`（`legacy_mode` 保持 `0`）；对 `ValidationError`、`tool.handle()` 返回 `None`、合法 `call_id` 的未启用工具及 `tool_calls_invalid`（非 `legacy_mode`）回填不含聊天原文的脱敏纠错提示并重试，第 3 次失败终止；安全拒绝、失权、取消与轮数/调用上限仍立即终止或抛出。详情见 [3.177](tasks/3.177-planner-tool-arg-validation-and-retry.md)。
