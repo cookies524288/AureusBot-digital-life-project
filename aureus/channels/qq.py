@@ -33,6 +33,7 @@ from aureus.heartbeat import (
 )
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 
+from .gif_normalize import AnimatedMediaCache, normalize_animated_for_qq
 from .onebot import (
     QQ_CHANNEL_NAME,
     account_id,
@@ -113,6 +114,7 @@ class QQChannel:
         )
         self._seen: OrderedDict[tuple[ConversationKey, str], None] = OrderedDict()
         self._recent_notices: OrderedDict[tuple[ConversationKey, str], Perception] = OrderedDict()
+        self._animated_cache = AnimatedMediaCache()
         self._pending_actions: set[_ActionKey] = set()
         self._recent_actions: OrderedDict[_ActionKey, None] = OrderedDict()
         self._received_pokes: _PokeTimes = OrderedDict()
@@ -774,6 +776,20 @@ class QQChannel:
             and (name := short_text(item.get("group_name"), 80))
         ]
 
+    def _prepare_outbound_image(self, data: bytes, cache_key: str | None = None) -> bytes:
+        """发送前在工作线程中规范化动图；命中缓存键时直接复用。"""
+        if cache_key is not None:
+            return self._animated_cache.prepare(cache_key, data)
+        return normalize_animated_for_qq(data)
+
+    def _read_and_prepare_emoji(self, digest: str) -> bytes | None:
+        if self._read_emoji is None:
+            return None
+        raw = self._read_emoji(digest)
+        if raw is None:
+            return None
+        return self._prepare_outbound_image(raw, cache_key=digest)
+
     async def _send(
         self,
         socket: ClientConnection,
@@ -847,7 +863,7 @@ class QQChannel:
                     if message.report_delivery_failure is not None:
                         message.report_delivery_failure("表情不满足发送条件，未投递。")
                     return
-                image = await asyncio.to_thread(self._read_emoji, digest)
+                image = await asyncio.to_thread(self._read_and_prepare_emoji, digest)
                 if (
                     image is None
                     or self._transport.socket is not socket
@@ -942,19 +958,20 @@ class QQChannel:
                         media = await self.read_inbox_attachment(row.perception, attachment)
                         if media is None:
                             raise OneBotError("指定原图已不可用")
-                        image = media[0]
                         if attachment.is_emoji:
-                            digest = sha256(image).hexdigest()
+                            digest = sha256(media[0]).hexdigest()
                             if (
                                 self._read_emoji is None
                                 or self._allows_emoji_asset is None
                                 or not self._allows_emoji(message, route)
                             ):
                                 raise OneBotError("表情原图未获准外发")
-                            image = await asyncio.to_thread(self._read_emoji, digest)
+                            image = await asyncio.to_thread(self._read_and_prepare_emoji, digest)
                             if image is None:
                                 raise OneBotError("表情原图没有已获准的素材原件")
                             message = replace(message, emoji_digest=digest)
+                        else:
+                            image = await asyncio.to_thread(self._prepare_outbound_image, media[0])
                     await asyncio.to_thread(original, action.target_id)
                 elif action.kind == "send_asset":
                     if self._read_asset is None:
@@ -964,7 +981,7 @@ class QQChannel:
                         raise OneBotError("当前会话素材未获准")
                     name, data = asset
                     if _image_mime(data):
-                        image = data
+                        image = await asyncio.to_thread(self._prepare_outbound_image, data)
                     else:
                         await self.desktop.upload_file(key, name, data, authorize_send)
                         method = "uploaded"

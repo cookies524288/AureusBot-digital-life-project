@@ -3,9 +3,11 @@
 import asyncio
 from base64 import b64encode
 from datetime import timedelta
+from io import BytesIO
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from aureus.common import ManualClock
 from aureus.heartbeat.inbox_store import InboxMessage
@@ -16,6 +18,14 @@ from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event
 from tests.heartbeat.test_emoji_selection import synthetic_emoji
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.qq_integration]
+
+
+def _synthetic_gif() -> bytes:
+    with Image.new("RGB", (8, 8), "red") as frame, BytesIO() as buffer:
+        frame.save(
+            buffer, format="GIF", save_all=True, append_images=[frame], duration=50, loop=0
+        )
+        return buffer.getvalue()
 
 
 async def receive_mention(
@@ -71,7 +81,7 @@ async def test_qq_emoji_reply_uses_final_plan_and_counts_only_platform_success(
         assert replay.core.settings.runtime.heartbeat.qq_emoji_selection_enabled
         models = replay.core.models
         assert models is not None and "text_embedding" not in models.available_organs
-        media = synthetic_emoji("red") if visual else b"GIF89a synthetic reply"
+        media = synthetic_emoji("red") if visual else _synthetic_gif()
         store.collect(media, description="高兴地挥手", register=True)
         replay.planner.plan = {
             "reply": True,

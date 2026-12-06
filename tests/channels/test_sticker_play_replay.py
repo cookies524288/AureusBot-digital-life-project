@@ -3,9 +3,11 @@
 import asyncio
 from base64 import b64encode
 from datetime import timedelta
+from io import BytesIO
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from aureus.common import ManualClock
 from aureus.heartbeat.inbox_store import ConversationKey
@@ -15,7 +17,15 @@ from tests.channels.test_qq_behavior_replay import START, Replay, open_replay
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.qq_integration]
-MEDIA = b"GIF89a approved synthetic sticker"
+def _synthetic_gif() -> bytes:
+    with Image.new("RGB", (8, 8), "red") as frame, BytesIO() as buffer:
+        frame.save(
+            buffer, format="GIF", save_all=True, append_images=[frame], duration=50, loop=0
+        )
+        return buffer.getvalue()
+
+
+MEDIA = _synthetic_gif()
 IMAGE = {"type": "image", "data": {"file": "base64://" + b64encode(MEDIA).decode(), "sub_type": 1}}
 HERE = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
 
@@ -136,7 +146,7 @@ async def test_followup_waits_for_all_text_receipts_and_valid_original(
             await asyncio.wait_for(select.wait(), 2)
         if not explicit and choices:
             assert opening in choices[0] and "第二段" in choices[0]
-            mood = "与正文语气自然衔接" if stop == "neutral" else "高兴"
+            mood = "" if stop == "neutral" else "高兴"
             assert f"情绪意图：{mood}" in choices[0]
         if stop == "expired":
             clock.advance(timedelta(minutes=1))

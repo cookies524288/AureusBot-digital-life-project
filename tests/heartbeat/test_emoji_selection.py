@@ -1,13 +1,15 @@
 """用手动时钟和假器官检查 QQ 表情的文字与语义选择。"""
 
 import asyncio
+from collections import Counter
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from itertools import pairwise
 from math import sqrt
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from PIL import Image, ImageChops
@@ -22,13 +24,15 @@ from aureus.heartbeat import (
     TrustLevel,
 )
 from aureus.heartbeat.emoji_selection import EmojiSelector
+from aureus.heartbeat.heartbeat_delivery import _after_sticker_receipt
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.planning import EmojiIntent, parse_plan
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
 from aureus.identity import Identity
 from aureus.memory import EmojiStore, EmojiTags, LanguageStore
 from aureus.organs import CallPurpose, ModelPreference, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError, EmergencyStop, PermissionChecker
-from aureus.timeline import TimelineDatabase, VisibilityScope
+from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord, VisibilityScope
 
 PNG = b"\x89PNG\r\n\x1a\n"
 
@@ -566,3 +570,289 @@ async def test_emoji_selection_past_grace_is_skipped(
     assert organs.emoji_cancelled.is_set()
     assert [message.content for message in sent if message.kind is MessageKind.REPLY] == ["好的"]
     assert not any(message.emoji_digest for message in sent)
+
+
+def test_sample_respects_last_used_when_recent_sends_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = ManualClock(datetime(2026, 12, 6, 12, 0, tzinfo=UTC))
+    store = EmojiStore(tmp_path / "emoji.db", tmp_path, clock)
+    store.open()
+    fresh = store.collect(synthetic_emoji("red"), description="新图", register=True)
+    used = store.collect(synthetic_emoji("blue"), description="刚发过", register=True)
+    assert fresh.digest is not None and used.digest is not None
+    store.record_use(used.digest)
+
+    async def unused_call(request: OrganRequest) -> OrganResponse:
+        raise AssertionError(request.organ_id)
+
+    selector = EmojiSelector(store, unused_call, clock, HeartbeatConfig(), UTC)
+    candidates = selector._candidates()
+    scores = {fresh.digest: 0.9, used.digest: 0.9}
+    captured_weights: list[float] = []
+
+    def fake_choices(
+        population: list[str], *, weights: list[float], k: int
+    ) -> list[str]:
+        captured_weights.extend(weights)
+        return [population[0]]
+
+    monkeypatch.setattr("aureus.heartbeat.emoji_selection.random.choices", fake_choices)
+    selected = selector._sample((fresh.digest, used.digest), scores, candidates, 0.5)
+    assert selected == fresh.digest
+    assert len(captured_weights) == 2
+    assert captured_weights[0] == pytest.approx(1.0)
+    assert captured_weights[1] == pytest.approx(0.05)
+
+
+def test_sample_hard_dedup_excludes_recent_and_falls_back(tmp_path: Path) -> None:
+    clock = ManualClock(datetime(2026, 12, 6, 12, 0, tzinfo=UTC))
+    store = EmojiStore(tmp_path / "emoji.db", tmp_path, clock)
+    store.open()
+    colors = ["red", "green", "blue", "yellow", "purple", "cyan"]
+    entries = [store.collect(synthetic_emoji(c), description=c, register=True) for c in colors]
+    digests = [entry.digest for entry in entries]
+    assert all(digest is not None for digest in digests)
+    all_digests = [digest for digest in digests if digest is not None]
+
+    async def unused_call(request: OrganRequest) -> OrganResponse:
+        raise AssertionError(request.organ_id)
+
+    selector = EmojiSelector(store, unused_call, clock, HeartbeatConfig(), UTC)
+    candidates = selector._candidates()
+    scores = dict.fromkeys(all_digests, 0.95)
+
+    for digest in all_digests[:5]:
+        selector.record_sent(digest)
+    # 池中仍有第 6 张未被近期发送过：应稳定选中第 6 张
+    for _ in range(10):
+        assert selector._sample(all_digests, scores, candidates, 0.5) == all_digests[5]
+
+    # 全池均在最近 5 次窗口内时应退回而不返回 None
+    selector.record_sent(all_digests[5])
+    fallback_pick = selector._sample(all_digests, scores, candidates, 0.5)
+    assert fallback_pick in set(all_digests)
+
+
+def test_after_sticker_receipt_records_sent(
+    made: list[TimelineDatabase], tmp_path: Path
+) -> None:
+    organs = GatedHeartbeatOrgans()
+    beating, _sent, _digest, timeline = make_qq_heartbeat(tmp_path, organs)
+    made.append(timeline)
+    selector = beating._conversation.emoji_selector
+    assert selector is not None
+    key = ConversationKey("qq", "bot", "group", "group-1")
+    perception = Perception(
+        channel="qq",
+        sender_id="member",
+        content="你好",
+        visibility=VisibilityScope.GROUP,
+        trust=TrustLevel.VERIFIED_CONTACT,
+        route=MessageRoute("bot", "group", "group-1", "msg-1"),
+    )
+
+    _after_sticker_receipt(
+        beating, key, perception, EmojiReplyPart("digest-fail"), False, "followup"
+    )
+    assert list(selector._recent_sends) == []
+
+    _after_sticker_receipt(
+        beating, key, perception, EmojiReplyPart("digest-followup"), True, "followup"
+    )
+    _after_sticker_receipt(beating, key, perception, EmojiReplyPart("digest-late"), True, "")
+    assert list(selector._recent_sends) == ["digest-followup", "digest-late"]
+
+
+@pytest.mark.asyncio
+async def test_tag_semantic_fuses_emotion_and_content_axes(tmp_path: Path) -> None:
+    clock = ManualClock(datetime(2026, 12, 6, 12, 0, tzinfo=UTC))
+    store = EmojiStore(tmp_path / "emoji.db", tmp_path, clock)
+    store.open()
+    e_both = store.collect(synthetic_emoji("red"), register=False)
+    e_emotion_only = store.collect(synthetic_emoji("blue"), register=False)
+    e_content_only = store.collect(synthetic_emoji("green"), register=False)
+    assert e_both.digest and e_emotion_only.digest and e_content_only.digest
+
+    store.register_recognition(e_both.digest, EmojiTags(emotion=("开心",), content=("鼓掌",)))
+    store.register_recognition(e_emotion_only.digest, EmojiTags(emotion=("笑",)))
+    store.register_recognition(e_content_only.digest, EmojiTags(content=("猫",)))
+    for record in (e_both, e_emotion_only, e_content_only):
+        assert record.digest is not None
+        store.update_catalog(record.digest, is_registered=True)
+    store.write_vector(e_both.digest, "tag", "emotion", "test", (1.0, 0.0), expected_text="开心")
+    store.write_vector(e_both.digest, "tag", "content", "test", (1.0, 0.0), expected_text="鼓掌")
+    store.write_vector(
+        e_emotion_only.digest, "tag", "emotion", "test", (0.8, 0.6), expected_text="笑"
+    )
+    store.write_vector(
+        e_content_only.digest, "tag", "content", "test", (0.9, sqrt(1 - 0.81)), expected_text="猫"
+    )
+
+    seen_inputs: list[tuple[str | bytes, ...]] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        seen_inputs.append(request.embedding_inputs)
+        if request.embedding_inputs == ("开心",):
+            return OrganResponse(
+                request.organ_id, "", metadata={"embedding_space": "test"}, embeddings=((0.0, 1.0),)
+            )
+        return OrganResponse(
+            request.organ_id, "", metadata={"embedding_space": "test"}, embeddings=((1.0, 0.0),)
+        )
+
+    selector = EmojiSelector(
+        store,
+        call,
+        clock,
+        HeartbeatConfig(qq_emoji_visual_enabled=False),
+        UTC,
+    )
+    selector.update_spaces(((1, "test"),), ())
+    long_prefix = "旧对话" * 200
+    dialogue = f"{long_prefix}，最新的尾巴在这里"
+
+    # 1. 有情绪意图且有对话：联合查询 emotion (0.65) + content (0.35)
+    # e_emotion_only: emotion=0.6 -> 0.6
+    # e_both: emotion=0.0, content=1.0 -> 0.65*0 + 0.35*1.0 = 0.35
+    # e_content_only: content=0.9 -> 0.9
+    selected, ranked = await selector._tag_semantic(
+        EmojiIntent("开心"),
+        dialogue,
+        selector._candidates(),
+        ModelPreference.PREFERRED,
+        0.5,
+    )
+    assert selected == e_content_only.digest
+    assert ranked == (e_content_only.digest, e_emotion_only.digest, e_both.digest)
+    assert seen_inputs[0] == ("开心",)
+    assert "最新的尾巴在这里" in str(seen_inputs[1][0])
+    assert len(str(seen_inputs[1][0])) <= 500
+
+    # 2. 无情绪意图：主查 content 轴，缺失 content 的 e_emotion_only 由 emotion 轴补充
+    seen_inputs.clear()
+    selected_no_emotion, ranked_no_emotion = await selector._tag_semantic(
+        EmojiIntent(""),
+        "最新的尾巴在这里",
+        selector._candidates(),
+        ModelPreference.PREFERRED,
+        0.5,
+    )
+    assert len(seen_inputs) == 1
+    assert seen_inputs[0] == ("最新的尾巴在这里",)
+    assert set(ranked_no_emotion) == {e_both.digest, e_content_only.digest, e_emotion_only.digest}
+    assert selected_no_emotion in {e_both.digest, e_content_only.digest}
+
+
+@pytest.mark.asyncio
+async def test_followup_without_keyword_uses_dialogue_tail(
+    made: list[TimelineDatabase], tmp_path: Path
+) -> None:
+    organs = GatedHeartbeatOrgans()
+    beating, _sent, digest, timeline = make_qq_heartbeat(tmp_path, organs)
+    made.append(timeline)
+    beating._conversation.delivery._config = beating._conversation.delivery._config.model_copy(
+        update={"qq_emoji_followup_enabled": True}
+    )
+    selector = beating._conversation.emoji_selector
+    assert selector is not None
+    selector._store.write_vector(digest, "tag", "content", "test", (1.0, 0.0), expected_text="开心")
+    selector.update_spaces(((1, "test"),), ())
+    beating._conversation.delivery._capabilities.has_text_embedding = True
+
+    seen_prompts: list[str] = []
+
+    async def fake_call(request: OrganRequest) -> OrganResponse:
+        if request.embedding_inputs:
+            seen_prompts.append(str(request.embedding_inputs[0]))
+            return OrganResponse(
+                request.organ_id,
+                "",
+                metadata={"embedding_space": "test"},
+                embeddings=((1.0, 0.0),),
+            )
+        return OrganResponse(request.organ_id, '{"selected": 1}')
+
+    selector._call = fake_call
+    msg = TimelineRecord(
+        id=1,
+        timestamp=beating._clock.now(),
+        event_type="message",
+        actor_type=ActorType.PERSON,
+        actor_id="member",
+        visibility=VisibilityScope.GROUP,
+        content="帮我记一下明天的日程",
+        metadata={"inbox_message_id": "1"},
+    )
+    job = cast(
+        Any,
+        SimpleNamespace(
+            messages=(msg,),
+            emoji_history=(msg,),
+            user_name="阿明",
+            strategy=SimpleNamespace(model_preference=ModelPreference.PREFERRED),
+        ),
+    )
+    plan = parse_plan('{"reply": true, "intent": "记录"}')
+    assert plan is not None
+    outcome = cast(
+        Any,
+        SimpleNamespace(
+            response=OrganResponse("replyer", "计划已经记下。"),
+            emoji_task=None,
+        ),
+    )
+
+    starter = beating._conversation.delivery._choose_after_text(job, plan, outcome, None)
+    assert starter is not None
+    task = starter()
+    assert task is not None
+    result = await task
+    assert result == EmojiReplyPart(digest, False)
+    assert seen_prompts
+    assert "与正文语气自然衔接" not in seen_prompts[0]
+    assert "计划已经记下" in seen_prompts[0]
+
+
+def test_visual_ranked_pushes_recent_back_and_samples_wider_pool(
+    tmp_path: Path,
+) -> None:
+    clock = ManualClock(datetime(2026, 12, 6, 12, 0, tzinfo=UTC))
+    store = EmojiStore(tmp_path / "emoji.db", tmp_path, clock)
+    store.open()
+    digests: list[str] = []
+    for index in range(6):
+        entry = store.collect(
+            synthetic_emoji(f"#{index:02x}0000"), description=f"d{index}", register=True
+        )
+        assert entry.digest is not None
+        digests.append(entry.digest)
+
+    async def unused_call(request: OrganRequest) -> OrganResponse:
+        raise AssertionError(request.organ_id)
+
+    selector = EmojiSelector(
+        store,
+        unused_call,
+        clock,
+        HeartbeatConfig(qq_emoji_candidate_limit=3),
+        UTC,
+    )
+    candidates = selector._candidates()
+
+    # 1. ranked 为空且总数 <= limit 时保持确定性顺序
+    small_candidates = {d: candidates[d] for d in digests[:3]}
+    assert selector._select_fallback_order(small_candidates, (), 3) == digests[:3]
+
+    # 2. ranked 非空：把近期发过的 digests[0] 后置，非近期优先且在 2 * limit 范围内随机抽样
+    selector.record_sent(digests[0])
+    picked_sets: list[tuple[str, ...]] = []
+    seen_counts: Counter[str] = Counter()
+    for _ in range(40):
+        order = selector._select_fallback_order(candidates, digests, 3)
+        assert len(order) == 3
+        assert digests[0] not in order  # 还有 5 个非近期候选，近期候选不该挤进前 3
+        picked_sets.append(tuple(sorted(order)))
+        seen_counts.update(order)
+    assert len(set(picked_sets)) > 1
+    assert len(seen_counts) >= 4

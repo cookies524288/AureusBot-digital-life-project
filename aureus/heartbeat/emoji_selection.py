@@ -33,11 +33,12 @@ logger = logging.getLogger(__name__)
 EMOJI_CONTEXT_LIMIT = 30
 _EMBED_BATCH_SIZE = 64
 _QUERY_CONTEXT_CHARS = 500
-_MATCH_CANDIDATE_LIMIT = 10
-_MATCH_SCORE_WINDOW = 0.1
-_MATCH_TEMPERATURE = 0.05
-_RECENT_USE_WINDOW = 10
-_RECENT_USE_WEIGHT = 0.2
+_MATCH_CANDIDATE_LIMIT = 30
+_MATCH_SCORE_WINDOW = 0.20
+_MATCH_TEMPERATURE = 0.15
+_RECENT_USE_WINDOW = 16
+_HARD_DEDUP_WINDOW = 5
+_RECENT_USE_WEIGHT = 0.05
 _AXES: tuple[EmojiVectorAxis, ...] = ("emotion", "content")
 
 
@@ -300,10 +301,8 @@ class EmojiSelector:
     def _visual_images(
         self, candidates: dict[str, EmojiRecord], ranked: Sequence[str] = ()
     ) -> Iterator[tuple[str, bytes]]:
-        order = self._ordered_candidates(candidates, ranked)
         limit = min(VISUAL_CANDIDATE_LIMIT, self._config.qq_emoji_candidate_limit)
-        if not ranked and len(order) > limit:
-            order = random.sample(order, limit)
+        order = self._select_fallback_order(candidates, ranked, limit)
         for digest in order[:limit]:
             if (data := self._store.read_sendable(digest)) is not None:
                 try:
@@ -346,13 +345,9 @@ class EmojiSelector:
         preference: ModelPreference,
         ranked: Sequence[str] = (),
     ) -> str | None:
-        ordered = self._ordered_candidates(candidates, ranked)
-        if not ranked and len(ordered) > self._config.qq_emoji_candidate_limit:
-            ordered = random.sample(ordered, self._config.qq_emoji_candidate_limit)
-        items = [
-            (digest, candidates[digest])
-            for digest in ordered[: self._config.qq_emoji_candidate_limit]
-        ]
+        limit = self._config.qq_emoji_candidate_limit
+        ordered = self._select_fallback_order(candidates, ranked, limit)
+        items = [(digest, candidates[digest]) for digest in ordered[:limit]]
         if not items:
             return None
         response = await self._call(
@@ -377,6 +372,31 @@ class EmojiSelector:
             return list(dict.fromkeys((*ranked, *candidates)))
         return list(candidates)
 
+    def _select_fallback_order(
+        self,
+        candidates: dict[str, EmojiRecord],
+        ranked: Sequence[str],
+        limit: int,
+    ) -> list[str]:
+        """按语义排序或候选顺序排布回退池，后置近期表情并在宽池内抽样。"""
+        order = self._ordered_candidates(candidates, ranked)
+        if not ranked:
+            if len(order) > limit:
+                return random.sample(order, limit)
+            return order
+        recent_hard = set(list(self._recent_sends)[-_HARD_DEDUP_WINDOW:])
+        fresh = [digest for digest in order if digest not in recent_hard]
+        recent = [digest for digest in order if digest in recent_hard]
+        ordered = fresh + recent
+        if len(ordered) <= limit:
+            return ordered
+        window = ordered[: min(len(ordered), limit * 2)]
+        window_fresh = [digest for digest in window if digest not in recent_hard]
+        if len(window_fresh) >= limit:
+            return random.sample(window_fresh, limit)
+        window_recent = [digest for digest in window if digest in recent_hard]
+        return window_fresh + random.sample(window_recent, limit - len(window_fresh))
+
     async def _tag_semantic(
         self,
         intent: EmojiIntent,
@@ -385,49 +405,113 @@ class EmojiSelector:
         preference: ModelPreference,
         threshold: float,
     ) -> tuple[str | None, tuple[str, ...]]:
-        axes: dict[EmojiVectorAxis, str] = {}
-        if intent.emotion:
-            axes["emotion"] = intent.emotion
-        elif dialogue:
-            axes["content"] = dialogue[:_QUERY_CONTEXT_CHARS]
+        dialogue_tail = dialogue[-_QUERY_CONTEXT_CHARS:] if dialogue else ""
+        if not intent.emotion and not dialogue_tail:
+            return None, ()
+        axes_to_read: tuple[EmojiVectorAxis, ...] = (
+            ("emotion", "content") if dialogue_tail else ("emotion",)
+        )
         for _, space in self._text_spaces:
-            vectors = {
+            vectors: dict[EmojiVectorAxis, dict[str, tuple[float, ...]]] = {
                 axis: await asyncio.to_thread(self._store.read_vectors, "tag", axis, space)
-                for axis in axes
+                for axis in axes_to_read
             }
             if not any(vectors.values()):
                 continue
-            expected_axes = [axis for axis in axes if vectors[axis]]
             vector_dimensions = {
-                len(vector) for axis in expected_axes for vector in vectors[axis].values() if vector
+                len(vector)
+                for mapping in vectors.values()
+                for vector in mapping.values()
+                if vector
             }
             if len(vector_dimensions) > 1:
                 continue
-            axis_scores: dict[str, list[float]] = {}
-            for axis, text in axes.items():
-                if not vectors[axis]:
-                    continue
-                try:
-                    response = await self._embed_texts((text,), space, preference)
-                except (CallRejectedError, OrganCallError, OSError):
-                    continue
-                if response is None or len(response.embeddings) != 1:
-                    continue
-                needle = _normalized(response.embeddings[0])
-                if not needle:
-                    continue
-                for digest, raw in vectors[axis].items():
-                    if digest not in candidates:
-                        continue
-                    vector = _normalized(raw)
-                    if len(vector) == len(needle):
-                        axis_scores.setdefault(digest, []).append(sumprod(needle, vector))
-            scores = {digest: sum(parts) / len(parts) for digest, parts in axis_scores.items()}
+            scores = await self._score_tag_space(
+                intent.emotion, dialogue_tail, vectors, candidates, space, preference
+            )
             if not scores:
                 continue
             ranked = tuple(sorted(scores, key=scores.__getitem__, reverse=True))
             return self._sample(ranked, scores, candidates, threshold), ranked
         return None, ()
+
+    async def _embed_needle(
+        self, text: str, space: str, preference: ModelPreference
+    ) -> tuple[float, ...] | None:
+        try:
+            response = await self._embed_texts((text,), space, preference)
+        except (CallRejectedError, OrganCallError, OSError):
+            return None
+        if response is None or len(response.embeddings) != 1:
+            return None
+        needle = _normalized(response.embeddings[0])
+        return needle or None
+
+    @staticmethod
+    def _cosine_scores(
+        needle: tuple[float, ...],
+        vectors: dict[str, tuple[float, ...]],
+        candidates: dict[str, EmojiRecord],
+    ) -> dict[str, float]:
+        scores: dict[str, float] = {}
+        for digest, raw in vectors.items():
+            if digest not in candidates:
+                continue
+            vector = _normalized(raw)
+            if len(vector) == len(needle):
+                scores[digest] = sumprod(needle, vector)
+        return scores
+
+    async def _score_tag_space(
+        self,
+        emotion: str,
+        dialogue_tail: str,
+        vectors: dict[EmojiVectorAxis, dict[str, tuple[float, ...]]],
+        candidates: dict[str, EmojiRecord],
+        space: str,
+        preference: ModelPreference,
+    ) -> dict[str, float]:
+        if emotion:
+            emotion_scores: dict[str, float] = {}
+            content_scores: dict[str, float] = {}
+            if vectors.get("emotion"):
+                needle = await self._embed_needle(emotion, space, preference)
+                if needle is not None:
+                    emotion_scores = self._cosine_scores(needle, vectors["emotion"], candidates)
+            if dialogue_tail and vectors.get("content"):
+                needle = await self._embed_needle(dialogue_tail, space, preference)
+                if needle is not None:
+                    content_scores = self._cosine_scores(needle, vectors["content"], candidates)
+            all_digests = set(emotion_scores) | set(content_scores)
+            scores: dict[str, float] = {}
+            for digest in all_digests:
+                in_emotion = digest in emotion_scores
+                in_content = digest in content_scores
+                if in_emotion and in_content:
+                    scores[digest] = 0.65 * emotion_scores[digest] + 0.35 * content_scores[digest]
+                elif in_emotion:
+                    scores[digest] = emotion_scores[digest]
+                else:
+                    scores[digest] = content_scores[digest]
+            return scores
+
+        # 无情绪意图时主查 content 轴；缺 content 向量但有 emotion 向量时用尾部对话查 emotion 轴。
+        content_vectors = vectors.get("content", {})
+        emotion_vectors = vectors.get("emotion", {})
+        missing_content = {
+            digest: vector
+            for digest, vector in emotion_vectors.items()
+            if digest in candidates and digest not in content_vectors
+        }
+        if not content_vectors and not missing_content:
+            return {}
+        needle = await self._embed_needle(dialogue_tail, space, preference)
+        if needle is None:
+            return {}
+        scores = self._cosine_scores(needle, content_vectors, candidates)
+        if missing_content:
+            scores.update(self._cosine_scores(needle, missing_content, candidates))
+        return scores
 
     async def _image_semantic(
         self,
@@ -486,6 +570,11 @@ class EmojiSelector:
             ]
             if best - scores[digest] <= _MATCH_SCORE_WINDOW
         ]
+        recent_list = list(self._recent_sends)
+        recent_hard = set(recent_list[-_HARD_DEDUP_WINDOW:])
+        filtered = [digest for digest in pool if digest not in recent_hard]
+        if filtered:
+            pool = filtered
         now = self._clock.now().timestamp()
         weights = []
         for digest in pool:
@@ -500,10 +589,15 @@ class EmojiSelector:
                 if self._config.qq_emoji_cooldown_seconds == 0
                 else min(1.0, elapsed / self._config.qq_emoji_cooldown_seconds)
             )
-            sends_since_use = sum(item == digest for item in self._recent_sends)
-            recent_recovery = min(
-                1.0,
-                (len(self._recent_sends) - sends_since_use) / _RECENT_USE_WINDOW,
+            hits = 0
+            steps_ago = 0
+            for offset, item in enumerate(reversed(recent_list), 1):
+                if item == digest:
+                    if hits == 0:
+                        steps_ago = offset
+                    hits += 1
+            recent_recovery = (
+                1.0 if hits == 0 else min(1.0, steps_ago / _RECENT_USE_WINDOW) / hits
             )
             cooldown = _RECENT_USE_WEIGHT + (1.0 - _RECENT_USE_WEIGHT) * min(
                 recovery, recent_recovery

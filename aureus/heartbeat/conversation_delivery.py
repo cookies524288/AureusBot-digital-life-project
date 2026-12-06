@@ -385,7 +385,7 @@ class ConversationDelivery:
         ):
             return None
         text = outcome.response.suggestion
-        mood = followup_emotion(text) or "与正文语气自然衔接"
+        mood = followup_emotion(text)
         return partial(
             self._start_emoji_selection,
             job,

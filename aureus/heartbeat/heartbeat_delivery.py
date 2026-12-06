@@ -210,6 +210,8 @@ def _after_sticker_receipt(
         self._random_images_in_flight.discard(key)
     if not accepted:
         return
+    if (emoji_selector := self._conversation.emoji_selector) is not None:
+        emoji_selector.record_sent(emoji.digest)
     now = self._clock.now()
     if action:
         self._social_receipts.note(key, now, emoji=True, action=action)
