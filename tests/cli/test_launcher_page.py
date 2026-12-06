@@ -45,7 +45,9 @@ def test_status_markup(pages: dict[str, str], mode: str) -> None:
     page = Page(pages[mode])
     tags = [tag for tag, _ in page.elements]
     assert ("main", {"class": mode}) in page.elements
-    assert tags.count("i") == (12 if mode in {"loading", "ready"} else 0)
+    assert tags.count("i") == 0
+    has_loader = ("div", {"class": "loader", "aria-hidden": "true"}) in page.elements
+    assert has_loader == (mode in {"loading", "ready"})
     assert tags.count("svg") == 1
     assert not {"script", "img", "iframe", "object"}.intersection(tags)
     refresh = [
