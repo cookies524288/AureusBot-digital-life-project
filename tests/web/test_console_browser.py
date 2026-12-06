@@ -654,7 +654,7 @@ return performance.now();
         )
         assert elapsed <= 1000, f"刷新到总览可操作耗时 {elapsed:.1f} ms（{width}px）"
         metrics = cast(
-            dict[str, float],
+            dict[str, object],
             _evaluate(
                 browser,
                 f"""
@@ -668,33 +668,101 @@ const expectedTheme = {json.dumps("dark" if dark else "light")};
 await wait(() => document.documentElement.dataset.theme === expectedTheme, '主题未生效');
 if (document.documentElement.scrollWidth > innerWidth) throw Error('页面出现横向溢出');
 if (document.querySelector('[inert], #warmup-overlay')) throw Error('页面出现全屏预热');
-const activate = async (path, title, content) => {{
-  const start = performance.now();
-  link(path).click();
-  await wait(() => location.pathname === path && heading(title) && text(content), title);
-  await new Promise(requestAnimationFrame);
-  return performance.now() - start;
+const activate = async (path, title, content, observe = false) => {{
+  const route = document.querySelector('.console-route');
+  const skeleton = document.querySelector('.console-route-skeleton');
+  const timing = {{path, url: null, dom: null, skeleton: null, reveal: null,
+    visibility: document.visibilityState, maxFrameGap: 0}};
+  let start;
+  let frame;
+  let lastFrame;
+  const trackFrame = now => {{
+    timing.maxFrameGap = Math.max(timing.maxFrameGap, now - lastFrame);
+    lastFrame = now;
+    frame = requestAnimationFrame(trackFrame);
+  }};
+  const observer = observe ? new MutationObserver(records => {{
+    const elapsed = performance.now() - start;
+    if (location.pathname !== path) return;
+    timing.url ??= elapsed;
+    if (timing.dom === null && route.dataset.page === path.slice(1) &&
+        route.querySelector('h1')?.textContent.trim() === title &&
+        route.textContent.includes(content)) {{
+      timing.dom = elapsed;
+    }}
+    if (records.some(record => record.target === skeleton && record.oldValue !== null)) {{
+      timing.skeleton ??= elapsed;
+    }}
+    if (timing.dom !== null && !route.hasAttribute('data-route-waiting')) timing.reveal ??= elapsed;
+  }}) : null;
+  observer?.observe(route, {{subtree: true, childList: true, characterData: true,
+    attributes: true, attributeFilter: ['data-page', 'data-route-waiting']}});
+  observer?.observe(skeleton, {{attributes: true, attributeOldValue: true,
+    attributeFilter: ['hidden']}});
+  if (observe) frame = requestAnimationFrame(trackFrame);
+  start = performance.now();
+  lastFrame = start;
+  try {{
+    link(path).click();
+    await wait(() => {{
+      if (location.pathname !== path) return false;
+      if (observe) timing.url ??= performance.now() - start;
+      return heading(title) && text(content);
+    }}, title);
+    const matched = performance.now() - start;
+    await new Promise(requestAnimationFrame);
+    const total = performance.now() - start;
+    return {{...timing, start, matched, total}};
+  }} finally {{
+    observer?.disconnect();
+    if (observe) cancelAnimationFrame(frame);
+  }}
 }};
 await activate('/timeline', '时间线', sample);
 await activate('/overview', '总览', '测试状态');
 const count = () => performance.getEntriesByType('resource').filter(entry =>
   /\\/api\\/(overview|timeline)(\\?|$)/.test(entry.name)).length;
 const before = count();
+const longTasks = [];
+const longTaskObserver = PerformanceObserver.supportedEntryTypes.includes('longtask')
+  ? new PerformanceObserver(list => longTasks.push(...list.getEntries())) : null;
+longTaskObserver?.observe({{type: 'longtask'}});
 const samples = [];
 for (let index = 0; index < 10; index++) {{
-  samples.push(await activate('/timeline', '时间线', sample));
-  samples.push(await activate('/overview', '总览', '测试状态'));
+  samples.push(await activate('/timeline', '时间线', sample, true));
+  samples.push(await activate('/overview', '总览', '测试状态', true));
 }}
-samples.sort((left, right) => left - right);
-return {{p95: samples[Math.ceil(samples.length * 0.95) - 1], cachedRequests: count() - before}};
+if (longTaskObserver) {{
+  longTasks.push(...longTaskObserver.takeRecords());
+  longTaskObserver.disconnect();
+}}
+const resources = performance.getEntriesByType('resource');
+const durations = samples.map(sample => sample.total).sort((left, right) => left - right);
+return {{p95: durations[Math.ceil(durations.length * 0.95) - 1], cachedRequests: count() - before,
+  samples: samples.map((sample, index) => {{
+    const end = sample.start + sample.total;
+    return {{...sample, index: index + 1,
+      resources: resources
+        .filter(entry => entry.startTime >= sample.start && entry.startTime <= end)
+        .map(entry => ({{path: new URL(entry.name).pathname, start: entry.startTime - sample.start,
+          duration: entry.duration}})),
+      longTasks: longTasks
+        .filter(entry => entry.startTime < end && entry.startTime + entry.duration > sample.start)
+        .map(entry => ({{start: entry.startTime - sample.start, duration: entry.duration}}))}};
+  }})}};
 """,
             ),
         )
-        assert metrics["cachedRequests"] == 0
-        assert metrics["p95"] <= 300, f"缓存切页 p95 {metrics['p95']:.1f} ms（{width}px）"
+        report = tmp_path / "console-cached-switch-metrics.json"
+        report.write_text(
+            json.dumps({"width": width, "dark": dark, "first_ms": elapsed, **metrics}, indent=2),
+            encoding="utf-8",
+        )
+        p95 = cast(float, metrics["p95"])
+        assert metrics["cachedRequests"] == 0, report
+        assert p95 <= 300, f"缓存切页 p95 {p95:.1f} ms（{width}px）；{report}"
         print(
-            f"{width}px dark={dark}: actionable {elapsed:.1f}ms; "
-            f"cached navigation p95 {metrics['p95']:.1f}ms"
+            f"{width}px dark={dark}: actionable {elapsed:.1f}ms; cached navigation p95 {p95:.1f}ms"
         )
         theme = "dark" if dark else "light"
         overview_image = tmp_path / f"console-{width}-{theme}-overview.png"

@@ -72,6 +72,9 @@ await wait(() => heading('人际') && document.querySelector('.people-card-title
 PEOPLE_FIRST_PAINT = """
 localStorage.setItem('aureus-theme', expectedTheme);
 if (location.hash === '#people') {
+  const phases = window.peopleFirstPaintPhases = {
+    skeleton: null, revealing: null, titleVisible: null, cardVisible: null,
+  };
   const visible = element => {
     if (!element?.checkVisibility({opacityProperty: true, visibilityProperty: true})) return false;
     const rect = element.getBoundingClientRect();
@@ -79,14 +82,26 @@ if (location.hash === '#people') {
       && rect.right > 0 && rect.left < innerWidth;
   };
   const sample = () => {
+    if (phases.skeleton === null &&
+        document.querySelector('.console-route-skeleton:not([hidden])')) {
+      phases.skeleton = performance.now();
+    }
     const route = document.querySelector(
       '.console-route[data-page="people"]:not([data-route-waiting])');
-    const title = route?.querySelector('h1');
-    const card = route?.querySelector('.people-card-title');
-    if (location.pathname === '/people' && document.documentElement.dataset.theme === expectedTheme
-      && title?.textContent.trim() === '人际' && visible(title) && visible(card)) {
-      window.peopleFirstPaint = performance.now();
-      return;
+    if (route && location.pathname === '/people' &&
+        document.documentElement.dataset.theme === expectedTheme) {
+      phases.revealing ??= performance.now();
+      const title = route.querySelector('h1');
+      const card = route.querySelector('.people-card-title');
+      const titleVisible = title?.textContent.trim() === '人际' && visible(title);
+      const cardVisible = visible(card);
+      const now = performance.now();
+      if (titleVisible) phases.titleVisible ??= now;
+      if (cardVisible) phases.cardVisible ??= now;
+      if (titleVisible && cardVisible) {
+        window.peopleFirstPaint = now;
+        return;
+      }
     }
     requestAnimationFrame(sample);
   };
@@ -141,6 +156,21 @@ def test_people_details_open_profiles_and_cached_routes_meet_budget(
             float,
             _evaluate(browser, "return await wait(() => window.peopleFirstPaint, '人际首屏可见');"),
         )
+        cold_metrics = _evaluate(
+            browser,
+            """
+const reads = performance.getEntriesByType('resource').filter(entry =>
+  new URL(entry.name).pathname === '/api/people/overview');
+return {phases: window.peopleFirstPaintPhases,
+  overviewReads: reads.map(entry => ({start: entry.startTime, end: entry.responseEnd}))};
+""",
+        )
+        assert isinstance(cold_metrics, dict)
+        cold_report = {"width": width, "dark": dark, "first": people_elapsed, **cold_metrics}
+        (tmp_path / "people-first-paint-metrics.json").write_text(
+            json.dumps(cold_report), encoding="utf-8"
+        )
+        print(json.dumps(cold_report))
         assert people_elapsed <= 1000, f"{width}px 人际首屏 {people_elapsed:.1f} ms"
         browser.command("Page.removeScriptToEvaluateOnNewDocument", identifier=probe["identifier"])
         _evaluate(
