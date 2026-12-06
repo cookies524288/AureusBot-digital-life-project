@@ -70,6 +70,7 @@ class SessionSettingsStore(SqliteStoreBase):
                 row[0]
                 for row in conn.execute("SELECT scope_key FROM session_settings WHERE NOT enabled")
             )
+        self.on_change: Callable[[str, SessionSettings], None] | None = None
 
     def enabled(self, scope: str) -> bool:
         """入队与投递使用已提交的静音快照。"""
@@ -137,6 +138,8 @@ class SessionSettingsStore(SqliteStoreBase):
         await asyncio.wrap_future(
             self._submit_write("session.settings", WritePriority.USER, change, after_commit=applied)
         )
+        if self.on_change is not None:
+            self.on_change(scope, settings)
 
     def prompt(self, scope: str) -> str:
         """为 Planner 和 Replyer 分开标记维护者规则与自记笔记。"""

@@ -462,8 +462,17 @@ async def _take_in_perceptions(
                 observer.note(key, person.id, record)
         priority = self._reply_priority(perception, person)
         if priority is None:
-            # 确认不了身份（或通道和档案对不上）就不回，朝安全方向倒。
-            logger.info("收到来自 %s 上未确认身份的账号的消息：只记录，不回复", perception.channel)
+            if not self._session_enabled(social_scope(perception)):
+                logger.info(
+                    "收到来自 %s 上已关闭自动回复会话的消息：只记录，不回复",
+                    perception.channel,
+                )
+            else:
+                # 确认不了身份（或通道和档案对不上）就不回，朝安全方向倒。
+                logger.info(
+                    "收到来自 %s 上未确认身份的账号的消息：只记录，不回复",
+                    perception.channel,
+                )
             continue
         if (
             self._config.conversation_boredom_enabled

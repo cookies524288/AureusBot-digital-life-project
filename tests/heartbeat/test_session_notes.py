@@ -330,3 +330,270 @@ async def test_planner_discovers_session_notes_and_writes_with_current_local_mes
         await heartbeat.shut_down()
         factory.close()
         writer.close()
+
+
+@pytest.mark.asyncio
+async def test_muted_platform_group_marks_read_without_polluting_timeline_or_working_memory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+
+    from aureus.attention.working_memory import WorkingMemory
+    from aureus.common import HeartbeatConfig, ManualClock
+    from aureus.common.write_queue import DatabaseWriteQueue
+    from aureus.heartbeat import Heartbeat, Perception, TrustLevel
+    from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
+    from aureus.heartbeat.perception import MessageRoute
+    from aureus.heartbeat.session_notes import SessionSettings, SessionSettingsStore
+    from aureus.identity import Identity
+    from aureus.organs import OrganRequest, OrganResponse
+    from aureus.safety import EmergencyStop, PermissionChecker
+    from aureus.timeline import TimelineDatabase, TimelineQuery, VisibilityScope
+    from tests.planner_fixtures import plan_response
+
+    path = tmp_path / "muted-platform.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), _CURRENT)
+    clock = ManualClock(datetime(2026, 12, 6, 12, tzinfo=UTC))
+    writer = DatabaseWriteQueue(path)
+    timeline = TimelineDatabase(path, clock, write_queue=writer)
+    store = InboxStore(path, clock, write_queue=writer)
+    config = HeartbeatConfig.model_validate(
+        {
+            "message_debounce_mode": "off",
+            "planner_message_steering": False,
+            "typing_delay_enabled": False,
+            "split_reply_enabled": False,
+            "session_notes_enabled": False,
+            "working_memory_enabled": True,
+        }
+    )
+    requests: list[OrganRequest] = []
+
+    class Organs:
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            requests.append(request)
+            if request.context.get("task") == "plan":
+                return plan_response(
+                    request,
+                    {"reply": True, "intent": "继续当前群聊", "stay_in_conversation": True},
+                )
+            return OrganResponse("replyer", "嗯，我在呢。")
+
+    timeline.open()
+    working_memory = WorkingMemory(timeline, config)
+    working_memory.restore()
+    session_settings = SessionSettingsStore(path, clock, config, writer, timeline)
+    stop = EmergencyStop(tmp_path / "halt.json", clock)
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=Organs(),
+        identity=Identity.model_validate(
+            {
+                "facts": {"name": "小豆", "birthday": "2026-11-27"},
+                "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+                "persona": {"immutable": "温和。"},
+            }
+        ),
+        config=config,
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+        working_memory=working_memory,
+        session_settings=session_settings,
+    )
+    sent: list[object] = []
+    heart.attach_channel("qq", sent.append)
+    heart.set_inbox_route_filter(lambda _key: True)
+    heart.wake_up()
+
+    group_a = ConversationKey("qq", "bot", "group", "group-a")
+    group_b = ConversationKey("qq", "bot", "group", "group-b")
+
+    def add_msg(
+        group: str,
+        text: str,
+        *,
+        sender: str = "visitor",
+        trust: TrustLevel = TrustLevel.VERIFIED_CONTACT,
+        mentioned: bool = False,
+    ) -> InboxMessage:
+        row = store.add(
+            Perception(
+                "qq",
+                sender,
+                text,
+                VisibilityScope.GROUP,
+                trust,
+                route=MessageRoute("bot", "group", group, f"id-{group}-{text}"),
+                mentioned=mentioned,
+            ),
+            conversation_name=f"群 {group}",
+        )
+        assert row is not None
+        return row
+
+    async def deliver(msg: InboxMessage) -> None:
+        task = heart.on_inbox_message(msg)
+        if task is not None:
+            await task
+
+    try:
+        await session_settings.set_settings(
+            group_b.language_scope_key(), SessionSettings(enabled=False)
+        )
+        await deliver(
+            add_msg("group-a", "小豆在吗", sender="owner", trust=TrustLevel.VERIFIED_USER)
+        )
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert heart._platform_inbox is not None
+        assert heart._platform_inbox.active_conversation == group_a
+
+        heart._wake.clear()
+        await deliver(add_msg("group-b", "静音群普通闲聊一"))
+        await deliver(add_msg("group-b", "静音群点名小豆", mentioned=True))
+        assert not heart._wake.is_set()
+        assert not heart._pending
+        assert len(store.list_messages(group_b)) == 2
+        assert all(item.key != group_b for item in store.list_unread_conversations())
+        assert all(
+            record.metadata.get("recipient_id") != "group-b"
+            for record in timeline.query(TimelineQuery(event_type="message"))
+        )
+
+        requests.clear()
+        await deliver(
+            add_msg("group-a", "刚才说到哪了", sender="owner", trust=TrustLevel.VERIFIED_USER)
+        )
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert requests
+        for req in requests:
+            assert "静音群普通闲聊一" not in req.prompt
+            assert "静音群点名小豆" not in req.prompt
+            assert "静音群普通闲聊一" not in req.system_context
+            assert "静音群点名小豆" not in req.system_context
+
+        await session_settings.set_settings(
+            group_b.language_scope_key(), SessionSettings(enabled=True)
+        )
+        assert all(item.key != group_b for item in store.list_unread_conversations())
+
+        requests.clear()
+        await deliver(add_msg("group-b", "重新开启后的新消息", mentioned=True))
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert any("重新开启后的新消息" in req.prompt for req in requests)
+    finally:
+        await heart.shut_down()
+        timeline.close()
+        writer.close()
+
+
+@pytest.mark.asyncio
+async def test_muting_active_residence_wakes_heartbeat_to_exit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+
+    from aureus.common import HeartbeatConfig, ManualClock
+    from aureus.common.write_queue import DatabaseWriteQueue
+    from aureus.heartbeat import Heartbeat, Perception, TrustLevel
+    from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
+    from aureus.heartbeat.perception import MessageRoute
+    from aureus.heartbeat.session_notes import SessionSettings, SessionSettingsStore
+    from aureus.identity import Identity
+    from aureus.organs import OrganRequest, OrganResponse
+    from aureus.safety import EmergencyStop, PermissionChecker
+    from aureus.timeline import TimelineDatabase, VisibilityScope
+    from tests.planner_fixtures import plan_response
+
+    path = tmp_path / "mute-active.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), _CURRENT)
+    clock = ManualClock(datetime(2026, 12, 6, 12, tzinfo=UTC))
+    writer = DatabaseWriteQueue(path)
+    timeline = TimelineDatabase(path, clock, write_queue=writer)
+    store = InboxStore(path, clock, write_queue=writer)
+    config = HeartbeatConfig.model_validate(
+        {
+            "message_debounce_mode": "off",
+            "planner_message_steering": False,
+            "typing_delay_enabled": False,
+            "split_reply_enabled": False,
+            "session_notes_enabled": False,
+        }
+    )
+
+    class Organs:
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.context.get("task") == "plan":
+                return plan_response(
+                    request,
+                    {"reply": True, "intent": "留下聊天", "stay_in_conversation": True},
+                )
+            return OrganResponse("replyer", "好呀。")
+
+    timeline.open()
+    session_settings = SessionSettingsStore(path, clock, config, writer, timeline)
+    stop = EmergencyStop(tmp_path / "halt.json", clock)
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=Organs(),
+        identity=Identity.model_validate(
+            {
+                "facts": {"name": "小豆", "birthday": "2026-11-27"},
+                "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+                "persona": {"immutable": "温和。"},
+            }
+        ),
+        config=config,
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+        session_settings=session_settings,
+    )
+    heart.attach_channel("qq", lambda _msg: None)
+    heart.set_inbox_route_filter(lambda _key: True)
+    heart.wake_up()
+
+    group_b = ConversationKey("qq", "bot", "group", "group-b")
+    try:
+        row = store.add(
+            Perception(
+                "qq",
+                "owner",
+                "进来聊聊",
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_USER,
+                route=MessageRoute("bot", "group", "group-b", "msg-1"),
+            ),
+            conversation_name="群 B",
+        )
+        assert row is not None
+        task = heart.on_inbox_message(row)
+        if task is not None:
+            await task
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert heart._platform_inbox is not None
+        assert heart._platform_inbox.active_conversation == group_b
+
+        heart._wake.clear()
+        await session_settings.set_settings(
+            group_b.language_scope_key(), SessionSettings(enabled=False)
+        )
+        assert heart._wake.is_set()
+        await heart.beat()
+        assert heart._platform_inbox.active_conversation is None
+    finally:
+        await heart.shut_down()
+        timeline.close()
+        writer.close()

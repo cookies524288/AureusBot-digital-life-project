@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
+from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.common.web_identity import WEB_CHANNEL_NAME
 from aureus.heartbeat import (
     interest_changes,
@@ -22,7 +24,7 @@ from aureus.heartbeat.heartbeat_routing import (
 )
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_media import AttachmentReader
-from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
+from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.live import (
     TOPIC_INBOX,
     LiveEvent,
@@ -40,6 +42,7 @@ from aureus.heartbeat.planner_tools import (
     planner_tools,
 )
 from aureus.heartbeat.qzone_platform import QzonePlatform
+from aureus.heartbeat.session_notes import SessionSettings
 from aureus.organs import (
     ToolDefinition,
 )
@@ -217,6 +220,17 @@ def set_inbox_route_filter(self: Heartbeat, allows: Callable[[ConversationKey], 
         self._platform_inbox.allows = lambda key: allows(key) and self._session_enabled(key)
         if self._platform_inbox.residence is not None:
             self._wake.set()
+    if self.session_settings is not None:
+
+        def _on_session_settings_changed(_scope: str, settings: SessionSettings) -> None:
+            if (
+                not settings.enabled
+                and self._platform_inbox is not None
+                and self._platform_inbox.residence is not None
+            ):
+                self._wake.set()
+
+        self.session_settings.on_change = _on_session_settings_changed
     if self._language is not None:
         self._language.set_learning_source_filter(
             lambda scope: language_runner.allows_learning_scope(scope, allows)
@@ -268,6 +282,18 @@ def set_inbox_image_indexer(self: Heartbeat, indexer: InboxImageIndex) -> None:
     self._conversation.inbox_media.index_image = indexer.index
 
 
+async def _mark_muted_inbox_read(
+    store: InboxStore, conversation: ConversationKey, message_id: int
+) -> None:
+    """静音平台会话的来信直接推进已读水位，不进入全局时间线和工作记忆。"""
+    try:
+        await asyncio.to_thread(
+            store.read_latest_and_clear, conversation, limit=1, through=message_id
+        )
+    except (sqlite3.Error, RuntimeError, WriteGateTimeoutError):
+        logger.exception("静音会话标记已读失败，消息已保存在收件箱中")
+
+
 def on_inbox_message(self: Heartbeat, message: InboxMessage) -> Awaitable[None] | None:
     """来信已保存，重要来信立即叫醒心跳；提及只唤醒，不抢占（D94、D137）。
 
@@ -291,8 +317,14 @@ def on_inbox_message(self: Heartbeat, message: InboxMessage) -> Awaitable[None] 
             and self._platform_route_allowed(message.conversation)
             and message.direction == "incoming"
         ):
-            self._submit_inbox((message,))
-            self._wake.set()
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                inbox.store.read_latest_and_clear(message.conversation, limit=1, through=message.id)
+                return None
+            return self._schedule_chat_write(
+                _mark_muted_inbox_read(inbox.store, message.conversation, message.id)
+            )
         if allowed and message.direction == "incoming":
             self._cancel_language_maintenance()
             self._cancel_emoji_label()

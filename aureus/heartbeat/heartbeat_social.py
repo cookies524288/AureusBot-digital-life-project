@@ -198,6 +198,7 @@ def _social_observation_allowed(self: Heartbeat, key: ConversationKey) -> bool:
         not self._stop_requested
         and not self._maintenance_paused
         and not self._halt_status.halted
+        and self._session_enabled(key)
         and (key.kind == "local" or self._conversation._route_allowed(key))
     )
 
