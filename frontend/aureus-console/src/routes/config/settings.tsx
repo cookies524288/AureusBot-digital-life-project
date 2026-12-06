@@ -1,4 +1,4 @@
-import { Badge, Button, Input, Select, Textarea, Switch } from '../../ui'
+import { Badge, Button, Inline, Input, Select, Stack, Textarea, Switch } from '../../ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -391,7 +391,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   return <section className={`inbox-qq-settings${full ? ' full-config-settings' : ''}`} aria-labelledby="inbox-qq-settings-title">
     {full ? <div className="page-head full-config-head-row">
       <div><h1 id="inbox-qq-settings-title" tabIndex={-1} ref={heading}>设置</h1></div>
-      <div className="row config-toolbar">
+      <Inline className="config-toolbar config-head-actions">
         <ThemeToggle />
         <Button type="button" disabled={busy} onClick={requestPasswordChange}>修改密码</Button>
         <Button type="button" disabled={busy} onClick={() => void perform(async () => {
@@ -400,7 +400,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
         <Button type="button" variant="danger" disabled={busy || !data} onClick={() => { setError(''); setRestoreAll(true) }}>恢复默认设置</Button>
         <Button type="button" disabled={busy || (!count && !invalid)} onClick={discard}>放弃修改</Button>
         <Button type="button" variant="primary" disabled={busy || invalid || !Object.keys(draft.values).length} onClick={() => void perform(save)}>保存</Button>
-      </div>
+      </Inline>
       <span className="config-draft-status" role="status">未保存 {count} 项</span>
     </div> : <header><h1 id="inbox-qq-settings-title" tabIndex={-1} ref={heading}>QQ 设置</h1>
       {onBack && <Button type="button" onClick={onBack} disabled={busy}>返回平台桌面</Button>}</header>}
@@ -454,7 +454,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
           <fieldset id="cf-details" className="qq-settings-fields cfg-details" role="region" aria-label="设置项"
             tabIndex={0} disabled={busy}>
             <legend className="console-sr-only">配置字段</legend>
-            <div className="stack">
+            <Stack className="config-detail-stack">
               {needsPassword && <div className="banner config-toolbar">
                 你改动了「安全」或「网页」里的项，要输入当前密码：
                 <label className="config-password-field"><span className="config-password-label">当前网页密码</span><Input ref={password} type="password" aria-label="当前网页密码"
@@ -519,7 +519,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
                   {selected === '' && <AppearancePanel />}
                 </section>}
               </div>
-            </div>
+            </Stack>
           </fieldset>
           {selected === 'qq' && <footer className="qq-settings-save cfg-qq-footer" aria-label="QQ 设置操作">
             <span role="status">未保存 {count} 项</span>

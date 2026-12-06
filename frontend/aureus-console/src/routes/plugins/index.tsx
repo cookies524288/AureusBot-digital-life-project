@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
-import { Button, Tabs } from '../../ui'
+import { Button, Inline, Tabs } from '../../ui'
 import { confirmPlugin, fetchPluginList, pluginListKey, setPluginEnabled, type PluginListResponse } from '../../plugins/plugin-api'
 import type { LocalPluginPackage } from '../../plugins/plugin-manifest'
 import {
@@ -65,7 +65,7 @@ export function PluginListView({ plugins, errors, onAction, onRefresh, busy, act
           </dl>
           {onAction && <>
             {plugin.compatible && !plugin.trusted && <p className="plugin-digest">包摘要 <code>{plugin.packageSha256}</code></p>}
-            <div className="plugin-card-actions">
+            <Inline className="plugin-card-actions">
               <Button type="button" onClick={() => onAction({ plugin, action: 'detail' })}>详情</Button>
               {plugin.source === 'user' && <>
                 {plugin.compatible && !plugin.trusted && <Button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'confirm' })}>确认并启用</Button>}
@@ -76,7 +76,7 @@ export function PluginListView({ plugins, errors, onAction, onRefresh, busy, act
               {active.some(item => item.manifest.id === plugin.manifest.id)
                 ? <Button type="button" onClick={() => onAction({ plugin, action: 'close' })}>关闭扩展</Button>
                 : plugin.enabled && plugin.manifest.ui.host === 'react' && <Button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'open' })}>打开扩展</Button>}
-            </div>
+            </Inline>
           </>}
         </li>)}
       </ul>}

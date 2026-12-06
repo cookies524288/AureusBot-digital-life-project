@@ -17,6 +17,7 @@ import { BrandMark } from './ui/icons/marks'
 import { Icon } from './ui/icons/Icon'
 import { Button } from './ui/Button'
 import { NoticeSurface } from './ui/NoticeSurface'
+import { PageFrame } from './ui/PageFrame'
 import { revealReadyRoute } from './ui/motion/controller'
 import { trackScrollbarEdge } from './shell-scrollbar'
 import { ConfirmDialog } from './ui/ConfirmDialog'
@@ -158,19 +159,18 @@ export function ConsoleShell() {
       <main className="console-main" id="main-content" tabIndex={-1}>
         <WaitStatus />
         {appearanceMessage && <NoticeSurface tone="warn">{appearanceMessage}</NoticeSurface>}
-        <div className="console-route-viewport" data-layout-width={pageLayout?.width ?? 'standard'}
-          data-layout-bleed={pageLayout?.bleed ? 'true' : undefined}>
-          <div className="console-route" ref={routeRef} data-page={page}>
+        <div className="console-route-viewport">
+          <PageFrame {...pageLayout} className="console-route" ref={routeRef} data-page={page}>
             <ConsoleLiveContext.Provider value={live}><ChatProvider><Outlet /></ChatProvider></ConsoleLiveContext.Provider>
-          </div>
-          <div className="console-route-skeleton" ref={skeletonRef} data-page={page} aria-hidden="true" hidden>
+          </PageFrame>
+          <PageFrame {...pageLayout} className="console-route-skeleton" ref={skeletonRef} data-page={page} aria-hidden="true" hidden>
             <div className="console-route-skeleton-content">
               <div className="console-route-skeleton-title" />
               <div className="console-route-skeleton-line" />
               <div className="console-route-skeleton-cards"><span /><span /><span /></div>
               <div className="console-route-skeleton-panel" />
             </div>
-          </div>
+          </PageFrame>
         </div>
       </main>
       <ToastHost />

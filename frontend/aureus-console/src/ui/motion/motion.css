@@ -3,7 +3,6 @@
   --motion-route-offset: 12px;
   --motion-press-hover: -1px;
   --motion-press-active: 1px;
-  --motion-press-shadow: inset 0 2px 3px rgb(0 0 0 / 22%);
   --motion-notice-offset: 8px;
   --motion-status-duration: 3.4s;
   --motion-activity-duration: 1.2s;
@@ -69,7 +68,7 @@ dialog.organ-editor-drawer[open]::backdrop, dialog.console-picture-dialog[open]:
 :root, [data-motion-press='tactile-3d'] {
   --ui-motion-press-hover: translateY(var(--motion-press-hover));
   --ui-motion-press-active: translateY(var(--motion-press-active));
-  --ui-motion-press-shadow: var(--motion-press-shadow);
+  --ui-motion-press-shadow: var(--shadow-press-active);
   --ui-motion-press-rest-shadow: initial;
 }
 [data-motion-press='flat'], [data-motion-press='none'] {
@@ -77,7 +76,7 @@ dialog.organ-editor-drawer[open]::backdrop, dialog.console-picture-dialog[open]:
   --ui-motion-press-active: none;
   --ui-motion-press-rest-shadow: none;
 }
-[data-motion-press='flat'] { --ui-motion-press-shadow: var(--motion-press-shadow); }
+[data-motion-press='flat'] { --ui-motion-press-shadow: var(--shadow-press-active); }
 [data-motion-press='none'] { --ui-motion-press-shadow: none; }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .ui-btn:not(:disabled, [aria-disabled='true']):hover { transform: var(--ui-motion-press-hover); }
@@ -128,8 +127,8 @@ dialog.organ-editor-drawer[open]::backdrop, dialog.console-picture-dialog[open]:
 [data-motion-status-pulse='none'] { --motion-status-animation: none; }
 .ui-anim-status-pulse { animation: var(--motion-status-animation); }
 @keyframes motion-ring-ping {
-  from { box-shadow: 0 0 0 0 rgb(var(--ping-rgb) / 45%); }
-  to { box-shadow: 0 0 0 7px rgb(var(--ping-rgb) / 0%); }
+  from { box-shadow: var(--shadow-status-pulse-start); }
+  to { box-shadow: var(--shadow-status-pulse-end); }
 }
 @keyframes motion-soft-breath { 50% { opacity: .45; } }
 
@@ -182,7 +181,7 @@ dialog.organ-editor-drawer[open]::backdrop, dialog.console-picture-dialog[open]:
 .console-nav .shell-item::before { transition: transform var(--motion-nav-duration) var(--shell-ease); }
 .shell-backdrop { transition: backdrop-filter var(--motion-nav-backdrop) var(--shell-ease); }
 .console-nav::after { transition: opacity var(--motion-nav-edge) var(--shell-ease); }
-@media (min-width: 821px) {
+@media (width > 820px) {
   .console-nav:not([data-collapsed='true']):is(:hover,:has(:focus-visible)) .shell-label { transition-delay: var(--motion-nav-label-delay); }
   .console-nav:not([data-collapsed='true']):is(:hover,:has(:focus-visible)) .shell-brand-link {
     transition: transform var(--motion-nav-logo-reveal) cubic-bezier(.22,.72,.24,1) var(--motion-nav-logo-delay);
@@ -235,12 +234,6 @@ dialog.organ-editor-drawer[open]::backdrop, dialog.console-picture-dialog[open]:
   .console-nav .shell-item, .console-nav .shell-item::before, .shell-backdrop { transition: none !important; }
 }
 
-/* 3.163 迁移期间，时间线和总览仍使用旧标记。 */
-button.console-page-button:not(.console-filter){box-shadow:0 2px 0 var(--btn-edge,var(--rule)),inset 0 1px 0 var(--mat-btn-highlight);transition:background .23s,border-color .23s,opacity .23s,transform .23s var(--shell-ease),box-shadow .4s}
-button.console-page-button:not(.console-filter):disabled{transition:none}
-button.console-page-button:not(.console-filter):not(:disabled):active{box-shadow:var(--ui-motion-press-shadow)}
-@media(hover:hover) and (prefers-reduced-motion:no-preference){button.console-page-button:not(.console-filter):not(:disabled):hover{transform:var(--ui-motion-press-hover)}}
-@media(prefers-reduced-motion:no-preference){button.console-page-button:not(.console-filter):not(:disabled):active{transform:var(--ui-motion-press-active)}}
 .console-flow-cursor { animation: var(--motion-activity-animation); }
 @media (prefers-reduced-motion: reduce) { .console-flow-cursor { animation: none !important; } }
 

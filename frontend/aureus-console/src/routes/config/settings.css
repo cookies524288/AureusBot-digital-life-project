@@ -27,7 +27,7 @@
   --cfg-primary-hover:var(--gold-strong);--cfg-nav-text:var(--text-2);--cfg-nav-active:var(--gold);
 }
 .full-config-settings .full-config-head-row {
-  position:sticky;top:0;z-index:25;flex:none;display:flex;align-items:flex-end;justify-content:space-between;gap:var(--space-md);
+  position:sticky;top:0;z-index:var(--layer-backdrop);flex:none;display:flex;align-items:flex-end;justify-content:space-between;gap:var(--space-md);
   background:transparent;padding-block:var(--space-xs-plus) var(--layout-row-pad-y);
   width:100%;margin:0 0 var(--layout-header-gap);flex-wrap:wrap;min-width:0;min-height:0;border:0;
 }
@@ -41,11 +41,12 @@
 .full-config-settings .config-draft-status {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .full-config-settings .row {display:flex;align-items:center;gap:var(--layout-stack-gap);flex-wrap:wrap;min-width:0}
 .full-config-settings .config-toolbar {padding:0;min-width:0}
+.config-head-actions {--ui-layout-gap:var(--layout-stack-gap)}
 .full-config-settings :is(.ui-input, .ui-select, .ui-textarea) { min-width: 0; max-width: 100%; width: 100%; }
 .full-config-settings input:is([type=checkbox],[type=radio],[type=range]) {accent-color:var(--cfg-accent)}
 .full-config-settings input[type=checkbox] {width:auto;height:auto;min-height:0}
 .full-config-settings .banner {
-  display:flex;align-items:flex-start;gap:var(--layout-inline-gap);padding:var(--layout-row-pad-x) var(--space-md);border-radius:11px;
+  display:flex;align-items:flex-start;gap:var(--layout-inline-gap);padding:var(--layout-row-pad-x) var(--space-md);border-radius:var(--radius-control);
   background:var(--warn-soft);color:var(--warn);font-size:var(--text-label);line-height:1.6;
 }
 .full-config-settings .config-password-field {
@@ -62,7 +63,7 @@
 }
 .full-config-settings .config-sidebar {
   display:flex;flex-direction:column;gap:var(--space-xs-plus);min-width:0;min-height:0;padding:var(--layout-card-pad);
-  background:var(--surface);border:1px solid var(--rule);border-radius:16px;box-shadow:var(--shell-shadow);
+  background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius-panel);box-shadow:var(--shadow-card);
 }
 .full-config-settings .cfg-search {display:flex;gap:var(--space-xs);flex:none;min-width:0}
 .full-config-settings .cfg-search input {min-width:0;flex:1}
@@ -70,7 +71,7 @@
 .full-config-settings .cfg-search button {flex:none}
 .full-config-settings .cfg-search-state {color:var(--cfg-text-2);font-size:var(--text-meta);font-weight:400;overflow-wrap:anywhere}
 .full-config-settings .cfg-search-results {
-  max-height:48%;padding:var(--space-2xs);background:var(--surface);border:1px solid var(--rule);border-radius:11px;
+  max-height:48%;padding:var(--space-2xs);background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius-control);
   min-width:0;min-height:0;overflow:hidden auto;overscroll-behavior:contain;
 }
 .full-config-settings .cfg-search-results[hidden] {display:none!important}
@@ -85,7 +86,7 @@
 .full-config-settings .cfg-tabs .nav-item {flex:none;justify-content:space-between;text-align:start;gap:var(--space-xs-plus)}
 .full-config-settings .cfg-tabs .count {flex-shrink:0;font-size:var(--text-meta);color:var(--cfg-nav-text);font-weight:400;white-space:nowrap}
 .full-config-settings .nav-item {
-  display:flex;align-items:center;gap:var(--layout-inline-gap);width:100%;min-height:0;padding:var(--space-sm) var(--layout-row-pad-x);border:0;border-radius:11px;
+  display:flex;align-items:center;gap:var(--layout-inline-gap);width:100%;min-height:0;padding:var(--space-sm) var(--layout-row-pad-x);border:0;border-radius:var(--radius-control);
   background:none;color:var(--cfg-nav-text);text-align:left;cursor:pointer;font-family:var(--font-body);font-size:var(--text-label);font-weight:400;line-height:1.6;
   box-shadow:none;transition:background .4s var(--shell-ease),color .4s var(--shell-ease);
 }
@@ -103,10 +104,10 @@
   overflow:hidden auto;overscroll-behavior:contain;
 }
 .full-config-settings .qq-settings-fields:focus-visible {outline:2px solid var(--cfg-accent-strong);outline-offset:-2px}
-.full-config-settings .stack {display:flex;flex-direction:column;gap:var(--space-md);min-width:0}
+.config-detail-stack {--ui-layout-gap:var(--space-md)}
 .full-config-settings .card {
-  background:var(--surface);border:1px solid var(--rule);border-radius:16px;padding:var(--layout-card-pad);
-  box-shadow:var(--shell-shadow);min-width:0;
+  background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius-panel);padding:var(--layout-card-pad);
+  box-shadow:var(--shadow-card);min-width:0;
 }
 .full-config-settings .card-head {display:flex;align-items:center;justify-content:space-between;gap:var(--layout-stack-gap);margin-bottom:var(--layout-row-pad-x);min-width:0}
 .full-config-settings .card-head h3 {font-size:var(--text-body);font-weight:600;margin:0;line-height:1.6}
@@ -150,19 +151,19 @@
 }
 .full-config-settings .qq-setting-hint {display:none}
 .full-config-settings .setting-help {
-  position:absolute;z-index:8;left:0;top:calc(100% + 4px);display:none;align-items:baseline;gap:var(--space-xs);
+  position:absolute;z-index:var(--layer-tooltip);left:0;top:calc(100% + 4px);display:none;align-items:baseline;gap:var(--space-xs);
   width:min(270px,68vw);padding:var(--space-xs-plus) var(--layout-row-pad-x);color:var(--text);background:var(--surface);
-  border:1px solid var(--rule);border-radius:6px;box-shadow:var(--shadow-tooltip);font-size:var(--text-caption);font-weight:400;line-height:1.5;white-space:normal;
+  border:1px solid var(--rule);border-radius:var(--radius-xs);box-shadow:var(--shadow-tooltip);font-size:var(--text-caption);font-weight:400;line-height:1.5;white-space:normal;
 }
 .full-config-settings .qq-setting-term:is(:hover,:focus)>.setting-help {display:flex}
 .full-config-settings .setting-help b {font-family:var(--font-body);font-weight:700}
-@media(min-width:1101px) {
+@media(width > 1100px) {
   .full-config-settings .cfg-qq-fields .cfg-field:nth-child(2n) .setting-help {left:auto;right:0}
 }
 
 .full-config-settings .qq-settings-link {
   display:flex;flex-direction:column;gap:var(--space-md);margin-top:var(--space-md);padding:var(--layout-card-pad);
-  background:var(--surface);border:1px solid var(--rule);border-radius:16px;box-shadow:var(--shell-shadow);
+  background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius-panel);box-shadow:var(--shadow-card);
 }
 .full-config-settings .qq-settings-link label {display:inline-flex;align-items:center;gap:var(--space-xs-plus)}
 .full-config-settings .qq-settings-link .row input[name=account_id] {width:auto;max-width:220px}
@@ -174,7 +175,7 @@
 }
 .full-config-settings .qq-settings-save [role=status] {margin-inline-end:auto;color:var(--cfg-text-2)}
 
-@media(min-width:1101px) {
+@media(width > 1100px) {
   .full-config-settings .cfg-qq-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
   .full-config-settings .cfg-qq-fields .cfg-field {grid-template-columns:minmax(0,1fr);align-content:start}
 }
@@ -196,7 +197,7 @@
 }
 .qq-settings-fields {border:0;padding:0;margin:0;min-width:0;display:grid;gap:var(--layout-header-gap)}
 .qq-settings-fields legend {position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
-.qq-settings-status,.qq-settings-group {background:hsl(var(--card));border:1px solid hsl(var(--border));border-radius:var(--radius);padding:var(--space-md);min-width:0}
+.qq-settings-status,.qq-settings-group {background:hsl(var(--card));border:1px solid hsl(var(--border));border-radius:var(--radius-panel);padding:var(--space-md);min-width:0}
 .qq-settings-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-md) var(--layout-section-gap);margin-top:var(--space-md)}
 .qq-setting-row {min-width:0;border-top:1px solid hsl(var(--border));padding-top:var(--layout-row-pad-x)}
 .qq-setting-row label {font-weight:600}
@@ -206,16 +207,16 @@
 .qq-setting-control input:not([type=checkbox]),.qq-setting-control>div {max-width:100%;width:100%}
 .qq-settings-link {margin-top:var(--space-md);padding-top:var(--space-md);border-top:1px solid hsl(var(--border));display:grid;gap:var(--layout-inline-gap)}
 .qq-settings-link form {display:flex;align-items:end;flex-wrap:wrap;gap:var(--layout-inline-gap)}
-.qq-settings-save {position:sticky;bottom:0;padding:var(--layout-row-pad-x);background:hsl(var(--card));border:1px solid hsl(var(--border));border-radius:var(--radius);z-index:1}
+.qq-settings-save {position:sticky;bottom:0;padding:var(--layout-row-pad-x);background:hsl(var(--card));border:1px solid hsl(var(--border));border-radius:var(--radius-panel);z-index:var(--layer-sticky)}
 .qq-settings-save label {flex:1 1 10rem;max-width:22rem}
 .qq-settings-save span {margin-right:auto}
-.inbox-qq-settings dialog {max-width:min(36rem,calc(100vw - 2rem));max-height:85dvh;overflow:auto;background:hsl(var(--card));color:hsl(var(--foreground));border:1px solid hsl(var(--border));border-radius:var(--radius);padding:var(--layout-header-gap)}
+.inbox-qq-settings dialog {max-width:min(36rem,calc(100vw - 2rem));max-height:85dvh;overflow:auto;background:hsl(var(--card));color:hsl(var(--foreground));border:1px solid hsl(var(--border));border-radius:var(--radius-panel);padding:var(--layout-header-gap)}
 .inbox-qq-settings dialog form {display:grid;gap:var(--space-md)}
 .inbox-qq-settings dialog form>div {display:flex;flex-wrap:wrap;gap:var(--space-xs-plus)}
 @media(max-width:1100px) {.qq-settings-grid {grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:no-preference) {.qq-setting-row:focus-within {outline:2px solid hsl(var(--ring));outline-offset:.25rem}}
 
-.qq-settings-page {min-width:0;padding:var(--space-xs-plus) var(--layout-header-gap);border:1px solid var(--rule);border-radius:11px;background:var(--surface)}
+.qq-settings-page {min-width:0;padding:var(--space-xs-plus) var(--layout-header-gap);border:1px solid var(--rule);border-radius:var(--radius-control);background:var(--surface)}
 .qq-settings-page .qq-settings-group {padding:var(--layout-card-gap) 0;border:0;border-top:1px solid var(--rule);border-radius:0;background:transparent}
 .qq-settings-page .qq-settings-group:first-child {border-top:0}
 .qq-settings-page .qq-settings-group>h2 {font-size:var(--text-h2)}
@@ -233,12 +234,12 @@
 .qq-settings-page .qq-setting-control {margin-top:0;flex-wrap:wrap;align-items:center}
 .qq-settings-page .qq-setting-control>input:not([type=checkbox]),.qq-settings-page .qq-setting-control>select {width:auto;max-width:100%;min-width:0}
 .qq-settings-page .qq-setting-term {position:relative;cursor:help;text-decoration:underline dotted var(--rule);text-underline-offset:4px}
-.qq-settings-page .qq-setting-help {position:absolute;z-index:8;left:0;top:calc(100% + 4px);display:none;align-items:baseline;gap:var(--space-xs);width:min(270px,68vw);padding:var(--space-xs-plus) var(--layout-row-pad-x);border:1px solid var(--rule);border-radius:6px;background:var(--surface);box-shadow:var(--shadow-tooltip);color:var(--text);font-size:var(--text-caption);font-weight:400;line-height:1.5;white-space:normal}
+.qq-settings-page .qq-setting-help {position:absolute;z-index:var(--layer-tooltip);left:0;top:calc(100% + 4px);display:none;align-items:baseline;gap:var(--space-xs);width:min(270px,68vw);padding:var(--space-xs-plus) var(--layout-row-pad-x);border:1px solid var(--rule);border-radius:var(--radius-xs);background:var(--surface);box-shadow:var(--shadow-tooltip);color:var(--text);font-size:var(--text-caption);font-weight:400;line-height:1.5;white-space:normal}
 .qq-settings-page .qq-setting-term:is(:hover,:focus)>.qq-setting-help {display:flex}
 .qq-settings-page .qq-setting-help b {font-family:var(--font-body);font-weight:700}
 .qq-settings-page .qq-setting-restore {min-height:0;padding:var(--space-2xs) var(--layout-row-pad-y);font-size:var(--text-caption)}
 .qq-settings-save {border:0;border-top:1px solid var(--rule);border-radius:0;background:var(--surface)}
-@media(min-width:1101px) {.qq-settings-page .qq-settings-grid {grid-template-columns:repeat(2,minmax(0,1fr))}.qq-settings-page .qq-setting-row {grid-template-columns:minmax(0,1fr);align-content:start}}
+@media(width > 1100px) {.qq-settings-page .qq-settings-grid {grid-template-columns:repeat(2,minmax(0,1fr))}.qq-settings-page .qq-setting-row {grid-template-columns:minmax(0,1fr);align-content:start}}
 @media(max-width:820px) {.qq-settings-page {padding-inline:var(--layout-row-pad-x)}.qq-settings-page .qq-setting-row {grid-template-columns:minmax(0,1fr)}.qq-settings-page .qq-setting-control :is(input:not([type=checkbox]),select,button) {min-height:44px}.qq-settings-page .qq-setting-restore {min-width:44px}}
 
 /* 校验错误跟随字段，输入恢复有效后由 React 移除。 */

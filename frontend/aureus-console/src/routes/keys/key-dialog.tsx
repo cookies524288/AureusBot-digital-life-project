@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom'
 
-import { Button, Field, Input, Select, Textarea } from '../../ui'
+import { Button, FormRow, Input, Select, Stack, Textarea } from '../../ui'
 import { Icon } from '../../ui/icons/Icon'
 import { clearKeyInputs, keyTypes, type KeyAction, type KeyKind } from './keys-data'
 import './keys.css'
@@ -58,17 +58,17 @@ export function KeyDialog({ action, busy, error, apiKeyOnly, onClose, onSubmit }
 
   const assignValue = (element: HTMLInputElement | HTMLTextAreaElement | null) => { valueField.current = element }
   return <dialog className="ui-dialog key-dialog" ref={dialog} aria-labelledby={`${id}-title`} closedby={busy ? 'closerequest' : 'any'} onCancel={event => { event.preventDefault(); close() }}>
-    <div className="key-dialog-shell"><header className="ui-dialog-head key-dialog-head"><h2 id={`${id}-title`}>{apiKeyOnly && action.type === 'create' ? '新增 API 密钥'
+    <Stack className="key-dialog-shell"><header className="ui-dialog-head key-dialog-head"><h2 id={`${id}-title`}>{apiKeyOnly && action.type === 'create' ? '新增 API 密钥'
       : action.type === 'update' || action.type === 'remove' ? `${title} · ${action.entry.name}` : title}</h2>
       <Button type="button" iconOnly aria-label="关闭编辑" disabled={busy} onClick={close}><Icon name="close" /></Button></header>
     <form ref={form} onSubmit={submitForm} className="key-dialog-form">
       <div className="ui-dialog-body key-dialog-body">
         {action.type === 'remove' && <p>删除后，使用此密钥的功能将无法再引用它。</p>}
         <fieldset disabled={busy}>
-        {(action.type === 'create' || action.type === 'rename') && <Field label="名称">
+        {(action.type === 'create' || action.type === 'rename') && <FormRow label="名称">
           <Input name="name" required maxLength={128} defaultValue={action.type === 'rename' ? action.entry.name : ''} />
-        </Field>}
-        {action.type === 'create' && <Field label="类型"><Select name="kind" value={kind} onChange={event => {
+        </FormRow>}
+        {action.type === 'create' && <FormRow label="类型"><Select name="kind" value={kind} onChange={event => {
           const next = event.target.value as KeyKind
           const previous = valueField.current
           const value = previous?.value ?? ''
@@ -76,11 +76,11 @@ export function KeyDialog({ action, busy, error, apiKeyOnly, onClose, onSubmit }
           flushSync(() => setKind(next))
           if (valueField.current) valueField.current.value = value
         }}>{(apiKeyOnly ? ['api_key'] as const : Object.keys(keyTypes) as KeyKind[]).map(type =>
-          <option key={type} value={type}>{keyTypes[type]}</option>)}</Select></Field>}
-        {wantsValue && <Field label={action.type === 'update' ? '新密钥值' : '密钥原文'}>
+          <option key={type} value={type}>{keyTypes[type]}</option>)}</Select></FormRow>}
+        {wantsValue && <FormRow label={action.type === 'update' ? '新密钥值' : '密钥原文'}>
           {kind === 'other' ? <Textarea {...fieldProps} ref={assignValue} rows={5} /> : <Input {...fieldProps} ref={assignValue} type="password" />}
-        </Field>}
-        <Field label="当前密码"><Input type="password" data-key-sensitive name="password" autoComplete="off" required /></Field>
+        </FormRow>}
+        <FormRow label="当前密码"><Input type="password" data-key-sensitive name="password" autoComplete="off" required /></FormRow>
         </fieldset>
       {error && <p role="alert" className="console-error">{error}</p>}
       </div><div className="ui-dialog-actions key-dialog-actions">
@@ -88,6 +88,6 @@ export function KeyDialog({ action, busy, error, apiKeyOnly, onClose, onSubmit }
         {apiKeyOnly && <Button type="button" disabled={busy} onClick={close}>取消</Button>}
       </div>
     </form>
-    </div>
+    </Stack>
   </dialog>
 }

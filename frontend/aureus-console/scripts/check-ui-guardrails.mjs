@@ -9,11 +9,13 @@ const rules = {
   'no-route-keyframes': '在 src/ui/motion/ 定义动效，由路由使用该动效类。',
   'no-hardcoded-spacing': '使用 tokens.css 的 --layout-* 或 --space-* 间距变量。',
   'no-hardcoded-font-size': '使用 tokens.css 的 --text-* 字号变量。',
+  'no-hardcoded-radius': '使用 tokens.css 的 --radius-* 或 surfaces.css 的 --mat-* 圆角变量。',
+  'no-hardcoded-z-index': '使用 tokens.css 的 --layer-* 层级变量。',
   'ui-no-reverse-import': '通用部件通过 props 接收业务内容，避免引用路由、插件或外壳。',
 }
 
 const privateControl = /\.ui-(?:select-wrap::(?:before|after)|switch-track|dialog-(?:head|body|actions)|page-header-(?:main|subtitle|actions)|field-(?:label|description|error)|search-icon|empty-(?:icon|title|desc|action)|pager-info|disclosure-summary|tab-(?:list|panel))(?![\w-])/i
-const buttonSelector = /(?:^|[\s>+~,(])button(?![\w-])|\[\s*role\s*=\s*["']?button\b|\.(?:btn|ui-btn(?:-(?:primary|danger|ghost|sm|icon))?|console-page-button|console-primary)(?![\w-])/i
+const buttonSelector = /(?:^|[\s>+~,(])button(?![\w-])|\[\s*role\s*=\s*["']?button\b|\.(?:btn|ui-btn(?:-(?:primary|danger|ghost|sm|icon))?)(?![\w-])/i
 const colorItem = /#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\w-])|\b(?:rgba?|hsla?)\(/gi
 const quoted = /"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/g
 const normalize = path => path.replaceAll('\\', '/')
@@ -22,6 +24,9 @@ const spacingProperty = /^(?:(?:padding|margin)(?:-[a-z-]+)?|(?:row-|column-)?ga
 const dimensions = /(?<![\w.-])([+-]?(?:\d*\.\d+|\d+)(?:e[+-]?\d+)?)(px|rem|em|pt)\b(?!-)/gi
 const customVariable = /\bvar\(\s*--[\w-]+\s*[,)]/i
 const textVariable = /\bvar\(\s*--text-[\w-]+\s*[,)]/
+const radiusProperty = /^border(?:-[a-z-]+)?-radius$/
+const radiusDimensions = /(?<![\w.-])([+-]?(?:\d*\.\d+|\d+)(?:e[+-]?\d+)?)(%|[a-z]+)(?![\w-])/gi
+const layerValue = /^(?:auto|0|-1|inherit|initial|unset|revert(?:-layer)?|var\(\s*--layer-[\w-]+\s*(?:,\s*(?:auto|0|-1)\s*)?\))\s*(?:!\s*important)?\s*$/i
 
 function readExceptions(configPath) {
   const config = JSON.parse(readFileSync(configPath, 'utf8'))
@@ -110,6 +115,16 @@ function checkCss(text, report, checkRouteSkin) {
     if (property === 'font-size' && !textVariable.test(unquoted)) {
       for (const literal of unquoted.matchAll(dimensions)) report('no-hardcoded-font-size', valueStart + literal.index)
     }
+    if (radiusProperty.test(property)) {
+      // var() 的备用值同样是实际几何，不能用它绕开圆角标尺。
+      for (const literal of unquoted.matchAll(radiusDimensions)) {
+        const [, amount, unit] = literal
+        if (Number(amount) === 0 || (unit === '%' && Number(amount) === 50)
+          || (unit.toLowerCase() === 'px' && Number(amount) === 999)) continue
+        report('no-hardcoded-radius', valueStart + literal.index)
+      }
+    }
+    if (property === 'z-index' && !layerValue.test(unquoted)) report('no-hardcoded-z-index', valueStart)
     if (!checkRouteSkin) return
     for (const color of unquoted.matchAll(colorItem)) {
       if (color[0].startsWith('#') || hasLiteralChannels(unquoted.slice(color.index + color[0].length))) {

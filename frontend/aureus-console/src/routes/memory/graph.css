@@ -14,7 +14,7 @@
 .console-graph .memory-graph-canvas { padding: var(--layout-row-pad-x); }
 .console-graph .hidden { display: none; }
 .console-graph .muted { color: var(--text-2); }
-.console-graph .memory-graph-viewport { height: clamp(220px, 44dvh, 440px); overflow: auto; overscroll-behavior: contain; border: 1px solid var(--rule); border-radius: 0.5rem; background: var(--bg); }
+.console-graph .memory-graph-viewport { height: clamp(220px, 44dvh, 440px); overflow: auto; overscroll-behavior: contain; border: 1px solid var(--rule); border-radius: var(--radius-inset); background: var(--bg); }
 .console-graph .memory-graph-viewport:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
 .console-graph .memory-graph-viewport svg { display: block; margin-inline: auto; overflow: hidden; }
 .console-graph-list { display: grid; align-content: start; gap: var(--space-xs); height: clamp(146px, 34dvh, 360px); flex: none; overflow: auto; overscroll-behavior: contain; }
@@ -22,7 +22,7 @@
 .console-graph-label { display: block; flex: 1; min-width: 0; }
 .console-graph-item-title { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.45; overflow-wrap: anywhere; }
 .console-graph-meta { display: block; margin-top: var(--space-2xs); font-size: var(--text-meta); line-height: 1.4; color: var(--text-2); }
-.console-graph > details.stack > summary { display:inline-flex;align-items:center;min-height:36px;padding:var(--space-xs) var(--layout-row-pad-x);border:1px solid var(--rule);border-radius:11px;background:var(--surface);color:var(--text);font:var(--text-caption)/1.4 var(--font-display);cursor:pointer; }
+.console-graph > details.stack > summary { display:inline-flex;align-items:center;min-height:36px;padding:var(--space-xs) var(--layout-row-pad-x);border:1px solid var(--rule);border-radius:var(--radius-control);background:var(--surface);color:var(--text);font:var(--text-caption)/1.4 var(--font-display);cursor:pointer; }
 .console-graph .memory-graph-node, .console-graph .memory-graph-edge { cursor: pointer; color: var(--text); outline: none; }
 .console-graph .memory-graph-node { touch-action: none; cursor: grab; }
 .console-graph .memory-graph-node:active { cursor: grabbing; }
@@ -41,4 +41,4 @@
 dialog.console-graph-dialog.ui-dialog { width: min(40rem, calc(100% - 2rem)); max-height: 90dvh; padding: var(--space-md); }
 .console-graph-dialog dt { color: var(--text-2); }
 .console-graph-dialog dd { margin: 0 0 var(--space-xs-plus); overflow-wrap: anywhere; }
-@media (max-width: 1050px) { .console-graph-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1100px) { .console-graph-layout { grid-template-columns: minmax(0, 1fr); } }

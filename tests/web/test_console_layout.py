@@ -106,9 +106,10 @@ const visit = async (path, width, bleed = false) => {
   await wait(() => location.pathname === path && !skeleton.hidden, `${path} 骨架`);
   const loading = metrics(skeleton.querySelector('.console-route-skeleton-content'));
   const loadingTitle = metrics(skeleton.querySelector('.console-route-skeleton-title'));
-  await wait(() => !route.inert && skeleton.hidden, `${path} 正文`);
-  const layoutMatches = viewport.dataset.layoutWidth === width &&
-    (viewport.dataset.layoutBleed === 'true') === bleed;
+  await wait(() => !route.inert && skeleton.hidden
+    && getComputedStyle(skeleton).display === 'none', `${path} 正文`);
+  const layoutMatches = [route, skeleton].every(frame => frame.classList.contains('ui-page-frame')
+    && frame.dataset.layoutWidth === width && (frame.dataset.layoutBleed === 'true') === bleed);
   if (!layoutMatches) {
     throw Error(`${path} 版心档位错误`);
   }

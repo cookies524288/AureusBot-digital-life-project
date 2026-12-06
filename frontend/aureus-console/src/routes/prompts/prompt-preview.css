@@ -22,7 +22,7 @@
 @media not all and (forced-colors: active) {
   .prompts-preview-body::-webkit-scrollbar { width: 12px; height: 12px; }
   .prompts-preview-body::-webkit-scrollbar-thumb {
-    background-color: var(--text-2); border: 3px solid transparent; border-radius: 999px; background-clip: content-box;
+    background-color: var(--text-2); border: 3px solid transparent; border-radius: var(--radius-pill); background-clip: content-box;
   }
   .prompts-preview-body::-webkit-scrollbar-thumb:is(:hover,:active) { border-width: 0; background-color: var(--text); }
 }

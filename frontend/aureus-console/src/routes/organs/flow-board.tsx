@@ -1,4 +1,4 @@
-import { Button } from '../../ui'
+import { Button, Inline } from '../../ui'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 
 type Point = readonly [number, number]
@@ -76,7 +76,7 @@ export function FlowBoard({ nodes, edges, core, layoutKey, onOpen, settings }: {
   const suppressClick = useRef(false)
   const rows = Math.ceil(nodes.length / 2)
   const height = Math.max(410, rows * 152 + 88)
-  const mobileNodes = matchMedia('(max-width: 600px)').matches
+  const mobileNodes = matchMedia('(max-width: 640px)').matches
   const tileWidth = Math.min(mobileNodes ? 112 : 148, width * .32)
   const coreWidth = Math.min(mobileNodes ? 76 : 92, width * .24)
   const nodeHeight = mobileNodes ? 68 : 76
@@ -229,10 +229,10 @@ export function FlowBoard({ nodes, edges, core, layoutKey, onOpen, settings }: {
   }), [center, coreHeight, coreWidth, dimensions, links, width])
 
   return <div ref={board} className="ui-panel organ-flow">
-    <div className="organ-board-head"><h2>器官配置与调用关系</h2>{settings}</div>
-    <div className="organ-board-tools"><div className="organ-flow-legend" aria-label="逻辑流向图例">
+    <Inline className="organ-board-head" justify="between"><h2>器官配置与调用关系</h2>{settings}</Inline>
+    <Inline className="organ-board-tools" justify="between"><div className="organ-flow-legend" aria-label="逻辑流向图例">
       <span data-flow="call">核心调用</span><span data-flow="return">器官返回</span><span data-flow="relay">经核心衔接</span></div>
-      <Button type="button" onClick={() => { const reset = new Map<NodeId, Point>(); setPositions(reset); persist(reset) }}>复位布局</Button></div>
+      <Button type="button" onClick={() => { const reset = new Map<NodeId, Point>(); setPositions(reset); persist(reset) }}>复位布局</Button></Inline>
     <div ref={stage} className="organ-flow-stage" role="group" aria-label="器官逻辑流向" style={{ height }}>
       <svg className="organ-flow-wires" aria-hidden="true">
         <defs>{[...new Set(links.map(edge => edge.kind))].map(kind => <marker key={kind} id={`${markerId}-${kind}`}

@@ -69,8 +69,7 @@ def test_console_action_buttons_keep_legacy_depth(tmp_path: Path) -> None:
             value=client.cookies[SESSION_COOKIE],
         )
 
-        # 总览：全局登录卡、console-primary、console-page-button 有立体感；
-        # 时间线筛选 chips、图标刷新和侧栏导航保持扁平。
+        # 总览保留登录与重试按钮的立体感，图标刷新和侧栏导航保持扁平。
         _navigate(browser, "/overview")
         _evaluate(browser, "await wait(() => heading('总览'), '总览');")
         overview = cast(
@@ -82,9 +81,7 @@ def test_console_action_buttons_keep_legacy_depth(tmp_path: Path) -> None:
 return {
   auth: probe('console-auth-card', '<button class="ui-btn ui-btn-primary">登录</button>', 'button'),
   authAlert: probe('console-auth', '<div role="alert"><button>重试</button></div>', 'button'),
-  primary: probe('', '<button class="console-primary">登录</button>', 'button'),
-  pageButton: probe('', '<button class="console-page-button">重试</button>', 'button'),
-  filter: probe('', '<button class="console-page-button console-filter">全部</button>', 'button'),
+  retry: probe('console-overview-page', '<div role="alert"><button class="ui-btn">重试</button></div>', 'button'),
   controls: probe('console-overview-page', '<div class="ov-controls"><button class="ui-btn">主题</button></div>', 'button'),
   refresh: probe('console-overview-page', '<button class="ui-btn ui-btn-ghost ov-refresh" data-motion-press="none">x</button>', 'button'),
   shellItem: measure('.shell-item'),
@@ -92,9 +89,9 @@ return {
 """,
             ),
         )
-        for key in ("auth", "authAlert", "primary", "pageButton", "controls"):
+        for key in ("auth", "authAlert", "retry", "controls"):
             _assert_depth(overview[key], key)
-        for key in ("filter", "refresh", "shellItem"):
+        for key in ("refresh", "shellItem"):
             _assert_flat(overview[key], key)
 
         # 时间线：真实工具栏按钮有立体感，筛选 chips 扁平。
@@ -118,6 +115,30 @@ return {
         )
         _assert_depth(timeline["refresh"], "时间线刷新")
         _assert_flat(timeline["filter"], "时间线筛选")
+        _evaluate(
+            browser,
+            "await wait(() => !document.querySelector('.console-timeline-page .console-page-header button').disabled, '刷新按钮可用');",
+        )
+        browser.command("DOM.enable")
+        browser.command("CSS.enable")
+        document = browser.command("DOM.getDocument")["root"]
+        refresh = browser.command(
+            "DOM.querySelector",
+            nodeId=document["nodeId"],
+            selector=".console-timeline-page .console-page-header button",
+        )
+        browser.command("CSS.forcePseudoState", nodeId=refresh["nodeId"], forcedPseudoClasses=["active"])
+        _evaluate(
+            browser,
+            PROBE
+            + """
+await wait(() => {
+  const shadow = measure('.console-timeline-page .console-page-header button');
+  return shadow.includes('inset') && !shadow.includes('0px 2px 0px');
+}, '按下刷新时显示内阴影');
+""",
+        )
+        browser.command("CSS.forcePseudoState", nodeId=refresh["nodeId"], forcedPseudoClasses=[])
 
         # 观察：状态页刷新有立体感，状态/日志页签扁平。
         _navigate(browser, "/monitor")

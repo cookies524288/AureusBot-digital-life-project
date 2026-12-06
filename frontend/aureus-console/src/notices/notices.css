@@ -41,7 +41,7 @@
 /* 右下角的全局提示区，留出阴影内边距避免裁切 4px 像素投影，并避开底部操作区（D289）。 */
 .toast-host {
   position: fixed;
-  z-index: 900;
+  z-index: var(--layer-toast);
   top: auto;
   right: 14px;
   bottom: calc(16px + env(safe-area-inset-bottom));

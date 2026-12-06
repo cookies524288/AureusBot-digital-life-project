@@ -1,4 +1,4 @@
-import { Button, Input, Select, Stack } from '../../ui'
+import { Button, Inline, Input, Select, Stack } from '../../ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
@@ -120,10 +120,10 @@ export default function ModelsPage() {
       <ProbeNotices notices={notices} dismiss={dismiss} />
       <div className="models-library" aria-label="模型厂商与模型">
         <aside className="ui-card models-vendors" aria-label="模型厂商">
-          <div className="models-vendors-head"><h2>模型厂商</h2>
+          <Inline className="models-vendors-head" justify="between" wrap={false}><h2>模型厂商</h2>
             <Button type="button" iconOnly className="models-add-provider" aria-label="添加厂商" title="添加厂商"
               disabled={saving || readback} onClick={() => open({ type: 'provider', view: data })}><AddIcon /><span className="models-sr-only">添加厂商</span></Button>
-          </div>
+          </Inline>
           <div className="models-provider-list">
             <Button type="button" variant="ghost" data-motion-press="none" className={`models-provider${!activeFilter ? ' is-active' : ''}`} aria-pressed={!activeFilter}
               aria-disabled={!activeFilter || undefined} onClick={() => { if (activeFilter) setSelected('') }}>
@@ -143,7 +143,7 @@ export default function ModelsPage() {
             <Select aria-label="按类型筛选" value={kind} onChange={event => setKind(event.target.value)}>
               <option value="">全部类型</option>{data.choices.kinds.map(value => <option key={value} value={value}>{kindLabels[value]}</option>)}
             </Select>
-            <div className="models-toolbar-actions">
+            <Inline className="models-toolbar-actions">
               <Button type="button" disabled={!provider || saving || readback || isPending('provider', activeFilter)} aria-busy={isPending('provider', activeFilter)}
                 onClick={() => provider && void probe('provider', provider.name)}>网络测速</Button>
               <Button type="button" disabled={!provider || saving || readback} onClick={() => provider && open({ type: 'provider', before: provider, view: data })}>编辑厂商</Button>
@@ -151,7 +151,7 @@ export default function ModelsPage() {
                 title={data.config.providers.length ? undefined : '先添加厂商'}
                 onClick={() => open({ type: 'model', view: data })}><AddIcon />添加模型</Button>
               {!data.config.providers.length && <span className="models-add-hint">先添加厂商</span>}
-            </div>
+            </Inline>
           </div>
           {!compact ? <div className="ui-panel models-table-wrap"><table className="models-table" aria-label="模型列表">
             <thead><tr><th>使用</th><th>模型名称</th><th>模型标识符</th><th>模型厂商</th><th>视觉</th><th>默认输入</th><th>默认输出</th><th>操作</th></tr></thead>
@@ -167,12 +167,12 @@ export default function ModelsPage() {
                 role="img" aria-label={model.vision ? '视觉已开启' : '视觉未开启'} /></td>
               <td className="models-price">{model.price_in == null ? '未知' : `¥${model.price_in}/M`}</td>
               <td className="models-price">{model.price_out == null ? '未知' : `¥${model.price_out}/M`}</td>
-              <td><div className="models-icon-actions">
+              <td><Inline className="models-icon-actions" gap="xs" justify="end" wrap={false}>
                 <ModelAction action="测速" model={model.name} disabled={saving || readback || isPending('model', model.name)} aria-busy={isPending('model', model.name)}
                   onClick={() => void probe('model', model.name)} />
                 <ModelAction action="编辑" model={model.name} disabled={saving || readback} onClick={() => open({ type: 'model', before: model, view: data })} />
                 <ModelAction action="删除" model={model.name} disabled={saving || readback} onClick={() => setRemove({ model, view: data })} />
-              </div></td>
+              </Inline></td>
             </tr>)}</tbody>
           </table></div>
           : <Stack className="models-cards" aria-label="模型列表">{models.map(model => <article className="ui-card models-model-card" key={model.name}>
@@ -182,12 +182,12 @@ export default function ModelsPage() {
             <p>{model.provider} · {model.identifier}</p><div className="models-model-meta">{kindLabels[model.kind]}<span className="models-vision-status">视觉<span className={`models-vision${model.vision ? ' is-enabled' : ''}`} role="img" aria-label={model.vision ? '视觉已开启' : '视觉未开启'} /></span>{!model.enabled && <span>已停用</span>}</div>
             <div className="models-model-prices"><span>输入 {model.price_in == null ? '未知' : `¥${model.price_in}/M`}</span>
               <span>输出 {model.price_out == null ? '未知' : `¥${model.price_out}/M`}</span></div>
-            <div className="models-icon-actions">
+            <Inline className="models-icon-actions" gap="xs" justify="end" wrap={false}>
               <ModelAction action="测速" model={model.name} disabled={saving || readback || isPending('model', model.name)} aria-busy={isPending('model', model.name)}
                 onClick={() => void probe('model', model.name)} />
               <ModelAction action="编辑" model={model.name} disabled={saving || readback} onClick={() => open({ type: 'model', before: model, view: data })} />
               <ModelAction action="删除" model={model.name} disabled={saving || readback} onClick={() => setRemove({ model, view: data })} />
-            </div>
+            </Inline>
           </article>)}</Stack>}
           {!models.length && <div className="models-empty">{data.config.providers.length
             ? '没有匹配的模型。'

@@ -1,4 +1,4 @@
-import { Button, Input, Select, Textarea, Switch } from '../../ui'
+import { Button, Grid, Inline, Input, Select, Textarea, Switch } from '../../ui'
 import type { FormEvent } from 'react'
 
 import { genders, growthKeys, growthLayers, type BaselineFields, type GrowthLayer, type PersonaVersion } from './persona-data'
@@ -37,12 +37,12 @@ export function LockEditor({ values, changed, onChange, onRestore, onSave }: {
     <h2>锁定</h2>
     {growthKeys.map(layer => <div className="persona-lock-row" key={layer}>
       <span className="persona-lock-label">锁定{growthLayers[layer]}</span>
-      <div className="persona-lock-controls">
+      <Inline className="persona-lock-controls" wrap={false}>
         <Switch  aria-label={`锁定${growthLayers[layer]}`} checked={values[layer]} onChange={event => onChange(layer, event.target.checked)} />
         <Button type="button" size="sm" aria-label={`锁定${growthLayers[layer]}：恢复默认`} onClick={() => onRestore(layer)}>恢复默认</Button>
-      </div>
+      </Inline>
     </div>)}
-    <div className="persona-actions"><Button type="button" variant="primary" className="persona-save" disabled={!changed} onClick={onSave}>保存锁定</Button></div>
+    <Inline className="persona-actions" justify="end" align="end"><Button type="button" variant="primary" className="persona-save" disabled={!changed} onClick={onSave}>保存锁定</Button></Inline>
   </section>
 }
 
@@ -54,7 +54,7 @@ export function BaselineEditor({ fields, originalGender, pronoun, password, chan
   return <section className="console-page-card persona-baseline-card" aria-labelledby="persona-baseline-heading">
     <div className="console-page-card-heading"><h2 id="persona-baseline-heading">设定</h2><span>需要密码</span></div>
     <form className="persona-baseline" onSubmit={onSave}>
-      <div className="persona-facts">
+      <Grid className="persona-facts">
         <label>名字<Input value={fields.name} onChange={event => onChange('name', event.target.value)} /></label>
         <label>昵称<Input value={fields.aliases} onChange={event => onChange('aliases', event.target.value)} /></label>
         <label>性别<Select value={fields.gender} onChange={event => onChange('gender', event.target.value as BaselineFields['gender'])}>
@@ -63,7 +63,7 @@ export function BaselineEditor({ fields, originalGender, pronoun, password, chan
         </Select></label>
         <label>生日<Input placeholder="YYYY-MM-DD" value={fields.birthday} onChange={event => onChange('birthday', event.target.value)} /></label>
         <label>{pronoun}怎么称呼你<Input autoComplete="off" value={fields.userName} onChange={event => onChange('userName', event.target.value)} /></label>
-      </div>
+      </Grid>
       <div className="persona-account-field">
         <div className="persona-field-label"><label htmlFor="persona-accounts">你的账号</label>
           <span id="persona-accounts-hint" className="persona-field-hint">每行一个，格式为 平台:账号（如 qq:10000）</span></div>
@@ -72,9 +72,9 @@ export function BaselineEditor({ fields, originalGender, pronoun, password, chan
       </div>
       <div className="persona-immutable-field"><label htmlFor="persona-immutable">不变人格</label>
         <Textarea id="persona-immutable" rows={8} value={fields.immutable} onChange={event => onChange('immutable', event.target.value)} /></div>
-      <div className="persona-actions"><Input type="password" aria-label="当前密码" placeholder="当前密码" autoComplete="current-password" value={password}
+      <Inline className="persona-actions" justify="end" align="end"><Input type="password" aria-label="当前密码" placeholder="当前密码" autoComplete="current-password" value={password}
         onChange={event => onPassword(event.target.value)} />
-      <Button type="submit" variant="primary" className="persona-save" disabled={!changed}>保存设定</Button></div>
+      <Button type="submit" variant="primary" className="persona-save" disabled={!changed}>保存设定</Button></Inline>
     </form>
   </section>
 }

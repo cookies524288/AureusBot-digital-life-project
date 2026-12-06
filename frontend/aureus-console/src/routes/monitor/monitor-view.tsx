@@ -1,4 +1,4 @@
-import { Card, Disclosure } from '../../ui'
+import { Card, Disclosure, Grid, Inline, Stack } from '../../ui'
 import type { ReactNode } from 'react'
 import { formatRecordTime } from '../timeline-data'
 import { TimelineItem } from '../timeline-item'
@@ -30,14 +30,14 @@ export function StatusView({ status }: { status: MonitorStatus }) {
   const { overview, feeds } = status
   const energy = overview.energy_level
   const energyText = energy == null ? '不限' : `${Math.round(energy * 100)}%`
-  return <div className="monitor-status-content"><div className="monitor-status-grid">
-    <StatusCard title="运行状态" label="运行状态"><div className="monitor-readout">
+  return <Stack className="monitor-status-content"><Grid className="monitor-status-grid">
+    <StatusCard title="运行状态" label="运行状态"><Inline className="monitor-readout" wrap={false}>
       <span className={`monitor-state-dot${!overview.thinking && !overview.maintenance_paused ? ' ui-anim-status-pulse' : ''}`} data-busy={overview.thinking && !overview.maintenance_paused}
         data-paused={overview.maintenance_paused || undefined} aria-hidden="true" />
-      <span>{overview.maintenance_paused ? '维护暂停中' : overview.thinking ? '正在想' : '空闲'}</span></div>
+      <span>{overview.maintenance_paused ? '维护暂停中' : overview.thinking ? '正在想' : '空闲'}</span></Inline>
       <p className="monitor-task">当前任务：<span>{overview.current_task || '待机'}</span></p>
     </StatusCard>
-    <StatusCard title="能量" label="能量"><div className="monitor-readout">{energyText}</div>
+    <StatusCard title="能量" label="能量"><Inline className="monitor-readout" wrap={false}>{energyText}</Inline>
       <div className="monitor-meter" role="meter" aria-label="能量" aria-valuenow={energy ?? 1}
         aria-valuemin={0} aria-valuemax={1}><i style={{ width: `${Math.round((energy ?? 1) * 100)}%` }} /></div>
       <p className="monitor-tier">档位：{overview.energy_tier || '无'}</p>
@@ -55,6 +55,6 @@ export function StatusView({ status }: { status: MonitorStatus }) {
               ?? (record.recall_feedback_available ? record.id : null)} />) : <p className="monitor-empty">{feed.empty}</p>}
       </div>
     </StatusCard>)}
-    </div>
-  </div>
+    </Grid>
+  </Stack>
 }

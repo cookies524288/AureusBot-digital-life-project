@@ -10,16 +10,18 @@
 .console-corpus-card { display: flex; flex-direction: column; gap: var(--layout-inline-gap); }
 .console-corpus-card > :is(h2, h3, p) { margin: 0; }
 .console-corpus-card .console-audit-actions { gap: var(--layout-stack-gap); }
-.console-corpus-card .console-audit-actions button { min-height: 32px; padding: var(--space-xs) var(--layout-row-pad-x); font-size: var(--text-caption); line-height: 1.4; border-radius: 11px; }
+.console-corpus-card .console-audit-actions button { min-height: 32px; padding: var(--space-xs) var(--layout-row-pad-x); font-size: var(--text-caption); line-height: 1.4; border-radius: var(--radius-control); }
 .console-corpus-card > [role='status']:empty { display: none; }
-.console-audit-actions, .console-audit-record { display: flex; align-items: center; gap: var(--space-xs-plus); flex-wrap: wrap; }
+.console-audit-actions, label.console-audit-record { display: flex; align-items: center; gap: var(--space-xs-plus); flex-wrap: wrap; }
 .console-audit-actions[aria-label$='分页'] { justify-content: center; }
 .console-audit-actions[aria-label$='分页'] :is(button, input) { min-height: 36px; }
 .console-audit-actions label { display: flex; align-items: center; gap: var(--space-xs); max-width: 100%; flex-wrap: wrap; }
 .console-audit-actions input, .console-audit-actions select { max-width: 100%; }
 .console-audit-actions input[type=number] { width: 4.5rem; }
 .console-audit-list { display: grid; align-content: start; gap: var(--space-2xs); max-height: min(40rem, 60dvh); overflow: auto; overscroll-behavior: contain; }
-.console-audit-record { justify-content: space-between; padding: var(--layout-row-pad-y); border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
+.console-audit-record { --ui-layout-gap: var(--space-xs-plus); padding: var(--layout-row-pad-y); border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
+label.console-audit-record { justify-content: space-between; }
+.console-audit-operation-message code { overflow-wrap: anywhere; }
 summary.console-audit-record { display: list-item; cursor: pointer; }
 summary.console-audit-record > :not(:last-child) { margin-inline-end: var(--space-sm); }
 .console-audit-event { display: grid; gap: var(--space-2xs); text-align: start; overflow-wrap: anywhere; }
@@ -36,7 +38,7 @@ dialog.console-audit-dialog { width: min(38rem, calc(100% - 2rem)); max-height: 
 .console-memory-flow-filter-fields { display:flex; align-items:flex-end; gap:var(--layout-inline-gap) var(--layout-stack-gap); flex-wrap:wrap; }
 .console-memory-flow-filter-fields .memory-flow-field { flex: 0 1 180px; min-width: 0; }
 .console-memory-flow-shortcuts { display:flex; align-items:center; gap:var(--space-xs); flex-wrap:wrap; }
-.console-memory-flow-shortcuts button { min-height:32px; padding:var(--space-xs) var(--layout-row-pad-x); border-radius:11px; font-size:var(--text-caption); line-height:1.4; }
+.console-memory-flow-shortcuts button { min-height:32px; padding:var(--space-xs) var(--layout-row-pad-x); border-radius:var(--radius-control); font-size:var(--text-caption); line-height:1.4; }
 .console-memory-flow-panel .console-audit-list { gap:var(--space-xs); height:calc(70px * 6); max-height:60dvh; scrollbar-width:none; }
 .console-memory-flow-panel .console-audit-list::-webkit-scrollbar { display:none; }
 .console-memory-flow-panel .console-audit-event span { font-weight:700; }

@@ -5,7 +5,7 @@
 .prompts-directory label { display: flex; flex-direction: column; gap: var(--space-2xs); min-width: 0; }
 .prompts-entries { max-height: 64vh; overflow: auto; display: flex; flex-direction: column; gap: var(--space-2xs); }
 .prompts-group + .prompts-group { margin-top: var(--space-xs-plus); }
-.prompts-group h3 { position: sticky; top: 0; z-index: 1; margin: 0 0 var(--space-2xs); padding: var(--space-2xs) 0; background: var(--surface); color: var(--text-2); font-size: var(--text-label); }
+.prompts-group h3 { position: sticky; top: 0; z-index: var(--layer-sticky); margin: 0 0 var(--space-2xs); padding: var(--space-2xs) 0; background: var(--surface); color: var(--text-2); font-size: var(--text-label); }
 .prompts-group-list { display: flex; flex-direction: column; gap: var(--space-2xs); }
 .prompts-muted { color: var(--text-2); }
 .prompts-actions { display: flex; gap: var(--space-xs-plus); flex-wrap: wrap; }
@@ -15,9 +15,9 @@
 .prompts-editor textarea[readonly] { background: var(--surface-2); color: var(--text-2); }
 .prompts-entries .prompts-empty {
   margin: 0; padding: var(--layout-page-y) var(--space-md); text-align: center; color: var(--text-2);
-  border: 1px dashed var(--rule); border-radius: var(--radius);
+  border: 1px dashed var(--rule); border-radius: var(--radius-panel);
 }
-@media (max-width: 700px) {
+@media (max-width: 640px) {
   .prompts-layout { grid-template-columns: minmax(0, 1fr); }
   .prompts-entries { max-height: 24vh; }
   .prompts-editor textarea { min-height: 13rem; }

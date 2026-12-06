@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 
-import { Button } from '../../ui'
+import { Button, Inline } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
 import { beginActiveRequest, useInitialReadWait } from '../../lib/wait'
@@ -67,18 +67,18 @@ function CorrectionOperations() {
     {data && !data.enabled && <p>长期记忆功能当前关闭。</p>}
     {data?.enabled && <>
       {data.items.length ? <div className="console-audit-list" aria-label="自动纠错操作" role="region" aria-busy={result.isFetching}>
-        {data.items.map(item => <div className="console-audit-record" key={item.operation_id}>
-          <code style={{ overflowWrap: 'anywhere' }}>{item.operation_id}</code>
+        {data.items.map(item => <Inline className="console-audit-record" justify="between" key={item.operation_id}>
+          <code>{item.operation_id}</code>
           <time dateTime={item.created_at}>{profileTime(item.created_at)}</time>
           {item.can_rollback ? <Button type="button" disabled={pending} onClick={() => { setNotice(undefined); setSelected(item.operation_id) }}>回滚</Button>
             : <span>{item.status === 'rolled_back' ? '已回滚' : '有后续更正或状态已变更'}</span>}
-        </div>)}
+        </Inline>)}
       </div> : <p>没有可见的纠错记录。</p>}
       <AuditPager label="纠错记录分页" page={page} total={data.total} move={setPage} />
     </>}
     {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.message}</p>}
     <ConfirmDialog open={selected !== undefined && data !== undefined} title="回滚这项纠错？"
-      message={<p>操作 ID <code style={{ overflowWrap: 'anywhere' }}>{selected}</code></p>}
+      message={<p className="console-audit-operation-message">操作 ID <code>{selected}</code></p>}
       confirmLabel="确认回滚" pending={pending} onConfirm={confirm} onCancel={() => setSelected(undefined)} />
   </section>
 }
@@ -115,10 +115,10 @@ export default function MemoryOperationsView() {
           title="没有可见的移除或恢复记录"
           description="在文字查询中选中记录并移除后，操作会记录在这里。"
         /> : <div className="console-audit-list" role="region" aria-label="记忆移除记录" aria-busy={result.isFetching} tabIndex={0}>
-          {data.items.map((item, index) => <div className="console-audit-record" key={`${item.occurred_at}:${index}`}>
+          {data.items.map((item, index) => <Inline className="console-audit-record" justify="between" key={`${item.occurred_at}:${index}`}>
             <span>{item.kind === 'remove' ? '移除' : '恢复'} {item.changed} 条</span>
             <time dateTime={item.occurred_at}>{profileTime(item.occurred_at)}</time>
-          </div>)}
+          </Inline>)}
         </div>}
         <AuditPager label="移除记录分页" page={page} total={data.total} move={setPage} />
       </>}

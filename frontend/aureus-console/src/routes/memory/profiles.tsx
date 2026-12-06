@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { Button, Input, SearchField } from '../../ui'
+import { Button, Inline, Input, SearchField } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
 import { focusAfterRouteEntrance } from '../../lib/route-focus'
@@ -73,11 +73,11 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
         const profile = item.entry_type === 'profile' ? item.record : undefined
         const card = profile?.group_cardname ?? profile?.original?.group_cardname
         return <article className="ui-card" key={item.entry_type === 'profile' ? `profile-${item.id}` : `person-${item.person_id}`}>
-          <div className="console-profile-actions">
+          <Inline className="console-profile-actions">
             <span className="console-profile-type" data-type={item.entry_type}>{profile ? '画像' : '人物'}</span>
             <button className="ui-nav-item" type="button" onClick={() => setEditing(item)}>{profileTitle(item)}</button>
             {item.entry_type === 'person' ? <span>暂无画像</span> : item.pending_reason && <span>待关联</span>}
-          </div>
+          </Inline>
           <p>{profile ? profile.summary || profile.impression || '暂无画像正文' : '人物档案已建立，画像会在聊天整理后出现。'}</p>
           <small>{item.entry_type === 'person' ? <><span className="console-profile-tag">人物档案</span>{item.first_seen && <time dateTime={item.first_seen}>{profileTime(item.first_seen)}</time>}</> : <>
             <span className="console-profile-tag">{profile?.profile_version == null ? '版本暂无' : `v${profile.profile_version}`}</span><span>更新 {profileTime(profile?.occurred_at)}</span>

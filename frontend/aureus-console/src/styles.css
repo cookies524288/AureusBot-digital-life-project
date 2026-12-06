@@ -29,40 +29,28 @@ a { color: hsl(var(--primary)); text-underline-offset: 0.16em; }
 h1 { font-size: var(--text-h1); }
 h2 { font-size: var(--text-h2); }
 h3 { font-size: var(--text-h3); }
-:is(button, select, input:not([type='checkbox'], [type='radio'])):where(:not(.ui-btn, .ui-tab, .ui-select, .ui-input, .ui-file-picker)) {
+:where(.console-auth, .console-auth-card) button:not(.ui-btn) {
   min-height: 2.75rem;
   padding: 0.45rem 0.75rem;
   background: hsl(var(--card));
   border: 1px solid hsl(var(--border));
-  border-radius: var(--radius);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-auth-button);
+  transition: background .23s, border-color .23s, opacity .23s, transform .23s var(--shell-ease), box-shadow .4s;
 }
 
 button, summary { cursor: pointer; }
 button:disabled { cursor: default; opacity: 0.65; }
-button:not(:disabled):where(:not(.ui-btn, .ui-tab)):hover { background: hsl(var(--accent)); }
-button.console-primary { color: hsl(var(--primary-foreground)); background: hsl(var(--primary)); }
-/* 暗色下默认金色已是最亮档，悬停必须换成另一档才看得出变化。 */
-button.console-primary:not(:disabled):hover { color: hsl(var(--primary-foreground)); background: var(--gold-hover); border-color: var(--gold-hover); }
-
-/* 普通动作按钮保持旧壳 .btn 的 3D 立体感：2px 底边加顶部内高光，悬停上浮、按下回落。
-   新页面优先用 src/ui/ui.css 的 .ui-btn；这里只兜住尚未迁移的 console-primary 与登录卡片。 */
-:is(.console-auth, .console-auth-card) button:not(.ui-btn),
-button.console-primary {
-  box-shadow: 0 2px 0 var(--btn-edge, var(--rule)), inset 0 1px 0 var(--mat-btn-highlight);
-  transition: background .23s, border-color .23s, opacity .23s, transform .23s var(--shell-ease), box-shadow .4s;
-}
-button.console-primary { --btn-edge: var(--gold); }
-:is(.console-auth, .console-auth-card) button:not(.ui-btn):not(:disabled,[aria-disabled=true]):active,
-button.console-primary:not(:disabled,[aria-disabled=true]):active {
-  box-shadow: inset 0 2px 3px rgb(0 0 0 / 22%);
+:where(.console-auth, .console-auth-card) button:not(.ui-btn):not(:disabled):hover { background: hsl(var(--accent)); }
+/* 登录状态与路由错误仍使用原生的重试按钮。 */
+:where(.console-auth, .console-auth-card) button:not(.ui-btn):not(:disabled,[aria-disabled=true]):active {
+  box-shadow: var(--shadow-press-active);
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  :is(.console-auth, .console-auth-card) button:not(.ui-btn):not(:disabled,[aria-disabled=true]):hover,
-  button.console-primary:not(:disabled,[aria-disabled=true]):hover { transform: translateY(-1px); }
+  :where(.console-auth, .console-auth-card) button:not(.ui-btn):not(:disabled,[aria-disabled=true]):hover { transform: translateY(-1px); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  :is(.console-auth, .console-auth-card) button:not(.ui-btn):not(:disabled,[aria-disabled=true]):active,
-  button.console-primary:not(:disabled,[aria-disabled=true]):active { transform: translateY(1px); }
+  :where(.console-auth, .console-auth-card) button:not(.ui-btn):not(:disabled,[aria-disabled=true]):active { transform: translateY(1px); }
 }
 
 .console-skip { position: absolute; z-index: var(--layer-skip); padding: 0.5rem; background: hsl(var(--card)); }
@@ -83,7 +71,7 @@ button.console-primary:not(:disabled,[aria-disabled=true]):active {
 .console-notice, .console-wait, .console-error {
   margin: 0 0 0.75rem;
   padding: 0.55rem 0.75rem;
-  border-radius: var(--radius);
+  border-radius: var(--radius-panel);
   background: hsl(var(--muted));
 }
 

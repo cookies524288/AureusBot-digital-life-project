@@ -4,7 +4,7 @@
   --mat-card-bg: var(--surface);
   --mat-card-border: var(--rule);
   --mat-card-radius: var(--radius-panel);
-  --mat-card-shadow: var(--shell-shadow);
+  --mat-card-shadow: var(--shadow-card);
   --mat-card-border-image: none;
   --mat-card-texture: none;
   --mat-panel-bg: var(--surface);
@@ -23,6 +23,7 @@
   --mat-btn-radius: var(--radius-control);
   --mat-btn-edge: var(--rule);
   --mat-btn-highlight: var(--ui-btn-highlight);
+  --shadow-auth-button: 0 2px 0 var(--rule), inset 0 1px 0 var(--mat-btn-highlight);
   --mat-btn-border-image: none;
   --mat-btn-default-bg: var(--surface);
   --mat-btn-default-bg-hover: var(--surface-2);
@@ -66,18 +67,18 @@
   --mat-dialog-bg: var(--surface);
   --mat-dialog-border: var(--rule);
   --mat-dialog-radius: var(--radius-panel);
-  --mat-dialog-shadow: var(--shell-shadow);
+  --mat-dialog-shadow: var(--shadow-card);
   --mat-dialog-backdrop: var(--backdrop);
   --mat-dialog-border-image: none;
   --mat-drawer-bg: var(--surface);
   --mat-drawer-border: var(--rule);
   --mat-drawer-radius: var(--radius-panel);
-  --mat-drawer-shadow: var(--shell-shadow);
+  --mat-drawer-shadow: var(--shadow-card);
   --mat-drawer-border-image: none;
   --mat-notice-bg: var(--surface);
   --mat-notice-border: var(--rule);
   --mat-notice-radius: var(--radius-control);
-  --mat-notice-shadow: 4px 4px 0 var(--rule);
+  --mat-notice-shadow: var(--shadow-offset);
   --mat-notice-progress-color: var(--gold);
 
   --mat-badge-neutral-bg: var(--surface-2);

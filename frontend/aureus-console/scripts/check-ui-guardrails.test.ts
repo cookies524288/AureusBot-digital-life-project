@@ -163,6 +163,47 @@ test('注册的图形间距例外仅覆盖指定文件及规则', () => {
   expect(result.stderr).toContain('[no-hardcoded-spacing] src/routes/other/graph.css:1 —')
 })
 
+test('报告所有受检位置的硬编码圆角和层级', () => {
+  const result = run({
+    'src/routes/nested/shapes.css': [
+      '@media (width > 640px) {',
+      '  .shape { border-radius: 50% 11px / 0 var(--radius-xs); }',
+      '  .shape { border-top-left-radius: 0.5rem; }',
+      '  .shape { border-start-end-radius: var(--mat-card-radius, 16px); }',
+      '  .shape { z-index: 2 !important; }',
+      '  .shape { z-index: var(--layer-dialog, 30); }',
+      '}',
+    ].join('\n'),
+    'src/plugins/host.css': '.host { border-radius: 3vw; }',
+    'src/notices/notices.css': '.notice { z-index: 900; }',
+    'src/shell.css': '.shell { border-end-start-radius: 1em; z-index: -2; }',
+  })
+  expect(result.status).toBe(1)
+  for (const line of [2, 3, 4]) expect(result.stderr).toContain(`[no-hardcoded-radius] src/routes/nested/shapes.css:${line} —`)
+  for (const line of [5, 6]) expect(result.stderr).toContain(`[no-hardcoded-z-index] src/routes/nested/shapes.css:${line} —`)
+  expect(result.stderr).toContain('[no-hardcoded-radius] src/plugins/host.css:1 —')
+  expect(result.stderr).toContain('[no-hardcoded-z-index] src/notices/notices.css:1 —')
+  expect(result.stderr).toContain('[no-hardcoded-radius] src/shell.css:1 —')
+  expect(result.stderr).toContain('[no-hardcoded-z-index] src/shell.css:1 —')
+  expect(result.stderr.split('\n').filter(Boolean)).toHaveLength(9)
+})
+
+test('允许标准形状、层级保留值、材质变量和主题定义', () => {
+  const result = run({
+    'src/routes/shapes.css': [
+      '.shape { border-radius: 0 0px 50% 999px; border-top-right-radius: inherit; }',
+      '.shape { border-radius: var(--mat-card-radius, var(--radius-panel)); border-end-end-radius: var(--radius-xs) 0; }',
+      '.shape { border-radius: initial; border-start-start-radius: unset; }',
+      '.shape { z-index: 0; z-index: -1; z-index: auto; z-index: inherit; z-index: initial; z-index: unset; }',
+      '.shape { z-index: var(--layer-nav, 0) !important; }',
+      '.shape::before { content: "border-radius: 8px; z-index: 10"; /* z-index: 30; */ }',
+    ].join('\n'),
+    'src/ui/tokens.css': ':root { --radius-sm: 10px; --layer-dialog: 200; border-radius: 4px; z-index: 5; }',
+  })
+  expect(result.status).toBe(0)
+  expect(result.stderr).toBe('')
+})
+
 test.each([
   { file: 'src/routes/*.css', rule: 'no-hardcoded-color', reason: '不允许通配符' },
   { file: 'src/routes/subdir', rule: 'no-hardcoded-color', reason: '不允许目录' },

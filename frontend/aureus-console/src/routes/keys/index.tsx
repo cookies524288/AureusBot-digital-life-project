@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
-import { Button, EmptyState, ListRow, NoticeSurface } from '../../ui'
+import { Button, EmptyState, Inline, ListRow, NoticeSurface } from '../../ui'
 import { getAuth } from '../../lib/auth'
 import { queryKeys } from '../../lib/query'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
@@ -86,11 +86,11 @@ export default function KeysPage() {
     {keys && keys.entries.length > 0 && <ul className="key-list" aria-label="密钥列表">
       {keys.entries.map(entry => <ListRow className="key-entry" key={entry.id}>
         <div><h2>{entry.name}</h2><span>{keyTypes[entry.kind]}</span></div>
-        <div className="key-actions">
+        <Inline className="key-actions" align="stretch">
           <Button type="button" aria-label={`改名：${entry.name}`} disabled={!writable} onClick={() => open({ type: 'rename', entry })}>改名</Button>
           <Button type="button" aria-label={`修改密钥值：${entry.name}`} disabled={!writable} onClick={() => open({ type: 'update', entry })}>修改密钥值</Button>
           <Button type="button" aria-label={`删除：${entry.name}`} variant="danger" disabled={!writable} onClick={() => open({ type: 'remove', entry })}>删除</Button>
-        </div>
+        </Inline>
       </ListRow>)}
     </ul>}
     {message && <p role="status">{message}{restart ? ' 重启程序后生效。' : ''}</p>}

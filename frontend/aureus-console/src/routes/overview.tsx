@@ -1,4 +1,4 @@
-import { Button, Grid } from '../ui'
+import { Button, Grid, Inline } from '../ui'
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -274,17 +274,17 @@ export default function Overview() {
   }
   return <section ref={page} className="console-overview-page" aria-labelledby="console-overview-title">
     <header className="ov-head"><div><h1 id="console-overview-title">总览</h1>
-      <div className="ov-meta">
+      <Inline className="ov-meta">
         {visible && <time>{new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })}</time>}
         {visible?.version && <details className="ov-about"><summary>关于</summary><span>AUREUS V{visible.version}</span></details>}
-      </div></div>
-      <div className="ov-controls"><ThemeToggle /></div>
+      </Inline></div>
+      <Inline className="ov-controls" wrap={false}><ThemeToggle /></Inline>
     </header>
     {visible?.restart_required && <p className="console-page-banner">配置已修改，重启后生效。</p>}
     {Boolean(snapshot.error) && <div className="console-page-error" role="alert">
-      <p>{displayError(snapshot.error)}</p><Button className="console-page-button" type="button" onClick={refresh}>重试</Button>
+      <p>{displayError(snapshot.error)}</p><Button type="button" onClick={refresh}>重试</Button>
     </div>}
-    <Grid className="ov-grid">
+    <Grid className="ov-grid" gap="lg">
       <OverviewTile><div className="ov-status-body"><StatusEmitter state={signal} /><div><h2 className="ov-label">运行状态</h2>
         <div className="ov-readout" role="status" aria-atomic="true">{state}</div></div></div>
         <div className="ov-task"><span>当前任务</span><strong>{visible?.maintenance_paused ? '—' : visible ? visible.current_task || '待机' : '—'}</strong></div>
@@ -292,21 +292,21 @@ export default function Overview() {
       </OverviewTile>
       {visible && <>
         <OverviewTile className="ov-energy"><h2 className="ov-label"><ShellIcon name="zap" />精力</h2>
-          <div className="ov-energy-line"><strong className="ov-readout">{percent == null ? '不限' : `${percent}%`}</strong>
-            {visible.energy_tier && percent != null && <span className="ov-period">{visible.energy_tier}档</span>}</div>
+          <Inline className="ov-energy-line" align="baseline"><strong className="ov-readout">{percent == null ? '不限' : `${percent}%`}</strong>
+            {visible.energy_tier && percent != null && <span className="ov-period">{visible.energy_tier}档</span>}</Inline>
           <div className={percent == null ? 'ov-gauge unlimited' : 'ov-gauge'} role={percent == null ? undefined : 'meter'}
             aria-hidden={percent == null || undefined} aria-label="精力" aria-valuenow={percent ?? undefined} aria-valuemin={0} aria-valuemax={100}>
             <div className="ov-cells"><i style={{ width: `${percent ?? 0}%` }} /></div></div>
         </OverviewTile>
-        <OverviewTile><div className="ov-card-head"><h2 className="ov-label"><ShellIcon name="pulse" />状态摘要</h2></div>
+        <OverviewTile><Inline className="ov-card-head" justify="between" wrap={false}><h2 className="ov-label"><ShellIcon name="pulse" />状态摘要</h2></Inline>
           <div className="ov-state">{stateLines.slice(0, 3).map((line, index) => <p key={index}>{line}</p>)}
           {!stateLines.length && <p className="ov-empty">暂无状态记录</p>}
           {stateLines.length > 3 && <details><summary>更多状态（{stateLines.length - 3}）</summary>
             {stateLines.slice(3).map((line, index) => <p key={index}>{line}</p>)}</details>}</div>
         </OverviewTile>
       </>}
-      <OverviewTile><div className="ov-card-head"><h2 className="ov-label"><ShellIcon name="callDetail" />调用详情</h2>
-        <span className="ov-period">最新一轮</span></div><div className="ov-call-body">
+      <OverviewTile><Inline className="ov-card-head" justify="between" wrap={false}><h2 className="ov-label"><ShellIcon name="callDetail" />调用详情</h2>
+        <span className="ov-period">最新一轮</span></Inline><div className="ov-call-body">
         {recent.isPending && <p role="status">正在读取活动…</p>}
         {recent.error && <p role="alert">{displayError(recent.error)}</p>}
         {traceActive && live.error && (accessRevoked(live.error) || liveFailures >= liveRoundFailureThreshold)
@@ -314,8 +314,8 @@ export default function Overview() {
         {records && <RoundFlow records={records} replyMonologues={recent.error ? undefined : recent.data?.reply_monologues}
           live={traceActive && !accessRevoked(live.error) && live.data?.active ? live.data.round : null} />}
       </div></OverviewTile>
-      <OverviewTile><div className="ov-card-head"><h2 className="ov-label"><ShellIcon name="timeline" />最近动态</h2><span className="ov-period">近 24 小时
-        <Button variant="ghost" iconOnly data-motion-press="none" className="ov-refresh" type="button" aria-label="刷新总览" title="刷新总览" onClick={refresh} disabled={snapshot.isFetching}><ShellIcon name="refresh" /></Button></span></div>
+      <OverviewTile><Inline className="ov-card-head" justify="between" wrap={false}><h2 className="ov-label"><ShellIcon name="timeline" />最近动态</h2><span className="ov-period">近 24 小时
+        <Button variant="ghost" iconOnly data-motion-press="none" className="ov-refresh" type="button" aria-label="刷新总览" title="刷新总览" onClick={refresh} disabled={snapshot.isFetching}><ShellIcon name="refresh" /></Button></span></Inline>
         {recent.isPending && <p role="status">正在读取动态…</p>}
         {recent.error && <p role="alert">{displayError(recent.error)}</p>}
         {records && (records.length ? <ul className="ov-activity">{records.slice(-3).reverse().map(record => <li key={record.id}>
