@@ -7,6 +7,8 @@ const rules = {
   'no-hardcoded-color': '使用 tokens.css 的语义色或 surfaces.css 的 --mat-* 材质槽位。',
   'no-route-widget-skin': '使用 src/ui/ 的通用控件及材质槽位，路由只调整外层布局。',
   'no-route-keyframes': '在 src/ui/motion/ 定义动效，由路由使用该动效类。',
+  'no-hardcoded-spacing': '使用 tokens.css 的 --layout-* 或 --space-* 间距变量。',
+  'no-hardcoded-font-size': '使用 tokens.css 的 --text-* 字号变量。',
   'ui-no-reverse-import': '通用部件通过 props 接收业务内容，避免引用路由、插件或外壳。',
 }
 
@@ -16,6 +18,10 @@ const colorItem = /#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\w-])|\b(
 const quoted = /"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/g
 const normalize = path => path.replaceAll('\\', '/')
 const blank = text => text.replace(/[^\r\n]/g, ' ')
+const spacingProperty = /^(?:(?:padding|margin)(?:-[a-z-]+)?|(?:row-|column-)?gap)$/
+const dimensions = /(?<![\w.-])([+-]?(?:\d*\.\d+|\d+)(?:e[+-]?\d+)?)(px|rem|em|pt)\b(?!-)/gi
+const customVariable = /\bvar\(\s*--[\w-]+\s*[,)]/i
+const textVariable = /\bvar\(\s*--text-[\w-]+\s*[,)]/
 
 function readExceptions(configPath) {
   const config = JSON.parse(readFileSync(configPath, 'utf8'))
@@ -60,7 +66,30 @@ function hasLiteralChannels(value) {
   return /(?:^|[\s,])[+-]?(?:\d|\.\d)/.test(channels)
 }
 
-function checkCss(text, report) {
+function spacingLiterals(value) {
+  // 只豁免含变量的 calc() 内部，仍检查同一属性中的其他分量。
+  const functions = []
+  for (const token of value.matchAll(/([\w-]+)?\(|\)/g)) {
+    if (token[0] !== ')') functions.push(token)
+    else {
+      const start = functions.pop()
+      if (start?.[1]?.toLowerCase() !== 'calc') continue
+      const end = token.index + 1
+      const expression = value.slice(start.index, end)
+      if (customVariable.test(expression)) {
+        value = value.slice(0, start.index) + blank(expression) + value.slice(end)
+      }
+    }
+  }
+  return [...value.matchAll(dimensions)].filter(([, number, unit]) => {
+    const magnitude = Math.abs(Number(number))
+    const normalizedUnit = unit.toLowerCase()
+    return magnitude !== 0 && normalizedUnit !== 'pt'
+      && !(normalizedUnit === 'px' && (magnitude === 1 || magnitude === 2))
+  })
+}
+
+function checkCss(text, report, checkRouteSkin) {
   // 注释及字符串不改变偏移量，诊断仍指向原始文件的行号。
   const css = text.replace(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\/\*[\s\S]*?\*\//g,
     token => token.startsWith('/*') ? blank(token) : token)
@@ -74,6 +103,14 @@ function checkCss(text, report) {
     const valueStart = start + entry[0].length
     const value = css.slice(valueStart, end)
     const unquoted = value.replace(quoted, blank).replace(/\burl\([^)]*\)/gi, blank)
+    const property = entry[1].toLowerCase()
+    if (spacingProperty.test(property)) {
+      for (const literal of spacingLiterals(unquoted)) report('no-hardcoded-spacing', valueStart + literal.index)
+    }
+    if (property === 'font-size' && !textVariable.test(unquoted)) {
+      for (const literal of unquoted.matchAll(dimensions)) report('no-hardcoded-font-size', valueStart + literal.index)
+    }
+    if (!checkRouteSkin) return
     for (const color of unquoted.matchAll(colorItem)) {
       if (color[0].startsWith('#') || hasLiteralChannels(unquoted.slice(color.index + color[0].length))) {
         report('no-hardcoded-color', valueStart + color.index)
@@ -82,7 +119,7 @@ function checkCss(text, report) {
     if (/\burl\(\s*["']?data:image\/svg\+xml/i.test(value)) report('no-route-widget-skin', valueStart)
     const selector = selectors.join(' ')
     if ((/^animation(?:-name)?$/i.test(entry[1]) && /\bdialog\s*\[\s*open\b/i.test(selector))
-      || (entry[1].toLowerCase() === 'box-shadow' && buttonSelector.test(selector)
+      || (property === 'box-shadow' && buttonSelector.test(selector)
         && !/^\s*(?:none|initial|unset|inherit)\s*(?:!important)?\s*$/i.test(value))) {
       report('no-route-widget-skin', start + entry[0].search(/\S/))
     }
@@ -98,8 +135,8 @@ function checkCss(text, report) {
       const prelude = css.slice(start, match.index)
       const selector = prelude.trim()
       const location = start + prelude.search(/\S/)
-      if (/^@(?:-\w+-)?keyframes\b/i.test(selector)) report('no-route-keyframes', location)
-      if (/\bdialog\b[^,]*::backdrop\b/i.test(selector) || privateControl.test(selector)) {
+      if (checkRouteSkin && /^@(?:-\w+-)?keyframes\b/i.test(selector)) report('no-route-keyframes', location)
+      if (checkRouteSkin && (/\bdialog\b[^,]*::backdrop\b/i.test(selector) || privateControl.test(selector))) {
         report('no-route-widget-skin', location)
       }
       selectors.push(selector)
@@ -157,23 +194,28 @@ function run() {
   const exceptions = readExceptions(config)
   let violations = 0
 
-  for (const [directory, extension, check] of [
-    ['src/routes', /\.css$/, (text, _file, report) => checkCss(text, report)],
-    ['src/ui', /\.tsx?$/, (text, file, report) => checkImports(text, file, root, report)],
-  ]) {
-    for (const file of filesIn(resolve(root, directory), extension)) {
-      const name = normalize(relative(root, file))
-      const text = readFileSync(file, 'utf8')
-      const reported = new Set()
-      check(text, file, (rule, offset) => {
-        const line = text.slice(0, offset).split('\n').length
-        const key = `${rule}:${line}`
-        if (exceptions.has(`${name}\0${rule}`) || reported.has(key)) return
-        reported.add(key)
-        console.error(`[${rule}] ${name}:${line} — ${rules[rule]}`)
-        violations += 1
-      })
+  function checkFile(file, check) {
+    const name = normalize(relative(root, file))
+    const text = readFileSync(file, 'utf8')
+    const reported = new Set()
+    check(text, (rule, offset) => {
+      const line = text.slice(0, offset).split('\n').length
+      const key = `${rule}:${line}`
+      if (exceptions.has(`${name}\0${rule}`) || reported.has(key)) return
+      reported.add(key)
+      console.error(`[${rule}] ${name}:${line} — ${rules[rule]}`)
+      violations += 1
+    })
+  }
+
+  for (const directory of ['routes', 'plugins', 'notices']) {
+    for (const file of filesIn(resolve(root, 'src', directory), /\.css$/)) {
+      checkFile(file, (text, report) => checkCss(text, report, directory === 'routes'))
     }
+  }
+  checkFile(resolve(root, 'src/shell.css'), (text, report) => checkCss(text, report, false))
+  for (const file of filesIn(resolve(root, 'src/ui'), /\.tsx?$/)) {
+    checkFile(file, (text, report) => checkImports(text, file, root, report))
   }
   if (violations) process.exitCode = 1
   else console.log('前端架构检查通过。')

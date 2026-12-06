@@ -2,7 +2,7 @@ import { cloneElement, useId, type AriaAttributes, type ComponentPropsWithRef, t
 
 import { uiClassName } from './class-name'
 
-type FieldControlProps = Pick<AriaAttributes, 'aria-describedby' | 'aria-invalid'> & { id?: string }
+export type FieldControlProps = Pick<AriaAttributes, 'aria-describedby' | 'aria-invalid'> & { id?: string }
 
 export interface FieldProps extends ComponentPropsWithRef<'div'> {
   label: ReactNode

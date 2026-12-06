@@ -7,6 +7,14 @@ import { refreshAuth, useAuth } from './lib/auth'
 import { isExtensionDestination, parseConsoleDestination, resolveAuthNext, type ConsoleDestination } from './lib/bookmarks'
 import { PluginRuntimeProvider } from './plugins/PluginRuntime'
 import { GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_HOME_PATH, MEMORY_INSPECTION_PATH, MEMORY_OPERATIONS_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from './routes/memory/paths'
+import type { PageFrameProps } from './ui/PageFrame'
+
+declare module '@tanstack/react-router' {
+  interface StaticDataRouteOption { layout?: Pick<PageFrameProps, 'width' | 'bleed'> }
+}
+
+const wideLayout = { layout: { width: 'wide' } } as const
+const bleedLayout = { layout: { width: 'full', bleed: true } } as const
 
 function PendingPage() {
   return <p className="console-notice" role="status">正在打开页面…</p>
@@ -93,11 +101,13 @@ const overviewRoute = createRoute({
 const timelineRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/timeline',
+  staticData: bleedLayout,
   component: lazyRouteComponent(() => import('./routes/timeline')),
 })
 const chatRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/chat',
+  staticData: bleedLayout,
   component: lazyRouteComponent(() => import('./routes/chat')),
 })
 const peopleRoute = createRoute({
@@ -108,46 +118,55 @@ const peopleRoute = createRoute({
 const profilesRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/memory/profiles',
+  staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/memory/profiles')),
 })
 const memoryHomeRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: MEMORY_HOME_PATH,
+  staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/memory/home')),
 })
 const picturesRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: PICTURE_MEMORY_PATH,
+  staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/memory/pictures')),
 })
 const memoryTextRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: TEXT_MEMORY_PATH,
+  staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/memory/text-route')),
 })
 const memoryGraphRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: GRAPH_MEMORY_PATH,
+  staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/memory/graph-route')),
 })
 const memoryTransferRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: MEMORY_TRANSFER_PATH,
+  staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/memory/transfer')),
 })
 const memoryFlowRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: MEMORY_FLOW_PATH,
+  staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/memory/flow')),
 })
 const memoryOperationsRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: MEMORY_OPERATIONS_PATH,
+  staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/memory/operations')),
 })
 const memoryInspectionRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: MEMORY_INSPECTION_PATH,
+  staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/memory/inspection')),
 })
 // 监控主视图与日志子路由共用同一懒加载组件引用，避免切换时重复挂载或拆分 chunk。
@@ -155,16 +174,19 @@ const monitorComponent = lazyRouteComponent(() => import('./routes/monitor'))
 const monitorRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/monitor',
+  staticData: wideLayout,
   component: monitorComponent,
 })
 const monitorLogsRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/monitor/logs',
+  staticData: wideLayout,
   component: monitorComponent,
 })
 const inboxRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/inbox',
+  staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/inbox'), 'InboxBrowserCandidate'),
 })
 const configRoute = createRoute({
@@ -187,21 +209,25 @@ const keysRoute = createRoute({
 const promptsRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/prompts',
+  staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/prompts')),
 })
 const modelsRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/models',
+  staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/models')),
 })
 const organsRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/organs',
+  staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/organs')),
 })
 const learningRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/learning',
+  staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/learning')),
 })
 const pluginsRoute = createRoute({

@@ -370,8 +370,8 @@ dialog::backdrop {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 16px 20px;
+  gap: var(--layout-stack-gap);
+  padding: var(--layout-card-pad) var(--layout-header-gap);
   background: var(--ui-dialog-bg, var(--mat-dialog-bg));
   border-bottom: 1px solid var(--ui-dialog-border, var(--mat-dialog-border));
 }
@@ -383,7 +383,7 @@ dialog::backdrop {
 }
 
 .ui-dialog-body {
-  padding: 18px 20px;
+  padding: var(--layout-card-pad) var(--layout-header-gap);
   font-size: var(--text-label);
   line-height: 1.65;
   overflow-wrap: anywhere;
@@ -393,13 +393,75 @@ dialog::backdrop {
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 10px;
-  padding: 0 20px 18px;
+  gap: var(--layout-inline-gap);
+  padding: 0 var(--layout-header-gap) var(--layout-card-pad);
+}
+
+/* 通用页面版心和响应式内容排列。 */
+[data-layout-width='standard'] { --page-frame-width: var(--layout-width-standard); }
+[data-layout-width='wide'] { --page-frame-width: var(--layout-width-wide); }
+[data-layout-width='full'] { --page-frame-width: var(--layout-width-full); }
+.ui-page-frame {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--page-frame-width) + 2 * var(--layout-page-x));
+  min-width: 0;
+  margin-inline: auto;
+  padding: var(--layout-page-y) var(--layout-page-x);
+}
+.ui-page-frame[data-layout-width='full'] { max-width: var(--page-frame-width); }
+.ui-page-frame[data-layout-bleed='true'] { padding: 0; max-width: var(--page-frame-width); }
+
+:where(.ui-stack, .ui-inline, .ui-grid) { min-width: 0; }
+:where(.ui-stack, .ui-inline) { display: flex; --ui-layout-align: stretch; align-items: var(--ui-layout-align); }
+:where(.ui-stack) { --ui-layout-gap: var(--layout-stack-gap); flex-direction: column; gap: var(--ui-layout-gap); }
+:where(.ui-inline) { --ui-layout-gap: var(--layout-inline-gap); gap: var(--ui-layout-gap); }
+:where(.ui-grid) {
+  --ui-layout-gap: var(--layout-card-gap);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ui-grid-item-width)), 1fr));
+  gap: var(--ui-layout-gap);
+}
+:where(.ui-stack, .ui-inline)[data-gap='xs'] { --ui-layout-gap: var(--space-xs); }
+:where(.ui-stack, .ui-inline, .ui-grid)[data-gap='sm'] { --ui-layout-gap: var(--layout-inline-gap); }
+:where(.ui-stack, .ui-inline, .ui-grid)[data-gap='lg'] { --ui-layout-gap: var(--layout-header-gap); }
+.ui-stack[data-gap='section'] { --ui-layout-gap: var(--layout-section-gap); }
+:where(.ui-stack, .ui-inline)[data-align='start'] { --ui-layout-align: flex-start; }
+:where(.ui-stack, .ui-inline)[data-align='center'] { --ui-layout-align: center; }
+:where(.ui-stack, .ui-inline)[data-align='end'] { --ui-layout-align: flex-end; }
+.ui-inline[data-align='baseline'] { --ui-layout-align: baseline; }
+.ui-inline[data-justify='start'] { justify-content: flex-start; }
+.ui-inline[data-justify='center'] { justify-content: center; }
+.ui-inline[data-justify='end'] { justify-content: flex-end; }
+.ui-inline[data-justify='between'] { justify-content: space-between; }
+.ui-inline[data-wrap] { flex-wrap: wrap; }
+.ui-grid[data-columns='1'] { --ui-grid-columns: 1; }
+.ui-grid[data-columns='2'] { --ui-grid-columns: 2; }
+.ui-grid[data-columns='3'] { --ui-grid-columns: 3; }
+.ui-grid[data-columns='4'] { --ui-grid-columns: 4; }
+.ui-grid[data-columns] { grid-template-columns: repeat(var(--ui-grid-columns), minmax(0, 1fr)); }
+
+.ui-form-row {
+  display: grid;
+  grid-template-columns: minmax(0, var(--layout-label-col)) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--layout-inline-gap);
+}
+.ui-form-row > .ui-field-label { padding-block: var(--layout-row-pad-y); overflow-wrap: anywhere; }
+.ui-form-row-control { display: grid; min-width: 0; justify-items: start; gap: var(--space-xs); }
+.ui-form-row-control > * { max-width: 100%; }
+
+@media (max-width: 820px) {
+  .ui-grid[data-columns], .ui-form-row { grid-template-columns: minmax(0, 1fr); }
+  .ui-form-row { gap: var(--space-xs); }
+  .ui-form-row > .ui-field-label { padding-block: 0; }
 }
 
 /* 容器、分隔与图标 */
 :is(.ui-card, .ui-section, .ui-panel) {
   min-width: 0;
+  gap: var(--ui-container-gap);
+  padding: var(--layout-card-pad);
   background-color: var(--ui-container-bg);
   background-image: var(--ui-container-texture);
   border: 1px solid var(--ui-container-border);
@@ -409,6 +471,7 @@ dialog::backdrop {
 }
 
 .ui-card {
+  --ui-container-gap: var(--layout-card-gap);
   --ui-container-bg: var(--mat-card-bg);
   --ui-container-texture: var(--mat-card-texture);
   --ui-container-border: var(--mat-card-border);
@@ -418,6 +481,7 @@ dialog::backdrop {
 }
 
 .ui-section {
+  --ui-container-gap: var(--layout-section-gap);
   --ui-container-bg: var(--mat-section-bg);
   --ui-container-texture: var(--mat-section-texture);
   --ui-container-border: var(--mat-section-border);
@@ -427,6 +491,7 @@ dialog::backdrop {
 }
 
 .ui-panel {
+  --ui-container-gap: var(--layout-stack-gap);
   --ui-container-bg: var(--mat-panel-bg);
   --ui-container-texture: var(--mat-panel-texture);
   --ui-container-border: var(--mat-panel-border);

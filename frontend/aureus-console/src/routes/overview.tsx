@@ -1,4 +1,4 @@
-import { Button } from '../ui'
+import { Button, Grid } from '../ui'
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -284,7 +284,7 @@ export default function Overview() {
     {Boolean(snapshot.error) && <div className="console-page-error" role="alert">
       <p>{displayError(snapshot.error)}</p><Button className="console-page-button" type="button" onClick={refresh}>重试</Button>
     </div>}
-    <div className="ov-grid">
+    <Grid className="ov-grid">
       <OverviewTile><div className="ov-status-body"><StatusEmitter state={signal} /><div><h2 className="ov-label">运行状态</h2>
         <div className="ov-readout" role="status" aria-atomic="true">{state}</div></div></div>
         <div className="ov-task"><span>当前任务</span><strong>{visible?.maintenance_paused ? '—' : visible ? visible.current_task || '待机' : '—'}</strong></div>
@@ -327,6 +327,6 @@ export default function Overview() {
           .map(([to, icon, label]) => <Link key={to} className="ov-slot ov-link" to={to}><span className="ov-face"><ShellIcon name={icon} />{label}
             <ShellIcon name="arrowRight" /></span></Link>)}
       </nav>
-    </div>
+    </Grid>
   </section>;
 }

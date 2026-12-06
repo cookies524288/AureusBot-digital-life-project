@@ -1,4 +1,4 @@
-import { Button, Input, Select } from '../../ui'
+import { Button, Input, Select, Stack } from '../../ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
@@ -175,7 +175,7 @@ export default function ModelsPage() {
               </div></td>
             </tr>)}</tbody>
           </table></div>
-          : <div className="models-cards" aria-label="模型列表">{models.map(model => <article className="ui-card models-model-card" key={model.name}>
+          : <Stack className="models-cards" aria-label="模型列表">{models.map(model => <article className="ui-card models-model-card" key={model.name}>
             <div className="models-model-card-head"><h3>{model.name}</h3><label><input type="checkbox" aria-label={`启用模型 ${model.name}`} checked={model.enabled}
               disabled={saving || readback} onChange={event => void save(data, saveModel(model, { ...model, enabled: event.target.checked }),
                 event.target.checked ? '模型已启用。' : '模型已停用。')} /> 使用</label></div>
@@ -188,7 +188,7 @@ export default function ModelsPage() {
               <ModelAction action="编辑" model={model.name} disabled={saving || readback} onClick={() => open({ type: 'model', before: model, view: data })} />
               <ModelAction action="删除" model={model.name} disabled={saving || readback} onClick={() => setRemove({ model, view: data })} />
             </div>
-          </article>)}</div>}
+          </article>)}</Stack>}
           {!models.length && <div className="models-empty">{data.config.providers.length
             ? '没有匹配的模型。'
             : '还没有厂商。先添加厂商，再添加模型。'}</div>}

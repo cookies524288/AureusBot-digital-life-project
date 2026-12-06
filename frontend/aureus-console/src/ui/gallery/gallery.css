@@ -1,6 +1,6 @@
 .ui-gallery {
   display: grid;
-  gap: var(--space-md);
+  gap: var(--layout-card-gap);
 }
 
 .ui-gallery-head,
@@ -11,12 +11,13 @@
   gap: var(--space-sm);
 }
 
-.ui-gallery-head { justify-content: space-between; }
+.ui-gallery-head { align-items: end; }
+.ui-gallery-head > h2 { flex: 1 1 auto; }
 .ui-gallery :is(h2, h3, p) { margin-block: 0; }
 
 .ui-gallery-preview {
   min-width: 0;
-  padding: clamp(10px, 2vw, 20px);
+  padding: var(--layout-card-pad);
   border: 1px solid var(--mat-panel-border);
   border-radius: var(--mat-panel-radius);
   background: var(--bg);
@@ -30,16 +31,19 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
   align-items: start;
-  gap: var(--space-md);
+  gap: var(--layout-card-gap);
 }
 
 .ui-gallery-group {
   display: grid;
-  gap: var(--space-sm);
-  padding: var(--space-md);
+  gap: var(--layout-stack-gap);
+  padding: var(--layout-card-pad);
   font-size: var(--text-label);
   overflow-wrap: anywhere;
 }
+
+.ui-layout-sample .ui-form-row { grid-template-columns: minmax(0, 1fr); }
+.ui-layout-sample .ui-form-row .ui-field-label { padding-block: 0; }
 
 .ui-gallery-group .ui-divider { margin-block: var(--space-xs); }
 .ui-gallery-group .ui-field > :is(.ui-select-wrap, .ui-switch) { justify-self: start; max-width: 100%; }

@@ -1,40 +1,39 @@
-.console-route .console-timeline-page {--chat-start:24px;--chat-end:24px;height:100%;min-height:0;overflow:hidden}
-.console-timeline-page .console-page-header {flex:none;align-items:center;width:100%;margin:0;padding:14px 0;border-bottom:1px solid var(--rule);background:var(--surface)}
-.console-timeline-header-inner {display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;max-width:1120px;margin-inline:auto;padding-inline:24px}
+.console-route .console-timeline-page {height:100%;min-height:0;overflow:hidden}
+.console-timeline-page .console-page-header {flex:none;align-items:center;width:100%;margin:0;padding:var(--layout-card-gap) 0;border-bottom:1px solid var(--rule);background:var(--surface)}
+.console-timeline-header-inner {display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);width:100%;padding-inline:var(--layout-page-x)}
 .console-timeline-page .console-page-header h1 {margin:0;line-height:1.3;font-size:var(--text-h1);font-weight:700}
-.console-timeline-page .console-timeline-scroll {width:100%;max-width:1120px;margin-inline:auto;padding:18px 24px 32px}
-.console-timeline-page .console-timeline-more {display:flex;justify-content:center;margin:0 auto 12px}
-.console-timeline-page .console-timeline-list {position:relative;display:flex;flex-direction:column;gap:2px;margin:0 auto;padding-left:22px}
+.console-timeline-page .console-timeline-scroll {width:100%;max-width:var(--layout-width-standard);margin-inline:auto;padding:var(--layout-header-gap) var(--layout-page-x) var(--layout-page-y)}
+.console-timeline-page .console-timeline-more {display:flex;justify-content:center;margin:0 auto var(--layout-row-pad-x)}
+.console-timeline-page .console-timeline-list {--timeline-track-gutter:var(--space-lg);position:relative;display:flex;flex-direction:column;gap:2px;margin:0 auto;padding-left:var(--timeline-track-gutter)}
 .console-timeline-list::before {content:'';position:absolute;left:6px;top:8px;bottom:8px;width:2px;background:var(--rule)}
-.console-timeline-page .console-timeline-item {position:relative;padding:8px 12px;border:0;border-radius:11px}
-.console-timeline-item::before {content:'';position:absolute;left:-20px;top:16px;width:10px;height:10px;box-sizing:content-box;border-radius:50%;background:var(--surface);border:2px solid var(--stream-muted)}
+.console-timeline-page .console-timeline-item {position:relative;padding:var(--space-xs-plus) var(--layout-row-pad-x);border:0;border-radius:11px}
+.console-timeline-item::before {content:'';position:absolute;left:calc(-1 * var(--timeline-track-gutter));top:16px;width:10px;height:10px;box-sizing:content-box;border-radius:50%;background:var(--surface);border:2px solid var(--stream-muted)}
 .console-timeline-item[data-in-context=true]::before {border-color:var(--stream-accent);background:var(--stream-accent)}
 .console-timeline-item:hover {background:var(--surface-2)}
-.console-timeline-round-group {border:1px solid var(--rule);border-radius:11px;margin:8px 0}
-.console-timeline-page .console-timeline-round-group h2 {margin:0;padding:8px 12px 0;font-size:12px;font-weight:700;color:var(--stream-muted)}
-.console-timeline-item .console-record-header {align-items:baseline;gap:4px 10px;margin:0}
+.console-timeline-round-group {border:1px solid var(--rule);border-radius:11px;margin:var(--space-xs-plus) 0}
+.console-timeline-page .console-timeline-round-group h2 {margin:0;padding:var(--space-xs-plus) var(--layout-row-pad-x) 0;font-size:var(--text-meta);font-weight:700;color:var(--stream-muted)}
+.console-timeline-item .console-record-header {align-items:baseline;gap:var(--space-2xs) var(--layout-inline-gap);margin:0}
 .console-timeline-item .console-record-header strong {font-size:var(--text-body);overflow-wrap:anywhere}
-.console-timeline-item .console-record-meta {min-width:0;gap:3px 9px;align-items:baseline;color:var(--text-2);font-size:12px;overflow-wrap:anywhere}
+.console-timeline-item .console-record-meta {min-width:0;gap:var(--space-2xs) var(--space-sm);align-items:baseline;color:var(--text-2);font-size:var(--text-meta);overflow-wrap:anywhere}
 .console-timeline-page .console-record-content {margin:2px 0 0;line-height:1.6}
-.console-timeline-item .console-record-actions {margin:6px 0;padding-left:20px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.console-timeline-item .console-record-actions {margin:var(--space-xs) 0;padding-left:var(--layout-header-gap);line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .console-timeline-item .console-record-actions li+li {margin:0}
-.console-timeline-item .console-record-disclosure {margin:0;color:var(--text-2);font-size:12px}
-.console-timeline-item .console-timeline-details {margin:4px 0}
+.console-timeline-item .console-record-disclosure {margin:0;color:var(--text-2);font-size:var(--text-meta)}
+.console-timeline-item .console-timeline-details {margin:var(--space-2xs) 0}
 .console-timeline-item .console-timeline-details>div {display:block;padding:0}
 .console-timeline-item .console-timeline-details dt {color:inherit;font-weight:600}
-.console-timeline-item .console-timeline-details dd {margin:0 0 6px 12px}
-.console-timeline-page .console-timeline-boundary {display:flex;align-items:center;gap:10px;margin:10px 0 10px -22px;padding:0;color:var(--gold);font-size:12px;font-weight:600}
+.console-timeline-item .console-timeline-details dd {margin:0 0 var(--space-xs) var(--layout-row-pad-x)}
+.console-timeline-page .console-timeline-boundary {display:flex;align-items:center;gap:var(--layout-inline-gap);margin:var(--space-sm) 0 var(--space-sm) calc(-1 * var(--timeline-track-gutter));padding:0;color:var(--gold);font-size:var(--text-meta);font-weight:600}
 .console-timeline-boundary::before,.console-timeline-boundary::after {content:'';flex:1;border-top:2px dashed var(--stream-accent)}
-.console-timeline-page .console-summary-card {margin:16px auto 0;border-left:4px solid var(--stream-accent)}
-.console-timeline-page .console-summary-card h2 {margin:0 0 12px;font-size:16px}
+.console-timeline-page .console-summary-card {margin:var(--space-md) auto 0;border-left:4px solid var(--stream-accent)}
+.console-timeline-page .console-summary-card h2 {margin:0 0 var(--layout-row-pad-x);font-size:var(--text-body)}
 .console-timeline-page .console-summary-card :is(h3,p) {margin:0;font-size:var(--text-body);line-height:1.6;color:var(--text-2)}
-.console-timeline-page .console-page-empty {padding:28px 16px;border:1px dashed var(--rule);border-radius:16px;color:var(--text-2);margin:0}
+.console-timeline-page .console-page-empty {padding:var(--layout-page-y) var(--space-md);border:1px dashed var(--rule);border-radius:16px;color:var(--text-2);margin:0}
 .console-timeline-page .console-timeline-toolbar {display:block;padding:0;border-top:1px solid var(--rule);background:var(--surface)}
-.console-timeline-toolbar-inner {display:flex;gap:12px;align-items:center;flex-wrap:wrap;max-width:1120px;margin-inline:auto;padding:12px 24px calc(14px + env(safe-area-inset-bottom))}
-.console-timeline-page .console-timeline-toolbar-inner .console-page-controls {justify-content:flex-start;gap:6px}
-.console-timeline-page .console-timeline-toolbar-inner button.console-filter {padding-inline:14px}
+.console-timeline-toolbar-inner {display:flex;gap:var(--layout-stack-gap);align-items:center;flex-wrap:wrap;max-width:var(--layout-width-standard);margin-inline:auto;padding:var(--layout-row-pad-x) var(--layout-page-x) calc(var(--layout-card-gap) + env(safe-area-inset-bottom))}
+.console-timeline-page .console-timeline-toolbar-inner .console-page-controls {justify-content:flex-start;gap:var(--space-xs)}
+.console-timeline-page .console-timeline-toolbar-inner button.console-filter {padding-inline:var(--layout-card-gap)}
 .console-timeline-page .console-timeline-toolbar-inner button.console-filter[aria-pressed=true] {border-color:var(--stream-accent);background:var(--gold-soft);color:var(--gold)}
 :root:not([data-theme='dark']) .console-timeline-toolbar-inner .console-filter[aria-pressed=true] {color:var(--shell-active)}
-@media(max-width:960px) {.console-timeline-page :is(.console-timeline-scroll,.console-timeline-header-inner,.console-timeline-toolbar-inner){padding-inline:16px}}
-@media(max-width:820px) {.console-timeline-page .console-page-header h1{font-size:19px}}
+@media(max-width:820px) {.console-timeline-page .console-page-header h1{font-size:var(--text-h2)}}
 @media(max-width:680px) {.console-timeline-item .console-record-meta{flex-basis:100%}}

@@ -82,6 +82,8 @@ export function ConsoleShell() {
   const [confirmShutdown, setConfirmShutdown] = useState(false)
   const pathname = useRouterState({ select: state => state.location.pathname })
   const resolvedPathname = useRouterState({ select: state => state.resolvedLocation?.pathname })
+  const pageLayout = useRouterState({ select: state => state.matches.at(-1)?.staticData.layout })
+  const page = (resolvedPathname ?? pathname).split('/')[1]
   const queries = useQueryClient()
   const navRef = useRef<HTMLElement>(null)
   const routeRef = useRef<HTMLDivElement>(null)
@@ -156,11 +158,12 @@ export function ConsoleShell() {
       <main className="console-main" id="main-content" tabIndex={-1}>
         <WaitStatus />
         {appearanceMessage && <NoticeSurface tone="warn">{appearanceMessage}</NoticeSurface>}
-        <div className="console-route-viewport">
-          <div className="console-route" ref={routeRef} data-page={(resolvedPathname ?? pathname).split('/')[1]}>
+        <div className="console-route-viewport" data-layout-width={pageLayout?.width ?? 'standard'}
+          data-layout-bleed={pageLayout?.bleed ? 'true' : undefined}>
+          <div className="console-route" ref={routeRef} data-page={page}>
             <ConsoleLiveContext.Provider value={live}><ChatProvider><Outlet /></ChatProvider></ConsoleLiveContext.Provider>
           </div>
-          <div className="console-route-skeleton" ref={skeletonRef} aria-hidden="true" hidden>
+          <div className="console-route-skeleton" ref={skeletonRef} data-page={page} aria-hidden="true" hidden>
             <div className="console-route-skeleton-content">
               <div className="console-route-skeleton-title" />
               <div className="console-route-skeleton-line" />

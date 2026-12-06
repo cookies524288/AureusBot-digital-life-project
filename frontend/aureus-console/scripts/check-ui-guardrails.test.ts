@@ -16,9 +16,10 @@ afterEach(() => {
 function run(files: Record<string, string>, config: unknown = {}) {
   const root = mkdtempSync(join(tmpdir(), 'aureus-ui-'))
   directories.push(root)
-  mkdirSync(join(root, 'src', 'routes'), { recursive: true })
-  mkdirSync(join(root, 'src', 'ui'), { recursive: true })
-  for (const [filename, source] of Object.entries(files)) {
+  for (const directory of ['routes', 'plugins', 'notices', 'ui']) {
+    mkdirSync(join(root, 'src', directory), { recursive: true })
+  }
+  for (const [filename, source] of Object.entries({ 'src/shell.css': '', ...files })) {
     const file = join(root, filename)
     mkdirSync(dirname(file), { recursive: true })
     writeFileSync(file, source, 'utf8')
@@ -101,6 +102,65 @@ test('例外按规范化后的精确文件路径与规则匹配', () => {
   expect(result.stderr).not.toContain('[no-hardcoded-color] src/routes/graph.css:1')
   expect(result.stderr).toContain('[no-route-keyframes] src/routes/graph.css:2')
   expect(result.stderr).toContain('[no-hardcoded-color] src/routes/sibling/graph.css:1')
+})
+
+test('报告路由、插件、提醒与外壳里的硬编码间距或字号', () => {
+  const result = run({
+    'src/routes/nested/layout.css': [
+      '@media (max-width: 820px) {',
+      '  .page { padding: var(--space-sm) 8px; }',
+      '  .page { margin-inline: -0.5rem; column-gap: 2em; }',
+      '  .page { padding-block: calc(8px + 2px); }',
+      '  .page { gap: calc(var(--layout-stack-gap) + 4px) .5EM; }',
+      '  .page { font-size: clamp(12px, 2vw, 20px); }',
+      '  .page { font-size: var(--local-font, 1rem); }',
+      '  .page { font-size: calc(1e1px); }',
+      '}',
+    ].join('\r\n'),
+    'src/plugins/host.css': '.host { margin-inline-start: 6PX; }',
+    'src/notices/notices.css': '.notice { font-size: 10pt; }',
+    'src/shell.css': '.shell { row-gap: 1rem; }',
+  })
+  expect(result.status).toBe(1)
+  for (const line of [2, 3, 4, 5]) {
+    expect(result.stderr).toContain(`[no-hardcoded-spacing] src/routes/nested/layout.css:${line} —`)
+  }
+  for (const line of [6, 7, 8]) {
+    expect(result.stderr).toContain(`[no-hardcoded-font-size] src/routes/nested/layout.css:${line} —`)
+  }
+  expect(result.stderr).toContain('[no-hardcoded-spacing] src/plugins/host.css:1 —')
+  expect(result.stderr).toContain('[no-hardcoded-font-size] src/notices/notices.css:1 —')
+  expect(result.stderr).toContain('[no-hardcoded-spacing] src/shell.css:1 —')
+  expect(result.stderr.split('\n').filter(Boolean)).toHaveLength(10)
+})
+
+test('允许零值、像素微调、布局变量、字号变量及专用几何属性', () => {
+  const result = run({
+    'src/routes/layout.css': [
+      '.page { padding: 0 -1px 2px; margin: auto 0px; row-gap: normal; }',
+      '.page { padding-inline: var(--layout-page-x); margin-block: inherit; }',
+      '.page { gap: calc(var(--layout-stack-gap) + (4px * 2)); }',
+      '.page { font-size: var(--text-body); font-size: inherit; }',
+      '.page { font-size: calc(var(--text-h2) - 1px); }',
+      '.page { font-size: 90%; transform: translateY(12px); width: 4em; }',
+      '.page::before { content: "margin: 8px"; /* font-size: 3rem; */ }',
+    ].join('\n'),
+    'src/ui/tokens.css': ':root { --space-sm: 10px; --text-body: 16px; font-size: 16px; }',
+    'src/shell.css': '.shell { gap: var(--space-sm); color: #123; }',
+  })
+  expect(result.status).toBe(0)
+  expect(result.stderr).toBe('')
+})
+
+test('注册的图形间距例外仅覆盖指定文件及规则', () => {
+  const result = run({
+    'src/routes/graph.css': '.node { margin-left: -3.5px; font-size: 13px; }',
+    'src/routes/other/graph.css': '.node { margin-left: -3.5px; }',
+  }, { exceptions: [{ file: 'src/routes/graph.css', rule: 'no-hardcoded-spacing', reason: '图元以绘图锚点为中心。' }] })
+  expect(result.status).toBe(1)
+  expect(result.stderr).not.toContain('[no-hardcoded-spacing] src/routes/graph.css:1')
+  expect(result.stderr).toContain('[no-hardcoded-font-size] src/routes/graph.css:1 —')
+  expect(result.stderr).toContain('[no-hardcoded-spacing] src/routes/other/graph.css:1 —')
 })
 
 test.each([

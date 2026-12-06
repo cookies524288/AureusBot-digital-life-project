@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { initializeTheme } from './Shell'
 import { refreshAuth, showShutdown } from './lib/auth'
 import { prepareEntryLocation } from './lib/bookmarks'
+import { initializeDensity } from './lib/density'
 import { initializeFont } from './lib/font'
 import { claimLauncherReceipt, watchLauncherExit } from './lib/launcher'
 import { queryClient } from './lib/query'
@@ -16,6 +17,7 @@ const receipt = claimLauncherReceipt()
 if (prepareEntryLocation()) {
   initializeTheme()
   initializeFont()
+  initializeDensity()
   const host = document.getElementById('root')
   if (!host) throw new Error('Aureus 控制台缺少挂载节点。')
   void refreshAuth()

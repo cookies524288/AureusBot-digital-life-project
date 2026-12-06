@@ -1,4 +1,4 @@
-import { Button, Select, Input } from '../../ui'
+import { Button, Select, Input, Stack } from '../../ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
@@ -156,9 +156,9 @@ function OrganEditor({ view, dialog, receipt, close, change, reread, preview, to
     {receipt && <Receipt {...receipt} />}
     <div className="organ-editor-layout">
     {embeddingOrgan(name) && <aside className="organ-index-panel" aria-label="当前嵌入统计">
-      <h3>当前嵌入统计</h3><div className="organ-index-items" aria-live="polite">
+      <h3>当前嵌入统计</h3><Stack className="organ-index-items" aria-live="polite">
       {pending || blocked ? <p role="status">模型配置改动尚未确认，未显示旧索引统计。</p>
-        : <IndexProgress organ={name} revision={revision} />}</div>
+        : <IndexProgress organ={name} revision={revision} />}</Stack>
     </aside>}
     <div><section aria-label="有序模型绑定" className="organ-editor-section">
       {organ.models.length ? <ol className="organ-binding-list">{organ.models.map((model, index) => {

@@ -2,9 +2,10 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNod
 
 import {
   Badge, Button, ButtonGroup, Card, ConfirmDialog, Dialog, Disclosure, Divider, Drawer, EmptyState,
-  Field, FilePicker, Input, ListRow, NavItem, NoticeSurface, PageHeader, Pager, Panel, Progress,
-  SearchField, Section, Select, Switch, Tabs, Textarea,
+  Field, FilePicker, FormRow, Grid, Inline, Input, ListRow, NavItem, NoticeSurface, PageFrame, PageHeader, Pager,
+  Panel, Progress, SearchField, Section, Select, Stack, Switch, Tabs, Textarea,
 } from '..'
+import { densityLabels, type Density } from '../../lib/density'
 import { currentTheme, subscribeTheme } from '../../lib/theme'
 import { NoticeCard } from '../../notices/NoticeCard'
 import { Icon } from '../icons/Icon'
@@ -111,6 +112,17 @@ function ComponentSamples() {
           { id: 'second', label: '第二页', content: '第二页内容' },
         ]} />
       </GalleryGroup>
+      <GalleryGroup title="布局积木">
+        <Panel className="ui-layout-sample">
+          <PageFrame width="full" bleed>
+            <Stack>
+              <Inline gap="xs" justify="between"><strong>会话摘要</strong><Badge tone="ok">已保存</Badge></Inline>
+              <Grid minItemWidth="7em"><Card>未读 2 条</Card><Card>归档 6 条</Card></Grid>
+              <FormRow label="标题"><Input defaultValue="本周回顾" /></FormRow>
+            </Stack>
+          </PageFrame>
+        </Panel>
+      </GalleryGroup>
     </div>
   )
 }
@@ -198,11 +210,12 @@ export interface DesignGalleryProps {
   inheritTheme?: boolean
 }
 
-/** 在局部亮暗主题下查看部件、图标与共享动效预设。 */
+/** 在局部主题与密度下查看部件、图标与共享动效预设。 */
 export function DesignGallery({ initialTheme = 'light', inheritTheme = false }: DesignGalleryProps) {
   const heading = useId()
   const systemTheme = useSyncExternalStore(subscribeTheme, currentTheme, () => initialTheme)
   const [selectedTheme, setTheme] = useState<PreviewTheme>()
+  const [density, setDensity] = useState<Density | ''>('')
   const theme = selectedTheme ?? (inheritTheme ? systemTheme : initialTheme)
   const [playback, setPlayback] = useState<MotionPlayback>()
   const run = useRef(0)
@@ -225,8 +238,13 @@ export function DesignGallery({ initialTheme = 'light', inheritTheme = false }: 
           <Button variant={theme === 'light' ? 'primary' : 'default'} aria-pressed={theme === 'light'} onClick={() => setTheme('light')}>浅色</Button>
           <Button variant={theme === 'dark' ? 'primary' : 'default'} aria-pressed={theme === 'dark'} onClick={() => setTheme('dark')}>深色</Button>
         </ButtonGroup>
+        <Field label="预览密度"><Select value={density} onChange={event => setDensity(event.currentTarget.value as Density | '')}>
+          <option value="">跟随设置</option>
+          {Object.entries(densityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </Select></Field>
       </div>
-      <div className="ui-gallery-preview" data-ui-preview-theme={!inheritTheme || theme !== systemTheme ? theme : undefined}>
+      <div className="ui-gallery-preview" data-ui-preview-theme={!inheritTheme || theme !== systemTheme ? theme : undefined}
+        data-density={density || undefined}>
         <Tabs aria-label="预览类别" onValueChange={stop} items={[
           { id: 'components', label: '部件', content: <ComponentSamples /> },
           { id: 'icons', label: '图标', content: <IconSamples /> },

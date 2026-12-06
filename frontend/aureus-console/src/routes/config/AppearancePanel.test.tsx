@@ -1,9 +1,21 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 
+import { initializeDensity } from '../../lib/density'
 import { createConsoleQueryClient } from '../../lib/query'
+import { Select } from '../../ui/Select'
 import { AppearancePanel } from './AppearancePanel'
+
+vi.mock('../../ui/Select', async importOriginal => {
+  const module = await importOriginal<typeof import('../../ui/Select')>()
+  return { ...module, Select: vi.fn(module.Select) }
+})
+
+afterEach(() => {
+  vi.clearAllMocks()
+  vi.unstubAllGlobals()
+})
 
 test('外观区提供实时预览、安装入口、合法包操作与损坏原因', () => {
   const client = createConsoleQueryClient()
@@ -21,4 +33,29 @@ test('外观区提供实时预览、安装入口、合法包操作与损坏原�
   expect(markup).toContain('accept=".zip,application/zip"')
   expect(markup).toContain('/api/theme-packs/template.zip')
   expect(markup).toContain('部件与动效预览')
+})
+
+test('外观区排版密度控件保存所选值并在重新初始化后显示该值', () => {
+  const dataset: Record<string, string> = {}
+  const storage = new Map<string, string>()
+  vi.stubGlobal('document', { documentElement: { dataset, getAttribute: () => null } })
+  vi.stubGlobal('window', {
+    localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: storage.set.bind(storage) },
+    addEventListener: vi.fn(),
+  })
+  initializeDensity()
+  const client = createConsoleQueryClient()
+  const panel = <QueryClientProvider client={client}><AppearancePanel /></QueryClientProvider>
+  const markup = renderToStaticMarkup(panel)
+  expect(markup).toContain('>排版密度</label>')
+  expect(markup).toContain('<option value="comfortable" selected="">舒适</option>')
+
+  const control = vi.mocked(Select).mock.calls[0][0]
+  expect(control.value).toBe('comfortable')
+  control.onChange!({ currentTarget: { value: 'spacious' } } as Parameters<NonNullable<typeof control.onChange>>[0])
+  expect(dataset.density).toBe('spacious')
+  expect(storage.get('aureus-density')).toBe('spacious')
+  delete dataset.density
+  initializeDensity()
+  expect(renderToStaticMarkup(panel)).toContain('<option value="spacious" selected="">宽松</option>')
 })

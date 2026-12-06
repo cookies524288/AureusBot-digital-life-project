@@ -2,21 +2,21 @@
 .prompts-preview-shell { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); }
 .prompts-dialog :is(h3,h4,p) { margin: 0; }
 .prompts-preview-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  padding: 18px 22px; border-bottom: 1px solid var(--rule);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-md);
+  padding: var(--layout-header-gap) var(--layout-section-gap); border-bottom: 1px solid var(--rule);
 }
 .prompts-preview-head h3 { min-width: 0; font-size: var(--text-h2); overflow-wrap: anywhere; }
 .prompts-preview-head form { flex-shrink: 0; }
 .prompts-preview-close .shell-icon { display: block; width: 16px; height: 16px; flex: none; }
 .prompts-preview-scene {
-  display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0;
-  padding: 8px 22px 12px; border-bottom: 1px solid var(--rule);
+  display: flex; flex-direction: column; gap: var(--space-2xs); min-width: 0; margin: 0;
+  padding: var(--space-xs-plus) var(--layout-section-gap) var(--layout-row-pad-x); border-bottom: 1px solid var(--rule);
 }
 .prompts-preview-scene select { width: 100%; }
-.prompts-preview-body { padding: 20px 22px; min-height: 0; flex: 1; max-height: 70dvh; overflow: auto; }
+.prompts-preview-body { padding: var(--layout-header-gap) var(--layout-section-gap); min-height: 0; flex: 1; max-height: 70dvh; overflow: auto; }
 .prompts-preview-body:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
-.prompts-preview-messages { display: flex; flex-direction: column; gap: 16px; }
-.prompts-preview-body pre { margin: 4px 0 16px; font-family: var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.prompts-preview-messages { display: flex; flex-direction: column; gap: var(--space-md); }
+.prompts-preview-body pre { margin: var(--space-2xs) 0 var(--space-md); font-family: var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .prompts-preview-note, .prompts-preview-muted { color: var(--text-2); }
 .prompts-preview-error { color: var(--danger); }
 @media not all and (forced-colors: active) {
@@ -27,5 +27,5 @@
   .prompts-preview-body::-webkit-scrollbar-thumb:is(:hover,:active) { border-width: 0; background-color: var(--text); }
 }
 @media (max-width: 820px) {
-  .prompts-preview-head, .prompts-preview-body { padding-inline: 16px; }
+  .prompts-preview-head, .prompts-preview-body { padding-inline: var(--space-md); }
 }

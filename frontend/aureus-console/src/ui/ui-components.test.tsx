@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import {
-  Badge, Button, Dialog, Disclosure, Drawer, Field, Input, Progress, Select, Switch, Tabs, type TabItem,
+  Badge, Button, Dialog, Disclosure, Drawer, Field, FormRow, Grid, Inline, Input, PageFrame, Progress, Select, Stack, Switch, Tabs, type TabItem,
 } from './index'
 import { ModalSurface } from './Dialog'
 import { tabForKey } from './Tabs'
@@ -14,6 +14,45 @@ vi.mock('react', async importOriginal => {
 })
 
 afterEach(() => vi.clearAllMocks())
+
+test('PageFrame、Stack 与 Inline 输出布局属性，并透传原生 DOM 属性', () => {
+  const markup = renderToStaticMarkup(
+    <PageFrame width="wide" bleed id="summary" className="preview">
+      <Stack gap="section" align="end" role="group">
+        <Inline gap="xs" align="baseline" justify="between" wrap={false}>摘要</Inline>
+      </Stack>
+    </PageFrame>,
+  )
+  expect(markup).toContain('id="summary" class="ui-page-frame preview" data-layout-width="wide" data-layout-bleed="true"')
+  expect(markup).toContain('role="group" class="ui-stack" data-gap="section" data-align="end"')
+  expect(markup).toContain('class="ui-inline" data-gap="xs" data-align="baseline" data-justify="between"')
+  expect(markup).not.toContain('data-wrap')
+  expect(renderToStaticMarkup(<Inline>工具栏</Inline>)).toContain('data-wrap=""')
+})
+
+test('Grid 支持固定列和自适应最小宽度', () => {
+  const fixed = renderToStaticMarkup(<Grid columns={3} gap="lg" className="tiles">条目</Grid>)
+  expect(fixed).toContain('class="ui-grid tiles" data-gap="lg" data-columns="3"')
+  const adaptive = renderToStaticMarkup(<Grid minItemWidth="12em" aria-label="条目网格">条目</Grid>)
+  expect(adaptive).toContain('aria-label="条目网格" class="ui-grid" data-gap="md"')
+  expect(adaptive).toContain('--ui-grid-item-width:12em')
+  expect(adaptive).not.toContain('data-columns')
+})
+
+test('FormRow 对齐现有控件并为读屏器关联标签、说明与错误', () => {
+  const markup = renderToStaticMarkup(
+    <FormRow label="标题" htmlFor="heading" description="填写会话标题" error="请输入标题。" className="summary-field">
+      <Input aria-describedby="existing" />
+    </FormRow>,
+  )
+  expect(markup).toContain('class="ui-form-row summary-field"')
+  expect(markup).toContain('for="heading">标题</label>')
+  expect(markup).toContain('id="heading"')
+  expect(markup).toContain('aria-describedby="existing heading-description heading-error"')
+  expect(markup).toContain('aria-invalid="true"')
+  expect(markup).toContain('id="heading-description">填写会话标题')
+  expect(markup).toContain('id="heading-error">请输入标题。')
+})
 
 test.each(['default', 'primary', 'danger', 'ghost'] as const)('Button 渲染 %s 语义样式', variant => {
   const markup = renderToStaticMarkup(<Button variant={variant}>保存</Button>)

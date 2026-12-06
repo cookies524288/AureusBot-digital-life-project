@@ -1,13 +1,14 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
 import { api, apiData, apiFailure, jsonPost } from '../../lib/api'
+import { applyDensity, currentDensity, densityLabels, subscribeDensity, type Density } from '../../lib/density'
 import { currentTheme } from '../../lib/theme'
 import {
   applyActiveThemePack, BUILTIN_THEME_PACK, refreshThemePack, THEME_PACK_API, THEME_PACK_QUERY_KEY, themePackMessage, useThemePackState,
   type ActiveThemePack, type ThemePack,
 } from '../../lib/theme-pack'
-import { Button, ButtonGroup, ConfirmDialog, Field, FilePicker, NoticeSurface, Select } from '../../ui'
+import { Button, ButtonGroup, ConfirmDialog, Field, FilePicker, FormRow, NoticeSurface, Select } from '../../ui'
 import { DesignGallery } from '../../ui/gallery/DesignGallery'
 
 interface ThemePackCatalog {
@@ -17,6 +18,8 @@ interface ThemePackCatalog {
 }
 
 export function AppearancePanel() {
+  const densityId = useId()
+  const density = useSyncExternalStore(subscribeDensity, currentDensity, currentDensity)
   const state = useThemePackState()
   const catalog = useQuery({
     queryKey: THEME_PACK_QUERY_KEY,
@@ -82,6 +85,11 @@ export function AppearancePanel() {
 
   return <section className="cfg-appearance" aria-label="外观与材质">
     <h4>外观与材质</h4>
+    <FormRow label="排版密度" htmlFor={densityId} description="调整页面、卡片与条目的留白。">
+      <Select id={densityId} value={density} onChange={event => applyDensity(event.currentTarget.value as Density)}>
+        {Object.entries(densityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </Select>
+    </FormRow>
     {message && <NoticeSurface tone="warn">{message}</NoticeSurface>}
     {error && <NoticeSurface tone="danger">{error}</NoticeSurface>}
     {catalog.isPending && <p role="status">正在读取材质包…</p>}

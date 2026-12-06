@@ -4,23 +4,23 @@
   position: relative;
   pointer-events: auto;
   display: flex;
-  gap: 10px;
+  gap: var(--layout-inline-gap);
   align-items: flex-start;
-  padding: 12px 14px;
+  padding: var(--layout-row-pad-x) var(--layout-card-gap);
   border: 1px solid var(--mat-notice-border);
   border-radius: var(--mat-notice-radius);
   background: var(--mat-notice-bg);
   color: var(--text);
   box-shadow: var(--mat-notice-shadow);
   overflow-wrap: anywhere;
-  font: 14px/1.6 var(--font-body);
+  font: var(--text-label)/1.6 var(--font-body);
 }
 .notice-card.error { border-left: 3px solid var(--danger); }
 .notice-card.ok { border-left: 3px solid var(--notice-ok); }
 .notice-card.leaving { pointer-events: none; opacity: 0; }
 .notice-copy { flex: 1; min-width: 0; }
 .notice-copy strong { display: block; }
-.notice-actions { display: flex; gap: 4px; }
+.notice-actions { display: flex; gap: var(--space-2xs); }
 /* 详情按钮显示旧壳的 i 字形，同时保留可读的“查看详情”文本供辅助技术和测试使用。 */
 .notice-info::before { content: 'i'; }
 .notice-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -48,11 +48,11 @@
   left: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-xs-plus);
   align-items: stretch;
   width: min(92vw, 420px);
   margin: 0;
-  padding: 4px 6px 6px 4px;
+  padding: var(--space-2xs) var(--space-xs) var(--space-xs) var(--space-2xs);
   border: 0;
   background: transparent;
   max-height: 40dvh;
