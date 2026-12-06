@@ -32,7 +32,6 @@ function JargonRow({ item, browser }: { item: Jargon; browser: JargonBrowser }) 
 
 function JargonFilters({ browser }: { browser: JargonBrowser }) {
   const { filters, chats, stats } = browser
-  const sources = chats.data?.data.filter(chat => chat.jargon_count === undefined || chat.jargon_count > 0) ?? []
   return <Stack gap="sm">
     <form onSubmit={event => { event.preventDefault(); browser.setFilter('jargonSearch', browser.draftSearch.trim()) }}>
       <Inline align="end">
@@ -41,19 +40,12 @@ function JargonFilters({ browser }: { browser: JargonBrowser }) {
         <Button type="submit"><Icon name="search" />搜索</Button>
       </Inline>
     </form>
-    <div className="learning-filters">
+    <div className="learning-filters learning-jargon-filters">
       <Field label="状态"><Select value={filters.status} onChange={event => browser.setFilter('jargonStatus', event.currentTarget.value)}>
         {Object.entries(jargonStatuses).map(([value, label]) => {
           const count = stats.data?.data[value as keyof typeof jargonStatuses]
           return <option key={value} value={value}>{label}{count === undefined ? '' : `（${count}）`}</option>
         })}
-      </Select></Field>
-      <Field label="来源"><Select value={filters.source} onChange={event => browser.setFilter('jargonSource', event.currentTarget.value)}>
-        <option value="">全部来源</option>
-        {filters.source && !sources.some(source => source.session_id === filters.source) && <option value={filters.source}>当前来源</option>}
-        {sources.map(source => <option key={source.session_id} value={source.session_id}>
-          {source.chat_name}{source.account_id ? `（账号 ${source.account_id}）` : ''}{source.jargon_count === undefined ? '' : ` · ${source.jargon_count} 条`}
-        </option>)}
       </Select></Field>
       <Field label="排序"><Select value={filters.sort} onChange={event => browser.setFilter('jargonSort', event.currentTarget.value)}>
         {Object.entries(jargonSorts).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -66,13 +58,43 @@ function JargonFilters({ browser }: { browser: JargonBrowser }) {
   </Stack>
 }
 
+function JargonScope({ browser }: { browser: JargonBrowser }) {
+  const chats = browser.chats.data?.data ?? []
+  const active = browser.filters.source
+  return <Card className="learning-scope-panel">
+    <div className="learning-scope-heading"><strong>聊天范围</strong><span>{chats.length} 个</span></div>
+    <nav className="learning-scope-list" aria-label="黑话聊天范围">
+      <button type="button" className="learning-scope-item" aria-current={!active ? 'true' : undefined} onClick={() => browser.setFilter('jargonSource', '')}>
+        <span className="learning-scope-copy"><strong>全部聊天</strong><small>汇总所有来源</small></span>
+        <span className="learning-scope-count">{browser.stats.data?.data.total ?? '—'}</span>
+      </button>
+      {chats.map(chat => <button key={chat.session_id} type="button" className="learning-scope-item"
+        aria-current={active === chat.session_id ? 'true' : undefined} onClick={() => browser.setFilter('jargonSource', chat.session_id)}>
+        <span className="learning-scope-copy"><strong>{chat.chat_name || chat.session_id}</strong><small>{chat.account_id || '聊天来源'}</small></span>
+        <span className="learning-scope-count">{chat.jargon_count ?? '—'}</span>
+      </button>)}
+      {browser.chats.isPending && <p className="learning-scope-empty">正在读取聊天…</p>}
+      {browser.chats.error && <p className="learning-scope-empty">{learningError(browser.chats.error)}</p>}
+    </nav>
+  </Card>
+}
+
 export function JargonView({ browser }: { browser: JargonBrowser }) {
   const rows = browser.list.data?.data ?? []
   const ids = rows.map(item => item.id)
   const selected = [...browser.selected]
   const allSelected = ids.length > 0 && ids.every(id => browser.selected.has(id))
-  return <Stack gap="lg">
+  const stats = browser.stats.data?.data
+  return <div className="learning-browser-layout">
+    <JargonScope browser={browser} />
+    <Stack gap="lg" className="learning-browser-main">
     <Card><Stack>
+      {stats && <dl className="learning-stats">
+        <div className="learning-stat"><dt>全部黑话</dt><dd>{stats.total}</dd></div>
+        <div className="learning-stat"><dt>已确认</dt><dd>{stats.confirmed_jargon ?? 0}</dd></div>
+        <div className="learning-stat"><dt>待确认</dt><dd>{stats.pending ?? 0}</dd></div>
+        <div className="learning-stat"><dt>停用</dt><dd>{stats.disabled_count}</dd></div>
+      </dl>}
       <Inline justify="between" className="learning-toolbar">
         <div className="learning-section-head">
           <h2>黑话管理</h2>
@@ -114,7 +136,8 @@ export function JargonView({ browser }: { browser: JargonBrowser }) {
         onPageChange={page => browser.setFilter('jargonPage', String(page), false)} />
     </Stack></Card>}
     <JargonDialogs browser={browser} />
-  </Stack>
+    </Stack>
+  </div>
 }
 
 export default function JargonPage() {

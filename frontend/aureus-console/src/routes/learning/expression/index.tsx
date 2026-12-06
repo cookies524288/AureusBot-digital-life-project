@@ -30,6 +30,36 @@ function ExpressionStats({ model }: { model: Model }) {
   </dl>
 }
 
+function ExpressionScope({ model }: { model: Model }) {
+  const chats = model.chats.data ?? []
+  const groups = model.groups.data ?? []
+  const selectedScope = model.filters.scope
+  const scopeItem = (label: string, description: string, count: number | undefined, active: boolean, onSelect: () => void) =>
+    <button type="button" className="learning-scope-item" aria-current={active ? 'true' : undefined} onClick={onSelect}>
+      <span className="learning-scope-copy"><strong>{label}</strong><small>{description}</small></span>
+      <span className="learning-scope-count">{count ?? '—'}</span>
+    </button>
+  return <Card className="learning-scope-panel">
+    <div className="learning-scope-heading"><strong>浏览范围</strong><span>{model.browseMode === 'chat' ? `${chats.length} 个会话` : model.browseMode === 'group' ? `${groups.length} 个共享组` : '全部来源'}</span></div>
+    <div className="learning-scope-modes" role="group" aria-label="表达方式浏览范围">
+      {(['chat', 'group', 'all'] as const).map(mode => <Button key={mode} size="sm" variant={model.browseMode === mode ? 'primary' : 'default'} aria-pressed={model.browseMode === mode} onClick={() => model.setBrowseMode(mode)}>
+        {mode === 'chat' ? '会话' : mode === 'group' ? '共享组' : '全部'}
+      </Button>)}
+    </div>
+    {(model.browseMode === 'chat' || model.browseMode === 'all') && <nav className="learning-scope-list" aria-label="表达方式会话范围">
+      {chats.map(chat => scopeItem(chat.chat_name || chat.chat_id, [chat.account_id, chat.is_legacy ? '历史来源' : ''].filter(Boolean).join(' · ') || '会话', chat.expression_count,
+        selectedScope === `chat:${chat.chat_id}`, () => model.move({ scope: `chat:${chat.chat_id}` })))}
+      {!chats.length && <p className="learning-scope-empty">{model.chats.isPending ? '正在读取会话…' : '暂无可选会话'}</p>}
+    </nav>}
+    {model.browseMode === 'group' && <nav className="learning-scope-list" aria-label="表达方式共享组范围">
+      {groups.map(group => scopeItem(group.name, group.is_global ? '全局共享组' : `${group.members.length} 个成员会话`, undefined,
+        selectedScope === `group:${group.index}`, () => model.move({ scope: `group:${group.index}` })))}
+      {!groups.length && <p className="learning-scope-empty">{model.groups.isPending ? '正在读取共享组…' : '暂无可选共享组'}</p>}
+    </nav>}
+    {model.browseMode === 'all' && <p className="learning-scope-empty">选择会话筛选；当前列表包含全部会话与共享组。</p>}
+  </Card>
+}
+
 function ExpressionRow({ item, model }: { item: Expression; model: Model }) {
   return <li className="learning-entry">
     <div className="learning-entry-head">
@@ -56,7 +86,9 @@ function ExpressionRow({ item, model }: { item: Expression; model: Model }) {
 function ExpressionRows({ model }: { model: Model }) {
   const items = model.list.data?.data ?? []
   const sources = model.chat ? [model.chat] : model.group?.members ?? []
-  return <Stack>
+  return <div className="learning-browser-layout">
+    <ExpressionScope model={model} />
+    <Stack className="learning-browser-main">
     <Card><Stack>
       <ExpressionStats model={model} />
       <ExpressionError error={model.stats.error} />
@@ -65,20 +97,15 @@ function ExpressionRows({ model }: { model: Model }) {
           <Button variant="primary" onClick={() => model.showDialog({ kind: 'create' })}><Icon name="plus" />手动新增</Button>
           <Button onClick={model.openTextLearning}><Icon name="sparkle" />自动学习</Button>
         </ButtonGroup>
-        <ButtonGroup>
+        <ButtonGroup className="learning-secondary-actions">
           <Button onClick={() => model.showDialog({ kind: 'legacy' })}><Icon name="upload" />从旧版本导入</Button>
           <Button onClick={() => model.showDialog({ kind: 'package' })}>表达包导入导出</Button>
           <Button onClick={() => model.showDialog({ kind: 'selected-import' })}>导入表达列表 JSON</Button>
         </ButtonGroup>
       </Inline>
-      <div className="learning-filters">
+      <div className="learning-filters learning-expression-filters">
         <Field label="搜索表达方式"><SearchField aria-label="搜索表达方式" placeholder="搜索情境、风格或上下文…" maxLength={200}
           value={model.filters.search} onChange={event => model.move({ search: event.target.value })} /></Field>
-        <Field label="表达来源"><Select value={model.filters.scope} onChange={event => model.move({ scope: event.target.value })}>
-          <option value="">全部来源</option>
-          {model.chats.data?.map(chat => <option key={chat.chat_id} value={`chat:${chat.chat_id}`}>{chatLabel(chat)}{chat.expression_count === undefined ? '' : `（${chat.expression_count}）`}</option>)}
-          {!!model.groups.data?.length && <optgroup label="共享组">{model.groups.data.map(group => <option key={group.index} value={`group:${group.index}`}>{group.name}{group.is_global ? '（全局）' : ''}</option>)}</optgroup>}
-        </Select></Field>
         <Field label="排序"><Select value={model.filters.sort} onChange={event => model.move({ sort: event.target.value as Filters['sort'] })}>
           {Object.entries(sortLabels).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
         </Select></Field>
@@ -86,18 +113,17 @@ function ExpressionRows({ model }: { model: Model }) {
           {pageSizes.map(size => <option key={size} value={size}>{size}</option>)}
         </Select></Field>
       </div>
-      {model.group && sources.length > 0 && <p>共享组成员：{sources.map(chatLabel).join('、')}</p>}
+      {model.group && sources.length > 0 && <p className="learning-scope-summary">共享组成员：{sources.map(chatLabel).join('、')}</p>}
       <ScopeStatus sources={sources} />
       <ExpressionError error={model.chats.error || model.groups.error} />
       {model.groupMissing && <NoticeSurface tone="warn">所选共享组已不存在，请选择其他来源。</NoticeSurface>}
     </Stack></Card>
     {model.list.isFetching && !model.list.data && <NoticeSurface>正在读取表达方式…</NoticeSurface>}
     <ExpressionError error={model.list.error} />
-    {(model.emptyGroup || model.list.data?.total === 0) && <EmptyState title="没有匹配的表达方式" />}
-    {items.length > 0 && <Card><Stack gap="sm">
+    {model.list.data && <Card><Stack gap="sm">
       <Inline gap="sm" justify="between" className="learning-toolbar">
         <Inline gap="sm">
-          <label className="learning-check"><Input type="checkbox" checked={items.every(item => model.selected.has(item.id))}
+          <label className="learning-check"><Input type="checkbox" checked={items.length > 0 && items.every(item => model.selected.has(item.id))}
             onChange={event => model.toggle(items.map(item => item.id), event.target.checked)} /> 选择本页</label>
           <span role="status">本页 {items.length} 条{!!model.selected.size && ` · 已选择 ${model.selected.size} 条`}</span>
         </Inline>
@@ -108,15 +134,16 @@ function ExpressionRows({ model }: { model: Model }) {
         </ButtonGroup>}
       </Inline>
       <ExpressionError error={model.exportRows.error || model.enable.error} />
-      <ul className="learning-list" aria-label="表达方式列表">
+      {items.length === 0 ? <EmptyState title={model.emptyGroup ? '这个共享组还没有成员' : '没有符合条件的表达方式'} description="可以调整范围或搜索条件。" /> : <ul className="learning-list" aria-label="表达方式列表">
         {items.map(item => <ExpressionRow key={item.id} item={item} model={model} />)}
-      </ul>
+      </ul>}
       <Inline justify="between"><span>共 {model.list.data?.total ?? 0} 条</span>
         <Pager page={model.filters.page} totalPages={Math.max(1, Math.ceil((model.list.data?.total ?? 0) / model.filters.size))}
           jumpLabel="表达方式列表跳页" onPageChange={page => model.move({ page })} />
       </Inline>
     </Stack></Card>}
-  </Stack>
+    </Stack>
+  </div>
 }
 
 export default function ExpressionWorkbench() {

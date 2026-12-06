@@ -28,6 +28,15 @@ export function readFilters(params: URLSearchParams): Filters {
   }
 }
 
+export function expressionBrowseMode(params: URLSearchParams): 'chat' | 'group' | 'all' {
+  const value = params.get('expressionBrowse')
+  if (value === 'group' || value === 'chat' || value === 'all') return value
+  const scope = params.get(filterName.scope) ?? ''
+  if (scope.startsWith('group:')) return 'group'
+  if (scope.startsWith('chat:')) return 'chat'
+  return 'all'
+}
+
 export function validateExpression(situation: string, style: string) {
   const body = { situation: situation.trim(), style: style.trim() }
   if (!body.situation || !body.style) throw new Error('请填写情境和表达方式。')
@@ -88,6 +97,7 @@ export function useExpressionModel() {
   const filters = readFilters(params)
   const activeView = params.get('expressionView')
   const view: ExpressionView = activeView === 'clusters' || activeView === 'quality' ? activeView : 'list'
+  const browseMode = expressionBrowseMode(params)
   const [dialog, setDialog] = useState<ExpressionDialog>()
   const [checked, setChecked] = useState<{ scope: string; ids: ReadonlySet<number> }>({ scope: '', ids: new Set() })
   const selected = checked.scope === filters.scope ? checked.ids : new Set<number>()
@@ -150,6 +160,16 @@ export function useExpressionModel() {
     })
   }
 
-  return { filters, move, view, openView, openTextLearning, dialog, showDialog, chats, groups, stats,
+  function setBrowseMode(next: 'chat' | 'group' | 'all') {
+    const changingMode = next !== browseMode
+    if (changingMode) clear()
+    updateSearch(search => {
+      search.set('expressionBrowse', next)
+      if (changingMode) search.delete(filterName.scope)
+      search.delete(filterName.page)
+    })
+  }
+
+  return { filters, move, view, openView, openTextLearning, browseMode, setBrowseMode, dialog, showDialog, chats, groups, stats,
     list, group, chat, chatId, emptyGroup, groupMissing, selected, toggle, clear, deletion, enable, exportRows }
 }
