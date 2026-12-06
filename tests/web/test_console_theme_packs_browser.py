@@ -15,6 +15,11 @@ from tests.web.test_theme_pack_service import _files, _zip
 
 pytestmark = pytest.mark.browser
 
+_THEME_PACK_SELECT = """
+const themePackSelect = () => [...document.querySelectorAll('.cfg-appearance select')].find(
+  field => [...field.labels].some(label => label.textContent.trim() === '控制台材质包'));
+"""
+
 
 def test_theme_pack_first_paint_and_management(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, production_console: Path
@@ -68,8 +73,9 @@ return [getComputedStyle(auth).backgroundColor, getComputedStyle(auth).animation
             assert (
                 _evaluate(
                     browser,
-                    """
-await wait(() => document.querySelector('.cfg-appearance .ui-select')?.value === 'demo', '当前包');
+                    _THEME_PACK_SELECT
+                    + """
+await wait(() => themePackSelect()?.value === 'demo', '当前包');
 const gallery = document.querySelector('.ui-gallery-group');
 return getComputedStyle(gallery).backgroundColor;
 """,
@@ -94,16 +100,19 @@ theme.click(); await wait(() => links()?.media === 'all', '浅色恢复');
             browser.command("DOM.setFileInputFiles", nodeId=picker["nodeId"], files=[str(upload)])
             _evaluate(
                 browser,
-                """
-const select = document.querySelector('.cfg-appearance select');
+                _THEME_PACK_SELECT
+                + """
 (await wait(() => button('安装材质包'), '安装按钮可操作')).click();
-await wait(() => [...select.options].some(option => option.value === 'candidate'), '安装成功');
+const select = await wait(() => {
+  const field = themePackSelect();
+  return field && [...field.options].some(option => option.value === 'candidate') && field;
+}, '安装成功');
 select.value = 'candidate'; select.dispatchEvent(new Event('change', {bubbles:true}));
 await wait(() => getComputedStyle(document.querySelector('.ui-gallery-group')).backgroundColor
   === 'rgb(218, 188, 52)', '激活与画廊同步');
 document.querySelector('[aria-label="删除材质包 陶瓷材质"]').click();
 const confirm = await wait(() => button('确认删除'), '确认删除');
 confirm.click();
-await wait(() => select.value === 'builtin-warm-paper', '删除启用包恢复默认');
+await wait(() => themePackSelect()?.value === 'builtin-warm-paper', '删除启用包恢复默认');
 """,
             )
