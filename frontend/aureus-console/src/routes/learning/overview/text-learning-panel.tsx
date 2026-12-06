@@ -4,38 +4,45 @@ import { learningKinds, type LearningKind } from './text-learning-data'
 import { useTextLearning, type TextLearning } from './use-text-learning'
 
 function LearningCandidates({ learning }: { learning: TextLearning }) {
+  const allSelected = learning.available.length > 0 && learning.selectedIndices.length === learning.available.length
   return <Stack>
-    <Inline aria-label="导入范围" role="group">
-      <Button variant={!learning.global ? 'primary' : 'default'} aria-pressed={!learning.global}
-        disabled={learning.importing} onClick={() => learning.setGlobal(false)}>指定聊天</Button>
-      <Button variant={learning.global ? 'primary' : 'default'} aria-pressed={learning.global}
-        disabled={learning.importing} onClick={() => learning.setGlobal(true)}>全局（所有聊天）</Button>
+    <div className="learning-section-head">
+      <h3>学习候选</h3>
+      <p>勾选要导入的条目，导入前可以逐条修改。</p>
+    </div>
+    <Inline gap="sm" className="learning-toolbar">
+      <Inline aria-label="导入范围" role="group">
+        <Button size="sm" variant={!learning.global ? 'primary' : 'default'} aria-pressed={!learning.global}
+          disabled={learning.importing} onClick={() => learning.setGlobal(false)}>指定聊天</Button>
+        <Button size="sm" variant={learning.global ? 'primary' : 'default'} aria-pressed={learning.global}
+          disabled={learning.importing} onClick={() => learning.setGlobal(true)}>全局（所有聊天）</Button>
+      </Inline>
+      {!learning.global && <>
+        {learning.targets.isPending && <p role="status">正在读取可用聊天…</p>}
+        {learning.targets.error && <NoticeSurface tone="danger"><Inline>{learningError(learning.targets.error)}
+          <Button size="sm" onClick={() => void learning.targets.refetch()}>重新读取聊天</Button></Inline></NoticeSurface>}
+        {learning.targets.data?.length === 0 && <EmptyState title="暂无可用聊天。" />}
+        {learning.targets.data && learning.targets.data.length > 0 && <Field label="导入到聊天"
+          description={learning.kind === 'jargon' ? '可选多个聊天。' : undefined}>
+          <Select multiple={learning.kind === 'jargon'} disabled={learning.importing}
+            value={learning.kind === 'jargon' ? learning.targetIds : learning.targetIds[0] ?? ''}
+            onChange={event => learning.setTargetIds(Array.from(event.currentTarget.selectedOptions, option => option.value).filter(Boolean))}>
+            {learning.kind === 'expression' && <option value="">选择关联的聊天</option>}
+            {learning.targets.data.map(target => <option key={target.id} value={target.id}>{target.label}</option>)}
+          </Select>
+        </Field>}
+      </>}
     </Inline>
-    {!learning.global && <>
-      {learning.targets.isPending && <p role="status">正在读取可用聊天…</p>}
-      {learning.targets.error && <NoticeSurface tone="danger"><Inline>{learningError(learning.targets.error)}
-        <Button size="sm" onClick={() => void learning.targets.refetch()}>重新读取聊天</Button></Inline></NoticeSurface>}
-      {learning.targets.data?.length === 0 && <EmptyState title="暂无可用聊天。" />}
-      {learning.targets.data && learning.targets.data.length > 0 && <Field label="导入到聊天"
-        description={learning.kind === 'jargon' ? '可选多个聊天。' : undefined}>
-        <Select multiple={learning.kind === 'jargon'} disabled={learning.importing}
-          value={learning.kind === 'jargon' ? learning.targetIds : learning.targetIds[0] ?? ''}
-          onChange={event => learning.setTargetIds(Array.from(event.currentTarget.selectedOptions, option => option.value).filter(Boolean))}>
-          {learning.kind === 'expression' && <option value="">选择关联的聊天</option>}
-          {learning.targets.data.map(target => <option key={target.id} value={target.id}>{target.label}</option>)}
-        </Select>
-      </Field>}
-    </>}
-    <Inline>
-      <label><Input type="checkbox" checked={learning.available.length > 0 && learning.selectedIndices.length === learning.available.length}
+    <Inline gap="sm">
+      <label className="learning-check"><Input type="checkbox" checked={allSelected}
         disabled={learning.importing || !learning.available.length} onChange={event => learning.selectAll(event.currentTarget.checked)} />全选</label>
-      <span>已选 {learning.selectedIndices.length} / {learning.available.length} 条</span>
+      <span role="status">已选 {learning.selectedIndices.length} / {learning.available.length} 条</span>
     </Inline>
     {learning.edited.map((candidate, index) => {
       const saved = learning.importedIndices?.has(index) === true
-      return <Card key={index}><Stack gap="sm">
-        <Inline>
-          <label><Input type="checkbox" disabled={saved || learning.importing} checked={!saved && learning.selected.has(index)}
+      return <Card key={index} className="learning-candidate"><Stack gap="sm">
+        <Inline gap="sm">
+          <label className="learning-check"><Input type="checkbox" disabled={saved || learning.importing} checked={!saved && learning.selected.has(index)}
             onChange={event => learning.select(index, event.currentTarget.checked)} />选择第 {index + 1} 条候选</label>
           {saved && <Badge tone="ok">已导入</Badge>}
         </Inline>
@@ -63,12 +70,17 @@ export function TextLearningView({ learning }: { learning: TextLearning }) {
       <p role="status">{running ? paused ? '完成当前段后暂停…' : `正在学习第 ${(current ?? 0) + 1} 段`
         : finished ? failed.length ? '本轮学习结束，部分段落失败' : '学习完成' : '学习已暂停'}</p>
       <Progress aria-label="学习进度" value={completed} max={task.chunks.length} />
-      <p>{completed} / {task.chunks.length} 段 · 成功 {succeeded} 段 · 失败 {failed.length} 段 · {task.candidates.length} 条候选</p>
+      <dl className="learning-stats">
+        <div className="learning-stat"><dt>已处理</dt><dd>{completed} / {task.chunks.length} 段</dd></div>
+        <div className="learning-stat"><dt>成功</dt><dd>{succeeded} 段</dd></div>
+        <div className="learning-stat"><dt>失败</dt><dd>{failed.length} 段</dd></div>
+        <div className="learning-stat"><dt>候选</dt><dd>{task.candidates.length} 条</dd></div>
+      </dl>
     </Stack>}
     {finished && !failed.length && !task.candidates.length && <EmptyState title={`没有找到可用的${learningKinds[learning.kind]}。`} />}
     {task.candidates.length > 0 && <LearningCandidates learning={learning} />}
     {failed.length > 0 && <Card aria-label="失败段落"><Stack gap="sm">
-      <Inline><h3>失败段落（{failed.length}）</h3>
+      <Inline justify="between"><h3>失败段落（{failed.length}）</h3>
         <Button size="sm" disabled={running} onClick={() => learning.learn(failed)}>重试全部失败段</Button></Inline>
       {failed.map(index => {
         const state = task.states[index]

@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 
-import { Button, Card, Field, Inline, NoticeSurface, Progress, Select, Stack } from '../../../ui'
+import { Button, ButtonGroup, Card, Inline, NoticeSurface, Progress, Stack } from '../../../ui'
 import { learningError, readWorkbenchIds, workbenchIdsKey } from '../api'
 import { useLearningSearchParams } from '../learning-search'
 import { TextLearningPanel } from './text-learning-panel'
 import { learningKinds } from './text-learning-data'
+import '../learning.css'
 
 const workbenchIdIntervalMs = 1000
 
@@ -29,15 +30,19 @@ export function WorkbenchIdStatus() {
   }, [client, result.data])
 
   const status = result.data
+  const running = !!status && !status.error && !status.finished
   return <Card aria-label="工作台 ID 整理状态"><Stack gap="sm">
-    <h2>工作台 ID 整理</h2>
+    <div className="learning-section-head">
+      <h2>工作台 ID 整理</h2>
+      <p>把迁入的表情包、表达方式和黑话统一成工作台编号，完成后各子页会自动刷新。</p>
+    </div>
     {result.isPending && <p role="status">正在读取整理状态…</p>}
     {result.isError && <NoticeSurface tone="danger"><Inline>{learningError(result.error)}
       <Button size="sm" onClick={() => void result.refetch()}>重新读取整理状态</Button></Inline></NoticeSurface>}
     {status?.error && <NoticeSurface tone="danger">{status.error}</NoticeSurface>}
     {status && !status.error && <>
       <p role="status">{status.finished ? '工作台 ID 整理完成' : '正在整理工作台 ID'}（{status.done} / {status.total}）</p>
-      {!status.finished && <Progress aria-label="工作台 ID 整理进度" value={status.done} max={Math.max(1, status.total)} />}
+      {running && <Progress aria-label="工作台 ID 整理进度" value={status.done} max={Math.max(1, status.total)} />}
     </>}
   </Stack></Card>
 }
@@ -48,13 +53,17 @@ export default function LearningOverview() {
   return <Stack gap="section">
     <WorkbenchIdStatus />
     <Card><Stack>
-      <h2>文本学习</h2>
-      <Field label="学习类型"><Select value={kind} onChange={event => {
-        const value = event.currentTarget.value
-        update(search => search.set('learningKind', value), true)
-      }}>
-        {Object.entries(learningKinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </Select></Field>
+      <Inline gap="sm" justify="between" className="learning-toolbar">
+        <div className="learning-section-head">
+          <h2>文本学习</h2>
+          <p>粘贴聊天记录或文章，提取出可用的表达方式或黑话，确认后导入学习工作台。</p>
+        </div>
+        <ButtonGroup aria-label="学习类型">
+          {Object.entries(learningKinds).map(([value, label]) => <Button key={value} size="sm"
+            variant={kind === value ? 'primary' : 'default'} aria-pressed={kind === value}
+            onClick={() => update(search => search.set('learningKind', value), true)}>{label}</Button>)}
+        </ButtonGroup>
+      </Inline>
       <div hidden={kind !== 'expression'}><TextLearningPanel kind="expression" /></div>
       <div hidden={kind !== 'jargon'}><TextLearningPanel kind="jargon" /></div>
     </Stack></Card>
