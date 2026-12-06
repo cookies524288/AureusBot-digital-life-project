@@ -1,4 +1,15 @@
 /* 表情包矩阵（D322）：图片是视觉主角，角标、勾选框与审批按钮浮在四角，不占版面。 */
+.learning-emoji-workspace { gap: var(--layout-card-gap); }
+.learning-emoji-header { align-items: flex-start; }
+.learning-emoji-header h2 { margin: 0; font-size: var(--text-h2); }
+.learning-emoji-header p { margin: var(--space-2xs) 0 0; color: var(--text-2); font-size: var(--text-meta); }
+.learning-emoji-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--layout-card-gap); }
+.learning-emoji-controls > .ui-inline { align-self: end; }
+.learning-emoji-search-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--layout-inline-gap); }
+.learning-emoji-selection { padding-block: var(--space-sm); border-style: dashed; }
+.learning-emoji-batch { flex-wrap: wrap; align-items: center; }
+.learning-emoji-gallery { min-width: 0; }
+.learning-emoji-result-status { margin: 0; padding: var(--layout-card-pad); color: var(--text-2); }
 .learning-emoji-results { align-items: start; }
 
 .learning-emoji-card {
@@ -123,6 +134,11 @@
 
 /* 窄屏：审批按钮改为铺满一行，触屏上更好点。 */
 @media (max-width: 640px) {
+  .learning-emoji-controls { grid-template-columns: minmax(0, 1fr); }
+  .learning-emoji-search-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .learning-emoji-header > .ui-button-group { width: 100%; }
+  .learning-emoji-header > .ui-button-group .ui-btn { flex: 1 1 auto; }
+  .learning-emoji-selection { padding-inline: var(--space-sm); }
   .learning-emoji-actions { inset-inline: var(--space-2xs); }
   .learning-emoji-actions .ui-btn { flex: 1; }
 }

@@ -58,6 +58,8 @@
   --backdrop: rgb(7 54 66 / 42%);
   --ping-rgb: 133 153 0;
   --console-frame: #eee8d5;
+  /* 低对比织纹背景，恢复 3.178 的轻微纸纹格感。 */
+  --shell-warp: rgb(116 89 53 / 3%); --shell-weft: rgb(116 89 53 / 2%); --shell-glint: rgb(255 255 255 / 18%);
   /* 立体边缘与受光（D321）：底边取更深的同色系，凸面顶部一道高光，凹面顶部一道暗影。 */
   --edge-strong: #c4bca3;
   --gold-edge: #5e4700;
@@ -222,6 +224,7 @@
   --backdrop: rgb(0 0 0 / 60%);
   --ping-rgb: 138 226 52;
   --console-frame: #1f2325;
+  --shell-warp: rgb(211 215 207 / 2%); --shell-weft: rgb(0 0 0 / 4%); --shell-glint: rgb(211 215 207 / 2%);
   /* 暗夜不是浅色的简单反转：底边压到接近黑，高光只留一层薄边。 */
   --edge-strong: #15181a;
   --gold-edge: #a89200;

@@ -27,15 +27,22 @@ export default function EmojiWorkbench() {
       {!!action.data.failed.length && <ul>{action.data.failed.map(item => <li key={item.id}>#{item.id} · {item.message}</li>)}</ul>}
     </NoticeSurface>}
   </>
-  return <Stack>
+  return <Stack className="learning-emoji-workspace">
     <Card><Stack>
-      <Inline gap="sm" justify="between">
+      <Inline gap="sm" justify="between" className="learning-emoji-header">
+        <div className="learning-section-head">
+          <h2>表情包审核</h2>
+          <p>{catalog.list.data ? `共 ${catalog.list.data.total.toLocaleString()} 项 · 当前第 ${catalog.filters.page} 页` : '筛选、审核并维护可用表情素材。'}</p>
+        </div>
         <ButtonGroup>
           <Button variant="primary" onClick={() => setPanel({ kind: 'upload' })}><Icon name="plus" />新增表情包</Button>
           <Button onClick={() => setPanel({ kind: 'import' })}><Icon name="upload" />导入素材集</Button>
           <Button onClick={() => setPanel({ kind: 'integrity' })}><Icon name="eye" />完整性预览</Button>
           <Button onClick={() => setPanel({ kind: 'cache' })}><Icon name="refresh" />缩略图缓存</Button>
         </ButtonGroup>
+      </Inline>
+      <div className="learning-emoji-controls">
+        <EmojiFilters catalog={catalog} />
         <Inline gap="sm">
           <Select aria-label="表情包浏览方式" value={catalog.view} onChange={event => catalog.setView(event.currentTarget.value as EmojiView)}>
             <option value="auto">自动布局</option><option value="list">列表视图</option><option value="grid">网格视图</option>
@@ -45,11 +52,10 @@ export default function EmojiWorkbench() {
             {Object.entries(gridSizes).map(([key, text]) => <option value={key} key={key}>{text}卡片</option>)}
           </Select>}
         </Inline>
-      </Inline>
-      <EmojiFilters catalog={catalog} />
+      </div>
       <EmojiCoverage catalog={catalog} />
     </Stack></Card>
-    <Inline gap="sm" className="learning-emoji-batch" role="group" aria-label="批量操作">
+    <Card className="learning-emoji-selection"><Inline gap="sm" className="learning-emoji-batch" role="group" aria-label="批量操作">
       <Button size="sm" disabled={!catalog.rows.length || catalog.selected.size + unchecked.length > selectionLimit}
         onClick={() => catalog.select(catalog.rows, !!unchecked.length)}>{unchecked.length ? '选择本页' : '取消本页选择'}</Button>
       <span role="status">已选 {ids.length} 项{!ids.length && `（最多 ${selectionLimit} 项）`}</span>
@@ -60,10 +66,11 @@ export default function EmojiWorkbench() {
         <Button size="sm" variant="danger" onClick={() => maintain({ kind: 'batchDelete', ids })}>批量删除</Button>
         <Button size="sm" onClick={() => setPanel({ kind: 'export' })}>导出素材集</Button>
       </>}
-    </Inline>
+    </Inline></Card>
     {panel?.kind !== 'detail' && actionResult}
-    <EmojiRows catalog={catalog} open={id => { action.reset(); setPanel({ kind: 'detail', id }) }}
+    <Card className="learning-emoji-gallery"><EmojiRows catalog={catalog} open={id => { action.reset(); setPanel({ kind: 'detail', id }) }}
       edit={emoji => setPanel({ kind: 'edit', emoji })} refreshStats={refreshStats} />
+    </Card>
     {catalog.list.data && <Pager page={catalog.filters.page} totalPages={catalog.pages} jumpLabel="表情包分页"
       onPageChange={page => catalog.setFilter('page', page)} />}
     {panel?.kind === 'detail' && <EmojiDetails id={panel.id} close={close} edit={emoji => setPanel({ kind: 'edit', emoji })}

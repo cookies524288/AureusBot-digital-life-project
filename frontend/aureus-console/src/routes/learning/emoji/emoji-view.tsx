@@ -38,10 +38,10 @@ export function EmojiFilters({ catalog }: { catalog: EmojiCatalog }) {
   const stats = catalog.stats.data?.data
   const formats = Object.entries(stats?.formats ?? {})
   return <Stack gap="sm">
-    <Inline gap="sm">
+    <div className="learning-emoji-search-row">
       <SearchField aria-label="搜索表情包" placeholder="搜索标签、描述或哈希" value={search} onChange={event => setSearch(event.currentTarget.value)} />
       <Button onClick={catalog.refresh}>刷新</Button>
-    </Inline>
+    </div>
     <Grid minItemWidth="9rem" gap="sm">
       <FormRow label="状态"><Select value={filters.status} onChange={event => setFilter('status', event.currentTarget.value as typeof filters.status)}>
         <option value="all">全部{stats && ` (${stats.total})`}</option>
@@ -177,10 +177,10 @@ const gridWidths = { small: '8rem', medium: '9rem', large: '13rem' }
 export function EmojiRows({ catalog, open, edit, refreshStats }: {
   catalog: EmojiCatalog; open: (id: number) => void; edit: (emoji: Emoji) => void; refreshStats: () => void
 }) {
-  if (catalog.list.isPending) return <p role="status">正在加载表情包…</p>
+  if (catalog.list.isPending) return <p className="learning-emoji-result-status" role="status">正在加载表情包…</p>
   if (catalog.list.error) return <NoticeSurface tone="danger"><Inline>{catalog.list.error.message}
     <Button onClick={catalog.refresh}>重试</Button></Inline></NoticeSurface>
-  if (!catalog.rows.length) return <EmptyState title="没有符合条件的表情包" />
+  if (!catalog.rows.length) return <EmptyState title="没有符合条件的表情包" description="调整筛选条件，或尝试更短的关键词。" />
   return <Grid gap="sm" minItemWidth={gridWidths[catalog.gridSize]} className="learning-emoji-results" data-view={catalog.view} aria-label="表情包列表">
     {catalog.rows.map(emoji => <EmojiCard key={emoji.id} emoji={emoji} catalog={catalog} open={open} edit={edit} refreshStats={refreshStats} />)}
   </Grid>

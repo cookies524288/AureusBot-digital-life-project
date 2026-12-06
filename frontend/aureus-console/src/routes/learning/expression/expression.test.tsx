@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 
 import { createExpression, editExpression, expressionKey, getMembers, getQuality, importLegacy, listExpressions, previewLegacy,
   previewQuality, saveGrant, saveQuality, type LegacyGroup } from './expression-api'
-import { legacyDefaults, legacyMappings, parseSelectedPackage, readFilters, validateExpression } from './expression-data'
+import { expressionBrowseMode, legacyDefaults, legacyMappings, parseSelectedPackage, readFilters, validateExpression } from './expression-data'
 import { ExpressionDetail } from './expression-dialogs'
 
 function mockApi(value: object, status = 200) {
@@ -25,6 +25,17 @@ test('列表 URL 保存分页、排序和来源，共享组按重复参数发送
   expect(Object.fromEntries(url.searchParams)).toMatchObject({ page: '3', page_size: '50', search: '甲 乙', sort_by: 'created_asc', include_legacy: 'true' })
   expect(url.searchParams.getAll('chat_ids')).toEqual(['a/1', 'b:2'])
 })
+
+test('表达范围 URL 兼容旧地址并读取三个浏览模式', () => {
+  expect(expressionBrowseMode(new URLSearchParams())).toBe('all')
+  expect(expressionBrowseMode(new URLSearchParams({ expressionScope: 'group:2' }))).toBe('group')
+  expect(expressionBrowseMode(new URLSearchParams({ expressionScope: 'chat:123' }))).toBe('chat')
+  expect(expressionBrowseMode(new URLSearchParams({ expressionBrowse: 'group' }))).toBe('group')
+  expect(expressionBrowseMode(new URLSearchParams({ expressionBrowse: 'all' }))).toBe('all')
+  expect(expressionBrowseMode(new URLSearchParams({ expressionBrowse: 'invalid', expressionScope: 'group:2' }))).toBe('group')
+  expect(expressionBrowseMode(new URLSearchParams({ expressionBrowse: 'invalid' }))).toBe('all')
+})
+
 
 test('新增会话表达和编辑原件使用不同载荷，保留服务错误', async () => {
   const request = mockApi({ success: true })
