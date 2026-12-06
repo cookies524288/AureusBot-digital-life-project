@@ -10,12 +10,20 @@ import logging
 import re
 from typing import Any
 
+from pydantic import ValidationError
+
 logger = logging.getLogger(__name__)
 
 _INT_STRING = re.compile(r"\s*-?\d+\s*")
+_TARGET_RECORD_PREFIX = re.compile(r"^[mM]([1-9][0-9]*)$")
+_POSITIVE_DIGITS = re.compile(r"^[1-9][0-9]*$")
 _KEYWORD_SEPARATORS = re.compile(r"[，,、\s]+")
 # 末尾数字前面不能紧挨小数点、正负号或另一个数字，避免把 "14.0" 或 "-5" 读成别的编号。
 _TRAILING_DIGITS = re.compile(r"(?<![.\d+-])(\d{1,10})$")
+_BOOL_ALIASES = {"true": True, "false": False}
+INVALID_TOOL_CALLS_FEEDBACK = (
+    "\n【系统提示：上一轮工具调用格式无效，请严格按已声明的工具名称和 JSON 参数格式重新调用。】"
+)
 _LENGTH_ALIASES = {
     "short": "短",
     "medium": "中",
@@ -38,6 +46,10 @@ _ADDRESSED_ALIASES = {
 _INT_FIELDS = frozenset(
     {
         "limit",
+        "offset",
+        "note_id",
+        "times",
+        "source_id",
         "followup_seconds",
         "history_record_id",
         "image_number",
@@ -56,6 +68,7 @@ _IGNORED_LEGACY_FIELDS = frozenset(
 _KNOWN_FIELDS: dict[str, frozenset[str]] = {
     "reply": frozenset(
         {
+            "monologue",
             "addressed_to_me",
             "reply_reference",
             "intent",
@@ -76,16 +89,29 @@ _KNOWN_FIELDS: dict[str, frozenset[str]] = {
             "quote_source",
         }
     ),
-    "stop": frozenset(),
-    "wait": frozenset({"seconds"}),
+    "stop": frozenset({"monologue"}),
+    "wait": frozenset({"seconds", "monologue"}),
     "chat_lookup": frozenset(
-        {"operation", "text", "seconds", "identifier", "target_kind", "target_id"}
+        {"operation", "text", "seconds", "identifier", "target_kind", "target_id", "monologue"}
     ),
-    "query_memory": frozenset({"keywords", "limit"}),
-    "read_platform_history": frozenset({"limit", "keyword", "before"}),
-    "propose_platform_history_cleanup": frozenset({"before_date"}),
-    "inbox_attention": frozenset({"read_inbox", "special_contact", "stay_in_conversation"}),
-    "robot_mark": frozenset({"is_robot", "reason", "platform", "account_id"}),
+    "query_memory": frozenset({"keywords", "limit", "monologue"}),
+    "read_platform_history": frozenset({"limit", "keyword", "before", "monologue"}),
+    "propose_platform_history_cleanup": frozenset({"before_date", "monologue"}),
+    "inbox_attention": frozenset(
+        {"read_inbox", "special_contact", "stay_in_conversation", "monologue"}
+    ),
+    "robot_mark": frozenset({"is_robot", "reason", "platform", "account_id", "monologue"}),
+    "tool_search": frozenset({"query", "limit", "monologue"}),
+    "read_tool_result": frozenset({"result_id", "offset", "limit", "monologue"}),
+    "manage_session_notes": frozenset(
+        {"action", "content", "note_id", "reason", "evidence_ref", "monologue"}
+    ),
+    "qq_send_like": frozenset({"target_user_id", "times", "monologue"}),
+    "qzone_browse_feeds": frozenset({"limit", "monologue"}),
+    "qzone_like": frozenset({"feed_id", "unlike", "monologue"}),
+    "qzone_post": frozenset({"source_id", "content", "image_asset_ids", "monologue"}),
+    "qzone_comment": frozenset({"feed_id", "content", "monologue"}),
+    "qzone_delete_post": frozenset({"feed_id", "monologue"}),
 }
 
 
@@ -116,12 +142,40 @@ def normalize_tool_arguments(name: str, arguments: dict[str, Any]) -> dict[str, 
             normalized[field] = _normalize_int(normalized[field])
     if name == "reply":
         return _normalize_reply(normalized)
+    if name == "chat_lookup":
+        if "target_kind" in normalized and _is_blank(normalized["target_kind"]):
+            del normalized["target_kind"]
+        return normalized
     if name == "query_memory":
         if "keywords" in normalized:
             normalized["keywords"] = _normalize_keywords(normalized["keywords"])
         return normalized
     if name == "read_platform_history":
+        if "keyword" in normalized and _is_blank(normalized["keyword"]):
+            del normalized["keyword"]
         return _normalize_before(normalized)
+    if name == "manage_session_notes":
+        if "note_id" in normalized and _is_blank(normalized["note_id"]):
+            del normalized["note_id"]
+        if "evidence_ref" in normalized:
+            normalized["evidence_ref"] = _normalize_evidence_ref(normalized["evidence_ref"])
+        return normalized
+    if name == "qq_send_like":
+        if "target_user_id" in normalized:
+            normalized["target_user_id"] = _normalize_str_id(
+                normalized["target_user_id"], strip_str=True
+            )
+        return normalized
+    if name == "qzone_like":
+        if "feed_id" in normalized:
+            normalized["feed_id"] = _normalize_str_id(normalized["feed_id"])
+        if "unlike" in normalized:
+            normalized["unlike"] = _normalize_bool(normalized["unlike"])
+        return normalized
+    if name in ("qzone_comment", "qzone_delete_post"):
+        if "feed_id" in normalized:
+            normalized["feed_id"] = _normalize_str_id(normalized["feed_id"])
+        return normalized
     if name == "robot_mark":
         for field in ("platform", "account_id"):
             value = normalized.get(field)
@@ -196,11 +250,16 @@ def _normalize_qq_action(arguments: dict[str, Any]) -> dict[str, Any]:
 
 
 def _normalize_reply(arguments: dict[str, Any]) -> dict[str, Any]:
-    """归一化 reply 的篇幅、判断、可选空串、嵌套编号和日程编号。"""
+    """归一化 reply 的篇幅、判断、可选空串、目标序号、嵌套编号和日程编号。"""
     normalized = dict(arguments)
-    for field in ("intent", "reason", "length"):
+    for field in ("reply_reference", "intent", "reason", "length"):
         if field in normalized and _is_blank(normalized[field]):
             del normalized[field]
+    target_id = normalized.get("target_record_id")
+    if isinstance(target_id, str):
+        match = _TARGET_RECORD_PREFIX.fullmatch(target_id)
+        if match is not None:
+            normalized["target_record_id"] = int(match.group(1))
     if "length" in normalized:
         normalized["length"] = _normalize_length(normalized["length"])
     if "addressed_to_me" in normalized:
@@ -231,3 +290,74 @@ def _normalize_before(arguments: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(before, dict) or "id" not in before:
         return arguments
     return {**arguments, "before": {**before, "id": _normalize_int(before["id"])}}
+
+
+def _normalize_evidence_ref(value: Any) -> Any:
+    """把正整数或纯正整数字符串归一化为 m<id> 形式。"""
+    if type(value) is int and value > 0:
+        return f"m{value}"
+    if isinstance(value, str) and _POSITIVE_DIGITS.fullmatch(value):
+        return f"m{value}"
+    return value
+
+
+def _normalize_str_id(value: Any, *, strip_str: bool = False) -> Any:
+    """把非 bool 整数编号转成字符串；按需裁剪字符串首尾空白。"""
+    if type(value) is int:
+        return str(value)
+    if strip_str and isinstance(value, str):
+        return value.strip()
+    return value
+
+
+def _normalize_bool(value: Any) -> Any:
+    """把 true/false 字符串（忽略大小写和前后空白）转成布尔值。"""
+    if isinstance(value, str):
+        return _BOOL_ALIASES.get(value.strip().lower(), value)
+    return value
+
+
+def interest_only_errors(error: ValidationError) -> bool:
+    """所有校验错误都落在 interest 字段内时返回 True（D115）。"""
+    errors = error.errors()
+    return bool(errors) and all(item["loc"][:1] == ("interest",) for item in errors)
+
+
+def validation_reason(error: ValidationError) -> str:
+    """把校验错误写成带最多三个字段路径的拒绝原因（D180）。"""
+    fields = list(
+        dict.fromkeys(".".join(str(part) for part in item["loc"]) for item in error.errors())
+    )
+    fields = [field for field in fields if field][:3]
+    return "工具参数无效" + (f"：{'、'.join(fields)}" if fields else "")
+
+
+def log_validation_failure(name: str, error: ValidationError) -> None:
+    """记录字段位置、错误类型和说明，不记录模型给出的值（D180）。"""
+    logger.warning(
+        "规划工具 %s 参数校验失败：%s",
+        name,
+        [(item["loc"], item["type"], item["msg"]) for item in error.errors()],
+    )
+
+
+def format_validation_feedback(
+    name: str, error: ValidationError, *, deferred_hidden: bool = False
+) -> str:
+    """生成不含原始输入值的参数纠错提示，供 Planner 重试（D180）。"""
+    reason = validation_reason(error)
+    if deferred_hidden:
+        return f"{reason}。请先调用 tool_search 查看该工具完整参数后再试。"
+    details = "；".join(
+        f"{'.'.join(str(part) for part in item['loc']) or '参数'}: {item['msg']}"
+        for item in error.errors()[:3]
+    )
+    return f"工具 {name} 参数校验失败（{details}），请按参数要求修正后重试。"
+
+
+def format_semantic_feedback(name: str) -> str:
+    """生成不含原始输入值的语义纠错提示，供 Planner 重试（D180）。"""
+    return (
+        f"工具 {name} 的参数组合不合法或目标无效"
+        "（请检查目标编号、操作类型或互斥字段），请修正后重试。"
+    )

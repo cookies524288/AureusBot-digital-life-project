@@ -413,3 +413,226 @@ async def test_reply_after_platform_history_keeps_monologue_in_plan() -> None:
     assert actions[-1].reason == "已选择回复"
     assert plan.monologue == "我想回应"
     assert plan.monologue not in str(actions[-1].to_metadata())
+
+
+@pytest.mark.asyncio
+async def test_validation_error_retries_without_leaking_input_and_succeeds() -> None:
+    secret_text = "绝密私聊原文_不应出现"
+    requests: list[OrganRequest] = []
+    responses = iter(
+        (
+            (ToolCall("reply", "c1", {"addressed_to_me": "yes", "monologue": secret_text}),),
+            (_REPLY,),
+        )
+    )
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        return OrganResponse("planner", "", tool_calls=next(responses))
+
+    async def retrieve(_words: tuple[str, ...], _limit: int | None) -> None:
+        pytest.fail("不应查询记忆")
+
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(),
+        call,
+        retrieve,
+        loop_config=PlannerToolLoopConfig(),
+    )
+    assert plan is not None and plan.should_reply
+    assert len(requests) == 2
+    feedback = requests[1].tool_history[0].results[0].content
+    assert "monologue" in feedback
+    assert secret_text not in feedback
+
+
+@pytest.mark.asyncio
+async def test_two_error_retries_succeed_on_third_attempt_and_three_fail() -> None:
+    async def retrieve(_words: tuple[str, ...], _limit: int | None) -> None:
+        pytest.fail("不应查询记忆")
+
+    bad_1 = ToolCall("reply", "e1", {"addressed_to_me": "yes"})
+    bad_2 = ToolCall("reply", "e2", {"addressed_to_me": "maybe", "monologue": "我想回应"})
+    ok_responses = iter(((bad_1,), (bad_2,), (_REPLY,)))
+
+    async def call_ok(_request: OrganRequest) -> OrganResponse:
+        return OrganResponse("planner", "", tool_calls=next(ok_responses))
+
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(),
+        call_ok,
+        retrieve,
+        loop_config=PlannerToolLoopConfig(),
+    )
+    assert plan is not None and plan.should_reply
+
+    bad_3 = ToolCall(
+        "reply",
+        "f3",
+        {"addressed_to_me": "yes", "length": "invalid", "monologue": "我想回应"},
+    )
+    fail_responses = iter(((bad_1,), (bad_2,), (bad_3,)))
+
+    async def call_fail(_request: OrganRequest) -> OrganResponse:
+        return OrganResponse("planner", "", tool_calls=next(fail_responses))
+
+    actions: list[PlannerAction] = []
+    failed_plan, failed_recalled = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(),
+        call_fail,
+        retrieve,
+        actions=actions,
+        loop_config=PlannerToolLoopConfig(),
+    )
+    assert failed_plan is None and failed_recalled is None
+    assert actions[-1].status == "rejected"
+
+
+@pytest.mark.asyncio
+async def test_semantic_failure_retries_and_succeeds() -> None:
+    requests: list[OrganRequest] = []
+    responses = iter(
+        (
+            (
+                ToolCall(
+                    "reply",
+                    "bad-target",
+                    {"addressed_to_me": "yes", "monologue": "我想回应", "target_record_id": 999},
+                ),
+            ),
+            (
+                ToolCall(
+                    "reply",
+                    "good-target",
+                    {"addressed_to_me": "yes", "monologue": "我想回应", "target_record_id": 1},
+                ),
+            ),
+        )
+    )
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        return OrganResponse("planner", "", tool_calls=next(responses))
+
+    async def retrieve(_words: tuple[str, ...], _limit: int | None) -> None:
+        pytest.fail("不应查询记忆")
+
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(PlannerToolOptions(target_record_ids=(1,))),
+        call,
+        retrieve,
+        loop_config=PlannerToolLoopConfig(),
+    )
+    assert plan is not None and plan.target_record_id == 1
+    assert len(requests) == 2
+    assert "参数组合不合法" in requests[1].tool_history[0].results[0].content
+
+
+@pytest.mark.asyncio
+async def test_tool_calls_invalid_retries_within_budget_and_terminates_when_exhausted() -> None:
+    requests: list[OrganRequest] = []
+    ok_responses = iter(
+        (
+            OrganResponse("planner", "", metadata={"tool_calls_invalid": True}, tool_calls=()),
+            OrganResponse("planner", "", tool_calls=(_REPLY,)),
+        )
+    )
+
+    async def call_ok(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        return next(ok_responses)
+
+    async def retrieve(_words: tuple[str, ...], _limit: int | None) -> None:
+        pytest.fail("不应查询记忆")
+
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(),
+        call_ok,
+        retrieve,
+        loop_config=PlannerToolLoopConfig(),
+    )
+    assert plan is not None and plan.should_reply
+    assert "工具调用格式无效" in requests[1].prompt
+
+    actions: list[PlannerAction] = []
+
+    async def call_always_invalid(_request: OrganRequest) -> OrganResponse:
+        return OrganResponse("planner", "", metadata={"tool_calls_invalid": True}, tool_calls=())
+
+    failed_plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(),
+        call_always_invalid,
+        retrieve,
+        actions=actions,
+        loop_config=PlannerToolLoopConfig(),
+    )
+    assert failed_plan is None
+    assert actions[-1].reason == "工具请求无效或不止一个，未执行"
+
+
+@pytest.mark.asyncio
+async def test_disabled_tool_with_valid_call_id_retries_then_succeeds() -> None:
+    requests: list[OrganRequest] = []
+    responses = iter(
+        (
+            (ToolCall("query_memory", "disabled-1", {"keywords": ["木卫二"]}),),
+            (_REPLY,),
+        )
+    )
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        return OrganResponse("planner", "", tool_calls=next(responses))
+
+    async def retrieve(_words: tuple[str, ...], _limit: int | None) -> None:
+        pytest.fail("未启用工具不应执行")
+
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(PlannerToolOptions(recall=False)),
+        call,
+        retrieve,
+        loop_config=PlannerToolLoopConfig(),
+    )
+    assert plan is not None and plan.should_reply
+    assert "未启用" in requests[1].tool_history[0].results[0].content
+
+
+@pytest.mark.asyncio
+async def test_batch_with_invalid_then_valid_query_keeps_paired_exchange() -> None:
+    requests: list[OrganRequest] = []
+    responses = iter(
+        (
+            (
+                ToolCall("query_memory", "bad-q", {"keywords": ["短"]}),
+                _query("good-q", "木卫二"),
+            ),
+            (_REPLY,),
+        )
+    )
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        return OrganResponse("planner", "", tool_calls=next(responses))
+
+    async def retrieve(words: tuple[str, ...], _limit: int | None) -> tuple[str, tuple[str, ...]]:
+        return "记忆结果", words
+
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(PlannerToolOptions(recall=True)),
+        call,
+        retrieve,
+        loop_config=PlannerToolLoopConfig(),
+    )
+    assert plan is not None and plan.should_reply
+    exchange = requests[1].tool_history[0]
+    assert [c.call_id for c in exchange.calls] == ["bad-q", "good-q"]
+    assert [r.call_id for r in exchange.results] == ["bad-q", "good-q"]
+    assert exchange.results[1].content == "记忆结果"
