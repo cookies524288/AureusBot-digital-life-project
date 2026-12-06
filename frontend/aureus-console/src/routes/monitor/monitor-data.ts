@@ -1,5 +1,6 @@
-import { apiData, ApiError } from '../../lib/api'
+import { ApiError } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
+import { typedGet, type EndpointResponse } from '../../lib/typed-api'
 import { readTimeline, type TimelinePage } from '../timeline-data'
 
 export const MONITOR_SAMPLE_MS = 10_000
@@ -20,36 +21,10 @@ export interface IssueFilter {
 }
 export const initialIssueFilter: IssueFilter = { hours: 24, level: '', source: '' }
 
-export interface Issue {
-  key: string
-  title: string
-  level: keyof typeof issueLevels
-  source: keyof typeof issueSources
-  category: string
-  impact: string
-  suggestion: string
-  module?: string
-  function?: string
-  count: number
-  first_seen: string
-  last_seen: string
-}
-
-export interface IssuesPage {
-  enabled: boolean
-  log_readable: boolean
-  truncated: boolean
-  items: Issue[]
-}
-
-export interface MonitorOverview {
-  thinking: boolean
-  maintenance_paused?: boolean
-  current_task: string
-  energy_level: number | null
-  energy_tier: string
-  state_text: string
-}
+export type IssuesPage = EndpointResponse<'GET /api/monitor/issues'>
+export type Issue = IssuesPage['items'][number]
+type MonitorOverview = Pick<EndpointResponse<'GET /api/overview'>,
+  'thinking' | 'maintenance_paused' | 'current_task' | 'energy_level' | 'energy_tier' | 'state_text'>
 
 export const statusFeeds = [
   { id: 'hormones', title: '激素', hours: 72, limit: 10, types: 'hormone_triggered,judgment',
@@ -79,8 +54,7 @@ function ensureCurrent(signal: AbortSignal, auth: ReturnType<typeof getAuth>) {
 
 export async function readIssues(filter: IssueFilter, signal: AbortSignal): Promise<IssuesPage> {
   const auth = getAuth()
-  const params = new URLSearchParams({ hours: String(filter.hours), level: filter.level, source: filter.source })
-  const result = await apiData<IssuesPage>(`/api/monitor/issues?${params}`, { signal })
+  const result = await typedGet('/api/monitor/issues', { signal, query: filter })
   ensureCurrent(signal, auth)
   return result
 }
@@ -88,7 +62,7 @@ export async function readIssues(filter: IssueFilter, signal: AbortSignal): Prom
 export async function readMonitorStatus(signal: AbortSignal): Promise<MonitorStatus> {
   const auth = getAuth()
   const [overview, ...feeds] = await Promise.all([
-    apiData<MonitorOverview>('/api/overview', { signal }),
+    typedGet('/api/overview', { signal }),
     ...statusFeeds.map(async feed => {
       try {
         return { data: await readTimeline(feed.hours, feed.limit, signal, feed.types) }
@@ -102,7 +76,7 @@ export async function readMonitorStatus(signal: AbortSignal): Promise<MonitorSta
   return { overview, feeds }
 }
 
-export function issueNotices(data: IssuesPage) {
+export function issueNotices(data: Pick<IssuesPage, 'enabled' | 'items' | 'log_readable' | 'truncated'>) {
   if (!data.enabled) return '日志未接入。'
   return [
     !data.items.length && '这段时间没有记录到问题。',

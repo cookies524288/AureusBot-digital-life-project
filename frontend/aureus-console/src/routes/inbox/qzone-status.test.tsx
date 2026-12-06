@@ -34,7 +34,7 @@ test('从 QQ 空间状态 API 读取回执并渲染为只读资料', async () =>
 })
 
 test('QQ 空间设置生成可保存的嵌套白名单和开关', () => {
-  const fields = configFields({ exists: false, config: {}, readonly: [], no_default: [], password_sections: [], schema: {
+  const fields = configFields({ exists: false, biochemical_sources: {}, chat_meme_glossary_count: 0, config: {}, readonly: [], no_default: [], password_sections: [], schema: {
     properties: { qzone: { $ref: '#/$defs/QzoneConfig' } },
     $defs: { QzoneConfig: { properties: {
       enabled: { type: 'boolean', default: false, 'x-aureus-meta': { title: '启用 QQ 空间', hint: '', tab: 'qzone' } },

@@ -4,6 +4,7 @@ import { configFieldEffect, configFields, configGroups, visibleConfigTabs, neste
 
 test('补图阈值由schema控制；通用与QQ分区可共同搜索，写回真实配置节', () => {
   const data: ConfigData = {
+    biochemical_sources: {}, chat_meme_glossary_count: 0,
     exists: true, readonly: ['config_version'], password_sections: [], no_default: [],
     config: { config_version: 1, log_level: 'INFO', heartbeat: { qq_emoji_followup_threshold: 0.25 } },
     schema: { properties: {
@@ -34,6 +35,7 @@ test('补图阈值由schema控制；通用与QQ分区可共同搜索，写回真
 test('QQ 补图与斗图冷却分别显示有效值，并按真实配置键保存', () => {
   const cooldown = { type: 'number', minimum: 0, maximum: 86400 }
   const data: ConfigData = {
+    biochemical_sources: {}, chat_meme_glossary_count: 0,
     exists: true, readonly: [], password_sections: [], no_default: [],
     config: { heartbeat: { qq_emoji_followup_cooldown_seconds: 75, qq_emoji_duel_cooldown_seconds: 75 } },
     schema: { properties: { heartbeat: { $ref: '#/$defs/HeartbeatConfig' } }, $defs: { HeartbeatConfig: { properties: {
@@ -59,6 +61,7 @@ test('QQ 补图与斗图冷却分别显示有效值，并按真实配置键保�
 
 test('QQ 空间工作目录支持填写和清空', () => {
   const data: ConfigData = {
+    biochemical_sources: {}, chat_meme_glossary_count: 0,
     exists: true, readonly: [], password_sections: [], no_default: [],
     config: { qzone: { bot_work_directory: 'E:/Aureus' } },
     schema: { properties: { qzone: { $ref: '#/$defs/QzoneConfig' } }, $defs: { QzoneConfig: { properties: {
@@ -77,6 +80,7 @@ test('QQ 空间工作目录支持填写和清空', () => {
 
 test('元数据新增分组无需登记前端映射，并遵守隐藏与只读理由', () => {
   const data: ConfigData = {
+    biochemical_sources: {}, chat_meme_glossary_count: 0,
     exists: false, readonly: [], no_default: [], password_sections: [], config: {},
     schema: { properties: {
       preview: { type: 'boolean', default: false, 'x-aureus-meta': {

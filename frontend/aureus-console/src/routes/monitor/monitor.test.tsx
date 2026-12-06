@@ -11,7 +11,7 @@ import { monitorDestination } from './paths'
 
 afterEach(() => vi.unstubAllGlobals())
 
-const issue: Issue & { samples: string[] } = {
+const issue: Issue = {
   key: 'synthetic', title: '合成投递失败', level: 'error', source: 'channel', category: '投递失败',
   impact: '可能延迟', suggestion: '检查通道', module: 'safe.module', function: 'send', count: 3,
   first_seen: '2026-11-30T00:00:00Z', last_seen: '2026-11-30T01:00:00Z', samples: ['原始私有异常不显示'],
@@ -19,7 +19,7 @@ const issue: Issue & { samples: string[] } = {
 const emptyPage: TimelinePage = { summary: {}, records: [], next_before_id: null, since_id: 0,
   has_more: false, context: { message_limit: 0, boundary_id: null } }
 const status: MonitorStatus = {
-  overview: { thinking: false, current_task: '', energy_level: 0, energy_tier: '', state_text: '第一行\n\n第二行' },
+  overview: { thinking: false, maintenance_paused: false, current_task: '', energy_level: 0, energy_tier: '', state_text: '第一行\n\n第二行' },
   feeds: [{ data: emptyPage }, { error: '合成读取失败' }, { data: emptyPage }],
 }
 

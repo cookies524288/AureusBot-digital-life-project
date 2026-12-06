@@ -1,27 +1,13 @@
 import { queryOptions } from '@tanstack/react-query'
 
-import { ApiError, apiData } from '../../lib/api'
+import { ApiError } from '../../lib/api'
+import type { components } from '../../lib/generated/api-types'
+import { typedGet, type EndpointResponse } from '../../lib/typed-api'
 import { configSections } from './fields'
 import { qqGroups } from './qq-fields'
 
-export interface ConfigFieldMeta {
-  title: string; hint: string; tab: string; group?: string; effect?: 'live' | 'restart'
-  choice_labels?: Record<string, string> | null; order?: number; hidden?: boolean; readonly_reason?: string | null
-}
-
-export interface SchemaNode {
-  'x-aureus-meta'?: ConfigFieldMeta
-  $ref?: string; properties?: Record<string, SchemaNode>; $defs?: Record<string, SchemaNode>
-  type?: string; anyOf?: SchemaNode[]; enum?: (string | number)[]; const?: string | number
-  minimum?: number; maximum?: number; exclusiveMinimum?: number; exclusiveMaximum?: number
-  default?: unknown
-}
-
-export interface ConfigData {
-  exists: boolean; config: Record<string, unknown>; schema: SchemaNode
-  readonly: string[]; password_sections: string[]; no_default: string[]; chat_meme_glossary_count?: number
-  biochemical_sources?: Record<string, string>
-}
+export type SchemaNode = components['schemas']['RuntimeSchemaNode']
+export type ConfigData = EndpointResponse<'GET /api/config'>
 
 export interface ConfigField {
   key: string; section: string; field: string; title: string; hint: string
@@ -33,7 +19,7 @@ export interface ConfigField {
 export const configKey = ['config', 'runtime'] as const
 export const challengeKey = ['config', 'qq-challenge'] as const
 export const configOptions = queryOptions({ queryKey: configKey,
-  queryFn: ({ signal }) => apiData<ConfigData>('/api/config', { signal }), staleTime: 30_000 })
+  queryFn: ({ signal }) => typedGet('/api/config', { signal }), staleTime: 30_000 })
 
 export const fontField = { key: 'aureus-font', tab: '', title: '界面字体', hint: '选择这台浏览器显示 Aureus 时使用的字体，切换后立即生效。' }
 

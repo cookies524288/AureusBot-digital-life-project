@@ -1,4 +1,4 @@
-import { apiData } from '../../lib/api'
+import { typedGet, type EndpointResponse } from '../../lib/typed-api'
 import type { Model, ModelsConfig, ModelsView, Organ, Provider } from '../models/models-data'
 
 export interface OrganConnection { source: string | null; target: string | null; kind: 'call' | 'return' | 'relay'; label: string }
@@ -70,20 +70,13 @@ export function embeddingOrgan(name: string) {
   return name === 'text_embedding' || name === 'image_embedding'
 }
 
-export interface IndexItem {
-  kind: 'expression' | 'images' | 'emoji_cache' | 'memory_rerank'
-  state: 'disabled' | 'no_model' | 'unavailable' | 'on_demand' | 'empty' | 'missing' | 'partial' | 'complete'
-  route: number | null; established: number | null; eligible: number | null
-}
+export type IndexItem = EndpointResponse<'GET /api/organs/{organ}/index-progress'>['items'][number]
+export type PlannerTool = EndpointResponse<'GET /api/organs/{organ}/planner-tools'>['tools'][number]
 
 export function readIndex(organ: string, signal: AbortSignal) {
-  return apiData<{ items: IndexItem[] }>(`/api/organs/${encodeURIComponent(organ)}/index-progress`, { signal })
+  return typedGet('/api/organs/{organ}/index-progress', { signal, path: { organ } })
 }
 
-export interface PlannerTool { name: string; description: string; parameters: {
-  properties?: Record<string, { description?: string }>; required?: string[]
-} }
-
 export function readTools(organ: string, signal: AbortSignal) {
-  return apiData<{ tools: PlannerTool[] }>(`/api/organs/${encodeURIComponent(organ)}/planner-tools`, { signal })
+  return typedGet('/api/organs/{organ}/planner-tools', { signal, path: { organ } })
 }

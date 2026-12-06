@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react'
 
-import { apiData } from './api'
-import { currentTheme, subscribeTheme, type Theme } from './theme'
+import { typedDelete, typedGet, typedPostForm, typedPut, type EndpointResponse } from './typed-api'
+import { currentTheme, subscribeTheme } from './theme'
 import { setIconOverrides, type IconName, type IconOverride } from '../ui/icons/registry'
-import { applyMotionPresets, type MotionPresetMap } from '../ui/motion/presets'
+import { applyMotionPresets } from '../ui/motion/presets'
 
 export const BUILTIN_THEME_PACK = 'builtin-warm-paper'
 export const THEME_PACK_CHANGE = 'aureus-theme-pack-change'
@@ -13,23 +13,23 @@ const startupTimeoutMs = 4000
 const reducedMotionStyle = `@layer aureus-theme-reduced-motion { @media (prefers-reduced-motion: reduce) { :where(*, *::before, *::after) { animation: none !important; transition: none !important; } } }`
 let reducedMotionGuard: HTMLStyleElement | undefined
 
-export interface ThemePack {
-  id: string
-  name: string
-  version: string
-  description?: string
-  modes: Theme[]
-  entry_css?: string[]
-  motion_presets?: MotionPresetMap
-  icons?: Partial<Record<IconName, IconOverride>>
+export type ActiveThemePack = EndpointResponse<'GET /api/theme-packs/active'>
+export type ThemePack = ActiveThemePack['pack']
+
+export function readThemePacks(signal: AbortSignal) {
+  return typedGet(THEME_PACK_API, { signal })
 }
 
-export interface ActiveThemePack {
-  active_id: string
-  pack: ThemePack
-  fallback_to_default: boolean
-  fallback_reason: string | null
-  revision: string
+export function selectThemePack(packId: string) {
+  return typedPut('/api/theme-packs/active', { pack_id: packId })
+}
+
+export function importThemePack(file: File, overwrite: boolean) {
+  return typedPostForm('/api/theme-packs/import', { file, overwrite: overwrite || undefined })
+}
+
+export function deleteThemePack(packId: string) {
+  return typedDelete('/api/theme-packs/{pack_id}', { path: { pack_id: packId } })
 }
 
 interface ThemePackState {
@@ -161,7 +161,7 @@ export function applyActiveThemePack(value: ActiveThemePack) {
 export async function refreshThemePack() {
   const sequence = ++activationSequence
   try {
-    const value = await apiData<ActiveThemePack>(`${THEME_PACK_API}/active`, {
+    const value = await typedGet('/api/theme-packs/active', {
       ignoreUnauthorized: true,
       signal: AbortSignal.timeout(startupTimeoutMs),
     })

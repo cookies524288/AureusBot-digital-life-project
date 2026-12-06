@@ -10,6 +10,7 @@ import QQSettings from './index'
 const meta = (title: string, group: string) => ({ 'x-aureus-meta': { title, hint: '', tab: 'qq', group } })
 
 const sample: ConfigData = {
+  biochemical_sources: {}, chat_meme_glossary_count: 0,
   exists: true, readonly: ['qq.endpoint', 'heartbeat.chat_meme_glossary'], no_default: [], password_sections: ['web'],
   config: { qq: { endpoint: 'ws://synthetic.invalid', poke_cooldown_seconds: 30 },
     heartbeat: { qq_emoji_followup_enabled: false, qq_reaction_allowed_ids: ['66'], quote_distance_threshold: 8, chat_meme_glossary: {} },
@@ -61,7 +62,7 @@ test('QQ设置保留六组、只读词典、跨节密码及真实全局恢复按
   expect(html).toContain('当前网页密码')
   expect(html).toContain('恢复全部默认设置')
   expect(html).not.toContain('恢复 QQ 默认')
-  expect(html).toContain('自定义 条数未知 条')
+  expect(html).toContain('自定义 0 条')
   expect(html).not.toContain('token_key')
   client.clear()
 })

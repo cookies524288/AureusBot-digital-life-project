@@ -4,6 +4,7 @@ import type { FormEvent, KeyboardEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiData, jsonPost } from '../../lib/api'
+import { typedGet, typedPost, typedPut } from '../../lib/typed-api'
 import { getAuth, requestPasswordChange } from '../../lib/auth'
 import { queryKeys } from '../../lib/query'
 import { focusAfterRouteEntrance } from '../../lib/route-focus'
@@ -76,7 +77,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   const status = useQuery({ queryKey: ['config', 'qq-status'], enabled: selected === 'qq' && !!data,
     queryFn: ({ signal }) => apiData<{ enabled: boolean; connected: boolean; last_error: string | null }>('/api/qq/status', { signal }) })
   const session = useQuery({ queryKey: ['config', 'qq-session'], enabled: selected === 'qq' && !!data,
-    queryFn: ({ signal }) => apiData<{ qq_link?: boolean }>('/api/status', { signal }) })
+    queryFn: ({ signal }) => typedGet('/api/status', { signal }) })
   const challenge = useQuery<Challenge | null>({ queryKey: challengeKey, queryFn: () => null, enabled: false, staleTime: Infinity }).data
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
@@ -201,9 +202,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   async function save() {
     if (!data || invalid || !Object.keys(draft.values).length) return
     const currentSession = getAuth()
-    const result = await apiData<{ changed: string[]; restart_required: boolean }>('/api/config', {
-      ...jsonPost({ changes: nestedChanges(draft.values), password: takePassword() }), method: 'PUT',
-    })
+    const result = await typedPut('/api/config', { changes: nestedChanges(draft.values), password: takePassword() })
     if (getAuth() !== currentSession) return
     updateDraft(emptyDraft())
     setRestart(result.restart_required)
@@ -218,8 +217,8 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   async function restoreField(field: ConfigField) {
     if (!data) return
     const currentSession = getAuth()
-    const result = await apiData<{ value: unknown; changed: boolean; restart_required: boolean }>('/api/config/restore-default',
-      jsonPost({ field: field.key, password: data.password_sections.includes(field.section) ? takePassword() : undefined }))
+    const result = await typedPost('/api/config/restore-default',
+      { field: field.key, password: data.password_sections.includes(field.section) ? takePassword() : undefined })
     if (getAuth() !== currentSession) return
     client.setQueryData<ConfigData>(configKey, current => current && { ...current,
       config: changeConfigValue(current.config, field, result.value) })
@@ -239,8 +238,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     form.reset()
     await perform(async () => {
       const currentSession = getAuth()
-      const result = await apiData<{ config: ConfigData['config']; changed: string[]; restart_required: boolean }>(
-        '/api/config/restore-defaults', jsonPost({ password: confirmedPassword }))
+      const result = await typedPost('/api/config/restore-defaults', { password: confirmedPassword })
       if (getAuth() !== currentSession || !data) return
       await client.cancelQueries({ queryKey: configKey, exact: true })
       if (getAuth() !== currentSession) return

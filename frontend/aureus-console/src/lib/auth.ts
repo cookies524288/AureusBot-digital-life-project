@@ -1,14 +1,11 @@
 import { useSyncExternalStore } from 'react'
 
-import { advanceApiSession, api, apiData, apiFailure, jsonPost, setUnauthorizedHandler } from './api'
+import { advanceApiSession, apiData, apiFailure, setUnauthorizedHandler } from './api'
+import { typedGetResponse, typedPost, typedPostResponse, type EndpointResponse } from './typed-api'
 import { queryClient } from './query'
 import { clearActiveRequests } from './wait'
 
-export interface SessionStatus {
-  must_change_password: boolean
-  incremental_updates?: boolean
-  bot_pronoun?: string
-}
+export type SessionStatus = EndpointResponse<'GET /api/status'>
 
 const DEFAULT_BOT_PRONOUN = 'Ta'
 
@@ -82,7 +79,7 @@ setUnauthorizedHandler(() => {
 export function refreshAuth() {
   if (pendingStatus) return pendingStatus
   const current = generation
-  pendingStatus = api<SessionStatus>('/api/status', { ignoreUnauthorized: true }).then(response => {
+  pendingStatus = typedGetResponse('/api/status', { ignoreUnauthorized: true }).then(response => {
     if (current !== generation) return
     if (response.status === 401) {
       resetSession({ mode: 'login' })
@@ -106,7 +103,7 @@ export function refreshAuth() {
 
 export async function login(password: string) {
   const current = generation
-  await apiData('/api/login', { ...jsonPost({ password }), ignoreUnauthorized: true })
+  await typedPost('/api/login', { password }, { ignoreUnauthorized: true })
   if (current !== generation) return
   resetSession({ mode: 'checking' })
   await refreshAuth()
@@ -129,11 +126,10 @@ export function cancelPasswordChange() {
 
 export async function changePassword(oldPassword: string, newPassword: string) {
   const current = generation
-  const response = await api('/api/password', {
-    ...jsonPost({ old_password: oldPassword, new_password: newPassword }), ignoreUnauthorized: true,
-  })
+  const response = await typedPostResponse('/api/password', { old_password: oldPassword, new_password: newPassword },
+    { ignoreUnauthorized: true })
   if (response.status === 401) {
-    const check = await api('/api/status', { ignoreUnauthorized: true })
+    const check = await typedGetResponse('/api/status', { ignoreUnauthorized: true })
     if (current === generation && check.status === 401) {
       resetSession({ mode: 'login', message: '登录已失效，请重新登录。' })
     }
@@ -146,7 +142,7 @@ export async function changePassword(oldPassword: string, newPassword: string) {
 
 export async function logout() {
   const current = generation
-  const response = await api('/api/logout', { method: 'POST', ignoreUnauthorized: true })
+  const response = await typedPostResponse('/api/logout', undefined, { ignoreUnauthorized: true })
   if (!response.ok && response.status !== 401) throw apiFailure(response)
   if (current === generation) resetSession({ mode: 'login', message: '已退出登录。' })
 }

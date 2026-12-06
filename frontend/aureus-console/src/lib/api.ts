@@ -52,7 +52,7 @@ export async function api<Data>(path: string, options: ApiOptions = {}): Promise
   const { ok, status } = response
   const retryAfter = response.headers.get('Retry-After')
   let data: Data | null = null
-  if (status !== 204 && options.method?.toUpperCase() !== 'HEAD') {
+  if (status !== 204 && status !== 205 && options.method?.toUpperCase() !== 'HEAD') {
     try {
       data = await response.json() as Data
     } catch (error) {
@@ -91,9 +91,12 @@ export function apiFailure(response: ApiResponse<unknown>): ApiError {
   return new ApiError(status, message, retryAfter)
 }
 
-export async function apiData<Data>(path: string, options?: ApiOptions): Promise<Data> {
+export function apiData<Data>(path: string, options?: ApiOptions): Promise<Data>
+export function apiData<Data>(path: string, options: ApiOptions, allowNoContent: true): Promise<Data | undefined>
+export async function apiData<Data>(path: string, options?: ApiOptions, allowNoContent = false): Promise<Data | undefined> {
   const response = await api<Data>(path, options)
   if (!response.ok) throw apiFailure(response)
+  if (allowNoContent && (response.status === 204 || response.status === 205)) return undefined
   if (response.data === null) throw new ApiError(response.status, '服务未返回预期的数据。')
   return response.data
 }

@@ -1,21 +1,15 @@
 import { useId, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
-import { api, apiData, apiFailure, jsonPost } from '../../lib/api'
+import { apiFailure } from '../../lib/api'
 import { applyDensity, currentDensity, densityLabels, subscribeDensity, type Density } from '../../lib/density'
 import { currentTheme } from '../../lib/theme'
 import {
-  applyActiveThemePack, BUILTIN_THEME_PACK, refreshThemePack, THEME_PACK_API, THEME_PACK_QUERY_KEY, themePackMessage, useThemePackState,
-  type ActiveThemePack, type ThemePack,
+  applyActiveThemePack, BUILTIN_THEME_PACK, deleteThemePack, importThemePack, readThemePacks, refreshThemePack,
+  selectThemePack, THEME_PACK_API, THEME_PACK_QUERY_KEY, themePackMessage, useThemePackState, type ThemePack,
 } from '../../lib/theme-pack'
 import { Button, ButtonGroup, ConfirmDialog, Field, FilePicker, FormRow, NoticeSurface, Select } from '../../ui'
 import { DesignGallery } from '../../ui/gallery/DesignGallery'
-
-interface ThemePackCatalog {
-  active_id: string
-  packs: ThemePack[]
-  invalid_packs: { id: string; directory: string; errors: string[] }[]
-}
 
 export function AppearancePanel() {
   const densityId = useId()
@@ -23,7 +17,7 @@ export function AppearancePanel() {
   const state = useThemePackState()
   const catalog = useQuery({
     queryKey: THEME_PACK_QUERY_KEY,
-    queryFn: ({ signal }) => apiData<ThemePackCatalog>(THEME_PACK_API, { signal }),
+    queryFn: ({ signal }) => readThemePacks(signal),
   })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
@@ -41,18 +35,13 @@ export function AppearancePanel() {
   }
 
   async function selectPack(id: string) {
-    const active = await apiData<ActiveThemePack>(`${THEME_PACK_API}/active`, {
-      ...jsonPost({ pack_id: id }), method: 'PUT',
-    })
+    const active = await selectThemePack(id)
     await applyActiveThemePack(active)
     await catalog.refetch({ throwOnError: true })
   }
 
   async function importPack(file: File, overwrite = false) {
-    const body = new FormData()
-    body.set('file', file)
-    if (overwrite) body.set('overwrite', 'true')
-    const response = await api<ThemePack | { detail: string[] }>(`${THEME_PACK_API}/import`, { method: 'POST', body })
+    const response = await importThemePack(file, overwrite)
     if (response.status === 409 && !overwrite) { setConfirmation({ file }); return }
     if (response.status === 422 && response.data && 'detail' in response.data && Array.isArray(response.data.detail)) {
       throw new Error(response.data.detail.join('；'))
@@ -76,8 +65,7 @@ export function AppearancePanel() {
     if (!action) return
     await perform(async () => {
       if ('file' in action) { await importPack(action.file, true); return }
-      const response = await api(`${THEME_PACK_API}/${encodeURIComponent(action.pack.id)}`, { method: 'DELETE' })
-      if (!response.ok) throw apiFailure(response)
+      await deleteThemePack(action.pack.id)
       await refreshThemePack()
       await catalog.refetch({ throwOnError: true })
     })

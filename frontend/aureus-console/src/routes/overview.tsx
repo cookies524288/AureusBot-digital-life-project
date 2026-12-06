@@ -6,6 +6,7 @@ import { ThemeToggle } from '../Shell';
 import { ShellIcon } from '../shell-icons';
 import { OverviewTile, StatusEmitter, useOverviewTilt } from './overview-motion';
 import { apiData } from '../lib/api';
+import { typedGet } from '../lib/typed-api';
 import { queryKeys } from '../lib/query';
 import { runActiveRequest, useInitialReadWait } from '../lib/wait';
 import { accessRevoked, displayError, eventName, formatRecordTime, readTimeline } from './timeline-data';
@@ -13,19 +14,6 @@ import type { ReplyMonologue, TimelineRecord } from './timeline-data';
 import { callStatus, durationText, objectEntries, plannerAction } from './timeline-item';
 import './console-pages.css';
 import './overview.css';
-
-interface OverviewSnapshot {
-  version: string;
-  state_text: string;
-  thinking: boolean;
-  background_images_running?: boolean;
-  energy_level: number | null;
-  energy_tier: string;
-  current_task: string;
-  working_memory_capacity: number | null;
-  restart_required: boolean;
-  maintenance_paused?: boolean;
-}
 
 interface LiveRound {
   id: number;
@@ -242,7 +230,7 @@ export default function Overview() {
   useOverviewTilt(page);
   const client = useQueryClient();
   const [liveFailures, setLiveFailures] = useState(0);
-  const snapshot = useQuery({ queryKey: snapshotKey, queryFn: ({ signal }) => apiData<OverviewSnapshot>('/api/overview', { signal }),
+  const snapshot = useQuery({ queryKey: snapshotKey, queryFn: ({ signal }) => typedGet('/api/overview', { signal }),
     refetchInterval: overviewSampleMs });
   const recent = useQuery({ queryKey: recentKey,
     queryFn: ({ signal }) => readTimeline(24, recentLimit, signal, '', undefined, true),

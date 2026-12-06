@@ -1,4 +1,5 @@
 import { ApiError, apiData, jsonPost } from '../../lib/api'
+import { typedGet, type EndpointResponse } from '../../lib/typed-api'
 
 export interface PromptTemplate {
   key: string
@@ -14,18 +15,12 @@ export interface PromptCatalog {
   templates: PromptTemplate[]
 }
 
-type PreviewPart = { type: 'image'; label: string } | { type: 'text'; text: string }
-export interface PreviewScene {
-  id: string
-  label: string
-  note: string
-  messages: { role: string; content: string | PreviewPart[] }[]
-}
+export type PreviewScene = EndpointResponse<'GET /api/organs/{organ}/prompt-preview'>['scenes'][number]
 
 export const catalogKey = ['prompts', 'catalog'] as const
 export const readCatalog = (signal: AbortSignal) => apiData<PromptCatalog>('/api/prompts', { signal })
 export const readPreview = (organ: string, signal: AbortSignal) =>
-  apiData<{ scenes: PreviewScene[] }>(`/api/organs/${encodeURIComponent(organ)}/prompt-preview`, { signal })
+  typedGet('/api/organs/{organ}/prompt-preview', { signal, path: { organ } })
 
 export function filterTemplates(catalog: PromptCatalog, organ: string, search: string) {
   const term = search.trim().toLowerCase()
