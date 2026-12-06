@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Button, ConfirmDialog, Inline, NoticeSurface, Pager, Select, Stack } from '../../../ui'
+import { Button, ButtonGroup, Card, ConfirmDialog, Inline, NoticeSurface, Pager, Select, Stack } from '../../../ui'
+import { Icon } from '../../../ui/icons/Icon'
 import type { Emoji } from './emoji-api'
 import { actionLabels, gridSizes, selectionLimit, useApprovalStatsRefresh, useCatalogMaintenance, useEmojiCatalog,
   type EmojiView, type GridSize } from './emoji-data'
@@ -27,39 +28,42 @@ export default function EmojiWorkbench() {
     </NoticeSurface>}
   </>
   return <Stack>
-    <Inline gap="sm" justify="between">
-      <Inline gap="sm">
-        <Button variant="primary" onClick={() => setPanel({ kind: 'upload' })}>新增表情包</Button>
-        <Button onClick={() => setPanel({ kind: 'import' })}>导入素材集</Button>
-        <Button onClick={() => setPanel({ kind: 'integrity' })}>完整性预览</Button>
-        <Button onClick={() => setPanel({ kind: 'cache' })}>缩略图缓存</Button>
+    <Card><Stack>
+      <Inline gap="sm" justify="between">
+        <ButtonGroup>
+          <Button variant="primary" onClick={() => setPanel({ kind: 'upload' })}><Icon name="plus" />新增表情包</Button>
+          <Button onClick={() => setPanel({ kind: 'import' })}><Icon name="upload" />导入素材集</Button>
+          <Button onClick={() => setPanel({ kind: 'integrity' })}><Icon name="eye" />完整性预览</Button>
+          <Button onClick={() => setPanel({ kind: 'cache' })}><Icon name="refresh" />缩略图缓存</Button>
+        </ButtonGroup>
+        <Inline gap="sm">
+          <Select aria-label="表情包浏览方式" value={catalog.view} onChange={event => catalog.setView(event.currentTarget.value as EmojiView)}>
+            <option value="auto">自动布局</option><option value="list">列表视图</option><option value="grid">网格视图</option>
+          </Select>
+          {catalog.view !== 'list' && <Select aria-label="表情包网格大小" value={catalog.gridSize}
+            onChange={event => catalog.setGridSize(event.currentTarget.value as GridSize)}>
+            {Object.entries(gridSizes).map(([key, text]) => <option value={key} key={key}>{text}卡片</option>)}
+          </Select>}
+        </Inline>
       </Inline>
-      <Inline gap="sm">
-        <Select aria-label="表情包浏览方式" value={catalog.view} onChange={event => catalog.setView(event.currentTarget.value as EmojiView)}>
-          <option value="auto">自动布局</option><option value="list">列表视图</option><option value="grid">网格视图</option>
-        </Select>
-        {catalog.view !== 'list' && <Select aria-label="表情包网格大小" value={catalog.gridSize}
-          onChange={event => catalog.setGridSize(event.currentTarget.value as GridSize)}>
-          {Object.entries(gridSizes).map(([key, text]) => <option value={key} key={key}>{text}卡片</option>)}
-        </Select>}
-      </Inline>
-    </Inline>
-    <EmojiFilters catalog={catalog} />
-    <EmojiCoverage catalog={catalog} />
-    <Inline gap="sm">
-      <Button disabled={!catalog.rows.length || catalog.selected.size + unchecked.length > selectionLimit}
+      <EmojiFilters catalog={catalog} />
+      <EmojiCoverage catalog={catalog} />
+    </Stack></Card>
+    <Inline gap="sm" className="learning-emoji-batch" role="group" aria-label="批量操作">
+      <Button size="sm" disabled={!catalog.rows.length || catalog.selected.size + unchecked.length > selectionLimit}
         onClick={() => catalog.select(catalog.rows, !!unchecked.length)}>{unchecked.length ? '选择本页' : '取消本页选择'}</Button>
+      <span role="status">已选 {ids.length} 项{!ids.length && `（最多 ${selectionLimit} 项）`}</span>
       {!!ids.length && <>
-        <span role="status">已选 {ids.length} 项</span>
-        <Button onClick={catalog.clearSelection}>清除选择</Button>
-        <Button onClick={() => maintain({ kind: 'register', ids })}>批量登记</Button>
-        <Button onClick={() => maintain({ kind: 'ban', ids })}>批量封禁</Button>
-        <Button variant="danger" onClick={() => maintain({ kind: 'batchDelete', ids })}>批量删除</Button>
-        <Button onClick={() => setPanel({ kind: 'export' })}>导出素材集</Button>
+        <Button size="sm" onClick={catalog.clearSelection}>清除选择</Button>
+        <Button size="sm" onClick={() => maintain({ kind: 'register', ids })}>批量登记</Button>
+        <Button size="sm" onClick={() => maintain({ kind: 'ban', ids })}>批量封禁</Button>
+        <Button size="sm" variant="danger" onClick={() => maintain({ kind: 'batchDelete', ids })}>批量删除</Button>
+        <Button size="sm" onClick={() => setPanel({ kind: 'export' })}>导出素材集</Button>
       </>}
     </Inline>
     {panel?.kind !== 'detail' && actionResult}
-    <EmojiRows catalog={catalog} open={id => { action.reset(); setPanel({ kind: 'detail', id }) }} refreshStats={refreshStats} />
+    <EmojiRows catalog={catalog} open={id => { action.reset(); setPanel({ kind: 'detail', id }) }}
+      edit={emoji => setPanel({ kind: 'edit', emoji })} refreshStats={refreshStats} />
     {catalog.list.data && <Pager page={catalog.filters.page} totalPages={catalog.pages} jumpLabel="表情包分页"
       onPageChange={page => catalog.setFilter('page', page)} />}
     {panel?.kind === 'detail' && <EmojiDetails id={panel.id} close={close} edit={emoji => setPanel({ kind: 'edit', emoji })}

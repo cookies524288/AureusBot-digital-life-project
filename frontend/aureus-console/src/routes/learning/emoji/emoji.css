@@ -1,31 +1,128 @@
-.learning-emoji-results[data-view='list'], .learning-emoji-results[data-view='auto'] {
-  grid-template-columns: minmax(0, 1fr);
-}
+/* 表情包矩阵（D322）：图片是视觉主角，角标、勾选框与审批按钮浮在四角，不占版面。 */
+.learning-emoji-results { align-items: start; }
 
-.learning-emoji-row {
+.learning-emoji-card {
   display: grid;
-  align-items: start;
   gap: var(--layout-inline-gap);
+  padding: var(--space-xs-plus);
   overflow-wrap: anywhere;
 }
 
-.learning-emoji-results[data-view='list'] .learning-emoji-row,
-.learning-emoji-results[data-view='auto'] .learning-emoji-row {
-  grid-template-columns: minmax(0, 6em) minmax(0, 1fr) auto;
+.learning-emoji-card[data-selected='true'] {
+  border-color: var(--mat-badge-accent-border);
+  box-shadow: var(--mat-card-shadow), 0 0 0 2px var(--mat-field-focus-ring);
 }
 
-.learning-emoji-thumbnail, .learning-emoji-original { margin: 0; }
-.learning-emoji-thumbnail { aspect-ratio: 1; display: grid; place-items: center; }
-.learning-emoji-image-button { width: 100%; height: 100%; padding: 0; }
-.learning-emoji-thumbnail img, .learning-emoji-original img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
-.learning-emoji-original img { max-height: 40dvh; }
+/* 方形图片框：语义底色给透明底表情包一个衬底，深浅主题都能分清图片边缘。 */
+.learning-emoji-frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--mat-divider-color);
+  border-radius: var(--radius-inset);
+  background: var(--surface-2);
+}
+
+.learning-emoji-image-button {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border-radius: 0;
+}
+
+.learning-emoji-frame img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.learning-emoji-original { margin: 0; display: grid; place-items: center; }
+.learning-emoji-original img { display: block; max-width: 100%; max-height: 40dvh; object-fit: contain; }
+
+/* 左上角状态角标：只留审批与登记状态，多条时纵向排。 */
+.learning-emoji-badges {
+  position: absolute;
+  inset-block-start: var(--space-2xs);
+  inset-inline-start: var(--space-2xs);
+  z-index: var(--layer-local-overlay);
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2xs);
+  max-width: calc(100% - var(--ui-touch) - var(--space-sm));
+  pointer-events: none;
+}
+
+.learning-emoji-badges .ui-badge {
+  background: var(--mat-card-bg);
+  box-shadow: var(--shadow-offset-sm);
+}
+
+/* 右上角批量勾选：外层 label 保证触控热区，点击不会冒泡到图片按钮。 */
+.learning-emoji-pick {
+  position: absolute;
+  inset-block-start: var(--space-2xs);
+  inset-inline-end: var(--space-2xs);
+  z-index: var(--layer-local-overlay);
+  display: grid;
+  place-items: center;
+  min-width: var(--ui-touch);
+  min-height: var(--ui-touch);
+  cursor: pointer;
+}
+
+.learning-emoji-pick-input {
+  width: 1.15rem;
+  height: 1.15rem;
+  min-height: 0;
+  padding: 0;
+  accent-color: var(--mat-switch-track-bg-checked);
+  cursor: inherit;
+}
+
+/* 右下角审批工具条：实底卡片材质压在图片上，任意亮暗图片上都读得清。 */
+.learning-emoji-actions {
+  position: absolute;
+  inset-block-end: var(--space-2xs);
+  inset-inline-end: var(--space-2xs);
+  z-index: var(--layer-local-overlay);
+  display: flex;
+  gap: var(--space-2xs);
+  padding: var(--space-2xs);
+  border: 1px solid var(--mat-card-border);
+  border-radius: var(--radius-group);
+  background: var(--mat-card-bg);
+  box-shadow: var(--shadow-offset-sm);
+}
+
+.learning-emoji-actions .ui-btn {
+  min-width: var(--ui-touch);
+  min-height: var(--ui-touch);
+  padding: 0;
+  box-shadow: none;
+}
+
+.learning-emoji-retry {
+  position: absolute;
+  inset-block-end: var(--space-2xs);
+  inset-inline-start: var(--space-2xs);
+  z-index: var(--layer-local-overlay);
+}
+
+.learning-emoji-body { min-width: 0; }
+.learning-emoji-title { font-size: var(--text-label); }
+.learning-emoji-emotion, .learning-emoji-counts { color: var(--text-2); font-size: var(--text-meta); }
+
 .learning-emoji-upload-preview { width: 5em; margin: 0; }
 .learning-emoji-upload-preview img { display: block; max-width: 100%; max-height: 5em; object-fit: contain; }
 .learning-emoji-details { margin: 0; overflow-wrap: anywhere; }
 .learning-emoji-details dd { margin-inline-start: var(--layout-inline-gap); }
 
-@media (max-width: 820px) {
-  .learning-emoji-results[data-view='auto'] { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ui-grid-item-width)), 1fr)); }
-  .learning-emoji-results[data-view='auto'] .learning-emoji-row { grid-template-columns: minmax(0, 1fr); }
-  .learning-emoji-results[data-view='list'] .learning-emoji-row { grid-template-columns: minmax(0, 1fr); }
+/* 窄屏：审批按钮改为铺满一行，触屏上更好点。 */
+@media (max-width: 640px) {
+  .learning-emoji-actions { inset-inline: var(--space-2xs); }
+  .learning-emoji-actions .ui-btn { flex: 1; }
 }

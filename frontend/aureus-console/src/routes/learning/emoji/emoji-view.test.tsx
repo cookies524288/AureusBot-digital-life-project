@@ -1,0 +1,85 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, expect, test, vi } from 'vitest'
+
+import type { Emoji } from './emoji-api'
+import type { EmojiCatalog } from './emoji-data'
+import { approvalDisabled, EmojiRows } from './emoji-view'
+
+const emoji: Emoji = {
+  id: 17, entry_key: `asset:${'a'.repeat(64)}`, emoji_hash: 'a'.repeat(64), format: 'png', description: '合成表情',
+  emotion: '笑', query_count: 7, usage_count: 2, record_time: 1, register_time: null, last_used_time: null,
+  is_registered: false, is_banned: false, status: 'known', review: 'unreviewed', waiting_registration: false, registration_block_reason: null,
+}
+
+function catalogOf(rows: Emoji[], selected = new Map<number, string>()): EmojiCatalog {
+  return {
+    rows, selected, gridSize: 'medium', view: 'grid',
+    list: { isPending: false, error: null },
+    select: vi.fn(), refresh: vi.fn(),
+  } as unknown as EmojiCatalog
+}
+
+function renderRows(rows: Emoji[], selected?: Map<number, string>) {
+  const client = new QueryClient()
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(EmojiRows, {
+    catalog: catalogOf(rows, selected), open: vi.fn(), edit: vi.fn(), refreshStats: vi.fn(),
+  })))
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+test('矩阵卡片同时给出状态角标、批量勾选框和右下角三个审批按钮', () => {
+  const markup = renderRows([emoji])
+  expect(markup).toContain('aria-label="表情包列表"')
+  expect(markup).toContain('待审核')
+  expect(markup).toContain('aria-label="选择表情包 #17"')
+  expect(markup).toContain('aria-label="审批表情包 #17"')
+  for (const [action, title] of [['编辑', '编辑'], ['拒绝', '拒绝（弃用）'], ['通过', '通过']]) {
+    expect(markup).toContain(`aria-label="${action}表情包 #17" title="${title}"`)
+  }
+  expect(markup).toContain('aria-label="查看表情包 #17"')
+  expect(markup).toContain('收集 7 次 · 使用 2 次')
+})
+
+test('图片按钮、勾选框与审批按钮是兄弟节点，按钮内不嵌套交互控件', () => {
+  const markup = renderRows([emoji])
+  const figure = markup.slice(markup.indexOf('learning-emoji-frame'), markup.indexOf('learning-emoji-body'))
+  const buttons = [...figure.matchAll(/<button\b[^>]*aria-label="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)]
+  expect(buttons.map(match => match[1])).toEqual(['查看表情包 #17', '编辑表情包 #17', '拒绝表情包 #17', '通过表情包 #17'])
+  for (const [, label, content] of buttons) {
+    expect(content, `${label} 内不应再嵌按钮或输入框`).not.toMatch(/<(?:button|input|select|textarea)\b/)
+  }
+  const imageButton = buttons[0][2]
+  expect(imageButton).not.toContain('选择表情包')
+  expect(figure.indexOf('learning-emoji-pick')).toBeGreaterThan(figure.indexOf('</button>'))
+})
+
+test('等待登记、封禁与已审批状态都会出现在角标里', () => {
+  const waiting = renderRows([{ ...emoji, waiting_registration: true, registration_block_reason: 'missing_description' }])
+  expect(waiting).toContain('缺少描述，待登记')
+  const banned = renderRows([{ ...emoji, is_banned: true, review: 'rejected' }])
+  expect(banned).toContain('已拒绝')
+  expect(banned).toContain('已封禁')
+})
+
+test('选中卡片带高亮标记，勾选框反映已选状态', () => {
+  const markup = renderRows([emoji], new Map([[17, emoji.entry_key]]))
+  expect(markup).toContain('data-selected="true"')
+  expect(markup).toMatch(/aria-label="选择表情包 #17"[^>]*checked=""/)
+})
+
+test('没有图片时不能编辑或审批，已是目标状态或提交中时对应按钮不可用', () => {
+  expect(approvalDisabled(emoji, false)).toEqual({ edit: false, reject: false, approve: false })
+  expect(approvalDisabled({ ...emoji, emoji_hash: '' }, false)).toEqual({ edit: true, reject: true, approve: true })
+  expect(approvalDisabled({ ...emoji, review: 'approved' }, false)).toEqual({ edit: false, reject: false, approve: true })
+  expect(approvalDisabled({ ...emoji, review: 'rejected' }, false)).toEqual({ edit: false, reject: true, approve: false })
+  expect(approvalDisabled(emoji, true)).toEqual({ edit: false, reject: true, approve: true })
+})
+
+test('已通过的表情包卡片上「通过」不可用，「拒绝」仍可点', () => {
+  const markup = renderRows([{ ...emoji, review: 'approved' }])
+  expect(markup).toMatch(/aria-label="通过表情包 #17" title="通过"[^>]*disabled=""/)
+  expect(markup).not.toMatch(/aria-label="拒绝表情包 #17" title="拒绝（弃用）"[^>]*disabled=""/)
+})
