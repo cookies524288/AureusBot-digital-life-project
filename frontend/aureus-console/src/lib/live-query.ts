@@ -35,10 +35,14 @@ const topicKeys = new Map<string, readonly QueryKey[]>([
   ['resources', memoryKeys],
   ['resync', [queryKeys.timeline, queryKeys.overview, queryKeys.inbox, queryKeys.monitor,
     queryKeys.config, queryKeys.models, queryKeys.organs, queryKeys.keys, queryKeys.persona,
-    queryKeys.prompts, queryKeys.people, queryKeys.plugins, ...memoryKeys]],
+    queryKeys.prompts, queryKeys.people, queryKeys.plugins, ['learning'], ...memoryKeys]],
 ])
 
-const LEARNING_RESOURCES = new Set(['language', 'expression', 'emoji'])
+const learningResourceKeys = new Map<string, readonly QueryKey[]>([
+  ['language', [['learning', 'jargon'], ['learning', 'expression']]],
+  ['expression', [['learning', 'expression']]],
+  ['emoji', [['learning', 'emoji']]],
+])
 
 function resolveEventKeys(event: LiveEvent): readonly QueryKey[] | undefined {
   if (event.topic === 'console') {
@@ -47,14 +51,8 @@ function resolveEventKeys(event: LiveEvent): readonly QueryKey[] | undefined {
   }
   if (event.topic === 'resources') {
     const resource = event.data && typeof event.data === 'object' ? (event.data as { resource?: unknown }).resource : undefined
-    // 语言/表达/表情包资源变更只通知学习工作台，避免冲掉主控制台记忆页与图谱弹窗。
-    if (typeof resource === 'string' && LEARNING_RESOURCES.has(resource)) {
-      if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('aureus-learning-refresh', { detail: { resource } }))
-      }
-      return undefined
-    }
-    return memoryKeys
+    // 学习资源更新精确失效工作台查询，保持主控制台记忆页与图谱弹窗的原有刷新范围。
+    return typeof resource === 'string' ? learningResourceKeys.get(resource) ?? memoryKeys : memoryKeys
   }
   return topicKeys.get(event.topic)
 }

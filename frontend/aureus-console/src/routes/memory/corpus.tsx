@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
 import { Button, Input } from '../../ui'
@@ -26,6 +27,7 @@ function PreviewDetails({ preview }: { preview: Preview }) {
 }
 
 function ImportDialog({ kind, close }: { kind: CorpusKind; close: () => void }) {
+  const client = useQueryClient()
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const pending = useRef<AbortController>(null)
@@ -84,7 +86,7 @@ function ImportDialog({ kind, close }: { kind: CorpusKind; close: () => void }) 
             : `导入完成：新增 ${receipt.added} 条，跳过 ${receipt.skipped} 条，可参与召回 ${receipt.can_recall} 条。`
         setState({ phase: 'idle', message })
         setImported(true)
-        window.dispatchEvent(new CustomEvent('aureus-learning-refresh'))
+        void client.invalidateQueries({ queryKey: ['learning', kind] })
       }
     } catch (error) {
       if (!request.signal.aborted) setState({ phase: 'error', message: `无法确认是否已导入：${transferError(error)}` })

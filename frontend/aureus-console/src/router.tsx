@@ -4,10 +4,11 @@ import {
 } from '@tanstack/react-router'
 import { ConsoleShell, WaitStatus } from './Shell'
 import { refreshAuth, useAuth } from './lib/auth'
-import { isExtensionDestination, parseConsoleDestination, resolveAuthNext, type ConsoleDestination } from './lib/bookmarks'
+import { isExtensionDestination, isLearningDestination, parseConsoleDestination, resolveAuthNext, type ConsoleDestination } from './lib/bookmarks'
 import { PluginRuntimeProvider } from './plugins/PluginRuntime'
 import { GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_HOME_PATH, MEMORY_INSPECTION_PATH, MEMORY_OPERATIONS_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from './routes/memory/paths'
 import type { PageFrameProps } from './ui/PageFrame'
+import { parseConsoleSearch, stringifyConsoleSearch, validateLearningSearch } from './routes/learning/learning-search'
 
 declare module '@tanstack/react-router' {
   interface StaticDataRouteOption { layout?: Pick<PageFrameProps, 'width' | 'bleed'> }
@@ -59,7 +60,7 @@ function ProtectedLayout() {
   const router = useRouter()
   if (state.mode === 'ready') return <PluginRuntimeProvider><ConsoleShell /></PluginRuntimeProvider>
   if (state.mode === 'change' || state.mode === 'login') {
-    const next = resolveAuthNext(router.latestLocation.pathname, router.latestLocation.search.next)
+    const next = resolveAuthNext(router.latestLocation.pathname, router.latestLocation.search.next, router.latestLocation.searchStr)
     return <Navigate to="/auth" search={{ next }} replace />
   }
   return <main className="console-auth-card"><AuthProblem /></main>
@@ -70,6 +71,7 @@ function AuthLayout() {
   const { next } = authRoute.useSearch()
   if (state.mode === 'ready') {
     if (isExtensionDestination(next)) return <Navigate to="/extensions/$" params={{ _splat: next.slice('/extensions/'.length) }} replace />
+    if (isLearningDestination(next)) return <Navigate to="/learning" search={validateLearningSearch(parseConsoleSearch(next.slice('/learning'.length)))} replace />
     return <Navigate to={next ?? '/overview'} replace />
   }
   return <main className="console-auth">
@@ -227,6 +229,7 @@ const organsRoute = createRoute({
 const learningRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/learning',
+  validateSearch: validateLearningSearch,
   staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/learning')),
 })
@@ -254,6 +257,8 @@ export function createConsoleRouter(history?: RouterHistory) {
       monitorRoute, monitorLogsRoute, inboxRoute, configRoute, personaRoute, keysRoute, promptsRoute, modelsRoute, organsRoute, learningRoute, pluginsRoute, pluginExtensionRoute,
     ])]),
     history,
+    parseSearch: parseConsoleSearch,
+    stringifySearch: stringifyConsoleSearch,
     defaultPendingComponent: PendingPage,
     defaultPendingMinMs: 0,
     defaultErrorComponent: RouteError,

@@ -1,3 +1,4 @@
+import { parseConsoleSearch, stringifyConsoleSearch, validateLearningSearch } from './routes/learning/learning-search'
 import { createMemoryHistory } from '@tanstack/react-router'
 import { afterEach, expect, test, vi } from 'vitest'
 
@@ -81,4 +82,30 @@ test('插件深链接登录后返回同一命名空间，仅接受有效的本�
   for (const destination of ['/extensions', '/extensions/demo/', '/extensions/demo/Notes', '//example.invalid']) {
     expect(resolveAuthNext('/auth', destination)).toBe('/overview')
   }
+})
+
+test('登录回跳保留同源学习页签和筛选', () => {
+  const next = '/learning?tab=jargon&jargonSearch=%E5%AD%A6%E4%B9%A0'
+  expect(resolveAuthNext('/learning', undefined, next.slice('/learning'.length))).toBe(next)
+  expect(resolveAuthNext('/auth', next)).toBe(next)
+  expect(resolveAuthNext('/auth', '//example.invalid/learning?tab=jargon')).toBe('/overview')
+  expect(resolveAuthNext('/auth', '/learning/other?tab=jargon')).toBe('/overview')
+  expect(resolveAuthNext('/auth', '/learning?tab=jargon#anchor')).toBe('/overview')
+})
+
+test('工作台 URL 对数字、JSON 和空值搜索均保留字面含义', () => {
+  for (const value of ['true', 'null', '001', '"词语"', '[1,2]', '', '源与证据']) {
+    const inbound = `?tab=jargon&jargonSearch=${encodeURIComponent(value)}`
+    const search = parseConsoleSearch(inbound)
+    expect(search.jargonSearch).toBe(value)
+    const roundTrip = stringifyConsoleSearch({ ...search, tab: 'expression' })
+    expect(parseConsoleSearch(roundTrip)).toEqual({ tab: 'expression', jargonSearch: value })
+  }
+})
+
+test('旧学习书签不会添加默认页签，显式页签及筛选仍保留', () => {
+  const defaults = stringifyConsoleSearch(validateLearningSearch(parseConsoleSearch('')))
+  expect(resolveAuthNext('/learning', undefined, defaults)).toBe('/learning')
+  expect(validateLearningSearch({ tab: 'unsupported', jargonSearch: 'null' })).toEqual({ jargonSearch: 'null' })
+  expect(validateLearningSearch({ tab: 'expression' })).toEqual({ tab: 'expression' })
 })

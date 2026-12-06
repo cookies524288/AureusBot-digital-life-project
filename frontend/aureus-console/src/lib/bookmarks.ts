@@ -7,14 +7,20 @@ export const consoleDestinations = [
 ] as const
 
 type ExtensionDestination = `/extensions/${string}`
-export type ConsoleDestination = typeof consoleDestinations[number] | ExtensionDestination
+type LearningDestination = `/learning?${string}`
+export type ConsoleDestination = typeof consoleDestinations[number] | ExtensionDestination | LearningDestination
 
 export function isExtensionDestination(value: unknown): value is ExtensionDestination {
   return typeof value === 'string'
     && /^\/extensions\/[a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63})*$/.test(value)
 }
 
+export function isLearningDestination(value: unknown): value is LearningDestination {
+  return typeof value === 'string' && /^\/learning\?[^#\u0000-\u0020\u007f]+$/.test(value)
+}
+
 export function parseConsoleDestination(value: unknown): ConsoleDestination | undefined {
+  if (isLearningDestination(value)) return value
   return isExtensionDestination(value) ? value : consoleDestinations.find(path => path === value)
 }
 
@@ -27,8 +33,9 @@ export function resolveRootBookmark(hash: string) {
   return '/overview'
 }
 
-export function resolveAuthNext(pathname: string, next?: unknown) {
-  return parseConsoleDestination(pathname === '/auth' ? next : pathname) ?? '/overview'
+export function resolveAuthNext(pathname: string, next?: unknown, search = '') {
+  const target = pathname === '/auth' ? next : pathname === '/learning' ? pathname + search : pathname
+  return parseConsoleDestination(target) ?? '/overview'
 }
 
 export function prepareEntryLocation() {

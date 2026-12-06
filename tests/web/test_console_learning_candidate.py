@@ -1,16 +1,10 @@
-"""React 壳学习工作台宿主合同：按需 Shadow DOM、会话隔离和认证回跳。"""
+"""正式静态包中的学习工作台路由、认证回跳与会话隔离。"""
 
-import asyncio
 from pathlib import Path
-from threading import Event
-from time import sleep
 
 import httpx
 import pytest
-from starlette.responses import Response
-from starlette.types import Scope
 
-from aureus.web.learning_assets import _workbench_files
 from aureus.web.server import SESSION_COOKIE
 from tests.web.test_console_browser import (
     _console_browser,
@@ -18,18 +12,52 @@ from tests.web.test_console_browser import (
     _evaluate,
     _form,
     _navigate,
+    _wait_for_reload,
 )
+from tests.web.test_console_browser import built_console as built_console
 from tests.web.test_timeline_api import GOOD
 
 pytestmark = pytest.mark.browser
 
+WORKBENCH_FIXTURE = """
+const baseFetch = window.fetch;
+const fixture = window.learningFixture = {
+  expression: '旧会话合成表达', reads: [], pending: null, hold: false,
+};
+window.fetch = (input, options) => {
+  const path = new URL(input instanceof Request ? input.url : input, location.origin).pathname;
+  if (!path.startsWith('/api/webui/')) return baseFetch(input, options);
+  if (fixture.unauthorized) {
+    return Promise.resolve(Response.json({detail:'合成会话失效'}, {status:401}));
+  }
+  if (path.endsWith('/workbench-ids/status')) {
+    return Promise.resolve(Response.json({done:0,total:0,finished:true,error:null}));
+  }
+  if (path.endsWith('/expression/list')) {
+    fixture.reads.push(fixture.expression);
+    const item = {id:1,situation:'合成情境',style:fixture.expression,chat_id:'synthetic',
+      last_active_time:1,create_date:1,checked:false,modified_by:null};
+    const respond = () => Response.json({success:true,data:[item],total:1,page:1,page_size:20});
+    if (fixture.hold) return new Promise(resolve => {
+      fixture.pending = () => resolve(respond());
+      fixture.signal = options?.signal;
+    });
+    return Promise.resolve(respond());
+  }
+  const data = path.endsWith('/stats/summary')
+    ? {total:1,recent_7days:1,chat_count:1,top_chats:{}} : [];
+  return Promise.resolve(Response.json({success:true,data}));
+};
+"""
 
-def test_learning_host_mounts_on_demand_leaves_reenters_and_preserves_theme(
-    tmp_path: Path,
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_learning_renders_native_tabs_and_preserves_deep_link(
+    tmp_path: Path, built_console: None, width: int
 ) -> None:
     with (
         _console_service(tmp_path, ready_password=True) as service,
-        _console_browser(tmp_path / "chrome", service.origin, 1280, 800) as browser,
+        _console_browser(tmp_path / "chrome", service.origin, width, 800) as browser,
         httpx.Client(base_url=service.origin, trust_env=False) as client,
     ):
         assert client.post("/api/login", json={"password": GOOD}).is_success
@@ -39,61 +67,46 @@ def test_learning_host_mounts_on_demand_leaves_reenters_and_preserves_theme(
             name=SESSION_COOKIE,
             value=client.cookies[SESSION_COOKIE],
         )
-        browser.command(
-            "Page.addScriptToEvaluateOnNewDocument",
-            source="""
-const fetchBeforeLearning = window.fetch;
-window.fetch = (input, options) => {
-  const url = new URL(input instanceof Request ? input.url : input, location.origin);
-  if (url.pathname.startsWith('/api/webui/')) {
-    if (url.pathname.endsWith('/workbench-ids/status'))
-      return Promise.resolve(Response.json({done:0,total:0,finished:true,error:null}));
-    if (url.pathname.endsWith('/chat-targets') || url.pathname.endsWith('/chats'))
-      return Promise.resolve(Response.json({success:true,data:[]}));
-    if (url.pathname.includes('/expression/list') || url.pathname.includes('/jargon/list') ||
-        url.pathname.includes('/emoji/list'))
-      return Promise.resolve(Response.json({success:true,data:[],total:0,page:1,page_size:20}));
-    return Promise.resolve(Response.json({success:true,data:{}}));
-  }
-  return fetchBeforeLearning(input, options);
-};
-""",
-        )
+        browser.command("Page.addScriptToEvaluateOnNewDocument", source=WORKBENCH_FIXTURE)
         _navigate(browser, "/overview")
         _evaluate(browser, "await wait(() => heading('总览'), '总览');")
         _evaluate(
             browser,
             """
-const assets = () => performance.getEntriesByType('resource')
-  .filter(entry => entry.name.includes('/learning-workbench/workbench.js')).length;
-if (document.querySelector('.learning-workbench-host')) throw Error('学习工作台不应提前挂载');
-if (assets() !== 0) throw Error('学习工作台不应提前加载');
+if (learningFixture.reads.length) throw Error('总览不应读取学习工作台数据');
 document.documentElement.dataset.theme = 'dark';
 link('/learning').click();
-await wait(() => location.pathname === '/learning' &&
-  document.querySelector('.learning-workbench-host')?.shadowRoot,
-  '首次进入学习');
-const workbenchRoot = () =>
-  document.querySelector('.learning-workbench-host')?.shadowRoot?.querySelector('#root');
-const initialRoot = await wait(
-  () => workbenchRoot()?.childElementCount && workbenchRoot(), '首次工作台挂载');
-if (assets() !== 1) throw Error('工作台脚本应首次按需加载');
+await wait(() => heading('学习工作台'), '原生工作台标题');
+const tabs = [...document.querySelectorAll('[role=tab]')];
+if (tabs.map(tab => tab.textContent.trim()).join('|') !== '总览与文本学习|表情包|表达方式|黑话')
+  throw Error('学习子域导航不全');
+if (learningFixture.reads.length) throw Error('未打开表达页时提前读取表达列表');
+tabs[2].click();
+await wait(() => text('旧会话合成表达'), '原生表达列表');
+if (new URLSearchParams(location.search).get('tab') !== 'expression')
+  throw Error('表达页签未写入 URL');
 if (document.documentElement.dataset.theme !== 'dark') throw Error('暗色主题丢失');
+const oldAssets = performance.getEntriesByType('resource')
+  .filter(entry => entry.name.includes('/learning-workbench/'));
+if (oldAssets.length)
+  throw Error('工作台仍请求旧静态资产');
+""",
+        )
+        browser.command("Page.reload")
+        _wait_for_reload(browser)
+        _evaluate(
+            browser,
+            """
+await wait(() => heading('学习工作台') && text('旧会话合成表达'), '刷新后恢复表达页签');
 link('/overview').click();
-await wait(() => location.pathname === '/overview' &&
-  !document.querySelector('.learning-workbench-host'), '离开学习');
-link('/learning').click();
-const nextRoot = await wait(() => location.pathname === '/learning' &&
-  workbenchRoot()?.childElementCount && workbenchRoot(), '重入学习挂载');
-if (nextRoot === initialRoot || initialRoot.isConnected) {
-  throw Error('重入应挂载到新的工作台根节点');
-}
-if (assets() !== 1) throw Error('同一文档内应复用已加载的工作台模块');
+await wait(() => heading('总览') && !heading('学习工作台'), '离开学习');
 """,
         )
 
 
-def test_learning_host_401_returns_to_learning_login_destination(tmp_path: Path) -> None:
+def test_learning_401_preserves_tab_in_login_destination(
+    tmp_path: Path, built_console: None
+) -> None:
     with (
         _console_service(tmp_path, ready_password=True) as service,
         _console_browser(tmp_path / "chrome", service.origin, 390, 800) as browser,
@@ -108,131 +121,56 @@ def test_learning_host_401_returns_to_learning_login_destination(tmp_path: Path)
         )
         browser.command(
             "Page.addScriptToEvaluateOnNewDocument",
-            source="""
-const fetchBeforeLearning = window.fetch;
-window.fetch = (input, options) => {
-  const url = new URL(input instanceof Request ? input.url : input, location.origin);
-  if (url.pathname.startsWith('/api/webui/') ||
-      url.pathname.startsWith('/api/resources/learning'))
-    return Promise.resolve(Response.json({detail:'合成会话失效'}, {status:401}));
-  return fetchBeforeLearning(input, options);
-};
-""",
+            source=WORKBENCH_FIXTURE + "window.learningFixture.unauthorized = true;",
         )
-        _navigate(browser, "/learning")
-        sleep(4)
-        location = browser.evaluate(
-            "({path: location.pathname, next: new URLSearchParams(location.search).get('next')})"
+        _navigate(browser, "/learning?tab=expression", location="/auth")
+        assert browser.evaluate("new URLSearchParams(location.search).get('next')") == (
+            "/learning?tab=expression"
         )
-        assert location == {"path": "/auth", "next": "/learning"}
 
 
-def test_learning_logout_clears_workbench_and_rejects_late_module(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    hold_module = Event()
-    module_held = Event()
-    release_module = Event()
-    get_response = _workbench_files.get_response
-
-    async def delayed_response(path: str, scope: Scope) -> Response:
-        response = await get_response(path, scope)
-        if path == "workbench.js" and hold_module.is_set():
-            hold_module.clear()
-            assert response.status_code in {200, 304}
-            module_held.set()
-            assert await asyncio.to_thread(release_module.wait, 15), "未释放迟到的工作台模块"
-        return response
-
-    monkeypatch.setattr(_workbench_files, "get_response", delayed_response)
+def test_learning_logout_clears_workbench_queries(tmp_path: Path, built_console: None) -> None:
     with (
         _console_service(tmp_path, ready_password=True) as service,
         _console_browser(tmp_path / "chrome", service.origin, 1280, 800) as browser,
     ):
-        browser.command(
-            "Page.addScriptToEvaluateOnNewDocument",
-            source="""
-const nativeFetch = window.fetch;
-const fixture = window.learningFixture = {
-  root: () => document.querySelector('.learning-workbench-host')?.shadowRoot
-    ?.getElementById('root'),
-  expression: '旧会话合成表达', ended: 0, listReads: [],
-};
-window.addEventListener('aureus-learning-session-end', () => fixture.ended++);
-window.fetch = (input, options) => {
-  const path = new URL(input instanceof Request ? input.url : input, location.origin).pathname;
-  if (!path.startsWith('/api/webui/')) return nativeFetch(input, options);
-  if (path.endsWith('/workbench-ids/status'))
-    return Promise.resolve(Response.json({done:0,total:0,finished:true,error:null}));
-  if (path.endsWith('/expression/list')) {
-    fixture.listReads.push(fixture.expression);
-    const item = {id:1,situation:'合成情境',style:fixture.expression,chat_id:'synthetic',
-      last_active_time:1,create_date:1,checked:false,modified_by:null};
-    return Promise.resolve(Response.json({success:true,data:[item],total:1,page:1,page_size:20}));
-  }
-  const data = path.endsWith('/stats/summary')
-    ? {total:1,recent_7days:1,chat_count:1,top_chats:{}} : [];
-  return Promise.resolve(Response.json({success:true,data}));
-};
-""",
-        )
-        _navigate(browser, "/auth?next=/learning", location="/auth")
+        browser.command("Page.addScriptToEvaluateOnNewDocument", source=WORKBENCH_FIXTURE)
+        _navigate(browser, "/auth?next=%2Flearning%3Ftab%3Dexpression", location="/auth")
         _form(browser, GOOD)
         _evaluate(
             browser,
             """
 const fixture = learningFixture;
-const oldRoot = await wait(() => fixture.root()?.textContent.includes(fixture.expression) &&
-  fixture.root(), '旧会话表达已经显示');
-const endedBefore = fixture.ended;
+await wait(() => text(fixture.expression), '旧会话表达已经显示');
 button('退出登录').click();
 await wait(() => heading('登录 Aureus') && text('已退出登录'), '服务端成功退出');
-if (fixture.ended <= endedBefore || oldRoot.isConnected || oldRoot.childElementCount)
-  throw Error('退出后旧工作台没有被卸载并清空');
+if (text(fixture.expression)) throw Error('退出后旧表达仍然显示');
 if ((await fetch('/api/status')).status !== 401) throw Error('服务器仍接受已退出的会话');
 """,
         )
-        hold_module.set()
-        try:
-            # 新文档有独立模块缓存，首次加载才能停在合成服务上。
-            _navigate(browser, "/auth?next=/learning", location="/auth")
-            _form(browser, GOOD)
-            assert module_held.wait(timeout=5), "学习工作台模块请求未到达合成服务"
-            _evaluate(
-                browser,
-                """
-const fixture = learningFixture;
-fixture.pendingRoot = fixture.root();
-const session = window.__aureusWorkbenchSession;
-if (window.__aureusWorkbenchHost !== fixture.pendingRoot || !Number.isInteger(session))
-  throw Error('旧模块未持有挂载会话');
-button('退出登录').click();
-await wait(() => heading('登录 Aureus') && text('已退出登录'), '加载期间退出成功');
-if (fixture.pendingRoot.isConnected || window.__aureusWorkbenchHost ||
-    window.__aureusWorkbenchSession !== undefined) throw Error('迟到模块的宿主仍有效');
-fixture.expression = '新会话合成表达';
-""",
-            )
-            _form(browser, GOOD)
-            _evaluate(
-                browser,
-                """
-await wait(() => location.pathname === '/learning' && learningFixture.root(), '新会话宿主');
-if (learningFixture.root() === learningFixture.pendingRoot) throw Error('新会话复用旧宿主');
-""",
-            )
-        finally:
-            release_module.set()
-
+        _navigate(browser, "/auth?next=%2Flearning%3Ftab%3Dexpression", location="/auth")
+        browser.evaluate("learningFixture.hold = true")
+        _form(browser, GOOD)
         _evaluate(
             browser,
             """
 const fixture = learningFixture;
-await wait(() => fixture.root()?.textContent.includes(fixture.expression), '新会话读取自己的表达');
-if (fixture.pendingRoot.isConnected || fixture.pendingRoot.childElementCount)
-  throw Error('迟到模块写入了已退出会话的工作台');
-if (fixture.root().textContent.includes('旧会话合成表达') ||
-    !fixture.listReads.includes(fixture.expression))
-  throw Error('新会话未隔离旧表达缓存');
+await wait(() => fixture.pending, '旧会话请求等待返回');
+button('退出登录').click();
+await wait(() => heading('登录 Aureus') && text('已退出登录'), '等待请求时退出');
+if (fixture.signal?.aborted !== true) throw Error('退出时未取消查询');
+fixture.hold = false;
+fixture.expression = '新会话合成表达';
+""",
+        )
+        _form(browser, GOOD)
+        _evaluate(
+            browser,
+            """
+await wait(() => text('新会话合成表达'), '新会话读取自己的表达');
+learningFixture.pending();
+await sleep(50);
+if (!text('新会话合成表达') || text('旧会话合成表达'))
+  throw Error('迟到的旧会话请求覆盖了新会话');
 """,
         )

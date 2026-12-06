@@ -126,22 +126,6 @@ def create_host_app(
             "error": getattr(health, "error", None),
         }
 
-    if (root / "learning-workbench").is_dir():
-
-        @app.get("/learning-workbench/{asset:path}", include_in_schema=False)
-        async def learning_asset(asset: str, request: Request) -> Response:
-            if (
-                not asset
-                or "\\" in asset
-                or ":" in asset
-                or any(not part or part.endswith((".", " ")) for part in asset.split("/"))
-            ):
-                raise HTTPException(404)
-            path = root / "learning-workbench" / asset
-            if not path.is_file():
-                raise HTTPException(404)
-            return _static_file_response(path, request)
-
     @app.api_route("/api", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
     async def api_root(request: Request) -> Response:
         return await proxy.http(request)

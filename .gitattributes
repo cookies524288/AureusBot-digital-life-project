@@ -1,4 +1,3 @@
-/aureus/web/static/learning-workbench/index.html text eol=lf
 /aureus/web/static/console/** text eol=lf
 /aureus/web/static/console/assets/*.gz binary -eol
 /docs/10-decisions.md whitespace=trailing-space,space-before-tab,cr-at-eol

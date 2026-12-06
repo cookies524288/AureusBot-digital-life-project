@@ -156,24 +156,33 @@ test('console 事件按 section 精准失效对应查询与 overview', async () 
   client.clear()
 })
 
-test('resources 按 resource 分流：学习资源发自定义事件不失效记忆，inbox/resync 失效收件箱', async () => {
+test('资源事件失效相应学习查询，重连时失效整个学习工作台', () => {
   vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] })
   vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }))
-  const win = new EventTarget()
-  vi.stubGlobal('window', win)
-  const received: unknown[] = []
-  win.addEventListener('aureus-learning-refresh', event => received.push((event as CustomEvent).detail))
   const client = createConsoleQueryClient()
-  client.setQueryData(['memory', 'profiles'], { items: [] })
-  client.setQueryData(['inbox', 'catalog'], { items: [] })
+  const profiles = ['memory', 'profiles']
+  const inbox = ['inbox', 'catalog']
+  const expression = ['learning', 'expression', 'list']
+  const jargon = ['learning', 'jargon', 'chats']
+  const emoji = ['learning', 'emoji', 'list']
+  const overview = ['learning', 'overview', 'workbench-ids']
+  for (const key of [profiles, inbox, expression, jargon, emoji, overview]) client.setQueryData(key, { items: [] })
   const updates = createLiveQueryUpdates(client)
+  const stale = (key: string[]) => client.getQueryState(key)?.isInvalidated
   updates.onEvent({ type: 'event', topic: 'resources', data: { resource: 'expression' } })
-  expect(received).toEqual([{ resource: 'expression' }])
-  expect(client.getQueryState(['memory', 'profiles'])?.isInvalidated).toBe(false)
+  expect(stale(expression)).toBe(true)
+  expect(stale(jargon)).toBe(false)
+  expect(stale(profiles)).toBe(false)
+  updates.onEvent({ type: 'event', topic: 'resources', data: { resource: 'language' } })
+  expect(stale(jargon)).toBe(true)
+  updates.onEvent({ type: 'event', topic: 'resources', data: { resource: 'emoji' } })
+  expect(stale(emoji)).toBe(true)
+  expect(stale(overview)).toBe(false)
   updates.onEvent({ type: 'event', topic: 'resources', data: { resource: 'images' } })
-  expect(client.getQueryState(['memory', 'profiles'])?.isInvalidated).toBe(true)
-  updates.onEvent({ type: 'event', topic: 'inbox' })
-  expect(client.getQueryState(['inbox', 'catalog'])?.isInvalidated).toBe(true)
+  expect(stale(profiles)).toBe(true)
+  updates.onEvent({ type: 'event', topic: 'resync' })
+  expect(stale(inbox)).toBe(true)
+  expect(stale(overview)).toBe(true)
   updates.stop()
   client.clear()
 })

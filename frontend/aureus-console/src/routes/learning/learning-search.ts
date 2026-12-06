@@ -8,8 +8,10 @@ export function learningTab(value: unknown): LearningTab {
   return learningTabs.find(tab => tab === value) ?? 'overview'
 }
 
-export function validateLearningSearch(search: Record<string, unknown>) {
-  return { ...search, tab: learningTab(search.tab) }
+export function validateLearningSearch(search: Record<string, unknown>): { tab?: LearningTab } {
+  const { tab, ...filters } = search
+  const selected = learningTabs.find(value => value === tab)
+  return { ...filters, tab: selected }
 }
 
 const learningFilter = /^(?:emoji|expression|jargon|learning)[A-Z]/

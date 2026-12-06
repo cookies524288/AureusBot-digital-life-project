@@ -60,7 +60,7 @@ def test_host_static_and_legacy_redirect(tmp_path: Path) -> None:
         assert client.get("/assets/organ-tile.png").content == b"tile"
         assert client.get("/assets/organ-graph.js").status_code == 404
         assert client.get("/favicon.ico").content == b"icon"
-        assert client.get("/learning-workbench/index.html").text == "<p>学习台</p>"
+        assert client.get("/learning-workbench/index.html").status_code == 404
 
         asset = client.get("/console/assets/index-ABCDEF12.js")
         assert asset.status_code == 200
@@ -73,6 +73,8 @@ def test_host_static_and_legacy_redirect(tmp_path: Path) -> None:
     with TestClient(ready) as client:
         assert client.get("/").text == "<p>新壳</p>"
         assert client.get("/overview").text == "<p>新壳</p>"
+        assert client.get("/learning?tab=expression").text == "<p>新壳</p>"
+        assert client.get("/learning-workbench/index.html").status_code == 404
 
     failed = create_host_app(
         FakeSupervisor(WorkerHealth("failed", error="数据库迁移失败：合成 <错误>")),

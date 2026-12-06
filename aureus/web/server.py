@@ -108,7 +108,6 @@ from .inbox_api import register_inbox_routes
 from .inbox_operations import register_inbox_operations
 from .inbox_retention_api import register_inbox_retention_routes
 from .language_package_api import register_language_package_routes
-from .learning_assets import register_learning_assets
 from .learning_workbench_api import register_learning_workbench_routes
 from .learning_workbench_service import LearningWorkbench
 from .meme_wiki_api import register_meme_wiki_routes
@@ -1431,7 +1430,6 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
     if not serve_static:
         return app
 
-    register_learning_assets(app, require_ready)
     register_console_assets(app, STATIC_ROOT / "console")
 
     @app.api_route("/legacy", methods=["GET", "HEAD"], include_in_schema=False)
