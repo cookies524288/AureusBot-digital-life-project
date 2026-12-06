@@ -174,22 +174,28 @@ if (oldLinks.includes('/legacy#people')) throw Error('人际导航仍指向旧�
         screenshot = tmp_path / f"profiles-{width}-{'dark' if dark else 'light'}.png"
         screenshot.write_bytes(base64.b64decode(browser.command("Page.captureScreenshot")["data"]))
         metrics = cast(
-            dict[str, float],
+            dict[str, object],
             _evaluate(
                 browser,
                 """
+const samples = [];
 const navigate = async (path, ready) => {
   const start = performance.now();
+  let detailReady = null;
   if (path === '/people') link(path).click();
   else {
     const card = [...document.querySelectorAll('.people-card')]
       .find(card => card.innerText.includes('synthetic-0'));
     card.querySelector('button').click();
-    (await wait(() => document.querySelector('dialog[open] a'), '详情缓存')).click();
+    const destination = await wait(() => document.querySelector('dialog[open] a'), '详情缓存');
+    detailReady = performance.now();
+    destination.click();
   }
   await wait(ready, path);
+  const routeReady = performance.now();
   await new Promise(requestAnimationFrame);
-  return performance.now() - start;
+  const frame = performance.now();
+  samples.push({path, start, detailReady, routeReady, frame, duration: frame - start});
 };
 const peopleReady = () => heading('人际') && document.querySelector('.people-card-title');
 const profilesReady = () => heading('维护人物画像') &&
@@ -197,18 +203,27 @@ const profilesReady = () => heading('维护人物画像') &&
 await navigate('/people', peopleReady);
 await navigate('/memory/profiles', profilesReady);
 const count = profileReads.length;
-const samples = [];
+samples.length = 0;
+const cacheStart = performance.now();
 for (let index = 0; index < 10; index++) {
-  samples.push(await navigate('/people', peopleReady));
-  samples.push(await navigate('/memory/profiles', profilesReady));
+  await navigate('/people', peopleReady);
+  await navigate('/memory/profiles', profilesReady);
 }
-samples.sort((left, right) => left - right);
-return {p95: samples[Math.ceil(samples.length * .95) - 1], requests: profileReads.length - count};
+const durations = samples.map(sample => sample.duration).sort((left, right) => left - right);
+const resources = performance.getEntriesByType('resource').filter(entry =>
+  entry.startTime >= cacheStart).map(entry => ({path: new URL(entry.name).pathname,
+    start: entry.startTime, end: entry.responseEnd}));
+return {p95: durations[Math.ceil(durations.length * .95) - 1],
+  requests: profileReads.length - count, gets: profileReads.slice(count), samples, resources};
 """,
             ),
         )
+        report = {"width": width, "dark": dark, **metrics}
+        (tmp_path / "people-cache-metrics.json").write_text(json.dumps(report), encoding="utf-8")
+        print(json.dumps(report))
+        cached_p95 = cast(float, metrics["p95"])
         assert metrics["requests"] == 0, "缓存切页额外读取人际、详情或画像"
-        assert metrics["p95"] <= 300, f"{width}px 缓存往返 p95 {metrics['p95']:.1f} ms"
+        assert cached_p95 <= 300, f"{width}px 缓存往返 p95 {cached_p95:.1f} ms"
         _navigate(browser, "/memory/profiles")
         profiles_elapsed = cast(
             float, _evaluate(browser, PROFILES_VISIBLE + "return performance.now();")
@@ -218,7 +233,7 @@ return {p95: samples[Math.ceil(samples.length * .95) - 1], requests: profileRead
         print(
             f"{width}px dark={dark}: people {people_elapsed:.1f}ms; "
             f"profiles {profiles_elapsed:.1f}ms; "
-            f"cached p95 {metrics['p95']:.1f}ms; screenshots {people_image}; {screenshot}"
+            f"cached p95 {cached_p95:.1f}ms; screenshots {people_image}; {screenshot}"
         )
 
 

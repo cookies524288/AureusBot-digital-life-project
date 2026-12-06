@@ -554,7 +554,9 @@ window.dispatchEvent(new StorageEvent('storage', {key: 'aureus-theme', newValue:
 
 SETTINGS_FIRST_PAINT = """
 if (location.pathname === '/config') {
-  const timing = window.settingsFirstPaint = {first: null, interactive: null};
+  const timing = window.settingsFirstPaint = {
+    first: null, interactive: null, skeleton: null, revealing: null,
+  };
   const visible = element => {
     if (!element.checkVisibility({opacityProperty: true, visibilityProperty: true})) return false;
     const rect = element.getBoundingClientRect();
@@ -562,9 +564,14 @@ if (location.pathname === '/config') {
       && rect.right > 0 && rect.left < innerWidth;
   };
   const sample = () => {
+    if (timing.skeleton === null &&
+        document.querySelector('.console-route-skeleton:not([hidden])')) {
+      timing.skeleton = performance.now();
+    }
     const title = document.getElementById('inbox-qq-settings-title');
     const search = document.querySelector('#cf-search:enabled');
     if (title?.textContent.trim() === '设置' && search && !title.closest('[data-route-waiting]')) {
+      timing.revealing ??= performance.now();
       if (timing.first === null && visible(title)) timing.first = performance.now();
       if (timing.first !== null && !search.closest('[inert]') && visible(search)) {
         timing.interactive = performance.now();
@@ -605,7 +612,7 @@ def test_runtime_config_search_save_and_reload_emoji_threshold(
                 browser,
                 """
 const ready = () => heading('设置') && document.querySelector('input[type=search]:enabled');
-const {first, interactive} = await wait(() => {
+const {first, interactive, skeleton, revealing} = await wait(() => {
   const timing = window.settingsFirstPaint;
   return timing?.interactive !== null && timing;
 }, '设置首屏可见与可交互');
@@ -619,20 +626,32 @@ for (let index = 0; index < 20; index++) {
   await wait(ready, 'cached settings');
   durations.push(performance.now() - start);
 }
-return {first, interactive, p95: durations.sort((left, right) => left - right)[18],
-  reads: performance.getEntriesByType('resource').filter(entry =>
-    new URL(entry.name).pathname === '/api/config').length};
+const entries = performance.getEntriesByType('resource');
+const nav = performance.getEntriesByType('navigation')[0];
+const resources = entries.filter(entry => entry.startTime < interactive).map(entry => ({
+  path: new URL(entry.name).pathname, type: entry.initiatorType,
+  start: entry.startTime, response: entry.responseStart, end: entry.responseEnd,
+  encodedBytes: entry.encodedBodySize,
+}));
+return {first, interactive, skeleton, revealing,
+  navigation: {request: nav.requestStart, response: nav.responseStart, end: nav.responseEnd},
+  resources, p95: durations.toSorted((left, right) => left - right)[18], cachedSamples: durations,
+  reads: entries.filter(entry => new URL(entry.name).pathname === '/api/config').length};
 """,
             )
             browser.command(
                 "Page.removeScriptToEvaluateOnNewDocument", identifier=probe["identifier"]
             )
             assert isinstance(metrics, dict)
+            report = {"width": width, **metrics}
+            (tmp_path / "settings-first-paint-metrics.json").write_text(
+                json.dumps(report), encoding="utf-8"
+            )
+            print(json.dumps(report))
             assert metrics["first"] <= 1_000, metrics
             assert metrics["interactive"] <= 1_500, metrics
             assert metrics["p95"] <= 300, metrics
             assert metrics["reads"] == 1, metrics
-            print(f"/config {width}px: {metrics}")
             _evaluate(browser, "await wait(() => text('搜索设置'), 'config controls');")
             settings_value(browser, "搜索设置", "补图 匹配阈值")
             _evaluate(
