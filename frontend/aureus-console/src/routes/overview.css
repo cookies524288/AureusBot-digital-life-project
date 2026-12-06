@@ -49,6 +49,9 @@
 .ov-thought-stars,.ov-unknown-arc { display: none; }
 .ov-emitter:not([data-state='idle']) .ov-idle-arc { display: none; }
 .ov-emitter[data-state='thinking'] .ov-thought-stars { display: inline; fill: currentColor; }
+/* 三颗思考星各用一套周期与相位，才是原版的错落闪烁；统一周期会变成三颗同步闪。 */
+.ov-thought-star:nth-child(2) { --spark-period: 3.7s; --spark-phase: -1.6s; }
+.ov-thought-star:nth-child(3) { --spark-period: 4.3s; --spark-phase: -3.3s; }
 .ov-emitter[data-state='unknown'] .ov-unknown-arc { display: inline; fill: var(--tile-muted); }
 .ov-energy > .ov-face { display: flex; flex-direction: column; justify-content: space-between; gap: var(--layout-stack-gap); }
 .ov-period,.ov-activity time { color: var(--tile-muted); font-size: var(--text-meta); }
