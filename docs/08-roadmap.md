@@ -332,12 +332,14 @@
 |---|---|---|---|
 | 3.172 | D92、D109、D208、D210、D211 | [表情包、黑话与表达方式的迁入状态和统计](tasks/3.172-maibot-migration-learning-data-integrity.md) | 已完成，维护者确认实机验收通过 |
 
-### 3.173 · 控制台全局排版几何（D316）
+### 3.173–3.176 · 前端收干、学习工作台并入与前后端接口契约（D316–D319）
 
 | 步骤 | 决定 | 任务单 | 状态 |
 |---|---|---|---|
 | 3.173 | D316 | [前端全局排版几何体系、通用布局积木与间距/字号门禁](tasks/3.173-frontend-layout-geometry-and-guardrails.md) | 已完成，维护者确认实机验收通过 |
+| 3.174 | D317 | [前后端接口契约单一真相源（OpenAPI 自动生成 TS 类型与漂移门禁）](tasks/3.174-api-contract-openapi-ts-codegen.md) | 已实现，定向验收通过，待全量与实机验收 |
 | 3.175 | D318 | [主控制台前端深度收口（积木普及、圆角/层级/阴影门禁、断点与旧样式清理）](tasks/3.175-frontend-console-deep-unification.md) | 自动验收通过，待维护者实机验收 |
+| 3.176 | D319 | [学习工作台功能等价重写并入主控制台架构](tasks/3.176-learning-workbench-console-rewrite.md) | 待实现（紧接 3.175） |
 
 ### Phase 4 · 双手
 

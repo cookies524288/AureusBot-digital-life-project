@@ -15,8 +15,9 @@
 | 平台与 QQ 空间（QZone 通道/预授权/Gallery 图库） | D300, D305, D306 | 本页 |
 | 主机、迁移与并发（Alembic/WAL 备份/host-worker/门闩） | D246–D248, D272–D273 | 本页 |
 | 插件宿主与安全边界（UI 扩展点/后端能力/摘要绑定） | D263–D268 | 本页 |
-| 前端体系、材质包与排版几何（像素暖纸/动效/通用素材库/布局标尺） | D288–D291, D307, D308, D310, D316, D318 | 本页 |
-| 文档卫生与后端治理（防膨胀规则/架构减负/单源配置/门禁） | D311, D312 | 本页 |
+| 前端体系、材质包与排版几何（像素暖纸/动效/通用素材库/布局标尺） | D288–D291, D307, D308, D310, D316, D318, D319 | 本页 |
+| 文档卫生、后端治理与接口契约（防膨胀/减负/单源配置/OpenAPI 契约） | D311, D312, D317 | 本页 |
+| 验收口径、Phase 4 双手沙箱与 Manual/Auto/Bypass、Phase 5 技能审核 | D313, D314, D315 | 本页 |
 
 ---
 
@@ -575,6 +576,39 @@
 4. **[3.169](tasks/3.169-config-metadata-single-source.md)**：在后端 `config.py` 通过 `ConfigFieldMeta` 统一声明配置项中文标题、提示、分组、生效方式与枚举标签，通过 Schema 接口下发前端设置页自动渲染，消除“加配置改四处”的维护税。
 5. **[3.170](tasks/3.170-backend-architecture-guardrails.md)**：在 `pyproject.toml` 为 `aureus.tools` 补齐 `import-linter` 架构规则；新增带棘轮基线的 AST 结构防膨胀门禁 `scripts/check_backend_guardrails.py`（限制单文件行数、单类方法数、函数参数数），并将文档与后端门禁接入 `scripts/check.py`。
 
+### D313 · 控制台浏览器验收口径与嵌套 Escape 行为收口（2026-12-06，修订 D257）
+
+维护者对 3.166 遗留的三项待设计问题拍板（均选推荐方案）：
+
+1. **设置页首屏计时**：「登录回跳」与「已登录直达设置页」拆成两条独立验收。已登录直达设置页以「首屏内容可见 ≤ 1,000 ms」为主门槛；含 D308 切页揭示解除 `inert` 的「可交互时间」另设门槛 ≤ 1,500 ms。登录回跳只验功能正确，不套 1 秒首屏门槛。
+2. **观察页缓存零请求**：`/monitor` 的「20 轮切页零额外 GET」验收限定在 10 秒缓存有效期内（测试用固定时钟验证缓存期内 0 额外请求，另验证超过 10 秒后会正常刷新一次），缓存 TTL 保持 10 秒不变，不为凑测试拉长数据陈旧时间。
+3. **嵌套 Prompt 预览 `Escape`（取代 D257）**：正式采用 3.151 的逐层关闭——按一次 `Escape` 只关闭最顶层的 Prompt 预览弹窗，保留父级器官编辑器抽屉及未保存草稿；再按一次才关闭抽屉。旧测试断言同步更新。
+
+### D314 · Phase 4「双手」本地主机受限沙箱与三级自动放行策略（2026-12-06）
+
+维护者拍板 Phase 4 的执行环境、权限边界与自动放行模式：
+
+1. **执行环境**：Phase 4 优先采用**本地主机受限沙箱**，不再强制先搭 Hyper-V 虚拟机或独立电脑（同步修订 `docs/02-architecture.md` 第 7 节与 `docs/06-safety.md` 第 4 节）；保留日后迁入独立主机或虚拟机的扩展位。
+2. **权限分级与首个真实 L3**（沿用 `06-safety.md` 的 L0–L4，数字越大风险越高）：
+   - **L2（只读感知）**：读白名单目录、窗口与屏幕只读截图感知、联网只读检索；
+   - **L3（受控写入与本机操控）**：首个真实 L3 动作为「在 Bot 个人工作目录内写文件，或执行受限白名单命令、受控 MCP 动作」；
+   - **L4（永远拒绝）**：访问系统关键目录，读写密钥、凭据与私人聊天库，未授权删除或覆盖用户数据，绕过权限与安全网关。
+3. **三级自动放行策略**（仿主流 Agent 软件），在控制台设置页配置执行策略 `Manual` / `Auto` / `Bypass`：
+   - `Manual`：所有 L2、L3 行动都需网页人工确认；
+   - `Auto`（默认）：L2 只读与白名单行动自动放行并留痕，L3 行动逐次网页弹窗审批；
+   - `Bypass`：自动放行 L2 与 L3、免去逐次弹窗；切入 `Bypass` 必须再输一次当前网页密码并显示明确风险提示。
+   - 无论哪一级，都**不得绕过** L4 永远拒绝、急停、月度预算硬上限和时间线完整留痕；未登记等级的行动一律拒绝。
+4. **急停生效点**：急停触发时立即终止正在运行的命令子进程并取消后续 MCP 步骤，在时间线记录中止事实；已发生的不可逆本机结果如实报告，不伪造回滚。
+
+### D315 · Phase 5 技能系统审核机制、独立成功率口径与风险编号统一（2026-12-06）
+
+维护者拍板 5.1 遗留的技能系统规则，实施排在 Phase 4 核心闭环跑通之后：
+
+1. **风险编号唯一标准**：全项目只用 `06-safety.md` 的 L0–L4（L4 永远禁止）。`16-organ-architecture.md` §7.4、§7.6 里反向的 L0–L3 编号和「未经审核热装载执行 Python 代码」的旧草稿作废。
+2. **技能生命周期**：草稿 → 维护者显式审核并登记来源后启用 → 版本只追加，不静默覆写历史版本；未审核草稿不对 Planner 开放执行。
+3. **独立成功率口径**：技能成功率不复用 `FeedbackStore.confidence()` 的带先验滑动窗口，单设执行成功与失败计数和最近成功率账本。
+4. **排期**：先做 Phase 4，技能执行与外包留到双手跑通之后。
+
 ### D316 · 前端全局排版几何体系、通用布局积木与间距/字号门禁（2026-12-06）
 
 在 `3.162–3.165` 统一「材质与控件零件」之后，进一步统一控制台 `frontend/aureus-console/` 的「排版几何」（页边距、版心宽度、区块间距、标签对齐与字号档位），避免各路由手写像素造成页面切换时对齐与留白不一致：
@@ -584,6 +618,14 @@
 3. **通用布局积木**：在 `src/ui/` 新增 `PageFrame`、`Stack`、`Inline`、`Grid`、`FormRow`（经 `src/ui/index.ts` 导出），与现有 `ui.css` 容器一起消费 `--layout-*` 变量。
 4. **路由清零与护栏升级**：将 `src/routes/` 的硬编码间距和字号迁移到全局布局/字号变量；在 `scripts/check-ui-guardrails.mjs` 新增 `no-hardcoded-spacing` 与 `no-hardcoded-font-size` 两条门禁（精确豁免 `0`、`auto`、`1px`/`2px` 边框或像素对齐微调及登记在 `check-ui-guardrails.config.json` 的极少数图形例外）。`frontend/maibot-learning/` 仍按 D310 暂不动。详情见 [3.173](tasks/3.173-frontend-layout-geometry-and-guardrails.md)。
 
+### D317 · 前后端接口契约单一真相源（OpenAPI 自动生成 TypeScript 类型与漂移门禁）（2026-12-06）
+
+为消除后端 200+ 路由与前端手写请求类型之间的隐性漂移风险，建立从后端 Pydantic 模型到前端 TypeScript 类型的单向自动化契约管道：
+
+1. **离线确定性生成与校验**：新增 `scripts/export_openapi.py`（不启动网络服务、不触碰 `aureus_home/` 或密钥），从 FastAPI `app.openapi()` 导出标准化 `frontend/aureus-console/src/lib/generated/openapi.json`，并用零外网依赖的内置生成器生成 `frontend/aureus-console/src/lib/generated/api-types.ts`；支持 `--check` 漂移检测，重复执行产物字节级一致。
+2. **首批核心路由试点**：先为 4 组高频核心接口（认证会话、概览/健康状态、配置 Schema 与材质包、监控与器官读接口）补齐后端 Pydantic `response_model` 与请求体模型（保持现有 JSON 字段名与状态码完全向后兼容）；前端新增 `src/lib/typed-api.ts` 基于现有 `apiData` 封装零运行时开销的类型安全调用助手并迁移上述 4 组调用。
+3. **长期演进约束与门禁**：后续所有新增后端 API 路由（含 Phase 4/5）必须声明 Pydantic `response_model` 与请求体模型；`scripts/check.py` 接入 `export_openapi.py --check`，防止修改后端接口后忘记同步前端契约。详情见 [3.174](tasks/3.174-api-contract-openapi-ts-codegen.md)。
+
 ### D318 · 主控制台前端深度收口（积木普及、圆角/层级/阴影门禁、断点与旧样式清理）（2026-12-06）
 
 在 `3.173` 统一全局排版标尺之后，对主控制台 `frontend/aureus-console/` 进行最后一次全站结构性收干，使新页面开发完全摆脱手写布局与散落样式规则：
@@ -592,3 +634,11 @@
 2. **圆角、层级与阴影 Token 化与门禁**：在 `src/ui/tokens.css` 补齐语义化 `--radius-*`、`--layer-*`、`--shadow-*` 变量；清零全站路由与外壳中手写的 `border-radius`、`z-index` 与 `box-shadow`；并在 `scripts/check-ui-guardrails.mjs` 新增 `no-hardcoded-radius` 与 `no-hardcoded-z-index` 门禁。
 3. **响应式断点收敛**：全站 `@media` 宽度断点统一收口为 `820px`（移动端/窄屏）与 `640px`（小屏，宽屏多栏折行统一 `1100px`），清除 `680px`、`600px`、`1101px` 等散落阈值。
 4. **旧壳残余样式清理**：移除 `routes/console-pages.css` 中与路由 CSS 重复定义、靠加载顺序覆盖的旧规则（如重复的 `.console-timeline-*`），清理 `styles.css` 中已无调用的旧按钮/旧表单兜底规则。详情见 [3.175](tasks/3.175-frontend-console-deep-unification.md)。
+
+### D319 · 学习工作台功能等价重写并入主控制台架构（修订 D310 暂缓条款）（2026-12-06）
+
+修订 D310 中关于 `frontend/maibot-learning/` 暂缓处理的决定，将学习工作台完整并入主控制台 `frontend/aureus-console/`，彻底消除两套前端并存的架构割裂：
+
+1. **功能 100% 等价迁移**：将原 `maibot-learning` 的四大业务子域（学习总览/文本学习、表情包管理与审批、表达方式与质检/向量/聚类、黑话管理）完整重写为 `frontend/aureus-console/src/routes/learning/` 原生路由模块，后端接口保持完全兼容。
+2. **架构与素材库完全统一**：统一采用主控制台的 `src/ui/` 部件与布局积木、`tokens.css` 语义变量、`lib/api.ts`、`@tanstack/react-query` 与三档排版密度，严格通过 `3.175` 升级后的全部 `check:ui` 门禁，严禁搬运旧 `index.css` 或行内 `style={{}}`。
+3. **UI 设计解耦**：本阶段只追求「功能齐全 + 架构与素材统一 + 数据 hook 与展示层解耦」，不做复杂定制视觉，为维护者后续交由专业 UI 设计 AI 调整版面提供干净底座；验收后下线 `learning-host.tsx` 外挂加载与旧构建产物依赖。详情见 [3.176](tasks/3.176-learning-workbench-console-rewrite.md)。

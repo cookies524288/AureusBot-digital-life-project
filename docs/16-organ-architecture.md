@@ -470,6 +470,8 @@ class TraumaScar:
 
 ### 7.4 插件与技能热装载 (Skill Hot-loading)
 
+> D315 修订：技能必须经维护者审核并登记来源后才能启用，版本只追加；禁止未经审核直接热装载执行任意 Python 代码。下面的代码是早期草稿，仅供参考。
+
 ```python
 # 可以自己写新插件
 async def learn_new_skill(
@@ -507,6 +509,8 @@ class L0Lock:
 ```
 
 ### 7.6 分级审批 (Tiered Approval)
+
+> D314、D315 修订：下面草稿里反向的 L0–L3 编号作废。全项目统一用 `06-safety.md` 的 L0–L4（L4 永远禁止），并按 D314 的 Manual / Auto / Bypass 策略放行。
 
 ```python
 class RiskLevel(Enum):
