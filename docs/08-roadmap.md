@@ -311,18 +311,18 @@
 
 | 步骤 | 决定 | 任务单 | 状态 |
 |---|---|---|---|
-| 3.162 | D310 | [前端通用功能部件库、图标注册表、结构化动效库与部件预览画廊](tasks/3.162-frontend-ui-and-motion-kit.md) | 源码验收通过 |
-| 3.163 | D310 | [全站控制台页面分批迁移至通用素材库与路由 CSS 瘦身](tasks/3.163-frontend-route-migration.md) | 源码验收通过 |
-| 3.164 | D310 | [前端架构防退化门禁与开发规范更新](tasks/3.164-frontend-architecture-guardrails.md) | 源码验收通过 |
-| 3.165 | D310 | [用户自定义材质包引擎、安全静态服务与设置页外观管理](tasks/3.165-user-theme-packs.md) | 源码验收通过 |
+| 3.162 | D310 | [前端通用功能部件库、图标注册表、结构化动效库与部件预览画廊](tasks/3.162-frontend-ui-and-motion-kit.md) | 维护者确认验收收尾 |
+| 3.163 | D310 | [全站控制台页面分批迁移至通用素材库与路由 CSS 瘦身](tasks/3.163-frontend-route-migration.md) | 维护者确认验收收尾 |
+| 3.164 | D310 | [前端架构防退化门禁与开发规范更新](tasks/3.164-frontend-architecture-guardrails.md) | 维护者确认验收收尾 |
+| 3.165 | D310 | [用户自定义材质包引擎、安全静态服务与设置页外观管理](tasks/3.165-user-theme-packs.md) | 维护者确认验收收尾 |
 
 ### 3.166–3.170 · 后端结构化治理与工程防膨胀门禁（D312，已合入）
 
 | 步骤 | 决定 | 任务单 | 状态 |
 |---|---|---|---|
-| 3.166 | D312 | [Web 上下文收口与前端构建脚本规范](tasks/3.166-web-app-context-and-frontend-build-workflow.md) | 已实现，定向验收通过 |
-| 3.167 | D312 | [Heartbeat 与 ConversationFlow 职责拆解](tasks/3.167-heartbeat-and-conversation-decomp.md) | 源码验收通过 |
-| 3.168 | D312 | [SQLite 统一存储基类与大型存储/适配器拆分](tasks/3.168-sqlite-store-base-and-large-stores-split.md) | 源码验收通过 |
+| 3.166 | D312 | [Web 上下文收口与前端构建脚本规范](tasks/3.166-web-app-context-and-frontend-build-workflow.md) | 维护者确认验收收尾，接受一项首屏超时 |
+| 3.167 | D312 | [Heartbeat 与 ConversationFlow 职责拆解](tasks/3.167-heartbeat-and-conversation-decomp.md) | 维护者确认验收收尾 |
+| 3.168 | D312 | [SQLite 统一存储基类与大型存储/适配器拆分](tasks/3.168-sqlite-store-base-and-large-stores-split.md) | 维护者确认验收收尾 |
 | 3.169 | D312 | [配置项元数据单一来源与设置页自动渲染](tasks/3.169-config-metadata-single-source.md) | 已实现，定向验收通过 |
 | 3.170 | D312 | [后端架构规则补全（tools）与结构防膨胀门禁](tasks/3.170-backend-architecture-guardrails.md) | 源码验收通过 |
 
