@@ -343,14 +343,14 @@
 | 3.177 | D320 | [Planner 工具参数归一化补全与 2 次纠错重试机会](tasks/3.177-planner-tool-arg-validation-and-retry.md) | 已完成，维护者确认实机验收通过 |
 | 3.178 | D321 | [默认内置材质与 16×16 像素图标视觉打磨](tasks/3.178-default-material-and-pixel-icons-polish.md) | 已完成，维护者确认实机验收通过 |
 | 3.179 | D322 | [学习工作台 UI 体验升级与表情包矩阵审批](tasks/3.179-learning-workbench-ui-polish.md) | 已完成，维护者确认实机验收通过 |
-| 3.180 | D323 | [会话设置独立 Modal 化与像素齿轮触发入口](tasks/3.180-session-settings-modal-and-gear-trigger.md) | 待实现 |
-| 3.181 | D324 | [人际页面 UI 重构与三类用户分标签分页浏览](tasks/3.181-people-page-ui-redesign.md) | 待实现 |
-| 3.182 | D325 | [器官页「一轮来信处理」细化工作流图重构](tasks/3.182-organs-round-workflow-diagram.md) | 待实现 |
-| 3.183 | D326 | [会话界面整体 UI 优化、双向实时同步、智能贴底与戳一戳前后端文案统一](tasks/3.183-inbox-ui-sync-scroll-and-poke-format.md) | 待实现 |
-| 3.184 | D327 | [QQ 平台专属设置迁入收件箱右键菜单与跨平台设置边界切分](tasks/3.184-qq-platform-settings-separation.md) | 待实现 |
-| 3.185 | D328 | [简约风格启动 Splash 重构](tasks/3.185-minimal-launcher-splash.md) | 待实现 |
-| 3.186 | D329 | [全局平滑滚动与手感优化](tasks/3.186-global-smooth-scrolling.md) | 待实现 |
-| 3.187 | D330 | [架构内可复用动效体系优化与扩展](tasks/3.187-unified-motion-system-polish.md) | 待实现 |
+| 3.180 | D323 | [会话设置独立 Modal 化与像素齿轮触发入口](tasks/3.180-session-settings-modal-and-gear-trigger.md) | 已实现，待复审与实机验收 |
+| 3.181 | D324 | [人际页面 UI 重构与三类用户分标签分页浏览](tasks/3.181-people-page-ui-redesign.md) | 已实现，待复审与实机验收 |
+| 3.182 | D325 | [器官页「一轮来信处理」细化工作流图重构](tasks/3.182-organs-round-workflow-diagram.md) | 已实现，候选浏览器验收通过，待视觉复审与实机验收 |
+| 3.183 | D326 | [会话界面整体 UI 优化、双向实时同步、智能贴底与戳一戳前后端文案统一](tasks/3.183-inbox-ui-sync-scroll-and-poke-format.md) | 已实现，收件箱浏览器验收通过，待实机验收 |
+| 3.184 | D327 | [QQ 平台专属设置迁入收件箱右键菜单与跨平台设置边界切分](tasks/3.184-qq-platform-settings-separation.md) | 已实现，定向浏览器验收通过，待复审与实机验收 |
+| 3.185 | D328 | [简约风格启动 Splash 重构](tasks/3.185-minimal-launcher-splash.md) | 已实现，启动器构建与状态渲染通过，待实机验收 |
+| 3.186 | D329 | [全局平滑滚动与手感优化](tasks/3.186-global-smooth-scrolling.md) | 已实现，核心单测与前端门禁通过，待复审与实机验收 |
+| 3.187 | D330 | [架构内可复用动效体系优化与扩展](tasks/3.187-unified-motion-system-polish.md) | 已实现，外部材质包新动效预设导入待维护者决定，待复审与实机验收 |
 | 3.188 | D331 | [表情选择多样性强去重与 QQ 动图发送前并行规范化](tasks/3.188-emoji-diversity-and-gif-normalization.md) | 已完成，维护者确认实机验收通过 |
 
 ### Phase 4 · 双手
