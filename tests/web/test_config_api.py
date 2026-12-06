@@ -144,7 +144,7 @@ def test_chat_settings_save_scalars_but_only_report_glossary_size(rig: ConfigRig
             "qq_emoji_followup_enabled": False,
             "qq_emoji_followup_seconds": 5.5,
             "qq_emoji_play_enabled": False,
-            "reply_split_mode": "explicit",
+            "short_reply_skip_split_max_chars": 24,
             "chat_reminders_enabled": False,
             "chat_nudges_enabled": False,
             "chat_rechecks_enabled": False,

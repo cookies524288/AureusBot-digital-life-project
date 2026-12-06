@@ -333,7 +333,6 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         and target.route is not None
         and outcome.qq_action is None
         and (outcome.plan is None or outcome.plan.reply_mode == "text")
-        and (outcome.response is None or "<!>" not in outcome.response.suggestion)
     ):
         typo_plans = tuple(
             self._typos.plan(

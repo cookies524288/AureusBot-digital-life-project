@@ -1,7 +1,7 @@
 """心跳回复、表情和对话工具配置。"""
 
 from collections.abc import Mapping
-from typing import Annotated, Literal, Self
+from typing import Annotated, Self
 
 from pydantic import Field, field_validator, model_validator
 
@@ -415,17 +415,6 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
     split_reply_enabled: Annotated[
         bool, meta_field("分条回复", "允许把一次回复拆成多条消息发出。", "heartbeat", order=101)
     ] = True
-    reply_split_mode: Annotated[
-        Literal["natural", "explicit"],
-        meta_field(
-            "回复分段方式",
-            "自然分段选合适的停顿；仅按显式标记分段时，没有标记就整条发。"
-            "关闭分条回复时两种方式都不拆。",
-            "heartbeat",
-            choice_labels={"natural": "自然分段", "explicit": "仅按显式标记分段"},
-            order=102,
-        ),
-    ] = "natural"
     short_reply_skip_split_max_chars: Annotated[
         int,
         meta_field(
@@ -512,10 +501,6 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
     # 一段回复最多拆成几条。
     max_reply_messages: Annotated[
         int, meta_field("回复条数上限", "一次回复最多拆成多少条。", "heartbeat", order=104)
-    ] = Field(default=4, ge=1)
-    # 一条至少多少个字；更短的句子并进相邻的一句。
-    min_message_chars: Annotated[
-        int, meta_field("分条字数下限", "拆分时每条至少保留多少个字。", "heartbeat", order=105)
     ] = Field(default=4, ge=1)
     incomplete_reply_grace_minutes: Annotated[
         int,
@@ -713,6 +698,8 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
                 "reply_organ",
                 "qq_emoji_semantic_enabled",
                 "qq_emoji_followup_probability",
+                "reply_split_mode",
+                "min_message_chars",
             ),
         )
 

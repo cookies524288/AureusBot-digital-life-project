@@ -1020,13 +1020,14 @@ async def test_live_chat_http_uses_fixed_maibot_prompt_fragments(
             assert "只供参考，不要原样念出来。" in reply[3]["content"]
             assert all(private_text not in message["content"] for message in reply)
             sent = env.records("message")[-1]
-            assert sent.content == "记得，之前聊的是观测计划"
+            assert sent.content == "记得，之前聊的是观测计划。"
             assert sent.metadata["recall_record_ids"] == [experience.id]
 
             planner_task = "你需要对当前局面进行判断，制定下一步计划，以及这么想的缘由。"
             reply_tone = "现在请你读读之前的聊天记录，把握当前的话题，然后给出日常且口语化的回复，"
             reply_task = (
-                "请自然地回复。不要输出多余说明、括号、@ 或额外标记，只输出实际要发言的内容。"
+                "请自然地回复。除分段符外，不要输出多余说明、括号、@ 或额外标记，"
+                "只输出实际要发言的内容。"
             )
             planner_text = plan[-1]["content"]
             reply_text = reply[-1]["content"]
@@ -1041,8 +1042,8 @@ async def test_live_chat_http_uses_fixed_maibot_prompt_fragments(
                 assert reply_tone in reply_text.splitlines()
                 assert reply_task in reply_text.splitlines()
                 assert reply_text.index(reply_tone) < reply_text.index(reply_task)
-                assert reply_text.index(reply_task) < reply_text.index("<n>")
-                assert reply_text.index("<n>") < reply_text.index("<reply_review_")
+                assert reply_text.index(reply_task) < reply_text.index("///")
+                assert reply_text.index("///") < reply_text.index("<reply_review_")
         finally:
             for heart in env.rigs:
                 await heart.shut_down()
@@ -1554,7 +1555,7 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
         assert "日常且口语化的回复" in baseline["reply"]
         rich_reply = baseline["reply_references"]
         assert rich_reply.index("对方说到了旅行") < rich_reply.index("日常且口语化的回复")
-        assert rich_reply.index("日常且口语化的回复") < rich_reply.index("<n>")
+        assert rich_reply.index("日常且口语化的回复") < rich_reply.index("///")
         assert rich_reply.index("日常且口语化的回复") < rich_reply.index(review_sentinel)
         learner_edit = "已编辑学习提示，$max_text、$max_detail、$output_format、$samples"
         edits = {

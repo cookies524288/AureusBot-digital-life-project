@@ -1948,7 +1948,7 @@ async def test_pending_segments_survive_a_mention_from_another_group(tmp_path: P
         async def call(self, request: OrganRequest) -> OrganResponse:
             if request.context.get("task") == "reply":
                 self.requests.append(request)
-                return OrganResponse(request.organ_id, "第一段<n>第二段")
+                return OrganResponse(request.organ_id, "第一段///第二段")
             return await super().call(request)
 
     organs = SegmentedOrgans()

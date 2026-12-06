@@ -108,10 +108,9 @@ _LABELS = {
     "vlm": "视觉识别",
 }
 
-# fast_model 同时承担表达选择和回复分段两个任务，只能按请求里的任务区分（D181）。
+# fast_model 目前在任务标签中用于表达选择（D181）。
 _TASK_LABELS = {
     "expression_selection": "表达选择",
-    "reply_segments": "分段",
 }
 
 

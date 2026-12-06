@@ -53,9 +53,8 @@ async def test_text_receipts_count_once_and_failure_counts_zero(
     tmp_path: Path, accepted: bool
 ) -> None:
     organs = ColdOrgans()
-    organs.response = "第一段<n>第二段"
+    organs.response = "第一段///第二段"
     config = immediate_config(
-        reply_split_mode="explicit",
         typing_delay_enabled=True,
         typing_jitter_min_seconds=1,
         typing_jitter_max_seconds=1,

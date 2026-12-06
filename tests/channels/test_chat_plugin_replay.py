@@ -394,7 +394,7 @@ async def test_followup_depends_on_last_confirmed_text_and_can_fall_silent(
             return plan_response(request, {"reply": False})
 
         async def two_parts(request: OrganRequest) -> OrganResponse:
-            return OrganResponse(request.organ_id, "第一段话<n>第二段话")
+            return OrganResponse(request.organ_id, "第一段话///第二段话")
 
         monkeypatch.setattr(replay.planner, "process", decide)
         monkeypatch.setattr(replay.replyer, "process", two_parts)
@@ -553,7 +553,7 @@ async def test_owner_nudge_survives_silence_and_rejection_until_real_receipt(
             if number in (1, 2):
                 sent = await asyncio.wait_for(replay.fake.messages.get(), 2)
                 assert sent["group_id"] == str(GROUP)
-                assert sent["message"] == [{"type": "text", "data": {"text": "收到"}}]
+                assert sent["message"] == [{"type": "text", "data": {"text": "收到。"}}]
                 await asyncio.gather(*channel._sending)
         assert seen == [True, True, True, False]
         assert (

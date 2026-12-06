@@ -205,7 +205,7 @@ async def test_next_turn_hears_acknowledged_segment_but_not_declined_segment(
         replay.fake.reply_with[:] = ["ok", "failed"]
 
         async def reply(request: OrganRequest) -> OrganResponse:
-            return OrganResponse(request.organ_id, "已经送达甲段<n>平台拒收乙段")
+            return OrganResponse(request.organ_id, "已经送达甲段///平台拒收乙段")
 
         monkeypatch.setattr(replay.replyer, "process", reply)
         await replay.receive(event(4201, 2111, "请说两句。", group=GROUP))

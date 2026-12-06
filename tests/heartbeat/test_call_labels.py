@@ -46,7 +46,6 @@ def current_trace(timing: RoundTiming) -> Iterator[None]:
 @pytest.mark.parametrize(
     ("task", "expected"),
     [
-        ("reply_segments", "分段"),
         ("expression_selection", "表达选择"),
         (None, "快速模型"),
         ("unknown", "快速模型"),
@@ -82,7 +81,8 @@ async def test_task_does_not_change_non_fast_model_label() -> None:
     timing = RoundTiming(queued_at=0.0)
     with current_trace(timing):
         await observed_organ_call(
-            FakeCaller(OrganResponse("replyer", "好的")), request("replyer", "reply_segments")
+            FakeCaller(OrganResponse("replyer", "好的")),
+            request("replyer", "expression_selection"),
         )
     [call] = timing.calls
     assert call.label == "回复器"
@@ -93,9 +93,9 @@ async def test_failed_fast_model_keeps_task_label() -> None:
     timing = RoundTiming(queued_at=0.0)
     error = OrganCallError("fast_model", ["合成失败"])
     with current_trace(timing), pytest.raises(OrganCallError):
-        await observed_organ_call(FakeCaller(error), request("fast_model", "reply_segments"))
+        await observed_organ_call(FakeCaller(error), request("fast_model", "expression_selection"))
     [call] = timing.calls
-    assert (call.label, call.status, call.reason) == ("分段", "failed", "调用失败")
+    assert (call.label, call.status, call.reason) == ("表达选择", "failed", "调用失败")
 
 
 @pytest.mark.asyncio
@@ -125,13 +125,3 @@ async def test_rejected_before_call_fast_model_keeps_task_label(harness: Harness
     [call] = timing.calls
     assert call.label == "表达选择"
     assert call.status == "rejected"
-
-
-@pytest.mark.asyncio
-async def test_one_round_keeps_expression_selection_and_segments_distinct() -> None:
-    timing = RoundTiming(queued_at=0.0)
-    with current_trace(timing):
-        caller = FakeCaller(OrganResponse("fast_model", "好的"))
-        await observed_organ_call(caller, request("fast_model", "expression_selection"))
-        await observed_organ_call(caller, request("fast_model", "reply_segments"))
-    assert [call["label"] for call in timing.calls_snapshot()] == ["表达选择", "分段"]

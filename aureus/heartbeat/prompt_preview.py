@@ -51,7 +51,6 @@ from aureus.heartbeat.recall import (
     REPLYER_MEMORY_REFERENCE_MARKER,
     recall_reference,
 )
-from aureus.heartbeat.reply_segments import SEGMENT_PROMPT, prepare_reply
 from aureus.identity import Identity
 from aureus.memory import LanguageKind
 from aureus.organs import (
@@ -73,7 +72,6 @@ _REVIEW_SENTINEL = "reply_review_0123456789abcdef0123456789abcdef"
 _CONDITIONAL = {
     "plan": "按开关和本轮输入附加黑话、表达意图、日程、兴趣及召回。再审时附回复器的理由。",
     "reply": "有命中时附记忆、人际与习得表达。规划后附回复意图和再审协议，标记每次更新。",
-    "reply_segments": "启用分段且有快速模型时，在回复再审通过后请求切点。",
     "language_learning": "收到合格的新样本后，在回复任务空闲时学习。",
     "expression_quality": "开启独立质检后，每批最多单独检查 10 个表达；只附一组情境与说法。",
     "memory_consolidation": (
@@ -130,7 +128,6 @@ def registered_templates() -> tuple[PromptTemplate, ...]:
         PEOPLE_CONTEXT_TEMPLATE,
         HEURISTIC_MEMORY_REFERENCE_MARKER,
         REPLYER_MEMORY_REFERENCE_MARKER,
-        SEGMENT_PROMPT,
         EMOJI_GROUPED_TAGS,
     )
 
@@ -382,13 +379,6 @@ def build_prompt_scenes(
             build_initiative_reply_prompt([], user, intent=_INTENT, with_splits=True),
             replyer_system_context(system(full=False, initiative=True), drift_config),
         )
-    add(
-        "reply_segments",
-        "reply_segments",
-        "建议回复切点",
-        prepare_reply("原来如此。明天再聊吧。<n><!>示例代码：`print(1)`").prompt(),
-        "",
-    )
     if "judge" in tasks:
         judge = build_judge_context(identity)
         add("judge", "judge", "情绪判断", build_judge_prompt([], _JUDGE_INPUT, user), judge)

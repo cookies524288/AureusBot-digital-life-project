@@ -61,11 +61,11 @@ async def test_deadline_cancels_generation_without_fake_reply(
 async def test_queued_segments_still_deliver(
     factory: Factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    organs = ScriptedOrgans("第一段。<n>第二段。")
-    harness = factory.make(organs, split_reply_enabled=True, reply_split_mode="explicit")
+    organs = ScriptedOrgans("第一段。///第二段。")
+    harness = factory.make(organs, split_reply_enabled=True)
     harness.heartbeat.wake_up()
     await harness.exchange("第一轮能得到两段")
-    assert [item.content for item in harness.sent] == ["第一段"]
+    assert [item.content for item in harness.sent] == ["第一段。"]
 
     shorten_deadline(monkeypatch)
     organs.gate = asyncio.Event()
@@ -74,7 +74,7 @@ async def test_queued_segments_still_deliver(
     assert len(harness.records(EVENT_REPLY_DELIVERED)) == 1
     harness.clock.advance(timedelta(seconds=60))
     await harness.heartbeat.beat()
-    assert [item.content for item in harness.sent] == ["第一段", "第二段"]
+    assert [item.content for item in harness.sent] == ["第一段。", "第二段。"]
     assert len(harness.records(EVENT_REPLY_DELIVERED)) == 2
 
 

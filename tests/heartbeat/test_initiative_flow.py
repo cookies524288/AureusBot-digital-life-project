@@ -237,18 +237,14 @@ async def test_initiative_has_honest_reasons_optional_calls_and_expectation(env:
     assert rig.heartbeat._last_conversation_at == NOW
 
 
-@pytest.mark.parametrize("protected", [False, True], ids=["strip", "preserve"])
-async def test_initiative_reply_strips_period(env: Env, protected: bool) -> None:
-    rig = env.build(
-        heartbeat=HeartbeatConfig(reply_split_mode="explicit", typing_delay_enabled=False)
-    )
+async def test_initiative_reply_preserves_period_and_splits_inline(env: Env) -> None:
+    rig = env.build(heartbeat=HeartbeatConfig(typing_delay_enabled=False))
     await rig.exchange("你好")
     rig.sent.clear()
-    marker = "<!>" if protected else ""
-    env.organs.replies = [f"想到你了。。<n>{marker}给你说一声。"]
+    env.organs.replies = ["想到你了。。///给你说一声。"]
     await consider(env, rig)
 
-    parts = ["想到你了。。", "给你说一声。"] if protected else ["想到你了。", "给你说一声"]
+    parts = ["想到你了。。", "给你说一声。"]
     [message] = [record for record in rig.records("message") if record.metadata.get("initiative")]
     assert [sent.content for sent in rig.sent if sent.kind is MessageKind.REPLY] == parts
     assert message.metadata["reply_segments"] == parts
@@ -261,7 +257,7 @@ async def test_initiative_reply_strips_period(env: Env, protected: bool) -> None
     assert receipts == parts
 
 
-async def test_initiative_uses_optional_segmentation_and_records_pending_parts(env: Env) -> None:
+async def test_initiative_uses_inline_segmentation_and_records_pending_parts(env: Env) -> None:
     rig = env.build(
         heartbeat=HeartbeatConfig(
             typing_han_seconds=0.5,
@@ -274,18 +270,16 @@ async def test_initiative_uses_optional_segmentation_and_records_pending_parts(e
     await rig.exchange("你好")
     rig.sent.clear()
     env.organs.requests.clear()
-    env.organs.replies = ["想问问近况，<n><!>明天\n  有空吗？"]
+    env.organs.replies = ["想问问近况///明天\n  有空吗？"]
     await consider(env, rig)
 
-    plan, reply, split = env.organs.requests
-    assert [request.context["task"] for request in (plan, reply, split)] == [
+    plan, reply = env.organs.requests
+    assert [request.context["task"] for request in (plan, reply)] == [
         "initiative_plan",
         "initiative_reply",
-        "reply_segments",
     ]
-    assert all(request.purpose is CallPurpose.OPTIONAL for request in (plan, reply, split))
-    assert "<n>" in reply.prompt and "<!>" in reply.prompt
-    assert "双休日" not in split.prompt and "想问问近况" in split.prompt
+    assert all(request.purpose is CallPurpose.OPTIONAL for request in (plan, reply))
+    assert "///" in reply.prompt and "<n>" not in reply.prompt and "<!>" not in reply.prompt
     [message] = [record for record in rig.records("message") if record.metadata.get("initiative")]
     assert message.metadata["reply_segments"] == ["想问问近况", "明天\n  有空吗？"]
     assert [sent.content for sent in rig.sent] == ["想问问近况"]

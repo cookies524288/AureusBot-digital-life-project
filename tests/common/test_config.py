@@ -91,7 +91,9 @@ def test_background_rejects_invalid_config(tmp_path: Path, field: str, value: st
 
 def test_attention_drift_defaults_and_example(tmp_path: Path) -> None:
     paths = AureusPaths(tmp_path)
-    write_runtime_config(paths, '[heartbeat]\nreply_split_mode = "explicit"\n')
+    write_runtime_config(
+        paths, '[heartbeat]\nreply_split_mode = "explicit"\nmin_message_chars = 8\n'
+    )
     expected = AttentionDriftConfig(
         enabled=True, drift_level="scattered", anchor_policy="balanced", reaction_style="lively"
     )

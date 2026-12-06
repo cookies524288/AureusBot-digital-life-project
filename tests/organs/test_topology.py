@@ -39,7 +39,6 @@ def test_flow_shows_builtin_planner_and_replyer_despite_legacy_names() -> None:
         ("judge", "planner"),
         ("judge", "replyer"),
         ("planner", "replyer"),
-        ("replyer", "fast_model"),
         ("reranker", "fast_model"),
     }
     assert any(

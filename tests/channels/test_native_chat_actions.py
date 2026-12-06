@@ -319,7 +319,7 @@ async def test_inbound_reaction_keeps_actor_target_and_emits_no_extra_bubble(
             assert f"{actor}：对方{verb}你那条消息下的表情：[捂脸]（当前 {count}）" in prompt
             assert (
                 "引用消息 -6001" in prompt
-                and '表情回应的原件：{"作者": "你", "原话": "收到"}' in prompt
+                and '表情回应的原件：{"作者": "你", "原话": "收到。"}' in prompt
             )
             assert len(replay.planner.calls) == index + 1
         await peer.send(
@@ -374,7 +374,7 @@ async def test_mention_quotes_the_current_request_but_tags_the_quoted_member_onl
             peer.on_member = lambda: replay.core.heartbeat.set_inbox_route_filter(lambda _: False)
 
         async def words(request: OrganRequest) -> OrganResponse:
-            return OrganResponse(request.organ_id, "第一句<n>第二句")
+            return OrganResponse(request.organ_id, "第一句///第二句")
 
         monkeypatch.setattr(replay.replyer, "process", words)
         choose(replay, "at", source="quoted")
@@ -459,7 +459,7 @@ async def test_no_typing_delay_still_waits_for_first_mention_receipt(
         )
 
         async def words(request: OrganRequest) -> OrganResponse:
-            return OrganResponse(request.organ_id, "第一段<n>第二段")
+            return OrganResponse(request.organ_id, "第一段///第二段")
 
         monkeypatch.setattr(replay.replyer, "process", words)
         choose(replay, "at")

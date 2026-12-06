@@ -68,7 +68,7 @@ from aureus.heartbeat.recall import (
     merge_recall_results,
 )
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
-from aureus.heartbeat.reply_segments import ReplyDraft, prepare_reply, strip_terminal_period
+from aureus.heartbeat.reply_segments import prepare_reply
 from aureus.heartbeat.speech_rules import (
     FACT_BOUNDARY,
     fact_anomaly,
@@ -82,7 +82,6 @@ from aureus.memory import (
 from aureus.organs import (
     CallPurpose,
     OrganCallError,
-    OrganRequest,
     OrganResponse,
 )
 from aureus.safety import (
@@ -273,11 +272,10 @@ class ConversationDelivery:
                         plan=plan, qq_action=QQChatAction("face", emoji_id=value)
                     )
                 if kind == "text":
-                    segment = value if "<!>" in value else strip_terminal_period(value)
                     return _ThoughtOutcome(
                         plan=plan,
                         response=OrganResponse("planner", value),
-                        reply_segments=(segment,),
+                        reply_segments=(value,),
                     )
                 if self.inbox_media.read is not None and self._emoji_store is not None:
                     media = await self.inbox_media.read(perception, perception.attachments[0])
@@ -318,11 +316,10 @@ class ConversationDelivery:
     async def _finish_reply(
         self, job: _ReplyJob, outcome: _ThoughtOutcome, response: OrganResponse
     ) -> _ThoughtOutcome:
-        """再审通过后才整理实际发言；快速模型只看到要分段的文字。"""
+        """再审通过后按回复器内嵌的 `///` 整理实际发言分段。"""
         emoji_task = outcome.emoji_task
         try:
             with _time_phase(job, "split_ms"):
-                explicit = self._config.reply_split_mode == "explicit"
                 rules = speech_rule_group(self._speech_rules, job.language_scope_key)
                 guarded = apply_style_guard(
                     response.suggestion,
@@ -335,7 +332,7 @@ class ConversationDelivery:
                     return replace(outcome, response=None, notice="出站语气守卫取消了这次回复。")
                 if self._fact_boundary(job) and (anomaly := fact_anomaly(guarded.text)):
                     logger.info("私聊事实边界疑似异常：%s", anomaly)
-                draft = prepare_reply(guarded.text, explicit=explicit)
+                draft = prepare_reply(guarded.text)
                 if not draft.sections:
                     return replace(
                         outcome, response=None, notice="模型返回了空回复，这次没有回复。"
@@ -346,23 +343,10 @@ class ConversationDelivery:
                     or len(text) <= self._config.short_reply_skip_split_max_chars
                 ):
                     sections = (text,)
-                elif explicit:
-                    sections = draft.explicit_segments(self._config.max_reply_messages)
                 else:
-                    suggestion = (
-                        await self._suggest_reply_splits(job, draft)
-                        if self._capabilities.has_fast_model
-                        else None
-                    )
-                    sections = draft.segments(
-                        suggestion,
-                        max_messages=self._config.max_reply_messages,
-                        min_chars=self._config.min_message_chars,
-                    )
+                    sections = draft.segments(self._config.max_reply_messages)
             if not sections:
                 return replace(outcome, response=None, notice="模型返回了空回复，这次没有回复。")
-            if "<!>" not in response.suggestion:
-                sections = tuple(strip_terminal_period(section) for section in sections)
             later = None
             if (
                 emoji_task is not None
@@ -472,21 +456,6 @@ class ConversationDelivery:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError, Exception):
             await task
-
-    async def _suggest_reply_splits(self, job: _ReplyJob, draft: ReplyDraft) -> str | None:
-        try:
-            response = await self._call(
-                OrganRequest(
-                    "fast_model",
-                    draft.prompt(),
-                    context={"task": "reply_segments"},
-                    model_preference=job.strategy.model_preference,
-                )
-            )
-        except (CallRejectedError, OrganCallError, ValueError) as failure:
-            logger.warning("快速模型未能建议切点，按文字分段：%s", failure)
-            return None
-        return response.suggestion
 
     async def _reply(
         self,

@@ -40,9 +40,7 @@ async def test_stage_timings_present_and_monotonic(
                 monotonic += 3
             return await super().call(request)
 
-    harness = factory.make(
-        TimedOrgans("第一段。<n>第二段。"), split_reply_enabled=True, reply_split_mode="explicit"
-    )
+    harness = factory.make(TimedOrgans("第一段。///第二段。"), split_reply_enabled=True)
     heartbeat = harness.heartbeat
     heartbeat.attach_channel("web", harness.sent.append)
     heartbeat.wake_up()
@@ -85,7 +83,7 @@ async def test_stage_timings_present_and_monotonic(
     harness.clock.advance(timedelta(seconds=3600))
     await heartbeat.beat()
     second = harness.sent[-1]
-    assert second.content == "第二段" and second.confirm_delivery is not None
+    assert second.content == "第二段。" and second.confirm_delivery is not None
     monotonic += 0.25
     second.confirm_delivery()
     monotonic += 1

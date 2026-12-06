@@ -120,7 +120,7 @@ class Replay:
         quote = (
             [] if quoted_target is None else [{"type": "reply", "data": {"id": str(quoted_target)}}]
         )
-        text = {"type": "text", "data": {"text": "收到"}}
+        text = {"type": "text", "data": {"text": "收到。"}}
         assert sent["message"] == [*quote, text]
 
     async def wait_for_archived(self) -> InboxMessage:
@@ -361,7 +361,7 @@ async def test_qq_recall_receipts_only_mark_successful_text_parts(
 
         async def reply(request: OrganRequest) -> OrganResponse:
             assert "合成木卫二照片" in dialogue_text(request)
-            return OrganResponse("replyer", "第一段<n>后续段")
+            return OrganResponse("replyer", "第一段///后续段")
 
         monkeypatch.setattr(replay.replyer, "process", reply)
         replay.fake.reply_with[:] = ["ok" if part <= accepted else "failed" for part in (1, 2)]
@@ -408,7 +408,7 @@ async def test_qq_reply_parts_quote_only_on_request(
 
         async def reply(request: OrganRequest) -> OrganResponse:
             assert request.context["task"] == "reply"
-            return OrganResponse("replyer", "第一段<n>后续段")
+            return OrganResponse("replyer", "第一段///后续段")
 
         monkeypatch.setattr(replay.replyer, "process", reply)
         incoming = event(701, 2100, "合成来信", group=None if is_private else GROUP)
@@ -1044,7 +1044,7 @@ async def test_private_memory_and_disclosure_reminder_reach_group_replyer(
         delivered = await replay.wait_for_archived()
         assert delivered.direction == "outgoing"
         assert delivered.conversation == ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
-        assert delivered.perception.content == "收到"
+        assert delivered.perception.content == "收到。"
         assert delivered.perception.route is not None
         assert delivered.perception.route.message_id == "8701"
         assert delivered.perception.source_message_id == "702"
@@ -1054,7 +1054,7 @@ async def test_private_memory_and_disclosure_reminder_reach_group_replyer(
         assert group.metadata["recipient_id"] == reply.metadata["recipient_id"] == str(GROUP)
         assert reply.metadata["in_reply_to"] == [group.id]
         assert reply.metadata.get("recall_record_ids", []) == []
-        assert reply.content == "收到"
+        assert reply.content == "收到。"
 
         _, planner_request, _ = replay.planner.calls[-1]
         [(_, replyer_request, _)] = replay.replyer.calls

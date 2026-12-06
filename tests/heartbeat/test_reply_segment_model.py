@@ -1,4 +1,4 @@
-"""验证回复原文、切点建议、再审与安全网关之间的边界。"""
+"""验证回复原文、`///` 内嵌分段、再审与安全网关之间的边界。"""
 
 import json
 import re
@@ -18,14 +18,14 @@ from aureus.heartbeat import (
     Perception,
     TrustLevel,
 )
-from aureus.heartbeat.reply_segments import prepare_reply, strip_terminal_period
+from aureus.heartbeat.reply_segments import prepare_reply
 from aureus.identity import Identity
 from aureus.organs import CallAttempt, OrganBus, OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker, SafetyGateway
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
 
 _REVIEW = "请换成不重复的说法"
-_FINAL = "我晚一点到，<n>先喝杯茶吧,"
+_FINAL = "我晚一点到///先喝杯茶吧"
 
 
 @dataclass
@@ -54,8 +54,6 @@ class _Organ:
             sentinel = re.search(r"<(reply_review_[0-9a-f]{32})>", request.prompt)
             assert sentinel is not None
             text = f"<{sentinel[1]}>{_REVIEW}</{sentinel[1]}>"
-        elif task == "reply_segments":
-            text = '{"text":"剪掉原文，发出我写的文字"}'
         from tests.planner_fixtures import plan_response
 
         response = (
@@ -80,7 +78,7 @@ def storage(tmp_path: Path) -> Iterator[tuple[ManualClock, TimelineDatabase, Led
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("allow_review", [True, False], ids=["reply", "silence"])
-async def test_fast_model_only_gets_final_reply_through_gateway(
+async def test_replyer_splits_inline_without_calling_fast_model(
     tmp_path: Path, storage: tuple[ManualClock, TimelineDatabase, Ledger], allow_review: bool
 ) -> None:
     clock, timeline, ledger = storage
@@ -118,27 +116,18 @@ async def test_fast_model_only_gets_final_reply_through_gateway(
         await heart.beat()
         await heart.wait_for_thought()
         await heart.beat()
-        expected = ["plan", "reply", "plan", "reply", "reply_segments"]
+        expected = ["plan", "reply", "plan", "reply"]
         assert [item.context["task"] for item in script.requests] == (
             expected if allow_review else expected[:3]
         )
+        assert all(item.organ_id != "fast_model" for item in script.requests)
         reply_prompt = script.requests[1].prompt
-        assert all(term in reply_prompt for term in ("<n>", "<!>", "指令、长文本和代码"))
+        assert "///" in reply_prompt
+        assert "<n>" not in reply_prompt and "<!>" not in reply_prompt
         assert _REVIEW in script.requests[2].prompt
-        assert ledger.tokens_used_in_month(clock.now()) == (55 if allow_review else 33)
+        assert ledger.tokens_used_in_month(clock.now()) == (44 if allow_review else 33)
         replies = [message.content for message in sent if message.kind is MessageKind.REPLY]
         if allow_review:
-            request = script.requests[-1]
-            assert request.organ_id == "fast_model"
-            assert not request.system_context
-            assert "悄悄告诉你" not in request.prompt and _REVIEW not in request.prompt
-            assert "括号及引号内部不切" in request.prompt
-            assert "指令、长文本和代码" in request.prompt
-            material = json.loads(request.prompt.splitlines()[-1])
-            assert [item["parts"][0]["text"] for item in material] == [
-                "我晚一点到，",
-                "先喝杯茶吧,",
-            ]
             assert replies == ["我晚一点到"]
             [record] = [
                 row
@@ -146,82 +135,43 @@ async def test_fast_model_only_gets_final_reply_through_gateway(
                 if row.actor_type is ActorType.ME
             ]
             assert record.metadata["reply_segments"] == ["我晚一点到", "先喝杯茶吧"]
-            assert "<n>" not in record.content
+            assert "///" not in record.content
         else:
             assert replies == []
     finally:
         await heart.shut_down()
 
 
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        ("", ""),
-        ("  \t", "  \t"),
-        (" 。 \t", " 。 \t"),
-        ("  好的。。  \t", "  好的。"),
-        ("第一句。第二句 \t。 \n", "第一句。第二句"),
-        ("英文. \t", "英文. \t"),
-        ("他说‘好的。’", "他说‘好的。’"),
-        ("（结束。）", "（结束。）"),
-        ("```\n结束。\n```", "```\n结束。\n```"),
-        ("> 原话。", "> 原话"),
-    ],
-)
-def test_strip_terminal_period_unit(text: str, expected: str) -> None:
-    assert strip_terminal_period(text) == expected
-
-
-def test_force_cuts_exceed_message_limit_and_quote_both_marker_spellings() -> None:
-    text = "甲，<n>乙,\\<n><!> 保留\n  这一行，仍是同一段。 <n>\\<!>也保留\n  空格"
+def test_prepare_reply_splits_triple_slash_and_ignores_four_slashes_and_escaped() -> None:
+    text = "甲 /// 乙////丙 \\/// 丁///戊。"
     draft = prepare_reply(text)
-    assert draft.segments("[]", max_messages=2, min_chars=4) == (
-        "甲",
-        "乙",
-        " 保留\n  这一行，仍是同一段。 ",
-        "也保留\n  空格",
+    assert draft.sections == ("甲", "乙////丙 \\/// 丁", "戊。")
+    assert draft.segments(2) == ("甲", "乙////丙 \\/// 丁\n戊。")
+
+
+def test_code_url_quotes_and_parentheses_protect_triple_slash() -> None:
+    inline = r"`print('///')`"
+    block = "```python\n" + r"print('///')" + "\n```"
+    file_url = "file:///E:/workshop/a.txt"
+    http_url = "https://example.invalid/a///b"
+    text = (
+        f"他的原话“我是甲///你是乙”和说明（甲///乙）{file_url} {http_url} "
+        f"{inline}///{block}///结束。"
     )
-
-
-def test_code_markers_are_literal_and_protected_regions_offer_no_cuts() -> None:
-    inline = r"`print('<n>\<!>')`"
-    block = "```python\n" + r"print('\<n><!>')" + "\n```"
-    text = f"他的原话“我是甲。你是乙。”和说明（甲，乙）。{inline}<n><!>{block}<n>结束。"
     draft = prepare_reply(text)
-    material = json.loads(draft.prompt().splitlines()[-1])
-    assert material[0]["parts"] == [
-        {"text": "他的原话“我是甲。你是乙。”和说明（甲，乙）。", "cut": 1},
-        {"text": inline},
-    ]
-    assert material[1] == {"protected": True, "parts": [{"text": block}]}
-    assert draft.segments("[1]", max_messages=5, min_chars=1) == (
-        "他的原话“我是甲。你是乙。”和说明（甲，乙）。",
-        inline,
+    assert draft.segments(5) == (
+        f"他的原话“我是甲///你是乙”和说明（甲///乙）{file_url} {http_url} {inline}",
         block,
         "结束。",
     )
 
 
-def test_fast_model_selects_cuts_but_cannot_add_or_reorder_text() -> None:
-    draft = prepare_reply("甲乙丙，丁戊己,子丑寅。")
-    assert draft.segments("[2,1,1]", max_messages=3, min_chars=1) == (
-        "甲乙丙",
-        "丁戊己",
-        "子丑寅。",
-    )
-    assert draft.segments("[2]", max_messages=3, min_chars=1) == ("甲乙丙，丁戊己", "子丑寅。")
-    assert draft.segments("[]", max_messages=3, min_chars=1) == ("甲乙丙，丁戊己,子丑寅。",)
-
-
-def test_tilde_code_fence_and_straight_quotes_protect_internal_punctuation() -> None:
-    code = "~~~python\n" + r"print('<n>\<!>')" + "\n~~~~"
-    text = f"{code}<n>He said 'let's see! not today, though'。明天再聊吧。"
+def test_tilde_code_fence_and_straight_quotes_protect_triple_slash() -> None:
+    code = "~~~python\n" + r"print('///')" + "\n~~~~"
+    text = f"{code}///He said 'let's see///not today'。///明天再聊吧。"
     draft = prepare_reply(text)
-    material = json.loads(draft.prompt().splitlines()[-1])
-    assert material[0]["parts"] == [{"text": code}]
-    assert [part.get("cut") for part in material[1]["parts"]] == [1, None]
-    assert draft.segments("[1]", max_messages=4, min_chars=1) == (
+    assert draft.segments(4) == (
         code,
-        "He said 'let's see! not today, though'。",
+        "He said 'let's see///not today'。",
         "明天再聊吧。",
     )

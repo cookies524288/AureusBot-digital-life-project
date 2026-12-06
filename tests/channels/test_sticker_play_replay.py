@@ -108,18 +108,18 @@ async def test_followup_waits_for_all_text_receipts_and_valid_original(
                 return OrganResponse(request.organ_id, result)
             if explicit:
                 await select.wait()
-            return OrganResponse(request.organ_id, opening + "<n>第二段。")
+            return OrganResponse(request.organ_id, opening + "///第二段。")
 
         monkeypatch.setattr(replay.replyer, "process", respond)
         await ask(replay, 6100)
         await replay.step()
-        sent_opening = "计划已经记下" if stop == "neutral" else "太好了！"
+        sent_opening = "计划已经记下。" if stop == "neutral" else "太好了！"
         assert await frame(replay) == [{"type": "text", "data": {"text": sent_opening}}]
         assert replay.fake.messages.empty() and (bool(choices) is explicit)
         assert [row.metadata["message_id"] for row in replay.records("reply_delivered")] == ["7101"]
         clock.advance(timedelta(seconds=9))
         await replay.core.heartbeat.beat()
-        assert await frame(replay) == [{"type": "text", "data": {"text": "第二段"}}]
+        assert await frame(replay) == [{"type": "text", "data": {"text": "第二段。"}}]
         assert replay.fake.messages.empty()
         if not explicit and stop == "before_quiet":
             clock.advance(timedelta(seconds=3))
@@ -318,7 +318,7 @@ async def test_play_with_other_members_is_bounded_by_actual_delivery(
         await enter(replay)
         text = {
             "type": "text",
-            "data": {"text": "<!>前排围观。" if kind == "protected_text" else "前排围观。"},
+            "data": {"text": "前排围观。"},
         }
         face = {"type": "face", "data": {"id": "14"}}
         photo = {"type": "image", "data": {"file": "same-file", "sub_type": int(kind == "sticker")}}
@@ -342,7 +342,7 @@ async def test_play_with_other_members_is_bounded_by_actual_delivery(
             if is_text:
                 expected = {
                     "type": "text",
-                    "data": {"text": "前排围观。" if kind == "protected_text" else "前排围观"},
+                    "data": {"text": "前排围观。"},
                 }
             assert await frame(replay) == [expected]
         await notify(replay, 6303, 2293, [part])

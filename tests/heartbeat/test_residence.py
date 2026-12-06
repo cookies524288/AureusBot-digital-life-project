@@ -676,7 +676,6 @@ async def test_window_expires_into_immediate_selection(tmp_path: Path) -> None:
 async def test_planner_leave_stops_new_batches_and_finishes_segments(tmp_path: Path) -> None:
     organs = Organs()
     config = immediate_config(
-        reply_split_mode="explicit",
         typing_delay_enabled=True,
         typing_jitter_min_seconds=10,
         typing_jitter_max_seconds=10,
@@ -694,7 +693,7 @@ async def test_planner_leave_stops_new_batches_and_finishes_segments(tmp_path: P
         sent[0].confirm_delivery()
 
         organs.stay = False
-        organs.response = "留下第一段<n>留下第二段"
+        organs.response = "留下第一段///留下第二段"
         organs.wait = asyncio.Event()
         heart.on_inbox_message(save(store, "current", "离开前最后一轮"))
         await heart.beat()
@@ -707,18 +706,18 @@ async def test_planner_leave_stops_new_batches_and_finishes_segments(tmp_path: P
         await finish_round(heart)
         assert active_inbox(heart).active_conversation is None
         assert len(organs.plans) == 2
-        assert [item.content for item in sent] == ["收到", "留下第一段"]
+        assert [item.content for item in sent] == ["收到。", "留下第一段"]
 
         clock.advance(timedelta(seconds=30))
         await heart.beat()
         assert heart._thought is None
-        assert [item.content for item in sent] == ["收到", "留下第一段"]
+        assert [item.content for item in sent] == ["收到。", "留下第一段"]
         first = sent[1]
         assert first.can_deliver is not None and first.can_deliver()
         assert first.confirm_delivery is not None
         first.confirm_delivery()
         await heart.beat()
-        assert [item.content for item in sent] == ["收到", "留下第一段", "留下第二段"]
+        assert [item.content for item in sent] == ["收到。", "留下第一段", "留下第二段"]
         second = sent[2]
         assert second.can_deliver is not None and second.can_deliver()
         assert second.confirm_delivery is not None

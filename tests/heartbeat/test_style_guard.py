@@ -28,9 +28,7 @@ def test_rules_bound_replacements_and_report_hits() -> None:
         StyleRule(name="无效", pattern="[", replacement="")
 
 
-@pytest.mark.parametrize(
-    "protect", ["```\nprint(1)\n```", "<!>保留<!>", "https://example.test", "$ uv run"]
-)
+@pytest.mark.parametrize("protect", ["```\nprint(1)\n```", "https://example.test", "$ uv run"])
 def test_protects_segment_from_markdown_cleanup(protect: str) -> None:
     config = StyleGuardConfig()
     assert apply_style_guard("### **标题**\n- 一\n1. 二", config).text == "标题\n一\n二"

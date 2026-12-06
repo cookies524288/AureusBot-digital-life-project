@@ -8,11 +8,11 @@ from aureus.common.config import StyleGuardConfig
 from aureus.organs import OrganRequest, OrganResponse
 
 _PROTECTED_SEGMENT = re.compile(
-    r"```|`[^`]+`|https?://|<!>|"
+    r"```|`[^`]+`|https?://|"
     r"(?m:^[ \t]*(?:[$>] |(?:uv|git|pip|npm|python|curl|cd|sudo|docker)\s+))"
 )
 _POLICY_FAILURE = "上游模型返回英文风控报错，已拦截。"
-_CODE = re.compile(r"(```[\s\S]*?```|`[^`]*`|https?://[^\s<>]+|<!>[\s\S]*?<!>)")
+_CODE = re.compile(r"(```[\s\S]*?```|`[^`]*`|https?://[^\s<>]+)")
 _BULLET = re.compile(r"(?m)^\s*(?:[-*+] |\d+[.)] )")
 _HEADING = re.compile(r"(?m)^\s{0,3}#{1,6}\s+")
 _SERVICE = re.compile(
@@ -40,12 +40,12 @@ def _protected_replace(text: str, pattern: re.Pattern[str], replacement: str, co
 
 
 def protected_from_cleanup(text: str) -> bool:
-    """代码、命令、网址或分段保护标记出现时保留该段。"""
+    """代码、命令或网址出现时保留该段。"""
     return _PROTECTED_SEGMENT.search(text) is not None
 
 
 def clean_markdown(text: str, *, casual: bool = True) -> str:
-    """仅清理日常闲聊中的展示符号，代码、网址和保护段保持原样。"""
+    """仅清理日常闲聊中的展示符号，代码和网址保持原样。"""
     if not casual or _PROTECTED_SEGMENT.search(text):
         return text
     text = _BULLET.sub("", _HEADING.sub("", text))

@@ -29,9 +29,9 @@ from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, Visibili
 pytestmark = pytest.mark.asyncio
 
 CHANNEL = "terminal"
-REPLY = "今天面试被拒了。别难过！我陪你聊聊？"
-RAW_PIECES = ["今天面试被拒了。", "别难过！", "我陪你聊聊？"]
-PIECES = ["今天面试被拒了", "别难过！", "我陪你聊聊？"]
+PIECES = ["今天面试被拒了。", "别难过！", "我陪你聊聊？"]
+REPLY = "///".join(PIECES)
+JOINED_REPLY = "\n".join(PIECES)
 
 
 class FixedOrgans:
@@ -189,55 +189,27 @@ async def test_switching_splitting_off_sends_the_whole_reply(
     rig = make_rig(made, tmp_path, split_reply_enabled=False)
     await rig.say("我今天不太顺")
 
-    assert rig.replies() == [REPLY]
+    assert rig.replies() == [JOINED_REPLY]
 
 
-async def test_strip_trailing_period_per_segment(
+async def test_terminal_period_is_preserved_without_hard_stripping(
     made: list[TimelineDatabase], tmp_path: Path
 ) -> None:
     rig = make_rig(
         made,
         tmp_path,
-        replies=["好的。。 <n> 很快。马上回来。"],
-        reply_split_mode="explicit",
+        replies=["好的。。 /// 很快。马上回来。"],
         typing_delay_enabled=False,
     )
     await rig.say("多久到")
 
-    assert rig.replies() == ["好的。", "很快。马上回来"]
+    assert rig.replies() == ["好的。。", "很快。马上回来。"]
 
 
-@pytest.mark.parametrize("punctuation", ["！", "？", "!", "?", "…", ".", "．", "，"])
-async def test_other_terminal_punctuation_kept(
-    made: list[TimelineDatabase], tmp_path: Path, punctuation: str
-) -> None:
-    reply = f"已经完成{punctuation}"
-    rig = make_rig(
-        made, tmp_path, replies=[reply], reply_split_mode="explicit", typing_delay_enabled=False
-    )
-    await rig.say("完成了吗")
-
-    assert rig.replies() == [reply]
-
-
-async def test_protected_marker_skips_whole_reply(
+async def test_empty_split_reply_returns_notice(
     made: list[TimelineDatabase], tmp_path: Path
 ) -> None:
-    parts = ["好的。", "要保留。\n  下一行。", "说完了。。"]
-    rig = make_rig(
-        made,
-        tmp_path,
-        replies=["<n>".join([parts[0], f"<!>{parts[1]}", parts[2]])],
-        reply_split_mode="explicit",
-        typing_delay_enabled=False,
-    )
-    await rig.say("照录原句")
-
-    assert rig.replies() == parts
-
-
-async def test_notices_keep_period(made: list[TimelineDatabase], tmp_path: Path) -> None:
-    rig = make_rig(made, tmp_path, replies=["<!>"], typing_delay_enabled=False)
+    rig = make_rig(made, tmp_path, replies=["///"], typing_delay_enabled=False)
     await rig.say("这道题有答案吗")
 
     assert [(message.kind, message.content) for message in rig.sent] == [
@@ -249,13 +221,12 @@ async def test_only_period_segment_kept(made: list[TimelineDatabase], tmp_path: 
     rig = make_rig(
         made,
         tmp_path,
-        replies=["。<n>结束。"],
-        reply_split_mode="explicit",
+        replies=["。///结束。"],
         typing_delay_enabled=False,
     )
     await rig.say("发两条")
 
-    assert rig.replies() == ["。", "结束"]
+    assert rig.replies() == ["。", "结束。"]
 
 
 @pytest.mark.parametrize(
@@ -322,21 +293,19 @@ async def test_web_waits_for_text_receipt_before_next_segment(
         assert [row.metadata["segment"] for row in failures] == [1, 2, 3]
 
 
-@pytest.mark.parametrize("max_chars", [0, len(REPLY) - 1, len(REPLY)])
+@pytest.mark.parametrize("max_chars", [0, len(JOINED_REPLY) - 1, len(JOINED_REPLY)])
 async def test_short_reply_skip_is_opt_in_and_uses_visible_length(
     made: list[TimelineDatabase], tmp_path: Path, max_chars: int
 ) -> None:
-    marked = "<n>".join(RAW_PIECES)
     rig = make_rig(
         made,
         tmp_path,
-        replies=[marked],
-        reply_split_mode="explicit",
+        replies=[REPLY],
         typing_delay_enabled=False,
         short_reply_skip_split_max_chars=max_chars,
     )
     await rig.say("试试短回复")
-    assert rig.replies() == ([REPLY] if max_chars == len(REPLY) else PIECES)
+    assert rig.replies() == ([JOINED_REPLY] if max_chars == len(JOINED_REPLY) else PIECES)
 
 
 @pytest.mark.parametrize(
@@ -348,8 +317,7 @@ async def test_typing_speed_multiplier_only_changes_later_enabled_delays(
     rig = make_rig(
         made,
         tmp_path,
-        replies=["首<n>汉字"],
-        reply_split_mode="explicit",
+        replies=["首///汉字"],
         typing_delay_enabled=enabled,
         typing_han_seconds=1,
         typing_jitter_min_seconds=0,
@@ -365,26 +333,25 @@ async def test_typing_speed_multiplier_only_changes_later_enabled_delays(
 
 
 @pytest.mark.parametrize("marked", [True, False])
-async def test_explicit_mode_strips_private_wrappers_but_protects_quoted_examples(
+async def test_inline_split_strips_private_wrappers_but_protects_quoted_examples(
     made: list[TimelineDatabase],
     tmp_path: Path,
     marked: bool,
 ) -> None:
     first = (
-        '看 https://example.invalid/help?q=<n>&end=<!> 和 `x = "<analysis>"`。'
-        r"还要保留 \<n> 与 \<!>。“<think>是示例，<n>不是切点”。"
+        '看 https://example.invalid/help?q=///&end=1 和 file:///E:/a/b.txt 与 `x = "<analysis>"`。'
+        r"还要保留 \/// 与 ////。“<think>是示例，///不是切点”。"
     )
-    code = '```python\nprint("<think>这是示例</think><n>。")\n```'
+    code = '```python\nprint("<think>这是示例</think>///。")\n```'
     last = "更正一下，是周六！不是周日。"
-    separator = "<n>" if marked else "\n"
-    quote = "> 原话 <analysis>不是后台记录</analysis>，这里的 <n> 不拆。"
+    separator = "///" if marked else "\n"
+    quote = "> 原话 <analysis>不是后台记录</analysis>，这里的 /// 不拆。"
     body = separator.join([first, code, last + "\n" + quote])
     answer = f"assistant: <think>内部文字</think>{body}\n<analysis>内部尾注</analysis>"
     rig = make_rig(
         made,
         tmp_path,
         replies=[answer],
-        reply_split_mode="explicit",
         typing_delay_enabled=False,
     )
     await rig.say("链接和代码请照原样给我")
@@ -407,7 +374,7 @@ async def test_a_limit_of_one_sends_one_message(
     rig = make_rig(made, tmp_path, max_reply_messages=1)
     await rig.say("我今天不太顺")
 
-    assert rig.replies() == [REPLY]
+    assert rig.replies() == [JOINED_REPLY]
 
 
 async def test_typing_uses_han_other_and_each_jitter_draw(
@@ -423,7 +390,7 @@ async def test_typing_uses_han_other_and_each_jitter_draw(
     rig = make_rig(
         made,
         tmp_path,
-        replies=["开头<n>汉𠀀A!<n>emoji🙂"],
+        replies=["开头///汉𠀀A!///emoji🙂"],
         typing_han_seconds=0.4,
         typing_other_seconds=0.1,
         typing_jitter_min_seconds=0.3,
@@ -450,7 +417,7 @@ async def test_next_planner_sees_only_delivered_parts_and_queue_stays_in_order(
     rig = make_rig(
         made,
         tmp_path,
-        replies=["首段，<n><!>随时都可以\n  继续说<n>收尾,", "新回复<n>稍等"],
+        replies=["首段，///随时都可以\n  继续说///收尾,", "新回复///稍等"],
         typing_han_seconds=0,
         typing_other_seconds=0,
         typing_jitter_min_seconds=2,
@@ -458,21 +425,21 @@ async def test_next_planner_sees_only_delivered_parts_and_queue_stays_in_order(
     )
     group = MessageRoute("bot", "group", "group-one", "first")
     await rig.say("第一次来信", sender_id="first-person", route=group)
-    assert rig.replies() == ["首段"]
+    assert rig.replies() == ["首段，"]
     await rig.advance(1)
     second = MessageRoute("bot", "group", "group-one", "second")
     await rig.say("第二次来信", sender_id="another-person", route=second)
-    assert rig.replies() == ["首段"]
+    assert rig.replies() == ["首段，"]
     prompt = rig.organs.plans[1].prompt
-    assert "你（第 1/3 段）：首段" in prompt
+    assert "你（第 1/3 段）：首段，" in prompt
     assert "随时都可以" not in prompt and "收尾" not in prompt
     assert "2 段回复待确认" in prompt
     assert "第二次来信" in prompt
-    assert all(marker not in prompt for marker in ("首段，", "收尾,", "<n>", "<!>"))
+    assert all(marker not in prompt for marker in ("收尾,", "///"))
     await rig.advance(1)
-    assert rig.replies() == ["首段", "随时都可以\n  继续说"]
+    assert rig.replies() == ["首段，", "随时都可以\n  继续说"]
     await rig.advance(2)
-    assert rig.replies() == ["首段", "随时都可以\n  继续说", "收尾", "新回复"]
+    assert rig.replies() == ["首段，", "随时都可以\n  继续说", "收尾,", "新回复"]
     await rig.advance(2)
     assert rig.replies()[-1] == "稍等"
     assert [message.route for message in rig.sent] == [group, group, group, second, second]
@@ -481,7 +448,7 @@ async def test_next_planner_sees_only_delivered_parts_and_queue_stays_in_order(
 async def test_other_conversation_can_send_while_first_conversation_types(
     made: list[TimelineDatabase], tmp_path: Path
 ) -> None:
-    rig = make_rig(made, tmp_path, replies=["第一群<n>等待的内容", "第二群"])
+    rig = make_rig(made, tmp_path, replies=["第一群///等待的内容", "第二群"])
     await rig.say("一", route=MessageRoute("bot", "group", "one", "first"))
     await rig.say("二", route=MessageRoute("bot", "group", "two", "second"))
     assert rig.replies() == ["第一群", "第二群"]
@@ -503,7 +470,7 @@ async def test_other_conversation_can_send_while_first_conversation_types(
 async def test_pending_parts_respect_permission_and_shutdown(
     made: list[TimelineDatabase], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stop: str
 ) -> None:
-    rig = make_rig(made, tmp_path, replies=["先发<n>未发送的末段"])
+    rig = make_rig(made, tmp_path, replies=["先发///未发送的末段"])
     await rig.say("开始")
     if stop in {"exit", "request_stop"}:
         if stop == "request_stop":
