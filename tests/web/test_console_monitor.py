@@ -149,20 +149,57 @@ const logs = async () => {
   await new Promise(requestAnimationFrame);
   return performance.now() - start;
 };
-await overview(); await status(); await logs();
-const before = monitorReads.length;
+const statusReady = () => readStatus() && button('刷新状态') &&
+  document.querySelector('.console-route:not([inert]) #monitor-status-panel');
+const logsReady = () => readLogs() && monitorRefresh() &&
+  document.querySelector('.console-route:not([inert]) #monitor-logs-panel');
+await overview(); await status();
+await wait(statusReady, '预热状态完成');
+await logs();
+await wait(logsReady, '预热日志完成');
+
 const samples = {status:[], logs:[]};
-for (let index = 0; index < 20; index += 1) {
+const realNow = Date.now;
+let cacheTime = realNow();
+const before = monitorReads.length;
+let cachedRequests;
+// 固定缓存时钟，保留真实切页耗时和 D308 入场。
+Date.now = () => cacheTime;
+try {
+  for (let index = 0; index < 20; index += 1) {
+    await overview();
+    samples.status.push(await status());
+    samples.logs.push(await logs());
+  }
+  cachedRequests = monitorReads.length - before;
+  if (cachedRequests !== 0) {
+    throw Error(`缓存切页意外请求：${JSON.stringify(monitorReads.slice(before))}`);
+  }
+
   await overview();
-  samples.status.push(await status());
-  samples.logs.push(await logs());
-}
-if (monitorReads.length !== before) {
-  throw Error(`缓存切页意外请求：${JSON.stringify(monitorReads.slice(before))}`);
+  const beforeExpiry = monitorReads.length;
+  cacheTime += 10_001;
+  await status();
+  await wait(statusReady, '过期状态刷新完成');
+  await logs();
+  await wait(logsReady, '过期日志刷新完成');
+  await overview(); await status(); await logs();
+  const expected = [
+    '/api/overview',
+    '/api/timeline?hours=72&limit=10&types=hormone_triggered%2Cjudgment',
+    '/api/timeline?hours=24&limit=12',
+    '/api/timeline?hours=720&limit=6&types=persona_changed%2Cidentity_changed',
+    '/api/monitor/issues?hours=24&level=&source=',
+  ];
+  const refreshed = monitorReads.slice(beforeExpiry);
+  if (JSON.stringify(refreshed.sort()) !== JSON.stringify(expected.sort())) {
+    throw Error(`缓存过期后预期各刷新一次：${JSON.stringify(refreshed)}`);
+  }
+} finally {
+  Date.now = realNow;
 }
 const p95 = values => values.sort((left,right) => left-right)[Math.ceil(values.length * .95)-1];
-return {statusP95:p95(samples.status), logsP95:p95(samples.logs),
-  cachedRequests:monitorReads.length-before};
+return {statusP95:p95(samples.status), logsP95:p95(samples.logs), cachedRequests};
 """,
             ),
         )
