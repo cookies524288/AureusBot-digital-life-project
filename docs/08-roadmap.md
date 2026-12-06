@@ -326,6 +326,12 @@
 | 3.169 | D312 | [配置项元数据单一来源与设置页自动渲染](tasks/3.169-config-metadata-single-source.md) | 已实现，定向验收通过 |
 | 3.170 | D312 | [后端架构规则补全（tools）与结构防膨胀门禁](tasks/3.170-backend-architecture-guardrails.md) | 源码验收通过 |
 
+### 3.172 · MaiBot 迁入学习资料完整性修复
+
+| 步骤 | 决定 | 任务单 | 状态 |
+|---|---|---|---|
+| 3.172 | D92、D109、D208、D210、D211 | [表情包、黑话与表达方式的迁入状态和统计](tasks/3.172-maibot-migration-learning-data-integrity.md) | 已实现，离线验收通过，待维护者重启确认 |
+
 ### Phase 4 · 双手
 
 **目标**：在它自己的电脑上动手做事。
