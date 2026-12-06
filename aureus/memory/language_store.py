@@ -26,12 +26,16 @@ from aureus.memory.language_import import (
     EXPRESSION_TABLE,
     IMPORT_SCHEMA,
     JARGON_TABLE,
+    imported_author_sql,
+    imported_checked_sql,
     imported_entries,
+    packaged_jargon_status,
 )
 from aureus.memory.language_matching import (
     MIN_JARGON_EVIDENCE,
     ExpressionReviewStatus,
     JargonStatus,
+    LanguageAuthor,
     LanguageEntry,
 )
 from aureus.memory.language_online import (
@@ -360,6 +364,7 @@ class LanguageSqlStore(SqliteStoreBase):
         is_complete: bool | None = None,
         removed: bool = False,
         ascending: bool = False,
+        created_by: LanguageAuthor | None = None,
     ) -> tuple[list[WorkbenchJargon], int]:
         """在只读连接内查询全局黑话当前页和总数。"""
         with closing(open_connection(self._path, read_only=True)) as connection:
@@ -369,13 +374,13 @@ class LanguageSqlStore(SqliteStoreBase):
                 search,
                 offset,
                 limit,
-                package_status=_packaged_jargon_status,
                 jargon_status=jargon_status,
                 is_jargon=is_jargon,
                 is_global=is_global,
                 is_complete=is_complete,
                 removed=removed,
                 ascending=ascending,
+                created_by=created_by,
             )
 
     def entries(self, kind: LanguageKind, *, include_disabled: bool = False) -> list[LanguageEntry]:
@@ -594,6 +599,7 @@ class LanguageSqlStore(SqliteStoreBase):
                 (),
                 frozenset(),
                 entry_key=_local_key("manual", row["id"]),
+                created_by="MANUAL" if kind == LanguageKind.JARGON else None,
                 jargon_status=(
                     None
                     if kind != LanguageKind.JARGON
@@ -611,9 +617,9 @@ class LanguageSqlStore(SqliteStoreBase):
     @staticmethod
     def _package_entries(connection: Connection, kind: LanguageKind) -> list[LanguageEntry]:
         rows = connection.execute(
-            """SELECT package.*, scope.conversation_key, corpus.digest IS NOT NULL AS active,
-                      CASE WHEN json_valid(package.original) THEN
-                          json_type(package.original, '$.checked') = 'true' END AS checked
+            f"""SELECT package.*, scope.conversation_key, corpus.digest IS NOT NULL AS active,
+                      {imported_checked_sql("package.original")} AS checked,
+                      {imported_author_sql("package.original")} AS created_by
                FROM language_package_rows AS package
                LEFT JOIN language_package_scopes AS scope USING (digest)
                LEFT JOIN language_reusable_packages AS corpus USING (digest)
@@ -646,10 +652,11 @@ class LanguageSqlStore(SqliteStoreBase):
                         else None
                     ),
                     jargon_status=(
-                        _packaged_jargon_status(row["original"])
+                        packaged_jargon_status(row["original"])
                         if kind == LanguageKind.JARGON
                         else None
                     ),
+                    created_by=row["created_by"] if kind == LanguageKind.JARGON else None,
                 )
             )
         return entries
@@ -661,10 +668,3 @@ class LanguageSqlStore(SqliteStoreBase):
             if connection is None
             else self._catalog_entries(connection, LanguageKind.EXPRESSION)
         )
-
-
-def _packaged_jargon_status(original: str) -> JargonStatus:
-    fields = json.loads(original)
-    if fields.get("aureus_jargon_status") == JargonStatus.CANDIDATE:
-        return JargonStatus.CANDIDATE
-    return JargonStatus.CONFIRMED if fields.get("is_jargon", True) else JargonStatus.NON_JARGON

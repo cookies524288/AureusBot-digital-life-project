@@ -6,7 +6,13 @@ from dataclasses import dataclass
 from functools import partial
 from sqlite3 import Connection
 
-from aureus.memory.language_import import EXPRESSION_TABLE, import_entry_key
+from aureus.memory.language_import import (
+    EXPRESSION_TABLE,
+    IMPORT_EXPRESSION_TIMESTAMP,
+    VISIBLE_IMPORT_EXPRESSION,
+    import_entry_key,
+    imported_checked_sql,
+)
 from aureus.memory.learning_workbench_ids import report_missing
 
 
@@ -25,29 +31,30 @@ class WorkbenchExpression:
     approved: bool
 
 
-_CATALOG = """
-WITH sources(entry_key, text, detail, source_scope, term_id, digest) AS (
-    SELECT json_array('observed', entry.id), entry.text, entry.detail, NULL, NULL, NULL
+_CATALOG = f"""
+WITH sources(entry_key, text, detail, source_scope, term_id, digest, created_at, raw_values) AS (
+    SELECT json_array('observed', entry.id), entry.text, entry.detail, NULL, NULL, NULL, NULL, NULL
     FROM language_entries AS entry
     WHERE entry.kind = 'expression' AND EXISTS (
         SELECT 1 FROM language_evidence AS evidence
         JOIN language_observations USING (source_key) WHERE evidence.entry_id = entry.id
     )
     UNION ALL
-    SELECT 'online:' || term.id, term.text, term.detail, term.scope, term.id, NULL
+    SELECT 'online:' || term.id, term.text, term.detail, term.scope, term.id, NULL, NULL, NULL
     FROM language_online_terms AS term
     WHERE term.kind = 'expression' AND EXISTS (
         SELECT 1 FROM language_online_evidence AS evidence
         JOIN language_observations USING (source_key) WHERE evidence.term_id = term.id
     )
     UNION ALL
-    SELECT expression_import_key(instance, source_key), text, detail, NULL, NULL, NULL
-    FROM language_import_rows WHERE table_name = :import_table AND status = 'received'
+    SELECT expression_import_key(instance, source_key), text, detail, NULL, NULL, NULL,
+           {IMPORT_EXPRESSION_TIMESTAMP}, raw_values
+    FROM language_import_rows WHERE table_name = :import_table AND {VISIBLE_IMPORT_EXPRESSION}
     UNION ALL
-    SELECT 'package:' || digest, text, detail, NULL, NULL, digest
+    SELECT 'package:' || digest, text, detail, NULL, NULL, digest, NULL, original
     FROM language_package_rows WHERE kind = 'expression'
     UNION ALL
-    SELECT json_array('manual', id), text, detail, NULL, NULL, NULL
+    SELECT json_array('manual', id), text, detail, NULL, NULL, NULL, NULL, NULL
     FROM language_manual WHERE kind = 'expression'
 ),
 packages AS (
@@ -62,7 +69,7 @@ catalog AS (
            CASE WHEN meta.entry_key IS NULL THEN sources.source_scope ELSE meta.origin_scope END
                AS origin_scope,
            packages.source_scope AS package_scope,
-           meta.created_at, package.original AS package_original,
+           coalesce(meta.created_at, sources.created_at) AS created_at, sources.raw_values,
            edit.is_enabled IS NOT 0 AND (sources.digest IS NULL OR reusable.digest IS NOT NULL)
                AS enabled,
            removed.entry_key IS NOT NULL OR (quality.term_id IS NOT NULL AND EXISTS (
@@ -76,7 +83,6 @@ catalog AS (
     LEFT JOIN learning_workbench_metadata AS meta
         ON meta.kind = 'expression' AND meta.entry_key = sources.entry_key
     LEFT JOIN packages USING (digest)
-    LEFT JOIN language_package_rows AS package USING (digest)
     LEFT JOIN language_reusable_packages AS reusable USING (digest)
 ),
 visible AS (
@@ -143,8 +149,7 @@ def read_expression_page(
               matched.scope, matched.created_at, matched.enabled,
               coalesce((SELECT status = 'approved' FROM language_expression_reviews AS review
                   WHERE review.entry_key = matched.entry_key ORDER BY review.id DESC LIMIT 1),
-                  CASE WHEN json_valid(package_original) THEN
-                    json_type(package_original, '$.checked') = 'true' END) AS approved
+                  {imported_checked_sql("matched.raw_values")}) AS approved
               FROM matched JOIN learning_workbench_ids AS identifiers USING (entry_key)
               WHERE identifiers.kind = 'expression'
               ORDER BY identifiers.id {direction} LIMIT :limit OFFSET :offset""",

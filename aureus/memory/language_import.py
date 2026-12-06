@@ -8,7 +8,13 @@ from itertools import groupby
 from sqlite3 import Connection
 from typing import Literal
 
-from aureus.memory.language_matching import JargonStatus, LanguageEntry, TermFrequency, normalize
+from aureus.memory.language_matching import (
+    ExpressionReviewStatus,
+    JargonStatus,
+    LanguageEntry,
+    TermFrequency,
+    normalize,
+)
 from aureus.memory.learning_workbench_ids import identify as identify_workbench_ids
 
 EXPRESSION_TABLE = "expressions"
@@ -19,6 +25,50 @@ _LEGACY_EVIDENCE_REASONS = {
     EXPRESSION_TABLE: frozenset({"missing_example"}),
     JARGON_TABLE: frozenset({"missing_evidence", "evidence_unresolved"}),
 }
+# 完整正文是旧证据缺失行重新进入目录的前提。全量目录与分页共用这些条件。
+_COMPLETE_CONTENT = "trim(text) <> '' AND trim(detail) <> ''"
+LEGACY_IMPORT_EXPRESSION = f"""(status = 'pending' AND reason = 'missing_example'
+                                AND {_COMPLETE_CONTENT})"""
+LEGACY_IMPORT_JARGON = f"""(status = 'pending'
+                            AND reason IN ('missing_evidence', 'evidence_unresolved')
+                            AND {_COMPLETE_CONTENT})"""
+VISIBLE_IMPORT_EXPRESSION = f"(status = 'received' OR {LEGACY_IMPORT_EXPRESSION})"
+VISIBLE_IMPORT_JARGON = f"""(status = 'received'
+                            OR reason IN ('classified_non_jargon', 'missing_word_or_meaning')
+                            OR {LEGACY_IMPORT_JARGON})"""
+IMPORT_JARGON_CLASSIFICATION = f"""CASE
+    WHEN reason = 'classified_non_jargon' THEN 'non_jargon'
+    WHEN status = 'received' OR {LEGACY_IMPORT_JARGON}
+      OR lower(trim(CAST(json_extract(raw_values, '$.is_jargon') AS TEXT))) IN ('1', 'true')
+        THEN 'confirmed' ELSE 'candidate' END"""
+
+
+def imported_checked_sql(document: str) -> str:
+    """统一识别导入快照和资料包保留的 MaiBot 审核字段。"""
+    return f"""CASE WHEN json_valid({document}) THEN
+                  lower(trim(CAST(json_extract({document}, '$.checked') AS TEXT)))
+                    IN ('1', 'true') END"""
+
+
+def imported_author_sql(document: str) -> str:
+    """从保留的原始 JSON 还原黑话作者。"""
+    return f"""CASE WHEN json_valid({document}) THEN
+                  CASE WHEN upper(json_extract({document}, '$.created_by')) = 'MANUAL'
+                       THEN 'MANUAL' ELSE 'AI' END
+                ELSE 'AI' END"""
+
+
+def _timestamp_sql(column: str, field: str) -> str:
+    return f"""CASE WHEN json_type({column}, '$.{field}') IN ('integer', 'real')
+                     THEN json_extract({column}, '$.{field}') END"""
+
+
+IMPORT_JARGON_TIMESTAMP = _timestamp_sql("raw_values", "created_timestamp")
+IMPORT_EXPRESSION_TIMESTAMP = (
+    f"coalesce({_timestamp_sql('raw_values', 'create_time')}, "
+    f"{_timestamp_sql('raw_values', 'last_active_time')})"
+)
+
 IMPORT_SCHEMA = """
 CREATE TABLE IF NOT EXISTS language_imports (
     instance TEXT PRIMARY KEY,
@@ -77,6 +127,14 @@ class ImportedLanguageRow:
 
 def _encode(value: object) -> str:
     return json.dumps(value, ensure_ascii=True, separators=(",", ":"))
+
+
+def packaged_jargon_status(original: str) -> JargonStatus:
+    """按资料包原有的定性字段还原黑话状态。"""
+    fields = json.loads(original)
+    if fields.get("aureus_jargon_status") == JargonStatus.CANDIDATE:
+        return JargonStatus.CANDIDATE
+    return JargonStatus.CONFIRMED if fields.get("is_jargon", True) else JargonStatus.NON_JARGON
 
 
 def import_entry_key(table: str, instance: str, source_key: str) -> str:
@@ -195,17 +253,23 @@ def publish_rows(
 def imported_entries(connection: Connection, table: str) -> list[LanguageEntry]:
     """读取导入语言和黑话候选，来源引用与本地时间线编号分别保留。"""
     references: list[LanguageEntry] = []
+    jargon = table == JARGON_TABLE
+    visible = VISIBLE_IMPORT_JARGON if jargon else VISIBLE_IMPORT_EXPRESSION
+    timestamp = IMPORT_JARGON_TIMESTAMP if jargon else IMPORT_EXPRESSION_TIMESTAMP
+    classification = IMPORT_JARGON_CLASSIFICATION if jargon else "NULL"
+    author = imported_author_sql("raw_values") if jargon else "NULL"
+    checked = "NULL" if jargon else imported_checked_sql("raw_values")
     rows = connection.execute(
-        """SELECT entry.instance, entry.source_key, entry.text, entry.detail, entry.example,
-                  entry.status, entry.reason, entry.raw_values,
-                  entry.count, entry.evidence, sample.record_id, sample.speaker
-           FROM language_import_rows AS entry
+        f"""SELECT entry.instance, entry.source_key, entry.text, entry.detail, entry.example,
+                  entry.raw_values,
+                  entry.count, entry.evidence, sample.record_id, sample.speaker,
+                  entry.created_at, entry.classification, entry.created_by, entry.checked
+           FROM (SELECT *, {timestamp} AS created_at, {classification} AS classification,
+                        {author} AS created_by, {checked} AS checked
+                 FROM language_import_rows WHERE table_name = ? AND {visible}) AS entry
            LEFT JOIN language_import_observations AS observed
                USING (instance, table_name, source_key)
            LEFT JOIN language_observations AS sample ON sample.source_key = observed.observation_key
-           WHERE entry.table_name = ? AND (entry.status = 'received' OR
-                 (entry.table_name = 'jargons' AND entry.reason IN
-                   ('classified_non_jargon', 'missing_word_or_meaning')))
            ORDER BY entry.instance, entry.source_key, sample.record_id""",
         (table,),
     )
@@ -217,18 +281,13 @@ def imported_entries(connection: Connection, table: str) -> list[LanguageEntry]:
         evidence = records if first["record_id"] is not None else []
         status = None
         text, detail = first["text"], first["detail"]
-        if table == JARGON_TABLE:
+        if jargon:
             raw = json.loads(first["raw_values"])
             text = text or str(raw.get("content") or "").strip()
             detail = detail or str(raw.get("meaning") or "").strip()
             if not text:
                 continue
-            if first["reason"] == "classified_non_jargon":
-                status = JargonStatus.NON_JARGON
-            elif first["status"] == "received" or raw.get("is_jargon") == 1:
-                status = JargonStatus.CONFIRMED
-            else:
-                status = JargonStatus.CANDIDATE
+            status = JargonStatus(first["classification"])
         references.append(
             LanguageEntry(
                 text,
@@ -240,6 +299,11 @@ def imported_entries(connection: Connection, table: str) -> list[LanguageEntry]:
                 source_refs=(first["source_key"], *json.loads(first["evidence"])),
                 entry_key=import_entry_key(table, instance, source_key),
                 jargon_status=status,
+                review_status=ExpressionReviewStatus.APPROVED
+                if not jargon and first["checked"]
+                else None,
+                created_at=first["created_at"],
+                created_by=first["created_by"] if jargon else None,
             )
         )
     return references

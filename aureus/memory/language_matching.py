@@ -9,6 +9,7 @@ import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from typing import Literal
 
 from aureus.common.language_prompts import (
     LANGUAGE_EXPRESSION_HEADER,
@@ -22,6 +23,7 @@ from aureus.common.language_prompts import (
 MAX_JARGON_MATCHES = 10
 MAX_EXPRESSION_MATCHES = 3
 MIN_JARGON_EVIDENCE = 4  # MaiBot 首次推断的门槛。
+LanguageAuthor = Literal["AI", "MANUAL"]
 _PLANNER_MESSAGE_PREFIX = re.compile(r"^<message\b[^>]*>\s*", re.IGNORECASE)
 _TERMS = re.compile(r"[a-z0-9]+|[\u3400-\u9fff]+")
 
@@ -64,6 +66,8 @@ class LanguageEntry:
     learning_source: str | None = None
     restricted_scope: str | None = None
     jargon_status: JargonStatus | None = None
+    created_by: LanguageAuthor | None = None
+    created_at: float | None = None
 
     def can_reference_expression(self) -> bool:
         """D109：来源可见、启用且未移除的表达不以人工审批状态拦截。"""

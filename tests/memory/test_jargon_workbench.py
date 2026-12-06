@@ -194,7 +194,6 @@ def test_jargon_page_indexes(tmp_path: Path) -> None:
             "",
             0,
             20,
-            package_status=lambda _: jargon_workbench.JargonStatus.CANDIDATE,
         )
     for index in ("language_manual_kind", "language_package_kind", "language_jargon_reviews_entry"):
         assert any(index in step for step in plan), plan

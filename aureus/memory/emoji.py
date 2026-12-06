@@ -12,11 +12,13 @@ from aureus.common.write_queue import WritePriority
 from aureus.memory.emoji_store import (
     _ACTIVE,
     _CATALOG,
+    _INSERT_IMPLIED_REVIEWS,
     _REGISTRATION_DESCRIPTION_REQUIRED,
     _REVIEW,
     _SENDABLE,
     _active_count,
     _clean_description,
+    _file_media_type,
     _invalidate_changed_tag_vectors,
     _version,
 )
@@ -268,7 +270,13 @@ class EmojiStore(EmojiVectorStore):
 
     def import_records(self, records: Iterable[ImportedEmoji]) -> tuple[int, int]:
         """按来源增量登记，返回新增来源和内容地址数。"""
+        records = tuple(records)
+        media_types = {
+            digest: _file_media_type(self._attachment(digest))
+            for digest in {record.digest for record in records if record.digest is not None}
+        }
         source_count = asset_count = 0
+        imported_digests: set[str] = set()
         with write_transaction(
             self._database_file, operation="memory.emoji.import_records"
         ) as connection:
@@ -279,23 +287,57 @@ class EmojiStore(EmojiVectorStore):
                 ).fetchone():
                     continue
                 if row.digest is not None:
-                    asset_count += connection.execute(
+                    existing = connection.execute(
+                        f"""SELECT is_registered, is_banned, {_REVIEW} AS review
+                            FROM emoji_assets WHERE digest = ?""",
+                        (row.digest,),
+                    ).fetchone()
+                    banned = row.is_banned
+                    registered = row.is_registered and not banned
+                    if existing is None:
+                        asset_count += 1
+                    elif existing["review"] == "rejected":
+                        # 已有拒绝优先，迁入记录不能重新占用该表情的登记名额。
+                        banned = bool(existing["is_banned"])
+                        registered = bool(existing["is_registered"]) and not banned
+                    else:
+                        banned = banned and bool(existing["is_banned"])
+                        registered = registered or bool(existing["is_registered"])
+                    description = row.description.strip()
+                    connection.execute(
                         """INSERT INTO emoji_assets
                            (digest, description, tags, is_registered, is_banned,
-                            collection_count, use_count, first_collected_at, last_used_at)
-                           VALUES (?, ?, '[]', ?, ?, ?, ?, ?, ?)
-                           ON CONFLICT(digest) DO NOTHING""",
+                            collection_count, use_count, first_collected_at, last_used_at,
+                            media_type)
+                           VALUES (?, ?, '[]', ?, ?, ?, ?, ?, ?, ?)
+                           ON CONFLICT(digest) DO UPDATE SET
+                               description = CASE WHEN trim(description) = ''
+                                    AND excluded.description <> '' THEN excluded.description
+                                    ELSE description END,
+                               is_registered = excluded.is_registered,
+                               is_banned = excluded.is_banned,
+                               collection_count = collection_count + excluded.collection_count,
+                               use_count = max(use_count, excluded.use_count),
+                               first_collected_at = coalesce(
+                                   min(first_collected_at, excluded.first_collected_at),
+                                   first_collected_at, excluded.first_collected_at),
+                               last_used_at = coalesce(
+                                   max(last_used_at, excluded.last_used_at),
+                                   last_used_at, excluded.last_used_at),
+                               media_type = coalesce(media_type, excluded.media_type)""",
                         (
                             row.digest,
-                            row.description,
-                            row.is_registered,
-                            row.is_banned,
+                            description,
+                            registered and not banned,
+                            banned,
                             row.collection_count,
                             row.use_count,
                             row.collected_at,
                             row.last_used_at,
+                            media_types[row.digest],
                         ),
-                    ).rowcount
+                    )
+                    imported_digests.add(row.digest)
                 source_count += connection.execute(
                     "INSERT INTO emoji_sources VALUES (?, ?, ?)", (source, row.digest, row.original)
                 ).rowcount
@@ -304,6 +346,10 @@ class EmojiStore(EmojiVectorStore):
                     "emoji",
                     (f"asset:{row.digest}" if row.digest is not None else f"source:{source}",),
                 )
+            # 同图的最后一个来源合并后，才按最终状态补审批。
+            connection.executemany(
+                _INSERT_IMPLIED_REVIEWS, ((digest,) for digest in imported_digests)
+            )
         return source_count, asset_count
 
     def upload(
@@ -360,7 +406,7 @@ class EmojiStore(EmojiVectorStore):
         is_registered: bool | None = None,
         is_banned: bool | None = None,
     ) -> bool:
-        """修订当前目录字段，不改媒体、计数和迁移来源；禁用独立于登记。"""
+        """修订当前目录字段。禁用取消登记，显式登记补齐缺失的审批。"""
         if description is not None:
             description = _clean_description(description)
         if tags is not None:
@@ -391,6 +437,7 @@ class EmojiStore(EmojiVectorStore):
             new_description = row["description"] if description is None else description
             registered = bool(row["is_registered"]) if is_registered is None else is_registered
             banned = bool(row["is_banned"]) if is_banned is None else is_banned
+            registered = registered and not banned
             registering = registered and not row["is_registered"]
             restoring = registered and not banned and row["is_banned"]
             if (
@@ -401,10 +448,10 @@ class EmojiStore(EmojiVectorStore):
                 raise ValueError(_REGISTRATION_DESCRIPTION_REQUIRED)
             if (registering or restoring) and media_error:
                 raise ValueError(media_error)
-            if (registering or restoring) and not banned:
+            if registered and (is_registered is True or registering or restoring):
                 if row["is_removed"] or row["review"] == "rejected":
                     raise ValueError("已移除或被拒绝的表情不能登记。")
-                if not self._has_slot(connection):
+                if (registering or restoring) and not self._has_slot(connection):
                     raise ValueError("登记容量已满，请先取消旧登记或使用替换。")
             previous = self._record(row)
             connection.execute(
@@ -419,6 +466,10 @@ class EmojiStore(EmojiVectorStore):
                     digest,
                 ),
             )
+            if is_registered is True and registered:
+                added_review = connection.execute(_INSERT_IMPLIED_REVIEWS, (digest,)).rowcount
+                if added_review and not (registering or restoring):
+                    _version(connection, digest)
             updated_row = connection.execute(
                 f"SELECT *, NULL AS source, {_REVIEW} AS review FROM emoji_assets WHERE digest = ?",
                 (digest,),

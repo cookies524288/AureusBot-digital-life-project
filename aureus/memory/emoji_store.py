@@ -8,6 +8,7 @@ from contextlib import closing, suppress
 from dataclasses import replace
 from hashlib import sha256
 from io import BytesIO
+from itertools import batched
 from pathlib import Path
 from sqlite3 import Connection, Row
 from stat import S_ISREG
@@ -52,6 +53,8 @@ _MAX_FRAMES = 200
 _UPLOAD_FORMATS = ("PNG", "JPEG", "GIF", "WEBP")
 # 文件头只需覆盖最长的 WebP 魔数；列表与统计不读取正文（D200）。
 _MEDIA_HEADER_BYTES = 12
+# 按 D210 对启动修复拆短事务。
+_REPAIR_BATCH_SIZE = 200
 # 向量失败后的退避：首次 30 分钟，逐次翻倍，封顶 24 小时（D151）。
 _RETRY_BASE_SECONDS = 30 * 60
 _RETRY_MAX_SECONDS = 24 * 60 * 60
@@ -67,6 +70,12 @@ _SENDABLE = f"""is_registered AND NOT is_banned AND {_REVIEW} <> 'rejected' AND 
     SELECT 1 FROM emoji_removed WHERE entry_key = 'asset:' || digest)"""
 _ACTIVE = """is_registered AND NOT is_banned AND NOT EXISTS (
     SELECT 1 FROM emoji_removed WHERE entry_key = 'asset:' || digest)"""
+_UNDESIGNATED = "NOT is_registered AND NOT is_banned"
+_KNOWN = f"{_UNDESIGNATED} AND trim(description) <> ''"
+_UNKNOWN = f"{_UNDESIGNATED} AND trim(description) = ''"
+_INSERT_IMPLIED_REVIEWS = """INSERT OR IGNORE INTO emoji_reviews (digest, verdict)
+    SELECT digest, CASE WHEN is_banned THEN 'rejected' ELSE 'approved' END
+    FROM emoji_assets WHERE digest = ? AND (is_banned OR is_registered)"""
 _CATALOG = f"""WITH entries AS (
     SELECT emoji_assets.*, (SELECT min(source_key) FROM emoji_sources source
         WHERE source.digest = emoji_assets.digest) AS source, {_REVIEW} AS review
@@ -267,6 +276,27 @@ class EmojiCatalogStore(SqliteStoreBase):
             if migrate_legacy_tags:
                 connection.execute("UPDATE emoji_assets SET content_tags = tags")
             initialize_workbench_ids(connection)
+        self._repair_catalog_status()
+
+    def _repair_catalog_status(self) -> None:
+        """在写门闩外定位旧数据，写入时以当前状态为准。"""
+        with closing(open_connection(self._database_file, read_only=True)) as connection:
+            candidates = connection.execute(
+                """SELECT digest FROM emoji_assets
+                   LEFT JOIN emoji_reviews USING (digest)
+                   WHERE (is_banned AND is_registered)
+                      OR ((is_banned OR is_registered) AND verdict IS NULL)"""
+            ).fetchall()
+        for batch in batched(candidates, _REPAIR_BATCH_SIZE):
+            with write_transaction(
+                self._database_file, operation="memory.emoji.repair_catalog_status"
+            ) as connection:
+                connection.executemany(
+                    """UPDATE emoji_assets SET is_registered = 0
+                       WHERE digest = ? AND is_banned AND is_registered""",
+                    batch,
+                )
+                connection.executemany(_INSERT_IMPLIED_REVIEWS, batch)
 
     def workbench_ids(self, keys: Iterable[str]) -> dict[str, int]:
         """只读查询表情目录条目的稳定整数编号；缺编号的键不在结果里（D208 第二条）。"""
@@ -338,7 +368,7 @@ class EmojiCatalogStore(SqliteStoreBase):
         ) as connection:
             connection.execute(
                 "UPDATE emoji_assets SET is_registered = ?, is_banned = ? WHERE digest = ?",
-                (is_registered, is_banned, digest),
+                (is_registered and not is_banned, is_banned, digest),
             )
 
     def record_use(self, digest: str) -> None:
@@ -550,11 +580,9 @@ class EmojiCatalogStore(SqliteStoreBase):
                 AND (? IS NULL OR is_registered = ?)
                 AND (? IS NULL OR is_banned = ?)
                 AND CASE ? WHEN 'registered' THEN is_registered AND NOT is_banned
-                    WHEN 'unregistered' THEN NOT is_registered AND NOT is_banned
-                    WHEN 'known' THEN NOT is_registered AND NOT is_banned
-                        AND description <> ''
-                    WHEN 'unknown' THEN NOT is_registered AND NOT is_banned
-                        AND description = ''
+                    WHEN 'unregistered' THEN {_UNDESIGNATED}
+                    WHEN 'known' THEN {_KNOWN}
+                    WHEN 'unknown' THEN {_UNKNOWN}
                     WHEN 'banned' THEN is_banned ELSE 1 END {format_filter})"""
         params = (
             query,
@@ -615,8 +643,10 @@ class EmojiCatalogStore(SqliteStoreBase):
                     count(CASE WHEN NOT is_removed AND is_banned THEN 1 END) AS banned,
                     count(CASE WHEN NOT is_removed AND NOT is_banned AND is_registered
                         THEN 1 END) AS registered,
-                    count(CASE WHEN NOT is_removed AND NOT is_banned AND NOT is_registered
-                        THEN 1 END) AS unregistered
+                    count(CASE WHEN NOT is_removed AND {_UNDESIGNATED}
+                        THEN 1 END) AS unregistered,
+                    count(CASE WHEN NOT is_removed AND {_KNOWN} THEN 1 END) AS known,
+                    count(CASE WHEN NOT is_removed AND {_UNKNOWN} THEN 1 END) AS unknown
                     FROM catalog"""
             ).fetchone()
         return dict(row)

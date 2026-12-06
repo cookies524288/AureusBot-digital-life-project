@@ -31,8 +31,13 @@ from aureus.memory import (
 )
 from aureus.memory.emoji import EmojiVerdict
 from aureus.memory.language import LanguagePackageRow, LanguageSample
-from aureus.memory.language_import import EXPRESSION_TABLE, ImportedLanguageRow
-from aureus.memory.language_matching import ExpressionReviewStatus
+from aureus.memory.language_import import (
+    EXPRESSION_TABLE,
+    JARGON_TABLE,
+    ImportedLanguageRow,
+    import_entry_key,
+)
+from aureus.memory.language_matching import ExpressionReviewStatus, JargonStatus
 from aureus.organs import KeyResolver, OrganBus, OrganRequest, OrganResponse
 from aureus.timeline import TimelineDatabase
 from aureus.web.learning_workbench_api import register_learning_workbench_routes
@@ -502,6 +507,151 @@ def test_expression_list_filters_and_pages_all_authoritative_sources_in_sql(
         assert {row["id"] for row in shared["data"]} == {row["id"] for row in rows}
 
 
+@pytest.mark.parametrize("checked", [1, "1", True, "True"])
+def test_workbench_restores_legacy_expression_review_and_timestamp(
+    tmp_path: Path, checked: object
+) -> None:
+    client, service, _ = _client(tmp_path)
+    store = service.language
+    assert store is not None
+    table = EXPRESSION_TABLE
+    timeline = TimelineDatabase(tmp_path / "shared.db", service.clock)
+    timeline.open()
+    timeline.close()
+    rows = [
+        ImportedLanguageRow(
+            table,
+            "historical",
+            {"checked": checked, "create_time": 100, "last_active_time": 120},
+            "received",
+            text="合成表达",
+            detail="合成情境",
+        ),
+        ImportedLanguageRow(
+            table,
+            "no-example",
+            {"checked": checked, "create_time": "invalid", "last_active_time": 200},
+            "pending",
+            "missing_example",
+            text="无例句旧表达",
+            detail="合成情境",
+        ),
+        ImportedLanguageRow(
+            table,
+            "incomplete",
+            {"checked": checked},
+            "pending",
+            "missing_example",
+            text="残缺旧表达",
+            detail=" ",
+        ),
+    ]
+    store.publish("synthetic", "fixture", {table: len(rows)}, rows)
+    kind = LanguageKind.EXPRESSION
+    endpoint = "/api/webui/expression/list"
+    with client:
+        result = client.get(endpoint).raise_for_status().json()
+        assert result["total"] == 2
+        expected = {"合成表达": 100, "无例句旧表达": 200}
+        assert {row["style"]: row["create_date"] for row in result["data"]} == expected
+        assert all(row["checked"] is True for row in result["data"])
+        historical = import_entry_key(table, "synthetic", "historical")
+        assert (
+            store.review_expressions(
+                [historical], ExpressionReviewStatus.REJECTED, "合成拒绝", service.clock.now()
+            )
+            == 1
+        )
+        result = client.get(endpoint).raise_for_status().json()
+        checked_by_style = {"合成表达": False, "无例句旧表达": True}
+        assert {row["style"]: row["checked"] for row in result["data"]} == checked_by_style
+        payloads = service.language_payloads(kind)
+        assert {row["style"]: row["checked"] for row in payloads} == checked_by_style
+        assert {row["style"]: row["create_date"] for row in payloads} == expected
+        assert {
+            entry.text for entry in store.expression_pool() if entry.can_reference_expression()
+        } == (expected.keys())
+
+
+def test_workbench_manual_jargon_filter_agrees_with_stats_and_preserves_metadata(
+    tmp_path: Path,
+) -> None:
+    client, service, _ = _client(tmp_path)
+    store = service.language
+    assert store is not None
+    kind, table = LanguageKind.JARGON, JARGON_TABLE
+    timeline = TimelineDatabase(tmp_path / "shared.db", service.clock)
+    timeline.open()
+    timeline.close()
+    rows = [
+        ImportedLanguageRow(
+            table,
+            "manual",
+            {"created_by": "MANUAL", "created_timestamp": 100},
+            "received",
+            text="迁入手动黑话",
+            detail="合成释义",
+        ),
+        ImportedLanguageRow(
+            table,
+            "ai",
+            {"created_by": "AI", "created_timestamp": "invalid"},
+            "received",
+            text="迁入自动黑话",
+            detail="合成释义",
+        ),
+        ImportedLanguageRow(
+            table,
+            "legacy",
+            {"created_by": "manual", "created_timestamp": 200.5},
+            "pending",
+            "missing_evidence",
+            text="缺证据旧黑话",
+            detail="合成释义",
+        ),
+        ImportedLanguageRow(
+            table,
+            "incomplete",
+            {"created_by": "MANUAL"},
+            "pending",
+            "evidence_unresolved",
+            text="残缺旧黑话",
+            detail=" ",
+        ),
+    ]
+    store.publish("synthetic", "fixture", {table: len(rows)}, rows)
+    local_manual = store.add_entry(kind, LanguageContent("本地手动黑话", "合成释义"))
+    assert store.classify_jargons([local_manual], JargonStatus.NON_JARGON, service.clock.now()) == 1
+    package = LanguagePackageRow(
+        LanguageContent("资料包手动黑话", "合成释义"), 1, "测试", '{"created_by":"MANUAL"}'
+    )
+    assert store.save_package(kind, [package]) == 1
+    base = "/api/webui/jargon"
+    with client:
+        result = client.get(f"{base}/list").raise_for_status().json()
+        assert result["total"] == 5
+        by_content = {row["content"]: row for row in result["data"]}
+        assert by_content["本地手动黑话"]["created_by"] == "MANUAL"
+        assert by_content["迁入自动黑话"]["created_by"] == "AI"
+        assert by_content["迁入自动黑话"]["created_timestamp"] is None
+        manual = (
+            client.get(f"{base}/list", params={"jargon_status": "manual_jargon"})
+            .raise_for_status()
+            .json()
+        )
+        stats = client.get(f"{base}/stats/summary").raise_for_status().json()["data"]
+        assert manual["total"] == stats["manual_jargon"] == 3
+        assert all(row["created_by"] == "MANUAL" and row["is_jargon"] for row in manual["data"])
+        assert {row["content"]: row["created_timestamp"] for row in manual["data"]} == {
+            "迁入手动黑话": 100,
+            "缺证据旧黑话": 200.5,
+            "资料包手动黑话": None,
+        }
+        assert {row["id"]: row for row in result["data"]} == {
+            row["id"]: row for row in service.language_payloads(kind)
+        }
+
+
 def test_global_expression_page_uses_current_source_labels_after_sql_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -897,14 +1047,18 @@ def test_emoji_upload_register_ban_remove_stats_and_cache_contract(tmp_path: Pat
         assert service.emojis is not None and service.emojis.read_sendable(digest) is None
         registered = client.post(f"/api/webui/emoji/{identifier}/register")
         assert registered.is_success, registered.text
-        assert client.get(f"/api/webui/emoji/{identifier}").json()["data"]["is_registered"] is True
+        assert registered.json()["data"]["is_registered"] is True
+        assert registered.json()["data"]["review"] == "approved"
         assert client.patch(
             f"/api/webui/emoji/{identifier}/review",
             json={
                 "verdict": "rejected",
             },
         ).is_success
-        assert client.post(f"/api/webui/emoji/{identifier}/ban").is_success
+        banned = client.post(f"/api/webui/emoji/{identifier}/ban").raise_for_status().json()["data"]
+        assert banned["is_banned"] is True
+        assert banned["is_registered"] is False
+        assert banned["review"] == "rejected"
         assert service.emojis is not None and service.emojis.read_sendable(digest) is None
         assert client.post(f"/api/webui/emoji/{identifier}/register").status_code == 422
         cache_path = f"/api/webui/emoji/{identifier}/thumbnail"
@@ -921,7 +1075,9 @@ def test_emoji_upload_register_ban_remove_stats_and_cache_contract(tmp_path: Pat
         removed = client.get("/api/webui/emoji/list", params={"removed": True}).json()
         assert any(item["id"] == identifier for item in removed["data"])
         stats = client.get("/api/webui/emoji/stats/summary")
-        assert stats.status_code == 200 and stats.json()["data"]["discarded"] == 1
+        assert stats.is_success
+        assert stats.json()["data"]["discarded"] == 0
+        assert stats.json()["data"]["removed"] == 1
         cache = "/api/webui/emoji/thumbnail-cache"
         assert client.get(cache + "/stats").raise_for_status().json()["total_count"] == 1
         assert client.post(cache + "/cleanup").raise_for_status().json()["cleaned_count"] == 1
@@ -1107,11 +1263,15 @@ def test_emoji_list_filters_and_pages_in_database_before_reading_page(
     assert ids(status="known") == [blue_id]
     assert ids(status="unknown") == [yellow_id]
     assert set(ids(status="discarded")) == {green_id, purple_id}
-    assert set(ids(is_registered=True)) == {_red_id, green_id}
+    assert ids(is_registered=True) == [_red_id]
     assert set(ids(is_banned=True)) == {green_id, purple_id}
     assert set(ids(is_banned=False, is_registered=False)) == {blue_id, yellow_id}
     assert ids(search="gamma") == [blue_id]
     assert set(ids(removed=True)) == {removed_id}
+    stats = client.get("/api/webui/emoji/stats/summary").raise_for_status().json()["data"]
+    for status in ("known", "unknown", "discarded"):
+        listed = client.get("/api/webui/emoji/list", params={"status": status, "page_size": 1})
+        assert listed.raise_for_status().json()["total"] == stats[status]
     page = client.get("/api/webui/emoji/list", params={"page_size": 2, "page": 2})
     assert page.json()["total"] == 5 and len(page.json()["data"]) == 2
     assert full_reads == []

@@ -33,11 +33,11 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 
 from aureus.common import Clock
 from aureus.memory import LanguageKind
-from aureus.memory.emoji import MAX_EMOJI_BYTES, EmojiSort
+from aureus.memory.emoji import MAX_EMOJI_BYTES
 from aureus.memory.language import LanguagePackageRow
 from aureus.memory.language_package import read_package
 from aureus.memory.workbench_id_backfill import BackfillProgress, WorkbenchIdBackfill
-from aureus.web.learning_workbench_service import LearningWorkbench
+from aureus.web.learning_workbench_service import JARGON_STATUSES, LearningWorkbench
 from aureus.web.legacy_expression_import import MAX_LEGACY_BYTES, read_legacy_expressions
 
 _MAX_BATCH_EMOJIS = 20
@@ -269,19 +269,13 @@ def register_learning_workbench_routes(
             targets = set(
                 filter(None, (chat_id, session_id, *(chat_ids or []), *(session_ids or [])))
             )
-            statuses = {
-                "confirmed_jargon": "confirmed",
-                "manual_jargon": "confirmed",
-                "confirmed_not_jargon": "non_jargon",
-                "pending": "candidate",
-            }
             offset = (page - 1) * page_size
             if kind == LanguageKind.EXPRESSION:
                 if (
                     is_jargon is not None
                     or is_global is not None
                     or is_complete is not None
-                    or (jargon_status is not None and jargon_status in statuses)
+                    or (jargon_status is not None and jargon_status in JARGON_STATUSES)
                 ):
                     items, total = [], 0
                 else:
@@ -307,9 +301,10 @@ def register_learning_workbench_routes(
                 search,
                 offset,
                 page_size,
-                jargon_status=statuses.get(jargon_status, "")
+                jargon_status=JARGON_STATUSES.get(jargon_status, "")
                 if jargon_status is not None
                 else None,
+                created_by="MANUAL" if jargon_status == "manual_jargon" else None,
                 is_jargon=is_jargon,
                 is_global=is_global,
                 is_complete=is_complete,
@@ -687,7 +682,6 @@ def register_learning_workbench_routes(
         review: Literal["approved", "rejected", "unreviewed"] | None = None,
         removed: bool = False,
     ) -> dict[str, Any]:
-        sort: EmojiSort = sort_by
         rows, total = await run(
             service.emoji_page,
             search=search,
@@ -696,7 +690,7 @@ def register_learning_workbench_routes(
             status=status,
             review=review,
             format=format,
-            sort=sort,
+            sort=sort_by,
             ascending=sort_order == "asc",
             removed=removed,
             is_registered=is_registered,
@@ -724,10 +718,11 @@ def register_learning_workbench_routes(
                 "registered": counts["registered"],
                 "banned": counts["banned"],
                 "unregistered": counts["unregistered"],
-                "known": counts["registered"] + counts["banned"],
-                "unknown": counts["unregistered"],
+                "known": counts["known"],
+                "unknown": counts["unknown"],
                 "adopted": counts["registered"],
-                "discarded": counts["removed"],
+                "discarded": counts["banned"],
+                "removed": counts["removed"],
                 "candidate_count": counts["candidate_count"],
                 "formats": counts["formats"],
                 "top_used": [],

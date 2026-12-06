@@ -22,7 +22,7 @@ from aureus.memory.emoji import (
     EmojiVerdict,
 )
 from aureus.memory.language import LanguagePackageRow
-from aureus.memory.language_matching import JargonStatus, LanguageEntry
+from aureus.memory.language_matching import JargonStatus, LanguageAuthor, LanguageEntry
 from aureus.memory.learning_workbench_ids import report_missing
 
 _PAGE_STATUSES: dict[str, EmojiStatus] = {
@@ -41,6 +41,12 @@ _PAGE_REVIEWS: dict[str, EmojiReview] = {
     "unreviewed": "unreviewed",
     "approved": "approved",
     "rejected": "rejected",
+}
+JARGON_STATUSES = {
+    "confirmed_jargon": "confirmed",
+    "manual_jargon": "confirmed",
+    "confirmed_not_jargon": "non_jargon",
+    "pending": "candidate",
 }
 
 
@@ -94,6 +100,8 @@ class LearningWorkbench:
         result = []
         for entry in entries:
             stamp = metadata.get(entry.entry_key, {}).get("created_at")
+            if stamp is None:
+                stamp = entry.created_at
             scope = (
                 entry.learning_source or entry.restricted_scope or next(iter(entry.scope_keys), "")
             )
@@ -133,9 +141,7 @@ class LearningWorkbench:
                         "is_complete": bool(entry.detail),
                         "is_legacy_empty_meaning": not bool(entry.detail),
                         "is_global": not entry.pending_scope,
-                        "created_by": "MANUAL"
-                        if entry.entry_key.startswith('["manual",')
-                        else "AI",
+                        "created_by": entry.created_by or "AI",
                         "created_timestamp": stamp,
                         "updated_timestamp": None,
                     }
@@ -190,6 +196,7 @@ class LearningWorkbench:
         is_complete: bool | None = None,
         removed: bool = False,
         ascending: bool = False,
+        created_by: LanguageAuthor | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         """只将权威库当前页转换为工作台黑话响应。"""
         if self.language is None:
@@ -205,6 +212,7 @@ class LearningWorkbench:
             is_complete=is_complete,
             removed=removed,
             ascending=ascending,
+            created_by=created_by,
         )
         scope_keys = {key for row in rows for key in (row.scope, *row.scope_keys) if key}
         scopes = {}
@@ -231,7 +239,7 @@ class LearningWorkbench:
                     "is_complete": bool(row.detail),
                     "is_legacy_empty_meaning": not bool(row.detail),
                     "is_global": not row.pending_scope,
-                    "created_by": "MANUAL" if row.entry_key.startswith('["manual",') else "AI",
+                    "created_by": row.created_by,
                     "created_timestamp": row.created_at,
                     "updated_timestamp": None,
                 }
@@ -293,7 +301,9 @@ class LearningWorkbench:
                 row["jargon_status"] == JargonStatus.NON_JARGON for row in rows
             ),
             "pending": sum(row["jargon_status"] == JargonStatus.CANDIDATE for row in rows),
-            "manual_jargon": sum(row["created_by"] == "MANUAL" for row in rows),
+            "manual_jargon": sum(
+                row["created_by"] == "MANUAL" and row["is_jargon"] for row in rows
+            ),
             "global_count": sum(row["is_global"] for row in rows),
             "complete_count": sum(row["is_complete"] for row in rows),
         }
