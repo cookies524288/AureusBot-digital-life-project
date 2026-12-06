@@ -15,7 +15,7 @@
 | 平台与 QQ 空间（QZone 通道/预授权/Gallery 图库） | D300, D305, D306 | 本页 |
 | 主机、迁移与并发（Alembic/WAL 备份/host-worker/门闩） | D246–D248, D272–D273 | 本页 |
 | 插件宿主与安全边界（UI 扩展点/后端能力/摘要绑定） | D263–D268 | 本页 |
-| 前端体系与用户材质包（像素暖纸/动效/通用素材库/材质包） | D288–D291, D307, D308, D310 | 本页 |
+| 前端体系、材质包与排版几何（像素暖纸/动效/通用素材库/布局标尺） | D288–D291, D307, D308, D310, D316 | 本页 |
 | 文档卫生与后端治理（防膨胀规则/架构减负/单源配置/门禁） | D311, D312 | 本页 |
 
 ---
@@ -574,3 +574,12 @@
 3. **[3.168](tasks/3.168-sqlite-store-base-and-large-stores-split.md)**：基于 `aureus/common/sqlite.py` 抽象 `SqliteStoreBase` 统一连接、只读与写事务规范；并按存储层/策略层拆解 `llm_adapter.py`、`language.py`、`emoji.py`、`index.py` 四大肥文件。
 4. **[3.169](tasks/3.169-config-metadata-single-source.md)**：在后端 `config.py` 通过 `ConfigFieldMeta` 统一声明配置项中文标题、提示、分组、生效方式与枚举标签，通过 Schema 接口下发前端设置页自动渲染，消除“加配置改四处”的维护税。
 5. **[3.170](tasks/3.170-backend-architecture-guardrails.md)**：在 `pyproject.toml` 为 `aureus.tools` 补齐 `import-linter` 架构规则；新增带棘轮基线的 AST 结构防膨胀门禁 `scripts/check_backend_guardrails.py`（限制单文件行数、单类方法数、函数参数数），并将文档与后端门禁接入 `scripts/check.py`。
+
+### D316 · 前端全局排版几何体系、通用布局积木与间距/字号门禁（2026-12-06）
+
+在 `3.162–3.165` 统一「材质与控件零件」之后，进一步统一控制台 `frontend/aureus-console/` 的「排版几何」（页边距、版心宽度、区块间距、标签对齐与字号档位），避免各路由手写像素造成页面切换时对齐与留白不一致：
+
+1. **语义化布局标尺与全局密度**：在 `frontend/aureus-console/src/ui/tokens.css` 新增层级化布局 CSS 变量（`--layout-page-x/y`、`--layout-width-standard/wide/full`、`--layout-header-gap`、`--layout-section-gap`、`--layout-card-pad`、`--layout-card-gap`、`--layout-stack-gap`、`--layout-inline-gap`、`--layout-row-pad-y/x`、`--layout-label-col`），并提供三档全局密度（`compact` / `comfortable` 默认 / `spacious`，由 `localStorage` 持久化并在设置页外观区切换、`DesignGallery` 预览）。
+2. **外壳收敛**：清除 `shell.css` 中按 `[data-page='...']` 散落的硬编码宽度与页边距补丁，统一改为 `data-layout-width="standard|wide|full"` 与 `data-layout-bleed="true"`，并让骨架屏共用同一套 `--layout-*` 标尺以消除切页跳动。
+3. **通用布局积木**：在 `src/ui/` 新增 `PageFrame`、`Stack`、`Inline`、`Grid`、`FormRow`（经 `src/ui/index.ts` 导出），与现有 `ui.css` 容器一起消费 `--layout-*` 变量。
+4. **路由清零与护栏升级**：将 `src/routes/` 的硬编码间距和字号迁移到全局布局/字号变量；在 `scripts/check-ui-guardrails.mjs` 新增 `no-hardcoded-spacing` 与 `no-hardcoded-font-size` 两条门禁（精确豁免 `0`、`auto`、`1px`/`2px` 边框或像素对齐微调及登记在 `check-ui-guardrails.config.json` 的极少数图形例外）。`frontend/maibot-learning/` 仍按 D310 暂不动。详情见 [3.173](tasks/3.173-frontend-layout-geometry-and-guardrails.md)。
