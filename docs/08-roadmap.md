@@ -351,7 +351,7 @@
 | 3.185 | D328 | [简约风格启动 Splash 重构](tasks/3.185-minimal-launcher-splash.md) | 待实现 |
 | 3.186 | D329 | [全局平滑滚动与手感优化](tasks/3.186-global-smooth-scrolling.md) | 待实现 |
 | 3.187 | D330 | [架构内可复用动效体系优化与扩展](tasks/3.187-unified-motion-system-polish.md) | 待实现 |
-| 3.188 | D331 | [表情选择多样性强去重与 QQ 动图发送前并行规范化](tasks/3.188-emoji-diversity-and-gif-normalization.md) | 实现中 |
+| 3.188 | D331 | [表情选择多样性强去重与 QQ 动图发送前并行规范化](tasks/3.188-emoji-diversity-and-gif-normalization.md) | 已完成，待实机验收 |
 
 ### Phase 4 · 双手
 
