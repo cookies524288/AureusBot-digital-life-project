@@ -1,5 +1,7 @@
 """D312 控制台发布包核验和构建失败隔离。"""
 
+import gzip
+import hashlib
 import json
 import subprocess
 from pathlib import Path
@@ -63,6 +65,54 @@ def test_orphan_and_empty_asset(tmp_path: Path) -> None:
         build_console.verify_console_bundle(tmp_path)
 
 
+def test_gzip_sidecars_are_smaller_deterministic_and_manifested(tmp_path: Path) -> None:
+    _bundle(tmp_path)
+    original = b":root { color: black; }\n" * 100
+    key = "assets/index-12345678.css"
+    (tmp_path / key).write_bytes(original)
+    hashes = build_console.verify_console_bundle(tmp_path)
+
+    build_console._write_gzip_assets(tmp_path, hashes)
+    sidecar_key = key + ".gz"
+    sidecar = tmp_path / sidecar_key
+    compressed = sidecar.read_bytes()
+    assert len(compressed) < len(original)
+    assert gzip.decompress(compressed) == original
+    assert not list((tmp_path / "assets").glob("*.js.gz"))
+    sidecar.unlink()
+    build_console._write_gzip_assets(tmp_path, hashes)
+    assert sidecar.read_bytes() == compressed
+
+    expected = {**hashes, sidecar_key: hashlib.sha256(compressed).hexdigest()}
+    manifest = tmp_path / build_console.MANIFEST_NAME
+    manifest.write_text(json.dumps({"version": 1, "files": expected}), encoding="utf-8")
+    assert build_console.verify_console_bundle(tmp_path) == expected
+    sidecar.write_bytes(gzip.compress(original, mtime=1))
+    with pytest.raises(build_console.ConsoleBuildError, match="发布清单"):
+        build_console.verify_console_bundle(tmp_path)
+    sidecar.unlink()
+    with pytest.raises(build_console.ConsoleBuildError, match="发布清单"):
+        build_console.verify_console_bundle(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("compressed", "error"),
+    [
+        (b"not gzip", "无法解压"),
+        (gzip.compress(b"different"), "内容不一致"),
+        (gzip.compress(b"x" * 1001), "内容不一致"),
+        (gzip.compress(b"x" * 1000)[:-1], "无法解压"),
+    ],
+)
+def test_invalid_gzip_content(tmp_path: Path, compressed: bytes, error: str) -> None:
+    _bundle(tmp_path)
+    asset = tmp_path / "assets/route-12345678.js"
+    asset.write_bytes(b"x" * 1000)
+    asset.with_suffix(".js.gz").write_bytes(compressed)
+    with pytest.raises(build_console.ConsoleBuildError, match=error):
+        build_console.verify_console_bundle(tmp_path)
+
+
 def test_checked_staging_is_published_and_failed_build_isolated(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -94,12 +144,15 @@ def test_checked_staging_is_published_and_failed_build_isolated(
     def simulate_success(command: list[str], cwd: Path) -> None:
         assert cwd == source
         if "build" in command:
-            _bundle(Path(command[-1]))
+            staging = Path(command[-1])
+            _bundle(staging)
+            (staging / "assets/route-12345678.js").write_bytes(b"// comment\n" * 100)
 
     monkeypatch.setattr(build_console, "_run", simulate_success)
-    assert build_console.build_console_bundle(source, dest) == len(initial)
+    assert build_console.build_console_bundle(source, dest) == len(initial) + 1
     assert (dest / build_console.MANIFEST_NAME).is_file()
-    assert build_console.verify_console_bundle(dest) == initial
+    published = build_console.verify_console_bundle(dest)
+    assert set(published) == {*initial, "assets/route-12345678.js.gz"}
 
     def simulate_command_failure(command: list[str], cwd: Path) -> None:
         assert cwd == source
@@ -108,4 +161,4 @@ def test_checked_staging_is_published_and_failed_build_isolated(
     monkeypatch.setattr(build_console, "_run", simulate_command_failure)
     with pytest.raises(subprocess.CalledProcessError):
         build_console.build_console_bundle(source, dest)
-    assert build_console.verify_console_bundle(dest) == initial
+    assert build_console.verify_console_bundle(dest) == published

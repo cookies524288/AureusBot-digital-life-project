@@ -1,12 +1,15 @@
 """D312 控制台构建、发布清单生成和校验。"""
 
 import argparse
+import gzip
 import hashlib
+import io
 import json
 import re
 import shutil
 import subprocess
 import sys
+import zlib
 from html.parser import HTMLParser
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,6 +22,7 @@ MANIFEST_NAME = "build-manifest.json"
 _ASSET = r"[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+"
 _CHUNK = re.compile(rf"""(['"])((?:\./|/console/assets/|assets/){_ASSET})\1""")
 _CSS_URL = re.compile(r"""url\(\s*(['"]?)([^)'"\s]+)\1\s*\)""")
+_GZIP_SUFFIXES = {".js", ".css"}
 
 
 class ConsoleBuildError(ValueError):
@@ -65,6 +69,20 @@ def _read(path: Path) -> bytes:
     return content
 
 
+def _read_gzip(path: Path, original: bytes) -> bytes:
+    content = _read(path)
+    if len(content) >= len(original):
+        raise ConsoleBuildError(f"gzip 文件必须小于原文件：{path.name}")
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(content)) as compressed:
+            decoded = compressed.read(len(original) + 1)
+    except (OSError, EOFError, zlib.error) as error:
+        raise ConsoleBuildError(f"gzip 文件无法解压：{path.name}") from error
+    if decoded != original:
+        raise ConsoleBuildError(f"gzip 文件与原文件内容不一致：{path.name}")
+    return content
+
+
 def verify_console_bundle(bundle: Path) -> dict[str, str]:
     """验证 HTML 及 Vite 输出的分块引用，并在有清单时验证摘要。"""
     index = _read(bundle / "index.html")
@@ -91,6 +109,11 @@ def verify_console_bundle(bundle: Path) -> dict[str, str]:
         content = _read(path)
         hashes[key] = hashlib.sha256(content).hexdigest()
         unreferenced.discard(name)
+        gzip_name = name + ".gz"
+        if path.suffix in _GZIP_SUFFIXES and gzip_name in unreferenced:
+            sidecar = _read_gzip(assets / gzip_name, content)
+            hashes[key + ".gz"] = hashlib.sha256(sidecar).hexdigest()
+            unreferenced.remove(gzip_name)
         if path.suffix == ".js":
             urls = [match[2] for match in _CHUNK.finditer(content.decode("utf-8"))]
         elif path.suffix == ".css":
@@ -108,6 +131,21 @@ def verify_console_bundle(bundle: Path) -> dict[str, str]:
     }:
         raise ConsoleBuildError("发布清单与已验证文件的内容或路径不一致。")
     return hashes
+
+
+def _write_gzip_assets(bundle: Path, files: dict[str, str]) -> None:
+    for key in files:
+        path = bundle / key
+        if path.suffix not in _GZIP_SUFFIXES:
+            continue
+        original = _read(path)
+        output = io.BytesIO()
+        # 省略文件名和时间，确保重复构建得到相同字节。
+        with gzip.GzipFile(filename="", mode="wb", fileobj=output, mtime=0) as compressed:
+            compressed.write(original)
+        content = output.getvalue()
+        if len(content) < len(original):
+            path.with_suffix(path.suffix + ".gz").write_bytes(content)
 
 
 def _run(command: list[str], cwd: Path) -> None:
@@ -133,6 +171,7 @@ def build_console_bundle(source: Path, destination: Path) -> int:
         _run([npm, "run", "check:ui"], source)
         _run([node, "node_modules/vitest/vitest.mjs", "run"], source)
         _run([node, "node_modules/vite/bin/vite.js", "build", "--outDir", str(staging)], source)
+        _write_gzip_assets(staging, verify_console_bundle(staging))
         hashes = verify_console_bundle(staging)
         (staging / MANIFEST_NAME).write_text(
             json.dumps({"version": 1, "files": hashes}, indent=2, sort_keys=True) + "\n",

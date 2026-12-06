@@ -1,5 +1,6 @@
 """新壳服务端路由；旧壳已移除，只保留书签跳转和新壳共用资源。"""
 
+import gzip
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -16,6 +17,9 @@ from tests.web.test_server import FAST_HASHER, GOOD, START, FakeHeartbeat
 CONSOLE_HTML = b'<script type="module" src="/console/assets/index-Dj2S_c3-.js"></script>'
 REVALIDATE = "private, no-cache"
 IMMUTABLE = "private, max-age=31536000, immutable"
+SCRIPT_NAME = "index-Dj2S_c3-.js"
+SCRIPT_URL = f"/console/assets/{SCRIPT_NAME}"
+SCRIPT_BODY = b"export {};"
 
 
 @pytest.fixture
@@ -24,7 +28,7 @@ def static_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     assets = root / "console" / "assets"
     assets.mkdir(parents=True)
     (root / "console" / "index.html").write_bytes(CONSOLE_HTML)
-    (assets / "index-Dj2S_c3-.js").write_text("export {};", encoding="utf-8")
+    (assets / SCRIPT_NAME).write_bytes(SCRIPT_BODY)
     (assets / "index.css").write_text("body {}", encoding="utf-8")
     (assets / "logo-abcdEF12.svg").write_text("<svg />", encoding="utf-8")
     (root / "memory-graph.js").write_text("window.createMemoryGraphCanvas = () => {};")
@@ -173,6 +177,118 @@ def test_console_only_marks_hashed_assets_immutable(client: TestClient) -> None:
     unversioned = client.get("/console/assets/index.css")
     assert unversioned.status_code == 200
     assert unversioned.headers["cache-control"] == REVALIDATE
+
+
+@pytest.fixture
+def gzip_assets(static_root: Path) -> Path:
+    assets = static_root / "console" / "assets"
+    (assets / f"{SCRIPT_NAME}.gz").write_bytes(gzip.compress(SCRIPT_BODY, mtime=0))
+    return assets
+
+
+@pytest.mark.parametrize(
+    ("accept_encoding", "compressed"),
+    [
+        (None, False),
+        ("", False),
+        ("identity", False),
+        ("br, GZip; q=0.5", True),
+        ("*;q=0.5", True),
+        ("gzip;q=1, *;q=0", True),
+        ("gzip;q=0, *;q=1", False),
+        ("gzip;q=0.5, identity;q=1", False),
+        ("gzip;q=1, identity;q=0.5", True),
+    ],
+)
+def test_console_negotiates_gzip_on_the_same_url(
+    client: TestClient, gzip_assets: Path, accept_encoding: str | None, compressed: bool
+) -> None:
+    client.headers.pop("Accept-Encoding")
+    headers = {} if accept_encoding is None else {"Accept-Encoding": accept_encoding}
+    with client.stream("GET", SCRIPT_URL, headers=headers) as response:
+        assert response.status_code == 200
+        assert response.headers["vary"] == "Accept-Encoding"
+        assert response.headers["content-type"].startswith("text/javascript")
+        assert response.headers["cache-control"] == IMMUTABLE
+        assert response.headers["x-content-type-options"] == "nosniff"
+        raw = b"".join(response.iter_raw())
+        assert int(response.headers["content-length"]) == len(raw)
+        if compressed:
+            assert response.headers["content-encoding"] == "gzip"
+            assert raw == (gzip_assets / f"{SCRIPT_NAME}.gz").read_bytes()
+            assert gzip.decompress(raw) == SCRIPT_BODY
+        else:
+            assert "content-encoding" not in response.headers
+            assert raw == SCRIPT_BODY
+
+
+def test_console_gzip_etags_head_and_range(client: TestClient, gzip_assets: Path) -> None:
+    css = gzip_assets / "style-abcdEF12.css"
+    css.write_bytes(b"body {}")
+    css.with_suffix(".css.gz").write_bytes(gzip.compress(css.read_bytes(), mtime=0))
+    url = f"/console/assets/{css.name}"
+    gzip_headers = {"Accept-Encoding": "gzip"}
+    identity_headers = {"Accept-Encoding": "identity"}
+    compressed = client.get(url, headers=gzip_headers)
+    original = client.get(url, headers=identity_headers)
+    assert compressed.headers["content-type"].startswith("text/css")
+    assert compressed.headers["content-encoding"] == "gzip"
+    assert compressed.content == original.content == b"body {}"
+    assert compressed.headers["etag"] != original.headers["etag"]
+
+    for selected, other, headers in (
+        (compressed, original, gzip_headers),
+        (original, compressed, identity_headers),
+    ):
+        head = client.head(url, headers=headers)
+        assert head.status_code == 200
+        assert not head.content
+        assert head.headers == selected.headers
+        cached = client.get(url, headers={**headers, "If-None-Match": selected.headers["etag"]})
+        assert cached.status_code == 304
+        assert not cached.content
+        assert cached.headers["etag"] == selected.headers["etag"]
+        assert cached.headers["cache-control"] == IMMUTABLE
+        assert cached.headers["vary"] == "Accept-Encoding"
+        assert (
+            client.get(url, headers={**headers, "If-None-Match": other.headers["etag"]}).status_code
+            == 200
+        )
+
+    by_date = client.get(
+        url, headers={**gzip_headers, "If-Modified-Since": compressed.headers["last-modified"]}
+    )
+    assert by_date.status_code == 304
+    assert by_date.headers["vary"] == "Accept-Encoding"
+
+    byte_range = client.get(
+        url, headers={**gzip_headers, "Range": "bytes=0-3", "If-Range": original.headers["etag"]}
+    )
+    assert byte_range.status_code == 206
+    assert "content-encoding" not in byte_range.headers
+    assert byte_range.headers["content-range"] == "bytes 0-3/7"
+    assert byte_range.content == b"body"
+
+
+def test_console_gzip_keeps_old_bundles_and_hides_sidecars(
+    client: TestClient, gzip_assets: Path
+) -> None:
+    headers = {"Accept-Encoding": "gzip"}
+    assert client.get(f"{SCRIPT_URL}.gz", headers=headers).status_code == 404
+    assert client.head(f"{SCRIPT_URL}.GZ", headers=headers).status_code == 404
+    (gzip_assets / "index.css.gz").write_bytes(gzip.compress(b"body {}", mtime=0))
+    unversioned = client.get("/console/assets/index.css", headers=headers)
+    assert unversioned.status_code == 200
+    assert "content-encoding" not in unversioned.headers
+
+    (gzip_assets / SCRIPT_NAME).unlink()
+    assert client.get(SCRIPT_URL, headers=headers).status_code == 404
+    (gzip_assets / SCRIPT_NAME).write_bytes(SCRIPT_BODY)
+    (gzip_assets / f"{SCRIPT_NAME}.gz").unlink()
+    old_bundle = client.get(SCRIPT_URL, headers=headers)
+    assert old_bundle.status_code == 200
+    assert "content-encoding" not in old_bundle.headers
+    assert old_bundle.content == SCRIPT_BODY
 
 
 def test_console_does_not_replace_http_or_websocket_routes(client: TestClient) -> None:
