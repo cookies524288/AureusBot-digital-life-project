@@ -15,7 +15,7 @@
 | 平台与 QQ 空间（QZone 通道/预授权/Gallery 图库） | D300, D305, D306 | 本页 |
 | 主机、迁移与并发（Alembic/WAL 备份/host-worker/门闩） | D246–D248, D272–D273 | 本页 |
 | 插件宿主与安全边界（UI 扩展点/后端能力/摘要绑定） | D263–D268 | 本页 |
-| 前端体系、材质包与排版几何（像素暖纸/动效/通用素材库/布局标尺） | D288–D291, D307, D308, D310, D316, D318, D319 | 本页 |
+| 前端体系、材质包与排版几何（像素暖纸/动效/通用素材库/布局标尺） | D288–D291, D307, D308, D310, D316, D318, D319, D321 | 本页 |
 | 文档卫生、后端治理与接口契约（防膨胀/减负/单源配置/OpenAPI 契约） | D311, D312, D317 | 本页 |
 | 验收口径、Phase 4 双手沙箱与 Manual/Auto/Bypass、Phase 5 技能审核 | D313, D314, D315 | 本页 |
 
@@ -649,3 +649,12 @@
 
 1. **全量工具参数归一化补全**：在 `aureus/heartbeat/planner_arguments.py` 为 3.158/3.159/3.161 新增的 9 个工具与既有工具补全 `_KNOWN_FIELDS`（含 `monologue`）及 `_INT_FIELDS`；新增空白可选字段清理、`reply.target_record_id` `"m123"` 前缀转换、`manage_session_notes.evidence_ref` 编号补全、QQ/空间 ID 整数转字符串及 `unlike` 布尔字符串转换，同时保持 Pydantic 严格校验与安全边界不变。
 2. **Schema 说明与 2 次纠错重试**：在 `aureus/heartbeat/planner_tools.py` 明确 `monologue` 须为 1–160 字第一人称自白；`PlannerToolLoopConfig` 新增 `max_error_retries: int = 2`（`legacy_mode` 保持 `0`）；对 `ValidationError`、`tool.handle()` 返回 `None`、合法 `call_id` 的未启用工具及 `tool_calls_invalid`（非 `legacy_mode`）回填不含聊天原文的脱敏纠错提示并重试，第 3 次失败终止；安全拒绝、失权、取消与轮数/调用上限仍立即终止或抛出。详情见 [3.177](tasks/3.177-planner-tool-arg-validation-and-retry.md)。
+
+### D321 · 默认内置材质与 16×16 像素图标视觉打磨（2026-12-06）
+
+在 `3.173` / `3.175` / `3.176` 完成前端结构、布局标尺与学习工作台统一后，面向高审美前端模型（MiniMax）立项默认内置视觉材质与像素图标的整体打磨，严格限定只改统一皮肤与图标表、不改架构与布局：
+
+1. **默认内置材质双模式打磨**：直接升级默认内置材质（`src/ui/tokens.css` 语义色/投影/纹理、`src/ui/surfaces.css` `--mat-*` 材质槽位、`src/ui/ui.css` 与 `src/shell.css` 壳层与通用控件质感），浅色暖纸与深色暗夜两套主题同步打磨，保持 WCAG AA ≥ 4.5:1 对比度（D289）与外部材质包覆写机制完全兼容。
+2. **42 个 16×16 单色像素图标全量重绘**：在 `src/ui/icons/registry.ts` 重绘全部 42 个内置像素图标，保持 `16×16` 像素网格、`crispEdges`、单色 `currentColor` 及全部 `ICON_NAMES` 键名不变；`src/ui/icons/marks.tsx` 中的左上角 `BrandMark` 与登录页 `LoginMark` 属于品牌标志，只读锁定不改动。
+3. **首页状态星高门槛审慎微调**：首页 `StatusEmitter`（`src/routes/overview-motion.tsx` / `src/routes/overview.css`）当前形状与四态动效已获维护者认可，默认保留原样，仅在确有明显更佳质感或动效细节提升且不破坏核心轮廓与四态语义时允许审慎微调。
+4. **架构与复用红线**：本步不改页面布局与组件架构，新增变量或通用样式须具备全站代表性与可复用性、同步提供明暗双模式定义并可被外部材质包覆写，严格通过 `npm run check`（含 8 条 `check:ui` 门禁 0 例外）。详情见 [3.178](tasks/3.178-default-material-and-pixel-icons-polish.md)。
