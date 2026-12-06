@@ -13,4 +13,4 @@
 - **3.174（D317）**：[前后端接口契约单一真相源](tasks/3.174-api-contract-openapi-ts-codegen.md) — `scripts/export_openapi.py` 离线导出 OpenAPI 与生成 TS 类型、4 组核心路由 Pydantic 强类型试点、`typed-api.ts` 与 `scripts/check.py` 漂移门禁。
 - 以上收口完成后，再按 D314 进入 Phase 4（「双手」）任务单编写与实施。
 - 会话前的 `docs/tasks/3.153-route-skeleton-followup.md` 改动单独保留。提交使用明确文件路径。`10-decisions.md` 保持 CRLF，核心文档更新后运行 `scripts/check_docs_hygiene.py`。
-- 3.174 与 3.175 已整合在 `codex/3.174-3.175-console`，合并后 279 项前端测试、25 项浏览器及契约相关回归通过，正式包复验 169 文件。3.174 后端定向 166 项通过，日常套件未确认全绿。实机重启时同时检查登录、总览、配置与材质包、监控和器官。
+- 3.174 与 3.175 已整合在 `codex/3.174-3.175-console`，合并后 279 项前端测试、25 项浏览器及契约相关回归通过，正式包复验 169 文件。3.174 后端定向 166 项通过，日常套件 5,061 项通过、32 项失败、5 项跳过。实机重启时同时检查登录、总览、配置与材质包、监控和器官。
