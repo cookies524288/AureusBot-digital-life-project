@@ -1,6 +1,7 @@
+import { Icon } from '../../ui/icons/Icon'
 import { Button } from '../../ui'
-import { SessionSettingsPanel } from './session-settings'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { SessionSettingsDialog } from './session-settings'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { useConsoleLive } from '../../lib/console-live'
@@ -15,7 +16,7 @@ import { useInboxThread } from './use-inbox-thread'
 import QQSettings from './qq-settings'
 import './inbox-thread.css'
 
-const olderThreshold = 120
+const olderThreshold = 4
 const latestThreshold = 80
 
 function MessageRow({ message, entry, media, onDenied }: {
@@ -27,9 +28,8 @@ function MessageRow({ message, entry, media, onDenied }: {
     if (part.kind === 'text') return <span key={index}>{part.text}</span>
     if (part.kind === 'at') return <span key={index}>{part.all_members ? '@全体成员' : `@${recipient}`}</span>
     if (part.kind === 'reply') return <span key={index}>引用消息 {part.target_message_id || '编号未知'} · 原发件人：{recipient}</span>
-    if (part.kind === 'poke') return <span key={index}>{message.event_type === 'poke_notice'
-      ? message.conversation?.kind === 'group' ? '群戳' : '私聊戳' : '窗口抖动'}：{message.sender_id ?? '未知'} → {recipient}
-      {[part.action, part.suffix].filter(Boolean).map(value => ` · ${value}`)}</span>
+    if (part.kind === 'poke') return <span key={index}>{message.content !== '[戳一戳]' ? message.content
+      : `${message.sender_name || message.sender_id || '未知发件人'}${part.action?.trim() || '戳了戳'}${part.target_name || part.target_account_id || '对方'}${part.suffix?.trim() || ''}`}</span>
     if (part.kind === 'image') {
       const position = part.attachment_index ?? undefined
       const path = mediaPath(entry, message, 'image', position)
@@ -46,13 +46,9 @@ function MessageRow({ message, entry, media, onDenied }: {
   ]
   return <article className="inbox-message" data-message-key={threadMessageKey(message)} data-direction={message.direction ?? 'unknown'}>
     <header><strong>{message.sender_name || message.sender_id || '未知发件人'}</strong>
-      {message.sender_id && message.sender_id !== message.sender_name && <span>QQ {message.sender_id}</span>}
       {!message.direction && <span>方向未知</span>}
       {message.source !== 'inbox' && <span>{message.source === 'timeline' ? '旧收件' : '迁入原件'}</span>}
-      {message.timestamp ? <time dateTime={message.timestamp}>{formatRecordTime(message.timestamp)}</time> : <span>时间未知</span>}
-      {message.conversation && message.components.some(part => ['at', 'reply', 'poke'].includes(part.kind)) &&
-        <span>收发账号 {message.conversation.account_id} · 会话 {message.conversation.recipient_id}
-          {message.platform_message_id && ` · 消息 ${message.platform_message_id}`}</span>}
+
     </header>
     <div className="inbox-message-body">
       {avatar ? <InboxMedia path={avatar} kind="avatar" label="头像" media={media} onDenied={onDenied} />
@@ -67,10 +63,13 @@ export function InboxThread({ entry, backToList, live }: {
 }) {
   const thread = useInboxThread(entry, live)
   const [media] = useState(makeMediaSession)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [typing, setTyping] = useState(false)
   const [replaced, setReplaced] = useState(false)
   const previousNewest = useRef<string | undefined>(undefined)
   const scroll = useRef<HTMLDivElement>(null)
+  const contents = useRef<HTMLDivElement>(null)
+  const [atTop, setAtTop] = useState(false)
   const position = useRef<{ top: number; nearLatest: boolean } | undefined>(undefined)
   const before = useRef<{ top: number; height: number } | undefined>(undefined)
   const busy = thread.loadingOlder || thread.loading
@@ -90,19 +89,31 @@ export function InboxThread({ entry, backToList, live }: {
     const list = scroll.current
     if (!list || !thread.data) return
     if (before.current) {
-      list.scrollTop = before.current.top + list.scrollHeight - before.current.height
+      list.scrollTo({ top: before.current.top + list.scrollHeight - before.current.height, behavior: 'instant' })
       before.current = undefined
     } else {
       const selection = document.getSelection()
       const selecting = selection && !selection.isCollapsed && (list.contains(selection.anchorNode) || list.contains(selection.focusNode))
-      if (!position.current) {
-        const latestRow = list.querySelector('[data-message-key]:last-of-type')
-        if (latestRow) list.scrollTop += latestRow.getBoundingClientRect().top - list.getBoundingClientRect().top
-      } else if (position.current.nearLatest && !selecting && !list.contains(document.activeElement)) list.scrollTop = list.scrollHeight
-      else list.scrollTop = position.current.top
+      if ((!position.current || position.current.nearLatest) && !selecting) list.scrollTo({ top: list.scrollHeight, behavior: 'instant' })
+      else if (position.current) list.scrollTo({ top: position.current.top, behavior: 'instant' })
     }
     position.current = { top: list.scrollTop, nearLatest: list.scrollHeight - list.clientHeight - list.scrollTop <= latestThreshold }
   }, [thread.data, typing, replaced])
+
+  useLayoutEffect(() => {
+    const list = scroll.current
+    const body = contents.current
+    if (!list || !body) return
+    const observer = new ResizeObserver(() => {
+      const selection = document.getSelection()
+      const selecting = selection && !selection.isCollapsed && (list.contains(selection.anchorNode) || list.contains(selection.focusNode))
+      if (position.current?.nearLatest && !before.current && !selecting) list.scrollTo({ top: list.scrollHeight, behavior: 'instant' })
+      setAtTop(list.scrollTop <= olderThreshold || list.scrollHeight <= list.clientHeight + olderThreshold)
+    })
+    observer.observe(list)
+    observer.observe(body)
+    return () => observer.disconnect()
+  }, [thread.data !== undefined])
 
   function readOlder() {
     void thread.readOlder(() => {
@@ -111,27 +122,36 @@ export function InboxThread({ entry, backToList, live }: {
   }
 
   return <div className="inbox-thread">
-    <header className="inbox-thread-heading"><h2 title={entry.name}>{entry.name}</h2><Button type="button" onClick={backToList}>返回会话列表</Button></header>
+    <header className="inbox-thread-heading"><h2 title={entry.name}>{entry.name}</h2>{!('archive' in entry) && !thread.accessDenied && <Button iconOnly title="会话设置" aria-label="会话设置" onClick={() => setSettingsOpen(true)}><Icon name="settings" /></Button>}<Button type="button" onClick={backToList}>返回会话列表</Button></header>
     {thread.error && <div role="alert"><p>{queryErrorMessage(thread.error)}</p>
       <Button type="button" disabled={busy} onClick={thread.olderFailed ? readOlder : () => void thread.refresh()}>重试</Button></div>}
     {thread.loading && <p role="status">正在加载消息…</p>}
     {!thread.accessDenied && <>
-      {!('archive' in entry) && <SessionSettingsPanel conversation={entry.key} />}
+      {!('archive' in entry) && <SessionSettingsDialog conversation={entry.key} open={settingsOpen} onOpenChange={setSettingsOpen} title={`会话设置 · ${entry.name}`} />}
       {!('archive' in entry) && entry.key.platform === 'qq' && <InboxRetention entry={entry} refreshThread={thread.refresh} />}
       <div className="inbox-message-scroll" tabIndex={0} role="region" aria-label="会话消息" ref={scroll} aria-busy={busy}
         onScroll={event => {
           const element = event.currentTarget
           position.current = { top: element.scrollTop, nearLatest: element.scrollHeight - element.clientHeight - element.scrollTop <= latestThreshold }
           if (thread.error || busy) return
-          if (element.scrollTop <= olderThreshold) readOlder()
-          else if (element.scrollTop <= element.clientHeight * 1.5) void thread.warmOlder()
+          setAtTop(element.scrollTop <= olderThreshold || element.scrollHeight <= element.clientHeight + olderThreshold)
+          if (element.scrollTop <= element.clientHeight * 1.5) void thread.warmOlder()
         }}>
-        {thread.data?.older && <Button type="button" className="inbox-load-older" size="sm" disabled={busy} onClick={readOlder}>
+        <div className="inbox-message-content" ref={contents}>
+        {thread.data?.older && atTop && <Button type="button" className="inbox-load-older" size="sm" disabled={busy} onClick={readOlder}>
           {thread.loadingOlder ? '正在加载更早的消息…' : '加载更早的消息'}</Button>}
         {thread.data?.messages.length === 0 && <p>没有可查看的消息。</p>}
-        {thread.data?.messages.map(message => <MessageRow key={threadMessageKey(message)} message={message} entry={entry}
-          media={media} onDenied={onDenied} />)}
+        {thread.data?.messages.map((message, index, messages) => {
+          const time = Date.parse(message.timestamp ?? '')
+          const previous = Date.parse(messages[index - 1]?.timestamp ?? '')
+          const separator = Number.isFinite(time) && (index === 0 || (Number.isFinite(previous) && time - previous > 300_000))
+          return <Fragment key={threadMessageKey(message)}>
+            {separator && <time className="inbox-time-separator" dateTime={message.timestamp ?? undefined}>{formatRecordTime(message.timestamp!)}</time>}
+            <MessageRow message={message} entry={entry} media={media} onDenied={onDenied} />
+          </Fragment>
+        })}
         {typing && !replaced && <p role="status">正在输入…</p>}
+        </div>
       </div>
       {!('archive' in entry) && <InboxActivity entry={entry} live={live} setTyping={onTyping} onDenied={onDenied} />}
     </>}

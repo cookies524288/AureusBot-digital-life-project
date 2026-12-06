@@ -142,23 +142,34 @@ class QzoneConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     enabled: Annotated[
         bool,
-        meta_field("启用 QQ 空间", "开启后按下方权限和预算处理 QQ 空间动态。", "qzone", order=1),
+        meta_field(
+            "启用 QQ 空间", "开启后按下方权限和预算处理 QQ 空间动态。", "qq", group="qzone", order=1
+        ),
     ] = False
     browse_enabled: Annotated[
-        bool, meta_field("允许浏览", "允许查看空间动态。", "qzone", order=2)
+        bool, meta_field("允许浏览", "允许查看空间动态。", "qq", group="qzone", order=2)
     ] = True
     like_enabled: Annotated[
-        bool, meta_field("允许动态点赞", "允许给空间动态点赞，受每日额度限制。", "qzone", order=3)
+        bool,
+        meta_field(
+            "允许动态点赞", "允许给空间动态点赞，受每日额度限制。", "qq", group="qzone", order=3
+        ),
     ] = True
     comment_enabled: Annotated[
         bool,
         meta_field(
-            "允许评论（需权限）", "允许给空间动态留言，仍需开通评论权限。", "qzone", order=4
+            "允许评论（需权限）",
+            "允许给空间动态留言，仍需开通评论权限。",
+            "qq",
+            group="qzone",
+            order=4,
         ),
     ] = False
     post_enabled: Annotated[
         bool,
-        meta_field("允许发说说（需权限）", "允许发布动态，仍需开通发帖权限。", "qzone", order=5),
+        meta_field(
+            "允许发说说（需权限）", "允许发布动态，仍需开通发帖权限。", "qq", group="qzone", order=5
+        ),
     ] = False
     bot_work_directory: Annotated[
         str,
@@ -166,34 +177,49 @@ class QzoneConfig(BaseModel):
             "Bot 个人工作目录",
             "填写运行 Aureus 的本机绝对目录。保存并重启后，在 Gallery "
             "子目录手动放入可公开发布的图片。留空关闭图库。",
-            "qzone",
+            "qq",
+            group="qzone",
             order=6,
         ),
     ] = ""
     browse_cooldown_seconds: Annotated[
-        int, meta_field("浏览冷却（秒）", "距离上一次浏览至少要等待多少秒。", "qzone", order=7)
+        int,
+        meta_field(
+            "浏览冷却（秒）", "距离上一次浏览至少要等待多少秒。", "qq", group="qzone", order=7
+        ),
     ] = Field(default=3600, ge=300, le=86400)
     post_cooldown_seconds: Annotated[
-        int, meta_field("发帖冷却（秒）", "两次发帖之间至少要等待多少秒。", "qzone", order=8)
+        int,
+        meta_field(
+            "发帖冷却（秒）", "两次发帖之间至少要等待多少秒。", "qq", group="qzone", order=8
+        ),
     ] = Field(default=21600, ge=600, le=604800)
     comment_cooldown_seconds: Annotated[
-        int, meta_field("评论冷却（秒）", "两次评论之间至少要等待多少秒。", "qzone", order=9)
+        int,
+        meta_field(
+            "评论冷却（秒）", "两次评论之间至少要等待多少秒。", "qq", group="qzone", order=9
+        ),
     ] = Field(default=1800, ge=60, le=86400)
     max_browses_per_day: Annotated[
-        int, meta_field("每日浏览上限", "每天最多可浏览空间多少次。", "qzone", order=10)
+        int, meta_field("每日浏览上限", "每天最多可浏览空间多少次。", "qq", group="qzone", order=10)
     ] = Field(default=6, ge=0, le=48)
     max_posts_per_day: Annotated[
-        int, meta_field("每日发帖上限", "每天最多可发布多少条动态。", "qzone", order=11)
+        int, meta_field("每日发帖上限", "每天最多可发布多少条动态。", "qq", group="qzone", order=11)
     ] = Field(default=1, ge=0, le=10)
     max_comments_per_day: Annotated[
-        int, meta_field("每日评论上限", "每天最多可发布多少条评论。", "qzone", order=12)
+        int, meta_field("每日评论上限", "每天最多可发布多少条评论。", "qq", group="qzone", order=12)
     ] = Field(default=5, ge=0, le=50)
     max_likes_per_day: Annotated[
-        int, meta_field("每日动态点赞上限", "每天最多可给多少条动态点赞。", "qzone", order=13)
+        int,
+        meta_field(
+            "每日动态点赞上限", "每天最多可给多少条动态点赞。", "qq", group="qzone", order=13
+        ),
     ] = Field(default=15, ge=0, le=100)
     allowed_friend_account_ids: Annotated[
         tuple[Annotated[str, Field(pattern=r"^[1-9][0-9]{0,19}$")], ...],
-        meta_field("空间好友账号白名单", "填写 QQ 账号字符串的 JSON 数组。", "qzone", order=14),
+        meta_field(
+            "空间好友账号白名单", "填写 QQ 账号字符串的 JSON 数组。", "qq", group="qzone", order=14
+        ),
     ] = ()
 
     @field_validator("bot_work_directory")

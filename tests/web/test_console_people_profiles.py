@@ -109,10 +109,8 @@ if (location.hash === '#people') {
 }
 """
 OPEN_PROFILES = """
-const card = [...document.querySelectorAll('.people-card')]
-  .find(card => card.innerText.includes('synthetic-0'));
-if (!card) throw Error('合成人物不在概览');
-card.querySelector('button').click();
+const card = await wait(() => document.querySelector('.people-card-title'), '合成人物卡片');
+card.click();
 const destination = await wait(() => document.querySelector('dialog[open] a'), '详情记忆入口');
 if (destination.getAttribute('href') !== '/memory/profiles') throw Error('画像维护目的地不精确');
 destination.click();
@@ -132,6 +130,38 @@ if (document.querySelectorAll('.console-profile-list article').length !== 12) {
 }
 """
 PROFILES_READY = PROFILES_VISIBLE + PROFILES_FOCUSED
+
+
+def test_people_default_to_populated_tab_and_keep_explicit_empty_tab(
+    tmp_path: Path, built_console: None
+) -> None:
+    with (
+        _profiles_service(tmp_path, None) as service,
+        _console_browser(tmp_path / "chrome", service.origin, 390, 844) as browser,
+    ):
+        _login_cookie(browser, service.origin)
+        _navigate(browser, "/people")
+        _evaluate(
+            browser,
+            PEOPLE_READY
+            + """
+const selected = () => document.querySelector('[role=tab][aria-selected=true]')?.textContent;
+if (!selected()?.startsWith('其他用户')) throw Error('默认未打开有数据的分类');
+if (document.querySelectorAll('.people-card').length !== 12) throw Error('默认分页不正确');
+(await wait(() => button('下一页'), '人物下一页')).click();
+await wait(() => text('第 2 / 2 页') && document.querySelectorAll('.people-card').length === 2,
+  '人物第二页');
+""",
+        )
+        _navigate(browser, "/people?peopleTab=special", location="/people")
+        _evaluate(
+            browser,
+            """
+await wait(() => document.querySelector('[role=tab][aria-selected=true]')?.textContent
+  .startsWith('特别关心') && text('没有符合条件的人物'), '显式选择空分类');
+if (document.querySelector('.people-card')) throw Error('空分类展示了其他人物');
+""",
+        )
 
 
 @pytest.mark.parametrize(
@@ -214,9 +244,7 @@ const navigate = async (path, ready) => {
   let detailReady = null;
   if (path === '/people') link(path).click();
   else {
-    const card = [...document.querySelectorAll('.people-card')]
-      .find(card => card.innerText.includes('synthetic-0'));
-    card.querySelector('button').click();
+    document.querySelector('.people-card-title').click();
     const destination = await wait(() => document.querySelector('dialog[open] a'), '详情缓存');
     detailReady = performance.now();
     destination.click();

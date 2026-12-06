@@ -118,7 +118,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     tabList.current?.querySelector<HTMLElement>('[aria-current="true"]')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [selected, full, data])
-  const fields = useMemo(() => (data ? configFields(data, full) : []), [data, full])
+  const fields = useMemo(() => (data ? configFields(data, full, !full) : []), [data, full])
   const destination = full && focusField ? fields.find(field => field.key === focusField) : undefined
   const destinationKey = destination?.key
   const destinationTab = destination?.tab
@@ -402,7 +402,8 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
       <span className="config-draft-status" role="status">未保存 {count} 项</span>
     </div> : <header><h1 id="inbox-qq-settings-title" tabIndex={-1} ref={heading}>QQ 设置</h1>
       {onBack && <Button type="button" onClick={onBack} disabled={busy}>返回平台桌面</Button>}</header>}
-    {!full && <p>连接、会话范围、聊天动作、表情与聊天工具。</p>}
+    {!full && <p>连接、会话范围、QQ 原生动作与 QQ 空间。</p>}
+    {full && focusField && !destination && data && <p role="status">该设置已移至收件箱的平台设置，请右键 QQ 图标查看。</p>}
     {query.isPending && <p role="status">正在读取设置…</p>}
     {query.error && <div role="alert">{configError(query.error)} <Button type="button" disabled={busy || query.isFetching} onClick={() => void runActiveRequest(() => query.refetch())}>重试读取设置</Button></div>}
     {data && <>

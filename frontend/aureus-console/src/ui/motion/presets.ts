@@ -9,6 +9,10 @@ export const MOTION_SLOTS = {
   'flow-dash': ['march', 'slow-march', 'none'],
   'ambient-orbit': ['star-wave', 'calm', 'none'],
   'nav-expand': ['bezier-reveal', 'snappy', 'instant'],
+  'card-hover': ['lift', 'none'],
+  'tab-switch': ['reveal', 'instant'],
+  'control-feedback': ['responsive', 'instant'],
+  'item-enter': ['rise', 'fade', 'instant'],
 } as const
 
 export type MotionSlot = keyof typeof MOTION_SLOTS

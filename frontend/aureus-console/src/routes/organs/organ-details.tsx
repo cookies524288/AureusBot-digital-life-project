@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, type ReactNode } from 'react'
 
-import { useBotPronoun } from '../../lib/auth'
 import { organLabel } from '../../lib/organ-labels'
 import { ShellIcon } from '../../shell-icons'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
@@ -20,36 +19,7 @@ const emoji = 'heartbeat.qq_emoji_visual_enabled'
 const progressSegments = 12
 export const organError = (error: unknown) => error instanceof Error ? error.message : '器官请求失败。'
 
-export function HeartbeatFlow() {
-  const pronoun = useBotPronoun()
-  const stages = [
-    [
-      ['QQ 来信 → 平台收件箱', '已绑定用户、特别关心的人和被点名的来信可以优先唤醒心跳。空闲时，规划器从有权限的未读会话中选择；有未读私聊就先读一个，也可选择多个群。自主翻阅每次合计默认读取 35 条。', true],
-      ['网页、终端来信 → 感知队列', '直接唤醒心跳。日程等内部事件另行检查，符合条件时也可启动其他任务。', true],
-    ],
-    [['心跳收下新来信', '识别来源并追加到时间线。收件箱按会话记录已读进度，优先唤醒时跳过的旧来信仍能翻阅。身份无法确认时只记录。', false]],
-    [['检查本轮能否开始处理', `一次处理同一会话的一批来信。${pronoun}可以留在当前会话，直到主动退出或另一个会话有特别关心来信。开启防抖后，同会话来信默认在 4 秒内合并。`, false]],
-    [
-      ['按需判断', '满足触发条件时，请判断器官提供情绪建议。心跳可把产生的变化带入后续处理。', true],
-      ['按会话规划', '每个精力档位都先规划，再按建议决定是否回复。开启防抖后使用流式规划，同会话的新消息可在首次规划中加入本轮，默认最多重开 4 次。', false],
-    ],
-    [
-      ['沉默', '规划明确选择沉默时，心跳记录该决定并结束本轮；规划无法读取时也结束本轮。', true],
-      ['生成回复并再审', '回复器按计划生成文稿。驳回理由只交回规划器一次。重审未决定回复、再次驳回或标记不完整时，本轮静默结束。', true],
-    ],
-    [['分段并发回原会话', '开启分条时，快速模型可建议切点，正文由回复器提供。权限允许时先记录分段；开启打字延迟后首段不用等待，后续按打字时间和随机延迟发送。等待期间仍可收信，每段发送前复查权限。', true]],
-    [['结束本轮', '器官在后台工作，心跳在后续拍收回结果。回复、学习和整理按各自条件调用器官。', false]],
-  ] as const
-  return <details className="console-page-card organ-heartbeat">
-    <summary>查看一轮来信处理流程</summary>
-    <div className="organ-heartbeat-body">
-      <h2 id="organ-heartbeat-flow">一轮来信处理</h2>
-      <p className="console-page-muted">实线：进入本轮后 · 虚线：条件分支</p>
-      <ol>{stages.map((branches, index) => <li key={index}>{branches.map(([name, detail, conditional]) =>
-        <section key={name} data-conditional={conditional}><h3>{name}</h3><p>{detail}</p></section>)}</li>)}</ol>
-    </div>
-  </details>
-}
+export { HeartbeatFlow } from './heartbeat-workflow'
 
 function IndexProgressRow({ item }: { item: IndexItem }) {
   const label = indexLabels[item.kind] + (item.route === null ? '' : ` · 路线 ${item.route}`)
@@ -61,10 +31,10 @@ function IndexProgressRow({ item }: { item: IndexItem }) {
   const focus = item.kind === 'expression' ? expression : cache ? emoji : undefined
   const { data: settings } = useQuery({ ...configOptions, enabled: item.state === 'disabled' && Boolean(focus) })
   const fields = settings ? configFields(settings, true) : []
-  const settingNames = (focus === expression ? [expression] : ['qq.enabled', 'heartbeat.qq_emoji_selection_enabled', emoji])
+  const settingNames = (focus === expression ? [expression] : ['heartbeat.qq_emoji_selection_enabled', emoji])
     .map(key => fields.find(field => field.key === key)?.title)
   const instruction = settingNames.every(Boolean)
-    ? focus === expression ? `需「${settingNames[0]}」开启。` : `需「${settingNames[0]}」和「${settingNames[1]}」开启，且「${settingNames[2]}」保持关闭。`
+    ? focus === expression ? `需「${settingNames[0]}」开启。` : `需在收件箱平台设置启用 QQ 通道，在设置页开启「${settingNames[0]}」，并保持「${settingNames[1]}」关闭。`
     : ''
   return <section className="organ-index-row">
     <h4>{label}</h4>

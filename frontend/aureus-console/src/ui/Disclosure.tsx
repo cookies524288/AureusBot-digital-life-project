@@ -11,7 +11,7 @@ export function Disclosure({ summary, children, className, ...props }: Disclosur
   return (
     <details {...props} className={uiClassName('ui-disclosure', className)}>
       <summary className="ui-disclosure-summary">{summary}</summary>
-      {children}
+      <div className="ui-disclosure-content">{children}</div>
     </details>
   )
 }

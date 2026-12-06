@@ -102,13 +102,13 @@
   --text-meta: 12px;
   --motion-fast: 120ms;
   --motion-base: 200ms;
-  --motion-slow: 320ms;
-  --motion-route: 500ms;
+  --motion-slow: 280ms;
+  --motion-route: 380ms;
   --motion-route-skeleton: 200ms;
-  --motion-dialog: 530ms;
+  --motion-dialog: 260ms;
   --motion-route-blur: 5px;
-  --motion-dialog-blur: 6px;
-  --motion-drawer-blur: 5px;
+  --motion-dialog-blur: 0px;
+  --motion-drawer-blur: 0px;
   --motion-dialog-offset: 7px;
   --motion-drawer-offset: 12px;
   --motion-ease: cubic-bezier(.22,.72,.24,1);

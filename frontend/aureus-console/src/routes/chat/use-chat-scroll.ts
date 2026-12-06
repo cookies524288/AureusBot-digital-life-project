@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ChatEntry } from './chat-state';
 
 const nearBottom = 36;
@@ -7,12 +7,14 @@ export function useChatScroll(entries: ChatEntry[], readingOlder: boolean) {
   const log = useRef<HTMLDivElement>(null);
   const contents = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const [atTop, setAtTop] = useState(false);
   const anchor = useRef<{ key: string; offset: number } | undefined>(undefined);
   const scrollRaf = useRef<number | undefined>(undefined);
 
   const capturePosition = useCallback(() => {
     const area = log.current;
     if (!area) return;
+    setAtTop(area.scrollTop <= 4 || area.scrollHeight <= area.clientHeight + 4);
     const top = area.getBoundingClientRect().top;
     follow.current = area.scrollHeight - area.clientHeight - area.scrollTop <= nearBottom;
     const row = [...area.querySelectorAll<HTMLElement>('[data-chat-entry]')]
@@ -57,6 +59,7 @@ export function useChatScroll(entries: ChatEntry[], readingOlder: boolean) {
     const body = contents.current;
     if (!area || !body) return;
     const observer = new ResizeObserver(() => {
+      setAtTop(area.scrollTop <= 4 || area.scrollHeight <= area.clientHeight + 4);
       if (readingOlder || !follow.current) return;
       const selected = document.getSelection();
       if (!selected || selected.isCollapsed || !selected.containsNode(area, true)) area.scrollTop = area.scrollHeight;
@@ -66,5 +69,5 @@ export function useChatScroll(entries: ChatEntry[], readingOlder: boolean) {
     return () => observer.disconnect();
   }, [readingOlder]);
 
-  return { log, contents, recordPosition, capturePosition, followLatest };
+  return { atTop, log, contents, recordPosition, capturePosition, followLatest };
 }

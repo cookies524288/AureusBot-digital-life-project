@@ -22,3 +22,8 @@
   .inbox-catalog-layout[data-thread-open=true] .inbox-catalog-list,
   .inbox-catalog-layout[data-thread-open=false] .inbox-catalog-thread {display:none}
 }
+
+.inbox-conversation-row { display:flex; align-items:center; gap:var(--space-2xs); }
+.inbox-conversation-row > :first-child { min-width:0; flex:1; }
+.inbox-conversation-row > :first-child > span:first-child { min-width:0; overflow-wrap:anywhere; }
+.inbox-catalog .inbox-conversation-row > .ui-btn-icon-only { flex:none; width:var(--ui-touch); padding:var(--space-xs); }

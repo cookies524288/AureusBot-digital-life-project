@@ -31,7 +31,7 @@ test('根节点的数据属性提供全站预设，独立预览可复用属性�
   expect(currentMotionPreset('notice')).toBe('fade-progress')
   applyMotionPresets({ 'route-enter': 'fade', 'dialog-enter': 'pop', notice: 'slide-progress' })
   expect(dataset).toMatchObject({ motionRouteEnter: 'fade', motionDialogEnter: 'pop', motionNotice: 'slide-progress' })
-  expect(Object.keys(dataset)).toHaveLength(10)
+  expect(Object.keys(dataset)).toHaveLength(14)
   expect(currentMotionPreset('route-enter')).toBe('fade')
   expect(motionPresetAttributes('notice', 'instant')).toEqual({ 'data-motion-notice': 'instant' })
 })
@@ -75,3 +75,18 @@ test.each([{ reduced: true, preset: 'slide-up' }, { reduced: false, preset: 'ins
     expect(page.animate).not.toHaveBeenCalled()
   },
 )
+
+test('新增交互槽位可逐项静默、覆盖与恢复', () => {
+  const dataset = documentFixture()
+  applyMotionPresets({
+    'card-hover': 'none', 'tab-switch': 'instant', 'control-feedback': 'instant', 'item-enter': 'fade',
+  })
+  expect(dataset).toMatchObject({
+    motionCardHover: 'none', motionTabSwitch: 'instant', motionControlFeedback: 'instant', motionItemEnter: 'fade',
+  })
+  resetMotionPresets()
+  expect(currentMotionPreset('card-hover')).toBe('lift')
+  expect(currentMotionPreset('tab-switch')).toBe('reveal')
+  expect(currentMotionPreset('control-feedback')).toBe('responsive')
+  expect(currentMotionPreset('item-enter')).toBe('rise')
+})

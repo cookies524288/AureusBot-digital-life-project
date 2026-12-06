@@ -115,6 +115,9 @@ const chatRoute = createRoute({
 const peopleRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/people',
+  validateSearch: (search: Record<string, unknown>): { peopleTab?: string } => ({
+    ...search, peopleTab: ['special', 'robots', 'others'].includes(String(search.peopleTab)) ? String(search.peopleTab) : undefined,
+  }),
   component: lazyRouteComponent(() => import('./routes/people')),
 })
 const profilesRoute = createRoute({

@@ -1,8 +1,8 @@
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
-import { Button, Dialog, EmptyState, Field, NoticeSurface, PageHeader, SearchField } from '../../ui'
+import { Button, Dialog, EmptyState, Field, NoticeSurface, PageHeader, Pager, SearchField, Select, Tabs } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
 import { queryKeys } from '../../lib/query'
@@ -108,6 +108,10 @@ function PeopleEditor({ selection, editing, close, onReceipt }: {
 
 export default function PeoplePage() {
   const client = useQueryClient()
+  const navigate = useNavigate()
+  const tabValue = useRouterState({ select: state => state.location.search as Record<string, unknown> }).peopleTab
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(12)
   const { data: searchDraft = '' } = useQuery<string>({ queryKey: searchKey, queryFn: skipToken, gcTime: Infinity })
   const [search, setSearch] = useState(searchDraft)
   useEffect(() => {
@@ -119,6 +123,9 @@ export default function PeoplePage() {
   const overview = useQuery({ queryKey: peopleKeys.overview, queryFn: ({ signal }) => readPeople(signal),
     staleTime: SAMPLE_INTERVAL_MS, refetchInterval: query => denied(query.state.error) ? false : SAMPLE_INTERVAL_MS })
   const data = denied(overview.error) ? undefined : overview.data
+  const group = peopleGroups.find(([id]) => id === tabValue)?.[0]
+    ?? peopleGroups.find(([id]) => data?.[id].length)?.[0]
+    ?? peopleGroups[0][0]
   const editing = data !== undefined && canEditPeople(data)
   const close = () => setSelection(null)
   useInitialReadWait(overview.isFetching, data !== undefined)
@@ -130,6 +137,11 @@ export default function PeoplePage() {
     client.removeQueries({ queryKey: ['people', 'detail'] })
   }, [client, overview.error])
 
+  useEffect(() => setPage(1), [group, search])
+  const cards = data ? filterPeople(data[group], search) : []
+  const totalPages = Math.max(1, Math.ceil(cards.length / pageSize))
+  const currentPage = Math.min(page, totalPages)
+  useEffect(() => setPage(value => Math.min(value, totalPages)), [totalPages])
   const refresh = () => { void runActiveRequest(() => overview.refetch()) }
   return <section aria-labelledby="people-heading" className="people-page">
     <PageHeader headingId="people-heading" title="人际" subtitle="查阅人物、平台账号与已确认的关联。"
@@ -144,15 +156,20 @@ export default function PeoplePage() {
     {overview.error && <NoticeSurface tone="danger">{errorText(overview.error)}</NoticeSurface>}
     {overview.isPending && <p role="status">正在读取人物概览…</p>}
     {data && !data.enabled && <p>人物资料当前关闭。</p>}
-    {data?.enabled && <div className="people-groups">{peopleGroups.map(([group, heading]) => {
-      const cards = filterPeople(data[group], search)
-      return <section className="ui-section people-group" key={group} aria-labelledby={`people-${group}`}>
-        <h2 id={`people-${group}`}>{heading}</h2>
-        {cards.length ? <ul>{cards.map(card => <PeopleCard key={card.person_id} card={card}
-          open={() => setSelection({ kind: 'person', personId: card.person_id })} />)}</ul>
-          : <EmptyState title="没有符合条件的人物。" />}
-      </section>
-    })}</div>}
+    {data?.enabled && <Tabs aria-label="人物分类" value={group} onValueChange={value => {
+      void navigate({ to: '/people', search: (previous: Record<string, unknown>) => ({ ...previous, peopleTab: value }) })
+    }} items={peopleGroups.map(([id, heading]) => ({ id,
+      label: `${heading} · ${filterPeople(data[id], search).length}`,
+      content: id === group ? <section className="people-group" aria-label={heading}>
+        <div className="people-actions"><p>{cards.length} 位人物</p><Field label="每页条数"><Select value={pageSize} onChange={event => {
+          setPageSize(Number(event.target.value)); setPage(1)
+        }}>{[12, 24, 48].map(size => <option key={size} value={size}>{size} 位</option>)}</Select></Field></div>
+        {cards.length ? <ul className="people-directory" key={`${group}-${currentPage}-${search}`}>{cards.slice((currentPage - 1) * pageSize, currentPage * pageSize).map(card =>
+          <PeopleCard key={card.person_id} card={card} open={() => setSelection({ kind: 'person', personId: card.person_id })} />)}</ul>
+          : <EmptyState title="没有符合条件的人物。" description="可切换分类或调整搜索词。" />}
+        <Pager page={currentPage} totalPages={totalPages} onPageChange={setPage} jumpLabel="跳转人物页码" />
+      </section> : null,
+    }))} />}
     {data?.enabled && selection && (selection.kind !== 'register' || editing) && <PeopleEditor
       key={selection.kind === 'register' ? 'register' : selection.personId} selection={selection}
       editing={editing} close={close} onReceipt={setReceipt} />}

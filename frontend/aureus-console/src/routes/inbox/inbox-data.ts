@@ -75,6 +75,7 @@ export interface MessageComponent {
   kind: string
   text?: string
   attachment_index?: number | null
+  target_name?: string | null
   target_account_id?: string | null
   target_message_id?: string | null
   all_members?: boolean

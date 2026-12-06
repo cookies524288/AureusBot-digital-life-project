@@ -48,25 +48,41 @@ const nav = document.querySelector('.console-nav');
 const mark = nav.querySelector('.shell-brand-link');
 const label = nav.querySelector('.shell-brand .shell-label');
 const backdrop = document.querySelector('.shell-backdrop');
-const timing = node => getComputedStyle(node).transitionDelay.split(',')[0];
-const before = [timing(mark),timing(label),getComputedStyle(label).filter,
-  getComputedStyle(mark).transition,getComputedStyle(label).transitionDuration];
+const first = (node, property) => getComputedStyle(node)[property].split(', ')[0];
+const token = name => getComputedStyle(nav).getPropertyValue(name).trim();
+const normalize = document.createElement('span').style;
+normalize.transitionDelay = token('--motion-nav-logo-delay');
+normalize.transitionDuration = token('--motion-nav-logo-reveal');
+normalize.transitionTimingFunction = token('--shell-ease');
+const logo = {
+  actual: [first(mark, 'transitionDelay'), first(mark, 'transitionDuration'),
+    getComputedStyle(mark).transitionTimingFunction],
+  expected: [normalize.transitionDelay, normalize.transitionDuration,
+    normalize.transitionTimingFunction],
+};
+normalize.transitionDelay = token('--motion-nav-title-delay');
+normalize.transitionDuration = token('--motion-nav-title-reveal');
+const title = {
+  actual: [first(label, 'transitionDelay'), ...new Set(getComputedStyle(label)
+    .transitionDuration.split(', '))],
+  expected: [normalize.transitionDelay, normalize.transitionDuration],
+  initialFilter: getComputedStyle(label).filter,
+};
 // Opacity can round to 1 before the filter transition finishes.
 await wait(() => {
   const style = getComputedStyle(label);
   return style.opacity === '1' && style.filter === 'blur(0px)';
 }, '软件名渐显并清晰');
-return {before, entries:[...nav.querySelectorAll('.shell-label')].map(e=>e.textContent),
+return {logo, title, entries:[...nav.querySelectorAll('.shell-label')].map(e=>e.textContent),
   backdrop:getComputedStyle(backdrop).backdropFilter,color:getComputedStyle(backdrop).backgroundColor,
   edge:getComputedStyle(nav,'::after').pointerEvents,filter:getComputedStyle(label).filter};
 """,
     )
     assert isinstance(result, dict)
     assert not {"更多页面", "主题", "修改密码"}.intersection(result["entries"])
-    assert result["before"][0] == "0.46s" and result["before"][2] == "blur(5px)"
-    assert result["before"][3].startswith("transform 0.47s cubic-bezier(0.22, 0.72, 0.24, 1) 0.46s")
-    assert result["before"][1] == "0.93s"
-    assert set(result["before"][4].split(", ")) == {"0.6s"}
+    assert result["logo"]["actual"] == result["logo"]["expected"]
+    assert result["title"]["actual"] == result["title"]["expected"]
+    assert result["title"]["initialFilter"] == "blur(5px)"
     assert result["filter"] == "blur(0px)"
     assert result["backdrop"] == "blur(2px)" and result["color"] == "rgba(0, 0, 0, 0)"
     assert result["edge"] == "none"
@@ -136,16 +152,23 @@ await wait(() => !route.hasAttribute('data-route-waiting'), '内容原位入场�
 const fadeOutDuration = skeleton.getAnimations().at(-1).effect.getTiming().duration;
 const rootsStatic = [viewport, route].every(node => !node.getAnimations().length
   && getComputedStyle(node).filter === 'none' && getComputedStyle(node).maskImage === 'none');
+const tokens = getComputedStyle(route);
+const milliseconds = (name) => {
+  const value = tokens.getPropertyValue(name).trim();
+  return parseFloat(value) * (value.endsWith('ms') ? 1 : 1000);
+};
+const blur = tokens.getPropertyValue('--motion-route-blur').trim();
 const content = route.getAnimations({subtree:true}).map(animation => animation.effect)
-  .filter(effect => effect.getKeyframes()[0]?.filter === 'blur(5px)');
+  .filter(effect => effect.getKeyframes()[0]?.filter === `blur(${blur})`);
 const starts = content.map(effect => effect.getTiming().delay);
 await wait(() => !route.inert && skeleton.hidden, '动画结束后恢复交互');
-return [fadeDuration, fadeOutDuration, rootsStatic, new Set(starts).size];
+return [fadeDuration, fadeOutDuration, rootsStatic, new Set(starts).size,
+  milliseconds('--motion-route-skeleton'), milliseconds('--motion-route')];
 """,
     )
     assert isinstance(result, list)
-    fade_duration, fade_out_duration, roots_static, start_count = result
-    assert (fade_duration, fade_out_duration) == (200, 500)
+    fade_duration, fade_out_duration, roots_static, start_count, skeleton_time, route_time = result
+    assert 0 < fade_duration == skeleton_time < fade_out_duration == route_time
     assert roots_static
     assert start_count > 1
     page.command(

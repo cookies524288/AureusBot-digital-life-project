@@ -209,5 +209,5 @@ test('Badge、Progress 与 Disclosure 保留文本、原生进度和展开语义
   expect(renderToStaticMarkup(<Progress aria-label="载入" value={3} max={4} />)).toContain('value="3" max="4"')
   expect(renderToStaticMarkup(<Progress aria-label="载入" />)).not.toContain('value=')
   expect(renderToStaticMarkup(<Disclosure open summary="详情">内容</Disclosure>))
-    .toContain('<details open="" class="ui-disclosure"><summary class="ui-disclosure-summary">详情</summary>内容</details>')
+    .toContain('<details open="" class="ui-disclosure"><summary class="ui-disclosure-summary">详情</summary><div class="ui-disclosure-content">内容</div></details>')
 })

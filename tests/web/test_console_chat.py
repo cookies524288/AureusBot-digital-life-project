@@ -202,6 +202,7 @@ log.scrollTop = 0; log.dispatchEvent(new Event('scroll'));
 const row = chatRows()[0];
 const key = row.dataset.chatEntry;
 const offset = row.getBoundingClientRect().top - log.getBoundingClientRect().top;
+await wait(() => button('更早的消息'), '翻顶出现更早消息入口');
 button('更早的消息').click();
 await wait(() => text('合成历史 00'), '历史前页');
 const restored = chatRows().find(row => row.dataset.chatEntry === key);
@@ -329,8 +330,10 @@ def test_console_chat_auth_loss_drops_private_state_and_returns_to_chat(
         _open_chat(browser, service.origin)
         _evaluate(
             browser,
+            "const log = document.querySelector('.console-chat-log'); "
+            "log.scrollTop = 0; log.dispatchEvent(new Event('scroll')); "
             "await wait(() => button('更早的消息')?.closest('.console-route')?.inert === false, "
-            "'历史翻页按钮可交互'); "
+            "'翻顶后历史翻页按钮可交互'); "
             "chatDraft('合成会话隐私草稿'); await sleep(16);",
         )
         service.sessions.revoke_all()
@@ -338,7 +341,11 @@ def test_console_chat_auth_loss_drops_private_state_and_returns_to_chat(
             browser,
             "await wait(() => location.pathname === '/auth' || button('更早的消息'), "
             "'会话已回登录或可以请求更早历史'); "
-            "button('更早的消息')?.click(); "
+            "if (location.pathname !== '/auth') { "
+            "const log = document.querySelector('.console-chat-log'); "
+            "log.scrollTop = 0; log.dispatchEvent(new Event('scroll')); "
+            "await wait(() => button('更早的消息'), '翻顶显示更早历史入口'); "
+            "button('更早的消息').click(); } "
             "await wait(() => heading('登录 Aureus'), '401未回登录');",
         )
         assert browser.evaluate("new URL(location.href).searchParams.get('next')") == "/chat"

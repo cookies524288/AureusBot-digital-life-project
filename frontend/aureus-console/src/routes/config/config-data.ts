@@ -51,10 +51,13 @@ function schemaFields(schema: SchemaNode) {
   })
 }
 
-export function configFields(data: ConfigData, full = false): ConfigField[] {
+export function configFields(data: ConfigData, full = false, platform = false): ConfigField[] {
   const fields = schemaFields(data.schema).flatMap(([key, source]) => {
     const meta = source['x-aureus-meta']
-    if (!meta || meta.hidden || (!full && meta.tab !== 'qq')) return []
+    if (!meta || meta.hidden || (platform
+      ? !(['qq', 'qzone'].includes(meta.tab) ||
+        (meta.tab === 'heartbeat' && ['scope', 'actions'].includes(meta.group ?? '')))
+      : (full && ['qq', 'qzone'].includes(meta.tab)))) return []
     const [section, field] = configPath(key)
     const schema = source.anyOf?.find(variant => variant.type !== 'null') ?? source
     const readonly = Boolean(meta.readonly_reason) || data.readonly.includes(key)
@@ -94,7 +97,7 @@ export function searchConfig(fields: readonly (ConfigField | typeof fontField)[]
   return fields.flatMap(field => {
     const section = configSections.find(([key]) => key === field.tab)
     const groupKey = 'group' in field ? field.group : ''
-    const group = field.tab === 'qq' ? qqGroups.find(([key]) => key === groupKey) : undefined
+    const group = field.tab === 'qq' ? qqGroups.find(([key]) => key === groupKey) : field.tab === 'qzone' ? ['qzone', 'QQ 空间', ''] as const : undefined
     const sectionTitle = section?.[1] ?? field.tab
     const groupTitle = group?.[1] ?? groupKey
     const path = (full ? [sectionTitle, groupTitle] : [groupTitle]).filter(Boolean)

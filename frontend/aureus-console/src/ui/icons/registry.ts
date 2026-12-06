@@ -29,6 +29,7 @@ const shellPaths = {
 } as const
 
 const actionPaths = {
+  settings: 'M6 1h4v2h2V2h2v4h1v4h-2v2h1v2h-4v1H6v-2H4v1H2v-4H1V6h2V4H2V2h4zm0 4v1H5v4h1v1h4v-1h1V6h-1V5zm1 2h2v2H7z',
   search: 'M4 2h5v1h-5zM2 3h9v1h-9zM2 4h2v1h-2zM9 4h2v1h-2zM1 5h2v1h-2zM10 5h1v1h-1zM1 6h2v1h-2zM10 6h1v1h-1zM1 7h2v1h-2zM10 7h1v1h-1zM1 8h2v1h-2zM2 9h2v1h-2zM9 9h1v1h-1zM2 10h9v1h-9zM4 11h5v1h-5zM10 11h2v1h-2zM10 12h3v1h-3zM11 13h3v1h-3zM12 14h2v1h-2z',
   upload: 'M7 1h2v1h-2zM6 2h4v1h-4zM5 3h6v1h-6zM4 4h8v1h-8zM4 5h2v1h-2zM7 5h2v1h-2zM10 5h2v1h-2zM7 6h2v1h-2zM7 7h2v1h-2zM7 8h2v1h-2zM2 9h2v1h-2zM7 9h2v1h-2zM12 9h2v1h-2zM2 10h2v1h-2zM7 10h2v1h-2zM12 10h2v1h-2zM2 11h2v1h-2zM12 11h2v1h-2zM2 12h2v1h-2zM12 12h2v1h-2zM2 13h12v1h-12zM2 14h12v1h-12z',
   download: 'M7 2h2v1h-2zM7 3h2v1h-2zM7 4h2v1h-2zM7 5h2v1h-2zM7 6h2v1h-2zM4 7h2v1h-2zM7 7h2v1h-2zM10 7h2v1h-2zM4 8h8v1h-8zM5 9h6v1h-6zM6 10h4v1h-4zM2 11h2v1h-2zM7 11h2v1h-2zM12 11h2v1h-2zM2 12h2v1h-2zM12 12h2v1h-2zM2 13h12v1h-12zM2 14h12v1h-12z',

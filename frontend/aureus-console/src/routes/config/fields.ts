@@ -3,8 +3,9 @@ export const configSections = [
   ['heartbeat', '心跳与回复', '控制检查待办的频率、收件箱处理、对话上下文和回复分段方式。'],
   ['attention_drift', '注意力漂移', '只调整回复器的表达风格，不改变回不回复、工具或等待时间。保存后重启生效。'],
   ['speech_rules', '发言规则', '设置全局规则组与会话绑定。'],
-  ['chinese_typo', '中文错别字', '设置 QQ 普通文字回复的可选错字和纠错。'],
+  ['chinese_typo', '中文错别字', '设置普通文字回复的可选错字和纠错。'],
   ['style_guard', '语气守卫', '配置回复出站时的本地文字整理。'],
+  ['emoji', '表情与斗图', '设置表情收集、选择、补发与斗图。'],
   ['vision', '聊天视觉', '设置规划器和回复器使用的图片，以及后台图片说明。'],
   ['body', '身体', '调整精力档位、疲劳、压力、社交需求与夜间作息，并设置观察台采样。'],
   ['hormones', '激素', '设置事件如何触发四类短期情绪反应，以及这些反应何时衰减或影响回复。'],
@@ -27,15 +28,13 @@ export const configSections = [
   ['snapshots', '快照', '限制保存的历史快照合计可占用多少磁盘空间。'],
   ['safety', '安全', '设置模型使用额度和调用失控时的暂停规则。'],
   ['web', '网页', '查看网页服务部署状态，设置网页登录有效期与失败锁定。'],
-  ['qzone', 'QQ 空间', '控制独立空间的浏览和互动预算。'],
-  ['qq', 'QQ 设置', '连接、会话范围、聊天动作、表情与聊天工具。'],
 ] as const
 
 /** 设置侧栏的阅读分组；键仍对应 configSections，避免改变配置语义。 */
 export const configSectionGroups = [
   ['通用', ['']],
-  ['运行', ['heartbeat', 'time', 'snapshots', 'vision', 'style_guard', 'speech_rules', 'chinese_typo']],
+  ['运行', ['heartbeat', 'time', 'snapshots', 'emoji', 'vision', 'style_guard', 'speech_rules', 'chinese_typo']],
   ['身心', ['body', 'hormones', 'cortisol', 'mood', 'empathy', 'attention_drift', 'judge', 'feedback']],
   ['记忆与学习', ['memory', 'indexing', 'language', 'diary', 'persona_growth', 'people', 'agenda', 'initiative', 'interests', 'exploration']],
-  ['网络与安全', ['web', 'safety', 'qq', 'qzone']],
+  ['网络与安全', ['web', 'safety']],
 ] as const

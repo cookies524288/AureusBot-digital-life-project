@@ -31,6 +31,10 @@ const slotLabels: Record<MotionSlot, string> = {
   'flow-dash': '连线流动',
   'ambient-orbit': '星盘波纹',
   'nav-expand': '导航展开',
+  'card-hover': '卡片表面',
+  'tab-switch': '面板切换',
+  'control-feedback': '控件反馈',
+  'item-enter': '条目入场',
 }
 const reducedMotionQuery = '(prefers-reduced-motion: reduce)'
 const previewNoticeDurationMs = 2000
@@ -155,6 +159,15 @@ function MotionSample({ slot, playback, stop }: { slot: MotionSlot; playback?: M
 
   const animation = playback ? `ui-anim-${slot}` : undefined
   switch (slot) {
+    case 'card-hover': return <Card><Button>悬停预览</Button></Card>
+    case 'tab-switch': return <Panel className={animation}>切换后的面板内容</Panel>
+    case 'control-feedback': return <>
+      <Switch defaultChecked={Boolean(playback)} aria-label="控件动效预览" />
+      <Disclosure summary="展开详情" open={Boolean(playback)}>详情内容</Disclosure>
+    </>
+    case 'item-enter': return <ul className="ui-gallery-rows">
+      {playback ? <ListRow>新增条目</ListRow> : <li className="ui-list-row">新增条目</li>}
+    </ul>
     case 'route-enter': return <div ref={route}><p>首屏信息</p><p>内容列表</p></div>
     case 'dialog-enter':
     case 'drawer-enter': return <Panel className={animation}><div className="ui-gallery-inset">{slotLabels[slot]}</div></Panel>

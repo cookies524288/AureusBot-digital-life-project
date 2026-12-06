@@ -1,14 +1,14 @@
 /* D310：命名预设可由全站根节点或单个画廊样本提供。 */
 :root {
-  --motion-route-offset: 12px;
+  --motion-route-offset: 8px;
   --motion-press-hover: -1px;
   --motion-press-active: 1px;
-  --motion-notice-offset: 8px;
-  --motion-status-duration: 3.4s;
-  --motion-activity-duration: 1.2s;
-  --motion-flow-duration: 1s;
+  --motion-notice-offset: 6px;
+  --motion-status-duration: 3.8s;
+  --motion-activity-duration: 1.4s;
+  --motion-flow-duration: 1.2s;
   --motion-flow-distance: -100;
-  --motion-ambient-duration: 2.8s;
+  --motion-ambient-duration: 3.2s;
 }
 :root, [data-motion-nav-expand='bezier-reveal'] {
   --motion-nav-duration: .4s;
@@ -17,10 +17,10 @@
   --motion-nav-edge: .3s;
   --motion-nav-brand-label: .25s;
   --motion-nav-label-delay: 55ms;
-  --motion-nav-logo-delay: .46s;
+  --motion-nav-logo-delay: .2s;
   --motion-nav-logo-reveal: var(--shell-logo-slide);
-  --motion-nav-title-reveal: .6s;
-  --motion-nav-title-delay: .93s;
+  --motion-nav-title-reveal: .35s;
+  --motion-nav-title-delay: .45s;
   --motion-nav-backdrop: var(--motion-base, 200ms);
 }
 
@@ -184,7 +184,7 @@ dialog.organ-editor-drawer[open]::backdrop, dialog.console-picture-dialog[open]:
 @media (width > 820px) {
   .console-nav:not([data-collapsed='true']):is(:hover,:has(:focus-visible)) .shell-label { transition-delay: var(--motion-nav-label-delay); }
   .console-nav:not([data-collapsed='true']):is(:hover,:has(:focus-visible)) .shell-brand-link {
-    transition: transform var(--motion-nav-logo-reveal) cubic-bezier(.22,.72,.24,1) var(--motion-nav-logo-delay);
+    transition: transform var(--motion-nav-logo-reveal) var(--shell-ease) var(--motion-nav-logo-delay);
   }
   .console-nav:not([data-collapsed='true']):is(:hover,:has(:focus-visible)) .shell-brand .shell-label {
     transition: opacity var(--motion-nav-title-reveal) var(--shell-ease) var(--motion-nav-title-delay),
@@ -283,3 +283,31 @@ dialog.organ-editor-drawer[open]::backdrop, dialog.console-picture-dialog[open]:
 @media (prefers-reduced-motion: reduce) {
   .ui-anim-overview[data-state] :is(.ov-idle-arc, .ov-star-body, .ov-thought-star, .ov-unknown-arc) { animation: none; }
 }
+
+/* D329：程序化平滑作用于主视口，内部消息保位维持即时写入。 */
+.console-route { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) {
+  .console-route { scroll-behavior: auto; }
+}
+
+/* D330：通用表面、视图、控件与条目共用声明式槽位。 */
+:root, [data-motion-card-hover='lift'] { --motion-card-lift: -2px; }
+[data-motion-card-hover='none'] { --motion-card-lift: 0px; }
+.ui-card, .ui-panel { transition: translate var(--motion-base) var(--motion-ease); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) { :is(.ui-card, .ui-panel):is([tabindex], [role='button'], :has(a, button, input)):hover { translate: 0 var(--motion-card-lift); } }
+:root, [data-motion-tab-switch='reveal'] { --motion-tab-animation: motion-panel-reveal var(--motion-base) var(--motion-ease); }
+[data-motion-tab-switch='instant'] { --motion-tab-animation: none; }
+.ui-tab-panel:not([hidden]), .ui-anim-tab-switch { animation: var(--motion-tab-animation); }
+@keyframes motion-panel-reveal { from { opacity: 0; translate: 0 3px; } to { opacity: 1; translate: 0; } }
+:root, [data-motion-control-feedback='responsive'] { --motion-control-time: var(--motion-base); --motion-control-animation: motion-panel-reveal var(--motion-base) var(--motion-ease); }
+[data-motion-control-feedback='instant'] { --motion-control-time: 0s; --motion-control-animation: none; }
+.ui-switch-track, .ui-switch-track::after { transition-duration: var(--motion-control-time); }
+.ui-disclosure[open] > .ui-disclosure-content { animation: var(--motion-control-animation); }
+.ui-disclosure-summary { transition: opacity var(--motion-control-time) var(--motion-ease); }
+.ui-progress[value]::-webkit-progress-value { transition: transform var(--motion-control-time) var(--motion-ease); }
+:root, [data-motion-item-enter='rise'] { --motion-item-animation: motion-item-rise var(--motion-base) var(--motion-ease); }
+[data-motion-item-enter='fade'] { --motion-item-animation: motion-fade-in var(--motion-base) var(--motion-ease); }
+[data-motion-item-enter='instant'] { --motion-item-animation: none; }
+.ui-anim-item-enter { animation: var(--motion-item-animation); }
+@keyframes motion-item-rise { from { opacity: 0; translate: 0 4px; } to { opacity: 1; translate: 0; } }
+@media (prefers-reduced-motion: reduce) { .ui-card, .ui-panel, .ui-switch-track, .ui-switch-track::after, .ui-disclosure-summary { transition: none; } .ui-tab-panel:not([hidden]), .ui-anim-tab-switch, .ui-disclosure[open] > .ui-disclosure-content, .ui-anim-item-enter { animation: none; } }

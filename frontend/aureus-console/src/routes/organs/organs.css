@@ -13,6 +13,7 @@
 :is(.organ-dialog,.organ-editor-drawer) .organ-picker>button,
 :is(.organ-dialog,.organ-editor-drawer) .organ-picker-panel button[role=option]{box-shadow:none;transform:none}
 .organ-heartbeat{margin-top:var(--space-md)}
+.organ-heartbeat:not(.organ-heartbeat-map){display:none}
 .organ-heartbeat>summary{display:flex;align-items:center;min-height:44px;font:600 var(--text-body)/1.4 var(--font-display)}
 .organ-heartbeat-body{padding-top:var(--layout-row-pad-y)}
 .organ-heartbeat h2{margin:0 0 var(--space-xs);font-size:var(--text-h2)}
@@ -140,3 +141,17 @@ dialog.organ-editor-drawer.ui-drawer{position:fixed;inset:16px 16px 16px auto;ma
 .organ-picker-panel button[role=option]{display:block;width:100%;padding:var(--space-xs) var(--space-xs-plus);border:0;background:none;box-shadow:none;text-align:start}
 .organ-picker-panel button[data-active]{background:var(--gold-soft)}
 @media(max-width:820px){.organ-editor-drawer{inset:8px 8px 8px auto;width:calc(100vw - 16px);height:calc(100dvh - 16px);max-height:calc(100dvh - 16px)}.organ-editor-drawer header,.organ-editor-body{padding-inline:var(--space-md)}.organ-editor-shell{max-height:calc(100dvh - 18px)}}
+
+.organ-heartbeat-map { padding:var(--layout-card-pad); display:grid; gap:var(--space-md); }
+.organ-heartbeat-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--space-sm); }
+.organ-heartbeat-header h2 { margin:0; }
+.organ-heartbeat-stages { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:var(--space-sm); overflow:auto; }
+.organ-heartbeat-stage { min-width:12rem; display:grid; align-content:start; gap:var(--space-sm); }
+.organ-heartbeat-stage h3 { margin:0; font-size:var(--text-label); color:var(--text-2); }
+.organ-heartbeat-node { padding:var(--space-xs-plus); border-inline-start:3px solid var(--mat-organ-cable-color); }
+.organ-heartbeat-node[data-kind=conditional] { border-inline-start-style:dashed; }
+.organ-heartbeat-node[data-kind=parallel] { border-inline-start-color:var(--mat-organ-cable-relay); }
+.organ-heartbeat-node[data-kind=loop], .organ-heartbeat-node[data-kind=terminal] { border-inline-start-color:var(--mat-organ-cable-return); }
+.organ-heartbeat-node p { margin:0; color:var(--text-2); }
+@media(max-width:820px) { .organ-heartbeat-stages { grid-template-columns:repeat(3,minmax(14rem,1fr)); } }
+@media(max-width:640px) { .organ-heartbeat-stages { grid-template-columns:minmax(0,1fr); } }

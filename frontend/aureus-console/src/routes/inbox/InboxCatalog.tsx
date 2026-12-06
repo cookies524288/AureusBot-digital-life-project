@@ -1,3 +1,4 @@
+import { Icon } from '../../ui/icons/Icon'
 import { Badge, Button } from '../../ui'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -8,6 +9,7 @@ import { ShellIcon } from '../../shell-icons'
 import { catalogOptions, conversationGroups, conversationId, isAccessDenied, queryErrorMessage, removeConversationQueries, selectedConversation } from './inbox-data'
 import type { ConversationEntry, InboxView } from './inbox-data'
 import { qzoneStatusOptions, QzoneStatusPanel } from './qzone-status'
+import { SessionSettingsDialog } from './session-settings'
 import './inbox-catalog.css'
 
 const titles = { desktop: '平台桌面', qq: 'QQ 会话', archive: '未归类历史' } as const
@@ -21,6 +23,7 @@ interface CatalogProps {
 
 export default function InboxCatalog({ readThread, openPlatformSettings }: CatalogProps) {
   const query = useQuery(catalogOptions)
+  const [settings, setSettings] = useState<ConversationEntry | null>(null)
   const [showSpace, setShowSpace] = useState(false)
   const space = useQuery({ ...qzoneStatusOptions, enabled: showSpace })
   const client = useQueryClient()
@@ -156,11 +159,11 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
           <h2>{group.title}</h2><ul>{group.entries.map(entry => {
             const id = conversationId(entry)
             const unread = 'unread_count' in entry ? entry.unread_count : 0
-            return <li key={id}><Button type="button" ref={id === selectedId ? activeButton : undefined}
+            return <li key={id} className="inbox-conversation-row"><Button type="button" ref={id === selectedId ? activeButton : undefined}
               aria-pressed={id === selectedId} onClick={() => choose(entry)}>
               <span>{entry.name}</span>{unread > 0 && <Badge className="inbox-catalog-unread" tone="danger" aria-label={`${unread} 条未读消息`}>
                 {unread > 99 ? '99+' : unread}</Badge>}
-            </Button></li>
+            </Button>{!('archive' in entry) && <Button iconOnly type="button" aria-label={`打开「${entry.name}」会话设置`} title="会话设置" onClick={() => setSettings(entry)}><Icon name="settings" /></Button>}</li>
           })}</ul>
         </section>)}
       </nav>
@@ -168,5 +171,6 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
         {readThread(selected, backToList)}
       </section>}
     </div>}
+    {settings && !('archive' in settings) && <SessionSettingsDialog key={conversationId(settings)} open conversation={settings.key} title={`会话设置 · ${settings.name}`} onOpenChange={() => setSettings(null)} />}
   </section>
 }

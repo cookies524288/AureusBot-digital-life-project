@@ -41,10 +41,10 @@ test('QQ 空间设置生成可保存的嵌套白名单和开关', () => {
       allowed_friend_account_ids: { type: 'array', default: [],
         'x-aureus-meta': { title: '空间好友账号白名单', hint: '', tab: 'qzone' } },
     } } },
-  } }, true)
+  } }, false, true)
   const enabled = fields.find(field => field.key === 'qzone.enabled')!
   const whitelist = fields.find(field => field.key === 'qzone.allowed_friend_account_ids')!
-  expect(whitelist.tab).toBe('qzone')
+  expect(whitelist).toMatchObject({ tab: 'qzone', group: '' })
   expect(parseConfigValue(whitelist, '{}').error).toBeDefined()
   expect(nestedChanges({
     [enabled.key]: parseConfigValue(enabled, true).value,

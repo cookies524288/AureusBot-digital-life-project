@@ -7,13 +7,14 @@ import { getIconOverride, ICON_NAMES, setIconOverrides, subscribeIcons } from '.
 afterEach(() => setIconOverrides({}))
 
 test('每个注册名称都有像素材质，默认是装饰图标', () => {
-  expect(ICON_NAMES).toHaveLength(42)
+  expect(ICON_NAMES).toHaveLength(43)
   for (const name of ICON_NAMES) {
     const markup = renderToStaticMarkup(<Icon name={name} />)
     expect(markup).toContain('aria-hidden="true"')
     expect(markup).toContain('fill="currentColor"')
     expect(markup).toMatch(/<path d="M[^"]+"/)
   }
+  expect(renderToStaticMarkup(<Icon name="settings" />)).toContain('shape-rendering="crispEdges"')
   expect(renderToStaticMarkup(<Icon name="search" label="搜索" />)).toContain('role="img" aria-label="搜索"')
 })
 

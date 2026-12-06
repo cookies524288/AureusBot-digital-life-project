@@ -20,7 +20,22 @@ from tests.web.test_timeline_api import GOOD
 pytestmark = pytest.mark.browser
 
 # 只测计算样式和真实运行的 CSS 动画，不读取样式表文本。
-MEASURE = """
+BACKDROP_TOKENS = """
+const backdropTokens = dialog => {
+  const reference = document.createElement('span');
+  reference.style.backgroundColor = 'var(--mat-dialog-backdrop)';
+  reference.style.backdropFilter = 'var(--ui-backdrop-filter)';
+  dialog.append(reference);
+  const style = getComputedStyle(reference);
+  const tokens = {expectedBackground: style.backgroundColor, expectedFilter: style.backdropFilter};
+  reference.remove();
+  return tokens;
+};
+"""
+
+MEASURE = (
+    BACKDROP_TOKENS
+    + """
 const measure = (name, className, attributes = {}) => {
   const dialog = document.createElement('dialog');
   dialog.className = className;
@@ -30,14 +45,25 @@ const measure = (name, className, attributes = {}) => {
   const style = getComputedStyle(dialog);
   const backdrop = getComputedStyle(dialog, '::backdrop');
   const frames = dialog.getAnimations().map(animation => animation.effect.getKeyframes());
+  const token = name => style.getPropertyValue(name).trim();
+  const normalize = document.createElement('span').style;
+  const seconds = value => parseFloat(value) / (value.endsWith('ms') ? 1000 : 1);
+  normalize.animationTimingFunction = token('--motion-ease');
   const sample = {
     name: style.animationName,
-    duration: style.animationDuration,
+    duration: seconds(style.animationDuration),
     timing: style.animationTimingFunction,
+    expectedDuration: seconds(token('--motion-dialog')),
+    expectedTiming: normalize.animationTimingFunction,
+    expectedFocusBlur: `blur(${token('--motion-dialog-blur')})`,
+    expectedDrawerBlur: `blur(${token('--motion-drawer-blur')})`,
+    expectedFocusOffset: token('--motion-dialog-offset'),
+    expectedDrawerOffset: token('--motion-drawer-offset'),
     backdrop: backdrop.animationName,
-    backdropDuration: backdrop.animationDuration,
+    backdropDuration: seconds(backdrop.animationDuration),
     backdropFilter: backdrop.backdropFilter,
     backdropBackground: backdrop.backgroundColor,
+    ...backdropTokens(dialog),
     animations: frames.length,
     firstOpacity: frames[0]?.[0]?.opacity,
     lastOpacity: frames[0]?.at(-1)?.opacity,
@@ -50,9 +76,12 @@ const measure = (name, className, attributes = {}) => {
   return sample;
 };
 """
+)
 
-# 等 0.53 秒入场结束后再取遮罩，验证常驻底色和模糊没有随动画一起消失。
-SETTLE = """
+# 等入场结束后再取遮罩，验证常驻底色和模糊没有随动画一起消失。
+SETTLE = (
+    BACKDROP_TOKENS
+    + """
 const settle = async (name, className, attributes = {}) => {
   const dialog = document.createElement('dialog');
   dialog.className = className;
@@ -69,12 +98,14 @@ const settle = async (name, className, attributes = {}) => {
     backdrop: backdrop.animationName,
     filter: backdrop.backdropFilter,
     background: backdrop.backgroundColor,
+    ...backdropTokens(dialog),
   };
   dialog.close();
   dialog.remove();
   return sample;
 };
 """
+)
 
 FOCUS_DIALOGS = {
     "plain": "",
@@ -90,24 +121,26 @@ FOCUS_DIALOGS = {
 
 def _assert_focus(sample: dict[str, object]) -> None:
     assert sample["name"] == "ui-dialog-in"
-    assert sample["duration"] == "0.53s"
-    assert sample["timing"] == "cubic-bezier(0.22, 0.72, 0.24, 1)"
+    assert sample["duration"] == sample["expectedDuration"]
+    assert sample["timing"] == sample["expectedTiming"]
     assert sample["backdrop"] == "ui-backdrop-in"
-    assert sample["backdropDuration"] == "0.53s"
+    assert sample["backdropDuration"] == sample["expectedDuration"]
     assert sample["animations"] == 1
     assert sample["firstOpacity"] == "0" and sample["lastOpacity"] == "1"
-    assert sample["firstFilter"] == "blur(6px)"
+    assert sample["firstFilter"] == sample["expectedFocusBlur"]
+    assert str(sample["expectedFocusOffset"]) in str(sample["firstTranslate"])
 
 
 def _assert_drawer(sample: dict[str, object]) -> None:
     assert sample["name"] == "ui-drawer-in"
-    assert sample["duration"] == "0.53s"
-    assert sample["timing"] == "cubic-bezier(0.22, 0.72, 0.24, 1)"
+    assert sample["duration"] == sample["expectedDuration"]
+    assert sample["timing"] == sample["expectedTiming"]
     assert sample["backdrop"] == "ui-backdrop-in"
-    assert sample["backdropDuration"] == "0.53s"
+    assert sample["backdropDuration"] == sample["expectedDuration"]
     assert sample["animations"] == 1
     assert sample["firstOpacity"] == "0" and sample["lastOpacity"] == "1"
-    assert sample["firstFilter"] == "blur(5px)"
+    assert sample["firstFilter"] == sample["expectedDrawerBlur"]
+    assert str(sample["expectedDrawerOffset"]) in str(sample["firstTranslate"])
 
 
 def test_dialog_entrance_motion_covers_console_dialogs(tmp_path: Path) -> None:
@@ -148,11 +181,9 @@ return samples;
         )
         for name in FOCUS_DIALOGS:
             _assert_focus(samples[name])
-        assert "7px" in str(samples["plain"]["firstTranslate"])
         assert float(str(samples["plain"]["firstScale"]).split()[0]) == pytest.approx(0.985)
         _assert_drawer(samples["drawer"])
         _assert_drawer(samples["dataDrawer"])
-        assert "12px" in str(samples["drawer"]["firstTranslate"])
 
         # 已有类选择器动画的路由 CSS 优先级更高，不会被全局兜底覆盖。
         cascade = cast(
@@ -172,7 +203,7 @@ return sample;
             ),
         )
         assert cascade["name"] == "custom-dialog-in"
-        assert cascade["duration"] == "0.2s"
+        assert cascade["duration"] == 0.2
 
         # 路由自己的 ::backdrop 背景优先级更高，统一底色只兜底。
         backdrop_cascade = _evaluate(
@@ -208,8 +239,8 @@ return {
             ),
         )
         for sample in settled.values():
-            assert sample["filter"] == "blur(2px)"
-            assert sample["background"] == "rgba(37, 41, 43, 0.45)"
+            assert sample["filter"] == sample["expectedFilter"] != "none"
+            assert sample["background"] == sample["expectedBackground"] != "rgba(0, 0, 0, 0)"
 
         browser.command(
             "Emulation.setEmulatedMedia",
@@ -231,9 +262,11 @@ return {
         )
         for sample in reduced.values():
             assert sample["name"] == "none"
-            assert sample["duration"] == "0s"
+            assert sample["duration"] == 0
             assert sample["backdrop"] == "none"
-            assert sample["backdropDuration"] == "0s"
+            assert sample["backdropDuration"] == 0
             assert sample["animations"] == 0
-            assert sample["backdropFilter"] == "blur(2px)"
-            assert sample["backdropBackground"] == "rgba(37, 41, 43, 0.45)"
+            assert sample["backdropFilter"] == sample["expectedFilter"] != "none"
+            assert (
+                sample["backdropBackground"] == sample["expectedBackground"] != "rgba(0, 0, 0, 0)"
+            )

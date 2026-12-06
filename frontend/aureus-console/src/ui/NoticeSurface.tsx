@@ -11,6 +11,6 @@ export interface NoticeSurfaceProps extends ComponentPropsWithRef<'div'> {
 export function NoticeSurface({ tone = 'info', className, ...props }: NoticeSurfaceProps) {
   return (
     <div role={tone === 'danger' ? 'alert' : 'status'} {...props}
-      className={uiClassName('ui-notice-surface', className)} data-tone={tone} />
+      className={uiClassName('ui-notice-surface ui-anim-item-enter', className)} data-tone={tone} />
   )
 }

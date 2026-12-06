@@ -20,9 +20,9 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
     qq_emoji_collection_enabled: Annotated[
         bool,
         meta_field(
-            "QQ 表情收集",
+            "表情收集",
             "允许从收到的 QQ 消息收集表情，并识别表情内容。",
-            "qq",
+            "emoji",
             group="emoji",
             order=276,
         ),
@@ -30,9 +30,9 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
     qq_emoji_selection_enabled: Annotated[
         bool,
         meta_field(
-            "QQ 回复表情选择",
+            "回复表情选择",
             "回复计划需要表情时，允许从可发送的候选中选取。",
-            "qq",
+            "emoji",
             group="emoji",
             order=277,
         ),
@@ -43,7 +43,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
             "正文后补发表情",
             "正文全部送达后，可补发计划中尚未选好的表情；本轮未安排表情时，按正文语气匹配，"
             "没选到合适的就不发。",
-            "qq",
+            "emoji",
             group="emoji",
             order=278,
         ),
@@ -53,7 +53,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "表情补发时限（秒）",
             "补发表情最多等多久。超过时限就不再补发。",
-            "qq",
+            "emoji",
             group="emoji",
             order=279,
         ),
@@ -63,7 +63,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "补图匹配阈值",
             "正文送达后的补图标签匹配下限，范围 0–1；不影响规划器点名的表情。",
-            "qq",
+            "emoji",
             group="emoji",
             order=261,
         ),
@@ -73,7 +73,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "补图前静默（秒）",
             "正文全部送达之后，至少安静这么久才尝试选图；同会话新来信会取消。",
-            "qq",
+            "emoji",
             group="emoji",
             order=281,
         ),
@@ -83,7 +83,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "随机补图轮次时限（秒）",
             "从本轮开始投递计时，与表情补发时限相比取更早的期限。",
-            "qq",
+            "emoji",
             group="emoji",
             order=282,
         ),
@@ -94,7 +94,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
             "正文补图冷却（秒）",
             "从同一会话最近一次补图或自动斗图成功起算；失败不刷新。范围 0–86400，默认 60，0 "
             "不限制补图间隔。",
-            "qq",
+            "emoji",
             group="emoji",
             order=283,
         ),
@@ -105,7 +105,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
             "自动斗图冷却（秒）",
             "从同一会话最近一次补图或自动斗图成功起算；失败不刷新。范围 0–86400，默认 180，0 "
             "不限制斗图间隔。",
-            "qq",
+            "emoji",
             group="emoji",
             order=290,
         ),
@@ -115,7 +115,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "近期已发表情窗口（秒）",
             "本轮开始前这么久内发过图片表情或贴过表情，就不再随机补图。",
-            "qq",
+            "emoji",
             group="emoji",
             order=284,
         ),
@@ -125,7 +125,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "计划斗图与复读",
             "允许回复计划在不同群友接连发同类内容时跟一次表情、图片或短句。",
-            "qq",
+            "emoji",
             group="emoji",
             order=285,
         ),
@@ -135,7 +135,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "随机斗图",
             "不同群友连续发图时，偶尔接一张相近的已登记表情。",
-            "qq",
+            "emoji",
             group="emoji",
             order=286,
         ),
@@ -145,7 +145,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "随机斗图人数",
             "连续发图至少来自这么多不同群友，才会尝试斗图。",
-            "qq",
+            "emoji",
             group="emoji",
             order=287,
         ),
@@ -155,7 +155,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "随机斗图概率",
             "0–1；0 关闭随机斗图，不影响明确安排的群聊动作。",
-            "qq",
+            "emoji",
             group="emoji",
             order=288,
         ),
@@ -163,7 +163,11 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
     qq_emoji_duel_window_seconds: Annotated[
         float,
         meta_field(
-            "群友连续发图窗口（秒）", "只看这段时间内的连续图片。", "qq", group="emoji", order=289
+            "群友连续发图窗口（秒）",
+            "只看这段时间内的连续图片。",
+            "emoji",
+            group="emoji",
+            order=289,
         ),
     ] = Field(default=120.0, gt=0, le=3600)
     qq_reaction_enabled: Annotated[
@@ -278,9 +282,9 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
     qq_emoji_maintenance_enabled: Annotated[
         bool,
         meta_field(
-            "QQ 表情定期复查",
+            "表情定期复查",
             "定期检查表情库候选的可用状态，更新可发送的候选。",
-            "qq",
+            "emoji",
             group="emoji",
             order=297,
         ),
@@ -288,7 +292,11 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
     qq_emoji_registration_limit: Annotated[
         int,
         meta_field(
-            "表情登记上限", "限制新增活跃登记；不自动撤销旧登记。", "qq", group="emoji", order=298
+            "表情登记上限",
+            "限制新增活跃登记；不自动撤销旧登记。",
+            "emoji",
+            group="emoji",
+            order=298,
         ),
     ] = Field(default=DEFAULT_EMOJI_REGISTRATION_LIMIT, ge=1)
     qq_emoji_review_auto_register: Annotated[
@@ -296,7 +304,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "审核后自动登记",
             "审核通过且有原件、描述和容量时自动登记；容量满会明确显示待登记。",
-            "qq",
+            "emoji",
             group="emoji",
             order=299,
         ),
@@ -306,7 +314,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "表情候选上限",
             "向量排序整个候选集之后再取此上限，范围 1–200。",
-            "qq",
+            "emoji",
             group="emoji",
             order=300,
         ),
@@ -316,7 +324,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "表情图片相似选择",
             "仅用图片向量进行斗图或相似图选择，不用文字匹配图片向量。",
-            "qq",
+            "emoji",
             group="emoji",
             order=301,
         ),
@@ -327,7 +335,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
             "入站表情库匹配",
             "QQ 标为表情的图片先在唯一主图片向量空间中查找已登记表情；命中后复用已有说明，"
             "不调用看图器官。关闭后按原流程识别。",
-            "qq",
+            "emoji",
             group="emoji",
             order=302,
         ),
@@ -337,7 +345,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "入站表情匹配阈值",
             "最高余弦相似度至少达到此值才命中，范围 0.50–0.99；越高越保守。",
-            "qq",
+            "emoji",
             group="emoji",
             order=303,
         ),
@@ -347,7 +355,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "入站表情匹配领先差距",
             "第一名要比第二名至少高出此差值才命中，范围 0–0.20，避免相似候选难以区分。",
-            "qq",
+            "emoji",
             group="emoji",
             order=304,
         ),
@@ -357,7 +365,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "表情冷却（秒）",
             "自动或补发表情之间的最短间隔；0 关闭冷却，范围 0–86400 秒。",
-            "qq",
+            "emoji",
             group="emoji",
             order=305,
         ),
@@ -367,7 +375,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "表情替换建议",
             "默认关闭。只在手动请求时通过表情器官建议一个旧登记，可能收费，不自动改动目录。",
-            "qq",
+            "emoji",
             group="emoji",
             order=306,
         ),
@@ -375,9 +383,9 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
     qq_emoji_visual_enabled: Annotated[
         bool,
         meta_field(
-            "QQ 表情视觉选择",
+            "表情视觉选择",
             "让视觉模型直接看候选表情图片来选择，开启后不走语义或文字选择。",
-            "qq",
+            "emoji",
             group="emoji",
             order=307,
         ),
@@ -387,7 +395,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "表情语义缓存刷新间隔（秒）",
             "表情描述的向量候选使用多久后需要重新检查。",
-            "qq",
+            "emoji",
             group="emoji",
             order=308,
         ),
@@ -397,7 +405,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "表情语义相似度下限",
             "表情与当前语境的相似度至少达到多少才允许按语义选中。",
-            "qq",
+            "emoji",
             group="emoji",
             order=309,
         ),
@@ -429,8 +437,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "聊天提醒",
             "允许建立、查看和取消自己的提醒。到期后重新判断是否开口，不保证一定发消息。",
-            "qq",
-            group="tools",
+            "heartbeat",
             order=310,
         ),
     ] = True
@@ -439,8 +446,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "主人的限时叮嘱",
             "验证过的主人可在私聊里给获准会话留叮嘱。该会话实际发言成功后，这条叮嘱就用掉。",
-            "qq",
-            group="tools",
+            "heartbeat",
             order=311,
         ),
     ] = True
@@ -449,8 +455,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "稍后回看与续话",
             "允许等一会儿再看本会话，也可以在正文送达后再看一次。新来信会取消原来的等待。",
-            "qq",
-            group="tools",
+            "heartbeat",
             order=312,
         ),
     ] = True
@@ -460,7 +465,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
             "查询 QQ 群",
             "主人私聊可问账号所在的群；群友只能按完整群名或群号确认当前群，不能列群。",
             "qq",
-            group="tools",
+            group="scope",
             order=313,
         ),
     ] = True
@@ -469,8 +474,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "查询通用梗",
             "只查内置和本机补充的公开释义；未收录时不猜，也不联网。",
-            "qq",
-            group="tools",
+            "heartbeat",
             order=314,
         ),
     ] = True
@@ -482,8 +486,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "自定义梗词典",
             "这里只显示本机补充的条数。要添加或更改释义，请编辑数据目录的 config/aureus.toml。",
-            "qq",
-            group="tools",
+            "heartbeat",
             order=315,
             readonly_reason="此项只能在本机配置文件修改。",
         ),
@@ -493,8 +496,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "受托发送素材",
             "只发送维护者给当前 QQ 会话放行的普通图片或文件。开启不代表能访问任意本机文件。",
-            "qq",
-            group="tools",
+            "heartbeat",
             order=316,
         ),
     ] = True
@@ -556,8 +558,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "自动引用较远的回复目标",
             "只影响 auto；规划器显式 always/never 优先。不支持引用的通道和非文字动作不会引用。",
-            "qq",
-            group="actions",
+            "heartbeat",
             order=273,
         ),
     ] = True
@@ -566,8 +567,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "自动引用消息距离",
             "目标之后同会话普通消息达到此数量时引用，范围 1–100；默认 8。",
-            "qq",
-            group="actions",
+            "heartbeat",
             order=274,
         ),
     ] = Field(default=8, ge=1, le=100)
@@ -576,8 +576,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "自动引用时间阈值（秒）",
             "目标达到此年龄时引用，范围 0–86400；默认 120，0 仅关闭时间条件。",
-            "qq",
-            group="actions",
+            "heartbeat",
             order=275,
         ),
     ] = Field(default=120.0, ge=0, le=86400)

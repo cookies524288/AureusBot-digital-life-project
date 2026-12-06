@@ -247,7 +247,7 @@ const jump = async (kind, key, group) => {
   await wait(() => heading('器官') && card('text_embedding'), '返回器官');
 };
 await jump('本地表达', 'language.recall_enabled', '语言学习');
-await jump('表情描述', 'heartbeat.qq_emoji_visual_enabled', 'QQ 设置');
+await jump('表情描述', 'heartbeat.qq_emoji_visual_enabled', '表情与斗图');
 for (const path of ['/config', '/inbox', '/prompts', '/keys', '/memory']) {
   if (!link(path)) throw Error(`入口丢失：${path}`);
 }
@@ -388,7 +388,7 @@ await jump('本地表达', 'language.recall_enabled', '语言学习');
 document.activeElement.click();
 await wait(() => text('未保存 1 项'), '表达设置草稿');
 await press('打开器官'); await openOrgan('text_embedding');
-await jump('表情描述', 'heartbeat.qq_emoji_visual_enabled', 'QQ 设置');
+await jump('表情描述', 'heartbeat.qq_emoji_visual_enabled', '表情与斗图');
 if (!text('未保存 1 项')) throw Error('跨页打开丢失设置草稿');
 await press('打开器官');
 await wait(() => heading('器官') && card('replyer'), '离开定向设置');
@@ -400,6 +400,11 @@ await press('返回平台桌面');
 const webSearch = await wait(() => document.querySelector('a[href*="exploration.search_provider"]'),
   '网页搜索配置入口');
 if (!text('一轮来信处理')) throw Error('旧流程说明丢失');
+for (const label of [
+  '启发式召回', '记忆召回', '黑话召回 · 规划侧', '黑话召回 · 回复侧', '表达方式召回',
+]) {
+  if (!text(label)) throw Error(`工作流缺少召回阶段：${label}`);
+}
 webSearch.click();
 await wait(() => document.activeElement?.id === 'config-setting-exploration.search_provider',
   '探索搜索服务');

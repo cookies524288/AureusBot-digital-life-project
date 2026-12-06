@@ -1,6 +1,7 @@
-import { Badge, Button, EmptyState, Textarea } from '../../ui'
-import { SessionSettingsPanel } from '../inbox/session-settings';
-import { Fragment, useEffect, useMemo, useRef, useSyncExternalStore, type FormEvent } from 'react';
+import { Icon } from '../../ui/icons/Icon'
+import { Badge, Button, EmptyState, Inline, Textarea } from '../../ui'
+import { SessionSettingsDialog } from '../inbox/session-settings';
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useBotPronoun } from '../../lib/auth';
 import { useChatChannel } from './chat-context';
 import { mergeEntries, type ChatEntry } from './chat-state';
@@ -37,6 +38,7 @@ function Messages({ entries, pronoun }: { entries: ChatEntry[]; pronoun: string 
 }
 
 export default function ChatPage() {
+  const [settings, setSettings] = useState<'web' | 'terminal' | null>(null);
   const channel = useChatChannel();
   const state = useSyncExternalStore(channel.subscribe, channel.getSnapshot);
   const history = useChatHistory(channel, state.revision);
@@ -78,12 +80,15 @@ export default function ChatPage() {
         title={state.connected ? '实时事件连接正常。' : '实时连接已断开，重连后可继续发送消息。'}>
         <i className={state.connected ? 'ui-anim-status-pulse' : undefined} aria-hidden="true" />{state.connected ? '已连接' : '未连接 · 正在重连'}</Badge>
     </header>
-    {!history.denied && <div>
-      <SessionSettingsPanel conversation={{ platform: 'web', account_id: '', kind: 'local', recipient_id: 'local', temporary_group_id: null }} title="网页私聊设置" />
-      <SessionSettingsPanel conversation={{ platform: 'terminal', account_id: '', kind: 'local', recipient_id: 'local', temporary_group_id: null }} title="终端私聊设置" />
-    </div>}
-    {(history.data?.hasOlder || readingOlder) && <div className="console-chat-pages">
-      {history.data?.hasOlder && <Button type="button" disabled={history.paging}
+    {!history.denied && <Inline>
+      <Button onClick={() => setSettings('web')} aria-haspopup="dialog"><Icon name="settings" />网页私聊设置</Button>
+      <Button onClick={() => setSettings('terminal')} aria-haspopup="dialog"><Icon name="settings" />终端私聊设置</Button>
+      {settings && <SessionSettingsDialog key={settings} open onOpenChange={() => setSettings(null)}
+        conversation={{ platform: settings, account_id: '', kind: 'local', recipient_id: 'local', temporary_group_id: null }}
+        title={settings === 'web' ? '网页私聊设置' : '终端私聊设置'} />}
+    </Inline>}
+    {((history.data?.hasOlder && scroll.atTop) || readingOlder) && <div className="console-chat-pages">
+      {history.data?.hasOlder && scroll.atTop && <Button type="button" disabled={history.paging}
         onClick={() => { scroll.capturePosition(); void history.loadOlder(); }}>更早的消息</Button>}
       {readingOlder && <Button type="button" disabled={history.paging} onClick={showLatest}>返回最新消息</Button>}
     </div>}

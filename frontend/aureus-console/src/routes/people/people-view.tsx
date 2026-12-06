@@ -1,6 +1,7 @@
+import { Icon } from '../../ui/icons/Icon'
 import { type FormEvent, useState } from 'react'
 
-import { Button, Card, Disclosure, Field, Input, NoticeSurface } from '../../ui'
+import { Badge, Button, Card, Disclosure, Field, Inline, Input, NoticeSurface, Progress } from '../../ui'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 
 import { accountKey, accountWidth, linkCounts, personActions, type AccountAddress, type PeopleChange,
@@ -11,7 +12,8 @@ const platformLabel = (name: string) => ({ qq: 'QQ', web: '网页', terminal: '�
 
 export function PeopleCard({ card, open }: { card: PersonCard; open: () => void }) {
   return <li className="ui-card people-card">
-    <button type="button" className="ui-nav-item people-card-title" aria-haspopup="dialog" onClick={open}>{card.name}</button>
+    <button type="button" className="ui-nav-item people-card-title" aria-haspopup="dialog" onClick={open}><Icon name="people" />{card.name}</button>
+    <Inline gap="xs">{card.is_user && <Badge tone="ok">主人</Badge>}{card.special && <Badge>特别关心</Badge>}{[...new Set(card.accounts.map(([platform]) => platform))].map(platform => <Badge key={platform}>{platformLabel(platform)}</Badge>)}</Inline>
     {card.accounts.length > 0 && <Disclosure className="people-accounts" summary="账号详情">
       <p>{card.accounts.map(pair => pair.join(':')).join(' · ')}</p>
     </Disclosure>}
@@ -19,6 +21,8 @@ export function PeopleCard({ card, open }: { card: PersonCard; open: () => void 
     {Number.isInteger(card.account_count) && Number.isInteger(card.platform_count) &&
       <p>已关联 {card.account_count} 个账号 · {card.platform_count} 个平台</p>}
     <p className="people-affinity">{card.affinity === null ? '好感未启用' : `好感 ${card.affinity.toFixed(1)}`}</p>
+    {card.affinity !== null && <Progress aria-label={`${card.name}的好感`} max={100} value={card.affinity} />}
+    <p className="people-first-seen">首次记录 · {Number.isFinite(new Date(card.first_seen).getTime()) ? firstSeenFormat.format(new Date(card.first_seen)) : card.first_seen}</p>
     {card.is_robot && <p>{card.robot_source === 'planner' ? '规划器' : '维护者'}标记 · {card.robot_verified ? '已验证' : '未验证'}</p>}
     <p>{card.profile_summary || '暂无画像'}</p>
   </li>
@@ -73,10 +77,10 @@ export function PersonEditor({ person, editing, pending, save }: {
   }
 
   return <div className="people-details">
-    <section><h3>账号</h3>{person.accounts.map((pair, index) => <p key={index}>{pair.join(':')}</p>)}</section>
-    <section><h3>首次记录</h3><p>{Number.isFinite(firstSeen.getTime()) ? firstSeenFormat.format(firstSeen) : person.first_seen}</p></section>
-    <section><h3>好感</h3><p>{person.affinity_text}</p></section>
-    <section><h3>画像</h3>
+    <section className="ui-panel"><h3>账号</h3>{person.accounts.map((pair, index) => <p key={index}>{pair.join(':')}</p>)}</section>
+    <section className="ui-panel"><h3>首次记录</h3><p>{Number.isFinite(firstSeen.getTime()) ? firstSeenFormat.format(firstSeen) : person.first_seen}</p></section>
+    <section className="ui-panel"><h3>好感</h3><p>{person.affinity_text}</p></section>
+    <section className="ui-panel"><h3>画像</h3>
       {currentProfile ? <>
         <p>{currentProfile.summary}</p>
         {currentProfile.can_rollback && <Button type="button" disabled={pending}
@@ -95,7 +99,7 @@ export function PersonEditor({ person, editing, pending, save }: {
       onCancel={() => setReview(undefined)} onConfirm={async () => {
         if (review && await save({ kind: 'profile-refresh', personId: person.person_id, ...review })) setReview(undefined)
       }} />}
-    <section><h3>跨平台关联</h3>{person.is_user ? <p>主人账号只能通过验证码绑定。</p> : <>
+    <section className="ui-panel"><h3>跨平台关联</h3>{person.is_user ? <p>主人账号只能通过验证码绑定。</p> : <>
       {person.links.length === 0 && <p>暂无关联账号。</p>}
       {person.links.map((link, index) => {
         const unique = counts.get(accountKey(link)) === 1
@@ -109,7 +113,7 @@ export function PersonEditor({ person, editing, pending, save }: {
       {permissions.link && <AccountForm label="关联账号" disabled={pending}
         onAddress={address => save({ kind: 'link', personId: person.person_id, address })} />}
     </>}</section>
-    {person.clues.length > 0 && <section><h3>人物线索</h3>{person.clues.map((clue, index) => <p key={index}>{clue}</p>)}</section>}
+    {person.clues.length > 0 && <section className="ui-panel"><h3>人物线索</h3>{person.clues.map((clue, index) => <p key={index}>{clue}</p>)}</section>}
     <div className="people-actions">
       {permissions.special && <Button type="button" disabled={pending}
         onClick={() => void save({ kind: 'special', personId: person.person_id, special: !person.special })}>
