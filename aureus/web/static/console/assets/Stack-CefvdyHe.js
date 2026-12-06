@@ -1,1 +1,0 @@
-import{j as r,a9 as e}from"./index-5sOINtJK.js";function c({gap:a="md",align:s="stretch",className:t,...i}){return r.jsx("div",{...i,className:e("ui-stack",t),"data-gap":a,"data-align":s})}export{c as S};
