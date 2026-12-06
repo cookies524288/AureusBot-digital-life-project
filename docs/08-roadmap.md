@@ -341,7 +341,8 @@
 | 3.175 | D318 | [主控制台前端深度收口（积木普及、圆角/层级/阴影门禁、断点与旧样式清理）](tasks/3.175-frontend-console-deep-unification.md) | 已完成，维护者确认实机验收通过 |
 | 3.176 | D319 | [学习工作台功能等价重写并入主控制台架构](tasks/3.176-learning-workbench-console-rewrite.md) | 已完成，维护者确认实机验收通过 |
 | 3.177 | D320 | [Planner 工具参数归一化补全与 2 次纠错重试机会](tasks/3.177-planner-tool-arg-validation-and-retry.md) | 已完成，维护者确认实机验收通过 |
-| 3.178 | D321 | [默认内置材质与 16×16 像素图标视觉打磨](tasks/3.178-default-material-and-pixel-icons-polish.md) | 待评审，代码已合入本地 main，待维护者实机验收 |
+| 3.178 | D321 | [默认内置材质与 16×16 像素图标视觉打磨](tasks/3.178-default-material-and-pixel-icons-polish.md) | 已完成，维护者确认实机验收通过 |
+| 3.179 | D322 | [学习工作台 UI 体验升级与表情包矩阵审批](tasks/3.179-learning-workbench-ui-polish.md) | 待实现 |
 
 ### Phase 4 · 双手
 
