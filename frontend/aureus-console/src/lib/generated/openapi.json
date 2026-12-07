@@ -3852,22 +3852,6 @@
             ],
             "title": "Last Boredom Relief"
           },
-          "social_battery": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Social Battery"
-          },
-          "social_battery_low": {
-            "default": false,
-            "title": "Social Battery Low",
-            "type": "boolean"
-          },
           "social_need": {
             "anyOf": [
               {

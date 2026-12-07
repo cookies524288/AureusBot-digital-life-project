@@ -95,7 +95,7 @@ class ProactiveCoordinator:
         """读取主动材料，按社交需要、待续话题和退避判断是否创建工作。"""
         tracker = self._tracker
         reading = read_body()
-        if not tracker.global_ready(now) or (reading is not None and reading.social_battery.low):
+        if not tracker.global_ready(now):
             return None
         scored: list[tuple[ProactiveCandidate, MoodReading | None, str, tuple[int, ...], bool]] = []
         finding = (

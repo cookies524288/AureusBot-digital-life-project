@@ -26,12 +26,10 @@ from aureus.heartbeat import (
     Perception,
     TrustLevel,
 )
-from aureus.heartbeat.events import EVENT_REPLY_DELIVERED, EVENT_REPLY_DELIVERY_FAILED
 from aureus.identity import Identity
 from aureus.organs import CallAttempt, OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
 from aureus.timeline import (
-    ActorType,
     TimelineDatabase,
     TimelineQuery,
     TimelineRecord,
@@ -397,47 +395,6 @@ async def test_circadian_adjusts_periodic_tick_and_can_be_disabled(
     enabled.clock.advance(timedelta(hours=18))
     await enabled.beat()
     assert await enabled.heartbeat.seconds_until_next_beat() == TICK
-
-
-async def test_social_battery_restores_from_confirmed_rounds_after_reopening(
-    made: list[Rig], tmp_path: Path
-) -> None:
-    before = make_rig(made, tmp_path, circadian_enabled=False)
-    for reply_id in range(14):
-        for segment in (1, 2):
-            await before.timeline.async_append(
-                EVENT_REPLY_DELIVERED,
-                "合成回执",
-                ActorType.ME,
-                metadata={"reply_id": reply_id, "segment": segment},
-            )
-    await before.timeline.async_append(
-        EVENT_REPLY_DELIVERY_FAILED, "合成失败", ActorType.SYSTEM, metadata={"reply_id": 14}
-    )
-    await before.beat()
-    reading = before.heartbeat.vital_signs()
-    assert reading is not None
-    assert reading["social_battery"] == pytest.approx(0.16)
-    assert reading["social_battery_low"]
-    assert before.heartbeat._conversation_pace(None) > 1
-    before.timeline.close()
-    before.ledger.close()
-
-    after = make_rig(made, tmp_path, circadian_enabled=False)
-    await after.beat()
-    assert after.heartbeat.vital_signs() == reading
-    after.say("还有精力回我吗")
-    await after.beat()
-    await after.settle()
-    assert any(message.content == "嗯。" for message in after.sent)
-
-    disabled = make_rig(
-        made, tmp_path, social_battery_enabled=False, circadian_enabled=False
-    )
-    await disabled.beat()
-    disabled_signs = disabled.heartbeat.vital_signs()
-    assert disabled_signs is not None and disabled_signs["social_battery"] is None
-    assert disabled.heartbeat._conversation_pace(None) == 1
 
 
 async def test_a_new_message_wakes_the_heartbeat_at_night(made: list[Rig], tmp_path: Path) -> None:

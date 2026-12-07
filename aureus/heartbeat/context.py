@@ -604,9 +604,16 @@ def _dialogue_line(record: TimelineRecord, user_name: str, timezone: tzinfo | No
             f"{prefix}（第 {index}/{len(segments)} 段）：{_one_line(segment)}"
             for index, segment in enumerate(segments, start=1)
         )
+    poke_hint = (
+        "（这是一种友好的弱提醒方式，你通常喜欢戳回去，啥也不说）"
+        if record.actor_type in (ActorType.USER, ActorType.PERSON)
+        and record.metadata.get("channel") == "qq"
+        and isinstance(message_id, str) and message_id.startswith("poke:")
+        else ""
+    )
     return "\n".join(
         [
-            f"{prefix}：{_one_line(record.content)}",
+            f"{prefix}：{_one_line(record.content)}{poke_hint}",
             *(_one_line(line) for line in record.metadata.get("chat_references", ())),
         ]
     )

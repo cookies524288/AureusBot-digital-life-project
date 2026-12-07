@@ -789,6 +789,22 @@ def test_legacy_stress_backlog_full_is_ignored(tmp_path: Path) -> None:
     assert config.body.stress_window_calls == 20
 
 
+def test_legacy_social_battery_settings_are_ignored(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path)
+    write_runtime_config(
+        paths,
+        """[body]
+social_battery_enabled = false
+social_battery_private_cost = 0.06
+social_battery_group_cost = 0.035
+social_battery_recovery_half_life_hours = 2.0
+social_battery_low_at = 0.25
+circadian_enabled = false
+""",
+    )
+    assert load_runtime_config(paths).body == BodyConfig(circadian_enabled=False)
+
+
 def test_body_unknown_field_is_still_reported(tmp_path: Path) -> None:
     """丢掉旧键不等于放宽 extra="forbid"：真正未知的键仍要报错（D153）。"""
     paths = AureusPaths(tmp_path)

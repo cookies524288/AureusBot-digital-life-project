@@ -65,10 +65,6 @@ def describe_body_state(reading: BodyReading, config: BodyConfig, reply_approach
             else f"距上次和用户好好聊过 {social.hours_since:.1f} 小时"
         )
         lines.append(f"社交需求 {social.level:.0%}（{level}）：{elapsed}")
-    if reading.social_battery.enabled:
-        battery = reading.social_battery
-        suffix = "（偏低，独处一会儿就能恢复）" if battery.low else ""
-        lines.append(f"社交电量 {battery.level:.0%}{suffix}")
     if reading.circadian.enabled:
         rhythm = reading.circadian
         lines.append(f"昼夜活力 {rhythm.vitality:.0%}（{rhythm.label}）")

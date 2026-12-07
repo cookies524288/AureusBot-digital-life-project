@@ -306,13 +306,6 @@ config_version = 1
 # 达到多少算偏高（大于 0、不超过 1）。
 # social_need_high_at = 0.7
 
-# 社交电量（D338）：近期交谈消耗电量，休息恢复，与 Token 预算无关。
-# social_battery_enabled = true
-# social_battery_private_cost = 0.06
-# social_battery_group_cost = 0.035
-# social_battery_recovery_half_life_hours = 2.0
-# social_battery_low_at = 0.25
-
 # 昼夜活力（D338）：根据本地时间平滑调整交流节奏。
 # circadian_enabled = true
 # circadian_peak_hour = 21.0

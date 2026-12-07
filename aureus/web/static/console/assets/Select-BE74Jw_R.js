@@ -1,0 +1,1 @@
+import{j as s,ac as e}from"./index-BetZYIiK.js";function m({size:a="md",className:t,...c}){return s.jsx("span",{className:e("ui-select-wrap",t),children:s.jsx("select",{...c,className:e("ui-select",a==="sm"&&"ui-select-sm")})})}export{m as S};

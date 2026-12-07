@@ -454,6 +454,7 @@ class PlannerNavigation:
                         event_type=EVENT_MESSAGE,
                         content=message.perception.content,
                         metadata={
+                            "channel": key.platform,
                             "message_id": (
                                 message.perception.route.message_id
                                 if message.perception.route else ""

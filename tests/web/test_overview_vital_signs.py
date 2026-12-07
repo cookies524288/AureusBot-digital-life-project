@@ -14,8 +14,6 @@ def test_vital_signs_are_structured_and_live_under_overview_cache(tmp_path: Path
         assert first.status_code == 200
         assert first.json()["vital_signs"] is None
         rig.heartbeat.vital_signs_value = {
-            "social_battery": 0.18,
-            "social_battery_low": True,
             "circadian_vitality": 0.92,
             "circadian_label": "晚间活跃期",
             "social_need": 0.75,

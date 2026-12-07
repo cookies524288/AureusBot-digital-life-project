@@ -152,6 +152,23 @@ def test_reopen_recreates_nothing_lost(tmp_path: Path, clock: ManualClock) -> No
         second.close()
 
 
+def test_legacy_battery_column_is_preserved_without_sampling_it(
+    tmp_path: Path, store: BodySampleStore,
+) -> None:
+    sample = make_sample()
+    store.append(sample)
+    with sqlite3.connect(tmp_path / "aureus.db") as db:
+        db.execute("ALTER TABLE body_samples ADD COLUMN social_battery REAL")
+        db.execute("UPDATE body_samples SET social_battery = 0.2")
+    newer = make_sample(START + timedelta(minutes=1))
+    store.append(newer)
+    assert store.since(START) == [sample, newer]
+    with sqlite3.connect(tmp_path / "aureus.db") as db:
+        assert db.execute("SELECT social_battery FROM body_samples ORDER BY id").fetchall() == [
+            (0.2,), (None,),
+        ]
+
+
 def test_use_before_open_raises(tmp_path: Path, clock: ManualClock) -> None:
     closed = BodySampleStore(tmp_path / "aureus.db", clock)
     with pytest.raises(RuntimeError):

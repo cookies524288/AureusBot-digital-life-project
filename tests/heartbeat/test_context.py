@@ -4,6 +4,7 @@ import pytest
 
 from aureus.heartbeat import EVENT_SHUT_DOWN, assess_downtime
 from aureus.heartbeat.context import (
+    _dialogue_line,
     age_on,
     build_judge_prompt,
     build_reply_request,
@@ -43,6 +44,28 @@ def message(record_id: int, actor: ActorType, content: str, minutes_ago: int) ->
         content=content,
         visibility=VisibilityScope.USER_ONLY,
     )
+
+
+@pytest.mark.parametrize(
+    ("actor", "channel", "message_id", "with_hint"),
+    [
+        (ActorType.PERSON, "qq", "poke:incoming", True),
+        (ActorType.USER, "qq", "poke:owner", True),
+        (ActorType.ME, "qq", "poke:outgoing", False),
+        (ActorType.PERSON, "qq", "101", False),
+        (ActorType.USER, "web", "poke:unrelated", False),
+    ],
+)
+def test_poke_guidance_changes_only_inbound_qq_prompt_rendering(
+    actor: ActorType, channel: str, message_id: str, with_hint: bool,
+) -> None:
+    original = "戳了戳你"
+    record = message(1, actor, original, 0).model_copy(
+        update={"metadata": {"channel": channel, "message_id": message_id}},
+    )
+    hint = "（这是一种友好的弱提醒方式，你通常喜欢戳回去，啥也不说）"
+    assert _dialogue_line(record, "阿明", CHINA).endswith(original + (hint if with_hint else ""))
+    assert record.content == original
 
 
 @pytest.mark.parametrize(

@@ -79,10 +79,10 @@ class BoredomDriveCoordinator:
         """读数刷新时由本动作的完成结算负责处理对应凭据。"""
         return self._attempt.decision.action if self._attempt is not None else None
 
-    def rank(self, *, low_battery: bool, now: datetime) -> list[BoredomDriveDecision]:
+    def rank(self, *, high_fatigue: bool = False, now: datetime) -> list[BoredomDriveDecision]:
         """独立冷却后按倾向选取；当前门禁由各动作入口检查。"""
         weights = {
-            BoredomActionKind.CHAT_OUTREACH: 0.1 if low_battery else 0.9,
+            BoredomActionKind.CHAT_OUTREACH: 0.1 if high_fatigue else 0.9,
             BoredomActionKind.READ_INBOX: 0.85,
             BoredomActionKind.EXPLORE: 0.75,
             BoredomActionKind.QZONE: 0.70,
@@ -163,7 +163,7 @@ class BoredomDriveCoordinator:
             return False
         now = heartbeat._clock.now()
         baseline = await asyncio.to_thread(heartbeat._timeline.get_latest_id)
-        for decision in self.rank(low_battery=reading.social_battery.low, now=now):
+        for decision in self.rank(high_fatigue=reading.fatigue.high, now=now):
             if _initiative_busy(heartbeat):
                 return False
             await _try_start(heartbeat, decision.action, self._random)

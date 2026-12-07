@@ -7,18 +7,16 @@ import logging
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import asdict, replace
-from datetime import timedelta
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from aureus.body import sample_from_reading
-from aureus.body.signals import SOCIAL_BATTERY_WINDOW_HOURS, GlobalBoredomReading
+from aureus.body.signals import GlobalBoredomReading
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
 from aureus.heartbeat import (
     language_runner,
 )
 from aureus.heartbeat.events import (
     EVENT_COGNITIVE_STATE,
-    EVENT_REPLY_DELIVERED,
     EVENT_SELF_CHECK,
 )
 from aureus.heartbeat.heartbeat_routing import _platform_key
@@ -40,7 +38,6 @@ from aureus.hormones import (
 from aureus.mood import MoodReading
 from aureus.timeline import (
     ActorType,
-    TimelineQuery,
     VisibilityScope,
 )
 
@@ -64,8 +61,6 @@ _HORMONE_NAMES = {"anger": "怒气", "joy": "愉悦", "hurt": "低落", "surpris
 class VitalSignsReading(TypedDict):
     """当前生命节律读数，供操作台总览读取。"""
 
-    social_battery: float | None
-    social_battery_low: bool
     circadian_vitality: float | None
     circadian_label: str | None
     social_need: float | None
@@ -92,8 +87,6 @@ def vital_signs(self: Heartbeat) -> VitalSignsReading | None:
         self._body.read_boredom(stimulation.last_stimulation_at) if self._body else reading.boredom
     )
     return VitalSignsReading(
-        social_battery=reading.social_battery.level if reading.social_battery.enabled else None,
-        social_battery_low=reading.social_battery.low,
         circadian_vitality=reading.circadian.vitality if reading.circadian.enabled else None,
         circadian_label=reading.circadian.label if reading.circadian.enabled else None,
         social_need=reading.social_need.level if reading.social_need.enabled else None,
@@ -193,9 +186,6 @@ def _describe_signals(self: Heartbeat) -> list[str]:
             else f"距有效对话 {need.hours_since:.1f} 小时"
         )
         parts.append(f"社交需求 {need.level:.0%}（{elapsed}）")
-    if reading.social_battery.enabled:
-        suffix = "（偏低）" if reading.social_battery.low else ""
-        parts.append(f"社交电量 {reading.social_battery.level:.0%}{suffix}")
     if reading.circadian.enabled:
         parts.append(f"昼夜活力 {reading.circadian.vitality:.0%}（{reading.circadian.label}）")
     if reading.boredom.enabled:
@@ -214,28 +204,9 @@ async def _read_body(self: Heartbeat) -> None:
         if stimulation.enabled:
             previous = body.read_boredom(stimulation.last_stimulation_at)
             await stimulation.refresh(previous.level, ignored_action=self._boredom_drive.action)
-        deliveries = ()
-        if body.config.social_battery_enabled and not self._config.roleplay_mode:
-            records = await self._timeline.async_query(
-                TimelineQuery(
-                    event_type=EVENT_REPLY_DELIVERED,
-                    since_time=self._clock.now() - timedelta(hours=SOCIAL_BATTERY_WINDOW_HOURS),
-                    limit=-1,
-                )
-            )
-            by_reply = {}
-            for record in records:
-                if record.metadata.get("social_action") or record.metadata.get("chat_play"):
-                    continue
-                reply_id = record.metadata.get("reply_id", record.id)
-                by_reply.setdefault(
-                    reply_id, (record.timestamp, record.metadata.get("message_type") == "group")
-                )
-            deliveries = tuple(by_reply.values())
         self._reading = await asyncio.to_thread(
             body.read,
             self._last_conversation_at,
-            social_deliveries=deliveries,
             last_stimulation_at=stimulation.last_stimulation_at,
         )
         if self._config.roleplay_mode:

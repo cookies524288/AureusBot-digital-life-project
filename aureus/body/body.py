@@ -6,7 +6,6 @@
 """
 
 import logging
-from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -16,14 +15,12 @@ from aureus.body.signals import (
     FatigueReading,
     GlobalBoredomReading,
     SleepReading,
-    SocialBatteryReading,
     SocialNeedReading,
     StressReading,
     compute_circadian_vitality,
     compute_fatigue,
     compute_global_boredom,
     compute_sleep,
-    compute_social_battery,
     compute_social_need,
     compute_stress,
 )
@@ -43,7 +40,6 @@ class BodyReading:
     stress: StressReading
     sleep: SleepReading
     social_need: SocialNeedReading = field(default_factory=lambda: SocialNeedReading(enabled=False))
-    social_battery: SocialBatteryReading = field(default_factory=SocialBatteryReading)
     circadian: CircadianReading = field(default_factory=CircadianReading)
     boredom: GlobalBoredomReading = field(default_factory=GlobalBoredomReading)
 
@@ -84,14 +80,12 @@ class Body:
         self,
         last_conversation_at: datetime | None = None,
         *,
-        social_deliveries: Sequence[tuple[datetime, bool]] = (),
         last_stimulation_at: datetime | None = None,
     ) -> BodyReading:
         """读全部信号。
 
         Args:
             last_conversation_at: 上一次和用户有效对话的时刻，由心跳提供（D76）。
-            social_deliveries: 十二小时内成功投递的对话轮次，含时间与群聊标记（D338）。
             last_stimulation_at: 上一次从时间线确认的有效活动时刻（D338）。
 
         Raises:
@@ -107,9 +101,6 @@ class Body:
             stress=self.read_stress(),
             sleep=sleep,
             social_need=compute_social_need(last_conversation_at, now, self._config),
-            social_battery=compute_social_battery(
-                social_deliveries, now, self._config, night=sleep.night
-            ),
             circadian=circadian,
             boredom=compute_global_boredom(
                 now, last_stimulation_at, self._started_at, circadian.vitality, self._config

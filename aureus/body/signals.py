@@ -15,7 +15,6 @@ from aureus.common import BodyConfig
 
 # 自检通知里最多列几条失败原因：够定位问题，又不会刷屏。
 MAX_FAILURE_REASONS = 3
-SOCIAL_BATTERY_WINDOW_HOURS = 12
 _HOURS_PER_DAY = 24.0
 _AFTERNOON_DIP_HOUR = 14.0
 _AFTERNOON_DIP_WIDTH_HOURS = 3.0
@@ -102,16 +101,6 @@ class SocialNeedReading:
     high: bool = False
 
 
-@dataclass(frozen=True)
-class SocialBatteryReading:
-    """近期真正在聊天上花掉的电量（D338）。"""
-
-    enabled: bool = False
-    level: float = 1.0
-    low: bool = False
-    recent_cost: float = 0.0
-
-
 CircadianPhase = Literal["dawn", "morning", "afternoon_dip", "evening_peak", "late_night"]
 
 
@@ -123,29 +112,6 @@ class CircadianReading:
     vitality: float = 1.0
     phase: CircadianPhase = "evening_peak"
     label: str = "晚间活跃期"
-
-
-def compute_social_battery(
-    deliveries: Sequence[tuple[datetime, bool]],
-    now: datetime,
-    config: BodyConfig,
-    *,
-    night: bool = False,
-) -> SocialBatteryReading:
-    """按成功送达的群聊或私聊回复及其衰减计算电量。"""
-    if not config.social_battery_enabled:
-        return SocialBatteryReading()
-    half_life = config.social_battery_recovery_half_life_hours / (2 if night else 1)
-    cost = 0.0
-    for delivered_at, is_group in deliveries:
-        age = max(0.0, (now - delivered_at).total_seconds()) / 3600.0
-        if age <= SOCIAL_BATTERY_WINDOW_HOURS:
-            base = (
-                config.social_battery_group_cost if is_group else config.social_battery_private_cost
-            )
-            cost += base * 2 ** (-age / half_life)
-    level = max(0.0, 1.0 - cost)
-    return SocialBatteryReading(True, level, level < config.social_battery_low_at, cost)
 
 
 def _circadian_phase(hour: float) -> tuple[CircadianPhase, str]:

@@ -2,12 +2,14 @@
 
 import asyncio
 from datetime import timedelta
+from typing import Never
 
 import pytest
 
 from aureus.common import BodyConfig, HeartbeatConfig
 from aureus.heartbeat import MessageKind, Perception, TrustLevel
 from aureus.heartbeat.boredom_drive import BoredomActionKind
+from aureus.heartbeat.chat_plugins import ChatPluginTools
 from aureus.heartbeat.events import (
     EVENT_BOREDOM_RELIEVED,
     EVENT_BOREDOM_TRIGGERED,
@@ -17,7 +19,7 @@ from aureus.heartbeat.heartbeat_navigation import ENTERED_TASK, WEB_KEY
 from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.perception import MessageRoute
-from aureus.organs import OrganRequest, OrganResponse, ToolCall
+from aureus.organs import CallAttempt, OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import ActorType, VisibilityScope
 from tests.heartbeat.test_initiative_flow import Env, finish, submit
 from tests.heartbeat.test_initiative_flow import env as test_env
@@ -218,13 +220,14 @@ async def test_halt_during_reminiscence_cancels_without_reply_notice(
     entered = asyncio.Event()
     cancelled = asyncio.Event()
 
-    async def blocked(request: OrganRequest) -> OrganResponse:
+    async def blocked(request: OrganRequest) -> Never:
         assert request.context["task"] == "boredom_reminisce"
         entered.set()
         try:
             await asyncio.Future()
         finally:
             cancelled.set()
+        pytest.fail("反刍必须由急停取消")
 
     monkeypatch.setattr(test_env.organs, "call", blocked)
     test_env.clock.advance(timedelta(minutes=20))
@@ -241,12 +244,10 @@ async def test_halt_during_reminiscence_cancels_without_reply_notice(
     )
 
 
-async def test_low_battery_chooses_private_reminiscence_and_rotates(test_env: Env) -> None:
-    config = body_config().model_copy(update={"social_battery_private_cost": 0.3})
+async def test_high_fatigue_chooses_private_reminiscence_and_rotates(test_env: Env) -> None:
+    config = body_config().model_copy(update={"fatigue_free_calls": 0, "fatigue_full_calls": 1})
     rig = test_env.build(body=config)
     heartbeat = rig.heartbeat
-    for _ in range(4):
-        await rig.exchange("继续聊天")
     heartbeat.update_available_organs(frozenset({"summarizer", "planner", "replyer"}))
     rig.timeline.append(
         "diary_written",
@@ -256,8 +257,11 @@ async def test_low_battery_chooses_private_reminiscence_and_rotates(test_env: En
     )
     await heartbeat.beat()
     test_env.clock.advance(timedelta(minutes=20))
+    rig.ledger.record("planner", [CallAttempt("m", "p", prompt_tokens=10, completion_tokens=1)])
     await heartbeat.beat()
-    assert heartbeat._reading is not None and heartbeat._reading.social_battery.low
+    assert heartbeat._reading is not None and heartbeat._reading.fatigue.high
+    ranked = heartbeat._boredom_drive.rank(high_fatigue=True, now=test_env.clock.now())
+    assert ranked[-1].action is BoredomActionKind.CHAT_OUTREACH
     assert heartbeat._boredom_drive.action is BoredomActionKind.MEMORY_REMINISCE
     await finish(rig)
     test_env.clock.advance(timedelta(minutes=20))
@@ -268,10 +272,12 @@ async def test_low_battery_chooses_private_reminiscence_and_rotates(test_env: En
     ]
 
 
+@pytest.mark.parametrize("wait", [False, True], ids=["reply", "wait"])
 async def test_inbox_relieves_only_after_entering_conversation(
-    test_env: Env, monkeypatch: pytest.MonkeyPatch
+    test_env: Env, monkeypatch: pytest.MonkeyPatch, wait: bool,
 ) -> None:
-    rig = test_env.build(body=body_config())
+    config = body_config()
+    rig = test_env.build(body=config)
     heartbeat = rig.heartbeat
     store = InboxStore(test_env.path / "aureus.db", test_env.clock)
     inbox = InboxAttention(
@@ -288,6 +294,10 @@ async def test_inbox_relieves_only_after_entering_conversation(
     heartbeat._platform_inbox = inbox
     heartbeat.attach_channel("qq", rig.sent.append)
     heartbeat._navigation.directory._inbox = store
+    chat = ChatPluginTools(store, test_env.clock, heartbeat._config)
+    chat.allows = inbox.allows
+    heartbeat._conversation.chat_plugins = chat
+    heartbeat._conversation.planning.chat_plugins = chat
 
     async def no_names() -> list[tuple[str, str]]:
         return []
@@ -316,6 +326,10 @@ async def test_inbox_relieves_only_after_entering_conversation(
                     ),
                 ),
             )
+        if wait and request.context.get("task") == "plan":
+            assert any(tool.name == "wait" for tool in request.tools)
+            action = ToolCall("wait", "wait", {"seconds": 5})
+            return OrganResponse("planner", "", tool_calls=(action,))
         return await original_call(request)
 
     monkeypatch.setattr(test_env.organs, "call", select)
@@ -337,6 +351,15 @@ async def test_inbox_relieves_only_after_entering_conversation(
     await finish(rig)
     assert inbox.active_conversation == new.conversation
     await finish(rig)
+    if wait:
+        assert chat.has_timed_items() and chat.remaining() == 5
+        assert heartbeat._boredom_drive.action is None
+        assert not heartbeat._navigation.boredom and not rig.sent
+        assert not rig.records(EVENT_BOREDOM_RELIEVED)
+        assert heartbeat._boredom_drive._available_after[BoredomActionKind.READ_INBOX] == (
+            test_env.clock.now() + timedelta(minutes=config.boredom_retry_cooldown_minutes)
+        )
+        return
     [sent] = rig.sent
     assert sent.confirm_platform_delivery is not None
     sent.confirm_platform_delivery("read-inbox")

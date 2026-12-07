@@ -32,9 +32,6 @@ export function VitalSignsPanel({ signs }: { signs?: VitalSigns | null }) {
       <h2 className="ov-label"><ShellIcon name="pulse" />生命节律与活力</h2>
     </Inline>
       <Grid columns={2}>
-        <VitalReading label="社交电量" level={signs.social_battery}
-          status={signs.social_battery == null ? '已关闭' : signs.social_battery_low ? '偏低' : '充沛'}
-          tone={signs.social_battery_low ? 'warn' : 'neutral'} />
         <VitalReading label="昼夜活力" level={signs.circadian_vitality}
           status={signs.circadian_label ?? '已关闭'} />
         <VitalReading label={wearinessScope ? `当前会话厌倦值 · ${wearinessScope}` : '当前会话厌倦值'}

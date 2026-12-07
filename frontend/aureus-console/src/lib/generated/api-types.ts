@@ -591,8 +591,6 @@ export interface components {
       "global_boredom"?: (number) | (null);
       "global_boredom_high"?: boolean;
       "last_boredom_relief"?: (string) | (null);
-      "social_battery"?: (number) | (null);
-      "social_battery_low"?: boolean;
       "social_need"?: (number) | (null);
       "social_need_high"?: boolean;
     };

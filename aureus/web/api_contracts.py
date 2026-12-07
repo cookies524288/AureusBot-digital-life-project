@@ -122,8 +122,6 @@ class ReplyReferenceResponse(BaseModel):
 class VitalSignsSnapshot(BaseModel):
     """生命节律面板所需的数值与状态。"""
 
-    social_battery: float | None = None
-    social_battery_low: bool = False
     circadian_vitality: float | None = None
     circadian_label: str | None = None
     social_need: float | None = None

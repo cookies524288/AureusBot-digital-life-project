@@ -356,9 +356,7 @@ def _conversation_pace(self: Heartbeat, key: ConversationKey | None) -> float:
         return 1.0
     pace = 1.0
     if self._reading is not None:
-        battery, rhythm = self._reading.social_battery, self._reading.circadian
-        if battery.enabled:
-            pace += 0.35 * max(0.0, 0.6 - battery.level) / 0.6
+        rhythm = self._reading.circadian
         if rhythm.enabled:
             pace += 0.25 * max(0.0, 0.7 - rhythm.vitality) / 0.7
     if key is not None:
@@ -439,7 +437,7 @@ async def _conversation_job(
     strategy = self._current_strategy()
     route = ConversationKey.from_perception(target) if target.route is not None else None
     weariness_high = route is not None and self._weariness.reading(self._clock.now(), route).high
-    if weariness_high or (self._reading is not None and self._reading.social_battery.low):
+    if weariness_high:
         strategy = strategy.shorten()
     return await self._conversation._conversation_job(
         target,

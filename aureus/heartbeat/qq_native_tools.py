@@ -100,7 +100,12 @@ class QQNativeTool:
 
 
 QQ_NATIVE_TOOLS = (
-    QQNativeTool("qq_poke", "戳一戳。私聊缺省为对方，群聊应指定成员。", QQMemberArguments),
+    QQNativeTool(
+        "qq_poke",
+        "戳一戳。私聊缺省为对方，群聊应指定成员。"
+        "收到对方戳一戳时，通常可直接戳回去后调用 stop，不必开口说话。",
+        QQMemberArguments,
+    ),
     QQNativeTool("qq_recall", "撤回当前会话里自己已送达的消息。", QQRecallArguments),
     QQNativeTool("qq_send_face", "单独发送原生 QQ 小黄脸。", QQFaceArguments),
     QQNativeTool("qq_send_asset", "发送当前会话中已登记的素材。", QQAssetArguments),

@@ -128,35 +128,6 @@ class BodyConfig(BaseModel):
         float, meta_field("高社交需求门槛", "社交需求达到多少算偏高。", "body", order=133)
     ] = Field(default=0.7, gt=0, le=1)
 
-    social_battery_enabled: Annotated[
-        bool,
-        meta_field(
-            "社交电量", "聊天消耗社交电量，休息后恢复。低电量时暂缓主动联系。", "body", order=181
-        ),
-    ] = True
-    social_battery_private_cost: Annotated[
-        float,
-        meta_field("私聊电量消耗", "每轮成功投递的私聊回复消耗的社交电量比例。", "body", order=182),
-    ] = Field(default=0.06, ge=0.005, le=0.3)
-    social_battery_group_cost: Annotated[
-        float,
-        meta_field("群聊电量消耗", "每轮成功投递的群聊回复消耗的社交电量比例。", "body", order=183),
-    ] = Field(default=0.035, ge=0.005, le=0.3)
-    social_battery_recovery_half_life_hours: Annotated[
-        float,
-        meta_field(
-            "社交电量恢复半衰期（小时）",
-            "独处时每次聊天留下的消耗在这段时间后减半，夜间恢复速度加倍。",
-            "body",
-            order=184,
-        ),
-    ] = Field(default=2.0, ge=0.2, le=24)
-    social_battery_low_at: Annotated[
-        float,
-        meta_field(
-            "社交电量低值阈值", "低于此比例时暂缓主动联系，并适当缩短回复。", "body", order=185
-        ),
-    ] = Field(default=0.25, ge=0.05, le=0.7)
     circadian_enabled: Annotated[
         bool,
         meta_field(
@@ -241,9 +212,19 @@ class BodyConfig(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def ignore_legacy_stress_backlog_full(cls, value: object) -> object:
-        """旧配置里的 stress_backlog_full 照常读取、忽略（D153）。"""
-        return drop_legacy_keys(value, ("stress_backlog_full",))
+    def ignore_legacy_body_fields(cls, value: object) -> object:
+        """旧配置中的压力积压与社交电量字段仍可读取（D153、D341）。"""
+        return drop_legacy_keys(
+            value,
+            (
+                "stress_backlog_full",
+                "social_battery_enabled",
+                "social_battery_private_cost",
+                "social_battery_group_cost",
+                "social_battery_recovery_half_life_hours",
+                "social_battery_low_at",
+            ),
+        )
 
     @model_validator(mode="after")
     def _check_consistency(self) -> Self:

@@ -38,7 +38,6 @@ class BodySample:
     focus: str
     # 收件箱里排队的条数。只存条数，不存发件人和内容（里面有私聊，D64 第 3 条）。
     inbox_count: int
-    social_battery: float | None = None
     circadian_vitality: float | None = None
     global_boredom: float | None = None
 
@@ -60,7 +59,6 @@ def sample_from_reading(
         night=sleep.night if sleep.enabled else None,
         focus=focus,
         inbox_count=max(inbox_count, 0),
-        social_battery=reading.social_battery.level if reading.social_battery.enabled else None,
         circadian_vitality=reading.circadian.vitality if reading.circadian.enabled else None,
         global_boredom=reading.boredom.level if reading.boredom.enabled else None,
     )
@@ -110,7 +108,6 @@ class BodySampleStore:
                 night INTEGER CHECK (night IN (0, 1)),
                 focus TEXT NOT NULL,
                 inbox_count INTEGER NOT NULL CHECK (inbox_count >= 0),
-                social_battery REAL,
                 circadian_vitality REAL,
                 global_boredom REAL
             )
@@ -132,8 +129,8 @@ class BodySampleStore:
             conn.execute(
                 "INSERT INTO body_samples (timestamp, energy_tier, energy_fraction, used_today,"
                 " daily_quota, fatigue_level, stress_level, night, focus, inbox_count,"
-                " social_battery, circadian_vitality, global_boredom)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " circadian_vitality, global_boredom)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     _format_timestamp(sample.timestamp),
                     sample.energy_tier,
@@ -145,7 +142,6 @@ class BodySampleStore:
                     night,
                     sample.focus,
                     sample.inbox_count,
-                    sample.social_battery,
                     sample.circadian_vitality,
                     sample.global_boredom,
                 ),
@@ -197,7 +193,6 @@ def sample_of(row: sqlite3.Row) -> BodySample:
         night=None if night is None else bool(night),
         focus=row["focus"],
         inbox_count=row["inbox_count"],
-        social_battery=row["social_battery"],
         circadian_vitality=row["circadian_vitality"],
         global_boredom=row["global_boredom"],
     )

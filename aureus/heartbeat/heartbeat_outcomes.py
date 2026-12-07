@@ -359,7 +359,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             and self.allows_emoji_delivery()
             and await _wait_in_conversation(self, target, outcome.plan.wait_seconds, trace)
         )
-        if not waiting:
+        if not waiting or self._navigation.conversation_wait is None:
             rest_navigation()
         if outcome.plan is not None and not callback:
             if self._hormones is not None and outcome.effects and outcome.effects.may_cold_shoulder:
