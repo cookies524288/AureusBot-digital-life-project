@@ -50,11 +50,10 @@ from aureus.heartbeat.perception import (
 )
 from aureus.heartbeat.planner_navigation import NavigationRequest
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig, estimate_tokens, tool_directory
-from aureus.heartbeat.planner_tool_catalog import navigation_tools
+from aureus.heartbeat.planner_tool_catalog import PlannerTool, navigation_tools
 from aureus.heartbeat.planner_tools import (
     PlannerToolLoopConfig,
     PlannerToolOptions,
-    PlatformAction,
     SubagentDispatch,
     SubagentManagement,
     SubagentRequest,
@@ -65,6 +64,7 @@ from aureus.heartbeat.planning import (
     Plan,
 )
 from aureus.heartbeat.platform_history import HistoryQuery
+from aureus.heartbeat.qq_native_actions import QQNativeConversation
 from aureus.heartbeat.recall import (
     MAX_RECALL_CHARS,
     format_recall_hits,
@@ -187,6 +187,10 @@ class ConversationPlanning:
                 and self.platform_history.allows is not None
             ),
         )
+
+    def subagent_tools(self, tools: tuple[PlannerTool, ...]) -> tuple[PlannerTool, ...]:
+        """提供子代理的实际工具定义给控制台。"""
+        return self._subagent.describe_tools(tools)
 
     def _lobby_tools(self, platforms: tuple[str, ...]):
         options = PlannerToolOptions(
@@ -311,7 +315,7 @@ class ConversationPlanning:
             special_contact=bool(
                 known_sender and sender and self._people and not self._people.is_robot(sender.id)
             ),
-            stay_in_conversation=any(
+            stay_in_conversation=job.navigation_opened or any(
                 "inbox_message_id" in record.metadata for record in job.messages
             ),
             quote_source=job.can_quote,
@@ -340,35 +344,37 @@ class ConversationPlanning:
                     writable and chat.config.chat_rechecks_enabled and chat.permitted(source)
                 ),
             )
+        native = None
+        native_allowed = job.qq_native_allowed
+        source_for_native = source or destination
+        if (
+            self._capabilities.qq_actions_enabled and job.qq_native is not None
+            and native_allowed is not None and native_allowed()
+            and key is not None and key.platform == "qq" and key.kind in ("group", "private")
+            and source_for_native is not None and source_for_native.route is not None
+            and self.inbox_store is not None
+            and not review_reason and not job.subagent_callback_text
+        ):
+            native = QQNativeConversation(
+                job.qq_native, self.inbox_store, key, job.history_visibility,
+                source_for_native.route, (*job.history, *job.messages),
+                lambda: planning_current() and self._capabilities.qq_actions_enabled
+                and native_allowed(), job.qq_sender_name,
+            )
+        platform = self._capabilities.qzone
         options = replace(
             options,
             group_play=bool(key and key.kind == "group" and self._config.qq_emoji_play_enabled),
-            qq_actions=bool(
-                self._capabilities.qq_actions_enabled
-                and key
-                and key.temporary_group_id is None
-                and source
-                and still_authorized()
+            conversation_wait=job.navigation_call is not None,
+            qq_conversation=(
+                key.kind if native and key and key.kind in ("group", "private") else None
+            ),
+            qq_profile_like=bool(native and platform and platform.qq.profile_like_enabled),
+            session_notes=bool(
+                self._session_settings is not None and self._config.session_notes_enabled
+                and job.messages
             ),
         )
-        if (
-            self._session_settings is not None
-            and self._config.session_notes_enabled
-            and job.messages
-        ):
-            options = replace(options, session_notes=True)
-        platform = self._capabilities.qzone
-        profile_available = bool(
-            platform
-            and platform.qq.profile_like_enabled
-            and source
-            and source.channel == "qq"
-            and writable
-            and self._context._route_allowed(job.history_route)
-            if job.history_route
-            else False
-        )
-        options = replace(options, qq_profile_like=profile_available)
         tools = planner_tools(options, slimming=True)
         defer_tools = self._config.planner_deferred_tools_enabled
         if job.navigation_call is not None:
@@ -462,6 +468,7 @@ class ConversationPlanning:
             social_context,
             job.session_context,
             job.subagent_callback_text,
+            native.target_guide() if native is not None else "",
             job.navigation_title + ("\n你刚打开了这个聊天窗口。" if job.navigation_opened else ""),
         ]
         if not job.navigation_title and (mention_prompt := _mention_pull_prompt(job)):
@@ -537,29 +544,9 @@ class ConversationPlanning:
             assert history is not None and key is not None
             return await asyncio.to_thread(history.read, key, visibility, query)
 
-        async def read_history(query: HistoryQuery) -> str:
-            result = await read_scoped_history(query)
-            if trace is not None:
-                trace.action_history.update(
-                    {
-                        row["id"]: row["platform_message_id"]
-                        for row in json.loads(result)["messages"]
-                        if row["source"] == "inbox" and row["platform_message_id"]
-                    }
-                )
-            return result
-
         async def chat_lookup(query: ChatRequest) -> str:
             assert chat and source
             return await chat.run(source, query, writable=bool(writable))
-
-        async def submit_platform(action: PlatformAction) -> str:
-            assert platform is not None and source is not None
-            return await platform.profile_like(
-                action.arguments["target_user_id"],
-                action.arguments["times"],
-                frozenset({source.sender_id}),
-            )
 
         pending: CleanupPreview | None = None
         trace = job.round_trace
@@ -618,15 +605,16 @@ class ConversationPlanning:
                 return await self._subagent.run(
                     task,
                     request,
-                    planner_tools(replace(options, subagent=False), slimming=True),
+                    planner_tools(
+                        replace(options, subagent=False, qq_conversation=None), slimming=True
+                    ),
                     partial(
                         dispatch_planner_tools,
                         retrieve=retrieve,
-                        read_history=read_history if options.platform_history else None,
+                        read_history=read_scoped_history if options.platform_history else None,
                         chat_lookup=chat_lookup if options.chat_operations else None,
                         session_note=foreground_note,
                         preview_cleanup=preview_cleanup if options.platform_cleanup else None,
-                        platform_call=submit_platform if profile_available else None,
                     ),
                     synchronous_authorized,
                 )
@@ -640,7 +628,9 @@ class ConversationPlanning:
                 def delegate_authorized() -> bool:
                     return manager.allows(target)
 
-                child_options = replace(options, subagent=False, platform_cleanup=False)
+                child_options = replace(
+                    options, subagent=False, platform_cleanup=False, qq_conversation=None
+                )
                 execute = partial(
                     dispatch_planner_tools,
                     retrieve=retrieve_memory,
@@ -650,7 +640,6 @@ class ConversationPlanning:
                         partial(change_note, current=delegate_authorized)
                         if child_options.session_notes else None
                     ),
-                    platform_call=submit_platform if profile_available else None,
                 )
                 work = partial(
                     self._subagent.run, task, request, planner_tools(child_options, slimming=True),
@@ -694,16 +683,16 @@ class ConversationPlanning:
                 call_planner,
                 retrieve,
                 actions=actions,
-                read_history=read_history if options.platform_history else None,
+                read_history=read_scoped_history if options.platform_history else None,
                 chat_lookup=chat_lookup if options.chat_operations else None,
                 session_note=foreground_note,
                 preview_cleanup=preview_cleanup if options.platform_cleanup else None,
-                platform_call=submit_platform if profile_available else None,
                 still_authorized=still_authorized
                 if options.platform_history or options.chat_operations
                 else planning_current,
                 subagent_dispatch=SubagentDispatch(
                     navigate=job.navigation_call,
+                    native=native.run if native is not None else None,
                     run=delegate if options.subagent and not options.subagent_async else None,
                     spawn=spawn if options.subagent_async else None,
                     manage=manage if options.subagent_async else None,

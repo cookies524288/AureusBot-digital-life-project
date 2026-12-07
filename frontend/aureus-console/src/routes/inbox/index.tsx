@@ -12,6 +12,7 @@ import { groupTitle, inboxTime } from './inbox-display'
 import { InboxAvatar, InboxMedia, makeMediaSession, mediaPath } from './inbox-media'
 import { InboxRetention } from './inbox-retention'
 import { useInboxThread } from './use-inbox-thread'
+import { TemporaryConversationBadge } from './temporary-conversation-badge'
 import QQSettings from './qq-settings'
 import './inbox-thread.css'
 
@@ -141,6 +142,7 @@ export function InboxThread({ entry, backToList, live }: {
         <Icon name="chevronRight" className="inbox-back-icon" />
       </Button>
       <h2 title={entry.name}>{entry.name}</h2>
+      <TemporaryConversationBadge entry={entry} />
     </header>
     {thread.error && <div role="alert"><p>{queryErrorMessage(thread.error)}</p>
       <Button type="button" disabled={busy} onClick={thread.olderFailed ? readOlder : () => void thread.refresh()}>重试</Button></div>}

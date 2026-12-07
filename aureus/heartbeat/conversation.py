@@ -485,7 +485,7 @@ class ConversationFlow:
                 return _ThoughtOutcome(declined=True)
             action = None
             quote_source = self.delivery.quote_decision(selected, decision)
-            if decision.qq_action is not None:
+            if decision.mention_target or decision.mention_user_id is not None:
                 heard = next(
                     (
                         item
@@ -494,16 +494,12 @@ class ConversationFlow:
                     ),
                     None,
                 )
-                action = self.delivery._qq_action(job, decision, heard)
+                action = self.delivery._qq_mention(job, decision, heard)
                 if action is None:
                     _trace_action(
                         job, PlannerAction("reply", "rejected", "动作没有获准的原件、成员或素材")
                     )
                     return _ThoughtOutcome(declined=True)
-                if action.kind != "at":
-                    return _ThoughtOutcome(
-                        plan=decision, target_record_id=decision.target_record_id, qq_action=action
-                    )
             if decision.reply_mode != "text":
                 heard = next(
                     (

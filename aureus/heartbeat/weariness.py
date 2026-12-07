@@ -38,7 +38,7 @@ class WearinessReading:
         percent = f"{self.level:.0%}"
         if self.scope_kind == "group":
             text = f"当前群聊厌倦值：{percent}（冷落 {self.cold_count}/{self.sample_count}）"
-            hint = "。本轮结束后可以考虑转移话题或设置 stay_in_conversation=false 离开休息。"
+            hint = "。本轮结束后可以考虑转移话题或调用 leave_conversation 离开休息。"
         else:
             text = f"当前私聊互动饱和度（厌倦值）：{percent}"
             hint = "。你们已经连续聊了挺久，可以自然换个轻松方向或先歇会儿，不必强撑长篇大论。"

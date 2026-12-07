@@ -184,7 +184,7 @@ class InboxAttention:
         """在调用方确认没有在途工作后结束到期驻留，保留原身份供投递。"""
         if not self._staying or self._residence_deadline is None or now < self._residence_deadline:
             return False
-        self._leave()
+        self.leave()
         self._idle_since = now - _IDLE_BEFORE_READING
         self._wants_to_read = True
         return True
@@ -216,7 +216,7 @@ class InboxAttention:
             if key != exclude and self.allows(key)
         )[:limit]
 
-    def _leave(self) -> None:
+    def leave(self) -> None:
         """不再接新消息，保留本轮的投递资格。"""
         self._staying = False
         self._residence_deadline = None
@@ -229,7 +229,7 @@ class InboxAttention:
     def interrupt(self) -> None:
         """撤销旧驻留和此前所有未投递内容的资格。"""
         self.residence = None
-        self._leave()
+        self.leave()
 
     def restore(self) -> None:
         """重放特别关心变动；用户绑定不受规划器改动。"""
@@ -532,7 +532,7 @@ class InboxAttention:
                 self._staying = True
                 self.renew(now)
             elif key == self.active_conversation:
-                self._leave()
+                self.leave()
         if (
             target.route is None
             or target.route.kind not in ("private", "group")

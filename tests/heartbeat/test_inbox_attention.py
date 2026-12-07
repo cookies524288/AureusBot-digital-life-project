@@ -376,7 +376,7 @@ async def test_residence_started_at_tracks_entry_not_renewal_or_exit(tmp_path: P
     clock.advance(timedelta(seconds=100))
     attention.renew(clock.now())
     assert attention.residence_started_at == started_at
-    attention._leave()
+    attention.leave()
     assert attention.residence_started_at is None
     await attention.apply_plan(
         Plan(True, "回应", ReplyLength.SHORT, "原因", stay_in_conversation=True),
@@ -1648,9 +1648,7 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
         await heart.wait_for_thought()
         await heart.beat()
         assert sent[-1].route == owner.route
-        organs.plan = (
-            '{"reply":true,"intent":"回应","special_contact":true,"stay_in_conversation":false}'
-        )
+        organs.plan = '{"reply":true,"intent":"回应","special_contact":true}'
         contact = receive(
             "visitor", "private-contact", contact_private=True, attachments=(picture,)
         )

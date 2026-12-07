@@ -84,7 +84,10 @@ export function OrganDialog({ title, onClose, locked = false, className = '', dr
   </dialog>
 }
 
-const plannerGroupLabels = { lobby: '大厅视图', in_conversation: '会话视图' }
+const plannerGroupLabels = {
+  lobby: '大厅态工具', in_conversation: '通用会话工具', qq_group: 'QQ 群聊专属工具',
+  qq_private: 'QQ 私聊工具', subagent: 'Subagent 工具池',
+}
 
 function PlannerToolDetails({ tool }: { tool: PlannerTool }) {
   return <div className="organ-index-row">

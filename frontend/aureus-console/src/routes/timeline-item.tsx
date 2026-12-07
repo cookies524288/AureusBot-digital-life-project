@@ -17,6 +17,9 @@ const plannerActions: Record<string, string> = {
   subagent_status: '查看子代理状态', subagent_cancel: '终止子代理',
   qq_list_conversations: '查看 QQ 会话列表', web_list_conversations: '查看网页会话列表',
   enter_conversation: '进入会话', leave_conversation: '退出会话',
+  qq_poke: '戳一戳', qq_react: '贴表情回应', qq_recall: '撤回消息', qq_send_face: '发送 QQ 表情',
+  qq_send_asset: '发送素材', qq_resend_image: '重发原图', qq_send_like: '资料卡点赞',
+  qq_open_private_chat: '打开群成员私聊',
 };
 const plannerStatuses: Record<string, string> = {
   requested: '已请求', rejected: '已拒绝', not_run: '未执行', failed: '失败', completed: '完成', running: '调用中',

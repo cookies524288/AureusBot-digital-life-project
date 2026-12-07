@@ -50,6 +50,7 @@ from .onebot_transport import OneBotError, OneBotTransport, decode_media_base64
 from .qq_desktop import DesktopError, QQDesktop
 from .qq_directory import QQDirectory
 from .qq_inbox import describe_poke, display_name, group_level, save_delivered
+from .qq_native import allows_route, send_native_action
 from .qq_rich import attachment_mime, emoji_id, face_label, platform_media_url, short_text
 from .qzone import QzoneChannel
 from .web import HeartbeatHandle
@@ -113,6 +114,8 @@ class QQChannel:
         directory = QQDirectory(self._transport, self._clock, config.account_id, self._allows_route)
         self.list_available_groups = directory.list_available_groups
         self.list_available_friends = directory.list_available_friends
+        self.is_friend = directory.is_friend
+        self.verify_group_member = self.desktop.verify_group_member
         self._seen: OrderedDict[tuple[ConversationKey, str], None] = OrderedDict()
         self._recent_notices: OrderedDict[tuple[ConversationKey, str], Perception] = OrderedDict()
         self._animated_cache = AnimatedMediaCache()
@@ -183,20 +186,10 @@ class QQChannel:
             raise BaseExceptionGroup("QQ 后台任务收尾失败", failures)
 
     def _allows_route(self, route: MessageRoute | ConversationKey) -> bool:
-        group = self._config.allowed_group_id
-        if self._test_group is not None and (
-            route.kind != "group" or route.recipient_id != self._test_group
-        ):
-            return False
-        if route.account_id != self._config.account_id:
-            return False
-        if group is None:
-            return True
-        if route.temporary_group_id is not None:
-            return False
-        if route.kind == "group":
-            return route.recipient_id == group
-        return route.kind == "private" and self._is_owner(route.recipient_id)
+        return allows_route(
+            route, self._config.account_id, self._test_group,
+            self._config.allowed_group_id, self._is_owner,
+        )
 
     def status(self) -> dict[str, bool | str | None]:
         """返回已核验 QQ 连接的脱敏实时快照。"""
@@ -229,6 +222,7 @@ class QQChannel:
         if (
             self._config.allowed_group_id is not None
             and route.kind == "private"
+            and route.temporary_group_id is None
             and (
                 (not notice and payload.get("sub_type") not in (None, "friend", "normal"))
                 or payload.get("temp_source") not in (None, -1)
@@ -471,12 +465,11 @@ class QQChannel:
         )
 
     def can_quote_reply(self, route: MessageRoute) -> bool:
-        """只允许已连接账号向原群聊或普通私聊显式引用。"""
+        """只允许已连接账号向原会话显式引用。"""
         return (
             self._transport.socket is not None
             and route.account_id == self._config.account_id
             and route.kind in ("group", "private")
-            and route.temporary_group_id is None
             and account_id(route.recipient_id) is not None
             and message_id(route.message_id) is not None
             and self._allows_route(route)
@@ -668,9 +661,17 @@ class QQChannel:
 
     def show(self, message: OutgoingMessage) -> None:
         """把已通过心跳检查的回复交给后台发送，避免网络阻塞心跳"""
+        if message.kind is MessageKind.REPLY:
+            self._queue_send(message)
+
+    async def send_native_action(self, message: OutgoingMessage) -> str:
+        """用相同队列发送动作，等 OneBot 确认后再向规划器返回。"""
+        return await send_native_action(message, lambda item: self._queue_send(item, native=True))
+
+    def _queue_send(
+        self, message: OutgoingMessage, *, native: bool = False
+    ) -> asyncio.Task[None] | None:
         route = message.route
-        if message.kind is not MessageKind.REPLY:
-            return
         if self._closing:
             raise OneBotError("QQ 正在关闭，没有开始新的发送")
         if route is None:
@@ -687,7 +688,6 @@ class QQChannel:
             raise OneBotError("QQ 回址无效")
         if message.qq_action is not None and (
             not self._config.chat_actions_enabled
-            or route.temporary_group_id is not None
             or message.emoji_digest is not None
         ):
             raise OneBotError("此会话未获准发送 QQ 动作")
@@ -716,7 +716,10 @@ class QQChannel:
             if action_key in self._pending_actions or action_key in self._recent_actions:
                 raise OneBotError("同一原件的相同动作已在发送或已成功")
         task = asyncio.create_task(
-            self._send(socket, message, route, self._last_send.get(conversation), action_key),
+            self._send(
+                socket, message, route, self._last_send.get(conversation), action_key,
+                native=native,
+            ),
             name="aureus-onebot-send",
         )
         self._last_send[conversation] = task
@@ -735,12 +738,12 @@ class QQChannel:
                 message.report_delivery_failure("QQ 队列中的发送已取消，未投递这段回复。")
 
         task.add_done_callback(drop)
+        return task
 
     def _allows_emoji(self, message: OutgoingMessage, route: MessageRoute) -> bool:
         return (
             message.channel == QQ_CHANNEL_NAME
             and route.account_id == self._config.account_id
-            and route.temporary_group_id is None
             and self._allows_route(route)
             and self._allows_emoji_delivery is not None
             and self._allows_emoji_delivery()
@@ -806,6 +809,8 @@ class QQChannel:
         route: MessageRoute,
         previous: asyncio.Task[None] | None,
         action_key: _ActionKey | None,
+        *,
+        native: bool = False,
     ) -> None:
         identifier = None
         digest = message.emoji_digest
@@ -830,16 +835,11 @@ class QQChannel:
                     and self._allows_emoji_delivery is not None
                     and not self._allows_emoji_delivery()
                 )
-                or (
-                    action is not None
-                    and (
-                        not self._config.chat_actions_enabled or key.temporary_group_id is not None
-                    )
-                )
+                or (action is not None and not self._config.chat_actions_enabled)
             ):
                 raise OneBotError("连接、原件或权限已失效")
             if action is not None and action.kind == "send_asset":
-                if original(route.message_id).perception.has_shared_content:
+                if route.message_id and original(route.message_id).perception.has_shared_content:
                     raise OneBotError("转发或卡片里的引文不是当前发件人的素材请求")
                 if self._allows_asset is None or not self._allows_asset(key, action.target_id):
                     raise OneBotError("当前会话已无该素材授权")
@@ -905,28 +905,30 @@ class QQChannel:
                     if received_poke:
                         if not self._config.poke_response_enabled:
                             raise OneBotError("被戳回应已关闭")
-                    elif (
-                        original(action.source_message_id or route.message_id).perception.sender_id
-                        != action.target_id
+                    elif action.source_message_id and (
+                        original(action.source_message_id).perception.sender_id != action.target_id
                     ):
                         raise OneBotError("动作对象不是消息来源")
                     if key.kind == "group":
                         await self.desktop.verify_member(socket, key, action.target_id)
                     elif (
                         action.kind != "poke"
-                        or not received_poke
+                        or (not received_poke and not native)
                         or action.target_id != key.recipient_id
                     ):
                         raise OneBotError("私聊只能回戳当前对方")
-                    if not received_poke:
-                        original(action.source_message_id or route.message_id)
+                    if not received_poke and action.source_message_id:
+                        original(action.source_message_id)
                     if action.kind == "poke":
                         if self._poke_cooling_down(self._sent_pokes.get((key, action.target_id))):
                             raise OneBotError("戳一戳仍在冷却")
                         method = "send_poke"
                         params = {"user_id": action.target_id}
-                        if key.kind == "group":
-                            params["group_id"] = key.recipient_id
+                        source_group = (
+                            key.recipient_id if key.kind == "group" else key.temporary_group_id
+                        )
+                        if source_group:
+                            params["group_id"] = source_group
                 elif action.kind in {"react", "recall", "resend_image"}:
                     row = await asyncio.to_thread(original, action.target_id)
                     if action.kind == "recall" and (
@@ -1020,7 +1022,11 @@ class QQChannel:
         ) as error:
             logger.warning("QQ 发送失败（%s）", type(error).__name__)
             if message.report_delivery_failure is not None:
-                message.report_delivery_failure("QQ 未确认这段回复投递成功。")
+                detail = error.detail if isinstance(error, DesktopError) else str(error)
+                message.report_delivery_failure(
+                    detail if native and isinstance(error, (OneBotError, DesktopError, ValueError))
+                    else "QQ 未确认这段回复投递成功。"
+                )
             return
         if action_key is not None:
             self._recent_actions[action_key] = None

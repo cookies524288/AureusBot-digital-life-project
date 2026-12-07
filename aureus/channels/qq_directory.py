@@ -44,26 +44,36 @@ class QQDirectory:
         """列出当前允许进入的好友及主名称。"""
         return await self._available("private")
 
+    async def is_friend(self, target: str) -> bool:
+        """从当前连接的好友名单核对，独立于普通私聊路由配置。"""
+        return any(identifier == target for identifier, _ in await self._names("private"))
+
     async def _available(self, kind: _Kind) -> list[_Name]:
-        socket = self._transport.socket
-        if socket is None:
-            raise DirectoryUnavailableError("QQ 未连接，无法读取实时名单")
-        cached = self._cache.get(kind)
-        if cached is not None and cached[0] is socket and self._clock.now() < cached[1]:
-            names = cached[2]
-        else:
-            try:
-                names = await self._read(socket, kind)
-            except (OneBotError, OSError, WebSocketException) as error:
-                raise DirectoryUnavailableError(type(error).__name__) from error
-            if self._transport.socket is not socket:
-                raise DirectoryUnavailableError("QQ 连接已切换，无法使用先前连接的名单")
-            self._cache[kind] = (socket, self._clock.now() + _DIRECTORY_TTL, names)
+        try:
+            names = await self._names(kind)
+        except OneBotError as error:
+            raise DirectoryUnavailableError(str(error)) from error
+        except (OSError, WebSocketException) as error:
+            raise DirectoryUnavailableError(type(error).__name__) from error
         return [
             (identifier, name)
             for identifier, name in names
             if self._allows(ConversationKey(QQ_CHANNEL_NAME, self._bot_account, kind, identifier))
         ]
+
+    async def _names(self, kind: _Kind) -> list[_Name]:
+        socket = self._transport.socket
+        if socket is None:
+            raise OneBotError("QQ 未连接，无法读取实时名单")
+        cached = self._cache.get(kind)
+        if cached is not None and cached[0] is socket and self._clock.now() < cached[1]:
+            names = cached[2]
+        else:
+            names = await self._read(socket, kind)
+            if self._transport.socket is not socket:
+                raise OneBotError("QQ 连接已切换，无法使用先前连接的名单")
+            self._cache[kind] = (socket, self._clock.now() + _DIRECTORY_TTL, names)
+        return names
 
     async def _read(self, socket: ClientConnection, kind: _Kind) -> list[_Name]:
         if kind == "private":

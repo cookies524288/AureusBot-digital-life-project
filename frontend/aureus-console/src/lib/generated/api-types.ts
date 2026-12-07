@@ -322,7 +322,7 @@ export interface components {
       "mode": components["schemas"]["PlannerToolMode"];
       "tools": Array<components["schemas"]["PlannerToolResponse"]>;
     };
-    "PlannerToolMode": "lobby" | "in_conversation";
+    "PlannerToolMode": "lobby" | "in_conversation" | "qq_group" | "qq_private" | "subagent";
     "PlannerToolResponse": {
       "description": string;
       "name": string;

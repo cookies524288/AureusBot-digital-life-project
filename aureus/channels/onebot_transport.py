@@ -377,7 +377,10 @@ class OneBotTransport:
         if not response:
             raise OneBotError("OneBot 连接已断开")
         if response.get("status") != "ok" or response.get("retcode") != 0:
-            if response.get("retcode") == 1404:
+            retcode = response.get("retcode")
+            if retcode == 1404:
                 raise OneBotUnsupportedError("当前 OneBot 连接不支持此操作")
+            if type(retcode) is int:
+                raise OneBotError(f"OneBot 拒绝了 {action}（错误码 {retcode}）")
             raise OneBotError("OneBot 拒绝了动作")
         return response.get("data")

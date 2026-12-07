@@ -44,6 +44,8 @@ from aureus.heartbeat.planner_tool_catalog import (
 )
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_history import HistoryQuery
+from aureus.heartbeat.qq_native_actions import QQNativeResult
+from aureus.heartbeat.qq_native_tools import QQNativeRequest
 from aureus.heartbeat.round_timing import RoundTiming, ToolStatus
 from aureus.heartbeat.session_notes import NoteChange
 from aureus.heartbeat.subagent_tools import (
@@ -77,11 +79,12 @@ class SubagentDispatch[Recall]:
     spawn: Callable[[SubagentRequest], str] | None = None
     manage: Callable[[SubagentManagement], str] | None = None
     navigate: Callable[[NavigationRequest], Awaitable[str | Plan]] | None = None
+    native: Callable[[QQNativeRequest], Awaitable[QQNativeResult | Plan]] | None = None
 
 
 _TERMINAL_TOOLS = frozenset({
-    "reply", "wait", "stop", "inbox_attention", "robot_mark", "finish_subagent",
-    "enter_conversation", "leave_conversation",
+    "reply", "wait", "stop", "robot_mark", "finish_subagent",
+    "enter_conversation", "leave_conversation", "qq_open_private_chat",
 })
 
 
@@ -313,6 +316,16 @@ async def dispatch_planner_tools[Recall](
             used_call_ids.add(call.call_id)
             total_calls += 1
             result = tool.handle(arguments)
+            if isinstance(result, QQNativeRequest):
+                native = subagent_dispatch.native
+                result = await native(result) if native is not None else QQNativeResult(
+                    "rejected", "当前会话没有 QQ 原生工具权限。"
+                )
+                if isinstance(result, QQNativeResult):
+                    record_tool_status(name, finish_tool, result.status, "")
+                    query_calls.append(call)
+                    query_results.append(ToolResult(call.call_id, result.detail))
+                    continue
             if isinstance(
                 result, (EnterConversation, LeaveConversation, ListPlatformConversations)
             ):
@@ -355,7 +368,7 @@ async def dispatch_planner_tools[Recall](
                     else {
                         "stop": "选择结束规划，不发言",
                         "wait": "在当前会话等一次，不发言",
-                        "inbox_attention": "提交收件箱关注建议，不发言",
+                        "qq_open_private_chat": "已核验成员私聊，等待切换会话",
                         "robot_mark": "提交机器人身份建议，不发言",
                         "enter_conversation": "选择进入会话",
                         "leave_conversation": "选择退出会话",

@@ -51,7 +51,6 @@ from aureus.heartbeat.people_context import (
 )
 from aureus.heartbeat.perception import (
     QQChatAction,
-    TrustLevel,
 )
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
@@ -144,87 +143,18 @@ class ConversationDelivery:
             max_age=self._config.quote_max_age_seconds,
         )
 
-    def _qq_action(self, job: _ReplyJob, plan: Plan, heard: _Heard | None) -> QQChatAction | None:
-        intent, key, store = plan.qq_action, job.history_route, self.inbox_store
-        if (
-            not intent
-            or not key
-            or not heard
-            or not store
-            or not self._context._route_allowed(key)
-            or key.temporary_group_id
-        ):
+    def _qq_mention(self, job: _ReplyJob, plan: Plan, heard: _Heard | None) -> QQChatAction | None:
+        """准备群聊首段提及，QQ 投递时重新核验成员。"""
+        if job.history_route is None or job.history_route.kind != "group":
+            return None
+        if plan.mention_user_id is not None:
+            return QQChatAction("at", plan.mention_user_id)
+        if heard is None or not self._context.source_available(heard):
             return None
         source = heard.perception
-        if (
-            not source.route
-            or source.trust is TrustLevel.UNVERIFIED
-            or source.sender_id == key.account_id
-        ):
+        if source.route is None or source.sender_id == job.history_route.account_id:
             return None
-        if intent.kind == "face":
-            return QQChatAction("face", emoji_id=intent.emoji_id)
-        if intent.kind == "send_asset":
-            chat = self.chat_plugins
-            if (
-                chat
-                and not source.has_shared_content
-                and chat.config.chat_assets_enabled
-                and chat.assets
-                and intent.name in chat.assets(key)
-            ):
-                return QQChatAction("send_asset", target_id=intent.name)
-            return None
-        identifier = source.route.message_id
-        if intent.source == "quoted":
-            identifier = source.quoted_message_id or ""
-        elif intent.source == "history":
-            identifier = (
-                job.round_trace.action_history.get(intent.history_record_id or 0, "")
-                if job.round_trace
-                else ""
-            )
-        received_poke = intent.source == "selected" and any(
-            part.kind == "poke" and part.target_account_id == key.account_id
-            for part in source.components
-        )
-        if received_poke and intent.kind == "poke":
-            return QQChatAction("poke", source.sender_id)
-        original = store.find_platform_message(key, identifier)
-        if (
-            original is None
-            or original.perception.visibility is not source.visibility
-            or original.perception.trust is TrustLevel.UNVERIFIED
-        ):
-            return None
-        if intent.kind in ("at", "poke"):
-            if (
-                key.kind == "group"
-                and original.direction == "incoming"
-                and original.perception.sender_id != key.account_id
-            ):
-                return QQChatAction(
-                    intent.kind, original.perception.sender_id, source_message_id=identifier
-                )
-        elif intent.kind == "react":
-            return QQChatAction("react", identifier, intent.emoji_id)
-        elif (
-            intent.kind == "recall"
-            and original.direction == "outgoing"
-            and original.perception.sender_id == key.account_id
-        ):
-            return QQChatAction("recall", identifier)
-        elif intent.kind == "resend_image":
-            indices = [
-                index
-                for index, attachment in enumerate(original.perception.attachments)
-                if attachment.kind == "image"
-            ]
-            if intent.image_number <= len(indices):
-                return QQChatAction(
-                    "resend_image", identifier, attachment_index=indices[intent.image_number - 1]
-                )
-        return None
+        return QQChatAction("at", source.sender_id, source_message_id=source.route.message_id)
 
     async def _play_reply(
         self, job: _ReplyJob, plan: Plan, heard: _Heard | None

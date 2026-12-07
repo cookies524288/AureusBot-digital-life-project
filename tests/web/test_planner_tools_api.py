@@ -88,11 +88,10 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
         assert rig.client.get("/api/models").json()["planner_organ"] == heartbeat_config.plan_organ
         assert rig.client.get("/api/organs/planner/planner-tools").status_code == 404
         assert rig.client.get("/api/organs/replyer/planner-tools").status_code == 404
-        assert rig.client.get(path).json() == {
-            "tools": [], "planner_tool_groups": [
-                {"mode": "lobby", "tools": []}, {"mode": "in_conversation", "tools": []},
-            ],
-        }
+        assert rig.client.get(path).json() == {"tools": [], "planner_tool_groups": [
+            {"mode": mode, "tools": []}
+            for mode in ("lobby", "in_conversation", "qq_group", "qq_private", "subagent")
+        ]}
         heartbeat.update_available_organs(frozenset({heartbeat_config.plan_organ}))
         expected = planner_tools(
             PlannerToolOptions(
@@ -106,29 +105,47 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
         )
         catalog = rig.client.get(path).json()
         displayed = catalog["tools"]
-        lobby, conversation = catalog["planner_tool_groups"]
+        lobby, conversation, qq_group, qq_private, subagent = catalog["planner_tool_groups"]
         assert lobby == {"mode": "lobby", "tools": []}
         assert conversation == {"mode": "in_conversation", "tools": displayed}
+        assert qq_group == {"mode": "qq_group", "tools": []}
+        assert qq_private == {"mode": "qq_private", "tools": []}
+        assert bool(subagent["tools"]) == subagent_enabled
         assert displayed == [asdict(tool.definition()) for tool in expected]
         names = {tool["name"] for tool in displayed}
         assert ("subagent" in names) == subagent_enabled
         if subagent_enabled:
-            base = {"subagent", "reply", "stop", "wait", "tool_search", "inbox_attention"}
+            base = {"subagent", "reply", "stop", "wait", "tool_search"}
             management = {"subagent_status", "subagent_cancel"}
             assert names - base == (management if async_enabled else set())
         heartbeat.attach_channel("qq", lambda _message: None, can_quote=lambda _route: False)
         heartbeat.attach_channel("web", lambda _message: None)
         catalog = rig.client.get(path).json()
-        lobby, conversation = catalog["planner_tool_groups"]
+        lobby, conversation, qq_group, qq_private, subagent = catalog["planner_tool_groups"]
         lobby_names = {tool["name"] for tool in lobby["tools"]}
         assert {"enter_conversation", "qq_list_conversations", "web_list_conversations",
                 "wait", "stop"} <= lobby_names
         assert "reply" not in lobby_names
         assert "leave_conversation" in {tool["name"] for tool in conversation["tools"]}
+        assert all(not tool["name"].startswith("qq_") for tool in conversation["tools"])
+        assert not qq_group["tools"] and not qq_private["tools"]
         reply = next(tool for tool in catalog["tools"] if tool["name"] == "reply")
         reply_options = reply["parameters"]["properties"]
         assert reply_options["quote_source"]["default"] == "auto"
         assert reply_options["quote_source"]["enum"] == ["auto", "always", "never"]
+        assert {"qq_action", "stay_in_conversation", "read_inbox", "mention_target"}.isdisjoint(
+            reply_options
+        )
+        heartbeat.enable_qq_actions(True)
+        catalog = rig.client.get(path).json()
+        groups = {item["mode"]: item["tools"] for item in catalog["planner_tool_groups"]}
+        group_tools = {tool["name"]: tool for tool in groups["qq_group"]}
+        assert set(group_tools) == {"reply", "qq_react", "qq_open_private_chat"}
+        assert "mention_target" in group_tools["reply"]["parameters"]["properties"]
+        assert {tool["name"] for tool in groups["qq_private"]} == {
+            "qq_poke", "qq_recall", "qq_send_face", "qq_send_asset", "qq_resend_image",
+        }
+        assert "qq_send_like" not in {tool["name"] for tool in groups["subagent"]}
         assert rig.client.put(path, json={}).status_code == 405
     finally:
         if memory is not None:

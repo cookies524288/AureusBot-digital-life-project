@@ -34,8 +34,14 @@ from aureus.heartbeat.planner_slimming import (
     CORE_TOOL_NAMES,
     SearchPlannerTools,
 )
-from aureus.heartbeat.planning import Plan, QQActionIntent, parse_plan_data, robot_reason
+from aureus.heartbeat.planning import Plan, parse_plan_data, robot_reason
 from aureus.heartbeat.platform_history import MAX_HISTORY_ROWS, HistoryBoundary, HistoryQuery
+from aureus.heartbeat.qq_native_tools import (
+    QQ_NATIVE_NAMES,
+    QQ_NATIVE_TOOLS,
+    QQNativeName,
+    QQNativeRequest,
+)
 from aureus.heartbeat.quote_distance import QuoteMode, normalize_quote_mode
 from aureus.heartbeat.session_notes import NoteChange
 from aureus.heartbeat.subagent_tools import (
@@ -67,10 +73,10 @@ _SQL_FRAGMENT = re.compile(
     r"\b(?:or|and)\s+\S+\s*=\s*\S+)",
     re.IGNORECASE,
 )
-_TOOL_NAMES = CORE_TOOL_NAMES | frozenset(
+_TOOL_NAMES = CORE_TOOL_NAMES | QQ_NATIVE_NAMES | frozenset(
     {
         "reply", "stop", "query_memory", "read_platform_history",
-        "propose_platform_history_cleanup", "inbox_attention", "robot_mark",
+        "propose_platform_history_cleanup", "robot_mark",
         "chat_lookup", "wait", "qq_send_like", "qzone_browse_feeds",
         "qzone_like", "qzone_post", "qzone_comment", "qzone_delete_post",
         "finish_subagent", "web_search", "web_read", "manage_session_notes",
@@ -133,11 +139,6 @@ class _ReadToolResultArguments(_ToolArguments):
     limit: int = Field(default=READ_DEFAULT_CHARS, ge=1, le=READ_MAX_CHARS)
 
 
-class _ProfileLikeArguments(_ToolArguments):
-    target_user_id: str = Field(pattern=r"^[1-9][0-9]{0,19}$")
-    times: int = 1
-
-
 class _SpaceBrowseArguments(_ToolArguments):
     limit: int = Field(default=10, ge=1, le=30)
 
@@ -164,7 +165,6 @@ class _SpaceCommentArguments(_SpaceDeleteArguments):
 
 
 type PlatformActionName = Literal[
-    "qq_send_like",
     "qzone_browse_feeds",
     "qzone_like",
     "qzone_post",
@@ -270,38 +270,6 @@ class _Emoji(_Arguments):
     before_text: bool = False
 
 
-class _QQAction(_Arguments):
-    kind: Literal["face", "at", "react", "poke", "recall", "resend_image", "send_asset"]
-    source: Literal["selected", "quoted", "history"] = Field(
-        default="selected",
-        description=(
-            "操作本批选中的来信、其真实引用，或这次 read_platform_history 明确返回的 inbox 原件。"
-        ),
-    )
-    history_record_id: int | None = Field(
-        default=None,
-        ge=1,
-        le=2**63 - 1,
-        description="仅 history 使用返回行的 id，不是 platform_message_id。",
-    )
-    emoji_id: str = Field(
-        default="",
-        pattern=r"^(?:0|[1-9][0-9]{0,9})?$",
-        description="仅 face/react 填；QQ 表情的纯数字 ID，例如 14、20、264。0 只用于 face。",
-    )
-    image_number: int = Field(
-        default=1,
-        ge=1,
-        le=100,
-        description="resend_image：该消息的第几张图片，从 1 起；不能以别图替代。",
-    )
-    name: str = Field(
-        default="",
-        max_length=120,
-        description="send_asset：当前会话授权素材的完整文件名，不是路径。",
-    )
-
-
 class _QueryArguments(_ToolArguments):
     keywords: list[Annotated[str, Field(min_length=2, max_length=20)]] = Field(
         min_length=1,
@@ -390,8 +358,9 @@ class PlannerToolOptions:
     default_reply_target: int | None = None
     chat_operations: tuple[str, ...] = ()
     chat_rechecks: bool = False
+    conversation_wait: bool = False
     group_play: bool = False
-    qq_actions: bool = False
+    qq_conversation: Literal["group", "private"] | None = None
     session_notes: bool = False
     qq_profile_like: bool = False
     qzone_browse: bool = False
@@ -405,20 +374,17 @@ class PlannerToolOptions:
 
 def _reply(arguments: _Arguments) -> Plan | None:
     data = arguments.model_dump(exclude_none=True)
-    action = QQActionIntent(**settings) if (settings := data.pop("qq_action", None)) else None
-    if action is not None and (
-        (action.source == "history") != (action.history_record_id is not None)
-        or (action.kind in {"face", "react"}) != bool(action.emoji_id)
-        or (action.kind == "send_asset") != bool(action.name)
-        or (action.kind != "resend_image" and action.image_number != 1)
-        or (action.kind in {"face", "send_asset"} and action.source != "selected")
+    monologue = data.pop("monologue")
+    data.pop("reply_reference", None)
+    data.pop("intent", None)
+    mention_target = data.pop("mention_target", False)
+    mention_user_id = data.pop("mention_user_id", None)
+    if (mention_target or mention_user_id) and (
+        (mention_target and mention_user_id)
         or data.get("reply_mode", "text") != "text"
         or data.get("select_emoji")
     ):
         return None
-    monologue = data.pop("monologue")
-    data.pop("reply_reference", None)
-    data.pop("intent", None)
     plan = parse_plan_data({"reply": True, **data}, allow_empty_intent=True)
     if plan is None:
         return None
@@ -431,17 +397,13 @@ def _reply(arguments: _Arguments) -> Plan | None:
         target_record_id=data.get("target_record_id"),
         followup_seconds=data.get("followup_seconds", 0),
         reply_mode=data.get("reply_mode", "text"),
-        qq_action=action,
+        mention_target=mention_target,
+        mention_user_id=mention_user_id,
     )
 
 
 def _stop(arguments: _Arguments) -> Plan:
     return Plan(False, "", None, "")
-
-
-def _inbox(arguments: _Arguments) -> Plan | None:
-    data = arguments.model_dump(exclude_none=True, exclude={"monologue"})
-    return parse_plan_data({"reply": False, **data}) if data else None
 
 
 def _robot(arguments: _Arguments) -> Plan:
@@ -501,6 +463,7 @@ class PlannerTool:
         | SubagentFinish
         | SubagentWebRequest
         | NavigationRequest
+        | QQNativeRequest
         | None,
     ]
     deferred: bool = False
@@ -547,41 +510,19 @@ def planner_tools(
     options: PlannerToolOptions = PlannerToolOptions(), *, slimming: bool = False
 ) -> tuple[PlannerTool, ...]:
     """返回当前能力下唯一对外的工具目录。"""
-    inbox: dict[str, Any] = {}
-    if options.inbox:
-        inbox["read_inbox"] = (
-            Literal[True] | None,
-            Field(default=None, description="空闲时翻阅平台收件箱。"),
+    extras: dict[str, Any] = {}
+    if options.special_contact:
+        extras["special_contact"] = (
+            bool | None,
+            Field(default=None, description="设置或取消当前已认识联系人的特别关心。"),
         )
-        if options.special_contact:
-            inbox["special_contact"] = (
-                bool | None,
-                Field(
-                    default=None, description="仅对当前已认识、非主人的联系人设置或取消特别关心。"
-                ),
-            )
-        if options.stay_in_conversation:
-            inbox["stay_in_conversation"] = (
-                bool | None,
-                Field(
-                    default=None,
-                    description="当前消息来自平台收件箱时，留在本会话持续聊天，或退出。",
-                ),
-            )
-    extras = dict(inbox)
-    if options.qq_actions:
-        extras["qq_action"] = (
-            _QQAction | None,
-            Field(
-                default=None,
-                description=(
-                    "无需文字时单独发原生 face、群消息贴表情 react（私聊不支持）、"
-                    "群内戳或回戳 poke、"
-                    "撤回自己已送达原件 recall、重发指定原图 resend_image、"
-                    "发送受托素材 send_asset。at 是群回复首段的真实提及；"
-                    "at/poke 的对象是所选来源的发言者。"
-                    "不要用文字谎称动作已完成。"
-                ),
+    if options.qq_conversation == "group":
+        extras.update(
+            mention_target=(bool, Field(default=False, description="首段 @ 被回复消息的发言人。")),
+            mention_user_id=(
+                str | None,
+                Field(default=None, pattern=r"^[1-9][0-9]{0,19}$",
+                      description="首段 @ 此群成员的 QQ 号，与 mention_target 二选一。"),
             ),
         )
     if options.chat_rechecks:
@@ -685,7 +626,7 @@ def planner_tools(
             "stop", "结束本轮规划并等待新消息，不发言也不设置定时等待。", _ToolArguments, _stop
         ),
     ]
-    if options.chat_rechecks:
+    if options.chat_rechecks or options.conversation_wait:
         tools.append(
             PlannerTool(
                 "wait",
@@ -750,17 +691,6 @@ def planner_tools(
                 brief="预览旧已读历史的清理范围",
             )
         )
-    if inbox:
-        tools.append(
-            PlannerTool(
-                "inbox_attention",
-                "只提交本会话的收件箱关注建议，结束规划且不发言。",
-                create_model("InboxArguments", __base__=_ToolArguments, **inbox),
-                _inbox,
-                deferred=True,
-                brief="设置本会话的收件箱关注",
-            )
-        )
     if options.robot_marks:
         tools.append(
             PlannerTool(
@@ -787,12 +717,6 @@ def planner_tools(
     if options.qzone_only:
         tools = [tool for tool in tools if tool.name == "stop"]
     extra_tools: tuple[tuple[bool, PlatformActionName, str, type[_Arguments]], ...] = (
-        (
-            options.qq_profile_like,
-            "qq_send_like",
-            "给当前或已登记的真实 QQ 账号名片点赞",
-            _ProfileLikeArguments,
-        ),
         (options.qzone_browse, "qzone_browse_feeds", "浏览 QQ 空间好友动态", _SpaceBrowseArguments),
         (options.qzone_like, "qzone_like", "为已读空间动态点赞或取消点赞", _SpaceLikeArguments),
         (
@@ -830,7 +754,7 @@ def planner_tools(
             )
     if options.subagent:
         tools = [tool for tool in tools if tool.name in {
-            "reply", "stop", "wait", "inbox_attention", "robot_mark",
+            "reply", "stop", "wait", "robot_mark",
         }]
         tools.append(PlannerTool(
             "subagent", "派发自包含的查询、整理或已授权操作。",
@@ -852,6 +776,13 @@ def planner_tools(
                     ),
                 ),
             ))
+    if options.qq_conversation is not None:
+        tools.extend(
+            PlannerTool(tool.name, tool.description, tool.arguments, partial(_qq_native, tool.name))
+            for tool in QQ_NATIVE_TOOLS
+            if (not tool.group_only or options.qq_conversation == "group")
+            and (tool.name != "qq_send_like" or options.qq_profile_like)
+        )
     if slimming and (not options.subagent or any(tool.deferred for tool in tools)):
         tools.extend(
             (
@@ -870,6 +801,11 @@ def planner_tools(
         if options.subagent:
             tools.pop()  # 主规划器直接收到限长摘要，不需要分页读取子代理原件。
     return tuple(tools)
+
+
+def _qq_native(name: QQNativeName, arguments: _Arguments) -> QQNativeRequest:
+    assert isinstance(arguments, _ToolArguments)
+    return QQNativeRequest(name, arguments)
 
 
 def _validate_tool_arguments(

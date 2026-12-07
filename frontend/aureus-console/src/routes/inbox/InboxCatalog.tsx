@@ -12,6 +12,7 @@ import { inboxTime } from './inbox-display'
 import { getCatalogMediaSession, InboxAvatar, makeMediaSession, retainCatalogMediaSession } from './inbox-media'
 import { qzoneStatusOptions, QzoneStatusPanel } from './qzone-status'
 import { SessionSettingsDialog } from './session-settings'
+import { TemporaryConversationBadge } from './temporary-conversation-badge'
 import './inbox-catalog.css'
 
 const titles = { desktop: '平台桌面', qq: 'QQ 会话', archive: '未归类历史' } as const
@@ -183,8 +184,9 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
                   {conversation?.last_message_preview && <span className="inbox-conversation-preview" title={conversation.last_message_preview}>
                     {conversation.last_message_preview}</span>}
                 </span>
-                {(time || unread > 0) && <span className="inbox-conversation-details">
+                {(time || unread > 0 || conversation?.key.temporary_group_id) && <span className="inbox-conversation-details">
                   {time && <time dateTime={conversation?.last_timestamp}>{time}</time>}
+                  <TemporaryConversationBadge entry={entry} />
                   {unread > 0 && <Badge className="inbox-catalog-unread" tone="danger" aria-label={`${unread} 条未读消息`}>
                     {unread > 99 ? '99+' : unread}</Badge>}
                 </span>}

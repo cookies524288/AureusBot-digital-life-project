@@ -395,8 +395,16 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
     job = await build_reply_job(batch, build)
     if target.channel in self._navigation.platforms():
         self._navigation.observe(target, batch[-1].record)
-        job = replace(job, navigation_title=await self._navigation.title(target),
-                      navigation_call=self._navigation.tool)
+        arrivals = self._bound_arrivals
+        job = replace(
+            job, navigation_title=await self._navigation.title(target),
+            navigation_call=self._navigation.tool, qq_native=self._navigation.qq_native,
+            qq_sender_name=self._identity.facts.name,
+            qq_native_allowed=lambda: (
+                key is not None and arrivals == self._bound_arrivals
+                and self._navigation.native_allowed(key)
+            ),
+        )
     if changes == tuple(self._live_identity_changes):
         self._live_identity_changes.clear()
     inbox = self._platform_inbox

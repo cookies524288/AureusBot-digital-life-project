@@ -692,20 +692,24 @@ async def test_planner_leave_stops_new_batches_and_finishes_segments(tmp_path: P
         assert sent[0].confirm_delivery is not None
         sent[0].confirm_delivery()
 
-        organs.stay = False
         organs.response = "留下第一段///留下第二段"
-        organs.wait = asyncio.Event()
         heart.on_inbox_message(save(store, "current", "离开前最后一轮"))
-        await heart.beat()
-        await asyncio.wait_for(organs.entered.wait(), timeout=2)
+        await finish_round(heart)
+        assert [item.content for item in sent] == ["收到。", "留下第一段"]
+
+        organs.stay = False
+        organs.reply = False
+        heart.on_inbox_message(save(store, "current", "现在退出"))
+        await finish_round(heart)
+        assert active_inbox(heart).active_conversation is None
+        assert len(organs.plans) == 3
+
+        organs.stay = True
+        organs.reply = True
         ignored = save(store, "current", "不再开批")
         heart.on_inbox_message(ignored)
         heart.on_inbox_message(save(store, "other", "下一会话", mentioned=True))
         await heart.beat()
-        organs.wait.set()
-        await finish_round(heart)
-        assert active_inbox(heart).active_conversation is None
-        assert len(organs.plans) == 2
         assert [item.content for item in sent] == ["收到。", "留下第一段"]
 
         clock.advance(timedelta(seconds=30))
@@ -723,7 +727,7 @@ async def test_planner_leave_stops_new_batches_and_finishes_segments(tmp_path: P
         assert second.confirm_delivery is not None
         second.confirm_delivery()
         await finish_round(heart)
-        assert len(organs.plans) == 3 and "下一会话" in organs.plans[-1].prompt
+        assert len(organs.plans) == 4 and "下一会话" in organs.plans[-1].prompt
         assert "不再开批" not in organs.plans[-1].prompt
         assert ignored.perception.route is not None
         assert store.find_platform_message(

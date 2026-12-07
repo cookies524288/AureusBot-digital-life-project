@@ -349,7 +349,7 @@ class PlannerToolResponse(BaseModel):
     parameters: RuntimeSchemaNode
 
 
-type PlannerToolMode = Literal["lobby", "in_conversation"]
+type PlannerToolMode = Literal["lobby", "in_conversation", "qq_group", "qq_private", "subagent"]
 
 
 class PlannerToolGroup(BaseModel):

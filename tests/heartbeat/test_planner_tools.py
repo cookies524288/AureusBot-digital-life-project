@@ -358,7 +358,7 @@ async def test_non_reply_terminal_action_keeps_reference_empty(
 async def test_common_model_argument_shapes_are_normalized_before_validation() -> None:
     options = PlannerToolOptions(
         chat_rechecks=True,
-        qq_actions=True,
+        qq_conversation="group",
         target_record_ids=(7,),
     )
 
@@ -373,7 +373,7 @@ async def test_common_model_argument_shapes_are_normalized_before_validation() -
                 "length": "medium",
                 "followup_seconds": "8",
                 "target_record_id": "7",
-                "qq_action": {"kind": "face", "emoji_id": "微笑14"},
+                "mention_user_id": 2100,
                 "reply": True,
             },
         )
@@ -395,7 +395,7 @@ async def test_common_model_argument_shapes_are_normalized_before_validation() -
     assert plan.length is ReplyLength.MEDIUM
     assert plan.followup_seconds == 8
     assert plan.target_record_id == 7
-    assert plan.qq_action is not None and plan.qq_action.emoji_id == "14"
+    assert plan.mention_user_id == "2100"
     assert actions[-1].status == "completed"
 
 

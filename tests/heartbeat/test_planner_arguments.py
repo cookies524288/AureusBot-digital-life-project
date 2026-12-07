@@ -141,78 +141,33 @@ def test_one_character_keyword_is_still_rejected(raw: Any) -> None:
     assert caught.value.errors()[0]["loc"] == ("keywords", 0)
 
 
-def test_emoji_id_extracts_trailing_digits() -> None:
+@pytest.mark.parametrize("raw", ["微笑14", "14", 14])
+def test_emoji_id_is_normalized_for_group_reaction(raw: Any) -> None:
     data = _validated(
-        "reply",
-        {
-            "addressed_to_me": "yes",
-            "monologue": "我想回应",
-            "qq_action": {"kind": "face", "emoji_id": "微笑14"},
-        },
-        PlannerToolOptions(qq_actions=True),
+        "qq_react", {"target_record_id": "-9", "emoji_id": raw},
+        PlannerToolOptions(qq_conversation="group"),
     )
-    assert data["qq_action"]["emoji_id"] == "14"
+    assert data["target_record_id"] == -9
+    assert data["emoji_id"] == "14"
 
 
-def test_emoji_id_without_digits_is_still_rejected() -> None:
-    with pytest.raises(ValidationError) as caught:
-        _validated(
-            "reply",
-            {
-                "addressed_to_me": "yes",
-                "monologue": "我想回应",
-                "qq_action": {"kind": "face", "emoji_id": "微笑"},
-            },
-            PlannerToolOptions(qq_actions=True),
-        )
-    assert caught.value.errors()[0]["loc"] == ("qq_action", "emoji_id")
-
-
-@pytest.mark.parametrize("raw", ["14.0", "-5", "+14", "12345678901"])
+@pytest.mark.parametrize("raw", ["微笑", "14.0", "-5", "+14", "12345678901"])
 def test_emoji_id_with_ambiguous_number_is_still_rejected(raw: str) -> None:
     with pytest.raises(ValidationError) as caught:
         _validated(
-            "reply",
-            {
-                "addressed_to_me": "yes",
-                "monologue": "我想回应",
-                "qq_action": {"kind": "face", "emoji_id": raw},
-            },
-            PlannerToolOptions(qq_actions=True),
+            "qq_react", {"target_record_id": 9, "emoji_id": raw},
+            PlannerToolOptions(qq_conversation="group"),
         )
-    assert caught.value.errors()[0]["loc"] == ("qq_action", "emoji_id")
+    assert caught.value.errors()[0]["loc"] == ("emoji_id",)
 
 
-def test_numeric_emoji_id_becomes_string() -> None:
+def test_native_action_numbers_are_converted() -> None:
     data = _validated(
-        "reply",
-        {
-            "addressed_to_me": "yes",
-            "monologue": "我想回应",
-            "qq_action": {"kind": "face", "emoji_id": 14},
-        },
-        PlannerToolOptions(qq_actions=True),
+        "qq_resend_image", {"target_record_id": "9", "image_number": "2"},
+        PlannerToolOptions(qq_conversation="private"),
     )
-    assert data["qq_action"]["emoji_id"] == "14"
-
-
-def test_nested_qq_action_numbers_are_converted() -> None:
-    data = _validated(
-        "reply",
-        {
-            "addressed_to_me": "yes",
-            "monologue": "我想回应",
-            "qq_action": {
-                "kind": "recall",
-                "source": "history",
-                "history_record_id": "9",
-                "image_number": "2",
-            },
-        },
-        PlannerToolOptions(qq_actions=True),
-    )
-    assert data["qq_action"]["history_record_id"] == 9
-    assert data["qq_action"]["image_number"] == 2
+    assert data["target_record_id"] == 9
+    assert data["image_number"] == 2
 
 
 def test_nested_resolve_id_numeric_string_is_converted() -> None:
@@ -274,23 +229,13 @@ def test_unknown_tool_arguments_are_not_normalized() -> None:
     assert normalize_tool_arguments("not_a_tool", arguments) == arguments
 
 
-def _schema_definition(schema: dict[str, Any], property_name: str) -> dict[str, Any]:
-    for candidate in schema["properties"][property_name]["anyOf"]:
-        if "$ref" in candidate:
-            return schema["$defs"][candidate["$ref"].rsplit("/", 1)[-1]]
-    raise AssertionError(f"{property_name} 没有模型定义")
-
-
 def test_tool_schema_describes_accepted_argument_shapes() -> None:
-    tools = {
-        tool.name: tool for tool in planner_tools(PlannerToolOptions(recall=True, qq_actions=True))
-    }
+    options = PlannerToolOptions(recall=True, qq_conversation="group")
+    tools = {tool.name: tool for tool in planner_tools(options)}
     reply = tools["reply"].arguments.model_json_schema()
     assert "short" in reply["properties"]["length"]["description"]
-    emoji_description = _schema_definition(reply, "qq_action")["properties"]["emoji_id"][
-        "description"
-    ]
-    assert "微笑14" not in emoji_description
+    assert "mention_target" in reply["properties"]
+    assert "qq_action" not in reply["properties"]
     keywords = tools["query_memory"].arguments.model_json_schema()["properties"]["keywords"][
         "description"
     ]
@@ -353,18 +298,18 @@ def test_slimming_and_session_note_tools_normalize_ints_and_legacy_fields() -> N
 def test_qq_and_qzone_tools_normalize_ids_booleans_and_ints() -> None:
     like_data = _validated(
         "qq_send_like",
-        {"target_user_id": 123456, "times": "3", "monologue": "我点个赞", "thought": "忽略"},
-        PlannerToolOptions(qq_profile_like=True),
+        {"user_id": 123456, "times": "3", "monologue": "我点个赞", "thought": "忽略"},
+        PlannerToolOptions(qq_conversation="private", qq_profile_like=True),
     )
-    assert like_data["target_user_id"] == "123456"
+    assert like_data["user_id"] == "123456"
     assert like_data["times"] == 3
 
     like_str = _validated(
         "qq_send_like",
-        {"target_user_id": " 654321 ", "times": 1, "monologue": "我再点个赞"},
-        PlannerToolOptions(qq_profile_like=True),
+        {"user_id": " 654321 ", "times": 1, "monologue": "我再点个赞"},
+        PlannerToolOptions(qq_conversation="private", qq_profile_like=True),
     )
-    assert like_str["target_user_id"] == "654321"
+    assert like_str["user_id"] == "654321"
 
     browse_data = _validated(
         "qzone_browse_feeds",

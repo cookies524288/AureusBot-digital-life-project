@@ -6,7 +6,7 @@ import asyncio
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, Literal
 
 from aureus.common.sqlite import WriteGateTimeoutError
@@ -42,6 +42,7 @@ from aureus.heartbeat.planner_tool_catalog import navigation_tools
 from aureus.heartbeat.planner_tools import (
     planner_tools,
 )
+from aureus.heartbeat.qq_native_tools import QQ_NATIVE_NAMES
 from aureus.heartbeat.qzone_platform import QzonePlatform
 from aureus.organs import (
     ToolDefinition,
@@ -125,8 +126,12 @@ def _inbox_attention_enabled(self: Heartbeat) -> bool:
     )
 
 
+type PlannerToolMode = Literal["lobby", "in_conversation", "qq_group", "qq_private", "subagent"]
+
+
 def planner_tool_definitions(
-    self: Heartbeat, mode: Literal["lobby", "in_conversation"] = "in_conversation",
+    self: Heartbeat,
+    mode: PlannerToolMode = "in_conversation",
 ) -> tuple[ToolDefinition, ...]:
     """返回当前运行中任一适用会话可声明的规划工具，不读取会话或调用模型。"""
     if self._config.plan_organ not in self._available_organs:
@@ -145,9 +150,30 @@ def planner_tool_definitions(
         platform_history=True,
         platform_cleanup=True,
     )
-    tools = planner_tools(options, slimming=True)
-    if platforms:
-        tools += navigation_tools((), lobby=False)
+    if mode == "subagent":
+        if not options.subagent:
+            return ()
+        available = planner_tools(replace(options, subagent=False), slimming=True)
+        tools = self._conversation.planning.subagent_tools(available)
+    elif mode in ("qq_group", "qq_private"):
+        if "qq" not in platforms or not self._conversation.qq_actions_enabled:
+            return ()
+        group = mode == "qq_group"
+        platform = self._conversation.qzone
+        available = planner_tools(replace(
+            options, qq_conversation="group" if group else "private",
+            qq_profile_like=bool(platform and platform.qq.profile_like_enabled),
+        ))
+        group_names = {"qq_react", "qq_open_private_chat", "reply"}
+        tools = tuple(
+            tool for tool in available
+            if (tool.name in group_names if group
+                else tool.name in QQ_NATIVE_NAMES and tool.name not in group_names)
+        )
+    else:
+        tools = planner_tools(replace(options, conversation_wait=bool(platforms)), slimming=True)
+        if platforms:
+            tools += navigation_tools((), lobby=False)
     return tuple(
         tool.definition(with_monologue=self._config.inner_monologue_enabled)
         for tool in tools

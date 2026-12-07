@@ -67,10 +67,13 @@ def test_qq_scope_defaults_to_all_conversations_and_optional_group_limits() -> N
     assert restricted.allows_inbox_conversation(
         ConversationKey("qq", account, "private", str(OWNER))
     )
+    assert restricted.allows_inbox_conversation(
+        ConversationKey("qq", account, "private", str(FRIEND), str(GROUP))
+    )
     for conversation in (
         ConversationKey("qq", account, "group", str(GROUP + 1)),
         ConversationKey("qq", account, "private", str(FRIEND)),
-        ConversationKey("qq", account, "private", str(OWNER), str(GROUP)),
+        ConversationKey("qq", account, "private", str(OWNER), str(GROUP + 1)),
     ):
         assert not restricted.allows_inbox_conversation(conversation)
 

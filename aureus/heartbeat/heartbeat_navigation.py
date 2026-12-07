@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
-from aureus.heartbeat.conversation_round import _Heard, _Thought
+from aureus.heartbeat.conversation_round import _Heard, _RoundTrace, _Thought
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
@@ -27,8 +27,10 @@ from aureus.heartbeat.platform_directory import (
     PlatformConversationEntry,
     PlatformDirectory,
 )
+from aureus.heartbeat.qq_native_actions import QQNativePlatform
+from aureus.heartbeat.round_timing import RoundTiming
 from aureus.heartbeat.social_observer import social_scope
-from aureus.safety import ACTION_CALL_ORGAN
+from aureus.safety import ACTION_CALL_ORGAN, ACTION_REPLY_TO_USER
 from aureus.timeline import ActorType, TimelineQuery, TimelineRecord, VisibilityScope
 
 if TYPE_CHECKING:
@@ -50,6 +52,7 @@ class PlannerNavigation:
             self._special_accounts,
             self._web_entry,
         )
+        self.qq_native: QQNativePlatform | None = None
         self.current: PlatformConversationEntry | None = None
         self.pending_lobby: str | None = None
         self.pending_entry: EnterPlatformConversation | None = None
@@ -57,6 +60,7 @@ class PlannerNavigation:
         self.boredom = False
         self.boredom_reply_id: int | None = None
         self.lobby_due: datetime | None = None
+        self.conversation_wait: tuple[datetime, EnterPlatformConversation] | None = None
 
     def register_qq(
         self, account_id: str, groups: DirectoryReader, friends: DirectoryReader
@@ -84,6 +88,7 @@ class PlannerNavigation:
     def observe(self, target: Perception, record: TimelineRecord) -> None:
         """当前的自然聊天也切换顶栏。"""
         key = social_scope(target)
+        self.conversation_wait = None
         if self.current is None or self.current.key != key:
             name = (
                 self.host._identity.user.name
@@ -100,6 +105,26 @@ class PlannerNavigation:
             and not host._maintenance_paused
             and host._permissions.check(ACTION_CALL_ORGAN).allowed
         )
+
+    def native_allowed(self, key: ConversationKey) -> bool:
+        """复核原生动作的当前窗口、平台与发送权限。"""
+        return (
+            self.current is not None
+            and self.current.key == key
+            and self._can_act()
+            and self.allows(key)
+            and self.host._permissions.check(ACTION_REPLY_TO_USER).allowed
+        )
+
+    def open_private(self, key: ConversationKey, name: str, count: int) -> str | Plan:
+        """把已验证成员的窗口交给普通导航流程复核并进入。"""
+        if self.hops >= self.host._config.planner_max_lobby_hops:
+            return "已达到连续换房上限。"
+        if not self._can_act() or not self.allows(key):
+            return "该私聊被禁用或超出当前 QQ 允许范围。"
+        return Plan(False, "", None, "打开成员私聊", navigation=EnterPlatformConversation(
+            PlatformConversationEntry(key, name), count,
+        ))
 
     async def _web_entry(self) -> PlatformConversationEntry | None:
         host = self.host
@@ -235,14 +260,24 @@ class PlannerNavigation:
             return
         host = self.host
         inbox = host._platform_inbox
-        if isinstance(navigation, EnterPlatformConversation) and not self.allows(
-            navigation.entry.key
+        if isinstance(navigation, EnterPlatformConversation) and (
+            self.hops >= host._config.planner_max_lobby_hops
+            or not self.allows(navigation.entry.key)
         ):
             self.rest()
             return
         if inbox is not None:
-            host._interrupt_inbox(inbox, "Planner 切换会话，结束当前停留。", preserve_queued=True)
+            if isinstance(navigation, LeaveConversation):
+                inbox.leave()
+                if inbox.residence is not None:
+                    host._release_residence_batches(inbox.residence)
+                host._sync_conversation_weariness(inbox)
+            else:
+                host._interrupt_inbox(
+                    inbox, "Planner 切换会话，结束当前停留。", preserve_queued=True,
+                )
         self.current = None
+        self.conversation_wait = None
         if isinstance(navigation, LeaveConversation):
             if navigation.open_lobby and self.hops < host._config.planner_max_lobby_hops:
                 self.hops += 1
@@ -261,23 +296,42 @@ class PlannerNavigation:
         self.pending_lobby = None
         self.boredom = False
         self.lobby_due = None
+        self.conversation_wait = None
 
     def wait(self, seconds: int) -> None:
         """定时重新打开大厅，同时释放主思考槽。"""
         self.lobby_due = self.host._clock.now() + timedelta(seconds=seconds)
 
+    def wait_conversation(self, key: ConversationKey, seconds: int) -> None:
+        """定时重看仍获准、仍在前台的会话。"""
+        if self.current is None or self.current.key != key:
+            return
+        self.conversation_wait = (
+            self.host._clock.now() + timedelta(seconds=seconds),
+            EnterPlatformConversation(self.current, 12),
+        )
+        self.host._wake.set()
+
     def remaining(self) -> float:
-        """报告距离大厅再次打开的秒数。"""
-        if self.lobby_due is None:
+        """报告距离下一个规划界面回看的秒数。"""
+        due = [item for item in (self.lobby_due, self.conversation_wait[0]
+                                 if self.conversation_wait else None) if item is not None]
+        if not due:
             return float("inf")
-        return max(0.0, (self.lobby_due - self.host._clock.now()).total_seconds())
+        return max(0.0, (min(due) - self.host._clock.now()).total_seconds())
 
     async def start(self) -> None:
         """前台来信优先。随后立即打开排队的会话或大厅。"""
         host = self.host
         if host._thought is not None:
             return
-        if self.remaining() == 0:
+        now = host._clock.now()
+        if self.conversation_wait is not None and now >= self.conversation_wait[0]:
+            _, entry = self.conversation_wait
+            self.conversation_wait = None
+            if self.pending_entry is None and self.pending_lobby is None:
+                self.pending_entry = entry
+        if self.lobby_due is not None and now >= self.lobby_due:
             self.lobby_due = None
             self.open_lobby("大厅的等待时间到了。")
         if self.pending_entry is None and self.pending_lobby is None:
@@ -346,6 +400,7 @@ class PlannerNavigation:
         if not allowed():
             self.rest()
             return
+        self.current = entry.entry
         target = self._destination(key)
         record = TimelineRecord(
             id=0,
@@ -356,8 +411,10 @@ class PlannerNavigation:
             visibility=target.visibility,
         )
         heard = _Heard(target, record, target.trust is TrustLevel.VERIFIED_USER)
+        trace = _RoundTrace(0, timing=RoundTiming(heard.queued_at), started_at=record.timestamp)
         job = replace(
             await host._reply_job((heard,)),
+            round_trace=trace,
             target_candidates=(),
             effects=None,
             can_quote=False,
@@ -385,17 +442,29 @@ class PlannerNavigation:
                         visibility=target.visibility,
                         event_type=EVENT_MESSAGE,
                         content=message.perception.content,
+                        metadata={
+                            "message_id": (
+                                message.perception.route.message_id
+                                if message.perception.route else ""
+                            ),
+                            "account_id": key.account_id,
+                            "recipient_id": key.recipient_id,
+                            "message_type": key.kind,
+                            "temporary_group_id": key.temporary_group_id,
+                        },
                     )
                     for message in rows
                 ),
             )
         if not allowed():
+            self.current = None
             self.rest()
             return
-        self.current = entry.entry
         task = asyncio.create_task(host._conversation._think(job), name=ENTERED_TASK)
         task.add_done_callback(host._on_thought_done)
-        host._thought = _Thought(task, (heard,), job.strategy, navigation_opened=True)
+        host._thought = _Thought(
+            task, (heard,), job.strategy, round_trace=trace, navigation_opened=True,
+        )
 
     def _destination(self, key: ConversationKey) -> Perception:
         host = self.host

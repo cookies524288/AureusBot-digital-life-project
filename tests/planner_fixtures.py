@@ -19,6 +19,16 @@ def plan_response(request: OrganRequest, fixture: str | dict[str, Any]) -> Organ
         return OrganResponse(request.organ_id, "不是规划对象")
     reply = data.pop("reply", None)
     keywords = data.pop("recall", None)
+    stay = data.pop("stay_in_conversation", None)
+    read_inbox = data.pop("read_inbox", None)
+    available = {tool.name for tool in request.tools}
+    navigation = None
+    if read_inbox is True or (stay is False and reply is False):
+        navigation = ToolCall("leave_conversation", "synthetic_leave", {
+            "open_lobby": read_inbox is True,
+        })
+    elif stay is True:
+        navigation = ToolCall("wait", "synthetic_wait", {"seconds": 300})
     if reply is True and keywords is not None and not request.tool_history:
         call = ToolCall("query_memory", "synthetic_query", {"keywords": keywords})
     elif reply is True:
@@ -29,12 +39,12 @@ def plan_response(request: OrganRequest, fixture: str | dict[str, Any]) -> Organ
             data.setdefault("monologue", f"我想{reference or direction}")
         call = ToolCall("reply", "synthetic_reply", data)
     elif reply is False:
-        attention = {
-            key: data[key]
-            for key in ("read_inbox", "special_contact", "stay_in_conversation")
-            if key in data
-        }
-        call = ToolCall("inbox_attention" if attention else "stop", "synthetic_stop", attention)
+        call = navigation or ToolCall("stop", "synthetic_stop", {})
     else:
         return OrganResponse(request.organ_id, json.dumps(data))
-    return OrganResponse(request.organ_id, "", tool_calls=(call,))
+    calls = (call,)
+    if call.name == "reply" and navigation is not None:
+        assert navigation.name == "wait", "退出会话须在独立回合执行"
+        assert navigation.name in available, "等待夹具须启用当前会话的等待工具"
+        calls += (navigation,)
+    return OrganResponse(request.organ_id, "", tool_calls=calls)

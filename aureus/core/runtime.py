@@ -43,6 +43,7 @@ from aureus.channels import (
     QQChannel,
 )
 from aureus.channels.onebot_transport import OneBotError
+from aureus.channels.qq_desktop import DesktopError
 from aureus.common import (
     AureusPaths,
     Clock,
@@ -80,7 +81,9 @@ from aureus.heartbeat.language_runner import (
     learning_evidence_current,
     previous_language_scope,
 )
+from aureus.heartbeat.platform_directory import DirectoryUnavailableError
 from aureus.heartbeat.public_gallery import PublicGallery
+from aureus.heartbeat.qq_native_actions import QQNativePlatform
 from aureus.heartbeat.qzone_platform import QzonePlatform
 from aureus.heartbeat.session_notes import SessionSettingsStore
 from aureus.heartbeat.style_guard import blocked_response
@@ -621,26 +624,31 @@ def open_core(
                 allows_emoji_delivery=heartbeat.allows_emoji_delivery,
                 bot_names=heartbeat.bot_names,
             )
-            heartbeat.attach_qzone(
-                QzonePlatform(
-                    paths.database_file,
-                    runtime.qzone,
-                    runtime.qq,
-                    timeline,
-                    the_clock,
-                    calendar,
-                    permissions,
-                    people,
-                    lambda: qq.qzone.connected,
-                    qq.qzone.call,
-                    qq.send_profile_like,
-                    (OneBotError,),
-                    gallery=gallery,
-                )
+            qzone = QzonePlatform(
+                paths.database_file,
+                runtime.qzone,
+                runtime.qq,
+                timeline,
+                the_clock,
+                calendar,
+                permissions,
+                people,
+                lambda: qq.qzone.connected,
+                qq.qzone.call,
+                qq.send_profile_like,
+                (OneBotError,),
+                gallery=gallery,
             )
+            heartbeat.attach_qzone(qzone)
             heartbeat.set_inbox_route_filter(qq.allows_inbox_conversation)
             heartbeat._navigation.register_qq(
                 runtime.qq.account_id, qq.list_available_groups, qq.list_available_friends,
+            )
+            heartbeat._navigation.qq_native = QQNativePlatform(
+                qq.send_native_action, qq.verify_group_member, qq.is_friend,
+                heartbeat._navigation.open_private,
+                (OneBotError, DesktopError, DirectoryUnavailableError),
+                qzone.profile_like_receipt,
             )
             heartbeat.enable_qq_actions(runtime.qq.chat_actions_enabled)
             heartbeat.set_chat_group_reader(qq.list_groups, is_owner=is_qq_owner)

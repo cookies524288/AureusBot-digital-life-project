@@ -50,13 +50,13 @@ async def test_only_test_group_reaches_heartbeat_and_wire_after_reconnect(
             for payload in (
                 event(start, 2100, "其他群", group=GROUP + 1),
                 event(start + 1, 2100, "普通私聊"),
-                event(start + 2, 2100, "临时私聊", sub_type="group", group_id=GROUP),
+                event(start + 2, 2100, "其他群临时私聊", sub_type="group", group_id=GROUP + 1),
             ):
                 await replay.fake.send(replay.remote, **payload)
             for route in (
                 MessageRoute(str(ACCOUNT), "group", str(GROUP + 1), "9"),
                 MessageRoute(str(ACCOUNT), "private", str(GROUP), "9"),
-                MessageRoute(str(ACCOUNT), "private", "2100", "9", str(GROUP)),
+                MessageRoute(str(ACCOUNT), "private", "2100", "9", str(GROUP + 1)),
             ):
                 with pytest.raises(OneBotError):
                     channel.show(

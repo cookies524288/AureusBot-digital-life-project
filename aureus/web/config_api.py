@@ -242,11 +242,19 @@ def register_config_routes(
             )
             return PlannerToolGroup(mode=mode, tools=tools)
 
-        lobby, conversation = await bridge.run(
-            lambda: (read_group("lobby"), read_group("in_conversation")), name="planner_tools"
+        lobby, conversation, qq_group, qq_private, subagent = await bridge.run(
+            lambda: (
+                read_group("lobby"),
+                read_group("in_conversation"),
+                read_group("qq_group"),
+                read_group("qq_private"),
+                read_group("subagent"),
+            ),
+            name="planner_tools",
         )
         return PlannerToolsResponse(
-            tools=conversation.tools, planner_tool_groups=(lobby, conversation)
+            tools=conversation.tools,
+            planner_tool_groups=(lobby, conversation, qq_group, qq_private, subagent),
         )
 
     @app.post("/api/models/catalog")

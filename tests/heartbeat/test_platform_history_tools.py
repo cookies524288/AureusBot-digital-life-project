@@ -14,8 +14,11 @@ from aureus.heartbeat import Heartbeat, MessageRoute, OutgoingMessage, Perceptio
 from aureus.heartbeat.events import EVENT_MESSAGE, EVENT_REPLY_REFERENCE
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource
+from aureus.heartbeat.planner_navigation import EnterPlatformConversation
 from aureus.heartbeat.planner_tools import PlannerToolOptions, dispatch_planner_tools, planner_tools
+from aureus.heartbeat.platform_directory import PlatformConversationEntry
 from aureus.heartbeat.platform_history import HistoryBoundary, HistoryQuery, PlatformHistory
+from aureus.heartbeat.qq_native_actions import QQNativePlatform
 from aureus.heartbeat.recall import MAX_RECALL_CHARS
 from aureus.identity import Identity
 from aureus.memory import HistoricalMemory, MemoryHit, MemoryIndex, MemorySource, parse_delta
@@ -534,75 +537,50 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
 
 
 @pytest.mark.asyncio
-async def test_history_action_ids_accumulate_across_pages(tmp_path: Path) -> None:
+@pytest.mark.parametrize("reply", [False, True])
+async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, reply: bool) -> None:
     path = tmp_path / "test.db"
     clock = ManualClock(NOW)
     store, timeline = InboxStore(path, clock), TimelineDatabase(path, clock)
     timeline.open()
-    older = store.add(perception(KEY, "older-platform-id", "page-token older"))
-    assert older is not None
-    store.mark_read([older.id])
-    clock.advance(timedelta(seconds=1))
-    newer = store.add(perception(KEY, "newer-platform-id", "page-token newer"))
-    assert newer is not None
-    store.mark_read([newer.id])
-    clock.advance(timedelta(seconds=1))
+    original = store.add(perception(KEY, "history-platform-id", "历史消息"))
+    assert original is not None
+    store.mark_read([original.id])
     stop = EmergencyStop(tmp_path / "halt.json", clock)
-    first_row_id: int | None = None
+    sent: list[str] = []
+    planner_calls: list[OrganRequest] = []
 
     class Organs:
         async def call(self, request: OrganRequest) -> OrganResponse:
-            nonlocal first_row_id
-            if request.organ_id == "planner":
-                if not request.tool_history:
-                    return OrganResponse(
-                        "planner",
-                        "",
-                        tool_calls=(
-                            ToolCall(
-                                "read_platform_history",
-                                "history-first",
-                                {"keyword": "page-token", "limit": 1},
-                            ),
-                        ),
-                    )
-                if len(request.tool_history) == 1:
-                    first_result = json.loads(request.tool_history[0].results[0].content)
-                    [first_row] = first_result["messages"]
-                    first_row_id = first_row["id"]
-                    assert first_row["platform_message_id"] == "newer-platform-id"
-                    return OrganResponse(
-                        "planner",
-                        "",
-                        tool_calls=(
-                            ToolCall(
-                                "read_platform_history",
-                                "history-second",
-                                {
-                                    "keyword": "page-token",
-                                    "limit": 1,
-                                    "before": first_result["next_before"],
-                                },
-                            ),
-                        ),
-                    )
-                second_result = json.loads(request.tool_history[1].results[0].content)
-                [second_row] = second_result["messages"]
-                assert second_row["platform_message_id"] == "older-platform-id"
-                return plan_response(
-                    request,
-                    {
-                        "reply": True,
-                        "intent": "回应",
-                        "qq_action": {
-                            "kind": "react",
-                            "source": "history",
-                            "history_record_id": first_row_id,
-                            "emoji_id": "14",
-                        },
-                    },
+            if request.organ_id != "planner":
+                assert request.organ_id == "replyer" and reply
+                assert sent == ["react"]
+                return OrganResponse("replyer", "收到")
+            tools = {tool.name: tool for tool in request.tools}
+            assert {"qq_react", "qq_open_private_chat", "qq_poke", "wait"} <= tools.keys()
+            assert "inbox_attention" not in tools
+            reply_properties = tools["reply"].parameters["properties"]
+            assert "mention_user_id" in reply_properties
+            assert not {"read_inbox", "stay_in_conversation", "qq_action"} & reply_properties.keys()
+            assert f"{-original.id}" in request.prompt
+            action = ToolCall(
+                "qq_react", "react", {"target_record_id": -original.id, "emoji_id": "14"},
+            )
+            planner_calls.append(request)
+            if len(planner_calls) > 1:
+                return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "done", {}),))
+            if reply:
+                calls = (
+                    ToolCall("reply", "reply", {
+                        "addressed_to_me": "yes", "monologue": "我想回复",
+                        "mention_user_id": "2100",
+                    }),
+                    ToolCall("wait", "wait", {"seconds": 3}),
+                    action,
                 )
-            pytest.fail("历史动作应直接交给通道，不调用回复器")
+            else:
+                calls = (ToolCall("stop", "stop", {}), action)
+            return OrganResponse("planner", "", tool_calls=calls)
 
     heart = Heartbeat(
         clock=clock,
@@ -611,33 +589,139 @@ async def test_history_action_ids_accumulate_across_pages(tmp_path: Path) -> Non
         identity=Identity.model_validate(
             {
                 "facts": {"name": "测试", "birthday": "2026-11-24"},
-                "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+                "user": {"name": "维护者"},
                 "persona": {"immutable": "温和。"},
-            }
+            },
         ),
         config=HeartbeatConfig(
             message_debounce_mode="off", planner_message_steering=False,
-            planner_subagent_enabled=False,
+            inner_monologue_enabled=False, planner_max_calls_per_round=3,
         ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         inbox_store=store,
     )
-    delivered: list[OutgoingMessage] = []
-    heart.attach_channel("qq", delivered.append)
+
+    async def send(message: OutgoingMessage) -> str:
+        assert message.can_deliver and message.can_deliver()
+        assert message.qq_action and message.qq_action.target_id == "history-platform-id"
+        sent.append(message.qq_action.kind)
+        return ""
+
+    def reply_sink(message: OutgoingMessage) -> None:
+        assert message.qq_action and message.qq_action.target_id == "2100"
+        sent.append(message.qq_action.kind)
+        assert message.confirm_delivery is not None
+        message.confirm_delivery()
+
+    async def verify(_key: ConversationKey, _user_id: str) -> str:
+        pytest.fail("react 不直接查询群成员")
+
+    async def friend(_user_id: str) -> bool:
+        pytest.fail("react 不查询好友名单")
+
+    heart.attach_channel("qq", reply_sink, confirms_delivery=True)
     heart.set_inbox_route_filter(lambda key: key == KEY)
     heart.enable_qq_actions(True)
+    heart._navigation.qq_native = QQNativePlatform(
+        send, verify, friend, heart._navigation.open_private, (),
+    )
     try:
         heart.wake_up()
-        heart.submit(perception(KEY, "current-id", "请用历史结果回应"))
+        heart._navigation.pending_entry = EnterPlatformConversation(
+            PlatformConversationEntry(KEY, "测试群"), 12,
+        )
         await heart.beat()
         await heart.wait_for_thought()
         await heart.beat()
-        assert first_row_id is not None
-        [outgoing] = delivered
-        assert outgoing.qq_action is not None
-        assert outgoing.qq_action.kind == "react"
-        assert outgoing.qq_action.target_id == "newer-platform-id"
+        assert sent == (["react", "at"] if reply else ["react"])
+        refs = timeline.query(TimelineQuery(event_type=EVENT_REPLY_REFERENCE))
+        assert any(
+            action["action"] == "qq_react" and action["status"] == "completed"
+            for record in refs for action in record.metadata["actions"]
+        )
+        if reply:
+            await heart.beat()
+            assert await heart.seconds_until_next_beat() == 3
+            clock.advance(timedelta(seconds=3))
+            await heart.beat()
+            await heart.wait_for_thought()
+            await heart.beat()
+            assert len(planner_calls) == 2
+    finally:
+        await heart.shut_down()
+        timeline.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("friend", [True, False])
+async def test_open_member_plans_in_private_window(tmp_path: Path, friend: bool) -> None:
+    path = tmp_path / "test.db"
+    clock = ManualClock(NOW)
+    store, timeline = InboxStore(path, clock), TimelineDatabase(path, clock)
+    timeline.open()
+    stop = EmergencyStop(tmp_path / "halt.json", clock)
+    recipient = ConversationKey(
+        "qq", KEY.account_id, "private", "2100", None if friend else KEY.recipient_id,
+    )
+    stages: list[str] = []
+
+    class Organs:
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            assert request.organ_id == "planner"
+            tools = {tool.name: tool for tool in request.tools}
+            assert "qq_poke" in tools
+            if not stages:
+                assert "qq_open_private_chat" in tools
+                stages.append("group")
+                action = ToolCall("qq_open_private_chat", "open", {"user_id": "2100"})
+            else:
+                assert "qq_open_private_chat" not in tools and "qq_react" not in tools
+                assert "mention_user_id" not in tools["reply"].parameters["properties"]
+                assert "群成员" in request.prompt
+                stages.append("private")
+                action = ToolCall("stop", "stop", {})
+            return OrganResponse("planner", "", tool_calls=(action,))
+
+    heart = Heartbeat(
+        clock=clock, timeline=timeline, organs=Organs(),
+        identity=Identity.model_validate({
+            "facts": {"name": "测试", "birthday": "2026-11-24"},
+            "user": {"name": "维护者"}, "persona": {"immutable": "温和。"},
+        }),
+        config=HeartbeatConfig(inner_monologue_enabled=False),
+        permissions=PermissionChecker(stop), emergency_stop=stop, inbox_store=store,
+    )
+
+    async def verify(key: ConversationKey, user_id: str) -> str:
+        assert (key, user_id) == (KEY, "2100")
+        return "群成员"
+
+    async def is_friend(user_id: str) -> bool:
+        assert user_id == "2100"
+        return friend
+
+    async def send(_message: OutgoingMessage) -> str:
+        pytest.fail("切换会话不需要发送")
+
+    heart.attach_channel("qq", lambda _message: pytest.fail("切换会话不需要回复"))
+    heart.set_inbox_route_filter(lambda key: key in {KEY, recipient})
+    heart.enable_qq_actions(True)
+    heart._navigation.qq_native = QQNativePlatform(
+        send, verify, is_friend, heart._navigation.open_private, (),
+    )
+    try:
+        heart.wake_up()
+        heart._navigation.pending_entry = EnterPlatformConversation(
+            PlatformConversationEntry(KEY, "测试群"), 12,
+        )
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert heart._navigation.current and heart._navigation.current.key == recipient
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert stages == ["group", "private"]
     finally:
         await heart.shut_down()
         timeline.close()

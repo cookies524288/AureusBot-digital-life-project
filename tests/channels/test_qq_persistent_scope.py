@@ -61,7 +61,7 @@ async def test_scope_intersection_and_current_owner(
         people.bind_verified_account(owner, "qq", "2100", None)
         for route in (
             MessageRoute(account, "private", "2200", "94"),
-            MessageRoute(account, "private", "2100", "95", str(GROUP)),
+            MessageRoute(account, "private", "2100", "95", str(GROUP + 1)),
             MessageRoute("9999", "private", "2100", "96"),
         ):
             with pytest.raises(OneBotError):
@@ -75,6 +75,9 @@ async def test_scope_intersection_and_current_owner(
         if test_group in (None, str(GROUP)):
             send(group)
             assert (await replay.fake.messages.get())["group_id"] == str(GROUP)
+            send(MessageRoute(account, "private", "2100", "97", str(GROUP)))
+            temp = await replay.fake.messages.get()
+            assert (temp["user_id"], temp["group_id"]) == ("2100", str(GROUP))
         else:
             with pytest.raises(OneBotError):
                 send(group)
@@ -105,7 +108,7 @@ async def test_deployment_scope_cli_then_windows_launcher(tmp_path: Path) -> Non
         for payload in (
             event(base, 2100, "其他群", group=GROUP + 1),
             event(base + 1, 2200, "联系人私聊"),
-            event(base + 2, 2100, "临时私聊", sub_type="group", group_id=GROUP),
+            event(base + 2, 2100, "其他群临时私聊", sub_type="group", group_id=GROUP + 1),
             event(base + 3, 2100, "缺群地址", sub_type="group"),
             event(base + 4, 2100, "临时来源", temp_source=0),
         ):

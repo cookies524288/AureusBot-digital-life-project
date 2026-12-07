@@ -250,7 +250,7 @@ async def test_group_planner_context_includes_first_cold_sample_only(
         prompt = organs.plans[-1].system_context
         assert "群聊厌倦值" in prompt
         assert "冷落 1/1" in prompt
-        assert "设置 stay_in_conversation=false" not in prompt
+        assert "调用 leave_conversation" not in prompt
         reply_request = next(
             request for request in organs.replies if request.context.get("task") == "reply"
         )
@@ -275,7 +275,7 @@ async def test_weariness_context_threshold_controls_soft_leave_hint(tmp_path: Pa
         clock.advance(timedelta(seconds=200))
         heart.on_inbox_message(save(store, "current", "第二轮"))
         await finish_round(heart)
-        assert "设置 stay_in_conversation=false" not in organs.plans[-1].system_context
+        assert "调用 leave_conversation" not in organs.plans[-1].system_context
         assert sent[-1].confirm_platform_delivery is not None
         sent[-1].confirm_platform_delivery("reply-1")
         await heart.beat()
@@ -285,7 +285,7 @@ async def test_weariness_context_threshold_controls_soft_leave_hint(tmp_path: Pa
         await finish_round(heart)
         assert "冷落 2/2" in organs.plans[-1].system_context
         assert "群聊厌倦值" in organs.plans[-1].system_context
-        assert "设置 stay_in_conversation=false" in organs.plans[-1].system_context
+        assert "调用 leave_conversation" in organs.plans[-1].system_context
         assert any(request.context.get("task") == "reply" for request in organs.replies)
         assert all("群聊厌倦值" not in request.system_context for request in organs.replies)
 
@@ -318,7 +318,7 @@ async def test_high_threshold_keeps_leave_hint_absent(tmp_path: Path) -> None:
         prompt = organs.plans[-1].system_context
         assert "群聊厌倦值" in prompt
         assert "冷落 2/2" in prompt
-        assert "设置 stay_in_conversation=false" not in prompt
+        assert "调用 leave_conversation" not in prompt
 
 
 @pytest.mark.parametrize("disabled", [True, False])

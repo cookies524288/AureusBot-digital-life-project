@@ -23,6 +23,7 @@ from aureus.heartbeat.events import (
     EVENT_QZONE_FEED_READ,
 )
 from aureus.heartbeat.public_gallery import PublicGallery
+from aureus.heartbeat.qq_native_actions import QQNativeResult
 from aureus.people import PeopleDirectory
 from aureus.safety import PermissionChecker
 from aureus.safety.permissions import (
@@ -537,6 +538,14 @@ class QzonePlatform:
 
     async def profile_like(self, target: str, times: int, current_senders: frozenset[str]) -> str:
         """仅给当前真实发言账号或人际已有 QQ 账号点赞。"""
+        result = await self.profile_like_receipt(target, times, current_senders, lambda: True)
+        return result.detail
+
+    async def profile_like_receipt(
+        self, target: str, times: int, current_senders: frozenset[str],
+        authorized: Callable[[], bool],
+    ) -> QQNativeResult:
+        """复用名片点赞额度及留痕，在发送前复核当前会话。"""
         target = _account(target)
         times = max(1, min(10, times))
         async with self._profile_lock:
@@ -552,22 +561,25 @@ class QzonePlatform:
                 or not known
                 or target == self.qq.account_id
                 or not await self._timeline.async_read(self._profile_budget, target, times, day)
+                or not authorized()
             ):
                 status, detail = "rejected", "名片点赞未获准、目标未知或超过当日配额。"
             else:
                 try:
                     await self._profile_like(target, times)
-                    status, detail = "success", "平台确认名片点赞。"
+                    status, detail = "completed", "平台确认名片点赞。"
                 except self._platform_errors as error:
                     logger.warning("QQ 名片点赞未确认（%s）", type(error).__name__)
                     status, detail = "failed", "平台拒绝或未确认名片点赞。"
+
+            outcome = "success" if status == "completed" else status
 
             def audit(connection: Connection) -> tuple[None, list[PrivateEvent]]:
                 connection.execute(
                     "INSERT INTO qq_like_ledger(target_account_id,times,budget_day, "
                     "outcome,recorded_at) "
                     "VALUES (?,?,?,?,?)",
-                    (target, times, day, status, now.isoformat()),
+                    (target, times, day, outcome, now.isoformat()),
                 )
                 return None, [
                     PrivateEvent(
@@ -578,10 +590,10 @@ class QzonePlatform:
                             "channel": "qq",
                             "target_account_id": target,
                             "times": times,
-                            "outcome": status,
+                            "outcome": outcome,
                         },
                     )
                 ]
 
             await wait_for_cleanup(asyncio.create_task(self._timeline.audited_change(audit)))
-            return detail
+            return QQNativeResult(status, detail)

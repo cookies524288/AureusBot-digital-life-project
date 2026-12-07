@@ -10,6 +10,7 @@ import { catalogOptions, conversationGroups, conversationId, initialThreadOption
 import type { Conversation, ConversationCatalog, ThreadMessage } from './inbox-data'
 import InboxCatalog from './InboxCatalog'
 import { makeMediaSession, mediaPath } from './inbox-media'
+import { TemporaryConversationBadge } from './temporary-conversation-badge'
 
 function conversation(recipientId: string, kind: string, options: Partial<Conversation> = {}): Conversation {
   return {
@@ -48,6 +49,17 @@ describe('未挂载收件箱首页 API 及分页合同', () => {
     expect(conversationId(normal)).not.toBe(conversationId(temporary))
     expect(conversationId({ ...normal, name: '另一个名字' })).toBe(conversationId(normal))
     expect(threadMessageKey(message(4, 'timeline'))).not.toBe(threadMessageKey(message(4, 'imported')))
+  })
+
+  test('群临时私聊显示来源群徽标，和好友私聊分别读取', () => {
+    const friend = conversation('same-user', 'private')
+    const temporary = { ...friend, key: { ...friend.key, temporary_group_id: 'source-group' } }
+    expect(renderToStaticMarkup(<TemporaryConversationBadge entry={temporary} />))
+      .toMatch(/title="来源群 source-group"[^>]*>群临时<\/span>/)
+    expect(renderToStaticMarkup(<TemporaryConversationBadge entry={friend} />)).toBe('')
+    expect(conversationId(temporary)).not.toBe(conversationId(friend))
+    expect(threadPagePath(temporary)).toContain('temporary_group_id=source-group')
+    expect(threadPagePath(friend)).not.toContain('temporary_group_id')
   })
 
   test('保留服务端最近排序，按群聊/私聊分组并识别缺省档案', () => {

@@ -51,7 +51,8 @@ _INT_FIELDS = frozenset(
         "times",
         "source_id",
         "followup_seconds",
-        "history_record_id",
+        "face_id",
+        "read_count",
         "image_number",
         "seconds",
         "identifier",
@@ -74,10 +75,9 @@ _KNOWN_FIELDS: dict[str, frozenset[str]] = {
             "intent",
             "reason",
             "length",
-            "read_inbox",
             "special_contact",
-            "stay_in_conversation",
-            "qq_action",
+            "mention_target",
+            "mention_user_id",
             "followup_seconds",
             "target_record_id",
             "commit",
@@ -97,16 +97,20 @@ _KNOWN_FIELDS: dict[str, frozenset[str]] = {
     "query_memory": frozenset({"keywords", "limit", "monologue"}),
     "read_platform_history": frozenset({"limit", "keyword", "before", "monologue"}),
     "propose_platform_history_cleanup": frozenset({"before_date", "monologue"}),
-    "inbox_attention": frozenset(
-        {"read_inbox", "special_contact", "stay_in_conversation", "monologue"}
-    ),
     "robot_mark": frozenset({"is_robot", "reason", "platform", "account_id", "monologue"}),
     "tool_search": frozenset({"query", "limit", "monologue"}),
     "read_tool_result": frozenset({"result_id", "offset", "limit", "monologue"}),
     "manage_session_notes": frozenset(
         {"action", "content", "note_id", "reason", "evidence_ref", "monologue"}
     ),
-    "qq_send_like": frozenset({"target_user_id", "times", "monologue"}),
+    "qq_poke": frozenset({"target_record_id", "user_id", "monologue"}),
+    "qq_react": frozenset({"target_record_id", "emoji_id", "monologue"}),
+    "qq_recall": frozenset({"target_record_id", "message_id", "monologue"}),
+    "qq_send_face": frozenset({"face_id", "monologue"}),
+    "qq_send_asset": frozenset({"name", "monologue"}),
+    "qq_resend_image": frozenset({"target_record_id", "image_number", "monologue"}),
+    "qq_send_like": frozenset({"target_record_id", "user_id", "times", "monologue"}),
+    "qq_open_private_chat": frozenset({"target_record_id", "user_id", "read_count", "monologue"}),
     "qzone_browse_feeds": frozenset({"limit", "monologue"}),
     "qzone_like": frozenset({"feed_id", "unlike", "monologue"}),
     "qzone_post": frozenset({"source_id", "content", "image_asset_ids", "monologue"}),
@@ -160,11 +164,12 @@ def normalize_tool_arguments(name: str, arguments: dict[str, Any]) -> dict[str, 
         if "evidence_ref" in normalized:
             normalized["evidence_ref"] = _normalize_evidence_ref(normalized["evidence_ref"])
         return normalized
-    if name == "qq_send_like":
-        if "target_user_id" in normalized:
-            normalized["target_user_id"] = _normalize_str_id(
-                normalized["target_user_id"], strip_str=True
-            )
+    if name.startswith("qq_"):
+        for field in ("user_id", "message_id"):
+            if field in normalized:
+                normalized[field] = _normalize_str_id(normalized[field], strip_str=True)
+        if "emoji_id" in normalized:
+            normalized["emoji_id"] = _normalize_emoji_id(normalized["emoji_id"])
         return normalized
     if name == "qzone_like":
         if "feed_id" in normalized:
@@ -235,20 +240,6 @@ def _normalize_emoji_id(value: Any) -> Any:
     return match.group(1) if match is not None else text
 
 
-def _normalize_qq_action(arguments: dict[str, Any]) -> dict[str, Any]:
-    """归一化 qq_action 的嵌套数字和表情编号；不认识的键留给严格校验拒绝。"""
-    normalized = dict(arguments)
-    for field in ("history_record_id", "image_number"):
-        if field in normalized:
-            normalized[field] = _normalize_int(normalized[field])
-    if "emoji_id" in normalized:
-        if _is_blank(normalized["emoji_id"]):
-            del normalized["emoji_id"]
-        else:
-            normalized["emoji_id"] = _normalize_emoji_id(normalized["emoji_id"])
-    return normalized
-
-
 def _normalize_reply(arguments: dict[str, Any]) -> dict[str, Any]:
     """归一化 reply 的篇幅、判断、可选空串、目标序号、嵌套编号和日程编号。"""
     normalized = dict(arguments)
@@ -264,9 +255,10 @@ def _normalize_reply(arguments: dict[str, Any]) -> dict[str, Any]:
         normalized["length"] = _normalize_length(normalized["length"])
     if "addressed_to_me" in normalized:
         normalized["addressed_to_me"] = _normalize_addressed(normalized["addressed_to_me"])
-    qq_action = normalized.get("qq_action")
-    if isinstance(qq_action, dict):
-        normalized["qq_action"] = _normalize_qq_action(qq_action)
+    if "mention_user_id" in normalized:
+        normalized["mention_user_id"] = _normalize_str_id(
+            normalized["mention_user_id"], strip_str=True
+        )
     resolve = normalized.get("resolve")
     if isinstance(resolve, list):
         normalized["resolve"] = [

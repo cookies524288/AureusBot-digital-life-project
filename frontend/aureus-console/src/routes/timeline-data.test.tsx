@@ -46,6 +46,13 @@ describe('时间线真实接口与显示合同', () => {
     expect(plannerAction('enter_conversation')).toBe('进入会话');
     expect(plannerAction('leave_conversation')).toBe('退出会话');
   });
+  test.each([
+    ['qq_poke', '戳一戳'], ['qq_react', '贴表情回应'], ['qq_recall', '撤回消息'],
+    ['qq_send_face', '发送 QQ 表情'], ['qq_send_asset', '发送素材'], ['qq_resend_image', '重发原图'],
+    ['qq_send_like', '资料卡点赞'], ['qq_open_private_chat', '打开群成员私聊'],
+  ])('使用中文名称展示 QQ 原生工具 %s', (action, label) => {
+    expect(plannerAction(action)).toBe(label);
+  });
   test('无聊驱动与清零用各自的中文标签', () => {
     expect(eventName(record(1, 'boredom_triggered'))).toBe('无聊驱动');
     expect(eventName(record(1, 'proactive_shared'))).toBe('主动分享');

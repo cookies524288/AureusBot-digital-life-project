@@ -37,14 +37,13 @@ class QQDesktop:
         self._save_delivered = save_delivered
 
     def check_scope(self, key: ConversationKey) -> None:
-        """核对普通私聊或群聊仍在当前部署允许的范围。"""
+        """核对私聊或群聊仍在当前部署允许的范围。"""
         if (
-            key.temporary_group_id is not None
-            or key.kind not in {"private", "group"}
+            key.kind not in {"private", "group"}
             or account_id(key.recipient_id) is None
             or not self._allows(key)
         ):
-            raise DesktopError(403, "此会话不在当前 QQ 操作范围内；临时私聊不支持桌面外发。")
+            raise DesktopError(403, "此会话不在当前 QQ 操作范围内。")
 
     def ready(self, key: ConversationKey) -> ClientConnection:
         """取得与当前收发账号核对通过的连接。"""
@@ -74,7 +73,9 @@ class QQDesktop:
         authorize()
         quote_id = await self._quote(socket, key, quote) if quote is not None else None
         target = await self._member(socket, key, mention) if mention is not None else None
-        route = MessageRoute(key.account_id, key.kind, key.recipient_id, quote_id or "")
+        route = MessageRoute(
+            key.account_id, key.kind, key.recipient_id, quote_id or "", key.temporary_group_id
+        )
         outgoing = OutgoingMessage(
             key.platform,
             key.recipient_id,
@@ -109,6 +110,8 @@ class QQDesktop:
             params = {"group_id": key.recipient_id, "user_id": target}
         elif member is None and key.account_id != key.recipient_id:
             params = {"user_id": key.recipient_id}
+            if key.temporary_group_id is not None:
+                params["group_id"] = key.temporary_group_id
         else:
             raise DesktopError(422, "普通私聊只能戳当前对方。")
         self._recheck(socket, key, authorize)
@@ -181,6 +184,12 @@ class QQDesktop:
         self, socket: ClientConnection, key: ConversationKey, target: str
     ) -> str:
         """复核已从本会话原件或戳通知选出的账号是否仍是本群成员。"""
+        await self._member_name(socket, key, target)
+        return target
+
+    async def _member_name(
+        self, socket: ClientConnection, key: ConversationKey, target: str
+    ) -> str:
         if key.kind != "group" or account_id(target) is None or target == key.account_id:
             raise DesktopError(422, "不是当前群可选的成员。")
         data = await self._call(
@@ -198,7 +207,15 @@ class QQDesktop:
             or not nickname.strip()
         ):
             raise DesktopError(409, "QQ 没有确认对方仍是当前群成员，没有发送。")
-        return target
+        return nickname.strip()
+
+    async def verify_group_member(self, key: ConversationKey, target: str) -> str:
+        """在当前会话和连接中核对群成员并返回昵称。"""
+        socket = self.ready(key)
+        name = await self._member_name(socket, key, target)
+        if self.ready(key) is not socket:
+            raise DesktopError(503, "QQ 连接已切换，无法使用先前核对的群成员。")
+        return name
 
     async def _quote(
         self, socket: ClientConnection, key: ConversationKey, item: InboxMessage
@@ -228,7 +245,13 @@ class QQDesktop:
             matches = account_id(data.get("group_id")) == key.recipient_id
         else:
             peer = account_id(data.get("target_id")) if sender == key.account_id else sender
-            matches = data.get("sub_type") == "friend" and peer == key.recipient_id
+            if key.temporary_group_id is None:
+                matches = data.get("sub_type") == "friend" and peer == key.recipient_id
+            else:
+                matches = (
+                    peer == key.recipient_id
+                    and account_id(data.get("group_id")) == key.temporary_group_id
+                )
         if (
             not matches
             or data.get("message_type") != key.kind

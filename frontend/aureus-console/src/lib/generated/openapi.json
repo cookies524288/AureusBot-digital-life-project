@@ -2115,7 +2115,10 @@
       "PlannerToolMode": {
         "enum": [
           "lobby",
-          "in_conversation"
+          "in_conversation",
+          "qq_group",
+          "qq_private",
+          "subagent"
         ],
         "type": "string"
       },
