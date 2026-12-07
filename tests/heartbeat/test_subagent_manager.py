@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 
 from aureus.common import HeartbeatConfig, ManualClock
+from aureus.heartbeat.conversation_round import _PlannerRun
+from aureus.heartbeat.events import EVENT_ORGAN_CALL_ABANDONED
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.perception import Perception, TrustLevel
 from aureus.heartbeat.social_observer import social_scope
@@ -14,6 +16,7 @@ from aureus.heartbeat.subagent_callbacks import maybe_start_subagent_callback
 from aureus.heartbeat.subagent_manager import SubagentManager
 from aureus.heartbeat.subagent_tools import SubagentToolResult
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
+from aureus.safety.permissions import ACTION_CALL_ORGAN, PermissionDecision
 from aureus.timeline import TimelineQuery, VisibilityScope
 from tests.heartbeat.test_judging_flow import CHANNEL, NOW, Rig, ScriptedOrgans, make_rig
 from tests.heartbeat.test_judging_flow import made as rigs
@@ -204,11 +207,11 @@ async def test_callback_rechecks_session_after_assembling_job(
     assert not heartbeat._subagent_callbacks
 
 
-@pytest.mark.parametrize("shutdown", [False, True])
-async def test_halt_and_shutdown_clear_callbacks_and_cancel_work(
+@pytest.mark.parametrize("mode", ["halt", "shutdown", "maintenance"])
+async def test_pausing_heartbeat_clears_callbacks_and_cancels_work(
     rigs: list[Rig],
     tmp_path: Path,
-    shutdown: bool,
+    mode: str,
 ) -> None:
     heartbeat = _make_async_rig(rigs, tmp_path).heartbeat
     manager = heartbeat._subagent_manager
@@ -227,11 +230,121 @@ async def test_halt_and_shutdown_clear_callbacks_and_cancel_work(
     task = manager.spawn(SCOPE, None, TARGET, "还在查", waiting)
     await running.wait()
     assert len(heartbeat._subagent_callbacks) == 1
-    if shutdown:
+    if mode == "shutdown":
         await heartbeat.shut_down("测试关闭")
+    elif mode == "maintenance":
+        heartbeat.set_maintenance_paused(True)
+        assert not manager.allows(TARGET)
+        with pytest.raises(ValueError, match="不允许派发"):
+            manager.spawn(SCOPE, None, TARGET, "暂停后的任务", _finished)
+        await released.wait()
     else:
         assert heartbeat.halt("测试急停")
         await heartbeat.beat()
     assert not heartbeat._subagent_callbacks
     assert released.is_set()
     assert manager.status(SCOPE, task.task_id)[0].status == "cancelled"
+
+
+async def test_shutdown_cancels_callback_thought_without_user_notice(
+    rigs: list[Rig], tmp_path: Path,
+) -> None:
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    class BlockingCallback(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            assert request.organ_id == "planner" and SECRET in request.prompt
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.set()
+            return await super().call(request)
+
+    rig = make_rig(
+        rigs, tmp_path, None, organs=BlockingCallback(None),
+        config=HeartbeatConfig(shutdown_grace_seconds=0),
+    )
+    heartbeat = rig.heartbeat
+    manager = heartbeat._subagent_manager
+    assert manager is not None
+    manager.spawn(SCOPE, None, TARGET, "关闭前完成", _finished)
+    await asyncio.sleep(0)
+    await maybe_start_subagent_callback(heartbeat)
+    await asyncio.wait_for(started.wait(), timeout=2)
+    sent = list(rig.sent)
+    await heartbeat.shut_down("测试关闭")
+    assert cancelled.is_set()
+    assert not rig.records(EVENT_ORGAN_CALL_ABANDONED)
+    assert all("这条消息来不及回复" not in message.content for message in rig.sent[len(sent):])
+
+
+@pytest.mark.parametrize("revoked", [False, True])
+async def test_background_note_rechecks_live_permission_after_foreground_restart(
+    rigs: list[Rig], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, revoked: bool,
+) -> None:
+    entered, release = asyncio.Event(), asyncio.Event()
+    note_checks: list[bool] = []
+    foreground = _PlannerRun()
+
+    class Notes:
+        def enabled(self, scope):
+            return True
+
+        async def bot_change(self, scope, note, evidence, call, *, current):
+            note_checks.append(current())
+            assert evidence and note.action == "list"
+            return "笔记已读取"
+
+    class NoteOrgans(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.context.get("task") == "subagent":
+                if not request.tool_history:
+                    assert "manage_session_notes" in {tool.name for tool in request.tools}
+                    entered.set()
+                    await release.wait()
+                    call = ToolCall("manage_session_notes", "notes", {
+                        "action": "list", "reason": "检查当前笔记", "evidence_ref": "m1",
+                    })
+                    return OrganResponse(request.organ_id, "", tool_calls=(call,))
+                assert "笔记已读取" in request.tool_history[-1].results[0].content
+                return OrganResponse(request.organ_id, "已检查会话笔记。")
+            response = await super().call(request)
+            if request.organ_id == "planner":
+                return replace(response, tool_calls=(
+                    ToolCall("subagent", "delegate", {"task": "检查会话笔记"}),
+                    *response.tool_calls,
+                ))
+            return response
+
+    rig = _make_async_rig(rigs, tmp_path, organs=NoteOrgans(None))
+    heartbeat = rig.heartbeat
+    manager = heartbeat._subagent_manager
+    assert manager is not None
+    monkeypatch.setattr(heartbeat._conversation.planning, "_session_settings", Notes())
+    build_job = heartbeat._reply_job
+
+    async def build_with_run(batch):
+        return replace(await build_job(batch), planner_run=foreground)
+
+    monkeypatch.setattr(heartbeat, "_reply_job", build_with_run)
+    await rig.exchange("请检查会话笔记")
+    await asyncio.wait_for(entered.wait(), timeout=2)
+    assert manager.status(SCOPE)[0].status == "running"
+    foreground.restart_requested = True
+    if revoked:
+        original_check = heartbeat._permissions.check
+
+        def check(action: str) -> PermissionDecision:
+            if action == ACTION_CALL_ORGAN:
+                return PermissionDecision(False)
+            return original_check(action)
+
+        monkeypatch.setattr(heartbeat._permissions, "check", check)
+    release.set()
+    async with asyncio.timeout(2):
+        while manager.status(SCOPE)[0].status == "running":
+            await asyncio.sleep(0)
+    assert note_checks == ([] if revoked else [True])
+    assert manager.status(SCOPE)[0].status == ("cancelled" if revoked else "completed")

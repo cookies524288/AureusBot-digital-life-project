@@ -15,7 +15,7 @@ _ASYNC_SUBAGENT_GUIDANCE = (
     "需要查询、整理或执行获准操作时，可在同一轮派发一个或多个 subagent，"
     "用 reply 先搭话，有 wait 时可一起使用。派发后不用等结果。结论会回到原会话，"
     "届时决定补充回复、继续派发或 stop。用 subagent_status 查看进度，"
-    "用 subagent_cancel 取消不再需要的任务。"
+    "用 subagent_cancel 取消不再需要的任务。后台子代理不提供平台历史清理预览。"
 )
 
 

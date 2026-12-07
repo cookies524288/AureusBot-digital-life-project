@@ -4,17 +4,17 @@
 
 - 3.180–3.194 已实机验收；3.195–3.197 已合入待实机验收。
 - 3.198/3.200 返工 `2a4bf001` 已复审通过（3 处必修全修）；3.199 复审与前端验收通过。
-- 3.201（`a68d9ff0`）复审通过；3.202（`70e3e752`、`9985f08f`）复审发现 3 处异步子代理边界缺陷，已写入 `docs/tasks/3.202-planner-async-subagent.md`「验收意见」，需先做小返工。
+- 3.201（`a68d9ff0`）复审通过；3.202（`70e3e752`、`9985f08f`）三项返工已复审通过，离线专项 107 项通过，待实机验收。
 - D340（Planner 模拟平台前端 UI）已定稿并拆分 `3.203`、`3.204` 两份任务单；维护者明确现阶段**优先最大自由度、先放开隐私遮蔽与白名单收窄策略**（保留显式禁言/急停/密钥安全底线）。
 
 ## 实施队列（供实现者按序推进）
 
-1. **`3.202` 小返工**：按 `docs/tasks/3.202-planner-async-subagent.md`「验收意见」修复 3 处缺陷（维护暂停取消后台子代理与权限补全、`CALLBACK_TASK` 关机豁免、解除异步子代理闭包过期前台局部变量），补离线回归后提交。
-2. **`3.203`**：按 `docs/tasks/3.203-planner-platform-ui-lobby-and-navigation.md` 实现 OneBot `get_friend_list`、全平台可用会话目录（含 0 未读）、大厅/会话两态视图与未读红点顶栏、`enter_conversation` / `leave_conversation`、空闲巡检与无聊驱力统一走大厅，以及控制台同步展示。
-3. **`3.204`**：按 `docs/tasks/3.204-planner-session-native-platform-tools.md` 将 QQ 原生互动动作（戳一戳、贴表情、撤回、原生表情、素材、重发原图、点赞）拆分为按会话类型裁剪的独立工具，新增 `qq_open_private_chat`（同时支持好友与群临时会话），清理 `reply` 旧杂项字段并同步控制台。
+1. **`3.203`**：按 `docs/tasks/3.203-planner-platform-ui-lobby-and-navigation.md` 实现 OneBot `get_friend_list`、全平台可用会话目录（含 0 未读）、大厅/会话两态视图与未读红点顶栏、`enter_conversation` / `leave_conversation`、空闲巡检与无聊驱力统一走大厅，以及控制台同步展示。
+2. **`3.204`**：按 `docs/tasks/3.204-planner-session-native-platform-tools.md` 将 QQ 原生互动动作（戳一戳、贴表情、撤回、原生表情、素材、重发原图、点赞）拆分为按会话类型裁剪的独立工具，新增 `qq_open_private_chat`（同时支持好友与群临时会话），清理 `reply` 旧杂项字段并同步控制台。
 
 ## 待实机验收与注意事项
 
 - 上述实现合入后再统一用根目录 `Aureus.exe` 重启验收；纯文档阶段不重启。
+- 全库 Ruff 有既有导航测试行长问题，结构门禁有既有迁移、上下文、收件箱、主循环和学习工作台文件行数问题。
 - `docs/08-roadmap.md` 当前已接近 420 行上限（D311），后续立项拟人行为第三、四梯队前需先压缩或归档早期已完成行。
 - 工作区原有历史任务文档删除（`docs/tasks/3.148..3.188`）和根目录 `node_modules/` 为既留状态，提交时只精准 `git add` 本次改动文件。

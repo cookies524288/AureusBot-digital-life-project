@@ -127,6 +127,8 @@ def set_maintenance_paused(self: Heartbeat, paused: bool) -> None:
     self._update_live_pause()
     if paused:
         discard_subagent_callbacks(self)
+        if self._subagent_manager is not None:
+            self._subagent_manager.cancel_running("维护暂停，取消后台子代理任务")
         self._initiative_handoff_generation += 1
         self._conversation.heuristic_prefetch.cancel_all()
         self._cancel_background_images()

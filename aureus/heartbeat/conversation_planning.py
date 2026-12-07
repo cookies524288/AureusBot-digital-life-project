@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import date
 from functools import partial
@@ -438,8 +438,9 @@ class ConversationPlanning:
         if run is not None:
             run.is_planning = True
 
-        async def retrieve(words: tuple[str, ...], limit: int | None) -> tuple[str, _Recall] | None:
-            nonlocal pending_hits
+        async def retrieve_memory(
+            words: tuple[str, ...], limit: int | None
+        ) -> tuple[str, _Recall] | None:
             hits = await self._recall._retrieve(
                 job,
                 words,
@@ -452,8 +453,14 @@ class ConversationPlanning:
                 await self._recall._verified_memory(job, hits),
                 self._timezone,
             )
-            pending_hits = (*pending_hits, *current_hits)
             return content, (words, current_hits)
+
+        async def retrieve(words: tuple[str, ...], limit: int | None) -> tuple[str, _Recall] | None:
+            nonlocal pending_hits
+            found = await retrieve_memory(words, limit)
+            if found is not None:
+                pending_hits = (*pending_hits, *found[1][1])
+            return found
 
         async def call_planner(request: OrganRequest) -> OrganResponse:
             nonlocal pending_hits
@@ -464,9 +471,14 @@ class ConversationPlanning:
             await self._recall._require_current_recall(job, recall)
             return response
 
-        async def read_history(query: HistoryQuery) -> str:
+        visibility = job.history_visibility
+
+        async def read_scoped_history(query: HistoryQuery) -> str:
             assert history is not None and key is not None
-            result = await asyncio.to_thread(history.read, key, job.history_visibility, query)
+            return await asyncio.to_thread(history.read, key, visibility, query)
+
+        async def read_history(query: HistoryQuery) -> str:
+            result = await read_scoped_history(query)
             if trace is not None:
                 trace.action_history.update(
                     {
@@ -512,31 +524,35 @@ class ConversationPlanning:
         actions = trace.actions if trace is not None else []
         first_action = len(actions)
 
-        async def change_note(note: NoteChange) -> str:
+        note_scope = job.session_scope
+        note_evidence = {
+            f"m{record.id}": record.content
+            for record in job.messages
+            if record.actor_type in (ActorType.USER, ActorType.PERSON)
+        }
+
+        async def change_note(note: NoteChange, *, current: Callable[[], bool]) -> str:
             store = self._session_settings
             assert store is not None
-            evidence = {
-                f"m{record.id}": record.content
-                for record in job.messages
-                if record.actor_type in (ActorType.USER, ActorType.PERSON)
-            }
-            if not planning_current() or not store.enabled(job.session_scope):
+            if not current():
                 return "会话已失去本轮规划权限。"
             try:
                 result = await store.bot_change(
-                    job.session_scope, note, evidence, self._call, current=planning_current
+                    note_scope, note, note_evidence, self._call, current=current
                 )
             except NoteRejectedError as error:
                 return str(error)
             return json.dumps(result, ensure_ascii=False)
 
         try:
-            def delegate_authorized() -> bool:
-                if options.subagent_async:
-                    return session_current() and (key is None or self._context._route_allowed(key))
+            def synchronous_authorized() -> bool:
                 if options.platform_history or options.chat_operations:
                     return still_authorized()
                 return planning_current()
+
+            foreground_note = (
+                partial(change_note, current=planning_current) if options.session_notes else None
+            )
 
             async def delegate(task: SubagentRequest):
                 return await self._subagent.run(
@@ -548,23 +564,45 @@ class ConversationPlanning:
                         retrieve=retrieve,
                         read_history=read_history if options.platform_history else None,
                         chat_lookup=chat_lookup if options.chat_operations else None,
-                        session_note=change_note if options.session_notes else None,
+                        session_note=foreground_note,
                         preview_cleanup=preview_cleanup if options.platform_cleanup else None,
                         platform_call=submit_platform if profile_available else None,
                     ),
-                    delegate_authorized,
+                    synchronous_authorized,
                 )
 
             def spawn(task: SubagentRequest) -> str:
-                assert self._subagent_manager is not None and destination is not None
-                scope = social_scope(destination)
+                manager = self._subagent_manager
+                target = destination
+                assert manager is not None and target is not None
+                scope = social_scope(target)
+
+                def delegate_authorized() -> bool:
+                    return manager.allows(target)
+
+                child_options = replace(options, subagent=False, platform_cleanup=False)
+                execute = partial(
+                    dispatch_planner_tools,
+                    retrieve=retrieve_memory,
+                    read_history=read_scoped_history if child_options.platform_history else None,
+                    chat_lookup=chat_lookup if child_options.chat_operations else None,
+                    session_note=(
+                        partial(change_note, current=delegate_authorized)
+                        if child_options.session_notes else None
+                    ),
+                    platform_call=submit_platform if profile_available else None,
+                )
+                work = partial(
+                    self._subagent.run, task, request, planner_tools(child_options, slimming=True),
+                    execute, delegate_authorized,
+                )
                 try:
-                    record = self._subagent_manager.spawn(
+                    record = manager.spawn(
                         scope.parameters(),
-                        scope if destination.route is not None else None,
-                        destination,
+                        scope if target.route is not None else None,
+                        target,
                         task.task[:_TASK_SUMMARY_CHARS],
-                        partial(delegate, task),
+                        work,
                     )
                 except ValueError as error:
                     return json.dumps(
@@ -598,7 +636,7 @@ class ConversationPlanning:
                 actions=actions,
                 read_history=read_history if options.platform_history else None,
                 chat_lookup=chat_lookup if options.chat_operations else None,
-                session_note=change_note if options.session_notes else None,
+                session_note=foreground_note,
                 preview_cleanup=preview_cleanup if options.platform_cleanup else None,
                 platform_call=submit_platform if profile_available else None,
                 still_authorized=still_authorized

@@ -86,7 +86,7 @@ class SubagentManager:
         work: Callable[[], Awaitable[SubagentToolResult[Recall]]],
     ) -> SubagentTaskRecord:
         """派发一项后台任务，超限或失权时返回可解释的拒绝。"""
-        if not self._allowed(destination):
+        if not self.allows(destination):
             raise ValueError("当前会话不允许派发后台子代理")
         if sum(item.status == "running" for item in self.status(scope)) >= self._max_concurrent:
             raise ValueError("当前会话的后台子代理已达到并发上限")
@@ -105,6 +105,10 @@ class SubagentManager:
         self._tasks[task_id] = task
         task.add_done_callback(lambda _: self._tasks.pop(task_id, None))
         return record
+
+    def allows(self, destination: Perception) -> bool:
+        """核对后台工作开始及执行期间的实时权限。"""
+        return self._allowed(destination)
 
     async def _run[Recall](
         self, record: SubagentTaskRecord, work: Callable[[], Awaitable[SubagentToolResult[Recall]]]
@@ -142,7 +146,7 @@ class SubagentManager:
         ]
         for item in recent[_RECENT_PER_SESSION:]:
             del self._records[item.task_id]
-        if status != "cancelled" and self._allowed(record.destination):
+        if status != "cancelled" and self.allows(record.destination):
             self._completed(finished)
 
     def status(
@@ -173,7 +177,7 @@ class SubagentManager:
             await asyncio.gather(*tasks, return_exceptions=True)
 
     def cancel_running(self, reason: str) -> None:
-        """立即发出取消，供同步急停入口使用。"""
+        """立即发出取消，供急停和维护暂停使用。"""
         for record in tuple(self._records.values()):
             self.cancel(record.session_scope, record.task_id, reason)
 

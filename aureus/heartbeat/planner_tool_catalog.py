@@ -65,7 +65,7 @@ _TOOL_NAMES = CORE_TOOL_NAMES | frozenset(
         "propose_platform_history_cleanup", "inbox_attention", "robot_mark",
         "chat_lookup", "wait", "qq_send_like", "qzone_browse_feeds",
         "qzone_like", "qzone_post", "qzone_comment", "qzone_delete_post",
-        "finish_subagent", "web_search", "web_read",
+        "finish_subagent", "web_search", "web_read", "manage_session_notes",
     }
 )
 

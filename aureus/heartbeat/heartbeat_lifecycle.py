@@ -38,7 +38,7 @@ from aureus.heartbeat.profile_refresh import TASK as PROFILE_REFRESH_TASK
 from aureus.heartbeat.reply_records import (
     reconcile_incomplete_replies,
 )
-from aureus.heartbeat.subagent_callbacks import cancel_subagents
+from aureus.heartbeat.subagent_callbacks import CALLBACK_TASK, cancel_subagents
 from aureus.timeline import (
     ActorType,
     TimelineQuery,
@@ -392,7 +392,7 @@ async def _record_abandoned(self: Heartbeat, thought: _Thought, *, halted: bool)
     if thought.inbox_discard_reason is not None:
         self._record_interrupted_round(thought, thought.inbox_discard_reason)
         return
-    if thought.task.get_name() == SELECTION_TASK:
+    if thought.task.get_name() in (SELECTION_TASK, CALLBACK_TASK):
         return
     if thought.exploration is not None or thought.task.get_name() in (
         "aureus-diary",

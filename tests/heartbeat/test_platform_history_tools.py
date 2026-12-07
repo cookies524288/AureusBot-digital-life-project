@@ -1,5 +1,6 @@
 """用合成平台消息验证规划器实际只查本轮已读历史。"""
 
+import asyncio
 import json
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
@@ -360,7 +361,10 @@ async def test_planner_dispatch_reads_at_most_one_tool_and_does_not_fall_back(mo
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "action", ["read", "read_then_reply", "read_via_subagent", "cleanup", "revoked_cleanup"]
+    "action", [
+        "read", "read_then_reply", "read_via_subagent", "cleanup", "revoked_cleanup",
+        "async_cleanup",
+    ]
 )
 async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
     tmp_path: Path, action: str
@@ -372,13 +376,15 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
     stop = EmergencyStop(tmp_path / "halt.json", clock)
     authorized = True
     reading = action.startswith("read")
-    delegated = action == "read_via_subagent"
+    async_cleanup = action == "async_cleanup"
+    delegated = action == "read_via_subagent" or async_cleanup
     replying = action in {"read_then_reply", "read_via_subagent"}
     tool_name = "read_platform_history" if reading else "propose_platform_history_cleanup"
+    child_tools: set[str] | None = None
 
     class Organs:
         async def call(self, request: OrganRequest) -> OrganResponse:
-            nonlocal authorized
+            nonlocal authorized, child_tools
             assert "旧文只给工具" not in dialogue_text(request)
             assert "旧文只给工具" not in request.system_context
             assert "旧文只给工具" not in str(request.context)
@@ -390,6 +396,9 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
             tool_names = {tool.name for tool in request.tools}
             if delegated:
                 if request.context.get("task") == "subagent":
+                    if async_cleanup:
+                        child_tools = tool_names
+                        return OrganResponse("planner", "请在前台申请清理预览。")
                     assert tool_name in tool_names and "reply" not in tool_names
                     if not request.tool_history:
                         call = ToolCall(tool_name, "read", {"keyword": "旧文"})
@@ -397,6 +406,15 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
                     assert "旧文只给工具" in request.tool_history[-1].results[0].content
                     return OrganResponse("planner", "已查到对应记录。")
                 assert tool_name not in tool_names and "subagent" in tool_names
+                if async_cleanup:
+                    if not request.tool_history:
+                        assert "后台子代理不提供平台历史清理预览" in request.prompt
+                        call = ToolCall("subagent", "delegate", {"task": "预览清理"})
+                    else:
+                        result = json.loads(request.tool_history[-1].results[0].content)
+                        assert result["status"] == "running"
+                        call = ToolCall("stop", "stop", {})
+                    return OrganResponse("planner", "", tool_calls=(call,))
                 if not request.tool_history:
                     call = ToolCall("subagent", "delegate", {"task": "核对历史记录"})
                     return OrganResponse("planner", "", tool_calls=(call,))
@@ -472,7 +490,7 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
         config=HeartbeatConfig(
             message_debounce_mode="off", planner_message_steering=False,
             planner_subagent_enabled=delegated,
-            planner_subagent_async_enabled=False,
+            planner_subagent_async_enabled=async_cleanup,
         ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
@@ -491,6 +509,14 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
         await heart.beat()
         await heart.wait_for_thought()
         await heart.beat()
+        if async_cleanup:
+            manager = heart._subagent_manager
+            assert manager is not None
+            async with asyncio.timeout(2):
+                while manager.snapshot()["active_count"]:
+                    await asyncio.sleep(0)
+            assert child_tools is not None and tool_name not in child_tools
+            assert "read_platform_history" in child_tools
         logs = timeline.query(TimelineQuery(limit=50))
         action_name = "subagent" if delegated else tool_name
         assert any(action_name in str(record.metadata) for record in logs)
