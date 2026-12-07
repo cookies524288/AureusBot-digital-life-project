@@ -358,6 +358,7 @@
 | 3.192 | D334 | [同框工具条从右到左展开、主题聚焦微光与思考流光](tasks/3.192-composer-toolbar-reveal-focus-halo-and-shimmer.md) | 实机验收通过 |
 | 3.193 | D334 | [Tabs 滑动胶囊、平滑手风琴与弹窗退场](tasks/3.193-sliding-tabs-smooth-disclosure-and-dialog-exit.md) | 实机验收通过 |
 | 3.194 | 沿用现有接口 | [恢复控制台侧栏操作与人设编辑稳定性](tasks/3.194-console-actions-and-persona-editing.md) | 实机验收通过 |
+| 3.195 | D335 | [QQ 会话页布局重排](tasks/3.195-qq-conversation-layout.md) | 实现中 |
 
 ### Phase 4 · 双手
 
