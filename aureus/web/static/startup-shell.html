@@ -72,7 +72,7 @@
     }
     #startup-shell .startup-wordmark, #startup-shell .startup-logo::after {
       grid-area: 1 / 1;
-      animation: startup-fold 2.8s cubic-bezier(.58, 0, .2, 1) infinite;
+      animation: startup-alternate 2.8s ease-in-out infinite;
     }
     #startup-shell .startup-logo::after {
       content: '';
@@ -80,18 +80,11 @@
       height: 20px;
       background: currentColor;
       opacity: 0;
-      animation-name: startup-turn;
+      animation-delay: -1.4s;
     }
-    @keyframes startup-fold {
-      0%, 19%, 86%, 100% { transform: scale(1); opacity: 1; }
-      39%, 68% { transform: scale(.13, .72); opacity: 1; }
-      44%, 63% { transform: scale(.09, .64); opacity: 0; }
-    }
-    @keyframes startup-turn {
-      0%, 36% { transform: scale(.55); opacity: 0; }
-      44% { transform: scale(1); opacity: 1; }
-      63% { transform: rotate(90deg); opacity: 1; }
-      71%, 100% { transform: rotate(90deg) scale(.55); opacity: 0; }
+    @keyframes startup-alternate {
+      0%, 25%, 100% { opacity: 1; }
+      50%, 75% { opacity: 0; }
     }
     #startup-shell .startup-readout {
       position: absolute;
