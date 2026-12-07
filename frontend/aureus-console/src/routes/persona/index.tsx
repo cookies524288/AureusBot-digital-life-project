@@ -1,6 +1,6 @@
 import { Button } from '../../ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 import { ApiError } from '../../lib/api'
 import { getAuth, updateBotPronoun } from '../../lib/auth'
@@ -36,11 +36,20 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : '请求失败。'
 }
 
+const emptyDrafts: Drafts = {}
+
+function usePersonaDrafts() {
+  const client = useQueryClient()
+  useEffect(() => { client.setQueryDefaults(personaDraftKey, { gcTime: Infinity }) }, [client])
+  const subscribe = useCallback((onChange: () => void) => client.getQueryCache().subscribe(onChange), [client])
+  // 受控输入需要在这次输入事件内读到草稿，避免延迟通知让 React 重写文本并移动光标。
+  return useSyncExternalStore(subscribe, () => client.getQueryData<Drafts>(personaDraftKey) ?? emptyDrafts)
+}
+
 export default function PersonaPage() {
   const client = useQueryClient()
   const query = useQuery({ queryKey: personaKey, queryFn: ({ signal }) => readPersona(signal) })
-  const { data: drafts } = useQuery({ queryKey: personaDraftKey, queryFn: () => ({} as Drafts), enabled: false,
-    initialData: {} as Drafts, gcTime: Infinity })
+  const drafts = usePersonaDrafts()
   const { data: busy } = useQuery({ queryKey: personaWriteKey, queryFn: () => false, enabled: false, initialData: false, gcTime: Infinity })
   const [confirmation, confirm] = useState<Action>()
   const [password, setPassword] = useState('')
@@ -50,7 +59,7 @@ export default function PersonaPage() {
   const settings = denied ? undefined : query.data
   useInitialReadWait(query.isFetching, Boolean(settings))
 
-  const change = (update: (previous: Drafts) => Drafts) => client.setQueryData<Drafts>(personaDraftKey, previous => update(previous ?? {}))
+  const change = (update: (previous: Drafts) => Drafts) => client.setQueryData<Drafts>(personaDraftKey, previous => update(previous ?? emptyDrafts))
 
   async function reread(session: ReturnType<typeof getAuth>) {
     const settings = await client.fetchQuery({ queryKey: personaKey, queryFn: ({ signal }) => readPersona(signal), staleTime: 0 })

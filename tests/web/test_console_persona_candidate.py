@@ -379,6 +379,76 @@ if (text('可变人格已保存') || field('可变人格')?.value !== '新会话
         assert faults.read_count == 2 and faults.write_count == 1
 
 
+@pytest.mark.parametrize(("label", "line"), [("可变人格", 0), ("不变人格", 14)])
+def test_persona_multiline_edit_keeps_caret_and_scroll(
+    tmp_path: Path, persona_bundle: Path, label: str, line: int
+) -> None:
+    with (
+        _persona_service(tmp_path, persona_bundle) as (origin, _, faults),
+        _console_browser(tmp_path / "chrome", origin, 1280, 800) as browser,
+        httpx.Client(base_url=origin, trust_env=False) as client,
+    ):
+        browser.command(
+            "Network.setCookie", url=origin, name=SESSION_COOKIE, value=_authenticate(client)
+        )
+        _navigate(browser, "/persona-candidate")
+        lines = [f"合成人设第 {number:02} 行" for number in range(1, 41)]
+        original = "\n".join(lines)
+        caret = sum(len(text) + 1 for text in lines[:line]) + 2
+        data = json.dumps({"label": label, "line": line, "caret": caret, "original": original})
+        before_scroll = _evaluate(
+            browser,
+            FIELDS
+            + f"const {{label, line, caret, original}} = {data};"
+            + """
+const box = await wait(() => field(label), '多行输入框可编辑');
+change(label, original);
+await wait(() => box.value === original, '合成长文本');
+box.focus();
+box.setSelectionRange(caret, caret);
+box.scrollTop = Math.max(0, line - 2) * parseFloat(getComputedStyle(box).lineHeight);
+return box.scrollTop;
+""",
+        )
+
+        def assert_edit(inserted: str) -> str:
+            expected = original[:caret] + inserted + original[caret:]
+            position = caret + len(inserted)
+            expected_data = json.dumps({"label": label, "expected": expected})
+            assert _evaluate(
+                browser,
+                FIELDS
+                + f"const {{label, expected}} = {expected_data};"
+                + """
+const box = await wait(() => field(label).value === expected && field(label), '原生编辑后文本更新');
+return [box.selectionStart, box.selectionEnd, box.scrollTop, box === document.activeElement];
+""",
+            ) == [position, position, before_scroll, True]
+            return expected_data
+
+        browser.command("Input.insertText", text="新增")
+        assert_edit("新增")
+        for event_type in ("rawKeyDown", "keyUp"):
+            browser.command(
+                "Input.dispatchKeyEvent",
+                type=event_type,
+                key="Backspace",
+                code="Backspace",
+                windowsVirtualKeyCode=8,
+            )
+        expected_data = assert_edit("新")
+        _evaluate(
+            browser,
+            FIELDS
+            + f"const {{label, expected}} = {expected_data};"
+            + """
+await press('离开人设'); await press('进入人设');
+await wait(() => field(label)?.value === expected, '跨页回来保留编辑草稿');
+""",
+        )
+        assert faults.write_count == 0
+
+
 @pytest.mark.parametrize("width", [390, 1280])
 def test_persona_confirmation_history_locks_and_readback(
     tmp_path: Path, persona_bundle: Path, width: int
