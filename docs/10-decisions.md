@@ -14,6 +14,7 @@
 | 人际、独白与表达（社交账本/内心独白/会话提示/语气纠错） | D295, D297–D299, D301–D304, D309, D320 | 本页 |
 | 拟人行为与活跃内驱（预期差闭环/多目标主动/厌倦与社交电量/昼夜/全局无聊） | D338 | 本页 |
 | 规划器子代理与后台非阻塞派发（主规划器瘦身/单轮并发+等待/依赖开关） | D339 | 本页 |
+| 规划器模拟平台前端 UI（大厅视图/全平台会话目录/会话内原生动作与群临时私聊） | D340 | 本页 |
 | 平台与 QQ 空间（QZone 通道/预授权/Gallery 图库/表情与动图发送） | D300, D305, D306, D331 | 本页 |
 | 主机、迁移与并发（Alembic/WAL 备份/host-worker/门闩） | D246–D248, D272–D273 | 本页 |
 | 插件宿主与安全边界（UI 扩展点/后端能力/摘要绑定） | D263–D268 | 本页 |
@@ -331,3 +332,16 @@
 
 1. **[3.201](tasks/3.201-planner-subagent-dispatch.md)（子代理任务派发）**：新增 `[heartbeat] planner_subagent_enabled`（默认 `True`）。开启后，向主 Planner 提供 `subagent` 工具，把自包含的查询或整理任务用自然语言交给子代理；子代理在独立上下文与有界工具循环中多轮调用被授权的更丰富工具集（包括既有记忆检索、平台历史、QQ 会话插件、会话笔记、已授权平台动作，以及本次一并开放给子代理的现有 `web_search` / `web_read` 联网查资料工具，均严格继承当前会话可见范围、权限与安全网关检查），完成后仅将精炼结论交还主 Planner。子代理禁止递归调用 `subagent`，也不拥有对外 `reply` 能力（守住「大模型是器官、状态与对外发言走主流程」原则）。子代理器官默认复用 `planner`，并允许高级用户在配置里通过 `planner_subagent_organ` 可选指定其他器官（留空即复用 `planner`）。
 2. **[3.202](tasks/3.202-planner-async-subagent.md)（高级子代理与单轮并发派发）**：新增 `[heartbeat] planner_subagent_async_enabled`（默认 `True`，依赖 `planner_subagent_enabled`）。开启后，子代理改为在后台异步运行：派发后立刻返回 `task_id`，不阻塞主思考槽与当前聊天；子代理结束时将结论封装为内部回调消息送回原会话并唤醒 Planner，由 Planner 自主决定继续回复、追派任务还是 `stop`。同时支持 Planner 在**同一轮决策中并发组合调用多个 `subagent` + `reply` + `wait`**（先执行本轮所有非终止工具，再合并处理 `reply` 与 `wait` 意愿），并提供 `subagent_status`、`subagent_cancel` 工具。同步为 `ConfigFieldMeta` 新增通用的 `depends_on` 依赖开关元数据，设置页自动联动置灰未满足前置条件的开关，控制台复用既有积木展示后台子代理状态。
+
+### D340 · 3.203–3.204 Planner 模拟平台前端 UI：大厅视图、会话导航与人类原生平台动作（2026-12-07）
+
+维护者指出当前小豆无法主动选择进入某个会话发言，拍板向 Planner 提供**模拟聊天软件前端 UI 的完整状态化交互界面**：根据 Planner 当前处于「会话外（大厅）」还是「会话内（聊天窗口）」，动态注入对应的未读角标与平台原生操作工具；所有记忆检索、历史翻查、网页搜索、会话笔记等后台查询整理继续完全留在 `subagent`。拆分为两步串行实现：
+
+1. **[3.203](tasks/3.203-planner-platform-ui-lobby-and-navigation.md)（大厅视图、全平台可用会话目录与会话导航）**：
+   - **全平台可用会话目录**：在 OneBot 传输层补齐 `get_friend_list`（与既有 `get_group_list` 同享短缓存），合并 `InboxStore` 历史与实时好友/群列表，经既有白名单与会话启用策略过滤后，产出按平台分列的可用会话目录（包含 0 未读会话的账号/群号、主名称、类型、未读条数、最近消息预览与特别关心/@提及标记）。
+   - **状态驱动的视图与未读角标**：会话外（大厅态）上下文展示各已接入平台的总未读与优先提醒摘要，并按已启用平台暴露会话列表工具（如 `qq_list_conversations`、`web_list_conversations`）与 `enter_conversation`；会话内（聊天窗口态）上下文顶部始终展示当前会话信息及「其他会话未读红点汇总」，并暴露显式的 `leave_conversation(open_lobby=...)` 退出按钮，单轮活跃期内限制连续空转换房上限（默认最多 3 跳）防止死循环刷调用。
+   - **统一闲时/无聊入口**：空闲收件箱巡检与 `3.200` 全局无聊驱力的 `READ_INBOX` / `CHAT_OUTREACH` 统一改由 Planner 进入大厅视图自主查看列表并决定进房或退出，取代旧的单次 JSON `select_conversations()` 选会话器。控制台总览与器官页同步呈现当前界面状态（大厅/会话中）与分态工具目录。
+2. **[3.204](tasks/3.204-planner-session-native-platform-tools.md)（会话内人类原生平台动作解耦与群成员私聊）**：
+   - **独立原生互动工具（按平台与会话类型裁剪）**：将原绑在 `reply.qq_action` 的动作拆分为独立、可单独执行也可与 `reply`/`wait` 同轮并发的会话内原生工具——QQ 群聊开放 `qq_poke`、`qq_react`、`qq_recall`、`qq_send_face`、`qq_send_asset`、`qq_resend_image`、`qq_send_like` 及群聊专属 `qq_open_private_chat`，并在 `reply` 上提供清晰的群 `@` 参数；QQ 私聊自动隐藏群聊专属工具；Web 控制台会话不暴露任何 QQ 专属工具。同时从 `reply` 移除旧的 `qq_action` / `stay_in_conversation` / `read_inbox` 杂项字段，使主 Planner 聚焦于拟人对话与界面交互。
+   - **群成员私聊与群临时会话策略**：维护者明确拍板 `qq_open_private_chat` **好友与群临时会话均允许**——查好友列表确认目标已是好友时进入普通 `private` 会话；非好友时直接进入带 `temporary_group_id` 的群临时私聊，同步放宽 `QQChannel._allows_route` 与发送门禁对群临时会话的拦截。
+3. **现阶段最大自由度原则**：维护者拍板当前阶段优先把 Bot 能力做宽，先全面放开隐私遮蔽与白名单等额外收窄策略（除用户显式设置的会话禁言/停用与密钥安全/急停底线外，不再对大厅会话列表、跨会话预览、群成员私聊、群临时会话或群列表查询施加额外白名单与隐私限制），后续再按需补加细粒度限制。
