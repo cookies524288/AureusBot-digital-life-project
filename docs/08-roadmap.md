@@ -361,9 +361,9 @@
 | 3.195 | D335 | [QQ 会话页布局重排](tasks/3.195-qq-conversation-layout.md) | 待实机验收 |
 | 3.196 | D336 | [表达召回默认纯 Reranker 终选与低精力保留重排序](tasks/3.196-expression-rerank-direct-selection.md) | 待实机验收 |
 | 3.197 | D337 | [会话级学习开关与整会话表达/黑话一键停用](tasks/3.197-session-learning-switch-and-disable.md) | 待实机验收 |
-| 3.198 | D338 | [预期差激素闭环、断线修复与多目标主动发言解锁](tasks/3.198-feedback-expectation-gap-and-proactive-unlock.md) | 待按验收意见返工 |
+| 3.198 | D338 | [预期差激素闭环、断线修复与多目标主动发言解锁](tasks/3.198-feedback-expectation-gap-and-proactive-unlock.md) | 复审返工通过，待实机验收 |
 | 3.199 | D338 | [会话厌倦值更名升级、社交电量与 24 小时昼夜活力曲线](tasks/3.199-weariness-social-battery-and-circadian.md) | 复审与前端验收通过 |
-| 3.200 | D338 | [全局无聊值与自主找事/唠嗑驱动](tasks/3.200-global-boredom-drive.md) | 待按验收意见返工 |
+| 3.200 | D338 | [全局无聊值与自主找事/唠嗑驱动](tasks/3.200-global-boredom-drive.md) | 复审返工通过，待实机验收 |
 | 3.201 | D339 | [Planner 子代理任务派发（主规划器瘦身与独立上下文工具执行）](tasks/3.201-planner-subagent-dispatch.md) | 待实现 |
 | 3.202 | D339 | [高级子代理（后台非阻塞运行、单轮并发派发与结果唤醒）](tasks/3.202-planner-async-subagent.md) | 待实现 |
 
