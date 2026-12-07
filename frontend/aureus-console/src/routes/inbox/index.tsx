@@ -150,7 +150,7 @@ export function InboxThread({ entry, backToList, live }: {
             <MessageRow message={message} entry={entry} media={media} onDenied={onDenied} />
           </Fragment>
         })}
-        {typing && !replaced && <p role="status">正在输入…</p>}
+        {typing && !replaced && <p role="status" className="ui-anim-shimmer-text">正在输入…</p>}
         </div>
       </div>
       {!('archive' in entry) && <InboxActivity entry={entry} live={live} setTyping={onTyping} onDenied={onDenied} />}

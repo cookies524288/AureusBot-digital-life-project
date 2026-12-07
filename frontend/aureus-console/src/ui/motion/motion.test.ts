@@ -161,3 +161,85 @@ test('blur-reveal 仅对焦点标题做各向同性对焦模糊，主体卡片�
   stop?.()
   expect(page.inert).toBe(false)
 })
+
+test('同框工具条子项按从右到左顺序做 clipPath 裁剪展开，且不被重复当作主体动画', () => {
+  documentFixture()
+  const preference = { matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }
+  vi.stubGlobal('matchMedia', () => preference)
+  const tokens: Record<string, string> = {
+    '--motion-route': '400ms',
+    '--motion-route-blur': '10px',
+    '--motion-route-offset': '8px',
+    '--motion-route-ease': 'cubic-bezier(0.2, 0, 0, 1)',
+  }
+  const makeAnimation = () => ({ cancel: vi.fn(), onfinish: null as (() => void) | null })
+  const makeItem = (label: string, left: number) => ({
+    matches: (selector: string) => selector.split(',').some(part => part.trim() === 'button'),
+    querySelector: () => null,
+    getBoundingClientRect: () => ({ top: 20, right: left + 80, bottom: 56, left, width: 80, height: 36 }),
+    children: [],
+    textContent: label,
+    animate: vi.fn(() => makeAnimation()),
+    parentElement: null as unknown,
+  })
+  const firstBtn = makeItem('第一个', 400)
+  const lastBtn = makeItem('最后一个', 500)
+  const toolbar = {
+    matches: (selector: string) => selector.split(',').some(part => part.trim() === '.ui-page-header-actions'),
+    querySelector: () => null,
+    getBoundingClientRect: () => ({ top: 20, right: 600, bottom: 56, left: 400, width: 200, height: 36 }),
+    children: [firstBtn, lastBtn],
+    textContent: '',
+    animate: vi.fn(() => makeAnimation()),
+    parentElement: null as unknown,
+  }
+  const heading = {
+    matches: (selector: string) => selector.split(',').some(part => part.trim() === 'h1'),
+    querySelector: () => null,
+    getBoundingClientRect: () => ({ top: 20, right: 200, bottom: 56, left: 0, width: 200, height: 36 }),
+    children: [],
+    textContent: '标题',
+    animate: vi.fn(() => makeAnimation()),
+    parentElement: null as unknown,
+  }
+  const page = {
+    dataset: { routeWaiting: '' },
+    inert: true,
+    children: [heading, toolbar],
+    getBoundingClientRect: () => ({ top: 0, right: 800, bottom: 600, left: 0, width: 800, height: 600 }),
+    animate: vi.fn(() => makeAnimation()),
+  }
+  heading.parentElement = page
+  toolbar.parentElement = page
+  firstBtn.parentElement = toolbar
+  lastBtn.parentElement = toolbar
+
+  vi.stubGlobal('getComputedStyle', () => ({
+    display: 'block',
+    visibility: 'visible',
+    overflowX: 'visible',
+    overflowY: 'visible',
+    backgroundColor: 'rgba(0, 0, 0, 0)',
+    borderTopWidth: '0px',
+    borderRightWidth: '0px',
+    borderBottomWidth: '0px',
+    borderLeftWidth: '0px',
+    boxShadow: 'none',
+    filter: 'none',
+    opacity: '1',
+    getPropertyValue: (name: string) => tokens[name] ?? '',
+  }))
+
+  const stop = startRouteEntrance(page as unknown as HTMLElement, { preset: 'blur-reveal' })
+  expect(toolbar.animate).not.toHaveBeenCalled()
+  expect(firstBtn.animate).toHaveBeenCalledOnce()
+  expect(lastBtn.animate).toHaveBeenCalledOnce()
+
+  const [lastFrames, lastOptions] = lastBtn.animate.mock.calls[0] as unknown as [Keyframe[], KeyframeAnimationOptions]
+  const [firstFrames, firstOptions] = firstBtn.animate.mock.calls[0] as unknown as [Keyframe[], KeyframeAnimationOptions]
+  expect(lastFrames[0]).toEqual({ opacity: 0, clipPath: 'inset(0 0 0 100%)', translate: '12px 0' })
+  expect(firstFrames[0]).toEqual({ opacity: 0, clipPath: 'inset(0 0 0 100%)', translate: '12px 0' })
+  expect(Number(lastOptions.delay)).toBeLessThan(Number(firstOptions.delay))
+
+  stop?.()
+})

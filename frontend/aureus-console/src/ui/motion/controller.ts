@@ -16,6 +16,7 @@ interface RouteEntranceOptions {
 }
 
 const focalSelectors = 'h1,h2,.ui-page-header-main,.ov-head,[data-motion-focus]'
+const rtlToolbarSelectors = '.ui-page-header-actions,[data-motion-reveal-rtl]'
 const controlsAndMedia = 'a,button,input,textarea,select,svg,canvas,img,video,[role="button"],[role="img"],[role="tab"],[role="switch"]'
 const textBlocks = 'h3,h4,h5,h6,p,label,summary,pre'
 const moduleSurfaces = '.ui-card,.ui-panel,.ov-tile,.console-timeline-round-group,[data-motion-module]'
@@ -62,6 +63,7 @@ function hasVisualSurface(style: CSSStyleDeclaration) {
 function visibleRouteLayers(page: HTMLElement) {
   const visible = page.getBoundingClientRect()
   const focalTargets: RouteTarget[] = []
+  const rtlToolbars: Element[] = []
   const bodyTargets: RouteTarget[] = []
   const pending: { element: Element; clip: ViewportBounds }[] = Array
     .from(page.children, element => ({ element, clip: visible }))
@@ -86,6 +88,11 @@ function visibleRouteLayers(page: HTMLElement) {
 
     if (hasBox && bounds.width > 0 && bounds.height > 0 && element.matches(focalSelectors)) {
       focalTargets.push(target)
+      continue
+    }
+
+    if (hasBox && bounds.width > 0 && bounds.height > 0 && element.matches(rtlToolbarSelectors)) {
+      rtlToolbars.push(element)
       continue
     }
 
@@ -123,6 +130,7 @@ function visibleRouteLayers(page: HTMLElement) {
 
   return {
     focalTargets: focalTargets.sort((left, right) => left.top - right.top).slice(0, maxFocalTargets),
+    rtlToolbars,
     bodyTargets: bodyTargets.sort((left, right) => left.top - right.top).slice(0, maxBodyTargets),
   }
 }
@@ -143,8 +151,8 @@ function motionLength(style: CSSStyleDeclaration, name: string, fallback: number
 }
 
 function animateRouteLayers(page: HTMLElement, duration: number) {
-  const { focalTargets, bodyTargets } = visibleRouteLayers(page)
-  if (!focalTargets.length && !bodyTargets.length) {
+  const { focalTargets, rtlToolbars, bodyTargets } = visibleRouteLayers(page)
+  if (!focalTargets.length && !rtlToolbars.length && !bodyTargets.length) {
     return { animations: [] as Animation[], latest: undefined as Animation | undefined }
   }
 
@@ -182,6 +190,30 @@ function animateRouteLayers(page: HTMLElement, duration: number) {
     ]
     const delay = index * 20
     record(element.animate(frames, { duration: focalDuration, delay, easing, fill: 'backwards' }), delay + focalDuration)
+  }
+
+  // 同框工具条（页头动作/聊天操作栏）：外框锚定，内部子项从右到左裁剪展开并轻推就位。
+  if (rtlToolbars.length) {
+    const startDelay = focalTargets.length ? Math.round(duration * 0.06) : 0
+    const toolbarDuration = Math.round(duration * 0.72)
+    for (const toolbar of rtlToolbars) {
+      const items = Array.from(toolbar.children).filter(child => {
+        if (child.matches(remainingStatic)) return false
+        const childStyle = getComputedStyle(child)
+        if (childStyle.display === 'none' || childStyle.visibility !== 'visible') return false
+        const childBounds = child.getBoundingClientRect()
+        return childBounds.width > 0 && childBounds.height > 0
+      }).reverse()
+      for (const [index, item] of items.entries()) {
+        const childOpacity = getComputedStyle(item).opacity || '1'
+        const frames: Keyframe[] = [
+          { opacity: 0, clipPath: 'inset(0 0 0 100%)', translate: '12px 0' },
+          { opacity: childOpacity, clipPath: 'inset(0 0 0 0%)', translate: '0 0' },
+        ]
+        const delay = startDelay + index * 40
+        record(item.animate(frames, { duration: toolbarDuration, delay, easing, fill: 'backwards' }), delay + toolbarDuration)
+      }
+    }
   }
 
   // 主体/模块层：保持零模糊锐利文字与边框，按纵向位置分最多 5 档轻浮错峰。

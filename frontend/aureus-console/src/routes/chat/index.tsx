@@ -80,7 +80,7 @@ export default function ChatPage() {
         title={state.connected ? '实时事件连接正常。' : '实时连接已断开，重连后可继续发送消息。'}>
         <i className={state.connected ? 'ui-anim-status-pulse' : undefined} aria-hidden="true" />{state.connected ? '已连接' : '未连接 · 正在重连'}</Badge>
     </header>
-    {!history.denied && <Inline>
+    {!history.denied && <Inline data-motion-reveal-rtl="">
       <Button onClick={() => setSettings('web')} aria-haspopup="dialog"><Icon name="settings" />网页私聊设置</Button>
       <Button onClick={() => setSettings('terminal')} aria-haspopup="dialog"><Icon name="settings" />终端私聊设置</Button>
       {settings && <SessionSettingsDialog key={settings} open onOpenChange={() => setSettings(null)}
@@ -104,7 +104,7 @@ export default function ChatPage() {
       </div>
     </div>
     {typing && !readingOlder && <div className="console-chat-typing" role="status"><span className="console-chat-label">{pronoun}正在输入…</span>
-      <span aria-hidden="true">输入中<span className="console-chat-dots"><span className="ui-anim-activity-blink ui-anim-activity-dots">...</span></span></span></div>}
+      <span aria-hidden="true"><span className="ui-anim-shimmer-text">输入中</span><span className="console-chat-dots"><span className="ui-anim-activity-blink ui-anim-activity-dots">...</span></span></span></div>}
     {state.failure && !history.denied && <div className="console-chat-error" role="alert">
       <p>{state.failure.reason}</p>
       {state.failure.text && <p>{state.failure.text}</p>}
@@ -113,7 +113,7 @@ export default function ChatPage() {
         <Button type="button" disabled={history.paging || !history.data} onClick={showLatest}>查看最新记录</Button>
       </>}
     </div>}
-    <form className="console-chat-compose" onSubmit={send}>
+    <form className="console-chat-compose" data-motion-module="" data-motion-composer="" onSubmit={send}>
       <label className="console-chat-label" htmlFor="console-chat-text">私聊消息</label>
       <Textarea id="console-chat-text" ref={text} rows={1} placeholder="说点什么（Enter 发送，Shift+Enter 换行）" value={state.draft}
         aria-describedby="console-chat-help" disabled={history.denied}

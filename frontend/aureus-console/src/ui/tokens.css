@@ -79,6 +79,7 @@
   --shadow-workbench: 0 10px 28px rgb(7 54 66 / 14%);
   --shadow-status-pulse-start: 0 0 0 0 rgb(var(--ping-rgb) / 45%);
   --shadow-status-pulse-end: 0 0 0 7px rgb(var(--ping-rgb) / 0%);
+  --shadow-composer-halo: 0 0 0 1px var(--gold), 0 0 16px var(--ring-soft), 0 4px 14px rgb(134 100 0 / 12%);
 }
 
 :root {
@@ -245,6 +246,7 @@
   --shadow-workbench: 0 10px 30px rgb(0 0 0 / 45%);
   --shadow-status-pulse-start: 0 0 0 0 rgb(var(--ping-rgb) / 45%);
   --shadow-status-pulse-end: 0 0 0 7px rgb(var(--ping-rgb) / 0%);
+  --shadow-composer-halo: 0 0 0 1px var(--gold), 0 0 20px var(--ring-soft), 0 4px 18px rgb(237 212 0 / 16%);
 }
 
 /* 卡片与浮层共用每套主题的投影，保留原来外壳的深浅差。 */
