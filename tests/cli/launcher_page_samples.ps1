@@ -1,24 +1,19 @@
-﻿param([string]$LauncherAssembly)
+﻿param([Parameter(Mandatory=$true)][string]$LauncherAssembly)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-if ($LauncherAssembly) {
-    $assembly = [Reflection.Assembly]::LoadFile((Resolve-Path -LiteralPath $LauncherAssembly).Path)
-    $resource = $assembly.GetManifestResourceStream('Aureus.Tray.ico')
-    $buffer = New-Object IO.MemoryStream
-    try {
-        $resource.CopyTo($buffer)
-        $icon = 'data:image/x-icon;base64,' + [Convert]::ToBase64String($buffer.ToArray())
-    } finally {
-        $resource.Dispose()
-        $buffer.Dispose()
-    }
-    $page = $assembly.GetType('LauncherPage', $true)
-} else {
-    $page = Add-Type -TypeDefinition (Get-Content (Join-Path $root 'scripts/LauncherPage.cs') -Raw -Encoding UTF8) -PassThru -WarningAction SilentlyContinue
-    $icon = 'data:image/x-icon;base64,AA=='
+$assembly = [Reflection.Assembly]::LoadFile((Resolve-Path -LiteralPath $LauncherAssembly).Path)
+$resource = $assembly.GetManifestResourceStream('Aureus.Tray.ico')
+$buffer = New-Object IO.MemoryStream
+try {
+    $resource.CopyTo($buffer)
+    $icon = 'data:image/x-icon;base64,' + [Convert]::ToBase64String($buffer.ToArray())
+} finally {
+    $resource.Dispose()
+    $buffer.Dispose()
 }
+$page = $assembly.GetType('LauncherPage', $true)
 $build = $page.GetMethod('Build', [Reflection.BindingFlags]'NonPublic,Static')
 $buildActions = $page.GetMethod('BuildWithActions', [Reflection.BindingFlags]'NonPublic,Static')
 $samples = [ordered]@{

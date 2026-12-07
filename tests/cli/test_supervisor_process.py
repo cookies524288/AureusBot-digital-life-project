@@ -55,6 +55,7 @@ def compile_fixture(
         "/reference:System.Web.Extensions.dll",
     ]
     icon = ROOT / "assets/logo/aureus-rounded.ico"
+    shell = ROOT / "aureus/web/static/startup-shell.html"
     for arguments in (
         [f"/out:{child}", f"/main:{child_main}", str(fixture)],
         [
@@ -62,6 +63,7 @@ def compile_fixture(
             "/main:WindowsLauncher",
             "/reference:System.Management.dll",
             f"/resource:{icon},Aureus.Tray.ico",
+            f"/resource:{shell},Aureus.Startup.html",
             str(fixture),
             str(window_path),
             *(
@@ -125,7 +127,16 @@ def test_launcher_stops_after_five_crashes_and_retry_recovers(tmp_path: Path) ->
                 pytest.fail(f"启动器未进入预期状态：{mode} {needle}")
 
             def release(generation: int) -> float:
-                page_in("ready")
+                deadline = monotonic() + 15
+                while monotonic() < deadline:
+                    if (address := url()) and client.get(address + "?state").text.startswith(
+                        "ready\nhttp://127.0.0.1:"
+                    ):
+                        assert "#aureus-launcher=" in client.get(address + "?state").text
+                        break
+                    sleep(0.025)
+                else:
+                    pytest.fail("启动器未进入就绪状态")
                 args = (tmp_path / f"child-{generation}.started").read_text().split()
                 expected = [
                     "-m",

@@ -182,7 +182,9 @@ internal sealed class LauncherWindow : IDisposable
     public void Ready(string url)
     {
         CloseSupervisorTray();
-        Status("Aureus 已启动", "正在打开主页面。", "0;url=" + browser.TabUrl(url), "ready");
+        string target = browser.TabUrl(url);
+        browser.SetPage("ready\n" + target,
+            LauncherPage.Build("Aureus 已启动", "", "0;url=" + target, "ready", iconUrl));
         ready = true;
     }
 
@@ -216,7 +218,7 @@ internal sealed class LauncherWindow : IDisposable
         string hint = null
     )
     {
-        browser.SetPage(
+        browser.SetPage(mode,
             actions == null
                 ? LauncherPage.Build(title, text, refresh, mode, iconUrl)
                 : LauncherPage.BuildWithActions(title, text, refresh, mode, iconUrl, actions, hint)
@@ -239,6 +241,7 @@ internal sealed class LauncherBrowserServer : IDisposable
     private readonly ConcurrentDictionary<string, byte> origins = new ConcurrentDictionary<string, byte>();
     private readonly int port;
     private volatile byte[] page;
+    private volatile string mode;
     private bool failed;
 
     /// <summary>状态页上的按钮请求；由窗口转成等待期间的操作。</summary>
@@ -258,9 +261,10 @@ internal sealed class LauncherBrowserServer : IDisposable
         return "http://127.0.0.1:" + port + "/action/" + action + "/" + token;
     }
 
-    public void SetPage(string markup)
+    public void SetPage(string status, string markup)
     {
         page = Encoding.UTF8.GetBytes(markup);
+        mode = status;
     }
 
     public void ShowFailure()
@@ -301,9 +305,10 @@ internal sealed class LauncherBrowserServer : IDisposable
                 string request = await input.ReadLineAsync().ConfigureAwait(false);
                 if (request == null) return;
                 bool startup = request == "GET /start/" + token + " HTTP/1.1";
+                bool status = request == "GET /start/" + token + "?state HTTP/1.1";
                 bool preflight = request == "OPTIONS /" + token + " HTTP/1.1";
                 string action = ParseAction(request);
-                if (!startup && !preflight && action == null && request != "GET /" + token + " HTTP/1.1")
+                if (!startup && !status && !preflight && action == null && request != "GET /" + token + " HTTP/1.1")
                     return;
 
                 string host = null;
@@ -328,10 +333,11 @@ internal sealed class LauncherBrowserServer : IDisposable
                     await stream.WriteAsync(redirect, 0, redirect.Length).ConfigureAwait(false);
                     return;
                 }
-                if (startup)
+                if (startup || status)
                 {
-                    byte[] markup = page;
-                    string header = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n"
+                    byte[] markup = status ? Encoding.UTF8.GetBytes(mode) : page;
+                    string media = status ? "text/plain" : "text/html";
+                    string header = "HTTP/1.1 200 OK\r\nContent-Type: " + media + "; charset=UTF-8\r\n"
                         + "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n"
                         + "Content-Length: " + markup.Length + "\r\n\r\n";
                     byte[] headerBytes = Encoding.ASCII.GetBytes(header);

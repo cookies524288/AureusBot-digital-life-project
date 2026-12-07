@@ -29,10 +29,14 @@ class Page(HTMLParser):
 
 
 @pytest.fixture(scope="module")
-def pages() -> dict[str, str]:
+def pages(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
     script = Path(__file__).with_name("launcher_page_samples.ps1")
+    assembly = tmp_path_factory.mktemp("launcher") / "Aureus.exe"
+    powershell = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
+    build = script.parents[2] / "scripts" / "build-launcher.ps1"
+    subprocess.run([*powershell, str(build), str(assembly)], check=True, capture_output=True)
     result = subprocess.run(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+        [*powershell, str(script), str(assembly)],
         check=True,
         capture_output=True,
         encoding="utf-8",
@@ -44,12 +48,18 @@ def pages() -> dict[str, str]:
 def test_status_markup(pages: dict[str, str], mode: str) -> None:
     page = Page(pages[mode])
     tags = [tag for tag, _ in page.elements]
-    assert ("main", {"class": mode}) in page.elements
-    assert tags.count("i") == 0
-    has_loader = ("div", {"class": "loader", "aria-hidden": "true"}) in page.elements
-    assert has_loader == (mode in {"loading", "ready"})
-    assert tags.count("svg") == 1
-    assert not {"script", "img", "iframe", "object"}.intersection(tags)
+    startup = mode in {"loading", "ready"}
+    assert any(attrs.get("id") == "startup-shell" for _, attrs in page.elements) == startup
+    if startup:
+        assert "noscript" in tags and "script" in tags
+        assert any(attrs.get("aria-valuenow") == "15" for _, attrs in page.elements)
+        assert "LOADING" in page.text
+        assert "fetch('?state'" in pages[mode]
+    else:
+        assert ("main", {"class": mode}) in page.elements
+        assert tags.count("svg") == 1
+        assert "script" not in tags
+    assert not {"iframe", "object"}.intersection(tags)
     refresh = [
         attrs["content"] for _, attrs in page.elements if attrs.get("http-equiv") == "refresh"
     ]

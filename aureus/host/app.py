@@ -243,9 +243,7 @@ def _loading_page(state: object, error: object, refresh_seconds: int) -> str:
         refresh = ""
         heading = "核心已停止"
     else:
-        reason = "核心正在启动，数据库迁移完成后会自动进入。"
-        refresh = f'<meta http-equiv="refresh" content="{refresh_seconds}">'
-        heading = "正在启动 Aureus"
+        return _startup_page(refresh_seconds)
     return (
         '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -257,6 +255,40 @@ def _loading_page(state: object, error: object, refresh_seconds: int) -> str:
         f"<h1>{html.escape(heading)}</h1><p>{html.escape(reason)}</p>"
         "</main></body></html>"
     )
+
+
+def _startup_page(refresh_seconds: int) -> str:
+    """核心启动期间沿用启动器的像素画面，就绪后保留原地址与启动回执。"""
+    shell = (STATIC_ROOT / "startup-shell.html").read_text(encoding="utf-8")
+    return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<noscript><meta http-equiv="refresh" content="{refresh_seconds}"></noscript>
+<title>Aureus</title></head><body>{shell}<script>
+let theme = 'light';
+try {{
+  if (localStorage.getItem('aureus-theme') === 'dark') theme = 'dark';
+}} catch {{ /* 浏览器禁用本地存储时，沿用控制台的默认主题。 */ }}
+document.documentElement.dataset.theme = theme;
+const shell = document.getElementById('startup-shell');
+shell.style.setProperty('--startup-progress', '55');
+shell.setAttribute('aria-valuenow', '55');
+shell.querySelector('[data-startup-percent]').textContent = '55%';
+async function pollCore() {{
+  const response = await fetch('/api/health', {{cache:'no-store'}});
+  const health = await response.json();
+  if (health.state === 'ready') {{
+    try {{ sessionStorage.setItem('aureus-startup-pending', '1'); }}
+    catch {{ /* 无法写入一次性动效标记时，继续进入已就绪的页面。 */ }}
+  }}
+  if (health.state === 'starting') {{
+    setTimeout(checkCore, {refresh_seconds * 1000});
+    return;
+  }}
+  location.reload();
+}}
+function checkCore() {{ pollCore().catch(() => location.reload()); }}
+checkCore();
+</script></body></html>"""
 
 
 def _public_health_error(state: str, error: object) -> str | None:

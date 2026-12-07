@@ -46,7 +46,11 @@ def test_host_static_and_legacy_redirect(tmp_path: Path) -> None:
     with TestClient(app) as client:
         loading = client.get("/")
         assert loading.status_code == 200
-        assert "正在启动 Aureus" in loading.text
+        assert "正在启动 Aureus" not in loading.text
+        assert "数据库迁移完成后" not in loading.text
+        assert "startup-shell" in loading.text
+        assert "55%" in loading.text and "aureus-startup-pending" in loading.text
+        assert client.get("/api/health").json()["state"] == "starting"
         assert loading.headers["cache-control"] == "no-store"
         assert client.get("/overview").text == loading.text
         assert client.get("/api/status").status_code == 503
