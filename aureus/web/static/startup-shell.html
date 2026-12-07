@@ -72,7 +72,10 @@
     }
     #startup-shell .startup-wordmark, #startup-shell .startup-logo::after {
       grid-area: 1 / 1;
-      animation: startup-alternate 2.8s ease-in-out infinite;
+    }
+    #startup-shell .startup-wordmark {
+      animation: startup-title 320ms cubic-bezier(.4, 0, .35, 1)
+        calc(2s - var(--startup-elapsed, 0ms)) both;
     }
     #startup-shell .startup-logo::after {
       content: '';
@@ -80,11 +83,15 @@
       height: 20px;
       background: currentColor;
       opacity: 0;
-      animation-delay: -1.4s;
+      animation: startup-square 2.8s cubic-bezier(.45, 0, .35, 1)
+        calc(2.62s - var(--startup-elapsed, 0ms)) infinite both;
     }
-    @keyframes startup-alternate {
-      0%, 25%, 100% { opacity: 1; }
-      50%, 75% { opacity: 0; }
+    @keyframes startup-title { from { opacity: 1; } to { opacity: 0; } }
+    @keyframes startup-square {
+      0% { opacity: 0; transform: rotate(-135deg) scale(.05); }
+      28% { opacity: 1; transform: rotate(0deg) scale(1); }
+      62% { opacity: 1; transform: rotate(-360deg) scale(1); }
+      88%, 100% { opacity: 0; transform: rotate(-225deg) scale(.05); }
     }
     #startup-shell .startup-readout {
       position: absolute;
@@ -100,22 +107,26 @@
     }
     #startup-shell [data-startup-percent] { color: var(--startup-accent); }
     #startup-shell.is-opening .startup-logo, #startup-shell.is-opening .startup-readout {
-      animation: startup-clear 170ms ease-in both;
+      animation: startup-clear 170ms ease-in var(--startup-opening-delay, 0ms) both;
     }
     #startup-shell.is-opening .startup-upper, #startup-shell.is-opening .startup-lower {
-      animation: startup-open-upper 760ms cubic-bezier(.68, .02, .18, 1) 170ms both;
+      animation: startup-open-upper 760ms cubic-bezier(.68, .02, .18, 1)
+        calc(var(--startup-opening-delay, 0ms) + 170ms) both;
     }
     #startup-shell.is-opening .startup-lower { animation-name: startup-open-lower; }
     @keyframes startup-clear { to { opacity: 0; } }
     @keyframes startup-open-upper { to { transform: translateY(calc(-50% - var(--startup-notch))); } }
     @keyframes startup-open-lower { to { transform: translateY(calc(50% + var(--startup-notch) + 2px)); } }
     @media (prefers-reduced-motion: reduce) {
-      #startup-shell .startup-wordmark, #startup-shell .startup-logo::after { animation: none; }
+      #startup-shell .startup-logo::after {
+        animation: startup-still-square 320ms ease calc(2.62s - var(--startup-elapsed, 0ms)) both;
+      }
       #startup-shell.is-opening :is(.startup-upper, .startup-lower, .startup-readout, .startup-logo) {
         animation-delay: 0s;
         animation-duration: 1ms;
       }
     }
+    @keyframes startup-still-square { from { opacity: 0; } to { opacity: 1; } }
   </style>
   <div class="startup-lower" aria-hidden="true"></div>
   <div class="startup-upper" aria-hidden="true"></div>

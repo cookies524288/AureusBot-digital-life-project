@@ -13,16 +13,25 @@
         const template = document.getElementById('startup-template')
         const markerPattern = /* launcher-marker */ null
         const marker = markerPattern.exec(location.hash.slice(1))
+        const destination = new URL(location.href)
+        const stamp = Number(destination.searchParams.get('aureus-startup-at'))
+        const startupAt = Number.isSafeInteger(stamp) && stamp > 0 ? stamp : 0
         let pending = false
         try {
           pending = sessionStorage.getItem('aureus-startup-pending') === '1'
           if (pending) sessionStorage.removeItem('aureus-startup-pending')
         } catch { /* 隐私模式禁用存储时仍接受启动器回执。 */ }
-        if (pending || (marker && Number(marker[1]) <= 65535)) {
+        if (pending || startupAt > 0 || (marker && Number(marker[1]) <= 65535)) {
           try {
             document.documentElement.dataset.theme = localStorage.getItem('aureus-theme') === 'dark' ? 'dark' : 'light'
           } catch { /* 此时使用片段自身的主题色。 */ }
           const shell = template.content.querySelector('#startup-shell')
+          const now = Date.now()
+          shell.style.setProperty('--startup-elapsed', `${Math.max(0, now - (startupAt || now))}ms`)
+          if (destination.searchParams.has('aureus-startup-at')) {
+            destination.searchParams.delete('aureus-startup-at')
+            history.replaceState(history.state, '', destination)
+          }
           shell.style.setProperty('--startup-progress', '82')
           shell.setAttribute('aria-valuenow', '82')
           shell.querySelector('[data-startup-percent]').textContent = '82%'

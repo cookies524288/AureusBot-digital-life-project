@@ -270,6 +270,10 @@ try {{
 }} catch {{ /* 浏览器禁用本地存储时，沿用控制台的默认主题。 */ }}
 document.documentElement.dataset.theme = theme;
 const shell = document.getElementById('startup-shell');
+const destination = new URL(location.href);
+const stamp = Number(destination.searchParams.get('aureus-startup-at'));
+const startupAt = Number.isSafeInteger(stamp) && stamp > 0 ? stamp : Date.now();
+shell.style.setProperty('--startup-elapsed', `${{Math.max(0, Date.now() - startupAt)}}ms`);
 shell.style.setProperty('--startup-progress', '55');
 shell.setAttribute('aria-valuenow', '55');
 shell.querySelector('[data-startup-percent]').textContent = '55%';
@@ -277,6 +281,8 @@ async function pollCore() {{
   const response = await fetch('/api/health', {{cache:'no-store'}});
   const health = await response.json();
   if (health.state === 'ready') {{
+    destination.searchParams.set('aureus-startup-at', String(startupAt));
+    history.replaceState(history.state, '', destination);
     try {{ sessionStorage.setItem('aureus-startup-pending', '1'); }}
     catch {{ /* 无法写入一次性动效标记时，继续进入已就绪的页面。 */ }}
   }}

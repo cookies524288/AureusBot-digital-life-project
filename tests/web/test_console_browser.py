@@ -404,7 +404,12 @@ document.addEventListener('animationstart', event => {
 });
 """,
         )
-        _navigate(browser, "/overview")
+        # 模拟启动器已播放 5 秒；在新文档首帧继续方块循环，标题只播一次。
+        path = "/overview"
+        if screen == "overview":
+            started_at = browser.evaluate("Date.now() - 5000")
+            path += f"?keep=1&aureus-startup-at={started_at}"
+        _navigate(browser, path, location="/overview")
         assert _evaluate(
             browser,
             """
@@ -413,6 +418,14 @@ return [shell.ariaValueNow, shell.querySelector('[data-startup-percent]').textCo
         sessionStorage.getItem('aureus-startup-pending'), shell.classList.contains('is-opening')];
 """,
         ) == ["82", "82%", None, False]
+        if screen == "overview":
+            assert browser.evaluate("location.search === '?keep=1'")
+            assert (
+                browser.evaluate(
+                    "getComputedStyle(document.querySelector('.startup-wordmark')).opacity"
+                )
+                == "0"
+            )
         browser.evaluate(f"window.releaseStatus({json.dumps(screen)})")
         _wait_head(
             browser,

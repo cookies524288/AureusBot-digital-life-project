@@ -20,6 +20,12 @@ export function openStartupShell(onReveal?: () => void) {
   shell.style.setProperty('--startup-progress', '100')
   shell.setAttribute('aria-valuenow', '100')
   shell.querySelector('[data-startup-percent]')!.textContent = '100%'
+  // 快速就绪时只等开场标题播完，方块循环随时可以退场。
+  const title = shell.querySelector('.startup-wordmark')!.getAnimations()[0]
+  if (title?.effect) {
+    const remaining = Number(title.effect.getComputedTiming().endTime) - Number(title.currentTime)
+    shell.style.setProperty('--startup-opening-delay', `${Math.max(0, remaining)}ms`)
+  }
   upper.addEventListener('animationstart', reveal)
   shell.classList.add('is-opening')
   // 减少动态效果或材质包关闭动画时，浏览器不会发出 animationend。

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Aureus</title>
     <link rel="icon" href="/favicon.ico" type="image/x-icon">
-    <script type="module" crossorigin src="/console/assets/index-DGq1e-gE.js"></script>
+    <script type="module" crossorigin src="/console/assets/index-QUaGMJFw.js"></script>
     <link rel="stylesheet" crossorigin href="/console/assets/index-BhYTMT1d.css">
   </head>
   <body>
@@ -83,7 +83,10 @@
     }
     #startup-shell .startup-wordmark, #startup-shell .startup-logo::after {
       grid-area: 1 / 1;
-      animation: startup-alternate 2.8s ease-in-out infinite;
+    }
+    #startup-shell .startup-wordmark {
+      animation: startup-title 320ms cubic-bezier(.4, 0, .35, 1)
+        calc(2s - var(--startup-elapsed, 0ms)) both;
     }
     #startup-shell .startup-logo::after {
       content: '';
@@ -91,11 +94,15 @@
       height: 20px;
       background: currentColor;
       opacity: 0;
-      animation-delay: -1.4s;
+      animation: startup-square 2.8s cubic-bezier(.45, 0, .35, 1)
+        calc(2.62s - var(--startup-elapsed, 0ms)) infinite both;
     }
-    @keyframes startup-alternate {
-      0%, 25%, 100% { opacity: 1; }
-      50%, 75% { opacity: 0; }
+    @keyframes startup-title { from { opacity: 1; } to { opacity: 0; } }
+    @keyframes startup-square {
+      0% { opacity: 0; transform: rotate(-135deg) scale(.05); }
+      28% { opacity: 1; transform: rotate(0deg) scale(1); }
+      62% { opacity: 1; transform: rotate(-360deg) scale(1); }
+      88%, 100% { opacity: 0; transform: rotate(-225deg) scale(.05); }
     }
     #startup-shell .startup-readout {
       position: absolute;
@@ -111,22 +118,26 @@
     }
     #startup-shell [data-startup-percent] { color: var(--startup-accent); }
     #startup-shell.is-opening .startup-logo, #startup-shell.is-opening .startup-readout {
-      animation: startup-clear 170ms ease-in both;
+      animation: startup-clear 170ms ease-in var(--startup-opening-delay, 0ms) both;
     }
     #startup-shell.is-opening .startup-upper, #startup-shell.is-opening .startup-lower {
-      animation: startup-open-upper 760ms cubic-bezier(.68, .02, .18, 1) 170ms both;
+      animation: startup-open-upper 760ms cubic-bezier(.68, .02, .18, 1)
+        calc(var(--startup-opening-delay, 0ms) + 170ms) both;
     }
     #startup-shell.is-opening .startup-lower { animation-name: startup-open-lower; }
     @keyframes startup-clear { to { opacity: 0; } }
     @keyframes startup-open-upper { to { transform: translateY(calc(-50% - var(--startup-notch))); } }
     @keyframes startup-open-lower { to { transform: translateY(calc(50% + var(--startup-notch) + 2px)); } }
     @media (prefers-reduced-motion: reduce) {
-      #startup-shell .startup-wordmark, #startup-shell .startup-logo::after { animation: none; }
+      #startup-shell .startup-logo::after {
+        animation: startup-still-square 320ms ease calc(2.62s - var(--startup-elapsed, 0ms)) both;
+      }
       #startup-shell.is-opening :is(.startup-upper, .startup-lower, .startup-readout, .startup-logo) {
         animation-delay: 0s;
         animation-duration: 1ms;
       }
     }
+    @keyframes startup-still-square { from { opacity: 0; } to { opacity: 1; } }
   </style>
   <div class="startup-lower" aria-hidden="true"></div>
   <div class="startup-upper" aria-hidden="true"></div>
@@ -235,16 +246,25 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         const template = document.getElementById('startup-template')
         const markerPattern = /^aureus-launcher=([1-9]\d{0,4})\/([a-f0-9]{32})$/
         const marker = markerPattern.exec(location.hash.slice(1))
+        const destination = new URL(location.href)
+        const stamp = Number(destination.searchParams.get('aureus-startup-at'))
+        const startupAt = Number.isSafeInteger(stamp) && stamp > 0 ? stamp : 0
         let pending = false
         try {
           pending = sessionStorage.getItem('aureus-startup-pending') === '1'
           if (pending) sessionStorage.removeItem('aureus-startup-pending')
         } catch { /* 隐私模式禁用存储时仍接受启动器回执。 */ }
-        if (pending || (marker && Number(marker[1]) <= 65535)) {
+        if (pending || startupAt > 0 || (marker && Number(marker[1]) <= 65535)) {
           try {
             document.documentElement.dataset.theme = localStorage.getItem('aureus-theme') === 'dark' ? 'dark' : 'light'
           } catch { /* 此时使用片段自身的主题色。 */ }
           const shell = template.content.querySelector('#startup-shell')
+          const now = Date.now()
+          shell.style.setProperty('--startup-elapsed', `${Math.max(0, now - (startupAt || now))}ms`)
+          if (destination.searchParams.has('aureus-startup-at')) {
+            destination.searchParams.delete('aureus-startup-at')
+            history.replaceState(history.state, '', destination)
+          }
           shell.style.setProperty('--startup-progress', '82')
           shell.setAttribute('aria-valuenow', '82')
           shell.querySelector('[data-startup-percent]').textContent = '82%'

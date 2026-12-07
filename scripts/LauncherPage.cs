@@ -27,6 +27,7 @@ p{margin:0;white-space:pre-wrap;color:var(--muted)}.hint{margin-top:24px;font-si
 // D173：从浏览器实际绘制首帧起计时，失败、停止等状态无需等待。
 const minimumVisibleMs = 1200;
 const pollIntervalMs = 300;
+const startupAt = Date.now();
 requestAnimationFrame(() => requestAnimationFrame(firstFrame => {
   async function poll() {
     try {
@@ -37,7 +38,9 @@ requestAnimationFrame(() => requestAnimationFrame(firstFrame => {
         return;
       }
       if (state === 'ready' && performance.now() - firstFrame >= minimumVisibleMs) {
-        location.replace(target);
+        const destination = new URL(target);
+        destination.searchParams.set('aureus-startup-at', startupAt);
+        location.replace(destination);
         return;
       }
       setTimeout(poll, pollIntervalMs);
