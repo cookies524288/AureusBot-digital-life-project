@@ -7,6 +7,7 @@ import { getAuth } from '../../lib/auth'
 import { queryKeys } from '../../lib/query'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { pushToast } from '../../notices/toast'
+import { Icon } from '../../ui/icons/Icon'
 import { ModelConfirmDialog } from './confirm-dialog'
 import { ModelEditor } from './model-editor'
 import { ModelAction } from './model-action'
@@ -35,10 +36,6 @@ function useCompactViewport() {
     return () => media.removeEventListener('change', sync)
   }, [])
   return compact
-}
-
-function AddIcon() {
-  return <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M7 2h2v5h5v2H9v5H7V9H2V7h5z" /></svg>
 }
 
 export default function ModelsPage() {
@@ -122,7 +119,7 @@ export default function ModelsPage() {
         <aside className="ui-card models-vendors" aria-label="模型厂商">
           <Inline className="models-vendors-head" justify="between" wrap={false}><h2>模型厂商</h2>
             <Button type="button" iconOnly className="models-add-provider" aria-label="添加厂商" title="添加厂商"
-              disabled={saving || readback} onClick={() => open({ type: 'provider', view: data })}><AddIcon /><span className="models-sr-only">添加厂商</span></Button>
+              disabled={saving || readback} onClick={() => open({ type: 'provider', view: data })}><Icon name="plus" /><span className="models-sr-only">添加厂商</span></Button>
           </Inline>
           <div className="models-provider-list">
             <Button type="button" variant="ghost" data-motion-press="none" className={`models-provider${!activeFilter ? ' is-active' : ''}`} aria-pressed={!activeFilter}
@@ -149,7 +146,7 @@ export default function ModelsPage() {
               <Button type="button" disabled={!provider || saving || readback} onClick={() => provider && open({ type: 'provider', before: provider, view: data })}>编辑厂商</Button>
               <Button type="button" variant="primary" className="models-add-model" disabled={saving || readback || !data.config.providers.length}
                 title={data.config.providers.length ? undefined : '先添加厂商'}
-                onClick={() => open({ type: 'model', view: data })}><AddIcon />添加模型</Button>
+                onClick={() => open({ type: 'model', view: data })}><Icon name="plus" />添加模型</Button>
               {!data.config.providers.length && <span className="models-add-hint">先添加厂商</span>}
             </Inline>
           </div>

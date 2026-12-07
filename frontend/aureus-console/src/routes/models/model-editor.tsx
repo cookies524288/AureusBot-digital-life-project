@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useRef, useState, type ComponentPropsWithout
 import { ApiError, apiData, jsonPost } from '../../lib/api'
 import { runActiveRequest } from '../../lib/wait'
 import { ShellIcon } from '../../shell-icons'
+import { Icon } from '../../ui/icons/Icon'
 import { CatalogPicker } from './catalog-picker'
 import type { EditorProps } from './editor'
 import { ExtraParamsEditor, type JsonObject } from './extra-params'
@@ -163,7 +164,7 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
           {priceKeys.map(key => <label key={key}><span>{prices[key]}</span><Input aria-label={`时段 ${index + 1} ${prices[key]}`} type="number" min="0" step="any" required value={Number.isNaN(period[key]) ? '' : period[key]}
             onChange={event => { const value = event.target.valueAsNumber; setPeriods(current => current.map(item => item.id === period.id ? { ...item, [key]: value } : item)) }} /></label>)}
           <Button type="button" className="models-model-small" aria-label={`删除时段 ${index + 1}`} onClick={() => setPeriods(current => current.filter(item => item.id !== period.id))}>
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M6 1h4v2h5v2H1V3h5zM3 6h2v6h1v1h4v-1h1V6h2v7h-1v1h-1v1H5v-1H4v-1H3zm3 0h1v5H6zm3 0h1v5H9z" /></svg></Button>
+            <Icon name="trash" /></Button>
         </fieldset>)}
         </div></section>
       <section className="models-model-section" aria-label="思考与参数"><h3>思考与参数</h3>
