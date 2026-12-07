@@ -412,10 +412,11 @@ export function startRouteEntrance(page: HTMLElement, options: RouteEntranceOpti
   }
 }
 
-export function revealReadyRoute(layers: RouteEntranceLayers | HTMLElement, ready: () => boolean, subscribe: (listener: () => void) => () => void) {
+export function revealReadyRoute(layers: RouteEntranceLayers | HTMLElement, ready: () => boolean, subscribe: (listener: () => void) => () => void, reveal: (enter: () => void) => (() => void) | void = enter => enter()) {
   let frame = 0
   let waiting = true
   let stopAnimation: (() => void) | undefined
+  let cancelReveal: (() => void) | void
   const unsubscribe = subscribe(schedule)
   schedule()
 
@@ -428,7 +429,9 @@ export function revealReadyRoute(layers: RouteEntranceLayers | HTMLElement, read
         if (!ready()) return
         waiting = false
         unsubscribe()
-        stopAnimation = 'page' in layers ? startRouteEntrance(layers.page, { skeleton: layers.skeleton }) : startRouteEntrance(layers)
+        cancelReveal = reveal(() => {
+          stopAnimation = 'page' in layers ? startRouteEntrance(layers.page, { skeleton: layers.skeleton }) : startRouteEntrance(layers)
+        })
       })
     })
   }
@@ -436,6 +439,7 @@ export function revealReadyRoute(layers: RouteEntranceLayers | HTMLElement, read
   return () => {
     cancelAnimationFrame(frame)
     if (waiting) unsubscribe()
+    cancelReveal?.()
     stopAnimation?.()
   }
 }

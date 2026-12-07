@@ -4,6 +4,7 @@ import {
 } from '@tanstack/react-router'
 import { ConsoleShell, WaitStatus } from './Shell'
 import { refreshAuth, useAuth } from './lib/auth'
+import { useStartupPage } from './lib/startup'
 import { isExtensionDestination, isLearningDestination, parseConsoleDestination, resolveAuthNext, type ConsoleDestination } from './lib/bookmarks'
 import { PluginRuntimeProvider } from './plugins/PluginRuntime'
 import { GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_HOME_PATH, MEMORY_INSPECTION_PATH, MEMORY_OPERATIONS_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from './routes/memory/paths'
@@ -22,7 +23,8 @@ function PendingPage() {
 }
 
 function RouteError({ error }: ErrorComponentProps) {
-  return <section className="console-auth-card" role="alert">
+  const ref = useStartupPage()
+  return <section ref={ref} className="console-auth-card" role="alert">
     <h1>无法打开页面</h1>
     <p>{error.message}</p>
     <button type="button" onClick={() => location.reload()}>重新加载页面</button>
@@ -31,7 +33,8 @@ function RouteError({ error }: ErrorComponentProps) {
 }
 
 function NotFoundPage() {
-  return <main className="console-auth-card">
+  const ref = useStartupPage()
+  return <main ref={ref} className="console-auth-card">
     <h1>找不到这个页面</h1>
     <Link to="/overview">返回总览</Link>
   </main>
@@ -39,19 +42,21 @@ function NotFoundPage() {
 
 function RootLayout() {
   const state = useAuth()
+  const ref = useStartupPage(state.mode === 'shutdown')
   if (state.mode === 'shutdown') {
-    return <main className="console-auth-card"><h1>Aureus 已退出</h1><p>可以关闭这个标签页。</p></main>
+    return <main ref={ref} className="console-auth-card"><h1>Aureus 已退出</h1><p>可以关闭这个标签页。</p></main>
   }
   return <Outlet />
 }
 
 function AuthProblem() {
   const state = useAuth()
-  if (state.mode === 'error') return <div role="alert">
+  const ref = useStartupPage(state.mode === 'error')
+  if (state.mode === 'error') return <section ref={ref} role="alert">
     <h1>无法检查登录状态</h1>
     <p>{state.error.message}</p>
     <button type="button" onClick={() => void refreshAuth()}>重试</button>
-  </div>
+  </section>
   return <PendingPage />
 }
 

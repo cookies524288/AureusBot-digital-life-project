@@ -6,6 +6,7 @@ import { logout, refreshAuth, shutdown } from './lib/auth'
 import { ConsoleLiveContext, createConsoleLive, type ConsoleLive } from './lib/console-live'
 import { createLiveQueryUpdates } from './lib/live-query'
 import { queryClient } from './lib/query'
+import { openStartupShell } from './lib/startup'
 import { currentTheme, initializeTheme, subscribeTheme, toggleTheme } from './lib/theme'
 import { refreshThemePack, reportThemePackReadFailure, THEME_PACK_QUERY_KEY, themePackMessage, useThemePackState } from './lib/theme-pack'
 import { getWaitMessage, hasInitialReads, runActiveRequest, subscribeInitialReads, subscribeWait } from './lib/wait'
@@ -110,7 +111,7 @@ export function ConsoleShell() {
       const unsubscribeQueries = queries.getQueryCache().subscribe(onChange)
       const unsubscribeReads = subscribeInitialReads(onChange)
       return () => { unsubscribeQueries(); unsubscribeReads() }
-    })
+    }, openStartupShell)
   }, [pathname, resolvedPathname, queries])
 
   function collapseNav() {

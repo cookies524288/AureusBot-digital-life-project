@@ -7,6 +7,31 @@
     <link rel="icon" href="/favicon.ico" type="image/x-icon">
   </head>
   <body>
+    <template id="startup-template"><!-- startup-shell --></template>
+    <script>
+      (() => {
+        const template = document.getElementById('startup-template')
+        const markerPattern = /* launcher-marker */ null
+        const marker = markerPattern.exec(location.hash.slice(1))
+        let pending = false
+        try {
+          pending = sessionStorage.getItem('aureus-startup-pending') === '1'
+          if (pending) sessionStorage.removeItem('aureus-startup-pending')
+        } catch { /* 隐私模式禁用存储时仍接受启动器回执。 */ }
+        if (pending || (marker && Number(marker[1]) <= 65535)) {
+          try {
+            document.documentElement.dataset.theme = localStorage.getItem('aureus-theme') === 'dark' ? 'dark' : 'light'
+          } catch { /* 此时使用片段自身的主题色。 */ }
+          const shell = template.content.querySelector('#startup-shell')
+          shell.style.setProperty('--startup-progress', '82')
+          shell.setAttribute('aria-valuenow', '82')
+          shell.querySelector('[data-startup-percent]').textContent = '82%'
+          template.replaceWith(template.content)
+        } else {
+          template.remove()
+        }
+      })()
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

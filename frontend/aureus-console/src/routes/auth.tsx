@@ -3,6 +3,7 @@ import { type FormEvent, useState } from 'react'
 import { Button, Field, Input, NoticeSurface } from '../ui'
 import { cancelPasswordChange, changePassword, login, logout, useAuth } from '../lib/auth'
 import { themePackMessage, useThemePackState } from '../lib/theme-pack'
+import { useStartupPage } from '../lib/startup'
 import { runActiveRequest } from '../lib/wait'
 import { BrandMark, LoginMark } from '../shell-icons'
 
@@ -11,6 +12,7 @@ export default function AuthPage() {
   const appearanceMessage = themePackMessage(useThemePackState())
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
+  const ref = useStartupPage(state.mode === 'login' || state.mode === 'change')
   if (state.mode !== 'login' && state.mode !== 'change') return null
   const changing = state.mode === 'change'
 
@@ -39,7 +41,7 @@ export default function AuthPage() {
   }
 
   return (
-    <section className="ui-card console-auth-card" aria-labelledby="auth-heading">
+    <section ref={ref} className="ui-card console-auth-card" aria-labelledby="auth-heading">
       <h1 id="auth-heading">{changing ? <BrandMark /> : <LoginMark />}{changing ? '修改密码' : '登录 Aureus'}</h1>
       {state.mode === 'change' && state.mandatory && <p>现在使用的是默认密码，请先修改密码。</p>}
       {state.mode === 'login' && state.message && <p role="status">{state.message}</p>}

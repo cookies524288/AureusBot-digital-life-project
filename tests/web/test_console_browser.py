@@ -359,6 +359,75 @@ def test_console_browser_old_bookmark_redirect_and_launcher_exit(
         assert browser.evaluate("window.syntheticCloseCalls") == 1
 
 
+@pytest.mark.parametrize("screen", ["overview", "login", "error"])
+def test_console_browser_startup_handoff(tmp_path: Path, built_console: None, screen: str) -> None:
+    with (
+        _console_service(tmp_path, ready_password=True) as service,
+        _console_browser(tmp_path / "chrome", service.origin, 390, 844) as browser,
+    ):
+        if screen == "overview":
+            with httpx.Client(base_url=service.origin, trust_env=False) as client:
+                assert client.post("/api/login", json={"password": GOOD}).is_success
+                browser.command(
+                    "Network.setCookie",
+                    url=service.origin,
+                    name=SESSION_COOKIE,
+                    value=client.cookies[SESSION_COOKIE],
+                )
+        if screen == "error":
+            browser.command(
+                "Emulation.setEmulatedMedia",
+                features=[
+                    {
+                        "name": "prefers-reduced-motion",
+                        "value": "reduce",
+                    }
+                ],
+            )
+        # 在本次导航中暂停登录状态查询，验证首屏真实就绪前后两端的交接。
+        script = browser.command(
+            "Page.addScriptToEvaluateOnNewDocument",
+            source="""
+sessionStorage.setItem('aureus-startup-pending', '1');
+const allowed = new Promise(resolve => { window.releaseStatus = resolve; });
+const fetchNormally = window.fetch;
+window.fetch = async (...args) => {
+  if (new URL(args[0], location.href).pathname === '/api/status') {
+    if (await allowed === 'error') return new Response('synthetic status failure', {status:500});
+  }
+  return fetchNormally(...args);
+};
+document.addEventListener('animationstart', event => {
+  if (event.animationName === 'startup-open-upper') {
+    window.openingProgress = document.querySelector('#startup-shell')?.ariaValueNow;
+  }
+});
+""",
+        )
+        _navigate(browser, "/overview")
+        assert _evaluate(
+            browser,
+            """
+const shell = await wait(() => document.getElementById('startup-shell'), '等待启动层');
+return [shell.ariaValueNow, shell.querySelector('[data-startup-percent]').textContent,
+        sessionStorage.getItem('aureus-startup-pending'), shell.classList.contains('is-opening')];
+""",
+        ) == ["82", "82%", None, False]
+        browser.evaluate(f"window.releaseStatus({json.dumps(screen)})")
+        _wait_head(
+            browser,
+            {"overview": "总览", "login": "登录 Aureus", "error": "无法检查登录状态"}[screen],
+        )
+        _evaluate(
+            browser, "await wait(() => !document.getElementById('startup-shell'), '开壳结束');"
+        )
+        if screen != "error":
+            assert browser.evaluate("window.openingProgress") == "100"
+        browser.command("Page.removeScriptToEvaluateOnNewDocument", identifier=script["identifier"])
+        _navigate(browser, "/overview", location="/overview" if screen == "overview" else "/auth")
+        assert browser.evaluate("!document.getElementById('startup-shell')")
+
+
 @pytest.mark.parametrize(
     "allow_shutdown", [False, True], ids=["failed-shutdown", "synthetic-success"]
 )

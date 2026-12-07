@@ -1,4 +1,4 @@
-const LAUNCHER_MARKER = /^aureus-launcher=([1-9]\d{0,4})\/([a-f0-9]{32})$/
+export const LAUNCHER_MARKER = /^aureus-launcher=([1-9]\d{0,4})\/([a-f0-9]{32})$/
 const RECEIPT_POLL_MS = 2_000
 
 export function launcherReceiptUrl(marker: string) {
