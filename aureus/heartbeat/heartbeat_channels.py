@@ -7,7 +7,7 @@ import logging
 import sqlite3
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.common.web_identity import WEB_CHANNEL_NAME
@@ -38,6 +38,7 @@ from aureus.heartbeat.perception import (
     MessageSink,
     Perception,
 )
+from aureus.heartbeat.planner_tool_catalog import navigation_tools
 from aureus.heartbeat.planner_tools import (
     planner_tools,
 )
@@ -124,10 +125,15 @@ def _inbox_attention_enabled(self: Heartbeat) -> bool:
     )
 
 
-def planner_tool_definitions(self: Heartbeat) -> tuple[ToolDefinition, ...]:
+def planner_tool_definitions(
+    self: Heartbeat, mode: Literal["lobby", "in_conversation"] = "in_conversation",
+) -> tuple[ToolDefinition, ...]:
     """返回当前运行中任一适用会话可声明的规划工具，不读取会话或调用模型。"""
     if self._config.plan_organ not in self._available_organs:
         return ()
+    platforms = self._navigation.platforms()
+    if mode == "lobby":
+        return self._conversation.planning.lobby_tool_definitions(platforms) if platforms else ()
     options = self._conversation.planner_tool_options(
         interests=interest_changes.interests_enabled(self._interests),
         emoji=self._platform_inbox is not None,
@@ -139,9 +145,12 @@ def planner_tool_definitions(self: Heartbeat) -> tuple[ToolDefinition, ...]:
         platform_history=True,
         platform_cleanup=True,
     )
+    tools = planner_tools(options, slimming=True)
+    if platforms:
+        tools += navigation_tools((), lobby=False)
     return tuple(
         tool.definition(with_monologue=self._config.inner_monologue_enabled)
-        for tool in planner_tools(options, slimming=True)
+        for tool in tools
     )
 
 

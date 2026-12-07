@@ -17,6 +17,7 @@ from aureus.memory import EmojiStore
 from aureus.organs import KeyResolver, OrganBus, PromptStore, ToolDefinition
 from aureus.timeline import TimelineDatabase
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web.api_contracts import PlannerToolMode
 from aureus.web.config_files import ConfigService
 from tests.database_fixtures import prepare_test_database
 from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
@@ -40,7 +41,9 @@ class ConfigRig:
         qq_status: Callable[[], dict[str, bool | str | None]] | None = None,
         emoji_store: EmojiStore | None = None,
         runtime: RuntimeConfig | None = None,
-        planner_tool_definitions: Callable[[], tuple[ToolDefinition, ...]] | None = None,
+        planner_tool_definitions: (
+            Callable[[PlannerToolMode], tuple[ToolDefinition, ...]] | None
+        ) = None,
         crash_summary_path: Path | None = None,
     ) -> None:
         self.paths = AureusPaths(tmp_path)

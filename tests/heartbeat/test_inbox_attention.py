@@ -31,7 +31,7 @@ from aureus.heartbeat.main_loop import _Heard
 from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.planning import Plan, ReplyLength
 from aureus.identity import Identity
-from aureus.organs import CallAttempt, ModelPreference, OrganRequest, OrganResponse
+from aureus.organs import CallAttempt, ModelPreference, OrganRequest, OrganResponse, ToolCall
 from aureus.people import PeopleDirectory
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
@@ -46,12 +46,25 @@ class Organs:
 
     async def call(self, request: OrganRequest) -> OrganResponse:
         self.requests.append(request)
+        if request.context.get("task") == "lobby":
+            return _enter_qq(request, "private", "visitor")
         if request.context.get("task") == "inbox_select":
             return OrganResponse(request.organ_id, '{"conversation":1,"count":1}')
         if request.context.get("task") == "plan":
             return plan_response(request, self.plan)
         suggestion = {"vlm": "识别出的内容"}.get(request.organ_id, "收到。")
         return OrganResponse(organ_id=request.organ_id, suggestion=suggestion)
+
+
+def _enter_qq(request: OrganRequest, kind: str, recipient: str) -> OrganResponse:
+    arguments = {"platform": "qq", "kind": kind, "recipient_id": recipient, "read_count": 1}
+    return OrganResponse(request.organ_id, "", tool_calls=(
+        ToolCall("enter_conversation", "enter", arguments),
+    ))
+
+
+async def _no_names() -> list[tuple[str, str]]:
+    return []
 
 
 @pytest.mark.asyncio
@@ -1214,10 +1227,10 @@ async def test_priority_preemption_discards_stale_selection_reply_or_segments(
         old_ids: list[int] | None = None
 
         async def call(self, request: OrganRequest) -> OrganResponse:
-            if request.context["task"] == "inbox_select":
+            if request.context["task"] == "lobby":
                 if phase == "selection":
                     await finish_late()
-                return OrganResponse(request.organ_id, '{"conversation":1,"count":1}')
+                return _enter_qq(request, "group", "old")
             if request.context["task"] == "plan":
                 if "原会话消息" in request.prompt:
                     self.old_ids = request.context["in_reply_to"]
@@ -1228,7 +1241,7 @@ async def test_priority_preemption_discards_stale_selection_reply_or_segments(
                     )
                 return plan_response(request, {"reply": True, "intent": "优先回复"})
             text = (
-                "原会话先发出这一段。原会话不能再发这一段。"
+                "原会话先发出这一段。///原会话不能再发这一段。"
                 if request.context["in_reply_to"] == self.old_ids
                 else "优先会话已收到。"
             )
@@ -1259,6 +1272,7 @@ async def test_priority_preemption_discards_stale_selection_reply_or_segments(
     )
     sent: list[OutgoingMessage] = []
     heart.attach_channel("qq", sent.append, can_quote=lambda _route: True)
+    heart._navigation.register_qq("bot", _no_names, _no_names)
     heart.wake_up()
 
     def receive(text: str, sender: str, group: str) -> None:
@@ -1286,7 +1300,7 @@ async def test_priority_preemption_discards_stale_selection_reply_or_segments(
         if phase == "delivery":
             await heart.wait_for_thought()
             await heart.beat()
-            assert [message.content for message in sent] == ["原会话先发出这一段"]
+            assert [message.content for message in sent] == ["原会话先发出这一段。"]
             assert sent[0].quote_source is True
             assert timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERED)) == []
         else:
@@ -1582,6 +1596,7 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
         sent: list[OutgoingMessage] = []
         heart.attach_channel("qq", sent.append)
         heart.update_available_organs(frozenset({"vlm"}))
+        heart._navigation.register_qq("bot", _no_names, _no_names)
         contact_key = ConversationKey("qq", "bot", "private", "visitor")
         allowed = {
             contact_key,

@@ -21,6 +21,7 @@ from aureus.heartbeat.events import (
     EVENT_MESSAGE,
     EVENT_PLANNING_INTERRUPTED,
 )
+from aureus.heartbeat.heartbeat_navigation import LOBBY_TASK
 from aureus.heartbeat.heartbeat_routing import (
     _actor_type_of,
     _debounce_shape,
@@ -33,7 +34,6 @@ from aureus.heartbeat.inbox_attention import (
     SELECTION_TASK,
     InboxAttention,
     InboxResidence,
-    select_conversations,
 )
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.heartbeat.perception import (
@@ -161,7 +161,7 @@ def _preempt_inbox(self: Heartbeat, inbox: InboxAttention, conversation: Convers
         if (
             thought.replying_to
             or thought.initiative is not None
-            or thought.task.get_name() == SELECTION_TASK
+            or thought.task.get_name() in (SELECTION_TASK, LOBBY_TASK)
         ):
             self._discard_inbox_thought(thought, reason, preserve_batch=True)
         elif not thought.task.done():
@@ -363,20 +363,8 @@ async def _maybe_select_inbox(
     candidates = await inbox.browse(can_browse=can_browse(), from_boredom=from_boredom)
     if not candidates or not can_browse() or self._bound_arrivals != bound_arrivals:
         return
-    strategy = self._current_strategy()
-    task = asyncio.create_task(
-        select_conversations(
-            candidates,
-            self._call_organ,
-            self._config.plan_organ,
-            strategy.model_preference,
-            read_limit=inbox.read_limit,
-            stream=self._config.planner_message_steering,
-        ),
-        name=SELECTION_TASK,
-    )
-    task.add_done_callback(self._on_thought_done)
-    self._thought = _Thought(task=task, replying_to=(), strategy=strategy)
+    self._navigation.open_lobby("空闲巡检收件箱。")
+    await self._navigation.start()
 
 
 async def _take_in_perceptions(
@@ -442,6 +430,8 @@ async def _take_in_perceptions(
             )
             if browsing:
                 metadata["inbox_browsed"] = True
+                if self._navigation.boredom:
+                    metadata["boredom_navigation"] = True
             if person is not None and person.name:
                 metadata["person_name"] = person.name
         record = await self._timeline.async_append(

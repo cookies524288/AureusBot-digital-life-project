@@ -56,7 +56,7 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
     rig = ConfigRig(
         tmp_path,
         runtime=RuntimeConfig(heartbeat=heartbeat_config, memory=memory_config),
-        planner_tool_definitions=lambda: heartbeat.planner_tool_definitions(),
+        planner_tool_definitions=lambda mode: heartbeat.planner_tool_definitions(mode),
     )
     database = rig.paths.database_file
     stop = EmergencyStop(rig.paths.halt_file, rig.clock)
@@ -88,7 +88,11 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
         assert rig.client.get("/api/models").json()["planner_organ"] == heartbeat_config.plan_organ
         assert rig.client.get("/api/organs/planner/planner-tools").status_code == 404
         assert rig.client.get("/api/organs/replyer/planner-tools").status_code == 404
-        assert rig.client.get(path).json() == {"tools": []}
+        assert rig.client.get(path).json() == {
+            "tools": [], "planner_tool_groups": [
+                {"mode": "lobby", "tools": []}, {"mode": "in_conversation", "tools": []},
+            ],
+        }
         heartbeat.update_available_organs(frozenset({heartbeat_config.plan_organ}))
         expected = planner_tools(
             PlannerToolOptions(
@@ -100,7 +104,11 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
             ),
             slimming=True,
         )
-        displayed = rig.client.get(path).json()["tools"]
+        catalog = rig.client.get(path).json()
+        displayed = catalog["tools"]
+        lobby, conversation = catalog["planner_tool_groups"]
+        assert lobby == {"mode": "lobby", "tools": []}
+        assert conversation == {"mode": "in_conversation", "tools": displayed}
         assert displayed == [asdict(tool.definition()) for tool in expected]
         names = {tool["name"] for tool in displayed}
         assert ("subagent" in names) == subagent_enabled
@@ -109,9 +117,15 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
             management = {"subagent_status", "subagent_cancel"}
             assert names - base == (management if async_enabled else set())
         heartbeat.attach_channel("qq", lambda _message: None, can_quote=lambda _route: False)
-        reply = next(
-            tool for tool in rig.client.get(path).json()["tools"] if tool["name"] == "reply"
-        )
+        heartbeat.attach_channel("web", lambda _message: None)
+        catalog = rig.client.get(path).json()
+        lobby, conversation = catalog["planner_tool_groups"]
+        lobby_names = {tool["name"] for tool in lobby["tools"]}
+        assert {"enter_conversation", "qq_list_conversations", "web_list_conversations",
+                "wait", "stop"} <= lobby_names
+        assert "reply" not in lobby_names
+        assert "leave_conversation" in {tool["name"] for tool in conversation["tools"]}
+        reply = next(tool for tool in catalog["tools"] if tool["name"] == "reply")
         reply_options = reply["parameters"]["properties"]
         assert reply_options["quote_source"]["default"] == "auto"
         assert reply_options["quote_source"]["enum"] == ["auto", "always", "never"]

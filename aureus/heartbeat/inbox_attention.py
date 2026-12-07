@@ -411,6 +411,7 @@ class InboxAttention:
         *,
         now: datetime,
         can_enter: Callable[[], bool] | None = None,
+        allow_empty: bool = False,
     ) -> list[InboxMessage]:
         """复验选择与路由权限，读取最新一批并清空该会话未读后才占住会话（D145）。
 
@@ -419,7 +420,7 @@ class InboxAttention:
         """
         key = selection.conversation
         if (
-            not self._enabled
+            (not self._enabled and not allow_empty)
             or self.active_conversation is not None
             or key is None
             or type(selection.count) is not int
@@ -432,7 +433,7 @@ class InboxAttention:
             self.store.read_latest_and_clear, key, limit=min(selection.count, self.read_limit)
         )
         if (
-            not messages
+            (not messages and not allow_empty)
             or self.residence is not previous
             or self.active_conversation is not None
             or not self.allows(key)
@@ -444,6 +445,16 @@ class InboxAttention:
         self._residence_started_at = now
         self.renew(now)
         return messages
+
+    async def enter_navigation(
+        self, key: ConversationKey, read_count: int, *, now: datetime,
+        allowed: Callable[[], bool],
+    ) -> list[InboxMessage]:
+        """以目录验证过的地址入房，空会话也能建立停留。"""
+        return await self.read_selection(
+            InboxSelection(key, min(read_count, self.read_limit)),
+            now=now, can_enter=allowed, allow_empty=True,
+        )
 
     async def active_messages(self, *, now: datetime) -> list[InboxMessage]:
         """读取当前停留会话最新的至多 inbox_read_limit 条未读，并清空该会话未读（D145）。

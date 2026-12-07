@@ -5,6 +5,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
+from functools import partial
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
@@ -21,6 +22,13 @@ from aureus.heartbeat.chat_plugins import ChatRequest
 from aureus.heartbeat.monologue import MONOLOGUE_MAX_CHARS
 from aureus.heartbeat.planner_arguments import (
     interest_only_errors,
+)
+from aureus.heartbeat.planner_navigation import (
+    EnterConversation,
+    LeaveConversation,
+    ListConversations,
+    ListPlatformConversations,
+    NavigationRequest,
 )
 from aureus.heartbeat.planner_slimming import (
     CORE_TOOL_NAMES,
@@ -492,6 +500,7 @@ class PlannerTool:
         | SubagentManagement
         | SubagentFinish
         | SubagentWebRequest
+        | NavigationRequest
         | None,
     ]
     deferred: bool = False
@@ -514,6 +523,24 @@ class PlannerTool:
             else:
                 del schema["properties"]["monologue"]
         return ToolDefinition(self.name, self.description, schema)
+
+
+def navigation_tools(platforms: tuple[str, ...], *, lobby: bool) -> tuple[PlannerTool, ...]:
+    """声明当前界面的导航按钮。"""
+    if not lobby:
+        return (PlannerTool("leave_conversation", "退出当前会话。", LeaveConversation,
+                            lambda args: LeaveConversation.model_validate(args)),)
+    return (
+        *(PlannerTool(f"{platform}_list_conversations", "查看该平台所有可用会话。",
+                      ListConversations, partial(_list_platform, platform))
+          for platform in platforms),
+        PlannerTool("enter_conversation", "打开目录中的一个会话。", EnterConversation,
+                    lambda args: EnterConversation.model_validate(args)),
+    )
+
+
+def _list_platform(platform: str, args: _Arguments) -> ListPlatformConversations:
+    return ListPlatformConversations(platform, ListConversations.model_validate(args))
 
 
 def planner_tools(

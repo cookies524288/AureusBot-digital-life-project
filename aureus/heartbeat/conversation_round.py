@@ -42,6 +42,7 @@ from aureus.heartbeat.perception import (
     TrustLevel,
 )
 from aureus.heartbeat.persona_growth_runner import PersonaReviewOutcome
+from aureus.heartbeat.planner_navigation import NavigationRequest
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
 )
@@ -227,6 +228,9 @@ class _ReplyJob:
     has_inbound_source: bool = False
     subagent_callback_text: str = ""
     subagent_destination: Perception | None = None
+    navigation_opened: bool = False
+    navigation_title: str = ""
+    navigation_call: Callable[[NavigationRequest], Awaitable[str | Plan]] | None = None
     has_platform_source: bool = False
     weariness_state: str = ""
 
@@ -437,6 +441,7 @@ class _Thought:
         | asyncio.Task[ConsolidationOutcome]
         | asyncio.Task[InboxSelection]
         | asyncio.Task[SummaryOutcome]
+        | asyncio.Task[Plan | None]
     )
     replying_to: Sequence[_Heard]
     strategy: ReplyStrategy
@@ -447,6 +452,7 @@ class _Thought:
     round_trace: _RoundTrace | None = None
     inbox_discard_reason: str | None = None
     preserve_inbox_batch: bool = False
+    navigation_opened: bool = False
 
 
 @dataclass

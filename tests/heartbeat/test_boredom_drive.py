@@ -12,9 +12,9 @@ from aureus.heartbeat.events import EVENT_BOREDOM_RELIEVED, EVENT_BOREDOM_TRIGGE
 from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.perception import MessageRoute
-from aureus.organs import OrganRequest, OrganResponse
+from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import ActorType, VisibilityScope
-from tests.heartbeat.test_initiative_flow import SKIP, Env, finish, submit
+from tests.heartbeat.test_initiative_flow import Env, finish, submit
 from tests.heartbeat.test_initiative_flow import env as test_env
 
 __all__ = ["test_env"]
@@ -31,7 +31,9 @@ def body_config() -> BodyConfig:
     )
 
 
-async def test_chat_relief_waits_for_web_delivery(test_env: Env) -> None:
+async def test_chat_relief_waits_for_web_delivery(
+    test_env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
     env = test_env
     rig = env.build(body=body_config(), heartbeat=HeartbeatConfig(typing_delay_enabled=False))
     heartbeat = rig.heartbeat
@@ -44,10 +46,29 @@ async def test_chat_relief_waits_for_web_delivery(test_env: Env) -> None:
     initial.confirm_platform_delivery("first")
     await heartbeat.beat()
     rig.sent.clear()
+    original = env.organs.call
+
+    async def open_web(request: OrganRequest) -> OrganResponse:
+        if request.context.get("task") == "lobby":
+            return OrganResponse(
+                "planner",
+                "",
+                tool_calls=(
+                    ToolCall(
+                        "enter_conversation",
+                        "web",
+                        {"platform": "web", "kind": "private", "recipient_id": "local"},
+                    ),
+                ),
+            )
+        return await original(request)
+
+    monkeypatch.setattr(env.organs, "call", open_web)
 
     env.clock.advance(timedelta(minutes=20))
     await heartbeat.beat()
     assert heartbeat._boredom_drive.action is BoredomActionKind.CHAT_OUTREACH
+    await finish(rig)
     await finish(rig)
     [sent] = rig.sent
     assert not any(
@@ -62,7 +83,9 @@ async def test_chat_relief_waits_for_web_delivery(test_env: Env) -> None:
     assert heartbeat._reading is not None and heartbeat._reading.boredom.level == 0.0
 
 
-async def test_planner_skip_preserves_boredom_then_reminiscence_relaxes(test_env: Env) -> None:
+async def test_planner_skip_preserves_boredom_then_reminiscence_relaxes(
+    test_env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
     env = test_env
     rig = env.build(body=body_config())
     heartbeat = rig.heartbeat
@@ -75,12 +98,22 @@ async def test_planner_skip_preserves_boredom_then_reminiscence_relaxes(test_env
         visibility=VisibilityScope.PRIVATE,
     )
     await heartbeat.beat()
-    env.organs.plans = [SKIP]
+    heartbeat.attach_channel("web", rig.sent.append)
+    original = env.organs.call
+
+    async def stop_lobby(request: OrganRequest) -> OrganResponse:
+        if request.context.get("task") == "lobby":
+            return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "stop", {}),))
+        return await original(request)
+
+    monkeypatch.setattr(env.organs, "call", stop_lobby)
     env.clock.advance(timedelta(minutes=20))
     await heartbeat.beat()
     await finish(rig)
+    await finish(rig)
     assert [row.metadata["action"] for row in rig.records(EVENT_BOREDOM_TRIGGERED)] == [
         "chat_outreach",
+        "read_inbox",
         "memory_reminisce",
     ]
     assert heartbeat._reading is not None and heartbeat._reading.boredom.high
@@ -181,11 +214,35 @@ async def test_inbox_relieves_only_after_entering_conversation(
     )
     heartbeat._platform_inbox = inbox
     heartbeat.attach_channel("qq", rig.sent.append)
+    heartbeat._navigation.directory._inbox = store
+
+    async def no_names() -> list[tuple[str, str]]:
+        return []
+
+    heartbeat._navigation.register_qq("bot", no_names, no_names)
+    heartbeat._boredom_drive._available_after[BoredomActionKind.CHAT_OUTREACH] = (
+        test_env.clock.now() + timedelta(hours=1)
+    )
     original_call = test_env.organs.call
 
     async def select(request: OrganRequest) -> OrganResponse:
-        if request.context.get("task") == "inbox_select":
-            return OrganResponse("planner", '{"conversation": 1, "count": 1}')
+        if request.context.get("task") == "lobby":
+            return OrganResponse(
+                "planner",
+                "",
+                tool_calls=(
+                    ToolCall(
+                        "enter_conversation",
+                        "group",
+                        {
+                            "platform": "qq",
+                            "kind": "group",
+                            "recipient_id": "group",
+                            "read_count": 1,
+                        },
+                    ),
+                ),
+            )
         return await original_call(request)
 
     monkeypatch.setattr(test_env.organs, "call", select)
@@ -206,5 +263,10 @@ async def test_inbox_relieves_only_after_entering_conversation(
     assert not rig.records(EVENT_BOREDOM_RELIEVED)
     await finish(rig)
     assert inbox.active_conversation == new.conversation
+    await finish(rig)
+    [sent] = rig.sent
+    assert sent.confirm_platform_delivery is not None
+    sent.confirm_platform_delivery("read-inbox")
+    await heartbeat.beat()
     assert rig.records(EVENT_BOREDOM_RELIEVED)[-1].metadata["action"] == "read_inbox"
     assert heartbeat._reading is not None and heartbeat._reading.boredom.level == 0.0

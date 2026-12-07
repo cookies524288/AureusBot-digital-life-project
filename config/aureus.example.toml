@@ -108,6 +108,7 @@ config_version = 1
 # planner_deferred_tools_enabled = true
 # 子代理任务派发；留空使用 planner。
 # planner_subagent_enabled = true
+# planner_max_lobby_hops = 3
 # planner_subagent_organ = ""
 # planner_subagent_async_enabled = true
 # planner_subagent_max_concurrent_per_session = 3

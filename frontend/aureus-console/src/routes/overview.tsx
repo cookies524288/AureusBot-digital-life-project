@@ -14,6 +14,7 @@ import type { ReplyMonologue, TimelineRecord } from './timeline-data';
 import { callStatus, durationText, objectEntries, plannerAction } from './timeline-item';
 import { VitalSignsPanel } from './monitor/vital-signs-panel';
 import { SubagentStatusPanel } from './subagent-status-panel';
+import { PlannerUiPanel } from './planner-ui-panel';
 import './console-pages.css';
 import './overview.css';
 
@@ -312,6 +313,7 @@ export default function Overview() {
           <span>{eventName(record)}</span><time dateTime={record.time}>{formatRecordTime(record.time)}</time>
         </li>)}</ul> : <p className="ov-empty">近 24 小时没有动态</p>)}
       </OverviewTile>
+      <PlannerUiPanel state={visible?.planner_ui_state} />
       <VitalSignsPanel signs={visible?.vital_signs} />
       <SubagentStatusPanel subagents={visible?.subagents} />
       <nav className="ov-links" aria-label="常用页面">

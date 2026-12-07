@@ -7,7 +7,7 @@ import { organLabel } from '../../lib/organ-labels'
 import { ShellIcon } from '../../shell-icons'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { configFields, configOptions } from '../config/config-data'
-import { readIndex, readTools, type IndexItem } from './organ-data'
+import { readIndex, readTools, type IndexItem, type PlannerTool } from './organ-data'
 
 const indexLabels = { expression: '本地表达 · 持久索引', images: '收件图片 · 持久索引',
   emoji_cache: '表情描述 · 内存缓存', memory_rerank: '长期记忆 · 即时重排' }
@@ -84,6 +84,28 @@ export function OrganDialog({ title, onClose, locked = false, className = '', dr
   </dialog>
 }
 
+const plannerGroupLabels = { lobby: '大厅视图', in_conversation: '会话视图' }
+
+function PlannerToolDetails({ tool }: { tool: PlannerTool }) {
+  return <div className="organ-index-row">
+    <h4>{tool.name}</h4><p>{tool.description}</p>
+    <dl>{Object.entries(tool.parameters.properties ?? {}).map(([name, param]) => <div key={name}>
+      <dt>{name}{tool.parameters.required?.includes(name) && '（必填）'}</dt><dd>{param.description}</dd></div>)}</dl>
+  </div>
+}
+
+export function PlannerToolDirectory({ data }: { data: Awaited<ReturnType<typeof readTools>> }) {
+  const groups = data.planner_tool_groups?.filter(group => group.tools.length) ?? []
+  if (!groups.length && !data.tools.length) return <p>当前规划器没有已启用的模型。</p>
+  return <>
+    <p>以下工具按当前运行配置列出。单轮规划会按会话范围限制工具和参数。</p>
+    {groups.length ? groups.map(group => <section key={group.mode} aria-label={plannerGroupLabels[group.mode]}>
+      <h3>{plannerGroupLabels[group.mode]}</h3>
+      {group.tools.map(tool => <PlannerToolDetails key={tool.name} tool={tool} />)}
+    </section>) : data.tools.map(tool => <PlannerToolDetails key={tool.name} tool={tool} />)}
+  </>
+}
+
 export function PlannerTools({ organ, close }: { organ: string; close: () => void }) {
   const query = useQuery({ queryKey: ['organs', 'tools', organ], staleTime: 0, gcTime: 0,
     queryFn: ({ signal }) => readTools(organ, signal) })
@@ -91,13 +113,6 @@ export function PlannerTools({ organ, close }: { organ: string; close: () => voi
   return <OrganDialog title={`${organLabel(organ)} · 工具列表`} onClose={close}>
     {query.isPending && <p role="status">正在加载…</p>}
     {query.error && <p role="alert">{organError(query.error)}</p>}
-    {!query.error && query.data && (query.data.tools.length ? <>
-      <p>以下工具按当前运行配置列出。单轮规划会按会话范围限制工具和参数。</p>
-      {query.data.tools.map(tool => <section className="organ-index-row" key={tool.name}>
-        <h3>{tool.name}</h3><p>{tool.description}</p>
-        <dl>{Object.entries(tool.parameters.properties ?? {}).map(([name, param]) => <div key={name}>
-          <dt>{name}{tool.parameters.required?.includes(name) && '（必填）'}</dt><dd>{param.description}</dd></div>)}</dl>
-      </section>)}
-    </> : <p>当前规划器没有已启用的模型。</p>)}
+    {!query.error && query.data && <PlannerToolDirectory data={query.data} />}
   </OrganDialog>
 }

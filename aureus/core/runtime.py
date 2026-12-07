@@ -639,6 +639,9 @@ def open_core(
                 )
             )
             heartbeat.set_inbox_route_filter(qq.allows_inbox_conversation)
+            heartbeat._navigation.register_qq(
+                runtime.qq.account_id, qq.list_available_groups, qq.list_available_friends,
+            )
             heartbeat.enable_qq_actions(runtime.qq.chat_actions_enabled)
             heartbeat.set_chat_group_reader(qq.list_groups, is_owner=is_qq_owner)
             if heartbeat_config.chat_assets_enabled:

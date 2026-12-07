@@ -61,3 +61,14 @@ test.each([
   expect(state.client.getQueryData(key)).toBe('更新后的内容')
   updates.stop(); state.stop()
 })
+
+test('收件箱更新会刷新总览的全局未读数', async () => {
+  const key = ['overview', 'snapshot']
+  const state = watch(key, '未读 1 条')
+  const updates = createLiveQueryUpdates(state.client)
+  state.write('未读 2 条')
+  updates.onEvent({ type: 'event', topic: 'inbox' })
+  await vi.advanceTimersByTimeAsync(250)
+  expect(state.client.getQueryData(key)).toBe('未读 2 条')
+  updates.stop(); state.stop()
+})

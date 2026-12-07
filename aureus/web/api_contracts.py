@@ -155,6 +155,16 @@ class SubagentsSnapshot(BaseModel):
     recent: list[SubagentStatusItem]
 
 
+class PlannerUiState(BaseModel):
+    """聊天界面的可公开状态。"""
+
+    mode: Literal["lobby", "in_conversation", "idle"]
+    platform: str | None
+    kind: str | None
+    conversation_name: str | None
+    unread_total: int
+
+
 class OverviewResponse(BaseModel):
     """总览的核心状态快照。"""
 
@@ -173,6 +183,7 @@ class OverviewResponse(BaseModel):
     reply_reference: ReplyReferenceResponse | None
     vital_signs: VitalSignsSnapshot | None = None
     subagents: SubagentsSnapshot | None = None
+    planner_ui_state: PlannerUiState | None = None
 
 
 class RuntimeFieldMetadata(BaseModel):
@@ -338,10 +349,21 @@ class PlannerToolResponse(BaseModel):
     parameters: RuntimeSchemaNode
 
 
+type PlannerToolMode = Literal["lobby", "in_conversation"]
+
+
+class PlannerToolGroup(BaseModel):
+    """按规划器界面聚合工具。"""
+
+    mode: PlannerToolMode
+    tools: tuple[PlannerToolResponse, ...]
+
+
 class PlannerToolsResponse(BaseModel):
     """器官可以使用的规划工具。"""
 
     tools: tuple[PlannerToolResponse, ...]
+    planner_tool_groups: tuple[PlannerToolGroup, ...]
 
 
 class PromptImagePart(BaseModel):

@@ -27,7 +27,12 @@ from aureus.timeline import (
     TimelineRecord,
     VisibilityScope,
 )
-from aureus.web.api_contracts import OverviewResponse, SubagentsSnapshot, VitalSignsSnapshot
+from aureus.web.api_contracts import (
+    OverviewResponse,
+    PlannerUiState,
+    SubagentsSnapshot,
+    VitalSignsSnapshot,
+)
 from aureus.web.core_bridge import Bridge, SameLoopBridge
 from aureus.web.recall_feedback_api import feedback_available
 
@@ -344,57 +349,41 @@ async def _read_timeline_core(
 
 
 async def _read_overview_core(
-    heartbeat: "HeartbeatView",
-    maintenance_paused: Callable[[], bool] | None,
-) -> tuple[dict[str, Any], ConversationKey | None, bool]:
-    """在核心循环的同一次回调里读取总览需要的核心状态（D203、3.135）。"""
-    state_text = await heartbeat.async_describe_state()
-    state = heartbeat.cognitive_state
-    background_key = _snapshot_conversation(heartbeat.live_background_image_snapshot(None))
-    return (
-        {
-            "state_text": state_text,
-            "thinking": heartbeat.is_thinking,
-            "energy_level": state.energy_level if state else None,
-            "energy_tier": state.energy_state if state else "",
-            "current_task": state.current_task if state else "",
-            "working_memory_capacity": heartbeat.working_memory_capacity(),
-            "vital_signs": _read_vital_signs(heartbeat),
-            "subagents": _read_subagents(heartbeat),
-        },
-        background_key,
-        maintenance_paused() if maintenance_paused else False,
-    )
+    describe_state: Callable[[], Awaitable[str]],
+    read_planner_ui: Callable[[], Awaitable[object]] | None,
+    read_live_fields: Callable[[], tuple[ConversationKey | None, bool, dict[str, Any]]],
+) -> tuple[ConversationKey | None, bool, dict[str, Any]]:
+    """在核心循环读取总览，缓存命中仍更新会话状态（D203、D261）。"""
+    state_text = await describe_state()
+    planner_ui = await read_planner_ui() if read_planner_ui is not None else None
+    background_key, paused, fields = read_live_fields()
+    fields["state_text"] = state_text
+    if planner_ui is not None:
+        fields["planner_ui_state"] = PlannerUiState.model_validate(planner_ui)
+    return background_key, paused, fields
 
 
-async def _read_overview_uncached_core(
-    heartbeat: "HeartbeatView",
-    maintenance_paused: Callable[[], bool] | None,
-) -> tuple[ConversationKey | None, bool, str, str, dict[str, Any] | None, SubagentsSnapshot | None]:
-    """缓存命中时只读必须保持新鲜的总览字段（D203、D261）。"""
-    state = heartbeat.cognitive_state
-    return (
-        _snapshot_conversation(heartbeat.live_background_image_snapshot(None)),
-        maintenance_paused() if maintenance_paused else False,
-        await heartbeat.async_describe_state(),
-        state.current_task if state else "",
-        _read_vital_signs(heartbeat),
-        _read_subagents(heartbeat),
-    )
-
-
-def _read_vital_signs(heartbeat: "HeartbeatView") -> dict[str, Any] | None:
-    """读取最近一拍的生命节律。旧心跳适配器没有此能力时返回空。"""
-    snapshot = heartbeat.vital_signs()
-    if snapshot is None:
-        return None
-    return VitalSignsSnapshot.model_validate(snapshot).model_dump()
-
-
-def _read_subagents(heartbeat: "HeartbeatView") -> SubagentsSnapshot | None:
-    read = getattr(heartbeat, "subagents_snapshot", None)
-    snapshot = read() if read is not None else None
-    return SubagentsSnapshot.model_validate(snapshot) if snapshot is not None else None
+def _overview_live_fields(
+    state: CognitiveState | None,
+    background: dict[str, Any] | None,
+    paused: bool,
+    signs: VitalSignsReading | None,
+    subagents: object,
+    cached_fields: dict[str, Any],
+) -> tuple[ConversationKey | None, bool, dict[str, Any]]:
+    fields = {
+        **cached_fields,
+        "current_task": state.current_task if state else "",
+        "vital_signs": VitalSignsSnapshot.model_validate(signs).model_dump() if signs else None,
+    }
+    if "energy_level" not in cached_fields:
+        fields.update(
+            energy_level=state.energy_level if state else None,
+            energy_tier=state.energy_state if state else "",
+        )
+    if subagents is not None:
+        fields["subagents"] = SubagentsSnapshot.model_validate(subagents)
+    return _snapshot_conversation(background), paused, fields
 
 
 class HeartbeatView(Protocol):
@@ -598,36 +587,33 @@ def register_timeline_routes(
 
         cached = overview_cache.get(clock.now()) if overview_snapshot_cache_enabled else None
         reused = cached is not None
+        background_key, paused, snapshot = await bridge.call(
+            lambda: _read_overview_core(
+                heartbeat.async_describe_state,
+                getattr(heartbeat, "planner_ui_snapshot", None),
+                lambda: _overview_live_fields(
+                    heartbeat.cognitive_state,
+                    heartbeat.live_background_image_snapshot(None),
+                    maintenance_paused() if maintenance_paused else False,
+                    heartbeat.vital_signs(),
+                    getattr(heartbeat, "subagents_snapshot", lambda: None)(),
+                    cached.values if cached is not None else {
+                        "thinking": heartbeat.is_thinking,
+                        "working_memory_capacity": heartbeat.working_memory_capacity(),
+                    },
+                ),
+            ),
+            name="overview.read_uncached_core" if reused else "overview.read_core",
+        )
         if cached is None:
-            snapshot, background_key, paused = await bridge.call(
-                lambda: _read_overview_core(heartbeat, maintenance_paused),
-                name="overview.read_core",
-            )
-            state_text = snapshot["state_text"]
-            current_task = snapshot["current_task"]
-            vital_signs = snapshot["vital_signs"]
-            subagents = snapshot["subagents"]
             built_at = clock.now()
             if overview_snapshot_cache_enabled:
                 cached = overview_cache.publish(built_at, snapshot)
             else:
                 cached = _OverviewCoreSnapshot(built_at, overview_cache._approved_values(snapshot))
-        else:
-            fresh = await bridge.call(
-                lambda: _read_overview_uncached_core(heartbeat, maintenance_paused),
-                name="overview.read_uncached_core",
-            )
-            background_key, paused, state_text, current_task, vital_signs, subagents = fresh
         current_fields = {
             "maintenance_paused": paused,
             "restart_required": restart_required() if restart_required else False,
-        }
-        snapshot = {
-            **cached.values,
-            "state_text": state_text,
-            "current_task": current_task,
-            "vital_signs": vital_signs,
-            **({"subagents": subagents} if subagents is not None else {}),
         }
         background_running = (
             background_key is not None

@@ -15,6 +15,7 @@ from aureus.heartbeat import events
 from aureus.heartbeat.boredom_stimulation import STIMULATION_EVENTS, stimulus_action
 from aureus.heartbeat.conversation import _Thought, _ThoughtOutcome
 from aureus.heartbeat.heartbeat_idle_tasks import _initiative_busy
+from aureus.heartbeat.heartbeat_navigation import LOBBY_TASK
 from aureus.heartbeat.nightly_reflection import MAX_REFLECTION_CHARS
 from aureus.organs import CallPurpose, OrganCallError, OrganRequest
 from aureus.organs.topology import resolve_task_organ
@@ -117,15 +118,24 @@ class BoredomDriveCoordinator:
             return
         now = heartbeat._clock.now()
         kind = attempt.decision.action
+        navigation = heartbeat._navigation
+        if attempt.thought.task.get_name() == LOBBY_TASK:
+            if navigation.boredom_reply_id is None and navigation.boredom:
+                return
+            if navigation.boredom_reply_id is None:
+                self._cooldown(now, body.config, succeeded=False)
+                return
         summary = await _completion(heartbeat, attempt)
         if (
             summary is None
-            and kind is BoredomActionKind.CHAT_OUTREACH
+            and (kind is BoredomActionKind.CHAT_OUTREACH or navigation.boredom_reply_id is not None)
             and now - attempt.started_at
             < timedelta(minutes=body.config.boredom_retry_cooldown_minutes)
         ):
             return  # 规划收尾后，平台还可能在等真正投递的回执。
         self._cooldown(now, body.config, succeeded=bool(summary))
+        navigation.boredom_reply_id = None
+        navigation.boredom = False
         if summary:
             await heartbeat._boredom_stimulation.relieve(
                 kind.value, attempt.previous_level, summary
@@ -176,16 +186,16 @@ class BoredomDriveCoordinator:
 
 async def _try_start(heartbeat: Heartbeat, action: BoredomActionKind, random: Random) -> None:
     match action:
-        case BoredomActionKind.CHAT_OUTREACH:
-            await heartbeat._maybe_start_initiative(forced_reasons=BOREDOM_REASON)
+        case BoredomActionKind.CHAT_OUTREACH | BoredomActionKind.READ_INBOX:
+            if heartbeat._navigation.platforms():
+                heartbeat._navigation.open_lobby(
+                    "你有点无聊，想逛逛未读或找人说两句。", boredom=True,
+                )
+                await heartbeat._navigation.start()
         case BoredomActionKind.EXPLORE:
             await heartbeat._maybe_start_exploration()
         case BoredomActionKind.QZONE:
             await heartbeat._maybe_visit_qzone()
-        case BoredomActionKind.READ_INBOX:
-            inbox = heartbeat._platform_inbox
-            if inbox is not None:
-                await heartbeat._maybe_select_inbox(inbox, had_thought=False, from_boredom=True)
         case BoredomActionKind.MEMORY_REMINISCE:
             await _start_reminiscence(heartbeat, random)
 
@@ -208,6 +218,15 @@ async def _completion(heartbeat: Heartbeat, attempt: _Attempt) -> str | None:
             limit=-1,
         )
     )
+    if thought.task.get_name() == LOBBY_TASK:
+        identifier = heartbeat._navigation.boredom_reply_id
+        for record in records:
+            if record.metadata.get("reply_id") == identifier:
+                if record.event_type == events.EVENT_REPLY_DELIVERED:
+                    return ACTION_LABELS[action]
+                if record.event_type == events.EVENT_REPLY_DELIVERY_FAILED:
+                    return ""
+        return None
     if action is BoredomActionKind.CHAT_OUTREACH:
         return _chat_completion(records)
     if action is BoredomActionKind.EXPLORE and thought.exploration is not None:

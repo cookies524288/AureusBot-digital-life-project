@@ -3,10 +3,11 @@
 import asyncio
 import json
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from datetime import date
 from functools import partial
+from typing import Any
 
 from aureus.common import (
     MemoryConfig,
@@ -47,7 +48,9 @@ from aureus.heartbeat.people_context import (
 from aureus.heartbeat.perception import (
     TrustLevel,
 )
+from aureus.heartbeat.planner_navigation import NavigationRequest
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig, estimate_tokens, tool_directory
+from aureus.heartbeat.planner_tool_catalog import navigation_tools
 from aureus.heartbeat.planner_tools import (
     PlannerToolLoopConfig,
     PlannerToolOptions,
@@ -66,6 +69,7 @@ from aureus.heartbeat.recall import (
     MAX_RECALL_CHARS,
     format_recall_hits,
 )
+from aureus.heartbeat.reply_strategy import ReplyStrategy
 from aureus.heartbeat.session_notes import NoteChange, NoteRejectedError
 from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.subagent import SubagentConfig, SubagentRunner
@@ -78,6 +82,7 @@ from aureus.organs import (
     OrganCallError,
     OrganRequest,
     OrganResponse,
+    ToolDefinition,
     join_prompt,
 )
 from aureus.safety import (
@@ -182,6 +187,58 @@ class ConversationPlanning:
                 and self.platform_history.allows is not None
             ),
         )
+
+    def _lobby_tools(self, platforms: tuple[str, ...]):
+        options = PlannerToolOptions(
+            subagent=self._config.planner_subagent_enabled, chat_rechecks=True,
+        )
+        tools = tuple(tool for tool in planner_tools(options, slimming=True)
+                      if tool.name in {"stop", "wait", "subagent"})
+        return tools + navigation_tools(platforms, lobby=True)
+
+    def lobby_tool_definitions(self, platforms: tuple[str, ...]) -> tuple[ToolDefinition, ...]:
+        """共享运行时大厅的工具声明。"""
+        return tuple(tool.definition(with_monologue=False) for tool in self._lobby_tools(platforms))
+
+    async def plan_lobby(
+        self, title: str, reason: str, platforms: tuple[str, ...], strategy: ReplyStrategy,
+        navigation: Callable[[NavigationRequest], Awaitable[str | Plan]],
+        allowed: Callable[[], bool], identity: dict[str, Any],
+    ) -> Plan | None:
+        """在不带会话身份的大厅内运行规划工具。"""
+        tools = self._lobby_tools(platforms)
+        request = OrganRequest(
+            self._config.plan_organ, f"{title}\n打开大厅原因：{reason}",
+            context={"task": "lobby"}, model_preference=strategy.model_preference,
+            system_context="你正在聊天软件大厅。查看目录并决定进入会话、等待或休息。"
+                           + json.dumps(identity, ensure_ascii=False),
+        )
+
+        async def no_memory(_words: tuple[str, ...], _limit: int | None) -> None:
+            return None
+
+        async def delegate(task: SubagentRequest):
+            return await self._subagent.run(task, request, (), dispatch_planner_tools, allowed)
+
+        try:
+            async with asyncio.timeout(self._config.thought_deadline_seconds or None):
+                plan, _ = await dispatch_planner_tools(
+                    request, tools, self._call, no_memory,
+                    still_authorized=allowed, with_monologue=False,
+                    subagent_dispatch=SubagentDispatch(
+                        navigate=navigation,
+                        run=delegate if self._config.planner_subagent_enabled else None,
+                    ),
+                    loop_config=PlannerToolLoopConfig(
+                        max_rounds=self._config.planner_max_rounds,
+                        max_calls_per_round=self._config.planner_max_calls_per_round,
+                        max_total_calls=self._config.planner_max_total_calls,
+                    ),
+                )
+        except (TimeoutError, OrganCallError, CallRejectedError) as error:
+            logger.warning("大厅规划未完成：%s", type(error).__name__)
+            return None
+        return plan
 
     async def _plan(
         self,
@@ -314,6 +371,8 @@ class ConversationPlanning:
         options = replace(options, qq_profile_like=profile_available)
         tools = planner_tools(options, slimming=True)
         defer_tools = self._config.planner_deferred_tools_enabled
+        if job.navigation_call is not None:
+            tools += navigation_tools((), lobby=False)
         visible_tools = tuple(tool for tool in tools if not (defer_tools and tool.deferred))
         context_parts = [job.full_context]
         if defer_tools and (directory := tool_directory(tools)):
@@ -403,8 +462,9 @@ class ConversationPlanning:
             social_context,
             job.session_context,
             job.subagent_callback_text,
+            job.navigation_title + ("\n你刚打开了这个聊天窗口。" if job.navigation_opened else ""),
         ]
-        if mention_prompt := _mention_pull_prompt(job):
+        if not job.navigation_title and (mention_prompt := _mention_pull_prompt(job)):
             additions.append(mention_prompt)
             if trace is not None:
                 trace.mention_pull = job.mention_pull
@@ -643,6 +703,7 @@ class ConversationPlanning:
                 if options.platform_history or options.chat_operations
                 else planning_current,
                 subagent_dispatch=SubagentDispatch(
+                    navigate=job.navigation_call,
                     run=delegate if options.subagent and not options.subagent_async else None,
                     spawn=spawn if options.subagent_async else None,
                     manage=manage if options.subagent_async else None,

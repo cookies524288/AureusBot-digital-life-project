@@ -11,6 +11,7 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from aureus.common.limits import MAX_INTEREST_CHARS
+from aureus.heartbeat.planner_navigation import NavigationPlan
 from aureus.heartbeat.quote_distance import QuoteMode, normalize_quote_mode
 
 _MAX_INTEREST_REASON_CHARS = 100
@@ -177,6 +178,7 @@ class Plan:
     robot_target: tuple[str, str] | None = None
     monologue: str = ""
     monologue_event_id: int | None = None
+    navigation: NavigationPlan | None = None
 
     @property
     def quote_source(self) -> bool:

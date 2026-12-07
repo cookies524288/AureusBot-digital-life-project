@@ -40,6 +40,12 @@ describe('时间线真实接口与显示合同', () => {
     }} />);
     expect(html).toContain('派发子代理');
   });
+  test('使用中文名称展示会话列表与导航工具', () => {
+    expect(plannerAction('qq_list_conversations')).toBe('查看 QQ 会话列表');
+    expect(plannerAction('web_list_conversations')).toBe('查看网页会话列表');
+    expect(plannerAction('enter_conversation')).toBe('进入会话');
+    expect(plannerAction('leave_conversation')).toBe('退出会话');
+  });
   test('无聊驱动与清零用各自的中文标签', () => {
     expect(eventName(record(1, 'boredom_triggered'))).toBe('无聊驱动');
     expect(eventName(record(1, 'proactive_shared'))).toBe('主动分享');

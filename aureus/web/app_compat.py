@@ -39,6 +39,7 @@ from aureus.plugins.marketplace import PluginMarketplace
 from aureus.safety import Ledger
 from aureus.timeline import TimelineDatabase
 
+from .api_contracts import PlannerToolMode
 from .app_context import WebAppContext, WebCoreDeps, WebFeatureFlags, WebServiceDeps, WebStoreDeps
 from .auth import WebAuth
 from .config_files import ConfigService
@@ -71,7 +72,7 @@ def create_app(
     config_files: ConfigService | None = None,
     model_runtime: ModelRuntime | None = None,
     prompt_identity: Callable[[], Identity] | None = None,
-    planner_tool_definitions: Callable[[], tuple[ToolDefinition, ...]] | None = None,
+    planner_tool_definitions: Callable[[PlannerToolMode], tuple[ToolDefinition, ...]] | None = None,
     open_terminal: Callable[[], Awaitable[None]] | None = None,
     request_shutdown: Callable[[], None] | None = None,
     request_restart: Callable[[], None] | None = None,

@@ -23,6 +23,7 @@ from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.common.sqlite import WriteGateTimeoutError
 
 from .onebot import account_id
+from .qq_rich import short_text
 
 logger = logging.getLogger(__name__)
 _wire_logger = logging.getLogger(f"{__name__}.wire")
@@ -345,6 +346,18 @@ class OneBotTransport:
         if not isinstance(data, list):
             raise OneBotError("QQ 未返回有效群名单")
         return data
+
+    async def friend_list(self, socket: ClientConnection) -> list[tuple[str, str]]:
+        """读取已登录账号的好友号码及主名称。"""
+        data = await self._request(socket, "get_friend_list", {})
+        if not isinstance(data, list):
+            raise OneBotError("QQ 未返回有效好友名单")
+        return [
+            (identifier, short_text(item.get("remark"), 80)
+             or short_text(item.get("nickname"), 80) or identifier)
+            for item in data
+            if isinstance(item, dict) and (identifier := account_id(item.get("user_id")))
+        ]
 
     async def _request(self, socket: ClientConnection, action: str, params: dict[str, Any]) -> Any:
         echo = uuid4().hex

@@ -15,6 +15,8 @@ const plannerActions: Record<string, string> = {
   propose_platform_history_cleanup: '预览历史清理', inbox_attention: '收件箱关注', planner: '规划器',
   replyer: '回复器', review: '二次审视', subagent: '派发子代理', unknown_tool: '未知工具',
   subagent_status: '查看子代理状态', subagent_cancel: '终止子代理',
+  qq_list_conversations: '查看 QQ 会话列表', web_list_conversations: '查看网页会话列表',
+  enter_conversation: '进入会话', leave_conversation: '退出会话',
 };
 const plannerStatuses: Record<string, string> = {
   requested: '已请求', rejected: '已拒绝', not_run: '未执行', failed: '失败', completed: '完成', running: '调用中',

@@ -25,6 +25,7 @@ from aureus.heartbeat.events import (
     EVENT_SHUT_DOWN,
     EVENT_WOKE_UP,
 )
+from aureus.heartbeat.heartbeat_navigation import ENTERED_TASK, LOBBY_TASK
 from aureus.heartbeat.inbox_attention import (
     SELECTION_TASK,
 )
@@ -392,7 +393,7 @@ async def _record_abandoned(self: Heartbeat, thought: _Thought, *, halted: bool)
     if thought.inbox_discard_reason is not None:
         self._record_interrupted_round(thought, thought.inbox_discard_reason)
         return
-    if thought.task.get_name() in (SELECTION_TASK, CALLBACK_TASK):
+    if thought.task.get_name() in (SELECTION_TASK, CALLBACK_TASK, LOBBY_TASK, ENTERED_TASK):
         return
     if thought.exploration is not None or thought.task.get_name() in (
         "aureus-diary",

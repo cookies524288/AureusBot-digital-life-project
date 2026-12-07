@@ -34,6 +34,7 @@ from aureus.plugins.marketplace import PluginMarketplace
 from aureus.safety import Ledger
 from aureus.timeline import TimelineDatabase
 
+from .api_contracts import PlannerToolMode
 from .auth import WebAuth
 from .config_files import ConfigService
 from .core_bridge import Bridge
@@ -93,7 +94,7 @@ class WebServiceDeps:
     config_service: ConfigService | None = None
     model_runtime: ModelRuntime | None = None
     prompt_identity: Callable[[], Identity] | None = None
-    planner_tool_definitions: Callable[[], tuple[ToolDefinition, ...]] | None = None
+    planner_tool_definitions: Callable[[PlannerToolMode], tuple[ToolDefinition, ...]] | None = None
     open_terminal: Callable[[], Awaitable[None]] | None = None
     request_shutdown: Callable[[], None] | None = None
     request_restart: Callable[[], None] | None = None

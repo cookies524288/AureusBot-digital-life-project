@@ -50,6 +50,7 @@ from aureus.heartbeat import (
     heartbeat_judgments,
     heartbeat_learning,
     heartbeat_lifecycle,
+    heartbeat_navigation,
     heartbeat_observation,
     heartbeat_outcomes,
     heartbeat_rounds,
@@ -178,6 +179,7 @@ class Heartbeat:
 
     _subagent_callbacks: deque[SubagentTaskRecord]
     _subagent_manager: SubagentManager | None
+    _navigation: heartbeat_navigation.PlannerNavigation
 
     def __init__(self, deps: HeartbeatDeps | None = None, **legacy: Any) -> None:
         """创建心跳；调用者先打开时间线。"""
@@ -822,8 +824,7 @@ class Heartbeat:
         await self._nightly.refresh_reflection()
         await self._flush_deferred_records()
         await self._collect_finished_judgments()
-        if inbox is not None:
-            await self._take_active_inbox(inbox)
+        await heartbeat_rounds.take_active_inbox(self, inbox)
         await self._memory.index_more()
         self._maybe_start_indexing()
         await self._boredom_drive.finish(self)
@@ -832,9 +833,7 @@ class Heartbeat:
         await self._agenda_hooks.check_agenda()
         expired = inbox is not None and self._expire_inbox_residence(inbox)
         await self._maybe_recheck_chat()
-        if inbox is not None:
-            await self._maybe_select_inbox(inbox, had_thought=had_thought and not expired)
-            self._sync_conversation_weariness(inbox)
+        await heartbeat_rounds.browse_idle_inbox(self, had_thought and not expired)
         thought = self._thought
         if (
             self._unanswered
@@ -903,6 +902,7 @@ class Heartbeat:
     _deliver_typo_correction = heartbeat_delivery._deliver_typo_correction
     _after_reply_delivery = heartbeat_delivery._after_reply_delivery
     subagents_snapshot = subagent_callbacks.subagents_snapshot
+    planner_ui_snapshot = heartbeat_navigation.planner_ui_snapshot
     _record_discarded_reply = heartbeat_delivery._record_discarded_reply
     _deliver_reply = heartbeat_delivery._deliver_reply
 

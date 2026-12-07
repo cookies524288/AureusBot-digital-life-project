@@ -2002,6 +2002,16 @@
             "title": "Maintenance Paused",
             "type": "boolean"
           },
+          "planner_ui_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlannerUiState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "reply_reference": {
             "anyOf": [
               {
@@ -2081,6 +2091,34 @@
         "title": "OverviewResponse",
         "type": "object"
       },
+      "PlannerToolGroup": {
+        "description": "按规划器界面聚合工具。",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/PlannerToolMode"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/PlannerToolResponse"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mode",
+          "tools"
+        ],
+        "title": "PlannerToolGroup",
+        "type": "object"
+      },
+      "PlannerToolMode": {
+        "enum": [
+          "lobby",
+          "in_conversation"
+        ],
+        "type": "string"
+      },
       "PlannerToolResponse": {
         "description": "工具的名称、说明与参数契约。",
         "properties": {
@@ -2107,6 +2145,13 @@
       "PlannerToolsResponse": {
         "description": "器官可以使用的规划工具。",
         "properties": {
+          "planner_tool_groups": {
+            "items": {
+              "$ref": "#/components/schemas/PlannerToolGroup"
+            },
+            "title": "Planner Tool Groups",
+            "type": "array"
+          },
           "tools": {
             "items": {
               "$ref": "#/components/schemas/PlannerToolResponse"
@@ -2116,9 +2161,70 @@
           }
         },
         "required": [
-          "tools"
+          "tools",
+          "planner_tool_groups"
         ],
         "title": "PlannerToolsResponse",
+        "type": "object"
+      },
+      "PlannerUiState": {
+        "description": "聊天界面的可公开状态。",
+        "properties": {
+          "conversation_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Name"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "mode": {
+            "enum": [
+              "lobby",
+              "in_conversation",
+              "idle"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "unread_total": {
+            "title": "Unread Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "platform",
+          "kind",
+          "conversation_name",
+          "unread_total"
+        ],
+        "title": "PlannerUiState",
         "type": "object"
       },
       "PokeOperation": {

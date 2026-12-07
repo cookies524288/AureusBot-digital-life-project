@@ -48,6 +48,7 @@ from .onebot import (
 )
 from .onebot_transport import OneBotError, OneBotTransport, decode_media_base64
 from .qq_desktop import DesktopError, QQDesktop
+from .qq_directory import QQDirectory
 from .qq_inbox import describe_poke, display_name, group_level, save_delivered
 from .qq_rich import attachment_mime, emoji_id, face_label, platform_media_url, short_text
 from .qzone import QzoneChannel
@@ -109,6 +110,9 @@ class QQChannel:
         self.desktop = QQDesktop(
             self._transport, self.allows_inbox_conversation, self._save_delivered
         )
+        directory = QQDirectory(self._transport, self._clock, config.account_id, self._allows_route)
+        self.list_available_groups = directory.list_available_groups
+        self.list_available_friends = directory.list_available_friends
         self._seen: OrderedDict[tuple[ConversationKey, str], None] = OrderedDict()
         self._recent_notices: OrderedDict[tuple[ConversationKey, str], Perception] = OrderedDict()
         self._animated_cache = AnimatedMediaCache()

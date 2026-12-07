@@ -28,6 +28,9 @@ from aureus.organs.model_catalog import list_provider_models, probe_provider
 from aureus.safety import CallRejectedError
 
 from .api_contracts import (
+    PlannerToolGroup,
+    PlannerToolMode,
+    PlannerToolResponse,
     PlannerToolsResponse,
     RuntimeConfigResponse,
     RuntimeEditRequest,
@@ -199,7 +202,7 @@ def register_config_routes(
     | None = None,
     *,
     require_active: Callable[..., Awaitable[str]],
-    planner_tool_definitions: Callable[[], tuple[ToolDefinition, ...]] | None = None,
+    planner_tool_definitions: Callable[[PlannerToolMode], tuple[ToolDefinition, ...]] | None = None,
     bridge: Bridge | None = None,
     on_change: Callable[[str], None] | None = None,
 ) -> None:
@@ -228,10 +231,23 @@ def register_config_routes(
     @app.get("/api/organs/{organ}/planner-tools", response_model=PlannerToolsResponse)
     async def view_planner_tools(
         organ: str, _token: Annotated[str, Depends(require_ready)]
-    ) -> dict[str, tuple[ToolDefinition, ...]]:
-        if planner_tool_definitions is None or organ != service.runtime.heartbeat.plan_organ:
+    ) -> PlannerToolsResponse:
+        read_tools = planner_tool_definitions
+        if read_tools is None or organ != service.runtime.heartbeat.plan_organ:
             raise HTTPException(404, detail="该器官不负责会话规划。")
-        return {"tools": await bridge.run(planner_tool_definitions, name="planner_tools")}
+
+        def read_group(mode: PlannerToolMode) -> PlannerToolGroup:
+            tools = tuple(
+                PlannerToolResponse.model_validate(tool) for tool in read_tools(mode)
+            )
+            return PlannerToolGroup(mode=mode, tools=tools)
+
+        lobby, conversation = await bridge.run(
+            lambda: (read_group("lobby"), read_group("in_conversation")), name="planner_tools"
+        )
+        return PlannerToolsResponse(
+            tools=conversation.tools, planner_tool_groups=(lobby, conversation)
+        )
 
     @app.post("/api/models/catalog")
     async def catalog(

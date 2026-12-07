@@ -29,6 +29,7 @@ from aureus.heartbeat.events import (
 from aureus.heartbeat.heartbeat_lifecycle import (
     _Phase,
 )
+from aureus.heartbeat.heartbeat_navigation import ENTERED_TASK, LOBBY_TASK
 from aureus.heartbeat.heartbeat_routing import (
     _platform_key,
 )
@@ -49,6 +50,7 @@ from aureus.heartbeat.perception import (
     TrustLevel,
 )
 from aureus.heartbeat.planning import (
+    Plan,
     robot_reason,
 )
 from aureus.heartbeat.profile_refresh import TASK as PROFILE_REFRESH_TASK
@@ -96,7 +98,21 @@ async def _collect_finished_thought(self: Heartbeat) -> None:
 
 
 async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
-    callback = thought.task.get_name() == CALLBACK_TASK
+    kind = thought.task.get_name()
+    callback = kind in (CALLBACK_TASK, ENTERED_TASK)
+    if kind == LOBBY_TASK:
+        plan = None
+        if not thought.task.cancelled():
+            result = thought.task.result()
+            if thought.inbox_discard_reason is None:
+                plan = result
+        if isinstance(plan, Plan) and plan.navigation is not None:
+            await self._navigation.apply(plan.navigation)
+        elif isinstance(plan, Plan) and plan.wait_seconds:
+            self._navigation.wait(plan.wait_seconds)
+        else:
+            self._navigation.rest()
+        return
     if callback and (
         thought.task.cancelled() or not allows_subagent(self, thought.replying_to[-1].perception)
     ):
@@ -114,6 +130,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         or (not thought.preserve_inbox_batch and not inbox.permits(residence))
     )
     if thought.inbox_discard_reason is not None or lost_permission:
+        if thought.navigation_opened:
+            self._navigation.rest()
         if lost_permission:
             self._clear_planner_restarts(self._thought_conversation(thought))
         reason = thought.inbox_discard_reason or "会话已失去阅读权限，未投递。"
@@ -133,6 +151,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             thought.task.exception()
         return
     if thought.task.cancelled():
+        if thought.navigation_opened:
+            self._navigation.rest()
         # 先看是不是被取消的：急停取消不该清掉重开上限（D138）。
         await self._record_abandoned(thought, halted=self._halt_status.halted)
         return
@@ -145,8 +165,16 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             self.live_events.publish(LiveEvent(TOPIC_CONSOLE, {"section": "people"}))
         return
     outcome = thought.task.result()
-    assert outcome is not None and not isinstance(outcome, bool)
+    assert outcome is not None and not isinstance(outcome, (bool, Plan))
+    if isinstance(outcome, _ThoughtOutcome) and outcome.plan and outcome.plan.navigation:
+        if thought.replying_to and self._navigation.allows(
+            social_scope(thought.replying_to[-1].perception)
+        ):
+            await self._navigation.apply(outcome.plan.navigation)
+        return
     if isinstance(outcome, _ThoughtOutcome) and outcome.timed_out:
+        if thought.navigation_opened:
+            self._navigation.rest()
         self._record_interrupted_round(thought, "思考超时，本轮未完成。", reason_code="deadline")
         return
     if isinstance(outcome, InboxSelection):
@@ -310,6 +338,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         self._record_interrupted_round(thought, "绑定用户的来信抢占了注意力，未投递。")
         return
     if outcome.declined:
+        if thought.navigation_opened:
+            self._navigation.rest()
         if (
             outcome.plan
             and outcome.plan.wait_seconds
@@ -325,6 +355,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             await self._record_declined(thought, outcome.plan, outcome.effects)
         return
     if outcome.response is None and outcome.emoji is None and outcome.qq_action is None:
+        if thought.navigation_opened:
+            self._navigation.rest()
         if outcome.notice and not callback:
             self._deliver(target, outcome.notice, MessageKind.NOTICE)
         return
@@ -403,6 +435,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             self._hormones.note_reply(person_id, self._clock.now(), retaliated=retaliated)
     if target.trust is TrustLevel.VERIFIED_USER:
         metadata["to_user"] = True
+    if self._navigation.boredom and thought.navigation_opened:
+        metadata["boredom_navigation"] = True
     if target.route is not None:
         metadata.update(
             account_id=target.route.account_id,
@@ -417,6 +451,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         visibility=target.visibility,
         metadata=metadata,
     )
+    if metadata.get("boredom_navigation"):
+        self._navigation.boredom_reply_id = reply_record.id
 
     acknowledged = False
     graceful_local_delivery = (
@@ -485,6 +521,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             receipt(segment, accepted)
         if not accepted:
             return None
+        self._navigation.hops = 0
         if segment is None:
             if (
                 isinstance(outcome.emoji, EmojiReplyPart)

@@ -40,9 +40,13 @@ def stimulus_action(record: TimelineRecord) -> str | None:
     """只认来信、有回执的外发和完成的活动。"""
     kind, meta = record.event_type, record.metadata
     if kind == events.EVENT_MESSAGE and record.actor_type in (ActorType.USER, ActorType.PERSON):
+        if meta.get("boredom_navigation"):
+            return None
         if meta.get("channel") and not meta.get("qq_social_notice"):
             return "read_inbox" if meta.get("inbox_browsed") else "incoming"
     elif kind == events.EVENT_REPLY_DELIVERED:
+        if meta.get("boredom_navigation"):
+            return None
         return "chat_outreach" if meta.get("initiative") else "reply_delivered"
     elif kind == events.EVENT_EXPLORATION_RESULT and meta.get("outcome") in _COMPLETED_EXPLORATION:
         return "explore"

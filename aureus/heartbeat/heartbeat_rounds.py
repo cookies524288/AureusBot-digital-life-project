@@ -28,6 +28,7 @@ from aureus.heartbeat.downtime import Downtime
 from aureus.heartbeat.events import (
     EVENT_CONTEXT_TRIMMED,
 )
+from aureus.heartbeat.heartbeat_navigation import PlannerNavigation
 from aureus.heartbeat.heartbeat_routing import (
     _conversation_of,
     _platform_key,
@@ -65,12 +66,14 @@ def build_conversation(self: Heartbeat, deps: ConversationDeps) -> ConversationF
     """组装对话执行器和共享的后台任务管理器。"""
     self._subagent_callbacks = deque()
     self._subagent_manager = subagent_callbacks.build_subagent_manager(self)
+    self._navigation = PlannerNavigation(self)
     return ConversationFlow(replace(deps, subagent_manager=self._subagent_manager))
 
 
 async def start_round_tasks(self: Heartbeat) -> None:
     """按优先级启动新思考，前台来信优先于后台回调和空闲行为。"""
     await self._maybe_start_thought()
+    await self._navigation.start()
     await subagent_callbacks.maybe_start_subagent_callback(self)
     await self._maybe_summarize_working_memory()
     self._maybe_learn_language()
@@ -79,6 +82,19 @@ async def start_round_tasks(self: Heartbeat) -> None:
     await self._maybe_start_exploration()
     await self._maybe_visit_qzone()
     self._maybe_start_diary()
+
+
+async def browse_idle_inbox(self: Heartbeat, had_thought: bool) -> None:
+    """处理空闲收件箱巡检，并同步活动会话的身体读数。"""
+    if (inbox := self._platform_inbox) is not None:
+        await self._maybe_select_inbox(inbox, had_thought=had_thought)
+        self._sync_conversation_weariness(inbox)
+
+
+async def take_active_inbox(self: Heartbeat, inbox: InboxAttention | None) -> None:
+    """仅在平台收件箱存在时接收当前停留的来信。"""
+    if inbox is not None:
+        await self._take_active_inbox(inbox)
 
 
 def _sync_conversation_weariness(self: Heartbeat, inbox: InboxAttention) -> None:
@@ -100,7 +116,7 @@ def _sync_conversation_weariness(self: Heartbeat, inbox: InboxAttention) -> None
         self._weariness_stay = (residence, started_at)
 
 
-async def _maybe_start_thought(self: Heartbeat) -> None:
+async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = False) -> None:
     """定焦点、想一想：有没回复的消息、又没在想别的，就在后台调用器官。"""
     if self._thought is not None or not self._unanswered or self._stop_requested:
         return
@@ -134,7 +150,7 @@ async def _maybe_start_thought(self: Heartbeat) -> None:
             )
             active = None
             handed_off = True
-    if not handed_off and await self._batch_wait_remaining() > 0:
+    if not (handed_off or navigation_opened) and await self._batch_wait_remaining() > 0:
         return  # 疲劳偏高：再等等，攒几条一起回（到点后下一拍会开始）
     if (
         inbox is not None
@@ -156,7 +172,7 @@ async def _maybe_start_thought(self: Heartbeat) -> None:
     for heard in queued:
         unique.setdefault(heard.record.id, heard)
     batch = list(unique.values())
-    if not batch or (not handed_off and self._debounce_remaining(batch) > 0):
+    if not batch or (not (handed_off or navigation_opened) and self._debounce_remaining(batch) > 0):
         return
     if not self._session_enabled(social_scope(batch[-1].perception)):
         self._unanswered.remove(queued)
@@ -205,7 +221,8 @@ async def _maybe_start_thought(self: Heartbeat) -> None:
     )
     with timing.phase("context_ms"):
         bound_arrivals = self._bound_arrivals
-        job = replace(await self._reply_job(batch), round_trace=trace)
+        job = replace(await self._reply_job(batch), round_trace=trace,
+                      navigation_opened=navigation_opened)
     if self._stop_requested or self._maintenance_paused or self._bound_arrivals != bound_arrivals:
         return
     if not self._permissions.check(ACTION_CALL_ORGAN).allowed:
@@ -244,6 +261,7 @@ async def _maybe_start_thought(self: Heartbeat) -> None:
         strategy=job.strategy,
         planner_run=run,
         round_trace=trace,
+        navigation_opened=navigation_opened,
     )
 
 
@@ -289,6 +307,7 @@ async def seconds_until_next_beat(self: Heartbeat) -> float:
     elif reading is not None and reading.sleep.night and self._body is not None:
         interval = max(interval, self._body.config.night_tick_interval_seconds)
     if self._thought is None:
+        interval = min(interval, self._navigation.remaining())
         inbox = self._platform_inbox
         active = inbox.active_conversation if inbox is not None else None
         if (
@@ -374,6 +393,10 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
         )
 
     job = await build_reply_job(batch, build)
+    if target.channel in self._navigation.platforms():
+        self._navigation.observe(target, batch[-1].record)
+        job = replace(job, navigation_title=await self._navigation.title(target),
+                      navigation_call=self._navigation.tool)
     if changes == tuple(self._live_identity_changes):
         self._live_identity_changes.clear()
     inbox = self._platform_inbox

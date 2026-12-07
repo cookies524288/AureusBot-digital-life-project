@@ -220,6 +220,8 @@ class HeartbeatPlanningConfig(BaseModel):
         default=7200, ge=300, le=86400
     )
     planner_deferred_tools_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    planner_max_lobby_hops: Annotated[int, FILE_ONLY_FIELD] = Field(default=3, ge=1, le=10)
+
     planner_subagent_enabled: Annotated[
         bool,
         meta_field(

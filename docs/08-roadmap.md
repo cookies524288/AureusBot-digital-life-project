@@ -366,7 +366,7 @@
 | 3.200 | D338 | [全局无聊值与自主找事/唠嗑驱动](tasks/3.200-global-boredom-drive.md) | 复审返工通过，待实机验收 |
 | 3.201 | D339 | [Planner 子代理任务派发（主规划器瘦身与独立上下文工具执行）](tasks/3.201-planner-subagent-dispatch.md) | 复审通过，待实机验收 |
 | 3.202 | D339 | [高级子代理（后台非阻塞运行、单轮并发派发与结果唤醒）](tasks/3.202-planner-async-subagent.md) | 复审返工通过，待实机验收 |
-| 3.203 | D340 | [Planner 模拟平台前端 UI：大厅视图、会话导航与全平台可用会话目录](tasks/3.203-planner-platform-ui-lobby-and-navigation.md) | 待实现 |
+| 3.203 | D340 | [Planner 模拟平台前端 UI：大厅视图、会话导航与全平台可用会话目录](tasks/3.203-planner-platform-ui-lobby-and-navigation.md) | 定向复审通过，待实机验收 |
 | 3.204 | D340 | [会话内人类原生平台工具解耦与群成员私聊（含群临时会话）](tasks/3.204-planner-session-native-platform-tools.md) | 待实现 |
 
 ### Phase 4 · 双手

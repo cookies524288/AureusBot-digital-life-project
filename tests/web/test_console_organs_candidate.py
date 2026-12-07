@@ -134,7 +134,7 @@ def _service(tmp_path: Path, bundle: Path | None) -> Iterator[tuple[str, ConfigR
             model_runtime=rig.models,
             prompt_identity=lambda: IDENTITY,
             embedding_progress=EmbeddingProgress(rig.models),
-            planner_tool_definitions=tuple,
+            planner_tool_definitions=lambda _mode: (),
         )
 
         @app.middleware("http")

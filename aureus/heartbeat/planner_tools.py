@@ -18,6 +18,12 @@ from aureus.heartbeat.planner_arguments import (
     normalize_tool_arguments,
     validation_reason,
 )
+from aureus.heartbeat.planner_navigation import (
+    EnterConversation,
+    LeaveConversation,
+    ListPlatformConversations,
+    NavigationRequest,
+)
 from aureus.heartbeat.planner_slimming import (
     PlannerSlimmingConfig,
     SearchPlannerTools,
@@ -70,10 +76,12 @@ class SubagentDispatch[Recall]:
     history_used: Callable[[], None] | None = None
     spawn: Callable[[SubagentRequest], str] | None = None
     manage: Callable[[SubagentManagement], str] | None = None
+    navigate: Callable[[NavigationRequest], Awaitable[str | Plan]] | None = None
 
 
 _TERMINAL_TOOLS = frozenset({
     "reply", "wait", "stop", "inbox_attention", "robot_mark", "finish_subagent",
+    "enter_conversation", "leave_conversation",
 })
 
 
@@ -305,6 +313,21 @@ async def dispatch_planner_tools[Recall](
             used_call_ids.add(call.call_id)
             total_calls += 1
             result = tool.handle(arguments)
+            if isinstance(
+                result, (EnterConversation, LeaveConversation, ListPlatformConversations)
+            ):
+                assert subagent_dispatch.navigate is not None
+                navigation = await subagent_dispatch.navigate(result)
+                if still_authorized is not None and not still_authorized():
+                    record_tool_status(name, finish_tool, "rejected", "会话权限已变化")
+                    stop_after_queries = True
+                    break
+                if isinstance(navigation, str):
+                    record_tool_status(name, finish_tool, "completed", "已返回会话目录或验证结果")
+                    query_calls.append(call)
+                    query_results.append(ToolResult(call.call_id, navigation))
+                    continue
+                result = navigation
             if isinstance(result, SubagentFinish) and subagent_dispatch.finish is not None:
                 subagent_dispatch.finish(result.summary)
                 record_tool_status(name, finish_tool, "completed", "子代理完成")
@@ -334,6 +357,8 @@ async def dispatch_planner_tools[Recall](
                         "wait": "在当前会话等一次，不发言",
                         "inbox_attention": "提交收件箱关注建议，不发言",
                         "robot_mark": "提交机器人身份建议，不发言",
+                        "enter_conversation": "选择进入会话",
+                        "leave_conversation": "选择退出会话",
                     }[name]
                 )
                 if name == "reply" and not summarize_reply:

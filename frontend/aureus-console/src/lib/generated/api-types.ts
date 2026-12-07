@@ -307,6 +307,7 @@ export interface components {
       "energy_level": (number) | (null);
       "energy_tier": string;
       "maintenance_paused": boolean;
+      "planner_ui_state"?: (components["schemas"]["PlannerUiState"]) | (null);
       "reply_reference": (components["schemas"]["ReplyReferenceResponse"]) | (null);
       "restart_required": boolean;
       "stale": boolean;
@@ -317,13 +318,26 @@ export interface components {
       "vital_signs"?: (components["schemas"]["VitalSignsSnapshot"]) | (null);
       "working_memory_capacity": (number) | (null);
     };
+    "PlannerToolGroup": {
+      "mode": components["schemas"]["PlannerToolMode"];
+      "tools": Array<components["schemas"]["PlannerToolResponse"]>;
+    };
+    "PlannerToolMode": "lobby" | "in_conversation";
     "PlannerToolResponse": {
       "description": string;
       "name": string;
       "parameters": components["schemas"]["RuntimeSchemaNode"];
     };
     "PlannerToolsResponse": {
+      "planner_tool_groups": Array<components["schemas"]["PlannerToolGroup"]>;
       "tools": Array<components["schemas"]["PlannerToolResponse"]>;
+    };
+    "PlannerUiState": {
+      "conversation_name": (string) | (null);
+      "kind": (string) | (null);
+      "mode": "lobby" | "in_conversation" | "idle";
+      "platform": (string) | (null);
+      "unread_total": number;
     };
     "PokeOperation": {
       "confirmed": true;
