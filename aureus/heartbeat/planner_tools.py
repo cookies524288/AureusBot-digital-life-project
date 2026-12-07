@@ -10,6 +10,7 @@ from typing import Any
 
 from aureus.heartbeat.chat_plugins import ChatRequest
 from aureus.heartbeat.monologue import MonologueAction
+from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
 from aureus.heartbeat.planner_arguments import (
     INVALID_TOOL_CALLS_FEEDBACK,
     format_semantic_feedback,
@@ -80,6 +81,7 @@ class SubagentDispatch[Recall]:
     manage: Callable[[SubagentManagement], str] | None = None
     navigate: Callable[[NavigationRequest], Awaitable[str | Plan]] | None = None
     native: Callable[[QQNativeRequest], Awaitable[QQNativeResult | Plan]] | None = None
+    manage_open_loops: Callable[[OpenLoopOperation], Awaitable[str]] | None = None
 
 
 _TERMINAL_TOOLS = frozenset({
@@ -483,6 +485,9 @@ async def dispatch_planner_tools[Recall](
                 elif isinstance(result, ReadToolResult):
                     assert store is not None
                     fetched = (store.read(result), None)
+                elif isinstance(result, OpenLoopOperation):
+                    operate = subagent_dispatch.manage_open_loops
+                    fetched = (await operate(result), None) if operate is not None else None
                 elif isinstance(result, NoteChange):
                     fetched = (await session_note(result), None) if session_note else None
                 elif isinstance(result, PlatformAction):

@@ -37,6 +37,7 @@ from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.judging import Judgment
 from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
 from aureus.heartbeat.nightly_reflection import NightlyReflection
+from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
 from aureus.heartbeat.perception import (
     Perception,
     QQChatAction,
@@ -238,6 +239,11 @@ class _ReplyJob:
     qq_native_allowed: Callable[[], bool] | None = None
     has_platform_source: bool = False
     weariness_state: str = ""
+    open_loops_prompt: str = ""
+    open_loop_id: int | None = None
+    open_loop_operation: (
+        Callable[[OpenLoopOperation, Callable[[], bool]], Awaitable[str]] | None
+    ) = None
     expression: ExpressionReading = field(default_factory=ExpressionReading)
 
     def quote_distance(self, target: TimelineRecord, *, now: datetime) -> QuoteDistance:

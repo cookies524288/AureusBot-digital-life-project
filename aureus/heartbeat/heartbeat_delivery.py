@@ -680,6 +680,7 @@ async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _Thou
                 async def mark_shared() -> None:
                     if job.finding_id is not None:
                         self._exploration.mark_shared(job.finding_id, record.id, self._clock.now())
+                        await self._open_loop_runtime.shared_finding(self, job.finding_id)
                     await self._timeline.async_append(
                         EVENT_PROACTIVE_SHARED,
                         "已主动分享一条近况。",

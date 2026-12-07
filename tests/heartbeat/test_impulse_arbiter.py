@@ -1,0 +1,148 @@
+"""冲动打分、竞争与冷却使用注入时钟和随机数。"""
+
+from datetime import UTC, datetime
+from pathlib import Path
+from random import Random
+from types import SimpleNamespace
+
+import pytest
+from alembic import command
+
+from aureus.agenda.open_loops import OpenLoopDraft, OpenLoopStore
+from aureus.common import HeartbeatConfig
+from aureus.core.migrations import _alembic_config
+from aureus.heartbeat.heartbeat_navigation import WEB_KEY
+from aureus.heartbeat.impulse_arbiter import ImpulseArbiter, ImpulseKind, ImpulseSignals
+from aureus.heartbeat.impulse_runtime import EVENT_IMPULSE_DECIDED, start_idle_impulse
+from aureus.heartbeat.open_loop_runtime import OpenLoopRuntime
+from aureus.organs import OrganRequest, OrganResponse, ToolCall
+from aureus.timeline import TimelineQuery, VisibilityScope
+from tests.heartbeat.test_judging_flow import ScriptedOrgans, make_rig
+
+NOW = datetime(2026, 12, 8, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(("signals", "winner"), [
+    (ImpulseSignals(boredom=0.95, vitality=0.1, energy=0.1), ImpulseKind.REMINISCE),
+    (ImpulseSignals(boredom=0.9, vitality=0.9, energy=0.9, open_loop_passion=0.95),
+     ImpulseKind.OPEN_LOOP),
+    (ImpulseSignals(social_need=0.95, vitality=0.95, energy=0.8), ImpulseKind.SOCIAL_OUTREACH),
+])
+def test_internal_signals_change_the_winner(signals: ImpulseSignals, winner: ImpulseKind) -> None:
+    arbiter = ImpulseArbiter(random=Random(5))
+    chosen = arbiter.decide(NOW, signals, set(ImpulseKind))
+    assert chosen is not None and chosen.kind is winner
+    assert chosen.runner_up_kind is not winner and chosen.score >= 0.35
+
+
+def test_repeat_and_refusal_change_next_choice() -> None:
+    state = ImpulseSignals(social_need=0.68, vitality=1, open_loop_passion=0.8)
+    choices = {ImpulseKind.OPEN_LOOP, ImpulseKind.SOCIAL_OUTREACH}
+    arbiter = ImpulseArbiter(jitter=0)
+    first = arbiter.decide(NOW, state, choices)
+    assert first is not None and first.kind is ImpulseKind.OPEN_LOOP
+    arbiter.record_start(first, started=True)
+    arbiter.record_completion(first.kind, NOW)
+    next_choice = arbiter.decide(NOW, state, choices)
+    assert next_choice is not None and next_choice.kind is ImpulseKind.SOCIAL_OUTREACH
+    arbiter.record_start(next_choice, started=False)
+    assert arbiter.last == next_choice
+    cooled = arbiter.decide(NOW, state, choices)
+    assert cooled is not None and cooled.kind is ImpulseKind.OPEN_LOOP
+    assert first.score - cooled.score == pytest.approx(0.25)
+
+
+def test_below_threshold_does_not_force_activity() -> None:
+    arbiter = ImpulseArbiter(jitter=0)
+    assert arbiter.decide(NOW, ImpulseSignals(), {ImpulseKind.SOCIAL_OUTREACH}) is None
+    assert arbiter.last is None
+
+
+@pytest.mark.asyncio
+async def test_selected_scoped_loop_closes_only_after_delivered(tmp_path: Path, monkeypatch):
+    path = tmp_path / "loop.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), "0013_open_loops")
+    stages = []
+
+    class Organs(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.context.get("task") == "lobby":
+                assert "会话后续" in request.prompt and "接着聊看星星" not in request.prompt
+                stages.append("lobby")
+                tool = ToolCall("enter_conversation", "enter", {
+                    "platform": "web", "kind": "private", "recipient_id": WEB_KEY.recipient_id,
+                })
+            elif request.organ_id == "planner":
+                assert "接着聊看星星" in request.prompt
+                assert "manage_open_loops" not in {tool.name for tool in request.tools}
+                stages.append("chat")
+                tool = ToolCall("reply", "reply", {
+                    "addressed_to_me": "yes", "monologue": "我想接着聊看星星", "open_loop_id": 1,
+                })
+            else:
+                return OrganResponse("replyer", "你后来去看星星了吗？")
+            return OrganResponse("planner", "", tool_calls=(tool,))
+
+    rig = make_rig([], tmp_path, None, enabled=False, organs=Organs(None), config=HeartbeatConfig(
+        impulse_jitter=0, inner_monologue_enabled=False, typing_delay_enabled=False,
+    ))
+    heart = rig.heartbeat
+    heart.update_available_organs(frozenset({"planner", "replyer"}))
+    store = OpenLoopStore(path, heart._clock)
+    heart._open_loop_runtime = OpenLoopRuntime(store)
+    scope = WEB_KEY.language_scope_key()
+    entry = store.add(OpenLoopDraft("接着聊看星星", "follow_up", "subagent", target_scope=scope))
+    assert entry is not None
+    heart.attach_channel("web", rig.sent.append, confirms_delivery=True)
+    try:
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert stages == ["lobby", "chat"]
+        assert store.list_active(scope=scope) == (entry,)
+        summaries, last = await heart.idle_choices_snapshot()
+        assert summaries[0]["title"] == "会话后续" and last is not None
+        assert last.kind is ImpulseKind.OPEN_LOOP
+        records = rig.timeline.query(TimelineQuery(event_type=EVENT_IMPULSE_DECIDED))
+        assert records[0].visibility is VisibilityScope.PRIVATE and records[0].metadata["started"]
+        [outgoing] = rig.sent
+        assert outgoing.confirm_platform_delivery is not None
+        outgoing.confirm_platform_delivery("delivered")
+        await heart.beat()
+        assert store.list_active(scope=scope) == ()
+    finally:
+        await heart.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
+
+
+@pytest.mark.asyncio
+async def test_disabled_dispatch_preserves_fixed_order() -> None:
+    from typing import cast
+
+    from aureus.heartbeat.main_loop import Heartbeat
+
+    called = []
+
+    async def initiative():
+        called.append("initiative")
+
+    async def boredom(_heart):
+        called.append("boredom")
+
+    async def explore():
+        called.append("explore")
+
+    async def qzone():
+        called.append("qzone")
+
+    fake = SimpleNamespace(
+        _config=HeartbeatConfig(impulse_arbiter_enabled=False),
+        _maybe_start_initiative=initiative, _boredom_drive=SimpleNamespace(maybe_start=boredom),
+        _maybe_start_exploration=explore, _maybe_visit_qzone=qzone,
+    )
+    await start_idle_impulse(cast(Heartbeat, fake))
+    assert called == ["initiative", "boredom", "explore", "qzone"]

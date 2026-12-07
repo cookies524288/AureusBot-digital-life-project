@@ -9,6 +9,8 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from aureus.agenda.open_loops import OpenLoopStore
+from aureus.common import HeartbeatConfig
 from aureus.heartbeat import heartbeat_flow, subagent_callbacks
 from aureus.heartbeat.conversation import (
     ConversationFlow,
@@ -34,10 +36,13 @@ from aureus.heartbeat.heartbeat_routing import (
     _conversation_of,
     _platform_key,
 )
+from aureus.heartbeat.impulse_arbiter import ImpulseArbiter, LastImpulseSnapshot
+from aureus.heartbeat.impulse_runtime import IdleImpulseRuntime, start_idle_impulse
 from aureus.heartbeat.inbox_attention import (
     InboxAttention,
 )
 from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.open_loop_runtime import OpenLoopRuntime, prompt_text
 from aureus.heartbeat.perception import (
     MessageKind,
     Perception,
@@ -74,6 +79,23 @@ def build_conversation(self: Heartbeat, deps: ConversationDeps) -> ConversationF
     return ConversationFlow(replace(deps, subagent_manager=self._subagent_manager))
 
 
+def build_idle_choices(
+    config: HeartbeatConfig, store: OpenLoopStore | None,
+) -> tuple[OpenLoopRuntime, IdleImpulseRuntime]:
+    """组装空闲仲裁和未完之事运行状态。"""
+    return OpenLoopRuntime(store), IdleImpulseRuntime(ImpulseArbiter(
+        minimum=config.impulse_min_score, penalty=config.impulse_repeat_penalty,
+        jitter=config.impulse_jitter,
+    ))
+
+
+async def idle_choices_snapshot(
+    self: Heartbeat,
+) -> tuple[list[dict[str, object]], LastImpulseSnapshot | None]:
+    """给总览提供脱敏未完之事和最近仲裁。"""
+    return await self._open_loop_runtime.overview(self._navigation.allows), self._impulses.last
+
+
 async def start_round_tasks(self: Heartbeat) -> None:
     """按优先级启动新思考，前台来信优先于后台回调和空闲行为。"""
     await self._maybe_start_thought()
@@ -81,10 +103,7 @@ async def start_round_tasks(self: Heartbeat) -> None:
     await subagent_callbacks.maybe_start_subagent_callback(self)
     await self._maybe_summarize_working_memory()
     self._maybe_learn_language()
-    await self._maybe_start_initiative()
-    await self._boredom_drive.maybe_start(self)
-    await self._maybe_start_exploration()
-    await self._maybe_visit_qzone()
+    await start_idle_impulse(self)
     self._maybe_start_diary()
 
 
@@ -422,6 +441,19 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
             job.residence.conversation, limit=None, pending_ids=pending_ids
         )
         job = with_mention_pull(job, mentions, self._clock.now())
+    loops = self._open_loop_runtime
+    if loops.enabled:
+        records = await loops.scoped(job.session_scope, allows=self._navigation.allows)
+        item = loops.selected
+        selected = item.id if job.navigation_call and item and item.id in {
+            record.id for record in records
+        } else None
+        job = replace(
+            job, open_loops_prompt=prompt_text(records, selected=item), open_loop_id=selected,
+            open_loop_operation=lambda operation, allowed: loops.operate(
+                operation, job.session_scope, allowed, completed=lambda: loops.completed(self),
+            ),
+        )
     return job
 
 

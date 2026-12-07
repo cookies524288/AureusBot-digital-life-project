@@ -1,0 +1,72 @@
+"""总览只显示未完念头摘要和最新仲裁结果（D343）。"""
+
+from pathlib import Path
+
+from pytest import MonkeyPatch
+
+from aureus.heartbeat.impulse_arbiter import ImpulseKind, LastImpulseSnapshot
+from tests.web.test_timeline_api import Rig
+
+
+def test_idle_choices_project_public_fields_and_refresh_during_cached_overview(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    rig = Rig(tmp_path, overview_snapshot_cache_enabled=True)
+    try:
+        rig.log_in()
+        first = rig.client.get("/api/overview")
+        assert first.status_code == 200
+        assert first.json()["open_loops"] == []
+        assert first.json()["last_impulse"] is None
+
+        loops: list[dict[str, object]] = [
+            {
+                "id": index,
+                "title": "练习画速写",
+                "kind": "personal",
+                "passion": 0.7,
+                "due_at": None,
+                "detail": "synthetic-private-chat-body",
+                "target_scope": "closed",
+            }
+            for index in range(1, 7)
+        ]
+        impulse = LastImpulseSnapshot(
+            ImpulseKind.OPEN_LOOP,
+            "推进未完之事",
+            0.7,
+            ImpulseKind.REMINISCE,
+            rig.clock.now(),
+            "仍然想画速写",
+        )
+
+        async def idle_choices_snapshot() -> tuple[list[dict[str, object]], LastImpulseSnapshot]:
+            return loops, impulse
+
+        monkeypatch.setattr(
+            rig.heartbeat, "idle_choices_snapshot", idle_choices_snapshot, raising=False
+        )
+        second = rig.client.get("/api/overview")
+        assert second.status_code == 200
+        body = second.json()
+        assert body["stale"] is True
+        assert [item["id"] for item in body["open_loops"]] == [1, 2, 3, 4, 5]
+        assert body["open_loops"][0] == {
+            "id": 1,
+            "title": "练习画速写",
+            "kind": "personal",
+            "passion": 0.7,
+            "due_at": None,
+        }
+        assert "synthetic-private-chat-body" not in second.text
+        assert body["last_impulse"] == {
+            "kind": "open_loop",
+            "label": "推进未完之事",
+            "score": 0.7,
+            "runner_up_kind": "reminisce",
+            "decided_at": impulse.decided_at.isoformat().replace("+00:00", "Z"),
+            "reason": "仍然想画速写",
+        }
+    finally:
+        rig.close()

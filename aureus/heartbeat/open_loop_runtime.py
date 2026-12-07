@@ -1,0 +1,186 @@
+"""会话、子代理及投递回执对未完之事的访问。"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING, Literal
+
+from pydantic import Field
+
+from aureus.agenda.open_loops import MAX_OPEN_LOOP_TITLE, OpenLoop, OpenLoopDraft, OpenLoopStore
+from aureus.heartbeat.impulse_arbiter import ImpulseKind, open_loop_priority
+from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.subagent_tools import _Arguments
+
+if TYPE_CHECKING:
+    from aureus.heartbeat.main_loop import Heartbeat
+
+_PROMPT_LIMIT = 3
+_OVERVIEW_LIMIT = 5
+
+
+class OpenLoopOperation(_Arguments):
+    """子代理只管理经当前会话授权的短线索。"""
+
+    action: Literal["list", "add", "complete", "drop"]
+    item_id: int | None = Field(default=None, ge=1)
+    title: str | None = Field(default=None, min_length=1, max_length=MAX_OPEN_LOOP_TITLE)
+    kind: Literal["follow_up", "curiosity", "share", "personal"] = "personal"
+
+
+class OpenLoopRuntime:
+    """把未完之事送入既有大厅与会话，不跨会话输出私密内容。"""
+
+    def __init__(self, store: OpenLoopStore | None) -> None:
+        self.store = store
+        self.selected: OpenLoop | None = None
+
+    @property
+    def enabled(self) -> bool:
+        """未装配时没有存储，也不向模型提供功能。"""
+        return self.store is not None and self.store.enabled
+
+    async def scoped(
+        self, scope: str | None, *, lobby: bool = False,
+        allows: Callable[[ConversationKey], bool] | None = None,
+    ) -> tuple[OpenLoop, ...]:
+        """读取短列表，会话只读自己和个人条目。"""
+        if self.store is None:
+            return ()
+        rows = await asyncio.to_thread(self.store.list_active, scope=scope, all_scopes=lobby)
+        if allows is not None:
+            rows = tuple(row for row in rows if _in_scope(row, allows))
+        if not lobby:
+            rows = tuple(
+                row for row in rows if row.target_scope is not None or row.kind == "personal"
+            )
+        selected = self.selected
+        if selected is not None:
+            rows = tuple(sorted(rows, key=lambda item: item.id != selected.id))
+        return rows[:_PROMPT_LIMIT]
+
+    async def overview(self, allows: Callable[[ConversationKey], bool]) -> list[dict[str, object]]:
+        """总览只列短标题，跨会话条目使用类型描述。"""
+        if self.store is None:
+            return []
+        rows = await asyncio.to_thread(self.store.list_active, all_scopes=True)
+        visible = tuple(row for row in rows if _in_scope(row, allows))
+        return [
+            {"id": row.id, "title": label(row, cross_scope=True), "kind": row.kind,
+             "passion": row.passion, "due_at": row.due_at}
+            for row in visible[:_OVERVIEW_LIMIT]
+        ]
+
+    async def candidate(self, heartbeat: Heartbeat) -> OpenLoop | None:
+        """已连接且已获准的有效条目才会进入仲裁。"""
+        if (not self.enabled or self.store is None or not heartbeat._navigation.platforms()
+                or heartbeat._config.plan_organ not in heartbeat._available_organs):
+            return None
+        rows = await asyncio.to_thread(self.store.list_active, all_scopes=True)
+        now = heartbeat._clock.now()
+        return max(
+            (row for row in rows if _in_scope(row, heartbeat._navigation.allows)),
+            key=lambda row: open_loop_priority(now, row.passion, row.due_at),
+            default=None,
+        )
+
+    async def start(self, heartbeat: Heartbeat, item: OpenLoop) -> None:
+        """按已选条目打开已有的规划大厅。"""
+        self.selected = item
+        heartbeat._navigation.open_lobby("有一件尚未完成的事想继续推进。")
+        await heartbeat._navigation.start()
+        if heartbeat._thought is None:
+            self.selected = None
+
+    async def operate(
+        self, operation: OpenLoopOperation, scope: str | None, allowed: Callable[[], bool],
+        *, completed: Callable[[], Awaitable[None]] | None = None,
+    ) -> str:
+        """子代理只能看到和更改当前许可范围内的条目。"""
+        store = self.store
+        if store is None or not self.enabled or not allowed():
+            return "未完之事未开启或当前会话已失去权限。"
+        if operation.action == "list":
+            rows = await self.scoped(scope)
+            if not allowed():
+                return "当前会话已失去权限。"
+            return json.dumps([{"id": item.id, "title": item.title, "kind": item.kind}
+                               for item in rows], ensure_ascii=False)
+        if operation.action == "add":
+            if operation.title is None or not operation.title.strip():
+                return "请填写一条简短的自拟标题。"
+            if scope is None and operation.kind != "personal":
+                return "请先进入相关会话再登记此类念头。"
+            item = await asyncio.to_thread(store.add, OpenLoopDraft(
+                operation.title, operation.kind, "subagent", target_scope=scope,
+            ), authorized=allowed)
+            return f"已登记未完之事 {item.id}。" if item else "当前会话已失去权限。"
+        if operation.item_id is None:
+            return "请使用列表中的条目编号。"
+        rows = await self.scoped(scope)
+        if operation.item_id not in {item.id for item in rows}:
+            return "未找到当前范围内的有效条目。"
+        closed = await asyncio.to_thread(
+            store.close, operation.item_id, "done" if operation.action == "complete" else "dropped",
+            scope=scope, authorized=allowed,
+        )
+        if closed and operation.action == "complete" and completed is not None:
+            await completed()
+        return "已更新未完之事。" if closed else "未找到当前范围内的有效条目。"
+
+    async def delivered(self, heartbeat: Heartbeat, item_id: int, scope: str | None) -> None:
+        """只有被选中且明确获确认投递的条目才能完成。"""
+        if self.store is None or not await asyncio.to_thread(
+            self.store.close, item_id, "done", scope=scope,
+        ):
+            return
+        await self.completed(heartbeat)
+
+    async def completed(self, heartbeat: Heartbeat) -> None:
+        """已确认推进的实际回执解除无聊。"""
+        heartbeat._impulses.arbiter.record_completion(ImpulseKind.OPEN_LOOP, heartbeat._clock.now())
+        reading = heartbeat._reading
+        await heartbeat._boredom_stimulation.relieve(
+            "open_loop", reading.boredom.level if reading else 0.0, "完成了一项惦记的事。",
+        )
+
+    async def shared_finding(self, heartbeat: Heartbeat, finding_id: int) -> None:
+        """已确认分享的发现只会完成对应的探索条目。"""
+        if self.store is None:
+            return
+        rows = await asyncio.to_thread(self.store.list_active)
+        for item in rows:
+            if item.source == "exploration" and item.detail == f"finding:{finding_id}":
+                await self.delivered(heartbeat, item.id, None)
+
+
+def label(item: OpenLoop, *, cross_scope: bool) -> str:
+    """跨会话不展示标题或正文。"""
+    if not cross_scope or (
+        item.target_scope is None and item.kind == "personal" and item.source != "reflection"
+    ):
+        return item.title
+    return {"follow_up": "会话后续", "curiosity": "想查的问题",
+            "share": "会话分享", "personal": "会话念头"}[item.kind]
+
+
+def _in_scope(item: OpenLoop, allows: Callable[[ConversationKey], bool]) -> bool:
+    return item.target_scope is None or allows(ConversationKey.from_scope_key(item.target_scope))
+
+
+def prompt_text(
+    items: tuple[OpenLoop, ...], *, lobby: bool = False, selected: OpenLoop | None = None,
+) -> str:
+    """渲染有限条目的简短提示，个人与会话范围区分。"""
+    if not items:
+        return ""
+    lines = [f"#{item.id} {label(item, cross_scope=lobby)}" for item in items]
+    if selected is not None and selected.id in {item.id for item in items}:
+        hint = f"这轮想尝试推进 #{selected.id}。"
+        if lobby and selected.target_scope:
+            target = ConversationKey.from_scope_key(selected.target_scope)
+            hint += f" 对应窗口为 {target.platform} {target.kind} {target.recipient_id}。"
+        lines.append(hint)
+    return "【你最近惦记着的事】\n" + "\n".join(lines)

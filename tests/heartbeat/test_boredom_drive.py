@@ -44,7 +44,10 @@ async def test_chat_relief_waits_for_web_delivery(
 ) -> None:
     env = test_env
     config = body_config()
-    rig = env.build(body=config, heartbeat=HeartbeatConfig(typing_delay_enabled=False))
+    rig = env.build(
+        body=config,
+        heartbeat=HeartbeatConfig(typing_delay_enabled=False, impulse_arbiter_enabled=False),
+    )
     heartbeat = rig.heartbeat
     heartbeat.attach_channel("web", rig.sent.append)
     submit(rig, channel="web")
@@ -114,7 +117,7 @@ async def test_interrupted_navigation_enters_retry_cooldown(
     test_env: Env, monkeypatch: pytest.MonkeyPatch, exit_mode: str,
 ) -> None:
     config = body_config()
-    rig = test_env.build(body=config)
+    rig = test_env.build(body=config, heartbeat=HeartbeatConfig(impulse_arbiter_enabled=False))
     heart = rig.heartbeat
     heart.attach_channel("web", rig.sent.append)
 
@@ -162,7 +165,7 @@ async def test_planner_skip_preserves_boredom_then_reminiscence_relaxes(
     test_env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     env = test_env
-    rig = env.build(body=body_config())
+    rig = env.build(body=body_config(), heartbeat=HeartbeatConfig(impulse_arbiter_enabled=False))
     heartbeat = rig.heartbeat
     await rig.exchange("先聊一句")
     heartbeat.update_available_organs(frozenset({"summarizer", "planner", "replyer"}))
@@ -198,7 +201,9 @@ async def test_planner_skip_preserves_boredom_then_reminiscence_relaxes(
 
 
 async def test_incoming_message_resets_boredom_before_idle_actions(test_env: Env) -> None:
-    rig = test_env.build(body=body_config())
+    rig = test_env.build(
+        body=body_config(), heartbeat=HeartbeatConfig(impulse_arbiter_enabled=False),
+    )
     heartbeat = rig.heartbeat
     await rig.exchange("先聊一句")
     test_env.clock.advance(timedelta(minutes=20))
@@ -212,7 +217,9 @@ async def test_incoming_message_resets_boredom_before_idle_actions(test_env: Env
 async def test_halt_during_reminiscence_cancels_without_reply_notice(
     test_env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    rig = test_env.build(body=body_config())
+    rig = test_env.build(
+        body=body_config(), heartbeat=HeartbeatConfig(impulse_arbiter_enabled=False),
+    )
     heartbeat = rig.heartbeat
     heartbeat.update_available_organs(frozenset({"summarizer"}))
     rig.timeline.append("diary_written", "过去读完一本书", ActorType.ME)
@@ -246,7 +253,7 @@ async def test_halt_during_reminiscence_cancels_without_reply_notice(
 
 async def test_high_fatigue_chooses_private_reminiscence_and_rotates(test_env: Env) -> None:
     config = body_config().model_copy(update={"fatigue_free_calls": 0, "fatigue_full_calls": 1})
-    rig = test_env.build(body=config)
+    rig = test_env.build(body=config, heartbeat=HeartbeatConfig(impulse_arbiter_enabled=False))
     heartbeat = rig.heartbeat
     heartbeat.update_available_organs(frozenset({"summarizer", "planner", "replyer"}))
     rig.timeline.append(
@@ -277,7 +284,7 @@ async def test_inbox_relieves_only_after_entering_conversation(
     test_env: Env, monkeypatch: pytest.MonkeyPatch, wait: bool,
 ) -> None:
     config = body_config()
-    rig = test_env.build(body=config)
+    rig = test_env.build(body=config, heartbeat=HeartbeatConfig(impulse_arbiter_enabled=False))
     heartbeat = rig.heartbeat
     store = InboxStore(test_env.path / "aureus.db", test_env.clock)
     inbox = InboxAttention(

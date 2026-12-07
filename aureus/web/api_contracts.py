@@ -6,8 +6,10 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator
 from typing_extensions import TypedDict
 
+from aureus.agenda.open_loops import OpenLoopKind
 from aureus.core.crash_report import CrashSummary
 from aureus.core.embedding_progress import ProgressKind, ProgressState
+from aureus.heartbeat.impulse_arbiter import ImpulseKind
 
 from .auth import MAX_PASSWORD_LENGTH
 from .theme_packs import InvalidThemePack, ThemeIcon
@@ -166,6 +168,27 @@ class PlannerUiState(BaseModel):
     unread_total: int
 
 
+class OpenLoopSummary(BaseModel):
+    """总览显示的未完念头摘要。"""
+
+    id: int
+    title: str
+    kind: OpenLoopKind
+    passion: float
+    due_at: datetime | None
+
+
+class LastImpulseSnapshot(BaseModel):
+    """最近一次空闲冲动的公开仲裁结果。"""
+
+    kind: ImpulseKind
+    label: str
+    score: float
+    runner_up_kind: ImpulseKind | None
+    decided_at: datetime
+    reason: str
+
+
 class OverviewResponse(BaseModel):
     """总览的核心状态快照。"""
 
@@ -185,6 +208,8 @@ class OverviewResponse(BaseModel):
     vital_signs: VitalSignsSnapshot | None = None
     subagents: SubagentsSnapshot | None = None
     planner_ui_state: PlannerUiState | None = None
+    open_loops: list[OpenLoopSummary] = Field(default_factory=list)
+    last_impulse: LastImpulseSnapshot | None = None
 
 
 class RuntimeFieldMetadata(BaseModel):

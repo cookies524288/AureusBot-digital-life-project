@@ -28,6 +28,8 @@ from aureus.timeline import (
     VisibilityScope,
 )
 from aureus.web.api_contracts import (
+    LastImpulseSnapshot,
+    OpenLoopSummary,
     OverviewResponse,
     PlannerUiState,
     SubagentsSnapshot,
@@ -41,6 +43,7 @@ MAX_HOURS = 720
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 300
 CORE_OVERVIEW_CACHE_SECONDS = 5
+OVERVIEW_OPEN_LOOP_LIMIT = 5
 CONVERSATION_FIELDS = ("platform", "account_id", "kind", "recipient_id")
 type ConversationMetadata = dict[str, str | None]
 
@@ -351,6 +354,7 @@ async def _read_timeline_core(
 async def _read_overview_core(
     describe_state: Callable[[], Awaitable[str]],
     read_planner_ui: Callable[[], Awaitable[object]] | None,
+    read_idle_choices: Callable[[], Awaitable[tuple[list[dict[str, object]], object]]] | None,
     read_live_fields: Callable[[], tuple[ConversationKey | None, bool, dict[str, Any]]],
 ) -> tuple[ConversationKey | None, bool, dict[str, Any]]:
     """在核心循环读取总览，缓存命中仍更新会话状态（D203、D261）。"""
@@ -360,6 +364,15 @@ async def _read_overview_core(
     fields["state_text"] = state_text
     if planner_ui is not None:
         fields["planner_ui_state"] = PlannerUiState.model_validate(planner_ui)
+    open_loops, impulse = await read_idle_choices() if read_idle_choices is not None else ([], None)
+    fields["open_loops"] = [
+        OpenLoopSummary.model_validate(item) for item in open_loops[:OVERVIEW_OPEN_LOOP_LIMIT]
+    ]
+    fields["last_impulse"] = (
+        LastImpulseSnapshot.model_validate(impulse, from_attributes=True)
+        if impulse is not None
+        else None
+    )
     return background_key, paused, fields
 
 
@@ -591,13 +604,16 @@ def register_timeline_routes(
             lambda: _read_overview_core(
                 heartbeat.async_describe_state,
                 getattr(heartbeat, "planner_ui_snapshot", None),
+                getattr(heartbeat, "idle_choices_snapshot", None),
                 lambda: _overview_live_fields(
                     heartbeat.cognitive_state,
                     heartbeat.live_background_image_snapshot(None),
                     maintenance_paused() if maintenance_paused else False,
                     heartbeat.vital_signs(),
                     getattr(heartbeat, "subagents_snapshot", lambda: None)(),
-                    cached.values if cached is not None else {
+                    cached.values
+                    if cached is not None
+                    else {
                         "thinking": heartbeat.is_thinking,
                         "working_memory_capacity": heartbeat.working_memory_capacity(),
                     },

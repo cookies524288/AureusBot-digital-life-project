@@ -1,0 +1,27 @@
+.impulse-panel {
+  font-size: var(--text-label);
+  overflow-wrap: anywhere;
+}
+
+.impulse-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.impulse-items li + li {
+  margin-top: var(--space-xs);
+  padding-top: var(--space-xs);
+  border-top: 1px dashed var(--tile-rule);
+}
+
+.impulse-note,
+.impulse-items small {
+  color: var(--tile-muted);
+  font-size: var(--text-meta);
+}
+
+.impulse-panel .monitor-meter {
+  flex: 1;
+  min-width: 0;
+}

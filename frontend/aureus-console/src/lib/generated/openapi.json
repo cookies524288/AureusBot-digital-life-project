@@ -736,6 +736,19 @@
         "title": "IdentityLayer",
         "type": "string"
       },
+      "ImpulseKind": {
+        "description": "可参与竞争的空闲行动。",
+        "enum": [
+          "open_loop",
+          "social_outreach",
+          "boredom_lobby",
+          "explore_interest",
+          "visit_qzone",
+          "reminisce"
+        ],
+        "title": "ImpulseKind",
+        "type": "string"
+      },
       "InboxArchiveResponse": {
         "description": "无法归类到平台会话的历史来源。",
         "properties": {
@@ -1386,6 +1399,51 @@
         "title": "LanguageKind",
         "type": "string"
       },
+      "LastImpulseSnapshot": {
+        "description": "最近一次空闲冲动的公开仲裁结果。",
+        "properties": {
+          "decided_at": {
+            "format": "date-time",
+            "title": "Decided At",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ImpulseKind"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "runner_up_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImpulseKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "score",
+          "runner_up_kind",
+          "decided_at",
+          "reason"
+        ],
+        "title": "LastImpulseSnapshot",
+        "type": "object"
+      },
       "LearningBatch": {
         "description": "指定变更所应用的语言类别。",
         "properties": {
@@ -1967,6 +2025,56 @@
         "title": "OkResponse",
         "type": "object"
       },
+      "OpenLoopKind": {
+        "enum": [
+          "follow_up",
+          "curiosity",
+          "share",
+          "personal"
+        ],
+        "type": "string"
+      },
+      "OpenLoopSummary": {
+        "description": "总览显示的未完念头摘要。",
+        "properties": {
+          "due_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OpenLoopKind"
+          },
+          "passion": {
+            "title": "Passion",
+            "type": "number"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "passion",
+          "due_at"
+        ],
+        "title": "OpenLoopSummary",
+        "type": "object"
+      },
       "OverviewResponse": {
         "description": "总览的核心状态快照。",
         "properties": {
@@ -1998,9 +2106,26 @@
             "title": "Energy Tier",
             "type": "string"
           },
+          "last_impulse": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastImpulseSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "maintenance_paused": {
             "title": "Maintenance Paused",
             "type": "boolean"
+          },
+          "open_loops": {
+            "items": {
+              "$ref": "#/components/schemas/OpenLoopSummary"
+            },
+            "title": "Open Loops",
+            "type": "array"
           },
           "planner_ui_state": {
             "anyOf": [

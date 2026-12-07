@@ -47,6 +47,15 @@ config_version = 1
 
 # 心跳（设计见 docs/10-decisions.md 的 D41）。下面的值都是默认值，需要改再取消注释。
 [heartbeat]
+# 记录并继续推进最近在惦记的事。
+# open_loops_enabled = true
+# open_loops_max_active = 8
+# open_loops_decay_hours = 48.0
+# 开启后按当前状态竞争空闲任务。关闭可恢复固定顺序。
+# impulse_arbiter_enabled = true
+# impulse_min_score = 0.35
+# impulse_repeat_penalty = 0.25
+# impulse_jitter = 0.08
 # D298：Bot 自主维护会话注意事项。关闭后人工规则与静音开关仍有效。
 # session_notes_enabled = true
 # session_notes_max_items = 5

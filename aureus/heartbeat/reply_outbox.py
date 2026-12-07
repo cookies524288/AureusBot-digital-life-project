@@ -138,6 +138,11 @@ class ReplyOutbox:
         )
         return round(delay * pace_multiplier / config.typing_speed_multiplier, 6)
 
+    @property
+    def pending(self) -> bool:
+        """是否还有排队分段或待确认的投递。"""
+        return bool(self._conversations or self._awaiting_receipt)
+
     def has_pending(self, target: Perception) -> bool:
         """查看目标会话是否还在投递之前的回复。"""
         address = _address(target)

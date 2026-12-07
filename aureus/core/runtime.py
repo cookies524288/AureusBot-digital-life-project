@@ -22,6 +22,7 @@ from aureus.actions.web import WebReader
 from aureus.agenda import AgendaStore
 from aureus.agenda.findings import FindingStore
 from aureus.agenda.interests import InterestStore
+from aureus.agenda.open_loops import OpenLoopStore
 from aureus.attention import WorkingMemory
 from aureus.background import (
     PRIORITY_BACKGROUND,
@@ -513,6 +514,12 @@ def open_core(
                     calendar=calendar,
                     interests=interests,
                     findings=findings,
+                    open_loops=OpenLoopStore(
+                        paths.database_file, the_clock,
+                        enabled=runtime.heartbeat.open_loops_enabled and not roleplay,
+                        max_active=runtime.heartbeat.open_loops_max_active,
+                        decay_hours=runtime.heartbeat.open_loops_decay_hours,
+                    ),
                     search=SearxngSearch(
                         exploration.search_endpoint, exploration.fetch_timeout_seconds
                     )

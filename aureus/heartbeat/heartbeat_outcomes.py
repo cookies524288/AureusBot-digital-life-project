@@ -7,6 +7,7 @@ import logging
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
+from aureus.agenda.open_loops import OpenLoopDraft
 from aureus.attention import (
     SummaryOutcome,
 )
@@ -229,11 +230,19 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         return
     if isinstance(outcome, NightlyReflection):
         await self._nightly.finish_reflection(outcome)
+        store = self._open_loop_runtime.store
+        if store is not None and store.enabled and outcome.text and outcome.next_step:
+            await asyncio.to_thread(store.add, OpenLoopDraft(
+                outcome.next_step, "personal", "reflection",
+            ))
         return
     if isinstance(outcome, exploration_runner.ExplorationOutcome):
         await wait_for_cleanup(
             asyncio.create_task(
-                self._exploration.finish(cast(TimelineRecord, thought.exploration), outcome),
+                self._exploration.finish(
+                    cast(TimelineRecord, thought.exploration), outcome,
+                    open_loops=self._open_loop_runtime.store,
+                ),
                 name="aureus-exploration-finish",
             )
         )
@@ -555,6 +564,10 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                 self._last_conversation_at = self._clock.now()
             return None
         confirmed_segments.add(segment)
+        if (len(confirmed_segments) == len(segments) and outcome.plan is not None
+                and (loop_id := outcome.plan.open_loop_id) is not None):
+            scope = social_scope(target).language_scope_key()
+            self._defer_record(lambda: self._open_loop_runtime.delivered(self, loop_id, scope))
         if (
             kind != CALLBACK_TASK and len(confirmed_segments) == len(segments)
             and (wait_seconds or followup_seconds)

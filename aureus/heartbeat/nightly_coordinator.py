@@ -129,6 +129,7 @@ class NightlyCoordinator:
         halted: bool,
         stopped: bool,
         organs: Set[str],
+        collect_open_loop: bool = False,
     ) -> Coroutine[Any, Any, NightlyReflection] | None:
         """消化待处理夜段，并把模型调用交给调度器的唯一槽。"""
         day = self._reflection_pending_day
@@ -183,6 +184,7 @@ class NightlyCoordinator:
                 [item.content for item in unfinished[:8]],
                 self._call_organ,
                 source_ids=tuple(entry.source.encode() for entry in material),
+                collect_open_loop=collect_open_loop,
             )
 
         return collect_material()

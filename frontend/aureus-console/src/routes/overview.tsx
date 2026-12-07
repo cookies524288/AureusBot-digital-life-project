@@ -15,6 +15,7 @@ import { callStatus, durationText, objectEntries, plannerAction } from './timeli
 import { VitalSignsPanel } from './monitor/vital-signs-panel';
 import { SubagentStatusPanel } from './subagent-status-panel';
 import { PlannerUiPanel } from './planner-ui-panel';
+import { ImpulsePanel } from './impulse-panel';
 import './console-pages.css';
 import './overview.css';
 
@@ -316,6 +317,7 @@ export default function Overview() {
       <PlannerUiPanel state={visible?.planner_ui_state} />
       <VitalSignsPanel signs={visible?.vital_signs} />
       <SubagentStatusPanel subagents={visible?.subagents} />
+      {visible && <ImpulsePanel open_loops={visible.open_loops} last_impulse={visible.last_impulse} />}
       <nav className="ov-links" aria-label="常用页面">
         {([['/chat', 'chat', '私聊'], ['/monitor', 'pulse', '内部状态'], ['/timeline', 'timeline', '时间线'], ['/persona', 'persona', '人设']] as const)
           .map(([to, icon, label]) => <Link key={to} className="ov-slot ov-link" to={to}><span className="ov-face"><ShellIcon name={icon} />{label}

@@ -161,6 +161,7 @@ class Plan:
     wait_seconds: int = 0
     followup_seconds: int = 0
     reply_mode: Literal["text", "sticker", "sticker_duel", "repeat"] = "text"
+    open_loop_id: int | None = None
     mention_target: bool = False
     mention_user_id: str | None = None
     robot: bool | None = None

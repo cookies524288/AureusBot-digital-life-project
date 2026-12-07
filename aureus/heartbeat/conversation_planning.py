@@ -42,6 +42,7 @@ from aureus.heartbeat.heuristic_recall import (
 )
 from aureus.heartbeat.history_retention import CleanupPreview
 from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
 from aureus.heartbeat.people_context import (
     format_candidate_social_context,
 )
@@ -208,6 +209,8 @@ class ConversationPlanning:
         self, title: str, reason: str, platforms: tuple[str, ...], strategy: ReplyStrategy,
         navigation: Callable[[NavigationRequest], Awaitable[str | Plan]],
         allowed: Callable[[], bool], identity: dict[str, Any],
+        *, open_loop_operation: Callable[[OpenLoopOperation], Awaitable[str]],
+        open_loops_enabled: bool = False,
     ) -> Plan | None:
         """在不带会话身份的大厅内运行规划工具。"""
         tools = self._lobby_tools(platforms)
@@ -222,7 +225,10 @@ class ConversationPlanning:
             return None
 
         async def delegate(task: SubagentRequest):
-            return await self._subagent.run(task, request, (), dispatch_planner_tools, allowed)
+            return await self._subagent.run(
+                task, request, (), dispatch_planner_tools, allowed,
+                open_loop_operation=open_loop_operation if open_loops_enabled else None,
+            )
 
         try:
             async with asyncio.timeout(self._config.thought_deadline_seconds or None):
@@ -367,6 +373,7 @@ class ConversationPlanning:
             options,
             group_play=bool(key and key.kind == "group" and self._config.qq_emoji_play_enabled),
             conversation_wait=job.navigation_call is not None and not is_recheck,
+            open_loop_id=job.open_loop_id,
             qq_conversation=(
                 key.kind if native and key and key.kind in ("group", "private") else None
             ),
@@ -468,6 +475,7 @@ class ConversationPlanning:
             subagent_guidance({tool.name for tool in visible_tools}),
             social_context,
             job.session_context,
+            job.open_loops_prompt,
             job.subagent_callback_text,
             native.target_guide() if native is not None else "",
             job.navigation_title + (
@@ -605,6 +613,12 @@ class ConversationPlanning:
                 partial(change_note, current=planning_current) if options.session_notes else None
             )
 
+            loop_operation = job.open_loop_operation
+
+            async def synchronous_loop(operation: OpenLoopOperation) -> str:
+                assert loop_operation is not None
+                return await loop_operation(operation, synchronous_authorized)
+
             async def delegate(task: SubagentRequest):
                 return await self._subagent.run(
                     task,
@@ -621,6 +635,7 @@ class ConversationPlanning:
                         preview_cleanup=preview_cleanup if options.platform_cleanup else None,
                     ),
                     synchronous_authorized,
+                    open_loop_operation=synchronous_loop if loop_operation is not None else None,
                 )
 
             def spawn(task: SubagentRequest) -> str:
@@ -631,6 +646,10 @@ class ConversationPlanning:
 
                 def delegate_authorized() -> bool:
                     return manager.allows(target)
+
+                async def background_loop(operation: OpenLoopOperation) -> str:
+                    assert loop_operation is not None
+                    return await loop_operation(operation, delegate_authorized)
 
                 child_options = replace(
                     options, subagent=False, platform_cleanup=False, qq_conversation=None
@@ -648,6 +667,7 @@ class ConversationPlanning:
                 work = partial(
                     self._subagent.run, task, request, planner_tools(child_options, slimming=True),
                     execute, delegate_authorized,
+                    open_loop_operation=background_loop if loop_operation is not None else None,
                 )
                 try:
                     record = manager.spawn(

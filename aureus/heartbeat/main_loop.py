@@ -521,6 +521,9 @@ class Heartbeat:
             feedback_hormones=feedback_hormones, clock=clock,
         )
         self._boredom_drive = BoredomDriveCoordinator()
+        self._open_loop_runtime, self._impulses = heartbeat_rounds.build_idle_choices(
+            config, deps.social.open_loops,
+        )
         self._cortisol = (
             CortisolTiming(cortisol, calendar.timezone, feedback)
             if cortisol is not None and cortisol.enabled and initiative_config.enabled
@@ -660,6 +663,8 @@ class Heartbeat:
     set_chat_group_reader = heartbeat_channels.set_chat_group_reader
     set_chat_asset_names = heartbeat_channels.set_chat_asset_names
     enable_qq_actions = heartbeat_channels.enable_qq_actions
+    idle_choices_snapshot = heartbeat_rounds.idle_choices_snapshot
+    _qzone_ready = heartbeat_idle_tasks._qzone_ready
     on_social_notice = heartbeat_social.on_social_notice
 
     set_inbox_attachment_reader = heartbeat_channels.set_inbox_attachment_reader

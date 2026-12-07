@@ -33,6 +33,7 @@ _ACTION_LABELS = {
     "diary": "写完日记",
     "reflection": "完成夜间沉淀",
     "memory_reminisce": "回看旧记忆",
+    "open_loop": "推进未完之事",
 }
 
 

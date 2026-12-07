@@ -5,6 +5,8 @@
 import re
 from typing import Any
 
+from aureus.core.open_loops_schema import OPEN_LOOP_OBJECTS
+
 SCHEMA_VERSION = 1
 
 # None marks SQLite FTS5 shadow tables. Creating their virtual parent creates them.
@@ -987,6 +989,7 @@ OPTIONAL: dict[tuple[str, str], str] = {
     },
 }
 POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
+    **OPEN_LOOP_OBJECTS,
     (
         "table",
         "expression_runtime_versions",

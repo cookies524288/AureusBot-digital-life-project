@@ -10,6 +10,7 @@ from typing import cast
 from aureus.actions.search import SearchProvider
 from aureus.actions.web import WebPage, WebReader
 from aureus.agenda import Finding, FindingStore, InterestStore
+from aureus.agenda.open_loops import MAX_OPEN_LOOP_TITLE, OpenLoopDraft, OpenLoopStore
 from aureus.body import EnergyTier
 from aureus.common import BudgetCalendar, ExplorationConfig
 from aureus.heartbeat import events
@@ -119,6 +120,19 @@ class ExplorationTracker:
             self.state = replace(self.state, explorations_today=0)
             self._day = self.calendar.day_of(now)
 
+    def ready(self, now: datetime, *, tier: EnergyTier | None, night: bool) -> bool:
+        """判断兴趣、预算和冷却，不消耗探索名额。"""
+        if not self.config.enabled or self.failed or not self._restored:
+            return False
+        items = self.interests.active() if self.interests is not None else []
+        return rules.decide(
+            now=now, config=self.config, state=self.state,
+            interests=[rules.InterestStatus(item.id, self.last_explored.get(item.id))
+                       for item in items],
+            effective_tier=tier, night=night, halted=False, busy=False, cautious=False,
+            has_search=self.search is not None, has_organ=self.has_organ,
+        ).interest_id is not None
+
     def prepare(
         self,
         now: datetime,
@@ -180,7 +194,10 @@ class ExplorationTracker:
         self.last_explored[interest_id] = now
         return record
 
-    async def finish(self, started: TimelineRecord, outcome: ExplorationOutcome) -> None:
+    async def finish(
+        self, started: TimelineRecord, outcome: ExplorationOutcome,
+        *, open_loops: OpenLoopStore | None = None,
+    ) -> None:
         """心跳保存一句收获和结果，任一写入失败都不补记。"""
         finding_id = None
         if outcome.outcome is rules.ExplorationResult.FOUND:
@@ -193,6 +210,12 @@ class ExplorationTracker:
                     outcome.url,
                 )
                 finding_id = finding.id
+                if open_loops is not None and open_loops.enabled:
+                    title = f"想分享探索收获：{started.metadata['query']}"
+                    await asyncio.to_thread(open_loops.add, OpenLoopDraft(
+                        title[:MAX_OPEN_LOOP_TITLE], "share", "exploration",
+                        detail=f"finding:{finding.id}",
+                    ))
             except Exception:
                 self.failed = True
                 outcome = replace(outcome, outcome=rules.ExplorationResult.RECORD_FAILED)

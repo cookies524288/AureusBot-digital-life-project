@@ -257,11 +257,24 @@ def _maybe_start_nightly_reflection(self: Heartbeat) -> None:
         halted=self._halt_status.halted,
         stopped=self._stop_requested,
         organs=self._available_organs,
+        collect_open_loop=self._open_loop_runtime.enabled,
     )
     if work is not None:
         task = asyncio.create_task(work, name=REFLECTION_TASK)
         task.add_done_callback(self._on_thought_done)
         self._thought = _Thought(task, (), strategy)
+
+
+async def _qzone_ready(self: Heartbeat) -> bool:
+    platform = self._conversation.qzone
+    return (
+        platform is not None
+        and not self._config.roleplay_mode
+        and not _initiative_busy(self)
+        and self._config.plan_organ in self._available_organs
+        and self._current_strategy().effective_tier not in (EnergyTier.LOW, EnergyTier.OVERDRAFT)
+        and await platform.ready_for_planner()
+    )
 
 
 async def _maybe_visit_qzone(self: Heartbeat) -> None:
@@ -284,7 +297,7 @@ async def _maybe_visit_qzone(self: Heartbeat) -> None:
         or self._thought is not None
         or self._config.plan_organ not in self._available_organs
         or not allowed()
-        or not await platform.ready_for_planner()
+        or not await _qzone_ready(self)
         or not allowed()
     ):
         return

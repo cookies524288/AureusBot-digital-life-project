@@ -117,7 +117,7 @@ async def space_rig(
     channel = QzoneChannel(cast(OneBotTransport, transport))
     people = PeopleDirectory(paths.database_file, factory.clock)
     people.open()
-    rig = factory.make(planner, people=people)
+    rig = factory.make(planner, people=people, impulse_arbiter_enabled=False)
 
     async def no_profile_like(_target: str, _times: int) -> None:
         pytest.fail("空间浏览不能代为执行 QQ 名片点赞")

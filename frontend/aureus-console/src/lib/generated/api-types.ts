@@ -113,6 +113,7 @@ export interface components {
       "detail"?: Array<components["schemas"]["ValidationError"]>;
     };
     "IdentityLayer": "facts" | "immutable" | "mutable" | "behavior_style" | "expression_style";
+    "ImpulseKind": "open_loop" | "social_outreach" | "boredom_lobby" | "explore_interest" | "visit_qzone" | "reminisce";
     "InboxArchiveResponse": {
       "archive": "timeline" | "imported";
       "name": string;
@@ -203,6 +204,14 @@ export interface components {
       "text": string;
     };
     "LanguageKind": "expression" | "jargon";
+    "LastImpulseSnapshot": {
+      "decided_at": string;
+      "kind": components["schemas"]["ImpulseKind"];
+      "label": string;
+      "reason": string;
+      "runner_up_kind": (components["schemas"]["ImpulseKind"]) | (null);
+      "score": number;
+    };
     "LearningBatch": {
       "entry_keys": Array<string>;
       "kind": components["schemas"]["LanguageKind"];
@@ -300,13 +309,23 @@ export interface components {
     "OkResponse": {
       "ok": boolean;
     };
+    "OpenLoopKind": "follow_up" | "curiosity" | "share" | "personal";
+    "OpenLoopSummary": {
+      "due_at": (string) | (null);
+      "id": number;
+      "kind": components["schemas"]["OpenLoopKind"];
+      "passion": number;
+      "title": string;
+    };
     "OverviewResponse": {
       "background_images_running"?: boolean;
       "built_at": string;
       "current_task": string;
       "energy_level": (number) | (null);
       "energy_tier": string;
+      "last_impulse"?: (components["schemas"]["LastImpulseSnapshot"]) | (null);
       "maintenance_paused": boolean;
+      "open_loops"?: Array<components["schemas"]["OpenLoopSummary"]>;
       "planner_ui_state"?: (components["schemas"]["PlannerUiState"]) | (null);
       "reply_reference": (components["schemas"]["ReplyReferenceResponse"]) | (null);
       "restart_required": boolean;

@@ -141,9 +141,30 @@ class BoredomDriveCoordinator:
                 kind.value, attempt.previous_level, summary
             )
 
-    async def maybe_start(self, heartbeat: Heartbeat) -> bool:
+    def ready(self, heartbeat: Heartbeat, action: BoredomActionKind | None = None) -> bool:
+        """共享原来的无聊阈值、时段及动作冷却门禁。"""
+        reading, body = heartbeat._reading, heartbeat._body
+        return bool(
+            self._attempt is None and reading and body and not _initiative_busy(heartbeat)
+            and reading.boredom.enabled and reading.boredom.high
+            and not heartbeat._config.roleplay_mode
+            and (not (reading.sleep.night or reading.circadian.phase == "late_night")
+                 or body.config.boredom_allow_at_night)
+            and (action is None or action not in self._available_after
+                 or self._available_after[action] <= heartbeat._clock.now())
+        )
+
+    async def has_reminiscence_material(self, heartbeat: Heartbeat) -> bool:
+        """只在确实能读到材料时将回想列为候选。"""
+        return bool(await _reminiscence_sources(heartbeat))
+
+    async def maybe_start(
+        self, heartbeat: Heartbeat, *, only: BoredomActionKind | None = None,
+    ) -> bool:
         """只有达到读数阈值且当前空闲才选择动作。"""
         reading, body = heartbeat._reading, heartbeat._body
+        if only is not None and not self.ready(heartbeat, only):
+            return False
         if (
             self._attempt is not None
             or reading is None
@@ -164,6 +185,8 @@ class BoredomDriveCoordinator:
         now = heartbeat._clock.now()
         baseline = await asyncio.to_thread(heartbeat._timeline.get_latest_id)
         for decision in self.rank(high_fatigue=reading.fatigue.high, now=now):
+            if only is not None and decision.action != only:
+                continue
             if _initiative_busy(heartbeat):
                 return False
             await _try_start(heartbeat, decision.action, self._random)
@@ -274,19 +297,7 @@ async def _start_reminiscence(heartbeat: Heartbeat, random: Random) -> None:
     organ = resolve_task_organ("summarizer", "nightly_reflection", heartbeat._available_organs)
     if organ not in heartbeat._available_organs:
         return
-    index = heartbeat._memory.index
-    memories = (
-        await asyncio.to_thread(index.recent_reflection_material) if index is not None else ()
-    )
-    diaries = await heartbeat._timeline.async_query(
-        TimelineQuery(
-            event_type=events.EVENT_DIARY_WRITTEN,
-            latest=True,
-            limit=7,
-        )
-    )
-    sources = [memory.text for memory in memories if memory.text]
-    sources.extend(record.content for record in diaries if record.content)
+    sources = await _reminiscence_sources(heartbeat)
     if not sources or _initiative_busy(heartbeat):
         return
     source = random.choice(sources)
@@ -314,3 +325,20 @@ async def _start_reminiscence(heartbeat: Heartbeat, random: Random) -> None:
     task = asyncio.create_task(recall(), name=MEMORY_TASK)
     task.add_done_callback(heartbeat._on_thought_done)
     heartbeat._thought = _Thought(task, (), heartbeat._current_strategy())
+
+
+async def _reminiscence_sources(heartbeat: Heartbeat) -> list[str]:
+    index = heartbeat._memory.index
+    memories = (
+        await asyncio.to_thread(index.recent_reflection_material) if index is not None else ()
+    )
+    diaries = await heartbeat._timeline.async_query(
+        TimelineQuery(
+            event_type=events.EVENT_DIARY_WRITTEN,
+            latest=True,
+            limit=7,
+        )
+    )
+    sources = [memory.text for memory in memories if memory.text]
+    sources.extend(record.content for record in diaries if record.content)
+    return sources

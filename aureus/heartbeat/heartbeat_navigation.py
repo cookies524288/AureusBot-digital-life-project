@@ -12,6 +12,7 @@ from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
 from aureus.heartbeat.conversation_round import _Heard, _RoundTrace, _Thought
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.open_loop_runtime import prompt_text
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.planner_navigation import (
     EnterPlatformConversation,
@@ -298,6 +299,7 @@ class PlannerNavigation:
         self.boredom = False
         self.lobby_due = None
         self.conversation_wait = None
+        self.host._open_loop_runtime.selected = None
 
     def wait(self, seconds: int) -> None:
         """定时重新打开大厅，同时释放主思考槽。"""
@@ -355,15 +357,24 @@ class PlannerNavigation:
             return
         self.current = None
         strategy = host._current_strategy()
+        loops = host._open_loop_runtime
+        hint = prompt_text(
+            await loops.scoped(None, lobby=True, allows=self.allows),
+            lobby=True, selected=loops.selected,
+        )
         task = asyncio.create_task(
             host._conversation.planning.plan_lobby(
                 title,
-                reason,
+                "\n".join(part for part in (reason, hint) if part),
                 self.platforms(),
                 strategy,
                 self.tool,
                 self._can_act,
                 host._identity.model_dump(exclude={"user"}, mode="json"),
+                open_loop_operation=lambda operation: loops.operate(
+                    operation, None, self._can_act, completed=lambda: loops.completed(host),
+                ),
+                open_loops_enabled=loops.enabled,
             ),
             name=LOBBY_TASK,
         )

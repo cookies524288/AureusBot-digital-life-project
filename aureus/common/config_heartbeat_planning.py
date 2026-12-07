@@ -22,6 +22,33 @@ class HeartbeatPlanningConfig(BaseModel):
     # 和 SafetyConfig 一样用严格类型：写成字符串或 true/false 的数字直接报错，不悄悄转换。
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
+    open_loops_enabled: Annotated[bool, meta_field(
+        "自主未完之事", "允许记录并继续推进惦记的事。", "heartbeat", order=140,
+    )] = True
+    open_loops_max_active: Annotated[int, meta_field(
+        "同时惦记的事上限", "超限时放下热情最低、最久未碰的旧条目。", "heartbeat",
+        order=141, depends_on="heartbeat.open_loops_enabled",
+    )] = Field(default=8, ge=1, le=30)
+    open_loops_decay_hours: Annotated[float, meta_field(
+        "念头热情半衰期（小时）", "经过这么久未推进，念头热情减半。", "heartbeat",
+        order=142, depends_on="heartbeat.open_loops_enabled",
+    )] = Field(default=48.0, ge=1, le=720)
+    impulse_arbiter_enabled: Annotated[bool, meta_field(
+        "空闲冲动竞争", "按当下状态选择空闲行为，关闭时恢复原有顺序。", "heartbeat", order=143,
+    )] = True
+    impulse_min_score: Annotated[float, meta_field(
+        "空闲行动最低分", "没有候选达到此分时保持安静。", "heartbeat",
+        order=144, depends_on="heartbeat.impulse_arbiter_enabled",
+    )] = Field(default=0.35, ge=0, le=1)
+    impulse_repeat_penalty: Annotated[float, meta_field(
+        "重复行动扣分", "近期完成过的同类行动分数暂时降低。", "heartbeat",
+        order=145, depends_on="heartbeat.impulse_arbiter_enabled",
+    )] = Field(default=0.25, ge=0, le=1)
+    impulse_jitter: Annotated[float, meta_field(
+        "冲动分数浮动", "为接近的候选分数添加轻微随机浮动。", "heartbeat",
+        order=146, depends_on="heartbeat.impulse_arbiter_enabled",
+    )] = Field(default=0.08, ge=0, le=0.25)
+
     session_notes_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
     session_notes_max_items: Annotated[int, FILE_ONLY_FIELD] = Field(default=5, ge=1, le=15)
     session_notes_max_item_chars: Annotated[int, FILE_ONLY_FIELD] = Field(default=80, ge=20, le=200)

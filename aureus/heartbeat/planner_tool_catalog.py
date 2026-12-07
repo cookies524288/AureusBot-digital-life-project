@@ -20,6 +20,7 @@ from pydantic import (
 from aureus.common.limits import MAX_INTEREST_CHARS
 from aureus.heartbeat.chat_plugins import ChatRequest
 from aureus.heartbeat.monologue import MONOLOGUE_MAX_CHARS
+from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
 from aureus.heartbeat.planner_arguments import (
     interest_only_errors,
 )
@@ -79,7 +80,7 @@ _TOOL_NAMES = CORE_TOOL_NAMES | QQ_NATIVE_NAMES | frozenset(
         "propose_platform_history_cleanup", "robot_mark",
         "chat_lookup", "wait", "qzone_browse_feeds",
         "qzone_like", "qzone_post", "qzone_comment", "qzone_delete_post",
-        "finish_subagent", "web_search", "web_read", "manage_session_notes",
+        "finish_subagent", "web_search", "web_read", "manage_session_notes", "manage_open_loops",
     }
 )
 
@@ -370,6 +371,7 @@ class PlannerToolOptions:
     qzone_only: bool = False
     subagent: bool = False
     subagent_async: bool = False
+    open_loop_id: int | None = None
 
 
 def _reply(arguments: _Arguments) -> Plan | None:
@@ -393,6 +395,7 @@ def _reply(arguments: _Arguments) -> Plan | None:
     return replace(
         plan,
         monologue=monologue,
+        open_loop_id=data.get("open_loop_id"),
         addressed_to_me=data["addressed_to_me"],
         target_record_id=data.get("target_record_id"),
         followup_seconds=data.get("followup_seconds", 0),
@@ -463,6 +466,7 @@ class PlannerTool:
         | SubagentFinish
         | SubagentWebRequest
         | NavigationRequest
+        | OpenLoopOperation
         | QQNativeRequest
         | None,
     ]
@@ -511,6 +515,12 @@ def planner_tools(
 ) -> tuple[PlannerTool, ...]:
     """返回当前能力下唯一对外的工具目录。"""
     extras: dict[str, Any] = {}
+    if options.open_loop_id is not None:
+        extras["open_loop_id"] = (
+            int | None,
+            Field(default=None, description="仅当本次发言实际推进这项念头时填写。",
+                  json_schema_extra={"enum": [options.open_loop_id, None]}),
+        )
     if options.special_contact:
         extras["special_contact"] = (
             bool | None,
@@ -552,7 +562,9 @@ def planner_tools(
 
     def targeted_reply(arguments: _Arguments) -> Plan | None:
         plan = _reply(arguments)
-        return plan if plan and (not target_ids or plan.target_record_id in target_ids) else None
+        if plan is None or (target_ids and plan.target_record_id not in target_ids):
+            return None
+        return plan if plan.open_loop_id in (None, options.open_loop_id) else None
 
     if options.agenda:
         extras.update(

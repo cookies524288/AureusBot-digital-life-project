@@ -134,8 +134,9 @@ class Env:
                     "persona": {"immutable": "温和。"},
                 }
             ),
-            config=heartbeat
-            or HeartbeatConfig(shutdown_grace_seconds=0, split_reply_enabled=False),
+            config=(heartbeat or HeartbeatConfig(
+                shutdown_grace_seconds=0, split_reply_enabled=False,
+            )).model_copy(update={"impulse_arbiter_enabled": False}),
             permissions=PermissionChecker(stop),
             emergency_stop=stop,
             timezone=UTC,
