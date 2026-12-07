@@ -168,7 +168,13 @@ function MotionSample({ slot, playback, stop }: { slot: MotionSlot; playback?: M
     case 'item-enter': return <ul className="ui-gallery-rows">
       {playback ? <ListRow>新增条目</ListRow> : <li className="ui-list-row">新增条目</li>}
     </ul>
-    case 'route-enter': return <div ref={route}><p>首屏信息</p><p>内容列表</p></div>
+    case 'route-enter': return <div ref={route}>
+      <div className="ui-page-header">
+        <div className="ui-page-header-main"><h4>焦点标题</h4></div>
+        <div className="ui-page-header-actions"><Button size="sm">操作一</Button><Button size="sm">操作二</Button></div>
+      </div>
+      <Panel>首屏信息</Panel><Panel>内容列表</Panel>
+    </div>
     case 'dialog-enter':
     case 'drawer-enter': return <Panel className={animation}><div className="ui-gallery-inset">{slotLabels[slot]}</div></Panel>
     case 'press': return <Button className="ui-gallery-press" tabIndex={-1}

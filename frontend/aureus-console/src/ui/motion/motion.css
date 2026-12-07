@@ -48,6 +48,50 @@ dialog.organ-editor-drawer[open]::backdrop, dialog.console-picture-dialog[open]:
   animation: var(--motion-drawer-backdrop) var(--motion-dialog) var(--motion-ease);
 }
 
+/* D334：弹窗与抽屉干净退场动画（加速退场曲线）。 */
+:root, [data-motion-dialog-enter='blur-scale'], [data-motion-dialog-enter='pop'], [data-motion-dialog-enter='fade'] {
+  --motion-dialog-exit-keyframe: ui-dialog-out;
+  --motion-dialog-exit-backdrop: ui-backdrop-out;
+}
+[data-motion-dialog-enter='instant'] {
+  --motion-dialog-exit-keyframe: none;
+  --motion-dialog-exit-backdrop: none;
+}
+:root, [data-motion-drawer-enter='blur-slide'], [data-motion-drawer-enter='slide'], [data-motion-drawer-enter='fade'] {
+  --motion-drawer-exit-keyframe: ui-drawer-out;
+  --motion-drawer-exit-backdrop: ui-backdrop-out;
+}
+[data-motion-drawer-enter='instant'] {
+  --motion-drawer-exit-keyframe: none;
+  --motion-drawer-exit-backdrop: none;
+}
+dialog[open][data-closing='true'] {
+  animation: var(--motion-dialog-exit-keyframe) 140ms var(--motion-ease-exit) forwards;
+}
+dialog[open][data-closing='true']::backdrop {
+  animation: var(--motion-dialog-exit-backdrop) 140ms var(--motion-ease-exit) forwards;
+}
+dialog.ui-drawer[open][data-closing='true'], dialog[data-drawer][open][data-closing='true'],
+dialog.organ-editor-drawer[open][data-closing='true'], dialog.console-picture-dialog[open][data-closing='true'] {
+  animation: var(--motion-drawer-exit-keyframe) 140ms var(--motion-ease-exit) forwards;
+}
+dialog.ui-drawer[open][data-closing='true']::backdrop, dialog[data-drawer][open][data-closing='true']::backdrop,
+dialog.organ-editor-drawer[open][data-closing='true']::backdrop, dialog.console-picture-dialog[open][data-closing='true']::backdrop {
+  animation: var(--motion-drawer-exit-backdrop) 140ms var(--motion-ease-exit) forwards;
+}
+@keyframes ui-dialog-out {
+  from { opacity: 1; translate: 0; scale: 1; }
+  to { opacity: 0; translate: 0 var(--motion-dialog-offset); scale: .985; }
+}
+@keyframes ui-drawer-out {
+  from { opacity: 1; translate: 0; }
+  to { opacity: 0; translate: var(--motion-drawer-offset) 0; }
+}
+@keyframes ui-backdrop-out {
+  from { opacity: 1; backdrop-filter: var(--ui-backdrop-filter); }
+  to { opacity: 0; backdrop-filter: blur(0); }
+}
+
 @keyframes ui-dialog-in {
   from { opacity: 0; filter: blur(var(--motion-dialog-blur)); translate: 0 var(--motion-dialog-offset); scale: .985; }
   to { opacity: 1; filter: none; translate: 0; scale: 1; }
@@ -295,9 +339,15 @@ dialog.organ-editor-drawer[open]::backdrop, dialog.console-picture-dialog[open]:
 [data-motion-card-hover='none'] { --motion-card-lift: 0px; }
 .ui-card, .ui-panel { transition: translate var(--motion-base) var(--motion-ease); }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) { :is(.ui-card, .ui-panel):is([tabindex], [role='button'], :has(a, button, input)):hover { translate: 0 var(--motion-card-lift); } }
-:root, [data-motion-tab-switch='reveal'] { --motion-tab-animation: motion-panel-reveal var(--motion-base) var(--motion-ease); }
-[data-motion-tab-switch='instant'] { --motion-tab-animation: none; }
+:root, [data-motion-tab-switch='reveal'] { --motion-tab-animation: motion-panel-reveal var(--motion-base) var(--motion-ease); --motion-tab-pill-time: var(--motion-slow); }
+[data-motion-tab-switch='instant'] { --motion-tab-animation: none; --motion-tab-pill-time: 0s; }
 .ui-tab-panel:not([hidden]), .ui-anim-tab-switch { animation: var(--motion-tab-animation); }
+.ui-tab-indicator {
+  transition: transform var(--motion-tab-pill-time) var(--motion-ease),
+    width var(--motion-tab-pill-time) var(--motion-ease),
+    height var(--motion-tab-pill-time) var(--motion-ease),
+    opacity var(--motion-fast) var(--motion-ease);
+}
 @keyframes motion-panel-reveal { from { opacity: 0; translate: 0 3px; } to { opacity: 1; translate: 0; } }
 :root, [data-motion-control-feedback='responsive'] { --motion-control-time: var(--motion-base); --motion-control-animation: motion-panel-reveal var(--motion-base) var(--motion-ease); }
 [data-motion-control-feedback='instant'] { --motion-control-time: 0s; --motion-control-animation: none; }
@@ -334,7 +384,7 @@ dialog.organ-editor-drawer[open]::backdrop, dialog.console-picture-dialog[open]:
 
 @media (prefers-reduced-motion: reduce) {
   .ui-card, .ui-panel, .ui-switch-track, .ui-switch-track::after, .ui-disclosure-summary,
-  .console-chat-compose, [data-motion-composer] { transition: none; }
+  .console-chat-compose, [data-motion-composer], .ui-tab-indicator { transition: none; }
   .ui-tab-panel:not([hidden]), .ui-anim-tab-switch, .ui-disclosure[open] > .ui-disclosure-content, .ui-anim-item-enter { animation: none; }
   .ui-anim-shimmer-text { animation: none !important; background: none; color: var(--text-2); }
 }

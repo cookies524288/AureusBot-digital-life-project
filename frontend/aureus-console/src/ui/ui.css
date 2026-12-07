@@ -549,6 +549,27 @@ dialog::backdrop {
   gap: var(--space-sm);
 }
 
+.ui-tab-list {
+  position: relative;
+}
+
+.ui-tab-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  border-radius: var(--mat-btn-radius);
+  background: var(--mat-nav-item-active-bg);
+  opacity: 0;
+}
+
+.ui-tab-list[data-tab-indicator-ready='true'] .ui-tab-indicator {
+  opacity: 1;
+  width: var(--tab-indicator-w);
+  height: var(--tab-indicator-h);
+  transform: translate3d(var(--tab-indicator-x), var(--tab-indicator-y), 0);
+}
+
 .ui-field {
   display: grid;
   gap: var(--space-xs);
@@ -683,6 +704,7 @@ dialog::backdrop {
 
 .ui-tab,
 .ui-nav-item {
+  position: relative;
   min-height: var(--ui-touch);
   padding: 0.35rem 0.75rem;
   border: 1px solid transparent;
@@ -703,4 +725,7 @@ dialog::backdrop {
 .ui-nav-item[aria-current]:not([aria-current='false']) {
   background: var(--mat-nav-item-active-bg);
   color: var(--mat-nav-item-active-text);
+}
+.ui-tab-list[data-tab-indicator-ready='true'] .ui-tab[aria-selected='true'] {
+  background: transparent;
 }

@@ -22,10 +22,49 @@ export function ModalSurface({
 
   useLayoutEffect(() => {
     const dialog = element.current
-    if (!open || !dialog) return
-    dialog.showModal()
-    // close() 保留浏览器原生的焦点回归，组件卸载时也走相同路径。
-    return () => dialog.close()
+    if (!dialog) return
+
+    let closeTimer: ReturnType<typeof setTimeout> | undefined
+    const finishClose = () => {
+      if (closeTimer !== undefined) {
+        clearTimeout(closeTimer)
+        closeTimer = undefined
+      }
+      dialog.removeEventListener('animationend', onAnimationEnd)
+      if (dialog.dataset) delete dialog.dataset.closing
+      if (dialog.open) dialog.close()
+    }
+    const onAnimationEnd = (event: AnimationEvent) => {
+      if (event.target === dialog) finishClose()
+    }
+
+    if (open) {
+      if (dialog.dataset) delete dialog.dataset.closing
+      if (!dialog.open) dialog.showModal()
+      // close() 保留浏览器原生的焦点回归，组件卸载时也走相同路径。
+      return () => dialog.close()
+    }
+
+    if (dialog.open) {
+      const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+      if (reduced || typeof dialog.getAnimations !== 'function') {
+        dialog.close()
+        return
+      }
+      if (dialog.dataset) dialog.dataset.closing = 'true'
+      if (dialog.getAnimations().length === 0) {
+        if (dialog.dataset) delete dialog.dataset.closing
+        dialog.close()
+        return
+      }
+      dialog.addEventListener('animationend', onAnimationEnd)
+      closeTimer = setTimeout(finishClose, 180)
+      return () => {
+        if (closeTimer !== undefined) clearTimeout(closeTimer)
+        dialog.removeEventListener('animationend', onAnimationEnd)
+        if (dialog.dataset) delete dialog.dataset.closing
+      }
+    }
   }, [open])
 
   return (

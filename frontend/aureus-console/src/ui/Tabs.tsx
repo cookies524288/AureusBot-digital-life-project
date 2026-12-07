@@ -1,4 +1,4 @@
-import { useId, useState, type ComponentPropsWithRef, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type CSSProperties, type ReactNode } from 'react'
 
 import { uiClassName } from './class-name'
 
@@ -14,6 +14,13 @@ export interface TabsProps extends Omit<ComponentPropsWithRef<'div'>, 'children'
   value?: string
   defaultValue?: string
   onValueChange?: (value: string) => void
+}
+
+interface TabIndicatorRect {
+  x: number
+  y: number
+  w: number
+  h: number
 }
 
 /** 计算水平方向键与首尾键的目标，轮转时跳过已禁用的项。 */
@@ -38,6 +45,27 @@ export function Tabs({
   const selected = items.find(item => item.id === current && !item.disabled) ?? items.find(item => !item.disabled)
   const tabId = (id: string) => `${prefix}-tab-${id}`
   const panelId = (id: string) => `${prefix}-panel-${id}`
+  const listRef = useRef<HTMLDivElement>(null)
+  const [indicator, setIndicator] = useState<TabIndicatorRect | null>(null)
+
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const measure = () => {
+      const active = list.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+      if (!active || active.offsetWidth <= 0 || active.offsetHeight <= 0) {
+        setIndicator(null)
+        return
+      }
+      const next = { x: active.offsetLeft, y: active.offsetTop, w: active.offsetWidth, h: active.offsetHeight }
+      setIndicator(prev => (prev && prev.x === next.x && prev.y === next.y && prev.w === next.w && prev.h === next.h) ? prev : next)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [selected?.id, items.length])
 
   function select(id: string) {
     if (id === selected?.id) return
@@ -45,9 +73,25 @@ export function Tabs({
     onValueChange?.(id)
   }
 
+  const indicatorStyle = indicator ? {
+    '--tab-indicator-x': `${indicator.x}px`,
+    '--tab-indicator-y': `${indicator.y}px`,
+    '--tab-indicator-w': `${indicator.w}px`,
+    '--tab-indicator-h': `${indicator.h}px`,
+  } as CSSProperties : undefined
+
   return (
     <div {...props} className={uiClassName('ui-tabs', className)}>
-      <div role="tablist" aria-label={label} aria-labelledby={labelledBy} className="ui-tab-list">
+      <div
+        ref={listRef}
+        role="tablist"
+        aria-label={label}
+        aria-labelledby={labelledBy}
+        className="ui-tab-list"
+        data-tab-indicator-ready={indicator ? 'true' : undefined}
+        style={indicatorStyle}
+      >
+        <span className="ui-tab-indicator" aria-hidden="true" />
         {items.map(item => (
           <button
             key={item.id}

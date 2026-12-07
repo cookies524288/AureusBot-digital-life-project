@@ -1,21 +1,26 @@
-# Aureus 交接：当前状态与下一步
+# 会话交接
 
-## 当前基线（2026-12-07）
+## 当前基线
 
-- 3.178、3.179、3.188 已由维护者实机验收。3.180–3.187、3.189、3.190 的源码、测试与正式包已就绪，逐项状态见[路线图](08-roadmap.md)。
-- **D334 第一步（3.191）已完成**：全局默认动效已切换为强调减速/加速收敛曲线（`cubic-bezier(0.2, 0, 0, 1)` / `cubic-bezier(0.3, 0, 0.8, 0.15)`、`--motion-route: 400ms`）；切页入场已从全页 SVG 纵向模糊池重构为「焦点标题 GPU 原生各向同性对焦 + 主体卡片清晰轻浮错峰」；`startup-shell.html` 开壳曲线已同步对齐。
-- 验证结果：前端 `npm run check`（`tsc --noEmit`、`check:ui` 零例外、69 文件 312 项单测）全部通过；`build_console.py` 已重建并校验 185 个发布文件；离线 Chromium 导航动效与启动页测试（14 passed）全部通过。
+- **分支与最近提交**：`main` 已完成 D334 全部 3 个步骤（`3.191`、`3.192`、`3.193`）与启动页优化。
+- **已验证状态**：
+  - `Aureus.exe` 已通过 `scripts/build-launcher.ps1` 重新编译，内嵌最新 `aureus/web/static/startup-shell.html`。
+  - `frontend/aureus-console` `npm run check` 全过（`tsc --noEmit`、`check:ui` 0 例外、`vitest run` 69 文件 / 314 测试）。
+  - `uv run python scripts/build_console.py` 已更新并校验 `aureus/web/static/console/` 185 个发布文件。
+  - `uv run pytest tests/web/test_console_navigation_motion.py tests/cli/test_launcher_page.py` 14 项全部通过。
 
-## 待实机验收
+## 待验收点（提醒用户用根目录 `Aureus.exe` 重启后观察）
 
-- **3.191**：用根目录 `Aureus.exe` 重启后重点观察：
-  1. 启动页上下开壳与首屏标题对焦入场的衔接是否一气呵成；
-  2. 切换各页面时，只有主标题/核心头图做柔和的光学对焦淡入，正文卡片与按钮保持锐利清晰、轻浮错峰展开，不再全页起雾；
-  3. 总览星盘与呼吸脉冲点仍保持原有像素韵律。
-- **既有待验收项**：3.180–3.187、3.189（150% 缩放 16px 图标清晰度）及 3.190（需退出旧启动器后将 `build/launcher-ui/Aureus.exe` 复制到根目录再双击体验）。
+1. **启动页**：中间方块全程统一逆时针旋转；进度条推进前沿有柔和纯白微光；开屏揭幕采用先快后慢的收敛曲线。
+2. **切页与对焦（3.191）**：切页时主标题/核心头图呈现干净的各向同性光学对焦（10px 模糊收敛至清晰），下方卡片保持文字边框锐利并分波轻浮就位。
+3. **同框工具条、输入框微光与流光（3.192）**：页头右侧操作按钮与私聊顶部操作栏从右到左平滑裁剪展开；私聊输入区聚焦时外框呈现主题金色微光；「输入中 / 正在输入 / 正在读取活动」文字带柔和流光。
+4. **控件与弹层细节（3.193）**：`Tabs` 页签切换时胶囊滑块平滑跟手；`Disclosure` 展开/收起平滑拉伸高度；`Dialog` / `Drawer` 关闭时有 140ms 干净退场；`DesignGallery` 的 `route-enter` 预览已同步三层结构。
 
-## 后续（D334 接续）
+## 下一步
 
-- **3.192**：同框工具条/输入框从右到左裁切展开、输入框主题色聚焦微光（方案 ①）、思考中文字流光。
-- **3.193**：`Tabs` 滑动高亮胶囊、`Disclosure` 平滑手风琴、弹窗/抽屉退场动画与外观设计画廊预览同步。
-- 控制台保持 `check:ui` 零例外。改核心文档后运行 `uv run python scripts/check_docs_hygiene.py`，`docs/10-decisions.md` 保持 CRLF。
+- 等待用户通过根目录 `Aureus.exe` 实机体验验收；若需微调某处参数或节奏，按实机反馈直接调整并更新路线图状态为「实机验收通过」。
+
+## 已知注意事项
+
+- 工作区中原有未暂存删除 `docs/tasks/3.148..3.188` 与未跟踪 `node_modules/` 属于接手前历史状态，提交时始终精确暂存本次变更文件，勿误动。
+- `Aureus.exe` 在 `.gitignore` 中忽略，`startup-shell.html` 变动后必须重新运行 `scripts/build-launcher.ps1` 才会打包进 `Aureus.exe` 的嵌入式资源。

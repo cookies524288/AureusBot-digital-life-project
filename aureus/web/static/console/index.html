@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Aureus</title>
     <link rel="icon" href="/favicon.ico" type="image/x-icon">
-    <script type="module" crossorigin src="/console/assets/index-QUaGMJFw.js"></script>
-    <link rel="stylesheet" crossorigin href="/console/assets/index-BhYTMT1d.css">
+    <script type="module" crossorigin src="/console/assets/index-BBL1apoG.js"></script>
+    <link rel="stylesheet" crossorigin href="/console/assets/index-DkYW8ZPs.css">
   </head>
   <body>
     <template id="startup-template"><div id="startup-shell" role="progressbar" aria-label="Aureus 启动进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="15">
@@ -63,8 +63,20 @@
       clip-path: polygon(var(--startup-joint), 100% 0, 0 0);
     }
     #startup-shell .startup-upper::before {
-      background: linear-gradient(to right, var(--startup-accent) calc(var(--startup-progress) * 1%),
-        var(--startup-track) calc(var(--startup-progress) * 1%));
+      background:
+        linear-gradient(
+          to right,
+          transparent calc(var(--startup-progress) * 1% - 14%),
+          rgba(255, 255, 255, 0.42) calc(var(--startup-progress) * 1% - 2%),
+          rgba(255, 255, 255, 0.88) calc(var(--startup-progress) * 1%),
+          transparent calc(var(--startup-progress) * 1% + 0.1%)
+        ),
+        linear-gradient(
+          to right,
+          var(--startup-accent) calc(var(--startup-progress) * 1%),
+          var(--startup-track) calc(var(--startup-progress) * 1%)
+        );
+      filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.48)) drop-shadow(0 0 14px rgba(255, 255, 255, 0.22));
     }
     #startup-shell .startup-upper::after {
       background: var(--startup-paper);
@@ -99,10 +111,10 @@
     }
     @keyframes startup-title { from { opacity: 1; } to { opacity: 0; } }
     @keyframes startup-square {
-      0% { opacity: 0; transform: rotate(-135deg) scale(.05); }
+      0% { opacity: 0; transform: rotate(135deg) scale(.05); }
       28% { opacity: 1; transform: rotate(0deg) scale(1); }
       62% { opacity: 1; transform: rotate(-360deg) scale(1); }
-      88%, 100% { opacity: 0; transform: rotate(-225deg) scale(.05); }
+      88%, 100% { opacity: 0; transform: rotate(-495deg) scale(.05); }
     }
     #startup-shell .startup-readout {
       position: absolute;
@@ -118,11 +130,11 @@
     }
     #startup-shell [data-startup-percent] { color: var(--startup-accent); }
     #startup-shell.is-opening .startup-logo, #startup-shell.is-opening .startup-readout {
-      animation: startup-clear 170ms ease-in var(--startup-opening-delay, 0ms) both;
+      animation: startup-clear 150ms cubic-bezier(0.3, 0, 0.8, 0.15) var(--startup-opening-delay, 0ms) both;
     }
     #startup-shell.is-opening .startup-upper, #startup-shell.is-opening .startup-lower {
-      animation: startup-open-upper 760ms cubic-bezier(.68, .02, .18, 1)
-        calc(var(--startup-opening-delay, 0ms) + 170ms) both;
+      animation: startup-open-upper 620ms cubic-bezier(0.2, 0, 0, 1)
+        calc(var(--startup-opening-delay, 0ms) + 150ms) both;
     }
     #startup-shell.is-opening .startup-lower { animation-name: startup-open-lower; }
     @keyframes startup-clear { to { opacity: 0; } }
