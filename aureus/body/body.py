@@ -6,17 +6,22 @@
 """
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from aureus.body.energy import UNLIMITED_READING, EnergyReading, compute_energy
 from aureus.body.signals import (
+    CircadianReading,
     FatigueReading,
     SleepReading,
+    SocialBatteryReading,
     SocialNeedReading,
     StressReading,
+    compute_circadian_vitality,
     compute_fatigue,
     compute_sleep,
+    compute_social_battery,
     compute_social_need,
     compute_stress,
 )
@@ -36,6 +41,8 @@ class BodyReading:
     stress: StressReading
     sleep: SleepReading
     social_need: SocialNeedReading = field(default_factory=lambda: SocialNeedReading(enabled=False))
+    social_battery: SocialBatteryReading = field(default_factory=SocialBatteryReading)
+    circadian: CircadianReading = field(default_factory=CircadianReading)
 
 
 class Body:
@@ -69,21 +76,34 @@ class Body:
         """身体配置（心跳按它决定要不要攒消息、夜里要不要放慢）。"""
         return self._config
 
-    def read(self, last_conversation_at: datetime | None = None) -> BodyReading:
+    def read(
+        self,
+        last_conversation_at: datetime | None = None,
+        *,
+        social_deliveries: Sequence[tuple[datetime, bool]] = (),
+    ) -> BodyReading:
         """读全部信号。
 
         Args:
             last_conversation_at: 上一次和用户有效对话的时刻，由心跳提供（D76）。
+            social_deliveries: 十二小时内成功投递的对话轮次，含时间与群聊标记（D338）。
 
         Raises:
             Exception: 账本读不了时原样抛出，理由同 read_energy。
         """
+        now = self._clock.now()
+        local_now = now.astimezone(self._calendar.timezone)
+        sleep = compute_sleep(local_now.hour, self._config)
         return BodyReading(
             energy=self.read_energy(),
             fatigue=self.read_fatigue(),
             stress=self.read_stress(),
-            sleep=self.read_sleep(),
-            social_need=compute_social_need(last_conversation_at, self._clock.now(), self._config),
+            sleep=sleep,
+            social_need=compute_social_need(last_conversation_at, now, self._config),
+            social_battery=compute_social_battery(
+                social_deliveries, now, self._config, night=sleep.night
+            ),
+            circadian=compute_circadian_vitality(local_now, self._config),
         )
 
     def read_fatigue(self) -> FatigueReading:

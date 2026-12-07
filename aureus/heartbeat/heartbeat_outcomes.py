@@ -22,6 +22,7 @@ from aureus.heartbeat.conversation import (
     _ThoughtOutcome,
 )
 from aureus.heartbeat.delivery_options import ReplyDeliveryOptions
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.diary_runner import DiaryOutcome
 from aureus.heartbeat.events import (
     EVENT_MESSAGE,
@@ -264,7 +265,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             plan = replace(plan, stay_in_conversation=False)
         was_active = inbox.active_conversation == target_key and target_key is not None
         await inbox.apply_plan(plan, target, selected.record, now=self._clock.now())
-        self._sync_conversation_boredom(inbox)
+        self._sync_conversation_weariness(inbox)
         if inbox.residence is not None and inbox.residence.conversation == target_key:
             residence = inbox.residence
             if was_active and inbox.active_conversation is None:
@@ -286,7 +287,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             reason=robot_reason(outcome.plan.reason),
             source_record_id=selected.record.id,
         )
-    sample_stay = self._boredom_stay
+    sample_stay = self._weariness_stay
     await self._flush_deferred_records()
     await self._record_reply_reference(thought, outcome.reference_plan, target)
     if self._bound_arrivals != bound_arrivals:
@@ -487,17 +488,21 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                     trace and trace.timed_chat and trace.timed_chat.kind == "followup"
                 ),
             )
+            cold_sample = None
             if (
                 sample_stay is not None
-                and self._boredom_stay is sample_stay
+                and self._weariness_stay is sample_stay
                 and inbox is not None
                 and inbox.residence is sample_stay[0]
                 and inbox.residence_started_at == sample_stay[1]
                 and sample_stay[0].conversation == target_key
                 and outcome.plan is not None
-                and outcome.plan.addressed_to_me is not None
             ):
-                self._boredom.record_reply(outcome.plan.addressed_to_me)
+                cold_sample = outcome.plan.addressed_to_me
+            if target.route is not None and not metadata.get("chat_play"):
+                self._weariness.record_reply(
+                    ConversationKey.from_perception(target), self._clock.now(), cold_sample=cold_sample
+                )
         chat = self._conversation.chat_plugins
         if chat is not None and target_key is not None:
             nudge_target = target_key

@@ -17,6 +17,7 @@ from aureus.heartbeat.events import (
     EVENT_INNER_MONOLOGUE,
     EVENT_REPLY_DELIVERED,
 )
+from aureus.heartbeat.heartbeat_observation import VitalSignsReading
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.timeline import (
@@ -26,7 +27,7 @@ from aureus.timeline import (
     TimelineRecord,
     VisibilityScope,
 )
-from aureus.web.api_contracts import OverviewResponse
+from aureus.web.api_contracts import OverviewResponse, VitalSignsSnapshot
 from aureus.web.core_bridge import Bridge, SameLoopBridge
 from aureus.web.recall_feedback_api import feedback_available
 
@@ -343,25 +344,22 @@ async def _read_timeline_core(
 
 
 async def _read_overview_core(
-    describe_state: Callable[[], Awaitable[str]],
-    cognitive_state: Callable[[], CognitiveState | None],
-    is_thinking: Callable[[], bool],
-    background_snapshot: Callable[[ConversationKey | None], dict[str, Any] | None],
-    working_memory_capacity: Callable[[], int | None],
+    heartbeat: "HeartbeatView",
     maintenance_paused: Callable[[], bool] | None,
 ) -> tuple[dict[str, Any], ConversationKey | None, bool]:
     """在核心循环的同一次回调里读取总览需要的核心状态（D203、3.135）。"""
-    state_text = await describe_state()
-    state = cognitive_state()
-    background_key = _snapshot_conversation(background_snapshot(None))
+    state_text = await heartbeat.async_describe_state()
+    state = heartbeat.cognitive_state
+    background_key = _snapshot_conversation(heartbeat.live_background_image_snapshot(None))
     return (
         {
             "state_text": state_text,
-            "thinking": is_thinking(),
+            "thinking": heartbeat.is_thinking,
             "energy_level": state.energy_level if state else None,
             "energy_tier": state.energy_state if state else "",
             "current_task": state.current_task if state else "",
-            "working_memory_capacity": working_memory_capacity(),
+            "working_memory_capacity": heartbeat.working_memory_capacity(),
+            "vital_signs": _read_vital_signs(heartbeat),
         },
         background_key,
         maintenance_paused() if maintenance_paused else False,
@@ -369,19 +367,26 @@ async def _read_overview_core(
 
 
 async def _read_overview_uncached_core(
-    describe_state: Callable[[], Awaitable[str]],
-    cognitive_state: Callable[[], CognitiveState | None],
-    background_snapshot: Callable[[ConversationKey | None], dict[str, Any] | None],
+    heartbeat: "HeartbeatView",
     maintenance_paused: Callable[[], bool] | None,
-) -> tuple[ConversationKey | None, bool, str, str]:
+) -> tuple[ConversationKey | None, bool, str, str, dict[str, Any] | None]:
     """缓存命中时只读必须保持新鲜的总览字段（D203、D261）。"""
-    state = cognitive_state()
+    state = heartbeat.cognitive_state
     return (
-        _snapshot_conversation(background_snapshot(None)),
+        _snapshot_conversation(heartbeat.live_background_image_snapshot(None)),
         maintenance_paused() if maintenance_paused else False,
-        await describe_state(),
+        await heartbeat.async_describe_state(),
         state.current_task if state else "",
+        _read_vital_signs(heartbeat),
     )
+
+
+def _read_vital_signs(heartbeat: "HeartbeatView") -> dict[str, Any] | None:
+    """读取最近一拍的生命节律。旧心跳适配器没有此能力时返回空。"""
+    snapshot = heartbeat.vital_signs()
+    if snapshot is None:
+        return None
+    return VitalSignsSnapshot.model_validate(snapshot).model_dump()
 
 
 class HeartbeatView(Protocol):
@@ -389,6 +394,10 @@ class HeartbeatView(Protocol):
 
     async def async_describe_state(self) -> str:
         """当前状态的文字说明。"""
+        ...
+
+    def vital_signs(self) -> VitalSignsReading | None:
+        """最近一拍的生命节律读数。"""
         ...
 
     def context_message_limit(self) -> int:
@@ -583,38 +592,32 @@ def register_timeline_routes(
         reused = cached is not None
         if cached is None:
             snapshot, background_key, paused = await bridge.call(
-                lambda: _read_overview_core(
-                    heartbeat.async_describe_state,
-                    lambda: heartbeat.cognitive_state,
-                    lambda: heartbeat.is_thinking,
-                    heartbeat.live_background_image_snapshot,
-                    heartbeat.working_memory_capacity,
-                    maintenance_paused,
-                ),
+                lambda: _read_overview_core(heartbeat, maintenance_paused),
                 name="overview.read_core",
             )
             state_text = snapshot["state_text"]
             current_task = snapshot["current_task"]
+            vital_signs = snapshot["vital_signs"]
             built_at = clock.now()
             if overview_snapshot_cache_enabled:
                 cached = overview_cache.publish(built_at, snapshot)
             else:
                 cached = _OverviewCoreSnapshot(built_at, overview_cache._approved_values(snapshot))
         else:
-            background_key, paused, state_text, current_task = await bridge.call(
-                lambda: _read_overview_uncached_core(
-                    heartbeat.async_describe_state,
-                    lambda: heartbeat.cognitive_state,
-                    heartbeat.live_background_image_snapshot,
-                    maintenance_paused,
-                ),
+            background_key, paused, state_text, current_task, vital_signs = await bridge.call(
+                lambda: _read_overview_uncached_core(heartbeat, maintenance_paused),
                 name="overview.read_uncached_core",
             )
         current_fields = {
             "maintenance_paused": paused,
             "restart_required": restart_required() if restart_required else False,
         }
-        snapshot = {**cached.values, "state_text": state_text, "current_task": current_task}
+        snapshot = {
+            **cached.values,
+            "state_text": state_text,
+            "current_task": current_task,
+            "vital_signs": vital_signs,
+        }
         background_running = (
             background_key is not None
             and allows_conversation is not None

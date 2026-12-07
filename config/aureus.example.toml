@@ -75,16 +75,22 @@ config_version = 1
 # inbox_residence_seconds = 300
 # 其他会话有人 @ 或提及时，是否在规划器上下文中提示；不改变抢占规则（D148）。
 # mention_pull_enabled = true
-# 是否计算群聊会话无聊值；关闭后不追踪此临时状态（D250）。
-# conversation_boredom_enabled = true
+# 是否计算群聊和私聊的会话厌倦值（D338）。
+# conversation_weariness_enabled = true
 # 群聊驻留多久时间项达到满分，范围 60–3600 秒。
-# conversation_boredom_window_seconds = 600
+# conversation_weariness_window_seconds = 600
 # 计算冷落比例时最多参考最近几次已交付回复，范围 2–20。
-# conversation_boredom_reply_window = 5
+# conversation_weariness_reply_window = 5
 # 冷落比例至少需要的已交付回复样本数，范围 2–reply_window。
-# conversation_boredom_min_samples = 2
-# 无聊值达到此阈值时提示规划器考虑结束本轮驻留，范围 0–1。
-# conversation_boredom_high_at = 0.6
+# conversation_weariness_min_samples = 2
+# 厌倦值达到此阈值时建议换话题或收尾，范围 0–1。
+# conversation_weariness_high_at = 0.6
+# 统计群聊和私聊的有效对话轮次的时间窗口。
+# conversation_weariness_private_window_seconds = 1800.0
+# 一次私聊有效轮次的影响经过多少秒后减半。
+# conversation_weariness_private_half_life_seconds = 600.0
+# 私聊厌倦值或群聊连聊项达到满分所需的轮次。
+# conversation_weariness_private_full_turns = 18.0
 # 当前群空闲时，是否在本轮结束后让给其他会话的优先来信（D250）。
 # idle_priority_handoff_enabled = true
 # 消息防抖档位：off / fast / natural / steady。合并同一会话连续来信；
@@ -168,8 +174,6 @@ config_version = 1
 # 分条开启后，已通过再审的回复交给 models.toml 中的 [organs.fast_model] 建议切点。
 # 快速模型只建议在哪里切。缺少可用建议时按文字分段。关掉分条后一条发完。
 # split_reply_enabled = true
-# natural 保留原有自然分段；explicit 只把代码以外明确的 <n> 作为气泡边界。
-# reply_split_mode = "natural"
 # 不超过此字数时整条发，不调用分段器（0 默认关闭，范围 0～500）。
 # short_reply_skip_split_max_chars = 0
 # 下列聊天工具可分别关闭。到期提醒只是一次发言判断，不保证发消息。
@@ -183,8 +187,6 @@ config_version = 1
 # chat_assets_enabled = true
 # 自动分段时最多拆成几条。回复器指定的强制切点仍会保留。
 # max_reply_messages = 4
-# 自动分段时，切点两侧各至少保留多少个字。
-# min_message_chars = 4
 # 启动时把超过此分钟数仍未结清的内部回复草稿标记为失败，不自动补发（范围 1～1440）。
 # incomplete_reply_grace_minutes = 10
 # 某段文字投递失败后不再发送同一回复的剩余段；关闭可对照逐段独立发送。
@@ -293,6 +295,19 @@ config_version = 1
 # social_need_time_constant_hours = 6.0
 # 达到多少算偏高（大于 0、不超过 1）。
 # social_need_high_at = 0.7
+
+# 社交电量（D338）：近期交谈消耗电量，休息恢复，与 Token 预算无关。
+# social_battery_enabled = true
+# social_battery_private_cost = 0.06
+# social_battery_group_cost = 0.035
+# social_battery_recovery_half_life_hours = 2.0
+# social_battery_low_at = 0.25
+
+# 昼夜活力（D338）：根据本地时间平滑调整交流节奏。
+# circadian_enabled = true
+# circadian_peak_hour = 21.0
+# circadian_trough_hour = 4.0
+# circadian_floor = 0.25
 
 # 睡眠：夜间时段（当地时间，包含开始的钟点，不含结束的钟点；开始大于结束表示跨过午夜）。
 # 夜里定时拍放慢；有新消息时照样马上醒来。关掉后也不再告诉它每次停机停了多久。

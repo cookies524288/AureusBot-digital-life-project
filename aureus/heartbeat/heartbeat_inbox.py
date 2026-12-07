@@ -115,6 +115,7 @@ def _observe_debounce(self: Heartbeat, message: InboxMessage) -> None:
         now=now,
         mode=mode,
         monotonic_now=timing_now(),
+        pace_multiplier=self._conversation_pace(message.conversation),
     )
 
 
@@ -179,7 +180,7 @@ def _interrupt_inbox(
     if self._background_image_scope and self._background_image_scope[0] == residence.conversation:
         self._cancel_background_images()
     inbox.interrupt()
-    self._sync_conversation_boredom(inbox)
+    self._sync_conversation_weariness(inbox)
     self._invalidate_judgments(residence=residence)
     if preserve_queued:
         self._release_residence_batches(residence)
@@ -483,7 +484,7 @@ async def _take_in_perceptions(
                 )
             continue
         if (
-            self._config.conversation_boredom_enabled
+            self._config.conversation_weariness_enabled
             and inbox is not None
             and (key := _reply_route(perception)) is not None
             and key.kind == "group"
@@ -492,16 +493,16 @@ async def _take_in_perceptions(
             and (perception.mentioned or perception.quoted_message_id)
             and not any(part.kind == "reaction" for part in perception.components)
         ):
-            self._sync_conversation_boredom(inbox)
-            direct_stay = self._boredom_stay
+            self._sync_conversation_weariness(inbox)
+            direct_stay = self._weariness_stay
             if (
                 await asyncio.to_thread(inbox.is_direct_contact, perception)
                 and direct_stay is not None
-                and self._boredom_stay is direct_stay
+                and self._weariness_stay is direct_stay
                 and inbox.residence is direct_stay[0]
                 and inbox.residence_started_at == direct_stay[1]
             ):
-                self._boredom.note_direct_contact()
+                self._weariness.note_direct_contact()
         heard = _Heard(
             perception,
             record,
@@ -686,5 +687,5 @@ def _expire_inbox_residence(self: Heartbeat, inbox: InboxAttention) -> bool:
     ):
         return False
     self._discard_residence_batches(residence, "会话驻留到期，未开始这批规划。")
-    self._sync_conversation_boredom(inbox)
+    self._sync_conversation_weariness(inbox)
     return True

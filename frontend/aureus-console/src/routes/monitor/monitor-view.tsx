@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { formatRecordTime } from '../timeline-data'
 import { TimelineItem } from '../timeline-item'
 import { issueLevels, issueSources, statusFeeds, type Issue, type MonitorStatus } from './monitor-data'
+import { VitalSignsPanel } from './vital-signs-panel'
 
 export function IssueCard({ issue }: { issue: Issue }) {
   return <Card role="article" className="monitor-issue" data-issue-key={issue.key} data-level={issue.level}>
@@ -45,6 +46,7 @@ export function StatusView({ status }: { status: MonitorStatus }) {
     <StatusCard title="当前状态" label="当前状态" full><div className="monitor-state-lines">
       {overview.state_text.split('\n').filter(line => line.trim()).map((line, index) => <div key={index}>{line}</div>)}
     </div></StatusCard>
+    <VitalSignsPanel signs={overview.vital_signs} />
     {statusFeeds.map((feed, index) => <StatusCard key={feed.id} title={feed.title}
       label={feed.title}>
       <div className="monitor-feed">

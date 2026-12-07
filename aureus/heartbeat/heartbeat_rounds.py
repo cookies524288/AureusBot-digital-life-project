@@ -31,6 +31,7 @@ from aureus.heartbeat.heartbeat_routing import (
 from aureus.heartbeat.inbox_attention import (
     InboxAttention,
 )
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.perception import (
     MessageKind,
     Perception,
@@ -56,11 +57,11 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _sync_conversation_boredom(self: Heartbeat, inbox: InboxAttention) -> None:
+def _sync_conversation_weariness(self: Heartbeat, inbox: InboxAttention) -> None:
     conversation = inbox.active_conversation
     residence = inbox.residence
     started_at = inbox.residence_started_at
-    if not self._config.conversation_boredom_enabled:
+    if not self._config.conversation_weariness_enabled:
         return
     if (
         residence is None
@@ -68,11 +69,11 @@ def _sync_conversation_boredom(self: Heartbeat, inbox: InboxAttention) -> None:
         or conversation.kind != "group"
         or started_at is None
     ):
-        self._boredom.leave()
-        self._boredom_stay = None
-    elif self._boredom_stay != (residence, started_at):
-        self._boredom.enter(conversation, started_at)
-        self._boredom_stay = (residence, started_at)
+        self._weariness.leave()
+        self._weariness_stay = None
+    elif self._weariness_stay != (residence, started_at):
+        self._weariness.enter(conversation, started_at)
+        self._weariness_stay = (residence, started_at)
 
 
 async def _maybe_start_thought(self: Heartbeat) -> None:
@@ -124,7 +125,7 @@ async def _maybe_start_thought(self: Heartbeat) -> None:
     ):
         self._conversation.heuristic_prefetch.cancel_route(active)
         inbox.interrupt()
-        self._sync_conversation_boredom(inbox)
+        self._sync_conversation_weariness(inbox)
         active = None
     queued = self._peek_reply_batch(active, candidate=waiting if handed_off else None)
     unique: dict[int, _Heard] = {}
@@ -259,7 +260,9 @@ async def seconds_until_next_beat(self: Heartbeat) -> float:
     """到下一个定时拍还有多少秒：夜里放慢；攒消息等到点的话，提前到点那一刻。"""
     interval = self._config.tick_interval_seconds
     reading = self._reading
-    if reading is not None and reading.sleep.night and self._body is not None:
+    if reading is not None and reading.circadian.enabled:
+        interval /= max(0.35, reading.circadian.vitality)
+    elif reading is not None and reading.sleep.night and self._body is not None:
         interval = max(interval, self._body.config.night_tick_interval_seconds)
     if self._thought is None:
         inbox = self._platform_inbox
@@ -304,6 +307,24 @@ def _debounce_remaining(self: Heartbeat, batch: Sequence[_Heard]) -> float:
     return max(0.0, debouncer.deadline - self._clock.now().timestamp())
 
 
+def _conversation_pace(self: Heartbeat, key: ConversationKey | None) -> float:
+    """当前会话轻微放慢时的倍率，点名消息仍走固定上限。"""
+    if self._config.roleplay_mode:
+        return 1.0
+    pace = 1.0
+    if self._reading is not None:
+        battery, rhythm = self._reading.social_battery, self._reading.circadian
+        if battery.enabled:
+            pace += 0.35 * max(0.0, 0.6 - battery.level) / 0.6
+        if rhythm.enabled:
+            pace += 0.25 * max(0.0, 0.7 - rhythm.vitality) / 0.7
+    if key is not None:
+        weariness = self._weariness.reading(self._clock.now(), key)
+        if weariness.enabled:
+            pace += 0.25 * max(0.0, weariness.level - 0.5) / 0.5
+    return max(0.75, min(1.8, pace))
+
+
 def _current_strategy(self: Heartbeat) -> ReplyStrategy:
     """按此刻的精力档位选这次回复的做法；没有身体读数时按正常档（D59）。
 
@@ -316,23 +337,16 @@ def _current_strategy(self: Heartbeat) -> ReplyStrategy:
 async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
     changes = tuple(self._live_identity_changes)
     inbox = self._platform_inbox
-    boredom_state = ""
-    if inbox is not None and self._config.conversation_boredom_enabled:
-        self._sync_conversation_boredom(inbox)
-        residence = batch[-1].residence
-        if (
-            residence is not None
-            and residence is inbox.residence
-            and residence.conversation.kind == "group"
-            and residence.conversation == inbox.active_conversation
-            and inbox.residence_started_at is not None
-            and self._boredom.conversation == residence.conversation
-        ):
-            boredom_state = self._boredom.prompt_text(self._clock.now())
+    if inbox is not None:
+        self._sync_conversation_weariness(inbox)
+    target = batch[-1].perception
+    key = ConversationKey.from_perception(target) if target.route is not None else None
+    reading = self._weariness.reading(self._clock.now(), key) if key is not None else None
+    weariness_state = reading.prompt_text() if reading is not None else ""
 
     async def build(*args: Any, **kwargs: Any) -> _ReplyJob:
         return await self._conversation_job(
-            *args, **kwargs, live_changes=changes, boredom_state=boredom_state
+            *args, **kwargs, live_changes=changes, weariness_state=weariness_state
         )
 
     job = await build_reply_job(batch, build)
@@ -364,21 +378,26 @@ async def _conversation_job(
     mood_state: str | None = None,
     agenda_state: str | None = None,
     live_changes: Sequence[IdentityLayer] | None = None,
-    boredom_state: str = "",
+    weariness_state: str = "",
     frozen_history: _ReplyJob | None = None,
 ) -> _ReplyJob:
+    strategy = self._current_strategy()
+    route = ConversationKey.from_perception(target) if target.route is not None else None
+    weariness_high = route is not None and self._weariness.reading(self._clock.now(), route).high
+    if weariness_high or (self._reading is not None and self._reading.social_battery.low):
+        strategy = strategy.shorten()
     return await self._conversation._conversation_job(
         target,
         messages,
         person_id,
         viewer_is_user=viewer_is_user,
         initiative_note=initiative_note,
-        boredom_state=boredom_state,
+        weariness_state=weariness_state,
         mood_state=mood_state,
         agenda_state=agenda_state,
         frozen_history=frozen_history,
         material=ConversationRoundMaterial(
-            strategy=self._current_strategy(),
+            strategy=strategy,
             identity=self._identity,
             body=self._body,
             reading=self._reading,

@@ -313,6 +313,7 @@ export interface components {
       "state_text": string;
       "thinking": boolean;
       "version": string;
+      "vital_signs"?: (components["schemas"]["VitalSignsSnapshot"]) | (null);
       "working_memory_capacity": (number) | (null);
     };
     "PlannerToolResponse": {
@@ -551,6 +552,20 @@ export interface components {
       "account_id": string;
       "platform": string;
       "verified": true;
+    };
+    "VitalSignsSnapshot": {
+      "active_weariness"?: (number) | (null);
+      "active_weariness_high"?: boolean;
+      "active_weariness_scope"?: (string) | (null);
+      "circadian_label"?: (string) | (null);
+      "circadian_vitality"?: (number) | (null);
+      "global_boredom"?: (number) | (null);
+      "global_boredom_high"?: boolean;
+      "last_boredom_relief"?: (string) | (null);
+      "social_battery"?: (number) | (null);
+      "social_battery_low"?: boolean;
+      "social_need"?: (number) | (null);
+      "social_need_high"?: boolean;
     };
     "_Confirmation": {
       "password": string;

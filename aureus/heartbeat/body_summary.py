@@ -10,7 +10,7 @@ from aureus.common import BodyConfig
 
 _HEADER = "【身体状态】"
 _HONESTY_NOTE = (
-    "以上是你真实的身体状态，都来自账本和时钟的实际记录，不是你想象出来的。"
+    "以上是你真实的身体状态，来自账本、时间线和时钟的实际记录。"
     "被问起、或者聊到相关的事时，可以用自然的口吻说出来，但只能说上面有的数字和原因："
     "不要夸大，也不要编造这里没有的感受。没人问起就不必主动提。"
     "你的行为（回复快慢、用什么模型）已经由程序按这些状态调整好了，不需要你再演出来。"
@@ -65,6 +65,13 @@ def describe_body_state(reading: BodyReading, config: BodyConfig, reply_approach
             else f"距上次和用户好好聊过 {social.hours_since:.1f} 小时"
         )
         lines.append(f"社交需求 {social.level:.0%}（{level}）：{elapsed}")
+    if reading.social_battery.enabled:
+        battery = reading.social_battery
+        suffix = "（偏低，独处一会儿就能恢复）" if battery.low else ""
+        lines.append(f"社交电量 {battery.level:.0%}{suffix}")
+    if reading.circadian.enabled:
+        rhythm = reading.circadian
+        lines.append(f"昼夜活力 {rhythm.vitality:.0%}（{rhythm.label}）")
     if reply_approach:
         lines.append(f"这次回复的做法：{reply_approach}")
     lines.append(_HONESTY_NOTE)

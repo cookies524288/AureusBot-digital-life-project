@@ -119,6 +119,23 @@ class ReplyReferenceResponse(BaseModel):
     channel: Any
 
 
+class VitalSignsSnapshot(BaseModel):
+    """生命节律面板所需的数值与状态。"""
+
+    social_battery: float | None = None
+    social_battery_low: bool = False
+    circadian_vitality: float | None = None
+    circadian_label: str | None = None
+    social_need: float | None = None
+    social_need_high: bool = False
+    active_weariness: float | None = None
+    active_weariness_high: bool = False
+    active_weariness_scope: str | None = None
+    global_boredom: float | None = None
+    global_boredom_high: bool = False
+    last_boredom_relief: str | None = None
+
+
 class OverviewResponse(BaseModel):
     """总览的核心状态快照。"""
 
@@ -135,6 +152,7 @@ class OverviewResponse(BaseModel):
     stale: bool
     background_images_running: bool = False
     reply_reference: ReplyReferenceResponse | None
+    vital_signs: VitalSignsSnapshot | None = None
 
 
 class RuntimeFieldMetadata(BaseModel):

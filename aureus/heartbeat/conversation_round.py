@@ -226,7 +226,7 @@ class _ReplyJob:
     recall_key: PrefetchKey | None = None
     has_inbound_source: bool = False
     has_platform_source: bool = False
-    boredom_state: str = ""
+    weariness_state: str = ""
 
     def quote_distance(self, target: TimelineRecord, *, now: datetime) -> QuoteDistance:
         """按本轮冻结的 history/messages 计算最终目标距离。"""

@@ -59,7 +59,7 @@ from aureus.heartbeat import (
 )
 from aureus.heartbeat import persona_growth_runner as growth
 from aureus.heartbeat.agenda_hooks import AgendaHooks
-from aureus.heartbeat.boredom import ConversationBoredomTracker
+from aureus.heartbeat.weariness import ConversationWearinessTracker
 from aureus.heartbeat.conversation import (
     ConversationFlow,
     _Heard,
@@ -286,8 +286,8 @@ class Heartbeat:
             if inbox_store is not None
             else None
         )
-        self._boredom = ConversationBoredomTracker(config)
-        self._boredom_stay: tuple[InboxResidence, datetime] | None = None
+        self._weariness = ConversationWearinessTracker(config)
+        self._weariness_stay: tuple[InboxResidence, datetime] | None = None
         self._identity_history = identity_history
         self._samples = samples
         self._last_sample_at: datetime | None = None  # 上一次记样本的时刻
@@ -549,6 +549,7 @@ class Heartbeat:
             self._send_reply_part,
             self._record_discarded_reply,
             lambda: self._wake.set(),
+            conversation_pace=self._conversation_pace,
         )
         self._interests = None if config.roleplay_mode else interests
         self._findings = findings
@@ -825,7 +826,7 @@ class Heartbeat:
         await self._watch_emergency_stop()
         inbox = self._platform_inbox
         if inbox is not None:
-            self._sync_conversation_boredom(inbox)
+            self._sync_conversation_weariness(inbox)
             await self._take_inbox_priority(inbox)
         # D76：先收下已到的来信，不能把发送前排队的消息算作发送后的回应。
         await self._take_in_perceptions()
@@ -850,14 +851,14 @@ class Heartbeat:
             await self._take_active_inbox(inbox)
         await self._memory.index_more()
         self._maybe_start_indexing()
-        self._read_body()
+        await self._read_body()
         await self._check_stress()
         await self._agenda_hooks.check_agenda()
         expired = inbox is not None and self._expire_inbox_residence(inbox)
         await self._maybe_recheck_chat()
         if inbox is not None:
             await self._maybe_select_inbox(inbox, had_thought=had_thought and not expired)
-            self._sync_conversation_boredom(inbox)
+            self._sync_conversation_weariness(inbox)
         thought = self._thought
         if (
             self._unanswered
@@ -904,7 +905,8 @@ class Heartbeat:
         await self._broadcast_cognitive_state()
         await self._record_body_sample()
 
-    _sync_conversation_boredom = heartbeat_rounds._sync_conversation_boredom
+    _sync_conversation_weariness = heartbeat_rounds._sync_conversation_weariness
+    _conversation_pace = heartbeat_rounds._conversation_pace
 
     async def wait_for_thought(self) -> None:
         """等进行中的想法有结果（结果由下一拍处理）。没有在想就立即返回。"""
@@ -1066,6 +1068,7 @@ class Heartbeat:
 
     _decline_unanswered = heartbeat_rounds._decline_unanswered
     _read_body = heartbeat_observation._read_body
+    vital_signs = heartbeat_observation.vital_signs
     _record_body_sample = heartbeat_observation._record_body_sample
     _check_stress = heartbeat_observation._check_stress
 

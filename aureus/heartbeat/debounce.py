@@ -66,6 +66,7 @@ class MessageDebouncer:
         now: float,
         mode: DebounceMode = "natural",
         monotonic_now: float | None = None,
+        pace_multiplier: float = 1.0,
     ) -> str:
         """更新截止时间并返回本次规则说明；预处理耗时也占用 8 秒/1 秒上限。
 
@@ -119,7 +120,7 @@ class MessageDebouncer:
             else:
                 wait = waits.same_author if author == previous_author else waits.different_author
                 reasons.append(f"{'同人续发' if author == previous_author else '换人'} {wait:g} 秒")
-            candidate = arrival + wait
+            candidate = arrival + wait * pace_multiplier
             # 纯表情包仍可把截止时间提前，但不能在已有批次上继续续长。
             if is_pure_emoji and not new_batch and self._deadline is not None:
                 reasons.append("纯表情包不延长等待")

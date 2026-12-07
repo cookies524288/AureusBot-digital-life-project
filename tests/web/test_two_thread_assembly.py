@@ -96,6 +96,9 @@ class SlowHeartbeat:
     def live_background_image_snapshot(self, _conversation: object = None) -> None:
         return None
 
+    def vital_signs(self) -> None:
+        return None
+
     async def async_describe_state(self) -> str:
         self.started.set()
         await asyncio.sleep(0.5)

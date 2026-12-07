@@ -42,6 +42,11 @@ class ReplyStrategy:
     # 因为压力偏高，做法比精力档位低了一档（D70）；tier 仍是精力档位本身。
     stress_lowered: bool = False
 
+    def shorten(self) -> "ReplyStrategy":
+        """当前会话需要减轻交流负担时，只收窄篇幅。"""
+        length = self.length_limit or ReplyLength.LONG
+        return replace(self, length_limit=length.lowered())
+
     @property
     def effective_tier(self) -> EnergyTier | None:
         """实际按哪一档做：压力降档时比精力档位低一档（D70），判断器官按它决定调不调。"""

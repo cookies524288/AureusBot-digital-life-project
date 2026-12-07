@@ -748,10 +748,10 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         return self
 
     @model_validator(mode="after")
-    def validate_conversation_boredom_samples(self) -> Self:
-        """无聊值最少样本数不能超过纳入计算的回复窗口。"""
-        if self.conversation_boredom_min_samples > self.conversation_boredom_reply_window:
+    def validate_conversation_weariness_samples(self) -> Self:
+        """群聊冷落最少样本数不能超过纳入计算的回复窗口。"""
+        if self.conversation_weariness_min_samples > self.conversation_weariness_reply_window:
             raise ValueError(
-                "conversation_boredom_min_samples 不能超过 conversation_boredom_reply_window"
+                "conversation_weariness_min_samples 不能超过 conversation_weariness_reply_window"
             )
         return self

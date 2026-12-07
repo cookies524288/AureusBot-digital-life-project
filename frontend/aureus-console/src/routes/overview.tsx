@@ -12,6 +12,7 @@ import { runActiveRequest, useInitialReadWait } from '../lib/wait';
 import { accessRevoked, displayError, eventName, formatRecordTime, readTimeline } from './timeline-data';
 import type { ReplyMonologue, TimelineRecord } from './timeline-data';
 import { callStatus, durationText, objectEntries, plannerAction } from './timeline-item';
+import { VitalSignsPanel } from './monitor/vital-signs-panel';
 import './console-pages.css';
 import './overview.css';
 
@@ -292,6 +293,7 @@ export default function Overview() {
           {stateLines.length > 3 && <details><summary>更多状态（{stateLines.length - 3}）</summary>
             {stateLines.slice(3).map((line, index) => <p key={index}>{line}</p>)}</details>}</div>
         </OverviewTile>
+        <VitalSignsPanel signs={visible.vital_signs} />
       </>}
       <OverviewTile><Inline className="ov-card-head" justify="between" wrap={false}><h2 className="ov-label"><ShellIcon name="callDetail" />调用详情</h2>
         <span className="ov-period">最新一轮</span></Inline><div className="ov-call-body">

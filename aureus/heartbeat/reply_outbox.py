@@ -114,16 +114,19 @@ class ReplyOutbox:
         send: _Send,
         record_discard: Callable[[TimelineRecord, int | None], None],
         wake: Callable[[], None],
+        *,
+        conversation_pace: Callable[[ConversationKey | None], float] | None = None,
     ) -> None:
         self._clock = clock
         self._config = config
         self._send = send
         self._record_discard = record_discard
         self._wake = wake
+        self._conversation_pace = conversation_pace
         self._conversations: dict[_Address, _ConversationOutbox] = {}
         self._awaiting_receipt: dict[_Address, int] = {}
 
-    def _typing_delay(self, text: str) -> float:
+    def _typing_delay(self, text: str, pace_multiplier: float) -> float:
         config = self._config
         if not config.typing_delay_enabled:
             return 0.0
@@ -133,7 +136,7 @@ class ReplyOutbox:
             + (len(text) - han_characters) * config.typing_other_seconds
             + uniform(config.typing_jitter_min_seconds, config.typing_jitter_max_seconds)
         )
-        return round(delay / config.typing_speed_multiplier, 6)
+        return round(delay * pace_multiplier / config.typing_speed_multiplier, 6)
 
     def has_pending(self, target: Perception) -> bool:
         """查看目标会话是否还在投递之前的回复。"""
@@ -168,11 +171,17 @@ class ReplyOutbox:
         if qq_action is not None and (emoji is not None or (qq_action.kind == "at") != bool(parts)):
             return False
         address = _address(target)
+        pace_multiplier = (
+            self._conversation_pace(address if isinstance(address, ConversationKey) else None)
+            if self._conversation_pace is not None
+            else 1.0
+        )
         queue = self._conversations.get(address)
         if queue is None:
             queue = self._conversations[address] = _ConversationOutbox(deque(), self._clock.now())
         timed_parts: deque[tuple[_Part, float]] = deque(
-            (part, self._typing_delay(part) if index else 0.0) for index, part in enumerate(parts)
+            (part, self._typing_delay(part, pace_multiplier) if index else 0.0)
+            for index, part in enumerate(parts)
         )
         if qq_action is not None:
             if qq_action.kind == "at":

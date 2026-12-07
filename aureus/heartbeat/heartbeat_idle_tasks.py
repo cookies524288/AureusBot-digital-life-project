@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -210,9 +211,15 @@ async def _reflection_to_share(self: Heartbeat, now: datetime) -> TimelineRecord
 
 
 def _read_initiative_body(self: Heartbeat) -> BodyReading | None:
-    if self._body is not None:
-        self._reading = self._body.read(last_conversation_at=self._last_conversation_at)
-    return self._reading
+    reading = self._reading
+    if reading is None or self._body is None or not reading.circadian.enabled:
+        return reading
+    # 低活力时提高闲聊门槛，日程和新发现仍可单独触发主动评估。
+    social = reading.social_need
+    threshold = 1 - (1 - self._body.config.social_need_high_at) * reading.circadian.vitality
+    return replace(
+        reading, social_need=replace(social, high=social.high and social.level >= threshold)
+    )
 
 
 async def _maybe_start_exploration(self: Heartbeat) -> None:

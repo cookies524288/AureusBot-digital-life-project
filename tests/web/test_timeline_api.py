@@ -31,6 +31,7 @@ from aureus.heartbeat.events import (
     EVENT_RECALL_REPLY_DELIVERED,
     EVENT_REPLY_DELIVERED,
 )
+from aureus.heartbeat.heartbeat_observation import VitalSignsReading
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.live import LiveEventHub
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
@@ -100,6 +101,10 @@ class FakeHeartbeat:
         self.summaries: dict[str, str] = {}
         self.focus: tuple[int, int | None] | None = None
         self.capacity: int | None = None
+        self.vital_signs_value: VitalSignsReading | None = None
+
+    def vital_signs(self) -> VitalSignsReading | None:
+        return self.vital_signs_value
 
     def set_maintenance_paused(self, paused: bool) -> None:
         self.maintenance_paused = paused
@@ -1157,6 +1162,7 @@ def test_overview_before_and_after_the_first_beat(rig: Rig) -> None:
         "maintenance_paused": False,
         "built_at": NOW.isoformat(),
         "stale": False,
+        "vital_signs": None,
     }
     rig.heartbeat.cognitive_state = CognitiveState(
         energy_level=0.2, energy_state="低电量", current_task="回复用户"

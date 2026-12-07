@@ -1,5 +1,6 @@
 """反馈预期差改变真实浓度，并通过时间线保留依据。"""
 
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from aureus.feedback import (
 from aureus.feedback.store import SELF_TALK_CONTINUATION
 from aureus.heartbeat.events import EVENT_HORMONE_TRIGGERED, EVENT_MESSAGE
 from aureus.heartbeat.feedback_hormones import FeedbackHormones
+from aureus.heartbeat.perception import Perception, TrustLevel
 from aureus.hormones import HormoneKind
 from aureus.timeline import ActorType, VisibilityScope
 from tests.heartbeat.test_hormones_behavior import Env
@@ -78,3 +80,37 @@ async def test_restart_recovers_live_bound_channel_from_legacy_inbound_row(env: 
     assert target is not None
     assert target.channel == "terminal"
     assert target.sender_id == "local"
+
+
+@pytest.mark.asyncio
+async def test_two_unexpected_outcomes_skip_the_default_fatigue_wait(
+    env: Env, tmp_path: Path
+) -> None:
+    rig, hormones = env.build([])
+    heartbeat = rig.heartbeat
+    assert hormones is not None and heartbeat._body is not None
+    source = rig.timeline.append(EVENT_MESSAGE, "合成反馈来源", ActorType.ME)
+    assert heartbeat.submit(
+        Perception(
+            "terminal",
+            "local",
+            "冒泡",
+            VisibilityScope.USER_ONLY,
+            TrustLevel.VERIFIED_USER,
+        )
+    )
+    await heartbeat._take_in_perceptions()
+    reading = heartbeat._body.read()
+    heartbeat._reading = replace(reading, fatigue=replace(reading.fatigue, high=True))
+    assert await heartbeat._batch_wait_remaining() > 0
+
+    store = FeedbackStore(tmp_path / "aureus.db", clock=env.clock)
+    store.open()
+    try:
+        settle = FeedbackHormones(hormones, None, rig.timeline, env.clock)
+        for category in (COMMITMENT_KEPT, PROACTIVE_CONTACT):
+            feedback_id = store.record_expectation(category, 0.9, source.id)
+            await settle.record_async(store.record_outcome(feedback_id, Outcome.FAILURE))
+        assert await heartbeat._batch_wait_remaining() == 0
+    finally:
+        store.close()

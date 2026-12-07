@@ -2032,6 +2032,16 @@
             "title": "Version",
             "type": "string"
           },
+          "vital_signs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VitalSignsSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "working_memory_capacity": {
             "anyOf": [
               {
@@ -3549,6 +3559,121 @@
           "verified"
         ],
         "title": "VerifiedRobot",
+        "type": "object"
+      },
+      "VitalSignsSnapshot": {
+        "description": "生命节律面板所需的数值与状态。",
+        "properties": {
+          "active_weariness": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Weariness"
+          },
+          "active_weariness_high": {
+            "default": false,
+            "title": "Active Weariness High",
+            "type": "boolean"
+          },
+          "active_weariness_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Weariness Scope"
+          },
+          "circadian_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Circadian Label"
+          },
+          "circadian_vitality": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Circadian Vitality"
+          },
+          "global_boredom": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Global Boredom"
+          },
+          "global_boredom_high": {
+            "default": false,
+            "title": "Global Boredom High",
+            "type": "boolean"
+          },
+          "last_boredom_relief": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Boredom Relief"
+          },
+          "social_battery": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Social Battery"
+          },
+          "social_battery_low": {
+            "default": false,
+            "title": "Social Battery Low",
+            "type": "boolean"
+          },
+          "social_need": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Social Need"
+          },
+          "social_need_high": {
+            "default": false,
+            "title": "Social Need High",
+            "type": "boolean"
+          }
+        },
+        "title": "VitalSignsSnapshot",
         "type": "object"
       },
       "_Confirmation": {

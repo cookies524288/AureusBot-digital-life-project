@@ -53,6 +53,7 @@ BACKGROUND_OBJECTS = {
     ("index", "ux_background_jobs_active_unique"),
 }
 POST_BASELINE_MIGRATION_OBJECTS = set(POST_BASELINE_OBJECTS)
+VITAL_SIGNS_COLUMNS = ("social_battery", "circadian_vitality", "global_boredom")
 SYNTHETIC_MIGRATION_PARAMETER = "synthetic private migration value"
 SYNTHETIC_MIGRATION_SQL = "INSERT INTO missing_migration_table VALUES (?)"
 HISTORICAL_BUNDLE_VECTORS_DDL = """CREATE TABLE IF NOT EXISTS memory_bundle_vectors (
@@ -541,6 +542,7 @@ def test_prepare_database_stamps_existing_rows_unchanged(tmp_path: Path) -> None
             target_version(),
         )
     after = _database_snapshot(paths.database_file)
+    _strip_vital_signs_columns(after)
     assert {
         key: sql
         for key, sql in after.items()
@@ -573,6 +575,7 @@ def test_prepare_database_preserves_retired_bundle_vectors(tmp_path: Path) -> No
         del after[key]
     for key in POST_BASELINE_MIGRATION_OBJECTS:
         del after[key]
+    _strip_vital_signs_columns(after)
     assert after == before
     for database_file in (paths.database_file, result.backup_path):
         with closing(sqlite3.connect(database_file)) as database:
@@ -625,6 +628,7 @@ def test_prepare_database_preserves_retired_language_package_corpus(tmp_path: Pa
     del after[("table", "alembic_version")]
     for key in BACKGROUND_OBJECTS | POST_BASELINE_MIGRATION_OBJECTS:
         del after[key]
+    _strip_vital_signs_columns(after)
     assert after == before
     for database_file in (paths.database_file, result.backup_path):
         with closing(sqlite3.connect(database_file)) as database:
@@ -778,6 +782,7 @@ def test_existing_inbox_altered_by_store_survives_import_and_baseline(
         upgraded_sql.pop(key)
     for key in POST_BASELINE_MIGRATION_OBJECTS:
         upgraded_sql.pop(key)
+    _strip_vital_signs_columns(upgraded_sql)
     assert original_sql == upgraded_sql
     assert InboxStore(imported.database_file, clock).list_messages(conversation) == before
 
@@ -1724,6 +1729,17 @@ def _expect_qq_group_badge_columns(schema: dict[tuple[str, str], str | None]) ->
     )
 
 
+def _strip_vital_signs_columns(schema: dict[tuple[str, str], str | None]) -> None:
+    """在基线对比中只排除已单独测试的 0012 新列。"""
+    key = ("table", "body_samples")
+    sql = schema[key]
+    assert sql is not None
+    for column in VITAL_SIGNS_COLUMNS:
+        assert f", {column} REAL" in sql
+        sql = sql.replace(f", {column} REAL", "")
+    schema[key] = sql
+
+
 def _database_snapshot(database: Path) -> dict[tuple[str, str], str | None]:
     with closing(sqlite3.connect(database)) as connection:
         return {
@@ -1815,3 +1831,24 @@ def test_qzone_migration_upgrade_and_downgrade(
         names = {row[0] for row in connection.execute("SELECT name FROM sqlite_master")}
         assert not {"qq_like_ledger", "qzone_feeds", "qzone_action_ledger"} & names
         assert connection.execute("SELECT scope_key FROM session_settings").fetchone() == ("keep",)
+
+
+def test_vital_signs_migration_keeps_older_body_samples(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    paths.data_dir.mkdir(parents=True)
+    monkeypatch.setenv("AUREUS_DB_PATH", str(paths.database_file))
+    config = migrations._alembic_config()
+    command.upgrade(config, "0011_session_learning_switch")
+    with closing(_database(paths)) as connection, connection:
+        connection.execute(
+            "INSERT INTO body_samples (timestamp, energy_tier, fatigue_level, night, focus, inbox_count)"
+            " VALUES (?, '正常', 0.5, 1, '合成记录', 2)", (NOW.isoformat(),)
+        )
+    command.upgrade(config, "0012_body_vital_signs")
+    with closing(_database(paths)) as connection:
+        assert connection.execute(
+            "SELECT fatigue_level, night, focus, inbox_count, social_battery, circadian_vitality,"
+            " global_boredom FROM body_samples"
+        ).fetchone() == (0.5, 1, "合成记录", 2, None, None, None)

@@ -68,7 +68,7 @@ async def test_text_receipts_count_once_and_failure_counts_zero(
         heart.on_inbox_message(save(store, "current", "入场", mentioned=True))
         await finish_round(heart)
         assert [message.content for message in sent] == ["第一段"]
-        assert heart._boredom.reading(clock.now()).sample_count == 0
+        assert heart._weariness.reading(clock.now()).sample_count == 0
         first = sent[0]
         assert first.confirm_delivery is not None and first.report_delivery_failure is not None
         if accepted:
@@ -79,19 +79,19 @@ async def test_text_receipts_count_once_and_failure_counts_zero(
             first.confirm_delivery()
         clock.advance(timedelta(seconds=10))
         await heart.beat()
-        assert heart._boredom.reading(clock.now()).sample_count == int(accepted)
+        assert heart._weariness.reading(clock.now()).sample_count == int(accepted)
         if accepted:
             assert len(sent) == 2
             assert sent[1].confirm_delivery is not None
             sent[1].confirm_delivery()
             await heart.beat()
-            reading = heart._boredom.reading(clock.now())
+            reading = heart._weariness.reading(clock.now())
             assert (reading.sample_count, reading.cold_count) == (1, 1)
         records = heart._timeline.query(
             TimelineQuery(event_type="message", metadata={"outbox_internal": True})
         )
         assert records[-1].metadata["plan"]["addressed_to_me"] == "no"
-        assert all("会话无聊值" not in request.prompt for request in organs.plans)
+        assert all("群聊厌倦值" not in request.prompt for request in organs.plans)
 
 
 @pytest.mark.parametrize("switch_group", [True, False])
@@ -138,11 +138,11 @@ async def test_late_receipt_after_leave_and_same_group_reentry_is_ignored(
         assert old.confirm_delivery is not None
         old.confirm_delivery()
         await heart.beat()
-        assert heart._boredom.reading(clock.now()).sample_count == 0
+        assert heart._weariness.reading(clock.now()).sample_count == 0
         assert sent[-1].confirm_delivery is not None
         sent[-1].confirm_delivery()
         await heart.beat()
-        assert heart._boredom.reading(clock.now()).sample_count == 1
+        assert heart._weariness.reading(clock.now()).sample_count == 1
 
 
 @pytest.mark.parametrize("kind", ["emoji", "action", "missing-plan", "missing-addressed"])
@@ -173,7 +173,7 @@ async def test_nontext_and_unknown_plans_do_not_count(
         assert len(sent) == 1 and sent[0].confirm_delivery is not None
         sent[0].confirm_delivery()
         await heart.beat()
-        assert heart._boredom.reading(clock.now()).sample_count == 0
+        assert heart._weariness.reading(clock.now()).sample_count == 0
 
 
 @pytest.mark.parametrize(
@@ -191,7 +191,7 @@ async def test_direct_contact_only_changes_current_latest_cold_sample(
             assert sent[-1].confirm_platform_delivery is not None
             sent[-1].confirm_platform_delivery(f"reply-{number}")
             await heart.beat()
-        before = heart._boredom.reading(clock.now())
+        before = heart._weariness.reading(clock.now())
         assert (before.cold_count, before.sample_count) == (2, 2)
         clock.advance(timedelta(seconds=30))
         if contact == "quote":
@@ -219,13 +219,13 @@ async def test_direct_contact_only_changes_current_latest_cold_sample(
             perception = replace(perception, components=(MessageComponent(contact, 0),))
         assert heart.submit(perception)
         await heart._take_in_perceptions()
-        after = heart._boredom.reading(clock.now())
+        after = heart._weariness.reading(clock.now())
         assert after.sample_count == 2
         assert after.cold_count == (1 if contact in ("mention", "quote", "poke") else 2)
         assert after.stay_seconds == before.stay_seconds + 30
         active_inbox(heart).interrupt()
         await heart.beat()
-        assert heart._boredom.reading(clock.now()).sample_count == 0
+        assert heart._weariness.reading(clock.now()).sample_count == 0
 
 
 async def test_group_planner_context_includes_first_cold_sample_only(
@@ -240,7 +240,7 @@ async def test_group_planner_context_includes_first_cold_sample_only(
     ):
         heart.on_inbox_message(save(store, "current", "入场", mentioned=True))
         await finish_round(heart)
-        assert "会话无聊值" not in organs.plans[0].system_context
+        assert "群聊厌倦值" not in organs.plans[0].system_context
         assert sent[-1].confirm_platform_delivery is not None
         sent[-1].confirm_platform_delivery("reply-0")
         await heart.beat()
@@ -248,18 +248,18 @@ async def test_group_planner_context_includes_first_cold_sample_only(
         heart.on_inbox_message(save(store, "current", "继续聊天"))
         await finish_round(heart)
         prompt = organs.plans[-1].system_context
-        assert "会话无聊值" in prompt
+        assert "群聊厌倦值" in prompt
         assert "冷落 1/1" in prompt
-        assert "可以考虑 stay_in_conversation=false" not in prompt
+        assert "设置 stay_in_conversation=false" not in prompt
         reply_request = next(
             request for request in organs.replies if request.context.get("task") == "reply"
         )
-        assert "会话无聊值" not in reply_request.system_context
+        assert "群聊厌倦值" not in reply_request.system_context
 
 
-async def test_boredom_context_threshold_controls_soft_leave_hint(tmp_path: Path) -> None:
+async def test_weariness_context_threshold_controls_soft_leave_hint(tmp_path: Path) -> None:
     organs = ColdOrgans()
-    config = immediate_config(conversation_boredom_high_at=0.6)
+    config = immediate_config(conversation_weariness_high_at=0.6)
     async with running_heart(tmp_path, config, organs, confirms_delivery=True) as (
         heart,
         store,
@@ -275,7 +275,7 @@ async def test_boredom_context_threshold_controls_soft_leave_hint(tmp_path: Path
         clock.advance(timedelta(seconds=200))
         heart.on_inbox_message(save(store, "current", "第二轮"))
         await finish_round(heart)
-        assert "可以考虑 stay_in_conversation=false" not in organs.plans[-1].system_context
+        assert "设置 stay_in_conversation=false" not in organs.plans[-1].system_context
         assert sent[-1].confirm_platform_delivery is not None
         sent[-1].confirm_platform_delivery("reply-1")
         await heart.beat()
@@ -284,15 +284,15 @@ async def test_boredom_context_threshold_controls_soft_leave_hint(tmp_path: Path
         heart.on_inbox_message(save(store, "current", "第三轮"))
         await finish_round(heart)
         assert "冷落 2/2" in organs.plans[-1].system_context
-        assert "会话无聊值" in organs.plans[-1].system_context
-        assert "可以考虑 stay_in_conversation=false" in organs.plans[-1].system_context
+        assert "群聊厌倦值" in organs.plans[-1].system_context
+        assert "设置 stay_in_conversation=false" in organs.plans[-1].system_context
         assert any(request.context.get("task") == "reply" for request in organs.replies)
-        assert all("会话无聊值" not in request.system_context for request in organs.replies)
+        assert all("群聊厌倦值" not in request.system_context for request in organs.replies)
 
 
 async def test_high_threshold_keeps_leave_hint_absent(tmp_path: Path) -> None:
     organs = ColdOrgans()
-    config = immediate_config(conversation_boredom_high_at=1.0)
+    config = immediate_config(conversation_weariness_high_at=1.0)
     async with running_heart(tmp_path, config, organs, confirms_delivery=True) as (
         heart,
         store,
@@ -316,18 +316,16 @@ async def test_high_threshold_keeps_leave_hint_absent(tmp_path: Path) -> None:
         heart.on_inbox_message(save(store, "current", "第三轮"))
         await finish_round(heart)
         prompt = organs.plans[-1].system_context
-        assert "会话无聊值" in prompt
+        assert "群聊厌倦值" in prompt
         assert "冷落 2/2" in prompt
-        assert "可以考虑 stay_in_conversation=false" not in prompt
+        assert "设置 stay_in_conversation=false" not in prompt
 
 
 @pytest.mark.parametrize("disabled", [True, False])
-async def test_private_and_disabled_boredom_context_is_absent(
-    tmp_path: Path, disabled: bool
-) -> None:
+async def test_private_weariness_appears_only_when_enabled(tmp_path: Path, disabled: bool) -> None:
     organs = ColdOrgans()
     config = immediate_config(
-        conversation_boredom_enabled=not disabled,
+        conversation_weariness_enabled=not disabled,
         message_debounce_mode="off",
     )
     async with running_heart(tmp_path, config, organs, confirms_delivery=True) as (
@@ -358,4 +356,5 @@ async def test_private_and_disabled_boredom_context_is_absent(
             assert heart.submit(message.perception)
         await finish_round(heart)
         assert organs.plans[-1].system_context
-        assert "会话无聊值" not in organs.plans[-1].system_context
+        assert "群聊厌倦值" not in organs.plans[-1].system_context
+        assert ("私聊互动饱和度" in organs.plans[-1].system_context) is not disabled

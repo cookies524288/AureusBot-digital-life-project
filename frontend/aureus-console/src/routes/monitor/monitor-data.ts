@@ -24,7 +24,7 @@ export const initialIssueFilter: IssueFilter = { hours: 24, level: '', source: '
 export type IssuesPage = EndpointResponse<'GET /api/monitor/issues'>
 export type Issue = IssuesPage['items'][number]
 type MonitorOverview = Pick<EndpointResponse<'GET /api/overview'>,
-  'thinking' | 'maintenance_paused' | 'current_task' | 'energy_level' | 'energy_tier' | 'state_text'>
+  'thinking' | 'maintenance_paused' | 'current_task' | 'energy_level' | 'energy_tier' | 'state_text' | 'vital_signs'>
 
 export const statusFeeds = [
   { id: 'hormones', title: '激素', hours: 72, limit: 10, types: 'hormone_triggered,judgment',

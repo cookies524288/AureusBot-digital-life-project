@@ -8,12 +8,18 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from math import exp
+from math import cos, exp, pi
+from typing import Literal
 
 from aureus.common import BodyConfig
 
 # 自检通知里最多列几条失败原因：够定位问题，又不会刷屏。
 MAX_FAILURE_REASONS = 3
+SOCIAL_BATTERY_WINDOW_HOURS = 12
+_HOURS_PER_DAY = 24.0
+_AFTERNOON_DIP_HOUR = 14.0
+_AFTERNOON_DIP_WIDTH_HOURS = 3.0
+_AFTERNOON_DIP_DEPTH = 0.12
 
 
 @dataclass(frozen=True)
@@ -62,6 +68,91 @@ class SocialNeedReading:
     level: float = 0.0
     hours_since: float | None = None
     high: bool = False
+
+
+@dataclass(frozen=True)
+class SocialBatteryReading:
+    """近期真正在聊天上花掉的电量（D338）。"""
+
+    enabled: bool = False
+    level: float = 1.0
+    low: bool = False
+    recent_cost: float = 0.0
+
+
+CircadianPhase = Literal["dawn", "morning", "afternoon_dip", "evening_peak", "late_night"]
+
+
+@dataclass(frozen=True)
+class CircadianReading:
+    """本地作息时段及此刻的连续活力读数（D338）。"""
+
+    enabled: bool = False
+    vitality: float = 1.0
+    phase: CircadianPhase = "evening_peak"
+    label: str = "晚间活跃期"
+
+
+def compute_social_battery(
+    deliveries: Sequence[tuple[datetime, bool]],
+    now: datetime,
+    config: BodyConfig,
+    *,
+    night: bool = False,
+) -> SocialBatteryReading:
+    """按成功送达的群聊或私聊回复及其衰减计算电量。"""
+    if not config.social_battery_enabled:
+        return SocialBatteryReading()
+    half_life = config.social_battery_recovery_half_life_hours / (2 if night else 1)
+    cost = 0.0
+    for delivered_at, is_group in deliveries:
+        age = max(0.0, (now - delivered_at).total_seconds()) / 3600.0
+        if age <= SOCIAL_BATTERY_WINDOW_HOURS:
+            base = (
+                config.social_battery_group_cost if is_group else config.social_battery_private_cost
+            )
+            cost += base * 2 ** (-age / half_life)
+    level = max(0.0, 1.0 - cost)
+    return SocialBatteryReading(True, level, level < config.social_battery_low_at, cost)
+
+
+def _circadian_phase(hour: float) -> tuple[CircadianPhase, str]:
+    if 5.0 <= hour < 8.0:
+        return "dawn", "清晨渐醒"
+    if 8.0 <= hour < 12.0:
+        return "morning", "上午清醒期"
+    if 12.0 <= hour < 17.0:
+        return "afternoon_dip", "午后轻度犯懒"
+    if 17.0 <= hour < 23.0:
+        return "evening_peak", "晚间活跃期"
+    return "late_night", "深夜低谷期"
+
+
+def compute_circadian_vitality(local_now: datetime, config: BodyConfig) -> CircadianReading:
+    """用昼夜两段余弦和午后轻倦项计算连续活力。"""
+    if not config.circadian_enabled:
+        return CircadianReading()
+    hour = (
+        local_now.hour
+        + (local_now.minute + (local_now.second + local_now.microsecond / 1e6) / 60) / 60
+    )
+    peak, trough = config.circadian_peak_hour, config.circadian_trough_hour
+    # 两个时刻重合使曲线没有主周期长度，取同一时刻的半天对侧作为谷底。
+    falling_span = (trough - peak) % _HOURS_PER_DAY or _HOURS_PER_DAY / 2
+    since_peak = (hour - peak) % _HOURS_PER_DAY
+    if since_peak <= falling_span:
+        base = (1 + cos(pi * since_peak / falling_span)) / 2
+    else:
+        base = (1 - cos(pi * (since_peak - falling_span) / (_HOURS_PER_DAY - falling_span))) / 2
+    distance = abs(hour - _AFTERNOON_DIP_HOUR)
+    dip = (
+        _AFTERNOON_DIP_DEPTH * (1 + cos(pi * distance / _AFTERNOON_DIP_WIDTH_HOURS)) / 2
+        if distance < _AFTERNOON_DIP_WIDTH_HOURS
+        else 0.0
+    )
+    floor = config.circadian_floor
+    vitality = floor + (1 - floor) * base - dip * 4 * base * (1 - base)
+    return CircadianReading(True, max(floor, vitality), *_circadian_phase(hour))
 
 
 def compute_social_need(

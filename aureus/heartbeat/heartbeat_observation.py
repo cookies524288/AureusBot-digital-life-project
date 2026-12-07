@@ -7,14 +7,17 @@ import logging
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any
+from datetime import timedelta
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from aureus.body import sample_from_reading
+from aureus.body.signals import SOCIAL_BATTERY_WINDOW_HOURS
 from aureus.heartbeat import (
     language_runner,
 )
 from aureus.heartbeat.events import (
     EVENT_COGNITIVE_STATE,
+    EVENT_REPLY_DELIVERED,
     EVENT_SELF_CHECK,
 )
 from aureus.heartbeat.inbox_store import ConversationKey
@@ -34,6 +37,7 @@ from aureus.hormones import (
 from aureus.mood import MoodReading
 from aureus.timeline import (
     ActorType,
+    TimelineQuery,
     VisibilityScope,
 )
 
@@ -52,6 +56,42 @@ _STRESS_REARM_FRACTION = 0.5
 
 
 _HORMONE_NAMES = {"anger": "怒气", "joy": "愉悦", "hurt": "低落", "surprise": "惊讶"}
+
+
+class VitalSignsReading(TypedDict):
+    """当前生命节律读数，供操作台总览读取。"""
+
+    social_battery: float | None
+    social_battery_low: bool
+    circadian_vitality: float | None
+    circadian_label: str | None
+    social_need: float | None
+    social_need_high: bool
+    active_weariness: float | None
+    active_weariness_high: bool
+    active_weariness_scope: str | None
+
+
+def vital_signs(self: Heartbeat) -> VitalSignsReading | None:
+    """返回最新身体读数和当前平台会话的即时厌倦值。"""
+    reading = self._reading
+    if reading is None or self._config.roleplay_mode:
+        return None
+    inbox = self._platform_inbox
+    key = inbox.active_conversation if inbox is not None else None
+    weariness = self._weariness.reading(self._clock.now(), key) if key is not None else None
+    active = weariness if weariness is not None and weariness.enabled else None
+    return VitalSignsReading(
+        social_battery=reading.social_battery.level if reading.social_battery.enabled else None,
+        social_battery_low=reading.social_battery.low,
+        circadian_vitality=reading.circadian.vitality if reading.circadian.enabled else None,
+        circadian_label=reading.circadian.label if reading.circadian.enabled else None,
+        social_need=reading.social_need.level if reading.social_need.enabled else None,
+        social_need_high=reading.social_need.high,
+        active_weariness=active.level if active is not None else None,
+        active_weariness_high=active.high if active is not None else False,
+        active_weariness_scope=active.scope_kind if active is not None else None,
+    )
 
 
 def describe_state(self: Heartbeat) -> str:
@@ -140,15 +180,43 @@ def _describe_signals(self: Heartbeat) -> list[str]:
             else f"距有效对话 {need.hours_since:.1f} 小时"
         )
         parts.append(f"社交需求 {need.level:.0%}（{elapsed}）")
+    if reading.social_battery.enabled:
+        suffix = "（偏低）" if reading.social_battery.low else ""
+        parts.append(f"社交电量 {reading.social_battery.level:.0%}{suffix}")
+    if reading.circadian.enabled:
+        parts.append(f"昼夜活力 {reading.circadian.vitality:.0%}（{reading.circadian.label}）")
     return ["，".join(parts)] if parts else []
 
 
-def _read_body(self: Heartbeat) -> None:
+async def _read_body(self: Heartbeat) -> None:
     """读身体信号。账本读不了时沿用上一次的读数，不编一个新的。"""
-    if self._body is None:
+    body = self._body
+    if body is None:
         return
     try:
-        self._reading = self._body.read(last_conversation_at=self._last_conversation_at)
+        deliveries = ()
+        if body.config.social_battery_enabled and not self._config.roleplay_mode:
+            records = await self._timeline.async_query(
+                TimelineQuery(
+                    event_type=EVENT_REPLY_DELIVERED,
+                    since_time=self._clock.now() - timedelta(hours=SOCIAL_BATTERY_WINDOW_HOURS),
+                    limit=-1,
+                )
+            )
+            by_reply = {}
+            for record in records:
+                if record.metadata.get("social_action") or record.metadata.get("chat_play"):
+                    continue
+                reply_id = record.metadata.get("reply_id", record.id)
+                by_reply.setdefault(
+                    reply_id, (record.timestamp, record.metadata.get("message_type") == "group")
+                )
+            deliveries = tuple(by_reply.values())
+        self._reading = await asyncio.to_thread(
+            body.read,
+            self._last_conversation_at,
+            social_deliveries=deliveries,
+        )
     except Exception:
         # 为什么不抛：这里只是观察自己，读不到不该让心跳停下；真正的安全检查在网关里。
         logger.exception("读不了身体信号，沿用上一次的读数")
