@@ -332,32 +332,11 @@
 |---|---|---|---|
 | 3.172 | D92、D109、D208、D210、D211 | [表情包、黑话与表达方式的迁入状态和统计](tasks/3.172-maibot-migration-learning-data-integrity.md) | 已完成，维护者确认实机验收通过 |
 
-### 3.173–3.177 · 前端收干、学习工作台并入、接口契约与规划器纠错（D316–D320）
+### 3.173–3.207 · 控制台收口、拟人行为四梯队、规划器子代理与平台 UI（D316–D343）
 
 | 步骤 | 决定 | 任务单 | 状态 |
 |---|---|---|---|
-| 3.173 | D316 | [前端全局排版几何体系、通用布局积木与间距/字号门禁](tasks/3.173-frontend-layout-geometry-and-guardrails.md) | 已完成，维护者确认实机验收通过 |
-| 3.174 | D317 | [前后端接口契约单一真相源（OpenAPI 自动生成 TS 类型与漂移门禁）](tasks/3.174-api-contract-openapi-ts-codegen.md) | 已完成，维护者确认实机验收通过 |
-| 3.175 | D318 | [主控制台前端深度收口（积木普及、圆角/层级/阴影门禁、断点与旧样式清理）](tasks/3.175-frontend-console-deep-unification.md) | 已完成，维护者确认实机验收通过 |
-| 3.176 | D319 | [学习工作台功能等价重写并入主控制台架构](tasks/3.176-learning-workbench-console-rewrite.md) | 已完成，维护者确认实机验收通过 |
-| 3.177 | D320 | [Planner 工具参数归一化补全与 2 次纠错重试机会](tasks/3.177-planner-tool-arg-validation-and-retry.md) | 已完成，维护者确认实机验收通过 |
-| 3.178 | D321 | [默认内置材质与 16×16 像素图标视觉打磨](tasks/3.178-default-material-and-pixel-icons-polish.md) | 已完成，维护者确认实机验收通过 |
-| 3.179 | D322 | [学习工作台 UI 体验升级与表情包矩阵审批](tasks/3.179-learning-workbench-ui-polish.md) | 已完成，维护者确认实机验收通过 |
-| 3.180 | D323 | [会话设置独立 Modal 化与像素齿轮触发入口](tasks/3.180-session-settings-modal-and-gear-trigger.md) | 实机验收通过 |
-| 3.181 | D324 | [人际页面 UI 重构与三类用户分标签分页浏览](tasks/3.181-people-page-ui-redesign.md) | 实机验收通过 |
-| 3.182 | D325 | [器官页「一轮来信处理」细化工作流图重构](tasks/3.182-organs-round-workflow-diagram.md) | 实机验收通过 |
-| 3.183 | D326 | [会话界面整体 UI 优化、双向实时同步、智能贴底与戳一戳前后端文案统一](tasks/3.183-inbox-ui-sync-scroll-and-poke-format.md) | 实机验收通过 |
-| 3.184 | D327 | [QQ 平台专属设置迁入收件箱右键菜单与跨平台设置边界切分](tasks/3.184-qq-platform-settings-separation.md) | 实机验收通过 |
-| 3.185 | D328 | [简约风格启动 Splash 重构](tasks/3.185-minimal-launcher-splash.md) | 实机验收通过 |
-| 3.186 | D329 | [全局平滑滚动与手感优化](tasks/3.186-global-smooth-scrolling.md) | 实机验收通过 |
-| 3.187 | D330 | [架构内可复用动效体系优化与扩展](tasks/3.187-unified-motion-system-polish.md) | 实机验收通过 |
-| 3.188 | D331 | [表情选择多样性强去重与 QQ 动图发送前并行规范化](tasks/3.188-emoji-diversity-and-gif-normalization.md) | 已完成，维护者确认实机验收通过 |
-| 3.189 | D332 | [16×16 像素图标全量重绘与整数倍显示尺寸](tasks/3.189-pixel-icon-redraw.md) | 实机验收通过 |
-| 3.190 | D333 | [像素中缝启动页](tasks/3.190-pixel-startup.md) | 实机验收通过 |
-| 3.191 | D334 | [全局收敛曲线、切页光学对焦与启动交接打磨](tasks/3.191-fluid-motion-curves-focus-reveal-and-startup-handoff.md) | 实机验收通过 |
-| 3.192 | D334 | [同框工具条从右到左展开、主题聚焦微光与思考流光](tasks/3.192-composer-toolbar-reveal-focus-halo-and-shimmer.md) | 实机验收通过 |
-| 3.193 | D334 | [Tabs 滑动胶囊、平滑手风琴与弹窗退场](tasks/3.193-sliding-tabs-smooth-disclosure-and-dialog-exit.md) | 实机验收通过 |
-| 3.194 | 沿用现有接口 | [恢复控制台侧栏操作与人设编辑稳定性](tasks/3.194-console-actions-and-persona-editing.md) | 实机验收通过 |
+| 3.173–3.194 | D316–D334 | 前端排版/契约/学习工作台/像素材质与动效体系、人际/器官/会话设置重构（22 步已收口） | 全部实机验收通过 |
 | 3.195 | D335 | [QQ 会话页布局重排](tasks/3.195-qq-conversation-layout.md) | 待实机验收 |
 | 3.196 | D336 | [表达召回默认纯 Reranker 终选与低精力保留重排序](tasks/3.196-expression-rerank-direct-selection.md) | 待实机验收 |
 | 3.197 | D337 | [会话级学习开关与整会话表达/黑话一键停用](tasks/3.197-session-learning-switch-and-disable.md) | 待实机验收 |
@@ -366,8 +345,11 @@
 | 3.200 | D338 | [全局无聊值与自主找事/唠嗑驱动](tasks/3.200-global-boredom-drive.md) | 复审返工通过，待实机验收 |
 | 3.201 | D339 | [Planner 子代理任务派发（主规划器瘦身与独立上下文工具执行）](tasks/3.201-planner-subagent-dispatch.md) | 复审通过，待实机验收 |
 | 3.202 | D339 | [高级子代理（后台非阻塞运行、单轮并发派发与结果唤醒）](tasks/3.202-planner-async-subagent.md) | 复审返工通过，待实机验收 |
-| 3.203 | D340 | [Planner 模拟平台前端 UI：大厅视图、会话导航与全平台可用会话目录](tasks/3.203-planner-platform-ui-lobby-and-navigation.md) | 复审返工通过，待实机验收 |
-| 3.204 | D340 | [会话内人类原生平台工具解耦与群成员私聊（含群临时会话）](tasks/3.204-planner-session-native-platform-tools.md) | 复审返工通过，待实机验收 |
+| 3.203 | D340 | [Planner 模拟平台前端 UI：大厅视图、会话导航与全平台可用会话目录](tasks/3.203-planner-platform-ui-lobby-and-navigation.md) | 返工复审通过（1 处轻边界并入 3.205），待实机验收 |
+| 3.204 | D340 | [会话内人类原生平台工具解耦与群成员私聊（含群临时会话）](tasks/3.204-planner-session-native-platform-tools.md) | 返工复审通过，待实机验收 |
+| 3.205 | D341 | [移除冗余社交电量、补充戳一戳提示词与无聊等待漏网修复](tasks/3.205-cleanup-social-battery-poke-hint-and-boredom-fix.md) | 待实现 |
+| 3.206 | D342 | [拟人行为第三梯队：会话热情/心流与情绪动态表达耦合](tasks/3.206-flow-and-emotion-expression-coupling.md) | 待实现 |
+| 3.207 | D343 | [拟人行为第四梯队：自主未完之事（Open Loops）与空闲冲动竞争仲裁器](tasks/3.207-open-loops-and-impulse-arbiter.md) | 待实现 |
 
 ### Phase 4 · 双手
 
