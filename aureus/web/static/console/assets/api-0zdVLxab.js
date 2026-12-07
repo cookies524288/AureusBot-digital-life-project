@@ -1,1 +1,0 @@
-import{v as s}from"./index-BylVc-RA.js";const o=["learning","overview","workbench-ids"],c=e=>s("/api/webui/workbench-ids/status",{signal:e});function i(e){return e instanceof Error?e.message:String(e)}function l(e,r){const a=URL.createObjectURL(r),n=document.createElement("a");n.href=a,n.download=e,n.click(),URL.revokeObjectURL(a)}export{i as l,c as r,l as s,o as w};

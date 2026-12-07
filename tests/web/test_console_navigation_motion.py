@@ -146,31 +146,43 @@ const route = viewport.querySelector('.console-route');
 const skeleton = viewport.querySelector('.console-route-skeleton');
 await wait(() => !route.inert, '总览内容出现');
 link('/timeline').click();
-await wait(() => !skeleton.hidden && route.hasAttribute('data-route-waiting'), '骨架先淡入');
-const fadeDuration = skeleton.getAnimations()[0].effect.getTiming().duration;
+await wait(() => location.pathname === '/timeline' && route.hasAttribute('data-route-waiting'), '等待时间线就绪');
 await wait(() => !route.hasAttribute('data-route-waiting'), '内容原位入场开始');
-const fadeOutDuration = skeleton.getAnimations().at(-1).effect.getTiming().duration;
+const skeletonHidden = skeleton.hidden;
 const rootsStatic = [viewport, route].every(node => !node.getAnimations().length
   && getComputedStyle(node).filter === 'none' && getComputedStyle(node).maskImage === 'none');
-const tokens = getComputedStyle(route);
-const milliseconds = (name) => {
-  const value = tokens.getPropertyValue(name).trim();
-  return parseFloat(value) * (value.endsWith('ms') ? 1 : 1000);
+const blurs = [...document.querySelectorAll('svg[data-aureus-route-blur] feGaussianBlur')];
+const hasVerticalBlur = blurs.some(fe => fe.stdDeviationY.baseVal > fe.stdDeviationX.baseVal
+  && fe.stdDeviationX.baseVal > 0);
+const effects = route.getAnimations({subtree: true}).map(animation => animation.effect);
+const moduleDelays = effects
+  .filter(effect => /url\\(["']?#aureus-route-blur-\\d+-module-/.test(effect.getKeyframes()[0]?.filter ?? ''))
+  .map(effect => effect.getTiming().delay);
+const contentDelays = effects
+  .filter(effect => /url\\(["']?#aureus-route-blur-\\d+-content-/.test(effect.getKeyframes()[0]?.filter ?? ''))
+  .map(effect => effect.getTiming().delay);
+await wait(() => !route.inert && !document.querySelector('svg[data-aureus-route-blur]'),
+  '动画结束后恢复交互并清理滤镜');
+return {
+  skeletonHidden,
+  rootsStatic,
+  hasVerticalBlur,
+  moduleCount: moduleDelays.length,
+  contentCount: contentDelays.length,
+  minModuleDelay: Math.min(...moduleDelays),
+  minContentDelay: Math.min(...contentDelays),
+  contentWaveCount: new Set(contentDelays).size,
 };
-const blur = tokens.getPropertyValue('--motion-route-blur').trim();
-const content = route.getAnimations({subtree:true}).map(animation => animation.effect)
-  .filter(effect => effect.getKeyframes()[0]?.filter === `blur(${blur})`);
-const starts = content.map(effect => effect.getTiming().delay);
-await wait(() => !route.inert && skeleton.hidden, '动画结束后恢复交互');
-return [fadeDuration, fadeOutDuration, rootsStatic, new Set(starts).size,
-  milliseconds('--motion-route-skeleton'), milliseconds('--motion-route')];
 """,
     )
-    assert isinstance(result, list)
-    fade_duration, fade_out_duration, roots_static, start_count, skeleton_time, route_time = result
-    assert 0 < fade_duration == skeleton_time < fade_out_duration == route_time
-    assert roots_static
-    assert start_count > 1
+    assert isinstance(result, dict)
+    assert result["skeletonHidden"]
+    assert result["rootsStatic"]
+    assert result["hasVerticalBlur"], result
+    assert result["moduleCount"] > 0
+    assert result["contentCount"] > 0
+    assert result["minModuleDelay"] < result["minContentDelay"]
+    assert result["contentWaveCount"] > 1
     page.command(
         "Emulation.setEmulatedMedia",
         features=[{"name": "prefers-reduced-motion", "value": "reduce"}],
@@ -182,10 +194,13 @@ const viewport = document.querySelector('.console-route-viewport');
 const route = viewport.querySelector('.console-route');
 link('/overview').click();
 await wait(() => location.pathname === '/overview' && heading('总览') && !route.inert, '总览出现');
-return viewport.getAnimations({subtree:true}).length;
+return {
+  animations: viewport.getAnimations({subtree: true}).length,
+  blurPools: document.querySelectorAll('svg[data-aureus-route-blur]').length,
+};
 """,
     )
-    assert result == 0
+    assert result == {"animations": 0, "blurPools": 0}
 
 
 def test_brand_partial_reveal_and_quick_hover_reset(page: Browser) -> None:

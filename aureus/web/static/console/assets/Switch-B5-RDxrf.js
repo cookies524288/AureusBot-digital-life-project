@@ -1,1 +1,0 @@
-import{j as s,ab as t}from"./index-BylVc-RA.js";function c({className:a,...i}){return s.jsxs("label",{className:t("ui-switch",a),children:[s.jsx("input",{...i,type:"checkbox",role:"switch"}),s.jsx("span",{className:"ui-switch-track","aria-hidden":"true"})]})}export{c as S};

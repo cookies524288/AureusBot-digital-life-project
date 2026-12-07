@@ -1,1 +1,0 @@
-import{J as u,W as c}from"./index-BylVc-RA.js";let r;function i(t,n){if(r?.clear(),u().mode!=="ready")return()=>{};const a=c(()=>{u().mode!=="ready"&&e()}),o=n(e);function e(){a(),o(),r?.clear===e&&(r=void 0)}return r={query:t,clear:e},e}function f(){const t=r;return t?.clear(),u().mode==="ready"?t?.query??"":""}export{i as o,f as t};

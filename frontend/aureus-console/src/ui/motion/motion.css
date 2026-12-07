@@ -1,6 +1,6 @@
 /* D310：命名预设可由全站根节点或单个画廊样本提供。 */
 :root {
-  --motion-route-offset: 8px;
+  --motion-route-offset: 12px;
   --motion-press-hover: -1px;
   --motion-press-active: 1px;
   --motion-notice-offset: 6px;
