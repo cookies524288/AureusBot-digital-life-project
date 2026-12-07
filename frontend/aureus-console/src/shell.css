@@ -15,7 +15,7 @@
 .shell-brand .shell-mark { width:40px; height:40px; }
 [data-theme='dark'] .shell-mark { fill:transparent; filter:invert(1); }
 .shell-icon { display:block; flex:none; width:16px; height:16px; }
-.shell-item .shell-icon { width:20px; height:20px; }
+.shell-item .shell-icon { width:16px; height:16px; justify-self:center; }
 .shell-label { opacity:0; transform:translateX(-8px); text-align:center; }
 .shell-label,.shell-item,.shell-group { font-family:var(--font-display); }
 .shell-group .shell-label { padding:0 var(--space-xs); background:var(--console-frame); }
