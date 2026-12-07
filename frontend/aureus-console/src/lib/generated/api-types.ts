@@ -113,6 +113,43 @@ export interface components {
       "detail"?: Array<components["schemas"]["ValidationError"]>;
     };
     "IdentityLayer": "facts" | "immutable" | "mutable" | "behavior_style" | "expression_style";
+    "InboxArchiveResponse": {
+      "archive": "timeline" | "imported";
+      "name": string;
+    };
+    "InboxCatalogResponse": {
+      "archives"?: Array<components["schemas"]["InboxArchiveResponse"]>;
+      "conversations": Array<components["schemas"]["InboxConversationResponse"]>;
+      "enabled": boolean;
+    };
+    "InboxConversationKeyResponse": {
+      "account_id": string;
+      "kind": string;
+      "platform": string;
+      "recipient_id": string;
+      "temporary_group_id": (string) | (null);
+    };
+    "InboxConversationResponse": {
+      "avatar_message_id"?: (number) | (null);
+      "key": components["schemas"]["InboxConversationKeyResponse"];
+      "last_message_id": number;
+      "last_message_preview"?: (string) | (null);
+      "last_timestamp": string;
+      "name": string;
+      "unread_count": number;
+    };
+    "InboxThreadMessageResponse": {
+      "content": string;
+      "id": number;
+      "sender_group_level"?: (string) | (null);
+      "sender_group_title"?: (string) | (null);
+      "source": "inbox" | "timeline";
+    } & Record<string, unknown>;
+    "InboxThreadResponse": {
+      "messages": Array<components["schemas"]["InboxThreadMessageResponse"]>;
+      "next_before_id": (number) | (null);
+      "next_before_source"?: ("timeline") | (null);
+    };
     "IndexProgressItemResponse": {
       "eligible": (number) | (null);
       "established": (number) | (null);
@@ -608,7 +645,18 @@ export interface ApiEndpoints {
     responseContent: "application/json";
   };
   "GET /api/inbox/conversations": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["InboxCatalogResponse"];
+    responseContent: "application/json";
+  };
+  "GET /api/inbox/conversations/avatar": {
+    query: {
+      "account_id": string;
+      "kind": string;
+      "platform": string;
+      "recipient_id": string;
+      "temporary_group_id"?: (string) | (null);
+    };
+    response: unknown;
     responseContent: "application/json";
   };
   "GET /api/inbox/history-cleanup": {
@@ -647,7 +695,7 @@ export interface ApiEndpoints {
       "recipient_id": string;
       "temporary_group_id"?: (string) | (null);
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["InboxThreadResponse"];
     responseContent: "application/json";
   };
   "GET /api/inbox/messages/{identifier}/avatar": {

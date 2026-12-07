@@ -736,6 +736,247 @@
         "title": "IdentityLayer",
         "type": "string"
       },
+      "InboxArchiveResponse": {
+        "description": "无法归类到平台会话的历史来源。",
+        "properties": {
+          "archive": {
+            "enum": [
+              "timeline",
+              "imported"
+            ],
+            "title": "Archive",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "archive",
+          "name"
+        ],
+        "title": "InboxArchiveResponse",
+        "type": "object"
+      },
+      "InboxCatalogResponse": {
+        "description": "已启用的会话目录和可选原件档案。",
+        "properties": {
+          "archives": {
+            "items": {
+              "$ref": "#/components/schemas/InboxArchiveResponse"
+            },
+            "title": "Archives",
+            "type": "array"
+          },
+          "conversations": {
+            "items": {
+              "$ref": "#/components/schemas/InboxConversationResponse"
+            },
+            "title": "Conversations",
+            "type": "array"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "conversations"
+        ],
+        "title": "InboxCatalogResponse",
+        "type": "object"
+      },
+      "InboxConversationKeyResponse": {
+        "description": "会话的完整平台地址。",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "recipient_id": {
+            "title": "Recipient Id",
+            "type": "string"
+          },
+          "temporary_group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temporary Group Id"
+          }
+        },
+        "required": [
+          "platform",
+          "account_id",
+          "kind",
+          "recipient_id",
+          "temporary_group_id"
+        ],
+        "title": "InboxConversationKeyResponse",
+        "type": "object"
+      },
+      "InboxConversationResponse": {
+        "description": "会话目录中一条已授权的会话摘要。",
+        "properties": {
+          "avatar_message_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Message Id"
+          },
+          "key": {
+            "$ref": "#/components/schemas/InboxConversationKeyResponse"
+          },
+          "last_message_id": {
+            "title": "Last Message Id",
+            "type": "integer"
+          },
+          "last_message_preview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Message Preview"
+          },
+          "last_timestamp": {
+            "format": "date-time",
+            "title": "Last Timestamp",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "unread_count": {
+            "title": "Unread Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "unread_count",
+          "last_message_id",
+          "last_timestamp"
+        ],
+        "title": "InboxConversationResponse",
+        "type": "object"
+      },
+      "InboxThreadMessageResponse": {
+        "additionalProperties": true,
+        "description": "会话页中的平台原件或旧时间线消息。",
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "sender_group_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sender Group Level"
+          },
+          "sender_group_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sender Group Title"
+          },
+          "source": {
+            "enum": [
+              "inbox",
+              "timeline"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "content"
+        ],
+        "title": "InboxThreadMessageResponse",
+        "type": "object"
+      },
+      "InboxThreadResponse": {
+        "description": "按从新到旧排列的会话消息及下一页游标。",
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/InboxThreadMessageResponse"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "next_before_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before Id"
+          },
+          "next_before_source": {
+            "anyOf": [
+              {
+                "const": "timeline",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before Source"
+          }
+        },
+        "required": [
+          "messages",
+          "next_before_id"
+        ],
+        "title": "InboxThreadResponse",
+        "type": "object"
+      },
       "IndexProgressItemResponse": {
         "description": "一种器官索引的公开统计。",
         "properties": {
@@ -3839,9 +4080,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Conversations Api Inbox Conversations Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/InboxCatalogResponse"
                 }
               }
             },
@@ -3849,6 +4088,91 @@
           }
         },
         "summary": "List Conversations"
+      }
+    },
+    "/api/inbox/conversations/avatar": {
+      "get": {
+        "operationId": "read_conversation_avatar_api_inbox_conversations_avatar_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "platform",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Platform",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "recipient_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Recipient Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "temporary_group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Temporary Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Conversation Avatar"
       }
     },
     "/api/inbox/history-cleanup": {
@@ -4157,9 +4481,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Messages Api Inbox Messages Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/InboxThreadResponse"
                 }
               }
             },
