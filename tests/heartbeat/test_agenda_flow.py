@@ -26,7 +26,7 @@ from aureus.common import (
     ManualClock,
 )
 from aureus.common.sqlite import write_transaction
-from aureus.feedback import COMMITMENT_KEPT, FeedbackStore, Outcome
+from aureus.feedback import COMMITMENT_KEPT, FeedbackRecord, FeedbackStore, Outcome
 from aureus.heartbeat import Heartbeat, Perception, TrustLevel
 from aureus.heartbeat.conversation import _Heard, _Thought, _ThoughtOutcome
 from aureus.heartbeat.events import (
@@ -195,9 +195,9 @@ async def test_agenda_resolution_preserves_close_audit_feedback_order(
             writes.append("agenda_closed")
         return await async_append(*args, **kwargs)
 
-    def record_result(record_id: int, outcome: Outcome) -> None:
+    def record_result(record_id: int, outcome: Outcome) -> FeedbackRecord:
         writes.append("feedback_result")
-        record_outcome(record_id, outcome)
+        return record_outcome(record_id, outcome)
 
     monkeypatch.setattr(agenda, "finish", finish_agenda)
     monkeypatch.setattr(rig.timeline, "async_append", append_event)

@@ -303,7 +303,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         ):
             await chat.recheck("wait", target, outcome.plan.wait_seconds)
         if outcome.plan is not None:
-            if self._hormones is not None:
+            if self._hormones is not None and outcome.effects and outcome.effects.may_cold_shoulder:
                 self._hormones.note_decline(person_id, self._clock.now())
             await self._record_declined(thought, outcome.plan, outcome.effects)
         return

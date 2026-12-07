@@ -215,6 +215,6 @@ async def test_full_restore_window_blocks_when_daily_count_is_uncertain(env: Env
     rig = env.build()
     for _ in range(50):
         rig.timeline.append("message", "主动开口", ActorType.ME, metadata={"initiative": True})
-    policy = InitiativeConfig(enabled=True, max_per_day=100)
+    policy = InitiativeConfig(enabled=True, max_per_day=50)
     history = read_initiative_history(rig.timeline, CALENDAR, env.clock.now(), policy)
     assert history.state.contacts_today == policy.max_per_day

@@ -27,6 +27,7 @@ from aureus.heartbeat.events import (
 from aureus.heartbeat.inbox_attention import (
     SELECTION_TASK,
 )
+from aureus.heartbeat.inbox_contact import restore_last_user_contact
 from aureus.heartbeat.initiative_runner import read_last_conversation
 from aureus.heartbeat.nightly_reflection import REFLECTION_TASK
 from aureus.heartbeat.perception import (
@@ -153,6 +154,10 @@ def wake_up(self: Heartbeat) -> Downtime:
     self._restore_hormones(now)
     self._conversation.restore_monologue(now)
     self._restore_last_conversation()
+    if self._people is not None:
+        self._last_user_contact = restore_last_user_contact(
+            self._timeline, self._people, channels=self._sinks
+        )
     self._initiative.restore(self._clock.now())
     if self._platform_inbox is not None:
         self._platform_inbox.restore()

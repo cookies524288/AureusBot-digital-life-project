@@ -4,9 +4,10 @@ import asyncio
 from datetime import timedelta
 
 from aureus.common import Clock
-from aureus.feedback import PRIOR_CONFIDENCE, FeedbackStore, Outcome
+from aureus.feedback import PRIOR_CONFIDENCE, FeedbackRecord, FeedbackStore, Outcome
 from aureus.feedback.store import DIALOGUE_CATEGORIES
 from aureus.heartbeat.events import EVENT_MESSAGE
+from aureus.heartbeat.feedback_hormones import FeedbackHormones
 from aureus.heartbeat.perception import TrustLevel
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
 
@@ -14,8 +15,15 @@ from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, Visibili
 class DialogueFeedback:
     """反馈持久化到既有账本；重启后按时间线继续观察。"""
 
-    def __init__(self, store: FeedbackStore, timeline: TimelineDatabase, clock: Clock) -> None:
+    def __init__(
+        self,
+        store: FeedbackStore,
+        timeline: TimelineDatabase,
+        clock: Clock,
+        feedback_hormones: FeedbackHormones | None = None,
+    ) -> None:
         self._store, self._timeline, self._clock = store, timeline, clock
+        self._feedback_hormones = feedback_hormones
 
     async def delivered(
         self,
@@ -51,11 +59,12 @@ class DialogueFeedback:
         expected = reading.value if reading.value is not None else PRIOR_CONFIDENCE
         await asyncio.to_thread(self._store.record_expectation, category, expected, anchor.id)
 
-    def _settle(self) -> None:
+    def _settle(self) -> list[FeedbackRecord]:
         seconds = self._store.dialogue_window_seconds
         if seconds is None:
-            return
+            return []
         now = self._clock.now()
+        settled: list[FeedbackRecord] = []
         for item in self._store.pending_dialogue():
             anchor = self._timeline.get(item.source_id) if item.source_id is not None else None
             if anchor is None:
@@ -93,9 +102,14 @@ class DialogueFeedback:
                     break
                 since = records[-1].id
             if found or now >= until:
-                self._store.record_outcome(item.id, Outcome.SUCCESS if found else Outcome.FAILURE)
+                outcome = Outcome.SUCCESS if found else Outcome.FAILURE
+                settled.append(self._store.record_outcome(item.id, outcome))
+        return settled
 
     async def settle(self) -> None:
         """在后台观察线程结算，避免同步扫描阻塞心跳。"""
         if self._store.dialogue_window_seconds is not None:
-            await asyncio.to_thread(self._settle)
+            records = await asyncio.to_thread(self._settle)
+            if self._feedback_hormones is not None:
+                for feedback in records:
+                    await self._feedback_hormones.record_async(feedback)

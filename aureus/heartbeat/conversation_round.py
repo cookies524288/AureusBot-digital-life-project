@@ -315,6 +315,7 @@ class _RoundTrace:
     started_at: datetime | None = None
     record_ids: tuple[int, ...] = ()
     suggestion: SuggestionSnapshot | None = None
+    forced_by_must_reply: bool = False
 
     def attention_metadata(self) -> dict[str, object]:
         """仅公开本轮实际使用的截止时间和摘要，不序列化内部路由。"""
@@ -413,6 +414,11 @@ class _InitiativeJob:
     finding_id: int | None = None
 
     thread_followup: bool = False
+    reflection_id: int | None = None
+    destination: Perception | None = None
+    target_key: str = "user"
+    target_kind: str = "user"
+    display_name: str = ""
 
 
 @dataclass(frozen=True)

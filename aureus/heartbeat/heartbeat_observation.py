@@ -132,6 +132,14 @@ def _describe_signals(self: Heartbeat) -> list[str]:
         parts.append(f"压力 {stress.level:.0%}" + ("（偏高）" if stress.high else ""))
     if reading.sleep.enabled and reading.sleep.night:
         parts.append("夜间时段")
+    need = reading.social_need
+    if need.enabled:
+        elapsed = (
+            "还没有有效对话"
+            if need.hours_since is None
+            else f"距有效对话 {need.hours_since:.1f} 小时"
+        )
+        parts.append(f"社交需求 {need.level:.0%}（{elapsed}）")
     return ["，".join(parts)] if parts else []
 
 
@@ -254,7 +262,16 @@ async def _broadcast_cognitive_state(self: Heartbeat) -> None:
         context = {"task_name": TASK_REPLYING, "focus_target": self._identity.user.name}
     energy = self._reading.energy if self._reading is not None else None
     empathic = await self._empathy_focus.active()
-    state = self._observer.observe(context, energy, self._hormone_levels(empathic))
+    levels = self._hormone_levels(empathic)
+
+    if self._feedback is not None:
+        try:
+            context["feedback_category"] = await asyncio.to_thread(
+                self._feedback.latest_outcome_category
+            )
+        except sqlite3.Error:
+            logger.exception("最近的反馈类别读不了")
+    state = self._observer.observe(context, energy, levels)
     self._cognitive_state = state
     if not self._config.broadcast_cognitive_state:
         return

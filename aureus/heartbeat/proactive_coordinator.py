@@ -3,7 +3,8 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import datetime, tzinfo
+from dataclasses import replace
+from datetime import datetime, timedelta, tzinfo
 
 from aureus.agenda import AgendaStore, Finding, describe_agenda
 from aureus.body import BodyReading, EnergyTier
@@ -12,6 +13,7 @@ from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.heartbeat.context import (
     build_initiative_plan_prompt,
     build_initiative_reply_prompt,
+    join_prompt,
     replyer_system_context,
 )
 from aureus.heartbeat.conversation_round import (
@@ -21,10 +23,11 @@ from aureus.heartbeat.conversation_round import (
     _ThoughtOutcome,
 )
 from aureus.heartbeat.cortisol import CortisolTiming
-from aureus.heartbeat.initiative import InitiativeDecision, decide
+from aureus.heartbeat.initiative import InitiativeDecision, decide, next_interval
 from aureus.heartbeat.initiative_runner import InitiativeTracker
 from aureus.heartbeat.perception import Perception
 from aureus.heartbeat.planning import InitiativePlan, parse_initiative_plan
+from aureus.heartbeat.proactive_candidates import ProactiveCandidate
 from aureus.heartbeat.social_observer import social_scope
 from aureus.mood import MoodReading
 from aureus.organs import CallPurpose, OrganRequest, OrganResponse
@@ -75,7 +78,7 @@ class ProactiveCoordinator:
     async def prepare(
         self,
         now: datetime,
-        target: Perception | None,
+        candidates: list[ProactiveCandidate],
         *,
         read_body: Callable[[], BodyReading | None],
         read_mood: Callable[[int | None], Awaitable[MoodReading | None]],
@@ -83,39 +86,111 @@ class ProactiveCoordinator:
         halted: Callable[[], bool],
         busy: Callable[[], bool],
         finding_to_share: Callable[[datetime], Finding | None],
-        user_name: Callable[[], str],
+        reflection: TimelineRecord | None,
         build_conversation: Callable[
             [Perception, int | None, bool, str, str, str], Awaitable[_ReplyJob]
         ],
+        forced_reasons: tuple[str, ...] = (),
     ) -> _InitiativeJob | None:
         """读取主动材料，按社交需要、待续话题和退避判断是否创建工作。"""
         tracker = self._tracker
-        person = (
-            self._people.find(target.channel, target.sender_id)
-            if target is not None and self._people is not None
-            else None
+        reading = read_body()
+        scored: list[tuple[ProactiveCandidate, MoodReading | None, str, tuple[int, ...], bool]] = []
+        finding = (
+            finding_to_share(now) if any(c.target_kind == "user" for c in candidates) else None
         )
-        person_id = person.id if person is not None else None
+        for candidate in candidates:
+            mood = await read_mood(candidate.person_id)
+            row = await self._score_candidate(
+                now,
+                candidate,
+                reading,
+                mood,
+                effective_tier(),
+                halted() or busy(),
+                finding,
+                reflection,
+                forced_reasons,
+            )
+            if row is not None:
+                scored.append((row[0], mood, *row[1:]))
+        if not scored or busy() or halted():
+            return None
+        if self._cortisol is not None and self._cortisol.should_defer(now):
+            tracker.consider(InitiativeDecision(False, "皮质醇调节读数达到延后门槛", ()))
+            return None
+        candidate, mood, agenda_state, due, thread_followup = max(
+            scored, key=lambda row: row[0].score
+        )
+        if not tracker.consider(InitiativeDecision(True, "", candidate.reasons)):
+            return None
+        whom = (
+            f"群聊「{candidate.display_name}」冒泡"
+            if candidate.target_kind == "group"
+            else f"{candidate.display_name}聊天"
+        )
+        note = f"【主动联系】这是你主动找{whom}，不是在回复。原因：{'；'.join(candidate.reasons)}。"
+        return _InitiativeJob(
+            conversation=await build_conversation(
+                candidate.destination,
+                candidate.person_id,
+                candidate.target_kind == "user",
+                note,
+                mood.summary if mood is not None else "",
+                agenda_state,
+            ),
+            reasons=candidate.reasons,
+            social_need=reading.social_need.level if reading is not None else None,
+            due_item_ids=due,
+            finding_id=candidate.finding_id,
+            reflection_id=candidate.reflection_id,
+            destination=candidate.destination,
+            target_key=candidate.target_key,
+            target_kind=candidate.target_kind,
+            display_name=candidate.display_name,
+            thread_followup=thread_followup,
+        )
+
+    async def _score_candidate(
+        self,
+        now: datetime,
+        candidate: ProactiveCandidate,
+        reading: BodyReading | None,
+        mood: MoodReading | None,
+        effective_tier: EnergyTier | None,
+        busy: bool,
+        finding: Finding | None,
+        reflection: TimelineRecord | None,
+        forced_reasons: tuple[str, ...],
+    ) -> tuple[ProactiveCandidate, str, tuple[int, ...], bool] | None:
+        person_id = candidate.person_id
+        target = candidate.destination
         items = (
-            self._agenda.open_items(person_id)
+            await asyncio.to_thread(self._agenda.open_items, person_id)
             if self._agenda is not None and person_id is not None
             else []
         )
         due = [item for item in items if item.is_due(now)]
-        reading = read_body()
         social = reading.social_need if reading is not None else None
-        mood = await read_mood(person_id)
+        if candidate.target_kind == "user" and social is not None and social.hours_since is None:
+            # 首次回复还可能在等平台回执，社交需求不能在同一轮再发一句。
+            social = None
         thread_reasons = ()
         neglected = False
         ledger = self._social_ledger
-        if ledger is not None and target is not None and person_id is not None:
+        affinity = (
+            await asyncio.to_thread(self._affinity.current, person_id)
+            if (self._affinity is not None and person_id is not None)
+            else None
+        )
+        config = self._tracker.config
+        if candidate.target_kind == "friend" and (
+            affinity is None or affinity < config.friend_min_affinity
+        ):
+            return None
+        if ledger is not None and person_id is not None:
             stats = await asyncio.to_thread(ledger.interaction, person_id)
             neglected = stats.neglect >= ledger.config.neglect_initiative_block_at
-            affinity = (
-                await asyncio.to_thread(self._affinity.current, person_id)
-                if self._affinity
-                else None
-            )
             if affinity is not None and affinity >= ledger.config.reconciliation_affinity_below:
                 threads = await asyncio.to_thread(
                     ledger.open_threads,
@@ -127,52 +202,71 @@ class ProactiveCoordinator:
                     for thread in threads
                     if thread.expires_at <= now + THREAD_URGENT_IN
                 )
+        state = self._tracker.target_state(candidate.target_key, now)
+        group = candidate.target_kind == "group"
+        actual_interval = (
+            timedelta(hours=config.group_cooldown_hours)
+            if group
+            else next_interval(state.unanswered_streak, config)
+        )
+        if state.last_sent_at is not None and now - state.last_sent_at < actual_interval:
+            return None
+        if state.last_skipped_at is not None and now - state.last_skipped_at < timedelta(
+            minutes=config.skip_cooldown_minutes
+        ):
+            return None
+        reasons = forced_reasons + thread_reasons
+        if candidate.target_kind != "user":
+            finding = reflection = None
+        if finding is not None and config.share_findings_independently:
+            reasons += (f"前几天查到：{finding.text}（来自网页《{finding.page_title}》）",)
+        if reflection is not None and config.share_reflection_independently:
+            reasons += (f"昨晚有一段还没分享的沉淀：{reflection.content}",)
         decision = decide(
             now=now,
-            config=tracker.config,
-            state=tracker.state,
+            config=config,
+            state=replace(
+                state,
+                last_considered_at=None,
+                contacts_today=self._tracker.state.contacts_today,
+                unanswered_streak=0 if group else state.unanswered_streak,
+                pending_since=None if group else state.pending_since,
+            ),
             social_need=social,
             due_items=[f"#{item.id} {item.content}" for item in due],
-            effective_tier=effective_tier(),
+            effective_tier=effective_tier,
             night=reading.sleep.night if reading is not None else False,
-            halted=halted(),
-            busy=busy(),
+            halted=False,
+            busy=busy,
             cautious=mood.cautious if mood is not None else False,
-            has_channel=target is not None,
-            thread_reasons=thread_reasons,
+            has_channel=True,
+            thread_reasons=reasons,
             relationship_neglected=neglected,
         )
-        if decision.allowed and self._cortisol is not None and self._cortisol.should_defer(now):
-            decision = InitiativeDecision(False, "皮质醇调节读数达到延后门槛", ())
-        if not tracker.consider(decision) or target is None:
+        if not decision.allowed:
+            self._tracker.consider(decision)
             return None
-        finding = finding_to_share(now)
         reasons = decision.reasons
-        if finding is not None:
+        if finding is not None and not config.share_findings_independently:
             reasons += (f"前几天查到：{finding.text}（来自网页《{finding.page_title}》）",)
-        note = (
-            f"【主动联系】这是你主动找{user_name()}，不是在回复。"
-            f"原因：{'；'.join(reasons)}。被问起为什么找他，就照实说这些原因。"
-        )
         agenda_state = (
             describe_agenda(items, now, self._timezone, limit=self._agenda.config.context_items)
             if self._agenda is not None
             else ""
         )
-        return _InitiativeJob(
-            conversation=await build_conversation(
-                target,
-                person_id,
-                person is not None and person.is_user,
-                note,
-                mood.summary if mood is not None else "",
-                agenda_state,
+        return (
+            replace(
+                candidate,
+                reasons=reasons,
+                score=len(reasons) + (affinity or 0.0) / 100.0,
+                finding_id=finding.id if finding is not None else None,
+                reflection_id=reflection.id
+                if reflection is not None and config.share_reflection_independently
+                else None,
             ),
-            reasons=reasons,
-            social_need=social.level if social is not None else None,
-            due_item_ids=tuple(item.id for item in due),
-            finding_id=finding.id if finding is not None else None,
-            thread_followup=bool(thread_reasons),
+            agenda_state,
+            tuple(item.id for item in due),
+            bool(thread_reasons),
         )
 
     async def run(self, job: _InitiativeJob) -> _ThoughtOutcome:
@@ -186,7 +280,10 @@ class ProactiveCoordinator:
                     organ_id=self._config.plan_organ,
                     task="initiative_plan",
                     prompt=build_initiative_plan_prompt(
-                        conversation.history, conversation.user_name, job.reasons, self._timezone
+                        conversation.history,
+                        job.display_name or conversation.user_name,
+                        job.reasons,
+                        self._timezone,
                     ),
                     system_context=conversation.full_context
                     + conversation.social_context
@@ -204,13 +301,18 @@ class ProactiveCoordinator:
                     conversation,
                     organ_id=self._config.reply_organ,
                     task="initiative_reply",
-                    prompt=build_initiative_reply_prompt(
-                        conversation.history,
-                        conversation.user_name,
-                        self._timezone,
-                        plan.intent,
-                        length=conversation.strategy.length_limit,
-                        with_splits=self._config.split_reply_enabled,
+                    prompt=join_prompt(
+                        [
+                            _opening(job),
+                            build_initiative_reply_prompt(
+                                conversation.history,
+                                conversation.user_name,
+                                self._timezone,
+                                plan.intent,
+                                length=conversation.strategy.length_limit,
+                                with_splits=self._config.split_reply_enabled,
+                            ),
+                        ]
                     ),
                     system_context=replyer_system_context(
                         conversation.replyer_context
@@ -242,16 +344,17 @@ class ProactiveCoordinator:
         send: InitiativeSend,
         permission_failure: str,
         defer: Callable[[Callable[[], Awaitable[None]]], None],
-        mark_shared: Callable[[int, int], None],
     ) -> None:
-        """在收尾任务内记主动回执及已分享的探索收获。"""
+        """在收尾任务内记主动决定并请求发送。"""
 
         async def complete() -> None:
-            message_id = await self._tracker.complete(
+            await self._tracker.complete(
                 {
                     "reasons": list(job.reasons),
                     "social_need": job.social_need,
                     "due_item_ids": list(job.due_item_ids),
+                    "initiative_target": job.target_key,
+                    "person_id": job.conversation.person_id,
                 },
                 outcome.initiative_plan,
                 outcome.response,
@@ -261,7 +364,13 @@ class ProactiveCoordinator:
                 outcome.notice or permission_failure,
                 defer,
             )
-            if job.finding_id is not None and message_id is not None:
-                mark_shared(job.finding_id, message_id)
 
         await wait_for_cleanup(asyncio.create_task(complete(), name="aureus-initiative-finish"))
+
+
+def _opening(job: _InitiativeJob) -> str:
+    if job.target_kind == "group":
+        return "用适合群聊的轻松开场自然冒泡，不要把它当成和用户的私聊。"
+    if job.target_kind == "friend":
+        return "按你与这位好友的关系自然开场，不要把好友当成绑定用户。"
+    return ""

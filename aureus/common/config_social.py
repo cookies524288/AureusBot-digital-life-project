@@ -12,25 +12,28 @@ from aureus.common.config_types import (
 
 
 class InitiativeConfig(BaseModel):
-    """主动联系用户的配置（aureus.toml 的 [initiative]，设计见 D76）。"""
+    """主动联系的配置（aureus.toml 的 [initiative]，设计见 D76、D338）。"""
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     # 主动联系默认关闭，只有用户明确打开后才考虑。
     enabled: Annotated[
-        bool, meta_field("主动联系", "是否允许主动发起联系。", "initiative", order=199)
+        bool,
+        meta_field(
+            "主动联系", "开启后允许多目标主动发言与无聊时找人聊天。", "initiative", order=199
+        ),
     ] = False
     # 每个预算日最多主动发出几次；谨慎时减半，至少一次。
     max_per_day: Annotated[
         int, meta_field("每日联系上限", "一天最多主动联系多少次。", "initiative", order=200)
-    ] = Field(default=2, ge=1)
+    ] = Field(default=6, ge=1, le=50)
     # 每连续一次没回应，考虑间隔翻倍，最多到上限（小时）。
     min_interval_hours: Annotated[
         float,
         meta_field(
             "最短联系间隔（小时）", "两次主动联系至少相隔多少小时。", "initiative", order=201
         ),
-    ] = Field(default=3.0, gt=0)
+    ] = Field(default=1.0, ge=0.1, le=24.0)
     max_interval_hours: Annotated[
         float,
         meta_field(
@@ -57,6 +60,55 @@ class InitiativeConfig(BaseModel):
             "未回应次数上限", "连续多少次联系没有收到回应后停止尝试。", "initiative", order=204
         ),
     ] = Field(default=3, ge=1)
+    allow_friends: Annotated[
+        bool,
+        meta_field(
+            "主动私聊好友", "允许联系高好感且已开启自动回复的好友。", "initiative", order=205
+        ),
+    ] = True
+    friend_min_affinity: Annotated[
+        float,
+        meta_field("好友最低好感", "主动私聊好友需要达到的好感度。", "initiative", order=206),
+    ] = Field(default=55.0, ge=0.0, le=100.0)
+    allow_groups: Annotated[
+        bool,
+        meta_field(
+            "主动群聊发言", "允许在近期活跃且已开启自动回复的群聊冒泡。", "initiative", order=207
+        ),
+    ] = True
+    group_silent_minutes: Annotated[
+        float,
+        meta_field(
+            "群聊静默时长（分钟）", "群聊静默达到此时长才考虑主动冒泡。", "initiative", order=208
+        ),
+    ] = Field(default=90.0, ge=5.0, le=1440.0)
+    group_cooldown_hours: Annotated[
+        float,
+        meta_field(
+            "群聊联系间隔（小时）", "两次主动在同一个群发言的最短间隔。", "initiative", order=209
+        ),
+    ] = Field(default=6.0, ge=0.5, le=72.0)
+    share_findings_independently: Annotated[
+        bool,
+        meta_field(
+            "主动分享探索收获", "允许尚未分享的探索收获独立触发主动联系。", "initiative", order=210
+        ),
+    ] = True
+    share_reflection_independently: Annotated[
+        bool,
+        meta_field(
+            "主动分享夜间沉淀", "允许昨晚尚未分享的沉淀独立触发主动联系。", "initiative", order=211
+        ),
+    ] = True
+    skip_cooldown_minutes: Annotated[
+        float,
+        meta_field(
+            "复评间隔（分钟）",
+            "规划器暂不开口后，到再次考虑同一目标的间隔。",
+            "initiative",
+            order=212,
+        ),
+    ] = Field(default=30.0, ge=5.0, le=360.0)
 
     @model_validator(mode="after")
     def _check_consistency(self) -> Self:

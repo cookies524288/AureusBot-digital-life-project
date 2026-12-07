@@ -86,6 +86,7 @@ from aureus.heartbeat.emoji_maintenance import EmojiMaintenance
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.empathy import EmpathyFocus
 from aureus.heartbeat.expression_recall import ExpressionRecall
+from aureus.heartbeat.feedback_hormones import FeedbackHormones
 from aureus.heartbeat.heartbeat_lifecycle import (
     SHUTDOWN_INTERRUPTED as SHUTDOWN_INTERRUPTED,
 )
@@ -313,8 +314,11 @@ class Heartbeat:
         self._mood = mood
         self._agenda = agenda
         self._feedback = feedback
-        self._dialogue_feedback = DialogueFeedback(feedback, timeline, clock) if feedback else None
-        self._agenda_hooks = AgendaHooks(agenda, timeline, clock, feedback, timezone)
+        feedback_hormones = FeedbackHormones(hormones, mood, timeline, clock)
+        self._dialogue_feedback = (
+            DialogueFeedback(feedback, timeline, clock, feedback_hormones) if feedback else None
+        )
+        self._agenda_hooks = AgendaHooks(agenda, timeline, clock, feedback, timezone, feedback_hormones)
         self._language = language
         self._language_config = language_config or LanguageConfig()
         self._language_learners: dict[
@@ -498,7 +502,10 @@ class Heartbeat:
             call=self._call_organ,
             reflection_enabled=config.nightly_reflection_enabled,
         )
-        self._initiative = InitiativeTracker(initiative_config, timeline, feedback, calendar)
+        self._initiative = InitiativeTracker(
+            initiative_config, timeline, feedback, calendar,
+            feedback_hormones=feedback_hormones, clock=clock,
+        )
         self._cortisol = (
             CortisolTiming(cortisol, calendar.timezone, feedback)
             if cortisol is not None and cortisol.enabled and initiative_config.enabled
@@ -845,7 +852,7 @@ class Heartbeat:
         self._maybe_start_indexing()
         self._read_body()
         await self._check_stress()
-        await asyncio.to_thread(self._agenda_hooks._check_agenda)
+        await self._agenda_hooks.check_agenda()
         expired = inbox is not None and self._expire_inbox_residence(inbox)
         await self._maybe_recheck_chat()
         if inbox is not None:

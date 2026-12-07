@@ -40,6 +40,7 @@ from aureus.heartbeat.perception import (
     Perception,
     TrustLevel,
 )
+from aureus.heartbeat.proactive_candidates import group_target
 from aureus.heartbeat.round_timing import RoundTiming, timing_now
 from aureus.heartbeat.social_observer import social_scope
 from aureus.people import (
@@ -424,6 +425,10 @@ async def _take_in_perceptions(
                 source_timestamp=perception.source_timestamp,
                 temporary_group_id=route.temporary_group_id,
             )
+            if route.kind == "group":
+                metadata["initiative_target"] = group_target(social_scope(perception))
+            elif route.kind == "private" and person is not None and not person.is_user:
+                metadata["initiative_target"] = f"friend:{person.id}"
         if perception.source_message_id:
             metadata["source_message_id"] = perception.source_message_id
         if any(component.kind == "reaction" for component in perception.components):
@@ -448,6 +453,9 @@ async def _take_in_perceptions(
         if inbox_message is not None and inbox is not None and message_residence is None:
             await inbox.store.async_mark_read([inbox_message.id])
         self._pending.popleft()
+        if self._initiative.enabled and (target_key := metadata.get("initiative_target")):
+            if not record.metadata.get("qq_social_notice"):
+                await self._initiative.note_user_message_async(record.timestamp, target_key)
         if (
             self._social_observer is not None
             and person is not None
@@ -501,7 +509,9 @@ async def _take_in_perceptions(
             message_residence,
         )
         self._enqueue_reply(heard, priority)
-        if priority is Priority.USER and perception.trust is TrustLevel.VERIFIED_USER:
+        if priority is Priority.USER and perception.trust is TrustLevel.VERIFIED_USER and (
+            perception.route is None or perception.route.kind == "private"
+        ):
             self._last_user_contact = perception
             await self._initiative.note_user_message_async(record.timestamp)
     if received_for_residence and inbox is not None and inbox.residence is residence:

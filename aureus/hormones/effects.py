@@ -93,6 +93,8 @@ class HormoneEffects:
             )
         if plan_first and self.may_cold_shoulder:
             parts.append("你气得很厉害，可以选择这次不回复这个人；回不回由你决定。")
+        if self.must_reply:
+            parts.append("上次已经冷处理过一次，这次不要继续不回，正面把话说清楚。")
         return "\n".join(parts)
 
     def describe_levels(self) -> str:

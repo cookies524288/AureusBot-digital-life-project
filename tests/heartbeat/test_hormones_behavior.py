@@ -171,7 +171,7 @@ async def test_retaliation_is_capped_by_code_not_by_the_model(env: Env) -> None:
     assert "允许质疑" not in replyers[3].system_context
 
 
-async def test_cold_shoulder_limit_does_not_override_stop(env: Env) -> None:
+async def test_cold_shoulder_limit_forces_next_valid_decline_to_normal_reply(env: Env) -> None:
     reply = '{"reply": true, "intent": "回应", "length": "短", "reason": "要回"}'
     calm = '{"others": [], "toward_me": []}'
     rig, _ = env.build(
@@ -189,10 +189,14 @@ async def test_cold_shoulder_limit_does_not_override_stop(env: Env) -> None:
     assert len(rig.replies()) == 1
 
     await rig.exchange("还骂你")
-    assert len(rig.records(EVENT_REPLY_DECLINED)) == 2
+    assert len(rig.records(EVENT_REPLY_DECLINED)) == 1
     assert rig.organ_ids().count("planner") == 3
-    assert len(rig.replies()) == 1
-    assert rig.records(EVENT_REPLY_DECLINED)[-1].metadata["hormones"]["must_reply"] is True
+    assert len(rig.replies()) == 2
+    planner = [r for r in rig.organs.requests if r.organ_id == "planner"][-1]
+    assert "上次已经冷处理过一次" in planner.system_context
+    outgoing = rig.records(EVENT_MESSAGE)[-1]
+    assert outgoing.metadata["hormones"]["must_reply"] is True
+    assert outgoing.metadata["forced_by_must_reply"] is True
 
 
 async def test_cold_shoulder_limit_does_not_force_a_reply_without_a_valid_plan(env: Env) -> None:

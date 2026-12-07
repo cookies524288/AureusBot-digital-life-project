@@ -553,20 +553,31 @@ config_version = 1
 # 回复时上下文里最多列几条未完成的条目。
 # context_items = 5
 
-# 主动联系用户（D76）：社交需求偏高或答应的事到期时，先由代码把关，再让规划器决定。
+# 主动联系（D76、D338）：先由代码检查目标、由头与限额，再让规划器决定。
 # 默认关闭。下面的值都是默认值。
 [initiative]
 # 主动联系的开关；扮演模式下始终关闭。
 # enabled = false
 # 每天最多主动发出几次，谨慎时减半、至少一次。
-# max_per_day = 2
-# 两次考虑至少隔几小时，每连续一次没回应翻倍，到上限为止。
-# min_interval_hours = 3.0
+# max_per_day = 6
+# 两次实际主动联系至少隔几小时；单个目标连续没回应时退避。
+# min_interval_hours = 1.0
 # max_interval_hours = 48.0
 # 发出后等回应几小时。
 # answer_window_hours = 6.0
-# 连续几次没回应后停止，直到你先开口。
+# 同一私聊连续几次没回应后停止，直到对方先开口。
 # give_up_after = 3
+# 只向开启自动回复的好友和群聊考虑主动发言。
+# allow_friends = true
+# friend_min_affinity = 55.0
+# allow_groups = true
+# group_silent_minutes = 90.0
+# group_cooldown_hours = 6.0
+# 允许尚未分享的收获独立触发主动发言。
+# share_findings_independently = true
+# share_reflection_independently = true
+# 规划器暂不开口后复评同一目标的等待时间。
+# skip_cooldown_minutes = 30.0
 
 [interests]
 # 兴趣开关及自行改动限额（D79）；关着时仍同步用户的起始兴趣。

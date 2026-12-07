@@ -219,7 +219,7 @@ async def test_initiative_has_honest_reasons_optional_calls_and_expectation(env:
     [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
     metadata = considered.metadata
     assert metadata["sent"] is True and metadata["decided"] == "reach_out"
-    assert metadata["reasons"] == ["距上次和用户好好聊过 20.0 小时，社交需求 81%"]
+    assert metadata["reasons"] == ["距上次和用户好好聊过 20.0 小时，社交需求 96%"]
     assert metadata["social_need"] > 0.8 and metadata["due_item_ids"] == []
     assert "看到了流星" not in "；".join(metadata["reasons"])
     assert metadata["plan"]["reason"] == "看到了流星"
@@ -297,7 +297,7 @@ async def test_initiative_uses_inline_segmentation_and_records_pending_parts(env
     assert len(rig.records(EVENT_INITIATIVE_CONSIDERED)) == 1
 
 
-async def test_skip_counts_as_consideration_and_waits_three_hours(env: Env) -> None:
+async def test_skip_counts_as_consideration_and_waits_thirty_minutes(env: Env) -> None:
     rig = env.build()
     await rig.exchange("你好")
     env.organs.plans = [SKIP, SKIP]
@@ -306,7 +306,7 @@ async def test_skip_counts_as_consideration_and_waits_three_hours(env: Env) -> N
     assert record.metadata["decided"] == "skip" and record.metadata["sent"] is False
     assert rig.heartbeat._initiative.state.contacts_today == 0
     assert len(rig.replies()) == 1
-    env.clock.advance(timedelta(hours=3) - timedelta(seconds=1))
+    env.clock.advance(timedelta(minutes=30) - timedelta(seconds=1))
     await rig.heartbeat.beat()
     assert not rig.heartbeat.is_thinking
     await consider(env, rig, 1 / 3600)
@@ -342,7 +342,7 @@ async def test_organ_failures_are_silent_and_recorded(env: Env, failure: str) ->
 
 async def test_backoff_doubles_then_gives_up_until_user_speaks(env: Env) -> None:
     rig = env.build(
-        policy=InitiativeConfig(enabled=True, max_per_day=10),
+        policy=InitiativeConfig(enabled=True, max_per_day=10, min_interval_hours=3.0),
         body=BodyConfig(
             sleep_enabled=False,
             social_need_time_constant_hours=0.1,
@@ -693,7 +693,8 @@ async def test_night_energy_stress_and_halt_block_initiative(env: Env, gate: str
 async def test_cautious_mood_allows_only_one_contact_per_day(env: Env) -> None:
     mood = Mood(MoodConfig(half_life_seconds=86400.0))
     rig = env.build(
-        mood=mood, body=BodyConfig(sleep_enabled=False, social_need_time_constant_hours=0.1)
+        mood=mood, body=BodyConfig(sleep_enabled=False, social_need_time_constant_hours=0.1),
+        policy=InitiativeConfig(enabled=True, max_per_day=2),
     )
     await rig.exchange("你好")
     for _ in range(5):
@@ -761,7 +762,7 @@ async def test_a_user_arriving_during_initiative_waits_for_the_same_slot(env: En
     assert len(rig.records(EVENT_INITIATIVE_CONSIDERED)) == 1
 
 
-async def test_restart_restores_pending_count_and_settles_timeout_without_channel(env: Env) -> None:
+async def test_restart_restores_pending_count_and_settles_timeout(env: Env) -> None:
     rig = env.build()
     await rig.exchange("你好")
     await consider(env, rig)
@@ -772,11 +773,11 @@ async def test_restart_restores_pending_count_and_settles_timeout_without_channe
     state = restored.heartbeat._initiative.state
     assert state.contacts_today == 1 and state.pending_since == considered.timestamp
     assert restored.heartbeat._last_conversation_at == NOW
-    assert restored.heartbeat._last_user_contact is None
+    assert restored.heartbeat._last_user_contact is not None
     await restored.heartbeat.beat()
     state = restored.heartbeat._initiative.state
     assert state.unanswered_streak == 1 and state.pending_since is None
-    assert not restored.heartbeat.is_thinking
+    assert restored.heartbeat.is_thinking
     [result] = restored.records(EVENT_INITIATIVE_RESULT)
     assert result.metadata == {
         "answered": False,
@@ -803,7 +804,7 @@ async def test_restart_keeps_the_daily_limit_even_after_user_returns(env: Env) -
 
 
 async def test_restart_restores_consecutive_failures_and_latest_consideration(env: Env) -> None:
-    policy = InitiativeConfig(enabled=True, max_per_day=10)
+    policy = InitiativeConfig(enabled=True, max_per_day=10, min_interval_hours=3.0)
     rig = env.build(policy=policy)
     await rig.exchange("你好")
     await consider(env, rig)

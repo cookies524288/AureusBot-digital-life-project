@@ -4,19 +4,23 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from aureus.body import BodyReading, EnergyTier
+from aureus.heartbeat import events
 from aureus.heartbeat import persona_growth_runner as growth
 from aureus.heartbeat.conversation import (
     _ReplyJob,
     _Thought,
     _ThoughtOutcome,
 )
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.nightly_reflection import REFLECTION_TASK
 from aureus.heartbeat.perception import (
     Perception,
 )
+from aureus.heartbeat.proactive_candidates import ProactiveCandidate, platform_candidates
 from aureus.heartbeat.social_observer import social_scope
 from aureus.mood import MoodReading
 from aureus.organs import (
@@ -25,6 +29,7 @@ from aureus.organs import (
 from aureus.safety import (
     ACTION_CALL_ORGAN,
 )
+from aureus.timeline import TimelineQuery, TimelineRecord
 
 if TYPE_CHECKING:
     from aureus.heartbeat.main_loop import Heartbeat
@@ -32,21 +37,24 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-async def _maybe_start_initiative(self: Heartbeat) -> None:
+async def _maybe_start_initiative(self: Heartbeat, *, forced_reasons: tuple[str, ...] = ()) -> bool:
     """只在这里读取主动需要的材料；失败就跳过这一拍（D78）。"""
     now = self._clock.now()
     tracker = self._initiative
     await tracker.settle_timeout(now)
-    if not tracker.can_consider or self._stop_requested:
-        return
-    if self._platform_inbox is not None and self._platform_inbox.active_conversation is not None:
-        return
-    if self._last_conversation_at is None and not self._restore_last_conversation():
-        return
+    if not tracker.can_consider or not tracker.global_ready(now) or _initiative_busy(self):
+        return False
     try:
-        target = self._last_user_contact
-        if target is not None and not self._session_enabled(social_scope(target)):
-            return
+        if not await _initiative_residence_ready(self, now):
+            return False
+        candidates = await _collect_candidates(self, now)
+        if not candidates:
+            return False
+        reflection = (
+            await _reflection_to_share(self, now)
+            if any(candidate.target_kind == "user" for candidate in candidates)
+            else None
+        )
 
         async def read_mood(person_id: int | None) -> MoodReading | None:
             return await self._async_read_mood(person_id, viewer_is_user=True, strict=True)
@@ -71,31 +79,134 @@ async def _maybe_start_initiative(self: Heartbeat) -> None:
 
         job = await self._proactive.prepare(
             now,
-            target,
+            candidates,
             read_body=self._read_initiative_body,
             read_mood=read_mood,
             effective_tier=lambda: self._current_strategy().effective_tier,
             halted=lambda: self._halt_status.halted,
-            busy=lambda: (
-                self._thought is not None
-                or bool(self._unanswered)
-                or bool(self._pending)
-                or (target is not None and self._reply_outbox.has_pending(target))
-            ),
+            busy=lambda: _initiative_busy(self),
             finding_to_share=self._exploration.finding_to_share,
-            user_name=lambda: self._identity.user.name,
+            reflection=reflection,
             build_conversation=build_conversation,
+            forced_reasons=forced_reasons,
         )
-        if job is None:
-            return
-        if self._stop_requested or self._maintenance_paused or self._pending:
-            return
+        if job is None or _initiative_busy(self):
+            return False
+        if self._platform_inbox is not None and self._platform_inbox.residence is not None:
+            self._platform_inbox.interrupt()
         tracker.start(now)
         task = asyncio.create_task(self._proactive.run(job), name="aureus-initiative")
         task.add_done_callback(self._on_thought_done)
         self._thought = _Thought(task, (), job.conversation.strategy, initiative=job)
+        return True
     except Exception:
         logger.exception("主动联系的材料读不了，这一拍不主动")
+        return False
+
+
+def _initiative_busy(self: Heartbeat) -> bool:
+    return bool(
+        self._stop_requested
+        or self._maintenance_paused
+        or self._halt_status.halted
+        or self._thought
+        or self._unanswered
+        or self._pending
+    )
+
+
+async def _initiative_residence_ready(self: Heartbeat, now: datetime) -> bool:
+    inbox = self._platform_inbox
+    if inbox is None or inbox.active_conversation is None:
+        return True
+    if self._residence_waiting_for_delivery():
+        return False
+    recent = await asyncio.to_thread(inbox.store.last_incoming, inbox.active_conversation)
+    return recent is not None and now - recent.timestamp >= timedelta(
+        seconds=self._config.inbox_residence_seconds / 2
+    )
+
+
+def initiative_route_allowed(self: Heartbeat, key: ConversationKey) -> bool:
+    """当前渠道、平台账号范围和会话设置须同时允许发言。"""
+    return (
+        key.platform in self._sinks
+        and self._session_enabled(key)
+        and (key.kind == "local" or self._platform_route_allowed(key))
+    )
+
+
+async def _collect_candidates(self: Heartbeat, now: datetime) -> list[ProactiveCandidate]:
+    candidates: list[ProactiveCandidate] = []
+    user = self._last_user_contact
+    if (
+        user is not None
+        and initiative_route_allowed(self, social_scope(user))
+        and (
+            user.route is None
+            or (user.route.kind == "private" and user.route.temporary_group_id is None)
+        )
+    ):
+        person = self._people.find(user.channel, user.sender_id) if self._people else None
+        candidates.append(
+            ProactiveCandidate(
+                "user",
+                user,
+                person.id if person else None,
+                self._identity.user.name,
+            )
+        )
+    inbox = self._platform_inbox
+    config = self._initiative.config
+    if inbox is not None and (config.allow_friends or config.allow_groups):
+
+        conversations = await asyncio.to_thread(inbox.store.list_conversations)
+        candidates.extend(
+            await asyncio.to_thread(
+                platform_candidates,
+                now,
+                config,
+                conversations,
+                lambda key: initiative_route_allowed(self, key),
+                self._people,
+                inbox.store.last_incoming,
+            )
+        )
+    return [
+        candidate
+        for candidate in candidates
+        if not self._reply_outbox.has_pending(candidate.destination)
+    ]
+
+
+async def _reflection_to_share(self: Heartbeat, now: datetime) -> TimelineRecord | None:
+    if not self._initiative.config.share_reflection_independently:
+        return None
+    local_day = now.astimezone(self._timezone).date()
+    reflections = await self._timeline.async_query(
+        TimelineQuery(
+            event_type=events.EVENT_NIGHTLY_REFLECTION,
+            latest=True,
+            limit=1,
+        )
+    )
+    if not reflections:
+        return None
+    reflection = reflections[0]
+    # 跨午夜的沉淀使用夜段开始日，也允许凌晨生成并在同日白天分享。
+    if reflection.metadata.get("day") not in {
+        local_day.isoformat(),
+        (local_day - timedelta(days=1)).isoformat(),
+    }:
+        return None
+    shared = await self._timeline.async_query(
+        TimelineQuery(
+            event_type=events.EVENT_PROACTIVE_SHARED,
+            metadata={"reflection_id": reflection.id},
+            limit=1,
+        )
+    )
+    return None if shared else reflection
 
 
 def _read_initiative_body(self: Heartbeat) -> BodyReading | None:

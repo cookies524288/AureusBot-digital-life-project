@@ -43,8 +43,8 @@ def arguments(**changes: Any) -> dict[str, Any]:
         {"has_channel": False},
         {"state": InitiativeState(unanswered_streak=3)},
         {"state": InitiativeState(pending_since=NOW)},
-        {"state": InitiativeState(contacts_today=2)},
-        {"state": InitiativeState(last_considered_at=NOW - timedelta(hours=2))},
+        {"state": InitiativeState(contacts_today=6)},
+        {"state": InitiativeState(last_considered_at=NOW - timedelta(minutes=59))},
         {"social_need": None},
     ],
 )
@@ -85,14 +85,14 @@ def test_disabled_or_low_social_need_is_not_a_reason() -> None:
         assert not decide(**arguments(social_need=reading)).allowed
 
 
-@pytest.mark.parametrize(("streak", "hours"), [(0, 3), (1, 6), (2, 12), (1000000, 48)])
+@pytest.mark.parametrize(("streak", "hours"), [(0, 1), (1, 2), (2, 4), (1000000, 48)])
 def test_intervals_double_and_cap(streak: int, hours: int) -> None:
     assert next_interval(streak, CONFIG) == timedelta(hours=hours)
 
 
 def test_interval_boundary_and_clock_rollback() -> None:
     assert decide(
-        **arguments(state=InitiativeState(last_considered_at=NOW - timedelta(hours=3)))
+        **arguments(state=InitiativeState(last_considered_at=NOW - timedelta(hours=1)))
     ).allowed
     assert not decide(
         **arguments(state=InitiativeState(last_considered_at=NOW + timedelta(hours=1)))

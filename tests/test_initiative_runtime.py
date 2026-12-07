@@ -144,6 +144,7 @@ async def test_cortisol_only_defers_optional_contact_after_real_agenda_settlemen
     paths.identity_file.write_text(IDENTITY, encoding="utf-8")
     paths.runtime_config_file.write_text(
         "[body]\nsleep_enabled = false\nsocial_need_high_at = 0.818\n"
+        "social_need_time_constant_hours = 12.0\n"
         f"[agenda]\nexpire_grace_days = 1.0\n[time]\ntimezone = '{zone}'\n"
         "[initiative]\nenabled = true\n[mood]\nenabled = false\n"
         "[safety]\nmonthly_token_limit = 1400000\n"
@@ -220,7 +221,10 @@ async def test_cortisol_only_defers_optional_contact_after_real_agenda_settlemen
         timing = heartbeat._cortisol
         level_at_peak = timing.level(peak) if timing is not None else None
         before = len(requests)
-        assert heartbeat._hormone_levels(()) == dict(anger=0.0, joy=0.0, hurt=0.0, surprise=0.0)
+        hormones = heartbeat._hormone_levels(())
+        assert (hormones["hurt"] > 0 and hormones["surprise"] > 0) if failed else (
+            hormones == dict(anger=0.0, joy=0.0, hurt=0.0, surprise=0.0)
+        )
         assert delivered == [NOW]
         delivered.clear()
         checks: list[datetime] = []

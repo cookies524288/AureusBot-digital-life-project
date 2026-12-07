@@ -16,6 +16,11 @@ class InitiativeState:
     last_considered_at: datetime | None = None
     unanswered_streak: int = 0
     pending_since: datetime | None = None
+    last_sent_at: datetime | None = None
+    last_skipped_at: datetime | None = None
+
+
+USER_TARGET = "user"
 
 
 @dataclass(frozen=True)
@@ -70,7 +75,7 @@ def decide(
         ),
         (has_channel, "还不知道用户在哪个通道"),
         (not relationship_neglected, "对方近期多次未回应，等对方先开口"),
-        (state.unanswered_streak < config.give_up_after, "连续没有回应，等用户先开口"),
+        (state.unanswered_streak < config.give_up_after, "连续没有回应，等对方先开口"),
         (state.pending_since is None, "还在等上一次的回应"),
         (state.contacts_today < daily_limit(config, cautious=cautious), "今天主动的次数已满"),
         (

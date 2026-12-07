@@ -123,6 +123,8 @@ def _round_metadata(thought: _Thought) -> dict[str, Any]:
     }
     if trace is not None:
         metadata["round_id"] = trace.id
+        if trace.forced_by_must_reply:
+            metadata["forced_by_must_reply"] = True
         if (timing := trace.timing) is not None:
             metadata["stage_timings"] = timing.metadata()
             calls = [item for item in timing.calls_snapshot() if item["status"] != "running"]

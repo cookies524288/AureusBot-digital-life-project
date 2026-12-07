@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import sqlite3
+from dataclasses import replace
 from datetime import tzinfo
 from typing import Any
 
@@ -10,12 +11,20 @@ from aureus.agenda import AgendaItem, AgendaStore, ItemStatus, describe_agenda, 
 from aureus.common import (
     Clock,
 )
-from aureus.feedback import COMMITMENT_KEPT, PRIOR_CONFIDENCE, FeedbackError, FeedbackStore, Outcome
+from aureus.feedback import (
+    COMMITMENT_KEPT,
+    PRIOR_CONFIDENCE,
+    FeedbackError,
+    FeedbackRecord,
+    FeedbackStore,
+    Outcome,
+)
 from aureus.heartbeat.events import (
     EVENT_AGENDA_ADDED,
     EVENT_AGENDA_CLOSED,
     EVENT_AGENDA_DUE,
 )
+from aureus.heartbeat.feedback_hormones import FeedbackHormones
 from aureus.heartbeat.planning import (
     Plan,
     ResolutionResult,
@@ -59,9 +68,11 @@ class AgendaHooks:
         clock: Clock,
         feedback: FeedbackStore | None,
         timezone: tzinfo | None,
+        feedback_hormones: FeedbackHormones | None = None,
     ) -> None:
         self._agenda, self._timeline, self._clock = agenda, timeline, clock
         self._feedback, self._timezone = feedback, timezone
+        self._feedback_hormones = feedback_hormones
 
     async def _apply_agenda(self, plan: Plan, person_id: int, source: TimelineRecord) -> None:
         """回执收尾逐笔异步写；保留 D74 的日程失败处理合同。"""
@@ -132,7 +143,7 @@ class AgendaHooks:
         finished = await asyncio.to_thread(agenda.finish, item.id, status, reason)
         if finished is None:
             return
-        await self._timeline.async_append(
+        closed = await self._timeline.async_append(
             event_type=EVENT_AGENDA_CLOSED,
             content=f"约定 #{item.id}「{item.content}」{_STATUS_WORDS[status]}"
             + (f"：{finished.reason}" if finished.reason else ""),
@@ -140,22 +151,20 @@ class AgendaHooks:
             visibility=VisibilityScope.PRIVATE,
             metadata=_item_metadata(finished),
         )
-        if self._feedback is None or item.feedback_id is None or status is ItemStatus.CANCELLED:
-            return
-        outcome = Outcome.SUCCESS if status is ItemStatus.DONE else Outcome.FAILURE
-        try:
-            await asyncio.to_thread(self._feedback.record_outcome, item.feedback_id, outcome)
-        except (FeedbackError, sqlite3.Error):
-            logger.exception("承诺 #%s 的反馈结果没补上", item.id)
+        settled = await asyncio.to_thread(self._settle_commitment, item, status, closed.id)
+        if settled is not None and self._feedback_hormones is not None:
+            await self._feedback_hormones.record_async(settled)
 
-    def _finish_item(self, item: AgendaItem, status: ItemStatus, reason: str) -> None:
+    def _finish_item(
+        self, item: AgendaItem, status: ItemStatus, reason: str
+    ) -> FeedbackRecord | None:
         """结束一条约定，记时间线；有反馈预期的补写结果（取消的不算成败）。"""
         agenda = self._agenda
         assert agenda is not None
         finished = agenda.finish(item.id, status, reason)
         if finished is None:
-            return
-        self._timeline.append(
+            return None
+        closed = self._timeline.append(
             event_type=EVENT_AGENDA_CLOSED,
             content=f"约定 #{item.id}「{item.content}」{_STATUS_WORDS[status]}"
             + (f"：{finished.reason}" if finished.reason else ""),
@@ -163,26 +172,43 @@ class AgendaHooks:
             visibility=VisibilityScope.PRIVATE,
             metadata=_item_metadata(finished),
         )
+        return self._settle_commitment(item, status, closed.id)
+
+    def _settle_commitment(
+        self, item: AgendaItem, status: ItemStatus, source_id: int
+    ) -> FeedbackRecord | None:
         if self._feedback is None or item.feedback_id is None or status is ItemStatus.CANCELLED:
-            return
+            return None
         outcome = Outcome.SUCCESS if status is ItemStatus.DONE else Outcome.FAILURE
         try:
-            self._feedback.record_outcome(item.feedback_id, outcome)
+            record = self._feedback.record_outcome(item.feedback_id, outcome)
+            return record if record.source_id is not None else replace(record, source_id=source_id)
         except (FeedbackError, sqlite3.Error):
             logger.exception("承诺 #%s 的反馈结果没补上", item.id)
+            return None
 
-    def _check_agenda(self) -> None:
+    async def check_agenda(self) -> None:
+        """在线程里结算日程，再在心跳线程采用结果。"""
+        records = await asyncio.to_thread(self._check_agenda)
+        if self._feedback_hormones is not None:
+            for record in records:
+                await self._feedback_hormones.record_async(record)
+
+    def _check_agenda(self) -> list[FeedbackRecord]:
         """每拍：到期的约定记一次提醒，过了宽限还没交代的算过期（D74 第 5、6 条）。
 
         日程读写失败只记日志，不让心跳停下：约定晚一拍处理不要紧。
         """
         agenda = self._agenda
         if agenda is None:
-            return
+            return []
         now = self._clock.now()
+        settled: list[FeedbackRecord] = []
         try:
             for item in agenda.overdue(now):
-                self._finish_item(item, ItemStatus.EXPIRED, "到期后一直没交代")
+                record = self._finish_item(item, ItemStatus.EXPIRED, "到期后一直没交代")
+                if record is not None:
+                    settled.append(record)
             for item in agenda.due_unnoticed(now):
                 agenda.mark_due_noticed(item.id)
                 self._timeline.append(
@@ -194,6 +220,7 @@ class AgendaHooks:
                 )
         except sqlite3.Error:
             logger.exception("日程读不了，这一拍不检查到期")
+        return settled
 
     def _agenda_for_context(self, person_id: int | None) -> str:
         """这个人名下未完成的约定；没有日程或认不出是谁时不放。"""

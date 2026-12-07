@@ -30,8 +30,10 @@ from aureus.heartbeat.emoji_followups import (
 )
 from aureus.heartbeat.events import (
     EVENT_MESSAGE,
+    EVENT_PROACTIVE_SHARED,
     EVENT_REPLY_REFERENCE,
 )
+from aureus.heartbeat.heartbeat_idle_tasks import initiative_route_allowed
 from aureus.heartbeat.heartbeat_routing import (
     _conversation_of,
 )
@@ -68,6 +70,7 @@ from aureus.safety import (
 from aureus.timeline import (
     ActorType,
     TimelineRecord,
+    VisibilityScope,
 )
 
 if TYPE_CHECKING:
@@ -645,9 +648,9 @@ async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _Thou
     job = thought.initiative
     if job is None:
         return
-    target = self._last_user_contact
+    target = job.destination
     permission = self._permissions.check(ACTION_REPLY_TO_USER)
-    if target is not None and target.channel not in self._sinks:
+    if target is not None and not initiative_route_allowed(self, social_scope(target)):
         target = None
     was_stopping = self._stop_requested
     handoff_generation = self._initiative_handoff_generation
@@ -665,6 +668,24 @@ async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _Thou
 
         def delivered() -> None:
             after_delivery()
+            if job.finding_id is not None or job.reflection_id is not None:
+
+                async def mark_shared() -> None:
+                    if job.finding_id is not None:
+                        self._exploration.mark_shared(job.finding_id, record.id, self._clock.now())
+                    await self._timeline.async_append(
+                        EVENT_PROACTIVE_SHARED,
+                        "已主动分享一条近况。",
+                        ActorType.ME,
+                        visibility=VisibilityScope.PRIVATE,
+                        metadata={
+                            "message_id": record.id,
+                            "finding_id": job.finding_id,
+                            "reflection_id": job.reflection_id,
+                        },
+                    )
+
+                self._defer_record(mark_shared)
             feedback = self._dialogue_feedback
             if job.thread_followup and feedback is not None:
                 route = destination.route
@@ -700,7 +721,7 @@ async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _Thou
             after_failure,
             options=ReplyDeliveryOptions(
                 can_deliver=lambda: (
-                    not interrupted and self._session_enabled(social_scope(destination))
+                    not interrupted and initiative_route_allowed(self, social_scope(destination))
                 ),
             ),
         )
@@ -712,9 +733,6 @@ async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _Thou
         send,
         permission.reason if not permission.allowed else "",
         self._defer_record,
-        lambda finding_id, message_id: self._exploration.mark_shared(
-            finding_id, message_id, self._clock.now()
-        ),
     )
 
 

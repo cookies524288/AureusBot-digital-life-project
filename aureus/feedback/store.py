@@ -244,7 +244,7 @@ class FeedbackStore:
         assert cursor.lastrowid is not None
         return cursor.lastrowid
 
-    def record_outcome(self, record_id: int, outcome: Outcome) -> None:
+    def record_outcome(self, record_id: int, outcome: Outcome) -> FeedbackRecord:
         """补写结果，只能写一次。结果不明时不要调用：它本来就是「未知」，不臆测成功。
 
         Raises:
@@ -255,14 +255,24 @@ class FeedbackStore:
         self._require_open()
         try:
             with write_transaction(self._db_path, operation="feedback.outcome") as conn:
-                cursor = conn.execute(
-                    "UPDATE feedback_records SET outcome = ?, outcome_at = ? WHERE id = ?",
+                rows = conn.execute(
+                    "UPDATE feedback_records SET outcome = ?, outcome_at = ? WHERE id = ?"
+                    " RETURNING *",
                     (outcome.value, _format_timestamp(self._clock.now()), record_id),
-                )
+                ).fetchall()
         except sqlite3.IntegrityError:
             raise FeedbackError(f"第 {record_id} 条反馈已经有结果了，结果只能补写一次") from None
-        if cursor.rowcount == 0:
+        if not rows:
             raise FeedbackError(f"没有第 {record_id} 条反馈记录")
+        return _record_of(rows[0])
+
+    def latest_outcome_category(self) -> str | None:
+        """读取最近一次结算的类别，给认知观察使用。"""
+        row = self._require_open().execute(
+            "SELECT category FROM feedback_records WHERE outcome_at IS NOT NULL"
+            " ORDER BY outcome_at DESC, id DESC LIMIT 1"
+        ).fetchone()
+        return None if row is None else str(row["category"])
 
     def get(self, record_id: int) -> FeedbackRecord | None:
         """按编号取一行；没有就是 None。"""

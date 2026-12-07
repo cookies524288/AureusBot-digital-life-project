@@ -84,6 +84,20 @@ __all__ = [
     "with_mention_pull",
 ]
 
+
+def _require_conflict_reply(job: _ReplyJob, plan: Plan | None) -> Plan | None:
+    """同一对象触发冷处理后，下一次已获准处理的来信采用普通文字回复。"""
+    if plan is None or plan.should_reply or job.effects is None or not job.effects.must_reply:
+        return plan
+    # 多人批次仍要选中已通过原件检查的本轮对象。
+    target = job.target_candidates[-1].record.id if job.target_candidates else None
+    reason = "上一轮已冷处理同一对象，本轮采用正常回复。"
+    if job.round_trace is not None:
+        job.round_trace.forced_by_must_reply = True
+    _trace_action(job, PlannerAction("reply", "requested", reason))
+    return Plan(True, "直接回应对方刚才的问题。", None, reason, target_record_id=target)
+
+
 logger = logging.getLogger(__name__)
 
 
@@ -417,6 +431,7 @@ class ConversationFlow:
                 return _ThoughtOutcome(declined=True)
             if job.round_trace is not None and plan is not None:
                 job.round_trace.suggestion = SuggestionSnapshot.from_plan(plan)
+            plan = _require_conflict_reply(job, plan)
             outcome = (
                 await self._reply_with_review(job, plan, recall, recalled, register_judgment)
                 if plan is not None and plan.should_reply
@@ -560,6 +575,7 @@ class ConversationFlow:
                 return _ThoughtOutcome(declined=True, reference_plan=decision)
             if job.round_trace is not None and revised is not None:
                 job.round_trace.suggestion = SuggestionSnapshot.from_plan(revised)
+            revised = _require_conflict_reply(job, revised)
             if revised is None or not revised.should_reply:
                 return _ThoughtOutcome(declined=True, reference_plan=revised)
             decision = revised
