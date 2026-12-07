@@ -83,6 +83,7 @@ _KEY = (
 _UNREAD = "m.direction = 'incoming' AND m.id > COALESCE(c.last_read_id, 0)"
 USER_VISIBLE_INBOX_MESSAGE = "m.visibility IN ('user_only', 'group', 'public')"
 _SUMMARY_MESSAGE = f"{USER_VISIBLE_INBOX_MESSAGE} AND m.direction IN ('incoming', 'outgoing')"
+_PREVIEW_LENGTH = 80
 _MESSAGES = f"""
 SELECT m.*, c.platform, c.account_id, c.kind, c.recipient_id, c.temporary_group_id, c.name,
        NOT ({_UNREAD}) AS is_read
@@ -156,6 +157,8 @@ class InboxConversation:
     unread_count: int
     last_message_id: int
     last_timestamp: datetime
+    last_message_preview: str | None = None
+    avatar_message_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -251,6 +254,8 @@ def _message(row: Row, *, history_notes: bool = False) -> InboxMessage:
         source_message_id=row["source_message_id"],
         attachments=tuple(MediaReference(*value) for value in json.loads(row["attachments"])),
         components=tuple(MessageComponent(**value) for value in json.loads(row["components"])),
+        sender_group_title=row["sender_group_title"],
+        sender_group_level=row["sender_group_level"],
     )
     return InboxMessage(
         row["id"],
@@ -367,6 +372,10 @@ class InboxStore:
                 database.execute(
                     "ALTER TABLE inbox_messages ADD COLUMN image_notes TEXT NOT NULL DEFAULT '{}'"
                 )
+            if "sender_group_title" not in columns:
+                database.execute("ALTER TABLE inbox_messages ADD COLUMN sender_group_title TEXT")
+            if "sender_group_level" not in columns:
+                database.execute("ALTER TABLE inbox_messages ADD COLUMN sender_group_level TEXT")
             database.execute(_INVALIDATE_IMAGE_NOTES)
             if "is_read" in columns:
                 database.execute("ALTER TABLE inbox_conversations ADD COLUMN first_read_id INTEGER")
@@ -540,9 +549,9 @@ class InboxStore:
                 """INSERT INTO inbox_messages (id, conversation_id, message_id, sender_id,
                 sender_name, content, visibility, trust, mentioned, quoted_message_id,
                 source_timestamp, source_message_id, timestamp, received_at, attachments,
-                direction, components)
+                direction, components, sender_group_title, sender_group_level)
                 VALUES ((SELECT high_water + 1 FROM inbox_message_sequence WHERE id=1),
-                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (conversation_id, message_id) DO NOTHING RETURNING id""",
                 (
                     conversation_id,
@@ -561,6 +570,8 @@ class InboxStore:
                     attachments,
                     direction,
                     json.dumps(_resolve_components(database, conversation_id, perception)),
+                    perception.sender_group_title,
+                    perception.sender_group_level,
                 ),
             ).fetchone()
             if added is None:
@@ -596,13 +607,39 @@ class InboxStore:
         condition = "WHERE summary.first_unread_id IS NOT NULL" if only_unread else ""
         order = "summary.first_unread_id" if only_unread else "m.id DESC"
         visibility = f"WHERE {USER_VISIBLE_INBOX_MESSAGE}" if visible_to_user else ""
+        # 头像仍通过完整会话键和原件号授权。用最新的对方原件，即使最后一条是 Bot 的回复。
+        avatar_aggregate = (
+            """
+            , MAX(m.id) FILTER (
+                WHERE c.platform = 'qq' AND c.kind = 'private'
+                  AND c.temporary_group_id = '' AND m.sender_id = c.recipient_id
+                  AND m.sender_id != c.account_id AND m.direction IN ('incoming', 'archived')
+            ) AS avatar_message_id
+        """
+            if visible_to_user
+            else ""
+        )
+        preview_projection = (
+            f"""
+            , CASE WHEN m.direction = 'recalled' THEN '[消息已撤回]'
+                   WHEN c.kind = 'group' AND m.direction IN ('incoming', 'archived')
+                        AND m.sender_name != ''
+                   THEN substr(m.sender_name || '：' || m.content, 1, {_PREVIEW_LENGTH + 1})
+                   ELSE substr(m.content, 1, {_PREVIEW_LENGTH + 1})
+              END AS preview, summary.avatar_message_id
+        """
+            if visible_to_user
+            else ""
+        )
         with closing(open_connection(self._path)) as database:
             rows = database.execute(f"""
                 SELECT c.*, summary.unread_count, m.id AS last_message_id, m.timestamp
+                       {preview_projection}
                 FROM inbox_conversations c
                 JOIN (SELECT m.conversation_id, MAX(m.id) AS last_id,
                              COUNT(*) FILTER (WHERE {_UNREAD}) AS unread_count,
                              MIN(m.id) FILTER (WHERE {_UNREAD}) AS first_unread_id
+                             {avatar_aggregate}
                       FROM inbox_messages m JOIN inbox_conversations c ON c.id = m.conversation_id
                       {visibility}
                       GROUP BY m.conversation_id) summary
@@ -610,16 +647,23 @@ class InboxStore:
                 JOIN inbox_messages m ON m.id = summary.last_id
                 {condition} ORDER BY {order}
             """).fetchall()
-        return [
-            InboxConversation(
-                _conversation(row),
-                row["name"],
-                row["unread_count"],
-                row["last_message_id"],
-                datetime.fromisoformat(row["timestamp"]),
+        conversations = []
+        for row in rows:
+            preview = " ".join(row["preview"].split()) if visible_to_user else ""
+            if len(preview) > _PREVIEW_LENGTH:
+                preview = preview[: _PREVIEW_LENGTH - 1] + "…"
+            conversations.append(
+                InboxConversation(
+                    _conversation(row),
+                    row["name"],
+                    row["unread_count"],
+                    row["last_message_id"],
+                    datetime.fromisoformat(row["timestamp"]),
+                    preview or None,
+                    row["avatar_message_id"] if visible_to_user else None,
+                )
             )
-            for row in rows
-        ]
+        return conversations
 
     def visible_conversation_keys(self) -> list[ConversationKey]:
         """只读取得网页可见会话键，调用方仍需核对账号和路由权限。"""

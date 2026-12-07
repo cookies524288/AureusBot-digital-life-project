@@ -20,6 +20,16 @@ def display_name(value: object) -> str:
     return " ".join(value.split()) if isinstance(value, str) else ""
 
 
+def group_level(value: object) -> str | None:
+    """群等级只接受 OneBot 提供的十进制整数，保留其原始数字。"""
+    if isinstance(value, str):
+        value = value.strip()
+        return value if value.isascii() and value.isdecimal() else None
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return str(value)
+    return None
+
+
 def describe_poke(
     perception: Perception, route: MessageRoute, payload: dict[str, Any], bot_names: Sequence[str]
 ) -> Perception:

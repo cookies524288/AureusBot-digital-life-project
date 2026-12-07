@@ -134,6 +134,8 @@ def test_inbox_conversations_uses_cached_routes(
         first = rig.client.get(CONVERSATIONS).json()
         second = rig.client.get(CONVERSATIONS).json()
         assert [row["key"]["recipient_id"] for row in first["conversations"]] == ["2"]
+        assert "last_message_preview" not in first["conversations"][0]
+        assert "avatar_message_id" not in first["conversations"][0]
         assert second == first
         assert len(calls) == 1
         rig.clock.advance(timedelta(seconds=59))
@@ -142,6 +144,73 @@ def test_inbox_conversations_uses_cached_routes(
         rig.clock.advance(timedelta(seconds=1))
         assert rig.client.get(CONVERSATIONS).json() == first
         assert len(calls) == 2
+    finally:
+        rig.close()
+
+
+def test_catalog_previews_and_avatar_use_authorized_originals(tmp_path: Path) -> None:
+    store = InboxStore(tmp_path / "inbox.db", ManualClock(NOW))
+    private = ConversationKey("qq", "1", "private", "3")
+    temporary = ConversationKey("qq", "1", "private", "3", "2")
+    group = ConversationKey(**GROUP)
+    allowed = {group, private, temporary}
+
+    def message(
+        key: ConversationKey,
+        identifier: str,
+        sender: str,
+        content: str,
+        visibility: VisibilityScope = VisibilityScope.USER_ONLY,
+    ) -> Perception:
+        return Perception(
+            key.platform,
+            sender,
+            content,
+            visibility,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute(
+                key.account_id, key.kind, key.recipient_id, identifier, key.temporary_group_id
+            ),
+        )
+
+    contact = store.add(message(private, "1", "3", "联系人来信"), sender_name="联系人")
+    assert contact is not None
+    store.add_delivered(message(private, "2", "1", "回信\n" + "长" * 100), sender_name="Bot")
+    store.add(message(private, "3", "3", "内部消息", VisibilityScope.PRIVATE))
+    store.archive(
+        message(private, "4", "3", "联系人戳了戳 Bot"),
+        sender_name="联系人",
+        conversation_name="联系人会话",
+        notice=True,
+    )
+    store.add(message(group, "5", "3", "群聊内容"), sender_name="群名片")
+    store.add(message(temporary, "6", "3", "临时私聊内容"))
+
+    rig = ConfigRig(tmp_path, inbox_store=store, allows_inbox_conversation=allowed.__contains__)
+    try:
+        rig.log_in()
+
+        def catalog() -> dict[ConversationKey, dict[str, object]]:
+            result = rig.client.get(CONVERSATIONS)
+            assert result.status_code == 200
+            return {ConversationKey(**row["key"]): row for row in result.json()["conversations"]}
+
+        rows = catalog()
+        assert rows[private]["last_message_preview"] == "联系人戳了戳 Bot"
+        assert rows[private]["avatar_message_id"] == contact.id
+        assert rows[private]["unread_count"] == 1
+        assert rows[group]["last_message_preview"] == "群名片：群聊内容"
+        assert rows[group]["avatar_message_id"] is None
+        assert rows[temporary]["avatar_message_id"] is None
+
+        store.mark_recalled(private, "4")
+        assert catalog()[private]["last_message_preview"] == "[消息已撤回]"
+        store.add_delivered(message(private, "7", "1", "回信\n" + "长" * 100), sender_name="Bot")
+        assert catalog()[private]["last_message_preview"] == "回信 " + "长" * 76 + "…"
+        store.mark_recalled(private, "1")
+        assert catalog()[private]["avatar_message_id"] is None
+        allowed.remove(private)
+        assert private not in catalog()
     finally:
         rig.close()
 

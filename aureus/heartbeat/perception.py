@@ -118,6 +118,8 @@ class Perception:
     source_message_id: str | None = None  # 通道提供的稳定入站消息键，用于语言学习去重。
     attachments: tuple[MediaReference, ...] = ()
     components: tuple[MessageComponent, ...] = ()
+    sender_group_title: str | None = None
+    sender_group_level: str | None = None
 
     @property
     def has_shared_content(self) -> bool:

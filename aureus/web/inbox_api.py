@@ -17,6 +17,7 @@ from aureus.memory import EmojiStore
 from aureus.memory.imported_messages import ImportedPlatformHistory
 from aureus.timeline.platform_history import LegacyPlatformHistory, LegacyRoute
 
+from .api_contracts import InboxCatalogResponse, InboxThreadResponse
 from .core_bridge import Bridge, SameLoopBridge
 from .inbox_history import imported_message, inbox_message, timeline_message, timeline_page
 from .inbox_parameters import conversation_key
@@ -91,7 +92,11 @@ def register_inbox_routes(
             headers={"Cache-Control": "no-store"},
         )
 
-    @app.get("/api/inbox/conversations")
+    @app.get(
+        "/api/inbox/conversations",
+        response_model=InboxCatalogResponse,
+        response_model_exclude_unset=True,
+    )
     async def list_conversations(
         _token: Annotated[str, Depends(require_ready)],
     ) -> dict[str, Any]:
@@ -126,7 +131,11 @@ def register_inbox_routes(
             catalog["archives"] = archives
         return catalog
 
-    @app.get("/api/inbox/messages")
+    @app.get(
+        "/api/inbox/messages",
+        response_model=InboxThreadResponse,
+        response_model_exclude_unset=True,
+    )
     async def list_messages(
         _token: Annotated[str, Depends(require_ready)],
         key: Annotated[ConversationKey, Depends(conversation_key)],
@@ -276,6 +285,45 @@ def register_inbox_routes(
             )
             is None
         ):
+            raise unavailable
+        return Response(avatar[0], media_type=avatar[1], headers=_MEDIA_HEADERS)
+
+    @app.get("/api/inbox/conversations/avatar")
+    async def read_conversation_avatar(
+        request: Request,
+        token: Annotated[str, Depends(require_ready)],
+        key: Annotated[ConversationKey, Depends(conversation_key)],
+    ) -> Response:
+        unavailable = HTTPException(404, "这个群没有可读取的 QQ 头像。", headers=_MEDIA_UNAVAILABLE)
+        if (
+            request.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none")
+            or key.platform != "qq"
+            or key.kind != "group"
+            or key.temporary_group_id is not None
+            or avatars is None
+            or store is None
+        ):
+            raise unavailable
+
+        def authorized() -> bool:
+            return (
+                allows_conversation is not None
+                and allows_conversation(key)
+                and is_active is not None
+                and is_active(token)
+            )
+
+        inbox, avatar_service = store, avatars
+
+        def visible() -> bool:
+            return authorized() and bool(inbox.visible_conversation_names([key]))
+
+        if not await asyncio.to_thread(visible):
+            raise unavailable
+        avatar = await bridge.call(
+            lambda: avatar_service.read_group(key, authorized), name="qq.group_avatar"
+        )
+        if avatar is None or not await asyncio.to_thread(visible):
             raise unavailable
         return Response(avatar[0], media_type=avatar[1], headers=_MEDIA_HEADERS)
 

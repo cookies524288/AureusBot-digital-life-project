@@ -11,7 +11,9 @@ from websockets.asyncio.server import serve
 from aureus.channels.qq import QQChannel
 from aureus.common import ManualClock, QQConfig
 from aureus.heartbeat import MessageKind, MessageRoute, OutgoingMessage, VisibilityScope
+from aureus.heartbeat.chat_history import ChatHistory
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
+from aureus.timeline import ActorType, TimelineRecord
 from tests.channels.test_qq_inbox import Receiver
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, FakeOneBot, event
 from tests.web.config_rig import ConfigRig
@@ -108,10 +110,32 @@ async def test_snowluma_components_are_scoped_archived_and_replayed(tmp_path: Pa
             on_inbox_message=notified.put_nowait,
         ) as channel:
             remote = await fake.connections.get()
-            await fake.send(remote, **event(10, THIRD_PARTY, "原件", group=GROUP))
-            await fake.send(remote, **event(11, OWNER, "同键的普通私聊"))
+            await fake.send(
+                remote,
+                **event(
+                    10,
+                    THIRD_PARTY,
+                    "原件",
+                    group=GROUP,
+                    sender={
+                        "nickname": "平台昵称",
+                        "card": "群名片",
+                        "title": " 头衔 ",
+                        "level": "07",
+                    },
+                ),
+            )
+            await fake.send(
+                remote,
+                **event(11, OWNER, "同键的普通私聊", sender={"title": "伪群头衔", "level": 3}),
+            )
             source = await notified.get()
             private = await notified.get()
+            assert source.sender_name == "群名片"
+            assert source.perception.sender_group_title == "头衔"
+            assert source.perception.sender_group_level == "07"
+            assert private.perception.sender_group_title is None
+            assert private.perception.sender_group_level is None
             await fake.send(
                 remote,
                 **event(
@@ -119,6 +143,7 @@ async def test_snowluma_components_are_scoped_archived_and_replayed(tmp_path: Pa
                     FRIEND,
                     "",
                     group=GROUP,
+                    sender={"nickname": "不同昵称", "card": "群名片", "title": 5, "level": True},
                     message=[
                         segment("reply", id=10),
                         segment("text", text="第一段"),
@@ -131,6 +156,10 @@ async def test_snowluma_components_are_scoped_archived_and_replayed(tmp_path: Pa
                 ),
             )
             mixed = await notified.get()
+            assert mixed.sender_name == source.sender_name
+            assert mixed.perception.sender_id != source.perception.sender_id
+            assert mixed.perception.sender_group_title is None
+            assert mixed.perception.sender_group_level is None
             for notice in (
                 poke(
                     group_id=GROUP,
@@ -246,6 +275,37 @@ async def test_snowluma_components_are_scoped_archived_and_replayed(tmp_path: Pa
         response = rig.client.get("/api/inbox/messages", params=group_params)
         assert response.status_code == 200
         rows = response.json()["messages"]
+        original = next(row for row in rows if row["platform_message_id"] == "10")
+        assert (
+            original["sender_name"],
+            original["sender_group_title"],
+            original["sender_group_level"],
+        ) == (
+            "群名片",
+            "头衔",
+            "07",
+        )
+        quoted = group_rows[1]
+        history = ChatHistory(rig.timeline, reopened, allowed.__contains__)
+        record = TimelineRecord(
+            id=1,
+            timestamp=NOW,
+            actor_type=ActorType.PERSON,
+            actor_id=quoted.perception.sender_id,
+            event_type="message",
+            visibility=quoted.perception.visibility,
+            content=quoted.perception.content,
+            metadata={
+                "channel": "qq",
+                "account_id": str(ACCOUNT),
+                "message_type": "group",
+                "recipient_id": str(GROUP),
+                "message_id": "12",
+                "inbox_message_id": quoted.id,
+            },
+        )
+        references = history.references(record, set()).metadata["chat_references"]
+        assert any(f"群名片（账号 {THIRD_PARTY}）" in reference for reference in references)
         notice = next(row for row in rows if row["event_type"] == "poke_notice")
         assert notice["sender_id"] == str(FRIEND) and notice["platform_message_id"] is None
         assert notice["components"][0]["target_account_id"] == str(THIRD_PARTY)

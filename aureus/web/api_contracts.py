@@ -42,6 +42,63 @@ class OkResponse(BaseModel):
     ok: bool
 
 
+class InboxConversationKeyResponse(BaseModel):
+    """会话的完整平台地址。"""
+
+    platform: str
+    account_id: str
+    kind: str
+    recipient_id: str
+    temporary_group_id: str | None
+
+
+class InboxConversationResponse(BaseModel):
+    """会话目录中一条已授权的会话摘要。"""
+
+    key: InboxConversationKeyResponse
+    name: str
+    unread_count: int
+    last_message_id: int
+    last_timestamp: datetime
+    last_message_preview: str | None = None
+    avatar_message_id: int | None = None
+
+
+class InboxArchiveResponse(BaseModel):
+    """无法归类到平台会话的历史来源。"""
+
+    archive: Literal["timeline", "imported"]
+    name: str
+
+
+class InboxCatalogResponse(BaseModel):
+    """已启用的会话目录和可选原件档案。"""
+
+    enabled: bool
+    conversations: list[InboxConversationResponse]
+    archives: list[InboxArchiveResponse] = Field(default_factory=list)
+
+
+class InboxThreadMessageResponse(BaseModel):
+    """会话页中的平台原件或旧时间线消息。"""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: int
+    source: Literal["inbox", "timeline"]
+    content: str
+    sender_group_title: str | None = None
+    sender_group_level: str | None = None
+
+
+class InboxThreadResponse(BaseModel):
+    """按从新到旧排列的会话消息及下一页游标。"""
+
+    messages: list[InboxThreadMessageResponse]
+    next_before_id: int | None
+    next_before_source: Literal["timeline"] | None = None
+
+
 class SessionStatusResponse(LoginResponse):
     """当前会话，以及在当前运行模式可用的控制台能力。"""
 

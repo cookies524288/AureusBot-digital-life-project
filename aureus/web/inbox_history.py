@@ -29,6 +29,8 @@ def inbox_message(message: InboxMessage, *, include_attachment_ids: bool = True)
         "conversation": asdict(message.conversation),
         "sender_id": perception.sender_id or None,
         "sender_name": message.sender_name or None,
+        "sender_group_title": perception.sender_group_title,
+        "sender_group_level": perception.sender_group_level,
         "direction": direction,
         "event_type": "poke_notice" if notice else "message",
         "platform_message_id": identifier,

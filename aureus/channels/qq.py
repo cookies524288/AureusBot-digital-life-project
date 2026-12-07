@@ -48,7 +48,7 @@ from .onebot import (
 )
 from .onebot_transport import OneBotError, OneBotTransport, decode_media_base64
 from .qq_desktop import DesktopError, QQDesktop
-from .qq_inbox import describe_poke, display_name, save_delivered
+from .qq_inbox import describe_poke, display_name, group_level, save_delivered
 from .qq_rich import attachment_mime, emoji_id, face_label, platform_media_url, short_text
 from .qzone import QzoneChannel
 from .web import HeartbeatHandle
@@ -592,6 +592,12 @@ class QQChannel:
         nickname = display_name(sender.get("nickname")) if isinstance(sender, dict) else ""
         card = display_name(sender.get("card")) if isinstance(sender, dict) else ""
         group = route.kind == "group"
+        if group and isinstance(sender, dict) and archive != "notice":
+            perception = replace(
+                perception,
+                sender_group_title=display_name(sender.get("title")) or None,
+                sender_group_level=group_level(sender.get("level")),
+            )
         group_id = route.recipient_id
         name = display_name(payload.get("group_name")) if group else nickname
         if group and name:

@@ -1333,7 +1333,11 @@ def validate_schema(connection: Any) -> None:
     for key, actual_sql in actual_sqls.items():
         expected_sql = supported_objects[key]
         supported_sql = (expected_sql, *_LEGACY_TABLE_DEFINITIONS.get(key, ()))
-        if _normalize_sql(actual_sql) not in map(_normalize_sql, supported_sql):
+        normalized = _normalize_sql(actual_sql)
+        if key == ("table", "inbox_messages"):
+            # 导出会移除版本表，重新导入时只剥离 0010 的成对可空字段后核对旧指纹。
+            normalized = normalized.replace(",sender_group_title text,sender_group_level text,", ",")
+        if normalized not in map(_normalize_sql, supported_sql):
             raise ValueError(f"数据库 schema 定义与基线不匹配：{key}")
 
 

@@ -448,6 +448,35 @@ def test_expression_index_migration_seeds_active_version_from_legacy_rows(
         ).fetchall() == [("synthetic:01",)]
 
 
+def test_open_core_upgrades_qq_group_badges_and_preserves_original(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    clock = ManualClock(NOW)
+    _write_synthetic_home(paths)
+    with closing(_database(paths)) as database, database:
+        create_schema(database)
+        database.execute("""
+            INSERT INTO inbox_conversations (id, platform, account_id, kind, recipient_id,
+                temporary_group_id, name, first_read_id, last_read_id)
+            VALUES (1, 'qq', '1', 'group', '2', '', '合成群', 1, 1)
+        """)
+        database.execute("""
+            INSERT INTO inbox_messages (id, conversation_id, message_id, sender_id, sender_name,
+                content, visibility, trust, mentioned, timestamp)
+            VALUES (1, 1, '3', '4', '旧群名片', '原件', 'group', 'unverified', 0,
+                    '2026-01-02T00:00:00+00:00')
+        """)
+    migrations._upgrade_database(paths.database_file, "0009_profile_refresh")
+    with open_core(paths, fake_organs=True, clock=clock, to_console=False):
+        assert current_version(paths) == target_version() == "0010_qq_group_badges"
+    with closing(sqlite3.connect(paths.database_file)) as database:
+        assert database.execute("""
+            SELECT m.id, m.sender_id, m.sender_name, m.content, m.sender_group_title,
+                   m.sender_group_level, c.first_read_id, c.last_read_id
+            FROM inbox_messages m JOIN inbox_conversations c ON c.id = m.conversation_id
+        """).fetchone() == (1, "4", "旧群名片", "原件", None, None, 1, 1)
+    assert any(paths.snapshots_dir.iterdir())
+
+
 def test_wheel_configuration_includes_alembic_script_assets() -> None:
     root = Path(__file__).resolve().parents[2]
     config = (root / "pyproject.toml").read_text(encoding="utf-8")
