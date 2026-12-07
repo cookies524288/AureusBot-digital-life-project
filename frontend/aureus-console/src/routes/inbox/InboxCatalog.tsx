@@ -1,13 +1,15 @@
 import { Icon } from '../../ui/icons/Icon'
 import { Badge, Button } from '../../ui'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { ShellIcon } from '../../shell-icons'
-import { catalogOptions, conversationGroups, conversationId, isAccessDenied, queryErrorMessage, removeConversationQueries, selectedConversation } from './inbox-data'
+import { catalogKey, catalogOptions, conversationGroups, conversationId, isAccessDenied, queryErrorMessage, removeConversationQueries, selectedConversation } from './inbox-data'
 import type { ConversationEntry, InboxView } from './inbox-data'
+import { inboxTime } from './inbox-display'
+import { getCatalogMediaSession, InboxAvatar, makeMediaSession, retainCatalogMediaSession } from './inbox-media'
 import { qzoneStatusOptions, QzoneStatusPanel } from './qzone-status'
 import { SessionSettingsDialog } from './session-settings'
 import './inbox-catalog.css'
@@ -23,10 +25,11 @@ interface CatalogProps {
 
 export default function InboxCatalog({ readThread, openPlatformSettings }: CatalogProps) {
   const query = useQuery(catalogOptions)
+  const client = useQueryClient()
+  const [media] = useState(() => getCatalogMediaSession(client) ?? makeMediaSession())
   const [settings, setSettings] = useState<ConversationEntry | null>(null)
   const [showSpace, setShowSpace] = useState(false)
   const space = useQuery({ ...qzoneStatusOptions, enabled: showSpace })
-  const client = useQueryClient()
   const catalog = isAccessDenied(query.error) ? undefined : query.data
   useInitialReadWait(query.isFetching, catalog !== undefined)
 
@@ -45,12 +48,22 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
   const missingSelection = chosen !== null && !selected && (catalog !== undefined || isAccessDenied(query.error))
   const showing = missingSelection ? 'desktop' : view
 
+  useEffect(() => { retainCatalogMediaSession(client, media) }, [client, media])
+  useEffect(() => { if (isAccessDenied(query.error)) media.clear() }, [media, query.error])
+  const refreshAfterAvatarDenied = useCallback(() => {
+    media.clear()
+    void client.invalidateQueries({ queryKey: catalogKey, exact: true })
+  }, [client, media])
+
   useEffect(() => {
     if (!catalog && !isAccessDenied(query.error)) return
     const identities = new Set([...(catalog?.conversations ?? []), ...(catalog?.archives ?? [])].map(conversationId))
-    for (const id of previousCatalog.current) if (!identities.has(id)) removeConversationQueries(client, id, true)
+    for (const id of previousCatalog.current) if (!identities.has(id)) {
+      media.clear()
+      removeConversationQueries(client, id, true)
+    }
     previousCatalog.current = identities
-  }, [catalog, client, query.error])
+  }, [catalog, client, media, query.error])
 
   useEffect(() => {
     if (missingSelection) {
@@ -158,12 +171,27 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
         {groups.map(group => <section key={group.title} aria-label={group.title}>
           <h2>{group.title}</h2><ul>{group.entries.map(entry => {
             const id = conversationId(entry)
-            const unread = 'unread_count' in entry ? entry.unread_count : 0
-            return <li key={id} className="inbox-conversation-row"><Button type="button" ref={id === selectedId ? activeButton : undefined}
-              aria-pressed={id === selectedId} onClick={() => choose(entry)}>
-              <span>{entry.name}</span>{unread > 0 && <Badge className="inbox-catalog-unread" tone="danger" aria-label={`${unread} 条未读消息`}>
-                {unread > 99 ? '99+' : unread}</Badge>}
-            </Button>{!('archive' in entry) && <Button iconOnly type="button" aria-label={`打开「${entry.name}」会话设置`} title="会话设置" onClick={() => setSettings(entry)}><Icon name="settings" /></Button>}</li>
+            const conversation = 'key' in entry ? entry : undefined
+            const unread = conversation?.unread_count ?? 0
+            const time = conversation ? inboxTime(conversation.last_timestamp) : ''
+            return <li key={id} className="inbox-conversation-row" data-selected={id === selectedId}>
+              <Button type="button" variant="ghost" className="inbox-conversation-open" ref={id === selectedId ? activeButton : undefined}
+                aria-pressed={id === selectedId} onClick={() => choose(entry)}>
+                <InboxAvatar entry={entry} name={entry.name} media={media} onDenied={refreshAfterAvatarDenied} />
+                <span className="inbox-conversation-copy">
+                  <span className="inbox-conversation-name" title={entry.name}>{entry.name}</span>
+                  {conversation?.last_message_preview && <span className="inbox-conversation-preview" title={conversation.last_message_preview}>
+                    {conversation.last_message_preview}</span>}
+                </span>
+                {(time || unread > 0) && <span className="inbox-conversation-details">
+                  {time && <time dateTime={conversation?.last_timestamp}>{time}</time>}
+                  {unread > 0 && <Badge className="inbox-catalog-unread" tone="danger" aria-label={`${unread} 条未读消息`}>
+                    {unread > 99 ? '99+' : unread}</Badge>}
+                </span>}
+              </Button>
+              {conversation && <Button iconOnly variant="ghost" className="inbox-conversation-settings" type="button"
+                aria-label={`打开「${entry.name}」会话设置`} title="会话设置" onClick={() => setSettings(entry)}><Icon name="settings" /></Button>}
+            </li>
           })}</ul>
         </section>)}
       </nav>

@@ -18,6 +18,8 @@ export interface Conversation {
   unread_count: number
   last_message_id: number
   last_timestamp: string
+  last_message_preview?: string | null
+  avatar_message_id?: number | null
 }
 
 export interface Archive {
@@ -90,6 +92,8 @@ export interface ThreadMessage {
   conversation?: ConversationKey
   sender_id: string | null
   sender_name: string | null
+  sender_group_title?: string | null
+  sender_group_level?: string | null
   direction?: 'incoming' | 'outgoing'
   event_type?: 'message' | 'poke_notice'
   platform_message_id: string | null

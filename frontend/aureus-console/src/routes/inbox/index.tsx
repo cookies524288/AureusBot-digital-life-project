@@ -1,16 +1,15 @@
 import { Icon } from '../../ui/icons/Icon'
-import { Button } from '../../ui'
-import { SessionSettingsDialog } from './session-settings'
+import { Badge, Button } from '../../ui'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { useConsoleLive } from '../../lib/console-live'
-import { formatRecordTime } from '../timeline-data'
 import InboxCatalog from './InboxCatalog'
 import { InboxActivity } from './inbox-activity'
 import { catalogKey, conversationId, initialThreadKeys, queryErrorMessage, scopeId, threadMessageKey } from './inbox-data'
 import type { ConversationEntry, MessageComponent, ThreadMessage } from './inbox-data'
-import { InboxMedia, makeMediaSession, mediaPath } from './inbox-media'
+import { groupTitle, inboxTime } from './inbox-display'
+import { InboxAvatar, InboxMedia, makeMediaSession, mediaPath } from './inbox-media'
 import { InboxRetention } from './inbox-retention'
 import { useInboxThread } from './use-inbox-thread'
 import QQSettings from './qq-settings'
@@ -19,17 +18,27 @@ import './inbox-thread.css'
 const olderThreshold = 4
 const latestThreshold = 80
 
+function PokeText({ message, part }: { message: ThreadMessage; part: MessageComponent }) {
+  const sender = message.sender_name || message.sender_id || '未知发件人'
+  const action = part.action?.trim() || '戳了戳'
+  const target = part.target_name || part.target_account_id || '对方'
+  const suffix = part.suffix?.trim() || ''
+  const text = message.content && message.content !== '[戳一戳]' ? message.content : `${sender}${action}${target}${suffix}`
+  const actionIndex = text.indexOf(action)
+  if (actionIndex < 1 || !text.startsWith(target, actionIndex + action.length)) return text
+  const targetEnd = actionIndex + action.length + target.length
+  return <><strong>{text.slice(0, actionIndex)}</strong>{action}<strong>{target}</strong>{text.slice(targetEnd)}</>
+}
+
 function MessageRow({ message, entry, media, onDenied }: {
   message: ThreadMessage; entry: ConversationEntry; media: ReturnType<typeof makeMediaSession>; onDenied: (error: unknown) => void
 }) {
-  const avatar = mediaPath(entry, message, 'avatar')
   function renderPart(part: MessageComponent, index: number) {
     const recipient = part.target_account_id ? `QQ ${part.target_account_id}` : '未知'
     if (part.kind === 'text') return <span key={index}>{part.text}</span>
     if (part.kind === 'at') return <span key={index}>{part.all_members ? '@全体成员' : `@${recipient}`}</span>
     if (part.kind === 'reply') return <span key={index}>引用消息 {part.target_message_id || '编号未知'} · 原发件人：{recipient}</span>
-    if (part.kind === 'poke') return <span key={index}>{message.content !== '[戳一戳]' ? message.content
-      : `${message.sender_name || message.sender_id || '未知发件人'}${part.action?.trim() || '戳了戳'}${part.target_name || part.target_account_id || '对方'}${part.suffix?.trim() || ''}`}</span>
+    if (part.kind === 'poke') return <PokeText key={index} message={message} part={part} />
     if (part.kind === 'image') {
       const position = part.attachment_index ?? undefined
       const path = mediaPath(entry, message, 'image', position)
@@ -44,16 +53,22 @@ function MessageRow({ message, entry, media, onDenied }: {
     ...(message.content ? [{ kind: 'text', text: message.content }] : []),
     ...message.attachments.map((attachment, index) => ({ kind: attachment.kind, attachment_index: index })),
   ]
-  return <article className="inbox-message" data-message-key={threadMessageKey(message)} data-direction={message.direction ?? 'unknown'}>
-    <header><strong>{message.sender_name || message.sender_id || '未知发件人'}</strong>
-      {!message.direction && <span>方向未知</span>}
-      {message.source !== 'inbox' && <span>{message.source === 'timeline' ? '旧收件' : '迁入原件'}</span>}
+  const poke = parts.find(part => part.kind === 'poke')
+  const notice = message.event_type === 'poke_notice' || (poke && parts.length === 1)
+  if (notice) return <article className="inbox-message-notice" data-message-key={threadMessageKey(message)}>
+    {poke ? <PokeText message={message} part={poke} /> : message.content || '戳一戳'}
+  </article>
 
-    </header>
+  const name = message.sender_name || message.sender_id || '未知发件人'
+  const title = groupTitle(message)
+  return <article className="inbox-message" data-message-key={threadMessageKey(message)} data-direction={message.direction ?? 'unknown'}>
+    <InboxAvatar entry={entry} name={name} message={message} media={media} onDenied={onDenied} />
     <div className="inbox-message-body">
-      {avatar ? <InboxMedia path={avatar} kind="avatar" label="头像" media={media} onDenied={onDenied} />
-        : <span className="inbox-avatar" aria-hidden="true">•</span>}
-      <div className="inbox-message-bubble">{parts.map(renderPart)}</div>
+      <header>{title && <Badge className="inbox-message-group-title">{title}</Badge>}<strong title={name}>{name}</strong>
+        {!message.direction && <span>方向未知</span>}
+        {message.source !== 'inbox' && <span>{message.source === 'timeline' ? '旧收件' : '迁入原件'}</span>}
+      </header>
+      <div className="inbox-message-bubble" data-image-only={parts.length === 1 && parts[0].kind === 'image'}>{parts.map(renderPart)}</div>
     </div>
   </article>
 }
@@ -63,7 +78,6 @@ export function InboxThread({ entry, backToList, live }: {
 }) {
   const thread = useInboxThread(entry, live)
   const [media] = useState(makeMediaSession)
-  const [settingsOpen, setSettingsOpen] = useState(false)
   const [typing, setTyping] = useState(false)
   const [replaced, setReplaced] = useState(false)
   const previousNewest = useRef<string | undefined>(undefined)
@@ -122,12 +136,16 @@ export function InboxThread({ entry, backToList, live }: {
   }
 
   return <div className="inbox-thread">
-    <header className="inbox-thread-heading"><h2 title={entry.name}>{entry.name}</h2>{!('archive' in entry) && !thread.accessDenied && <Button iconOnly title="会话设置" aria-label="会话设置" onClick={() => setSettingsOpen(true)}><Icon name="settings" /></Button>}<Button type="button" onClick={backToList}>返回会话列表</Button></header>
+    <header className="inbox-thread-heading">
+      <Button className="inbox-thread-back" iconOnly variant="ghost" type="button" aria-label="返回会话列表" title="返回会话列表" onClick={backToList}>
+        <Icon name="chevronRight" className="inbox-back-icon" />
+      </Button>
+      <h2 title={entry.name}>{entry.name}</h2>
+    </header>
     {thread.error && <div role="alert"><p>{queryErrorMessage(thread.error)}</p>
       <Button type="button" disabled={busy} onClick={thread.olderFailed ? readOlder : () => void thread.refresh()}>重试</Button></div>}
     {thread.loading && <p role="status">正在加载消息…</p>}
     {!thread.accessDenied && <>
-      {!('archive' in entry) && <SessionSettingsDialog conversation={entry.key} open={settingsOpen} onOpenChange={setSettingsOpen} title={`会话设置 · ${entry.name}`} />}
       {!('archive' in entry) && entry.key.platform === 'qq' && <InboxRetention entry={entry} refreshThread={thread.refresh} />}
       <div className="inbox-message-scroll" tabIndex={0} role="region" aria-label="会话消息" ref={scroll} aria-busy={busy}
         onScroll={event => {
@@ -146,7 +164,7 @@ export function InboxThread({ entry, backToList, live }: {
           const previous = Date.parse(messages[index - 1]?.timestamp ?? '')
           const separator = Number.isFinite(time) && (index === 0 || (Number.isFinite(previous) && time - previous > 300_000))
           return <Fragment key={threadMessageKey(message)}>
-            {separator && <time className="inbox-time-separator" dateTime={message.timestamp ?? undefined}>{formatRecordTime(message.timestamp!)}</time>}
+            {separator && <time className="inbox-time-separator" dateTime={message.timestamp}>{inboxTime(message.timestamp)}</time>}
             <MessageRow message={message} entry={entry} media={media} onDenied={onDenied} />
           </Fragment>
         })}

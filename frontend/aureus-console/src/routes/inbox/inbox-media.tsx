@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import type { QueryClient } from '@tanstack/react-query'
 
 import { Button, Dialog } from '../../ui'
 
 import { apiData, apiFile, ApiError } from '../../lib/api'
 import { ShellIcon } from '../../shell-icons'
-import { conversationScope, entryMatches, queryErrorMessage } from './inbox-data'
-import type { ConversationEntry, ThreadMessage } from './inbox-data'
+import { catalogKey, conversationScope, entryMatches, queryErrorMessage } from './inbox-data'
+import type { ConversationEntry, ConversationKey, ThreadMessage } from './inbox-data'
 
 const mediaLifetime = 30_000
 const mediaBudgets = { avatar: [128, 8 * 1024 * 1024], image: [40, 32 * 1024 * 1024] } as const
@@ -38,7 +39,29 @@ export function mediaPath(entry: ConversationEntry, message: ThreadMessage, kind
   if (message.source !== 'inbox' || !key || !entryMatches(entry, key) || !Number.isSafeInteger(message.id) || message.id < 1) return null
   if (kind === 'avatar' && (key.platform !== 'qq' || !message.sender_id || key.temporary_group_id || message.event_type === 'poke_notice')) return null
   if (kind === 'image' && (position === undefined || !Number.isInteger(position) || message.attachments[position]?.kind !== 'image')) return null
-  return `/api/inbox/messages/${message.id}/${kind === 'avatar' ? 'avatar' : `images/${position}`}?${conversationScope(key)}`
+  return kind === 'avatar' ? avatarPath(key, message.id)
+    : `/api/inbox/messages/${message.id}/images/${position}?${conversationScope(key)}`
+}
+
+function avatarPath(key: ConversationKey, identifier: number) {
+  return `/api/inbox/messages/${identifier}/avatar?${conversationScope(key)}`
+}
+
+export function InboxAvatar({ entry, name, message, media, onDenied }: {
+  entry: ConversationEntry; name: string; message?: ThreadMessage; media: MediaSession; onDenied: (error: unknown) => void
+}) {
+  const initial = Array.from(name.trim())[0] || '•'
+  const path = message ? mediaPath(entry, message, 'avatar') : catalogAvatarPath(entry)
+  return path ? <InboxMedia key={path} path={path} kind="avatar" label="头像" media={media} onDenied={onDenied} avatarInitial={initial} />
+    : <span className="inbox-avatar" aria-hidden="true">{initial}</span>
+}
+
+function catalogAvatarPath(entry: ConversationEntry) {
+  if (!('key' in entry) || entry.key.platform !== 'qq' || entry.key.temporary_group_id) return null
+  if (entry.key.kind === 'group') return `/api/inbox/conversations/avatar?${conversationScope(entry.key)}`
+  const identifier = entry.avatar_message_id
+  return entry.key.kind === 'private' && typeof identifier === 'number' && Number.isSafeInteger(identifier) && identifier > 0
+    ? avatarPath(entry.key, identifier) : null
 }
 
 export function makeMediaSession() {
@@ -105,8 +128,19 @@ export function makeMediaSession() {
 
 export type MediaSession = ReturnType<typeof makeMediaSession>
 
-export function InboxMedia({ path, kind, label, media, onDenied }: {
-  path: string; kind: MediaKind; label: string; media: MediaSession; onDenied: (error: unknown) => void
+const catalogMediaKey = [...catalogKey, 'media'] as const
+
+export function getCatalogMediaSession(client: QueryClient) {
+  return client.getQueryData<MediaSession>(catalogMediaKey)
+}
+
+export function retainCatalogMediaSession(client: QueryClient, media: MediaSession) {
+  // 登录层销毁 QueryClient 缓存。这里只存 Blob，不存跨路由生存的对象 URL。
+  client.setQueryData(catalogMediaKey, media)
+}
+
+export function InboxMedia({ path, kind, label, media, onDenied, avatarInitial = '•' }: {
+  path: string; kind: MediaKind; label: string; media: MediaSession; onDenied: (error: unknown) => void; avatarInitial?: string
 }) {
   const target = useRef<HTMLElement>(null)
   const [near, setNear] = useState(false)
@@ -160,7 +194,7 @@ export function InboxMedia({ path, kind, label, media, onDenied }: {
   }, [showDescription, path, onDenied])
 
   if (kind === 'avatar') return <span className="inbox-avatar" ref={target} aria-hidden="true">
-    {url && !error ? <img src={url} alt="" decoding="async" referrerPolicy="no-referrer" /> : '•'}
+    {url && !error ? <img src={url} alt="" decoding="async" referrerPolicy="no-referrer" /> : avatarInitial}
   </span>
   return <figure className="inbox-private-image" ref={target} aria-label={label}>
     <div className="inbox-image-preview">{url && !error ? <button type="button" onClick={() => setPreviewOpen(true)} aria-label={`查看${label}`}>

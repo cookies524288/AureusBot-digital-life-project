@@ -68,6 +68,7 @@ class Fixture:
         self.live = LiveEventHub()
         self.config_writes: list[tuple[str, dict]] = []
         self.folder_requests = 0
+        self.screenshot_layout = False
         self.links: AccountLink | None = None
         self.service: ConfigService | None = None
 
@@ -111,6 +112,7 @@ class Fixture:
                         "unread_count": 1,
                         "last_message_id": 100,
                         "last_timestamp": NOW.isoformat(),
+                        "last_message_preview": "合成目录摘要" if self.screenshot_layout else None,
                     }
                 )
             return {"enabled": True, "conversations": conversations}
@@ -131,6 +133,23 @@ class Fixture:
                         not self.cleaned,
                     )
                 ]
+                if self.screenshot_layout:
+                    rows[0].update(
+                        sender_name="合成群名片",
+                        sender_group_title="算盘",
+                        sender_group_level="2",
+                    )
+                    reply = message(101, GROUP, "合成机器人回复")
+                    reply.update(direction="outgoing", sender_name="合成 Bot")
+                    notice = message(102, GROUP, "合成 Bot 戳了戳合成群名片的肩膀")
+                    notice.update(
+                        direction="outgoing",
+                        event_type="poke_notice",
+                        components=[
+                            {"kind": "poke", "action": "戳了戳", "target_name": "合成群名片"}
+                        ],
+                    )
+                    rows[:0] = [notice, reply]
             else:
                 rows = [message(101, PRIVATE, "私聊合成正文")]
             return {"messages": rows, "next_before_id": None}
@@ -147,6 +166,13 @@ class Fixture:
                 raise HTTPException(404, "合成图无权读取。")
             if params.get("view") == "description":
                 return {"description": "合成说明", "source": "vlm", "reason": None}
+            return Response(PIXEL, media_type="image/png")
+
+        async def group_avatar(request: Request):
+            params = dict(request.query_params)
+            self.paths.append((request.url.path, params))
+            if not self.group_allowed:
+                raise HTTPException(404, "合成群头像不可读。")
             return Response(PIXEL, media_type="image/png")
 
         async def retention(request: Request):
@@ -180,6 +206,7 @@ class Fixture:
             return {"ok": True}
 
         install("/api/inbox/conversations", ["GET"], catalog)
+        install("/api/inbox/conversations/avatar", ["GET"], group_avatar)
         install("/api/inbox/messages", ["GET"], messages)
         install("/api/inbox/messages/{identifier}/images/{position}", ["GET"], image)
         install("/api/inbox/history-cleanup", ["GET", "POST"], retention)
@@ -271,6 +298,72 @@ def activate(browser, label: str) -> None:
         "node => node.getAttribute('aria-label') === title && node.getClientRects().length),"
         "'button missing')).click();",
     )
+
+
+def test_inbox_screenshot_layout_and_avatar_cache(tmp_path: Path, built_console: None) -> None:
+    with (
+        app_fixture(tmp_path) as (origin, fixture, _sessions),
+        _console_browser(tmp_path / "browser", origin, 1280, 820) as browser,
+    ):
+        fixture.screenshot_layout = True
+        browser.command("Network.enable")
+        browser.command("Network.setCacheDisabled", cacheDisabled=True)
+        _navigate(browser, "/auth?next=/inbox", location="/auth")
+        _form(browser, GOOD)
+        activate(browser, "进入 QQ 会话")
+        _evaluate(
+            browser,
+            """
+const list = await wait(() => document.querySelector('.inbox-catalog-list'), '左侧目录');
+const incoming = await wait(
+  () => document.querySelector('.inbox-message[data-direction=incoming]'), '来信');
+const outgoing = document.querySelector('.inbox-message[data-direction=outgoing]');
+const notice = document.querySelector('.inbox-message-notice');
+const thread = document.querySelector('.inbox-catalog-thread');
+const row = list.querySelector('.inbox-conversation-row');
+if (thread.getBoundingClientRect().width <= list.getBoundingClientRect().width) {
+  throw Error('桌面列宽');
+}
+if (thread.querySelector('h2').textContent !== '合成群聊') throw Error('会话名');
+if (row.querySelector('.inbox-conversation-preview').textContent.trim() !== '合成目录摘要'
+  || !row.querySelector('time') || !row.querySelector('[aria-label="1 条未读消息"]')) {
+  throw Error('目录摘要');
+}
+const senderHeader = incoming.querySelector('header');
+if (senderHeader.firstElementChild.textContent !== 'LV2 算盘'
+  || senderHeader.querySelector('strong').textContent !== '合成群名片') throw Error('独立群头衔');
+if (!(incoming.getBoundingClientRect().left < outgoing.getBoundingClientRect().left)) {
+  throw Error('消息方向');
+}
+const middle = node => (node.getBoundingClientRect().left + node.getBoundingClientRect().right) / 2;
+if (notice.querySelector('.inbox-avatar') || notice.querySelectorAll('strong').length !== 2
+  || notice.textContent !== '合成 Bot 戳了戳合成群名片的肩膀'
+  || Math.abs(middle(notice) - middle(notice.parentElement)) > 1) throw Error('居中通知');
+await wait(() => row.querySelector('.inbox-avatar img')?.naturalWidth, '真实群头像');
+""",
+        )
+
+        def avatar_requests() -> list[dict]:
+            return [
+                params
+                for path, params in fixture.paths
+                if path == "/api/inbox/conversations/avatar"
+            ]
+
+        assert avatar_requests() == [{k: v for k, v in GROUP.items() if v is not None}]
+        _evaluate(
+            browser, "link('/overview').click(); await wait(() => heading('总览'), 'overview');"
+        )
+        _evaluate(
+            browser, "link('/inbox').click(); await wait(() => heading('平台桌面'), '平台桌面');"
+        )
+        activate(browser, "进入 QQ 会话")
+        _evaluate(
+            browser,
+            "await wait(() => document.querySelector('.inbox-conversation-row .inbox-avatar img')"
+            "?.naturalWidth, '切页后复用群头像');",
+        )
+        assert len(avatar_requests()) == 1
 
 
 def settings_value(browser, label: str, value: str | bool) -> None:
