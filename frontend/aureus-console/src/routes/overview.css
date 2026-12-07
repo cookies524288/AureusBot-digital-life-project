@@ -1,17 +1,8 @@
 .console-overview-page {
-  --tile-finish: brightness(.9) sepia(.3) saturate(.7) brightness(1.02);
-  --tile-ink: var(--mat-overview-tile-text);
-  --tile-muted: var(--mat-overview-tile-muted);
-  --tile-rule: var(--mat-overview-tile-rule);
-  --tile-shadow: var(--mat-overview-tile-shadow);
   --signal: var(--mat-overview-signal);
   --signal-track: var(--mat-overview-ring-color);
   --ov-stitch: color-mix(in srgb, var(--gold) 24%, var(--rule));
-  --ov-ease: cubic-bezier(.22,.72,.24,1);
   width: 100%; max-width: 1280px; margin-inline: auto; font-size: var(--text-body); line-height: 1.7;
-}
-:root[data-theme='dark'] .console-overview-page {
-  --tile-finish: grayscale(1) sepia(.22) hue-rotate(120deg) brightness(.24) contrast(1.15);
 }
 .ov-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap; margin-bottom: var(--layout-section-gap); }
 .ov-head::after { content: ''; position: absolute; inset-inline: 0; bottom: -8px; height: 2px; pointer-events: none; background: linear-gradient(90deg,var(--ov-stitch) 16px,transparent 16px 19px,var(--ov-stitch) 19px) left bottom / 22px 2px no-repeat,linear-gradient(90deg,var(--rule),transparent 85%) left bottom / 100% 1px no-repeat; }
@@ -26,18 +17,12 @@
 .ov-about span { position: absolute; z-index: var(--layer-local-overlay); top: calc(100% + 4px); left: 0; width: max-content; padding: var(--space-2xs) var(--space-xs-plus); border: 1px solid var(--rule); border-radius: var(--radius-inset); background: var(--surface); color: var(--text); font: var(--text-meta)/1.4 var(--font-display); }
 .ov-controls { --ui-layout-gap: var(--layout-stack-gap); }
 .ov-grid { grid-template-columns: minmax(0,1.55fr) minmax(0,1fr); }
-.ov-slot { position: relative; min-width: 0; perspective: 1100px; }
 @media(width > 640px) {
   .ov-grid { grid-auto-rows: minmax(8px, auto); grid-auto-flow: row dense; }
   .ov-grid > .ov-slot { grid-column: 1; grid-row: span var(--ov-span,1); align-self: start; }
   .ov-grid > .ov-slot:nth-child(even) { grid-column: 2; }
+  .ov-grid > .ov-slot.vital-signs-panel { grid-column: 1 / -1; }
 }
-.ov-face { isolation: isolate; position: relative; padding: var(--layout-header-gap) var(--layout-section-gap) var(--space-lg); color: var(--tile-ink); filter: drop-shadow(0 4px 1px var(--tile-shadow)); transform: var(--ov-tilt,none); transition: transform .18s var(--ov-ease),translate .18s var(--ov-ease); }
-.ov-face::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; border: solid transparent; border-width: 7px 7px 11px; border-image: var(--mat-organ-tile-image) var(--mat-organ-tile-slice); image-rendering: pixelated; filter: var(--tile-finish); }
-.ov-face :where(p,h2) { margin: 0; }
-.ov-label { display: flex; align-items: center; gap: var(--space-sm); }
-.ov-label { color: var(--tile-muted); font-size: var(--text-label); font-weight: 600; }
-.ov-card-head { --ui-layout-gap: var(--space-sm); margin-bottom: var(--layout-row-pad-x); }
 .ov-status-body { display: flex; align-items: center; gap: clamp(var(--space-md),2.5vw,var(--layout-page-y)); }
 .ov-status-body .ov-label { margin-bottom: var(--space-xs); }
 .ov-readout { font-size: var(--text-title); font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
@@ -96,12 +81,10 @@
 .ov-link .shell-icon { color: var(--tile-muted); }
 .ov-link .shell-icon:last-child { margin-left: auto; width: 16px; height: 16px; opacity: .75; }
 @media(hover:hover) and (prefers-reduced-motion:no-preference) {
-  .ov-tracking .ov-slot:hover > .ov-face { translate: 0 2px; }
   .ov-tracking .ov-link:active > .ov-face { translate: 0 4px; }
 }
 @media(max-width:640px) {
   .ov-grid { grid-template-columns: minmax(0,1fr); gap: var(--layout-card-gap); }
-  .ov-face { padding: var(--space-md) var(--space-md) var(--layout-header-gap); }
   .ov-emitter { width: clamp(96px, calc(100vw - 264px), 128px); }
   .ov-links { grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--layout-inline-gap); }
   .ov-link > .ov-face { padding: var(--layout-card-gap) var(--layout-row-pad-x) var(--layout-header-gap); }
@@ -110,6 +93,5 @@
   .ov-call-body .console-overview-flow > li { grid-template-columns: 3.9em minmax(0,1fr); }
 }
 @media(prefers-reduced-motion:reduce) {
-  .ov-slot > .ov-face { transform: none; translate: none; transition: none; }
   .ov-cells i { transition: none; }
 }

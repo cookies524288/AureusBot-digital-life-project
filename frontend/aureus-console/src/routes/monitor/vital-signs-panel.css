@@ -1,14 +1,12 @@
 .vital-signs-panel {
   grid-column: 1 / -1;
-  padding: var(--space-md);
 }
 
-.vital-signs-panel h2 {
-  margin: 0;
-  font-size: var(--text-h3);
+.monitor-page .vital-signs-panel .ov-label {
+  font-size: var(--text-label);
 }
 
-.vital-signs-panel .ui-progress {
+.vital-signs-panel .monitor-meter {
   flex: 1;
   min-width: 0;
 }

@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import type { ReactNode, RefObject } from 'react';
+import './overview-tile.css';
 
 const sparkPositions = [[3, 3], [9, 1], [18, 0], [25, 3], [28, 9], [27, 18], [25, 25], [19, 27], [10, 26], [3, 24], [1, 17], [1, 10]];
 
@@ -36,7 +37,9 @@ export function StatusEmitter({ state }: { state: 'idle' | 'thinking' | 'paused'
   </svg>;
 }
 
-export function OverviewTile({ children, className = '' }: { children: ReactNode; className?: string }) {
+export function OverviewTile({ children, className = '', label }: {
+  children: ReactNode; className?: string; label?: string;
+}) {
   const slot = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const node = slot.current!;
@@ -55,7 +58,8 @@ export function OverviewTile({ children, className = '' }: { children: ReactNode
       cancelAnimationFrame(frame);
     };
   }, []);
-  return <article className={`ov-slot ${className}`} ref={slot}><div className="ov-face">{children}</div></article>;
+  return <article className={`ov-slot ${className}`} ref={slot} role={label ? 'region' : undefined}
+    aria-label={label}><div className="ov-face">{children}</div></article>;
 }
 
 export function useOverviewTilt(page: RefObject<HTMLElement | null>) {

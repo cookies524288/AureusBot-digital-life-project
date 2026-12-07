@@ -71,13 +71,13 @@ test('生命节律有名称和百分比，关闭或待机的读数不渲染进�
     vital_signs: { social_battery: null, circadian_vitality: 0.88, circadian_label: '晚间活跃期',
       social_need: 0.76, social_need_high: true, active_weariness: null, global_boredom: null },
   } }} />)
-  expect(markup).toContain('生命节律与活力')
+  expect(markup).toMatch(/<article class="ov-slot vital-signs-panel" role="region" aria-label="生命节律与活力"><div class="ov-face">/)
   expect(markup).toContain('已关闭')
   expect(markup).toContain('待机中')
   expect(markup).toContain('晚间活跃期')
   expect(markup).toContain('想聊天')
-  expect(markup).toMatch(/<progress[^>]*aria-label="昼夜活力"[^>]*aria-valuenow="88"/)
-  expect(markup).toMatch(/<progress[^>]*aria-label="社交需求"[^>]*aria-valuenow="76"/)
+  expect(markup).toMatch(/class="monitor-meter" role="progressbar" aria-label="昼夜活力" aria-valuenow="88"/)
+  expect(markup).toMatch(/class="monitor-meter" role="progressbar" aria-label="社交需求" aria-valuenow="76"/)
   expect(markup).not.toContain('全局无聊值')
 })
 
@@ -91,7 +91,7 @@ test('活动私聊厌倦值和最近解闷记录使用同一面板', () => {
   expect(markup).toContain('偏高')
   expect(markup).toContain('当前会话厌倦值 · 私聊')
   expect(markup).toContain('最近解闷：回看旧记忆 · 刚刚')
-  expect(markup).toMatch(/<progress[^>]*aria-label="全局无聊值"[^>]*aria-valuenow="0"/)
+  expect(markup).toMatch(/class="monitor-meter" role="progressbar" aria-label="全局无聊值" aria-valuenow="0"/)
 })
 
 test('观察状态严格读取旧版四接口，局部失败不吞权限错误', async () => {

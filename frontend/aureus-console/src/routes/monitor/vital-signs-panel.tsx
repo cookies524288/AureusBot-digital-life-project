@@ -1,5 +1,8 @@
 import type { EndpointResponse } from '../../lib/typed-api'
-import { Badge, Card, Grid, Inline, Progress, Stack, type StatusTone } from '../../ui'
+import { ShellIcon } from '../../shell-icons'
+import { Badge, Grid, Inline, Stack, type StatusTone } from '../../ui'
+import { OverviewTile } from '../overview-motion'
+import { GradientMeter } from './gradient-meter'
 import './vital-signs-panel.css'
 
 type VitalSigns = NonNullable<EndpointResponse<'GET /api/overview'>['vital_signs']>
@@ -14,7 +17,7 @@ function VitalReading({ label, level, status, tone = 'neutral' }: {
       {status && <Badge tone={tone}>{status}</Badge>}
     </Inline>
     {percent != null && <Inline gap="sm" wrap={false}>
-      <Progress aria-label={label} aria-valuenow={percent} max={100} value={percent} />
+      <GradientMeter label={label} percent={percent} />
       <span>{percent}%</span>
     </Inline>}
   </Stack>
@@ -24,9 +27,10 @@ export function VitalSignsPanel({ signs }: { signs?: VitalSigns | null }) {
   if (!signs) return null
   const wearinessScope = signs.active_weariness_scope === 'private' ? '私聊'
     : signs.active_weariness_scope === 'group' ? '群聊' : ''
-  return <Card role="region" aria-label="生命节律与活力" className="vital-signs-panel">
-    <Stack>
-      <h2>生命节律与活力</h2>
+  return <OverviewTile label="生命节律与活力" className="vital-signs-panel">
+    <Inline className="ov-card-head" justify="between" wrap={false}>
+      <h2 className="ov-label"><ShellIcon name="pulse" />生命节律与活力</h2>
+    </Inline>
       <Grid columns={2}>
         <VitalReading label="社交电量" level={signs.social_battery}
           status={signs.social_battery == null ? '已关闭' : signs.social_battery_low ? '偏低' : '充沛'}
@@ -47,6 +51,5 @@ export function VitalSignsPanel({ signs }: { signs?: VitalSigns | null }) {
           {signs.last_boredom_relief && <small>最近解闷：{signs.last_boredom_relief}</small>}
         </Stack>}
       </Grid>
-    </Stack>
-  </Card>
+  </OverviewTile>
 }

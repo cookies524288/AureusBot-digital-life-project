@@ -1,9 +1,11 @@
 import { Card, Disclosure, Grid, Inline, Stack } from '../../ui'
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
+import { useOverviewTilt } from '../overview-motion'
 import { formatRecordTime } from '../timeline-data'
 import { TimelineItem } from '../timeline-item'
 import { issueLevels, issueSources, statusFeeds, type Issue, type MonitorStatus } from './monitor-data'
 import { VitalSignsPanel } from './vital-signs-panel'
+import { GradientMeter } from './gradient-meter'
 
 export function IssueCard({ issue }: { issue: Issue }) {
   return <Card role="article" className="monitor-issue" data-issue-key={issue.key} data-level={issue.level}>
@@ -29,9 +31,11 @@ function StatusCard({ title, label, children, full = false }: {
 
 export function StatusView({ status }: { status: MonitorStatus }) {
   const { overview, feeds } = status
+  const statusContent = useRef<HTMLDivElement>(null)
+  useOverviewTilt(statusContent)
   const energy = overview.energy_level
   const energyText = energy == null ? '不限' : `${Math.round(energy * 100)}%`
-  return <Stack className="monitor-status-content"><Grid className="monitor-status-grid">
+  return <Stack ref={statusContent} className="monitor-status-content"><Grid className="monitor-status-grid">
     <StatusCard title="运行状态" label="运行状态"><Inline className="monitor-readout" wrap={false}>
       <span className={`monitor-state-dot${!overview.thinking && !overview.maintenance_paused ? ' ui-anim-status-pulse' : ''}`} data-busy={overview.thinking && !overview.maintenance_paused}
         data-paused={overview.maintenance_paused || undefined} aria-hidden="true" />
@@ -39,8 +43,7 @@ export function StatusView({ status }: { status: MonitorStatus }) {
       <p className="monitor-task">当前任务：<span>{overview.current_task || '待机'}</span></p>
     </StatusCard>
     <StatusCard title="能量" label="能量"><Inline className="monitor-readout" wrap={false}>{energyText}</Inline>
-      <div className="monitor-meter" role="meter" aria-label="能量" aria-valuenow={energy ?? 1}
-        aria-valuemin={0} aria-valuemax={1}><i style={{ width: `${Math.round((energy ?? 1) * 100)}%` }} /></div>
+      <GradientMeter label="能量" percent={Math.round((energy ?? 1) * 100)} role="meter" />
       <p className="monitor-tier">档位：{overview.energy_tier || '无'}</p>
     </StatusCard>
     <StatusCard title="当前状态" label="当前状态" full><div className="monitor-state-lines">

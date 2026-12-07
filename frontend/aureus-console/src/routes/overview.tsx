@@ -293,7 +293,6 @@ export default function Overview() {
           {stateLines.length > 3 && <details><summary>更多状态（{stateLines.length - 3}）</summary>
             {stateLines.slice(3).map((line, index) => <p key={index}>{line}</p>)}</details>}</div>
         </OverviewTile>
-        <VitalSignsPanel signs={visible.vital_signs} />
       </>}
       <OverviewTile><Inline className="ov-card-head" justify="between" wrap={false}><h2 className="ov-label"><ShellIcon name="callDetail" />调用详情</h2>
         <span className="ov-period">最新一轮</span></Inline><div className="ov-call-body">
@@ -312,6 +311,7 @@ export default function Overview() {
           <span>{eventName(record)}</span><time dateTime={record.time}>{formatRecordTime(record.time)}</time>
         </li>)}</ul> : <p className="ov-empty">近 24 小时没有动态</p>)}
       </OverviewTile>
+      <VitalSignsPanel signs={visible?.vital_signs} />
       <nav className="ov-links" aria-label="常用页面">
         {([['/chat', 'chat', '私聊'], ['/monitor', 'pulse', '内部状态'], ['/timeline', 'timeline', '时间线'], ['/persona', 'persona', '人设']] as const)
           .map(([to, icon, label]) => <Link key={to} className="ov-slot ov-link" to={to}><span className="ov-face"><ShellIcon name={icon} />{label}

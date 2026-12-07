@@ -47,8 +47,7 @@
 .monitor-state-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--monitor-ok); }
 .monitor-state-dot[data-busy=true] { background:var(--shell-accent); }
 .monitor-state-dot[data-paused=true] { background:var(--warn); }
-.monitor-meter { height:8px; margin-top:var(--space-xs-plus); border-radius:var(--radius-pill); background:var(--surface-2); overflow:hidden; }
-.monitor-meter i { display:block; height:100%; border-radius:var(--radius-pill); background:linear-gradient(90deg,var(--shell-accent),color-mix(in srgb,var(--shell-accent) 55%,white)); transition:width .88s var(--shell-ease); }
+.monitor-card .monitor-meter { margin-top:var(--space-xs-plus); }
 .monitor-state-lines { white-space:pre-wrap; font-size:var(--text-label); line-height:1.8; overflow-wrap:anywhere; }
 .monitor-state-lines > div { padding:var(--space-xs) 0; border-top:1px solid var(--rule); }
 .monitor-state-lines > div:first-child { border:0; }
