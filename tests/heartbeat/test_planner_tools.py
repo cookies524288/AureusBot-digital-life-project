@@ -4,14 +4,18 @@ import logging
 
 import pytest
 
+from aureus.heartbeat.monologue import MonologueAction
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
     PlannerToolLoopConfig,
     PlannerToolOptions,
+    SubagentDispatch,
     dispatch_planner_tools,
     planner_tools,
 )
 from aureus.heartbeat.planning import ReplyLength
+from aureus.heartbeat.qq_native_actions import QQNativeResult
+from aureus.heartbeat.qq_native_tools import QQNativeRequest
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 
 _REPLY = ToolCall("reply", "reply-1", {"addressed_to_me": "no", "monologue": "我想只补充相关信息"})
@@ -544,3 +548,47 @@ async def test_validation_log_does_not_include_chat_text(
         ) == (None, None)
     assert "monologue" in caplog.text
     assert "聊天正文" not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("revoke_before_execution", [True, False])
+async def test_qq_native_aborts_round_when_scope_revoked(revoke_before_execution: bool) -> None:
+    authorized = True
+    calls: list[str] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        calls.append("plan")
+        return OrganResponse(request.organ_id, "", tool_calls=(
+            ToolCall("qq_send_face", "face", {"face_id": 14, "monologue": "我想发个笑脸"}),
+        ))
+
+    async def record(action: MonologueAction, text: str) -> int:
+        nonlocal authorized
+        assert (action, text) == ("tool", "我想发个笑脸")
+        calls.append("monologue")
+        if revoke_before_execution:
+            authorized = False
+        return 1
+
+    async def native(_request: QQNativeRequest) -> QQNativeResult:
+        nonlocal authorized
+        calls.append("native")
+        authorized = False
+        return QQNativeResult("completed", "平台回执不可进入下轮")
+
+    async def retrieve(_words: tuple[str, ...], _limit: int | None) -> None:
+        pytest.fail("本轮不应查询记忆")
+
+    actions: list[PlannerAction] = []
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(PlannerToolOptions(qq_conversation="private")), call, retrieve,
+        actions=actions, still_authorized=lambda: authorized, record_monologue=record,
+        subagent_dispatch=SubagentDispatch(native=native), loop_config=PlannerToolLoopConfig(),
+    )
+    assert plan is None
+    assert calls == (["plan", "monologue"] if revoke_before_execution else
+                     ["plan", "monologue", "native"])
+    assert actions[-1].action == "qq_send_face"
+    assert actions[-1].status == "rejected"
+    assert "会话已被抢占" in actions[-1].reason

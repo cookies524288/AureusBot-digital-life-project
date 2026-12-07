@@ -11,7 +11,7 @@ import pytest
 
 from aureus.common import HeartbeatConfig, ManualClock, MemoryConfig
 from aureus.heartbeat import Heartbeat, MessageRoute, OutgoingMessage, Perception, TrustLevel
-from aureus.heartbeat.events import EVENT_MESSAGE, EVENT_REPLY_REFERENCE
+from aureus.heartbeat.events import EVENT_INNER_MONOLOGUE, EVENT_MESSAGE, EVENT_REPLY_REFERENCE
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource
 from aureus.heartbeat.planner_navigation import EnterPlatformConversation
@@ -537,13 +537,18 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("reply", [False, True])
-async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, reply: bool) -> None:
+@pytest.mark.parametrize("mode", ["stop", "reply", "failure", "self_mention"])
+async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -> None:
+    reply = mode == "reply"
+    self_mention = mode == "self_mention"
+    failure = "QQ 拒绝 set_msg_emoji_like（retcode=1200）"
+    monologue = "我想给这条历史消息贴个表情"
     path = tmp_path / "test.db"
     clock = ManualClock(NOW)
+    key = ConversationKey("qq", "9000", "group", KEY.recipient_id)
     store, timeline = InboxStore(path, clock), TimelineDatabase(path, clock)
     timeline.open()
-    original = store.add(perception(KEY, "history-platform-id", "历史消息"))
+    original = store.add(perception(key, "history-platform-id", "历史消息"))
     assert original is not None
     store.mark_read([original.id])
     stop = EmergencyStop(tmp_path / "halt.json", clock)
@@ -564,25 +569,28 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, reply: bool)
             assert not {"read_inbox", "stay_in_conversation", "qq_action"} & reply_properties.keys()
             assert f"{-original.id}" in request.prompt
             action = ToolCall(
-                "qq_react", "react", {"target_record_id": -original.id, "emoji_id": "14"},
+                "qq_react", "react", {
+                    "target_record_id": -original.id, "emoji_id": "14", "monologue": monologue,
+                },
             )
             planner_calls.append(request)
             if len(planner_calls) > 1:
                 assert "wait" not in tools
                 assert "【定时回看，并非新来信】" in request.prompt
-                return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "done", {}),))
+                done = ToolCall("stop", "done", {"monologue": "我先停下"})
+                return OrganResponse("planner", "", tool_calls=(done,))
             assert "wait" in tools
-            if reply:
+            if reply or self_mention:
                 calls = (
                     ToolCall("reply", "reply", {
                         "addressed_to_me": "yes", "monologue": "我想回复",
-                        "mention_user_id": "2100",
+                        "mention_user_id": "9000" if self_mention else "2100",
                     }),
-                    ToolCall("wait", "wait", {"seconds": 3}),
+                    ToolCall("wait", "wait", {"seconds": 3, "monologue": "我等一下"}),
                     action,
                 )
             else:
-                calls = (ToolCall("stop", "stop", {}), action)
+                calls = (ToolCall("stop", "stop", {"monologue": "我先停下"}), action)
             return OrganResponse("planner", "", tool_calls=calls)
 
     heart = Heartbeat(
@@ -598,7 +606,7 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, reply: bool)
         ),
         config=HeartbeatConfig(
             message_debounce_mode="off", planner_message_steering=False,
-            inner_monologue_enabled=False, planner_max_calls_per_round=3,
+            inner_monologue_enabled=True, planner_max_calls_per_round=3,
         ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
@@ -609,6 +617,8 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, reply: bool)
         assert message.can_deliver and message.can_deliver()
         assert message.qq_action and message.qq_action.target_id == "history-platform-id"
         sent.append(message.qq_action.kind)
+        if mode == "failure":
+            raise ValueError(failure)
         return ""
 
     def reply_sink(message: OutgoingMessage) -> None:
@@ -624,25 +634,37 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, reply: bool)
         pytest.fail("react 不查询好友名单")
 
     heart.attach_channel("qq", reply_sink, confirms_delivery=True)
-    heart.set_inbox_route_filter(lambda key: key == KEY)
+    heart.set_inbox_route_filter(lambda candidate: candidate == key)
     heart.enable_qq_actions(True)
     heart._navigation.qq_native = QQNativePlatform(
-        send, verify, friend, heart._navigation.open_private, (),
+        send, verify, friend, heart._navigation.open_private, (ValueError,),
     )
     try:
         heart.wake_up()
         heart._navigation.pending_entry = EnterPlatformConversation(
-            PlatformConversationEntry(KEY, "测试群"), 12,
+            PlatformConversationEntry(key, "测试群"), 12,
         )
         await heart.beat()
         await heart.wait_for_thought()
         await heart.beat()
         assert sent == (["react", "at"] if reply else ["react"])
         refs = timeline.query(TimelineQuery(event_type=EVENT_REPLY_REFERENCE))
-        assert any(
-            action["action"] == "qq_react" and action["status"] == "completed"
-            for record in refs for action in record.metadata["actions"]
-        )
+        [action] = [
+            action for record in refs for action in record.metadata["actions"]
+            if action["action"] == "qq_react" and action["status"] != "requested"
+        ]
+        assert action["status"] == ("failed" if mode == "failure" else "completed")
+        if mode == "failure":
+            assert action["reason"] == failure
+        if self_mention:
+            assert any(
+                action["action"] == "reply" and action["status"] == "rejected"
+                for record in refs for action in record.metadata["actions"]
+            )
+        [entry] = timeline.query(TimelineQuery(
+            event_type=EVENT_INNER_MONOLOGUE, metadata={"action_kind": "tool"},
+        ))
+        assert entry.visibility == VisibilityScope.PRIVATE and entry.content == monologue
         if reply:
             await heart.beat()
             assert await heart.seconds_until_next_beat() == 3

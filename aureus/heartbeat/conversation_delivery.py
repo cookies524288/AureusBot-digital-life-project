@@ -148,6 +148,8 @@ class ConversationDelivery:
         if job.history_route is None or job.history_route.kind != "group":
             return None
         if plan.mention_user_id is not None:
+            if plan.mention_user_id == job.history_route.account_id:
+                return None
             return QQChatAction("at", plan.mention_user_id)
         if heard is None or not self._context.source_available(heard):
             return None

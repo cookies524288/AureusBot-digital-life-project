@@ -316,16 +316,6 @@ async def dispatch_planner_tools[Recall](
             used_call_ids.add(call.call_id)
             total_calls += 1
             result = tool.handle(arguments)
-            if isinstance(result, QQNativeRequest):
-                native = subagent_dispatch.native
-                result = await native(result) if native is not None else QQNativeResult(
-                    "rejected", "当前会话没有 QQ 原生工具权限。"
-                )
-                if isinstance(result, QQNativeResult):
-                    record_tool_status(name, finish_tool, result.status, "")
-                    query_calls.append(call)
-                    query_results.append(ToolResult(call.call_id, result.detail))
-                    continue
             if isinstance(
                 result, (EnterConversation, LeaveConversation, ListPlatformConversations)
             ):
@@ -361,6 +351,21 @@ async def dispatch_planner_tools[Recall](
                     record_tool_status(name, finish_tool, "rejected", "会话已被抢占或失去读取权限")
                     stop_after_queries = True
                     break
+            if isinstance(result, QQNativeRequest):
+                native = subagent_dispatch.native
+                result = await native(result) if native is not None else QQNativeResult(
+                    "rejected", "当前会话没有 QQ 原生工具权限。"
+                )
+                if still_authorized is not None and not still_authorized():
+                    record_tool_status(name, finish_tool, "rejected", "会话已被抢占或失去读取权限")
+                    stop_after_queries = True
+                    break
+                if isinstance(result, QQNativeResult):
+                    reason = "" if result.status == "completed" else result.detail
+                    record_tool_status(name, finish_tool, result.status, reason)
+                    query_calls.append(call)
+                    query_results.append(ToolResult(call.call_id, result.detail))
+                    continue
             if isinstance(result, Plan):
                 reason = (
                     result.reason

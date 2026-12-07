@@ -77,7 +77,7 @@ _TOOL_NAMES = CORE_TOOL_NAMES | QQ_NATIVE_NAMES | frozenset(
     {
         "reply", "stop", "query_memory", "read_platform_history",
         "propose_platform_history_cleanup", "robot_mark",
-        "chat_lookup", "wait", "qq_send_like", "qzone_browse_feeds",
+        "chat_lookup", "wait", "qzone_browse_feeds",
         "qzone_like", "qzone_post", "qzone_comment", "qzone_delete_post",
         "finish_subagent", "web_search", "web_read", "manage_session_notes",
     }
