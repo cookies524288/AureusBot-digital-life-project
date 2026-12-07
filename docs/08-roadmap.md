@@ -353,6 +353,7 @@
 | 3.187 | D330 | [架构内可复用动效体系优化与扩展](tasks/3.187-unified-motion-system-polish.md) | 已实现，待复审与实机验收 |
 | 3.188 | D331 | [表情选择多样性强去重与 QQ 动图发送前并行规范化](tasks/3.188-emoji-diversity-and-gif-normalization.md) | 已完成，维护者确认实机验收通过 |
 | 3.189 | D332 | [16×16 像素图标全量重绘与整数倍显示尺寸](tasks/3.189-pixel-icon-redraw.md) | 已实现，待复审与实机验收 |
+| 3.190 | D333 | [像素中缝启动页](tasks/3.190-pixel-startup.md) | 实现中 |
 
 ### Phase 4 · 双手
 
