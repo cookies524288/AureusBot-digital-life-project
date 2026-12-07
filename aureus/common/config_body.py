@@ -122,7 +122,7 @@ class BodyConfig(BaseModel):
         meta_field(
             "社交积累时间（小时）", "时间越长，独处时社交需求上升得越慢。", "body", order=132
         ),
-    ] = Field(default=12.0, gt=0)
+    ] = Field(default=6.0, gt=0)
     # 达到这个比例，才可能成为主动联系的原因。
     social_need_high_at: Annotated[
         float, meta_field("高社交需求门槛", "社交需求达到多少算偏高。", "body", order=133)

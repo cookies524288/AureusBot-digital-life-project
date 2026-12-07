@@ -1745,7 +1745,7 @@ def test_initiative_intervals_must_be_ordered(tmp_path: Path) -> None:
 def test_body_social_need_defaults_follow_d76(tmp_path: Path) -> None:
     body = load_runtime_config(AureusPaths(tmp_path)).body
     assert body.social_need_enabled is True
-    assert (body.social_need_time_constant_hours, body.social_need_high_at) == (12.0, 0.7)
+    assert (body.social_need_time_constant_hours, body.social_need_high_at) == (6.0, 0.7)
 
 
 def test_body_social_need_values_from_file_are_used(tmp_path: Path) -> None:

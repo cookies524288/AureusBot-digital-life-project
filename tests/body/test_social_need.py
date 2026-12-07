@@ -26,7 +26,7 @@ def test_never_having_talked_is_the_highest_social_need() -> None:
     )
 
 
-@pytest.mark.parametrize(("hours", "level"), [(0, 0.0), (12, 1 - exp(-1)), (120, 1 - exp(-10))])
+@pytest.mark.parametrize(("hours", "level"), [(0, 0.0), (6, 1 - exp(-1)), (60, 1 - exp(-10))])
 def test_social_need_grows_with_time(hours: int, level: float) -> None:
     reading = compute_social_need(NOW - timedelta(hours=hours), NOW, CONFIG)
     assert reading.level == pytest.approx(level)
@@ -43,10 +43,10 @@ def test_clock_moving_backwards_counts_as_just_talked() -> None:
 def test_social_need_is_high_exactly_at_the_threshold() -> None:
     level = 1 - exp(-1)
     assert compute_social_need(
-        NOW - timedelta(hours=12), NOW, BodyConfig(social_need_high_at=level)
+        NOW - timedelta(hours=6), NOW, BodyConfig(social_need_high_at=level)
     ).high
     assert not compute_social_need(
-        NOW - timedelta(hours=12), NOW, BodyConfig(social_need_high_at=level + 0.001)
+        NOW - timedelta(hours=6), NOW, BodyConfig(social_need_high_at=level + 0.001)
     ).high
 
 
@@ -58,7 +58,7 @@ def test_body_uses_the_supplied_conversation_time_and_clock(tmp_path: Path) -> N
         body = Body(CONFIG, None, ledger, clock, BudgetCalendar(UTC))
         assert body.read().social_need.level == 1
         assert body.read(last_conversation_at=NOW).social_need.level == 0
-        clock.advance(timedelta(hours=12))
+        clock.advance(timedelta(hours=6))
         assert body.read(last_conversation_at=NOW).social_need.level == pytest.approx(1 - exp(-1))
     finally:
         ledger.close()
