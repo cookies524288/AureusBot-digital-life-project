@@ -92,7 +92,7 @@ def read_initiative_history(
             ),
             last_skipped_at=(
                 considered[-1].timestamp
-                if considered and considered[-1].metadata.get("decided") == "skip"
+                if considered and considered[-1].metadata.get("decided") in ("skip", "failed")
                 else None
             ),
         ),

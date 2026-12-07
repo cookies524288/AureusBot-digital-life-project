@@ -1,5 +1,6 @@
 """无聊驱动由实际动作完成清零（D338）。"""
 
+import asyncio
 from datetime import timedelta
 
 import pytest
@@ -98,6 +99,40 @@ async def test_incoming_message_resets_boredom_before_idle_actions(test_env: Env
     assert rig.records(EVENT_BOREDOM_RELIEVED)[-1].metadata["action"] == "incoming"
     assert heartbeat._reading is not None and heartbeat._reading.boredom.level == 0.0
     assert not rig.records(EVENT_BOREDOM_TRIGGERED)
+
+
+async def test_halt_during_reminiscence_cancels_without_reply_notice(
+    test_env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = test_env.build(body=body_config())
+    heartbeat = rig.heartbeat
+    heartbeat.update_available_organs(frozenset({"summarizer"}))
+    rig.timeline.append("diary_written", "过去读完一本书", ActorType.ME)
+    await heartbeat.beat()
+    entered = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def blocked(request: OrganRequest) -> OrganResponse:
+        assert request.context["task"] == "boredom_reminisce"
+        entered.set()
+        try:
+            await asyncio.Future()
+        finally:
+            cancelled.set()
+
+    monkeypatch.setattr(test_env.organs, "call", blocked)
+    test_env.clock.advance(timedelta(minutes=20))
+    await heartbeat.beat()
+    assert heartbeat._boredom_drive.action is BoredomActionKind.MEMORY_REMINISCE
+    await asyncio.wait_for(entered.wait(), timeout=1)
+    assert heartbeat.halt("测试急停")
+    await heartbeat.beat()
+    await asyncio.wait_for(cancelled.wait(), timeout=1)
+    await heartbeat.beat()
+    assert not heartbeat.is_thinking and not rig.sent
+    assert all(
+        row.metadata["action"] != "memory_reminisce" for row in rig.records(EVENT_BOREDOM_RELIEVED)
+    )
 
 
 async def test_low_battery_chooses_private_reminiscence_and_rotates(test_env: Env) -> None:

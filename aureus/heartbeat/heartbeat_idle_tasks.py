@@ -57,8 +57,10 @@ async def _maybe_start_initiative(self: Heartbeat, *, forced_reasons: tuple[str,
             else None
         )
 
-        async def read_mood(person_id: int | None) -> MoodReading | None:
-            return await self._async_read_mood(person_id, viewer_is_user=True, strict=True)
+        async def read_mood(person_id: int | None, viewer_is_user: bool) -> MoodReading | None:
+            return await self._async_read_mood(
+                person_id, viewer_is_user=viewer_is_user, strict=True
+            )
 
         async def build_conversation(
             destination: Perception,

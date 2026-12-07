@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from aureus.attention.working_memory import TASK as WORKING_MEMORY_TASK
 from aureus.common.async_cleanup import finish_after, wait_for_cleanup
 from aureus.heartbeat import language_runner
+from aureus.heartbeat.boredom_drive import MEMORY_TASK
 from aureus.heartbeat.conversation import (
     _Thought,
     _ThoughtOutcome,
@@ -403,6 +404,7 @@ async def _record_abandoned(self: Heartbeat, thought: _Thought, *, halted: bool)
         PROFILE_REFRESH_TASK,
         WORKING_MEMORY_TASK,
         "aureus-qzone-visit",
+        MEMORY_TASK,
     ):
         return
     if thought.initiative is not None:

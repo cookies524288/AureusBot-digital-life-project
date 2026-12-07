@@ -339,6 +339,12 @@ async def test_organ_failures_are_silent_and_recorded(env: Env, failure: str) ->
     assert record.metadata["decided"] == "failed" and record.metadata["sent"] is False
     assert record.metadata["failure"] and not rig.sent
     assert rig.heartbeat._last_conversation_at == NOW
+    requests = len(env.organs.requests)
+    env.clock.advance(timedelta(minutes=29, seconds=59))
+    await rig.heartbeat.beat()
+    assert not rig.heartbeat.is_thinking and len(env.organs.requests) == requests
+    await consider(env, rig, 1 / 3600)
+    assert len(rig.records(EVENT_INITIATIVE_CONSIDERED)) == 2
 
 
 async def test_backoff_doubles_then_gives_up_until_user_speaks(env: Env) -> None:

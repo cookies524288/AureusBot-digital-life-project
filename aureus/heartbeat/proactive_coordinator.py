@@ -81,7 +81,7 @@ class ProactiveCoordinator:
         candidates: list[ProactiveCandidate],
         *,
         read_body: Callable[[], BodyReading | None],
-        read_mood: Callable[[int | None], Awaitable[MoodReading | None]],
+        read_mood: Callable[[int | None, bool], Awaitable[MoodReading | None]],
         effective_tier: Callable[[], EnergyTier | None],
         halted: Callable[[], bool],
         busy: Callable[[], bool],
@@ -102,7 +102,7 @@ class ProactiveCoordinator:
             finding_to_share(now) if any(c.target_kind == "user" for c in candidates) else None
         )
         for candidate in candidates:
-            mood = await read_mood(candidate.person_id)
+            mood = await read_mood(candidate.person_id, candidate.target_kind == "user")
             row = await self._score_candidate(
                 now,
                 candidate,

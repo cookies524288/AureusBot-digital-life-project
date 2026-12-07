@@ -190,6 +190,7 @@ class InitiativeTracker:
 
     async def record_considered(self, metadata: dict[str, Any]) -> None:
         """每次考虑留一次记录；写失败只记日志，不缓存、不补写。"""
+        self._note_retry_cooldown(metadata)
         if metadata.get("failure"):
             self.failed = True
         try:
@@ -206,6 +207,7 @@ class InitiativeTracker:
 
     def _record_considered_sync(self, metadata: dict[str, Any]) -> None:
         """同步清理外发队列时保留现有的失败留痕。"""
+        self._note_retry_cooldown(metadata)
         self.failed = True
         try:
             self._timeline.append(
@@ -217,6 +219,10 @@ class InitiativeTracker:
             )
         except Exception:
             logger.exception("主动联系的考虑记录没写进去，不补记")
+
+    def _note_retry_cooldown(self, metadata: dict[str, Any]) -> None:
+        if metadata.get("decided") in ("skip", "failed") and self._clock is not None:
+            self._update_target(target_key(metadata), last_skipped_at=self._clock.now())
 
     async def complete(
         self,
@@ -299,8 +305,6 @@ class InitiativeTracker:
                     await self._write_delivery_result(message, metadata, immediate)
                 return message.id
         decided = "skip" if plan is not None and not plan.reach_out and not failure else "failed"
-        if decided == "skip" and self._clock is not None:
-            self._update_target(target_key(metadata), last_skipped_at=self._clock.now())
         await self.record_considered(
             {
                 **metadata,

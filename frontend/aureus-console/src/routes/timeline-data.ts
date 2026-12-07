@@ -48,6 +48,7 @@ const eventNames: Record<string, string> = {
   agenda_due: '承诺到期', agenda_closed: '承诺了结', initiative_considered: '考虑主动联系', initiative_result: '主动联系结果',
   interest_changed: '兴趣变化', exploration_started: '开始探索', exploration_result: '探索结果',
   boredom_triggered: '无聊驱动', boredom_relieved: '解闷清零',
+  proactive_shared: '主动分享',
   diary_written: '写了日记', diary_failed: '日记没写成', persona_changed: '人设变了', persona_unchanged: '人设没变',
   persona_review_failed: '人设回顾失败', organ_call_rejected: '调用被拒', organ_call_failed: '调用失败',
   recall_feedback: '召回评价', recall_reply_delivered: '召回回复投递', empathy: '共情',
