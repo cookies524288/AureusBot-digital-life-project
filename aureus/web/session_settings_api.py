@@ -26,6 +26,7 @@ class SettingsBody(BaseModel):
     enabled: bool
     manual_prompt: str = Field(max_length=MANUAL_PROMPT_LIMIT)
     notes_locked: bool
+    learning_enabled: bool = False
 
 
 class NoteBody(BaseModel):

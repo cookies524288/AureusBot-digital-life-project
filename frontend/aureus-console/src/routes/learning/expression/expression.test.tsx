@@ -113,3 +113,18 @@ test('向量状态与可删除字段沿用工作台接口，进度为直接 JSON
   expect(del.mock.calls[0][0]).toBe('/api/webui/expression/runtime/vectors/spaces/standby%2Fspace')
   expect(del.mock.calls[0][1]?.method).toBe('DELETE')
 })
+
+test('整会话停用接口与表达工作台确认弹窗文案', async () => {
+  const fetchMock = mockApi({
+    success: true,
+    scope: 'chat-1',
+    expression_disabled_count: 2,
+    jargon_disabled_count: 1,
+    disabled_count: 3,
+    message: '已停用该会话的 2 条表达方式和 1 条黑话。',
+  })
+  const { disableSessionLanguage } = await import('../api')
+  await expect(disableSessionLanguage('chat-1')).resolves.toMatchObject({ disabled_count: 3 })
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/webui/session/disable-language')
+  expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
+})

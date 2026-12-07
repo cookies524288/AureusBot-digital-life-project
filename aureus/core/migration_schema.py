@@ -886,6 +886,16 @@ _LEGACY_TABLE_DEFINITIONS = {
     UNIQUE (conversation_id, message_id)
 )""",
     ),
+    ("table", "session_settings"): (
+        """CREATE TABLE session_settings (
+    scope_key TEXT PRIMARY KEY,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    manual_prompt TEXT NOT NULL DEFAULT '',
+    notes_locked INTEGER NOT NULL DEFAULT 0,
+    last_bot_note_at TEXT,
+    updated_at TEXT NOT NULL
+)""",
+    ),
 }
 
 _LEGACY_ONLY_OBJECTS = {
@@ -1159,7 +1169,8 @@ POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
     manual_prompt TEXT NOT NULL DEFAULT '',
     notes_locked INTEGER NOT NULL DEFAULT 0,
     last_bot_note_at TEXT,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    learning_enabled INTEGER NOT NULL DEFAULT 0
 )""",
     ("table", "session_notes"): """CREATE TABLE session_notes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1336,7 +1347,9 @@ def validate_schema(connection: Any) -> None:
         normalized = _normalize_sql(actual_sql)
         if key == ("table", "inbox_messages"):
             # 导出会移除版本表，重新导入时只剥离 0010 的成对可空字段后核对旧指纹。
-            normalized = normalized.replace(",sender_group_title text,sender_group_level text,", ",")
+            normalized = normalized.replace(
+                ",sender_group_title text,sender_group_level text,", ","
+            )
         if normalized not in map(_normalize_sql, supported_sql):
             raise ValueError(f"数据库 schema 定义与基线不匹配：{key}")
 

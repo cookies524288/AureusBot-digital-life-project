@@ -142,6 +142,7 @@ from aureus.heartbeat.reply_outbox import (
     ReplyOutbox,
 )
 from aureus.heartbeat.round_trace import BackgroundImageTrace, observed_organ_call
+from aureus.heartbeat.session_notes import SessionSettings, normalize_session_scope
 from aureus.heartbeat.social_observer import SocialObserver
 from aureus.identity import (
     Identity,
@@ -320,6 +321,10 @@ class Heartbeat:
             tuple[str, language_runner.LanguageKind], language_runner.TrimmedLearner
         ] = {}
         self._language_last_status = "等待新样本"
+        if self._language is not None and self.session_settings is not None:
+            self._language.set_learning_source_filter(self._session_learning_enabled)
+        if self.session_settings is not None:
+            self.session_settings.on_change = self._handle_session_settings_changed
         # 模型热重载提供当前路线；清空备用器官的模型即可关闭其路由。
         self._available_organs: frozenset[str] = frozenset()
         self._emoji_maintenance = (
@@ -980,6 +985,37 @@ class Heartbeat:
     _expire_inbox_residence = heartbeat_inbox._expire_inbox_residence
 
     _maybe_start_thought = heartbeat_rounds._maybe_start_thought
+
+    def _session_learning_enabled(self, scope: str) -> bool:
+        """默认关闭学习；仅会话设置显式开启时允许采集与学习。"""
+        return self.session_settings is None or self.session_settings.learning_enabled(scope)
+
+    def _clear_session_learning_buffer(self, scope: str) -> None:
+        """关闭会话学习时清空该会话尚未学习的缓冲并取消进行中的任务。"""
+        target = normalize_session_scope(scope)
+        for key in [
+            item_key
+            for item_key in self._language_learners
+            if normalize_session_scope(item_key[0]) == target
+        ]:
+            del self._language_learners[key]
+        if (
+            self._thought is not None
+            and self._thought.task.get_name() == language_runner.TASK_NAME
+            and not self._session_learning_enabled(scope)
+        ):
+            self._cancel_language_task()
+
+    def _handle_session_settings_changed(self, scope: str, settings: SessionSettings) -> None:
+        """同步静音唤醒与学习开关关闭时的待学缓冲清理。"""
+        if (
+            not settings.enabled
+            and self._platform_inbox is not None
+            and self._platform_inbox.residence is not None
+        ):
+            self._wake.set()
+        if not settings.learning_enabled:
+            self._clear_session_learning_buffer(scope)
     _has_language_organ = heartbeat_learning._has_language_organ
     _language_pending = heartbeat_learning._language_pending
     _collect_trimmed_learning = heartbeat_learning._collect_trimmed_learning

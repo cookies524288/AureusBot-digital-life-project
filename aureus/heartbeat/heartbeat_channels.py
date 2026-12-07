@@ -42,7 +42,6 @@ from aureus.heartbeat.planner_tools import (
     planner_tools,
 )
 from aureus.heartbeat.qzone_platform import QzonePlatform
-from aureus.heartbeat.session_notes import SessionSettings
 from aureus.organs import (
     ToolDefinition,
 )
@@ -221,19 +220,13 @@ def set_inbox_route_filter(self: Heartbeat, allows: Callable[[ConversationKey], 
         if self._platform_inbox.residence is not None:
             self._wake.set()
     if self.session_settings is not None:
-
-        def _on_session_settings_changed(_scope: str, settings: SessionSettings) -> None:
-            if (
-                not settings.enabled
-                and self._platform_inbox is not None
-                and self._platform_inbox.residence is not None
-            ):
-                self._wake.set()
-
-        self.session_settings.on_change = _on_session_settings_changed
+        self.session_settings.on_change = self._handle_session_settings_changed
     if self._language is not None:
         self._language.set_learning_source_filter(
-            lambda scope: language_runner.allows_learning_scope(scope, allows)
+            lambda scope: (
+                language_runner.allows_learning_scope(scope, allows)
+                and self._session_learning_enabled(scope)
+            )
         )
     if self._conversation.platform_history is not None:
         self._conversation.platform_history.allows = allows

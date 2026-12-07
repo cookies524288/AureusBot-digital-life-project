@@ -501,6 +501,24 @@ class LearningWorkbench:
         self._notify_write("language_stats")
         return changed
 
+    def disable_session_language(
+        self,
+        scope: str,
+        *,
+        active: Callable[[], bool] = lambda: True,
+    ) -> tuple[int, int]:
+        """停用指定会话下全部已启用的表达方式与黑话，保留原件并刷新统计。"""
+        if self.language is None:
+            raise ValueError("学习功能当前关闭。")
+        normalized = scope.strip()
+        if not normalized:
+            raise ValueError("请选择要停用的会话。")
+        counts = self.language.disable_scope_language(normalized, allowed=active)
+        if counts is None:
+            raise PermissionError("登录状态已变化，没有修改。")
+        self._notify_write("language_stats")
+        return counts
+
     def emoji_page(
         self,
         *,

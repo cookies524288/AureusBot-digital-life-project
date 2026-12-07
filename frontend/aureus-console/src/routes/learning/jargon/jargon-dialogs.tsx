@@ -118,6 +118,10 @@ export function JargonDialogs({ browser }: { browser: JargonBrowser }) {
     message={<Stack><p>从学习工作台移除 {dialog.ids.length} 条记录，可在资料维护中恢复。</p>
       {error && <NoticeSurface tone="danger">{error}</NoticeSurface>}</Stack>}
     onCancel={close} onConfirm={() => browser.act({ kind: 'delete', ids: dialog.ids })} />
+  if (dialog.kind === 'disable-session') return <ConfirmDialog open danger pending={busy} title="停用整个会话的表达方式和黑话" confirmLabel="确认停用"
+    message={<Stack><p>确定停用「{dialog.name}」会话中全部已启用的表达方式和黑话吗？停用后它们不再参与召回，原件与编辑会保留，后续可逐条恢复。</p>
+      {error && <NoticeSurface tone="danger">{error}</NoticeSurface>}</Stack>}
+    onCancel={close} onConfirm={() => browser.act({ kind: 'disable-session', scope: dialog.scope })} />
   const item = dialog.kind === 'detail' ? detail.data?.data : undefined
   return <Dialog open title={dialog.kind === 'detail' ? '黑话详情' : '新增黑话'} dismissible={!busy} onOpenChange={close}
     actions={<><Button disabled={busy} onClick={close}>关闭</Button>

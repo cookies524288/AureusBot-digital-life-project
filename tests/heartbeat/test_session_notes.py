@@ -7,7 +7,11 @@ from pathlib import Path
 import pytest
 from alembic import command
 
-from aureus.core.migration_schema import POST_BASELINE_OBJECTS, _normalize_sql
+from aureus.core.migration_schema import (
+    _LEGACY_TABLE_DEFINITIONS,
+    POST_BASELINE_OBJECTS,
+    _normalize_sql,
+)
 from aureus.core.migrations import _alembic_config
 
 _PREVIOUS = "0006_curation_memes"
@@ -38,7 +42,12 @@ def test_migration_0007_upgrade_and_downgrade(
                 "SELECT sql FROM sqlite_master WHERE type=? AND name=?", (kind, name)
             ).fetchone()
             assert actual is not None
-            assert _normalize_sql(actual[0]) == _normalize_sql(expected)
+            expected_sql = (
+                _LEGACY_TABLE_DEFINITIONS[(kind, name)][0]
+                if (kind, name) == ("table", "session_settings")
+                else expected
+            )
+            assert _normalize_sql(actual[0]) == _normalize_sql(expected_sql)
         conn.execute("INSERT INTO session_settings (scope_key, updated_at) VALUES ('scope', '')")
         assert conn.execute("SELECT enabled, notes_locked FROM session_settings").fetchall() == [
             (1, 0)
@@ -69,7 +78,7 @@ async def test_note_guard_and_rollback(tmp_path, monkeypatch):
 
     path = tmp_path / "notes.db"
     monkeypatch.setenv("AUREUS_DB_PATH", str(path))
-    command.upgrade(_alembic_config(), _CURRENT)
+    command.upgrade(_alembic_config(), "head")
     clock = ManualClock(datetime(2026, 12, 5, tzinfo=UTC))
     writer = DatabaseWriteQueue(path)
     timeline = TimelineDatabase(path, clock, write_queue=writer)
@@ -136,7 +145,7 @@ async def test_add_ignores_existing_id_for_capacity_audit_and_rollback(
 
     path = tmp_path / "add-note.db"
     monkeypatch.setenv("AUREUS_DB_PATH", str(path))
-    command.upgrade(_alembic_config(), _CURRENT)
+    command.upgrade(_alembic_config(), "head")
     config = HeartbeatConfig(
         session_notes_max_items=1 if limit == "count" else 2,
         session_notes_max_total_chars=50 if limit == "characters" else 300,
@@ -197,7 +206,7 @@ async def test_muted_session_archives_then_resumes(tmp_path, monkeypatch):
 
     path = tmp_path / "muted.db"
     monkeypatch.setenv("AUREUS_DB_PATH", str(path))
-    command.upgrade(_alembic_config(), _CURRENT)
+    command.upgrade(_alembic_config(), "head")
     factory = Factory(path)
     rig = factory.make()
     writer = DatabaseWriteQueue(path)
@@ -256,7 +265,7 @@ async def test_planner_discovers_session_notes_and_writes_with_current_local_mes
 
     path = tmp_path / "local-session.db"
     monkeypatch.setenv("AUREUS_DB_PATH", str(path))
-    command.upgrade(_alembic_config(), _CURRENT)
+    command.upgrade(_alembic_config(), "head")
     factory = Factory(path)
     rig = factory.make()
     writer = DatabaseWriteQueue(path)
@@ -353,7 +362,7 @@ async def test_muted_platform_group_marks_read_without_polluting_timeline_or_wor
 
     path = tmp_path / "muted-platform.db"
     monkeypatch.setenv("AUREUS_DB_PATH", str(path))
-    command.upgrade(_alembic_config(), _CURRENT)
+    command.upgrade(_alembic_config(), "head")
     clock = ManualClock(datetime(2026, 12, 6, 12, tzinfo=UTC))
     writer = DatabaseWriteQueue(path)
     timeline = TimelineDatabase(path, clock, write_queue=writer)
@@ -515,7 +524,7 @@ async def test_muting_active_residence_wakes_heartbeat_to_exit(
 
     path = tmp_path / "mute-active.db"
     monkeypatch.setenv("AUREUS_DB_PATH", str(path))
-    command.upgrade(_alembic_config(), _CURRENT)
+    command.upgrade(_alembic_config(), "head")
     clock = ManualClock(datetime(2026, 12, 6, 12, tzinfo=UTC))
     writer = DatabaseWriteQueue(path)
     timeline = TimelineDatabase(path, clock, write_queue=writer)
@@ -595,5 +604,234 @@ async def test_muting_active_residence_wakes_heartbeat_to_exit(
         assert heart._platform_inbox.active_conversation is None
     finally:
         await heart.shut_down()
+        timeline.close()
+        writer.close()
+
+
+def test_migration_0011_upgrade_and_downgrade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = tmp_path / "sessions_0011.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(database))
+    config = _alembic_config()
+    command.upgrade(config, "0010_qq_group_badges")
+    with closing(sqlite3.connect(database)) as conn, conn:
+        conn.execute(
+            "INSERT INTO session_settings "
+            "(scope_key, enabled, manual_prompt, notes_locked, updated_at) "
+            "VALUES ('existing', 1, 'keep', 1, '2026-12-07T00:00:00+00:00')"
+        )
+    command.upgrade(config, "0011_session_learning_switch")
+    with closing(sqlite3.connect(database)) as conn:
+        actual = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='session_settings'"
+        ).fetchone()
+        assert actual is not None
+        assert _normalize_sql(actual[0]) == _normalize_sql(
+            POST_BASELINE_OBJECTS[("table", "session_settings")]
+        )
+        assert conn.execute(
+            "SELECT scope_key, learning_enabled FROM session_settings"
+        ).fetchall() == [("existing", 0)]
+    command.downgrade(config, "0010_qq_group_badges")
+    with closing(sqlite3.connect(database)) as conn:
+        assert conn.execute(
+            "SELECT scope_key, manual_prompt, notes_locked FROM session_settings"
+        ).fetchall() == [("existing", "keep", 1)]
+
+
+@pytest.mark.asyncio
+async def test_session_learning_switch_defaults_off_and_clears_buffer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+
+    from aureus.common import HeartbeatConfig, ManualClock
+    from aureus.common.write_queue import DatabaseWriteQueue
+    from aureus.heartbeat import Heartbeat
+    from aureus.heartbeat.events import EVENT_MESSAGE
+    from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
+    from aureus.heartbeat.language_runner import LanguageKind
+    from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
+    from aureus.heartbeat.session_notes import (
+        SessionSettings,
+        SessionSettingsStore,
+        normalize_session_scope,
+    )
+    from aureus.identity import Identity
+    from aureus.memory import LanguageStore
+    from aureus.organs import OrganRequest, OrganResponse
+    from aureus.safety import EmergencyStop, PermissionChecker
+    from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
+
+    class Organs:
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            return OrganResponse(request.organ_id, "[]")
+
+    path = tmp_path / "learning_switch.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), "head")
+    clock = ManualClock(datetime(2026, 12, 7, tzinfo=UTC))
+    writer = DatabaseWriteQueue(path)
+    timeline = TimelineDatabase(path, clock, write_queue=writer)
+    timeline.open()
+    inbox = InboxStore(path, clock, write_queue=writer)
+    language = LanguageStore(path, clock=clock)
+    session_settings = SessionSettingsStore(path, clock, HeartbeatConfig(), writer, timeline)
+    stop = EmergencyStop(tmp_path / "halt.txt", clock)
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=Organs(),
+        identity=Identity.model_validate(
+            {
+                "facts": {"name": "小豆", "birthday": "2026-11-27"},
+                "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+                "persona": {"immutable": "温和。"},
+            }
+        ),
+        config=HeartbeatConfig(),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=inbox,
+        language=language,
+        session_settings=session_settings,
+    )
+    heart.set_inbox_route_filter(lambda _key: True)
+    qq_scope = ConversationKey("qq", "bot", "group", "group-learn").language_scope_key()
+    web_scope_2 = '["web","local"]'
+    web_scope_5 = '["web","","local","local",""]'
+
+    try:
+        assert normalize_session_scope(web_scope_2) == web_scope_5
+        assert session_settings.learning_enabled(qq_scope) is False
+        assert session_settings.learning_enabled(web_scope_2) is False
+        assert language.learning_source_allowed(qq_scope) is False
+        assert language.learning_source_allowed(web_scope_2) is False
+
+        row = inbox.add(
+            Perception(
+                "qq",
+                "owner",
+                "第一句测试",
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_USER,
+                route=MessageRoute("bot", "group", "group-learn", "m-1"),
+                source_message_id="m-1",
+            ),
+            conversation_name="学习群",
+        )
+        assert row is not None
+        rec_off = timeline.append(
+            EVENT_MESSAGE,
+            "第一句测试",
+            ActorType.USER,
+            actor_id="owner",
+            visibility=VisibilityScope.GROUP,
+            metadata={
+                "channel": "qq",
+                "account_id": "bot",
+                "message_type": "group",
+                "recipient_id": "group-learn",
+                "inbox_message_id": row.id,
+                "source_message_id": "m-1",
+                "trust": TrustLevel.VERIFIED_USER,
+            },
+        )
+        heart._collect_trimmed_learning([rec_off])
+        assert (qq_scope, LanguageKind.EXPRESSION) not in heart._language_learners
+
+        await session_settings.set_settings(qq_scope, SessionSettings(learning_enabled=True))
+        await session_settings.set_settings(web_scope_5, SessionSettings(learning_enabled=True))
+        assert language.learning_source_allowed(qq_scope) is True
+        assert language.learning_source_allowed(web_scope_2) is True
+
+        rec_on = timeline.append(
+            EVENT_MESSAGE,
+            "第二句测试",
+            ActorType.USER,
+            actor_id="owner",
+            visibility=VisibilityScope.GROUP,
+            metadata={
+                "channel": "qq",
+                "account_id": "bot",
+                "message_type": "group",
+                "recipient_id": "group-learn",
+                "inbox_message_id": row.id,
+                "source_message_id": "m-2",
+                "trust": TrustLevel.VERIFIED_USER,
+            },
+        )
+        heart._collect_trimmed_learning([rec_on])
+        assert (qq_scope, LanguageKind.EXPRESSION) in heart._language_learners
+        assert (qq_scope, LanguageKind.JARGON) in heart._language_learners
+
+        await session_settings.set_settings(qq_scope, SessionSettings(learning_enabled=False))
+        assert language.learning_source_allowed(qq_scope) is False
+        assert (qq_scope, LanguageKind.EXPRESSION) not in heart._language_learners
+        assert (qq_scope, LanguageKind.JARGON) not in heart._language_learners
+    finally:
+        await heart.shut_down()
+        timeline.close()
+        writer.close()
+
+
+def test_session_settings_api_reads_and_updates_learning_enabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+    from urllib.parse import quote
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from aureus.common import HeartbeatConfig, ManualClock
+    from aureus.common.write_queue import DatabaseWriteQueue
+    from aureus.heartbeat.session_notes import SessionSettingsStore
+    from aureus.timeline import TimelineDatabase
+    from aureus.web.session_settings_api import register_session_settings_routes
+
+    path = tmp_path / "api_settings.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), "head")
+    clock = ManualClock(datetime(2026, 12, 7, tzinfo=UTC))
+    writer = DatabaseWriteQueue(path)
+    timeline = TimelineDatabase(path, clock, write_queue=writer)
+    timeline.open()
+    store = SessionSettingsStore(path, clock, HeartbeatConfig(), writer, timeline)
+    app = FastAPI()
+
+    async def ready() -> str:
+        return "token"
+
+    register_session_settings_routes(
+        app,
+        ready,
+        lambda _req: True,
+        lambda _tok: True,
+        store,
+        lambda _key: None,
+    )
+    scope = '["qq","bot","group","100",""]'
+    url = f"/api/sessions/{quote(scope, safe='')}/settings"
+    try:
+        with TestClient(app) as client:
+            initial = client.get(url)
+            assert initial.status_code == 200
+            assert initial.json()["learning_enabled"] is False
+
+            updated = client.put(
+                url,
+                json={
+                    "enabled": True,
+                    "manual_prompt": "注意礼貌",
+                    "notes_locked": False,
+                    "learning_enabled": True,
+                },
+            )
+            assert updated.status_code == 200
+            assert updated.json()["learning_enabled"] is True
+            assert store.learning_enabled(scope) is True
+    finally:
         timeline.close()
         writer.close()

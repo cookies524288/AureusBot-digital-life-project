@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { apiData, jsonPost } from '../../lib/api'
 import type { Conversation } from './inbox-data'
 
-type Settings = { enabled: boolean; manual_prompt: string; notes_locked: boolean }
+type Settings = { enabled: boolean; manual_prompt: string; notes_locked: boolean; learning_enabled: boolean }
 type Note = { id: number; content: string; source: string }
 type Audit = { id: number; action: string; before_content: string | null; after_content: string | null }
 type Snapshot = Settings & { notes: Note[]; audit: Audit[] }
@@ -23,7 +23,12 @@ export function SessionSettingsDialog({ conversation, open, onOpenChange, title 
 
   function load(data: Snapshot) {
     setSnapshot(data)
-    setDraft({ enabled: data.enabled, manual_prompt: data.manual_prompt, notes_locked: data.notes_locked })
+    setDraft({
+      enabled: data.enabled,
+      manual_prompt: data.manual_prompt,
+      notes_locked: data.notes_locked,
+      learning_enabled: Boolean(data.learning_enabled),
+    })
   }
   useEffect(() => {
     setSnapshot(undefined)
@@ -57,6 +62,9 @@ export function SessionSettingsDialog({ conversation, open, onOpenChange, title 
     {open && snapshot && draft && <>
       <form className="ui-stack" onSubmit={event => { event.preventDefault(); void change('settings', { ...jsonPost(draft), method: 'PUT' }) }}>
         <Field label="启用自动回复"><Switch checked={draft.enabled} onChange={event => setDraft({ ...draft, enabled: event.target.checked })} /></Field>
+        <Field label="允许学习表达与黑话" description="关闭后不会从本会话学习新的表达方式和黑话；默认关闭。">
+          <Switch checked={draft.learning_enabled} onChange={event => setDraft({ ...draft, learning_enabled: event.target.checked })} />
+        </Field>
         <Field label="锁定 Bot 修改"><Switch checked={draft.notes_locked} onChange={event => setDraft({ ...draft, notes_locked: event.target.checked })} /></Field>
         <Field label="人工固定提示词"><Textarea value={draft.manual_prompt} maxLength={1500} onChange={event => setDraft({ ...draft, manual_prompt: event.target.value })} /></Field>
         <Button type="submit" disabled={busy}>保存设置</Button>

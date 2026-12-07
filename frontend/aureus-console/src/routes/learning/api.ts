@@ -1,10 +1,25 @@
-import { apiData } from '../../lib/api'
+import { ApiError, apiData, jsonPost } from '../../lib/api'
 
 export interface WorkbenchIdsStatus {
   done: number
   total: number
   finished: boolean
   error: string | null
+}
+
+export interface SessionLanguageDisableResult {
+  success: boolean
+  scope: string
+  expression_disabled_count: number
+  jargon_disabled_count: number
+  disabled_count: number
+  message: string
+}
+
+export async function disableSessionLanguage(scope: string): Promise<SessionLanguageDisableResult> {
+  const result = await apiData<SessionLanguageDisableResult>('/api/webui/session/disable-language', jsonPost({ scope }))
+  if (!result.success) throw new ApiError(200, result.message ?? '停用会话表达与黑话失败。')
+  return result
 }
 
 export const workbenchIdsKey = ['learning', 'overview', 'workbench-ids'] as const

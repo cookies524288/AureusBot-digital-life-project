@@ -85,6 +85,7 @@ export function JargonView({ browser }: { browser: JargonBrowser }) {
   const selected = [...browser.selected]
   const allSelected = ids.length > 0 && ids.every(id => browser.selected.has(id))
   const stats = browser.stats.data?.data
+  const activeChat = (browser.chats.data?.data ?? []).find(chat => chat.session_id === browser.filters.source)
   return <div className="learning-browser-layout">
     <JargonScope browser={browser} />
     <Stack gap="lg" className="learning-browser-main">
@@ -108,6 +109,11 @@ export function JargonView({ browser }: { browser: JargonBrowser }) {
         </ButtonGroup>
       </Inline>
       <JargonFilters browser={browser} />
+      {browser.filters.source && <Inline gap="sm" justify="between">
+        <Badge tone="neutral">当前会话：{activeChat?.chat_name || browser.filters.source}</Badge>
+        <Button size="sm" variant="danger" disabled={browser.busy}
+          onClick={() => browser.showDialog({ kind: 'disable-session', scope: browser.filters.source, name: activeChat?.chat_name || browser.filters.source })}>停用本会话表达与黑话</Button>
+      </Inline>}
     </Stack></Card>
     {browser.message && <NoticeSurface tone="ok">{browser.message}</NoticeSurface>}
     {browser.error && !browser.dialog && <NoticeSurface tone="danger">{browser.error}</NoticeSurface>}

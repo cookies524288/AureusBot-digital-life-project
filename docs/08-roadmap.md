@@ -359,6 +359,8 @@
 | 3.193 | D334 | [Tabs 滑动胶囊、平滑手风琴与弹窗退场](tasks/3.193-sliding-tabs-smooth-disclosure-and-dialog-exit.md) | 实机验收通过 |
 | 3.194 | 沿用现有接口 | [恢复控制台侧栏操作与人设编辑稳定性](tasks/3.194-console-actions-and-persona-editing.md) | 实机验收通过 |
 | 3.195 | D335 | [QQ 会话页布局重排](tasks/3.195-qq-conversation-layout.md) | 待实机验收 |
+| 3.196 | D336 | [表达召回默认纯 Reranker 终选与低精力保留重排序](tasks/3.196-expression-rerank-direct-selection.md) | 待实机验收 |
+| 3.197 | D337 | [会话级学习开关与整会话表达/黑话一键停用](tasks/3.197-session-learning-switch-and-disable.md) | 待实机验收 |
 
 ### Phase 4 · 双手
 

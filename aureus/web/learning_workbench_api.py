@@ -152,6 +152,13 @@ class JargonBatch(BaseModel):
     is_jargon: bool
 
 
+class SessionLanguageDisable(BaseModel):
+    """整会话表达与黑话停用请求。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    scope: str = Field(min_length=1, max_length=4096)
+
+
 class EmojiFields(BaseModel):
     """目录状态与独立审批保持各自接口。"""
 
@@ -485,6 +492,32 @@ def register_learning_workbench_routes(
 
     for kind in LanguageKind:
         register_language(kind)
+
+    @router.post("/session/disable-language")
+    async def disable_session_language(
+        body: SessionLanguageDisable,
+        token: Annotated[str, Depends(authenticated)],
+    ) -> dict[str, Any]:
+        """一键停用指定会话下全部处于启用状态的表达方式与黑话。"""
+        expression_count, jargon_count = await run(
+            service.disable_session_language,
+            body.scope,
+            active=lambda: session_is_active(token),
+        )
+        total = expression_count + jargon_count
+        message = (
+            f"已停用该会话的 {expression_count} 条表达方式和 {jargon_count} 条黑话。"
+            if total
+            else "该会话当前没有处于启用状态的表达方式或黑话。"
+        )
+        return {
+            "success": True,
+            "scope": body.scope,
+            "expression_disabled_count": expression_count,
+            "jargon_disabled_count": jargon_count,
+            "disabled_count": total,
+            "message": message,
+        }
 
     @router.post("/expression/legacy-import/preview")
     async def legacy_path_preview() -> dict[str, Any]:

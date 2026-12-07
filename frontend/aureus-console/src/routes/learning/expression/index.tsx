@@ -114,7 +114,12 @@ function ExpressionRows({ model }: { model: Model }) {
         </Select></Field>
       </div>
       {model.group && sources.length > 0 && <p className="learning-scope-summary">共享组成员：{sources.map(chatLabel).join('、')}</p>}
-      <ScopeStatus sources={sources} />
+      {(sources.length > 0 || model.chatId) && <Inline gap="sm" justify="between">
+        <ScopeStatus sources={sources} />
+        {model.chatId && <Button size="sm" variant="danger" disabled={model.disableSession.isPending}
+          onClick={() => model.showDialog({ kind: 'disable-session', scope: model.chatId!, name: model.chat?.chat_name || model.chatId! })}>停用本会话表达与黑话</Button>}
+      </Inline>}
+      {model.notice && <NoticeSurface tone="ok">{model.notice}</NoticeSurface>}
       <ExpressionError error={model.chats.error || model.groups.error} />
       {model.groupMissing && <NoticeSurface tone="warn">所选共享组已不存在，请选择其他来源。</NoticeSurface>}
     </Stack></Card>
@@ -166,5 +171,9 @@ export default function ExpressionWorkbench() {
     {dialog?.kind === 'delete' && <ConfirmDialog open danger title={dialog.ids.length > 1 ? '批量删除表达方式' : '删除表达方式'}
       message={<Stack><p>确定移除这 {dialog.ids.length} 条表达方式吗？</p><ExpressionError error={model.deletion.error} /></Stack>}
       pending={model.deletion.isPending} onCancel={close} onConfirm={() => model.deletion.mutate(dialog.ids)} />}
+    {dialog?.kind === 'disable-session' && <ConfirmDialog open danger title="停用整个会话的表达方式和黑话" confirmLabel="确认停用"
+      message={<Stack><p>确定停用「{dialog.name}」会话中全部已启用的表达方式和黑话吗？停用后它们不再参与召回，原件与编辑会保留，后续可逐条恢复。</p>
+        <ExpressionError error={model.disableSession.error} /></Stack>}
+      pending={model.disableSession.isPending} onCancel={close} onConfirm={() => model.disableSession.mutate(dialog.scope)} />}
   </Stack>
 }

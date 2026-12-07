@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
-import { learningError, saveLearningFile } from '../api'
+import { disableSessionLanguage, learningError, saveLearningFile } from '../api'
 import { useLearningSearchParams } from '../learning-search'
 import { exportJargons, importJargons, jargonBatchLimit, jargonFilters, jargonKey, listJargons, markJargons,
   patchJargon, readJargon, readJargonChats, readJargonEvidence, readJargonStats, removeJargons, saveJargon,
@@ -10,8 +10,10 @@ import { exportJargons, importJargons, jargonBatchLimit, jargonFilters, jargonKe
 type DialogState = { kind: 'create' | 'import' | 'export' }
   | { kind: 'detail'; id: number }
   | { kind: 'delete'; ids: number[]; title: string }
+  | { kind: 'disable-session'; scope: string; name: string }
 type Action = { kind: 'save'; draft: JargonDraft; id?: number }
   | { kind: 'delete'; ids: number[] }
+  | { kind: 'disable-session'; scope: string }
   | { kind: 'mark'; ids: number[]; value: boolean }
   | { kind: 'enable'; item: Jargon }
   | { kind: 'export'; ids?: number[]; includeChatInfo: boolean }
@@ -25,6 +27,10 @@ async function runAction(action: Action) {
     case 'delete': {
       const result = await removeJargons(action.ids)
       return `已移除 ${result.deleted_count} 条黑话。`
+    }
+    case 'disable-session': {
+      const result = await disableSessionLanguage(action.scope)
+      return result.message
     }
     case 'mark': {
       const result = await markJargons(action.ids, action.value)
@@ -81,8 +87,9 @@ export function useJargon() {
     onSuccess(next, action) {
       setMessage(next)
       if (action.kind !== 'export') void client.invalidateQueries({ queryKey: jargonKey })
-      if (action.kind === 'delete' || action.kind === 'mark') setSelected(new Set())
-      if (action.kind === 'save' || action.kind === 'delete' || action.kind === 'export' || action.kind === 'import') setDialog(undefined)
+      if (action.kind === 'disable-session') void client.invalidateQueries({ queryKey: ['learning', 'expression'] })
+      if (action.kind === 'delete' || action.kind === 'mark' || action.kind === 'disable-session') setSelected(new Set())
+      if (action.kind === 'save' || action.kind === 'delete' || action.kind === 'disable-session' || action.kind === 'export' || action.kind === 'import') setDialog(undefined)
     },
     onError(cause) { setError(learningError(cause)) },
   })

@@ -1128,7 +1128,9 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
                     }
         for scope, target in targets.items():
             target["enable_learning"] = (
-                resource_language is not None and resource_language.learning_source_allowed(scope)
+                resource_language is not None
+                and resource_language.learning_source_allowed(scope)
+                and (session_settings is None or session_settings.learning_enabled(scope))
             )
             target["use_expression"] = recall
         return targets

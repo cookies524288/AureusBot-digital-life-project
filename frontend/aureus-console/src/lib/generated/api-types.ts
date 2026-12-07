@@ -458,6 +458,9 @@ export interface components {
       "type"?: string;
       "x-aureus-meta"?: components["schemas"]["RuntimeFieldMetadata"];
     } & Record<string, unknown>;
+    "SessionLanguageDisable": {
+      "scope": string;
+    };
     "SessionStatusResponse": {
       "bot_pronoun"?: string;
       "can_open_terminal"?: boolean;
@@ -469,6 +472,7 @@ export interface components {
     };
     "SettingsBody": {
       "enabled": boolean;
+      "learning_enabled"?: boolean;
       "manual_prompt": string;
       "notes_locked": boolean;
     };
@@ -2120,6 +2124,12 @@ export interface ApiEndpoints {
   };
   "POST /api/webui/learning/text/prepare": {
     body: components["schemas"]["PrepareText"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "POST /api/webui/session/disable-language": {
+    body: components["schemas"]["SessionLanguageDisable"];
     bodyContent: "application/json";
     response: Record<string, unknown>;
     responseContent: "application/json";

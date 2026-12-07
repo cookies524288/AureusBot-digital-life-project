@@ -1607,3 +1607,56 @@ def test_auth_cross_origin_and_text_extraction_have_no_implicit_write(tmp_path: 
         }
         assert service.language is not None
         assert service.language.entries(LanguageKind.EXPRESSION, include_disabled=True) == []
+
+
+def test_disable_session_language_endpoint(tmp_path: Path) -> None:
+    client, service, scopes = _client(tmp_path)
+    scopes["source-b"] = "会话 B"
+    assert service.language is not None
+    with client:
+        assert client.post(
+            "/api/webui/expression/",
+            json={"situation": "打招呼", "style": "早呀", "chat_id": "source-a"},
+        ).is_success
+        assert client.post(
+            "/api/webui/expression/",
+            json={"situation": "告别", "style": "回见", "chat_id": "source-b"},
+        ).is_success
+        assert client.post(
+            "/api/webui/jargon/",
+            json={"content": "黑话A", "meaning": "释义A", "session_id": "source-a"},
+        ).is_success
+        assert client.post(
+            "/api/webui/jargon/",
+            json={"content": "黑话B", "meaning": "释义B", "session_id": "source-b"},
+        ).is_success
+
+        empty_res = client.post("/api/webui/session/disable-language", json={"scope": " "})
+        assert empty_res.status_code == 422
+
+        res = client.post("/api/webui/session/disable-language", json={"scope": "source-a"})
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert body["success"] is True
+        assert body["expression_disabled_count"] == 1
+        assert body["jargon_disabled_count"] == 1
+        assert body["disabled_count"] == 2
+
+        expressions = {
+            entry.text: entry
+            for entry in service.language.entries(LanguageKind.EXPRESSION, include_disabled=True)
+        }
+        jargons = {
+            entry.text: entry
+            for entry in service.language.entries(LanguageKind.JARGON, include_disabled=True)
+        }
+        assert expressions["早呀"].is_enabled is False
+        assert expressions["早呀"].is_removed is False
+        assert expressions["回见"].is_enabled is True
+        assert jargons["黑话A"].is_enabled is False
+        assert jargons["黑话A"].is_removed is False
+        assert jargons["黑话B"].is_enabled is True
+
+        repeat = client.post("/api/webui/session/disable-language", json={"scope": "source-a"})
+        assert repeat.status_code == 200
+        assert repeat.json()["disabled_count"] == 0

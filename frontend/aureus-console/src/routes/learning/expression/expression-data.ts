@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
+import { disableSessionLanguage } from '../api'
 import { useLearningSearchParams } from '../learning-search'
 import {
   type Chat, type Expression, type Filters, type LegacyGroup, type LegacyMapping,
@@ -15,6 +16,7 @@ const filterName = { page: `${prefix}Page`, size: `${prefix}Size`, search: `${pr
 export type ExpressionView = 'list' | 'quality' | 'clusters'
 export type ExpressionDialog = { kind: 'create' | 'legacy' | 'package' | 'selected-import' }
   | { kind: 'edit'; id: number } | { kind: 'grant'; expression: Expression } | { kind: 'delete'; ids: number[] }
+  | { kind: 'disable-session'; scope: string; name: string }
 
 export function readFilters(params: URLSearchParams): Filters {
   const page = Number(params.get(filterName.page))
@@ -99,9 +101,11 @@ export function useExpressionModel() {
   const view: ExpressionView = activeView === 'clusters' || activeView === 'quality' ? activeView : 'list'
   const browseMode = expressionBrowseMode(params)
   const [dialog, setDialog] = useState<ExpressionDialog>()
+  const [notice, setNotice] = useState('')
   const [checked, setChecked] = useState<{ scope: string; ids: ReadonlySet<number> }>({ scope: '', ids: new Set() })
   const selected = checked.scope === filters.scope ? checked.ids : new Set<number>()
   const browsing = view === 'list'
+  const client = useQueryClient()
   const refresh = useExpressionRefresh()
 
   const chats = useQuery({ queryKey: [...expressionKey, 'chats'], queryFn: ({ signal }) => getChats(signal), enabled: browsing })
@@ -141,6 +145,18 @@ export function useExpressionModel() {
     clear()
     return refresh()
   } })
+  const disableSession = useMutation({
+    mutationFn: (scope: string) => disableSessionLanguage(scope),
+    onSuccess: async result => {
+      setDialog(undefined)
+      clear()
+      setNotice(result.message)
+      await Promise.all([
+        refresh(),
+        client.invalidateQueries({ queryKey: ['learning', 'jargon'] }),
+      ])
+    },
+  })
   const enable = useMutation({ mutationFn: (entry: Expression) => editExpression(entry.id, { is_enabled: !entry.is_enabled }), onSuccess: refresh })
   const requestExport = useExpressionRequest()
   const exportRows = useMutation({ mutationFn: () => requestExport(signal => exportSelected([...selected], chatId, signal)),
@@ -148,6 +164,8 @@ export function useExpressionModel() {
   })
   function showDialog(next: ExpressionDialog | undefined) {
     deletion.reset()
+    disableSession.reset()
+    if (next) setNotice('')
     setDialog(next)
   }
   function openView(next: string) {
@@ -170,6 +188,6 @@ export function useExpressionModel() {
     })
   }
 
-  return { filters, move, view, openView, openTextLearning, browseMode, setBrowseMode, dialog, showDialog, chats, groups, stats,
-    list, group, chat, chatId, emptyGroup, groupMissing, selected, toggle, clear, deletion, enable, exportRows }
+  return { filters, move, view, openView, openTextLearning, browseMode, setBrowseMode, dialog, showDialog, notice, chats, groups, stats,
+    list, group, chat, chatId, emptyGroup, groupMissing, selected, toggle, clear, deletion, disableSession, enable, exportRows }
 }

@@ -1,6 +1,7 @@
 """D298 会话规则、注意事项和审计。"""
 
 import asyncio
+import json
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -28,6 +29,23 @@ _INJECTION = re.compile(
 NoteAction = Literal["add", "update", "remove", "list", "rollback"]
 
 
+def normalize_session_scope(scope: str) -> str:
+    """将本机 2 元组范围键归一化为会话设置的 5 元组范围键（D337）。"""
+    try:
+        parts = json.loads(scope)
+    except ValueError:
+        return scope
+    if (
+        isinstance(parts, list)
+        and len(parts) == 2
+        and parts[0] in ("web", "terminal")
+        and isinstance(parts[1], str)
+        and parts[1]
+    ):
+        return json.dumps((parts[0], "", "local", parts[1], ""), separators=(",", ":"))
+    return scope
+
+
 @dataclass(frozen=True)
 class SessionSettings:
     """维护者专用字段及当前回合需要的规则块。"""
@@ -35,6 +53,7 @@ class SessionSettings:
     enabled: bool = True
     manual_prompt: str = ""
     notes_locked: bool = False
+    learning_enabled: bool = False
 
 
 @dataclass(frozen=True)
@@ -70,11 +89,21 @@ class SessionSettingsStore(SqliteStoreBase):
                 row[0]
                 for row in conn.execute("SELECT scope_key FROM session_settings WHERE NOT enabled")
             )
+            self._learning_enabled = frozenset(
+                row[0]
+                for row in conn.execute(
+                    "SELECT scope_key FROM session_settings WHERE learning_enabled"
+                )
+            )
         self.on_change: Callable[[str, SessionSettings], None] | None = None
 
     def enabled(self, scope: str) -> bool:
         """入队与投递使用已提交的静音快照。"""
         return scope not in self._muted
+
+    def learning_enabled(self, scope: str) -> bool:
+        """默认全关闭，仅显式开启的会话允许学习表达和黑话（D337）。"""
+        return normalize_session_scope(scope) in self._learning_enabled
 
     def snapshot(
         self, scope: str, *, include_audit: bool = True
@@ -87,7 +116,10 @@ class SessionSettingsStore(SqliteStoreBase):
             ).fetchone()
             settings = (
                 SessionSettings(
-                    bool(record["enabled"]), record["manual_prompt"], bool(record["notes_locked"])
+                    bool(record["enabled"]),
+                    record["manual_prompt"],
+                    bool(record["notes_locked"]),
+                    bool(record["learning_enabled"]),
                 )
                 if record
                 else SessionSettings()
@@ -119,21 +151,28 @@ class SessionSettingsStore(SqliteStoreBase):
         def change(conn: Connection) -> None:
             conn.execute(
                 "INSERT INTO session_settings(scope_key, enabled, manual_prompt, notes_locked, "
-                "updated_at) VALUES (?, ?, ?, ?, ?) "
+                "learning_enabled, updated_at) VALUES (?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(scope_key) DO UPDATE SET enabled=excluded.enabled, "
                 "manual_prompt=excluded.manual_prompt, "
-                "notes_locked=excluded.notes_locked, updated_at=excluded.updated_at",
+                "notes_locked=excluded.notes_locked, "
+                "learning_enabled=excluded.learning_enabled, updated_at=excluded.updated_at",
                 (
                     scope,
                     settings.enabled,
                     settings.manual_prompt,
                     settings.notes_locked,
+                    settings.learning_enabled,
                     self._clock.now().isoformat(),
                 ),
             )
 
         def applied(_: None) -> None:
             self._muted = self._muted - {scope} if settings.enabled else self._muted | {scope}
+            self._learning_enabled = (
+                self._learning_enabled | {scope}
+                if settings.learning_enabled
+                else self._learning_enabled - {scope}
+            )
 
         await asyncio.wrap_future(
             self._submit_write("session.settings", WritePriority.USER, change, after_commit=applied)

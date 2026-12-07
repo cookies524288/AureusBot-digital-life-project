@@ -10,7 +10,7 @@
 |---|---|---|
 | 核心原则（独立进程/无装饰/器官只给建议/时钟/数据根目录） | D1, D5, D6, D26, D28, D31, D38 | [归档 D1–D200](decisions-archive-d1-d200.md) |
 | 开发与交付流程（设计-实现-复审/不兜底/小步合入/模型分工） | D75, D77, D78, D102–D104, D112 | [归档 D1–D200](decisions-archive-d1-d200.md) |
-| 记忆与学习（工作记忆边界/Reranker/混合召回/语料策展） | D125, D218, D293, D294, D296 | 归档 + 本页 |
+| 记忆与学习（工作记忆边界/Reranker/混合召回/语料策展） | D125, D218, D293, D294, D296, D336, D337 | 归档 + 本页 |
 | 人际、独白与表达（社交账本/内心独白/会话提示/语气纠错） | D295, D297–D299, D301–D304, D309, D320 | 本页 |
 | 平台与 QQ 空间（QZone 通道/预授权/Gallery 图库/表情与动图发送） | D300, D305, D306, D331 | 本页 |
 | 主机、迁移与并发（Alembic/WAL 备份/host-worker/门闩） | D246–D248, D272–D273 | 本页 |
@@ -295,3 +295,22 @@
 根据维护者提供的 QQ 截图，`/inbox` 用窄会话目录和宽消息区重排，保留主题配色。目录行显示头像、会话名、最近可见消息摘要、时间、未读和独立的设置齿轮。私聊头像沿用已授权的媒体服务。群头像参考 MaiBot 的 QQ 群头像服务，由后端用已授权会话中的群号访问固定 QQ 头像来源，经过验证、限量缓存后走同源返回。缓存跨路由，重新读取时校验登录和会话权限。
 
 右栏显示会话名，来信与 Bot 回复分别沿两侧排布，头像旁显示平台提供的发件人名称。沿用 D326 时间间隔、实时及滚动行为，时间和戳一戳等已识别通知呈居中胶囊，底部调用详情约占四分之一。QQ 群名片沿用入箱优先选用并传入 Bot 历史的行为。群头衔和等级采用入站消息携带的独立字段，在名称前用徽标显示。Bot 继续按通道和账号 ID 识别人。见 [3.195](tasks/3.195-qq-conversation-layout.md)。
+
+### D336 · 3.196 表达召回默认纯 Reranker 终选与低精力保留重排序（2026-12-07，修订 D293）
+
+维护者确认当前 Reranker 使用本地模型 `qwen3-reranker-0.6b`，而 `fast_model` 单次表达选择耗时约 10 秒，拍板默认关闭 `fast_model` 二次终选、改为纯 Reranker 直接筛选，同时保留开关与未配置 Reranker 时的旧路径回退，且低精力档位不再跳过 Reranker。
+
+决定：
+1. **新增二次选择开关（默认关闭）**：新增 `[language] expression_selector_enabled`（默认 `False`）。当使用 Reranker 精排成功且该开关关闭时，不再调用 `fast_model`，直接由 Reranker 分数阈值与轻量向量去重从精排结果中选出 0–5 条；开启该开关时恢复 D293 方案 C（Reranker 15 → `fast_model` 终选 0–5）。
+2. **纯 Reranker 质量护栏**：新增 `[language] expression_rerank_min_score`（默认 `0.25`，范围 `-10.0`–`10.0`）与 `expression_rerank_dedup_similarity`（默认 `0.85`，范围 `0.5`–`1.0`，仅配置文件）。精排结果按分数降序过滤，低于阈值直接剔除，全不达标时返回 0 条（保留否决权，不硬塞）；入选时计算与已入选条目向量的余弦相似度，高于去重上限则跳过以防同质化，最多选 5 条。
+3. **未配置或失败回退老办法**：未配置 Reranker、关闭 `expression_rerank_enabled` 或 Reranker 调用失败回退时，仍走原路径（Embedding 20 + `fast_model` 选 0–5）。
+4. **低精力不跳过 Reranker**：`EnergyTier.LOW` 与 `EnergyTier.OVERDRAFT` 不再跳过表达重排序（本地或廉价重排序不因精力档位禁用）。实现见 [3.196](tasks/3.196-expression-rerank-direct-selection.md)。
+
+### D337 · 3.197 会话级学习开关与整会话表达/黑话一键停用（2026-12-07）
+
+维护者要求为每个会话增加独立的学习开关（默认全关闭，避免未授权会话污染语料），并在学习工作台提供将整个会话学来的表达方式与黑话一键停用的按钮（带二次确认）。
+
+决定：
+1. **`session_settings` 新增 `learning_enabled`（默认 `0`）**：`session_settings` 表通过迁移 `0011_session_learning_switch` 新增 `learning_enabled INTEGER NOT NULL DEFAULT 0`；未显式开启的会话默认不收集学习样本、不触发该会话的表达方式与黑话学习及词频合并，不影响既有已学表达与黑话的召回。本机 2 元组范围键（如 `["web","local"]`）与会话设置 5 元组范围键（如 `["web","","local","local",""]`）通过 `normalize_session_scope` 统一匹配。
+2. **会话设置 Modal 增加学习开关**：`SessionSettingsDialog` 新增「允许学习表达与黑话」开关，与自动回复开关、锁定 Bot 修改开关并列保存至 `PUT /api/sessions/{scope_key}/settings`。
+3. **学习工作台整会话一键停用（非硬删除）**：表达方式页与黑话页在选中具体会话时提供「停用本会话表达与黑话」危险按钮，点击弹出二次确认弹窗，确认后调用 `POST /api/webui/session/disable-language`，在同一写事务内将该会话下所有处于启用状态的表达方式与黑话统一写入 `language_edits.is_enabled = 0`（保留原件与既有编辑，不触碰 `language_removed`，不再参与召回，后续可逐条恢复）。实现见 [3.197](tasks/3.197-session-learning-switch-and-disable.md)。

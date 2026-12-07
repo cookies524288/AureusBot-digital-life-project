@@ -2955,6 +2955,23 @@
         "title": "RuntimeSchemaNode",
         "type": "object"
       },
+      "SessionLanguageDisable": {
+        "additionalProperties": false,
+        "description": "整会话表达与黑话停用请求。",
+        "properties": {
+          "scope": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "SessionLanguageDisable",
+        "type": "object"
+      },
       "SessionStatusResponse": {
         "description": "当前会话，以及在当前运行模式可用的控制台能力。",
         "properties": {
@@ -3010,6 +3027,11 @@
         "properties": {
           "enabled": {
             "title": "Enabled",
+            "type": "boolean"
+          },
+          "learning_enabled": {
+            "default": false,
+            "title": "Learning Enabled",
             "type": "boolean"
           },
           "manual_prompt": {
@@ -13856,6 +13878,47 @@
           }
         },
         "summary": "Prepare"
+      }
+    },
+    "/api/webui/session/disable-language": {
+      "post": {
+        "description": "一键停用指定会话下全部处于启用状态的表达方式与黑话。",
+        "operationId": "disable_session_language_api_webui_session_disable_language_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionLanguageDisable"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Disable Session Language Api Webui Session Disable Language Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disable Session Language"
       }
     },
     "/api/webui/workbench-ids/status": {

@@ -664,6 +664,54 @@ class LanguageWorkbenchStore(LanguageSqlStore):
                 )
         return True
 
+    def disable_scope_language(
+        self,
+        scope: str,
+        *,
+        allowed: Callable[[], bool] | None = None,
+    ) -> tuple[int, int] | None:
+        """在同一写事务内停用指定会话下全部已启用的表达方式与黑话，保留原件与既有编辑。"""
+        with write_transaction(
+            self._path, operation="memory.language.disable_scope_language"
+        ) as connection:
+            if allowed is not None and not allowed():
+                return None
+            expression_keys: list[str] = []
+            for entry in self._catalog_entries(
+                connection, LanguageKind.EXPRESSION, include_disabled=True
+            ):
+                if entry.is_removed or not entry.is_enabled:
+                    continue
+                primary = (
+                    entry.learning_source
+                    or entry.restricted_scope
+                    or next(iter(entry.scope_keys), "")
+                )
+                if primary == scope or (len(entry.scope_keys) == 1 and scope in entry.scope_keys):
+                    expression_keys.append(entry.entry_key)
+            jargon_keys: list[str] = []
+            for entry in self._catalog_entries(
+                connection, LanguageKind.JARGON, include_disabled=True
+            ):
+                if entry.is_removed or not entry.is_enabled:
+                    continue
+                scopes = {
+                    key
+                    for key in (entry.learning_source, entry.restricted_scope, *entry.scope_keys)
+                    if key
+                }
+                if scope in scopes:
+                    jargon_keys.append(entry.entry_key)
+            all_keys = (*expression_keys, *jargon_keys)
+            if all_keys:
+                connection.executemany(
+                    """INSERT INTO language_edits (entry_key, is_enabled)
+                       VALUES (?, 0)
+                       ON CONFLICT(entry_key) DO UPDATE SET is_enabled = 0""",
+                    ((key,) for key in all_keys),
+                )
+        return len(expression_keys), len(jargon_keys)
+
 
 def _approved_new_package(kind: LanguageKind, package: LanguagePackageRow) -> bool:
     fields = json.loads(package.original)
