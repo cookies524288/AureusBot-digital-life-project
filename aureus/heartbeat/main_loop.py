@@ -56,13 +56,13 @@ from aureus.heartbeat import (
     heartbeat_social,
     heartbeat_trace,
     language_runner,
+    subagent_callbacks,
 )
 from aureus.heartbeat import persona_growth_runner as growth
 from aureus.heartbeat.agenda_hooks import AgendaHooks
 from aureus.heartbeat.boredom_drive import BoredomDriveCoordinator
 from aureus.heartbeat.boredom_stimulation import BoredomStimulation
 from aureus.heartbeat.conversation import (
-    ConversationFlow,
     _Heard,
     _PendingJudgment,
     _Thought,
@@ -143,6 +143,7 @@ from aureus.heartbeat.round_trace import BackgroundImageTrace, observed_organ_ca
 from aureus.heartbeat.session_notes import SessionSettings, normalize_session_scope
 from aureus.heartbeat.social_observer import SocialObserver
 from aureus.heartbeat.subagent import SubagentWeb
+from aureus.heartbeat.subagent_manager import SubagentManager, SubagentTaskRecord
 from aureus.heartbeat.weariness import ConversationWearinessTracker
 from aureus.identity import (
     Identity,
@@ -174,6 +175,9 @@ class Heartbeat:
     def from_deps(cls, deps: HeartbeatDeps) -> "Heartbeat":
         """用显式分组依赖组装心跳。"""
         return cls(deps)
+
+    _subagent_callbacks: deque[SubagentTaskRecord]
+    _subagent_manager: SubagentManager | None
 
     def __init__(self, deps: HeartbeatDeps | None = None, **legacy: Any) -> None:
         """创建心跳；调用者先打开时间线。"""
@@ -368,7 +372,8 @@ class Heartbeat:
             if language is not None
             else None
         )
-        self._conversation = ConversationFlow(
+        self._conversation = heartbeat_rounds.build_conversation(
+            self,
             ConversationDeps(
                 core=ConversationCoreDeps(
                     clock=clock,
@@ -844,14 +849,7 @@ class Heartbeat:
             and self._thought.task.get_name() == "aureus-qzone-visit"
         ):
             self._thought.task.cancel()
-        await self._maybe_start_thought()
-        await self._maybe_summarize_working_memory()
-        self._maybe_learn_language()
-        await self._maybe_start_initiative()
-        await self._boredom_drive.maybe_start(self)
-        await self._maybe_start_exploration()
-        await self._maybe_visit_qzone()
-        self._maybe_start_diary()
+        await heartbeat_rounds.start_round_tasks(self)
         self._maybe_start_nightly_reflection()
         if not diary_running:
             await self._maybe_start_persona_review()
@@ -904,6 +902,7 @@ class Heartbeat:
     _deliver_due_typo_corrections = heartbeat_delivery._deliver_due_typo_corrections
     _deliver_typo_correction = heartbeat_delivery._deliver_typo_correction
     _after_reply_delivery = heartbeat_delivery._after_reply_delivery
+    subagents_snapshot = subagent_callbacks.subagents_snapshot
     _record_discarded_reply = heartbeat_delivery._record_discarded_reply
     _deliver_reply = heartbeat_delivery._deliver_reply
 

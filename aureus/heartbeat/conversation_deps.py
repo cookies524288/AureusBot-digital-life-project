@@ -27,6 +27,7 @@ from aureus.heartbeat.platform_history import PlatformHistory
 from aureus.heartbeat.qzone_platform import QzonePlatform
 from aureus.heartbeat.session_notes import SessionSettingsStore
 from aureus.heartbeat.subagent import SubagentWeb
+from aureus.heartbeat.subagent_manager import SubagentManager
 from aureus.hormones import (
     Hormones,
 )
@@ -111,6 +112,7 @@ class ConversationDeps:
     social: ConversationSocialDeps
     memory: ConversationMemoryDeps
     channels: ConversationChannelDeps
+    subagent_manager: SubagentManager | None = None
 
 
 @dataclass(slots=True)

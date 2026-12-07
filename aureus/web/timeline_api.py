@@ -27,7 +27,7 @@ from aureus.timeline import (
     TimelineRecord,
     VisibilityScope,
 )
-from aureus.web.api_contracts import OverviewResponse, VitalSignsSnapshot
+from aureus.web.api_contracts import OverviewResponse, SubagentsSnapshot, VitalSignsSnapshot
 from aureus.web.core_bridge import Bridge, SameLoopBridge
 from aureus.web.recall_feedback_api import feedback_available
 
@@ -360,6 +360,7 @@ async def _read_overview_core(
             "current_task": state.current_task if state else "",
             "working_memory_capacity": heartbeat.working_memory_capacity(),
             "vital_signs": _read_vital_signs(heartbeat),
+            "subagents": _read_subagents(heartbeat),
         },
         background_key,
         maintenance_paused() if maintenance_paused else False,
@@ -369,7 +370,7 @@ async def _read_overview_core(
 async def _read_overview_uncached_core(
     heartbeat: "HeartbeatView",
     maintenance_paused: Callable[[], bool] | None,
-) -> tuple[ConversationKey | None, bool, str, str, dict[str, Any] | None]:
+) -> tuple[ConversationKey | None, bool, str, str, dict[str, Any] | None, SubagentsSnapshot | None]:
     """缓存命中时只读必须保持新鲜的总览字段（D203、D261）。"""
     state = heartbeat.cognitive_state
     return (
@@ -378,6 +379,7 @@ async def _read_overview_uncached_core(
         await heartbeat.async_describe_state(),
         state.current_task if state else "",
         _read_vital_signs(heartbeat),
+        _read_subagents(heartbeat),
     )
 
 
@@ -387,6 +389,12 @@ def _read_vital_signs(heartbeat: "HeartbeatView") -> dict[str, Any] | None:
     if snapshot is None:
         return None
     return VitalSignsSnapshot.model_validate(snapshot).model_dump()
+
+
+def _read_subagents(heartbeat: "HeartbeatView") -> SubagentsSnapshot | None:
+    read = getattr(heartbeat, "subagents_snapshot", None)
+    snapshot = read() if read is not None else None
+    return SubagentsSnapshot.model_validate(snapshot) if snapshot is not None else None
 
 
 class HeartbeatView(Protocol):
@@ -598,16 +606,18 @@ def register_timeline_routes(
             state_text = snapshot["state_text"]
             current_task = snapshot["current_task"]
             vital_signs = snapshot["vital_signs"]
+            subagents = snapshot["subagents"]
             built_at = clock.now()
             if overview_snapshot_cache_enabled:
                 cached = overview_cache.publish(built_at, snapshot)
             else:
                 cached = _OverviewCoreSnapshot(built_at, overview_cache._approved_values(snapshot))
         else:
-            background_key, paused, state_text, current_task, vital_signs = await bridge.call(
+            fresh = await bridge.call(
                 lambda: _read_overview_uncached_core(heartbeat, maintenance_paused),
                 name="overview.read_uncached_core",
             )
+            background_key, paused, state_text, current_task, vital_signs, subagents = fresh
         current_fields = {
             "maintenance_paused": paused,
             "restart_required": restart_required() if restart_required else False,
@@ -617,6 +627,7 @@ def register_timeline_routes(
             "state_text": state_text,
             "current_task": current_task,
             "vital_signs": vital_signs,
+            **({"subagents": subagents} if subagents is not None else {}),
         }
         background_running = (
             background_key is not None

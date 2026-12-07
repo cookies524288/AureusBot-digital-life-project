@@ -62,6 +62,7 @@ from aureus.heartbeat.reply_records import (
     PLANNED_REPLY_EMOJI,
 )
 from aureus.heartbeat.social_observer import social_scope
+from aureus.heartbeat.subagent_callbacks import CALLBACK_TASK, allows_subagent
 from aureus.heartbeat.typo_generator import TypoPlan
 from aureus.hormones import (
     RetaliationMode,
@@ -95,6 +96,13 @@ async def _collect_finished_thought(self: Heartbeat) -> None:
 
 
 async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
+    callback = thought.task.get_name() == CALLBACK_TASK
+    if callback and (
+        thought.task.cancelled() or not allows_subagent(self, thought.replying_to[-1].perception)
+    ):
+        if not thought.task.cancelled():
+            thought.task.exception()
+        return
     inbox = self._platform_inbox
     bound_arrivals = self._bound_arrivals
     residence = thought.replying_to[-1].residence if thought.replying_to else None
@@ -128,7 +136,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         # 先看是不是被取消的：急停取消不该清掉重开上限（D138）。
         await self._record_abandoned(thought, halted=self._halt_status.halted)
         return
-    if (conversation := self._thought_conversation(thought)) is not None:
+    if not callback and (conversation := self._thought_conversation(thought)) is not None:
         self._planner_restarts.pop(conversation, None)
     if thought.task.get_name() == language_runner.TASK_NAME:
         return
@@ -250,6 +258,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
     person_id = _person_id_of(selected.record)
     if inbox is not None and outcome.plan is not None and not self._halt_status.halted:
         plan = outcome.plan
+        if callback:
+            plan = replace(plan, special_contact=None, robot=None)
         queued = self._peek_reply_batch()
         if plan.stay_in_conversation and not (
             self._permissions.check(ACTION_CALL_ORGAN).allowed and self.allows_emoji_delivery()
@@ -273,7 +283,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             if was_active and inbox.active_conversation is None:
                 self._release_residence_batches(residence)
     elif (
-        self._people_attention is not None
+        not callback
+        and self._people_attention is not None
         and outcome.plan is not None
         and outcome.plan.robot is not None
         and outcome.plan.robot_target is not None
@@ -291,7 +302,10 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         )
     sample_stay = self._weariness_stay
     await self._flush_deferred_records()
-    await self._record_reply_reference(thought, outcome.reference_plan, target)
+    if not callback:
+        await self._record_reply_reference(thought, outcome.reference_plan, target)
+    elif not allows_subagent(self, target):
+        return
     if self._bound_arrivals != bound_arrivals:
         self._record_interrupted_round(thought, "绑定用户的来信抢占了注意力，未投递。")
         return
@@ -305,13 +319,13 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             and (chat := self._conversation.chat_plugins)
         ):
             await chat.recheck("wait", target, outcome.plan.wait_seconds)
-        if outcome.plan is not None:
+        if outcome.plan is not None and not callback:
             if self._hormones is not None and outcome.effects and outcome.effects.may_cold_shoulder:
                 self._hormones.note_decline(person_id, self._clock.now())
             await self._record_declined(thought, outcome.plan, outcome.effects)
         return
     if outcome.response is None and outcome.emoji is None and outcome.qq_action is None:
-        if outcome.notice:
+        if outcome.notice and not callback:
             self._deliver(target, outcome.notice, MessageKind.NOTICE)
         return
     segments = outcome.reply_segments
@@ -322,11 +336,12 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         # 器官已经返回了，但此刻不允许说话：这句话不进时间线（它没有说出口）。
         logger.warning("回复被权限检查拦下：%s", reply_permission.reason)
         await self._record_round_delivery_block(thought, "回复权限检查未通过，未投递。")
-        self._deliver(
-            target,
-            f"{reply_permission.reason}。这条消息已经记下，没有回复。",
-            MessageKind.NOTICE,
-        )
+        if not callback:
+            self._deliver(
+                target,
+                f"{reply_permission.reason}。这条消息已经记下，没有回复。",
+                MessageKind.NOTICE,
+            )
         return
     typo_plans: tuple[TypoPlan, ...] = ()
     if (
@@ -351,12 +366,12 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
     text = "\n".join(segments)
     metadata: dict[str, Any] = {
         "channel": target.channel,
-        **self._round_metadata(thought),
+        **({} if callback else self._round_metadata(thought)),
         INTERNAL_REPLY_RECORD: True,
         "organ_id": outcome.response.organ_id if outcome.response is not None else "planner",
         "strategy": thought.strategy.to_metadata(),
     }
-    if outcome.target_record_id is not None:
+    if outcome.target_record_id is not None and not callback:
         metadata["in_reply_to"] = [selected.record.id]
     if not segments:
         metadata["nontext_reply"] = True
@@ -372,7 +387,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         metadata["chat_nudge_id"] = trace.owner_nudge.id
     if trace and not trace.timed_chat and outcome.plan and outcome.plan.followup_seconds:
         metadata["followup_seconds"] = outcome.plan.followup_seconds
-    if outcome.plan is not None and not used_platform_history:
+    if outcome.plan is not None and not used_platform_history and not callback:
         metadata["plan"] = outcome.plan.to_metadata()
     if outcome.recall_keywords:
         metadata["recall_keywords"] = list(outcome.recall_keywords)
@@ -405,12 +420,13 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
 
     acknowledged = False
     graceful_local_delivery = (
-        self._phase is _Phase.STOPPING and target_key is None and residence is None
+        not callback and self._phase is _Phase.STOPPING and target_key is None and residence is None
     )
 
     def route_permitted() -> bool:
         return (
-            (residence is None or (inbox is not None and inbox.permits(residence)))
+            (not callback or allows_subagent(self, target))
+            and (residence is None or (inbox is not None and inbox.permits(residence)))
             and (target_key is None or inbox is None or inbox.allows(target_key))
             and self.allows_emoji_delivery()
         )
@@ -475,10 +491,12 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                 and (emoji_selector := self._conversation.emoji_selector) is not None
             ):
                 emoji_selector.record_sent(outcome.emoji.digest)
-            if not segments and target.trust is TrustLevel.VERIFIED_USER:
+            if not callback and not segments and target.trust is TrustLevel.VERIFIED_USER:
                 self._last_conversation_at = self._clock.now()
             return None
         confirmed_segments.add(segment)
+        if callback:
+            return None
         if not acknowledged:
             acknowledged = True
             tail = self._after_reply_delivery(
@@ -512,10 +530,14 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             nudge_target = target_key
             if nudge_id := metadata.get("chat_nudge_id"):
                 self._defer_record(lambda: chat.consume_nudge(nudge_target, nudge_id))
-            if len(confirmed_segments) == len(segments) and (
-                seconds := metadata.get("followup_seconds")
-            ):
-                self._defer_record(lambda: chat.recheck("followup", target, seconds))
+            if len(confirmed_segments) == len(segments):
+                if (
+                    trace is not None and not trace.timed_chat and outcome.plan is not None
+                    and (wait_seconds := outcome.plan.wait_seconds)
+                ):
+                    self._defer_record(lambda: chat.recheck("wait", target, wait_seconds))
+                if seconds := metadata.get("followup_seconds"):
+                    self._defer_record(lambda: chat.recheck("followup", target, seconds))
         return tail
 
     if self._bound_arrivals != bound_arrivals:

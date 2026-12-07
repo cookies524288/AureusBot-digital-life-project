@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import deque
 from collections.abc import Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from aureus.heartbeat import subagent_callbacks
 from aureus.heartbeat.conversation import (
+    ConversationFlow,
     _Heard,
     _PlannerRun,
     _ReplyJob,
@@ -20,6 +23,7 @@ from aureus.heartbeat.conversation import (
     _reply_job as build_reply_job,
 )
 from aureus.heartbeat.conversation_context import ConversationRoundMaterial
+from aureus.heartbeat.conversation_deps import ConversationDeps
 from aureus.heartbeat.downtime import Downtime
 from aureus.heartbeat.events import (
     EVENT_CONTEXT_TRIMMED,
@@ -55,6 +59,26 @@ if TYPE_CHECKING:
     from aureus.heartbeat.main_loop import Heartbeat
 
 logger = logging.getLogger(__name__)
+
+
+def build_conversation(self: Heartbeat, deps: ConversationDeps) -> ConversationFlow:
+    """组装对话执行器和共享的后台任务管理器。"""
+    self._subagent_callbacks = deque()
+    self._subagent_manager = subagent_callbacks.build_subagent_manager(self)
+    return ConversationFlow(replace(deps, subagent_manager=self._subagent_manager))
+
+
+async def start_round_tasks(self: Heartbeat) -> None:
+    """按优先级启动新思考，前台来信优先于后台回调和空闲行为。"""
+    await self._maybe_start_thought()
+    await subagent_callbacks.maybe_start_subagent_callback(self)
+    await self._maybe_summarize_working_memory()
+    self._maybe_learn_language()
+    await self._maybe_start_initiative()
+    await self._boredom_drive.maybe_start(self)
+    await self._maybe_start_exploration()
+    await self._maybe_visit_qzone()
+    self._maybe_start_diary()
 
 
 def _sync_conversation_weariness(self: Heartbeat, inbox: InboxAttention) -> None:

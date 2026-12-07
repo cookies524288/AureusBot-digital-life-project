@@ -32,12 +32,7 @@ from aureus.heartbeat.planner_tool_catalog import (
     PlannerToolLoopConfig,
     PlannerToolOptions,
     PlatformAction,
-    SubagentFinish,
-    SubagentRequest,
-    SubagentToolResult,
-    SubagentWebRequest,
     _MemoryQuery,
-    _ToolArguments,
     _validate_tool_arguments,
     planner_tools,
 )
@@ -45,13 +40,21 @@ from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_history import HistoryQuery
 from aureus.heartbeat.round_timing import RoundTiming, ToolStatus
 from aureus.heartbeat.session_notes import NoteChange
+from aureus.heartbeat.subagent_tools import (
+    SubagentFinish,
+    SubagentManagement,
+    SubagentRequest,
+    SubagentToolResult,
+    SubagentWebRequest,
+    _ToolArguments,
+)
 from aureus.heartbeat.tool_result_store import ReadToolResult, ToolResultStore
 from aureus.organs import OrganRequest, OrganResponse, ToolExchange, ToolResult
 from aureus.safety import CallRejectedError
 
 __all__ = [
     "PlannerAction", "PlannerTool", "PlannerToolLoopConfig", "PlannerToolOptions",
-    "PlatformAction", "SubagentDispatch", "SubagentFinish", "SubagentRequest",
+    "PlatformAction", "SubagentDispatch", "SubagentFinish", "SubagentManagement", "SubagentRequest",
     "SubagentToolResult", "SubagentWebRequest", "_ToolArguments",
     "dispatch_planner_tools", "planner_tools",
 ]
@@ -65,6 +68,13 @@ class SubagentDispatch[Recall]:
     finish: Callable[[str], None] | None = None
     web: Callable[[SubagentWebRequest], Awaitable[str]] | None = None
     history_used: Callable[[], None] | None = None
+    spawn: Callable[[SubagentRequest], str] | None = None
+    manage: Callable[[SubagentManagement], str] | None = None
+
+
+_TERMINAL_TOOLS = frozenset({
+    "reply", "wait", "stop", "inbox_attention", "robot_mark", "finish_subagent",
+})
 
 
 async def dispatch_planner_tools[Recall](
@@ -209,13 +219,26 @@ async def dispatch_planner_tools[Recall](
             for call in selected[remaining:]:
                 mark_not_run(call, "已达到工具总调用上限")
             selected = selected[:remaining]
+        if not legacy_mode:
+            terminal_order = (
+                {"reply": 1, "wait": 2}
+                if any(call.name == "reply" for call in selected)
+                else {}
+            )
+            selected = tuple(sorted(selected, key=lambda call: (
+                terminal_order.get(call.name, 3) if call.name in _TERMINAL_TOOLS else 0
+            )))
 
         query_calls: list[Any] = []
         query_results: list[ToolResult] = []
         stop_after_queries = False
+        reply_plan: Plan | None = None
 
         for index, call in enumerate(selected):
             name = call.name if call.name in _TOOL_NAMES else "unknown_tool"
+            if reply_plan is not None and name != "wait":
+                mark_not_run(call, "终止工具已结束规划")
+                continue
             if still_authorized is not None and not still_authorized():
                 mark_not_run(call, "会话已被抢占或失去读取权限")
                 stop_after_queries = True
@@ -333,7 +356,22 @@ async def dispatch_planner_tools[Recall](
                             duration_ms=tool_entry.duration_ms if tool_entry else None,
                         )
                     )
-                for later in selected[index + 1 :]:
+                later_calls = selected[index + 1 :]
+                if not legacy_mode and name == "reply" and any(
+                    later.name == "wait" for later in later_calls
+                ):
+                    reply_plan = result
+                    continue
+                if reply_plan is not None:
+                    result = replace(
+                        reply_plan,
+                        wait_seconds=max(reply_plan.wait_seconds, result.wait_seconds),
+                        stay_in_conversation=(
+                            True if loop_config.stay_in_conversation
+                            else reply_plan.stay_in_conversation
+                        ),
+                    )
+                for later in later_calls:
                     mark_not_run(later, "终止工具已结束规划")
                 return result, tuple(recalled_results) if recalled_results else None
             if result is None:
@@ -349,7 +387,9 @@ async def dispatch_planner_tools[Recall](
                 break
             try:
                 if isinstance(result, SubagentRequest):
-                    if subagent_dispatch.run is None:
+                    if subagent_dispatch.spawn is not None:
+                        fetched = (subagent_dispatch.spawn(result), None)
+                    elif subagent_dispatch.run is None:
                         fetched = None
                     else:
                         subagent = await subagent_dispatch.run(result)
@@ -377,6 +417,11 @@ async def dispatch_planner_tools[Recall](
                             "status": subagent.status, "summary": subagent.summary,
                         }, ensure_ascii=False)))
                         continue
+                elif isinstance(result, SubagentManagement):
+                    fetched = (
+                        (subagent_dispatch.manage(result), None)
+                        if subagent_dispatch.manage else None
+                    )
                 elif isinstance(result, SubagentWebRequest):
                     fetched = (
                         (await subagent_dispatch.web(result), None)
@@ -446,6 +491,8 @@ async def dispatch_planner_tools[Recall](
                 content = store.preview(call.call_id, content)
             query_results.append(ToolResult(call.call_id, content))
 
+        if reply_plan is not None and (still_authorized is None or still_authorized()):
+            return reply_plan, tuple(recalled_results) if recalled_results else None
         if query_calls:
             history = (
                 *request.tool_history,

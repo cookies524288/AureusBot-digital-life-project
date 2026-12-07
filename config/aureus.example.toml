@@ -109,6 +109,8 @@ config_version = 1
 # 子代理任务派发；留空使用 planner。
 # planner_subagent_enabled = true
 # planner_subagent_organ = ""
+# planner_subagent_async_enabled = true
+# planner_subagent_max_concurrent_per_session = 3
 # planner_subagent_max_rounds = 6
 # planner_subagent_max_total_calls = 10
 # planner_subagent_timeout_seconds = 45

@@ -2024,6 +2024,16 @@
             "title": "State Text",
             "type": "string"
           },
+          "subagents": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubagentsSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "thinking": {
             "title": "Thinking",
             "type": "boolean"
@@ -2730,6 +2740,17 @@
             ],
             "title": "Choice Labels"
           },
+          "depends_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depends On"
+          },
           "effect": {
             "default": "restart",
             "enum": [
@@ -3091,6 +3112,88 @@
           "space"
         ],
         "title": "StartBackfill",
+        "type": "object"
+      },
+      "SubagentStatusItem": {
+        "description": "操作台允许显示的单项后台任务信息。",
+        "properties": {
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "rounds": {
+            "title": "Rounds",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "completed",
+              "failed",
+              "timeout",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "tool_calls": {
+            "title": "Tool Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "started_at",
+          "finished_at",
+          "duration_ms",
+          "tool_calls",
+          "rounds"
+        ],
+        "title": "SubagentStatusItem",
+        "type": "object"
+      },
+      "SubagentsSnapshot": {
+        "description": "运行中数量和近期任务。",
+        "properties": {
+          "active_count": {
+            "title": "Active Count",
+            "type": "integer"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/components/schemas/SubagentStatusItem"
+            },
+            "title": "Recent",
+            "type": "array"
+          }
+        },
+        "required": [
+          "active_count",
+          "recent"
+        ],
+        "title": "SubagentsSnapshot",
         "type": "object"
       },
       "TextOperation": {

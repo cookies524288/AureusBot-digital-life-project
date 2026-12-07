@@ -225,6 +225,8 @@ class _ReplyJob:
     )
     recall_key: PrefetchKey | None = None
     has_inbound_source: bool = False
+    subagent_callback_text: str = ""
+    subagent_destination: Perception | None = None
     has_platform_source: bool = False
     weariness_state: str = ""
 
@@ -497,6 +499,7 @@ async def _reply_job(
         job,
         residence=batch[-1].residence,
         target_candidates=candidates,
+        subagent_destination=last.perception if not mixed else None,
         has_inbound_source=bool(
             records and all(record.event_type == EVENT_MESSAGE for record in records)
         ),

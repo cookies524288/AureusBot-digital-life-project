@@ -21,6 +21,7 @@ class ConfigFieldMeta:
     order: int = 100
     hidden: bool = False
     readonly_reason: str | None = None
+    depends_on: str | None = None
 
 
 def meta_field(
@@ -34,10 +35,11 @@ def meta_field(
     order: int = 100,
     hidden: bool = False,
     readonly_reason: str | None = None,
+    depends_on: str | None = None,
 ) -> FieldInfo:
     """把界面信息附加到 Annotated，保留字段声明原有的默认值和限制。"""
     meta = ConfigFieldMeta(
-        title, hint, tab, group, effect, choice_labels, order, hidden, readonly_reason
+        title, hint, tab, group, effect, choice_labels, order, hidden, readonly_reason, depends_on
     )
     return Field(
         json_schema_extra={
@@ -51,6 +53,7 @@ def meta_field(
                 "order": meta.order,
                 "hidden": meta.hidden,
                 "readonly_reason": meta.readonly_reason,
+                **({"depends_on": meta.depends_on} if meta.depends_on is not None else {}),
             }
         }
     )

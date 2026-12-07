@@ -25,18 +25,21 @@ _REPLY = ToolCall("reply", "reply", {"addressed_to_me": "yes", "monologue": "我
 
 
 @pytest.mark.asyncio
-async def test_bounded_tool_measurements_keep_each_query_and_no_time_for_skipped(monkeypatch):
+async def test_bounded_tool_measurements_keep_queries_before_terminal_tool(monkeypatch):
     now = 1.0
     monkeypatch.setattr(round_timing, "monotonic", lambda: now)
     timing = round_timing.RoundTiming(queued_at=now)
-    responses = iter(((_query("1", "木卫二"), _query("2", "土卫六")), (_REPLY, _query("3"))))
+    responses = iter((
+        (_query("1", "木卫二"), _query("2", "土卫六")),
+        (_REPLY, _query("3", "木星")),
+    ))
 
     async def call(_request):
         return OrganResponse("planner", "", tool_calls=next(responses))
 
     async def retrieve(words, _limit):
         nonlocal now
-        now += 0.125 if words == ("木卫二",) else 0.375
+        now += 0.375 if words == ("土卫六",) else 0.125
         assert timing.tools_snapshot()[-1]["status"] == "requested"
         return "不进调用清单的合成查询结果", words
 
@@ -54,11 +57,11 @@ async def test_bounded_tool_measurements_keep_each_query_and_no_time_for_skipped
     assert [(item["action"], item["status"], item["duration_ms"]) for item in snapshot] == [
         ("query_memory", "completed", 125),
         ("query_memory", "completed", 375),
+        ("query_memory", "completed", 125),
         ("reply", "completed", 0),
-        ("query_memory", "not_run", None),
     ]
     completed = [item.to_metadata() for item in actions if item.status == "completed"]
-    assert [item.get("duration_ms") for item in completed] == [125, 375, 0]
+    assert [item.get("duration_ms") for item in completed] == [125, 375, 125, 0]
     assert all(set(item) == {"action", "status", "reason", "duration_ms"} for item in snapshot)
 
 

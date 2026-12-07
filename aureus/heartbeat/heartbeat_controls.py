@@ -19,6 +19,11 @@ from aureus.heartbeat.events import (
 from aureus.heartbeat.heartbeat_lifecycle import (
     _Phase,
 )
+from aureus.heartbeat.subagent_callbacks import (
+    CALLBACK_TASK,
+    cancel_subagents,
+    discard_subagent_callbacks,
+)
 from aureus.identity import (
     IdentityEditError,
     IdentityEditResult,
@@ -78,6 +83,9 @@ def halt(self: Heartbeat, reason: str = "") -> bool:
     """
     engaged = self._emergency_stop.engage(reason)
     if engaged:
+        discard_subagent_callbacks(self)
+        if self._subagent_manager is not None:
+            self._subagent_manager.cancel_running(reason or "急停")
         self._initiative_handoff_generation += 1
         self._cancel_language_maintenance()
         self._cancel_emoji_label()
@@ -118,6 +126,7 @@ def set_maintenance_paused(self: Heartbeat, paused: bool) -> None:
     # 先停推送，再取消进行中的回复：取消时写的记录也不该推给网页。
     self._update_live_pause()
     if paused:
+        discard_subagent_callbacks(self)
         self._initiative_handoff_generation += 1
         self._conversation.heuristic_prefetch.cancel_all()
         self._cancel_background_images()
@@ -140,7 +149,7 @@ def set_maintenance_paused(self: Heartbeat, paused: bool) -> None:
         is_language_learning = thought.task.get_name() == language_runner.TASK_NAME
         self._thought = None
         self._maintenance_task = thought.task
-        if is_language_learning:
+        if is_language_learning or thought.task.get_name() == CALLBACK_TASK:
             thought.task.cancel()
         else:
             self._record_interrupted_round(
@@ -159,6 +168,7 @@ async def _watch_emergency_stop(self: Heartbeat) -> None:
     self._halt_status = status
     self._update_live_pause()
     if status.halted:
+        await cancel_subagents(self, "急停")
         self._conversation.heuristic_prefetch.cancel_all()
         self._cancel_background_images()
         self._cancel_language_maintenance()

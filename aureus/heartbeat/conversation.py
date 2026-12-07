@@ -223,6 +223,7 @@ class ConversationFlow:
             feedback=self.feedback,
             recall=self.recall,
             capabilities=self._capabilities,
+            subagent_manager=deps.subagent_manager,
         )
         self.delivery = ConversationDelivery(
             channels=deps.channels,
@@ -421,9 +422,10 @@ class ConversationFlow:
                 )
                 job = replace(job, selected_images=selected)
             recall = _RoundRecall()
-            if job.target_builder is None:
-                self.feedback._start_judgment(job, register_judgment)
-            recall.heuristic = await self.recall._heuristic_for_plan(job, originals)
+            if not job.subagent_callback_text:
+                if job.target_builder is None:
+                    self.feedback._start_judgment(job, register_judgment)
+                recall.heuristic = await self.recall._heuristic_for_plan(job, originals)
         try:
             with _time_phase(job, "planner_ms"):
                 plan, recalled = await self.planning._plan(job, recall)

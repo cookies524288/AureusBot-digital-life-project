@@ -38,6 +38,7 @@ from aureus.heartbeat.profile_refresh import TASK as PROFILE_REFRESH_TASK
 from aureus.heartbeat.reply_records import (
     reconcile_incomplete_replies,
 )
+from aureus.heartbeat.subagent_callbacks import cancel_subagents
 from aureus.timeline import (
     ActorType,
     TimelineQuery,
@@ -276,6 +277,7 @@ async def _shut_down(self: Heartbeat, reason: str) -> None:
     if self._phase is not _Phase.RUNNING:
         return
     self._phase = _Phase.STOPPING
+    await cancel_subagents(self, "关机")
     self._cancel_background_images()
     image_worker = self._background_image_worker
     recall = self._conversation.expression_recall

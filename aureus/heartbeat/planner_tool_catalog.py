@@ -8,9 +8,7 @@ from datetime import date
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
-    BaseModel,
     BeforeValidator,
-    ConfigDict,
     Field,
     ValidationError,
     create_model,
@@ -20,7 +18,7 @@ from pydantic import (
 
 from aureus.common.limits import MAX_INTEREST_CHARS
 from aureus.heartbeat.chat_plugins import ChatRequest
-from aureus.heartbeat.monologue import MONOLOGUE_MAX_CHARS, validate_monologue
+from aureus.heartbeat.monologue import MONOLOGUE_MAX_CHARS
 from aureus.heartbeat.planner_arguments import (
     interest_only_errors,
 )
@@ -32,6 +30,17 @@ from aureus.heartbeat.planning import Plan, QQActionIntent, parse_plan_data, rob
 from aureus.heartbeat.platform_history import MAX_HISTORY_ROWS, HistoryBoundary, HistoryQuery
 from aureus.heartbeat.quote_distance import QuoteMode, normalize_quote_mode
 from aureus.heartbeat.session_notes import NoteChange
+from aureus.heartbeat.subagent_tools import (
+    SubagentFinish,
+    SubagentManagement,
+    SubagentRequest,
+    SubagentWebRequest,
+    _Arguments,
+    _SubagentArguments,
+    _SubagentCancelArguments,
+    _SubagentStatusArguments,
+    _ToolArguments,
+)
 from aureus.heartbeat.tool_result_store import (
     READ_DEFAULT_CHARS,
     READ_MAX_CHARS,
@@ -70,6 +79,7 @@ class PlannerToolLoopConfig:
     max_total_calls: int = 12
     duplicate_call_limit: int = 2
     max_error_retries: int = 2
+    stay_in_conversation: bool = False
 
 
 @dataclass(frozen=True)
@@ -94,29 +104,6 @@ class PlannerAction:
         return details
 
 
-class _Arguments(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
-
-
-class _ToolArguments(_Arguments):
-    monologue: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=MONOLOGUE_MAX_CHARS,
-        description=(
-            f"必填，1–{MONOLOGUE_MAX_CHARS} 字第一人称角色自白（须含“我”/“咱”等第一人称）。"
-            "简短说自己想做什么，避免复述私密对话或写推理过程。"
-        ),
-    )
-
-    @field_validator("monologue")
-    @classmethod
-    def _first_person(cls, value: str | None) -> str:
-        if value is None:
-            raise ValueError("内心独白须为字符串")
-        return validate_monologue(value)
-
-
 class _SessionNoteArguments(_ToolArguments):
     action: Literal["add", "update", "remove", "list"]
     content: str = Field(default="", max_length=200)
@@ -125,47 +112,6 @@ class _SessionNoteArguments(_ToolArguments):
     evidence_ref: str = Field(
         pattern=r"^m[1-9][0-9]*$", description="最新来信区标出的来信编号，例如 m123。"
     )
-
-
-@dataclass(frozen=True)
-class SubagentRequest:
-    """主规划器发给子代理的自包含任务。"""
-
-    task: str
-    context_hint: str = ""
-
-
-@dataclass(frozen=True)
-class SubagentToolResult[Recall]:
-    """返回主规划器的结论和内部审计读数。"""
-
-    status: Literal["completed", "failed", "timeout", "cancelled"]
-    summary: str
-    tool_calls: int
-    rounds: int
-    duration_ms: int
-    recalled: tuple[Recall, ...] = ()
-    used_history: bool = False
-
-
-@dataclass(frozen=True)
-class SubagentFinish:
-    """由子代理提议结束并汇报结论。"""
-
-    summary: str
-
-
-@dataclass(frozen=True)
-class SubagentWebRequest:
-    """联网工具提议，limit 只供搜索使用。"""
-
-    argument: str
-    limit: int | None = None
-
-
-class _SubagentArguments(_ToolArguments):
-    task: Annotated[str, Field(min_length=1, max_length=600, pattern=r"\S")]
-    context_hint: Annotated[str, Field(max_length=400)] = ""
 
 
 class _ToolSearchArguments(_ToolArguments):
@@ -446,6 +392,7 @@ class PlannerToolOptions:
     qzone_comment: bool = False
     qzone_only: bool = False
     subagent: bool = False
+    subagent_async: bool = False
 
 
 def _reply(arguments: _Arguments) -> Plan | None:
@@ -542,6 +489,7 @@ class PlannerTool:
         | ReadToolResult
         | PlatformAction
         | SubagentRequest
+        | SubagentManagement
         | SubagentFinish
         | SubagentWebRequest
         | None,
@@ -862,6 +810,21 @@ def planner_tools(
             _SubagentArguments,
             lambda args: SubagentRequest(**args.model_dump(exclude={"monologue"})),
         ))
+        if options.subagent_async:
+            tools.extend((
+                PlannerTool(
+                    "subagent_status", "查看当前会话的后台任务状态和结论。",
+                    _SubagentStatusArguments,
+                    lambda args: SubagentManagement(args.model_dump()["task_id"]),
+                ),
+                PlannerTool(
+                    "subagent_cancel", "终止当前会话中仍在运行的后台任务。",
+                    _SubagentCancelArguments,
+                    lambda args: SubagentManagement(
+                        **args.model_dump(exclude={"monologue"}), cancel=True
+                    ),
+                ),
+            ))
     if slimming and (not options.subagent or any(tool.deferred for tool in tools)):
         tools.extend(
             (

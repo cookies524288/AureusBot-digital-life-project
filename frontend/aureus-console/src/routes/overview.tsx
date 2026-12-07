@@ -13,6 +13,7 @@ import { accessRevoked, displayError, eventName, formatRecordTime, readTimeline 
 import type { ReplyMonologue, TimelineRecord } from './timeline-data';
 import { callStatus, durationText, objectEntries, plannerAction } from './timeline-item';
 import { VitalSignsPanel } from './monitor/vital-signs-panel';
+import { SubagentStatusPanel } from './subagent-status-panel';
 import './console-pages.css';
 import './overview.css';
 
@@ -312,6 +313,7 @@ export default function Overview() {
         </li>)}</ul> : <p className="ov-empty">近 24 小时没有动态</p>)}
       </OverviewTile>
       <VitalSignsPanel signs={visible?.vital_signs} />
+      <SubagentStatusPanel subagents={visible?.subagents} />
       <nav className="ov-links" aria-label="常用页面">
         {([['/chat', 'chat', '私聊'], ['/monitor', 'pulse', '内部状态'], ['/timeline', 'timeline', '时间线'], ['/persona', 'persona', '人设']] as const)
           .map(([to, icon, label]) => <Link key={to} className="ov-slot ov-link" to={to}><span className="ov-face"><ShellIcon name={icon} />{label}

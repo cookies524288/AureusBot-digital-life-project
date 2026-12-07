@@ -242,6 +242,21 @@ class HeartbeatPlanningConfig(BaseModel):
             order=65,
         ),
     ] = ""
+    planner_subagent_async_enabled: Annotated[
+        bool,
+        meta_field(
+            "高级子代理",
+            "子代理改为在后台运行：派发后立刻返回任务id，Bot可以继续聊天，子代理结束时结论作为一条新消息送回并唤醒Planner；"
+            "同时提供查看和终止后台任务的工具。需要先开启“子代理任务派发”。",
+            "heartbeat",
+            effect="restart",
+            order=66,
+            depends_on="heartbeat.planner_subagent_enabled",
+        ),
+    ] = True
+    planner_subagent_max_concurrent_per_session: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=3, ge=1, le=8
+    )
     planner_subagent_max_rounds: Annotated[int, FILE_ONLY_FIELD] = Field(default=6, ge=1, le=16)
     planner_subagent_max_total_calls: Annotated[int, FILE_ONLY_FIELD] = Field(
         default=10, ge=1, le=32

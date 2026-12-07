@@ -13,7 +13,7 @@ export interface ConfigField {
   key: string; section: string; field: string; title: string; hint: string
   schema: SchemaNode; original: unknown; readonly: boolean; canRestore: boolean
   tab: string; group: string; effect: 'live' | 'restart'; choiceLabels?: Record<string, string>
-  readonlyReason?: string; source?: string; defaultValue: unknown
+  readonlyReason?: string; dependsOn?: string; source?: string; defaultValue: unknown
 }
 
 export const configKey = ['config', 'runtime'] as const
@@ -64,11 +64,23 @@ export function configFields(data: ConfigData, full = false, platform = false): 
     return [{ key, section, field, title: meta.title, hint: meta.hint, schema, tab: meta.tab,
       group: meta.group ?? '', order: meta.order ?? 100, effect: meta.effect ?? 'restart',
       choiceLabels: meta.choice_labels ?? undefined, readonlyReason: meta.readonly_reason ?? undefined,
+      dependsOn: meta.depends_on ?? undefined,
       defaultValue: source.default, source: data.biochemical_sources?.[key],
       original: configSection(data.config, section)[field], readonly,
       canRestore: !readonly && !data.no_default.includes(key) && Object.hasOwn(source, 'default') } satisfies ConfigField & { order: number }]
   })
   return fields.sort((left, right) => left.order - right.order)
+}
+
+export function configDependencyReason(
+  field: ConfigField, data: ConfigData | undefined, raw: Readonly<Record<string, string | boolean>>,
+) {
+  const key = field.dependsOn
+  if (!key || !data) return undefined
+  const [section, name] = configPath(key)
+  if ((raw[key] ?? configSection(data.config, section)[name]) !== false) return undefined
+  const title = schemaFields(data.schema).find(([path]) => path === key)?.[1]['x-aureus-meta']?.title
+  return `需要先开启「${title ?? key}」。`
 }
 
 export function configFieldEffect(field: ConfigField) {

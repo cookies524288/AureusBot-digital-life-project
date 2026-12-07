@@ -1,0 +1,132 @@
+"""把后台任务结论交回原会话的 Planner（D339）。"""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import replace
+from typing import TYPE_CHECKING
+
+from aureus.heartbeat.conversation import _Heard, _Thought
+from aureus.heartbeat.perception import Perception, TrustLevel
+from aureus.heartbeat.social_observer import social_scope
+from aureus.heartbeat.subagent_manager import SubagentManager, SubagentsSnapshot, SubagentTaskRecord
+from aureus.safety import ACTION_CALL_ORGAN
+from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
+
+if TYPE_CHECKING:
+    from aureus.heartbeat.main_loop import Heartbeat
+
+CALLBACK_TASK = "aureus-subagent-callback"
+
+
+def build_subagent_manager(self: Heartbeat) -> SubagentManager | None:
+    """开启后台模式时为当前核心创建管理器。"""
+    config = self._config
+    if not (config.planner_subagent_enabled and config.planner_subagent_async_enabled):
+        return None
+    return SubagentManager(
+        self._clock,
+        config.planner_subagent_max_concurrent_per_session,
+        lambda target: allows_subagent(self, target),
+        lambda record: queue_subagent_callback(self, record),
+    )
+
+
+async def cancel_subagents(self: Heartbeat, reason: str) -> None:
+    """清空尚未交还的结果并等待在途任务释放资源。"""
+    discard_subagent_callbacks(self)
+    if self._subagent_manager is not None:
+        await self._subagent_manager.cancel_all(reason)
+
+
+def discard_subagent_callbacks(self: Heartbeat) -> None:
+    """丢弃排队的结果，并停止正在处理回调的 Planner。"""
+    self._subagent_callbacks.clear()
+    thought = self._thought
+    if thought is not None and thought.task.get_name() == CALLBACK_TASK:
+        thought.task.cancel()
+
+
+def allows_subagent(self: Heartbeat, destination: Perception) -> bool:
+    """核对全局和原会话是否仍允许后台工作。"""
+    scope = social_scope(destination)
+    return (
+        not self._stop_requested
+        and not self._halt_status.halted
+        and not self._maintenance_paused
+        and self._permissions.check(ACTION_CALL_ORGAN).allowed
+        and destination.channel in self._sinks
+        and (destination.route is None or self._platform_route_allowed(scope))
+        and (
+            destination.route is None
+            or self._platform_inbox is None
+            or self._platform_inbox.allows(scope)
+        )
+        and self._session_enabled(scope)
+    )
+
+
+def queue_subagent_callback(self: Heartbeat, record: SubagentTaskRecord) -> None:
+    """向心跳交还结果并请求下一拍。"""
+    self._subagent_callbacks.append(record)
+    self._wake.set()
+
+
+def subagents_snapshot(self: Heartbeat) -> SubagentsSnapshot | None:
+    """供总览读取的脱敏投影。"""
+    return self._subagent_manager.snapshot() if self._subagent_manager is not None else None
+
+
+async def maybe_start_subagent_callback(self: Heartbeat) -> None:
+    """主思考槽空闲时，合并同一会话待处理的完成事件。"""
+    if self._thought is not None:
+        return
+    queued = self._subagent_callbacks
+    while queued and not allows_subagent(self, queued[0].destination):
+        queued.popleft()
+    if not queued:
+        return
+    first = queued[0]
+    callbacks = tuple(
+        item
+        for item in queued
+        if item.session_scope == first.session_scope
+        and item.conversation_key == first.conversation_key
+    )
+    target = replace(first.destination, attachments=(), components=(), quoted_message_id=None)
+    summaries = []
+    for callback in callbacks:
+        finished_at = callback.finished_at or callback.created_at
+        elapsed = max(0.0, (finished_at - callback.created_at).total_seconds())
+        label = {"completed": "已完成", "failed": "失败", "timeout": "超时"}[callback.status]
+        summaries.append(
+            f"[后台子代理任务 {callback.task_id} {label}（耗时 {elapsed:.1f}s）] "
+            f"结论：{callback.result_summary}",
+        )
+    record = TimelineRecord(
+        id=0,
+        timestamp=self._clock.now(),
+        event_type="subagent_callback",
+        actor_type=ActorType.SYSTEM,
+        visibility=VisibilityScope.PRIVATE,
+        content="后台子代理已返回。",
+        metadata={"is_subagent_callback": True},
+    )
+    internal = [_Heard(target, record, target.trust is TrustLevel.VERIFIED_USER)]
+    job = replace(
+        await self._reply_job(internal),
+        effects=None,
+        target_candidates=(),
+        subagent_callback_text="\n".join(summaries),
+        subagent_destination=target,
+    )
+    # 急停或维护可能在组装材料时清空队列。
+    if first not in queued:
+        return
+    for callback in callbacks:
+        queued.remove(callback)
+    if not allows_subagent(self, target):
+        return
+    task = asyncio.create_task(self._conversation._think(job), name=CALLBACK_TASK)
+    task.add_done_callback(self._on_thought_done)
+    self._thought = _Thought(task, internal, job.strategy)

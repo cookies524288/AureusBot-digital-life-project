@@ -826,11 +826,6 @@ def build_plan_prompt(
     parts.append(
         "当前可用工具：\n" + "\n".join(f"- {tool.name}：{tool.description}" for tool in tools)
     )
-    if any(tool.name == "subagent" for tool in tools):
-        parts.append(
-            "要查记忆、历史、聊天资料、笔记或公开网页，或执行获准平台操作时，"
-            "用自然语言派发 subagent。收到结论后决定 reply、stop 或已声明的 wait。"
-        )
     if with_expressions:
         parts.append(LANGUAGE_PLANNER_EXPRESSION_INTENT.fill())
     if with_agenda:

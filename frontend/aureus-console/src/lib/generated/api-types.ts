@@ -311,6 +311,7 @@ export interface components {
       "restart_required": boolean;
       "stale": boolean;
       "state_text": string;
+      "subagents"?: (components["schemas"]["SubagentsSnapshot"]) | (null);
       "thinking": boolean;
       "version": string;
       "vital_signs"?: (components["schemas"]["VitalSignsSnapshot"]) | (null);
@@ -423,6 +424,7 @@ export interface components {
     };
     "RuntimeFieldMetadata": {
       "choice_labels"?: (Record<string, string>) | (null);
+      "depends_on"?: (string) | (null);
       "effect"?: "live" | "restart";
       "group"?: string;
       "hidden"?: boolean;
@@ -482,6 +484,19 @@ export interface components {
     };
     "StartBackfill": {
       "space": string;
+    };
+    "SubagentStatusItem": {
+      "duration_ms": number;
+      "finished_at": (string) | (null);
+      "rounds": number;
+      "started_at": string;
+      "status": "running" | "completed" | "failed" | "timeout" | "cancelled";
+      "task_id": string;
+      "tool_calls": number;
+    };
+    "SubagentsSnapshot": {
+      "active_count": number;
+      "recent": Array<components["schemas"]["SubagentStatusItem"]>;
     };
     "TextOperation": {
       "confirmed": true;

@@ -136,6 +136,25 @@ class VitalSignsSnapshot(BaseModel):
     last_boredom_relief: str | None = None
 
 
+class SubagentStatusItem(BaseModel):
+    """操作台允许显示的单项后台任务信息。"""
+
+    task_id: str
+    status: Literal["running", "completed", "failed", "timeout", "cancelled"]
+    started_at: datetime
+    finished_at: datetime | None
+    duration_ms: int
+    tool_calls: int
+    rounds: int
+
+
+class SubagentsSnapshot(BaseModel):
+    """运行中数量和近期任务。"""
+
+    active_count: int
+    recent: list[SubagentStatusItem]
+
+
 class OverviewResponse(BaseModel):
     """总览的核心状态快照。"""
 
@@ -153,6 +172,7 @@ class OverviewResponse(BaseModel):
     background_images_running: bool = False
     reply_reference: ReplyReferenceResponse | None
     vital_signs: VitalSignsSnapshot | None = None
+    subagents: SubagentsSnapshot | None = None
 
 
 class RuntimeFieldMetadata(BaseModel):
@@ -169,6 +189,7 @@ class RuntimeFieldMetadata(BaseModel):
     order: int = 100
     hidden: bool = False
     readonly_reason: str | None = None
+    depends_on: str | None = None
 
 
 # 设置界面消费的 JSON Schema 字段。别名含有 Python 标识符不能使用的字符。

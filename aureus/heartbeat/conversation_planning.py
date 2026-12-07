@@ -53,6 +53,7 @@ from aureus.heartbeat.planner_tools import (
     PlannerToolOptions,
     PlatformAction,
     SubagentDispatch,
+    SubagentManagement,
     SubagentRequest,
     dispatch_planner_tools,
     planner_tools,
@@ -66,7 +67,10 @@ from aureus.heartbeat.recall import (
     format_recall_hits,
 )
 from aureus.heartbeat.session_notes import NoteChange, NoteRejectedError
+from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.subagent import SubagentConfig, SubagentRunner
+from aureus.heartbeat.subagent_manager import SubagentManager
+from aureus.heartbeat.subagent_tools import subagent_guidance
 from aureus.memory import (
     MemoryHit,
 )
@@ -85,6 +89,7 @@ from aureus.timeline import (
 )
 
 logger = logging.getLogger(__name__)
+_TASK_SUMMARY_CHARS = 120
 
 
 class ConversationPlanning:
@@ -103,12 +108,14 @@ class ConversationPlanning:
         feedback: ConversationFeedback,
         recall: ConversationRecall,
         capabilities: ConversationCapabilities,
+        subagent_manager: SubagentManager | None = None,
     ) -> None:
         self._affinity = social.affinity
         self._agenda = social.agenda
         self._call = core.call
         self._clock = core.clock
         self._config = core.config
+        self._subagent_manager = subagent_manager
         self._subagent = SubagentRunner[_Recall](
             SubagentConfig.from_planner(core.config), core.clock, core.call, core.subagent_web
         )
@@ -145,6 +152,9 @@ class ConversationPlanning:
         """把会话范围和已装配的能力合成对话规划的工具选项。"""
         return PlannerToolOptions(
             subagent=self._config.planner_subagent_enabled,
+            subagent_async=(
+                self._config.planner_subagent_enabled and self._subagent_manager is not None
+            ),
             agenda=self._agenda is not None,
             interests=interests,
             recall=self._recall._can_recall(),
@@ -187,12 +197,18 @@ class ConversationPlanning:
         chat, trace = self.chat_plugins, job.round_trace
         timed = trace.timed_chat if trace else None
         source = job.target_candidates[-1].perception if job.target_candidates else None
+        destination = job.subagent_destination
         writable = len(job.target_candidates) == 1 and not timed and not review_reason
 
         def planning_current() -> bool:
+            return session_current() and (
+                job.planner_run is None or not job.planner_run.restart_requested
+            )
+
+        def session_current() -> bool:
             return (
                 self._session_settings is None or self._session_settings.enabled(job.session_scope)
-            ) and (job.planner_run is None or not job.planner_run.restart_requested)
+            )
 
         def still_authorized() -> bool:
             return (
@@ -252,6 +268,8 @@ class ConversationPlanning:
             )
         elif job.target_candidates:
             options = replace(options, default_reply_target=job.target_candidates[-1].record.id)
+        if options.subagent_async and (destination is None or job.target_builder is not None):
+            options = replace(options, subagent=False, subagent_async=False)
         if chat and source and trace and still_authorized():
             if key is not None and not review_reason:
                 trace.owner_nudge = chat.nudge(key)
@@ -303,7 +321,7 @@ class ConversationPlanning:
         if self._last_tool_summary:
             context_parts.append(self._last_tool_summary)
         planner_context = join_prompt(context_parts)
-        with_monologue = self._config.inner_monologue_enabled
+        with_monologue = self._config.inner_monologue_enabled and not job.subagent_callback_text
         schema_tokens = sum(
             estimate_tokens(
                 json.dumps(
@@ -380,7 +398,12 @@ class ConversationPlanning:
             target_record_ids=tuple(heard.record.id for heard in job.target_candidates),
             with_session_notes=options.session_notes,
         )
-        additions = [social_context, job.session_context]
+        additions = [
+            subagent_guidance({tool.name for tool in visible_tools}),
+            social_context,
+            job.session_context,
+            job.subagent_callback_text,
+        ]
         if mention_prompt := _mention_pull_prompt(job):
             additions.append(mention_prompt)
             if trace is not None:
@@ -508,6 +531,13 @@ class ConversationPlanning:
             return json.dumps(result, ensure_ascii=False)
 
         try:
+            def delegate_authorized() -> bool:
+                if options.subagent_async:
+                    return session_current() and (key is None or self._context._route_allowed(key))
+                if options.platform_history or options.chat_operations:
+                    return still_authorized()
+                return planning_current()
+
             async def delegate(task: SubagentRequest):
                 return await self._subagent.run(
                     task,
@@ -522,10 +552,43 @@ class ConversationPlanning:
                         preview_cleanup=preview_cleanup if options.platform_cleanup else None,
                         platform_call=submit_platform if profile_available else None,
                     ),
-                    still_authorized
-                    if options.platform_history or options.chat_operations
-                    else planning_current,
+                    delegate_authorized,
                 )
+
+            def spawn(task: SubagentRequest) -> str:
+                assert self._subagent_manager is not None and destination is not None
+                scope = social_scope(destination)
+                try:
+                    record = self._subagent_manager.spawn(
+                        scope.parameters(),
+                        scope if destination.route is not None else None,
+                        destination,
+                        task.task[:_TASK_SUMMARY_CHARS],
+                        partial(delegate, task),
+                    )
+                except ValueError as error:
+                    return json.dumps(
+                        {"status": "rejected", "detail": str(error)}, ensure_ascii=False
+                    )
+                return json.dumps({"task_id": record.task_id, "status": record.status})
+
+            def manage(operation: SubagentManagement) -> str:
+                assert self._subagent_manager is not None and destination is not None
+                scope = social_scope(destination).parameters()
+                records = self._subagent_manager.status(scope, operation.task_id)
+                if operation.task_id and not records:
+                    return "未找到该任务。"
+                if operation.cancel:
+                    assert operation.task_id is not None
+                    cancelled = self._subagent_manager.cancel(
+                        scope, operation.task_id, operation.reason
+                    )
+                    return "已取消该任务。" if cancelled else "该任务当前未在运行。"
+                return json.dumps([
+                    {"task_id": item.task_id, "status": item.status,
+                     "task": item.task_summary, "summary": item.result_summary}
+                    for item in records
+                ], ensure_ascii=False)
 
             result = await dispatch_planner_tools(
                 request,
@@ -542,7 +605,9 @@ class ConversationPlanning:
                 if options.platform_history or options.chat_operations
                 else planning_current,
                 subagent_dispatch=SubagentDispatch(
-                    run=delegate if options.subagent else None,
+                    run=delegate if options.subagent and not options.subagent_async else None,
+                    spawn=spawn if options.subagent_async else None,
+                    manage=manage if options.subagent_async else None,
                     history_used=mark_history_used,
                 ),
                 with_monologue=with_monologue,
@@ -555,16 +620,19 @@ class ConversationPlanning:
                 ),
                 record_monologue=(
                     (lambda action, text: self._feedback._record_monologue(job, action, text))
-                    if self._config.inner_monologue_enabled
+                    if with_monologue
                     else None
                 ),
                 tool_timing=trace.timing if trace is not None else None,
-                summarize_reply=trace is None or not trace.used_platform_history,
+                summarize_reply=not job.subagent_callback_text and (
+                    trace is None or not trace.used_platform_history
+                ),
                 loop_config=PlannerToolLoopConfig(
                     max_rounds=self._config.planner_max_rounds,
                     max_calls_per_round=self._config.planner_max_calls_per_round,
                     max_total_calls=self._config.planner_max_total_calls,
                     duplicate_call_limit=self._config.planner_duplicate_call_limit,
+                    stay_in_conversation=options.stay_in_conversation,
                 ),
             )
             if pending is not None and still_authorized() and trace is not None:

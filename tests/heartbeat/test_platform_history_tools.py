@@ -404,7 +404,8 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
                 summary = request.tool_history[-1].results[0].content
                 assert "已查到对应记录" in summary and "旧文只给工具" not in summary
                 arguments = {"addressed_to_me": "yes", "monologue": "我来告诉你已核对"}
-                return OrganResponse("planner", "", tool_calls=(ToolCall("reply", "reply", arguments),))
+                call = ToolCall("reply", "reply", arguments)
+                return OrganResponse("planner", "", tool_calls=(call,))
             if not request.tool_history:
                 assert tool_name not in tool_names
                 assert tool_name in request.system_context
@@ -471,6 +472,7 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
         config=HeartbeatConfig(
             message_debounce_mode="off", planner_message_steering=False,
             planner_subagent_enabled=delegated,
+            planner_subagent_async_enabled=False,
         ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,

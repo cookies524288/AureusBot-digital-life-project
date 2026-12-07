@@ -12,7 +12,7 @@ import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { applyFont, currentFont } from '../../lib/font'
 import { ThemeToggle } from '../../Shell'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
-import { accessDenied, challengeKey, changeConfigValue, configError, configFieldEffect, configFields, configGroups, configKey, configOptions, configSection, fontField, nestedChanges, parseConfigValue, searchConfig, visibleConfigTabs } from './config-data'
+import { accessDenied, challengeKey, changeConfigValue, configDependencyReason, configError, configFieldEffect, configFields, configGroups, configKey, configOptions, configSection, fontField, nestedChanges, parseConfigValue, searchConfig, visibleConfigTabs } from './config-data'
 import type { ConfigData, ConfigField } from './config-data'
 import { configSectionGroups } from './fields'
 import { AppearancePanel } from './AppearancePanel'
@@ -24,14 +24,15 @@ interface Draft { raw: Record<string, string | boolean>; values: Record<string, 
 const emptyDraft = (): Draft => ({ raw: {}, values: {}, errors: {} })
 interface Challenge { command: string; expires_in: number }
 
-function FieldControl({ field, raw, onChange, isQQ, error }: {
+export function FieldControl({ field, raw, onChange, isQQ, error, dependencyReason }: {
   field: ConfigField; raw: string | boolean | undefined; onChange: (raw: string | boolean) => void
-  isQQ: boolean; error?: string
+  isQQ: boolean; error?: string; dependencyReason?: string
 }) {
   const id = fieldId(field.key)
   const attributes = { id: field.readonly ? undefined : id, 'aria-label': field.title,
-    'aria-describedby': [isQQ ? `${id}-help` : `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' '),
-    'aria-invalid': error ? true : undefined, disabled: field.readonly }
+    'aria-describedby': [isQQ ? `${id}-help` : `${id}-hint`, error && `${id}-error`,
+      dependencyReason && `${id}-dependency`].filter(Boolean).join(' '),
+    'aria-invalid': error ? true : undefined, disabled: field.readonly || Boolean(dependencyReason) }
   if (field.schema.type === 'boolean') {
     return (
       <Switch
@@ -295,7 +296,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     document.getElementById('cf-details')?.scrollTo({ top: 0 })
   }
 
-  function renderFieldControl(field: ConfigField, isQQ: boolean, fullLayout = false) {
+  function renderFieldControl(field: ConfigField, isQQ: boolean, dependencyReason?: string, fullLayout = false) {
     const id = fieldId(field.key)
     const error = draft.errors[field.key]
     return <div className={`qq-setting-control${fullLayout && isQQ ? ' cfg-control' : ''}`}>
@@ -305,11 +306,12 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
           <p>开发默认值 {String(field.defaultValue)} · 来源：{field.source}</p></div>
         : field.readonly ? <div id={id} tabIndex={-1}>
           <FieldControl field={field} raw={undefined} isQQ={isQQ} onChange={() => undefined} /></div>
-        : <FieldControl field={field} raw={draft.raw[field.key]} isQQ={isQQ} error={error}
+        : <FieldControl field={field} raw={draft.raw[field.key]} isQQ={isQQ} error={error} dependencyReason={dependencyReason}
           onChange={raw => updateField(field, raw)} />}
+      {dependencyReason && <p id={`${id}-dependency`}>{dependencyReason}</p>}
       {error && <p id={`${id}-error`} role="alert">{error}</p>}
       {field.canRestore && <Button size="sm" className={isQQ ? 'qq-setting-restore' : undefined}
-        type="button" aria-label={`恢复${field.title}默认值`} onClick={() => setRestoreTarget(field)}>恢复默认</Button>}
+        type="button" disabled={Boolean(dependencyReason)} aria-label={`恢复${field.title}默认值`} onClick={() => setRestoreTarget(field)}>恢复默认</Button>}
     </div>
   }
 
@@ -317,7 +319,8 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     const id = fieldId(field.key)
     const isQQ = field.tab === 'qq'
     const effect = configFieldEffect(field)
-    const control = renderFieldControl(field, isQQ)
+    const dependencyReason = configDependencyReason(field, data, draft.raw)
+    const control = renderFieldControl(field, isQQ, dependencyReason)
     if (!isQQ) return <div key={field.key} className="qq-setting-row">
       <div><label htmlFor={field.readonly ? undefined : id}>{field.title}</label><small>{effect}</small>
         <p id={`${id}-hint`}>{[field.hint, field.readonlyReason].filter(Boolean).join(' ')}</p><code>{field.key}</code></div>
@@ -326,8 +329,8 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     return <div key={field.key} className="qq-setting-row cfg-field">
       <div className="qq-setting-name">
         <label className="qq-setting-term" htmlFor={field.readonly ? undefined : id} tabIndex={0}
-          aria-describedby={`${id}-help`}>{field.title}
-          <span className="qq-setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {field.readonlyReason ?? `${effect}。`}</span>
+          aria-describedby={dependencyReason ? `${id}-help ${id}-dependency` : `${id}-help`}>{field.title}
+          <span className="qq-setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {dependencyReason ?? field.readonlyReason ?? `${effect}。`}</span>
         </label><Badge className="qq-setting-tag">{effect}</Badge>
         <span className="qq-setting-hint" id={`${id}-hint`}>{field.hint}</span><code>{field.key}</code></div>
       {control}</div>
@@ -348,12 +351,13 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     const id = fieldId(field.key)
     const isQQ = field.tab === 'qq'
     const effect = configFieldEffect(field)
-    const control = renderFieldControl(field, isQQ, true)
+    const dependencyReason = configDependencyReason(field, data, draft.raw)
+    const control = renderFieldControl(field, isQQ, dependencyReason, true)
     if (isQQ) return <div key={field.key} className="qq-setting-row cfg-field">
       <div className="qq-setting-name name">
         <label className="qq-setting-term setting-term" htmlFor={field.readonly ? undefined : id} tabIndex={0}
-          aria-describedby={`${id}-help`}>{field.title}
-          <span className="qq-setting-help setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {field.readonlyReason ?? `${effect}。`}</span>
+          aria-describedby={dependencyReason ? `${id}-help ${id}-dependency` : `${id}-help`}>{field.title}
+          <span className="qq-setting-help setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {dependencyReason ?? field.readonlyReason ?? `${effect}。`}</span>
         </label>{' '}
         <Badge className="qq-setting-tag">{effect}</Badge>
         <details className="cfg-tech"><summary aria-label="技术信息" /><code className="mono cfg-path">{field.key}</code></details>
@@ -363,8 +367,8 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     return <div key={field.key} className="qq-setting-row cfg-field">
       <div className="qq-setting-name">
         <label className="qq-setting-term setting-term" htmlFor={field.readonly ? undefined : id} tabIndex={0}
-          aria-describedby={`${id}-help`}>{field.title}
-          <span className="setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {field.readonlyReason ?? `${effect}。`}</span>
+          aria-describedby={dependencyReason ? `${id}-help ${id}-dependency` : `${id}-help`}>{field.title}
+          <span className="setting-help" id={`${id}-help`} role="tooltip"><b aria-hidden="true">i</b>{field.hint} {dependencyReason ?? field.readonlyReason ?? `${effect}。`}</span>
         </label>{' '}
         <Badge>{effect}</Badge>
         <p id={`${id}-hint`} className="qq-setting-hint">{field.hint}</p>

@@ -73,9 +73,10 @@ async def test_subagent_only_returns_summary_to_parent(tmp_path: Path) -> None:
         assert "精简结论" in exchange.results[0].content
         assert "只在子代理可见的原始材料" not in exchange.results[0].content
         assert "原始网页摘要" not in exchange.results[0].content
+        arguments = {"monologue": "我来说明结论。", "addressed_to_me": "yes"}
         return OrganResponse(
             "planner", "", tool_calls=(
-                ToolCall("reply", "reply", {"monologue": "我来说明结论。", "addressed_to_me": "yes"}),
+                ToolCall("reply", "reply", arguments),
             ),
         )
 
