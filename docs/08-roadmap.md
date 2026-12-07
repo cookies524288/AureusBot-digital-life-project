@@ -354,7 +354,7 @@
 | 3.188 | D331 | [表情选择多样性强去重与 QQ 动图发送前并行规范化](tasks/3.188-emoji-diversity-and-gif-normalization.md) | 已完成，维护者确认实机验收通过 |
 | 3.189 | D332 | [16×16 像素图标全量重绘与整数倍显示尺寸](tasks/3.189-pixel-icon-redraw.md) | 已实现，待复审与实机验收 |
 | 3.190 | D333 | [像素中缝启动页](tasks/3.190-pixel-startup.md) | 已实现，字标版启动器已替换，待实机验收 |
-| 3.191 | D334 | [全局收敛曲线、切页光学对焦与启动交接打磨](tasks/3.191-fluid-motion-curves-focus-reveal-and-startup-handoff.md) | 实现中 |
+| 3.191 | D334 | [全局收敛曲线、切页光学对焦与启动交接打磨](tasks/3.191-fluid-motion-curves-focus-reveal-and-startup-handoff.md) | 已实现，待复审与实机验收 |
 | 3.192 | D334 | [同框工具条从右到左展开、主题聚焦微光与思考流光](tasks/3.192-composer-toolbar-reveal-focus-halo-and-shimmer.md) | 待实现 |
 | 3.193 | D334 | [Tabs 滑动胶囊、平滑手风琴与弹窗退场](tasks/3.193-sliding-tabs-smooth-disclosure-and-dialog-exit.md) | 待实现 |
 

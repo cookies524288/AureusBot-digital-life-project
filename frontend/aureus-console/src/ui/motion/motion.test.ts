@@ -90,3 +90,74 @@ test('新增交互槽位可逐项静默、覆盖与恢复', () => {
   expect(currentMotionPreset('control-feedback')).toBe('responsive')
   expect(currentMotionPreset('item-enter')).toBe('rise')
 })
+
+test('blur-reveal 仅对焦点标题做各向同性对焦模糊，主体卡片清晰错峰且不注入 SVG 滤镜池', () => {
+  const dataset = documentFixture()
+  const preference = { matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }
+  vi.stubGlobal('matchMedia', () => preference)
+  const tokens: Record<string, string> = {
+    '--motion-route': '400ms',
+    '--motion-route-blur': '8px',
+    '--motion-route-offset': '6px',
+    '--motion-route-ease': 'cubic-bezier(0.2, 0, 0, 1)',
+  }
+  const makeAnimation = () => ({ cancel: vi.fn(), onfinish: null as (() => void) | null })
+  const makeNode = (selectorMatch: string, top: number, children: unknown[] = []) => ({
+    matches: (selector: string) => selector.split(',').some(part => part.trim() === selectorMatch),
+    querySelector: () => null,
+    getBoundingClientRect: () => ({ top, right: 300, bottom: top + 40, left: 0, width: 300, height: 40 }),
+    children,
+    textContent: '文本',
+    animate: vi.fn(() => makeAnimation()),
+    parentElement: null as unknown,
+  })
+  const heading = makeNode('h1', 20)
+  const cardTop = makeNode('.ui-card', 100)
+  const cardBottom = makeNode('.ui-card', 260)
+  const page = {
+    dataset: { routeWaiting: '' },
+    inert: true,
+    children: [heading, cardTop, cardBottom],
+    getBoundingClientRect: () => ({ top: 0, right: 800, bottom: 600, left: 0, width: 800, height: 600 }),
+    animate: vi.fn(() => makeAnimation()),
+  }
+  heading.parentElement = page
+  cardTop.parentElement = page
+  cardBottom.parentElement = page
+
+  vi.stubGlobal('getComputedStyle', () => ({
+    display: 'block',
+    visibility: 'visible',
+    overflowX: 'visible',
+    overflowY: 'visible',
+    backgroundColor: 'rgba(0, 0, 0, 0)',
+    borderTopWidth: '0px',
+    borderRightWidth: '0px',
+    borderBottomWidth: '0px',
+    borderLeftWidth: '0px',
+    boxShadow: 'none',
+    filter: 'none',
+    opacity: '1',
+    getPropertyValue: (name: string) => tokens[name] ?? '',
+  }))
+
+  const stop = startRouteEntrance(page as unknown as HTMLElement, { preset: 'blur-reveal' })
+  expect(dataset).toEqual({})
+  expect(page.dataset.routeWaiting).toBeUndefined()
+  expect(heading.animate).toHaveBeenCalledOnce()
+  const [headingFrames, headingOptions] = heading.animate.mock.calls[0] as unknown as [Keyframe[], KeyframeAnimationOptions]
+  expect(headingFrames[0]).toMatchObject({ opacity: 0, filter: 'blur(8px)', scale: '0.985' })
+  expect(headingFrames[1]).toMatchObject({ filter: 'blur(2.6px)', offset: 0.38 })
+  expect(headingOptions.easing).toBe('cubic-bezier(0.2, 0, 0, 1)')
+
+  expect(cardTop.animate).toHaveBeenCalledOnce()
+  expect(cardBottom.animate).toHaveBeenCalledOnce()
+  const [cardTopFrames, cardTopOptions] = cardTop.animate.mock.calls[0] as unknown as [Keyframe[], KeyframeAnimationOptions]
+  const [cardBottomFrames, cardBottomOptions] = cardBottom.animate.mock.calls[0] as unknown as [Keyframe[], KeyframeAnimationOptions]
+  expect(cardTopFrames[0]).toEqual({ opacity: 0, translate: '0 6px' })
+  expect(cardBottomFrames[0]).toEqual({ opacity: 0, translate: '0 6px' })
+  expect(Number(cardBottomOptions.delay)).toBeGreaterThan(Number(cardTopOptions.delay))
+
+  stop?.()
+  expect(page.inert).toBe(false)
+})

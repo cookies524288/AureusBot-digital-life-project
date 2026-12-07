@@ -107,11 +107,11 @@
     }
     #startup-shell [data-startup-percent] { color: var(--startup-accent); }
     #startup-shell.is-opening .startup-logo, #startup-shell.is-opening .startup-readout {
-      animation: startup-clear 170ms ease-in var(--startup-opening-delay, 0ms) both;
+      animation: startup-clear 150ms cubic-bezier(0.3, 0, 0.8, 0.15) var(--startup-opening-delay, 0ms) both;
     }
     #startup-shell.is-opening .startup-upper, #startup-shell.is-opening .startup-lower {
-      animation: startup-open-upper 760ms cubic-bezier(.68, .02, .18, 1)
-        calc(var(--startup-opening-delay, 0ms) + 170ms) both;
+      animation: startup-open-upper 620ms cubic-bezier(0.2, 0, 0, 1)
+        calc(var(--startup-opening-delay, 0ms) + 150ms) both;
     }
     #startup-shell.is-opening .startup-lower { animation-name: startup-open-lower; }
     @keyframes startup-clear { to { opacity: 0; } }

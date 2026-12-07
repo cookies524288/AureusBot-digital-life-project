@@ -1,6 +1,6 @@
 /* D310：命名预设可由全站根节点或单个画廊样本提供。 */
 :root {
-  --motion-route-offset: 12px;
+  --motion-route-offset: 6px;
   --motion-press-hover: -1px;
   --motion-press-active: 1px;
   --motion-notice-offset: 6px;
@@ -106,8 +106,8 @@ dialog.organ-editor-drawer[open]::backdrop, dialog.console-picture-dialog[open]:
   --motion-notice-progress-display: none;
   --motion-notice-progress-animation: none;
 }
-.notice-card { animation: var(--motion-notice-in) var(--motion-fast) ease both; }
-.notice-card.leaving { animation: var(--motion-notice-out) var(--motion-fast) ease both; }
+.notice-card { animation: var(--motion-notice-in) var(--motion-fast) var(--motion-ease) both; }
+.notice-card.leaving { animation: var(--motion-notice-out) var(--motion-fast) var(--motion-ease-exit) both; }
 .notice-progress {
   display: var(--motion-notice-progress-display);
   animation: var(--motion-notice-progress-animation) var(--notice-duration) linear forwards;

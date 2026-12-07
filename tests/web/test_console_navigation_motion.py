@@ -152,37 +152,34 @@ const skeletonHidden = skeleton.hidden;
 const rootsStatic = [viewport, route].every(node => !node.getAnimations().length
   && getComputedStyle(node).filter === 'none' && getComputedStyle(node).maskImage === 'none');
 const blurs = [...document.querySelectorAll('svg[data-aureus-route-blur] feGaussianBlur')];
-const hasVerticalBlur = blurs.some(fe => fe.stdDeviationY.baseVal > fe.stdDeviationX.baseVal
-  && fe.stdDeviationX.baseVal > 0);
 const effects = route.getAnimations({subtree: true}).map(animation => animation.effect);
-const moduleDelays = effects
-  .filter(effect => /url\\(["']?#aureus-route-blur-\\d+-module-/.test(effect.getKeyframes()[0]?.filter ?? ''))
-  .map(effect => effect.getTiming().delay);
-const contentDelays = effects
-  .filter(effect => /url\\(["']?#aureus-route-blur-\\d+-content-/.test(effect.getKeyframes()[0]?.filter ?? ''))
-  .map(effect => effect.getTiming().delay);
-await wait(() => !route.inert && !document.querySelector('svg[data-aureus-route-blur]'),
-  '动画结束后恢复交互并清理滤镜');
+const focalEffects = effects.filter(effect => {
+  const frame = effect.getKeyframes()[0] ?? {};
+  return String(frame.filter ?? '').includes('blur(') && frame.scale;
+});
+const bodyEffects = effects.filter(effect => {
+  const frame = effect.getKeyframes()[0] ?? {};
+  return !String(frame.filter ?? '').includes('blur(') && String(frame.transform ?? frame.translate ?? '') !== '';
+});
+const bodyDelays = bodyEffects.map(effect => effect.getTiming().delay);
+await wait(() => !route.inert, '动画结束后恢复交互');
 return {
   skeletonHidden,
   rootsStatic,
-  hasVerticalBlur,
-  moduleCount: moduleDelays.length,
-  contentCount: contentDelays.length,
-  minModuleDelay: Math.min(...moduleDelays),
-  minContentDelay: Math.min(...contentDelays),
-  contentWaveCount: new Set(contentDelays).size,
+  blurPools: blurs.length,
+  focalCount: focalEffects.length,
+  bodyCount: bodyEffects.length,
+  bodyWaveCount: new Set(bodyDelays).size,
 };
 """,
     )
     assert isinstance(result, dict)
     assert result["skeletonHidden"]
     assert result["rootsStatic"]
-    assert result["hasVerticalBlur"], result
-    assert result["moduleCount"] > 0
-    assert result["contentCount"] > 0
-    assert result["minModuleDelay"] < result["minContentDelay"]
-    assert result["contentWaveCount"] > 1
+    assert result["blurPools"] == 0
+    assert result["focalCount"] > 0
+    assert result["bodyCount"] > 0
+    assert result["bodyWaveCount"] > 1
     page.command(
         "Emulation.setEmulatedMedia",
         features=[{"name": "prefers-reduced-motion", "value": "reduce"}],

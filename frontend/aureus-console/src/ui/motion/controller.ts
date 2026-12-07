@@ -15,25 +15,19 @@ interface RouteEntranceOptions {
   preset?: MotionPreset<'route-enter'>
 }
 
-const SVG_NS = 'http://www.w3.org/2000/svg'
+const focalSelectors = 'h1,h2,.ui-page-header-main,.ov-head,[data-motion-focus]'
 const controlsAndMedia = 'a,button,input,textarea,select,svg,canvas,img,video,[role="button"],[role="img"],[role="tab"],[role="switch"]'
-const textBlocks = 'h1,h2,h3,h4,h5,h6,p,label,summary,pre'
-const moduleSurfaces = '.ui-card,.ui-panel,.ui-section,.ui-page-header,.ov-tile,.console-timeline-round-group,.console-page-header,.ov-head,[data-motion-module]'
+const textBlocks = 'h3,h4,h5,h6,p,label,summary,pre'
+const moduleSurfaces = '.ui-card,.ui-panel,.ov-tile,.console-timeline-round-group,[data-motion-module]'
 const remainingStatic = 'dialog,script,style,template,defs,iframe'
 const maxScannedElements = 4000
-const maxModules = 24
-const maxAnimatedElements = 120
-const moduleBandLimit = 5
-const contentBandLimit = 10
-const defaultRouteDurationMs = 580
-const defaultContentBlurY = 14
-const defaultContentBlurX = 4
-const defaultModuleBlurY = 18
-const defaultModuleBlurX = 5
-const defaultRouteOffsetY = 12
-const defaultRouteEase = 'cubic-bezier(0.16, 1, 0.3, 1)'
-
-let blurPoolSequence = 0
+const maxFocalTargets = 8
+const maxBodyTargets = 48
+const bodyBandLimit = 5
+const defaultRouteDurationMs = 400
+const defaultFocusBlurPx = 8
+const defaultRouteOffsetY = 6
+const defaultRouteEase = 'cubic-bezier(0.2, 0, 0, 1)'
 
 type ViewportBounds = Pick<DOMRect, 'top' | 'right' | 'bottom' | 'left'>
 
@@ -42,19 +36,6 @@ interface RouteTarget {
   top: number
   filter: string
   opacity: string
-}
-
-interface BlurBandSpec {
-  id: string
-  delay: number
-  blurDuration: number
-  blurX: number
-  blurY: number
-}
-
-interface BlurBandRuntime extends BlurBandSpec {
-  feBlur: SVGFEGaussianBlurElement
-  settled: boolean
 }
 
 function isTransparentColor(value: string | undefined) {
@@ -80,14 +61,14 @@ function hasVisualSurface(style: CSSStyleDeclaration) {
 
 function visibleRouteLayers(page: HTMLElement) {
   const visible = page.getBoundingClientRect()
-  const modules: RouteTarget[] = []
-  const contents: RouteTarget[] = []
-  const pending: { element: Element; clip: ViewportBounds; insideModule: boolean }[] = Array
-    .from(page.children, element => ({ element, clip: visible, insideModule: false }))
+  const focalTargets: RouteTarget[] = []
+  const bodyTargets: RouteTarget[] = []
+  const pending: { element: Element; clip: ViewportBounds }[] = Array
+    .from(page.children, element => ({ element, clip: visible }))
     .reverse()
 
   for (let scanned = 0; pending.length && scanned < maxScannedElements; scanned++) {
-    const { element, clip, insideModule } = pending.pop()!
+    const { element, clip } = pending.pop()!
     if (element.matches(remainingStatic)) continue
     const style = getComputedStyle(element)
     if (style.display === 'none' || style.visibility !== 'visible') continue
@@ -96,22 +77,33 @@ function visibleRouteLayers(page: HTMLElement) {
     if (hasBox && (bounds.bottom <= clip.top || bounds.top >= clip.bottom
       || bounds.right <= clip.left || bounds.left >= clip.right)) continue
 
-    const children = element.shadowRoot?.children ?? element.children
-    if (hasBox && bounds.width > 0 && bounds.height > 0 && (element.matches(controlsAndMedia) ||
-      element.matches(textBlocks) || (children.length === 0 && element.textContent?.trim()))) {
-      contents.push({ element, top: Math.max(bounds.top, clip.top), filter: style.filter, opacity: style.opacity })
+    const target: RouteTarget = {
+      element,
+      top: Math.max(bounds.top, clip.top),
+      filter: style.filter,
+      opacity: style.opacity,
+    }
+
+    if (hasBox && bounds.width > 0 && bounds.height > 0 && element.matches(focalSelectors)) {
+      focalTargets.push(target)
       continue
     }
 
-    let nextInsideModule = insideModule
-    if (hasBox && bounds.width > 0 && bounds.height > 0 && !insideModule) {
+    const children = element.shadowRoot?.children ?? element.children
+    if (hasBox && bounds.width > 0 && bounds.height > 0) {
       const isSurfaceContainer = element.parentElement !== page
         && bounds.width >= 120
         && bounds.height >= 40
         && hasVisualSurface(style)
+        && !element.querySelector?.(focalSelectors)
       if (element.matches(moduleSurfaces) || isSurfaceContainer) {
-        modules.push({ element, top: Math.max(bounds.top, clip.top), filter: style.filter, opacity: style.opacity })
-        nextInsideModule = true
+        bodyTargets.push(target)
+        continue
+      }
+      if (element.matches(controlsAndMedia) || element.matches(textBlocks)
+        || (children.length === 0 && element.textContent?.trim())) {
+        bodyTargets.push(target)
+        continue
       }
     }
 
@@ -125,134 +117,13 @@ function visibleRouteLayers(page: HTMLElement) {
       left: clipX ? Math.max(clip.left, bounds.left) : clip.left,
     } : clip
     for (let index = children.length - 1; index >= 0; index--) {
-      pending.push({ element: children[index], clip: childClip, insideModule: nextInsideModule })
+      pending.push({ element: children[index], clip: childClip })
     }
   }
 
   return {
-    modules: modules.sort((left, right) => left.top - right.top).slice(0, maxModules),
-    contents: contents.sort((left, right) => left.top - right.top).slice(0, maxAnimatedElements),
-  }
-}
-
-function easeOutExpo(progress: number) {
-  if (progress <= 0) return 0
-  if (progress >= 1) return 1
-  return (1 - Math.pow(2, -10 * progress)) / (1 - Math.pow(2, -10))
-}
-
-function createVerticalBlurPool(bands: BlurBandSpec[]) {
-  if (!bands.length || typeof document === 'undefined' || !document.body) {
-    return { dispose() {} }
-  }
-  const svg = document.createElementNS(SVG_NS, 'svg')
-  svg.setAttribute('aria-hidden', 'true')
-  svg.setAttribute('data-aureus-route-blur', '')
-  svg.style.position = 'fixed'
-  svg.style.width = '0'
-  svg.style.height = '0'
-  svg.style.pointerEvents = 'none'
-  svg.style.overflow = 'hidden'
-
-  const defs = document.createElementNS(SVG_NS, 'defs')
-  const runtimes: BlurBandRuntime[] = bands.map(band => {
-    const filter = document.createElementNS(SVG_NS, 'filter')
-    filter.setAttribute('id', band.id)
-    filter.setAttribute('filterUnits', 'objectBoundingBox')
-    // 纵向模糊半径较大，扩大滤镜区域避免单行文字上下边缘被裁平。
-    filter.setAttribute('x', '-40%')
-    filter.setAttribute('y', '-180%')
-    filter.setAttribute('width', '180%')
-    filter.setAttribute('height', '460%')
-    filter.setAttribute('color-interpolation-filters', 'sRGB')
-
-    const feBlur = document.createElementNS(SVG_NS, 'feGaussianBlur')
-    feBlur.setAttribute('stdDeviation', `${band.blurX} ${band.blurY}`)
-    feBlur.setAttribute('edgeMode', 'none')
-    feBlur.setStdDeviation?.(band.blurX, band.blurY)
-    filter.appendChild(feBlur)
-    defs.appendChild(filter)
-    return { ...band, feBlur, settled: false }
-  })
-
-  svg.appendChild(defs)
-  document.body.appendChild(svg)
-
-  const startTime = performance.now()
-  let frame = 0
-  let disposed = false
-
-  function tick(now: number) {
-    if (disposed) return
-    let active = false
-    for (const band of runtimes) {
-      if (band.settled) continue
-      const elapsed = now - startTime - band.delay
-      if (elapsed <= 0) {
-        band.feBlur.setStdDeviation(band.blurX, band.blurY)
-        active = true
-      } else if (elapsed < band.blurDuration) {
-        const eased = easeOutExpo(elapsed / band.blurDuration)
-        const remaining = 1 - eased
-        band.feBlur.setStdDeviation(band.blurX * remaining, band.blurY * remaining)
-        active = true
-      } else {
-        band.feBlur.setStdDeviation(0, 0)
-        band.settled = true
-      }
-    }
-    if (active) frame = requestAnimationFrame(tick)
-  }
-
-  frame = requestAnimationFrame(tick)
-
-  return {
-    dispose() {
-      disposed = true
-      cancelAnimationFrame(frame)
-      svg.remove()
-    },
-  }
-}
-
-function assignBands(
-  targets: RouteTarget[],
-  maxBands: number,
-  startDelay: number,
-  waveSpan: number,
-  blurX: number,
-  blurY: number,
-  blurDuration: number,
-  kind: 'module' | 'content',
-  runId: number,
-) {
-  if (!targets.length) return { bands: [] as BlurBandSpec[], items: [] as { target: RouteTarget; band: BlurBandSpec }[] }
-  const minTop = targets[0].top
-  const maxTop = targets[targets.length - 1].top
-  const span = Math.max(1, maxTop - minTop)
-  const bandCount = maxTop === minTop ? 1 : Math.min(maxBands, targets.length)
-  const bandMap = new Map<number, BlurBandSpec>()
-  const items = targets.map(target => {
-    const bandIndex = maxTop === minTop
-      ? 0
-      : Math.min(bandCount - 1, Math.round(((target.top - minTop) / span) * (bandCount - 1)))
-    let band = bandMap.get(bandIndex)
-    if (!band) {
-      const ratio = bandCount <= 1 ? 0 : bandIndex / (bandCount - 1)
-      band = {
-        id: `aureus-route-blur-${runId}-${kind}-${bandIndex}`,
-        delay: startDelay + ratio * waveSpan,
-        blurDuration,
-        blurX,
-        blurY,
-      }
-      bandMap.set(bandIndex, band)
-    }
-    return { target, band }
-  })
-  return {
-    bands: Array.from(bandMap.values()),
-    items,
+    focalTargets: focalTargets.sort((left, right) => left.top - right.top).slice(0, maxFocalTargets),
+    bodyTargets: bodyTargets.sort((left, right) => left.top - right.top).slice(0, maxBodyTargets),
   }
 }
 
@@ -272,88 +143,72 @@ function motionLength(style: CSSStyleDeclaration, name: string, fallback: number
 }
 
 function animateRouteLayers(page: HTMLElement, duration: number) {
-  const { modules, contents } = visibleRouteLayers(page)
-  if (!modules.length && !contents.length) {
-    return { animations: [] as Animation[], latest: undefined as Animation | undefined, dispose() {} }
+  const { focalTargets, bodyTargets } = visibleRouteLayers(page)
+  if (!focalTargets.length && !bodyTargets.length) {
+    return { animations: [] as Animation[], latest: undefined as Animation | undefined }
   }
 
   const style = getComputedStyle(page)
-  const blurY = motionLength(style, '--motion-route-blur', defaultContentBlurY)
-  const blurX = motionLength(style, '--motion-route-blur-x', defaultContentBlurX)
-  const moduleBlurY = motionLength(style, '--motion-route-module-blur', defaultModuleBlurY)
-  const moduleBlurX = motionLength(style, '--motion-route-module-blur-x', defaultModuleBlurX)
+  const blurPx = motionLength(style, '--motion-route-blur', defaultFocusBlurPx)
   const offsetY = motionLength(style, '--motion-route-offset', defaultRouteOffsetY)
   const easing = style.getPropertyValue('--motion-route-ease').trim() || defaultRouteEase
 
-  const runId = ++blurPoolSequence
-  const hasModules = modules.length > 0
-  const moduleDuration = duration * 0.42
-  const moduleWaveSpan = duration * 0.14
-  const contentStartDelay = hasModules ? duration * 0.22 : 0
-  const contentDuration = hasModules ? duration * 0.44 : duration * 0.48
-  const contentWaveSpan = Math.max(0, duration - contentStartDelay - contentDuration)
-
-  const moduleGroup = assignBands(
-    modules,
-    moduleBandLimit,
-    0,
-    moduleWaveSpan,
-    moduleBlurX,
-    moduleBlurY,
-    moduleDuration * 0.85,
-    'module',
-    runId,
-  )
-  const contentGroup = assignBands(
-    contents,
-    contentBandLimit,
-    contentStartDelay,
-    contentWaveSpan,
-    blurX,
-    blurY,
-    contentDuration * 0.85,
-    'content',
-    runId,
-  )
-
-  const pool = createVerticalBlurPool([...moduleGroup.bands, ...contentGroup.bands])
   const animations: Animation[] = []
   let latest: Animation | undefined
   let latestEnd = -1
 
-  function startGroup(
-    items: { target: RouteTarget; band: BlurBandSpec }[],
-    itemDuration: number,
-    travel: number,
-  ) {
-    for (const { target: { element, filter, opacity }, band } of items) {
-      const baseFilter = filter === 'none' ? '' : `${filter} `
-      const filterUrl = `${baseFilter}url(#${band.id})`
-      const restFilter = filter === 'none' ? 'none' : filter
-      const frames: Keyframe[] = [
-        { opacity: 0, translate: `0 ${travel}px`, filter: filterUrl, offset: 0 },
-        { opacity, translate: '0 0', filter: filterUrl, offset: 0.99 },
-        { opacity, translate: '0 0', filter: restFilter, offset: 1 },
-      ]
-      const animation = element.animate(frames, {
-        duration: itemDuration,
-        delay: band.delay,
-        easing,
-        fill: 'backwards',
-      })
-      animations.push(animation)
-      const end = band.delay + itemDuration
-      if (end >= latestEnd) {
-        latestEnd = end
-        latest = animation
-      }
+  function record(animation: Animation, end: number) {
+    animations.push(animation)
+    if (end >= latestEnd) {
+      latestEnd = end
+      latest = animation
     }
   }
 
-  startGroup(moduleGroup.items, moduleDuration, Math.round(offsetY * 0.85))
-  startGroup(contentGroup.items, contentDuration, offsetY)
+  // 焦点层（主标题/核心头图）：GPU 原生各向同性模糊 + 微缩合焦，前半段先拉起透明度，后半段柔和收净模糊。
+  const focalDuration = Math.round(duration * 0.92)
+  const focalOffset = Math.max(2, Math.round(offsetY * 0.65))
+  for (const [index, { element, filter, opacity }] of focalTargets.entries()) {
+    const baseFilter = !filter || filter === 'none' ? '' : `${filter} `
+    const restFilter = !filter || filter === 'none' ? 'none' : filter
+    const blurFilter = `${baseFilter}blur(${blurPx}px)`
+    const midBlurFilter = `${baseFilter}blur(${(blurPx * 0.32).toFixed(1)}px)`
+    const targetOpacity = Number.parseFloat(opacity || '1')
+    const midOpacity = String(Number.isFinite(targetOpacity) ? Number((targetOpacity * 0.88).toFixed(3)) : 0.88)
+    const frames: Keyframe[] = [
+      { opacity: 0, filter: blurFilter, scale: '0.985', translate: `0 ${focalOffset}px`, offset: 0 },
+      { opacity: midOpacity, filter: midBlurFilter, scale: '0.996', translate: '0 1px', offset: 0.38 },
+      { opacity, filter: restFilter, scale: '1', translate: '0 0', offset: 1 },
+    ]
+    const delay = index * 20
+    record(element.animate(frames, { duration: focalDuration, delay, easing, fill: 'backwards' }), delay + focalDuration)
+  }
 
-  return { animations, latest, dispose: () => pool.dispose() }
+  // 主体/模块层：保持零模糊锐利文字与边框，按纵向位置分最多 5 档轻浮错峰。
+  if (bodyTargets.length) {
+    const minTop = bodyTargets[0].top
+    const maxTop = bodyTargets[bodyTargets.length - 1].top
+    const span = Math.max(1, maxTop - minTop)
+    const bandCount = maxTop === minTop ? 1 : Math.min(bodyBandLimit, bodyTargets.length)
+    const startDelay = focalTargets.length ? Math.round(duration * 0.08) : 0
+    const waveSpan = Math.min(140, Math.round(duration * 0.35))
+    const bodyDuration = Math.round(duration * 0.72)
+
+    for (const { element, top, opacity } of bodyTargets) {
+      const bandIndex = maxTop === minTop
+        ? 0
+        : Math.min(bandCount - 1, Math.round(((top - minTop) / span) * (bandCount - 1)))
+      const ratio = bandCount <= 1 ? 0 : bandIndex / (bandCount - 1)
+      const delay = Math.round(startDelay + ratio * waveSpan)
+      const frames: Keyframe[] = [
+        { opacity: 0, translate: `0 ${offsetY}px` },
+        { opacity, translate: '0 0' },
+      ]
+      record(element.animate(frames, { duration: bodyDuration, delay, easing, fill: 'backwards' }), delay + bodyDuration)
+    }
+  }
+
+  return { animations, latest }
 }
 
 /** 首屏就绪后按当前预设入场，画廊也可为单个样本指定预设。 */
@@ -372,7 +227,6 @@ export function startRouteEntrance(page: HTMLElement, options: RouteEntranceOpti
   const style = getComputedStyle(page)
   const duration = motionDuration(style, '--motion-route', defaultRouteDurationMs)
   const animations: Animation[] = []
-  let disposePool = () => {}
   preference.addEventListener('change', stop)
 
   if (preset !== 'blur-reveal') {
@@ -392,7 +246,6 @@ export function startRouteEntrance(page: HTMLElement, options: RouteEntranceOpti
   delete page.dataset.routeWaiting
   const result = animateRouteLayers(page, duration)
   animations.push(...result.animations)
-  disposePool = result.dispose
   if (result.latest) {
     result.latest.onfinish = stop
     return stop
@@ -403,7 +256,6 @@ export function startRouteEntrance(page: HTMLElement, options: RouteEntranceOpti
   function stop() {
     preference.removeEventListener('change', stop)
     if (skeleton) skeleton.hidden = true
-    disposePool()
     for (const animation of animations.splice(0)) {
       animation.onfinish = null
       animation.cancel()
