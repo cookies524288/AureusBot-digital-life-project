@@ -2,6 +2,29 @@ import { expect, test } from 'vitest'
 
 import { configFieldEffect, configFields, configGroups, visibleConfigTabs, nestedChanges, parseConfigValue, searchConfig, type ConfigData } from './config-data'
 
+test('心跳设置从元数据读取子代理开关和器官名', () => {
+  const dispatchHint = '给 Planner 提供 subagent 工具：把自包含的查询或整理任务交给子代理，子代理在独立上下文里多轮调用被授权的工具，只把结论交还给 Planner。'
+  const organHint = '可选：指定子代理执行多轮工具调用时使用的器官名；留空时默认复用 planner 器官。保存后重启生效。'
+  const data: ConfigData = {
+    biochemical_sources: {}, chat_meme_glossary_count: 0,
+    exists: true, readonly: [], password_sections: [], no_default: [],
+    config: { heartbeat: { planner_subagent_enabled: true, planner_subagent_organ: '' } },
+    schema: { properties: { heartbeat: { properties: {
+      planner_subagent_enabled: { type: 'boolean', default: true,
+        'x-aureus-meta': { title: '子代理任务派发', hint: dispatchHint, tab: 'heartbeat', order: 64 } },
+      planner_subagent_organ: { type: 'string', default: '',
+        'x-aureus-meta': { title: '子代理使用器官', hint: organHint, tab: 'heartbeat', order: 65 } },
+    } } } },
+  }
+  const fields = configFields(data, true)
+  expect(fields).toMatchObject([
+    { key: 'heartbeat.planner_subagent_enabled', title: '子代理任务派发', hint: dispatchHint,
+      tab: 'heartbeat', original: true, effect: 'restart', schema: { type: 'boolean' } },
+    { key: 'heartbeat.planner_subagent_organ', title: '子代理使用器官', hint: organHint,
+      tab: 'heartbeat', original: '', effect: 'restart', schema: { type: 'string' } },
+  ])
+})
+
 test('补图阈值保留物理键并迁入通用表情分区', () => {
   const data: ConfigData = {
     biochemical_sources: {}, chat_meme_glossary_count: 0,

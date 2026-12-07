@@ -213,6 +213,10 @@ def _build_organ_bus(
             f"心跳要用的规划器官 {heartbeat.plan_organ} 没有在 models.toml 里配置"
             f"（缺少 [organs.{heartbeat.plan_organ}]）。"
         )
+    if heartbeat.planner_subagent_organ and not bus.is_registered(heartbeat.planner_subagent_organ):
+        raise ConfigError(
+            f"子代理器官 {heartbeat.planner_subagent_organ} 没有在 models.toml 里配置。"
+        )
     return models
 
 

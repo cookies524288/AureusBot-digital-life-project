@@ -6,6 +6,7 @@ import logging
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date
+from functools import partial
 
 from aureus.common import (
     MemoryConfig,
@@ -51,6 +52,8 @@ from aureus.heartbeat.planner_tools import (
     PlannerToolLoopConfig,
     PlannerToolOptions,
     PlatformAction,
+    SubagentDispatch,
+    SubagentRequest,
     dispatch_planner_tools,
     planner_tools,
 )
@@ -63,6 +66,7 @@ from aureus.heartbeat.recall import (
     format_recall_hits,
 )
 from aureus.heartbeat.session_notes import NoteChange, NoteRejectedError
+from aureus.heartbeat.subagent import SubagentConfig, SubagentRunner
 from aureus.memory import (
     MemoryHit,
 )
@@ -105,6 +109,9 @@ class ConversationPlanning:
         self._call = core.call
         self._clock = core.clock
         self._config = core.config
+        self._subagent = SubagentRunner[_Recall](
+            SubagentConfig.from_planner(core.config), core.clock, core.call, core.subagent_web
+        )
         self._memory_config = memory_config
         self._people = social.people
         self._session_settings = social.session_settings
@@ -137,6 +144,7 @@ class ConversationPlanning:
     ) -> PlannerToolOptions:
         """把会话范围和已装配的能力合成对话规划的工具选项。"""
         return PlannerToolOptions(
+            subagent=self._config.planner_subagent_enabled,
             agenda=self._agenda is not None,
             interests=interests,
             recall=self._recall._can_recall(),
@@ -359,7 +367,7 @@ class ConversationPlanning:
             self._timezone,
             with_agenda=options.agenda,
             with_interests=options.interests,
-            with_recall=options.recall,
+            with_recall=options.recall and not options.subagent,
             jargon=jargon,
             with_expressions=options.expressions,
             heuristic_recall=heuristic_recall,
@@ -500,6 +508,25 @@ class ConversationPlanning:
             return json.dumps(result, ensure_ascii=False)
 
         try:
+            async def delegate(task: SubagentRequest):
+                return await self._subagent.run(
+                    task,
+                    request,
+                    planner_tools(replace(options, subagent=False), slimming=True),
+                    partial(
+                        dispatch_planner_tools,
+                        retrieve=retrieve,
+                        read_history=read_history if options.platform_history else None,
+                        chat_lookup=chat_lookup if options.chat_operations else None,
+                        session_note=change_note if options.session_notes else None,
+                        preview_cleanup=preview_cleanup if options.platform_cleanup else None,
+                        platform_call=submit_platform if profile_available else None,
+                    ),
+                    still_authorized
+                    if options.platform_history or options.chat_operations
+                    else planning_current,
+                )
+
             result = await dispatch_planner_tools(
                 request,
                 tools,
@@ -514,7 +541,10 @@ class ConversationPlanning:
                 still_authorized=still_authorized
                 if options.platform_history or options.chat_operations
                 else planning_current,
-                history_used=mark_history_used,
+                subagent_dispatch=SubagentDispatch(
+                    run=delegate if options.subagent else None,
+                    history_used=mark_history_used,
+                ),
                 with_monologue=with_monologue,
                 slimming=PlannerSlimmingConfig(
                     deferred_tools=defer_tools,

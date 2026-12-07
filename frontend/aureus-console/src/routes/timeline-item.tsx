@@ -13,7 +13,7 @@ const visibility: Record<string, string> = { private: '仅自己可见', user_on
 const plannerActions: Record<string, string> = {
   reply: '选择回复', stop: '结束规划', query_memory: '查询记忆', read_platform_history: '读取平台历史',
   propose_platform_history_cleanup: '预览历史清理', inbox_attention: '收件箱关注', planner: '规划器',
-  replyer: '回复器', review: '二次审视', unknown_tool: '未知工具',
+  replyer: '回复器', review: '二次审视', subagent: '派发子代理', unknown_tool: '未知工具',
 };
 const plannerStatuses: Record<string, string> = {
   requested: '已请求', rejected: '已拒绝', not_run: '未执行', failed: '失败', completed: '完成', running: '调用中',

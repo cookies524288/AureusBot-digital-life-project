@@ -220,6 +220,38 @@ class HeartbeatPlanningConfig(BaseModel):
         default=7200, ge=300, le=86400
     )
     planner_deferred_tools_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    planner_subagent_enabled: Annotated[
+        bool,
+        meta_field(
+            "子代理任务派发",
+            "给 Planner 提供 subagent 工具：把自包含的查询或整理任务交给子代理，"
+            "子代理在独立上下文里多轮调用被授权的工具，只把结论交还给 Planner。",
+            "heartbeat",
+            effect="restart",
+            order=64,
+        ),
+    ] = True
+    planner_subagent_organ: Annotated[
+        str,
+        meta_field(
+            "子代理使用器官",
+            "可选：指定子代理执行多轮工具调用时使用的器官名；"
+            "留空时默认复用 planner 器官。保存后重启生效。",
+            "heartbeat",
+            effect="restart",
+            order=65,
+        ),
+    ] = ""
+    planner_subagent_max_rounds: Annotated[int, FILE_ONLY_FIELD] = Field(default=6, ge=1, le=16)
+    planner_subagent_max_total_calls: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=10, ge=1, le=32
+    )
+    planner_subagent_timeout_seconds: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=45, ge=5, le=300
+    )
+    planner_subagent_result_max_chars: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=1200, ge=200, le=4000
+    )
     tool_result_preview_chars: Annotated[int, FILE_ONLY_FIELD] = Field(
         default=1000, ge=300, le=4000
     )

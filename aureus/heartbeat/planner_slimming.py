@@ -9,7 +9,7 @@ from aureus.heartbeat.tool_result_store import ToolResultStore
 from aureus.organs import ToolExchange
 
 CORE_TOOL_NAMES = frozenset(
-    {"reply", "stop", "wait", "query_memory", "tool_search", "read_tool_result"}
+    {"reply", "stop", "wait", "query_memory", "tool_search", "read_tool_result", "subagent"}
 )
 
 

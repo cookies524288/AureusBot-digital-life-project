@@ -199,6 +199,7 @@ async def open_replay(
         paths.runtime_config_file.write_text(
             f"""[heartbeat]
 planning_enabled = true
+planner_subagent_enabled = false
 message_debounce_mode = "off"
 planner_message_steering = false
 quote_auto_enabled = {str(quote_auto_enabled).lower()}

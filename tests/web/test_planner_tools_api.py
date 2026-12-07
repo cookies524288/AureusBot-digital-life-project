@@ -35,6 +35,7 @@ class _UnusedOrganCaller:
         (True, True, False, True, False),
     ],
 )
+@pytest.mark.parametrize("subagent_enabled", [False, True])
 def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
     tmp_path: Path,
     memory_enabled: bool,
@@ -42,9 +43,11 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
     has_memory: bool,
     inbox_enabled: bool,
     roleplay: bool,
+    subagent_enabled: bool,
 ) -> None:
     heartbeat_config = _CustomPlannerConfig(
-        inbox_attention_enabled=inbox_enabled, roleplay_mode=roleplay
+        inbox_attention_enabled=inbox_enabled, roleplay_mode=roleplay,
+        planner_subagent_enabled=subagent_enabled,
     )
     memory_config = MemoryConfig(enabled=memory_enabled, recall_enabled=recall_enabled)
     rig = ConfigRig(
@@ -89,12 +92,16 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
                 recall=has_memory and memory_enabled and recall_enabled,
                 inbox=inbox_enabled and not roleplay,
                 stay_in_conversation=True,
+                subagent=subagent_enabled,
             ),
             slimming=True,
         )
-        assert rig.client.get(path).json()["tools"] == [
-            asdict(tool.definition()) for tool in expected
-        ]
+        displayed = rig.client.get(path).json()["tools"]
+        assert displayed == [asdict(tool.definition()) for tool in expected]
+        names = {tool["name"] for tool in displayed}
+        assert ("subagent" in names) == subagent_enabled
+        if subagent_enabled:
+            assert names <= {"subagent", "reply", "stop", "wait", "tool_search", "inbox_attention"}
         heartbeat.attach_channel("qq", lambda _message: None, can_quote=lambda _route: False)
         reply = next(
             tool for tool in rig.client.get(path).json()["tools"] if tool["name"] == "reply"

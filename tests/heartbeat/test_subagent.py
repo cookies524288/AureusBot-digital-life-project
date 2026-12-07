@@ -1,0 +1,144 @@
+"""子代理和主规划器使用不同工具历史。"""
+
+import asyncio
+from dataclasses import replace
+from datetime import UTC, datetime
+from functools import partial
+from pathlib import Path
+
+import pytest
+
+from aureus.actions.search import SearchResult
+from aureus.common import HeartbeatConfig, ManualClock
+from aureus.heartbeat.planner_tools import (
+    PlannerToolOptions,
+    SubagentDispatch,
+    SubagentRequest,
+    dispatch_planner_tools,
+    planner_tools,
+)
+from aureus.heartbeat.subagent import SubagentConfig, SubagentRunner, SubagentWeb
+from aureus.organs import OrganRequest, OrganResponse, ToolCall
+from aureus.safety import EmergencyStop, PermissionChecker
+
+
+@pytest.mark.asyncio
+async def test_subagent_only_returns_summary_to_parent(tmp_path: Path) -> None:
+    clock = ManualClock(datetime(2026, 12, 7, tzinfo=UTC))
+    child_requests = []
+    main_requests = []
+
+    class Search:
+        async def search(self, query: str, limit: int) -> list[SearchResult]:
+            assert (query, limit) == ("公开资料", 5)
+            return [SearchResult("查证资料", "https://example.com", "原始网页摘要")]
+
+    web = SubagentWeb(PermissionChecker(EmergencyStop(tmp_path / "halt", clock)), Search(), None)
+
+    async def lookup(words: tuple[str, ...], limit: int | None):
+        assert words == ("草稿",)
+        return "只在子代理可见的原始材料", "记忆编号"
+
+    async def child(request: OrganRequest) -> OrganResponse:
+        child_requests.append(request)
+        assert request.organ_id == "summarizer"
+        assert not {"reply", "wait", "subagent"} & {tool.name for tool in request.tools}
+        if not request.tool_history:
+            return OrganResponse(
+                "summarizer",
+                "",
+                tool_calls=(ToolCall("query_memory", "query", {"keywords": ["草稿"]}),),
+            )
+        assert "只在子代理可见的原始材料" in request.tool_history[0].results[0].content
+        if len(request.tool_history) == 1:
+            return OrganResponse(
+                "summarizer", "", tool_calls=(ToolCall("web_search", "web", {"query": "公开资料"}),)
+            )
+        assert "原始网页摘要" in request.tool_history[1].results[0].content
+        return OrganResponse(
+            "summarizer", "", tool_calls=(
+                ToolCall("finish_subagent", "finish", {"summary": "精简结论"}),
+            ),
+        )
+
+    async def main(request: OrganRequest) -> OrganResponse:
+        main_requests.append(request)
+        assert {tool.name for tool in request.tools} == {"reply", "stop", "subagent"}
+        if not request.tool_history:
+            return OrganResponse(
+                "planner", "", tool_calls=(ToolCall("subagent", "delegate", {"task": "查询草稿"}),)
+            )
+        exchange = request.tool_history[0]
+        assert [call.name for call in exchange.calls] == ["subagent"]
+        assert "精简结论" in exchange.results[0].content
+        assert "只在子代理可见的原始材料" not in exchange.results[0].content
+        assert "原始网页摘要" not in exchange.results[0].content
+        return OrganResponse(
+            "planner", "", tool_calls=(
+                ToolCall("reply", "reply", {"monologue": "我来说明结论。", "addressed_to_me": "yes"}),
+            ),
+        )
+
+    runner = SubagentRunner[str](
+        SubagentConfig.from_planner(HeartbeatConfig(planner_subagent_organ="summarizer")),
+        clock,
+        child,
+        web,
+    )
+    parent = OrganRequest("planner", "当前来信")
+    old_tools = planner_tools(PlannerToolOptions(recall=True), slimming=True)
+    assert "query_memory" in {tool.name for tool in old_tools}
+    new_tools = planner_tools(PlannerToolOptions(recall=True, subagent=True), slimming=True)
+
+    async def run_subagent(task):
+        return await runner.run(
+            task, parent, old_tools, partial(dispatch_planner_tools, retrieve=lookup), lambda: True
+        )
+
+    plan, recalled = await dispatch_planner_tools(
+        parent,
+        new_tools,
+        main,
+        lookup,
+        subagent_dispatch=SubagentDispatch(run=run_subagent),
+        with_monologue=False,
+    )
+    assert plan is not None and plan.should_reply
+    assert recalled == ("记忆编号",)
+    assert len(main_requests) == 2
+    assert len(child_requests) == 3
+    assert child_requests[0].preceding_messages == ()
+    assert child_requests[0].prompt != parent.prompt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("revoked", [False, True])
+async def test_subagent_reports_timeout_or_revoked_scope(revoked: bool) -> None:
+    clock = ManualClock(datetime(2026, 12, 7, tzinfo=UTC))
+    config = SubagentConfig.from_planner(HeartbeatConfig())
+    assert config.organ_id == "planner"
+    authorized = True
+
+    async def child(request: OrganRequest) -> OrganResponse:
+        nonlocal authorized
+        assert not {"web_search", "web_read"} & {tool.name for tool in request.tools}
+        if revoked:
+            authorized = False
+        else:
+            await asyncio.Event().wait()
+        return OrganResponse("planner", "撤权后的材料")
+
+    async def lookup(words: tuple[str, ...], limit: int | None) -> None:
+        return None
+
+    runner = SubagentRunner[str](replace(config, timeout_seconds=0.01), clock, child)
+    result = await runner.run(
+        SubagentRequest("整理资料"),
+        OrganRequest("planner", "独立请求"),
+        (),
+        partial(dispatch_planner_tools, retrieve=lookup),
+        lambda: authorized,
+    )
+    assert result.status == ("cancelled" if revoked else "timeout")
+    assert "撤权后的材料" not in result.summary
+    assert result.tool_calls == 0

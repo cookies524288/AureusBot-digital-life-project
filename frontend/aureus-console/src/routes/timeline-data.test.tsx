@@ -8,7 +8,7 @@ import { accessRevoked, eventName, mergeTimelinePages, readTimeline, refreshTime
 import type { TimelinePage, TimelineRecord } from './timeline-data';
 import { appendOlderTimeline, timelineOptions } from './timeline-query';
 import { latestRound, readLiveRound, RoundFlow } from './overview';
-import { TimelineItem } from './timeline-item';
+import { plannerAction, TimelineItem } from './timeline-item';
 
 function record(id: number, eventType = 'message', extra: Partial<TimelineRecord> = {}): TimelineRecord {
   return { id, time: '2026-11-29T12:00:00+08:00', actor: 'person', actor_id: '合成联系人', event_type: eventType,
@@ -32,6 +32,14 @@ afterEach(() => {
 });
 
 describe('时间线真实接口与显示合同', () => {
+  test('时间线与总览共用子代理派发的中文名称', () => {
+    expect(plannerAction('subagent')).toBe('派发子代理');
+    const html = renderToStaticMarkup(<RoundFlow records={[record(1)]} live={{
+      id: 1, calls: [], tools: [{ action: 'subagent', status: 'completed', duration_ms: 20 }],
+      suggestion: null, total_first_token_ms: null,
+    }} />);
+    expect(html).toContain('派发子代理');
+  });
   test('无聊驱动与清零用各自的中文标签', () => {
     expect(eventName(record(1, 'boredom_triggered'))).toBe('无聊驱动');
     expect(eventName(record(1, 'proactive_shared'))).toBe('主动分享');

@@ -1156,6 +1156,7 @@ async def test_off_mode_still_interrupts_with_quick_reaction(
             message_debounce_mode="off",
             planner_steering_max_interrupts=4,
             split_reply_enabled=False,
+            planner_subagent_enabled=False,
         ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,

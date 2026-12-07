@@ -26,6 +26,7 @@ from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.platform_history import PlatformHistory
 from aureus.heartbeat.qzone_platform import QzonePlatform
 from aureus.heartbeat.session_notes import SessionSettingsStore
+from aureus.heartbeat.subagent import SubagentWeb
 from aureus.hormones import (
     Hormones,
 )
@@ -60,6 +61,7 @@ class ConversationCoreDeps:
     attention_drift: AttentionDriftConfig
     style_guard: StyleGuardConfig | None = None
     speech_rules: SpeechRulesConfig | None = None
+    subagent_web: SubagentWeb | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

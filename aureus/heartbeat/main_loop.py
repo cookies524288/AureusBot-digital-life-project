@@ -142,6 +142,7 @@ from aureus.heartbeat.reply_outbox import (
 from aureus.heartbeat.round_trace import BackgroundImageTrace, observed_organ_call
 from aureus.heartbeat.session_notes import SessionSettings, normalize_session_scope
 from aureus.heartbeat.social_observer import SocialObserver
+from aureus.heartbeat.subagent import SubagentWeb
 from aureus.heartbeat.weariness import ConversationWearinessTracker
 from aureus.identity import (
     Identity,
@@ -378,6 +379,7 @@ class Heartbeat:
                     attention_drift=self._attention_drift,
                     style_guard=style_guard,
                     speech_rules=speech_rules,
+                    subagent_web=SubagentWeb(permissions, search, reader),
                 ),
                 social=ConversationSocialDeps(
                     judge=judge,

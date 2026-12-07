@@ -269,7 +269,7 @@ async def test_planner_discovers_session_notes_and_writes_with_current_local_mes
     factory = Factory(path)
     rig = factory.make()
     writer = DatabaseWriteQueue(path)
-    config = HeartbeatConfig()
+    config = HeartbeatConfig(planner_subagent_enabled=False)
     store = SessionSettingsStore(path, rig.clock, config, writer, rig.timeline)
     task_names: list[str] = []
     tool = "manage_session_notes"

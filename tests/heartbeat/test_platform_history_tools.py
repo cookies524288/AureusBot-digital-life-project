@@ -120,7 +120,10 @@ async def test_private_fact_reaches_group_planner_and_replyer(
                 "persona": {"immutable": "温和。"},
             }
         ),
-        config=HeartbeatConfig(message_debounce_mode="off", planner_message_steering=False),
+        config=HeartbeatConfig(
+            message_debounce_mode="off", planner_message_steering=False,
+            planner_subagent_enabled=False,
+        ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         inbox_store=store,
@@ -356,7 +359,9 @@ async def test_planner_dispatch_reads_at_most_one_tool_and_does_not_fall_back(mo
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("action", ["read", "read_then_reply", "cleanup", "revoked_cleanup"])
+@pytest.mark.parametrize(
+    "action", ["read", "read_then_reply", "read_via_subagent", "cleanup", "revoked_cleanup"]
+)
 async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
     tmp_path: Path, action: str
 ) -> None:
@@ -367,6 +372,8 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
     stop = EmergencyStop(tmp_path / "halt.json", clock)
     authorized = True
     reading = action.startswith("read")
+    delegated = action == "read_via_subagent"
+    replying = action in {"read_then_reply", "read_via_subagent"}
     tool_name = "read_platform_history" if reading else "propose_platform_history_cleanup"
 
     class Organs:
@@ -376,11 +383,28 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
             assert "旧文只给工具" not in request.system_context
             assert "旧文只给工具" not in str(request.context)
             if request.organ_id == "replyer":
-                assert action == "read_then_reply"
+                assert replying
                 assert not request.tool_history
                 return OrganResponse("replyer", "收到。")
             assert request.organ_id == "planner"
             tool_names = {tool.name for tool in request.tools}
+            if delegated:
+                if request.context.get("task") == "subagent":
+                    assert tool_name in tool_names and "reply" not in tool_names
+                    if not request.tool_history:
+                        call = ToolCall(tool_name, "read", {"keyword": "旧文"})
+                        return OrganResponse("planner", "", tool_calls=(call,))
+                    assert "旧文只给工具" in request.tool_history[-1].results[0].content
+                    return OrganResponse("planner", "已查到对应记录。")
+                assert tool_name not in tool_names and "subagent" in tool_names
+                if not request.tool_history:
+                    call = ToolCall("subagent", "delegate", {"task": "核对历史记录"})
+                    return OrganResponse("planner", "", tool_calls=(call,))
+                assert [call.name for call in request.tool_history[-1].calls] == ["subagent"]
+                summary = request.tool_history[-1].results[0].content
+                assert "已查到对应记录" in summary and "旧文只给工具" not in summary
+                arguments = {"addressed_to_me": "yes", "monologue": "我来告诉你已核对"}
+                return OrganResponse("planner", "", tool_calls=(ToolCall("reply", "reply", arguments),))
             if not request.tool_history:
                 assert tool_name not in tool_names
                 assert tool_name in request.system_context
@@ -444,7 +468,10 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
                 "persona": {"immutable": "温和。"},
             }
         ),
-        config=HeartbeatConfig(message_debounce_mode="off", planner_message_steering=False),
+        config=HeartbeatConfig(
+            message_debounce_mode="off", planner_message_steering=False,
+            planner_subagent_enabled=delegated,
+        ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         inbox_store=store,
@@ -463,12 +490,13 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
         await heart.wait_for_thought()
         await heart.beat()
         logs = timeline.query(TimelineQuery(limit=50))
-        assert any(tool_name in str(record.metadata) for record in logs)
+        action_name = "subagent" if delegated else tool_name
+        assert any(action_name in str(record.metadata) for record in logs)
         diagnostics = [record for record in logs if record.event_type != EVENT_MESSAGE]
         assert all(
             "旧文只给工具" not in str(record.metadata) + record.content for record in diagnostics
         )
-        assert bool(delivered) == (action == "read_then_reply")
+        assert bool(delivered) == replying
         assert heart.history_retention is not None
         assert (heart.history_retention.pending(KEY) is not None) == (action == "cleanup")
         assert store.get_visible_message(KEY, old.id) is not None
@@ -559,7 +587,10 @@ async def test_history_action_ids_accumulate_across_pages(tmp_path: Path) -> Non
                 "persona": {"immutable": "温和。"},
             }
         ),
-        config=HeartbeatConfig(message_debounce_mode="off", planner_message_steering=False),
+        config=HeartbeatConfig(
+            message_debounce_mode="off", planner_message_steering=False,
+            planner_subagent_enabled=False,
+        ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         inbox_store=store,

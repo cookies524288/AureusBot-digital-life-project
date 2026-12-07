@@ -164,7 +164,9 @@ class MemoryEnv:
                     "persona": {"immutable": "温和。"},
                 }
             ),
-            config=heartbeat or HeartbeatConfig(recent_message_limit=1, shutdown_grace_seconds=0),
+            config=(heartbeat or HeartbeatConfig(
+                recent_message_limit=1, shutdown_grace_seconds=0
+            )).model_copy(update={"planner_subagent_enabled": False}),
             permissions=PermissionChecker(stop),
             emergency_stop=stop,
             timezone=self.calendar.timezone,
