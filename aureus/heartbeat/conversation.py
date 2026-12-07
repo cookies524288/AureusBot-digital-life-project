@@ -539,6 +539,7 @@ class ConversationFlow:
             return replace(
                 result,
                 effects=selected.effects,
+                expression=selected.expression,
                 target_record_id=decision.target_record_id,
                 qq_action=action if result.response is not None else None,
                 after_text_selection=self.delivery._choose_after_text(

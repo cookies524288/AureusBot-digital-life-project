@@ -180,6 +180,7 @@ class Heartbeat:
     _subagent_callbacks: deque[SubagentTaskRecord]
     _subagent_manager: SubagentManager | None
     _navigation: heartbeat_navigation.PlannerNavigation
+    _flow: heartbeat_rounds.ConversationFlowState
 
     def __init__(self, deps: HeartbeatDeps | None = None, **legacy: Any) -> None:
         """创建心跳；调用者先打开时间线。"""

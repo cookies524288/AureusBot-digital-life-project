@@ -179,6 +179,23 @@ class BodyConfig(BaseModel):
         meta_field("夜间允许解闷行动", "在夜间低谷也允许无聊驱动发起行动。", "body", order=195),
     ] = False
 
+    flow_enabled: Annotated[
+        bool, meta_field("会话心流", "从近期连续互动计算该会话的兴致。", "body", order=196)
+    ] = True
+    flow_half_life_minutes: Annotated[
+        float,
+        meta_field("心流半衰期（分钟）", "停止互动后，兴致降到一半所需的时间。", "body", order=197),
+    ] = Field(default=12.0, gt=0, le=1440)
+    flow_high_at: Annotated[
+        float, meta_field("高心流门槛", "兴致达到该比例时视为偏高。", "body", order=198)
+    ] = Field(default=0.6, gt=0, le=1)
+    emotion_expression_coupling_enabled: Annotated[
+        bool,
+        meta_field(
+            "情绪影响表达", "用心情、激素与会话心流调节回复快慢、表情和分段。", "body", order=199
+        ),
+    ] = True
+
     # 睡眠（D57）：夜间时段，当地时间；开始大于结束表示跨过午夜（比如 23 到 7）。
     sleep_enabled: Annotated[
         bool, meta_field("睡眠节律", "是否采用夜间作息。", "body", order=134)

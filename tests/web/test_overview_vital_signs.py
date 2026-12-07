@@ -21,6 +21,9 @@ def test_vital_signs_are_structured_and_live_under_overview_cache(tmp_path: Path
             "active_weariness": 0.65,
             "active_weariness_high": True,
             "active_weariness_scope": "private",
+            "flow_level": 0.72,
+            "flow_high": True,
+            "expression_pace": 0.82,
         }
         rig.clock.advance(timedelta(seconds=1))
         second = rig.client.get("/api/overview")

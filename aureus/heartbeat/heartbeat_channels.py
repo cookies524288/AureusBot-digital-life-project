@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Literal
 from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.common.web_identity import WEB_CHANNEL_NAME
 from aureus.heartbeat import (
+    heartbeat_flow,
     interest_changes,
     language_runner,
 )
@@ -354,6 +355,7 @@ def on_inbox_message(self: Heartbeat, message: InboxMessage) -> Awaitable[None] 
                 _mark_muted_inbox_read(inbox.store, message.conversation, message.id)
             )
         if allowed and message.direction == "incoming":
+            heartbeat_flow.note_incoming(self, message.perception)
             self._cancel_language_maintenance()
             self._cancel_emoji_label()
             if message.conversation.platform == "qq":

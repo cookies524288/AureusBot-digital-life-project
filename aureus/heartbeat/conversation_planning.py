@@ -381,7 +381,7 @@ class ConversationPlanning:
         if job.navigation_call is not None:
             tools += navigation_tools((), lobby=False)
         visible_tools = tuple(tool for tool in tools if not (defer_tools and tool.deferred))
-        context_parts = [job.full_context]
+        context_parts = [job.full_context, job.expression.flow.prompt_text()]
         if defer_tools and (directory := tool_directory(tools)):
             context_parts.append(f"低频工具目录（通过 tool_search 查看参数）{directory}")
         if self._last_tool_summary:

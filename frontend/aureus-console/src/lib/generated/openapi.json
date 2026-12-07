@@ -3825,6 +3825,33 @@
             ],
             "title": "Circadian Vitality"
           },
+          "expression_pace": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expression Pace"
+          },
+          "flow_high": {
+            "default": false,
+            "title": "Flow High",
+            "type": "boolean"
+          },
+          "flow_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow Level"
+          },
           "global_boredom": {
             "anyOf": [
               {

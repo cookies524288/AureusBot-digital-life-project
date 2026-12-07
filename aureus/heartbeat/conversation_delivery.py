@@ -276,7 +276,8 @@ class ConversationDelivery:
                 ):
                     sections = (text,)
                 else:
-                    sections = draft.segments(self._config.max_reply_messages)
+                    maximum = outcome.expression.max_segments(self._config.max_reply_messages)
+                    sections = draft.segments(maximum)
             if not sections:
                 return replace(outcome, response=None, notice="模型返回了空回复，这次没有回复。")
             later = None
@@ -312,6 +313,7 @@ class ConversationDelivery:
             or outcome.emoji_task is not None
             or not self._config.qq_emoji_selection_enabled
             or not self._config.qq_emoji_followup_enabled
+            or job.expression.skip_emoji
             or job.emoji_history is None
             or "inbox_message_id" not in job.messages[-1].metadata
         ):
@@ -323,7 +325,7 @@ class ConversationDelivery:
             job,
             replace(plan, emoji=EmojiIntent(mood)),
             reply_text=text,
-            tag_threshold=self._config.qq_emoji_followup_threshold,
+            tag_threshold=job.expression.emoji_threshold(self._config.qq_emoji_followup_threshold),
         )
 
     def _start_emoji_selection(
@@ -437,6 +439,9 @@ class ConversationDelivery:
                         None,
                         (
                             job.replyer_context,
+                            job.expression.flow.prompt_text(),
+                            job.expression.replyer_hint(self._config.max_reply_messages)
+                            if self._config.split_reply_enabled else "",
                             job.social_context,
                             job.session_context,
                             FACT_BOUNDARY if self._fact_boundary(job) else "",

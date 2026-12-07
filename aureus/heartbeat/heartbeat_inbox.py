@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from aureus.attention import (
     Priority,
 )
+from aureus.heartbeat import heartbeat_flow
 from aureus.heartbeat.conversation import (
     _Heard,
     _RoundTrace,
@@ -504,6 +505,8 @@ async def _take_in_perceptions(
             person is not None and person.is_user and perception.trust is TrustLevel.VERIFIED_USER,
             message_residence,
         )
+        if inbox_message is None:
+            heartbeat_flow.note_incoming(self, perception)
         self._enqueue_reply(heard, priority)
         if priority is Priority.USER and perception.trust is TrustLevel.VERIFIED_USER and (
             perception.route is None or perception.route.kind == "private"

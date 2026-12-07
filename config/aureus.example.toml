@@ -312,6 +312,12 @@ config_version = 1
 # circadian_trough_hour = 4.0
 # circadian_floor = 0.25
 
+# 会话心流与表达（D342）：近期往返互动提高聊天兴致，休息后自然回落。
+# flow_enabled = true
+# flow_half_life_minutes = 12.0
+# flow_high_at = 0.6
+# emotion_expression_coupling_enabled = true
+
 # 全局无聊值随闲置时间累积，新的对话或完成行动后清零。
 # boredom_enabled = true
 # boredom_time_constant_hours = 2.0

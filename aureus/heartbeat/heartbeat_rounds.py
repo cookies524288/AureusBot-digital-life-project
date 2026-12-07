@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from aureus.heartbeat import subagent_callbacks
+from aureus.heartbeat import heartbeat_flow, subagent_callbacks
 from aureus.heartbeat.conversation import (
     ConversationFlow,
     _Heard,
@@ -28,6 +28,7 @@ from aureus.heartbeat.downtime import Downtime
 from aureus.heartbeat.events import (
     EVENT_CONTEXT_TRIMMED,
 )
+from aureus.heartbeat.flow import ConversationFlowState
 from aureus.heartbeat.heartbeat_navigation import PlannerNavigation
 from aureus.heartbeat.heartbeat_routing import (
     _conversation_of,
@@ -67,6 +68,9 @@ def build_conversation(self: Heartbeat, deps: ConversationDeps) -> ConversationF
     self._subagent_callbacks = deque()
     self._subagent_manager = subagent_callbacks.build_subagent_manager(self)
     self._navigation = PlannerNavigation(self)
+    self._flow = ConversationFlowState(
+        self._clock, self._body.config if self._body and not self._config.roleplay_mode else None,
+    )
     return ConversationFlow(replace(deps, subagent_manager=self._subagent_manager))
 
 
@@ -359,10 +363,11 @@ def _conversation_pace(self: Heartbeat, key: ConversationKey | None) -> float:
         rhythm = self._reading.circadian
         if rhythm.enabled:
             pace += 0.25 * max(0.0, 0.7 - rhythm.vitality) / 0.7
-    if key is not None:
+    if key is not None and (key.kind != "local" or self._flow.coupling_enabled):
         weariness = self._weariness.reading(self._clock.now(), key)
         if weariness.enabled:
             pace += 0.25 * max(0.0, weariness.level - 0.5) / 0.5
+        return heartbeat_flow.expression(self, key).pace(pace)
     return max(0.75, min(1.8, pace))
 
 
@@ -439,7 +444,7 @@ async def _conversation_job(
     weariness_high = route is not None and self._weariness.reading(self._clock.now(), route).high
     if weariness_high:
         strategy = strategy.shorten()
-    return await self._conversation._conversation_job(
+    job = await self._conversation._conversation_job(
         target,
         messages,
         person_id,
@@ -476,6 +481,7 @@ async def _conversation_job(
         can_quote=bool(messages) and self._can_quote_reply(target),
         inbox_attention=self._inbox_attention_enabled(),
     )
+    return replace(job, expression=heartbeat_flow.expression(self, social_scope(target)))
 
 
 async def _agenda_for_context(self: Heartbeat, person_id: int | None) -> str:

@@ -93,6 +93,18 @@ test('活动私聊厌倦值和最近解闷记录使用同一面板', () => {
   expect(markup).toMatch(/class="monitor-meter" role="progressbar" aria-label="全局无聊值" aria-valuenow="0"/)
 })
 
+test('心流显示百分比和兴致状态，关闭时省去进度条', () => {
+  const render = (flow_level: number | null, flow_high: boolean) => renderToStaticMarkup(<StatusView status={{
+    ...status, overview: { ...status.overview, vital_signs: { flow_level, flow_high, expression_pace: 0.78 } },
+  }} />)
+  expect(render(0.82, true)).toMatch(/data-tone="ok">聊得兴起<\/span>/)
+  expect(render(0.82, true)).toContain('aria-label="当前兴致（心流）" aria-valuenow="82"')
+  expect(render(0.82, true)).toContain('防抖与打字时长 0.78 倍')
+  expect(render(0, false)).toContain('aria-label="当前兴致（心流）" aria-valuenow="0"')
+  expect(render(null, false)).toMatch(/当前兴致（心流）<\/strong><span[^>]*>已关闭<\/span>/)
+  expect(render(null, false)).not.toContain('aria-label="当前兴致（心流）"')
+})
+
 test('观察状态严格读取旧版四接口，局部失败不吞权限错误', async () => {
   const fetch = vi.fn().mockImplementation(async (path: string) => {
     if (path === '/api/overview') return Response.json(status.overview)

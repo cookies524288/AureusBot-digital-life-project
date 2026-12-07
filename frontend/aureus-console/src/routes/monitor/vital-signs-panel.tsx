@@ -32,6 +32,12 @@ export function VitalSignsPanel({ signs }: { signs?: VitalSigns | null }) {
       <h2 className="ov-label"><ShellIcon name="pulse" />生命节律与活力</h2>
     </Inline>
       <Grid columns={2}>
+        <Stack gap="sm">
+          <VitalReading label="当前兴致（心流）" level={signs.flow_level}
+            status={signs.flow_level == null ? '已关闭' : signs.flow_high ? '聊得兴起' : '平稳'}
+            tone={signs.flow_high && signs.flow_level != null ? 'ok' : 'neutral'} />
+          {signs.expression_pace != null && <small>防抖与打字时长 {Number(signs.expression_pace.toFixed(2))} 倍</small>}
+        </Stack>
         <VitalReading label="昼夜活力" level={signs.circadian_vitality}
           status={signs.circadian_label ?? '已关闭'} />
         <VitalReading label={wearinessScope ? `当前会话厌倦值 · ${wearinessScope}` : '当前会话厌倦值'}

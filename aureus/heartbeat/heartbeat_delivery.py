@@ -33,6 +33,7 @@ from aureus.heartbeat.events import (
     EVENT_PROACTIVE_SHARED,
     EVENT_REPLY_REFERENCE,
 )
+from aureus.heartbeat.heartbeat_flow import expression
 from aureus.heartbeat.heartbeat_idle_tasks import initiative_route_allowed
 from aureus.heartbeat.heartbeat_routing import (
     _conversation_of,
@@ -93,7 +94,10 @@ def _register_sticker_followup(
     route_permitted: Callable[[], bool],
     check_original: Callable[[], bool],
 ) -> PartReceipt:
-    policy = self._followup_policy
+    policy = replace(
+        self._followup_policy,
+        cooldown_seconds=outcome.expression.emoji_cooldown(self._followup_policy.cooldown_seconds),
+    )
     optional_followup = outcome.emoji_task is None
     window = self._config.qq_emoji_followup_seconds
     if optional_followup:
@@ -497,6 +501,9 @@ def _after_reply_delivery(
 ) -> ReceiptTail | None:
     if heard.perception.trust is TrustLevel.VERIFIED_USER:
         self._last_conversation_at = self._clock.now()
+    if heard.record.id > 0 and (self._flow.enabled or self._flow.coupling_enabled):
+        key = social_scope(heard.perception)
+        self._flow.observe(key, expression(self, key).affect, incoming=False)
     feedback = self._dialogue_feedback if is_timed_followup else None
     if person_id is None and feedback is None:
         return None

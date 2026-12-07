@@ -1,0 +1,181 @@
+"""会话心流基于互动与时钟，并影响真实回复和表达参数（D342）。"""
+
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+
+from aureus.common import BodyConfig, HeartbeatConfig, ManualClock
+from aureus.heartbeat import heartbeat_flow
+from aureus.heartbeat.debounce import BATCH_LIMIT, MENTION_LIMIT, MessageDebouncer
+from aureus.heartbeat.flow import ConversationAffect, ConversationFlowState, ExpressionReading
+from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.perception import MessageKind
+from aureus.organs import OrganRequest, OrganResponse
+from tests.heartbeat.test_judging_flow import CHANNEL, NOW, Rig, ScriptedOrgans, make_rig
+from tests.heartbeat.test_judging_flow import made as rigs
+
+__all__ = ["rigs"]
+
+KEY = ConversationKey(CHANNEL, "", "local", "local")
+OTHER = ConversationKey("qq", "bot", "private", "other", "group")
+NEUTRAL = ConversationAffect()
+HAPPY = ConversationAffect(valence=0.8, joy=0.9)
+
+
+def build_flow(state: ConversationFlowState, affect: ConversationAffect = HAPPY) -> None:
+    for incoming in (True, False, True, False, True):
+        state.observe(KEY, affect, incoming=incoming)
+
+
+def test_flow_accumulates_and_decays_with_the_injected_clock() -> None:
+    clock = ManualClock(NOW)
+    state = ConversationFlowState(clock, BodyConfig())
+    build_flow(state)
+    initial = state.reading(KEY, HAPPY)
+    assert initial.high and initial.prompt_text()
+    assert state.reading(OTHER, HAPPY).level == 0.0
+    clock.advance(timedelta(minutes=12))
+    assert state.reading(KEY, HAPPY).level == pytest.approx(initial.level / 2)
+    assert state.active() == ()
+
+
+@pytest.mark.parametrize("affect", [ConversationAffect(fatigue_high=True),
+                                    ConversationAffect(weariness_high=True)])
+def test_fatigue_and_weariness_suppress_gain_and_accelerate_decay(
+    affect: ConversationAffect,
+) -> None:
+    clock = ManualClock(NOW)
+    state = ConversationFlowState(clock, BodyConfig())
+    build_flow(state, affect)
+    initial = state.reading(KEY, affect)
+    assert initial.level == pytest.approx(0.20) and not initial.high
+    clock.advance(timedelta(minutes=12))
+    assert state.reading(KEY, affect).level == pytest.approx(initial.level / 4)
+
+
+@pytest.mark.parametrize("negative", [ConversationAffect(hurt=0.7), ConversationAffect(anger=0.7),
+                                      ConversationAffect(valence=-0.5)])
+def test_negative_emotion_cools_once_and_does_not_restore_old_value(
+    negative: ConversationAffect,
+) -> None:
+    state = ConversationFlowState(ManualClock(NOW), BodyConfig())
+    build_flow(state)
+    cooled = state.reading(KEY, NEUTRAL).level / 4
+    for _ in range(2):
+        state.update_active_affect(negative)
+        assert state.reading(KEY, negative).level == pytest.approx(cooled)
+    state.update_active_affect(NEUTRAL)
+    assert state.reading(KEY, NEUTRAL).level == pytest.approx(cooled)
+
+
+def test_dynamic_expression_scales_limits_and_disables_independently() -> None:
+    state = ConversationFlowState(ManualClock(NOW), BodyConfig())
+    build_flow(state)
+    flow = state.reading(KEY, HAPPY)
+    energetic = ExpressionReading(True, flow, HAPPY)
+    low = ExpressionReading(True, affect=ConversationAffect(
+        valence=-0.8, weariness_high=True, fatigue_high=True,
+    ))
+    disabled = ExpressionReading(False, flow, low.affect)
+    assert energetic.pace(1.0) < 1.0 < low.pace(1.0)
+    assert energetic.emoji_threshold(0.5) < 0.5 < low.emoji_threshold(0.5)
+    assert energetic.emoji_cooldown(100) < 100 < low.emoji_cooldown(100)
+    assert not energetic.skip_emoji and low.skip_emoji
+    assert energetic.max_segments(4) == 4 and low.max_segments(4) == 1
+    assert disabled.pace(1.0) == 1.0
+    assert disabled.emoji_threshold(0.5) == 0.5 and disabled.emoji_cooldown(100) == 100
+    assert disabled.max_segments(4) == 4 and not disabled.replyer_hint(4)
+    for urgent, limit in ((False, BATCH_LIMIT), (True, MENTION_LIMIT)):
+        debounce = MessageDebouncer()
+        debounce.observe(
+            author="id", is_bare_image=False, is_pure_emoji=False, at_bot=urgent,
+            received_at=0.0, wall_time=0.0, now=0.0, mode="steady",
+            pace_multiplier=low.pace(1.7),
+        )
+        assert debounce.deadline is not None and debounce.deadline <= limit
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_real_chat_warms_up_planner_replyer_and_overview(
+    rigs: list[Rig], tmp_path: Path, enabled: bool,
+) -> None:
+    rig = make_rig(rigs, tmp_path, None, config=HeartbeatConfig())
+    heart = rig.heartbeat
+    heart._flow = ConversationFlowState(heart._clock, BodyConfig(flow_enabled=enabled))
+    for _ in range(4):
+        await rig.exchange("我接着讲")
+    phrases = {request.organ_id for request in rig.organs.requests
+               if "当前和对方聊得挺顺" in request.system_context}
+    assert phrases == ({"planner", "replyer"} if enabled else set())
+    snapshot = heart.vital_signs()
+    assert snapshot is not None and snapshot.get("flow_high") is enabled
+    if enabled:
+        level = snapshot.get("flow_level")
+        assert level is not None and level >= 0.6
+        assert snapshot.get("expression_pace") == heart._conversation_pace(KEY) < 1.0
+    else:
+        assert snapshot.get("flow_level") is None
+        assert snapshot.get("expression_pace") == heart._conversation_pace(None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_coupling_changes_actual_reply_segments_and_hint(
+    rigs: list[Rig], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool,
+) -> None:
+    class SplitOrgans(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.organ_id != "replyer":
+                return await super().call(request)
+            self.requests.append(request)
+            return OrganResponse("replyer", "第一段话。///第二段话。///第三段话。")
+
+    rig = make_rig(rigs, tmp_path, None, organs=SplitOrgans(None), config=HeartbeatConfig(
+        typing_delay_enabled=False, max_reply_messages=3,
+    ))
+    original = heartbeat_flow.expression
+
+    def expression(heartbeat, key):
+        reading = original(heartbeat, key)
+        return ExpressionReading(enabled, reading.flow, ConversationAffect(
+            weariness_high=True, fatigue_high=True,
+        ))
+
+    monkeypatch.setattr(heartbeat_flow, "expression", expression)
+    await rig.exchange("请回复这条消息")
+    assert sum(part.kind is MessageKind.REPLY for part in rig.sent) == (1 if enabled else 3)
+    replyer = next(request for request in rig.organs.requests if request.organ_id == "replyer")
+    assert ("尽量简短一句说完" in replyer.system_context) is enabled
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_high_flow_changes_when_second_bubble_is_sent(
+    rigs: list[Rig], tmp_path: Path, enabled: bool,
+) -> None:
+    class SplitOrgans(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.organ_id == "replyer":
+                return OrganResponse("replyer", "首段///第二段")
+            return await super().call(request)
+
+    rig = make_rig(rigs, tmp_path, None, organs=SplitOrgans(None), config=HeartbeatConfig(
+        typing_han_seconds=1.0, typing_jitter_min_seconds=0.0, typing_jitter_max_seconds=0.0,
+    ))
+    heart = rig.heartbeat
+    assert isinstance(heart._clock, ManualClock)
+    heart._flow = ConversationFlowState(
+        heart._clock, BodyConfig(emotion_expression_coupling_enabled=enabled),
+    )
+    build_flow(heart._flow)
+    await rig.exchange("我接着讲")
+    assert [part.content for part in rig.sent if part.kind is MessageKind.REPLY] == ["首段"]
+    base = heart._conversation_pace(None)
+    actual = heart._conversation_pace(KEY)
+    assert (actual < base) is enabled
+    # 第二段三个汉字。在未耦合节拍与加速节拍之间检查实际出站。
+    heart._clock.advance(timedelta(seconds=3 * base - 0.1))
+    await heart.beat()
+    assert sum(part.kind is MessageKind.REPLY for part in rig.sent) == (2 if enabled else 1)

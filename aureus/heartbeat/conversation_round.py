@@ -21,6 +21,7 @@ from aureus.heartbeat.emoji_followups import StartSelection
 from aureus.heartbeat.events import (
     EVENT_MESSAGE,
 )
+from aureus.heartbeat.flow import ExpressionReading
 from aureus.heartbeat.heuristic_recall import (
     HeuristicRecallResult,
     PrefetchKey,
@@ -237,6 +238,7 @@ class _ReplyJob:
     qq_native_allowed: Callable[[], bool] | None = None
     has_platform_source: bool = False
     weariness_state: str = ""
+    expression: ExpressionReading = field(default_factory=ExpressionReading)
 
     def quote_distance(self, target: TimelineRecord, *, now: datetime) -> QuoteDistance:
         """按本轮冻结的 history/messages 计算最终目标距离。"""
@@ -412,6 +414,7 @@ class _ThoughtOutcome:
     # 和回复器同时启动的表情选择（D117）；正文整理完后由 _finish_reply 收取或取消。
     emoji_task: asyncio.Task[EmojiReplyPart | None] | None = None
     after_text_selection: StartSelection | None = None
+    expression: ExpressionReading = field(default_factory=ExpressionReading)
     target_record_id: int | None = None
     quote_source: bool = False
     timed_out: bool = False

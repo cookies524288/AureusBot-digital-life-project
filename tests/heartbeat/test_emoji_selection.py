@@ -24,6 +24,7 @@ from aureus.heartbeat import (
     TrustLevel,
 )
 from aureus.heartbeat.emoji_selection import EmojiSelector
+from aureus.heartbeat.flow import ExpressionReading
 from aureus.heartbeat.heartbeat_delivery import _after_sticker_receipt
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.planning import EmojiIntent, parse_plan
@@ -789,6 +790,7 @@ async def test_followup_without_keyword_uses_dialogue_tail(
         SimpleNamespace(
             messages=(msg,),
             emoji_history=(msg,),
+            expression=ExpressionReading(),
             user_name="阿明",
             strategy=SimpleNamespace(model_preference=ModelPreference.PREFERRED),
         ),

@@ -588,6 +588,9 @@ export interface components {
       "active_weariness_scope"?: (string) | (null);
       "circadian_label"?: (string) | (null);
       "circadian_vitality"?: (number) | (null);
+      "expression_pace"?: (number) | (null);
+      "flow_high"?: boolean;
+      "flow_level"?: (number) | (null);
       "global_boredom"?: (number) | (null);
       "global_boredom_high"?: boolean;
       "last_boredom_relief"?: (string) | (null);

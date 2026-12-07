@@ -13,6 +13,7 @@ from aureus.body import sample_from_reading
 from aureus.body.signals import GlobalBoredomReading
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
 from aureus.heartbeat import (
+    heartbeat_flow,
     language_runner,
 )
 from aureus.heartbeat.events import (
@@ -71,6 +72,9 @@ class VitalSignsReading(TypedDict):
     global_boredom: NotRequired[float | None]
     global_boredom_high: NotRequired[bool]
     last_boredom_relief: NotRequired[str | None]
+    flow_level: NotRequired[float | None]
+    flow_high: NotRequired[bool]
+    expression_pace: NotRequired[float | None]
 
 
 def vital_signs(self: Heartbeat) -> VitalSignsReading | None:
@@ -86,6 +90,15 @@ def vital_signs(self: Heartbeat) -> VitalSignsReading | None:
     boredom = (
         self._body.read_boredom(stimulation.last_stimulation_at) if self._body else reading.boredom
     )
+    active_keys = set(self._flow.active())
+    if key is not None and self._flow.enabled:
+        active_keys.add(key)
+    active_flow = max(
+        (heartbeat_flow.expression(self, scope).flow.level for scope in active_keys
+         if self._session_enabled(scope)),
+        default=0.0,
+    )
+    latest = self._flow.latest
     return VitalSignsReading(
         circadian_vitality=reading.circadian.vitality if reading.circadian.enabled else None,
         circadian_label=reading.circadian.label if reading.circadian.enabled else None,
@@ -97,6 +110,11 @@ def vital_signs(self: Heartbeat) -> VitalSignsReading | None:
         global_boredom=boredom.level if boredom.enabled else None,
         global_boredom_high=boredom.high,
         last_boredom_relief=stimulation.describe_last_relief(),
+        flow_level=active_flow if self._flow.enabled else None,
+        flow_high=bool(self._flow.enabled and self._flow.config
+                       and active_flow >= self._flow.config.flow_high_at),
+        expression_pace=self._conversation_pace(latest)
+        if latest is not None and self._session_enabled(latest) else None,
     )
 
 
@@ -211,6 +229,7 @@ async def _read_body(self: Heartbeat) -> None:
         )
         if self._config.roleplay_mode:
             self._reading = replace(self._reading, boredom=GlobalBoredomReading())
+        await heartbeat_flow.refresh(self)
     except Exception:
         # 为什么不抛：这里只是观察自己，读不到不该让心跳停下；真正的安全检查在网关里。
         logger.exception("读不了身体信号，沿用上一次的读数")
