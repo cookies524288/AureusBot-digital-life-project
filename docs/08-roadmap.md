@@ -350,7 +350,7 @@
 | 3.184 | D327 | [QQ 平台专属设置迁入收件箱右键菜单与跨平台设置边界切分](tasks/3.184-qq-platform-settings-separation.md) | 已实现，定向浏览器验收通过，待复审与实机验收 |
 | 3.185 | D328 | [简约风格启动 Splash 重构](tasks/3.185-minimal-launcher-splash.md) | 已实现，启动器构建与状态渲染通过，待实机验收 |
 | 3.186 | D329 | [全局平滑滚动与手感优化](tasks/3.186-global-smooth-scrolling.md) | 已实现，核心单测与前端门禁通过，待复审与实机验收 |
-| 3.187 | D330 | [架构内可复用动效体系优化与扩展](tasks/3.187-unified-motion-system-polish.md) | 已实现，外部材质包新动效预设导入待维护者决定，待复审与实机验收 |
+| 3.187 | D330 | [架构内可复用动效体系优化与扩展](tasks/3.187-unified-motion-system-polish.md) | 已实现，待复审与实机验收 |
 | 3.188 | D331 | [表情选择多样性强去重与 QQ 动图发送前并行规范化](tasks/3.188-emoji-diversity-and-gif-normalization.md) | 已完成，维护者确认实机验收通过 |
 
 ### Phase 4 · 双手

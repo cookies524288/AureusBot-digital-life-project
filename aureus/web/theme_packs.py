@@ -43,6 +43,10 @@ _MOTION_PRESETS = {
     "flow-dash": {"march", "slow-march", "none"},
     "ambient-orbit": {"star-wave", "calm", "none"},
     "nav-expand": {"bezier-reveal", "snappy", "instant"},
+    "card-hover": {"lift", "none"},
+    "tab-switch": {"reveal", "instant"},
+    "control-feedback": {"responsive", "instant"},
+    "item-enter": {"rise", "fade", "instant"},
 }
 _ICON_NAMES = frozenset(
     [

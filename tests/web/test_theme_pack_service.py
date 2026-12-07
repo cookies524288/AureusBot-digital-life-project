@@ -110,6 +110,7 @@ def test_invalid_manual_package_is_displayed_without_a_local_path(tmp_path: Path
         {"schema_version": 2},
         {"modes": []},
         {"motion_presets": {"notice": "unknown"}},
+        {"motion_presets": {"card-hover": "unknown"}},
         {"icons": {"unknown": {"src": "icon.png"}}},
         {"entry_css": ["not-included.css"]},
     ],
@@ -159,3 +160,15 @@ def test_limits_before_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(theme_packs, "MAX_ZIP_BYTES", 3)
     with pytest.raises(ThemePackError, match="20 MiB"):
         service.install(content)
+
+
+def test_extended_motion_presets_are_accepted(tmp_path: Path) -> None:
+    """3.187 新增的四个动效槽位允许外部材质包声明合法预设。"""
+    presets = {
+        "card-hover": "lift",
+        "tab-switch": "reveal",
+        "control-feedback": "responsive",
+        "item-enter": "rise",
+    }
+    pack = ThemePackService(tmp_path).install(_zip(_files("demo", motion_presets=presets)))
+    assert pack.manifest.motion_presets == presets
