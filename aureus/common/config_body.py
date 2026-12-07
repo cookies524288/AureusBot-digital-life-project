@@ -184,6 +184,30 @@ class BodyConfig(BaseModel):
     circadian_floor: Annotated[
         float, meta_field("昼夜活力最低值", "一天最困倦时的最低活力比例。", "body", order=189)
     ] = Field(default=0.25, ge=0.1, le=0.8)
+    boredom_enabled: Annotated[
+        bool, meta_field("全局无聊值", "独处过久时主动找事或找人聊天。", "body", order=190)
+    ] = True
+    boredom_time_constant_hours: Annotated[
+        float,
+        meta_field("无聊上涨时间常数", "小时数越小，闲下来时无聊值涨得越快。", "body", order=191),
+    ] = Field(default=2.0, ge=0.1, le=24.0)
+    boredom_high_at: Annotated[
+        float, meta_field("无聊行动阈值", "达到此比例时评估可以做的事。", "body", order=192)
+    ] = Field(default=0.70, ge=0.2, le=0.95)
+    boredom_action_cooldown_minutes: Annotated[
+        float, meta_field("解闷行动冷却", "同类成功行动之间至少等待的分钟数。", "body", order=193)
+    ] = Field(default=90.0, ge=5.0, le=720.0)
+    boredom_retry_cooldown_minutes: Annotated[
+        float,
+        meta_field(
+            "解闷行动复评间隔", "行动未完成后重新评估该动作需等待的分钟数。", "body", order=194
+        ),
+    ] = Field(default=20.0, ge=1.0, le=180.0)
+    boredom_allow_at_night: Annotated[
+        bool,
+        meta_field("夜间允许解闷行动", "在夜间低谷也允许无聊驱动发起行动。", "body", order=195),
+    ] = False
+
     # 睡眠（D57）：夜间时段，当地时间；开始大于结束表示跨过午夜（比如 23 到 7）。
     sleep_enabled: Annotated[
         bool, meta_field("睡眠节律", "是否采用夜间作息。", "body", order=134)

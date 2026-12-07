@@ -56,6 +56,8 @@ EVENT_EXPLORATION_RESULT = "exploration_result"
 EVENT_NIGHTLY_REFLECTION = "nightly_reflection"
 EVENT_DIARY_WRITTEN = "diary_written"
 EVENT_DIARY_FAILED = "diary_failed"
+EVENT_BOREDOM_TRIGGERED = "boredom_triggered"
+EVENT_BOREDOM_RELIEVED = "boredom_relieved"
 # 人设成长（D81）：采纳、不变或回顾失败；只给自己看。
 EVENT_PERSONA_CHANGED = "persona_changed"
 EVENT_PERSONA_UNCHANGED = "persona_unchanged"

@@ -309,6 +309,14 @@ config_version = 1
 # circadian_trough_hour = 4.0
 # circadian_floor = 0.25
 
+# 全局无聊值随闲置时间累积，新的对话或完成行动后清零。
+# boredom_enabled = true
+# boredom_time_constant_hours = 2.0
+# boredom_high_at = 0.70
+# boredom_action_cooldown_minutes = 90.0
+# boredom_retry_cooldown_minutes = 20.0
+# boredom_allow_at_night = false
+
 # 睡眠：夜间时段（当地时间，包含开始的钟点，不含结束的钟点；开始大于结束表示跨过午夜）。
 # 夜里定时拍放慢；有新消息时照样马上醒来。关掉后也不再告诉它每次停机停了多久。
 # sleep_enabled = true

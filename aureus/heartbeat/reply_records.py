@@ -46,6 +46,7 @@ def _delivery_metadata(reply: TimelineRecord) -> dict[str, Any]:
         "message_type",
         "temporary_group_id",
         "to_user",
+        "initiative",
         "chat_play",
         "social_action",
         "source_inbox_message_id",

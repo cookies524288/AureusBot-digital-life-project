@@ -10,7 +10,9 @@ from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.perception import MessageRoute
 from aureus.timeline import ActorType, VisibilityScope
-from tests.heartbeat.test_initiative_flow import Env, env, finish  # noqa: F401
+from tests.heartbeat.test_initiative_flow import Env, env, finish
+
+__all__ = ["env"]
 
 pytestmark = pytest.mark.asyncio
 
@@ -49,14 +51,15 @@ async def test_quiet_group_without_bound_user_uses_online_authorized_route(env: 
 
 
 async def test_unshared_reflection_can_trigger_once_after_restart(env: Env) -> None:
-    rig = env.build(body=BodyConfig(sleep_enabled=False, social_need_enabled=False))
+    body = BodyConfig(sleep_enabled=False, social_need_enabled=False, boredom_enabled=False)
+    rig = env.build(body=body)
     await rig.exchange("之前聊过")
     await rig.heartbeat.shut_down()
     reflection = rig.timeline.append(
         "nightly_reflection", "记得昨晚那场雨", ActorType.ME,
         visibility=VisibilityScope.PRIVATE, metadata={"day": env.clock.now().date().isoformat()},
     )
-    restored = env.build(body=BodyConfig(sleep_enabled=False, social_need_enabled=False))
+    restored = env.build(body=body)
     await restored.heartbeat.beat()
     assert restored.heartbeat.is_thinking
     await finish(restored)

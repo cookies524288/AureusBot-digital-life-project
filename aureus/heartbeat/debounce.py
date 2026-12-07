@@ -80,6 +80,7 @@ class MessageDebouncer:
             now: 现在这一刻的时间轴，用来算截止时间。
             mode: 等待档位；关闭防抖时调用方不调用这里。
             monotonic_now: 仅测量用的单调时钟读数，不参与防抖决策。
+            pace_multiplier: 生命节律提供的防抖时间倍率。
 
         Returns:
             这次采用的规则说明，中文，用于观察和排查。

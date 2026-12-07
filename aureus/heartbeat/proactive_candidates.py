@@ -89,7 +89,9 @@ def platform_candidates(
                 replace(
                     original.perception,
                     sender_id=key.recipient_id,
-                    visibility=VisibilityScope.GROUP if kind == "group" else VisibilityScope.PRIVATE,
+                    visibility=(
+                        VisibilityScope.GROUP if kind == "group" else VisibilityScope.PRIVATE
+                    ),
                     trust=TrustLevel.VERIFIED_CONTACT,
                     route=MessageRoute(key.account_id, key.kind, key.recipient_id, ""),
                 ),

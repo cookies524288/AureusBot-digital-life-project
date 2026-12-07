@@ -1843,7 +1843,8 @@ def test_vital_signs_migration_keeps_older_body_samples(
     command.upgrade(config, "0011_session_learning_switch")
     with closing(_database(paths)) as connection, connection:
         connection.execute(
-            "INSERT INTO body_samples (timestamp, energy_tier, fatigue_level, night, focus, inbox_count)"
+            "INSERT INTO body_samples (timestamp, energy_tier, fatigue_level, "
+            "night, focus, inbox_count)"
             " VALUES (?, '正常', 0.5, 1, '合成记录', 2)", (NOW.isoformat(),)
         )
     command.upgrade(config, "0012_body_vital_signs")

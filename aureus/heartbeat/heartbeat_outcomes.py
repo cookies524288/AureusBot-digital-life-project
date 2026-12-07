@@ -22,7 +22,6 @@ from aureus.heartbeat.conversation import (
     _ThoughtOutcome,
 )
 from aureus.heartbeat.delivery_options import ReplyDeliveryOptions
-from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.diary_runner import DiaryOutcome
 from aureus.heartbeat.events import (
     EVENT_MESSAGE,
@@ -36,6 +35,7 @@ from aureus.heartbeat.heartbeat_routing import (
 from aureus.heartbeat.inbox_attention import (
     InboxSelection,
 )
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.live import (
     RESOURCE_MEMORY,
     TOPIC_CONSOLE,
@@ -194,6 +194,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         )
         return
     if thought.task.get_name() == "aureus-qzone-visit":
+        return
+    if thought.task.get_name() == "aureus-boredom-reminisce":
         return
     if thought.initiative is not None:
         await self._collect_initiative(thought, outcome)
@@ -501,7 +503,9 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                 cold_sample = outcome.plan.addressed_to_me
             if target.route is not None and not metadata.get("chat_play"):
                 self._weariness.record_reply(
-                    ConversationKey.from_perception(target), self._clock.now(), cold_sample=cold_sample
+                    ConversationKey.from_perception(target),
+                    self._clock.now(),
+                    cold_sample=cold_sample,
                 )
         chat = self._conversation.chat_plugins
         if chat is not None and target_key is not None:

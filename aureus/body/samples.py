@@ -62,6 +62,7 @@ def sample_from_reading(
         inbox_count=max(inbox_count, 0),
         social_battery=reading.social_battery.level if reading.social_battery.enabled else None,
         circadian_vitality=reading.circadian.vitality if reading.circadian.enabled else None,
+        global_boredom=reading.boredom.level if reading.boredom.enabled else None,
     )
 
 

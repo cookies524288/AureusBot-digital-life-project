@@ -209,6 +209,35 @@ async def test_idle_exploration_records_start_fetches_second_page_and_saves_find
     assert not rig.replies() and not rig.sent
 
 
+@pytest.mark.parametrize("found", [True, False])
+async def test_boredom_exploration_clears_only_with_completed_browse(
+    env: ExplorationEnv, found: bool
+) -> None:
+    rig = env.exploring(
+        body=BodyConfig(
+            sleep_enabled=False,
+            circadian_enabled=False,
+            boredom_time_constant_hours=0.1,
+        )
+    )
+    if not found:
+        env.search.error = RuntimeError("离线搜索失败")
+    env.clock.advance(timedelta(minutes=20))
+    await rig.heartbeat.beat()
+    [trigger] = rig.records("boredom_triggered")
+    assert trigger.metadata["action"] == "explore"
+    assert not rig.records("boredom_relieved")
+    await finish(rig)
+    reading = rig.heartbeat._reading
+    assert reading is not None
+    if found:
+        assert rig.records("boredom_relieved")[-1].metadata["action"] == "explore"
+        assert reading.boredom.level == 0.0
+    else:
+        assert not rig.records("boredom_relieved")
+        assert reading.boredom.high
+
+
 @pytest.mark.parametrize(
     "outcome", ["boring", "no_results", "search_failed", "fetch_failed", "summary_failed"]
 )
@@ -541,9 +570,9 @@ async def test_initiative_appends_oldest_recent_finding_and_marks_after_message(
     assert tracker.findings is not None
     tracker.findings.add(1, "过期收获", "过期标题", "https://example.com/old")
     env.clock.advance(timedelta(days=4))
+    await rig.exchange("你好")
     finding = tracker.findings.add(1, FINDING, "木星资料", "https://example.com/final")
     tracker.findings.add(1, "更新的收获", "新标题", "https://example.com/new")
-    await rig.exchange("你好")
     env.summary.requests.clear()
     env.clock.advance(timedelta(hours=20))
     await rig.heartbeat.beat()
@@ -568,8 +597,8 @@ async def test_initiative_without_saved_message_does_not_mark_finding(
     rig = env.exploring(config=ExplorationConfig(), initiative=InitiativeConfig(enabled=True))
     findings = rig.heartbeat._exploration.findings
     assert findings is not None
-    findings.add(1, FINDING, "木星资料", "https://example.com")
     await rig.exchange("你好")
+    findings.add(1, FINDING, "木星资料", "https://example.com")
     if failure == "skip":
         env.summary.plans = [SKIP]
     elif failure == "plan":
@@ -594,12 +623,12 @@ async def test_initiative_without_saved_message_does_not_mark_finding(
     assert not considered.metadata["sent"] and "message_id" not in considered.metadata
 
 
-async def test_saved_message_marks_finding_even_if_channel_send_fails(env: ExplorationEnv) -> None:
+async def test_failed_delivery_does_not_mark_finding_shared(env: ExplorationEnv) -> None:
     rig = env.exploring(config=ExplorationConfig(), initiative=InitiativeConfig(enabled=True))
     findings = rig.heartbeat._exploration.findings
     assert findings is not None
-    findings.add(1, FINDING, "木星资料", "https://example.com")
     await rig.exchange("你好")
+    findings.add(1, FINDING, "木星资料", "https://example.com")
 
     def broken(_message):
         raise OSError("假通道失败")
@@ -610,7 +639,8 @@ async def test_saved_message_marks_finding_even_if_channel_send_fails(env: Explo
     await finish(rig)
     [considered] = rig.records("initiative_considered")
     assert not considered.metadata["sent"]
-    assert findings.recent(1)[0].shared_record_id == considered.metadata["message_id"]
+    assert considered.metadata["message_id"] and findings.recent(1)[0].shared_record_id is None
+    assert not rig.records("proactive_shared")
 
 
 @pytest.mark.parametrize("failure", ["read", "mark"])
@@ -620,8 +650,8 @@ async def test_finding_io_failure_does_not_change_existing_initiative(
     rig = env.exploring(config=ExplorationConfig(), initiative=InitiativeConfig(enabled=True))
     findings = rig.heartbeat._exploration.findings
     assert findings is not None
-    findings.add(1, FINDING, "木星资料", "https://example.com")
     await rig.exchange("你好")
+    findings.add(1, FINDING, "木星资料", "https://example.com")
 
     def broken(*args, **kwargs):
         raise sqlite3.OperationalError("假收获故障")
@@ -634,16 +664,27 @@ async def test_finding_io_failure_does_not_change_existing_initiative(
     assert considered.metadata["sent"] and findings.recent(1)[0].shared_at is None
 
 
-async def test_finding_does_not_create_a_reason_to_start_contact(env: ExplorationEnv) -> None:
-    rig = env.exploring(config=ExplorationConfig(), initiative=InitiativeConfig(enabled=True))
+async def test_unshared_finding_alone_triggers_contact_once(env: ExplorationEnv) -> None:
+    rig = env.exploring(
+        config=ExplorationConfig(),
+        initiative=InitiativeConfig(enabled=True),
+        body=BodyConfig(social_need_enabled=False, boredom_enabled=False),
+    )
     findings = rig.heartbeat._exploration.findings
     assert findings is not None
-    findings.add(1, FINDING, "木星资料", "https://example.com")
     await rig.exchange("你好")
+    finding = findings.add(1, FINDING, "木星资料", "https://example.com")
     env.summary.requests.clear()
     await rig.heartbeat.beat()
-    assert not env.summary.requests and not rig.records("initiative_considered")
-    assert findings.recent(1)[0].shared_at is None
+    assert rig.heartbeat.is_thinking
+    await finish(rig)
+    await rig.heartbeat.beat()
+    [shared] = rig.records("proactive_shared")
+    assert shared.metadata["finding_id"] == finding.id
+    assert findings.recent(1)[0].shared_at is not None
+    env.clock.advance(timedelta(hours=8))
+    await rig.heartbeat.beat()
+    assert not rig.heartbeat.is_thinking
 
 
 @pytest.mark.parametrize(

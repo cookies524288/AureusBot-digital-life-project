@@ -32,6 +32,11 @@ afterEach(() => {
 });
 
 describe('时间线真实接口与显示合同', () => {
+  test('无聊驱动与清零用各自的中文标签', () => {
+    expect(eventName(record(1, 'boredom_triggered'))).toBe('无聊驱动');
+    expect(eventName(record(2, 'boredom_relieved'))).toBe('解闷清零');
+  });
+
   test('筛选与游标按服务端字段传送，保留 all 摘要', async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json(page([5])));
     vi.stubGlobal('fetch', fetch);

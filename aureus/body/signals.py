@@ -20,6 +20,38 @@ _HOURS_PER_DAY = 24.0
 _AFTERNOON_DIP_HOUR = 14.0
 _AFTERNOON_DIP_WIDTH_HOURS = 3.0
 _AFTERNOON_DIP_DEPTH = 0.12
+_BOREDOM_MINIMUM_VITALITY = 0.35
+
+
+@dataclass(frozen=True)
+class GlobalBoredomReading:
+    """全局无聊值，随离上次有效刺激的时长上涨。"""
+
+    enabled: bool = False
+    level: float = 0.0
+    high: bool = False
+    idle_minutes: float = 0.0
+    last_stimulation_at: datetime | None = None
+
+
+def compute_global_boredom(
+    now: datetime,
+    last_stimulation_at: datetime | None,
+    started_at: datetime,
+    circadian_vitality: float,
+    config: BodyConfig,
+) -> GlobalBoredomReading:
+    """以刺激时刻为锚点计算无聊值，每次读取独立于心跳间隔。"""
+    if not config.boredom_enabled:
+        return GlobalBoredomReading()
+    idle_seconds = max(0.0, (now - (last_stimulation_at or started_at)).total_seconds())
+    effective_tau = config.boredom_time_constant_hours / max(
+        _BOREDOM_MINIMUM_VITALITY, circadian_vitality
+    )
+    level = 1.0 - exp(-idle_seconds / (3600 * effective_tau))
+    return GlobalBoredomReading(
+        True, level, level >= config.boredom_high_at, idle_seconds / 60, last_stimulation_at
+    )
 
 
 @dataclass(frozen=True)

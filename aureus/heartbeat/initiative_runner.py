@@ -127,7 +127,9 @@ class InitiativeTracker:
                 self._messages[key] = history.message
             if history.answer_at is not None and history.message is not None:
                 self._finish(
-                    answered=history.answer_at - history.message.timestamp < self._answer_window(key),
+                    answered=(
+                        history.answer_at - history.message.timestamp < self._answer_window(key)
+                    ),
                     key=key,
                 )
                 self._update_target(key, unanswered_streak=0)

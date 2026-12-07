@@ -30,7 +30,13 @@ from aureus.heartbeat.events import EVENT_REPLY_DELIVERED, EVENT_REPLY_DELIVERY_
 from aureus.identity import Identity
 from aureus.organs import CallAttempt, OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
-from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, TimelineRecord, VisibilityScope
+from aureus.timeline import (
+    ActorType,
+    TimelineDatabase,
+    TimelineQuery,
+    TimelineRecord,
+    VisibilityScope,
+)
 from tests.prompt_assertions import dialogue_text
 
 pytestmark = pytest.mark.asyncio

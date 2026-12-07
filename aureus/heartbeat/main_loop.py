@@ -37,7 +37,7 @@ from aureus.common import (
     MemoryConfig,
     PersonaGrowthConfig,
 )
-from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
+from aureus.common.web_identity import WEB_CHANNEL_NAME
 from aureus.core import CognitiveObserver, CognitiveState
 from aureus.heartbeat import (
     exploration_runner,
@@ -59,7 +59,8 @@ from aureus.heartbeat import (
 )
 from aureus.heartbeat import persona_growth_runner as growth
 from aureus.heartbeat.agenda_hooks import AgendaHooks
-from aureus.heartbeat.weariness import ConversationWearinessTracker
+from aureus.heartbeat.boredom_drive import BoredomDriveCoordinator
+from aureus.heartbeat.boredom_stimulation import BoredomStimulation
 from aureus.heartbeat.conversation import (
     ConversationFlow,
     _Heard,
@@ -105,9 +106,6 @@ from aureus.heartbeat.heartbeat_observation import (
 from aureus.heartbeat.heartbeat_routing import (
     _debounce_shape as _debounce_shape,
 )
-from aureus.heartbeat.heartbeat_routing import (
-    _platform_key,
-)
 from aureus.heartbeat.heuristic_recall import impression_allowed
 from aureus.heartbeat.history_retention import HistoryRetention
 from aureus.heartbeat.idle_coordinator import IdleCoordinator
@@ -131,7 +129,6 @@ from aureus.heartbeat.perception import (
     MessageRoute,
     MessageSink,
     Perception,
-    TrustLevel,
 )
 from aureus.heartbeat.platform_history import PlatformHistory
 from aureus.heartbeat.proactive_coordinator import ProactiveCoordinator
@@ -145,6 +142,7 @@ from aureus.heartbeat.reply_outbox import (
 from aureus.heartbeat.round_trace import BackgroundImageTrace, observed_organ_call
 from aureus.heartbeat.session_notes import SessionSettings, normalize_session_scope
 from aureus.heartbeat.social_observer import SocialObserver
+from aureus.heartbeat.weariness import ConversationWearinessTracker
 from aureus.identity import (
     Identity,
     IdentityLayer,
@@ -251,6 +249,10 @@ class Heartbeat:
         self._halt_status = HaltStatus(halted=False)  # 最近一拍看到的急停状态
         self._timezone = timezone
         self._body = body
+        self._boredom_stimulation = BoredomStimulation(
+            timeline, clock,
+            enabled=bool(body and body.config.boredom_enabled and not config.roleplay_mode),
+        )
         self._people = people
         self._social_ledger = social_ledger
         self.session_settings = session_settings
@@ -318,7 +320,9 @@ class Heartbeat:
         self._dialogue_feedback = (
             DialogueFeedback(feedback, timeline, clock, feedback_hormones) if feedback else None
         )
-        self._agenda_hooks = AgendaHooks(agenda, timeline, clock, feedback, timezone, feedback_hormones)
+        self._agenda_hooks = AgendaHooks(
+            agenda, timeline, clock, feedback, timezone, feedback_hormones
+        )
         self._language = language
         self._language_config = language_config or LanguageConfig()
         self._language_learners: dict[
@@ -506,6 +510,7 @@ class Heartbeat:
             initiative_config, timeline, feedback, calendar,
             feedback_hormones=feedback_hormones, clock=clock,
         )
+        self._boredom_drive = BoredomDriveCoordinator()
         self._cortisol = (
             CortisolTiming(cortisol, calendar.timezone, feedback)
             if cortisol is not None and cortisol.enabled and initiative_config.enabled
@@ -742,44 +747,7 @@ class Heartbeat:
         """是否有进行中的想法（结果还没被处理）。"""
         return self._thought is not None
 
-    def is_replying_to(
-        self,
-        *,
-        conversation: ConversationKey | None = None,
-        web_visibility: VisibilityScope | None = None,
-    ) -> bool:
-        """只向指定平台原件会话或认证网页私聊报告正在进行的回复。"""
-        thought = self._thought
-        if (
-            thought is None
-            or not thought.replying_to
-            or thought.task.done()
-            or thought.task.cancelling()
-            or thought.inbox_discard_reason is not None
-            or self._stop_requested
-            or self._halt_status.halted
-        ):
-            return False
-        heard = thought.replying_to[-1]
-        target = heard.perception
-        if conversation is not None:
-            inbox = self._platform_inbox
-            return (
-                target.visibility is not VisibilityScope.PRIVATE
-                and _platform_key(heard) == conversation
-                and (
-                    heard.residence is None
-                    or (inbox is not None and inbox.permits(heard.residence))
-                )
-            )
-        return (
-            target.channel == WEB_CHANNEL_NAME
-            and target.sender_id == WEB_USER_ID
-            and target.trust is TrustLevel.VERIFIED_USER
-            and target.route is None
-            and web_visibility is VisibilityScope.USER_ONLY
-            and target.visibility is web_visibility
-        )
+    is_replying_to = heartbeat_observation.is_replying_to
 
     # ---------- 生命周期 ----------
 
@@ -851,6 +819,7 @@ class Heartbeat:
             await self._take_active_inbox(inbox)
         await self._memory.index_more()
         self._maybe_start_indexing()
+        await self._boredom_drive.finish(self)
         await self._read_body()
         await self._check_stress()
         await self._agenda_hooks.check_agenda()
@@ -877,6 +846,7 @@ class Heartbeat:
         await self._maybe_summarize_working_memory()
         self._maybe_learn_language()
         await self._maybe_start_initiative()
+        await self._boredom_drive.maybe_start(self)
         await self._maybe_start_exploration()
         await self._maybe_visit_qzone()
         self._maybe_start_diary()

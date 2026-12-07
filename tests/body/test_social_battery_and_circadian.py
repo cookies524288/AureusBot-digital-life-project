@@ -1,6 +1,7 @@
 """社交电量和昼夜活力的时间函数测试（D338）。"""
 
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from math import cos, pi
 
 import pytest
@@ -41,7 +42,7 @@ def test_circadian_curve_wraps_smoothly_at_midnight_and_uses_configured_extrema(
         clock.advance(timedelta(minutes=1))
     assert values[0] == values[-1]
     assert (
-        max(abs(first - second) for first, second in zip(values, values[1:], strict=False)) < 0.01
+        max(abs(first - second) for first, second in pairwise(values)) < 0.01
     )
     assert min(values) == values[3 * 60] == 0.3
     assert max(values) == values[20 * 60] == 1

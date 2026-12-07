@@ -381,7 +381,7 @@ class InboxAttention:
         return messages
 
     async def browse(
-        self, now: datetime | None = None, *, can_browse: bool
+        self, now: datetime | None = None, *, can_browse: bool, from_boredom: bool = False
     ) -> list[InboxConversation]:
         """安全闲暇时取得可选的未读会话，私聊和群聊分别列出。"""
         if not self._enabled or not can_browse or self.active_conversation is not None:
@@ -391,7 +391,11 @@ class InboxAttention:
             now = self._clock.now()
         if self._idle_since is None or self._idle_since > now:
             self._idle_since = now
-        if not self._wants_to_read and now - self._idle_since < _IDLE_BEFORE_READING:
+        if (
+            not from_boredom
+            and not self._wants_to_read
+            and now - self._idle_since < _IDLE_BEFORE_READING
+        ):
             return []
         self._wants_to_read = False
         self._idle_since = now

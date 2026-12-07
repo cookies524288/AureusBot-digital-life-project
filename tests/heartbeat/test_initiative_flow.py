@@ -259,6 +259,7 @@ async def test_initiative_reply_preserves_period_and_splits_inline(env: Env) -> 
 
 async def test_initiative_uses_inline_segmentation_and_records_pending_parts(env: Env) -> None:
     rig = env.build(
+        body=BodyConfig(sleep_enabled=False, circadian_enabled=False),
         heartbeat=HeartbeatConfig(
             typing_han_seconds=0.5,
             typing_other_seconds=0.5,

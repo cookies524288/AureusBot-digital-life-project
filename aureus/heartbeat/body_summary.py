@@ -72,6 +72,11 @@ def describe_body_state(reading: BodyReading, config: BodyConfig, reply_approach
     if reading.circadian.enabled:
         rhythm = reading.circadian
         lines.append(f"昼夜活力 {rhythm.vitality:.0%}（{rhythm.label}）")
+    if reading.boredom.enabled:
+        boredom = reading.boredom
+        lines.append(
+            f"全局无聊值 {boredom.level:.0%}（距上次有效活动 {boredom.idle_minutes:.0f} 分钟）"
+        )
     if reply_approach:
         lines.append(f"这次回复的做法：{reply_approach}")
     lines.append(_HONESTY_NOTE)

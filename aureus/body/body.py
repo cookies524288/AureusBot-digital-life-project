@@ -14,12 +14,14 @@ from aureus.body.energy import UNLIMITED_READING, EnergyReading, compute_energy
 from aureus.body.signals import (
     CircadianReading,
     FatigueReading,
+    GlobalBoredomReading,
     SleepReading,
     SocialBatteryReading,
     SocialNeedReading,
     StressReading,
     compute_circadian_vitality,
     compute_fatigue,
+    compute_global_boredom,
     compute_sleep,
     compute_social_battery,
     compute_social_need,
@@ -43,6 +45,7 @@ class BodyReading:
     social_need: SocialNeedReading = field(default_factory=lambda: SocialNeedReading(enabled=False))
     social_battery: SocialBatteryReading = field(default_factory=SocialBatteryReading)
     circadian: CircadianReading = field(default_factory=CircadianReading)
+    boredom: GlobalBoredomReading = field(default_factory=GlobalBoredomReading)
 
 
 class Body:
@@ -70,6 +73,7 @@ class Body:
         self._ledger = ledger
         self._clock = clock
         self._calendar = calendar
+        self._started_at = clock.now()
 
     @property
     def config(self) -> BodyConfig:
@@ -81,12 +85,14 @@ class Body:
         last_conversation_at: datetime | None = None,
         *,
         social_deliveries: Sequence[tuple[datetime, bool]] = (),
+        last_stimulation_at: datetime | None = None,
     ) -> BodyReading:
         """读全部信号。
 
         Args:
             last_conversation_at: 上一次和用户有效对话的时刻，由心跳提供（D76）。
             social_deliveries: 十二小时内成功投递的对话轮次，含时间与群聊标记（D338）。
+            last_stimulation_at: 上一次从时间线确认的有效活动时刻（D338）。
 
         Raises:
             Exception: 账本读不了时原样抛出，理由同 read_energy。
@@ -94,6 +100,7 @@ class Body:
         now = self._clock.now()
         local_now = now.astimezone(self._calendar.timezone)
         sleep = compute_sleep(local_now.hour, self._config)
+        circadian = compute_circadian_vitality(local_now, self._config)
         return BodyReading(
             energy=self.read_energy(),
             fatigue=self.read_fatigue(),
@@ -103,7 +110,10 @@ class Body:
             social_battery=compute_social_battery(
                 social_deliveries, now, self._config, night=sleep.night
             ),
-            circadian=compute_circadian_vitality(local_now, self._config),
+            circadian=circadian,
+            boredom=compute_global_boredom(
+                now, last_stimulation_at, self._started_at, circadian.vitality, self._config
+            ),
         )
 
     def read_fatigue(self) -> FatigueReading:
@@ -114,6 +124,16 @@ class Body:
         window = timedelta(minutes=self._config.fatigue_window_minutes)
         call_times = self._ledger.call_times_since(now - window)
         return compute_fatigue(call_times, now, self._config)
+
+    def read_boredom(self, last_stimulation_at: datetime | None) -> GlobalBoredomReading:
+        """单独重算无聊值，避免重复查询其他身体信号的账本。"""
+        now = self._clock.now()
+        circadian = compute_circadian_vitality(
+            now.astimezone(self._calendar.timezone), self._config
+        )
+        return compute_global_boredom(
+            now, last_stimulation_at, self._started_at, circadian.vitality, self._config
+        )
 
     def read_stress(self) -> StressReading:
         """读压力：最近的调用成败（账本，D153）。"""

@@ -343,7 +343,9 @@ def _clear_planner_restarts(self: Heartbeat, conversation: ConversationKey | Non
         self._planner_restarts.pop(conversation, None)
 
 
-async def _maybe_select_inbox(self: Heartbeat, inbox: InboxAttention, *, had_thought: bool) -> None:
+async def _maybe_select_inbox(
+    self: Heartbeat, inbox: InboxAttention, *, had_thought: bool, from_boredom: bool = False
+) -> None:
     def can_browse() -> bool:
         reading = self._reading
         return (
@@ -358,7 +360,7 @@ async def _maybe_select_inbox(self: Heartbeat, inbox: InboxAttention, *, had_tho
         )
 
     bound_arrivals = self._bound_arrivals
-    candidates = await inbox.browse(can_browse=can_browse())
+    candidates = await inbox.browse(can_browse=can_browse(), from_boredom=from_boredom)
     if not candidates or not can_browse() or self._bound_arrivals != bound_arrivals:
         return
     strategy = self._current_strategy()
@@ -454,9 +456,12 @@ async def _take_in_perceptions(
         if inbox_message is not None and inbox is not None and message_residence is None:
             await inbox.store.async_mark_read([inbox_message.id])
         self._pending.popleft()
-        if self._initiative.enabled and (target_key := metadata.get("initiative_target")):
-            if not record.metadata.get("qq_social_notice"):
-                await self._initiative.note_user_message_async(record.timestamp, target_key)
+        if (
+            self._initiative.enabled
+            and (target_key := metadata.get("initiative_target"))
+            and not record.metadata.get("qq_social_notice")
+        ):
+            await self._initiative.note_user_message_async(record.timestamp, target_key)
         if (
             self._social_observer is not None
             and person is not None

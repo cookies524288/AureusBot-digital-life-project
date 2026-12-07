@@ -25,6 +25,8 @@ from aureus.channels.qzone import QzoneChannel
 from aureus.common import AureusPaths, BodyConfig, BudgetCalendar, QQConfig
 from aureus.common.config import QzoneConfig
 from aureus.heartbeat.events import (
+    EVENT_BOREDOM_RELIEVED,
+    EVENT_BOREDOM_TRIGGERED,
     EVENT_DIARY_WRITTEN,
     EVENT_INNER_MONOLOGUE,
     EVENT_NIGHTLY_REFLECTION,
@@ -183,6 +185,40 @@ async def test_idle_heartbeat_planner_browses_and_attaches_person(space_rig) -> 
     assert receipt.metadata["outcome"] == "success"
     [monologue] = rig.records(EVENT_INNER_MONOLOGUE)
     assert monologue.metadata["conversation_label"] == "QQ空间"
+
+
+@pytest.mark.asyncio
+async def test_boredom_qzone_clears_after_confirmed_browse(space_rig, tmp_path: Path) -> None:
+    rig, _, transport, _ = space_rig
+    calendar = BudgetCalendar(UTC)
+    ledger = Ledger(AureusPaths(tmp_path).database_file, rig.clock, calendar=calendar)
+    ledger.open()
+    try:
+        heartbeat = rig.heartbeat
+        heartbeat._body = Body(
+            BodyConfig(
+                sleep_enabled=False,
+                circadian_enabled=False,
+                boredom_time_constant_hours=0.1,
+                boredom_allow_at_night=True,
+            ),
+            None,
+            ledger,
+            rig.clock,
+            calendar,
+        )
+        heartbeat._boredom_stimulation.enabled = True
+        rig.clock.advance(timedelta(minutes=20))
+        await heartbeat.beat()
+        assert rig.records(EVENT_BOREDOM_TRIGGERED)[0].metadata["action"] == "qzone"
+        assert not rig.records(EVENT_BOREDOM_RELIEVED)
+        await heartbeat.wait_for_thought()
+        await heartbeat.beat()
+        assert transport.calls == [("get_qzone_feeds", {"limit": 2})]
+        assert rig.records(EVENT_BOREDOM_RELIEVED)[-1].metadata["action"] == "qzone"
+        assert heartbeat._reading is not None and heartbeat._reading.boredom.level == 0.0
+    finally:
+        ledger.close()
 
 
 @pytest.mark.asyncio

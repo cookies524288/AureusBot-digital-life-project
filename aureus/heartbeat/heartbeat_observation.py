@@ -6,12 +6,13 @@ import asyncio
 import logging
 import sqlite3
 from collections.abc import Sequence
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from aureus.body import sample_from_reading
-from aureus.body.signals import SOCIAL_BATTERY_WINDOW_HOURS
+from aureus.body.signals import SOCIAL_BATTERY_WINDOW_HOURS, GlobalBoredomReading
+from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
 from aureus.heartbeat import (
     language_runner,
 )
@@ -20,6 +21,7 @@ from aureus.heartbeat.events import (
     EVENT_REPLY_DELIVERED,
     EVENT_SELF_CHECK,
 )
+from aureus.heartbeat.heartbeat_routing import _platform_key
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.live import (
     TOPIC_ROUND,
@@ -27,6 +29,7 @@ from aureus.heartbeat.live import (
 )
 from aureus.heartbeat.perception import (
     MessageKind,
+    TrustLevel,
 )
 from aureus.heartbeat.self_check import describe_self_check
 from aureus.hormones import (
@@ -70,6 +73,9 @@ class VitalSignsReading(TypedDict):
     active_weariness: float | None
     active_weariness_high: bool
     active_weariness_scope: str | None
+    global_boredom: NotRequired[float | None]
+    global_boredom_high: NotRequired[bool]
+    last_boredom_relief: NotRequired[str | None]
 
 
 def vital_signs(self: Heartbeat) -> VitalSignsReading | None:
@@ -81,6 +87,10 @@ def vital_signs(self: Heartbeat) -> VitalSignsReading | None:
     key = inbox.active_conversation if inbox is not None else None
     weariness = self._weariness.reading(self._clock.now(), key) if key is not None else None
     active = weariness if weariness is not None and weariness.enabled else None
+    stimulation = self._boredom_stimulation
+    boredom = (
+        self._body.read_boredom(stimulation.last_stimulation_at) if self._body else reading.boredom
+    )
     return VitalSignsReading(
         social_battery=reading.social_battery.level if reading.social_battery.enabled else None,
         social_battery_low=reading.social_battery.low,
@@ -91,6 +101,9 @@ def vital_signs(self: Heartbeat) -> VitalSignsReading | None:
         active_weariness=active.level if active is not None else None,
         active_weariness_high=active.high if active is not None else False,
         active_weariness_scope=active.scope_kind if active is not None else None,
+        global_boredom=boredom.level if boredom.enabled else None,
+        global_boredom_high=boredom.high,
+        last_boredom_relief=stimulation.describe_last_relief(),
     )
 
 
@@ -185,6 +198,9 @@ def _describe_signals(self: Heartbeat) -> list[str]:
         parts.append(f"社交电量 {reading.social_battery.level:.0%}{suffix}")
     if reading.circadian.enabled:
         parts.append(f"昼夜活力 {reading.circadian.vitality:.0%}（{reading.circadian.label}）")
+    if reading.boredom.enabled:
+        boredom = reading.boredom
+        parts.append(f"全局无聊值 {boredom.level:.0%}（闲置 {boredom.idle_minutes:.0f} 分钟）")
     return ["，".join(parts)] if parts else []
 
 
@@ -194,6 +210,10 @@ async def _read_body(self: Heartbeat) -> None:
     if body is None:
         return
     try:
+        stimulation = self._boredom_stimulation
+        if stimulation.enabled:
+            previous = body.read_boredom(stimulation.last_stimulation_at)
+            await stimulation.refresh(previous.level, ignored_action=self._boredom_drive.action)
         deliveries = ()
         if body.config.social_battery_enabled and not self._config.roleplay_mode:
             records = await self._timeline.async_query(
@@ -216,7 +236,10 @@ async def _read_body(self: Heartbeat) -> None:
             body.read,
             self._last_conversation_at,
             social_deliveries=deliveries,
+            last_stimulation_at=stimulation.last_stimulation_at,
         )
+        if self._config.roleplay_mode:
+            self._reading = replace(self._reading, boredom=GlobalBoredomReading())
     except Exception:
         # 为什么不抛：这里只是观察自己，读不到不该让心跳停下；真正的安全检查在网关里。
         logger.exception("读不了身体信号，沿用上一次的读数")
@@ -387,3 +410,43 @@ def _round_state(self: Heartbeat) -> tuple[bool, bool, ConversationKey | None]:
     if conversation is not None and self.is_replying_to(conversation=conversation):
         return (True, False, conversation)
     return (False, False, None)
+
+
+def is_replying_to(
+    self: Heartbeat,
+    *,
+    conversation: ConversationKey | None = None,
+    web_visibility: VisibilityScope | None = None,
+) -> bool:
+    """只向指定平台原件会话或认证网页私聊报告正在进行的回复。"""
+    thought = self._thought
+    if (
+        thought is None
+        or not thought.replying_to
+        or thought.task.done()
+        or thought.task.cancelling()
+        or thought.inbox_discard_reason is not None
+        or self._stop_requested
+        or self._halt_status.halted
+    ):
+        return False
+    heard = thought.replying_to[-1]
+    target = heard.perception
+    if conversation is not None:
+        inbox = self._platform_inbox
+        return (
+            target.visibility is not VisibilityScope.PRIVATE
+            and _platform_key(heard) == conversation
+            and (
+                heard.residence is None
+                or (inbox is not None and inbox.permits(heard.residence))
+            )
+        )
+    return (
+        target.channel == WEB_CHANNEL_NAME
+        and target.sender_id == WEB_USER_ID
+        and target.trust is TrustLevel.VERIFIED_USER
+        and target.route is None
+        and web_visibility is VisibilityScope.USER_ONLY
+        and target.visibility is web_visibility
+    )
