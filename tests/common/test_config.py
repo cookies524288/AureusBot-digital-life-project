@@ -1318,6 +1318,34 @@ def test_expression_vector_candidates_default_and_bounds(tmp_path: Path) -> None
     assert "# expression_vector_candidates = 20" in example.read_text(encoding="utf-8")
 
 
+def test_expression_rerank_direct_selection_defaults_and_bounds(tmp_path: Path) -> None:
+    """D336：纯 Reranker 终选默认开启（selector 默认关）及阈值边界校验。"""
+    default = LanguageConfig()
+    assert default.expression_selector_enabled is False
+    assert default.expression_rerank_min_score == 0.25
+    assert default.expression_rerank_dedup_similarity == 0.85
+
+    paths = AureusPaths(tmp_path)
+    for bad in (
+        "[language]\nexpression_rerank_min_score = -10.1\n",
+        "[language]\nexpression_rerank_min_score = 10.1\n",
+        "[language]\nexpression_rerank_dedup_similarity = 0.49\n",
+        "[language]\nexpression_rerank_dedup_similarity = 1.01\n",
+    ):
+        write_runtime_config(paths, bad)
+        assert error_message_of(paths)
+
+    write_runtime_config(
+        paths,
+        "[language]\nexpression_selector_enabled = true\n"
+        "expression_rerank_min_score = 0.4\nexpression_rerank_dedup_similarity = 0.9\n",
+    )
+    loaded = load_runtime_config(paths).language
+    assert loaded.expression_selector_enabled is True
+    assert loaded.expression_rerank_min_score == 0.4
+    assert loaded.expression_rerank_dedup_similarity == 0.9
+
+
 def test_legacy_reference_chars_is_ignored(tmp_path: Path) -> None:
     """旧配置写了 reference_chars 时照常启动并忽略该键（D120）。"""
     paths = AureusPaths(tmp_path)

@@ -325,7 +325,8 @@ class LanguageConfig(BaseModel):
         int,
         meta_field(
             "表达召回候选数",
-            "表达向量召回时最多取多少条候选，范围 1–50，默认 20。",
+            "未启用或回退重排序时，表达向量召回最多取多少条候选，范围 1–50，默认 20；"
+            "启用重排序时改用重排序粗召回上限（默认 50）。",
             "language",
             order=238,
         ),
@@ -333,6 +334,28 @@ class LanguageConfig(BaseModel):
     expression_rerank_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
     expression_rerank_pool_size: Annotated[int, FILE_ONLY_FIELD] = Field(default=50, ge=10, le=100)
     expression_rerank_top_k: Annotated[int, FILE_ONLY_FIELD] = Field(default=15, ge=5, le=30)
+    expression_selector_enabled: Annotated[
+        bool,
+        meta_field(
+            "表达二次模型终选",
+            "启用重排序后，是否再调用快速模型从精排候选中挑选 0–5 条表达；"
+            "默认关闭以省去额外模型耗时。未配置重排序时自动回退快速模型。",
+            "language",
+            order=239,
+        ),
+    ] = False
+    expression_rerank_min_score: Annotated[
+        float,
+        meta_field(
+            "重排序最低相关度分数",
+            "纯重排序直接选表达时，低于该分数的候选会被过滤，全不达标则本轮不注入表达；按所用重排序模型分值区间调整。",
+            "language",
+            order=240,
+        ),
+    ] = Field(default=0.25, ge=-10.0, le=10.0, allow_inf_nan=False)
+    expression_rerank_dedup_similarity: Annotated[float, FILE_ONLY_FIELD] = Field(
+        default=0.85, ge=0.5, le=1.0, allow_inf_nan=False
+    )
 
     @model_validator(mode="after")
     def _check_rerank_limits(self) -> Self:

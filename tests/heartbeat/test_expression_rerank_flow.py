@@ -69,17 +69,15 @@ async def test_heartbeat_monologue_reaches_normal_expression_query_without_chat_
     harness.heartbeat.wake_up()
     try:
         await harness.exchange("你好！")
-        embedded, reranked, selected = expression_calls
+        embedded, reranked = expression_calls
         assert [request.organ_id for request in expression_calls] == [
             LOCAL_EXPRESSION_EMBEDDING,
             "reranker",
-            "fast_model",
         ]
         assert reranked.rerank is not None
         (phrase,) = embedded.embedding_inputs
         assert isinstance(phrase, str) and monologue in phrase and ignored not in phrase
         assert reranked.rerank.query == phrase
-        assert selected.context["task"] == "expression_selection" and phrase in selected.prompt
 
         [reply] = [
             request for request in harness.organs.requests if request.context.get("task") == "reply"
@@ -96,7 +94,7 @@ async def test_heartbeat_monologue_reaches_normal_expression_query_without_chat_
             if (row := await flow.chat_history.project(record)) is not None
         ]
         assert visible and all(monologue not in record.content for record in visible)
-        assert [sent.content for sent in harness.sent] == ["你好呀"]
+        assert [sent.content for sent in harness.sent] == ["你好呀。"]
     finally:
         await harness.heartbeat.shut_down()
         factory.close()
@@ -108,7 +106,9 @@ async def test_scheme_c_50_to_15_to_fast_model(
 ) -> None:
     recall, legacy = build_recall(tmp_path, 65, selected=list(selected))
     recall.has_reranker = True
-    recall._config = LanguageConfig(expression_rerank_pool_size=pool_size)
+    recall._config = LanguageConfig(
+        expression_rerank_pool_size=pool_size, expression_selector_enabled=True
+    )
     calls: list[OrganRequest] = []
 
     async def call(request: OrganRequest) -> OrganResponse:
@@ -175,12 +175,10 @@ async def test_failed_reranking_uses_original_vector_candidates(
 
 
 @pytest.mark.parametrize(
-    "enabled,available,tier,warning",
+    "enabled,available,warning",
     [
-        (False, True, None, ""),
-        (True, False, None, "未配置"),
-        (True, True, EnergyTier.LOW, "精力偏低"),
-        (True, True, EnergyTier.OVERDRAFT, "精力偏低"),
+        (False, True, ""),
+        (True, False, "未配置"),
     ],
 )
 async def test_skipped_reranking_preserves_ordinary_selection(
@@ -188,18 +186,133 @@ async def test_skipped_reranking_preserves_ordinary_selection(
     caplog: pytest.LogCaptureFixture,
     enabled: bool,
     available: bool,
-    tier: EnergyTier | None,
     warning: str,
 ) -> None:
     recall, call = build_recall(tmp_path, 65, selected=[1])
     recall._config = LanguageConfig(expression_rerank_enabled=enabled)
     recall.has_reranker = available
     try:
-        assert await recall.reference(PLAN, None, energy_tier=tier)
+        assert await recall.reference(PLAN, None)
         assert [request.organ_id for request in call.requests] == ["fast_model"]
         assert len(_candidate_styles(call.selection_requests[0].prompt)) == 20
         if warning:
             assert warning in caplog.text
+    finally:
+        await recall.close()
+
+
+@pytest.mark.parametrize("tier", [EnergyTier.LOW, EnergyTier.OVERDRAFT])
+async def test_low_energy_keeps_reranker_active(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, tier: EnergyTier
+) -> None:
+    recall, legacy = build_recall(tmp_path, 65)
+    recall.has_reranker = True
+    calls: list[OrganRequest] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        calls.append(request)
+        if request.rerank is None:
+            return await legacy(request)
+        scores = tuple(RerankScore(index, 0.9 - index * 0.01) for index in range(5))
+        return OrganResponse(request.organ_id, "", ranking=RerankResponse(scores, "fake"))
+
+    recall._call = call
+    try:
+        reference = await recall.reference(PLAN, None, energy_tier=tier)
+        assert reference
+        assert [request.organ_id for request in calls] == [
+            LOCAL_EXPRESSION_EMBEDDING,
+            "reranker",
+        ]
+        assert "精力偏低" not in caplog.text
+    finally:
+        await recall.close()
+
+
+async def test_rerank_direct_selection_filters_below_min_score_and_can_return_empty(
+    tmp_path: Path,
+) -> None:
+    recall, legacy = build_recall(tmp_path, 20)
+    recall.has_reranker = True
+    recall._config = LanguageConfig(expression_rerank_min_score=0.5)
+    calls: list[OrganRequest] = []
+    batch_scores = [0.2, 0.1]
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        calls.append(request)
+        if request.rerank is None:
+            return await legacy(request)
+        scores = tuple(RerankScore(index, score) for index, score in enumerate(batch_scores))
+        return OrganResponse(request.organ_id, "", ranking=RerankResponse(scores, "fake"))
+
+    recall._call = call
+    chosen: list[str] = []
+    try:
+        assert await recall.reference(PLAN, None, selected_keys=chosen) == ""
+        assert chosen == []
+        assert [request.organ_id for request in calls] == [
+            LOCAL_EXPRESSION_EMBEDDING,
+            "reranker",
+        ]
+    finally:
+        await recall.close()
+
+
+async def test_rerank_direct_selection_deduplicates_similar_vectors(tmp_path: Path) -> None:
+    recall, legacy = build_recall(tmp_path, 20)
+    recall.has_reranker = True
+    entries = recall._language.expression_candidates(None)
+    vectors = [
+        (1.0, 0.0) if idx < 2 else (0.0, 1.0) if idx == 2 else (0.6, 0.8)
+        for idx in range(len(entries))
+    ]
+    recall._index.publish(recall.space or "", entries, vectors)
+    target_styles = {entries[idx].text for idx in (0, 1, 2, 3)}
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        if request.rerank is None:
+            return await legacy(request)
+        # 前两条（下标 0 和 1）分数最高但向量相同，第 3 条（下标 2）正交，第 4 条（下标 3）也不同。
+        doc_indices = [
+            idx
+            for idx, doc in enumerate(request.rerank.documents)
+            if doc.split("\n风格：", 1)[1] in target_styles
+        ]
+        scores = tuple(
+            RerankScore(doc_idx, 0.95 - rank * 0.05) for rank, doc_idx in enumerate(doc_indices)
+        )
+        return OrganResponse(request.organ_id, "", ranking=RerankResponse(scores, "fake"))
+
+    recall._call = call
+    chosen: list[str] = []
+    try:
+        reference = await recall.reference(PLAN, None, selected_keys=chosen)
+        assert reference
+        # 同向量的 0、1 只保留 1 条，与正交的 2、3 一起入选（共 3 条，<= 5）。
+        assert len(chosen) == 3
+        assert not legacy.selection_requests
+    finally:
+        await recall.close()
+
+
+async def test_failed_reranking_still_falls_back_to_fast_model_when_selector_disabled(
+    tmp_path: Path,
+) -> None:
+    recall, legacy = build_recall(tmp_path, 65, selected=[1])
+    recall.has_reranker = True
+    assert recall._config.expression_selector_enabled is False
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        if request.rerank is not None:
+            raise OrganCallError("reranker", ["超时"])
+        return await legacy(request)
+
+    recall._call = call
+    try:
+        reference = await recall.reference(PLAN, None)
+        assert reference
+        assert len(legacy.selection_requests) == 1
+        assert len(_candidate_styles(legacy.selection_requests[0].prompt)) == 20
     finally:
         await recall.close()
 

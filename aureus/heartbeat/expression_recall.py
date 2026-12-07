@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from contextlib import suppress
 from contextvars import copy_context
 from dataclasses import dataclass
+from math import sumprod
 from typing import Literal
 from uuid import uuid4
 
@@ -70,6 +71,35 @@ def _query_text(plan: Plan | None) -> str:
     elif plan.reason:
         parts.append(f"Planner 推理：\n{plan.reason}")
     return " ".join("\n\n".join(parts).split())
+
+
+def _select_from_reranked(
+    scored: Sequence[tuple[LanguageEntry, float]],
+    vectors_by_key: dict[str, tuple[float, ...]],
+    *,
+    min_score: float,
+    max_similarity: float,
+    limit: int = _MAX_SELECTED_EXPRESSIONS,
+) -> tuple[list[LanguageEntry], int]:
+    """按分数阈值与轻量向量余弦去重直接从重排序结果中选出 0–5 条（D336）。"""
+    chosen: list[LanguageEntry] = []
+    chosen_vectors: list[tuple[float, ...]] = []
+    dedup_skipped = 0
+    for entry, score in scored:
+        if score < min_score:
+            continue
+        vec = vectors_by_key.get(entry.entry_key)
+        if vec is not None and any(
+            sumprod(vec, prior) > max_similarity for prior in chosen_vectors
+        ):
+            dedup_skipped += 1
+            continue
+        chosen.append(entry)
+        if vec is not None:
+            chosen_vectors.append(vec)
+        if len(chosen) >= limit:
+            break
+    return chosen, dedup_skipped
 
 
 class ExpressionRecall:
@@ -142,10 +172,10 @@ class ExpressionRecall:
                 await asyncio.to_thread(self._index.discard_incompatible, space, len(vector))
                 return None
             rerank_enabled = self._config.expression_rerank_enabled
-            low_energy = energy_tier in (EnergyTier.LOW, EnergyTier.OVERDRAFT)
-            use_reranker = rerank_enabled and self.has_reranker and not low_energy
+            use_reranker = rerank_enabled and self.has_reranker
             vector_limit = self._config.expression_vector_candidates
             pool_size = self._config.expression_rerank_pool_size if use_reranker else vector_limit
+            vectors_by_key = {item.entry.entry_key: item.vector for item in indexed}
             ordered = await asyncio.to_thread(
                 rank_expressions, indexed, vector, pool_size, rerank_pool=use_reranker
             )
@@ -167,9 +197,10 @@ class ExpressionRecall:
                 await recheck()
             if self.space != space:
                 return None
+            reranked_scored: list[tuple[LanguageEntry, float]] | None = None
             if use_reranker:
                 try:
-                    eligible = await self._rerank(query, eligible, model_preference)
+                    reranked_scored = await self._rerank(query, eligible, model_preference)
                 except (CallRejectedError, OrganCallError, ValueError) as error:
                     logger.warning(
                         "表达重排序未采用（%s：%s），使用原向量候选", type(error).__name__, error
@@ -185,19 +216,45 @@ class ExpressionRecall:
                 current = await self._current_fingerprints(scope, avoid)
                 if self.space != space:
                     return None
-                eligible = [
-                    entry
-                    for entry in eligible
-                    if current.get(entry.entry_key) == fingerprint(entry)
-                ]
-            elif rerank_enabled and self.has_reranker and low_energy:
-                logger.warning("表达重排序因精力偏低跳过，使用原向量候选")
+                if reranked_scored is not None:
+                    reranked_scored = [
+                        (entry, score)
+                        for entry, score in reranked_scored
+                        if current.get(entry.entry_key) == fingerprint(entry)
+                    ]
+                else:
+                    eligible = [
+                        entry
+                        for entry in eligible
+                        if current.get(entry.entry_key) == fingerprint(entry)
+                    ]
             elif rerank_enabled and not self._missing_reranker_logged:
                 logger.warning("表达重排序器官未配置，使用原向量候选")
                 self._missing_reranker_logged = True
-            if not eligible:
-                return ""
-            chosen = await self._select(query, eligible)
+            if reranked_scored is not None:
+                if not reranked_scored:
+                    return ""
+                if not self._config.expression_selector_enabled:
+                    chosen, dedup_skipped = _select_from_reranked(
+                        reranked_scored,
+                        vectors_by_key,
+                        min_score=self._config.expression_rerank_min_score,
+                        max_similarity=self._config.expression_rerank_dedup_similarity,
+                    )
+                    logger.info(
+                        "表达重排序直选：候选=%d，最高分=%.4f，阈值=%.4f，去重跳过=%d，入选=%d",
+                        len(reranked_scored),
+                        max(score for _, score in reranked_scored),
+                        self._config.expression_rerank_min_score,
+                        dedup_skipped,
+                        len(chosen),
+                    )
+                else:
+                    chosen = await self._select(query, [entry for entry, _ in reranked_scored])
+            else:
+                if not eligible:
+                    return ""
+                chosen = await self._select(query, eligible)
             current = await self._current_fingerprints(scope, avoid)
             if self.space != space:
                 return None
@@ -487,7 +544,7 @@ class ExpressionRecall:
 
     async def _rerank(
         self, query: str, candidates: Sequence[LanguageEntry], preference: ModelPreference
-    ) -> list[LanguageEntry]:
+    ) -> list[tuple[LanguageEntry, float]]:
         request = RerankRequest(
             query,
             tuple(map(embedding_text, candidates)),
@@ -496,7 +553,7 @@ class ExpressionRecall:
         )
         response = await self._call(request.to_organ_request())
         ranking = RerankResponse.from_organ_response(response)
-        return [candidates[result.index] for result in ranking.scores]
+        return [(candidates[result.index], result.score) for result in ranking.scores]
 
     async def _select(self, query: str, ordered: Sequence[LanguageEntry]) -> list[LanguageEntry]:
         """按 MaiBot 协议让快速模型挑 0–5 条。

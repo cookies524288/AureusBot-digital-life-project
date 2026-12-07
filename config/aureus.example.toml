@@ -653,12 +653,16 @@ cleanup_enabled = true
 # 有未标价的本机回环 OpenAI 兼容 text_embedding 路线时，表达自动使用本地向量（D101、D107）。
 recall_enabled = true
 # 合格来源可自动学习；无可用学习模型时跳过，仍受安全与预算限制。
-# 表达向量召回候选上限，范围 1～50，默认 20（D119、D184）。
+# 未启用或回退重排序时的表达向量召回候选上限，范围 1～50，默认 20（D119、D184）；启用重排序时走下方 expression_rerank_pool_size。
 # expression_vector_candidates = 20
 # D293：配置重排序器官后的表达粗召回上限、精排上限和独立开关。
 # expression_rerank_enabled = true
 # expression_rerank_pool_size = 50
 # expression_rerank_top_k = 15
+# D336：启用重排序后是否再调用 fast_model 二次终选（默认关闭，直接用重排序分数阈值 + 轻量去重选 0～5 条）。
+# expression_selector_enabled = false
+# expression_rerank_min_score = 0.25
+# expression_rerank_dedup_similarity = 0.85
 
 [diary]
 # enabled = true
