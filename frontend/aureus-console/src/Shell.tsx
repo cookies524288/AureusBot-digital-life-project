@@ -2,7 +2,8 @@ import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 
-import { logout, refreshAuth, shutdown } from './lib/auth'
+import { logout, refreshAuth, shutdown, useAuth } from './lib/auth'
+import { openTerminal, restartConsole } from './lib/console-actions'
 import { ConsoleLiveContext, createConsoleLive, type ConsoleLive } from './lib/console-live'
 import { createLiveQueryUpdates } from './lib/live-query'
 import { queryClient } from './lib/query'
@@ -80,8 +81,10 @@ function LiveConnectionBridge({ liveSession }: { liveSession: ReturnType<typeof 
 
 export function ConsoleShell() {
   const appearanceMessage = themePackMessage(useThemePackState())
+  const auth = useAuth()
   const [liveSession] = useState(createConsoleLive)
   const [pending, setPending] = useState(false)
+  const [confirmRestart, setConfirmRestart] = useState(false)
   const [confirmShutdown, setConfirmShutdown] = useState(false)
   const pathname = useRouterState({ select: state => state.location.pathname })
   const resolvedPathname = useRouterState({ select: state => state.resolvedLocation?.pathname })
@@ -150,6 +153,12 @@ export function ConsoleShell() {
           </Fragment>)}
         </div>
         <div className="shell-foot">
+          {auth.mode === 'ready' && auth.canOpenTerminal && <button className="ui-nav-item shell-item" type="button" disabled={pending} title="打开终端" aria-label="打开终端" onClick={() => void perform(openTerminal)}>
+            <Icon className="shell-icon" name="terminal" /><span className="shell-label">打开终端</span>
+          </button>}
+          {auth.mode === 'ready' && auth.canRestart && <button className="ui-nav-item shell-item" type="button" disabled={pending} title="重启" aria-label="重启" onClick={() => setConfirmRestart(true)}>
+            <Icon className="shell-icon" name="refresh" /><span className="shell-label">重启</span>
+          </button>}
           <button className="ui-nav-item shell-item" type="button" disabled={pending} title="退出登录" aria-label="退出登录" onClick={() => void perform(logout)}>
             <Icon className="shell-icon" name="logout" /><span className="shell-label">退出登录</span>
           </button>
@@ -188,6 +197,18 @@ export function ConsoleShell() {
         onConfirm={async () => {
           setConfirmShutdown(false)
           await perform(shutdown)
+        }}
+      />
+      <ConfirmDialog
+        open={confirmRestart}
+        title="重启程序"
+        message={pending ? <span role="status">正在重启，服务恢复后会自动刷新。</span> : '确定要重启 Aureus 吗？'}
+        confirmLabel="确定重启"
+        pending={pending}
+        onCancel={() => setConfirmRestart(false)}
+        onConfirm={async () => {
+          await perform(restartConsole)
+          setConfirmRestart(false)
         }}
       />
     </div>

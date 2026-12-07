@@ -9,15 +9,18 @@ export type SessionStatus = EndpointResponse<'GET /api/status'>
 
 const DEFAULT_BOT_PRONOUN = 'Ta'
 
+type ReadyState = { mode: 'ready'; canOpenTerminal?: true; canRestart?: true }
+
 type AuthState =
   | { mode: 'checking' }
   | { mode: 'login'; message?: string }
   | { mode: 'change'; mandatory: boolean }
-  | { mode: 'ready' }
+  | ReadyState
   | { mode: 'error'; error: Error }
   | { mode: 'shutdown' }
 
 let state: AuthState = { mode: 'checking' }
+let readyState: ReadyState = { mode: 'ready' }
 let botPronoun = DEFAULT_BOT_PRONOUN
 let pendingStatus: Promise<void> | undefined
 let generation = 0
@@ -64,6 +67,7 @@ function resetSession(next: AuthState) {
   generation += 1
   pendingStatus = undefined
   botPronoun = DEFAULT_BOT_PRONOUN
+  readyState = { mode: 'ready' }
   advanceApiSession()
   setAuth(next)
   queryClient.clear()
@@ -91,7 +95,12 @@ export function refreshAuth() {
       setAuth({ mode: 'change', mandatory: true })
     } else {
       botPronoun = response.data.bot_pronoun || DEFAULT_BOT_PRONOUN
-      setAuth({ mode: 'ready' })
+      readyState = {
+        mode: 'ready',
+        ...(response.data.can_open_terminal && { canOpenTerminal: true }),
+        ...(response.data.restart_instance && { canRestart: true }),
+      }
+      setAuth(readyState)
     }
   }).catch((error: Error) => {
     if (current === generation) setAuth({ mode: 'error', error })
@@ -120,7 +129,7 @@ export function requestLogin(next: string = '/overview') {
 
 export function cancelPasswordChange() {
   if (state.mode === 'change' && !state.mandatory) {
-    setAuth({ mode: 'ready' })
+    setAuth(readyState)
   }
 }
 

@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from pathlib import Path
+from time import monotonic, sleep
 
 import httpx
 import pytest
@@ -93,6 +94,84 @@ return {logo, title, entries:[...nav.querySelectorAll('.shell-label')].map(e=>e.
         ".backdropFilter "
         "=== 'blur(0px)', '背景复原');",
     )
+
+
+def test_sidebar_program_actions(page: Browser) -> None:
+    terminal = '.shell-foot button[aria-label="打开终端"]'
+    restart = '.shell-foot button[aria-label="重启"]'
+    assert not page.evaluate(f"!!document.querySelector('{terminal}, {restart}')")
+    page.command(
+        "Page.addScriptToEvaluateOnNewDocument",
+        source="""
+const send = window.fetch.bind(window);
+const key = 'sidebar-action-test';
+const state = JSON.parse(sessionStorage.getItem(key) || '{}');
+state.loads = (state.loads || 0) + 1;
+const record = () => sessionStorage.setItem(key, JSON.stringify(state));
+record();
+window.fetch = async (path, options) => {
+  if (path === '/api/terminal/open' && options?.method === 'POST') {
+    state.terminal = (state.terminal || 0) + 1;
+    record();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    return Response.json({ok: true});
+  }
+  if (path === '/api/restart' && options?.method === 'POST') {
+    state.restarts = (state.restarts || 0) + 1;
+    record();
+    return Response.json({instance: 'old-instance'});
+  }
+  if (path === '/api/status' && state.loads === 1 && state.restarts) {
+    state.polls = (state.polls || 0) + 1;
+    record();
+    if (state.polls === 1) return Response.json({}, {status: 503});
+    if (state.polls === 2) return Response.json({restart_instance: 'old-instance'});
+    return Response.json({restart_instance: 'new-instance'});
+  }
+  if (path === '/api/status') {
+    const response = await send(path, options);
+    return Response.json({...(await response.json()), can_open_terminal: true,
+      restart_instance: 'old-instance'}, {status: response.status});
+  }
+  return send(path, options);
+};
+""",
+    )
+    _navigate(page, "/overview")
+    result = _evaluate(
+        page,
+        f"""
+const controls = selector => document.querySelector(selector);
+const read = () => JSON.parse(sessionStorage.getItem('sidebar-action-test'));
+const terminal = await wait(() => controls('{terminal}'), '打开终端按钮');
+const restart = await wait(() => controls('{restart}'), '重启按钮');
+terminal.click();
+await wait(() => terminal.disabled, '终端请求处理中');
+await wait(() => read().terminal === 1 && !restart.disabled, '终端请求完成');
+restart.click();
+const dialog = await wait(() => document.querySelector('dialog:modal'), '重启确认');
+const action = label => [...dialog.querySelectorAll('button')]
+  .find(node => node.innerText === label);
+action('取消').click();
+await wait(() => !dialog.open, '取消重启');
+const cancelled = !read().restarts;
+restart.click();
+await wait(() => dialog.open, '再次确认');
+action('确定重启').click();
+await wait(() => dialog.querySelector('[role=status]') && restart.disabled, '重启等待');
+return cancelled;
+""",
+    )
+    assert result is True
+    deadline = monotonic() + 5
+    while True:
+        result = page.evaluate("JSON.parse(sessionStorage.getItem('sidebar-action-test'))")
+        assert isinstance(result, dict)
+        if result["loads"] == 2:
+            break
+        assert monotonic() < deadline, "收到新实例后未刷新"
+        sleep(0.05)
+    assert result == {"loads": 2, "polls": 3, "restarts": 1, "terminal": 1}
 
 
 def test_shutdown_dialog_closes_only_on_background(page: Browser) -> None:
