@@ -106,7 +106,7 @@
   --motion-route: 400ms;
   --motion-route-skeleton: 180ms;
   --motion-dialog: 240ms;
-  --motion-route-blur: 8px;
+  --motion-route-blur: 10px;
   --motion-route-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-dialog-blur: 0px;
   --motion-drawer-blur: 0px;

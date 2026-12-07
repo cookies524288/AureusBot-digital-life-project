@@ -52,8 +52,20 @@
       clip-path: polygon(var(--startup-joint), 100% 0, 0 0);
     }
     #startup-shell .startup-upper::before {
-      background: linear-gradient(to right, var(--startup-accent) calc(var(--startup-progress) * 1%),
-        var(--startup-track) calc(var(--startup-progress) * 1%));
+      background:
+        linear-gradient(
+          to right,
+          transparent calc(var(--startup-progress) * 1% - 14%),
+          rgba(255, 255, 255, 0.42) calc(var(--startup-progress) * 1% - 2%),
+          rgba(255, 255, 255, 0.88) calc(var(--startup-progress) * 1%),
+          transparent calc(var(--startup-progress) * 1% + 0.1%)
+        ),
+        linear-gradient(
+          to right,
+          var(--startup-accent) calc(var(--startup-progress) * 1%),
+          var(--startup-track) calc(var(--startup-progress) * 1%)
+        );
+      filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.48)) drop-shadow(0 0 14px rgba(255, 255, 255, 0.22));
     }
     #startup-shell .startup-upper::after {
       background: var(--startup-paper);
@@ -88,10 +100,10 @@
     }
     @keyframes startup-title { from { opacity: 1; } to { opacity: 0; } }
     @keyframes startup-square {
-      0% { opacity: 0; transform: rotate(-135deg) scale(.05); }
+      0% { opacity: 0; transform: rotate(135deg) scale(.05); }
       28% { opacity: 1; transform: rotate(0deg) scale(1); }
       62% { opacity: 1; transform: rotate(-360deg) scale(1); }
-      88%, 100% { opacity: 0; transform: rotate(-225deg) scale(.05); }
+      88%, 100% { opacity: 0; transform: rotate(-495deg) scale(.05); }
     }
     #startup-shell .startup-readout {
       position: absolute;

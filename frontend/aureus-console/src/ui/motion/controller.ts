@@ -25,8 +25,8 @@ const maxFocalTargets = 8
 const maxBodyTargets = 48
 const bodyBandLimit = 5
 const defaultRouteDurationMs = 400
-const defaultFocusBlurPx = 8
-const defaultRouteOffsetY = 6
+const defaultFocusBlurPx = 10
+const defaultRouteOffsetY = 8
 const defaultRouteEase = 'cubic-bezier(0.2, 0, 0, 1)'
 
 type ViewportBounds = Pick<DOMRect, 'top' | 'right' | 'bottom' | 'left'>
