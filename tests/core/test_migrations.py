@@ -452,8 +452,8 @@ def test_open_core_upgrades_qq_group_badges_and_preserves_original(tmp_path: Pat
     paths = AureusPaths(tmp_path / "home")
     clock = ManualClock(NOW)
     _write_synthetic_home(paths)
+    migrations._upgrade_database(paths.database_file, "0009_profile_refresh")
     with closing(_database(paths)) as database, database:
-        create_schema(database)
         database.execute("""
             INSERT INTO inbox_conversations (id, platform, account_id, kind, recipient_id,
                 temporary_group_id, name, first_read_id, last_read_id)
@@ -465,9 +465,8 @@ def test_open_core_upgrades_qq_group_badges_and_preserves_original(tmp_path: Pat
             VALUES (1, 1, '3', '4', '旧群名片', '原件', 'group', 'unverified', 0,
                     '2026-01-02T00:00:00+00:00')
         """)
-    migrations._upgrade_database(paths.database_file, "0009_profile_refresh")
     with open_core(paths, fake_organs=True, clock=clock, to_console=False):
-        assert current_version(paths) == target_version() == "0010_qq_group_badges"
+        assert current_version(paths) == target_version()
     with closing(sqlite3.connect(paths.database_file)) as database:
         assert database.execute("""
             SELECT m.id, m.sender_id, m.sender_name, m.content, m.sender_group_title,
@@ -531,6 +530,7 @@ def test_prepare_database_stamps_existing_rows_unchanged(tmp_path: Path) -> None
             " VALUES ('now', 'user', 'synthetic', 'message', 'keep row', 'user_only')"
         )
     before = _database_snapshot(paths.database_file)
+    _expect_qq_group_badge_columns(before)
     result = prepare_database(paths, ManualClock(NOW))
     assert result.from_version is None
     assert result.to_version == target_version()
@@ -561,6 +561,7 @@ def test_prepare_database_preserves_retired_bundle_vectors(tmp_path: Path) -> No
         database.execute("INSERT INTO memory_bundle_vectors VALUES (?, ?, ?, ?, ?)", row)
 
     before = _database_snapshot(paths.database_file)
+    _expect_qq_group_badge_columns(before)
     result = prepare_database(paths, ManualClock(NOW))
 
     assert result.from_version is None
@@ -614,6 +615,7 @@ def test_prepare_database_preserves_retired_language_package_corpus(tmp_path: Pa
         database.execute("INSERT INTO language_package_corpus VALUES (?)", ("synthetic-digest",))
 
     before = _database_snapshot(paths.database_file)
+    _expect_qq_group_badge_columns(before)
     result = prepare_database(paths, ManualClock(NOW))
 
     assert result.from_version is None
@@ -1709,6 +1711,17 @@ def _track_connections(monkeypatch: pytest.MonkeyPatch) -> list[sqlite3.Connecti
 
     monkeypatch.setattr(sqlite3, "connect", connect)
     return connections
+
+
+def _expect_qq_group_badge_columns(schema: dict[tuple[str, str], str | None]) -> None:
+    key = ("table", "inbox_messages")
+    definition = schema[key]
+    assert definition is not None
+    anchor = ",\n    UNIQUE (conversation_id, message_id)"
+    assert anchor in definition
+    schema[key] = definition.replace(
+        anchor, ", sender_group_title TEXT, sender_group_level TEXT" + anchor
+    )
 
 
 def _database_snapshot(database: Path) -> dict[tuple[str, str], str | None]:
