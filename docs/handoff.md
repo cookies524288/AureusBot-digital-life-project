@@ -11,7 +11,8 @@
 1. **3.203 返工**：
    - `InboxStore.list_conversations()` 增 `include_preview: bool = False`，修复 `PlatformDirectory._read_inbox()` 中 `last_message_preview` 永远为 `None`；
    - 修复 `heartbeat_outcomes.py`（`ENTERED_TASK` 及各早退路径）与 `heartbeat_navigation.py:395` 漏调 `self._navigation.rest()` 导致无聊驱力永久卡死；
-   - 补齐 `PlatformDirectory`、`planner_max_lobby_hops`、同号多私聊歧义、无聊驱力抢占复位离线单测。
+   - 修复实机「连续回复两次」的 3 处 BUG（`wait_conversation` 定时回看语义与禁再排 `wait`、QQ `followup_seconds` 与 `wait` 二选一防双回看、`maybe_start_subagent_callback` 等待 `ReplyOutbox` 清空再启动）并收紧 `_ASYNC_SUBAGENT_GUIDANCE` 搭话提示；
+   - 补齐 `PlatformDirectory`、`planner_max_lobby_hops`、同号多私聊歧义、无聊驱力抢占复位及连发 BUG 回归的离线单测。
 2. **3.204 返工**：
    - 修复 `planner_tools.py:319-328` 中 `QQNativeRequest` 分支跳过 `record_monologue`、缺后置 `still_authorized()` 中断及 `record_tool_status` 清空失败 `reason` 的问题并补单测。
 3. **移除冗余「社交电量（`social_battery`）」+ 拟人行为第三/第四梯队**：
