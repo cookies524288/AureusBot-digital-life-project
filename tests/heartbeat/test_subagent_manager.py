@@ -2,6 +2,7 @@
 
 import asyncio
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -205,6 +206,50 @@ async def test_callback_rechecks_session_after_assembling_job(
     await maybe_start_subagent_callback(heartbeat)
     assert heartbeat._thought is None
     assert not heartbeat._subagent_callbacks
+
+
+async def test_callback_waits_for_web_reply_queue_and_delivery_receipt(
+    rigs: list[Rig], tmp_path: Path,
+) -> None:
+    class SplitReplyOrgans(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.organ_id == "replyer":
+                return OrganResponse("replyer", "这是第一段。///这是还在打字的第二段。")
+            return await super().call(request)
+
+    rig = make_rig(
+        rigs, tmp_path, None, organs=SplitReplyOrgans(None),
+        config=HeartbeatConfig(planner_subagent_async_enabled=True),
+    )
+    heartbeat = rig.heartbeat
+    target = replace(TARGET, channel="web")
+    heartbeat.attach_channel("web", rig.sent.append, confirms_delivery=True)
+    clock = heartbeat._clock
+    assert isinstance(clock, ManualClock)
+    manager = heartbeat._subagent_manager
+    assert manager is not None
+    assert heartbeat.submit(target)
+    await heartbeat.beat()
+    await heartbeat.wait_for_thought()
+    await heartbeat.beat()
+    assert len(rig.sent) == 1 and rig.sent[0].confirm_delivery is not None
+    rig.sent[0].confirm_delivery()
+    manager.spawn(social_scope(target).parameters(), None, target, "查询", _finished)
+    await asyncio.sleep(0)
+    assert len(heartbeat._subagent_callbacks) == 1
+    await heartbeat.beat()
+    assert heartbeat._thought is None and len(rig.sent) == 1
+
+    clock.advance(timedelta(seconds=60))
+    await heartbeat.beat()
+    assert heartbeat._thought is None
+    assert len(rig.sent) == 2 and rig.sent[1].confirm_delivery is not None
+    rig.sent[1].confirm_delivery()
+    await heartbeat.beat()
+    await heartbeat.wait_for_thought()
+    await heartbeat.beat()
+    assert not heartbeat._subagent_callbacks
+    assert any(SECRET in request.prompt for request in rig.organs.requests)
 
 
 @pytest.mark.parametrize("mode", ["halt", "shutdown", "maintenance"])

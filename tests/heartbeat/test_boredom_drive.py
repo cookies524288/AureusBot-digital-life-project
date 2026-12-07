@@ -8,7 +8,12 @@ import pytest
 from aureus.common import BodyConfig, HeartbeatConfig
 from aureus.heartbeat import MessageKind, Perception, TrustLevel
 from aureus.heartbeat.boredom_drive import BoredomActionKind
-from aureus.heartbeat.events import EVENT_BOREDOM_RELIEVED, EVENT_BOREDOM_TRIGGERED
+from aureus.heartbeat.events import (
+    EVENT_BOREDOM_RELIEVED,
+    EVENT_BOREDOM_TRIGGERED,
+    EVENT_REPLY_DELIVERY_FAILED,
+)
+from aureus.heartbeat.heartbeat_navigation import ENTERED_TASK, WEB_KEY
 from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.perception import MessageRoute
@@ -31,11 +36,13 @@ def body_config() -> BodyConfig:
     )
 
 
+@pytest.mark.parametrize("delivered", [True, False])
 async def test_chat_relief_waits_for_web_delivery(
-    test_env: Env, monkeypatch: pytest.MonkeyPatch
+    test_env: Env, monkeypatch: pytest.MonkeyPatch, delivered: bool,
 ) -> None:
     env = test_env
-    rig = env.build(body=body_config(), heartbeat=HeartbeatConfig(typing_delay_enabled=False))
+    config = body_config()
+    rig = env.build(body=config, heartbeat=HeartbeatConfig(typing_delay_enabled=False))
     heartbeat = rig.heartbeat
     heartbeat.attach_channel("web", rig.sent.append)
     submit(rig, channel="web")
@@ -75,12 +82,78 @@ async def test_chat_relief_waits_for_web_delivery(
         row.metadata["action"] == "chat_outreach" for row in rig.records(EVENT_BOREDOM_RELIEVED)
     )
     assert heartbeat._reading is not None and heartbeat._reading.boredom.high
+    assert heartbeat._navigation.hops == 1
+
+    if not delivered:
+        assert sent.report_delivery_failure is not None
+        sent.report_delivery_failure("合成投递失败")
+        await heartbeat.beat()
+        [failure] = rig.records(EVENT_REPLY_DELIVERY_FAILED)
+        assert failure.metadata["reply_id"] == sent.timeline_id
+        assert heartbeat._navigation.boredom_reply_id is None
+        assert heartbeat._boredom_drive._available_after[BoredomActionKind.CHAT_OUTREACH] == (
+            env.clock.now() + timedelta(minutes=config.boredom_retry_cooldown_minutes)
+        )
+        assert all(
+            row.metadata["action"] != "chat_outreach" for row in rig.records(EVENT_BOREDOM_RELIEVED)
+        )
+        return
 
     assert sent.confirm_platform_delivery is not None
     sent.confirm_platform_delivery("delivered")
     await heartbeat.beat()
     assert rig.records(EVENT_BOREDOM_RELIEVED)[-1].metadata["action"] == "chat_outreach"
     assert heartbeat._reading is not None and heartbeat._reading.boredom.level == 0.0
+    assert heartbeat._navigation.hops == 0
+
+
+@pytest.mark.parametrize("exit_mode", ["cancelled", "permission_lost", "wait_not_scheduled"])
+async def test_interrupted_navigation_enters_retry_cooldown(
+    test_env: Env, monkeypatch: pytest.MonkeyPatch, exit_mode: str,
+) -> None:
+    config = body_config()
+    rig = test_env.build(body=config)
+    heart = rig.heartbeat
+    heart.attach_channel("web", rig.sent.append)
+
+    async def plan(request: OrganRequest) -> OrganResponse:
+        if request.context.get("task") == "lobby":
+            action = ToolCall("enter_conversation", "open", {
+                "platform": "web", "kind": "private", "recipient_id": WEB_KEY.recipient_id,
+            })
+        elif exit_mode == "wait_not_scheduled":
+            action = ToolCall("wait", "wait", {"seconds": 5})
+        else:
+            action = ToolCall("stop", "finish", {})
+        return OrganResponse("planner", "", tool_calls=(action,))
+
+    monkeypatch.setattr(test_env.organs, "call", plan)
+    await heart.beat()
+    test_env.clock.advance(timedelta(minutes=20))
+    await heart.beat()
+    assert heart._boredom_drive.action is BoredomActionKind.CHAT_OUTREACH
+    await finish(rig)
+    thought = heart._thought
+    assert thought is not None and thought.task.get_name() == ENTERED_TASK
+    assert heart._navigation.boredom
+    if exit_mode == "cancelled":
+        thought.task.cancel()
+    elif exit_mode == "permission_lost":
+        await heart.wait_for_thought()
+        monkeypatch.setattr(heart, "_session_enabled", lambda key: key != WEB_KEY)
+    else:
+        await heart.wait_for_thought()
+        heart._navigation.current = None
+    heart._boredom_drive._available_after[BoredomActionKind.READ_INBOX] = (
+        test_env.clock.now() + timedelta(hours=1)
+    )
+    await finish(rig)
+    assert not heart._navigation.boredom
+    assert heart._navigation.boredom_reply_id is None
+    assert heart._boredom_drive._available_after[BoredomActionKind.CHAT_OUTREACH] == (
+        test_env.clock.now() + timedelta(minutes=config.boredom_retry_cooldown_minutes)
+    )
+    assert not rig.records(EVENT_BOREDOM_RELIEVED)
 
 
 async def test_planner_skip_preserves_boredom_then_reminiscence_relaxes(

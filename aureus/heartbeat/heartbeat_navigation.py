@@ -233,7 +233,8 @@ class PlannerNavigation:
             )
         ]
         if len(matches) > 1:
-            return "有多个同号会话，请带上目录中的 temporary_group_id，普通私聊用 null。"
+            candidates = json.dumps([entry.key.temporary_group_id for entry in matches])
+            return f"有多个同号会话，请选择 temporary_group_id：{candidates}，普通私聊用 null。"
         if not matches or not self.allows(matches[0].key) or not self._can_act():
             return "未找到仍可进入的会话，请查目录后重新选择。"
         return Plan(
@@ -302,15 +303,16 @@ class PlannerNavigation:
         """定时重新打开大厅，同时释放主思考槽。"""
         self.lobby_due = self.host._clock.now() + timedelta(seconds=seconds)
 
-    def wait_conversation(self, key: ConversationKey, seconds: int) -> None:
+    def wait_conversation(self, key: ConversationKey, seconds: int) -> bool:
         """定时重看仍获准、仍在前台的会话。"""
         if self.current is None or self.current.key != key:
-            return
+            return False
         self.conversation_wait = (
             self.host._clock.now() + timedelta(seconds=seconds),
             EnterPlatformConversation(self.current, 12),
         )
         self.host._wake.set()
+        return True
 
     def remaining(self) -> float:
         """报告距离下一个规划界面回看的秒数。"""
@@ -326,11 +328,13 @@ class PlannerNavigation:
         if host._thought is not None:
             return
         now = host._clock.now()
+        timed = False
         if self.conversation_wait is not None and now >= self.conversation_wait[0]:
             _, entry = self.conversation_wait
             self.conversation_wait = None
             if self.pending_entry is None and self.pending_lobby is None:
                 self.pending_entry = entry
+                timed = True
         if self.lobby_due is not None and now >= self.lobby_due:
             self.lobby_due = None
             self.open_lobby("大厅的等待时间到了。")
@@ -341,7 +345,7 @@ class PlannerNavigation:
             return
         if (entry := self.pending_entry) is not None:
             self.pending_entry = None
-            await self._enter(entry)
+            await self._enter(entry, timed=timed)
             return
         reason, self.pending_lobby = self.pending_lobby, None
         assert reason is not None
@@ -366,7 +370,7 @@ class PlannerNavigation:
         task.add_done_callback(host._on_thought_done)
         host._thought = _Thought(task, (), strategy)
 
-    async def _enter(self, entry: EnterPlatformConversation) -> None:
+    async def _enter(self, entry: EnterPlatformConversation, *, timed: bool = False) -> None:
         host = self.host
         key = entry.entry.key
         arrivals = host._bound_arrivals
@@ -393,6 +397,8 @@ class PlannerNavigation:
                     return
                 self.current = entry.entry
                 await host._maybe_start_thought(navigation_opened=True)
+                if host._thought is None:
+                    self.rest()
                 return
             if inbox.active_conversation != key:
                 self.rest()
@@ -402,16 +408,21 @@ class PlannerNavigation:
             return
         self.current = entry.entry
         target = self._destination(key)
+        if timed:
+            target = replace(target, content="之前决定等待，现在到点回看。")
         record = TimelineRecord(
             id=0,
             timestamp=host._clock.now(),
             actor_type=ActorType.SYSTEM,
-            event_type="conversation_opened",
-            content="你主动打开了聊天窗口。",
+            event_type="conversation_recheck" if timed else "conversation_opened",
+            content=target.content,
             visibility=target.visibility,
         )
         heard = _Heard(target, record, target.trust is TrustLevel.VERIFIED_USER)
-        trace = _RoundTrace(0, timing=RoundTiming(heard.queued_at), started_at=record.timestamp)
+        trace = _RoundTrace(
+            0, timing=RoundTiming(heard.queued_at), started_at=record.timestamp,
+            navigation_recheck=timed,
+        )
         job = replace(
             await host._reply_job((heard,)),
             round_trace=trace,

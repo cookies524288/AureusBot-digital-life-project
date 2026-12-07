@@ -257,9 +257,10 @@ class ConversationPlanning:
         history, key = self.platform_history, job.history_route
         chat, trace = self.chat_plugins, job.round_trace
         timed = trace.timed_chat if trace else None
+        is_recheck = trace is not None and trace.is_timed_recheck
         source = job.target_candidates[-1].perception if job.target_candidates else None
         destination = job.subagent_destination
-        writable = len(job.target_candidates) == 1 and not timed and not review_reason
+        writable = len(job.target_candidates) == 1 and not is_recheck and not review_reason
 
         def planning_current() -> bool:
             return session_current() and (
@@ -365,7 +366,7 @@ class ConversationPlanning:
         options = replace(
             options,
             group_play=bool(key and key.kind == "group" and self._config.qq_emoji_play_enabled),
-            conversation_wait=job.navigation_call is not None,
+            conversation_wait=job.navigation_call is not None and not is_recheck,
             qq_conversation=(
                 key.kind if native and key and key.kind in ("group", "private") else None
             ),
@@ -469,24 +470,27 @@ class ConversationPlanning:
             job.session_context,
             job.subagent_callback_text,
             native.target_guide() if native is not None else "",
-            job.navigation_title + ("\n你刚打开了这个聊天窗口。" if job.navigation_opened else ""),
+            job.navigation_title + (
+                "\n你刚打开了这个聊天窗口。" if job.navigation_opened and not is_recheck else ""
+            ),
         ]
         if not job.navigation_title and (mention_prompt := _mention_pull_prompt(job)):
             additions.append(mention_prompt)
             if trace is not None:
                 trace.mention_pull = job.mention_pull
                 trace.other_mention_count = job.other_mention_count
-        if timed is not None:
+        if is_recheck:
             cause = {
                 "reminder": "定时提醒到期",
                 "wait": "之前决定等待，现在到点回看",
                 "followup": "上次回复已送达，现检查有无新内容",
-            }[timed.kind]
+            }[timed.kind if timed is not None else "wait"]
             additions.append(
                 f"\n【定时回看，并非新来信】{cause}。仅当有值得补充的新内容时才开口，"
-                "不重复上次答复；可以沉默，不能自行再排回看。意图："
-                + json.dumps(timed.note, ensure_ascii=False)
+                "不重复上次答复；可以沉默，不能自行再排回看。"
             )
+            if timed and timed.note:
+                additions.append("意图：" + json.dumps(timed.note, ensure_ascii=False))
         if trace and trace.owner_nudge:
             trace.used_platform_history = True
             additions.append(

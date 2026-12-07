@@ -557,7 +557,7 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, reply: bool)
                 assert sent == ["react"]
                 return OrganResponse("replyer", "收到")
             tools = {tool.name: tool for tool in request.tools}
-            assert {"qq_react", "qq_open_private_chat", "qq_poke", "wait"} <= tools.keys()
+            assert {"qq_react", "qq_open_private_chat", "qq_poke"} <= tools.keys()
             assert "inbox_attention" not in tools
             reply_properties = tools["reply"].parameters["properties"]
             assert "mention_user_id" in reply_properties
@@ -568,7 +568,10 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, reply: bool)
             )
             planner_calls.append(request)
             if len(planner_calls) > 1:
+                assert "wait" not in tools
+                assert "【定时回看，并非新来信】" in request.prompt
                 return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "done", {}),))
+            assert "wait" in tools
             if reply:
                 calls = (
                     ToolCall("reply", "reply", {

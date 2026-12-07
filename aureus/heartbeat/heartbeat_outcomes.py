@@ -100,6 +100,10 @@ async def _collect_finished_thought(self: Heartbeat) -> None:
 
 
 async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
+    def rest_navigation() -> None:
+        if thought.navigation_opened:
+            self._navigation.rest()
+
     kind = thought.task.get_name()
     callback = kind in (CALLBACK_TASK, ENTERED_TASK)
     if kind == LOBBY_TASK:
@@ -118,6 +122,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
     if callback and (
         thought.task.cancelled() or not allows_subagent(self, thought.replying_to[-1].perception)
     ):
+        rest_navigation()
         if not thought.task.cancelled():
             thought.task.exception()
         return
@@ -132,8 +137,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         or (not thought.preserve_inbox_batch and not inbox.permits(residence))
     )
     if thought.inbox_discard_reason is not None or lost_permission:
-        if thought.navigation_opened:
-            self._navigation.rest()
+        rest_navigation()
         if lost_permission:
             self._clear_planner_restarts(self._thought_conversation(thought))
         reason = thought.inbox_discard_reason or "会话已失去阅读权限，未投递。"
@@ -146,6 +150,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             thought.task.exception()
         return
     if thought.planner_run is not None and thought.planner_run.restart_requested:
+        rest_navigation()
         self._record_interrupted_round(thought, "新消息中断了本次规划，未投递。")
         if not self._halt_status.halted:
             self._requeue_reply(thought)
@@ -153,8 +158,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             thought.task.exception()
         return
     if thought.task.cancelled():
-        if thought.navigation_opened:
-            self._navigation.rest()
+        rest_navigation()
         # 先看是不是被取消的：急停取消不该清掉重开上限（D138）。
         await self._record_abandoned(thought, halted=self._halt_status.halted)
         return
@@ -175,10 +179,11 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                 if thought.round_trace is not None:
                     await self._record_reply_reference(thought, outcome.plan, target)
                 await self._navigation.apply(outcome.plan.navigation)
+                return
+        rest_navigation()
         return
     if isinstance(outcome, _ThoughtOutcome) and outcome.timed_out:
-        if thought.navigation_opened:
-            self._navigation.rest()
+        rest_navigation()
         self._record_interrupted_round(thought, "思考超时，本轮未完成。", reason_code="deadline")
         return
     if isinstance(outcome, InboxSelection):
@@ -247,6 +252,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             None,
         )
         if candidate is None:
+            rest_navigation()
             self._record_interrupted_round(thought, "回复目标不在本批，未投递。")
             return
         selected = candidate
@@ -262,20 +268,24 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                 "",
             )
         if failure:
+            rest_navigation()
             self._record_interrupted_round(thought, failure)
             return
     target, target_key = selected.perception, _platform_key(selected)
     if not self._conversation.source_available(selected) or not self._conversation.history_current(
         thought.round_trace
     ):
+        rest_navigation()
         self._record_interrupted_round(thought, "回复原件已不可用，未投递。")
         return
     if target_key is not None and inbox is not None and not inbox.allows(target_key):
+        rest_navigation()
         self._clear_planner_restarts(target_key)
         self._record_interrupted_round(thought, "会话已失去阅读权限，未投递。")
         return
     trace, retention = thought.round_trace, self.history_retention
     if trace and not self._chat_round_current(trace, selected):
+        rest_navigation()
         self._record_interrupted_round(thought, "回看已被新来信替代或叮嘱已失效，不投递。")
         return
     used_platform_history = trace is not None and trace.used_platform_history
@@ -335,34 +345,39 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
     sample_stay = self._weariness_stay
     await self._flush_deferred_records()
     if callback and not allows_subagent(self, target):
+        rest_navigation()
         return
     if kind != CALLBACK_TASK:
         await self._record_reply_reference(thought, outcome.reference_plan, target)
     if self._bound_arrivals != bound_arrivals:
+        rest_navigation()
         self._record_interrupted_round(thought, "绑定用户的来信抢占了注意力，未投递。")
         return
     if outcome.declined:
-        if outcome.plan and outcome.plan.wait_seconds and self.allows_emoji_delivery():
-            if kind != CALLBACK_TASK:
-                await _wait_in_conversation(self, target, outcome.plan.wait_seconds, trace)
-        elif thought.navigation_opened:
-            self._navigation.rest()
+        waiting = bool(
+            kind != CALLBACK_TASK and outcome.plan and outcome.plan.wait_seconds
+            and self.allows_emoji_delivery()
+            and await _wait_in_conversation(self, target, outcome.plan.wait_seconds, trace)
+        )
+        if not waiting:
+            rest_navigation()
         if outcome.plan is not None and not callback:
             if self._hormones is not None and outcome.effects and outcome.effects.may_cold_shoulder:
                 self._hormones.note_decline(person_id, self._clock.now())
             await self._record_declined(thought, outcome.plan, outcome.effects)
         return
     if outcome.response is None and outcome.emoji is None and outcome.qq_action is None:
-        if thought.navigation_opened:
-            self._navigation.rest()
+        rest_navigation()
         if outcome.notice and not callback:
             self._deliver(target, outcome.notice, MessageKind.NOTICE)
         return
     segments = outcome.reply_segments
     if not segments and outcome.emoji is None and outcome.qq_action is None:
+        rest_navigation()
         return
     reply_permission = self._permissions.check(ACTION_REPLY_TO_USER)
     if not reply_permission.allowed:
+        rest_navigation()
         # 器官已经返回了，但此刻不允许说话：这句话不进时间线（它没有说出口）。
         logger.warning("回复被权限检查拦下：%s", reply_permission.reason)
         await self._record_round_delivery_block(thought, "回复权限检查未通过，未投递。")
@@ -415,7 +430,10 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         metadata["reply_segments"] = list(segments)
     if trace and trace.owner_nudge:
         metadata["chat_nudge_id"] = trace.owner_nudge.id
-    if trace and not trace.timed_chat and outcome.plan and outcome.plan.followup_seconds:
+    if (
+        trace and not trace.is_timed_recheck and outcome.plan
+        and outcome.plan.followup_seconds and not outcome.plan.wait_seconds
+    ):
         metadata["followup_seconds"] = outcome.plan.followup_seconds
     if outcome.plan is not None and not used_platform_history and not callback:
         metadata["plan"] = outcome.plan.to_metadata()
@@ -449,9 +467,6 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         visibility=target.visibility,
         metadata=metadata,
     )
-    if metadata.get("boredom_navigation"):
-        self._navigation.boredom_reply_id = reply_record.id
-
     acknowledged = False
     graceful_local_delivery = (
         not callback and self._phase is _Phase.STOPPING and target_key is None and residence is None
@@ -511,6 +526,16 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
 
     confirmed_segments: set[int] = set()
     correction_receipt = self._typo_receipt(target, typo_plans, route_permitted)
+    wait_seconds = outcome.plan.wait_seconds if outcome.plan is not None else 0
+    followup_seconds = metadata.get("followup_seconds", 0)
+
+    async def schedule_recheck() -> None:
+        if not can_deliver():
+            return
+        if wait_seconds:
+            await _wait_in_conversation(self, target, wait_seconds, trace)
+        elif (chat := self._conversation.chat_plugins) is not None:
+            await chat.recheck("followup", target, followup_seconds)
 
     def after_receipt(segment: int | None, accepted: bool) -> ReceiptTail | None:
         nonlocal acknowledged
@@ -532,10 +557,9 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         confirmed_segments.add(segment)
         if (
             kind != CALLBACK_TASK and len(confirmed_segments) == len(segments)
-            and outcome.plan is not None and (wait_seconds := outcome.plan.wait_seconds)
-            and can_deliver()
+            and (wait_seconds or followup_seconds)
         ):
-            self._defer_record(lambda: _wait_in_conversation(self, target, wait_seconds, trace))
+            self._defer_record(schedule_recheck)
         if callback:
             return None
         if not acknowledged:
@@ -567,20 +591,18 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                     cold_sample=cold_sample,
                 )
         chat = self._conversation.chat_plugins
-        if chat is not None and target_key is not None:
+        nudge_id = metadata.get("chat_nudge_id")
+        if chat is not None and target_key is not None and nudge_id:
             nudge_target = target_key
-            if nudge_id := metadata.get("chat_nudge_id"):
-                self._defer_record(lambda: chat.consume_nudge(nudge_target, nudge_id))
-            if (
-                len(confirmed_segments) == len(segments)
-                and (seconds := metadata.get("followup_seconds"))
-            ):
-                self._defer_record(lambda: chat.recheck("followup", target, seconds))
+            self._defer_record(lambda: chat.consume_nudge(nudge_target, nudge_id))
         return tail
 
     if self._bound_arrivals != bound_arrivals:
+        rest_navigation()
         self._record_interrupted_round(thought, "绑定用户的来信抢占了注意力，未投递。")
         return
+    if metadata.get("boredom_navigation"):
+        self._navigation.boredom_reply_id = reply_record.id
     self._deliver_reply(
         target,
         reply_record,
@@ -599,10 +621,11 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
 
 async def _wait_in_conversation(
     self: Heartbeat, target: Perception, seconds: int, trace: _RoundTrace | None,
-) -> None:
-    if trace is not None and trace.timed_chat is not None:
-        return
+) -> bool:
+    if trace is not None and trace.is_timed_recheck:
+        return False
     if target.route is None or not target.route.message_id:
-        self._navigation.wait_conversation(social_scope(target), seconds)
-    elif (chat := self._conversation.chat_plugins) is not None:
-        await chat.recheck("wait", target, seconds)
+        return self._navigation.wait_conversation(social_scope(target), seconds)
+    if (chat := self._conversation.chat_plugins) is not None:
+        return await chat.recheck("wait", target, seconds)
+    return False

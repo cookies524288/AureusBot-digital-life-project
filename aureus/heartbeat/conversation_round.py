@@ -325,6 +325,11 @@ class _RoundTrace:
     record_ids: tuple[int, ...] = ()
     suggestion: SuggestionSnapshot | None = None
     forced_by_must_reply: bool = False
+    navigation_recheck: bool = False
+
+    @property
+    def is_timed_recheck(self) -> bool:
+        return self.timed_chat is not None or self.navigation_recheck
 
     def attention_metadata(self) -> dict[str, object]:
         """仅公开本轮实际使用的截止时间和摘要，不序列化内部路由。"""
@@ -537,7 +542,11 @@ def _organ_request(
         organ_id=organ_id,
         prompt=prompt,
         context={"task": task, "in_reply_to": [record.id for record in job.messages]},
-        purpose=CallPurpose.OPTIONAL if job.round_trace and job.round_trace.timed_chat else purpose,
+        purpose=(
+            CallPurpose.OPTIONAL
+            if job.round_trace and job.round_trace.is_timed_recheck
+            else purpose
+        ),
         system_context=system_context,
         model_preference=job.strategy.model_preference,
     )

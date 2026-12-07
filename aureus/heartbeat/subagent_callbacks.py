@@ -94,6 +94,8 @@ async def maybe_start_subagent_callback(self: Heartbeat) -> None:
         and item.conversation_key == first.conversation_key
     )
     target = replace(first.destination, attachments=(), components=(), quoted_message_id=None)
+    if self._reply_outbox.has_pending(target):
+        return
     summaries = []
     for callback in callbacks:
         finished_at = callback.finished_at or callback.created_at
@@ -122,6 +124,8 @@ async def maybe_start_subagent_callback(self: Heartbeat) -> None:
     )
     # 急停或维护可能在组装材料时清空队列。
     if first not in queued:
+        return
+    if self._reply_outbox.has_pending(target):
         return
     for callback in callbacks:
         queued.remove(callback)

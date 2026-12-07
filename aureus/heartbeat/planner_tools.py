@@ -404,6 +404,7 @@ async def dispatch_planner_tools[Recall](
                     result = replace(
                         reply_plan,
                         wait_seconds=max(reply_plan.wait_seconds, result.wait_seconds),
+                        followup_seconds=0,
                         stay_in_conversation=(
                             True if loop_config.stay_in_conversation
                             else reply_plan.stay_in_conversation

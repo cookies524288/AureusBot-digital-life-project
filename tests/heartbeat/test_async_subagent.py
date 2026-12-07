@@ -18,7 +18,9 @@ from aureus.organs import OrganRequest, OrganResponse, ToolCall
 
 _FIRST = ToolCall("subagent", "first", {"task": "查A"})
 _SECOND = ToolCall("subagent", "second", {"task": "查B"})
-_REPLY = ToolCall("reply", "reply", {"monologue": "我先说一声。", "addressed_to_me": "yes"})
+_REPLY = ToolCall("reply", "reply", {
+    "monologue": "我先说一声。", "addressed_to_me": "yes", "followup_seconds": 20,
+})
 _WAIT = ToolCall("wait", "wait", {"seconds": 60})
 
 
@@ -63,6 +65,7 @@ async def test_dispatch_subagents_and_reply_wait_in_one_round(
 
     assert spawned == tasks
     assert plan is not None and plan.should_reply == reply and plan.wait_seconds == wait
+    assert plan.followup_seconds == (20 if reply and not wait else 0)
     if reply and wait:
         assert plan.stay_in_conversation is True
     terminal_names = [name for name, used in (("reply", reply), ("wait", wait)) if used]

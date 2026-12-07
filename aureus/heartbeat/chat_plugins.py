@@ -303,6 +303,12 @@ class ChatPluginTools:
         due = now + seconds
         with write_transaction(self.inbox.database_path, operation="chat_plugins.add") as db:
             db.execute("DELETE FROM chat_pending WHERE kind='nudge' AND due <= ?", (now,))
+            if kind in ("wait", "followup") and db.execute(
+                "SELECT 1 FROM chat_pending WHERE kind IN ('wait','followup') "
+                "AND source=? AND message=? LIMIT 1",
+                (source_key, source.route.message_id),
+            ).fetchone():
+                return None
             count = db.execute(
                 "SELECT count(*) FROM chat_pending WHERE source=? AND actor=?",
                 (source_key, source.sender_id),
@@ -328,12 +334,13 @@ class ChatPluginTools:
 
     async def recheck(
         self, kind: Literal["wait", "followup"], source: Perception, seconds: int
-    ) -> None:
+    ) -> bool:
         """只给仍是最新来信的原件登记一次回看。"""
         async with self._timed_lock:
             due = await asyncio.to_thread(self._recheck, kind, source, seconds)
             if due is not None:
                 self._next_due = min(self._next_due, due)
+            return due is not None
 
     def _recheck(
         self, kind: Literal["wait", "followup"], source: Perception, seconds: int
@@ -395,7 +402,15 @@ class ChatPluginTools:
                 (self.clock.now().timestamp(),),
             ).fetchone()
             if row:
-                db.execute("DELETE FROM chat_pending WHERE id=?", (row["id"],))
+                if row["kind"] in ("wait", "followup"):
+                    # 旧版本可能为同一来信同时登记两种回看，取最早一条时一起消费。
+                    db.execute(
+                        "DELETE FROM chat_pending WHERE kind IN ('wait','followup') "
+                        "AND source=? AND message=?",
+                        (row["source"], row["message"]),
+                    )
+                else:
+                    db.execute("DELETE FROM chat_pending WHERE id=?", (row["id"],))
             next_due = self._earliest(
                 db.execute("SELECT min(due) FROM chat_pending WHERE kind <> 'nudge'").fetchone()
             )

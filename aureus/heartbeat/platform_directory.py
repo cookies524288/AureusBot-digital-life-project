@@ -100,7 +100,7 @@ class PlatformDirectory:
     ) -> dict[ConversationKey, PlatformConversationEntry]:
         if self._inbox is None:
             return {}
-        rows = self._inbox.list_conversations()
+        rows = self._inbox.list_conversations(include_preview=True)
         priority = {
             key
             for key, *_ in self._inbox.list_mention_conversations(

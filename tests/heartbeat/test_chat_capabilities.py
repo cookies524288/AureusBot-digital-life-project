@@ -11,6 +11,7 @@ import pytest
 from PIL import Image
 
 from aureus.common import HeartbeatConfig, ManualClock
+from aureus.common.sqlite import write_transaction
 from aureus.heartbeat.chat_assets import ApprovedAssets
 from aureus.heartbeat.chat_plugins import ChatPluginTools, ChatRequest
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
@@ -45,6 +46,30 @@ def plugins(store: InboxStore, clock: ManualClock) -> ChatPluginTools:
     result.allows = lambda key: key in (GROUP_KEY, OWNER_KEY)
     result.is_owner = lambda account: account == OWNER
     return result
+
+
+@pytest.mark.asyncio
+async def test_wait_and_followup_share_one_pending_slot(tmp_path: Path) -> None:
+    clock = ManualClock(NOW)
+    inbox = InboxStore(tmp_path / "db", clock)
+    chat = plugins(inbox, clock)
+    source = received(inbox)
+    assert await chat.recheck("wait", source, 5)
+    assert not await chat.recheck("followup", source, 10)
+    # 模拟旧版本存过两种回看。重启后到期取第一条，同时清理同源的后一条。
+    with write_transaction(inbox.database_path, operation="test.legacy_recheck") as db:
+        db.execute(
+            "INSERT INTO chat_pending(kind,source,message,actor,target,note,due) "
+            "SELECT 'followup',source,message,actor,target,note,due+5 "
+            "FROM chat_pending WHERE kind='wait'"
+        )
+    chat = plugins(inbox, clock)
+    clock.advance(timedelta(seconds=5))
+    outcome = await chat.take_due()
+    assert outcome is not None and outcome[0].kind == "wait"
+    clock.advance(timedelta(seconds=5))
+    assert await chat.take_due() is None
+    assert not chat.has_timed_items()
 
 
 @pytest.mark.asyncio

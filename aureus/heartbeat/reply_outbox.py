@@ -140,7 +140,8 @@ class ReplyOutbox:
 
     def has_pending(self, target: Perception) -> bool:
         """查看目标会话是否还在投递之前的回复。"""
-        return _address(target) in self._conversations
+        address = _address(target)
+        return address in self._conversations or address in self._awaiting_receipt
 
     def has_pending_conversation(self, key: ConversationKey) -> bool:
         """查看这个平台会话是否还有没发完的分段。"""
