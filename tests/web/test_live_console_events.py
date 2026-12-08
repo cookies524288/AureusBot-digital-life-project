@@ -181,9 +181,10 @@ def test_user_only_non_internal_message_publishes_chat_event(rig: _EventRig) -> 
 
 
 def test_viewport_topic_is_delivered_without_snapshot_payload(rig: _EventRig) -> None:
-    rig.live.publish(LiveEvent(TOPIC_VIEWPORT))
-
-    assert rig.events[-1] == LiveEvent(TOPIC_VIEWPORT)
+    rig.log_in()
+    with rig.client.websocket_connect("/ws?events=1", headers=ORIGIN) as socket:
+        rig.live.publish(LiveEvent(TOPIC_VIEWPORT))
+        assert socket.receive_json() == {"type": "event", "topic": TOPIC_VIEWPORT, "data": {}}
 
 
 def test_history_uses_recovery_cap_whenever_since_id_is_present(rig: _EventRig) -> None:

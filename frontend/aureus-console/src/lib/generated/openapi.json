@@ -2768,6 +2768,10 @@
             "title": "Mode",
             "type": "string"
           },
+          "model_context_text": {
+            "title": "Model Context Text",
+            "type": "string"
+          },
           "page_index": {
             "title": "Page Index",
             "type": "integer"
@@ -2815,6 +2819,7 @@
           "body_text",
           "status_bar",
           "full_screen_text",
+          "model_context_text",
           "tools_by_category",
           "working_memory"
         ],

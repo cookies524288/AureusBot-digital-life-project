@@ -29,9 +29,9 @@ const consoleSectionKeys = new Map<string, readonly QueryKey[]>([
 ])
 
 const topicKeys = new Map<string, readonly QueryKey[]>([
-  ['timeline', [queryKeys.timeline, queryKeys.overview]],
-  ['inbox', [[...queryKeys.timeline, 'overview-recent'], queryKeys.inbox, [...queryKeys.overview, 'snapshot']]],
-  ['round', [queryKeys.overview]],
+  ['timeline', [queryKeys.timeline, queryKeys.overview, [...queryKeys.monitor, 'pseudo-cli']]],
+  ['inbox', [[...queryKeys.timeline, 'overview-recent'], queryKeys.inbox, [...queryKeys.overview, 'snapshot'], [...queryKeys.monitor, 'pseudo-cli']]],
+  ['round', [queryKeys.overview, [...queryKeys.monitor, 'pseudo-cli']]],
   ['viewport', [[...queryKeys.monitor, 'pseudo-cli']]],
   ['resources', memoryKeys],
   ['resync', [queryKeys.timeline, queryKeys.overview, queryKeys.inbox, queryKeys.monitor,

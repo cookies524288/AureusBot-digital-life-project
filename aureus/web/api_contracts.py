@@ -518,5 +518,6 @@ class PseudoCliSnapshotResponse(BaseModel):
     body_text: str
     status_bar: str
     full_screen_text: str
+    model_context_text: str
     tools_by_category: dict[str, list[PseudoCliToolResponse]]
     working_memory: PseudoCliWorkingMemoryResponse

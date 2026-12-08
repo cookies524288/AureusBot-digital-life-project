@@ -225,11 +225,14 @@ const route = viewport.querySelector('.console-route');
 const skeleton = viewport.querySelector('.console-route-skeleton');
 await wait(() => !route.inert, '总览内容出现');
 link('/timeline').click();
-await wait(() => location.pathname === '/timeline' && route.hasAttribute('data-route-waiting'), '等待时间线就绪');
+await wait(
+  () => location.pathname === '/timeline' && route.hasAttribute('data-route-waiting'),
+  '等待时间线就绪');
 await wait(() => !route.hasAttribute('data-route-waiting'), '内容原位入场开始');
 const skeletonHidden = skeleton.hidden;
-const rootsStatic = [viewport, route].every(node => !node.getAnimations().length
-  && getComputedStyle(node).filter === 'none' && getComputedStyle(node).maskImage === 'none');
+const rootsStatic = [viewport, route].every(node =>
+  !node.getAnimations().length && getComputedStyle(node).filter === 'none'
+  && getComputedStyle(node).maskImage === 'none');
 const blurs = [...document.querySelectorAll('svg[data-aureus-route-blur] feGaussianBlur')];
 const effects = route.getAnimations({subtree: true}).map(animation => animation.effect);
 const focalEffects = effects.filter(effect => {
@@ -238,7 +241,8 @@ const focalEffects = effects.filter(effect => {
 });
 const bodyEffects = effects.filter(effect => {
   const frame = effect.getKeyframes()[0] ?? {};
-  return !String(frame.filter ?? '').includes('blur(') && String(frame.transform ?? frame.translate ?? '') !== '';
+  const transform = String(frame.transform ?? frame.translate ?? '');
+  return !String(frame.filter ?? '').includes('blur(') && transform !== '';
 });
 const bodyDelays = bodyEffects.map(effect => effect.getTiming().delay);
 await wait(() => !route.inert, '动画结束后恢复交互');

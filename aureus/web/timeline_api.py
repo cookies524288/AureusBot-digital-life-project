@@ -690,6 +690,7 @@ def register_timeline_routes(
                 "body_text": "[待机中 · 等待新来信或下次大厅巡检]",
                 "status_bar": "当前没有活动界面。",
                 "full_screen_text": "【当前界面】待机中\n[待机中 · 等待新来信或下次大厅巡检]",
+                "model_context_text": "",
                 "tools_by_category": {},
                 "working_memory": memory,
             }
@@ -718,6 +719,7 @@ def register_timeline_routes(
             "body_text": snapshot.body_text,
             "status_bar": snapshot.status_bar,
             "full_screen_text": snapshot.full_screen_text,
+            "model_context_text": snapshot.model_context_text,
             "tools_by_category": rendered_tools,
             "working_memory": {
                 "summary": memory.get("summary", ""),

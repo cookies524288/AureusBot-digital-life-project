@@ -423,6 +423,7 @@ export interface components {
       "has_newer": boolean;
       "has_older": boolean;
       "mode": "lobby" | "in_conversation" | "idle";
+      "model_context_text": string;
       "page_index": number;
       "pending_newer_count": number;
       "status_bar": string;

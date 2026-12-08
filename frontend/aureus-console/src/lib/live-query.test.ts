@@ -85,3 +85,15 @@ test('连续视野通知合并为一次快照读取', async () => {
   expect(state.client.getQueryData(key)).toBe('测试群第二页')
   updates.stop(); state.stop()
 })
+
+test.each(['viewport', 'inbox', 'round', 'timeline'] as const)('%s 通知会刷新最近一次入模上下文', async topic => {
+  const key = ['monitor', 'pseudo-cli']
+  const state = watch(key, '旧上下文')
+  const updates = createLiveQueryUpdates(state.client)
+  state.write('新大厅或会话上下文')
+  updates.onEvent({ type: 'event', topic })
+  await vi.advanceTimersByTimeAsync(250)
+  expect(state.read).toHaveBeenCalledOnce()
+  expect(state.client.getQueryData(key)).toBe('新大厅或会话上下文')
+  updates.stop(); state.stop()
+})

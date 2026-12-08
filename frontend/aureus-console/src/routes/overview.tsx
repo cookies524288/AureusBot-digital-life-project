@@ -8,6 +8,7 @@ import { OverviewTile, StatusEmitter, useOverviewTilt } from './overview-motion'
 import { apiData } from '../lib/api';
 import { typedGet } from '../lib/typed-api';
 import { queryKeys } from '../lib/query';
+import { organLabel } from '../lib/organ-labels';
 import { runActiveRequest, useInitialReadWait } from '../lib/wait';
 import { accessRevoked, displayError, eventName, formatRecordTime, readTimeline } from './timeline-data';
 import type { ReplyMonologue, TimelineRecord } from './timeline-data';
@@ -108,7 +109,7 @@ function callDuration(milliseconds: number): string {
 }
 
 function CallRow({ call, tool = false, stage }: { call: Record<string, unknown>; tool?: boolean; stage: number }) {
-  const rawName = tool ? plannerAction(String(call.action)) : String(call.label ?? call.organ);
+  const rawName = tool ? plannerAction(String(call.action)) : String(call.label ?? organLabel(String(call.organ ?? '')));
   const name = rawName === flowStages[stage] ? '' : rawName;
   const model = typeof call.model === 'string' ? call.model : '';
   const status = String(call.status ?? '');

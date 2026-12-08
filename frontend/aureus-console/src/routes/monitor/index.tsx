@@ -73,7 +73,12 @@ export default function MonitorPage() {
   const statusFetching = useIsFetching({ queryKey: monitorKeys.status }) > 0
   return <section className="monitor-page" data-view={logs ? 'logs' : 'status'} aria-labelledby="monitor-heading">
     <PageHeader title="观察" headingId="monitor-heading" actions={!logs && <Button size="sm" type="button" disabled={statusFetching}
-        onClick={() => void runActiveRequest(() => client.refetchQueries({ queryKey: monitorKeys.status }))}>刷新状态</Button>} />
+        onClick={() => void runActiveRequest(async () => {
+          await Promise.all([
+            client.refetchQueries({ queryKey: monitorKeys.status }),
+            client.refetchQueries({ queryKey: monitorKeys.pseudoCli }),
+          ])
+        })}>刷新状态</Button>} />
     <div className="monitor-tabs" role="tablist" aria-label="观察视图">
       {[['status', '状态', MONITOR_STATUS_PATH], ['logs', '日志', MONITOR_LOGS_PATH]].map(([id, title, path]) =>
         <button className="ui-tab" key={id} id={`monitor-${id}-tab`} role="tab" type="button" aria-controls={`monitor-${id}-panel`}

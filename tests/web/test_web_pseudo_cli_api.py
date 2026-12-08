@@ -15,6 +15,7 @@ def test_pseudo_cli_requires_login_and_returns_idle_snapshot(tmp_path) -> None:
         assert response.status_code == 200
         assert response.json()["mode"] == "idle"
         assert "等待新来信" in response.json()["full_screen_text"]
+        assert response.json()["model_context_text"] == ""
     finally:
         rig.close()
 
@@ -24,23 +25,24 @@ def test_pseudo_cli_returns_model_screen_and_focus_memory(tmp_path) -> None:
     try:
         rig.log_in()
         rig.heartbeat.pseudo_snapshot = PseudoCliSnapshot(
-            "in_conversation",
-            datetime(2026, 12, 8, tzinfo=UTC),
-            "【当前界面】测试群",
-            "一条消息",
-            "第 1 页",
-            {
+            mode="in_conversation",
+            updated_at=datetime(2026, 12, 8, tzinfo=UTC),
+            title_bar="【当前界面】测试群",
+            body_text="一条消息",
+            status_bar="第 1 页",
+            tools_by_category={
                 "communicate": [{"name": "reply", "description": "回复会话"}],
                 "navigation": [{"name": "scroll_page", "description": "翻页"}],
                 "memory": [],
                 "lobby": [],
             },
-            "【当前界面】测试群\n一条消息\n第 1 页",
-            "测试群",
-            0,
-            True,
-            False,
-            0,
+            full_screen_text="【当前界面】测试群\n一条消息\n第 1 页",
+            active_scope="测试群",
+            page_index=0,
+            has_older=True,
+            has_newer=False,
+            pending_newer_count=0,
+            model_context_text="完整 Planner 上下文\n状态与视野",
         )
         rig.heartbeat.pseudo_memory = {
             "summary": "记住了约定",
@@ -68,6 +70,7 @@ def test_pseudo_cli_returns_model_screen_and_focus_memory(tmp_path) -> None:
         assert response.status_code == 200
         payload = response.json()
         assert payload["full_screen_text"] == rig.heartbeat.pseudo_snapshot.full_screen_text
+        assert payload["model_context_text"] == rig.heartbeat.pseudo_snapshot.model_context_text
         assert payload["tools_by_category"]["窗口与翻页"] == [
             {"name": "scroll_page", "brief": "翻页"}
         ]
