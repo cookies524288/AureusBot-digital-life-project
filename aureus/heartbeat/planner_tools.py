@@ -153,6 +153,7 @@ async def dispatch_planner_tools[Recall](
         if not (slimming and slimming.deferred_tools and tool.deferred)
     }
     request = replace(request, tools=tuple(visible.values()))
+
     recalled_results: list[Recall] = []
     evidence = [] if actions is None else actions
     seen_calls: Counter[tuple[str, str]] = Counter()

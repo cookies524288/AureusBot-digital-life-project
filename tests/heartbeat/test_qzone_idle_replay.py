@@ -122,7 +122,12 @@ async def space_rig(
     channel = QzoneChannel(cast(OneBotTransport, transport))
     people = PeopleDirectory(paths.database_file, factory.clock)
     people.open()
-    rig = factory.make(planner, people=people, impulse_arbiter_enabled=False)
+    rig = factory.make(
+        planner,
+        people=people,
+        impulse_arbiter_enabled=False,
+        unified_lobby_wakeup_enabled=False,
+    )
 
     async def no_profile_like(_target: str, _times: int) -> None:
         pytest.fail("空间浏览不能代为执行 QQ 名片点赞")
@@ -547,7 +552,7 @@ async def test_priority_arrival_cancels_waiting_qzone_planner(space_rig) -> None
 
     assert planner.cancelled and len(planner.space_requests) == 1
     assert transport.calls == [] and rig.records(EVENT_QZONE_ACTION) == []
-    assert [sent.content for sent in rig.sent] == ["收到来信"]
+    assert [sent.content for sent in rig.sent] == ["收到来信。"]
 
 
 @pytest.mark.asyncio

@@ -20,7 +20,15 @@ from aureus.heartbeat import (
 )
 from aureus.timeline import ActorType, TimelineDatabase
 from tests.channels.test_qq_behavior_replay import START, open_replay
-from tests.channels.test_qq_runtime import ACCOUNT, GROUP, IDENTITY, FakeOneBot, event, run_chat
+from tests.channels.test_qq_runtime import (
+    ACCOUNT,
+    GROUP,
+    IDENTITY,
+    FakeOneBot,
+    event,
+    mention_bot,
+    run_chat,
+)
 
 
 @pytest.mark.asyncio
@@ -158,17 +166,20 @@ async def test_cli_scope_lasts_one_process(tmp_path: Path) -> None:
         async with run_chat(paths, "--qq-test-group", str(GROUP)):
             remote = await fake.connections.get()
             await fake.send(remote, **event(21, 2100, "私聊"))
-            await fake.send(remote, **event(22, 2100, "测试群", group=GROUP))
+            await fake.send(remote, **event(22, 2100, mention_bot("测试群"), group=GROUP))
             reply = await fake.messages.get()
             assert reply["group_id"] == str(GROUP)
             assert [part["type"] for part in reply["message"]] == ["text"]
-        async with run_chat(paths, leave_after_reply=True):
+        async with run_chat(paths):
             remote = await fake.connections.get()
-            await fake.send(remote, **event(23, 2100, "重新启动后的私聊"))
+            await fake.send(remote, **event(23, 2100, mention_bot("重新启动后的私聊")))
             reply = await fake.messages.get()
             assert reply["user_id"] == "2100" and "group_id" not in reply
             assert [part["type"] for part in reply["message"]] == ["text"]
-            await fake.send(remote, **event(24, 2100, "其他群", group=GROUP + 1))
+            await fake.send(
+                remote,
+                **event(24, 2100, mention_bot("其他群"), group=GROUP + 1),
+            )
             reply = await fake.messages.get()
             assert reply["group_id"] == str(GROUP + 1)
             assert [part["type"] for part in reply["message"]] == ["text"]

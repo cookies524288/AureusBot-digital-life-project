@@ -72,10 +72,7 @@ async def test_selected_open_loop_closes_only_after_delivered(
     class Organs(ScriptedOrgans):
         async def call(self, request: OrganRequest) -> OrganResponse:
             if request.context.get("task") == "lobby":
-                if public_share:
-                    assert title in request.prompt
-                else:
-                    assert "会话后续" in request.prompt and title not in request.prompt
+                assert title in request.prompt
                 stages.append("lobby")
                 tool = ToolCall("enter_conversation", "enter", {
                     "platform": "web", "kind": "private", "recipient_id": WEB_KEY.recipient_id,
@@ -93,6 +90,7 @@ async def test_selected_open_loop_closes_only_after_delivered(
 
     rig = make_rig([], tmp_path, None, enabled=False, organs=Organs(None), config=HeartbeatConfig(
         impulse_jitter=0, inner_monologue_enabled=False, typing_delay_enabled=False,
+        unified_lobby_wakeup_enabled=False,
     ))
     heart = rig.heartbeat
     heart.update_available_organs(frozenset({"planner", "replyer"}))
@@ -114,7 +112,7 @@ async def test_selected_open_loop_closes_only_after_delivered(
         assert stages == ["lobby", "chat"]
         assert store.list_active(scope=scope) == (entry,)
         summaries, last = await heart.idle_choices_snapshot()
-        assert summaries[0]["title"] == (title if public_share else "会话后续")
+        assert summaries[0]["title"] == title
         assert last is not None
         assert last.kind is ImpulseKind.OPEN_LOOP
         records = rig.timeline.query(TimelineQuery(event_type=EVENT_IMPULSE_DECIDED))
@@ -172,7 +170,7 @@ async def test_unfinished_lobby_open_loop_cools_down(tmp_path: Path, monkeypatch
             return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "stop", {}),))
 
     rig = make_rig([], tmp_path, None, enabled=False, organs=Stops(None), config=HeartbeatConfig(
-        impulse_jitter=0, inner_monologue_enabled=False,
+        impulse_jitter=0, inner_monologue_enabled=False, unified_lobby_wakeup_enabled=False,
     ))
     heart = rig.heartbeat
     clock = heart._clock

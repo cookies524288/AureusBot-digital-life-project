@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 from aureus.actions.web import WebPage
 from aureus.attention import build_working_memory_summary_request
+from aureus.attention.focus_memory import build_focus_select_request
 from aureus.common import AttentionDriftConfig
 from aureus.common.language_prompts import (
     LANGUAGE_EXPRESSION_ITEM,
@@ -463,6 +464,19 @@ def build_prompt_scenes(
                 ],
                 ModelPreference.PREFERRED,
             ),
+        )
+    if "working_memory_focus" in tasks:
+        add(
+            "working_memory_focus",
+            "working_memory_focus",
+            "FOCUS 当前页精选工作记忆",
+            build_focus_select_request(
+                [sample(1, ActorType.PERSON, "〔当前页的一条消息〕")],
+                "用户",
+                None,
+                ModelPreference.PREFERRED,
+            ),
+            "",
         )
     if "image_description" in tasks:
         scenes.extend(

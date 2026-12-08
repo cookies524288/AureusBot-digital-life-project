@@ -498,6 +498,7 @@ def open_core(
                     feedback=feedback,
                     hormones=hormones,
                     mood=mood,
+                    prompts=models.prompts,
                 ),
                 memory=HeartbeatMemoryDeps(
                     memory=memory,

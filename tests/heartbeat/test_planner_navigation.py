@@ -1,11 +1,13 @@
 """大厅工具通过实际心跳打开零未读会话并返回。"""
 
-from datetime import timedelta
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from aureus.common import HeartbeatConfig, ManualClock
+from aureus.heartbeat import Heartbeat
 from aureus.heartbeat.heartbeat_navigation import WEB_KEY
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
@@ -13,11 +15,16 @@ from aureus.heartbeat.planner_navigation import (
     EnterConversation,
     EnterPlatformConversation,
     LeaveConversation,
+    ListConversations,
+    ListPlatformConversations,
 )
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_directory import PlatformConversationEntry
+from aureus.heartbeat.pseudo_cli import ViewportPage, render_conversation_cli
+from aureus.identity import Identity
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
-from aureus.timeline import VisibilityScope
+from aureus.safety import EmergencyStop, PermissionChecker
+from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from tests.heartbeat.test_judging_flow import ScriptedOrgans, make_rig
 
 
@@ -110,6 +117,194 @@ async def test_navigation_limit_closes_lobby_and_rests(tmp_path: Path) -> None:
         assert not leave.navigation.open_lobby
         await navigation.apply(leave.navigation)
         assert navigation.hops == 0 and navigation.pending_lobby is None
+    finally:
+        await heart.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
+
+
+@pytest.mark.asyncio
+async def test_platform_conversation_list_updates_shared_viewport_and_event(
+    tmp_path: Path,
+) -> None:
+    rig = make_rig([], tmp_path, None)
+    heart = rig.heartbeat
+    heart.attach_channel("web", rig.sent.append)
+    navigation = heart._navigation
+    heart.live_events.resume()
+    topics: list[str] = []
+    unsubscribe = heart.live_events.subscribe(lambda event: topics.append(event.topic))
+    try:
+        result = await navigation.tool(
+            ListPlatformConversations("web", ListConversations())
+        )
+        assert isinstance(result, str) and '"recipient_id": "local"' in result
+        snapshot = heart.pseudo_cli_snapshot()
+        assert snapshot is not None
+        assert snapshot.mode == "lobby"
+        assert "【web 收件箱 · 会话列表】" in snapshot.title_bar
+        assert "[private] (local)" in snapshot.body_text and "未读 0" in snapshot.body_text
+        assert topics == ["viewport"]
+    finally:
+        unsubscribe()
+        await heart.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["latest-page", "older-page", "lobby", "directory"])
+async def test_arriving_inbox_message_refreshes_current_view_without_moving_page(
+    tmp_path: Path, mode: str,
+) -> None:
+    page_index = int(mode == "older-page")
+    clock = ManualClock(datetime(2026, 12, 8, tzinfo=UTC))
+    timeline = TimelineDatabase(tmp_path / "inbox.db", clock)
+    timeline.open()
+    store = InboxStore(tmp_path / "inbox.db", clock)
+    stop = EmergencyStop(tmp_path / "halt.json", clock)
+    identity = Identity.model_validate(
+        {
+            "facts": {"name": "小绿", "birthday": "2000-01-01"},
+            "user": {"name": "阿明", "accounts": [{"platform": "qq", "id": "bot"}]},
+            "persona": {"immutable": "温和。"},
+        }
+    )
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=ScriptedOrgans(None),
+        identity=identity,
+        config=HeartbeatConfig(viewport_page_size=10),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+    )
+    sent = []
+    heart.attach_channel("qq", sent.append)
+    key = ConversationKey("qq", "bot", "private", "friend")
+    heart._platform_route_allowed = lambda _candidate: True
+    navigation = heart._navigation
+    navigation.current = PlatformConversationEntry(key, "好友")
+    navigation.page_index = page_index
+    navigation.pending_newer_count = 2
+    initial_snapshot = replace(
+        render_conversation_cli(
+            "QQ 私聊：好友",
+            ViewportPage("好友", page_index, None, True, page_index > 0, 2, None, ()),
+            {}, clock.now(),
+        ),
+        model_context_text="最近一次真实入模文本",
+    )
+    if mode in {"lobby", "directory"}:
+        async def empty_roster() -> list[tuple[str, str]]:
+            return []
+
+        navigation.current = None
+        navigation.register_qq("bot", empty_roster, empty_roster)
+        await navigation.render_lobby()
+        if mode == "directory":
+            result = await navigation.tool(ListPlatformConversations(
+                "qq", ListConversations(kind="private", only_unread=True),
+            ))
+            assert isinstance(result, str) and '"conversations": []' in result
+        lobby = heart.pseudo_cli_snapshot()
+        assert lobby is not None
+        initial_snapshot = replace(lobby, model_context_text=initial_snapshot.model_context_text)
+    heart.set_pseudo_cli_snapshot(initial_snapshot)
+    heart.live_events.resume()
+    topics: list[str] = []
+    unsubscribe = heart.live_events.subscribe(lambda event: topics.append(event.topic))
+    try:
+        inbox = heart._platform_inbox
+        assert inbox is not None
+        heart.set_inbox_route_filter(lambda _candidate: True)
+        inbox.allows = lambda _candidate: True
+        heart.wake_up()
+        perception = Perception(
+            "qq",
+            "friend",
+            "新到的私聊消息",
+            VisibilityScope.USER_ONLY,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("bot", "private", "friend", "m-1"),
+        )
+        message = store.add(perception)
+        assert message is not None
+        assert heart.on_inbox_message(message) is None
+        if mode in {"directory", "lobby"}:
+            second = store.add(
+                replace(perception, route=MessageRoute("bot", "private", "friend", "m-2"))
+            )
+            assert second is not None and heart.on_inbox_message(second) is None
+        if navigation._viewport_task is not None:
+            await navigation._viewport_task
+        snapshot = heart.pseudo_cli_snapshot()
+        assert snapshot is not None
+        assert snapshot.mode == initial_snapshot.mode
+        assert snapshot.model_context_text == "最近一次真实入模文本"
+        if mode == "directory":
+            assert "qq 收件箱 · 会话列表" in snapshot.title_bar
+            assert "[private] (friend) 未读 2" in snapshot.body_text
+        elif mode == "lobby":
+            assert "qq 未读 2 条" in snapshot.body_text
+        elif page_index:
+            assert snapshot.page_index == 1 and snapshot.pending_newer_count == 3
+            assert "新到的私聊消息" not in snapshot.body_text
+        else:
+            assert "新到的私聊消息" in snapshot.body_text
+            assert snapshot.page_index == 0 and snapshot.pending_newer_count == 0
+            assert snapshot.model_context_text == "最近一次真实入模文本"
+            rows = store.list_conversations()
+            assert rows[0].unread_count == 1
+        assert topics == (["inbox", "inbox", "viewport"] if mode in {"directory", "lobby"}
+                          else ["inbox", "viewport"])
+        if mode == "lobby":
+            navigation.note_new_messages(key, 1)
+            pending = navigation._viewport_task
+            assert pending is not None
+            await heart.shut_down()
+            assert pending.done() and navigation._viewport_task is None
+    finally:
+        unsubscribe()
+        await heart.shut_down()
+        timeline.close()
+
+
+@pytest.mark.asyncio
+async def test_reply_uses_last_planner_page_when_live_window_moves(tmp_path: Path) -> None:
+    class ScrollingOrgans(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.context.get("task") == "plan":
+                if not request.tool_history:
+                    return OrganResponse("planner", "", tool_calls=(
+                        ToolCall("scroll_page", "back", {"direction": "older"}),
+                    ))
+                assert "旧页样本" in request.tool_history[-1].results[0].content
+                rig.timeline.append(
+                    "message", "规划途中入箱", ActorType.USER, metadata={"channel": "web"}
+                )
+                moved = await heart._navigation.navigate_page("latest")
+                assert not isinstance(moved, str) and "规划途中入箱" in moved[1].body_text
+            return await super().call(request)
+
+    rig = make_rig(
+        [], tmp_path, None, organs=ScrollingOrgans(None), enabled=False,
+        config=HeartbeatConfig(viewport_page_size=10, focus_working_memory_enabled=False),
+    )
+    heart = rig.heartbeat
+    heart.attach_channel("web", rig.sent.append)
+    try:
+        for index in range(10):
+            rig.timeline.append("message", f"旧页样本{index}", ActorType.USER,
+                                metadata={"channel": "web"})
+        assert heart.submit(Perception("web", "local", "最新页的目标", VisibilityScope.USER_ONLY,
+                                       TrustLevel.VERIFIED_USER))
+        await heart.beat()
+        await heart.wait_for_thought()
+        request = next(request for request in rig.organs.requests if request.organ_id == "replyer")
+        assert "旧页样本0" in request.prompt
+        assert "最新页的目标" not in request.prompt and "规划途中入箱" not in request.prompt
     finally:
         await heart.shut_down()
         rig.timeline.close()

@@ -178,14 +178,6 @@ class ConversationFeedback:
         empathic = await self._empathy_focus.active(
             trigger for trigger in extra if trigger.is_empathy
         )
-        if not job.empathy_detail_for_all:
-            visible_ids = set(job.history_ids)
-            empathic = tuple(
-                trigger
-                if trigger.source_record_id in visible_ids
-                else replace(trigger, person_id=None, reason="另一段对话里的事")
-                for trigger in empathic
-            )
         effective_triggers = (*empathic, *(trigger for trigger in extra if not trigger.is_empathy))
         effects = (
             hormones.effects(
@@ -213,7 +205,7 @@ class ConversationFeedback:
             )
 
         mood = job.read_mood(now, effective_triggers) if job.read_mood is not None else None
-        full_context, replyer_context = job.build_contexts(
+        planner_emotion, replyer_emotion = job.build_contexts(
             hormone_context(plan_first=strategy.plan_first),
             hormone_context(plan_first=False),
             mood.summary if mood is not None else None,
@@ -221,8 +213,8 @@ class ConversationFeedback:
         return replace(
             job,
             strategy=strategy,
-            full_context=full_context,
-            replyer_context=replyer_context,
+            planner_emotion_context=planner_emotion,
+            replyer_emotion_context=replyer_emotion,
             effects=effects,
             mood_reading=mood,
         )

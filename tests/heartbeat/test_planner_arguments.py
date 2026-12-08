@@ -242,6 +242,20 @@ def test_tool_schema_describes_accepted_argument_shapes() -> None:
     assert "单个字符串" in keywords
 
 
+def test_memory_and_assistant_tools_are_classified_as_memory() -> None:
+    memory_tools = planner_tools(PlannerToolOptions(recall=True), slimming=True)
+    memory_categories = {tool.name: tool.category for tool in memory_tools}
+    assert memory_categories["query_memory"] == "memory"
+    assert memory_categories["tool_search"] == "memory"
+    assert memory_categories["read_tool_result"] == "memory"
+
+    subagent_tools = planner_tools(PlannerToolOptions(subagent=True, subagent_async=True))
+    subagent_categories = {tool.name: tool.category for tool in subagent_tools}
+    assert subagent_categories["subagent"] == "memory"
+    assert subagent_categories["subagent_status"] == "memory"
+    assert subagent_categories["subagent_cancel"] == "memory"
+
+
 def test_slimming_and_session_note_tools_normalize_ints_and_legacy_fields() -> None:
     search_data = _validated(
         "tool_search",

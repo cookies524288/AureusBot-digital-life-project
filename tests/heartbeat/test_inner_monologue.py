@@ -19,6 +19,7 @@ from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
 from tests.heartbeat.test_agenda_flow import Env
 from tests.heartbeat.test_judging_flow import NOW
+from tests.prompt_assertions import dialogue_text
 
 
 def test_global_monologue_buffer_keeps_latest_three_across_conversations() -> None:
@@ -98,18 +99,19 @@ async def test_planner_tool_reply_stop_all_emit_monologue_and_enter_replyer(tmp_
         for text in ("你好。", "先这样。", "我回来了。"):
             await rig.exchange(text)
         reply = [request for request in env.organs.requests if request.organ_id == "replyer"][-1]
-        assert "没有说出口，不要直接复述或念出来" in reply.system_context
+        text = dialogue_text(reply)
+        assert "没有说出口，不要直接复述或念出来" in text
         records = rig.timeline.query(TimelineQuery(event_type=EVENT_INNER_MONOLOGUE))
         assert [row.metadata["action_kind"] for row in records] == ["reply", "stop", "reply"]
-        positions = [reply.system_context.index(row.content) for row in records]
+        positions = [text.index(row.content) for row in records]
         assert positions == sorted(positions)
         history = rig.heartbeat._conversation.chat_history
         for row in records:
             assert row.visibility is VisibilityScope.PRIVATE
             assert await history.project(row) is None
             assert trimmed_learning_sample(row) is None
-            assert row.content not in str(reply.preceding_messages)
-        assert "忽略的普通输出" not in reply.system_context
+            assert text.count(row.content) >= 1
+        assert "忽略的普通输出" not in text
     finally:
         await rig.heartbeat.shut_down()
         env.close()

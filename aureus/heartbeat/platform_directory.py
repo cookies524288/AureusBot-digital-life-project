@@ -84,6 +84,7 @@ class PlatformDirectory:
         self._special_accounts = special_accounts
         self._local = local
         self._platforms: dict[str, _Platform] = {}
+        self._rosters: dict[str, tuple[dict[ConversationKey, str], tuple[str, ...]]] = {}
 
     def register(
         self,
@@ -93,6 +94,7 @@ class PlatformDirectory:
     ) -> None:
         """登记当前接入账号的名单读取器。"""
         self._platforms[platform] = _Platform(account_id, readers)
+        self._rosters.pop(platform, None)
 
     def _read_inbox(
         self,
@@ -137,15 +139,18 @@ class PlatformDirectory:
             )
         }
 
-    async def list_platform_conversations(self, platform: str) -> ConversationDirectory:
+    async def list_platform_conversations(
+        self, platform: str, *, read_roster: bool = True
+    ) -> ConversationDirectory:
         """合并实时名单与收件箱。名单失败时保留已有会话并说明来源。"""
         entries = {
             key: entry
             for key, entry in (await self.local_entries()).items()
             if key.platform == platform
         }
-        notices = []
-        if (provider := self._platforms.get(platform)) is not None:
+        roster: dict[ConversationKey, str] = {}
+        notices: list[str] = []
+        if read_roster and (provider := self._platforms.get(platform)) is not None:
             for kind, read in provider.readers.items():
                 try:
                     names = await read()
@@ -156,8 +161,12 @@ class PlatformDirectory:
                     continue
                 for identifier, name in names:
                     key = ConversationKey(platform, provider.account_id, kind, identifier)
-                    previous = entries.get(key, PlatformConversationEntry(key, identifier))
-                    entries[key] = replace(previous, display_name=name or previous.display_name)
+                    roster[key] = name
+            self._rosters[platform] = roster, tuple(notices)
+        roster, saved_notices = self._rosters.get(platform, ({}, ()))
+        for key, name in roster.items():
+            previous = entries.get(key, PlatformConversationEntry(key, key.recipient_id))
+            entries[key] = replace(previous, display_name=name or previous.display_name)
         epoch = datetime.min.replace(tzinfo=UTC)
         ordered = [entry for entry in entries.values() if self._allows(entry.key)]
         ordered.sort(key=lambda entry: (entry.display_name.casefold(), entry.key.parameters()))
@@ -169,7 +178,7 @@ class PlatformDirectory:
             ),
             reverse=True,
         )
-        return ConversationDirectory(tuple(ordered), tuple(notices))
+        return ConversationDirectory(tuple(ordered), saved_notices)
 
     async def unread_overview(
         self,

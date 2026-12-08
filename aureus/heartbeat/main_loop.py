@@ -42,6 +42,7 @@ from aureus.common.web_identity import WEB_CHANNEL_NAME
 from aureus.core import CognitiveObserver, CognitiveState
 from aureus.heartbeat import (
     exploration_runner,
+    focus_runtime,
     heartbeat_channels,
     heartbeat_controls,
     heartbeat_delivery,
@@ -121,11 +122,7 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.heartbeat.initiative_runner import InitiativeTracker
 from aureus.heartbeat.language_curation import LanguageCuration
 from aureus.heartbeat.language_maintenance import LanguageMaintenance
-from aureus.heartbeat.live import (
-    TOPIC_VIEWPORT,
-    LiveEvent,
-    LiveEventHub,
-)
+from aureus.heartbeat.live import LiveEventHub
 from aureus.heartbeat.memory_consolidation import MemoryConsolidator
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource
 from aureus.heartbeat.nightly_coordinator import NightlyCoordinator
@@ -137,6 +134,7 @@ from aureus.heartbeat.perception import (
 from aureus.heartbeat.platform_history import PlatformHistory
 from aureus.heartbeat.proactive_coordinator import ProactiveCoordinator
 from aureus.heartbeat.profile_memory_coordinator import ProfileMemoryCoordinator
+from aureus.heartbeat.pseudo_cli import PseudoCliSnapshot
 from aureus.heartbeat.qq_social import QQSocialReceipts
 from aureus.heartbeat.quote_distance import QuoteReceipts
 from aureus.heartbeat.recall import MemoryTracker
@@ -144,7 +142,6 @@ from aureus.heartbeat.reply_outbox import (
     ReplyOutbox,
 )
 from aureus.heartbeat.round_trace import BackgroundImageTrace, observed_organ_call
-from aureus.heartbeat.session_notes import SessionSettings, normalize_session_scope
 from aureus.heartbeat.social_observer import SocialObserver
 from aureus.heartbeat.subagent import SubagentWeb
 from aureus.heartbeat.subagent_manager import SubagentManager, SubagentTaskRecord
@@ -160,13 +157,9 @@ from aureus.organs import (
 from aureus.organs.topology import resolve_task_organ
 from aureus.people.social_ledger import SocialLedger
 from aureus.safety import (
-    ACTION_CALL_ORGAN,
     HaltStatus,
 )
 from aureus.timeline import (
-    ActorType,
-    TimelineQuery,
-    TimelineRecord,
     VisibilityScope,
 )
 from aureus.timeline.focus_memory import FocusMemoryStore
@@ -252,7 +245,8 @@ class Heartbeat:
         self._working_memory = working_memory
         self.focus_memory_store = FocusMemoryStore(timeline._db_path)
         self.focus_memory_store.open()
-        self._pseudo_cli_snapshot = None
+        self._pseudo_cli_snapshot: PseudoCliSnapshot | None = None
+        self._prompts = deps.core.prompts
         self._focus_memory = FocusMemory(self.focus_memory_store, timeline)
         self._focus_tasks: set[asyncio.Task[None]] = set()
         self._focus_compaction_task: asyncio.Task[None] | None = None
@@ -728,135 +722,21 @@ class Heartbeat:
         """此刻回复会带多少条最近对话，与实际回复共用档位和压力降档规则（D84）。"""
         return self._current_strategy().message_limit
 
-    async def working_memory_summaries(self) -> dict[str, str]:
-        """读取本次运行仍有效的总摘要，供管理网页展示。"""
-        return await self._working_memory.summaries() if self._working_memory is not None else {}
-
-    def pseudo_cli_snapshot(self):
-        """返回最近一次由心跳构造的模型视野快照。"""
-        return self._pseudo_cli_snapshot
-
-    async def pseudo_cli_memory_snapshot(self) -> dict[str, object]:
-        """读取观察页需要的精选记忆、摘要、轨迹与最近独白。"""
-        items = await self._timeline.async_read(self.focus_memory_store.items, 200)
-        activities = await self._timeline.async_read(
-            self.focus_memory_store.activities, self._config.focus_activity_retain
-        )
-        focus_summaries = await self._timeline.async_read(self.focus_memory_store.summaries)
-        monologues = await self._timeline.async_query(
-            TimelineQuery(
-                event_type="inner_monologue", actor_type=ActorType.ME, latest=True, limit=3
-            )
-        )
-        records = await self._timeline.async_read(
-            lambda: [self._timeline.get(int(item["record_id"])) for item in items]
-        )
-        content_by_id = {record.id: record.content for record in records if record is not None}
-        enriched_items = [
-            {
-                **item,
-                "content": content_by_id.get(int(item["record_id"]), ""),
-                "scope": item.get("scope_label", ""),
-            }
-            for item in items
-        ]
-        return {
-            "summary": focus_summaries[-1]["content"] if focus_summaries else "",
-            "items": enriched_items,
-            "activities": [
-                {"timestamp": item["timestamp"], "kind": item["kind"], "summary": item["summary"]}
-                for item in activities
-            ],
-            "monologues": [record.content for record in monologues],
-        }
-
-    async def _summarize_focus_memory(self) -> None:
-        if (
-            not self._config.focus_working_memory_enabled
-            or not self._config.working_memory_enabled
-            or "utils" not in self._available_organs
-            or self._current_strategy().effective_tier is EnergyTier.OVERDRAFT
-            or self._stop_requested
-            or self._maintenance_paused
-            or self._thought is not None
-            or self._pending
-            or self._unanswered
-            or not self._permissions.check(ACTION_CALL_ORGAN).allowed
-        ):
-            return
-        if self._focus_compaction_task is not None and not self._focus_compaction_task.done():
-            return
-
-        async def compact() -> None:
-            await self._focus_memory.compact(
-                self._config.working_memory_capacity,
-                self._config.working_memory_retain,
-                self._clock.now(),
-                self._call_organ,
-                self._current_strategy().model_preference,
-            )
-            self._publish_pseudo_cli_change()
-
-        self._focus_compaction_task = asyncio.create_task(
-            compact(), name="aureus-focus-memory-compaction"
-        )
-        self._focus_compaction_task.add_done_callback(self._on_focus_task_done)
-        self._focus_tasks.add(self._focus_compaction_task)
-
-    def _publish_pseudo_cli_change(self) -> None:
-        self.live_events.publish(LiveEvent(TOPIC_VIEWPORT))
-
-    def _on_focus_task_done(self, task: asyncio.Task[None]) -> None:
-        self._focus_tasks.discard(task)
-        if task.cancelled():
-            return
-        try:
-            task.result()
-        except Exception:
-            logger.exception("精选工作记忆后台任务失败")
-
-    async def _record_focus_rule_message(self, record: TimelineRecord) -> None:
-        if not self._config.focus_working_memory_enabled:
-            return
-        scope = record.metadata.get("recipient_id") or record.metadata.get("channel", "")
-        await asyncio.to_thread(
-            self._focus_memory.record_rule_items,
-            (record,),
-            reason="自己发出的消息",
-            scope_label=str(scope),
-            now=self._clock.now(),
-        )
-        self._publish_pseudo_cli_change()
-
     def set_pseudo_cli_snapshot(self, snapshot) -> None:
         """更新心跳当前视野并发布轻量观察事件。"""
-        self._pseudo_cli_snapshot = snapshot
-        self._publish_pseudo_cli_change()
+        focus_runtime.set_pseudo_cli_snapshot(self, snapshot)
 
-    def language_learning_status(self) -> dict[str, object]:
-        """只读的后台学习状态；不包含消息正文或会话标识。"""
-        return {
-            "pending": self._language_pending(),
-            "dropped": sum(
-                learner.pending.dropped_count for learner in self._language_learners.values()
-            ),
-            "status": self._language_last_status,
-            "next_at": next_at.isoformat() if (next_at := self._language_due_at()) else None,
-        }
+    pseudo_cli_snapshot = focus_runtime.pseudo_cli_snapshot
+    language_learning_status = heartbeat_learning.language_learning_status
 
-    def working_memory_capacity(self) -> int | None:
-        """工作记忆启用时返回生效的配置容量。"""
-        return self._config.working_memory_capacity if self._config.working_memory_enabled else None
-
-    async def working_memory_focus(self) -> tuple[int, int | None] | None:
-        """管理网页所见的工作记忆容量和最早焦点；停用时沿用对话窗口。"""
-        if (
-            self._working_memory is None
-            or not self._config.working_memory_enabled
-            or not self._working_memory.is_ready
-        ):
-            return None
-        return self._config.working_memory_capacity, await self._working_memory.focus_boundary()
+    working_memory_summaries = focus_runtime.working_memory_summaries
+    pseudo_cli_memory_snapshot = focus_runtime.pseudo_cli_memory_snapshot
+    _summarize_focus_memory = focus_runtime.summarize_focus_memory
+    _publish_pseudo_cli_change = focus_runtime.publish_pseudo_cli_change
+    _on_focus_task_done = focus_runtime.on_focus_task_done
+    _record_focus_rule_message = focus_runtime.record_focus_rule_message
+    working_memory_capacity = focus_runtime.working_memory_capacity
+    working_memory_focus = focus_runtime.working_memory_focus
 
     _describe_signals = heartbeat_observation._describe_signals
 
@@ -908,16 +788,7 @@ class Heartbeat:
     _record_identity_changes = heartbeat_lifecycle._record_identity_changes
     _announced_version = heartbeat_lifecycle._announced_version
 
-    async def beat(self) -> None:
-        """跳一拍；等待读写时让出循环，但不让另一拍并行改状态。
-
-        Raises:
-            RuntimeError: 心跳没有在运行。
-        """
-        async with self._beat_lock:
-            if self._phase is not _Phase.RUNNING:
-                raise RuntimeError("心跳没有在运行，不能跳")
-            await self._beat()
+    beat = heartbeat_lifecycle.beat
 
     async def _beat(self) -> None:
         self._collect_indexing_error()
@@ -955,6 +826,8 @@ class Heartbeat:
         diary_running = bool(self._thought and self._thought.task.get_name() == "aureus-diary")
         await self._collect_finished_thought()
         await self._nightly.refresh_reflection()
+        if self._config.focus_working_memory_enabled:
+            self._focus_memory.set_nightly_reflection(self._nightly.reflection_text)
         await self._flush_deferred_records()
         await self._collect_finished_judgments()
         await heartbeat_rounds.take_active_inbox(self, inbox)
@@ -1099,36 +972,9 @@ class Heartbeat:
 
     _maybe_start_thought = heartbeat_rounds._maybe_start_thought
 
-    def _session_learning_enabled(self, scope: str) -> bool:
-        """默认关闭学习；仅会话设置显式开启时允许采集与学习。"""
-        return self.session_settings is None or self.session_settings.learning_enabled(scope)
-
-    def _clear_session_learning_buffer(self, scope: str) -> None:
-        """关闭会话学习时清空该会话尚未学习的缓冲并取消进行中的任务。"""
-        target = normalize_session_scope(scope)
-        for key in [
-            item_key
-            for item_key in self._language_learners
-            if normalize_session_scope(item_key[0]) == target
-        ]:
-            del self._language_learners[key]
-        if (
-            self._thought is not None
-            and self._thought.task.get_name() == language_runner.TASK_NAME
-            and not self._session_learning_enabled(scope)
-        ):
-            self._cancel_language_task()
-
-    def _handle_session_settings_changed(self, scope: str, settings: SessionSettings) -> None:
-        """同步静音唤醒与学习开关关闭时的待学缓冲清理。"""
-        if (
-            not settings.enabled
-            and self._platform_inbox is not None
-            and self._platform_inbox.residence is not None
-        ):
-            self._wake.set()
-        if not settings.learning_enabled:
-            self._clear_session_learning_buffer(scope)
+    _session_learning_enabled = heartbeat_learning.session_learning_enabled
+    _clear_session_learning_buffer = heartbeat_learning.clear_session_learning_buffer
+    _handle_session_settings_changed = heartbeat_learning.handle_session_settings_changed
 
     _has_language_organ = heartbeat_learning._has_language_organ
     _language_pending = heartbeat_learning._language_pending
@@ -1198,9 +1044,7 @@ class Heartbeat:
     _agenda_for_context = heartbeat_rounds._agenda_for_context
     _downtime_for_context = heartbeat_rounds._downtime_for_context
 
-    def _on_thought_done(self, _task: asyncio.Task[Any]) -> None:
-        # 想法有结果了：立即跳一拍去处理，不等下一个定时拍。
-        self._wake.set()
+    _on_thought_done = heartbeat_lifecycle.on_thought_done
 
     # ---------- 其他 ----------
 

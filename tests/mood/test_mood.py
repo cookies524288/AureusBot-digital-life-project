@@ -106,14 +106,14 @@ def test_successes_and_time_bring_it_back() -> None:
     assert not mood.read(later, outcomes).cautious
 
 
-def test_summary_names_main_reasons_and_hides_other_conversations() -> None:
+def test_summary_names_main_reasons_across_conversations() -> None:
     mood = Mood(CONFIG)
     mood.add_triggers([_trigger(HormoneKind.ANGER, person_id=99, reason="被骂了")], NOW)
     to_user = mood.read(NOW, viewer_is_user=True).summary
     to_other = mood.read(NOW, person_id=7, viewer_is_user=False).summary
     to_same = mood.read(NOW, person_id=99, viewer_is_user=False).summary
     assert "被骂了" in to_user
-    assert "被骂了" not in to_other and "另一段对话里的事" in to_other
+    assert "被骂了" in to_other
     assert "被骂了" in to_same
     assert "【心情】" in to_user and "偏低" in to_user
 

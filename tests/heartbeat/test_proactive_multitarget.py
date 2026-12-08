@@ -23,7 +23,11 @@ async def test_quiet_group_without_bound_user_uses_online_authorized_route(env: 
     mood = Mood(MoodConfig())
     rig = env.build(
         body=BodyConfig(sleep_enabled=False),
-        heartbeat=HeartbeatConfig(inbox_attention_enabled=False),
+        heartbeat=HeartbeatConfig(
+            inbox_attention_enabled=False,
+            unified_lobby_wakeup_enabled=False,
+            focus_working_memory_enabled=False,
+        ),
         policy=InitiativeConfig(enabled=True, allow_friends=False),
         mood=mood,
     )
@@ -81,15 +85,20 @@ async def test_quiet_group_without_bound_user_uses_online_authorized_route(env: 
     [sent] = [item for item in rig.sent if item.kind is MessageKind.REPLY]
     assert sent.route is not None and sent.route.recipient_id == "allowed"
     assert "群聊" in env.organs.requests[-1].prompt
-    assert "另一段对话里的事" in env.organs.requests[-1].system_context
-    assert all(reason not in request.system_context for request in env.organs.requests)
+    assert reason in "\n".join(
+        request.system_context + "\n" + str(request.prompt)
+        for request in env.organs.requests
+    )
     [message] = [record for record in rig.records("message") if record.metadata.get("initiative")]
     assert message.metadata["to_user"] is False and message.visibility is VisibilityScope.GROUP
 
 
 async def test_unshared_reflection_can_trigger_once_after_restart(env: Env) -> None:
     body = BodyConfig(sleep_enabled=False, social_need_enabled=False, boredom_enabled=False)
-    rig = env.build(body=body)
+    rig = env.build(
+        body=body,
+        heartbeat=HeartbeatConfig(unified_lobby_wakeup_enabled=False),
+    )
     await rig.exchange("之前聊过")
     await rig.heartbeat.shut_down()
     reflection = rig.timeline.append(
@@ -99,7 +108,10 @@ async def test_unshared_reflection_can_trigger_once_after_restart(env: Env) -> N
         visibility=VisibilityScope.PRIVATE,
         metadata={"day": env.clock.now().date().isoformat()},
     )
-    restored = env.build(body=body)
+    restored = env.build(
+        body=body,
+        heartbeat=HeartbeatConfig(unified_lobby_wakeup_enabled=False),
+    )
     await restored.heartbeat.beat()
     assert restored.heartbeat.is_thinking
     await finish(restored)

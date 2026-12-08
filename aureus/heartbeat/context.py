@@ -17,6 +17,7 @@ from aureus.common import AttentionDriftConfig
 from aureus.common.language_prompts import LANGUAGE_PLANNER_EXPRESSION_INTENT
 from aureus.common.limits import MAX_FINDING_CHARS
 from aureus.common.time_format import format_local_time
+from aureus.heartbeat.dialogue_format import _dialogue_line, _dialogue_lines, _one_line
 from aureus.heartbeat.downtime import Downtime
 from aureus.heartbeat.planner_slimming import estimate_tokens, trim_history
 from aureus.heartbeat.planner_tools import PlannerTool, PlannerToolOptions, planner_tools
@@ -425,8 +426,6 @@ def build_system_context(
     initiative_note: str = "",
     interests_state: str = "",
     preview: bool = False,
-    include_time: bool = True,
-    include_dynamic_state: bool = True,
 ) -> str:
     """拼出放在系统提示词最前面的背景。
 
@@ -450,12 +449,60 @@ def build_system_context(
         interests_state: 用户私聊的兴趣与最近收获（D79）。
         initiative_note: 主动联系的真实原因说明；空字符串表示不放（D76）。
         preview: 用具名占位符替代时钟、年龄和停机摘要。
-        include_time: 是否在系统背景加入精确当前时间。
-        include_dynamic_state: 是否把体感和当前会话状态放入系统背景。
 
     Returns:
         几段中文，段与段之间空一行。
     """
+    sections = [
+        build_identity_context(
+            identity, now, timezone, include_behavior_style=include_behavior_style,
+            contact_account=contact_account, preview=preview,
+        ),
+        _TIME.fill(time="〔当前时间〕" if preview else format_local_time(now, timezone)),
+        *round_context_notices(now, downtime, timezone, identity_changes, identity_changes_live,
+                               preview=preview),
+    ]
+    states = (body_state, hormone_state, weariness_state, affinity_state, mood_state,
+              agenda_state, initiative_note, interests_state)
+    return join_prompt([*sections, *(state for state in states if state)])
+
+
+def round_context_notices(
+    now: datetime,
+    downtime: Downtime | None,
+    timezone: tzinfo | None,
+    identity_changes: Sequence[str],
+    identity_changes_live: Sequence[str],
+    *,
+    preview: bool = False,
+) -> list[str]:
+    """按原模板生成醒来与设定变化通知，由调用方安排在动态上下文。"""
+    sections: list[str] = []
+    if downtime is not None:
+        woke_at = "〔醒来时间〕" if preview else format_local_time(downtime.woke_at, timezone)
+        sections.append(
+            _WAKE.fill(
+                woke_at=woke_at,
+                downtime="〔停机摘要〕" if preview else downtime.describe(timezone),
+            )
+        )
+    if identity_changes:
+        sections.append(_CHANGES.fill(layers="、".join(identity_changes)))
+    if identity_changes_live:
+        sections.append(_LIVE_CHANGES.fill(layers="、".join(identity_changes_live)))
+    return sections
+
+
+def build_identity_context(
+    identity: Identity,
+    now: datetime,
+    timezone: tzinfo | None,
+    *,
+    include_behavior_style: bool = True,
+    contact_account: str | None = None,
+    preview: bool = False,
+) -> str:
+    """组装可缓存的身份与人设背景。"""
     facts = identity.facts
     profile: list[str] = [_NAME.fill(name=facts.name)]
     aliases = describe_aliases(facts.name, facts.alias_names)
@@ -486,37 +533,6 @@ def build_system_context(
         if text:
             sections.append(_PERSONA.fill(layer=title, text=text))
 
-    if include_time:
-        sections.append(
-            _TIME.fill(time="〔当前时间〕" if preview else format_local_time(now, timezone))
-        )
-    if downtime is not None:
-        sections.append(
-            _WAKE.fill(
-                woke_at="〔醒来时间〕"
-                if preview
-                else format_local_time(downtime.woke_at, timezone),
-                downtime="〔停机摘要〕" if preview else downtime.describe(timezone),
-            )
-        )
-    if identity_changes:
-        # 只说哪几层被改了，不给旧内容：上面写的就是改过之后的样子（D62）。
-        sections.append(_CHANGES.fill(layers="、".join(identity_changes)))
-    if identity_changes_live:
-        sections.append(_LIVE_CHANGES.fill(layers="、".join(identity_changes_live)))
-    if include_dynamic_state:
-        for state in (
-            body_state,
-            hormone_state,
-            weariness_state,
-            affinity_state,
-            mood_state,
-            agenda_state,
-            initiative_note,
-            interests_state,
-        ):
-            if state:
-                sections.append(state)
     return join_prompt(sections)
 
 
@@ -547,95 +563,6 @@ def prompt_speakers(
     ]
 
 
-def _speaker(record: TimelineRecord, user_name: str) -> str:
-    if record.actor_type == ActorType.ME:
-        return "你"
-    prefix = (
-        "该用户为机器人，无需回复该消息：" if record.metadata.get("robot_sender") is True else ""
-    )
-    if "inbox_message_id" in record.metadata:
-        sender = record.metadata.get("sender_name") or record.actor_id
-        person = record.metadata.get("person_name")
-        identity = f"发言者 {_one_line(str(sender))}（账号 {_one_line(record.actor_id or '')}）"
-        if isinstance(person, str) and person:
-            identity += f"，关联人物 {_one_line(person)}"
-        return prefix + identity
-    if record.actor_type == ActorType.USER:
-        return user_name
-    return prefix + (record.actor_id or str(record.actor_type))
-
-
-def _dialogue_line(record: TimelineRecord, user_name: str, timezone: tzinfo | None) -> str:
-    # 对话可能跨好几天（中间停过机），所以带上日期。
-    moment = record.timestamp.astimezone(timezone)
-    labels = [f"{moment:%m-%d %H:%M}"]
-    source = record.metadata.get("source_timestamp")
-    if type(source) is int:
-        try:
-            source_time = datetime.fromtimestamp(source, timezone)
-        except (OverflowError, OSError, ValueError):
-            pass
-        else:
-            labels.insert(0, f"源时间 {source_time:%Y-%m-%d %H:%M:%S %z}")
-    # QQ 的引用编号指向原消息，和本次回复使用的时间线编号各有用途。
-    if isinstance(message_id := record.metadata.get("message_id"), str) and message_id:
-        labels.append(f"消息 {_one_line(message_id)}")
-    if isinstance(quoted_id := record.metadata.get("quoted_message_id"), str) and quoted_id:
-        labels.append(f"引用消息 {_one_line(quoted_id)}")
-    if record.metadata.get("mentioned") is True:
-        labels.append("点名你")
-    prefix = f"[{' | '.join(labels)}] {_speaker(record, user_name)}"
-    if record.metadata.get("delivery_status"):
-        return f"[投递状态] {_one_line(record.content)}"
-    segment, total = record.metadata.get("segment"), record.metadata.get("segment_total")
-    if (
-        record.actor_type is ActorType.ME
-        and type(segment) is int
-        and type(total) is int
-        and total > 1
-    ):
-        return f"{prefix}（第 {segment}/{total} 段）：{_one_line(record.content)}"
-    segments = record.metadata.get("reply_segments")
-    if (
-        record.actor_type is ActorType.ME
-        and isinstance(segments, list)
-        and segments
-        and all(isinstance(segment, str) for segment in segments)
-    ):
-        return "\n".join(
-            f"{prefix}（第 {index}/{len(segments)} 段）：{_one_line(segment)}"
-            for index, segment in enumerate(segments, start=1)
-        )
-    poke_hint = (
-        "（这是一种友好的弱提醒方式，你通常喜欢戳回去，啥也不说）"
-        if record.actor_type in (ActorType.USER, ActorType.PERSON)
-        and record.metadata.get("channel") == "qq"
-        and isinstance(message_id, str) and message_id.startswith("poke:")
-        else ""
-    )
-    return "\n".join(
-        [
-            f"{prefix}：{_one_line(record.content)}{poke_hint}",
-            *(_one_line(line) for line in record.metadata.get("chat_references", ())),
-        ]
-    )
-
-
-def _one_line(text: str) -> str:
-    """把内容压成一行：每个换行换成两个字符 反斜杠加 n，免得有人发多行消息伪造一句我说过的话。"""
-    return "\\n".join(text.splitlines())
-
-
-def _dialogue_lines(
-    records: Sequence[TimelineRecord] | str, user_name: str, timezone: tzinfo | None
-) -> str:
-    return (
-        records
-        if isinstance(records, str)
-        else "\n".join(_dialogue_line(record, user_name, timezone) for record in records)
-    )
-
-
 def _dialogue_sections(
     history: Sequence[TimelineRecord] | str,
     new_messages: Sequence[TimelineRecord] | str,
@@ -655,7 +582,7 @@ def _dialogue_sections(
 def build_reply_request(
     organ_id: str,
     history: Sequence[TimelineRecord],
-    new_messages: Sequence[TimelineRecord],
+    new_messages: Sequence[TimelineRecord] | str,
     user_name: str,
     timezone: tzinfo | None = None,
     *,
@@ -673,14 +600,13 @@ def build_reply_request(
     people_context: str = "",
     inner_monologue: str = "",
     with_splits: bool = False,
-    viewport: str = "",
 ) -> OrganRequest:
     """按角色发送已筛选的对话，再附内部参考和最终发言要求。
 
     Args:
         organ_id: 负责发言的器官。
         history: 之前的对话，从早到晚。
-        new_messages: 这次要回复的消息，从早到晚，至少一条。
+        new_messages: 这次要回复的消息，或已渲染的伪 CLI 当前页。
         user_name: 怎么称呼用户。
         timezone: 显示用的时区；不给就用这台电脑设置的时区。
         system_context: 身份、人设及代码传入的系统资料。
@@ -697,7 +623,6 @@ def build_reply_request(
         people_context: 当前发言人的历史资料；空字符串表示不附人物资料（3.3）。
         inner_monologue: 心跳提供的角色自白块。
         with_splits: 是否让回复器标明分段边界及受保护的段（3.12）。
-        viewport: 伪 CLI 当前屏幕。提供时对话区仅显示当前页消息。
 
     Returns:
         回复器请求。
@@ -705,7 +630,8 @@ def build_reply_request(
     Raises:
         ValueError: 没有要回复的消息。
     """
-    if not new_messages and not viewport:
+    viewport = new_messages if isinstance(new_messages, str) else None
+    if not new_messages:
         raise ValueError("没有要回复的消息")
     if attention_drift is None:
         attention_drift = build_attention_drift_block(AttentionDriftConfig())
@@ -718,7 +644,7 @@ def build_reply_request(
     ]
     dialogue.extend(
         ("user", _NEW_MESSAGES.fill(messages=_dialogue_line(record, user_name, timezone)))
-        for record in (() if viewport else new_messages)
+        for record in (() if isinstance(new_messages, str) else new_messages)
     )
     references = [
         part

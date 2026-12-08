@@ -31,7 +31,8 @@ def test_conversation_snapshot_is_complete_screen_for_observer_and_planner() -> 
          "[窗口与翻页]\nscroll_page — 翻页")
     )
     assert "42" in snapshot.body_text and "person-7" in snapshot.body_text
-    assert now.isoformat() in snapshot.body_text and "记得这个约定" in snapshot.body_text
+    assert "12-08 08:00" in snapshot.body_text
+    assert "[来信编号 m42]" in snapshot.body_text and "记得这个约定" in snapshot.body_text
     assert "2 条新消息" in snapshot.status_bar
     assert snapshot.page_index == 1 and snapshot.has_older and snapshot.has_newer
 

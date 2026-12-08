@@ -95,6 +95,12 @@ _KNOWN_FIELDS: dict[str, frozenset[str]] = {
         {"operation", "text", "seconds", "identifier", "target_kind", "target_id", "monologue"}
     ),
     "query_memory": frozenset({"keywords", "limit", "monologue"}),
+    "subagent": frozenset({"task", "context_hint", "monologue"}),
+    "subagent_status": frozenset({"task_id", "monologue"}),
+    "subagent_cancel": frozenset({"task_id", "reason", "monologue"}),
+    "scroll_page": frozenset({"direction", "monologue"}),
+    "start_exploration": frozenset({"topic", "open_loop_id", "monologue"}),
+    "visit_qzone": frozenset({"monologue"}),
     "read_platform_history": frozenset({"limit", "keyword", "before", "monologue"}),
     "propose_platform_history_cleanup": frozenset({"before_date", "monologue"}),
     "robot_mark": frozenset({"is_robot", "reason", "platform", "account_id", "monologue"}),

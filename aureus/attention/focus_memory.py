@@ -1,12 +1,15 @@
 """将当前页消息交给 focus 器官精选，并维护工作记忆上下文。"""
 
+import asyncio
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable, Sequence
-from datetime import datetime, tzinfo
+from dataclasses import replace
+from datetime import datetime, timedelta, tzinfo
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 
 from aureus.attention.working_memory import (
     ALL_SCOPE,
@@ -24,6 +27,20 @@ from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord
 from aureus.timeline.focus_memory import FocusMemoryStore
 
 logger = logging.getLogger(__name__)
+_RETRY_DELAY_SECONDS = 300
+_JSON_DECODER = json.JSONDecoder()
+
+
+def _selection_payload(text: str) -> object:
+    """从器官说明文字中提取首个有效 JSON 对象。"""
+    for match in re.finditer(r"\{", text):
+        try:
+            value, _ = _JSON_DECODER.raw_decode(text[match.start() :])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(value, dict) and "items" in value:
+            return value
+    raise ValueError("focus 响应中没有包含 items 的 JSON 对象")
 
 
 class FocusSelection(BaseModel):
@@ -31,7 +48,7 @@ class FocusSelection(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    record_id: int = Field(validation_alias="id")
+    record_id: int = Field(validation_alias="id", strict=True)
     why: str = Field(max_length=32)
 
 
@@ -73,6 +90,10 @@ class FocusMemory:
     def __init__(self, store: FocusMemoryStore, timeline: TimelineDatabase) -> None:
         self.store = store
         self.timeline = timeline
+        self._compact_retry_at: datetime | None = None
+        self._selection_retry_at: datetime | None = None
+        self._compact_lock = asyncio.Lock()
+        self._nightly_reflection = ""
 
     async def compact(
         self,
@@ -81,34 +102,54 @@ class FocusMemory:
         now: datetime,
         call: Callable[[OrganRequest], Awaitable[OrganResponse]],
         preference: ModelPreference,
-    ) -> None:
+        activity_limit: int = 15,
+    ) -> tuple[TimelineRecord, ...]:
         """容量到达时复用已有 WorkingMemory 摘要器官并压旧留新。"""
-        items = await self.timeline.async_read(
-            lambda: self.store.items(capacity, oldest_first=True)
-        )
-        if len(items) < capacity:
-            return
-        count = capacity - retain
-        oldest = items[:count]
-        ids = [int(item["record_id"]) for item in oldest]
-        records = await self.timeline.async_read(
-            lambda: [self.timeline.get(record_id) for record_id in ids]
-        )
-        selected = [record for record in records if record is not None]
-        summaries = await self.timeline.async_read(self.store.summaries)
-        previous = summaries[-1]["content"] if summaries else ""
-        request = build_working_memory_summary_request(previous, selected, preference)
-        batch = SummaryBatch(ids[-1], ((ALL_SCOPE, request),))
-        outcome = await summarize(batch, call)
-        if outcome.summaries is None:
-            return
-        summary = await self.timeline.async_append(
-            "working_memory_summary",
-            outcome.summaries[ALL_SCOPE],
-            ActorType.ME,
-            metadata={"through": outcome.through, "source": "focus"},
-        )
-        await self.timeline.async_read(self.store.archive_items, ids, summary.id)
+        async with self._compact_lock:
+            if self._compact_retry_at is not None and now < self._compact_retry_at:
+                return ()
+            items = await asyncio.to_thread(self.store.items, capacity, oldest_first=True)
+            if len(items) < capacity:
+                return ()
+            count = capacity - retain
+            oldest = items[:count]
+            ids = [int(item["record_id"]) for item in oldest]
+            records = await self.timeline.async_read(
+                lambda: [self.timeline.get(record_id) for record_id in ids]
+            )
+            selected = [record for record in records if record is not None]
+            summaries = await asyncio.to_thread(self.store.summaries)
+            previous = summaries[-1]["content"] if summaries else ""
+            activities = await asyncio.to_thread(self.store.activities, activity_limit)
+            request = build_working_memory_summary_request(previous, selected, preference)
+            material = json.loads(request.prompt)
+            material["自我轨迹"] = "\n".join(
+                f"{item['timestamp']} {item['kind']}: {item['summary']}"
+                for item in activities
+            )
+            request = replace(request, prompt=json.dumps(material, ensure_ascii=False))
+            batch = SummaryBatch(ids[-1], ((ALL_SCOPE, request),))
+            try:
+                outcome = await summarize(batch, call)
+                content = outcome.summaries[ALL_SCOPE] if outcome.summaries else ""
+                if not content.strip():
+                    self._compact_retry_at = now + timedelta(seconds=_RETRY_DELAY_SECONDS)
+                    return ()
+
+                await self.timeline.async_append(
+                    "working_memory_summary",
+                    content,
+                    ActorType.ME,
+                    metadata={"through": outcome.through, "source": "focus"},
+                    in_transaction=lambda connection: self.store.archive_for_appended_summary(
+                        connection, ids
+                    ),
+                )
+            except Exception:
+                self._compact_retry_at = now + timedelta(seconds=_RETRY_DELAY_SECONDS)
+                raise
+            self._compact_retry_at = None
+            return tuple(selected)
 
     async def select_page(
         self,
@@ -122,7 +163,9 @@ class FocusMemory:
         call: Callable[[OrganRequest], Awaitable[OrganResponse]],
     ) -> None:
         """并行筛选当前页未审消息，只保存页内存在的编号。"""
-        unseen = set(self.store.unseen([record.id for record in records]))
+        if self._selection_retry_at is not None and now < self._selection_retry_at:
+            return
+        unseen = set(await asyncio.to_thread(self.store.unseen, [record.id for record in records]))
         pending = [record for record in records if record.id in unseen]
         if not pending:
             return
@@ -132,27 +175,29 @@ class FocusMemory:
             )
         except OrganCallError:
             logger.exception("focus 器官调用失败")
+            self._selection_retry_at = now + timedelta(seconds=_RETRY_DELAY_SECONDS)
             return
         try:
-            payload = json.loads(response.suggestion)
+            payload = _selection_payload(response.suggestion)
             if not isinstance(payload, dict) or set(payload) != {"items"}:
                 raise ValueError("focus 结果必须只含 items 数组")
             if not isinstance(payload["items"], list):
                 raise ValueError("focus items 必须是数组")
             selected = [FocusSelection.model_validate(item) for item in payload["items"]]
-            allowed = {record.id for record in pending}
-            self.store.add_items(
-                [(item.record_id, item.why) for item in selected if item.record_id in allowed],
-                source="focus",
-                scope_label=scope_label,
-                now=now,
-            )
-        except (ValueError, KeyError, TypeError, ValidationError):
+        except ValueError:
             logger.exception("focus 器官返回无效的精选结果")
+            self._selection_retry_at = now + timedelta(seconds=_RETRY_DELAY_SECONDS)
             return
-        self.store.mark_seen(list(unseen), now)
+        await asyncio.to_thread(
+            self.store.add_items,
+            [(item.record_id, item.why) for item in selected if item.record_id in unseen],
+            source="focus",
+            scope_label=scope_label,
+            now=now,
+            seen_ids=list(unseen),
+        )
 
-    def record_rule_items(
+    async def record_rule_items(
         self,
         records: Sequence[TimelineRecord],
         *,
@@ -160,16 +205,19 @@ class FocusMemory:
         scope_label: str,
         now: datetime,
     ) -> None:
-        """按明确规则收录消息并标记已审，避免再次调用器官。"""
-        self.store.add_items(
+        """在线程池按明确规则收录消息并标记已审。"""
+        if not records:
+            return
+        await asyncio.to_thread(
+            self.store.add_items,
             [(record.id, reason) for record in records],
             source="rule",
             scope_label=scope_label,
             now=now,
+            seen_ids=[record.id for record in records],
         )
-        self.store.mark_seen([record.id for record in records], now)
 
-    def record_activity(
+    async def record_activity(
         self,
         kind: Literal["tool", "navigation", "state"],
         summary: str,
@@ -177,8 +225,24 @@ class FocusMemory:
         scope_label: str | None,
         now: datetime,
     ) -> None:
-        """追加一条工具、导航或自身状态轨迹。"""
-        self.store.add_activity(kind, summary, scope_label=scope_label, now=now)
+        """在线程池追加一条工具、导航或自身状态轨迹。"""
+        await asyncio.to_thread(
+            self.store.add_activity, kind, summary, scope_label=scope_label, now=now
+        )
+
+    def set_nightly_reflection(self, text: str) -> None:
+        """设置由夜间协作器校验过的白日沉淀。"""
+        self._nightly_reflection = text
+
+    async def summary(self) -> str:
+        """读取模型和观察页共用的夜间沉淀及滚动摘要。"""
+        summaries = await asyncio.to_thread(self.store.summaries)
+        rolling = summaries[-1]["content"] if summaries else ""
+        if not self._nightly_reflection:
+            return rolling
+        return "\n\n".join(
+            part for part in (f"【夜间沉淀】\n{self._nightly_reflection}", rolling) if part
+        )
 
     async def context(self, activity_limit: int = 15) -> tuple[str, str]:
         """生成滚动摘要与精选原文、近期轨迹组成的工作记忆层。"""
@@ -201,8 +265,6 @@ class FocusMemory:
                     }
                 )
         activities = await self.timeline.async_read(lambda: self.store.activities(activity_limit))
-        summaries = await self.timeline.async_read(self.store.summaries)
-        summary = str(summaries[-1]["content"]) if summaries else ""
-        return summary, json.dumps(
+        return await self.summary(), json.dumps(
             {"精选消息": focus_rows, "自我轨迹": activities}, ensure_ascii=False
         )

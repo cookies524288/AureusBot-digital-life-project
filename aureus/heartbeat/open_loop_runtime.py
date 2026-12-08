@@ -31,7 +31,7 @@ class OpenLoopOperation(_Arguments):
 
 
 class OpenLoopRuntime:
-    """把未完之事送入既有大厅与会话，不跨会话输出私密内容。"""
+    """把未完之事送入既有大厅与会话。"""
 
     def __init__(self, store: OpenLoopStore | None) -> None:
         self.store = store
@@ -65,7 +65,7 @@ class OpenLoopRuntime:
         return rows[:_PROMPT_LIMIT]
 
     async def overview(self, allows: Callable[[ConversationKey], bool]) -> list[dict[str, object]]:
-        """总览只列短标题，跨会话条目使用类型描述。"""
+        """总览列出当前可见的未完之事。"""
         if self.store is None:
             return []
         rows = await asyncio.to_thread(self.store.list_active, all_scopes=True)
@@ -174,14 +174,9 @@ class OpenLoopRuntime:
 
 
 def label(item: OpenLoop, *, cross_scope: bool) -> str:
-    """跨会话不展示标题或正文。"""
-    if not cross_scope or (
-        item.target_scope is None and (item.source == "exploration"
-                                      or (item.kind == "personal" and item.source != "reflection"))
-    ):
-        return item.title
-    return {"follow_up": "会话后续", "curiosity": "想查的问题",
-            "share": "会话分享", "personal": "会话念头"}[item.kind]
+    """返回未完之事的标题。"""
+    del cross_scope
+    return item.title
 
 
 def _is_curiosity(item: OpenLoop) -> bool:

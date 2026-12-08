@@ -43,6 +43,7 @@ from aureus.hormones import Hormones
 from aureus.identity import Identity, IdentityHistory
 from aureus.memory import EmojiStore, ExpressionVectorIndex, LanguageStore, MemoryIndex
 from aureus.mood import Mood
+from aureus.organs import PromptStore
 from aureus.people import AffinityBook, PeopleDirectory
 from aureus.people.social_ledger import SocialLedger
 from aureus.safety import EmergencyStop, PermissionChecker
@@ -66,6 +67,7 @@ class HeartbeatCoreDeps:
     feedback: FeedbackStore | None = None
     hormones: Hormones | None = None
     mood: Mood | None = None
+    prompts: PromptStore | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

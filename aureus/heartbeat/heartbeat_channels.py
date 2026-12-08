@@ -355,6 +355,7 @@ def on_inbox_message(self: Heartbeat, message: InboxMessage) -> Awaitable[None] 
                 _mark_muted_inbox_read(inbox.store, message.conversation, message.id)
             )
         if allowed and message.direction == "incoming":
+            self._navigation.note_new_messages(message.conversation, 1)
             heartbeat_flow.note_incoming(self, message.perception)
             self._cancel_language_maintenance()
             self._cancel_emoji_label()

@@ -60,6 +60,7 @@ class NightlyCoordinator:
         self._reflection_recalled = ""
         self._reflection_written_day: date | None = None
         self._reflection_visible_day: date | None = None
+        self.reflection_text = ""
 
     def _reflection_night(self) -> tuple[date, bool] | None:
         """取当前夜段或最近结束的夜段，以夜段起始日本地日期标记。"""
@@ -94,7 +95,7 @@ class NightlyCoordinator:
     async def refresh_reflection(self) -> None:
         """天亮后把仍可见的夜间沉淀交给工作记忆。"""
         memory = self._working_memory
-        if not self._reflection_enabled or memory is None:
+        if not self._reflection_enabled:
             return
         night = self._reflection_night()
         if night is None or night[1] or night[0] == self._reflection_visible_day:
@@ -118,7 +119,9 @@ class NightlyCoordinator:
                 and await asyncio.to_thread(index.reflection_sources_current, sources)
             ):
                 text = record.content
-        memory.note_nightly_reflection(text)
+        if memory is not None:
+            memory.note_nightly_reflection(text)
+        self.reflection_text = text
         self._reflection_visible_day = day
 
     def prepare_reflection(

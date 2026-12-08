@@ -108,7 +108,9 @@ class ExplorationEnv(InterestEnv):
 
         rig = self.build(
             policy=initiative or InitiativeConfig(),
-            heartbeat=heartbeat,
+            heartbeat=(heartbeat or HeartbeatConfig(
+                shutdown_grace_seconds=0, split_reply_enabled=False,
+            )).model_copy(update={"unified_lobby_wakeup_enabled": False}),
             body=body,
             make_diary=make_diary if diary is not None else None,
         )
@@ -586,7 +588,7 @@ async def test_initiative_appends_oldest_recent_finding_and_marks_after_message(
     [considered] = rig.records("initiative_considered")
     assert len(considered.metadata["reasons"]) == 2
     assert considered.metadata["reasons"][-1] == f"前几天查到：{FINDING}（来自网页《木星资料》）"
-    assert all(FINDING in request.system_context for request in env.summary.requests)
+    assert all(FINDING in request.prompt for request in env.summary.requests)
     saved = tracker.findings.recent(2)[1]
     assert (
         saved.shared_record_id == considered.metadata["message_id"]
@@ -722,10 +724,10 @@ async def test_recent_findings_only_enter_user_private_context(
     assert env.summary.requests
     for request in env.summary.requests:
         private = trust is TrustLevel.VERIFIED_USER and visibility is VisibilityScope.USER_ONLY
-        assert (FINDING in request.system_context) is private
-        assert ("天文" in request.system_context) is private
-        assert ("较新收获" in request.system_context) is private
-        assert "最早收获" not in request.system_context
+        assert (FINDING in request.prompt) is private
+        assert ("天文" in request.prompt) is private
+        assert ("较新收获" in request.prompt) is private
+        assert "最早收获" not in request.prompt
 
 
 async def test_contact_profile_cannot_receive_findings_with_user_trust(env: ExplorationEnv) -> None:

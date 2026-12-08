@@ -25,7 +25,6 @@ _MAX_REASONS = 3
 _NEGLIGIBLE = 0.01
 _SECONDS_PER_MINUTE = 60
 _MINUTES_PER_HOUR = 60
-_OTHER_CONVERSATION = "另一段对话里的事"
 
 
 @dataclass(frozen=True)
@@ -37,7 +36,7 @@ class MoodContribution:
     reason: str
     # 这件事跟谁有关（人物 ID）；None 表示不针对某个人（比如任务失败）。
     person_id: int | None = None
-    # 来源的可见范围，回复别人时决定能不能写原因的细节（同 D69）。
+    # 保留来源的可见范围。
     visibility: VisibilityScope = VisibilityScope.PRIVATE
 
 
@@ -122,7 +121,7 @@ def describe_mood(
     """放进系统上下文的心情事实摘要，谨慎时带上谨慎说明（D73 第 4、5 条）。"""
     valence = valence_at(contributions, now, config, stress_level)
     lines = [f"【心情】\n心情 {valence:+.2f}（−1 最差，1 最好，0 是平常）：{_word(valence)}。"]
-    reasons = _main_reasons(contributions, now, config, person_id, viewer_is_user)
+    reasons = _main_reasons(contributions, now, config)
     stress_pull = config.stress_weight * max(0.0, min(stress_level, 1.0))
     if stress_pull >= _NEGLIGIBLE:
         reasons.append(f"此刻压力 {min(stress_level, 1.0):.0%}（−{stress_pull:.2f}）")
@@ -140,21 +139,15 @@ def _main_reasons(
     contributions: Sequence[MoodContribution],
     now: datetime,
     config: MoodConfig,
-    person_id: int | None,
-    viewer_is_user: bool,
 ) -> list[str]:
     """影响最大的几件事（按此刻剩下的贡献绝对值排）。"""
     weighted = [(item, _remaining(item, now, config)) for item in contributions]
     weighted = [pair for pair in weighted if abs(pair[1]) >= _NEGLIGIBLE]
     weighted.sort(key=lambda pair: abs(pair[1]), reverse=True)
-    reasons: list[str] = []
-    for item, remaining in weighted[:_MAX_REASONS]:
-        in_this_conversation = item.person_id is not None and item.person_id == person_id
-        private_to_someone = item.person_id is not None
-        hide = not viewer_is_user and private_to_someone and not in_this_conversation
-        detail = _OTHER_CONVERSATION if hide else item.reason
-        reasons.append(f"{_ago(item.at, now)}，{detail}（{remaining:+.2f}）")
-    return reasons
+    return [
+        f"{_ago(item.at, now)}，{item.reason}（{remaining:+.2f}）"
+        for item, remaining in weighted[:_MAX_REASONS]
+    ]
 
 
 def _remaining(item: MoodContribution, now: datetime, config: MoodConfig) -> float:

@@ -87,6 +87,26 @@ async def test_zero_interval_only_opens_lobby_when_unread_exists(tmp_path: Path)
         await heart.beat()
         await heart.wait_for_thought()
         assert len(organs.requests) == 1
+        await heart.beat()
+        await heart.beat()
+        assert len(organs.requests) == 1
+    finally:
+        await heart.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
+
+
+@pytest.mark.asyncio
+async def test_lobby_view_keeps_zero_unread_platform_entry(tmp_path: Path) -> None:
+    rig = make_rig([], tmp_path, None, enabled=False, config=HeartbeatConfig())
+    heart = rig.heartbeat
+    heart.attach_channel("web", rig.sent.append)
+    try:
+        await heart.beat()
+        snapshot = heart.pseudo_cli_snapshot()
+        assert snapshot is not None
+        assert "【收件箱】" in snapshot.body_text
+        assert "web 未读 0 条" in snapshot.body_text
     finally:
         await heart.shut_down()
         rig.timeline.close()

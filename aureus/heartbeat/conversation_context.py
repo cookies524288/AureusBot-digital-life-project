@@ -16,13 +16,15 @@ from aureus.common import (
     PeopleConfig,
     VisionConfig,
 )
+from aureus.common.time_format import format_local_time
 from aureus.heartbeat import interest_changes
 from aureus.heartbeat.body_summary import ROLEPLAY_NOTE, describe_body_state, describe_judge_body
 from aureus.heartbeat.chat_history import CHAT_EVENTS, ChatHistory, record_route
 from aureus.heartbeat.context import (
+    build_identity_context,
     build_judge_context,
-    build_system_context,
     prompt_speakers,
+    round_context_notices,
 )
 from aureus.heartbeat.conversation_deps import (
     ConversationCapabilities,
@@ -69,6 +71,7 @@ from aureus.identity import Identity, IdentityLayer
 from aureus.mood import MoodReading
 from aureus.organs import (
     OrganRequest,
+    join_prompt,
 )
 from aureus.timeline import (
     TimelineQuery,
@@ -270,7 +273,10 @@ class ConversationContext:
             )
         else:
             use_focus = (
-                memory is not None and memory.config.working_memory_enabled and memory.is_ready
+                not self._config.focus_working_memory_enabled
+                and memory is not None
+                and memory.config.working_memory_enabled
+                and memory.is_ready
             )
             image_limit = self._image_history_limit(target)
             limit = max(
@@ -319,32 +325,13 @@ class ConversationContext:
             timezone=self._timezone,
         )
 
-        def context(
-            *,
-            include_behavior_style: bool,
-            hormone_state: str = "",
-            mood_summary: str = "",
-            weariness_state: str = "",
-        ) -> str:
-            return build_system_context(
+        def context(*, include_behavior_style: bool) -> str:
+            return build_identity_context(
                 identity,
                 now,
-                material.downtime,
                 self._timezone,
-                body_state,
                 include_behavior_style=include_behavior_style,
                 contact_account=contact_account,
-                identity_changes=identity_changes,
-                identity_changes_live=live_changes,
-                hormone_state=hormone_state,
-                weariness_state=weariness_state,
-                affinity_state=affinity_state,
-                mood_state=mood_summary,
-                agenda_state=agenda_state,
-                interests_state=interests_state,
-                initiative_note=initiative_note if not include_behavior_style else "",
-                include_time=False,
-                include_dynamic_state=False,
             )
 
         def build_contexts(
@@ -352,15 +339,8 @@ class ConversationContext:
         ) -> tuple[str, str]:
             summary = mood_summary if mood_summary is not None else mood_state or ""
             return (
-                context(
-                    include_behavior_style=True,
-                    hormone_state=full_text,
-                    mood_summary=summary,
-                    weariness_state=weariness_state,
-                ),
-                context(
-                    include_behavior_style=False, hormone_state=replyer_text, mood_summary=summary
-                ),
+                "\n".join(filter(None, (summary, full_text))),
+                "\n".join(filter(None, (summary, replyer_text))),
             )
 
         if self._people is not None:
@@ -425,8 +405,6 @@ class ConversationContext:
             viewer_is_user=not contact,
             build_contexts=build_contexts,
             read_mood=material.read_mood,
-            empathy_detail_for_all=viewer_is_user
-            and target.visibility is VisibilityScope.USER_ONLY,
             with_interests=bool(interests_state),
             history_ids=frozen_history.history_ids if frozen_history is not None else history_ids,
             working_context=working_context,
@@ -464,20 +442,27 @@ class ConversationContext:
             viewport_page=(
                 material.viewport_page if isinstance(material.viewport_page, ViewportPage) else None
             ),
-            dynamic_context="\n".join(
-                part
-                for part in (
+            dynamic_context=join_prompt([
+                part for part in (
+                    f"【当前时间】{format_local_time(now, self._timezone)}",
+                    *round_context_notices(
+                        now, material.downtime, self._timezone, identity_changes, live_changes
+                    ),
                     body_state,
                     weariness_state,
                     affinity_state,
                     agenda_state,
-                    initiative_note,
                     interests_state,
+                    initiative_note,
                 )
                 if part
-            ),
+            ]),
         )
-        if self._working_memory is not None and self._working_memory.config.working_memory_enabled:
+        if (
+            not self._config.focus_working_memory_enabled
+            and self._working_memory is not None
+            and self._working_memory.config.working_memory_enabled
+        ):
             summaries = await self._timeline.async_query(
                 TimelineQuery(event_type="working_memory_summary", latest=True, limit=1)
             )
@@ -488,7 +473,11 @@ class ConversationContext:
                         part for part in (job.working_context, summaries[0].content) if part
                     ),
                 )
-        if self._focus_memory is not None and self._config.focus_working_memory_enabled:
+        if (
+            frozen_history is None
+            and self._focus_memory is not None
+            and self._config.focus_working_memory_enabled
+        ):
             layer2, layer3 = await self._focus_memory.context(self._config.focus_activity_retain)
             if layer2 or layer3:
                 job = replace(
@@ -497,7 +486,7 @@ class ConversationContext:
                         part for part in (job.working_context, layer2, layer3) if part
                     ),
                 )
-        if self._config.inner_monologue_enabled and self._working_memory is not None:
+        if frozen_history is None and self._config.inner_monologue_enabled:
             monologues = await self._timeline.async_query(
                 TimelineQuery(
                     event_type="inner_monologue",
@@ -516,16 +505,6 @@ class ConversationContext:
                     ),
                 )
         job = await self._feedback._apply_hormones(job, (), now=now)
-        dynamic_parts = (
-            job.dynamic_context,
-            job.effects.context_text(plan_first=job.strategy.plan_first)
-            if job.effects is not None
-            else "",
-        )
-        job = replace(
-            job,
-            dynamic_context="\n".join(part for part in dynamic_parts if part),
-        )
         owner_private = not contact and target.visibility is VisibilityScope.USER_ONLY
         if (
             messages
@@ -622,6 +601,8 @@ class ConversationContext:
         return replace(
             rebuilt,
             selected_images=job.selected_images,
+            viewport=job.viewport,
+            viewport_record_context=job.viewport_record_context,
             history=(
                 *rebuilt.history,
                 *(row for row in job.messages if row.id != target.record.id),

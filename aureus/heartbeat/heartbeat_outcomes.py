@@ -257,6 +257,13 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             await self._open_loop_runtime.delivered(self, completed_loop, None)
         if share is not None and (store := self._open_loop_runtime.store) is not None:
             await asyncio.to_thread(store.add, share)
+        if self._config.focus_working_memory_enabled:
+            await self._focus_memory.record_activity(
+                "state",
+                f"探索结果：{outcome.outcome.value}",
+                scope_label=None,
+                now=self._clock.now(),
+            )
         return
     if thought.task.get_name() == "aureus-qzone-visit":
         return
@@ -292,14 +299,6 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             self._record_interrupted_round(thought, failure)
             return
     target, target_key = selected.perception, _platform_key(selected)
-    if self._config.focus_working_memory_enabled:
-        await asyncio.to_thread(
-            self._focus_memory.record_rule_items,
-            (selected.record,),
-            reason="自己决定回应的原消息",
-            scope_label=target_key.recipient_id if target_key else target.channel,
-            now=self._clock.now(),
-        )
     if not self._conversation.source_available(selected) or not self._conversation.history_current(
         thought.round_trace
     ):
@@ -418,6 +417,13 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                 MessageKind.NOTICE,
             )
         return
+    if self._config.focus_working_memory_enabled:
+        await self._focus_memory.record_rule_items(
+            (selected.record,),
+            reason="自己决定回应的原消息",
+            scope_label=target_key.recipient_id if target_key else target.channel,
+            now=self._clock.now(),
+        )
     typo_plans: tuple[TypoPlan, ...] = ()
     if (
         self._typos is not None

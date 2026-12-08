@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from aureus.heartbeat.dialogue_format import _dialogue_line
 from aureus.timeline import TimelineRecord
 
 ToolCategory = Literal["communicate", "navigation", "memory", "lobby"]
@@ -38,6 +39,7 @@ class PseudoCliSnapshot:
     status_bar: str
     tools_by_category: dict[str, list[dict[str, str]]]
     full_screen_text: str
+    model_context_text: str
     active_scope: str | None
     page_index: int
     has_older: bool
@@ -65,18 +67,18 @@ def render_lobby_cli(
     screen = "\n".join(part for part in (title_bar, body_text, toolbar) if part)
     return PseudoCliSnapshot(
         "lobby", now, title_bar, body_text, "当前位于大厅。", tools_by_category,
-        screen, None, 0, False, False, 0,
+        screen, "", None, 0, False, False, 0,
     )
 
 
 def render_conversation_cli(
     title_bar: str, page: ViewportPage,
     tools_by_category: dict[str, list[dict[str, str]]], now: datetime,
+    *, user_name: str = "用户", timezone=None,
 ) -> PseudoCliSnapshot:
     """渲染当前会话页与分页状态。"""
     body = "\n".join(
-        f"[{record.id}] {record.timestamp.isoformat()} {record.actor_type.value}"
-        f"{':' + record.actor_id if record.actor_id else ''}: {record.content}"
+        f"[来信编号 m{record.id}] " + _dialogue_line(record, user_name, timezone)
         for record in page.messages
     )
     page_label = f"第 {page.page_index + 1} 页"
@@ -92,6 +94,6 @@ def render_conversation_cli(
     screen = "\n".join(part for part in (title_bar, body, status, toolbar) if part)
     return PseudoCliSnapshot(
         "in_conversation", now, title_bar, body, status, tools_by_category, screen,
-        page.scope_label, page.page_index, page.has_older, page.has_newer,
+        "", page.scope_label, page.page_index, page.has_older, page.has_newer,
         page.pending_newer_count,
     )

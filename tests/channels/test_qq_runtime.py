@@ -9,11 +9,13 @@ from base64 import b64encode
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
+from PIL import Image
 from websockets.asyncio.server import ServerConnection, serve
 
 from aureus.channels.onebot import decode_message
@@ -23,10 +25,11 @@ from aureus.core.model_runtime import ModelRuntime
 from aureus.heartbeat import main_loop
 from aureus.heartbeat.delivery_options import ReplyDeliveryOptions
 from aureus.heartbeat.inbox_attention import InboxAttention
-from aureus.heartbeat.inbox_store import InboxConversation
+from aureus.heartbeat.inbox_store import ConversationKey, InboxConversation
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
+from aureus.heartbeat.session_notes import SessionSettings
 from aureus.memory import LanguageKind, LanguageStore
-from aureus.organs import FakePlanner, KeyResolver, OrganBus, OrganRequest, OrganResponse
+from aureus.organs import FakePlanner, KeyResolver, OrganBus, OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery
 from aureus.web import PasswordStore
 from tests.prompt_assertions import dialogue_text
@@ -51,7 +54,12 @@ immutable = "Preserve this personality."
 
 
 def event(
-    message_id: int, sender_id: int, text: str, *, group: int | None = None, **extra: Any
+    message_id: int,
+    sender_id: int,
+    text: str | list[dict[str, Any]],
+    *,
+    group: int | None = None,
+    **extra: Any,
 ) -> dict[str, Any]:
     return {
         "post_type": "message",
@@ -64,6 +72,13 @@ def event(
         **({"group_id": group} if group else {}),
         **extra,
     }
+
+
+def mention_bot(text: str) -> list[dict[str, Any]]:
+    return [
+        {"type": "at", "data": {"qq": str(ACCOUNT)}},
+        {"type": "text", "data": {"text": text}},
+    ]
 
 
 class FakeOneBot:
@@ -91,6 +106,21 @@ class FakeOneBot:
             if request["action"] == "get_group_info":
                 await self.send(remote, **response, data={"group_name": "合成群"})
                 continue
+            if request["action"] == "get_group_list":
+                await self.send(
+                    remote,
+                    **response,
+                    data=[
+                        {
+                            "group_id": GROUP,
+                            "group_name": "合成群",
+                        }
+                    ],
+                )
+                continue
+            if request["action"] == "get_friend_list":
+                await self.send(remote, **response, data=[])
+                continue
             if request["action"] == "send_like":
                 self.likes.put_nowait(request["params"])
                 await self.send(remote, **response, data=None)
@@ -117,7 +147,6 @@ async def run_chat(
     *chat_args: str,
     request_log: Path | None = None,
     browse_inbox: bool = False,
-    leave_after_reply: bool = False,
 ) -> AsyncIterator[asyncio.subprocess.Process]:
     arguments = ["--home", str(paths.home), "chat", *chat_args]
     if request_log is None:
@@ -125,13 +154,9 @@ async def run_chat(
     bootstrap = paths.home / ".pytest-bootstrap"
     bootstrap.mkdir(parents=True, exist_ok=True)
     fixture_lines = [
-        "from tests.channels.test_qq_runtime import (",
-        "    capture_language_requests, drive_inbox_clock, plan_to_leave,",
-        ")",
+        "from tests.channels.test_qq_runtime import capture_language_requests, drive_inbox_clock",
         "drive_inbox_clock()",
     ]
-    if leave_after_reply:
-        fixture_lines.append("plan_to_leave()")
     if request_log is not None:
         fixture_lines.append(f"capture_language_requests({str(request_log)!r}, {browse_inbox!r})")
     (bootstrap / "sitecustomize.py").write_text("\n".join(fixture_lines) + "\n", encoding="utf-8")
@@ -176,27 +201,14 @@ def drive_inbox_clock() -> None:
 
     class TimedInboxAttention(InboxAttention):
         async def browse(
-            self, now: datetime | None = None, *, can_browse: bool
+            self, now: datetime | None = None, *, can_browse: bool, from_boredom: bool = False
         ) -> list[InboxConversation]:
             clock.advance(timedelta(minutes=5))
-            return await super().browse(clock.now(), can_browse=can_browse)
+            return await super().browse(
+                clock.now(), can_browse=can_browse, from_boredom=from_boredom
+            )
 
     main_loop.InboxAttention = TimedInboxAttention
-
-
-def plan_to_leave() -> None:
-    """跨会话路由回放显式离开已回复的会话，不用墙钟等待驻留到期。"""
-    original = FakePlanner.process
-
-    async def process(self: FakePlanner, request: OrganRequest) -> OrganResponse:
-        response = await original(self, request)
-        if request.context.get("task") == "plan":
-            for call in response.tool_calls:
-                if call.name == "reply":
-                    call.arguments["stay_in_conversation"] = False
-        return response
-
-    FakePlanner.process = process
 
 
 def capture_language_requests(log_file: str, browse_inbox: bool = False) -> None:
@@ -228,10 +240,56 @@ def capture_language_requests(log_file: str, browse_inbox: bool = False) -> None
                 return OrganResponse(organ_id=self.organ_id, suggestion="[]")
             if request.context["task"] == "inbox_select":
                 return await FakePlanner(self.organ_id).process(request)
-            response = await super().process(request)
-            if browse_inbox and request.context["task"] == "plan":
-                response.tool_calls[0].arguments["read_inbox"] = True
-            return response
+            if request.context["task"] == "lobby":
+                available = {tool.name for tool in request.tools}
+                if not browse_inbox:
+                    return OrganResponse(
+                        self.organ_id,
+                        "",
+                        tool_calls=(ToolCall("stop", "synthetic_lobby_stop", {}),),
+                    )
+                if not request.tool_history:
+                    [list_tool] = [
+                        name for name in available if name.endswith("_list_conversations")
+                    ]
+                    return OrganResponse(
+                        self.organ_id,
+                        "",
+                        tool_calls=(
+                            ToolCall(list_tool, "synthetic_list_inbox", {"only_unread": True}),
+                        ),
+                    )
+                result = json.loads(request.tool_history[-1].results[0].content)
+                unread = [row for row in result["conversations"] if row["unread_count"]]
+                if not unread:
+                    return OrganResponse(
+                        self.organ_id,
+                        "",
+                        tool_calls=(ToolCall("stop", "synthetic_lobby_stop", {}),),
+                    )
+                entry = unread[0]
+                return OrganResponse(
+                    self.organ_id,
+                    "",
+                    tool_calls=(
+                        ToolCall(
+                            "enter_conversation",
+                            "synthetic_enter_unread",
+                            {
+                                "platform": entry["platform"],
+                                "kind": entry["kind"],
+                                "recipient_id": entry["recipient_id"],
+                                "read_count": min(entry["unread_count"], 12),
+                                **(
+                                    {"temporary_group_id": entry["temporary_group_id"]}
+                                    if entry["temporary_group_id"]
+                                    else {}
+                                ),
+                            },
+                        ),
+                    ),
+                )
+            return await super().process(request)
 
     def build_bus(
         _paths: AureusPaths,
@@ -303,7 +361,7 @@ action_timeout_seconds = 0.4
         )
         runtime_config_bytes = paths.runtime_config_file.read_bytes()
         async with (
-            run_chat(paths, leave_after_reply=True),
+            run_chat(paths),
             httpx.AsyncClient(base_url=url, trust_env=False) as web,
         ):
             remote = await fake.connections.get()
@@ -317,9 +375,10 @@ action_timeout_seconds = 0.4
             ]
             await fake.send(remote, **group_message)
             first = await fake.messages.get()
-            await fake.send(remote, **event(102, 2200, "合成群聊乙", group=GROUP))
+            second_message = event(102, 2200, mention_bot("合成群聊乙"), group=GROUP)
+            await fake.send(remote, **second_message)
             second_reply = await fake.messages.get()
-            await fake.send(remote, **event(103, 2100, "合成私聊"))
+            await fake.send(remote, **event(103, 2100, mention_bot("合成私聊")))
             await fake.send(remote, **event(6000, ACCOUNT, "机器人回显", group=GROUP))
             await fake.send(
                 remote, **{**event(6000, ACCOUNT, "机器人回显"), "post_type": "message_sent"}
@@ -335,7 +394,7 @@ action_timeout_seconds = 0.4
             await remote.close()
             remote = await fake.connections.get()
             await fake.send(remote, **group_message)
-            await fake.send(remote, **event(104, 2300, "重连新消息", group=GROUP))
+            await fake.send(remote, **event(104, 2300, mention_bot("重连新消息"), group=GROUP))
             assert [part["type"] for part in (await fake.messages.get())["message"]] == ["text"]
 
             link_path = "/api/qq-link"
@@ -405,6 +464,7 @@ action_timeout_seconds = 0.4
 @pytest.mark.cli_integration
 async def test_qq_chat_entry_learns_once_and_recalls_across_group_and_private(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     paths = AureusPaths(tmp_path / "home")
     paths.ensure_directories()
@@ -414,7 +474,7 @@ async def test_qq_chat_entry_learns_once_and_recalls_across_group_and_private(
     store = LanguageStore(paths.database_file)
     request_log = tmp_path / "organ-requests.jsonl"
     samples = [
-        event(number, 2100, f"跑步第 {number} 场：GG，月兔冲线。", group=GROUP)
+        event(number, 2100, mention_bot(f"跑步第 {number} 场：GG，月兔冲线。"), group=GROUP)
         for number in range(101, 112)
     ]
     async with asyncio.timeout(60), serve(fake.handle, "127.0.0.1", 0) as server:
@@ -426,8 +486,10 @@ port = {available_port()}
 planning_enabled = true
 message_debounce_mode = "off"
 planner_message_steering = false
-working_memory_capacity = 22
-working_memory_retain = 2
+focus_working_memory_enabled = false
+working_memory_enabled = true
+working_memory_capacity = 11
+working_memory_retain = 1
 split_reply_enabled = false
 tick_interval_seconds = 1
 [body]
@@ -447,6 +509,12 @@ token_key = "{TOKEN_ENV}"
 """,
             encoding="utf-8",
         )
+        monkeypatch.setenv(TOKEN_ENV, TOKEN)
+        with runtime.open_core(paths, fake_organs=True, to_console=False) as core:
+            settings = core.heartbeat.session_settings
+            assert settings is not None
+            scope = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP)).language_scope_key()
+            await settings.set_settings(scope, SessionSettings(learning_enabled=True))
         async with run_chat(paths, request_log=request_log):
             remote = await fake.connections.get()
             for sample in samples:
@@ -461,11 +529,11 @@ token_key = "{TOKEN_ENV}"
         async with run_chat(paths, request_log=request_log):
             remote = await fake.connections.get()
             await fake.send(remote, **samples[0])
-            await fake.send(remote, **event(112, 2200, "gg，来聊跑步。"))
+            await fake.send(remote, **event(112, 2200, mention_bot("gg，来聊跑步。")))
             reply = await fake.messages.get()
             assert reply == {
                 "message_type": "private",
-                "message": [{"type": "text", "data": {"text": "收到"}}],
+                "message": [{"type": "text", "data": {"text": "收到。"}}],
                 "user_id": "2200",
             }
 
@@ -550,8 +618,8 @@ token_key = "{TOKEN_ENV}"
         )
         async with run_chat(paths, request_log=request_log):
             remote = await fake.connections.get()
-            await fake.send(remote, **event(201, 2100, "连发甲", group=GROUP))
-            await fake.send(remote, **event(202, 2100, "连发乙", group=GROUP))
+            await fake.send(remote, **event(201, 2100, mention_bot("连发甲"), group=GROUP))
+            await fake.send(remote, **event(202, 2100, mention_bot("连发乙"), group=GROUP))
             reply = await asyncio.wait_for(fake.messages.get(), timeout=20)
             assert reply["group_id"] == str(GROUP)
             assert [part["type"] for part in reply["message"]] == ["text"]
@@ -576,7 +644,7 @@ token_key = "{TOKEN_ENV}"
     finally:
         timeline.close()
     inbound = [message for message in messages if message.actor_type is ActorType.PERSON]
-    assert [message.content for message in inbound] == ["连发甲", "连发乙"]
+    assert [message.content for message in inbound] == ["@9000 连发甲", "@9000 连发乙"]
 
 
 @pytest.mark.asyncio
@@ -588,7 +656,9 @@ async def test_qq_emoji_order_scope_and_successful_use(tmp_path: Path) -> None:
     clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
     fake = FakeOneBot()
     fake.reply_with[:] = ["failed", "ok", "ok", "ok"]
-    image = b"GIF89a synthetic image"
+    with Image.new("RGB", (8, 8), "red") as frame, BytesIO() as buffer:
+        frame.save(buffer, format="GIF", save_all=True, append_images=[frame], duration=50, loop=0)
+        image = buffer.getvalue()
 
     async with asyncio.timeout(10), serve(fake.handle, "127.0.0.1", 0) as server:
         port = server.sockets[0].getsockname()[1]

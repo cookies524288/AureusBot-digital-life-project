@@ -94,7 +94,7 @@ def organ_tasks(runtime: RuntimeConfig, available: Collection[str] = ()) -> dict
         "rerank": "reranker",
         "memory_consolidation": "summarizer",
         "working_memory_summary": "utils",
-        "working_memory_focus": "fast_model",
+        "working_memory_focus": "focus",
         "image_description": "vlm",
     }
     if runtime.heartbeat.nightly_reflection_enabled:
@@ -131,6 +131,7 @@ def organ_connections(
                     )
                 )
             ),
+            "focus": (tasks["working_memory_focus"],),
         }
     )
     endpoints = dict.fromkeys((*ORGAN_DEFINITIONS, *names))

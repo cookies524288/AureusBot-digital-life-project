@@ -103,6 +103,7 @@ _LABELS = {
     "judge": "判断",
     "planner": "规划",
     "replyer": "回复器",
+    "focus": "FOCUS",
     "text_embedding": "文本向量",
     "image_embedding": "图片向量",
     "vlm": "视觉识别",
@@ -111,6 +112,7 @@ _LABELS = {
 # fast_model 目前在任务标签中用于表达选择（D181）。
 _TASK_LABELS = {
     "expression_selection": "表达选择",
+    "working_memory_focus": "FOCUS",
 }
 
 

@@ -115,7 +115,7 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
         names = {tool["name"] for tool in displayed}
         assert ("subagent" in names) == subagent_enabled
         if subagent_enabled:
-            base = {"subagent", "reply", "stop", "wait", "tool_search"}
+            base = {"subagent", "reply", "stop", "wait", "query_memory", "tool_search"}
             management = {"subagent_status", "subagent_cancel"}
             assert names - base == (management if async_enabled else set())
         heartbeat.attach_channel("qq", lambda _message: None, can_quote=lambda _route: False)

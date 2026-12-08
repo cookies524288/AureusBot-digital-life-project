@@ -9,11 +9,17 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Literal
 
-from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
+from aureus.body import EnergyTier
+from aureus.common.time_format import format_local_time
+from aureus.common.web_identity import WEB_CHANNEL_NAME
 from aureus.heartbeat.chat_history import CHAT_EVENTS, record_route
-from aureus.heartbeat.conversation_round import _Heard, _RoundTrace, _Thought
+from aureus.heartbeat.context import build_identity_context
+from aureus.heartbeat.conversation_round import _Thought
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.navigation_enter import WEB_KEY as WEB_KEY
+from aureus.heartbeat.navigation_enter import enter
+from aureus.heartbeat.navigation_refresh import note_new_messages
 from aureus.heartbeat.open_loop_runtime import prompt_text
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.planner_navigation import (
@@ -29,6 +35,7 @@ from aureus.heartbeat.planner_navigation import (
 from aureus.heartbeat.planner_tool_catalog import PlannerTool
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_directory import (
+    ConversationDirectory,
     DirectoryReader,
     PlatformConversationEntry,
     PlatformDirectory,
@@ -39,9 +46,10 @@ from aureus.heartbeat.pseudo_cli import (
     render_conversation_cli,
     render_lobby_cli,
 )
+from aureus.heartbeat.pseudo_cli_context import model_context_text
 from aureus.heartbeat.qq_native_actions import QQNativePlatform
-from aureus.heartbeat.round_timing import RoundTiming
 from aureus.heartbeat.social_observer import social_scope
+from aureus.organs import OrganRequest
 from aureus.organs.topology import resolve_task_organ
 from aureus.safety import ACTION_CALL_ORGAN, ACTION_REPLY_TO_USER
 from aureus.timeline import ActorType, TimelineQuery, TimelineRecord, VisibilityScope
@@ -53,7 +61,6 @@ logger = logging.getLogger(__name__)
 
 LOBBY_TASK = "aureus-lobby"
 ENTERED_TASK = "aureus-navigation-conversation"
-WEB_KEY = ConversationKey(WEB_CHANNEL_NAME, "", "local", WEB_USER_ID)
 
 
 class PlannerNavigation:
@@ -85,13 +92,16 @@ class PlannerNavigation:
         self.pending_newer_count = 0
         self.last_scroll_note: str | None = None
         self.activity_at: datetime | None = None
+        self._last_natural_unread: frozenset[tuple[ConversationKey, int, datetime | None]] = (
+            frozenset()
+        )
         self._focus_review_ids: set[int] = set()
+        self._lobby_directory: ListPlatformConversations | None = None
+        self._viewport_task: asyncio.Task[None] | None = None
 
     def note_new_messages(self, key: ConversationKey, count: int) -> None:
-        """旧页期间只累加新消息数，不移动固定页锚点。"""
-        if self.current is not None and self.current.key == key and self.page_index > 0:
-            self.pending_newer_count += count
-            self.host._publish_pseudo_cli_change()
+        """实时刷新大厅或当前会话窗口。"""
+        note_new_messages(self, key, count)
 
     def begin_round(self) -> None:
         """重置当前会话在新 Planner 轮次内的翻页计数。"""
@@ -113,6 +123,7 @@ class PlannerNavigation:
             or host._maintenance_paused
             or host._config.roleplay_mode
             or not self._can_act()
+            or host._current_strategy().effective_tier is EnergyTier.OVERDRAFT
         ):
             return
         reading = host._reading
@@ -123,16 +134,26 @@ class PlannerNavigation:
             self.activity_at = now
             return
         minutes = host._config.lobby_idle_wakeup_minutes
-        unread = await self.directory.unread_overview()
-        has_unread = any(row.unread_total for row in unread)
-        if (minutes == 0 and not has_unread) or (
-            minutes > 0 and now - self.activity_at < timedelta(minutes=minutes)
-        ):
+        if minutes > 0 and now - self.activity_at < timedelta(minutes=minutes):
             return
+        entries = await self.directory.local_entries()
+        unread = frozenset(
+            (key, entry.unread_count, entry.last_timestamp)
+            for key, entry in entries.items()
+            if entry.unread_count
+        )
+        if minutes == 0:
+            fresh_unread = unread - self._last_natural_unread
+            self._last_natural_unread = unread
+            if not fresh_unread:
+                return
+            unread = fresh_unread
+        else:
+            self._last_natural_unread = unread
         self.activity_at = now
         self.open_lobby(
             "空闲自然醒来，看看大厅里有没有想聊或想做的事。"
-            if has_unread
+            if unread
             else "空闲自然醒来，看看大厅里有没有想做的事。"
         )
 
@@ -297,16 +318,9 @@ class PlannerNavigation:
             return "该平台当前不可用。"
         directory = await self.directory.list_platform_conversations(request.platform)
         if isinstance(request, ListPlatformConversations):
-            search = request.search
-            entries = [entry.to_tool_entry() for entry in directory.entries]
-            rows = [
-                row
-                for row in entries
-                if (search.kind == "all" or row["kind"] == search.kind)
-                and (not search.only_unread or row["unread_count"] != 0)
-            ]
+            rows = self._render_platform_directory(request, directory)
             return json.dumps(
-                {"conversations": rows[: search.limit], "notices": directory.notices},
+                {"conversations": rows, "notices": directory.notices},
                 ensure_ascii=False,
             )
         if self.hops >= self.host._config.planner_max_lobby_hops:
@@ -342,6 +356,40 @@ class PlannerNavigation:
             ),
         )
 
+    def _render_platform_directory(
+        self, request: ListPlatformConversations, directory: ConversationDirectory,
+    ) -> list[dict[str, object]]:
+        """模型工具与实时目录共用相同的筛选、数量限制及画面。"""
+        host = self.host
+        platform, search = request.platform, request.search
+        entries = [
+            item.to_tool_entry() for item in directory.entries
+            if (search.kind == "all" or search.kind == item.key.kind
+                or (search.kind == "private" and item.key == WEB_KEY))
+            and (not search.only_unread or item.unread_count)
+        ][:search.limit]
+        rows = [
+            f"{entry['display_name']} [{entry['kind']}] ({entry['recipient_id']}) "
+            f"未读 {entry['unread_count']}"
+            for entry in entries
+        ]
+        rows.extend(directory.notices)
+        body = "\n".join(rows) if rows else "当前没有可用会话。"
+        title = f"【当前界面】{platform} 收件箱"
+        tools = host._conversation.planning._lobby_tools(self.platforms())
+        snapshot = render_lobby_cli(
+            f"{title}\n【{platform} 收件箱 · 会话列表】",
+            body,
+            self.group_tools(tools),
+            host._clock.now(),
+        )
+        previous = host.pseudo_cli_snapshot()
+        if previous is not None:
+            snapshot = replace(snapshot, model_context_text=previous.model_context_text)
+        host.set_pseudo_cli_snapshot(snapshot)
+        self._lobby_directory = request
+        return entries
+
     def open_lobby(self, reason: str, *, boredom: bool = False) -> None:
         """安排一个大厅回合，复用主思考槽。"""
         self.pending_lobby = reason
@@ -350,14 +398,21 @@ class PlannerNavigation:
 
     async def scroll(self, direction: str) -> str:
         """翻页后直接将新的屏幕交还给同一轮 Planner。"""
+        result = await self.navigate_page(direction)
+        return result if isinstance(result, str) else result[1].full_screen_text
+
+    async def navigate_page(
+        self, direction: str
+    ) -> tuple[ViewportPage, PseudoCliSnapshot] | str:
+        """为当前 Planner 轮翻页并发布一次新屏幕。"""
         if self.current is None or not self._can_act() or not self.allows(self.current.key):
             return "当前会话不可用。"
         if self.page_hops >= self.host._config.viewport_max_page_hops:
             return "本轮翻页次数已到上限。"
         key = self.current.key
-        old = await self.conversation_page(key)
+        old = await self.conversation_page(key) if direction == "older" else None
         self.page_hops += 1
-        if direction == "older" and old.has_older:
+        if old is not None and old.has_older:
             if self.page_index == 0:
                 self.page_anchor = old.messages[-1].id + 1
             self.page_index += 1
@@ -371,9 +426,11 @@ class PlannerNavigation:
                 self.pending_newer_count = 0
             self.last_scroll_note = "已回到最新页" if not self.page_index else "已翻到较新一页"
         page = await self.conversation_page(key)
-        await self.record_activity("navigation", self.last_scroll_note, key.recipient_id)
+        await self.record_activity(
+            "navigation", self.last_scroll_note, key.recipient_id, publish=False
+        )
         self.review_page(page)
-        return self.render_page(page, self._page_title, self._page_tools).full_screen_text
+        return page, self.render_page(page, self._page_title, self._page_tools)
 
     async def conversation_page(self, key: ConversationKey) -> ViewportPage:
         """沿用聊天原件投影，旧页的锚点固定在离开最新页时。"""
@@ -389,25 +446,31 @@ class PlannerNavigation:
         query_fields: dict[str, str | int | float | bool | None] = {
             field: value for field, value in fields.items() if value is not None
         }
-        records = await self.host._timeline.async_query(
-            TimelineQuery(
-                event_types=CHAT_EVENTS,
-                metadata=query_fields,
-                latest=True,
-                limit=limit + 1,
-                before_id=self.page_anchor,
+        before = self.page_anchor
+        route = None if key.kind == "local" else key
+        newest: list[TimelineRecord] = []
+        while len(newest) <= limit:
+            records = await self.host._timeline.async_query(
+                TimelineQuery(
+                    event_types=CHAT_EVENTS,
+                    metadata=query_fields,
+                    latest=True,
+                    limit=limit + 1,
+                    before_id=before,
+                )
             )
-        )
-        if key.kind == "local":
-            records = [row for row in records if record_route(row) is None]
-        else:
-            records = [row for row in records if record_route(row) == key]
-        projected_rows = []
-        for row in records:
-            projected = await self.host._conversation.chat_history.project(row)
-            if projected is not None:
-                projected_rows.append(projected)
-        rows = projected_rows
+            for row in reversed(records):
+                if record_route(row) != route:
+                    continue
+                projected = await self.host._conversation.chat_history.project(row)
+                if projected is not None and projected.event_type == EVENT_MESSAGE:
+                    newest.append(projected)
+                    if len(newest) > limit:
+                        break
+            if len(records) <= limit:
+                break
+            before = records[0].id
+        rows = list(reversed(newest))
         end = max(0, len(rows) - count * self.page_index)
         start = max(0, end - count)
         scope = self.current.display_name if self.current else key.recipient_id
@@ -431,23 +494,45 @@ class PlannerNavigation:
         snapshot = render_conversation_cli(
             title, page, self.group_tools(tools), self.host._clock.now()
         )
+        previous = self.host.pseudo_cli_snapshot()
+        if previous is not None:
+            snapshot = replace(snapshot, model_context_text=previous.model_context_text)
         self.host.set_pseudo_cli_snapshot(snapshot)
         return snapshot
 
-    async def navigate_page(
-        self, direction: str
-    ) -> tuple[ViewportPage, PseudoCliSnapshot] | str:
-        """为当前 Planner 轮翻页并构造新屏幕。"""
-        if self.current is None:
-            return "当前会话不可用。"
-        if self.page_hops >= self.host._config.viewport_max_page_hops:
-            return "本轮翻页次数已到上限。"
-        result = await self.scroll(direction)
-        if result.startswith("本轮翻页次数已到上限") or result.startswith("当前会话不可用"):
-            return result
-        page = await self.conversation_page(self.current.key)
-        snapshot = self.render_page(page, self._page_title, self._page_tools)
-        return page, snapshot
+    def record_model_context(self, request: OrganRequest) -> None:
+        """保存实际发出的请求，剔除身份和人设后供观察页展示。"""
+        snapshot = self.host.pseudo_cli_snapshot()
+        if snapshot is not None:
+            text = model_context_text(request, self.host._prompts)
+            self.host._pseudo_cli_snapshot = replace(snapshot, model_context_text=text)
+            self.host._publish_pseudo_cli_change()
+
+    async def lobby_context(self, now: datetime) -> tuple[str, str]:
+        """沿用普通会话的身份、Focus 记忆与动态状态来源构造大厅上下文。"""
+        host = self.host
+        identity = host._identity
+        stable = build_identity_context(identity, now, host._timezone)
+        memories = []
+        if host._config.focus_working_memory_enabled:
+            layer2, layer3 = await host._focus_memory.context(
+                host._config.focus_activity_retain
+            )
+            if layer2:
+                memories.append(layer2)
+            if layer3:
+                memories.append(layer3)
+        monologues = await host._timeline.async_query(
+            TimelineQuery(
+                event_type="inner_monologue", actor_type=ActorType.ME, latest=True, limit=3
+            )
+        ) if host._config.inner_monologue_enabled else ()
+        if monologues:
+            memories.append(
+                "【最近的三条内心独白】\n"
+                + "\n".join(row.content for row in monologues)
+            )
+        return stable, "\n\n".join(memories)
 
     @staticmethod
     def group_tools(tools: tuple[PlannerTool, ...]) -> dict[str, list[dict[str, str]]]:
@@ -510,19 +595,20 @@ class PlannerNavigation:
         task.add_done_callback(finished)
 
     async def record_activity(
-        self, kind: Literal["tool", "navigation", "state"], summary: str, scope: str | None = None
+        self, kind: Literal["tool", "navigation", "state"], summary: str,
+        scope: str | None = None, *, publish: bool = True,
     ) -> None:
         """保存实际动作并触发观察页更新。"""
         host = self.host
         if host._config.focus_working_memory_enabled:
-            await asyncio.to_thread(
-                host._focus_memory.record_activity,
+            await host._focus_memory.record_activity(
                 kind,
                 summary,
                 scope_label=scope,
                 now=host._clock.now(),
             )
-            host._publish_pseudo_cli_change()
+            if publish:
+                host._publish_pseudo_cli_change()
 
     async def apply(self, navigation: NavigationPlan) -> None:
         """离开会话或请求立即进入经授权的目的窗口。"""
@@ -554,13 +640,8 @@ class PlannerNavigation:
         self.last_scroll_note = None
         self.page_anchor = None
         self.conversation_wait = None
-        snapshot = render_lobby_cli(
-            "大厅",
-            "[待机中 · 等待新来信或下次大厅巡检]",
-            {},
-            host._clock.now(),
-        )
-        host.set_pseudo_cli_snapshot(snapshot)
+        self.activity_at = host._clock.now()
+        await self.render_lobby()
         if isinstance(navigation, LeaveConversation):
             await self.record_activity("navigation", "离开会话返回大厅")
             if navigation.open_lobby and self.hops < host._config.planner_max_lobby_hops:
@@ -587,7 +668,40 @@ class PlannerNavigation:
         self.boredom = False
         self.lobby_due = None
         self.conversation_wait = None
+        self.activity_at = self.host._clock.now()
         self.host._open_loop_runtime.selected = None
+
+    async def render_lobby(
+        self, *, background: bool = False
+    ) -> PseudoCliSnapshot:
+        """用本地收件箱聚合生成大厅画面，查看平台时再读取实时名单。"""
+        host = self.host
+        overview = {row.platform: row for row in await self.directory.unread_overview()}
+        if (
+            background and (self.current is not None or self._lobby_directory is not None)
+        ):
+            snapshot = host.pseudo_cli_snapshot()
+            assert snapshot is not None
+            return snapshot
+        platforms = self.platforms()
+        rows = ["【收件箱】"]
+        for platform in platforms:
+            row = overview.get(platform)
+            count = row.unread_total if row is not None else 0
+            priority = "、".join(row.priority) if row is not None else ""
+            rows.append(
+                f"{platform} 未读 {count} 条" + (f" · 优先提醒：{priority}" if priority else "")
+            )
+        tools = host._conversation.planning._lobby_tools(platforms)
+        snapshot = render_lobby_cli(
+            "【当前界面】大厅", "\n".join(rows), self.group_tools(tools), host._clock.now()
+        )
+        previous = host.pseudo_cli_snapshot()
+        if previous is not None:
+            snapshot = replace(snapshot, model_context_text=previous.model_context_text)
+        host.set_pseudo_cli_snapshot(snapshot)
+        self._lobby_directory = None
+        return snapshot
 
     def wait(self, seconds: int) -> None:
         """定时重新打开大厅，同时释放主思考槽。"""
@@ -646,17 +760,18 @@ class PlannerNavigation:
             self.lobby_due = None
             self.open_lobby("大厅的等待时间到了。")
         if self.pending_entry is None and self.pending_lobby is None:
+            if host.pseudo_cli_snapshot() is None:
+                await self.render_lobby()
             return
         if not self._can_act() or host._unanswered or host._pending:
             self.rest()
             return
         if (entry := self.pending_entry) is not None:
             self.pending_entry = None
-            await self._enter(entry, timed=timed)
+            await enter(self, entry, timed=timed)
             return
         reason, self.pending_lobby = self.pending_lobby, None
         assert reason is not None
-        title = await self.title(None)
         if not self._can_act() or host._pending:
             self.rest()
             return
@@ -668,37 +783,32 @@ class PlannerNavigation:
             lobby=True,
             selected=loops.selected,
         )
-        lobby_tools = host._conversation.planning._lobby_tools(self.platforms())
-        entries = []
-        for platform in self.platforms():
-            directory = await self.directory.list_platform_conversations(platform)
-            entries.extend(
-                f"{platform} [{row.key.kind}] {row.display_name} "
-                f"({row.key.recipient_id}) 未读 {row.unread_count}"
-                for row in directory.entries
-            )
-        body = "\n".join(entries)
-        if loops.enabled:
-            body = "\n".join(part for part in (body, hint) if part)
+        soft_hints = []
         if host._reading is not None:
             reading = host._reading
-            soft_hints = []
             if reading.boredom.high:
                 soft_hints.append("你现在有点无聊，想找点事儿干，也可以继续发呆。")
             if reading.social_need.high:
                 soft_hints.append("你现在有些想和人互动，可以看看是否有合适的会话。")
-            body = "\n".join(part for part in (body, *soft_hints) if part)
-        snapshot = render_lobby_cli(title, body, self.group_tools(lobby_tools), now)
-        host.set_pseudo_cli_snapshot(snapshot)
+        snapshot = await self.render_lobby()
+        system_context, memories = await self.lobby_context(now)
         task = asyncio.create_task(
             host._conversation.planning.plan_lobby(
-                snapshot.full_screen_text,
-                "\n".join(part for part in (reason, hint) if part),
+                "\n\n".join(
+                    part for part in (
+                        memories,
+                        hint,
+                        f"【当前时间】{format_local_time(now, host._timezone)}",
+                        *soft_hints,
+                        snapshot.full_screen_text,
+                        f"大厅触发原因：{reason}",
+                    ) if part
+                ),
                 self.platforms(),
                 strategy,
                 self.tool,
                 self._can_act,
-                host._identity.model_dump(exclude={"user"}, mode="json"),
+                system_context=system_context,
                 open_loop_operation=lambda operation: loops.operate(
                     operation,
                     None,
@@ -706,6 +816,7 @@ class PlannerNavigation:
                     completed=lambda item_id: loops.completed(host, item_id),
                 ),
                 open_loops_enabled=loops.enabled,
+                record_context=self.record_model_context,
             ),
             name=LOBBY_TASK,
         )
@@ -733,123 +844,6 @@ class PlannerNavigation:
             if open_loop is None or not self._can_act():
                 return
         await host._maybe_start_exploration(open_loop=open_loop, topic=action.topic)
-
-    async def _enter(self, entry: EnterPlatformConversation, *, timed: bool = False) -> None:
-        host = self.host
-        key = entry.entry.key
-        arrivals = host._bound_arrivals
-
-        def allowed() -> bool:
-            return self.allows(key) and self._can_act() and arrivals == host._bound_arrivals
-
-        if not allowed():
-            self.rest()
-            return
-        inbox = host._platform_inbox
-        if key != WEB_KEY:
-            if inbox is None:
-                self.rest()
-                return
-            messages = await inbox.enter_navigation(
-                key, entry.read_count, now=host._clock.now(), allowed=allowed
-            )
-            if messages:
-                host._submit_inbox(messages)
-                await host._take_in_perceptions(browsing=True, residence=inbox.residence)
-                if not host._unanswered:
-                    self.rest()
-                    return
-                self.current = entry.entry
-                await host._maybe_start_thought(navigation_opened=True)
-                if host._thought is None:
-                    self.rest()
-                return
-            if inbox.active_conversation != key:
-                self.rest()
-                return
-        if not allowed():
-            self.rest()
-            return
-        self.current = entry.entry
-        self.page_index = self.page_hops = self.pending_newer_count = 0
-        self.activity_at = host._clock.now()
-        target = self._destination(key)
-        if timed:
-            target = replace(target, content="之前决定等待，现在到点回看。")
-        record = TimelineRecord(
-            id=0,
-            timestamp=host._clock.now(),
-            actor_type=ActorType.SYSTEM,
-            event_type="conversation_recheck" if timed else "conversation_opened",
-            content=target.content,
-            visibility=target.visibility,
-        )
-        heard = _Heard(target, record, target.trust is TrustLevel.VERIFIED_USER)
-        trace = _RoundTrace(
-            0,
-            timing=RoundTiming(heard.queued_at),
-            started_at=record.timestamp,
-            navigation_recheck=timed,
-        )
-        job = replace(
-            await host._reply_job((heard,)),
-            round_trace=trace,
-            target_candidates=(),
-            effects=None,
-            can_quote=False,
-            navigation_opened=True,
-        )
-        if inbox is not None and key != WEB_KEY:
-            rows = await asyncio.to_thread(
-                inbox.store.list_read_history,
-                key,
-                target.visibility,
-                before_id=None,
-                keyword=None,
-                limit=entry.read_count,
-            )
-            job = replace(
-                job,
-                history=tuple(
-                    TimelineRecord(
-                        id=-message.id,
-                        timestamp=message.timestamp,
-                        actor_type=ActorType.PERSON
-                        if message.direction == "incoming"
-                        else ActorType.ME,
-                        actor_id=message.sender_name,
-                        visibility=target.visibility,
-                        event_type=EVENT_MESSAGE,
-                        content=message.perception.content,
-                        metadata={
-                            "channel": key.platform,
-                            "message_id": (
-                                message.perception.route.message_id
-                                if message.perception.route
-                                else ""
-                            ),
-                            "account_id": key.account_id,
-                            "recipient_id": key.recipient_id,
-                            "message_type": key.kind,
-                            "temporary_group_id": key.temporary_group_id,
-                        },
-                    )
-                    for message in rows
-                ),
-            )
-        if not allowed():
-            self.current = None
-            self.rest()
-            return
-        task = asyncio.create_task(host._conversation._think(job), name=ENTERED_TASK)
-        task.add_done_callback(host._on_thought_done)
-        host._thought = _Thought(
-            task,
-            (heard,),
-            job.strategy,
-            round_trace=trace,
-            navigation_opened=True,
-        )
 
     def _destination(self, key: ConversationKey) -> Perception:
         host = self.host

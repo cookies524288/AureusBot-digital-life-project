@@ -1,0 +1,99 @@
+"""按对话上下文原格式渲染单条时间线记录。"""
+
+from collections.abc import Sequence
+from datetime import datetime, tzinfo
+
+from aureus.timeline import ActorType, TimelineRecord
+
+
+def _speaker(record: TimelineRecord, user_name: str) -> str:
+    if record.actor_type == ActorType.ME:
+        return "你"
+    prefix = (
+        "该用户为机器人，无需回复该消息：" if record.metadata.get("robot_sender") is True else ""
+    )
+    if "inbox_message_id" in record.metadata:
+        sender = record.metadata.get("sender_name") or record.actor_id
+        person = record.metadata.get("person_name")
+        identity = f"发言者 {_one_line(str(sender))}（账号 {_one_line(record.actor_id or '')}）"
+        if isinstance(person, str) and person:
+            identity += f"，关联人物 {_one_line(person)}"
+        return prefix + identity
+    if record.actor_type == ActorType.USER:
+        return user_name
+    return prefix + (record.actor_id or str(record.actor_type))
+
+
+def _dialogue_line(record: TimelineRecord, user_name: str, timezone: tzinfo | None) -> str:
+    # 对话可能跨好几天（中间停过机），所以带上日期。
+    moment = record.timestamp.astimezone(timezone)
+    labels = [f"{moment:%m-%d %H:%M}"]
+    source = record.metadata.get("source_timestamp")
+    if type(source) is int:
+        try:
+            source_time = datetime.fromtimestamp(source, timezone)
+        except (OverflowError, OSError, ValueError):
+            pass
+        else:
+            labels.insert(0, f"源时间 {source_time:%Y-%m-%d %H:%M:%S %z}")
+    # QQ 的引用编号指向原消息，和本次回复使用的时间线编号各有用途。
+    if isinstance(message_id := record.metadata.get("message_id"), str) and message_id:
+        labels.append(f"消息 {_one_line(message_id)}")
+    if isinstance(quoted_id := record.metadata.get("quoted_message_id"), str) and quoted_id:
+        labels.append(f"引用消息 {_one_line(quoted_id)}")
+    if record.metadata.get("mentioned") is True:
+        labels.append("点名你")
+    prefix = f"[{' | '.join(labels)}] {_speaker(record, user_name)}"
+    if record.metadata.get("delivery_status"):
+        return f"[投递状态] {_one_line(record.content)}"
+    segment, total = record.metadata.get("segment"), record.metadata.get("segment_total")
+    if (
+        record.actor_type is ActorType.ME
+        and type(segment) is int
+        and type(total) is int
+        and total > 1
+    ):
+        return f"{prefix}（第 {segment}/{total} 段）：{_one_line(record.content)}"
+    segments = record.metadata.get("reply_segments")
+    if (
+        record.actor_type is ActorType.ME
+        and isinstance(segments, list)
+        and segments
+        and all(isinstance(segment, str) for segment in segments)
+    ):
+        return "\n".join(
+            f"{prefix}（第 {index}/{len(segments)} 段）：{_one_line(segment)}"
+            for index, segment in enumerate(segments, start=1)
+        )
+    poke_hint = (
+        "（这是一种友好的弱提醒方式，你通常喜欢戳回去，啥也不说）"
+        if record.actor_type in (ActorType.USER, ActorType.PERSON)
+        and record.metadata.get("channel") == "qq"
+        and isinstance(message_id, str) and message_id.startswith("poke:")
+        else ""
+    )
+    return "\n".join(
+        [
+            f"{prefix}：{_one_line(record.content)}{poke_hint}",
+            *(_one_line(line) for line in record.metadata.get("chat_references", ())),
+        ]
+    )
+
+
+def _one_line(text: str) -> str:
+    """把内容压成一行：每个换行换成两个字符 反斜杠加 n，免得有人发多行消息伪造一句我说过的话。"""
+    return "\\n".join(text.splitlines())
+
+
+def _dialogue_lines(
+    records: Sequence[TimelineRecord] | str, user_name: str, timezone: tzinfo | None
+) -> str:
+    """按原顺序渲染多条对话记录。"""
+    return (
+        records
+        if isinstance(records, str)
+        else "\n".join(_dialogue_line(record, user_name, timezone) for record in records)
+    )
+
+
+\n

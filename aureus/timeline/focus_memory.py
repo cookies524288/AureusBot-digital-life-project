@@ -84,10 +84,14 @@ class FocusMemoryStore:
     def mark_seen(self, record_ids: list[int], now: datetime) -> None:
         """标记编号已经审阅。"""
         with write_transaction(self.database_path, operation="focus_memory.seen") as connection:
-            connection.executemany(
-                "INSERT OR IGNORE INTO working_memory_focus_seen VALUES (?, ?)",
-                [(record_id, now.isoformat()) for record_id in record_ids],
-            )
+            self._mark_seen(connection, record_ids, now.isoformat())
+
+    @staticmethod
+    def _mark_seen(connection: sqlite3.Connection, record_ids: list[int], now: str) -> None:
+        connection.executemany(
+            "INSERT OR IGNORE INTO working_memory_focus_seen VALUES (?, ?)",
+            [(record_id, now) for record_id in record_ids],
+        )
 
     def add_items(
         self,
@@ -96,16 +100,20 @@ class FocusMemoryStore:
         source: str,
         scope_label: str,
         now: datetime,
+        seen_ids: list[int] | None = None,
     ) -> None:
-        """按原始编号幂等写入精选消息。"""
+        """按原始编号幂等写入精选消息与审阅状态。"""
         with write_transaction(self.database_path, operation="focus_memory.items") as connection:
+            timestamp = now.isoformat()
             connection.executemany(
                 "INSERT OR IGNORE INTO working_memory_focus_items VALUES (?, ?, ?, ?, ?)",
                 [
-                    (record_id, source, why[:32], scope_label, now.isoformat())
+                    (record_id, source, why[:32], scope_label, timestamp)
                     for record_id, why in items
                 ],
             )
+            if seen_ids:
+                self._mark_seen(connection, seen_ids, timestamp)
 
     def add_activity(
         self,
@@ -187,7 +195,20 @@ class FocusMemoryStore:
     def archive_items(self, record_ids: list[int], summary_id: int) -> None:
         """将本批已压缩的原文编号关联到摘要。"""
         with write_transaction(self.database_path, operation="focus_memory.compact") as connection:
-            connection.executemany(
-                "INSERT OR IGNORE INTO working_memory_focus_archive VALUES (?, ?)",
-                [(record_id, summary_id) for record_id in record_ids],
-            )
+            self._archive(connection, record_ids, summary_id)
+
+    def archive_for_appended_summary(
+        self, connection: sqlite3.Connection, record_ids: list[int]
+    ) -> None:
+        """在时间线刚追加摘要的事务内归档该批原文。"""
+        summary_id = connection.execute("SELECT last_insert_rowid()").fetchone()[0]
+        self._archive(connection, record_ids, summary_id)
+
+    @staticmethod
+    def _archive(
+        connection: sqlite3.Connection, record_ids: list[int], summary_id: int
+    ) -> None:
+        connection.executemany(
+            "INSERT OR IGNORE INTO working_memory_focus_archive VALUES (?, ?)",
+            [(record_id, summary_id) for record_id in record_ids],
+        )

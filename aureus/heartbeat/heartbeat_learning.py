@@ -27,6 +27,7 @@ from aureus.heartbeat.live import (
 )
 from aureus.heartbeat.pending_learning_buffer import PendingLearningBuffer
 from aureus.heartbeat.profile_refresh import TASK as PROFILE_REFRESH_TASK
+from aureus.heartbeat.session_notes import SessionSettings, normalize_session_scope
 from aureus.organs.topology import resolve_task_organ
 from aureus.safety import (
     ACTION_CALL_ORGAN,
@@ -50,6 +51,7 @@ def _has_language_organ(self: Heartbeat) -> bool:
 
 def _language_pending(self: Heartbeat) -> int:
     return sum(len(learner.pending) for learner in self._language_learners.values())
+
 
 
 def _collect_trimmed_learning(self: Heartbeat, records: Sequence[TimelineRecord]) -> None:
@@ -255,3 +257,50 @@ def _maybe_refresh_profiles(self: Heartbeat) -> None:
         task = asyncio.create_task(work, name=PROFILE_REFRESH_TASK)
         task.add_done_callback(self._on_thought_done)
         self._thought = _Thought(task, (), strategy)
+
+def session_learning_enabled(self: Heartbeat, scope: str) -> bool:
+    """默认关闭学习，仅会话设置显式开启时允许采集与学习。"""
+    return self.session_settings is None or self.session_settings.learning_enabled(scope)
+
+
+def clear_session_learning_buffer(self: Heartbeat, scope: str) -> None:
+    """关闭会话学习时清空尚未学习的缓冲并取消进行中的任务。"""
+    target = normalize_session_scope(scope)
+    for key in [
+        item_key
+        for item_key in self._language_learners
+        if normalize_session_scope(item_key[0]) == target
+    ]:
+        del self._language_learners[key]
+    if (
+        self._thought is not None
+        and self._thought.task.get_name() == language_runner.TASK_NAME
+        and not self._session_learning_enabled(scope)
+    ):
+        self._cancel_language_task()
+
+
+def handle_session_settings_changed(
+    self: Heartbeat, scope: str, settings: SessionSettings
+) -> None:
+    """同步静音唤醒与学习开关关闭时的待学缓冲清理。"""
+    if (
+        not settings.enabled
+        and self._platform_inbox is not None
+        and self._platform_inbox.residence is not None
+    ):
+        self._wake.set()
+    if not settings.learning_enabled:
+        self._clear_session_learning_buffer(scope)
+
+
+def language_learning_status(self: Heartbeat) -> dict[str, object]:
+    """只读后台语言学习状态，不包含消息正文或会话标识。"""
+    return {
+        "pending": self._language_pending(),
+        "dropped": sum(
+            learner.pending.dropped_count for learner in self._language_learners.values()
+        ),
+        "status": self._language_last_status,
+        "next_at": next_at.isoformat() if (next_at := self._language_due_at()) else None,
+    }

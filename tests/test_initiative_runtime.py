@@ -64,6 +64,7 @@ async def test_open_core_wires_initiative_and_disables_it_in_roleplay(
     paths.identity_file.write_text(IDENTITY, encoding="utf-8")
     paths.runtime_config_file.write_text(
         f"[heartbeat]\nroleplay_mode = {str(roleplay).lower()}\n"
+        "unified_lobby_wakeup_enabled = false\n"
         "[body]\nsleep_enabled = false\n[time]\ntimezone = 'UTC'\n"
         "[initiative]\nenabled = true\n[safety]\nmonthly_token_limit = 1400000\n",
         encoding="utf-8",
@@ -143,8 +144,10 @@ async def test_cortisol_only_defers_optional_contact_after_real_agenda_settlemen
     paths.ensure_directories()
     paths.identity_file.write_text(IDENTITY, encoding="utf-8")
     paths.runtime_config_file.write_text(
+        "[heartbeat]\nunified_lobby_wakeup_enabled = false\n"
+        "impulse_arbiter_enabled = false\n"
         "[body]\nsleep_enabled = false\nsocial_need_high_at = 0.818\n"
-        "social_need_time_constant_hours = 12.0\n"
+        "social_need_time_constant_hours = 12.0\ncircadian_enabled = false\n"
         f"[agenda]\nexpire_grace_days = 1.0\n[time]\ntimezone = '{zone}'\n"
         "[initiative]\nenabled = true\n[mood]\nenabled = false\n"
         "[safety]\nmonthly_token_limit = 1400000\n"
@@ -222,7 +225,12 @@ async def test_cortisol_only_defers_optional_contact_after_real_agenda_settlemen
         level_at_peak = timing.level(peak) if timing is not None else None
         before = len(requests)
         hormones = heartbeat._hormone_levels(())
-        assert (hormones["hurt"] > 0 and hormones["surprise"] > 0) if failed else (
+        hurt_and_surprise = (
+            hormones is not None
+            and hormones["hurt"] > 0
+            and hormones["surprise"] > 0
+        )
+        assert hurt_and_surprise if failed else (
             hormones == dict(anger=0.0, joy=0.0, hurt=0.0, surprise=0.0)
         )
         assert delivered == [NOW]

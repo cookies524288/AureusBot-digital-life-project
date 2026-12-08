@@ -68,6 +68,10 @@ async def apply_identity_edit(
                     "via": via,
                 },
             )
+            if self._config.focus_working_memory_enabled:
+                await self._focus_memory.record_activity(
+                    "state", "用户修改了我的设定", scope_label=None, now=self._clock.now()
+                )
             logger.info("用户通过 %s 修改了设定：%s", via, names)
             return result
 

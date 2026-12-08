@@ -30,7 +30,6 @@ _KIND_NAMES = {
     HormoneKind.HURT: "低落",
     HormoneKind.SURPRISE: "惊讶",
 }
-_OTHER_CONVERSATION = "另一段对话里的事"
 
 
 class RetaliationMode(StrEnum):
@@ -119,7 +118,7 @@ def compute_effects(
         now: 此刻（UTC）。
         config: 配置。
         person_id: 回复的对象；认不出是谁时为 None，不会有针对这个人的行为。
-        viewer_is_user: 回复的对象是用户。回复别人时，来源不在这个人对话里的原因不写细节。
+        viewer_is_user: 回复的对象是用户，沿用原有调用参数。
     """
     all_triggers = list(triggers)
     levels = {
@@ -136,7 +135,7 @@ def compute_effects(
     if not active:
         conflict = Conflict()
     return HormoneEffects(
-        summary=_summary(all_triggers, levels, now, config, person_id, viewer_is_user),
+        summary=_summary(all_triggers, levels, now, config, person_id),
         levels=tuple(levels.items()),
         retaliation=_retaliation_mode(anger, conflict, config),
         may_cold_shoulder=active and anger >= config.cold_shoulder_at and conflict.declines < 1,
@@ -163,7 +162,6 @@ def _summary(
     now: datetime,
     config: HormonesConfig,
     person_id: int | None,
-    viewer_is_user: bool,
 ) -> str:
     """各激素的数值和最主要的原因，只写事实。"""
     lines: list[str] = []
@@ -171,7 +169,7 @@ def _summary(
         if level < _SUMMARY_FLOOR:
             continue
         main = _main_trigger(triggers, kind, now, config)
-        reason = _describe_reason(main, now, person_id, viewer_is_user) if main else ""
+        reason = _describe_reason(main, now, person_id) if main else ""
         lines.append(f"- {_KIND_NAMES[kind]} {level:.2f}{reason}")
     if not lines:
         return ""
@@ -192,9 +190,7 @@ def _main_trigger(
     return max(candidates, key=remaining, default=None)
 
 
-def _describe_reason(
-    trigger: HormoneTrigger, now: datetime, person_id: int | None, viewer_is_user: bool
-) -> str:
+def _describe_reason(trigger: HormoneTrigger, now: datetime, person_id: int | None) -> str:
     minutes = int((now - trigger.triggered_at).total_seconds() // _SECONDS_PER_MINUTE)
     if minutes < 1:
         ago = "刚才"
@@ -203,6 +199,5 @@ def _describe_reason(
     else:
         ago = f"{minutes // _MINUTES_PER_HOUR} 小时前"
     in_this_conversation = trigger.person_id is not None and trigger.person_id == person_id
-    detail = trigger.reason if viewer_is_user or in_this_conversation else _OTHER_CONVERSATION
     who = "这个人" if in_this_conversation else ""
-    return f"（主要原因：{ago}，{who}{detail}）"
+    return f"（主要原因：{ago}，{who}{trigger.reason}）"

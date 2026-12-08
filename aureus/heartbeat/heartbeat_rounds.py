@@ -26,6 +26,7 @@ from aureus.heartbeat.conversation import (
 )
 from aureus.heartbeat.conversation_context import ConversationRoundMaterial
 from aureus.heartbeat.conversation_deps import ConversationDeps
+from aureus.heartbeat.conversation_round import RoundViewport
 from aureus.heartbeat.downtime import Downtime
 from aureus.heartbeat.events import (
     EVENT_CONTEXT_TRIMMED,
@@ -107,7 +108,8 @@ async def start_round_tasks(self: Heartbeat) -> None:
     await self._navigation.start()
     await subagent_callbacks.maybe_start_subagent_callback(self)
     await self._summarize_focus_memory()
-    await self._maybe_summarize_working_memory()
+    if not self._config.focus_working_memory_enabled:
+        await self._maybe_summarize_working_memory()
     self._maybe_learn_language()
     if self._config.unified_lobby_wakeup_enabled:
         await self._navigation.natural_lobby_wakeup()
@@ -426,20 +428,13 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
 
     job = await build_reply_job(batch, build)
     if self._config.focus_working_memory_enabled:
-        rule_records = [
-            heard.record
-            for heard in batch
-            if (
-                heard.record.actor_type is ActorType.ME
-                or heard.perception.mentioned
-                or heard.perception.quoted_message_id is not None
-                or any(component.kind == "poke" for component in heard.perception.components)
-            )
-        ]
-        focus_records = list({record.id: record for record in rule_records}.values())
-        self._focus_memory.record_rule_items(
-            focus_records,
-            reason="本轮回复对象或重点来信",
+        rule_records = []
+        for heard in batch:
+            if await is_focus_rule_record(self, heard):
+                rule_records.append(heard.record)
+        await self._focus_memory.record_rule_items(
+            rule_records,
+            reason="重点来信",
             scope_label=key.recipient_id if key else target.channel,
             now=self._clock.now(),
         )
@@ -462,19 +457,18 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
         viewport_key = social_scope(target)
         if self._navigation.current is None or self._navigation.current.key != viewport_key:
             self._navigation.page_hops = 0
-        self._navigation.note_new_messages(viewport_key, len(batch))
         page = await self._navigation.conversation_page(viewport_key)
         job = replace(
             job,
             viewport_page=page,
-            viewport_snapshot=self._navigation.render_page(
+            viewport=RoundViewport(self._navigation.render_page(
                 page, job.navigation_title, self._conversation.planning.current_tools(
                     job, lobby=False
                 )
-            ),
+            )),
             viewport_render=self._navigation.render_page,
             viewport_navigate=self._navigation.navigate_page,
-            viewport_current=lambda: self._pseudo_cli_snapshot,
+            viewport_record_context=self._navigation.record_model_context,
             focus_target_records=tuple(heard.record for heard in job.target_candidates),
         )
         self._navigation.review_page(page)
@@ -513,6 +507,31 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
             ),
         )
     return job
+
+
+def _is_poke_to_own_account(perception: Perception) -> bool:
+    """只认平台解析后明确指向本账号的戳一戳。"""
+    route = perception.route
+    return bool(
+        route
+        and any(
+            component.kind == "poke" and component.target_account_id == route.account_id
+            for component in perception.components
+        )
+    )
+
+
+async def is_focus_rule_record(self: Heartbeat, heard: _Heard) -> bool:
+    """异步核验硬规则，群友之间的引用和戳一戳不入池。"""
+    perception = heard.perception
+    if heard.record.actor_type is ActorType.ME or perception.mentioned:
+        return True
+    inbox = self._platform_inbox
+    if _is_poke_to_own_account(perception):
+        return True
+    if inbox is None or not perception.quoted_message_id:
+        return False
+    return await asyncio.to_thread(inbox.is_direct_contact, perception)
 
 
 async def _conversation_job(

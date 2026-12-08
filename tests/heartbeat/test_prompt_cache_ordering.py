@@ -37,7 +37,7 @@ async def test_planner_and_replyer_share_ordered_context_and_current_screen(tmp_
             ActorType.ME,
             metadata={"source": "focus"},
         )
-        heart._focus_memory.record_rule_items(
+        await heart._focus_memory.record_rule_items(
             (remembered,),
             reason="约定",
             scope_label="另一会话",
@@ -67,7 +67,18 @@ async def test_planner_and_replyer_share_ordered_context_and_current_screen(tmp_
             assert set(requests) == {"planner", "replyer"}
             for name, request in requests.items():
                 wire = _wire_text(request)
-                assert snapshot.full_screen_text in wire
+                prompt_text = "\n".join(
+                    (
+                        request.system_context,
+                        *(text for _, text in request.preceding_messages),
+                        request.prompt,
+                    )
+                )
+                if name == "planner":
+                    assert prompt_text.count(snapshot.full_screen_text) == 1
+                else:
+                    assert prompt_text.count(snapshot.body_text) == 1
+                    assert "[窗口与翻页]" not in prompt_text
                 assert "回合乙新来信" not in wire if marker == "回合甲新来信" else True
                 sections = (
                     "温和。",
@@ -85,7 +96,7 @@ async def test_planner_and_replyer_share_ordered_context_and_current_screen(tmp_
                     assert request.system_context in wire
                     assert request.preceding_messages
                     prefix = request.system_context
-                    assert "【当前时间】" in wire
+                    assert "【当前时间】" in request.prompt
                 assert "别处约定的原文" in wire
                 assert prefix == prefixes.setdefault(name, prefix), name
             await heart.beat()

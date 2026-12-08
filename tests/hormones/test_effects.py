@@ -131,13 +131,12 @@ def test_hurt_shortens_and_surprise_is_flagged() -> None:
     assert effects.surprised
 
 
-def test_summary_hides_details_of_another_conversation_from_other_people() -> None:
+def test_summary_includes_the_reason_from_another_conversation() -> None:
     trigger = _trigger(HormoneKind.ANGER, 0.5, person_id=99, reason="说了一件私密的事")
     to_user = _effects([trigger], viewer_is_user=True)
     to_other = _effects([trigger], viewer_is_user=False)
     assert "说了一件私密的事" in to_user.summary
-    assert "说了一件私密的事" not in to_other.summary
-    assert "另一段对话里的事" in to_other.summary
+    assert "说了一件私密的事" in to_other.summary
 
 
 def test_summary_shows_the_detail_in_the_same_conversation() -> None:

@@ -149,6 +149,8 @@ def wake_up(self: Heartbeat) -> Downtime:
         visibility=VisibilityScope.PRIVATE,
         metadata=downtime.to_metadata(),
     )
+    if self._config.focus_working_memory_enabled:
+        self.focus_memory_store.add_activity("state", "醒来", scope_label=None, now=now)
     # 写在 woke_up 之后：停机时长看的是醒来前的最后一条记录，不能被这条挡住。
     reconcile_incomplete_replies(
         self._timeline, now - timedelta(minutes=self._config.incomplete_reply_grace_minutes)
@@ -316,6 +318,10 @@ async def _finalize_shutdown(self: Heartbeat) -> None:
     try:
         await self._flush_deferred_records()
         if (reason := self._shutdown_reason) is not None:
+            if self._config.focus_working_memory_enabled:
+                await self._focus_memory.record_activity(
+                    "state", "停机", scope_label=None, now=self._clock.now()
+                )
             await self._timeline.async_append(
                 event_type=EVENT_SHUT_DOWN,
                 content=f"关闭：{reason}。",
@@ -453,3 +459,16 @@ async def _record_abandoned(self: Heartbeat, thought: _Thought, *, halted: bool)
         "急停中，这条消息已经记下，没有回复。" if halted else "正在关闭，这条消息来不及回复了。",
         MessageKind.NOTICE,
     )
+
+async def beat(self: Heartbeat) -> None:
+    """以互斥方式执行一拍心跳。"""
+    async with self._beat_lock:
+        if self._phase is not _Phase.RUNNING:
+            raise RuntimeError("心跳没有在运行，不能跳")
+        await self._beat()
+
+
+
+def on_thought_done(self: Heartbeat, _task: asyncio.Task[object]) -> None:
+    """唤醒下一拍收取后台想法结果。"""
+    self._wake.set()

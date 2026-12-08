@@ -34,6 +34,7 @@ type SubagentResult[Recall] = SubagentToolResult[Recall]
 _DELEGATE = frozenset(
     {
         "query_memory",
+        "tool_search",
         "read_platform_history",
         "propose_platform_history_cleanup",
         "chat_lookup",

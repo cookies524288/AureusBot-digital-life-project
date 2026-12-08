@@ -33,6 +33,7 @@ from aureus.heartbeat.planner_navigation import (
     NavigationRequest,
     ScrollPage,
 )
+from aureus.heartbeat.planner_qzone_tools import PlatformAction, qzone_tool_specs
 from aureus.heartbeat.planner_slimming import (
     CORE_TOOL_NAMES,
     SearchPlannerTools,
@@ -161,51 +162,9 @@ class _ReadToolResultArguments(_ToolArguments):
     limit: int = Field(default=READ_DEFAULT_CHARS, ge=1, le=READ_MAX_CHARS)
 
 
-class _SpaceBrowseArguments(_ToolArguments):
-    limit: int = Field(default=10, ge=1, le=30)
-
-
 class _ExploreArguments(_ToolArguments):
     topic: str | None = Field(default=None, min_length=1, max_length=160)
     open_loop_id: int | None = Field(default=None, gt=0)
-
-
-class _SpaceLikeArguments(_ToolArguments):
-    feed_id: str = Field(min_length=1, max_length=160)
-    unlike: bool = False
-
-
-class _SpacePostArguments(_ToolArguments):
-    source_id: int = Field(gt=0, description="本次空间访问提供的真实经历编号")
-    content: str = Field(min_length=1, max_length=1000)
-    image_asset_ids: list[str] | None = Field(
-        default=None, max_length=9, description="可选的公开图库素材编号，来自本轮图库清单"
-    )
-
-
-class _SpaceDeleteArguments(_ToolArguments):
-    feed_id: str = Field(min_length=1, max_length=160)
-
-
-class _SpaceCommentArguments(_SpaceDeleteArguments):
-    content: str = Field(min_length=1, max_length=500)
-
-
-type PlatformActionName = Literal[
-    "qzone_browse_feeds",
-    "qzone_like",
-    "qzone_post",
-    "qzone_comment",
-    "qzone_delete_post",
-]
-
-
-@dataclass(frozen=True)
-class PlatformAction:
-    """仅在已装配的独立平台处理的工具建议。"""
-
-    name: PlatformActionName
-    arguments: dict[str, Any]
 
 
 class _ReplyArguments(_ToolArguments):
@@ -739,6 +698,7 @@ def planner_tools(
                 "按相关关键词读取获准访问的记忆，用工具结果继续规划。",
                 _QueryArguments,
                 _query,
+                category="memory",
             )
         )
     if options.platform_history:
@@ -790,29 +750,7 @@ def planner_tools(
         )
     if options.qzone_only:
         tools = [tool for tool in tools if tool.name == "stop"]
-    extra_tools: tuple[tuple[bool, PlatformActionName, str, type[_Arguments]], ...] = (
-        (options.qzone_browse, "qzone_browse_feeds", "浏览 QQ 空间好友动态", _SpaceBrowseArguments),
-        (options.qzone_like, "qzone_like", "为已读空间动态点赞或取消点赞", _SpaceLikeArguments),
-        (
-            options.qzone_only and options.qzone_post,
-            "qzone_post",
-            "引用真实经历发表 QQ 空间说说",
-            _SpacePostArguments,
-        ),
-        (
-            options.qzone_only and options.qzone_comment,
-            "qzone_comment",
-            "评论已读的空间动态",
-            _SpaceCommentArguments,
-        ),
-        (
-            options.qzone_only and options.qzone_post,
-            "qzone_delete_post",
-            "删除平台确认登记的己方说说",
-            _SpaceDeleteArguments,
-        ),
-    )
-    for enabled, action, brief, model in extra_tools:
+    for enabled, action, brief, model in qzone_tool_specs(options):
         if enabled:
             tools.append(
                 PlannerTool(
@@ -830,12 +768,8 @@ def planner_tools(
         tools = [
             tool
             for tool in tools
-            if tool.name
-            in {
-                "reply",
-                "stop",
-                "wait",
-                "robot_mark",
+            if tool.name in {
+                "reply", "stop", "wait", "robot_mark", "query_memory", "manage_open_loops"
             }
         ]
         tools.append(
@@ -844,6 +778,7 @@ def planner_tools(
                 "派发自包含的查询、整理或已授权操作。",
                 _SubagentArguments,
                 lambda args: SubagentRequest(**args.model_dump(exclude={"monologue"})),
+                category="memory",
             )
         )
         if options.subagent_async:
@@ -854,6 +789,7 @@ def planner_tools(
                         "查看当前会话的后台任务状态和结论。",
                         _SubagentStatusArguments,
                         lambda args: SubagentManagement(args.model_dump()["task_id"]),
+                        category="memory",
                     ),
                     PlannerTool(
                         "subagent_cancel",
@@ -862,15 +798,14 @@ def planner_tools(
                         lambda args: SubagentManagement(
                             **args.model_dump(exclude={"monologue"}), cancel=True
                         ),
+                        category="memory",
                     ),
                 )
             )
         if options.lobby_exploration:
             def explore(arguments: _Arguments) -> NavigationRequest:
                 assert isinstance(arguments, _ExploreArguments)
-                return LobbyAction(
-                    "exploration", arguments.topic, arguments.open_loop_id
-                )
+                return LobbyAction("exploration", arguments.topic, arguments.open_loop_id)
 
             tools.append(
                 PlannerTool(
@@ -893,7 +828,12 @@ def planner_tools(
             )
     if options.qq_conversation is not None:
         tools.extend(
-            PlannerTool(tool.name, tool.description, tool.arguments, partial(_qq_native, tool.name))
+            PlannerTool(
+                tool.name,
+                tool.description,
+                tool.arguments,
+                partial(_qq_native, tool.name),
+            )
             for tool in QQ_NATIVE_TOOLS
             if (not tool.group_only or options.qq_conversation == "group")
             and (tool.name != "qq_send_like" or options.qq_profile_like)
@@ -906,12 +846,14 @@ def planner_tools(
                     "按名称或用途找到低频工具，接着可以使用匹配的工具。",
                     _ToolSearchArguments,
                     lambda args: SearchPlannerTools(**args.model_dump(exclude={"monologue"})),
+                    category="memory",
                 ),
                 PlannerTool(
                     "read_tool_result",
                     "按从零开始的字符偏移读取本轮大工具结果的指定片段。",
                     _ReadToolResultArguments,
                     lambda args: ReadToolResult(**args.model_dump(exclude={"monologue"})),
+                    category="memory",
                 ),
             )
         )

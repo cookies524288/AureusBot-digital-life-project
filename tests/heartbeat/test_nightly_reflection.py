@@ -226,6 +226,9 @@ async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_be
             assert heartbeat.submit(incoming)
         await heartbeat.beat()
         assert (reflection_text in await memory.describe_context(focus=())) is (revoked != "all")
+        summary = (await heartbeat.working_memory_summaries()).get("all", "")
+        assert (reflection_text in summary) is (revoked != "all")
+        assert (await heartbeat.pseudo_cli_memory_snapshot())["summary"] == summary
         assert timeline.query(TimelineQuery(event_type=EVENT_NIGHTLY_REFLECTION)) == [record]
         if night_start == 23:
             assert heartbeat.is_thinking
@@ -233,20 +236,12 @@ async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_be
             [planner] = [request for request in requests if request.context["task"] == "plan"]
             [replyer] = [request for request in requests if request.context["task"] == "reply"]
             for request in (planner, replyer):
-                before, heading, working_prompt = dialogue_text(request).partition("【工作记忆】")
-                if revoked == "all" and not heading:
-                    assert record.content not in dialogue_text(request)
-                    continue
-                assert heading
-                reflection_block, _, after = working_prompt.partition("\n\n")
-                working_memory = json.loads(reflection_block.split("\n", 1)[1])
-                assert working_memory.pop("昨晚的整理所得", None) == (
-                    None if revoked == "all" else record.content
-                )
-                assert record.content not in json.dumps(working_memory, ensure_ascii=False)
-                chat_prompt = before + after
-                assert incoming.content in chat_prompt
-                assert record.content not in chat_prompt
+                prompt = dialogue_text(request)
+                assert incoming.content in prompt
+                assert prompt.count(record.content) == int(revoked != "all")
+                assert record.content not in request.system_context
+                if revoked != "all":
+                    assert f"【夜间沉淀】\n{record.content}" in prompt
             [message] = sent
             assert message.content == reply_text
             assert record.content not in {

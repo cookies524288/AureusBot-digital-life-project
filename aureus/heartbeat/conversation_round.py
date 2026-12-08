@@ -166,6 +166,13 @@ class _Heard:
         return route, target.visibility
 
 
+@dataclass
+class RoundViewport:
+    """当前回合实际交给规划器的最后一页。"""
+
+    snapshot: PseudoCliSnapshot
+
+
 @dataclass(frozen=True)
 class _ReplyJob:
     """一次回复要用的全部材料。在拍里组装好，后台任务只管按它调用器官，不读也不写状态。"""
@@ -189,19 +196,20 @@ class _ReplyJob:
     # 回复的对象：认不出是谁时为 None；对象是不是用户。
     person_id: int | None
     viewer_is_user: bool
-    # 把激素的文字（规划器和合并调用用的、回复器用的）放进系统上下文，返回两份新的上下文。
+    # 生成规划器与回复器各自的心情和激素提示。
     build_contexts: Callable[[str, str, str | None], tuple[str, str]]
     # 组装材料时的注入时钟读数；旧合成 job 未提供时按目标时间计算。
     quote_now: datetime | None = None
     read_mood: Callable[[datetime, Sequence[HormoneTrigger]], MoodReading] | None = None
     mood_reading: MoodReading | None = None
-    empathy_detail_for_all: bool = False
     # 此刻激素对这次回复的影响；激素没开时是 None。
     effects: HormoneEffects | None = None
     with_interests: bool = False
     history_ids: tuple[int, ...] = ()
     working_context: str = ""
     dynamic_context: str = ""
+    planner_emotion_context: str = ""
+    replyer_emotion_context: str = ""
     people_history: PersonRecallGroup | None = None
     social_context: str = ""
     session_context: str = ""
@@ -236,8 +244,8 @@ class _ReplyJob:
     subagent_destination: Perception | None = None
     navigation_opened: bool = False
     viewport_page: ViewportPage | None = None
-    viewport_snapshot: PseudoCliSnapshot | None = None
-    viewport_current: Callable[[], PseudoCliSnapshot | None] | None = None
+    viewport: RoundViewport | None = None
+    viewport_record_context: Callable[[OrganRequest], None] | None = None
     viewport_render: (
         Callable[[ViewportPage, str, tuple[PlannerTool, ...]], PseudoCliSnapshot] | None
     ) = None
@@ -559,8 +567,13 @@ def _organ_request(
     purpose: CallPurpose = CallPurpose.USER_REPLY,
 ) -> OrganRequest:
     """规划和回复共用的请求格式；主动联系显式传 OPTIONAL（D76）。"""
-    if task in {"plan", "initiative_plan", "initiative_reply"}:
-        prompt = join_prompt([job.working_context, job.dynamic_context, prompt])
+    if task in {"initiative_plan", "initiative_reply"}:
+        emotion = (
+            job.planner_emotion_context
+            if task == "initiative_plan"
+            else job.replyer_emotion_context
+        )
+        prompt = join_prompt([job.working_context, job.dynamic_context, emotion, prompt])
     return OrganRequest(
         organ_id=organ_id,
         prompt=prompt,

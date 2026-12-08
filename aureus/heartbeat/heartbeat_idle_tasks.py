@@ -354,6 +354,10 @@ async def _finish_persona_review(self: Heartbeat, outcome: growth.PersonaReviewO
     identity = await self._nightly.finish_persona_review(outcome, self._identity)
     if identity is not None:
         self._identity = identity
+        if self._config.focus_working_memory_enabled:
+            await self._focus_memory.record_activity(
+                "state", "我的人设更新了", scope_label=None, now=self._clock.now()
+            )
 
 
 async def _maybe_start_persona_review(self: Heartbeat) -> None:

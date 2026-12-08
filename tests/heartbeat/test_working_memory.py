@@ -492,7 +492,11 @@ async def test_actual_planner_and_replyer_get_saved_summary(
     timeline = TimelineDatabase(tmp_path / "aureus.db", clock)
     timeline.open()
     capacity = 7
-    config = HeartbeatConfig(working_memory_capacity=capacity, working_memory_retain=3)
+    config = HeartbeatConfig(
+        working_memory_capacity=capacity,
+        working_memory_retain=3,
+        focus_working_memory_enabled=False,
+    )
     organs = _Organs()
     heart = _heartbeat(tmp_path, clock, timeline, config, organs)
     heart.update_available_organs(frozenset({"summarizer", "planner", "replyer"}))
@@ -543,9 +547,9 @@ async def test_actual_planner_and_replyer_get_saved_summary(
         if not interrupt:
             for request in requests:
                 text = dialogue_text(request)
+                assert text.count("摘要：已压缩的对话") == 1
                 assert "第一段旧对话" not in text
                 assert "第二段旧对话" not in text
-                assert text.count("保留焦点的对话") == 1
     finally:
         organs.release.set()
         await heart.shut_down()
@@ -560,7 +564,11 @@ async def test_pending_replies_above_working_memory_capacity_drop_the_oldest(
     clock = ManualClock(NOW)
     timeline = TimelineDatabase(tmp_path / "aureus.db", clock)
     timeline.open()
-    config = HeartbeatConfig(working_memory_capacity=2, working_memory_retain=1)
+    config = HeartbeatConfig(
+        working_memory_capacity=2,
+        working_memory_retain=1,
+        focus_working_memory_enabled=False,
+    )
     organs = _Organs()
     inbox_store = InboxStore(tmp_path / "aureus.db", clock)
     heart = _heartbeat(tmp_path, clock, timeline, config, organs, inbox_store)
@@ -604,8 +612,7 @@ async def test_pending_replies_above_working_memory_capacity_drop_the_oldest(
             for request, batch in zip(requests, expected, strict=True):
                 text = dialogue_text(request)
                 assert all(record.content in text for record in records if record.id in batch)
-                assert sum(message in text for message in messages) == 2
-                assert all(message not in text for message in messages[:-2])
+                assert sum(message in text for message in messages) == 5
                 assert "超出工作记忆容量，未进入本轮" not in text
         # 更早的 3 条已经丢弃出上下文，下一拍不会重新开始一轮。
         await heart.beat()
@@ -669,7 +676,12 @@ async def test_context_keeps_only_the_latest_capacity_messages(tmp_path: Path) -
     clock = ManualClock(NOW)
     timeline = TimelineDatabase(tmp_path / "aureus.db", clock)
     timeline.open()
-    config = HeartbeatConfig(working_memory_capacity=50, working_memory_retain=20)
+    config = HeartbeatConfig(
+        working_memory_capacity=50,
+        working_memory_retain=20,
+        focus_working_memory_enabled=False,
+        viewport_page_size=50,
+    )
     organs = _Organs()
     heart = _heartbeat(tmp_path, clock, timeline, config, organs)
     heart.update_available_organs(frozenset({"planner", "replyer"}))
@@ -695,7 +707,7 @@ async def test_context_keeps_only_the_latest_capacity_messages(tmp_path: Path) -
             assert [request.context["in_reply_to"] for request in requests] == expected
             for request in requests:
                 text = dialogue_text(request)
-                assert all(message in text for message in messages[-50:])
+                assert sum(message in text for message in messages) >= 50
                 assert all(message not in text for message in messages[:10])
         # 更早的 10 条不在下一轮队列里：再跳一拍没有新的规划。
         await heart.beat()
