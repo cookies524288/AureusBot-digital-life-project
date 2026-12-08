@@ -74,19 +74,24 @@ def build_conversation(self: Heartbeat, deps: ConversationDeps) -> ConversationF
     self._subagent_manager = subagent_callbacks.build_subagent_manager(self)
     self._navigation = PlannerNavigation(self)
     self._flow = ConversationFlowState(
-        self._clock, self._body.config if self._body and not self._config.roleplay_mode else None,
+        self._clock,
+        self._body.config if self._body and not self._config.roleplay_mode else None,
     )
     return ConversationFlow(replace(deps, subagent_manager=self._subagent_manager))
 
 
 def build_idle_choices(
-    config: HeartbeatConfig, store: OpenLoopStore | None,
+    config: HeartbeatConfig,
+    store: OpenLoopStore | None,
 ) -> tuple[OpenLoopRuntime, IdleImpulseRuntime]:
     """组装空闲仲裁和未完之事运行状态。"""
-    return OpenLoopRuntime(store), IdleImpulseRuntime(ImpulseArbiter(
-        minimum=config.impulse_min_score, penalty=config.impulse_repeat_penalty,
-        jitter=config.impulse_jitter,
-    ))
+    return OpenLoopRuntime(store), IdleImpulseRuntime(
+        ImpulseArbiter(
+            minimum=config.impulse_min_score,
+            penalty=config.impulse_repeat_penalty,
+            jitter=config.impulse_jitter,
+        )
+    )
 
 
 async def idle_choices_snapshot(
@@ -101,9 +106,13 @@ async def start_round_tasks(self: Heartbeat) -> None:
     await self._maybe_start_thought()
     await self._navigation.start()
     await subagent_callbacks.maybe_start_subagent_callback(self)
+    await self._summarize_focus_memory()
     await self._maybe_summarize_working_memory()
     self._maybe_learn_language()
-    await start_idle_impulse(self)
+    if self._config.unified_lobby_wakeup_enabled:
+        await self._navigation.natural_lobby_wakeup()
+    else:
+        await start_idle_impulse(self)
     self._maybe_start_diary()
 
 
@@ -244,8 +253,9 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
     )
     with timing.phase("context_ms"):
         bound_arrivals = self._bound_arrivals
-        job = replace(await self._reply_job(batch), round_trace=trace,
-                      navigation_opened=navigation_opened)
+        job = replace(
+            await self._reply_job(batch), round_trace=trace, navigation_opened=navigation_opened
+        )
     if self._stop_requested or self._maintenance_paused or self._bound_arrivals != bound_arrivals:
         return
     if not self._permissions.check(ACTION_CALL_ORGAN).allowed:
@@ -405,7 +415,7 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
     if inbox is not None:
         self._sync_conversation_weariness(inbox)
     target = batch[-1].perception
-    key = ConversationKey.from_perception(target) if target.route is not None else None
+    key = social_scope(target)
     reading = self._weariness.reading(self._clock.now(), key) if key is not None else None
     weariness_state = reading.prompt_text() if reading is not None else ""
 
@@ -415,18 +425,59 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
         )
 
     job = await build_reply_job(batch, build)
+    if self._config.focus_working_memory_enabled:
+        rule_records = [
+            heard.record
+            for heard in batch
+            if (
+                heard.record.actor_type is ActorType.ME
+                or heard.perception.mentioned
+                or heard.perception.quoted_message_id is not None
+                or any(component.kind == "poke" for component in heard.perception.components)
+            )
+        ]
+        focus_records = list({record.id: record for record in rule_records}.values())
+        self._focus_memory.record_rule_items(
+            focus_records,
+            reason="本轮回复对象或重点来信",
+            scope_label=key.recipient_id if key else target.channel,
+            now=self._clock.now(),
+        )
     if target.channel in self._navigation.platforms():
         self._navigation.observe(target, batch[-1].record)
+        self._navigation.begin_round()
         arrivals = self._bound_arrivals
         job = replace(
-            job, navigation_title=await self._navigation.title(target),
-            navigation_call=self._navigation.tool, qq_native=self._navigation.qq_native,
+            job,
+            navigation_title=await self._navigation.title(target),
+            navigation_call=self._navigation.tool,
+            qq_native=self._navigation.qq_native,
             qq_sender_name=self._identity.facts.name,
             qq_native_allowed=lambda: (
-                key is not None and arrivals == self._bound_arrivals
+                key is not None
+                and arrivals == self._bound_arrivals
                 and self._navigation.native_allowed(key)
             ),
         )
+        viewport_key = social_scope(target)
+        if self._navigation.current is None or self._navigation.current.key != viewport_key:
+            self._navigation.page_hops = 0
+        self._navigation.note_new_messages(viewport_key, len(batch))
+        page = await self._navigation.conversation_page(viewport_key)
+        job = replace(
+            job,
+            viewport_page=page,
+            viewport_snapshot=self._navigation.render_page(
+                page, job.navigation_title, self._conversation.planning.current_tools(
+                    job, lobby=False
+                )
+            ),
+            viewport_render=self._navigation.render_page,
+            viewport_navigate=self._navigation.navigate_page,
+            viewport_current=lambda: self._pseudo_cli_snapshot,
+            focus_target_records=tuple(heard.record for heard in job.target_candidates),
+        )
+        self._navigation.review_page(page)
     if changes == tuple(self._live_identity_changes):
         self._live_identity_changes.clear()
     inbox = self._platform_inbox
@@ -443,15 +494,21 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
         job = with_mention_pull(job, mentions, self._clock.now())
     loops = self._open_loop_runtime
     if loops.enabled:
-        records = await loops.scoped(job.session_scope, allows=self._navigation.allows)
+        records = await loops.scoped(job.session_scope, all_scopes=True)
         item = loops.selected
-        selected = item.id if job.navigation_call and item and item.id in {
-            record.id for record in records
-        } else None
+        selected = (
+            item.id
+            if job.navigation_call and item and item.id in {record.id for record in records}
+            else None
+        )
         job = replace(
-            job, open_loops_prompt=prompt_text(records, selected=item), open_loop_id=selected,
+            job,
+            open_loops_prompt=prompt_text(records, selected=item),
+            open_loop_id=selected,
             open_loop_operation=lambda operation, allowed: loops.operate(
-                operation, job.session_scope, allowed,
+                operation,
+                job.session_scope,
+                allowed,
                 completed=lambda item_id: loops.completed(self, item_id),
             ),
         )
@@ -477,6 +534,10 @@ async def _conversation_job(
     weariness_high = route is not None and self._weariness.reading(self._clock.now(), route).high
     if weariness_high:
         strategy = strategy.shorten()
+    viewport_page = None
+    viewport_key = social_scope(target)
+    if self._navigation.current is not None and self._navigation.current.key == viewport_key:
+        viewport_page = await self._navigation.conversation_page(viewport_key)
     job = await self._conversation._conversation_job(
         target,
         messages,
@@ -510,6 +571,7 @@ async def _conversation_job(
                 else None
             ),
             agenda_for_context=self._agenda_for_context,
+            viewport_page=viewport_page,
         ),
         can_quote=bool(messages) and self._can_quote_reply(target),
         inbox_attention=self._inbox_attention_enabled(),

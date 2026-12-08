@@ -29,6 +29,7 @@ from aureus.heartbeat.live import (
     TOPIC_INBOX,
     TOPIC_RESOURCES,
     TOPIC_ROUND,
+    TOPIC_VIEWPORT,
     LiveEvent,
     LiveEventHub,
 )
@@ -164,6 +165,19 @@ def test_a_page_without_the_events_parameter_only_gets_chat(rig: Rig) -> None:
 
     assert message["type"] == "reply"
     assert message["content"] == "收到：只收聊天"
+
+
+def test_viewport_updates_are_pushed_to_event_subscribers(rig: Rig) -> None:
+    rig.log_in()
+    with (
+        rig.client as client,
+        client.websocket_connect("/ws?events=1", headers=SAME_ORIGIN) as socket,
+    ):
+        assert client.portal is not None
+        client.portal.call(rig.live.publish, LiveEvent(TOPIC_VIEWPORT))
+        event = socket.receive_json()
+
+    assert event == {"type": "event", "topic": "viewport", "data": {}}
 
 
 def test_a_paused_hub_stops_pushing_until_resumed(rig: Rig) -> None:

@@ -7,6 +7,7 @@ export const MONITOR_SAMPLE_MS = 10_000
 
 export const monitorKeys = {
   status: ['monitor', 'status'],
+  pseudoCli: ['monitor', 'pseudo-cli'],
   issues: ['monitor', 'issues'],
   logs: (filter: IssueFilter) => ['monitor', 'issues', filter.hours, filter.level, filter.source] as const,
   filter: ['monitor-filter'],
@@ -19,13 +20,19 @@ export interface IssueFilter {
   level: '' | keyof typeof issueLevels
   source: '' | keyof typeof issueSources
 }
+
+export type PseudoCliSnapshot = EndpointResponse<'GET /api/monitor/pseudo-cli'>
+
+export async function readPseudoCli(signal?: AbortSignal): Promise<PseudoCliSnapshot> {
+  return typedGet('/api/monitor/pseudo-cli', { signal })
+}
 export const initialIssueFilter: IssueFilter = { hours: 24, level: '', source: '' }
 
 export type IssuesPage = EndpointResponse<'GET /api/monitor/issues'>
 export type Issue = IssuesPage['items'][number]
 type MonitorOverview = Pick<EndpointResponse<'GET /api/overview'>,
   'thinking' | 'maintenance_paused' | 'current_task' | 'energy_level' | 'energy_tier' | 'state_text'
-  | 'vital_signs' | 'open_loops' | 'last_impulse'>
+  | 'vital_signs' | 'open_loops'>
 
 export const statusFeeds = [
   { id: 'hormones', title: '激素', hours: 72, limit: 10, types: 'hormone_triggered,judgment',

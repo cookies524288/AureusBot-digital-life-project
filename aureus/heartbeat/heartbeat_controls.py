@@ -17,7 +17,9 @@ from aureus.heartbeat.events import (
     EVENT_IDENTITY_CHANGED,
 )
 from aureus.heartbeat.heartbeat_lifecycle import (
+    _cancel_focus_tasks,
     _Phase,
+    _stop_focus_tasks,
 )
 from aureus.heartbeat.heartbeat_navigation import ENTERED_TASK, LOBBY_TASK
 from aureus.heartbeat.subagent_callbacks import (
@@ -84,6 +86,7 @@ def halt(self: Heartbeat, reason: str = "") -> bool:
     """
     engaged = self._emergency_stop.engage(reason)
     if engaged:
+        _cancel_focus_tasks(self)
         self._navigation.rest()
         discard_subagent_callbacks(self)
         if self._subagent_manager is not None:
@@ -128,6 +131,7 @@ def set_maintenance_paused(self: Heartbeat, paused: bool) -> None:
     # 先停推送，再取消进行中的回复：取消时写的记录也不该推给网页。
     self._update_live_pause()
     if paused:
+        _cancel_focus_tasks(self)
         self._navigation.rest()
         discard_subagent_callbacks(self)
         if self._subagent_manager is not None:
@@ -175,6 +179,7 @@ async def _watch_emergency_stop(self: Heartbeat) -> None:
     self._halt_status = status
     self._update_live_pause()
     if status.halted:
+        await _stop_focus_tasks(self)
         self._navigation.rest()
         await cancel_subagents(self, "急停")
         self._conversation.heuristic_prefetch.cancel_all()

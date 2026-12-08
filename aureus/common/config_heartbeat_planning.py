@@ -22,32 +22,74 @@ class HeartbeatPlanningConfig(BaseModel):
     # 和 SafetyConfig 一样用严格类型：写成字符串或 true/false 的数字直接报错，不悄悄转换。
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    open_loops_enabled: Annotated[bool, meta_field(
-        "自主未完之事", "允许记录并继续推进惦记的事。", "heartbeat", order=140,
-    )] = True
-    open_loops_max_active: Annotated[int, meta_field(
-        "同时惦记的事上限", "超限时放下热情最低、最久未碰的旧条目。", "heartbeat",
-        order=141, depends_on="heartbeat.open_loops_enabled",
-    )] = Field(default=8, ge=1, le=30)
-    open_loops_decay_hours: Annotated[float, meta_field(
-        "念头热情半衰期（小时）", "经过这么久未推进，念头热情减半。", "heartbeat",
-        order=142, depends_on="heartbeat.open_loops_enabled",
-    )] = Field(default=48.0, ge=1, le=720)
-    impulse_arbiter_enabled: Annotated[bool, meta_field(
-        "空闲冲动竞争", "按当下状态选择空闲行为，关闭时恢复原有顺序。", "heartbeat", order=143,
-    )] = True
-    impulse_min_score: Annotated[float, meta_field(
-        "空闲行动最低分", "没有候选达到此分时保持安静。", "heartbeat",
-        order=144, depends_on="heartbeat.impulse_arbiter_enabled",
-    )] = Field(default=0.35, ge=0, le=1)
-    impulse_repeat_penalty: Annotated[float, meta_field(
-        "重复行动扣分", "近期完成过的同类行动分数暂时降低。", "heartbeat",
-        order=145, depends_on="heartbeat.impulse_arbiter_enabled",
-    )] = Field(default=0.25, ge=0, le=1)
-    impulse_jitter: Annotated[float, meta_field(
-        "冲动分数浮动", "为接近的候选分数添加轻微随机浮动。", "heartbeat",
-        order=146, depends_on="heartbeat.impulse_arbiter_enabled",
-    )] = Field(default=0.08, ge=0, le=0.25)
+    open_loops_enabled: Annotated[
+        bool,
+        meta_field(
+            "自主未完之事",
+            "允许记录并继续推进惦记的事。",
+            "heartbeat",
+            order=140,
+        ),
+    ] = True
+    open_loops_max_active: Annotated[
+        int,
+        meta_field(
+            "同时惦记的事上限",
+            "超限时放下热情最低、最久未碰的旧条目。",
+            "heartbeat",
+            order=141,
+            depends_on="heartbeat.open_loops_enabled",
+        ),
+    ] = Field(default=8, ge=1, le=30)
+    open_loops_decay_hours: Annotated[
+        float,
+        meta_field(
+            "念头热情半衰期（小时）",
+            "经过这么久未推进，念头热情减半。",
+            "heartbeat",
+            order=142,
+            depends_on="heartbeat.open_loops_enabled",
+        ),
+    ] = Field(default=48.0, ge=1, le=720)
+    impulse_arbiter_enabled: Annotated[
+        bool,
+        meta_field(
+            "空闲冲动竞争",
+            "按当下状态选择空闲行为，关闭时恢复原有顺序。",
+            "heartbeat",
+            order=143,
+        ),
+    ] = True
+    impulse_min_score: Annotated[
+        float,
+        meta_field(
+            "空闲行动最低分",
+            "没有候选达到此分时保持安静。",
+            "heartbeat",
+            order=144,
+            depends_on="heartbeat.impulse_arbiter_enabled",
+        ),
+    ] = Field(default=0.35, ge=0, le=1)
+    impulse_repeat_penalty: Annotated[
+        float,
+        meta_field(
+            "重复行动扣分",
+            "近期完成过的同类行动分数暂时降低。",
+            "heartbeat",
+            order=145,
+            depends_on="heartbeat.impulse_arbiter_enabled",
+        ),
+    ] = Field(default=0.25, ge=0, le=1)
+    impulse_jitter: Annotated[
+        float,
+        meta_field(
+            "冲动分数浮动",
+            "为接近的候选分数添加轻微随机浮动。",
+            "heartbeat",
+            order=146,
+            depends_on="heartbeat.impulse_arbiter_enabled",
+        ),
+    ] = Field(default=0.08, ge=0, le=0.25)
 
     session_notes_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
     session_notes_max_items: Annotated[int, FILE_ONLY_FIELD] = Field(default=5, ge=1, le=15)
@@ -339,3 +381,41 @@ class HeartbeatPlanningConfig(BaseModel):
         ),
     ] = Field(default=2, ge=1, le=5)
     plan_organ: ClassVar[str] = "planner"
+    viewport_page_size: Annotated[
+        int,
+        meta_field(
+            "伪 CLI 每页消息数",
+            "Planner 与 Replyer 当前屏幕显示的会话消息数。",
+            "heartbeat",
+            order=148,
+        ),
+    ] = Field(default=25, ge=10, le=50)
+    viewport_max_page_hops: Annotated[int, FILE_ONLY_FIELD] = Field(default=3, ge=1, le=10)
+    focus_working_memory_enabled: Annotated[
+        bool,
+        meta_field(
+            "精选工作记忆",
+            "并行筛选当前页消息并记录行为轨迹。",
+            "heartbeat",
+            order=149,
+        ),
+    ] = True
+    focus_activity_retain: Annotated[int, FILE_ONLY_FIELD] = Field(default=15, ge=5, le=40)
+    lobby_idle_wakeup_minutes: Annotated[
+        int,
+        meta_field(
+            "大厅自然巡检间隔（分钟）",
+            "空闲一段时间后自然醒来查看大厅，0 表示仅在有未读时巡检。",
+            "heartbeat",
+            order=150,
+        ),
+    ] = Field(default=15, ge=0, le=180)
+    unified_lobby_wakeup_enabled: Annotated[
+        bool,
+        meta_field(
+            "大厅统一唤醒",
+            "白日空闲行为由自然大厅巡检统一规划。",
+            "heartbeat",
+            order=151,
+        ),
+    ] = True

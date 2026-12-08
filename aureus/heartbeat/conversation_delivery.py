@@ -82,6 +82,7 @@ from aureus.organs import (
     CallPurpose,
     OrganCallError,
     OrganResponse,
+    join_prompt,
 )
 from aureus.safety import (
     CallRejectedError,
@@ -427,6 +428,13 @@ class ConversationDelivery:
             )
         used_jargon: list[str] = []
         used_expressions: list[str] = []
+        viewport_snapshot = job.viewport_snapshot
+        if job.viewport_current is not None:
+            viewport_snapshot = job.viewport_current() or viewport_snapshot
+        recall_layer = recall_text
+        if viewport_snapshot is not None:
+            local_time = viewport_snapshot.updated_at.astimezone(self._timezone).isoformat()
+            recall_layer = join_prompt([f"【当前时间】{local_time}。", recall_text])
         request = replace(
             build_reply_request(
                 self._config.reply_organ,
@@ -441,7 +449,8 @@ class ConversationDelivery:
                             job.replyer_context,
                             job.expression.flow.prompt_text(),
                             job.expression.replyer_hint(self._config.max_reply_messages)
-                            if self._config.split_reply_enabled else "",
+                            if self._config.split_reply_enabled
+                            else "",
                             job.social_context,
                             job.session_context,
                             FACT_BOUNDARY if self._fact_boundary(job) else "",
@@ -453,6 +462,7 @@ class ConversationDelivery:
                 ),
                 attention_drift=build_attention_drift_block(self._attention_drift),
                 working_context=job.working_context,
+                recall=recall_layer,
                 inner_monologue=self._feedback._monologue_reference(plan),
                 intent="" if plan.monologue else plan.intent,
                 plan_reason="" if plan.monologue else plan.reason,
@@ -460,7 +470,6 @@ class ConversationDelivery:
                 review_sentinel=sentinel,
                 with_splits=self._config.split_reply_enabled,
                 length=length,
-                recall=recall_text,
                 jargon=await self._recall._jargon_reference(job, used_jargon),
                 expressions=await self._recall._expression_reference(
                     job, plan, recall, used_expressions
@@ -474,11 +483,26 @@ class ConversationDelivery:
                     if job.person_id is not None and job.people_history is not None
                     else ""
                 ),
+                viewport=(
+                    viewport_snapshot.full_screen_text if viewport_snapshot is not None else ""
+                ),
             ),
             context={"task": "reply", "in_reply_to": [record.id for record in job.messages]},
             purpose=CallPurpose.USER_REPLY,
             model_preference=job.strategy.model_preference,
         )
+        if viewport_snapshot is not None:
+            request = replace(
+                request,
+                prompt=join_prompt(
+                    [
+                        job.dynamic_context,
+                        request.prompt,
+                        "【本轮触发原因】收到新消息。",
+                        viewport_snapshot.full_screen_text,
+                    ]
+                ),
+            )
         await self._recall._require_current_recall(job, recall)
         emoji_task = self._start_emoji_selection(job, plan)
         handed_off = False

@@ -43,16 +43,18 @@ class OpenLoopRuntime:
         return self.store is not None and self.store.enabled
 
     async def scoped(
-        self, scope: str | None, *, lobby: bool = False,
+        self, scope: str | None, *, lobby: bool = False, all_scopes: bool = False,
         allows: Callable[[ConversationKey], bool] | None = None,
     ) -> tuple[OpenLoop, ...]:
         """读取短列表，会话只读自己和个人条目。"""
         if self.store is None:
             return ()
-        rows = await asyncio.to_thread(self.store.list_active, scope=scope, all_scopes=lobby)
+        rows = await asyncio.to_thread(
+            self.store.list_active, scope=scope, all_scopes=lobby or all_scopes
+        )
         if allows is not None:
             rows = tuple(row for row in rows if _in_scope(row, allows))
-        if not lobby:
+        if not lobby and not all_scopes:
             rows = tuple(
                 row for row in rows if row.target_scope is not None
                 or row.kind in ("personal", "share", "curiosity")

@@ -226,7 +226,7 @@ def _read_initiative_body(self: Heartbeat) -> BodyReading | None:
 
 
 async def _maybe_start_exploration(
-    self: Heartbeat, *, open_loop: OpenLoop | None = None,
+    self: Heartbeat, *, open_loop: OpenLoop | None = None, topic: str | None = None,
 ) -> None:
     """用户来信和主动联系之后才考虑探索，与它们共用一个任务槽（D79）。"""
     tracker, reading = self._exploration, self._reading
@@ -244,6 +244,7 @@ async def _maybe_start_exploration(
         or bool(self._pending),
         cautious=mood.cautious if mood is not None else False,
         open_loop=open_loop,
+        topic=topic,
     )
     if prepared is None:
         return

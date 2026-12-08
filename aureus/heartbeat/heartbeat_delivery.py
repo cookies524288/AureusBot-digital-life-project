@@ -306,6 +306,7 @@ def _send_reply_part(
         content,
         segment,
         on_confirm=confirmed,
+        on_rule_memory=self._record_focus_rule_message,
         on_failure=failed if on_receipt else None,
         timing=timing,
         defer=self._defer_record,

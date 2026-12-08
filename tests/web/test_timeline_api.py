@@ -34,6 +34,7 @@ from aureus.heartbeat.events import (
 from aureus.heartbeat.heartbeat_observation import VitalSignsReading
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.live import LiveEventHub
+from aureus.heartbeat.pseudo_cli import PseudoCliSnapshot
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.heartbeat.round_trace import BackgroundImageTrace
 from aureus.people import AccountLink, PeopleDirectory
@@ -102,6 +103,19 @@ class FakeHeartbeat:
         self.focus: tuple[int, int | None] | None = None
         self.capacity: int | None = None
         self.vital_signs_value: VitalSignsReading | None = None
+        self.pseudo_snapshot: PseudoCliSnapshot | None = None
+        self.pseudo_memory: dict[str, object] = {
+            "summary": "",
+            "items": [],
+            "activities": [],
+            "monologues": [],
+        }
+
+    def pseudo_cli_snapshot(self):
+        return self.pseudo_snapshot
+
+    async def pseudo_cli_memory_snapshot(self) -> dict[str, object]:
+        return self.pseudo_memory
 
     def vital_signs(self) -> VitalSignsReading | None:
         return self.vital_signs_value

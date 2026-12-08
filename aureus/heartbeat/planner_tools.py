@@ -23,7 +23,9 @@ from aureus.heartbeat.planner_navigation import (
     EnterConversation,
     LeaveConversation,
     ListPlatformConversations,
+    LobbyAction,
     NavigationRequest,
+    ScrollPage,
 )
 from aureus.heartbeat.planner_slimming import (
     PlannerSlimmingConfig,
@@ -62,10 +64,20 @@ from aureus.organs import OrganRequest, OrganResponse, ToolExchange, ToolResult
 from aureus.safety import CallRejectedError
 
 __all__ = [
-    "PlannerAction", "PlannerTool", "PlannerToolLoopConfig", "PlannerToolOptions",
-    "PlatformAction", "SubagentDispatch", "SubagentFinish", "SubagentManagement", "SubagentRequest",
-    "SubagentToolResult", "SubagentWebRequest", "_ToolArguments",
-    "dispatch_planner_tools", "planner_tools",
+    "PlannerAction",
+    "PlannerTool",
+    "PlannerToolLoopConfig",
+    "PlannerToolOptions",
+    "PlatformAction",
+    "SubagentDispatch",
+    "SubagentFinish",
+    "SubagentManagement",
+    "SubagentRequest",
+    "SubagentToolResult",
+    "SubagentWebRequest",
+    "_ToolArguments",
+    "dispatch_planner_tools",
+    "planner_tools",
 ]
 
 
@@ -82,12 +94,23 @@ class SubagentDispatch[Recall]:
     navigate: Callable[[NavigationRequest], Awaitable[str | Plan]] | None = None
     native: Callable[[QQNativeRequest], Awaitable[QQNativeResult | Plan]] | None = None
     manage_open_loops: Callable[[OpenLoopOperation], Awaitable[str]] | None = None
+    record_activity: Callable[[str, str], Awaitable[None]] | None = None
 
 
-_TERMINAL_TOOLS = frozenset({
-    "reply", "wait", "stop", "robot_mark", "finish_subagent",
-    "enter_conversation", "leave_conversation", "qq_open_private_chat",
-})
+_TERMINAL_TOOLS = frozenset(
+    {
+        "reply",
+        "wait",
+        "stop",
+        "robot_mark",
+        "finish_subagent",
+        "enter_conversation",
+        "leave_conversation",
+        "qq_open_private_chat",
+        "start_exploration",
+        "visit_qzone",
+    }
+)
 
 
 async def dispatch_planner_tools[Recall](
@@ -116,8 +139,11 @@ async def dispatch_planner_tools[Recall](
     by_name = {tool.name: tool for tool in tools}
     legacy_mode = loop_config is None
     loop_config = loop_config or PlannerToolLoopConfig(
-        max_rounds=_MAX_ROUNDS, max_calls_per_round=1,
-        max_total_calls=_MAX_ROUNDS, duplicate_call_limit=1, max_error_retries=0,
+        max_rounds=_MAX_ROUNDS,
+        max_calls_per_round=1,
+        max_total_calls=_MAX_ROUNDS,
+        duplicate_call_limit=1,
+        max_error_retries=0,
     )
     store = ToolResultStore(slimming.preview_chars) if slimming is not None else None
     compactor = ToolMicroCompactor(slimming) if slimming is not None else None
@@ -165,9 +191,16 @@ async def dispatch_planner_tools[Recall](
         evidence.append(PlannerAction(action_name, status, reason))
 
     def retry_rejected(
-        action_name: str, reason: str, feedback: str, finish_fn: Callable[..., None],
-        tool_call: Any, q_calls: list[Any], q_results: list[ToolResult],
-        *, count_call: bool = True, final_reason: str | None = None,
+        action_name: str,
+        reason: str,
+        feedback: str,
+        finish_fn: Callable[..., None],
+        tool_call: Any,
+        q_calls: list[Any],
+        q_results: list[ToolResult],
+        *,
+        count_call: bool = True,
+        final_reason: str | None = None,
     ) -> bool:
         nonlocal error_retries, total_calls
         if error_retries >= loop_config.max_error_retries:
@@ -233,14 +266,25 @@ async def dispatch_planner_tools[Recall](
                 mark_not_run(call, "已达到工具总调用上限")
             selected = selected[:remaining]
         if not legacy_mode:
+            has_reply = any(call.name == "reply" for call in selected)
+            has_lobby_action = any(
+                call.name in ("start_exploration", "visit_qzone") for call in selected
+            )
             terminal_order = (
                 {"reply": 1, "wait": 2}
-                if any(call.name == "reply" for call in selected)
+                if has_reply
+                else {"start_exploration": 1, "visit_qzone": 1}
+                if has_lobby_action
                 else {}
             )
-            selected = tuple(sorted(selected, key=lambda call: (
-                terminal_order.get(call.name, 3) if call.name in _TERMINAL_TOOLS else 0
-            )))
+            selected = tuple(
+                sorted(
+                    selected,
+                    key=lambda call: (
+                        terminal_order.get(call.name, 3) if call.name in _TERMINAL_TOOLS else 0
+                    ),
+                )
+            )
 
         query_calls: list[Any] = []
         query_results: list[ToolResult] = []
@@ -276,8 +320,13 @@ async def dispatch_planner_tools[Recall](
                     tool is None and bool(call.call_id) and call.call_id not in used_call_ids
                 )
                 if can_retry and retry_rejected(
-                    name, reason, "该工具当前未启用，请仅使用已声明工具或调用 stop 结束本轮。",
-                    finish_tool, call, query_calls, query_results,
+                    name,
+                    reason,
+                    "该工具当前未启用，请仅使用已声明工具或调用 stop 结束本轮。",
+                    finish_tool,
+                    call,
+                    query_calls,
+                    query_results,
                 ):
                     continue
                 if not can_retry:
@@ -309,8 +358,14 @@ async def dispatch_planner_tools[Recall](
                 )
                 action_reason = feedback if deferred_hidden else reason
                 if retry_rejected(
-                    name, action_reason, feedback, finish_tool, call,
-                    query_calls, query_results, final_reason=reason,
+                    name,
+                    action_reason,
+                    feedback,
+                    finish_tool,
+                    call,
+                    query_calls,
+                    query_results,
+                    final_reason=reason,
                 ):
                     continue
                 stop_after_queries = True
@@ -318,8 +373,17 @@ async def dispatch_planner_tools[Recall](
             used_call_ids.add(call.call_id)
             total_calls += 1
             result = tool.handle(arguments)
+            if subagent_dispatch.record_activity is not None:
+                await subagent_dispatch.record_activity("tool", name)
             if isinstance(
-                result, (EnterConversation, LeaveConversation, ListPlatformConversations)
+                result,
+                (
+                    EnterConversation,
+                    LeaveConversation,
+                    ListPlatformConversations,
+                    ScrollPage,
+                    LobbyAction,
+                ),
             ):
                 assert subagent_dispatch.navigate is not None
                 navigation = await subagent_dispatch.navigate(result)
@@ -355,8 +419,10 @@ async def dispatch_planner_tools[Recall](
                     break
             if isinstance(result, QQNativeRequest):
                 native = subagent_dispatch.native
-                result = await native(result) if native is not None else QQNativeResult(
-                    "rejected", "当前会话没有 QQ 原生工具权限。"
+                result = (
+                    await native(result)
+                    if native is not None
+                    else QQNativeResult("rejected", "当前会话没有 QQ 原生工具权限。")
                 )
                 if still_authorized is not None and not still_authorized():
                     record_tool_status(name, finish_tool, "rejected", "会话已被抢占或失去读取权限")
@@ -379,6 +445,8 @@ async def dispatch_planner_tools[Recall](
                         "robot_mark": "提交机器人身份建议，不发言",
                         "enter_conversation": "选择进入会话",
                         "leave_conversation": "选择退出会话",
+                        "start_exploration": "选择开始探索",
+                        "visit_qzone": "选择访问 QQ 空间",
                     }[name]
                 )
                 if name == "reply" and not summarize_reply:
@@ -402,8 +470,10 @@ async def dispatch_planner_tools[Recall](
                         )
                     )
                 later_calls = selected[index + 1 :]
-                if not legacy_mode and name == "reply" and any(
-                    later.name == "wait" for later in later_calls
+                if (
+                    not legacy_mode
+                    and name == "reply"
+                    and any(later.name == "wait" for later in later_calls)
                 ):
                     reply_plan = result
                     continue
@@ -413,7 +483,8 @@ async def dispatch_planner_tools[Recall](
                         wait_seconds=max(reply_plan.wait_seconds, result.wait_seconds),
                         followup_seconds=0,
                         stay_in_conversation=(
-                            True if loop_config.stay_in_conversation
+                            True
+                            if loop_config.stay_in_conversation
                             else reply_plan.stay_in_conversation
                         ),
                     )
@@ -422,8 +493,14 @@ async def dispatch_planner_tools[Recall](
                 return result, tuple(recalled_results) if recalled_results else None
             if result is None:
                 if retry_rejected(
-                    name, "工具参数不能形成有效建议", format_semantic_feedback(name),
-                    finish_tool, call, query_calls, query_results, count_call=False,
+                    name,
+                    "工具参数不能形成有效建议",
+                    format_semantic_feedback(name),
+                    finish_tool,
+                    call,
+                    query_calls,
+                    query_results,
+                    count_call=False,
                 ):
                     continue
                 stop_after_queries = True
@@ -451,27 +528,42 @@ async def dispatch_planner_tools[Recall](
                         )
                         reason = f"子代理状态 {subagent.status}"
                         finish_tool(status, reason)
-                        evidence.append(PlannerAction(
-                            name, status, reason,
-                            duration_ms=tool_entry.duration_ms if tool_entry else None,
-                        ))
+                        evidence.append(
+                            PlannerAction(
+                                name,
+                                status,
+                                reason,
+                                duration_ms=tool_entry.duration_ms if tool_entry else None,
+                            )
+                        )
                         if not authorized:
                             stop_after_queries = True
                             break
                         query_calls.append(call)
-                        query_results.append(ToolResult(call.call_id, json.dumps({
-                            "status": subagent.status, "summary": subagent.summary,
-                        }, ensure_ascii=False)))
+                        query_results.append(
+                            ToolResult(
+                                call.call_id,
+                                json.dumps(
+                                    {
+                                        "status": subagent.status,
+                                        "summary": subagent.summary,
+                                    },
+                                    ensure_ascii=False,
+                                ),
+                            )
+                        )
                         continue
                 elif isinstance(result, SubagentManagement):
                     fetched = (
                         (subagent_dispatch.manage(result), None)
-                        if subagent_dispatch.manage else None
+                        if subagent_dispatch.manage
+                        else None
                     )
                 elif isinstance(result, SubagentWebRequest):
                     fetched = (
                         (await subagent_dispatch.web(result), None)
-                        if subagent_dispatch.web else None
+                        if subagent_dispatch.web
+                        else None
                     )
                 elif isinstance(result, SearchPlannerTools):
                     found = search_tools(tools, result)

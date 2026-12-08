@@ -149,6 +149,7 @@ class ExplorationTracker:
         busy: bool,
         cautious: bool,
         open_loop: OpenLoop | None = None,
+        topic: str | None = None,
     ) -> TimelineRecord | None:
         """在拍里读取在用兴趣并把关；缺服务只记一次日志。"""
         if not self.config.enabled or self.failed or not self._restored:
@@ -159,7 +160,10 @@ class ExplorationTracker:
                 now=now,
                 config=self.config,
                 state=self.state,
-                interests=[rules.InterestStatus(i.id, self.last_explored.get(i.id)) for i in items],
+                interests=[
+                    rules.InterestStatus(item.id, self.last_explored.get(item.id))
+                    for item in items if topic is None or item.text == topic
+                ],
                 effective_tier=tier,
                 night=night,
                 halted=halted,

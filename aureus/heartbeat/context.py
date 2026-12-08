@@ -425,6 +425,8 @@ def build_system_context(
     initiative_note: str = "",
     interests_state: str = "",
     preview: bool = False,
+    include_time: bool = True,
+    include_dynamic_state: bool = True,
 ) -> str:
     """拼出放在系统提示词最前面的背景。
 
@@ -448,6 +450,8 @@ def build_system_context(
         interests_state: 用户私聊的兴趣与最近收获（D79）。
         initiative_note: 主动联系的真实原因说明；空字符串表示不放（D76）。
         preview: 用具名占位符替代时钟、年龄和停机摘要。
+        include_time: 是否在系统背景加入精确当前时间。
+        include_dynamic_state: 是否把体感和当前会话状态放入系统背景。
 
     Returns:
         几段中文，段与段之间空一行。
@@ -482,9 +486,10 @@ def build_system_context(
         if text:
             sections.append(_PERSONA.fill(layer=title, text=text))
 
-    sections.append(
-        _TIME.fill(time="〔当前时间〕" if preview else format_local_time(now, timezone))
-    )
+    if include_time:
+        sections.append(
+            _TIME.fill(time="〔当前时间〕" if preview else format_local_time(now, timezone))
+        )
     if downtime is not None:
         sections.append(
             _WAKE.fill(
@@ -499,22 +504,19 @@ def build_system_context(
         sections.append(_CHANGES.fill(layers="、".join(identity_changes)))
     if identity_changes_live:
         sections.append(_LIVE_CHANGES.fill(layers="、".join(identity_changes_live)))
-    if body_state:
-        sections.append(body_state)
-    if hormone_state:
-        sections.append(hormone_state)
-    if weariness_state:
-        sections.append(weariness_state)
-    if affinity_state:
-        sections.append(affinity_state)
-    if mood_state:
-        sections.append(mood_state)
-    if agenda_state:
-        sections.append(agenda_state)
-    if initiative_note:
-        sections.append(initiative_note)
-    if interests_state:
-        sections.append(interests_state)
+    if include_dynamic_state:
+        for state in (
+            body_state,
+            hormone_state,
+            weariness_state,
+            affinity_state,
+            mood_state,
+            agenda_state,
+            initiative_note,
+            interests_state,
+        ):
+            if state:
+                sections.append(state)
     return join_prompt(sections)
 
 
@@ -671,6 +673,7 @@ def build_reply_request(
     people_context: str = "",
     inner_monologue: str = "",
     with_splits: bool = False,
+    viewport: str = "",
 ) -> OrganRequest:
     """按角色发送已筛选的对话，再附内部参考和最终发言要求。
 
@@ -694,6 +697,7 @@ def build_reply_request(
         people_context: 当前发言人的历史资料；空字符串表示不附人物资料（3.3）。
         inner_monologue: 心跳提供的角色自白块。
         with_splits: 是否让回复器标明分段边界及受保护的段（3.12）。
+        viewport: 伪 CLI 当前屏幕。提供时对话区仅显示当前页消息。
 
     Returns:
         回复器请求。
@@ -701,7 +705,7 @@ def build_reply_request(
     Raises:
         ValueError: 没有要回复的消息。
     """
-    if not new_messages:
+    if not new_messages and not viewport:
         raise ValueError("没有要回复的消息")
     if attention_drift is None:
         attention_drift = build_attention_drift_block(AttentionDriftConfig())
@@ -710,16 +714,20 @@ def build_reply_request(
             "assistant" if record.actor_type is ActorType.ME else "user",
             _HISTORY.fill(history=_dialogue_line(record, user_name, timezone)),
         )
-        for record in history
+        for record in (() if viewport else history)
     ]
     dialogue.extend(
         ("user", _NEW_MESSAGES.fill(messages=_dialogue_line(record, user_name, timezone)))
-        for record in new_messages
+        for record in (() if viewport else new_messages)
     )
     references = [
-        part for part in (working_context, recall, people_context, jargon, expressions) if part
+        part
+        for part in (working_context, inner_monologue, recall, people_context, jargon, expressions)
+        if part
     ]
     parts: list[str] = []
+    if viewport:
+        parts.append(viewport)
     if intent:
         references.append(_INTENT.fill(intent=_one_line(intent)))
     if plan_reason:
@@ -740,7 +748,7 @@ def build_reply_request(
         organ_id,
         join_prompt(parts),
         system_context=join_prompt(
-            [part for part in (system_context, attention_drift, inner_monologue) if part]
+            [part for part in (system_context, attention_drift) if part]
         ),
         preceding_messages=tuple(dialogue),
     )

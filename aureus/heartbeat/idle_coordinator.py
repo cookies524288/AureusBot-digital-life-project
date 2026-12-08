@@ -49,11 +49,12 @@ class IdleCoordinator:
         busy: bool,
         cautious: bool,
         open_loop: OpenLoop | None = None,
+        topic: str | None = None,
     ) -> tuple[TimelineRecord, Coroutine[Any, Any, exploration_runner.ExplorationOutcome]] | None:
         """检查探索门禁并准备只读探索工作。"""
         started = tracker.prepare(
             self._clock.now(), tier=tier, night=night, halted=halted, busy=busy, cautious=cautious,
-            open_loop=open_loop,
+            open_loop=open_loop, topic=topic,
         )
         if started is None or tracker.search is None:
             return None

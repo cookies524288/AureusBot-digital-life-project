@@ -29,7 +29,9 @@ from aureus.heartbeat.planner_navigation import (
     LeaveConversation,
     ListConversations,
     ListPlatformConversations,
+    LobbyAction,
     NavigationRequest,
+    ScrollPage,
 )
 from aureus.heartbeat.planner_slimming import (
     CORE_TOOL_NAMES,
@@ -74,14 +76,33 @@ _SQL_FRAGMENT = re.compile(
     r"\b(?:or|and)\s+\S+\s*=\s*\S+)",
     re.IGNORECASE,
 )
-_TOOL_NAMES = CORE_TOOL_NAMES | QQ_NATIVE_NAMES | frozenset(
-    {
-        "reply", "stop", "query_memory", "read_platform_history",
-        "propose_platform_history_cleanup", "robot_mark",
-        "chat_lookup", "wait", "qzone_browse_feeds",
-        "qzone_like", "qzone_post", "qzone_comment", "qzone_delete_post",
-        "finish_subagent", "web_search", "web_read", "manage_session_notes", "manage_open_loops",
-    }
+_TOOL_NAMES = (
+    CORE_TOOL_NAMES
+    | QQ_NATIVE_NAMES
+    | frozenset(
+        {
+            "reply",
+            "stop",
+            "query_memory",
+            "read_platform_history",
+            "propose_platform_history_cleanup",
+            "robot_mark",
+            "chat_lookup",
+            "wait",
+            "qzone_browse_feeds",
+            "qzone_like",
+            "qzone_post",
+            "qzone_comment",
+            "qzone_delete_post",
+            "finish_subagent",
+            "web_search",
+            "web_read",
+            "manage_session_notes",
+            "manage_open_loops",
+            "start_exploration",
+            "visit_qzone",
+        }
+    )
 )
 
 
@@ -142,6 +163,11 @@ class _ReadToolResultArguments(_ToolArguments):
 
 class _SpaceBrowseArguments(_ToolArguments):
     limit: int = Field(default=10, ge=1, le=30)
+
+
+class _ExploreArguments(_ToolArguments):
+    topic: str | None = Field(default=None, min_length=1, max_length=160)
+    open_loop_id: int | None = Field(default=None, gt=0)
 
 
 class _SpaceLikeArguments(_ToolArguments):
@@ -372,6 +398,9 @@ class PlannerToolOptions:
     subagent: bool = False
     subagent_async: bool = False
     open_loop_id: int | None = None
+    viewport_enabled: bool = False
+    lobby_exploration: bool = False
+    lobby_qzone: bool = False
 
 
 def _reply(arguments: _Arguments) -> Plan | None:
@@ -472,6 +501,7 @@ class PlannerTool:
     ]
     deferred: bool = False
     brief: str = ""
+    category: Literal["communicate", "navigation", "memory", "lobby"] = "communicate"
 
     def definition(self, *, with_monologue: bool = True) -> ToolDefinition:
         """供模型或管理端使用的同源参数声明。"""
@@ -495,14 +525,40 @@ class PlannerTool:
 def navigation_tools(platforms: tuple[str, ...], *, lobby: bool) -> tuple[PlannerTool, ...]:
     """声明当前界面的导航按钮。"""
     if not lobby:
-        return (PlannerTool("leave_conversation", "退出当前会话。", LeaveConversation,
-                            lambda args: LeaveConversation.model_validate(args)),)
+        return (
+            PlannerTool(
+                "scroll_page",
+                "翻阅当前会话窗口中的上一页、下一页或最新页。",
+                ScrollPage,
+                lambda args: ScrollPage.model_validate(args),
+                category="navigation",
+            ),
+            PlannerTool(
+                "leave_conversation",
+                "退出当前会话。",
+                LeaveConversation,
+                lambda args: LeaveConversation.model_validate(args),
+                category="navigation",
+            ),
+        )
     return (
-        *(PlannerTool(f"{platform}_list_conversations", "查看该平台所有可用会话。",
-                      ListConversations, partial(_list_platform, platform))
-          for platform in platforms),
-        PlannerTool("enter_conversation", "打开目录中的一个会话。", EnterConversation,
-                    lambda args: EnterConversation.model_validate(args)),
+        *(
+            PlannerTool(
+                f"{platform}_list_conversations",
+                "查看该平台所有可用会话。",
+                ListConversations,
+                partial(_list_platform, platform),
+                category="navigation",
+            )
+            for platform in platforms
+        ),
+        PlannerTool(
+            "enter_conversation",
+            "打开目录中的一个会话。",
+            EnterConversation,
+            lambda args: EnterConversation.model_validate(args),
+            category="navigation",
+        ),
     )
 
 
@@ -518,8 +574,11 @@ def planner_tools(
     if options.open_loop_id is not None:
         extras["open_loop_id"] = (
             int | None,
-            Field(default=None, description="仅当本次发言实际推进这项念头时填写。",
-                  json_schema_extra={"enum": [options.open_loop_id, None]}),
+            Field(
+                default=None,
+                description="仅当本次发言实际推进这项念头时填写。",
+                json_schema_extra={"enum": [options.open_loop_id, None]},
+            ),
         )
     if options.special_contact:
         extras["special_contact"] = (
@@ -531,8 +590,11 @@ def planner_tools(
             mention_target=(bool, Field(default=False, description="首段 @ 被回复消息的发言人。")),
             mention_user_id=(
                 str | None,
-                Field(default=None, pattern=r"^[1-9][0-9]{0,19}$",
-                      description="首段 @ 此群成员的 QQ 号，与 mention_target 二选一。"),
+                Field(
+                    default=None,
+                    pattern=r"^[1-9][0-9]{0,19}$",
+                    description="首段 @ 此群成员的 QQ 号，与 mention_target 二选一。",
+                ),
             ),
         )
     if options.chat_rechecks:
@@ -765,29 +827,70 @@ def planner_tools(
                 )
             )
     if options.subagent:
-        tools = [tool for tool in tools if tool.name in {
-            "reply", "stop", "wait", "robot_mark",
-        }]
-        tools.append(PlannerTool(
-            "subagent", "派发自包含的查询、整理或已授权操作。",
-            _SubagentArguments,
-            lambda args: SubagentRequest(**args.model_dump(exclude={"monologue"})),
-        ))
+        tools = [
+            tool
+            for tool in tools
+            if tool.name
+            in {
+                "reply",
+                "stop",
+                "wait",
+                "robot_mark",
+            }
+        ]
+        tools.append(
+            PlannerTool(
+                "subagent",
+                "派发自包含的查询、整理或已授权操作。",
+                _SubagentArguments,
+                lambda args: SubagentRequest(**args.model_dump(exclude={"monologue"})),
+            )
+        )
         if options.subagent_async:
-            tools.extend((
-                PlannerTool(
-                    "subagent_status", "查看当前会话的后台任务状态和结论。",
-                    _SubagentStatusArguments,
-                    lambda args: SubagentManagement(args.model_dump()["task_id"]),
-                ),
-                PlannerTool(
-                    "subagent_cancel", "终止当前会话中仍在运行的后台任务。",
-                    _SubagentCancelArguments,
-                    lambda args: SubagentManagement(
-                        **args.model_dump(exclude={"monologue"}), cancel=True
+            tools.extend(
+                (
+                    PlannerTool(
+                        "subagent_status",
+                        "查看当前会话的后台任务状态和结论。",
+                        _SubagentStatusArguments,
+                        lambda args: SubagentManagement(args.model_dump()["task_id"]),
                     ),
-                ),
-            ))
+                    PlannerTool(
+                        "subagent_cancel",
+                        "终止当前会话中仍在运行的后台任务。",
+                        _SubagentCancelArguments,
+                        lambda args: SubagentManagement(
+                            **args.model_dump(exclude={"monologue"}), cancel=True
+                        ),
+                    ),
+                )
+            )
+        if options.lobby_exploration:
+            def explore(arguments: _Arguments) -> NavigationRequest:
+                assert isinstance(arguments, _ExploreArguments)
+                return LobbyAction(
+                    "exploration", arguments.topic, arguments.open_loop_id
+                )
+
+            tools.append(
+                PlannerTool(
+                    "start_exploration",
+                    "按当前已有兴趣主题启动一次自主探索。",
+                    _ExploreArguments,
+                    explore,
+                    category="lobby",
+                )
+            )
+        if options.lobby_qzone:
+            tools.append(
+                PlannerTool(
+                    "visit_qzone",
+                    "在 QQ 空间访问已授权查看的好友动态。",
+                    _ToolArguments,
+                    lambda _arguments: LobbyAction("qzone"),
+                    category="lobby",
+                )
+            )
     if options.qq_conversation is not None:
         tools.extend(
             PlannerTool(tool.name, tool.description, tool.arguments, partial(_qq_native, tool.name))
@@ -799,12 +902,14 @@ def planner_tools(
         tools.extend(
             (
                 PlannerTool(
-                    "tool_search", "按名称或用途找到低频工具，接着可以使用匹配的工具。",
+                    "tool_search",
+                    "按名称或用途找到低频工具，接着可以使用匹配的工具。",
                     _ToolSearchArguments,
                     lambda args: SearchPlannerTools(**args.model_dump(exclude={"monologue"})),
                 ),
                 PlannerTool(
-                    "read_tool_result", "按从零开始的字符偏移读取本轮大工具结果的指定片段。",
+                    "read_tool_result",
+                    "按从零开始的字符偏移读取本轮大工具结果的指定片段。",
                     _ReadToolResultArguments,
                     lambda args: ReadToolResult(**args.model_dump(exclude={"monologue"})),
                 ),

@@ -1,0 +1,97 @@
+"""Planner 与 Replyer 共用的纯文字界面及运行态快照。"""
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
+
+from aureus.timeline import TimelineRecord
+
+ToolCategory = Literal["communicate", "navigation", "memory", "lobby"]
+_CATEGORY_LABELS = {
+    "communicate": "发声与互动",
+    "navigation": "窗口与翻页",
+    "memory": "记忆与助手",
+    "lobby": "大厅行动",
+}
+
+
+@dataclass(frozen=True)
+class ViewportPage:
+    """一个会话的固定分页内容与翻页状态。"""
+    scope_label: str
+    page_index: int
+    total_pages: int | None
+    has_older: bool
+    has_newer: bool
+    pending_newer_count: int
+    last_scroll_note: str | None
+    messages: tuple[TimelineRecord, ...]
+
+
+@dataclass(frozen=True)
+class PseudoCliSnapshot:
+    """Planner、Replyer 和观察页共享的渲染快照。"""
+    mode: Literal["lobby", "in_conversation", "idle"]
+    updated_at: datetime
+    title_bar: str
+    body_text: str
+    status_bar: str
+    tools_by_category: dict[str, list[dict[str, str]]]
+    full_screen_text: str
+    active_scope: str | None
+    page_index: int
+    has_older: bool
+    has_newer: bool
+    pending_newer_count: int
+
+
+def _tool_text(tools_by_category: dict[str, list[dict[str, str]]]) -> str:
+    sections = []
+    for category, label in _CATEGORY_LABELS.items():
+        tools = tools_by_category.get(category, [])
+        if tools:
+            sections.append(f"[{label}]\n" + "\n".join(
+                f"{tool['name']} — {tool['description']}" for tool in tools
+            ))
+    return "\n".join(sections)
+
+
+def render_lobby_cli(
+    title_bar: str, body_text: str, tools_by_category: dict[str, list[dict[str, str]]],
+    now: datetime,
+) -> PseudoCliSnapshot:
+    """渲染大厅与工具目录，并生成供观察页读取的同源快照。"""
+    toolbar = _tool_text(tools_by_category)
+    screen = "\n".join(part for part in (title_bar, body_text, toolbar) if part)
+    return PseudoCliSnapshot(
+        "lobby", now, title_bar, body_text, "当前位于大厅。", tools_by_category,
+        screen, None, 0, False, False, 0,
+    )
+
+
+def render_conversation_cli(
+    title_bar: str, page: ViewportPage,
+    tools_by_category: dict[str, list[dict[str, str]]], now: datetime,
+) -> PseudoCliSnapshot:
+    """渲染当前会话页与分页状态。"""
+    body = "\n".join(
+        f"[{record.id}] {record.timestamp.isoformat()} {record.actor_type.value}"
+        f"{':' + record.actor_id if record.actor_id else ''}: {record.content}"
+        for record in page.messages
+    )
+    page_label = f"第 {page.page_index + 1} 页"
+    if page.total_pages is not None:
+        page_label += f" / 共 {page.total_pages} 页"
+    flags = []
+    if page.last_scroll_note:
+        flags.append(page.last_scroll_note)
+    if page.pending_newer_count:
+        flags.append(f"有 {page.pending_newer_count} 条新消息，输入 scroll_page('latest') 查看")
+    status = " · ".join((page_label, *flags))
+    toolbar = _tool_text(tools_by_category)
+    screen = "\n".join(part for part in (title_bar, body, status, toolbar) if part)
+    return PseudoCliSnapshot(
+        "in_conversation", now, title_bar, body, status, tools_by_category, screen,
+        page.scope_label, page.page_index, page.has_older, page.has_newer,
+        page.pending_newer_count,
+    )

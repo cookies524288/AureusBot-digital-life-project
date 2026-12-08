@@ -10,6 +10,7 @@ from datetime import datetime
 from aureus.agenda.findings import FindingStore
 from aureus.agenda.interests import InterestStore
 from aureus.attention import WorkingMemory
+from aureus.attention.focus_memory import FocusMemory
 from aureus.body import Body, BodyReading
 from aureus.common import (
     PeopleConfig,
@@ -57,6 +58,7 @@ from aureus.heartbeat.perception import (
 from aureus.heartbeat.planning import (
     Plan,
 )
+from aureus.heartbeat.pseudo_cli import ViewportPage
 from aureus.heartbeat.reply_strategy import ReplyStrategy
 from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.vision_selection import visible_images
@@ -93,6 +95,7 @@ class ConversationRoundMaterial:
     affinity_for_context: Callable[[int | None], str]
     read_mood: Callable[[datetime, Sequence[HormoneTrigger]], MoodReading] | None
     agenda_for_context: Callable[[int | None], Awaitable[str]]
+    viewport_page: object | None = None
 
 
 class ConversationContext:
@@ -122,6 +125,7 @@ class ConversationContext:
         self._timeline = core.timeline
         self._timezone = core.timezone
         self._working_memory = memory.working_memory
+        self._focus_memory: FocusMemory | None = None
         self.chat_history = ChatHistory(core.timeline, channels.inbox_store, self._route_allowed)
         self.emoji_selector = emoji_selector
         self.inbox_media = inbox_media
@@ -339,6 +343,8 @@ class ConversationContext:
                 agenda_state=agenda_state,
                 interests_state=interests_state,
                 initiative_note=initiative_note if not include_behavior_style else "",
+                include_time=False,
+                include_dynamic_state=False,
             )
 
         def build_contexts(
@@ -455,8 +461,71 @@ class ConversationContext:
                 if self.emoji_selector is not None and target.channel == "qq" and target.route
                 else None
             ),
+            viewport_page=(
+                material.viewport_page if isinstance(material.viewport_page, ViewportPage) else None
+            ),
+            dynamic_context="\n".join(
+                part
+                for part in (
+                    body_state,
+                    weariness_state,
+                    affinity_state,
+                    agenda_state,
+                    initiative_note,
+                    interests_state,
+                )
+                if part
+            ),
         )
+        if self._working_memory is not None and self._working_memory.config.working_memory_enabled:
+            summaries = await self._timeline.async_query(
+                TimelineQuery(event_type="working_memory_summary", latest=True, limit=1)
+            )
+            if summaries:
+                job = replace(
+                    job,
+                    working_context="\n".join(
+                        part for part in (job.working_context, summaries[0].content) if part
+                    ),
+                )
+        if self._focus_memory is not None and self._config.focus_working_memory_enabled:
+            layer2, layer3 = await self._focus_memory.context(self._config.focus_activity_retain)
+            if layer2 or layer3:
+                job = replace(
+                    job,
+                    working_context="\n".join(
+                        part for part in (job.working_context, layer2, layer3) if part
+                    ),
+                )
+        if self._config.inner_monologue_enabled and self._working_memory is not None:
+            monologues = await self._timeline.async_query(
+                TimelineQuery(
+                    event_type="inner_monologue",
+                    latest=True,
+                    limit=3,
+                )
+            )
+            if monologues:
+                tails = "\n".join(record.content for record in monologues)
+                job = replace(
+                    job,
+                    working_context="\n".join(
+                        part
+                        for part in (job.working_context, "【最近的三条内心独白】\n" + tails)
+                        if part
+                    ),
+                )
         job = await self._feedback._apply_hormones(job, (), now=now)
+        dynamic_parts = (
+            job.dynamic_context,
+            job.effects.context_text(plan_first=job.strategy.plan_first)
+            if job.effects is not None
+            else "",
+        )
+        job = replace(
+            job,
+            dynamic_context="\n".join(part for part in dynamic_parts if part),
+        )
         owner_private = not contact and target.visibility is VisibilityScope.USER_ONLY
         if (
             messages

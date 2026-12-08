@@ -468,3 +468,55 @@ class MonitorIssuesResponse(BaseModel):
     items: list[MonitorIssueResponse]
     truncated: bool
     log_readable: bool
+
+
+class FocusMemoryItemResponse(BaseModel):
+    """观察页展示的单条精选工作记忆。"""
+
+    record_id: int
+    scope: str
+    source: str
+    why: str
+    content: str
+
+
+class FocusActivityResponse(BaseModel):
+    """观察页展示的单条自我行为轨迹。"""
+
+    timestamp: datetime
+    kind: str
+    summary: str
+
+
+class PseudoCliWorkingMemoryResponse(BaseModel):
+    """伪 CLI 当前关联的精选记忆和近期自述。"""
+
+    summary: str
+    items: list[FocusMemoryItemResponse]
+    activities: list[FocusActivityResponse]
+    monologues: list[str]
+
+
+class PseudoCliToolResponse(BaseModel):
+    """伪 CLI 当前分类工具的简要描述。"""
+
+    name: str
+    brief: str
+
+
+class PseudoCliSnapshotResponse(BaseModel):
+    """观察页使用的 Planner 伪 CLI 屏幕快照。"""
+
+    mode: Literal["lobby", "in_conversation", "idle"]
+    updated_at: datetime
+    active_scope: str | None
+    page_index: int
+    has_older: bool
+    has_newer: bool
+    pending_newer_count: int
+    title_bar: str
+    body_text: str
+    status_bar: str
+    full_screen_text: str
+    tools_by_category: dict[str, list[PseudoCliToolResponse]]
+    working_memory: PseudoCliWorkingMemoryResponse

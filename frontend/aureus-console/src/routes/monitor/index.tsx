@@ -5,8 +5,9 @@ import { useEffect } from 'react'
 
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { errorMessage, initialIssueFilter, issueLevels, issueNotices, issueSources, MONITOR_SAMPLE_MS,
-  monitorKeys, permissionDenied, readIssues, readMonitorStatus, type IssueFilter } from './monitor-data'
+  monitorKeys, permissionDenied, readIssues, readMonitorStatus, readPseudoCli, type IssueFilter } from './monitor-data'
 import { IssueCard, StatusView } from './monitor-view'
+import { PseudoCliPanel } from './pseudo-cli-panel'
 import { MONITOR_LOGS_PATH, MONITOR_STATUS_PATH } from './paths'
 import '../console-pages.css'
 import './monitor.css'
@@ -16,10 +17,16 @@ function StatusPanel() {
     staleTime: MONITOR_SAMPLE_MS,
     refetchInterval: query => permissionDenied(query.state.error) ? false : MONITOR_SAMPLE_MS })
   const data = permissionDenied(query.error) ? undefined : query.data
+  const pseudo = useQuery({ queryKey: monitorKeys.pseudoCli, queryFn: ({ signal }) => readPseudoCli(signal),
+    staleTime: MONITOR_SAMPLE_MS, refetchInterval: query => permissionDenied(query.state.error) ? false : MONITOR_SAMPLE_MS })
+  const viewport = permissionDenied(pseudo.error) ? undefined : pseudo.data
   useInitialReadWait(query.isFetching, data !== undefined)
   return <div id="monitor-status-panel" role="tabpanel" aria-labelledby="monitor-status-tab">
     {query.isPending && <p role="status">正在读取状态…</p>}
     {query.error && <p role="alert" className="monitor-error">{errorMessage(query.error)}</p>}
+    {pseudo.error && <p role="alert" className="monitor-error">伪 CLI 视野读取失败。{errorMessage(pseudo.error)}</p>}
+    {pseudo.isPending && <p role="status">正在读取伪 CLI 视野…</p>}
+    {viewport && <PseudoCliPanel snapshot={viewport} />}
     {data && <StatusView status={data} />}
   </div>
 }

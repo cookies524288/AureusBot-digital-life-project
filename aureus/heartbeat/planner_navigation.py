@@ -34,6 +34,21 @@ class LeaveConversation(_Arguments):
     reason: str = Field(default="", max_length=160)
 
 
+class ScrollPage(_Arguments):
+    """在当前会话窗口翻页。"""
+
+    direction: Literal["older", "newer", "latest"]
+
+
+@dataclass(frozen=True)
+class LobbyAction:
+    """验证过的大厅自主行动，供心跳在规划结束后复核。"""
+
+    kind: Literal["exploration", "qzone"]
+    topic: str | None = None
+    open_loop_id: int | None = None
+
+
 @dataclass(frozen=True)
 class ListPlatformConversations:
     """固定平台的目录查询。"""
@@ -50,7 +65,13 @@ class EnterPlatformConversation:
     read_count: int
 
 
-type NavigationRequest = ListPlatformConversations | EnterConversation | LeaveConversation
+type NavigationRequest = (
+    ListPlatformConversations
+    | EnterConversation
+    | LeaveConversation
+    | ScrollPage
+    | LobbyAction
+)
 type NavigationPlan = EnterPlatformConversation | LeaveConversation
 
 

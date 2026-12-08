@@ -75,6 +75,11 @@ class SpacePlanner(ScriptedOrgans):
         self.space_requests: list[OrganRequest] = []
 
     async def call(self, request: OrganRequest) -> OrganResponse:
+        if request.context.get("task") == "lobby":
+            assert "visit_qzone" in {tool.name for tool in request.tools}
+            return OrganResponse(
+                "planner", "", tool_calls=(ToolCall("visit_qzone", "visit", {}),),
+            )
         if request.context.get("task") != "qzone_visit":
             return await super().call(request)
         self.space_requests.append(request)
@@ -165,6 +170,22 @@ async def test_idle_qzone_cancel_before_work_starts(
     assert planner.space_requests == []
     assert transport.calls == []
     assert not [warning for warning in recwarn if "was never awaited" in str(warning.message)]
+
+
+@pytest.mark.asyncio
+async def test_lobby_visit_qzone_runs_existing_read_flow(space_rig) -> None:
+    rig, planner, transport, _ = space_rig
+    heartbeat = rig.heartbeat
+    heartbeat._navigation.open_lobby("测试大厅访问空间")
+    await heartbeat.beat()
+    await heartbeat.wait_for_thought()
+    assert not planner.space_requests
+    await heartbeat.beat()
+    await heartbeat.wait_for_thought()
+    await heartbeat.beat()
+
+    assert transport.calls == [("get_qzone_feeds", {"limit": 2})]
+    assert len(rig.records(EVENT_QZONE_FEED_READ)) == 1
 
 
 @pytest.mark.asyncio

@@ -161,6 +161,7 @@ function OrganEditor({ view, dialog, receipt, close, change, reread, preview, to
         : <IndexProgress organ={name} revision={revision} />}</Stack>
     </aside>}
     <div><section aria-label="有序模型绑定" className="organ-editor-section">
+      {name === 'focus' && <p>从当前页筛选值得记住的消息。</p>}
       {organ.models.length ? <ol className="organ-binding-list">{organ.models.map((model, index) => {
         const unavailable = !view.config.models.some(item => item.name === model)
         return <li key={`${model}:${index}`} draggable={!blocked} onDragStart={() => { dragIndex.current = index }}
@@ -176,7 +177,8 @@ function OrganEditor({ view, dialog, receipt, close, change, reread, preview, to
           <Button type="button" aria-label={`移除 ${model}`} disabled={blocked} onClick={() => change(current => ({ ...current,
             models: current.models.filter((_, row) => row !== index) }))}>移除</Button>
         </li>
-      })}</ol> : <p className="organ-binding-empty">{organLabel(name)}未配置模型</p>}
+      })}</ol> : <p className="organ-binding-empty">{name === 'focus'
+        ? '未独立绑定模型时，依次使用 fast_model、utils。' : `${organLabel(name)}未配置模型`}</p>}
       <BindingPicker view={view} name={name} organ={organ} disabled={blocked}
         choose={model => change(current => ({ ...current, models: [...current.models, model] }))} />
       <Button type="button" disabled={blocked || !organ.models.length} onClick={() => change(current => ({ ...current, models: [] }))}>清空模型</Button>

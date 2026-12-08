@@ -32,6 +32,7 @@ const topicKeys = new Map<string, readonly QueryKey[]>([
   ['timeline', [queryKeys.timeline, queryKeys.overview]],
   ['inbox', [[...queryKeys.timeline, 'overview-recent'], queryKeys.inbox, [...queryKeys.overview, 'snapshot']]],
   ['round', [queryKeys.overview]],
+  ['viewport', [[...queryKeys.monitor, 'pseudo-cli']]],
   ['resources', memoryKeys],
   ['resync', [queryKeys.timeline, queryKeys.overview, queryKeys.inbox, queryKeys.monitor,
     queryKeys.config, queryKeys.models, queryKeys.organs, queryKeys.keys, queryKeys.persona,

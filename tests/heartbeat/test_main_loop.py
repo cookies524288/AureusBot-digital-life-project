@@ -327,7 +327,7 @@ async def test_legacy_organ_config_does_not_change_the_organs_called(factory: Fa
 
 
 async def test_history_is_limited_and_excludes_other_visibility(factory: Factory) -> None:
-    harness = factory.make(recent_message_limit=3)
+    harness = factory.make(recent_message_limit=3, focus_working_memory_enabled=False)
     harness.heartbeat.wake_up()
     for index in range(3):
         await harness.exchange(f"第{index}句")
@@ -339,7 +339,7 @@ async def test_history_is_limited_and_excludes_other_visibility(factory: Factory
 
     prompt = dialogue_text(harness.organs.requests[-1])
     assert "群里的话" not in prompt
-    # 最近 3 条里有这次的新消息，所以之前的对话只剩 2 条。
+    # Planner/Replyer 对话材料只保留当前窗口。更早内容可能由 focus 精选后进入独立记忆层。
     assert "第2句" in prompt
     assert "第1句" not in prompt
 

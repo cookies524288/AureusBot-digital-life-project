@@ -998,6 +998,22 @@ POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
     **OPEN_LOOP_OBJECTS,
     (
         "table",
+        "working_memory_focus_items",
+    ): "CREATE TABLE working_memory_focus_items (record_id INTEGER PRIMARY KEY, source TEXT NOT NULL, why TEXT NOT NULL, scope_label TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)",
+    (
+        "table",
+        "working_memory_focus_seen",
+    ): "CREATE TABLE working_memory_focus_seen (record_id INTEGER PRIMARY KEY, seen_at TEXT NOT NULL)",
+    (
+        "table",
+        "working_memory_focus_archive",
+    ): "CREATE TABLE working_memory_focus_archive (record_id INTEGER PRIMARY KEY, summary_id INTEGER NOT NULL)",
+    (
+        "table",
+        "working_memory_activity_log",
+    ): "CREATE TABLE working_memory_activity_log (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT NOT NULL, kind TEXT NOT NULL, summary TEXT NOT NULL, scope_label TEXT)",
+    (
+        "table",
         "expression_runtime_versions",
     ): "CREATE TABLE expression_runtime_versions (\n            space TEXT NOT NULL,\n            version INTEGER NOT NULL,\n            base_version INTEGER,\n            state TEXT NOT NULL CHECK (state IN ('staging', 'published')),\n            dimension INTEGER,\n            PRIMARY KEY (space, version)\n        )",
     (

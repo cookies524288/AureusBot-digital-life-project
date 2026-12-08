@@ -72,3 +72,16 @@ test('收件箱更新会刷新总览的全局未读数', async () => {
   expect(state.client.getQueryData(key)).toBe('未读 2 条')
   updates.stop(); state.stop()
 })
+
+test('连续视野通知合并为一次快照读取', async () => {
+  const key = ['monitor', 'pseudo-cli']
+  const state = watch(key, '大厅')
+  const updates = createLiveQueryUpdates(state.client)
+  state.write('测试群第二页')
+  updates.onEvent({ type: 'event', topic: 'viewport' })
+  updates.onEvent({ type: 'event', topic: 'viewport' })
+  await vi.advanceTimersByTimeAsync(250)
+  expect(state.read).toHaveBeenCalledOnce()
+  expect(state.client.getQueryData(key)).toBe('测试群第二页')
+  updates.stop(); state.stop()
+})

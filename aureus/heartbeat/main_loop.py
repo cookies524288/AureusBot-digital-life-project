@@ -24,6 +24,7 @@ from aureus.attention import (
     Inbox,
     PeopleAttention,
 )
+from aureus.attention.focus_memory import FocusMemory
 from aureus.attention.working_memory import TASK as WORKING_MEMORY_TASK
 from aureus.body import BodyReading, EnergyTier
 from aureus.common import (
@@ -121,6 +122,8 @@ from aureus.heartbeat.initiative_runner import InitiativeTracker
 from aureus.heartbeat.language_curation import LanguageCuration
 from aureus.heartbeat.language_maintenance import LanguageMaintenance
 from aureus.heartbeat.live import (
+    TOPIC_VIEWPORT,
+    LiveEvent,
     LiveEventHub,
 )
 from aureus.heartbeat.memory_consolidation import MemoryConsolidator
@@ -157,11 +160,16 @@ from aureus.organs import (
 from aureus.organs.topology import resolve_task_organ
 from aureus.people.social_ledger import SocialLedger
 from aureus.safety import (
+    ACTION_CALL_ORGAN,
     HaltStatus,
 )
 from aureus.timeline import (
+    ActorType,
+    TimelineQuery,
+    TimelineRecord,
     VisibilityScope,
 )
+from aureus.timeline.focus_memory import FocusMemoryStore
 
 logger = logging.getLogger(__name__)
 
@@ -242,6 +250,12 @@ class Heartbeat:
         self._clock = clock
         self._timeline = timeline
         self._working_memory = working_memory
+        self.focus_memory_store = FocusMemoryStore(timeline._db_path)
+        self.focus_memory_store.open()
+        self._pseudo_cli_snapshot = None
+        self._focus_memory = FocusMemory(self.focus_memory_store, timeline)
+        self._focus_tasks: set[asyncio.Task[None]] = set()
+        self._focus_compaction_task: asyncio.Task[None] | None = None
         self._organs = organs
         self._identity = identity
         self._config = config
@@ -258,7 +272,8 @@ class Heartbeat:
         self._timezone = timezone
         self._body = body
         self._boredom_stimulation = BoredomStimulation(
-            timeline, clock,
+            timeline,
+            clock,
             enabled=bool(body and body.config.boredom_enabled and not config.roleplay_mode),
         )
         self._people = people
@@ -408,6 +423,7 @@ class Heartbeat:
                     language_config=self._language_config,
                     expression_index=expression_index,
                     working_memory=working_memory,
+                    focus_memory=self._focus_memory,
                 ),
                 channels=ConversationChannelDeps(
                     emoji_store=emoji_store,
@@ -424,7 +440,7 @@ class Heartbeat:
                     ),
                     inbox_store=inbox_store,
                 ),
-            )
+            ),
         )
         vision_config = self._conversation.vision
         self._background_image_worker = (
@@ -517,12 +533,17 @@ class Heartbeat:
             reflection_enabled=config.nightly_reflection_enabled,
         )
         self._initiative = InitiativeTracker(
-            initiative_config, timeline, feedback, calendar,
-            feedback_hormones=feedback_hormones, clock=clock,
+            initiative_config,
+            timeline,
+            feedback,
+            calendar,
+            feedback_hormones=feedback_hormones,
+            clock=clock,
         )
         self._boredom_drive = BoredomDriveCoordinator()
         self._open_loop_runtime, self._impulses = heartbeat_rounds.build_idle_choices(
-            config, deps.social.open_loops,
+            config,
+            deps.social.open_loops,
         )
         self._cortisol = (
             CortisolTiming(cortisol, calendar.timezone, feedback)
@@ -582,6 +603,11 @@ class Heartbeat:
             search,
             reader or WebReader(exploration),
             has_exploration_organ,
+        )
+        self._conversation._capabilities.exploration_available = lambda: (
+            self._exploration.config.enabled
+            and self._exploration.search is not None
+            and self._exploration.has_organ
         )
         self._pending: deque[tuple[Perception, InboxMessage | None]] = deque()
         self._beat_lock = asyncio.Lock()
@@ -705,6 +731,107 @@ class Heartbeat:
     async def working_memory_summaries(self) -> dict[str, str]:
         """读取本次运行仍有效的总摘要，供管理网页展示。"""
         return await self._working_memory.summaries() if self._working_memory is not None else {}
+
+    def pseudo_cli_snapshot(self):
+        """返回最近一次由心跳构造的模型视野快照。"""
+        return self._pseudo_cli_snapshot
+
+    async def pseudo_cli_memory_snapshot(self) -> dict[str, object]:
+        """读取观察页需要的精选记忆、摘要、轨迹与最近独白。"""
+        items = await self._timeline.async_read(self.focus_memory_store.items, 200)
+        activities = await self._timeline.async_read(
+            self.focus_memory_store.activities, self._config.focus_activity_retain
+        )
+        focus_summaries = await self._timeline.async_read(self.focus_memory_store.summaries)
+        monologues = await self._timeline.async_query(
+            TimelineQuery(
+                event_type="inner_monologue", actor_type=ActorType.ME, latest=True, limit=3
+            )
+        )
+        records = await self._timeline.async_read(
+            lambda: [self._timeline.get(int(item["record_id"])) for item in items]
+        )
+        content_by_id = {record.id: record.content for record in records if record is not None}
+        enriched_items = [
+            {
+                **item,
+                "content": content_by_id.get(int(item["record_id"]), ""),
+                "scope": item.get("scope_label", ""),
+            }
+            for item in items
+        ]
+        return {
+            "summary": focus_summaries[-1]["content"] if focus_summaries else "",
+            "items": enriched_items,
+            "activities": [
+                {"timestamp": item["timestamp"], "kind": item["kind"], "summary": item["summary"]}
+                for item in activities
+            ],
+            "monologues": [record.content for record in monologues],
+        }
+
+    async def _summarize_focus_memory(self) -> None:
+        if (
+            not self._config.focus_working_memory_enabled
+            or not self._config.working_memory_enabled
+            or "utils" not in self._available_organs
+            or self._current_strategy().effective_tier is EnergyTier.OVERDRAFT
+            or self._stop_requested
+            or self._maintenance_paused
+            or self._thought is not None
+            or self._pending
+            or self._unanswered
+            or not self._permissions.check(ACTION_CALL_ORGAN).allowed
+        ):
+            return
+        if self._focus_compaction_task is not None and not self._focus_compaction_task.done():
+            return
+
+        async def compact() -> None:
+            await self._focus_memory.compact(
+                self._config.working_memory_capacity,
+                self._config.working_memory_retain,
+                self._clock.now(),
+                self._call_organ,
+                self._current_strategy().model_preference,
+            )
+            self._publish_pseudo_cli_change()
+
+        self._focus_compaction_task = asyncio.create_task(
+            compact(), name="aureus-focus-memory-compaction"
+        )
+        self._focus_compaction_task.add_done_callback(self._on_focus_task_done)
+        self._focus_tasks.add(self._focus_compaction_task)
+
+    def _publish_pseudo_cli_change(self) -> None:
+        self.live_events.publish(LiveEvent(TOPIC_VIEWPORT))
+
+    def _on_focus_task_done(self, task: asyncio.Task[None]) -> None:
+        self._focus_tasks.discard(task)
+        if task.cancelled():
+            return
+        try:
+            task.result()
+        except Exception:
+            logger.exception("精选工作记忆后台任务失败")
+
+    async def _record_focus_rule_message(self, record: TimelineRecord) -> None:
+        if not self._config.focus_working_memory_enabled:
+            return
+        scope = record.metadata.get("recipient_id") or record.metadata.get("channel", "")
+        await asyncio.to_thread(
+            self._focus_memory.record_rule_items,
+            (record,),
+            reason="自己发出的消息",
+            scope_label=str(scope),
+            now=self._clock.now(),
+        )
+        self._publish_pseudo_cli_change()
+
+    def set_pseudo_cli_snapshot(self, snapshot) -> None:
+        """更新心跳当前视野并发布轻量观察事件。"""
+        self._pseudo_cli_snapshot = snapshot
+        self._publish_pseudo_cli_change()
 
     def language_learning_status(self) -> dict[str, object]:
         """只读的后台学习状态；不包含消息正文或会话标识。"""
@@ -1002,6 +1129,7 @@ class Heartbeat:
             self._wake.set()
         if not settings.learning_enabled:
             self._clear_session_learning_buffer(scope)
+
     _has_language_organ = heartbeat_learning._has_language_organ
     _language_pending = heartbeat_learning._language_pending
     _collect_trimmed_learning = heartbeat_learning._collect_trimmed_learning

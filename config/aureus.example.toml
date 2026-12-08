@@ -118,6 +118,18 @@ config_version = 1
 # 子代理任务派发；留空使用 planner。
 # planner_subagent_enabled = true
 # planner_max_lobby_hops = 3
+# 伪 CLI 每页消息数（10–50）。
+# viewport_page_size = 25
+# 单轮最多连续翻页次数（1–10）。
+# viewport_max_page_hops = 3
+# 并行精选当前页消息并记录自我行为轨迹。
+# focus_working_memory_enabled = true
+# 工作记忆中保留的最近行为轨迹条数（5–40）。
+# focus_activity_retain = 15
+# 空闲多久后自然醒来查看大厅（分钟，0 表示仅在有未读时巡检）。
+# lobby_idle_wakeup_minutes = 15
+# 白日唤醒统一收口到自然醒来进大厅。
+# unified_lobby_wakeup_enabled = true
 # planner_subagent_organ = ""
 # planner_subagent_async_enabled = true
 # planner_subagent_max_concurrent_per_session = 3

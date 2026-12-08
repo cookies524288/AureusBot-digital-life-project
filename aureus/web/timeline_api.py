@@ -32,6 +32,7 @@ from aureus.web.api_contracts import (
     OpenLoopSummary,
     OverviewResponse,
     PlannerUiState,
+    PseudoCliSnapshotResponse,
     SubagentsSnapshot,
     VitalSignsSnapshot,
 )
@@ -457,6 +458,20 @@ class HeartbeatView(Protocol):
         """读取匹配会话的后台图片描述快照。"""
         ...
 
+    def pseudo_cli_snapshot(self) -> Any | None:
+        """最近一次注入模型的伪 CLI 屏幕快照。"""
+        ...
+
+    async def pseudo_cli_memory_snapshot(self) -> dict[str, object]:
+        """精选工作记忆、滚动摘要和最近轨迹。"""
+        ...
+
+
+async def _read_pseudo_cli(heartbeat: HeartbeatView) -> tuple[Any | None, dict[str, object]]:
+    snapshot = heartbeat.pseudo_cli_snapshot()
+    memory = await heartbeat.pseudo_cli_memory_snapshot()
+    return snapshot, memory
+
 
 def register_timeline_routes(
     app: FastAPI,
@@ -653,6 +668,63 @@ def register_timeline_routes(
                 if reference is not None
                 else None
             ),
+        }
+
+    @app.get("/api/monitor/pseudo-cli", response_model=PseudoCliSnapshotResponse)
+    async def pseudo_cli(
+        _token: Annotated[str, Depends(require_ready)],
+    ) -> dict[str, Any]:
+        snapshot, memory = await bridge.call(
+            lambda: _read_pseudo_cli(heartbeat), name="heartbeat.pseudo_cli_snapshot"
+        )
+        if snapshot is None:
+            return {
+                "mode": "idle",
+                "updated_at": clock.now().isoformat(),
+                "active_scope": None,
+                "page_index": 0,
+                "has_older": False,
+                "has_newer": False,
+                "pending_newer_count": 0,
+                "title_bar": "【当前界面】待机中",
+                "body_text": "[待机中 · 等待新来信或下次大厅巡检]",
+                "status_bar": "当前没有活动界面。",
+                "full_screen_text": "【当前界面】待机中\n[待机中 · 等待新来信或下次大厅巡检]",
+                "tools_by_category": {},
+                "working_memory": memory,
+            }
+        tools = {
+            "发声与互动": "communicate",
+            "窗口与翻页": "navigation",
+            "记忆与助手": "memory",
+            "大厅行动": "lobby",
+        }
+        rendered_tools = {
+            label: [
+                {"name": item["name"], "brief": item.get("description", item.get("brief", ""))}
+                for item in snapshot.tools_by_category.get(key, [])
+            ]
+            for label, key in tools.items()
+        }
+        return {
+            "mode": snapshot.mode,
+            "updated_at": snapshot.updated_at.isoformat(),
+            "active_scope": snapshot.active_scope,
+            "page_index": snapshot.page_index,
+            "has_older": snapshot.has_older,
+            "has_newer": snapshot.has_newer,
+            "pending_newer_count": snapshot.pending_newer_count,
+            "title_bar": snapshot.title_bar,
+            "body_text": snapshot.body_text,
+            "status_bar": snapshot.status_bar,
+            "full_screen_text": snapshot.full_screen_text,
+            "tools_by_category": rendered_tools,
+            "working_memory": {
+                "summary": memory.get("summary", ""),
+                "items": memory.get("items", []),
+                "activities": memory.get("activities", []),
+                "monologues": memory.get("monologues", []),
+            },
         }
 
     @app.get("/api/live-round")

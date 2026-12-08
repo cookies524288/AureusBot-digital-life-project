@@ -20,6 +20,7 @@ TOPIC_INBOX = "inbox"  # 新的平台消息已存进收件箱
 TOPIC_CHAT = "chat"
 TOPIC_TIMELINE = "timeline"  # 时间线追加了一条记录
 TOPIC_ROUND = "round"  # 正在回复谁的状态变了
+TOPIC_VIEWPORT = "viewport"  # 伪 CLI 当前视野或精选工作记忆变化
 TOPIC_RESOURCES = "resources"  # 学习或记忆资源变了
 # 网页可能漏了事件，需要按重连补拉处理一次（D202）：不丢事件，也不重放历史。
 TOPIC_RESYNC = "resync"

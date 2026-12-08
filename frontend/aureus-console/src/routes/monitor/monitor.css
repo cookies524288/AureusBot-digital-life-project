@@ -10,6 +10,18 @@
 .monitor-readout { color: hsl(var(--primary)); font-size: var(--text-readout); }
 .monitor-card progress { width: 100%; accent-color: hsl(var(--primary)); }
 .monitor-card .console-timeline-item { min-width: 0; padding-block: var(--layout-row-pad-x); }
+.monitor-pseudo-cli { min-width: 0; display: grid; gap: var(--space-md); border: 1px solid hsl(var(--border)); border-radius: var(--radius-panel); padding: var(--space-md); background: hsl(var(--card)); }
+.monitor-pseudo-cli h2,.monitor-pseudo-cli h3,.monitor-pseudo-cli p { margin: 0; }
+.monitor-pseudo-cli-grid { grid-template-columns: minmax(0, 1.6fr) minmax(16rem, 1fr); align-items: start; }
+.monitor-pseudo-cli-screen { min-width: 0; max-height: 34rem; overflow: auto; border: 1px solid var(--rule); border-radius: var(--radius-inset); padding: var(--space-md); background: var(--surface-2); }
+.monitor-pseudo-cli-screen pre { margin: 0; color: var(--text); font-family: var(--font-mono); font-size: var(--text-caption); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.monitor-pseudo-cli-memory article { padding-block: var(--space-xs); border-bottom: 1px solid var(--rule); }
+.monitor-pseudo-cli-memory small { color: var(--text-2); font-size: var(--text-meta); }
+.monitor-pseudo-cli-tools { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; }
+.monitor-pseudo-cli-tools section { min-width: 0; display: grid; gap: var(--space-xs); }
+.monitor-pseudo-cli-tools h3 { font-size: var(--text-label); color: var(--text-2); }
+@media(max-width:820px) { .monitor-pseudo-cli-grid { grid-template-columns: minmax(0,1fr); } .monitor-pseudo-cli-tools { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media(max-width:480px) { .monitor-pseudo-cli-tools { grid-template-columns: minmax(0,1fr); } }
 .monitor-page [role=tabpanel] > p { margin-block: var(--layout-row-pad-x); }
 .monitor-error, .monitor-wait { background: hsl(var(--muted)); padding: var(--layout-row-pad-x); border-radius: var(--radius-panel); overflow-wrap: anywhere; }
 .monitor-error { color: hsl(var(--destructive)); }

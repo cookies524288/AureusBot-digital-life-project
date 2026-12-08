@@ -32,6 +32,7 @@ ORGAN_DEFINITIONS = {
     "summarizer": OrganDefinition("提交待整理的材料", "返回整理结果"),
     "memory": OrganDefinition("提取有原文依据的事实与偏好", "返回候选记忆"),
     "utils": OrganDefinition("压缩工作记忆，在专职器官未配置时整理材料", "返回摘要或整理建议"),
+    "focus": OrganDefinition("筛选当前页值得保留的消息", "返回值得记住的消息编号与理由"),
     "fast_model": OrganDefinition("为表达候选终选，也可代替判断器官", "返回终选或判断建议"),
     "emoji": OrganDefinition("按 QQ 对话和情绪挑选表情", "返回单个候选编号"),
     "vlm": OrganDefinition("理解 QQ 来信中的图片", "返回图片描述"),
@@ -65,6 +66,10 @@ def resolve_task_organ(primary: str, task: object, available: Collection[str]) -
         return "memory"
     if task == "emoji" and "emoji" in available:
         return "emoji"
+    if task == "working_memory_focus":
+        return next(
+            (name for name in (primary, "fast_model", "utils") if name in available), primary
+        )
     if primary not in available and isinstance(task, str):
         fallback = _FALLBACK_ORGANS.get(task)
         if fallback is not None and fallback in available:
@@ -89,6 +94,7 @@ def organ_tasks(runtime: RuntimeConfig, available: Collection[str] = ()) -> dict
         "rerank": "reranker",
         "memory_consolidation": "summarizer",
         "working_memory_summary": "utils",
+        "working_memory_focus": "fast_model",
         "image_description": "vlm",
     }
     if runtime.heartbeat.nightly_reflection_enabled:

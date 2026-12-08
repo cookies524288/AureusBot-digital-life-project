@@ -109,6 +109,18 @@ export interface components {
       "gender"?: ("男" | "女" | "其它") | (null);
       "name": string;
     };
+    "FocusActivityResponse": {
+      "kind": string;
+      "summary": string;
+      "timestamp": string;
+    };
+    "FocusMemoryItemResponse": {
+      "content": string;
+      "record_id": number;
+      "scope": string;
+      "source": string;
+      "why": string;
+    };
     "HTTPValidationError": {
       "detail"?: Array<components["schemas"]["ValidationError"]>;
     };
@@ -403,6 +415,31 @@ export interface components {
     };
     "PromptUpdate": {
       "source": string;
+    };
+    "PseudoCliSnapshotResponse": {
+      "active_scope": (string) | (null);
+      "body_text": string;
+      "full_screen_text": string;
+      "has_newer": boolean;
+      "has_older": boolean;
+      "mode": "lobby" | "in_conversation" | "idle";
+      "page_index": number;
+      "pending_newer_count": number;
+      "status_bar": string;
+      "title_bar": string;
+      "tools_by_category": Record<string, Array<components["schemas"]["PseudoCliToolResponse"]>>;
+      "updated_at": string;
+      "working_memory": components["schemas"]["PseudoCliWorkingMemoryResponse"];
+    };
+    "PseudoCliToolResponse": {
+      "brief": string;
+      "name": string;
+    };
+    "PseudoCliWorkingMemoryResponse": {
+      "activities": Array<components["schemas"]["FocusActivityResponse"]>;
+      "items": Array<components["schemas"]["FocusMemoryItemResponse"]>;
+      "monologues": Array<string>;
+      "summary": string;
     };
     "QQLinkRequest": {
       "account_id": string;
@@ -965,6 +1002,10 @@ export interface ApiEndpoints {
       "source"?: ("") | ("model" | "channel" | "background" | "startup");
     };
     response: components["schemas"]["MonitorIssuesResponse"];
+    responseContent: "application/json";
+  };
+  "GET /api/monitor/pseudo-cli": {
+    response: components["schemas"]["PseudoCliSnapshotResponse"];
     responseContent: "application/json";
   };
   "POST /api/open-config-folder": {

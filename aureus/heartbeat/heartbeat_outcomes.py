@@ -115,6 +115,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                 plan = result
         if isinstance(plan, Plan) and plan.navigation is not None:
             await self._navigation.apply(plan.navigation)
+        elif isinstance(plan, Plan) and plan.lobby_action is not None:
+            self._navigation.pending_lobby_action = plan.lobby_action
         elif isinstance(plan, Plan) and plan.wait_seconds:
             self._navigation.wait(plan.wait_seconds)
         else:
@@ -232,15 +234,21 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         await self._nightly.finish_reflection(outcome)
         store = self._open_loop_runtime.store
         if store is not None and store.enabled and outcome.text and outcome.next_step:
-            await asyncio.to_thread(store.add, OpenLoopDraft(
-                outcome.next_step, "personal", "reflection",
-            ))
+            await asyncio.to_thread(
+                store.add,
+                OpenLoopDraft(
+                    outcome.next_step,
+                    "personal",
+                    "reflection",
+                ),
+            )
         return
     if isinstance(outcome, exploration_runner.ExplorationOutcome):
         completed_loop, share = await wait_for_cleanup(
             asyncio.create_task(
                 self._exploration.finish(
-                    cast(TimelineRecord, thought.exploration), outcome,
+                    cast(TimelineRecord, thought.exploration),
+                    outcome,
                 ),
                 name="aureus-exploration-finish",
             )
@@ -284,6 +292,14 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             self._record_interrupted_round(thought, failure)
             return
     target, target_key = selected.perception, _platform_key(selected)
+    if self._config.focus_working_memory_enabled:
+        await asyncio.to_thread(
+            self._focus_memory.record_rule_items,
+            (selected.record,),
+            reason="自己决定回应的原消息",
+            scope_label=target_key.recipient_id if target_key else target.channel,
+            now=self._clock.now(),
+        )
     if not self._conversation.source_available(selected) or not self._conversation.history_current(
         thought.round_trace
     ):
@@ -367,7 +383,9 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         return
     if outcome.declined:
         waiting = bool(
-            kind != CALLBACK_TASK and outcome.plan and outcome.plan.wait_seconds
+            kind != CALLBACK_TASK
+            and outcome.plan
+            and outcome.plan.wait_seconds
             and self.allows_emoji_delivery()
             and await _wait_in_conversation(self, target, outcome.plan.wait_seconds, trace)
         )
@@ -443,8 +461,11 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
     if trace and trace.owner_nudge:
         metadata["chat_nudge_id"] = trace.owner_nudge.id
     if (
-        trace and not trace.is_timed_recheck and outcome.plan
-        and outcome.plan.followup_seconds and not outcome.plan.wait_seconds
+        trace
+        and not trace.is_timed_recheck
+        and outcome.plan
+        and outcome.plan.followup_seconds
+        and not outcome.plan.wait_seconds
     ):
         metadata["followup_seconds"] = outcome.plan.followup_seconds
     if outcome.plan is not None and not used_platform_history and not callback:
@@ -567,12 +588,16 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                 self._last_conversation_at = self._clock.now()
             return None
         confirmed_segments.add(segment)
-        if (len(confirmed_segments) == len(segments) and outcome.plan is not None
-                and (loop_id := outcome.plan.open_loop_id) is not None):
+        if (
+            len(confirmed_segments) == len(segments)
+            and outcome.plan is not None
+            and (loop_id := outcome.plan.open_loop_id) is not None
+        ):
             scope = social_scope(target).language_scope_key()
             self._defer_record(lambda: self._open_loop_runtime.delivered(self, loop_id, scope))
         if (
-            kind != CALLBACK_TASK and len(confirmed_segments) == len(segments)
+            kind != CALLBACK_TASK
+            and len(confirmed_segments) == len(segments)
             and (wait_seconds or followup_seconds)
         ):
             self._defer_record(schedule_recheck)
@@ -636,7 +661,10 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
 
 
 async def _wait_in_conversation(
-    self: Heartbeat, target: Perception, seconds: int, trace: _RoundTrace | None,
+    self: Heartbeat,
+    target: Perception,
+    seconds: int,
+    trace: _RoundTrace | None,
 ) -> bool:
     if trace is not None and trace.is_timed_recheck:
         return False

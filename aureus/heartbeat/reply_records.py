@@ -136,6 +136,7 @@ def delivery_callbacks(
     *,
     on_confirm: Callable[[], Awaitable[None]] | None = None,
     on_failure: Callable[[], None] | None = None,
+    on_rule_memory: Callable[[TimelineRecord], Awaitable[None]] | None = None,
     timing: RoundTiming | None = None,
     defer: Callable[[Callable[[], Awaitable[None]]], None] | None = None,
 ) -> tuple[DeliveryConfirm, Callable[[str], None]]:
@@ -150,13 +151,15 @@ def delivery_callbacks(
 
     async def record_confirmed(details: dict[str, Any]) -> None:
         async def finish() -> None:
-            await timeline.async_append(
+            delivered = await timeline.async_append(
                 EVENT_REPLY_DELIVERED,
                 content,
                 ActorType.ME,
                 visibility=reply.visibility,
                 metadata=details,
             )
+            if on_rule_memory is not None:
+                await on_rule_memory(delivered)
             if on_confirm is not None:
                 await on_confirm()
             if segment is not None and reply.metadata.get("recall_feedback_refs"):

@@ -51,7 +51,7 @@ export function StatusView({ status }: { status: MonitorStatus }) {
       {overview.state_text.split('\n').filter(line => line.trim()).map((line, index) => <div key={index}>{line}</div>)}
     </div></StatusCard>
     <VitalSignsPanel signs={overview.vital_signs} />
-    <ImpulsePanel open_loops={overview.open_loops} last_impulse={overview.last_impulse} />
+    <ImpulsePanel open_loops={overview.open_loops} />
     {statusFeeds.map((feed, index) => <StatusCard key={feed.id} title={feed.title}
       label={feed.title}>
       <div className="monitor-feed">

@@ -278,6 +278,7 @@ async def _shut_down(self: Heartbeat, reason: str) -> None:
     if self._phase is not _Phase.RUNNING:
         return
     self._phase = _Phase.STOPPING
+    await _stop_focus_tasks(self)
     await cancel_subagents(self, "关机")
     self._cancel_background_images()
     image_worker = self._background_image_worker
@@ -379,6 +380,25 @@ async def _settle_judgments_before_shutdown(self: Heartbeat) -> None:
         if any(not pending.task.done() for pending in remaining):
             logger.warning("判断任务取消后 %s 秒还没停下，不再等它", _CANCEL_WAIT_SECONDS)
     self._pending_judgments.clear()
+
+
+def _cancel_focus_tasks(self: Heartbeat) -> set[asyncio.Task[None]]:
+    """通知页面审阅和摘要压缩取消。"""
+    tasks = set(self._focus_tasks)
+    for task in tasks:
+        if not task.done() and not task.cancelling():
+            task.cancel()
+    return tasks
+
+
+async def _stop_focus_tasks(self: Heartbeat) -> None:
+    """等待 focus 停止，沿用器官任务的取消时限。"""
+    tasks = _cancel_focus_tasks(self)
+    if tasks:
+        _, pending = await asyncio.wait(tasks, timeout=_CANCEL_WAIT_SECONDS)
+        self._focus_tasks.difference_update(task for task in tasks if task.done())
+        if pending:
+            logger.warning("focus 任务取消后仍未停止：%s 项", len(pending))
 
 
 async def _record_abandoned(self: Heartbeat, thought: _Thought, *, halted: bool) -> None:

@@ -23,6 +23,7 @@ from aureus.heartbeat.live import (
     TOPIC_CONSOLE,
     TOPIC_INBOX,
     TOPIC_RESOURCES,
+    TOPIC_VIEWPORT,
     LiveEvent,
     LiveEventHub,
 )
@@ -177,6 +178,12 @@ def test_user_only_non_internal_message_publishes_chat_event(rig: _EventRig) -> 
     assert "previous_id" not in chat_events[0].data
     assert secret not in json.dumps(dict(chat_events[0].data), ensure_ascii=False)
     assert all(event.data.get("id") != internal_record.id for event in chat_events)
+
+
+def test_viewport_topic_is_delivered_without_snapshot_payload(rig: _EventRig) -> None:
+    rig.live.publish(LiveEvent(TOPIC_VIEWPORT))
+
+    assert rig.events[-1] == LiveEvent(TOPIC_VIEWPORT)
 
 
 def test_history_uses_recovery_cap_whenever_since_id_is_present(rig: _EventRig) -> None:

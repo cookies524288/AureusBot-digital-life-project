@@ -45,6 +45,7 @@ from aureus.heartbeat.perception import (
 )
 from aureus.heartbeat.persona_growth_runner import PersonaReviewOutcome
 from aureus.heartbeat.planner_navigation import NavigationRequest
+from aureus.heartbeat.planner_tool_catalog import PlannerTool
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
 )
@@ -52,6 +53,7 @@ from aureus.heartbeat.planning import (
     InitiativePlan,
     Plan,
 )
+from aureus.heartbeat.pseudo_cli import PseudoCliSnapshot, ViewportPage
 from aureus.heartbeat.qq_native_actions import QQNativePlatform
 from aureus.heartbeat.quote_distance import QuoteDistance, message_distance_records
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
@@ -199,6 +201,7 @@ class _ReplyJob:
     with_interests: bool = False
     history_ids: tuple[int, ...] = ()
     working_context: str = ""
+    dynamic_context: str = ""
     people_history: PersonRecallGroup | None = None
     social_context: str = ""
     session_context: str = ""
@@ -232,6 +235,17 @@ class _ReplyJob:
     subagent_callback_text: str = ""
     subagent_destination: Perception | None = None
     navigation_opened: bool = False
+    viewport_page: ViewportPage | None = None
+    viewport_snapshot: PseudoCliSnapshot | None = None
+    viewport_current: Callable[[], PseudoCliSnapshot | None] | None = None
+    viewport_render: (
+        Callable[[ViewportPage, str, tuple[PlannerTool, ...]], PseudoCliSnapshot] | None
+    ) = None
+    viewport_navigate: Callable[
+        [str],
+        Awaitable[tuple[ViewportPage, PseudoCliSnapshot] | str],
+    ] | None = None
+    focus_target_records: tuple[TimelineRecord, ...] = ()
     navigation_title: str = ""
     navigation_call: Callable[[NavigationRequest], Awaitable[str | Plan]] | None = None
     qq_sender_name: str = ""
@@ -545,8 +559,8 @@ def _organ_request(
     purpose: CallPurpose = CallPurpose.USER_REPLY,
 ) -> OrganRequest:
     """规划和回复共用的请求格式；主动联系显式传 OPTIONAL（D76）。"""
-    if job.working_context and task in {"plan", "initiative_plan", "initiative_reply"}:
-        prompt = join_prompt([job.working_context, prompt])
+    if task in {"plan", "initiative_plan", "initiative_reply"}:
+        prompt = join_prompt([job.working_context, job.dynamic_context, prompt])
     return OrganRequest(
         organ_id=organ_id,
         prompt=prompt,

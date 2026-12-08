@@ -194,6 +194,7 @@ class ConversationFlow:
             feedback=self.feedback,
             capabilities=self._capabilities,
         )
+        self.context._focus_memory = deps.memory.focus_memory
         self.chat_history = self.context.chat_history
         if working_memory is not None:
             working_memory.project = self.chat_history.project

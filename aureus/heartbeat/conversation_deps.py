@@ -6,6 +6,7 @@ from datetime import tzinfo
 
 from aureus.agenda import AgendaStore
 from aureus.attention import WorkingMemory
+from aureus.attention.focus_memory import FocusMemory
 from aureus.common import (
     AttentionDriftConfig,
     Clock,
@@ -91,6 +92,7 @@ class ConversationMemoryDeps:
     language_config: LanguageConfig | None = None
     expression_index: ExpressionVectorIndex | None = None
     working_memory: WorkingMemory | None = None
+    focus_memory: FocusMemory | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -126,6 +128,7 @@ class ConversationCapabilities:
     knowledge_space: str | None = None
     qq_actions_enabled: bool = False
     qzone: QzonePlatform | None = None
+    exploration_available: Callable[[], bool] = lambda: False
     impression_allowed: Callable[[], bool] = lambda: False
     expression_recall: ExpressionRecall | None = None
     _language: LanguageStore | None = None

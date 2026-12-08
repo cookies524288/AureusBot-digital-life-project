@@ -117,6 +117,73 @@ async def test_navigation_limit_closes_lobby_and_rests(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_viewport_latest_counts_toward_each_round_limit(tmp_path: Path) -> None:
+    rig = make_rig([], tmp_path, None, config=HeartbeatConfig(viewport_max_page_hops=1))
+    heart = rig.heartbeat
+    heart.attach_channel("web", rig.sent.append)
+    navigation = heart._navigation
+    navigation.current = PlatformConversationEntry(WEB_KEY, "网页")
+    try:
+        moved = await navigation.navigate_page("latest")
+        assert not isinstance(moved, str)
+        assert navigation.page_hops == 1
+
+        rejected = await navigation.navigate_page("older")
+        assert rejected == "本轮翻页次数已到上限。"
+        assert navigation.page_hops == 1
+
+        navigation.begin_round()
+        assert navigation.page_hops == 0
+        moved_next_round = await navigation.navigate_page("latest")
+        assert not isinstance(moved_next_round, str)
+        assert navigation.page_hops == 1
+    finally:
+        await heart.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
+
+
+@pytest.mark.asyncio
+async def test_lobby_exploration_hands_off_after_planner_task_releases_slot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class LobbyOrgans(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            assert request.context["task"] == "lobby"
+            assert "start_exploration" in {tool.name for tool in request.tools}
+            return OrganResponse(
+                request.organ_id, "",
+                tool_calls=(ToolCall("start_exploration", "explore", {"topic": "天文"}),),
+            )
+
+    rig = make_rig([], tmp_path, None, organs=LobbyOrgans(None))
+    heart = rig.heartbeat
+    heart.attach_channel("web", rig.sent.append)
+    heart._conversation._capabilities.exploration_available = lambda: True
+    started: list[str | None] = []
+
+    async def existing_exploration(*, open_loop=None, topic: str | None = None) -> None:
+        assert heart._thought is None
+        assert open_loop is None
+        started.append(topic)
+
+    monkeypatch.setattr(heart, "_maybe_start_exploration", existing_exploration)
+    try:
+        heart._navigation.open_lobby("测试自主行动")
+        await heart.beat()
+        await heart.wait_for_thought()
+        assert not started
+        await heart.beat()
+        assert started == ["天文"]
+        await heart.beat()
+        assert started == ["天文"]
+    finally:
+        await heart.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
+
+
+@pytest.mark.asyncio
 async def test_same_qq_account_requires_exact_temporary_group(tmp_path: Path) -> None:
     rig = make_rig([], tmp_path, None)
     heart = rig.heartbeat

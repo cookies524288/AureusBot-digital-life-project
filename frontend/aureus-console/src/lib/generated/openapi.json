@@ -711,6 +711,65 @@
         "title": "FactsRequest",
         "type": "object"
       },
+      "FocusActivityResponse": {
+        "description": "观察页展示的单条自我行为轨迹。",
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "timestamp",
+          "kind",
+          "summary"
+        ],
+        "title": "FocusActivityResponse",
+        "type": "object"
+      },
+      "FocusMemoryItemResponse": {
+        "description": "观察页展示的单条精选工作记忆。",
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "record_id": {
+            "title": "Record Id",
+            "type": "integer"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_id",
+          "scope",
+          "source",
+          "why",
+          "content"
+        ],
+        "title": "FocusMemoryItemResponse",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2668,6 +2727,155 @@
           "source"
         ],
         "title": "PromptUpdate",
+        "type": "object"
+      },
+      "PseudoCliSnapshotResponse": {
+        "description": "观察页使用的 Planner 伪 CLI 屏幕快照。",
+        "properties": {
+          "active_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Scope"
+          },
+          "body_text": {
+            "title": "Body Text",
+            "type": "string"
+          },
+          "full_screen_text": {
+            "title": "Full Screen Text",
+            "type": "string"
+          },
+          "has_newer": {
+            "title": "Has Newer",
+            "type": "boolean"
+          },
+          "has_older": {
+            "title": "Has Older",
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "lobby",
+              "in_conversation",
+              "idle"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "page_index": {
+            "title": "Page Index",
+            "type": "integer"
+          },
+          "pending_newer_count": {
+            "title": "Pending Newer Count",
+            "type": "integer"
+          },
+          "status_bar": {
+            "title": "Status Bar",
+            "type": "string"
+          },
+          "title_bar": {
+            "title": "Title Bar",
+            "type": "string"
+          },
+          "tools_by_category": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/PseudoCliToolResponse"
+              },
+              "type": "array"
+            },
+            "title": "Tools By Category",
+            "type": "object"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "working_memory": {
+            "$ref": "#/components/schemas/PseudoCliWorkingMemoryResponse"
+          }
+        },
+        "required": [
+          "mode",
+          "updated_at",
+          "active_scope",
+          "page_index",
+          "has_older",
+          "has_newer",
+          "pending_newer_count",
+          "title_bar",
+          "body_text",
+          "status_bar",
+          "full_screen_text",
+          "tools_by_category",
+          "working_memory"
+        ],
+        "title": "PseudoCliSnapshotResponse",
+        "type": "object"
+      },
+      "PseudoCliToolResponse": {
+        "description": "伪 CLI 当前分类工具的简要描述。",
+        "properties": {
+          "brief": {
+            "title": "Brief",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "brief"
+        ],
+        "title": "PseudoCliToolResponse",
+        "type": "object"
+      },
+      "PseudoCliWorkingMemoryResponse": {
+        "description": "伪 CLI 当前关联的精选记忆和近期自述。",
+        "properties": {
+          "activities": {
+            "items": {
+              "$ref": "#/components/schemas/FocusActivityResponse"
+            },
+            "title": "Activities",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FocusMemoryItemResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "monologues": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Monologues",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "items",
+          "activities",
+          "monologues"
+        ],
+        "title": "PseudoCliWorkingMemoryResponse",
         "type": "object"
       },
       "QQLinkRequest": {
@@ -6399,6 +6607,24 @@
           }
         },
         "summary": "Issues"
+      }
+    },
+    "/api/monitor/pseudo-cli": {
+      "get": {
+        "operationId": "pseudo_cli_api_monitor_pseudo_cli_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PseudoCliSnapshotResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Pseudo Cli"
       }
     },
     "/api/open-config-folder": {
