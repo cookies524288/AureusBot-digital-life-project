@@ -1,1 +1,0 @@
-import{j as s,I as r,ac as i}from"./index-Bkk2atsh.js";import{I as c}from"./Input-DFvLTA2R.js";function m({className:a,...e}){return s.jsxs("span",{className:i("ui-search-field",a),children:[s.jsx("span",{className:"ui-search-icon","aria-hidden":"true",children:s.jsx(r,{name:"search"})}),s.jsx(c,{...e,type:"search"})]})}export{m as S};
