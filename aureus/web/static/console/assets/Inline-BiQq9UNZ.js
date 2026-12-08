@@ -1,1 +1,0 @@
-import{j as r,ac as d}from"./index-C98w4rhF.js";function m({gap:a="md",align:t="center",justify:i="start",wrap:s=!0,className:e,...n}){return r.jsx("div",{...n,className:d("ui-inline",e),"data-gap":a,"data-align":t,"data-justify":i,"data-wrap":s?"":void 0})}export{m as I};
