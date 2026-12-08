@@ -156,6 +156,7 @@ class SubagentRunner[Recall]:
             allowed += (PlannerTool(
                 "manage_open_loops", "列出、记录、完成或放下范围内的一句未完念头。",
                 OpenLoopOperation, OpenLoopOperation.model_validate,
+                category="memory",
             ),)
         return allowed + self._web.tools() if self._web is not None else allowed
 

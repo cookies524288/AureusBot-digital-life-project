@@ -73,12 +73,7 @@ async def test_subagent_only_returns_summary_to_parent(tmp_path: Path) -> None:
         assert "精简结论" in exchange.results[0].content
         assert "只在子代理可见的原始材料" not in exchange.results[0].content
         assert "原始网页摘要" not in exchange.results[0].content
-        arguments = {"monologue": "我来说明结论。", "addressed_to_me": "yes"}
-        return OrganResponse(
-            "planner", "", tool_calls=(
-                ToolCall("reply", "reply", arguments),
-            ),
-        )
+        return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "stop", {}),))
 
     runner = SubagentRunner[str](
         SubagentConfig.from_planner(HeartbeatConfig(planner_subagent_organ="summarizer")),
@@ -89,6 +84,10 @@ async def test_subagent_only_returns_summary_to_parent(tmp_path: Path) -> None:
     parent = OrganRequest("planner", "当前来信")
     old_tools = planner_tools(PlannerToolOptions(recall=True), slimming=True)
     assert "query_memory" in {tool.name for tool in old_tools}
+    child_tools = runner.describe_tools(old_tools, open_loops=True)
+    assert {"query_memory", "manage_open_loops"} <= {
+        tool.name for tool in child_tools if tool.category == "memory"
+    }
     new_tools = planner_tools(PlannerToolOptions(recall=True, subagent=True), slimming=True)
 
     async def run_subagent(task):
@@ -104,7 +103,7 @@ async def test_subagent_only_returns_summary_to_parent(tmp_path: Path) -> None:
         subagent_dispatch=SubagentDispatch(run=run_subagent),
         with_monologue=False,
     )
-    assert plan is not None and plan.should_reply
+    assert plan is not None and not plan.should_reply
     assert recalled == ("记忆编号",)
     assert len(main_requests) == 2
     assert len(child_requests) == 3

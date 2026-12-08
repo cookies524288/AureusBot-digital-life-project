@@ -55,7 +55,7 @@ async def test_focus_selects_unseen_ids_without_rewriting_source(
                 else "精选结果如下：\n```json\n" + json.dumps(
                     {
                         "items": [
-                            {"id": important.id, "why": "约定"},
+                            {"id": important.id, "why": "约定" * 20},
                             {"id": 9999, "why": "虚构"},
                         ]
                     }
@@ -75,6 +75,7 @@ async def test_focus_selects_unseen_ids_without_rewriting_source(
             )
         assert calls == [[important.id], [important.id]]
         assert "无效" in caplog.text
+        assert store.items()[-1]["why"] == "约定" * 16
         assert [(item["record_id"], item["source"]) for item in store.items()] == [
             (sent.id, "rule"),
             (important.id, "focus"),
@@ -108,6 +109,12 @@ async def test_focus_compacts_old_items_and_preserves_original_records(tmp_path:
             ]
             return OrganResponse(request.organ_id, "已记住两段经历")
 
+        for retain in (3, 4):
+            assert await focus.compact(3, retain, NOW, summarize, ModelPreference.PREFERRED) == ()
+            assert store.summaries() == []
+            assert [item["record_id"] for item in store.items()] == [
+                record.id for record in records
+            ]
         trimmed = await focus.compact(3, 1, NOW, summarize, ModelPreference.PREFERRED)
         assert trimmed == tuple(records[:2])
         summary, context = await focus.context()

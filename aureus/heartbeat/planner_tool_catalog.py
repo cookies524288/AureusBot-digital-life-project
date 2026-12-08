@@ -768,9 +768,7 @@ def planner_tools(
         tools = [
             tool
             for tool in tools
-            if tool.name in {
-                "reply", "stop", "wait", "robot_mark", "query_memory", "manage_open_loops"
-            }
+            if tool.name in {"reply", "stop", "wait", "robot_mark"}
         ]
         tools.append(
             PlannerTool(

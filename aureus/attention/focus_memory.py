@@ -9,7 +9,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta, tzinfo
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from aureus.attention.working_memory import (
     ALL_SCOPE,
@@ -28,6 +28,7 @@ from aureus.timeline.focus_memory import FocusMemoryStore
 
 logger = logging.getLogger(__name__)
 _RETRY_DELAY_SECONDS = 300
+_MAX_REASON_CHARS = 32
 _JSON_DECODER = json.JSONDecoder()
 
 
@@ -49,7 +50,12 @@ class FocusSelection(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     record_id: int = Field(validation_alias="id", strict=True)
-    why: str = Field(max_length=32)
+    why: str = Field(max_length=_MAX_REASON_CHARS)
+
+    @field_validator("why", mode="before")
+    @classmethod
+    def _truncate_why(cls, value: object) -> object:
+        return value[:_MAX_REASON_CHARS] if isinstance(value, str) else value
 
 
 def build_focus_select_request(
@@ -105,6 +111,8 @@ class FocusMemory:
         activity_limit: int = 15,
     ) -> tuple[TimelineRecord, ...]:
         """容量到达时复用已有 WorkingMemory 摘要器官并压旧留新。"""
+        if capacity <= retain:
+            return ()
         async with self._compact_lock:
             if self._compact_retry_at is not None and now < self._compact_retry_at:
                 return ()
