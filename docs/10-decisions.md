@@ -12,7 +12,7 @@
 | 开发与交付流程（设计-实现-复审/不兜底/小步合入/模型分工） | D75, D77, D78, D102–D104, D112 | [归档 D1–D200](decisions-archive-d1-d200.md) |
 | 记忆与学习（工作记忆边界/Reranker/混合召回/语料策展） | D125, D218, D293, D294, D296, D336, D337 | 归档 + 本页 |
 | 人际、独白与表达（社交账本/内心独白/会话提示/语气纠错） | D295, D297–D299, D301–D304, D309, D320 | 本页 |
-| 拟人行为与活跃内驱（预期差/多目标/厌倦/昼夜/全局无聊/移除社交电量/心流耦合/Open Loops 与冲动仲裁） | D338, D341–D343 | 本页 |
+| 拟人行为与活跃内驱（预期差/多目标/厌倦/昼夜/全局无聊/移除社交电量/心流耦合/Open Loops 与冲动仲裁） | D338, D341–D344 | 本页 |
 | 规划器子代理与后台非阻塞派发（主规划器瘦身/单轮并发+等待/依赖开关） | D339 | 本页 |
 | 规划器模拟平台前端 UI（大厅视图/全平台会话目录/会话内原生动作与群临时私聊） | D340 | 本页 |
 | 平台与 QQ 空间（QZone 通道/预授权/Gallery 图库/表情与动图发送） | D300, D305, D306, D331 | 本页 |
@@ -357,3 +357,7 @@
 ### D343 · 拟人行为第四梯队：自主未完之事（Open Loops）与空闲冲动竞争仲裁器（2026-12-07）
 
 在 `agenda` 子系统下新增带容量上限与时钟衰减的轻量 `open_loops` 表（来源为探索发现、夜间反思与子代理 `manage_open_loops`，不暴露给主 Planner），为小豆提供跨时段惦记未完小事的持续内驱；并用统一的「空闲冲动竞争仲裁器（`ImpulseArbiter`）」取代 `heartbeat_rounds` 原有硬编码串行优先级，按真实内部状态（无聊、社交需求、疲劳、昼夜活力、Open Loop 热情与重复惩罚）对 6 类空闲冲动打分择优触发，留痕可观测且支持独立开关无损回退。实现见 [3.207](tasks/3.207-open-loops-and-impulse-arbiter.md)。
+
+### D344 · 好奇类未完之事（`curiosity` Open Loop）按 `kind` 分流并绑定探索任务 `open_loop_id`（2026-12-08）
+
+维护者拍板 3.207 探索关联方案 A：一、当空闲冲动仲裁器选中 `OPEN_LOOP` 且该条目为无特定会话归属（`target_scope is None`）的 `kind="curiosity"` 时，`OpenLoopRuntime.start()` 直接携带可核验的 `open_loop_id` 与该条目标题作为检索主题派发给 `ExplorationTracker` 执行后台探索，无需先打开聊天大厅；二、探索完成后由 `ExplorationTracker.finish()` 凭借绑定的 `open_loop_id` 自动将该 `curiosity` 条目标记为 `done` 并触发解闷回执，若查到值得分享的新发现则照常生成 `kind="share"` 念头；三、普通兴趣探索（`EXPLORE_INTEREST`）保持 `open_loop_id=None`，绝不猜测或误结算无关的未完之事。随 [3.207](tasks/3.207-open-loops-and-impulse-arbiter.md) 返工一并落地。
