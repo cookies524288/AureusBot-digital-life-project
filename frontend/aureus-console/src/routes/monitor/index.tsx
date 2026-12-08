@@ -71,8 +71,9 @@ export default function MonitorPage() {
   const router = useRouter()
   const logs = pathname === MONITOR_LOGS_PATH
   const statusFetching = useIsFetching({ queryKey: monitorKeys.status }) > 0
+  const pseudoCliFetching = useIsFetching({ queryKey: monitorKeys.pseudoCli }) > 0
   return <section className="monitor-page" data-view={logs ? 'logs' : 'status'} aria-labelledby="monitor-heading">
-    <PageHeader title="观察" headingId="monitor-heading" actions={!logs && <Button size="sm" type="button" disabled={statusFetching}
+    <PageHeader title="观察" headingId="monitor-heading" actions={!logs && <Button size="sm" type="button" disabled={statusFetching || pseudoCliFetching}
         onClick={() => void runActiveRequest(async () => {
           await Promise.all([
             client.refetchQueries({ queryKey: monitorKeys.status }),
