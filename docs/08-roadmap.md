@@ -349,7 +349,7 @@
 | 3.204 | D340 | [会话内人类原生平台工具解耦与群成员私聊（含群临时会话）](tasks/3.204-planner-session-native-platform-tools.md) | 返工复审通过，待实机验收 |
 | 3.205 | D341 | [移除冗余社交电量、补充戳一戳提示词与无聊等待漏网修复](tasks/3.205-cleanup-social-battery-poke-hint-and-boredom-fix.md) | 主会话复审通过，待实机验收 |
 | 3.206 | D342 | [拟人行为第三梯队：会话热情/心流与情绪动态表达耦合](tasks/3.206-flow-and-emotion-expression-coupling.md) | 主会话复审通过，待实机验收 |
-| 3.207 | D343、D344 | [拟人行为第四梯队：自主未完之事（Open Loops）与空闲冲动竞争仲裁器](tasks/3.207-open-loops-and-impulse-arbiter.md) | 复审发现 2 项必修 + D344 方案 A，待返工 |
+| 3.207 | D343、D344 | [拟人行为第四梯队：自主未完之事（Open Loops）与空闲冲动竞争仲裁器](tasks/3.207-open-loops-and-impulse-arbiter.md) | 返工与 D344 离线复审通过，待实机验收 |
 
 ### Phase 4 · 双手
 

@@ -1,6 +1,6 @@
 """冲动打分、竞争与冷却使用注入时钟和随机数。"""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from random import Random
 from types import SimpleNamespace
@@ -9,7 +9,7 @@ import pytest
 from alembic import command
 
 from aureus.agenda.open_loops import OpenLoopDraft, OpenLoopStore
-from aureus.common import HeartbeatConfig
+from aureus.common import HeartbeatConfig, ManualClock
 from aureus.core.migrations import _alembic_config
 from aureus.heartbeat.heartbeat_navigation import WEB_KEY
 from aureus.heartbeat.impulse_arbiter import ImpulseArbiter, ImpulseKind, ImpulseSignals
@@ -46,7 +46,7 @@ def test_repeat_and_refusal_change_next_choice() -> None:
     next_choice = arbiter.decide(NOW, state, choices)
     assert next_choice is not None and next_choice.kind is ImpulseKind.SOCIAL_OUTREACH
     arbiter.record_start(next_choice, started=False)
-    assert arbiter.last == next_choice
+    assert arbiter.last == first
     cooled = arbiter.decide(NOW, state, choices)
     assert cooled is not None and cooled.kind is ImpulseKind.OPEN_LOOP
     assert first.score - cooled.score == pytest.approx(0.25)
@@ -59,7 +59,11 @@ def test_below_threshold_does_not_force_activity() -> None:
 
 
 @pytest.mark.asyncio
-async def test_selected_scoped_loop_closes_only_after_delivered(tmp_path: Path, monkeypatch):
+@pytest.mark.parametrize("public_share", [False, True])
+async def test_selected_open_loop_closes_only_after_delivered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, public_share: bool,
+) -> None:
+    title = "接着聊看星星"
     path = tmp_path / "loop.db"
     monkeypatch.setenv("AUREUS_DB_PATH", str(path))
     command.upgrade(_alembic_config(), "0013_open_loops")
@@ -68,7 +72,10 @@ async def test_selected_scoped_loop_closes_only_after_delivered(tmp_path: Path, 
     class Organs(ScriptedOrgans):
         async def call(self, request: OrganRequest) -> OrganResponse:
             if request.context.get("task") == "lobby":
-                assert "会话后续" in request.prompt and "接着聊看星星" not in request.prompt
+                if public_share:
+                    assert title in request.prompt
+                else:
+                    assert "会话后续" in request.prompt and title not in request.prompt
                 stages.append("lobby")
                 tool = ToolCall("enter_conversation", "enter", {
                     "platform": "web", "kind": "private", "recipient_id": WEB_KEY.recipient_id,
@@ -92,7 +99,10 @@ async def test_selected_scoped_loop_closes_only_after_delivered(tmp_path: Path, 
     store = OpenLoopStore(path, heart._clock)
     heart._open_loop_runtime = OpenLoopRuntime(store)
     scope = WEB_KEY.language_scope_key()
-    entry = store.add(OpenLoopDraft("接着聊看星星", "follow_up", "subagent", target_scope=scope))
+    entry = store.add(
+        OpenLoopDraft(title, "share", "exploration") if public_share
+        else OpenLoopDraft(title, "follow_up", "subagent", target_scope=scope)
+    )
     assert entry is not None
     heart.attach_channel("web", rig.sent.append, confirms_delivery=True)
     try:
@@ -104,7 +114,8 @@ async def test_selected_scoped_loop_closes_only_after_delivered(tmp_path: Path, 
         assert stages == ["lobby", "chat"]
         assert store.list_active(scope=scope) == (entry,)
         summaries, last = await heart.idle_choices_snapshot()
-        assert summaries[0]["title"] == "会话后续" and last is not None
+        assert summaries[0]["title"] == (title if public_share else "会话后续")
+        assert last is not None
         assert last.kind is ImpulseKind.OPEN_LOOP
         records = rig.timeline.query(TimelineQuery(event_type=EVENT_IMPULSE_DECIDED))
         assert records[0].visibility is VisibilityScope.PRIVATE and records[0].metadata["started"]
@@ -146,3 +157,46 @@ async def test_disabled_dispatch_preserves_fixed_order() -> None:
     )
     await start_idle_impulse(cast(Heartbeat, fake))
     assert called == ["initiative", "boredom", "explore", "qzone"]
+
+
+@pytest.mark.asyncio
+async def test_unfinished_lobby_open_loop_cools_down(tmp_path: Path, monkeypatch):
+    path = tmp_path / "loop.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), "0013_open_loops")
+    calls: list[str] = []
+
+    class Stops(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            calls.append(request.context["task"])
+            return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "stop", {}),))
+
+    rig = make_rig([], tmp_path, None, enabled=False, organs=Stops(None), config=HeartbeatConfig(
+        impulse_jitter=0, inner_monologue_enabled=False,
+    ))
+    heart = rig.heartbeat
+    clock = heart._clock
+    assert isinstance(clock, ManualClock)
+    heart.update_available_organs(frozenset({"planner"}))
+    heart.attach_channel("web", rig.sent.append)
+    store = OpenLoopStore(path, clock)
+    heart._open_loop_runtime = OpenLoopRuntime(store)
+    item = store.add(OpenLoopDraft("还想继续", "personal", "subagent"))
+    try:
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        await heart.beat()
+        assert calls == ["lobby"] and item
+        assert [row.id for row in store.list_active()] == [item.id]
+        clock.advance(timedelta(minutes=4))
+        await heart.beat()
+        assert not heart.is_thinking
+        clock.advance(timedelta(minutes=1))
+        await heart.beat()
+        await heart.wait_for_thought()
+        assert calls == ["lobby", "lobby"]
+    finally:
+        await heart.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()

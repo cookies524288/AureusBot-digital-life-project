@@ -372,7 +372,8 @@ class PlannerNavigation:
                 self._can_act,
                 host._identity.model_dump(exclude={"user"}, mode="json"),
                 open_loop_operation=lambda operation: loops.operate(
-                    operation, None, self._can_act, completed=lambda: loops.completed(host),
+                    operation, None, self._can_act,
+                    completed=lambda item_id: loops.completed(host, item_id),
                 ),
                 open_loops_enabled=loops.enabled,
             ),

@@ -69,6 +69,7 @@ def decide(
     cautious: bool,
     has_search: bool,
     has_organ: bool,
+    curiosity: bool = False,
 ) -> ExplorationDecision:
     """按规定顺序把关，先选从未探索的，再选最久没探索的（同刻编号小的优先）。"""
     checks = (
@@ -85,11 +86,13 @@ def decide(
             or now - state.last_started_at >= timedelta(hours=config.min_interval_hours),
             "interval",
         ),
-        (bool(interests), "no_interest"),
+        (curiosity or bool(interests), "no_interest"),
     )
     for allowed, reason in checks:
         if not allowed:
             return ExplorationDecision(False, reason)
+    if curiosity:
+        return ExplorationDecision(True)
     selected = min(
         interests,
         key=lambda item: (

@@ -17,13 +17,14 @@ class Finding:
     """一条收获及其来源和分享记录。"""
 
     id: int
-    interest_id: int
+    interest_id: int | None
     text: str
     page_title: str
     page_url: str
     created_at: datetime
     shared_at: datetime | None
     shared_record_id: int | None
+    open_loop_id: int | None = None
 
 
 class FindingStore:
@@ -79,19 +80,26 @@ class FindingStore:
             raise RuntimeError("收获表还没有打开")
         return self._conn
 
-    def add(self, interest_id: int, text: str, page_title: str, page_url: str) -> Finding:
+    def add(
+        self, interest_id: int | None, text: str, page_title: str, page_url: str,
+        *, open_loop_id: int | None = None,
+    ) -> Finding:
         """保存一句收获，标题截到 200 字。"""
         self._require_open()
         with write_transaction(self._db_path, operation="findings.add") as conn:
+            columns = "interest_id, text, page_title, page_url, created_at"
+            if open_loop_id is not None:
+                columns += ", open_loop_id"
+            placeholders = ", ".join("?" for _ in columns.split(", "))
             cursor = conn.execute(
-                "INSERT INTO findings(interest_id, text, page_title, page_url, created_at)"
-                " VALUES (?, ?, ?, ?, ?)",
+                f"INSERT INTO findings({columns}) VALUES ({placeholders})",
                 (
                     interest_id,
                     text.strip(),
                     page_title[:MAX_FINDING_CHARS],
                     page_url,
                     stamp(self._clock.now()),
+                    *((open_loop_id,) if open_loop_id is not None else ()),
                 ),
             )
             row = conn.execute(

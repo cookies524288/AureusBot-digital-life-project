@@ -237,15 +237,18 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             ))
         return
     if isinstance(outcome, exploration_runner.ExplorationOutcome):
-        await wait_for_cleanup(
+        completed_loop, share = await wait_for_cleanup(
             asyncio.create_task(
                 self._exploration.finish(
                     cast(TimelineRecord, thought.exploration), outcome,
-                    open_loops=self._open_loop_runtime.store,
                 ),
                 name="aureus-exploration-finish",
             )
         )
+        if completed_loop is not None:
+            await self._open_loop_runtime.delivered(self, completed_loop, None)
+        if share is not None and (store := self._open_loop_runtime.store) is not None:
+            await asyncio.to_thread(store.add, share)
         return
     if thought.task.get_name() == "aureus-qzone-visit":
         return

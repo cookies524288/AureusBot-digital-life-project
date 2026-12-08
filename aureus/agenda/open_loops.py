@@ -114,8 +114,11 @@ class OpenLoopStore:
             else:
                 item_id = previous.id
                 conn.execute(
-                    "UPDATE open_loops SET passion = ?, last_touched_at = ? WHERE id = ?",
-                    (draft.passion, stamp(now), item_id),
+                    "UPDATE open_loops SET passion = ?, last_touched_at = ?, "
+                    "detail = COALESCE(NULLIF(?, ''), detail), due_at = COALESCE(?, due_at) "
+                    "WHERE id = ?",
+                    (max(previous.passion, draft.passion), stamp(now),
+                     draft.detail, due_at, item_id),
                 )
             row = conn.execute("SELECT * FROM open_loops WHERE id = ?", (item_id,)).fetchone()
             return _from_row(row)

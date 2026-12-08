@@ -451,7 +451,8 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
         job = replace(
             job, open_loops_prompt=prompt_text(records, selected=item), open_loop_id=selected,
             open_loop_operation=lambda operation, allowed: loops.operate(
-                operation, job.session_scope, allowed, completed=lambda: loops.completed(self),
+                operation, job.session_scope, allowed,
+                completed=lambda item_id: loops.completed(self, item_id),
             ),
         )
     return job

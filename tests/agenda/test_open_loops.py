@@ -6,10 +6,11 @@ from pathlib import Path
 import pytest
 from alembic import command
 
+from aureus.agenda.findings import FindingStore
 from aureus.agenda.open_loops import OpenLoopDraft, OpenLoopStore
-from aureus.common import ManualClock
+from aureus.common import AureusPaths, ManualClock
 from aureus.common.sqlite import write_transaction
-from aureus.core.migrations import _alembic_config
+from aureus.core.migrations import _alembic_config, prepare_database
 
 NOW = datetime(2026, 12, 8, tzinfo=UTC)
 
@@ -69,3 +70,57 @@ def test_disabled_store_has_no_effect(database: Path) -> None:
     assert disabled.list_active(all_scopes=True) == ()
     assert not disabled.close(first.id, "done", scope=None)
     assert store.list_active() == (first,)
+
+
+
+def test_duplicate_retains_higher_passion_and_refreshes_metadata(database: Path) -> None:
+    store = OpenLoopStore(database, ManualClock(NOW))
+    first = store.add(OpenLoopDraft("查木卫二", "curiosity", "subagent", passion=0.9))
+    due = NOW + timedelta(hours=5)
+    updated = store.add(OpenLoopDraft(
+        "查木卫二", "curiosity", "subagent", passion=0.2, due_at=due, detail="新线索",
+    ))
+    assert first and updated and first.id == updated.id
+    assert (updated.passion, updated.detail, updated.due_at) == (0.9, "新线索", due)
+
+
+@pytest.mark.parametrize("existing", [True, False])
+def test_curiosity_findings_migrate_through_production_bootstrap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing: bool,
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    paths.data_dir.mkdir(parents=True)
+    monkeypatch.setenv("AUREUS_DB_PATH", str(paths.database_file))
+    clock = ManualClock(NOW)
+    store = FindingStore(paths.database_file, clock)
+    original = None
+    if existing:
+        command.upgrade(_alembic_config(), "0013_open_loops")
+        store.open()
+        original = store.add(7, "旧收获", "旧页", "https://example.com/old")
+        store.mark_shared(original.id, 12, NOW)
+        store.close()
+    result = prepare_database(paths, clock)
+    assert result.to_version == "0014_curiosity_findings"
+    store.open()
+    try:
+        if original is not None:
+            with write_transaction(paths.database_file, operation="test.finding.migration") as db:
+                saved = db.execute(
+                    "SELECT id, interest_id, shared_record_id, shared_at, open_loop_id "
+                    "FROM findings"
+                ).fetchone()
+                assert saved is not None
+                assert tuple(saved) == (
+                    original.id, 7, 12, NOW.isoformat(timespec="microseconds"), None,
+                )
+        loop = OpenLoopStore(paths.database_file, clock).add(
+            OpenLoopDraft("冰下海洋", "curiosity", "exploration")
+        )
+        assert loop is not None
+        finding = store.add(None, "新收获", "新页", "https://example.com/new", open_loop_id=loop.id)
+        assert finding.interest_id is None and finding.open_loop_id == loop.id
+    finally:
+        store.close()
+    with pytest.raises(ValueError, match="无法表示已有的好奇探索收获"):
+        command.downgrade(_alembic_config(), "0013_open_loops")

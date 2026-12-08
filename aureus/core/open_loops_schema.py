@@ -20,3 +20,23 @@ OPEN_LOOP_OBJECTS = {
         ON open_loops(title, coalesce(target_scope, ''))
         WHERE status = 'open'""",
 }
+
+
+CURIOSITY_FINDINGS_TABLE = """CREATE TABLE findings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, interest_id INTEGER,
+    text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 200),
+    page_title TEXT NOT NULL CHECK(length(page_title) <= 200),
+    page_url TEXT NOT NULL, created_at TEXT NOT NULL,
+    shared_at TEXT, shared_record_id INTEGER,
+    open_loop_id INTEGER REFERENCES open_loops(id),
+    CHECK((interest_id IS NULL) != (open_loop_id IS NULL)),
+    CHECK((shared_at IS NULL) = (shared_record_id IS NULL))
+)"""
+
+CURIOSITY_FINDINGS_TRIGGER = """CREATE TRIGGER no_rewrite_findings BEFORE UPDATE ON findings
+    WHEN OLD.shared_at IS NOT NULL OR NEW.shared_at IS NULL
+      OR OLD.id IS NOT NEW.id OR OLD.interest_id IS NOT NEW.interest_id
+      OR OLD.open_loop_id IS NOT NEW.open_loop_id
+      OR OLD.text IS NOT NEW.text OR OLD.page_title IS NOT NEW.page_title
+      OR OLD.page_url IS NOT NEW.page_url OR OLD.created_at IS NOT NEW.created_at
+    BEGIN SELECT RAISE(ABORT, 'Findings are immutable'); END"""

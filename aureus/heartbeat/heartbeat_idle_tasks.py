@@ -8,6 +8,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
+from aureus.agenda.open_loops import OpenLoop
 from aureus.body import BodyReading, EnergyTier
 from aureus.heartbeat import events
 from aureus.heartbeat import persona_growth_runner as growth
@@ -224,7 +225,9 @@ def _read_initiative_body(self: Heartbeat) -> BodyReading | None:
     )
 
 
-async def _maybe_start_exploration(self: Heartbeat) -> None:
+async def _maybe_start_exploration(
+    self: Heartbeat, *, open_loop: OpenLoop | None = None,
+) -> None:
     """用户来信和主动联系之后才考虑探索，与它们共用一个任务槽（D79）。"""
     tracker, reading = self._exploration, self._reading
     if not tracker.config.enabled:
@@ -240,6 +243,7 @@ async def _maybe_start_exploration(self: Heartbeat) -> None:
         or bool(self._unanswered)
         or bool(self._pending),
         cautious=mood.cautious if mood is not None else False,
+        open_loop=open_loop,
     )
     if prepared is None:
         return

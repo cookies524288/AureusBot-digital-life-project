@@ -10,7 +10,7 @@ from typing import cast
 from aureus.actions.search import SearchProvider
 from aureus.actions.web import WebPage, WebReader
 from aureus.agenda import Finding, FindingStore, InterestStore
-from aureus.agenda.open_loops import MAX_OPEN_LOOP_TITLE, OpenLoopDraft, OpenLoopStore
+from aureus.agenda.open_loops import MAX_OPEN_LOOP_TITLE, OpenLoop, OpenLoopDraft
 from aureus.body import EnergyTier
 from aureus.common import BudgetCalendar, ExplorationConfig
 from aureus.heartbeat import events
@@ -104,7 +104,10 @@ class ExplorationTracker:
             if len(records) == _RESTORE_LIMIT and self.calendar.day_of(records[0].timestamp) == day:
                 count = max(count, self.config.max_per_day)
             self.state = rules.ExplorationState(count, records[-1].timestamp if records else None)
-            self.last_explored = {r.metadata["interest_id"]: r.timestamp for r in records}
+            self.last_explored = {
+                interest: r.timestamp for r in records
+                if type(interest := r.metadata.get("interest_id")) is int
+            }
             self._day, self._restored, self.failed = day, True, False
         except Exception:
             self.failed = True
@@ -120,7 +123,9 @@ class ExplorationTracker:
             self.state = replace(self.state, explorations_today=0)
             self._day = self.calendar.day_of(now)
 
-    def ready(self, now: datetime, *, tier: EnergyTier | None, night: bool) -> bool:
+    def ready(
+        self, now: datetime, *, tier: EnergyTier | None, night: bool, curiosity: bool = False,
+    ) -> bool:
         """判断兴趣、预算和冷却，不消耗探索名额。"""
         if not self.config.enabled or self.failed or not self._restored:
             return False
@@ -131,7 +136,8 @@ class ExplorationTracker:
                        for item in items],
             effective_tier=tier, night=night, halted=False, busy=False, cautious=False,
             has_search=self.search is not None, has_organ=self.has_organ,
-        ).interest_id is not None
+            curiosity=curiosity,
+        ).allowed
 
     def prepare(
         self,
@@ -142,6 +148,7 @@ class ExplorationTracker:
         halted: bool,
         busy: bool,
         cautious: bool,
+        open_loop: OpenLoop | None = None,
     ) -> TimelineRecord | None:
         """在拍里读取在用兴趣并把关；缺服务只记一次日志。"""
         if not self.config.enabled or self.failed or not self._restored:
@@ -160,6 +167,7 @@ class ExplorationTracker:
                 cautious=cautious,
                 has_search=self.search is not None,
                 has_organ=self.has_organ,
+                curiosity=open_loop is not None,
             )
             missing = decision.blocked_by
             if missing in ("no_search", "no_organ") and missing not in self._missing_logged:
@@ -167,6 +175,8 @@ class ExplorationTracker:
                 logger.warning(
                     "%s，不探索", "没配搜索服务" if missing == "no_search" else "没配总结器官"
                 )
+            if decision.allowed and open_loop is not None:
+                return self._start(now, open_loop.title, open_loop_id=open_loop.id)
             interest_id = decision.interest_id
             return self.start(interest_id, now) if interest_id is not None else None
         except Exception:
@@ -178,28 +188,38 @@ class ExplorationTracker:
         item = self.interests.get(interest_id) if self.interests is not None else None
         if item is None:
             return None
+        return self._start(now, item.text, interest_id=interest_id)
+
+    def _start(
+        self, now: datetime, query: str, *, interest_id: int | None = None,
+        open_loop_id: int | None = None,
+    ) -> TimelineRecord | None:
+        metadata = {"interest_id": interest_id, "query": query}
+        if open_loop_id is not None:
+            metadata["open_loop_id"] = open_loop_id
         try:
             record = self.timeline.append(
                 events.EVENT_EXPLORATION_STARTED,
-                f"探索：{item.text}",
+                f"探索：{query}",
                 ActorType.ME,
                 visibility=VisibilityScope.PRIVATE,
-                metadata={"interest_id": interest_id, "query": item.text},
+                metadata=metadata,
             )
         except Exception:
             self.failed = True
             logger.exception("探索开始记录写失败，本次运行停止探索")
             return None
         self.state = rules.ExplorationState(self.state.explorations_today + 1, now)
-        self.last_explored[interest_id] = now
+        if interest_id is not None:
+            self.last_explored[interest_id] = now
         return record
 
     async def finish(
         self, started: TimelineRecord, outcome: ExplorationOutcome,
-        *, open_loops: OpenLoopStore | None = None,
-    ) -> None:
-        """心跳保存一句收获和结果，任一写入失败都不补记。"""
+    ) -> tuple[int | None, OpenLoopDraft | None]:
+        """保存真实探索结果，返回可闭环的未完之事编号。"""
         finding_id = None
+        open_loop_id = started.metadata.get("open_loop_id")
         if outcome.outcome is rules.ExplorationResult.FOUND:
             try:
                 finding = await asyncio.to_thread(
@@ -208,14 +228,9 @@ class ExplorationTracker:
                     outcome.finding,
                     outcome.title,
                     outcome.url,
+                    **({"open_loop_id": open_loop_id} if open_loop_id is not None else {}),
                 )
                 finding_id = finding.id
-                if open_loops is not None and open_loops.enabled:
-                    title = f"想分享探索收获：{started.metadata['query']}"
-                    await asyncio.to_thread(open_loops.add, OpenLoopDraft(
-                        title[:MAX_OPEN_LOOP_TITLE], "share", "exploration",
-                        detail=f"finding:{finding.id}",
-                    ))
             except Exception:
                 self.failed = True
                 outcome = replace(outcome, outcome=rules.ExplorationResult.RECORD_FAILED)
@@ -233,11 +248,24 @@ class ExplorationTracker:
                     "url": outcome.url,
                     "failure": outcome.failure,
                     "finding_id": finding_id,
+                    **({"open_loop_id": open_loop_id} if open_loop_id is not None else {}),
                 },
             )
         except Exception:
             self.failed = True
             logger.exception("探索结果写失败，本次运行停止探索")
+            return None, None
+        completed = outcome.outcome in (
+            rules.ExplorationResult.FOUND, rules.ExplorationResult.BORING,
+            rules.ExplorationResult.NO_RESULTS,
+        )
+        share = None
+        if finding_id is not None:
+            title = f"想分享探索收获：{started.metadata['query']}"
+            share = OpenLoopDraft(
+                title[:MAX_OPEN_LOOP_TITLE], "share", "exploration", detail=f"finding:{finding_id}",
+            )
+        return open_loop_id if completed and type(open_loop_id) is int else None, share
 
 
 async def explore(

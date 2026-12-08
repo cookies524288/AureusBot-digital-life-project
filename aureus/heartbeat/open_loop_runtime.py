@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import Field
 
 from aureus.agenda.open_loops import MAX_OPEN_LOOP_TITLE, OpenLoop, OpenLoopDraft, OpenLoopStore
-from aureus.heartbeat.impulse_arbiter import ImpulseKind, open_loop_priority
+from aureus.heartbeat.impulse_arbiter import open_loop_priority
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.subagent_tools import _Arguments
 
@@ -54,7 +54,8 @@ class OpenLoopRuntime:
             rows = tuple(row for row in rows if _in_scope(row, allows))
         if not lobby:
             rows = tuple(
-                row for row in rows if row.target_scope is not None or row.kind == "personal"
+                row for row in rows if row.target_scope is not None
+                or row.kind in ("personal", "share", "curiosity")
             )
         selected = self.selected
         if selected is not None:
@@ -75,19 +76,33 @@ class OpenLoopRuntime:
 
     async def candidate(self, heartbeat: Heartbeat) -> OpenLoop | None:
         """已连接且已获准的有效条目才会进入仲裁。"""
-        if (not self.enabled or self.store is None or not heartbeat._navigation.platforms()
-                or heartbeat._config.plan_organ not in heartbeat._available_organs):
+        if not self.enabled or self.store is None:
             return None
         rows = await asyncio.to_thread(self.store.list_active, all_scopes=True)
         now = heartbeat._clock.now()
+        reading = heartbeat._reading
+        curiosity_ready = any(_is_curiosity(row) for row in rows) and await asyncio.to_thread(
+            heartbeat._exploration.ready, now, curiosity=True,
+            tier=heartbeat._current_strategy().effective_tier,
+            night=bool(reading and reading.sleep.night),
+        )
+        can_open_lobby = bool(heartbeat._navigation.platforms()) and (
+            heartbeat._config.plan_organ in heartbeat._available_organs
+        )
         return max(
-            (row for row in rows if _in_scope(row, heartbeat._navigation.allows)),
+            (row for row in rows if (
+                curiosity_ready if _is_curiosity(row)
+                else can_open_lobby and _in_scope(row, heartbeat._navigation.allows)
+            )),
             key=lambda row: open_loop_priority(now, row.passion, row.due_at),
             default=None,
         )
 
     async def start(self, heartbeat: Heartbeat, item: OpenLoop) -> None:
         """按已选条目打开已有的规划大厅。"""
+        if _is_curiosity(item):
+            await heartbeat._maybe_start_exploration(open_loop=item)
+            return
         self.selected = item
         heartbeat._navigation.open_lobby("有一件尚未完成的事想继续推进。")
         await heartbeat._navigation.start()
@@ -96,7 +111,7 @@ class OpenLoopRuntime:
 
     async def operate(
         self, operation: OpenLoopOperation, scope: str | None, allowed: Callable[[], bool],
-        *, completed: Callable[[], Awaitable[None]] | None = None,
+        *, completed: Callable[[int], Awaitable[None]] | None = None,
     ) -> str:
         """子代理只能看到和更改当前许可范围内的条目。"""
         store = self.store
@@ -111,7 +126,7 @@ class OpenLoopRuntime:
         if operation.action == "add":
             if operation.title is None or not operation.title.strip():
                 return "请填写一条简短的自拟标题。"
-            if scope is None and operation.kind != "personal":
+            if scope is None and operation.kind not in ("personal", "curiosity"):
                 return "请先进入相关会话再登记此类念头。"
             item = await asyncio.to_thread(store.add, OpenLoopDraft(
                 operation.title, operation.kind, "subagent", target_scope=scope,
@@ -127,7 +142,7 @@ class OpenLoopRuntime:
             scope=scope, authorized=allowed,
         )
         if closed and operation.action == "complete" and completed is not None:
-            await completed()
+            await completed(operation.item_id)
         return "已更新未完之事。" if closed else "未找到当前范围内的有效条目。"
 
     async def delivered(self, heartbeat: Heartbeat, item_id: int, scope: str | None) -> None:
@@ -136,11 +151,11 @@ class OpenLoopRuntime:
             self.store.close, item_id, "done", scope=scope,
         ):
             return
-        await self.completed(heartbeat)
+        await self.completed(heartbeat, item_id)
 
-    async def completed(self, heartbeat: Heartbeat) -> None:
+    async def completed(self, heartbeat: Heartbeat, item_id: int) -> None:
         """已确认推进的实际回执解除无聊。"""
-        heartbeat._impulses.arbiter.record_completion(ImpulseKind.OPEN_LOOP, heartbeat._clock.now())
+        heartbeat._impulses.record_open_loop_completion(item_id)
         reading = heartbeat._reading
         await heartbeat._boredom_stimulation.relieve(
             "open_loop", reading.boredom.level if reading else 0.0, "完成了一项惦记的事。",
@@ -159,11 +174,16 @@ class OpenLoopRuntime:
 def label(item: OpenLoop, *, cross_scope: bool) -> str:
     """跨会话不展示标题或正文。"""
     if not cross_scope or (
-        item.target_scope is None and item.kind == "personal" and item.source != "reflection"
+        item.target_scope is None and (item.source == "exploration"
+                                      or (item.kind == "personal" and item.source != "reflection"))
     ):
         return item.title
     return {"follow_up": "会话后续", "curiosity": "想查的问题",
             "share": "会话分享", "personal": "会话念头"}[item.kind]
+
+
+def _is_curiosity(item: OpenLoop) -> bool:
+    return item.target_scope is None and item.kind == "curiosity"
 
 
 def _in_scope(item: OpenLoop, allows: Callable[[ConversationKey], bool]) -> bool:

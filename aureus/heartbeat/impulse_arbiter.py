@@ -90,8 +90,9 @@ class ImpulseArbiter:
 
     def record_start(self, decision: LastImpulseSnapshot, *, started: bool) -> None:
         """公开最近一次胜出决策，并冷却未能启动的冲动。"""
-        self.last = decision
-        if not started:
+        if started:
+            self.last = decision
+        else:
             self.defer_retry(decision.kind, decision.decided_at)
 
     def defer_retry(self, kind: ImpulseKind, now: datetime) -> None:

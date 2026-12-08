@@ -5,7 +5,11 @@
 import re
 from typing import Any
 
-from aureus.core.open_loops_schema import OPEN_LOOP_OBJECTS
+from aureus.core.open_loops_schema import (
+    CURIOSITY_FINDINGS_TABLE,
+    CURIOSITY_FINDINGS_TRIGGER,
+    OPEN_LOOP_OBJECTS,
+)
 
 SCHEMA_VERSION = 1
 
@@ -679,6 +683,8 @@ _RETIRED_TABLE_DEFINITIONS = {
 # CREATE/ALTER statements in the cited commit.  The store owns the repair; the
 # baseline only accepts the shape so the repair can run.
 _LEGACY_TABLE_DEFINITIONS = {
+    ("table", "findings"): (CURIOSITY_FINDINGS_TABLE,),
+    ("trigger", "no_rewrite_findings"): (CURIOSITY_FINDINGS_TRIGGER,),
     ("table", "memory_edits"): tuple(
         f"""CREATE TABLE memory_edits (
             id INTEGER PRIMARY KEY,

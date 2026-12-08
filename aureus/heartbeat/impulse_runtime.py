@@ -36,19 +36,19 @@ class IdleImpulseRuntime:
 
     def __init__(self, arbiter: ImpulseArbiter) -> None:
         self.arbiter = arbiter
-        self._running: tuple[ImpulseKind, int] | None = None
+        self._running: tuple[ImpulseKind, int, int | None] | None = None
+        self._completed_loop_id: int | None = None
 
     @property
     def last(self) -> LastImpulseSnapshot | None:
         """提供最近一次胜出决策。"""
         return self.arbiter.last
 
-    async def settle(self, heartbeat: Heartbeat) -> None:
-        """从既有行动结果计算重复惩罚。"""
+    async def settle(self, heartbeat: Heartbeat) -> bool:
+        """结算动作；仍在等待真实回执时保留观察窗口。"""
         if self._running is None:
-            return
-        kind, baseline = self._running
-        self._running = None
+            return True
+        kind, baseline, open_loop_id = self._running
         expected = {
             ImpulseKind.SOCIAL_OUTREACH: "chat_outreach",
             ImpulseKind.EXPLORE_INTEREST: "explore",
@@ -58,25 +58,43 @@ class IdleImpulseRuntime:
             records = await heartbeat._timeline.async_query(TimelineQuery(
                 since_id=baseline, event_types=STIMULATION_EVENTS, limit=-1,
             ))
-            if any(stimulus_action(record) == expected for record in records):
-                self.arbiter.record_completion(kind, heartbeat._clock.now())
+            completed = any(stimulus_action(record) == expected for record in records)
         elif kind is ImpulseKind.OPEN_LOOP:
-            return  # 由必需的明确选中回执完成。
+            completed = open_loop_id is not None and open_loop_id == self._completed_loop_id
+            if (not completed and heartbeat._navigation.lobby_due is not None
+                    and heartbeat._open_loop_runtime.selected is not None):
+                return False
+            self._completed_loop_id = None
+            heartbeat._open_loop_runtime.selected = None
         else:
             records = await heartbeat._timeline.async_query(TimelineQuery(
                 since_id=baseline, event_type=EVENT_BOREDOM_RELIEVED, limit=-1,
             ))
             action = "read_inbox" if kind is ImpulseKind.BOREDOM_LOBBY else "memory_reminisce"
-            if any(record.metadata.get("action") == action for record in records):
-                self.arbiter.record_completion(kind, heartbeat._clock.now())
-            elif heartbeat._boredom_drive.action is not None:
-                self._running = kind, baseline
+            completed = any(record.metadata.get("action") == action for record in records)
+            if not completed and heartbeat._boredom_drive.action is not None:
+                return False
+        self._running = None
+        now = heartbeat._clock.now()
+        if completed:
+            self.arbiter.record_completion(kind, now)
+        else:
+            self.arbiter.defer_retry(kind, now)
+        return True
 
-    def record_start(self, decision: LastImpulseSnapshot, *, started: bool, baseline: int) -> None:
+    def record_open_loop_completion(self, item_id: int) -> None:
+        """只接受当前仲裁所选编号的实际完成回执。"""
+        if self._running is not None and self._running[2] == item_id:
+            self._completed_loop_id = item_id
+
+    def record_start(
+        self, decision: LastImpulseSnapshot, *, started: bool, baseline: int,
+        open_loop_id: int | None = None,
+    ) -> None:
         """交给仲裁器记录准入结果与时间线边界。"""
         self.arbiter.record_start(decision, started=started)
         if started:
-            self._running = decision.kind, baseline
+            self._running = decision.kind, baseline, open_loop_id
 
 
 async def start_idle_impulse(heartbeat: Heartbeat) -> None:
@@ -90,8 +108,8 @@ async def start_idle_impulse(heartbeat: Heartbeat) -> None:
     await heartbeat._initiative.settle_timeout(heartbeat._clock.now())
     if not _available(heartbeat):
         return
-    await heartbeat._impulses.settle(heartbeat)
-    await _choose(heartbeat)
+    if await heartbeat._impulses.settle(heartbeat):
+        await _choose(heartbeat)
 
 
 def _available(heartbeat: Heartbeat) -> bool:
@@ -167,7 +185,10 @@ async def _choose(heartbeat: Heartbeat) -> None:
         case ImpulseKind.REMINISCE:
             await drive.maybe_start(heartbeat, only=BoredomActionKind.MEMORY_REMINISCE)
     started = heartbeat._thought is not None
-    runtime.record_start(decision, started=started, baseline=baseline)
+    runtime.record_start(
+        decision, started=started, baseline=baseline,
+        open_loop_id=selected.id if decision.kind is ImpulseKind.OPEN_LOOP and selected else None,
+    )
     metadata = asdict(decision)
     metadata["decided_at"] = decision.decided_at.isoformat()
     metadata["started"] = started

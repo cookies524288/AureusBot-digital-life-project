@@ -37,6 +37,7 @@ from aureus.core.migrations import (
     stamp_baseline,
     target_version,
 )
+from aureus.core.open_loops_schema import CURIOSITY_FINDINGS_TABLE, CURIOSITY_FINDINGS_TRIGGER
 from aureus.core.portability import export_data, import_data
 from aureus.core.runtime import open_core
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
@@ -532,6 +533,7 @@ def test_prepare_database_stamps_existing_rows_unchanged(tmp_path: Path) -> None
         )
     before = _database_snapshot(paths.database_file)
     _expect_qq_group_badge_columns(before)
+    _expect_curiosity_findings(before)
     result = prepare_database(paths, ManualClock(NOW))
     assert result.from_version is None
     assert result.to_version == target_version()
@@ -564,6 +566,7 @@ def test_prepare_database_preserves_retired_bundle_vectors(tmp_path: Path) -> No
 
     before = _database_snapshot(paths.database_file)
     _expect_qq_group_badge_columns(before)
+    _expect_curiosity_findings(before)
     result = prepare_database(paths, ManualClock(NOW))
 
     assert result.from_version is None
@@ -619,6 +622,7 @@ def test_prepare_database_preserves_retired_language_package_corpus(tmp_path: Pa
 
     before = _database_snapshot(paths.database_file)
     _expect_qq_group_badge_columns(before)
+    _expect_curiosity_findings(before)
     result = prepare_database(paths, ManualClock(NOW))
 
     assert result.from_version is None
@@ -783,6 +787,7 @@ def test_existing_inbox_altered_by_store_survives_import_and_baseline(
     for key in POST_BASELINE_MIGRATION_OBJECTS:
         upgraded_sql.pop(key)
     _strip_vital_signs_columns(upgraded_sql)
+    _expect_curiosity_findings(original_sql)
     assert original_sql == upgraded_sql
     assert InboxStore(imported.database_file, clock).list_messages(conversation) == before
 
@@ -1727,6 +1732,11 @@ def _expect_qq_group_badge_columns(schema: dict[tuple[str, str], str | None]) ->
     schema[key] = definition.replace(
         anchor, ", sender_group_title TEXT, sender_group_level TEXT" + anchor
     )
+
+
+def _expect_curiosity_findings(schema: dict[tuple[str, str], str | None]) -> None:
+    schema[("table", "findings")] = CURIOSITY_FINDINGS_TABLE
+    schema[("trigger", "no_rewrite_findings")] = CURIOSITY_FINDINGS_TRIGGER
 
 
 def _strip_vital_signs_columns(schema: dict[tuple[str, str], str | None]) -> None:

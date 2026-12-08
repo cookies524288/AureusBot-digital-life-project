@@ -11,10 +11,12 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
+from alembic import command
 
 from aureus.actions.search import SearchResult
 from aureus.actions.web import WebReader
 from aureus.agenda.findings import FindingStore
+from aureus.agenda.open_loops import OpenLoopDraft, OpenLoopStore
 from aureus.common import (
     BodyConfig,
     DiaryConfig,
@@ -22,9 +24,12 @@ from aureus.common import (
     HeartbeatConfig,
     InitiativeConfig,
 )
+from aureus.common.sqlite import write_transaction
+from aureus.core.migrations import _alembic_config
 from aureus.heartbeat import Perception, TrustLevel
 from aureus.heartbeat.diary_runner import DiaryTracker
 from aureus.heartbeat.exploration_runner import ExplorationTracker, explore
+from aureus.heartbeat.open_loop_runtime import OpenLoopOperation, OpenLoopRuntime
 from aureus.memory import DiaryBook
 from aureus.organs import CallAttempt, CallPurpose, OrganCallError, OrganRequest, OrganResponse
 from aureus.people import PeopleDirectory
@@ -745,3 +750,65 @@ async def test_contact_profile_cannot_receive_findings_with_user_trust(env: Expl
         FINDING not in r.system_context and '"interest"' not in r.prompt
         for r in env.summary.requests
     )
+
+
+@pytest.mark.parametrize("mode", ["curiosity", "boring", "no_results", "search_failed", "ordinary"])
+async def test_curiosity_uses_real_exploration_and_settles_exact_id(
+    env: ExplorationEnv, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str,
+) -> None:
+    path = tmp_path / "curiosity.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), "head")
+    rig = env.exploring(body=BodyConfig(sleep_enabled=False, boredom_enabled=True))
+    heart = rig.heartbeat
+    heart._config = heart._config.model_copy(update={
+        "impulse_arbiter_enabled": mode != "ordinary", "impulse_jitter": 0,
+    })
+    store = OpenLoopStore(path, env.clock, max_active=2 if mode == "ordinary" else 1)
+    heart._open_loop_runtime = OpenLoopRuntime(store)
+    findings = FindingStore(path, env.clock)
+    findings.open()
+    heart._exploration.findings = findings
+    heart.update_available_organs(frozenset({"summarizer"}))
+    if mode == "curiosity":
+        registered = await heart._open_loop_runtime.operate(
+            OpenLoopOperation(action="add", title="想查冰下海洋", kind="curiosity"),
+            None, lambda: True,
+        )
+        assert registered.startswith("已登记")
+        [item] = store.list_active()
+    else:
+        item = store.add(OpenLoopDraft("想查冰下海洋", "curiosity", "exploration", passion=0.95))
+        assert item is not None
+    if mode == "boring":
+        env.summary.summary = '{"interesting": false, "finding": ""}'
+    elif mode == "no_results":
+        env.search.results.clear()
+    elif mode == "search_failed":
+        env.search.error = RuntimeError("模拟搜索失败")
+    try:
+        await heart.beat()
+        [started] = rig.records("exploration_started")
+        assert started.metadata.get("open_loop_id") == (None if mode == "ordinary" else item.id)
+        assert started.metadata["query"] == ("天文" if mode == "ordinary" else item.title)
+        await finish(rig)
+        [result] = rig.records("exploration_result")
+        assert result.metadata.get("open_loop_id") == started.metadata.get("open_loop_id")
+        closed = mode in {"curiosity", "boring", "no_results"}
+        with write_transaction(path, operation="test.curiosity.status") as connection:
+            status = connection.execute(
+                "SELECT status FROM open_loops WHERE id = ?", (item.id,),
+            ).fetchone()
+        assert status is not None and status[0] == ("done" if closed else "open")
+        reliefs = [row for row in rig.records("boredom_relieved")
+                   if row.metadata.get("action") == "open_loop"]
+        assert bool(reliefs) is closed
+        if mode in {"curiosity", "ordinary"}:
+            saved = findings.oldest_unshared(env.clock.now() - timedelta(seconds=1))
+            assert saved is not None and saved.open_loop_id == result.metadata.get("open_loop_id")
+            shares = [row for row in store.list_active() if row.kind == "share"]
+            assert len(shares) == 1 and shares[0].detail == f"finding:{saved.id}"
+        else:
+            assert all(row.kind != "share" for row in store.list_active())
+    finally:
+        findings.close()
