@@ -2,26 +2,16 @@
 
 ## 当前基线
 
-- Phase 3 的 3.173–3.207 已完成主会话离线复审。3.208/3.209 本轮返工已通过主会话离线复审，提交 `9ba046ce`（观察页源码）、`1e40d871`（正式静态包）和后续后端/测试提交待补记。
-- 已授权推送 main。源码和静态包须保持独立提交，随后推送并核对 `origin/main`。
-- 用户数据位于 ignored `aureus_home/`，提交不得包含根 `node_modules/`。
+- 启动器阻塞语法错误（`dialogue_format.py`、`navigation_enter.py` 末尾多余字面量 `\n`）已于 `f3d05f13` 修复并提交，后端导入、`ruff`、`pyright`、`lint-imports`、`export_openapi.py` 与 `3.208`/`3.209` 136 项定向与回归测试全部通过。
+- `3.208` 与 `3.209` 二次复审主体通过，但仍有“调用一次工具即停循环”及少量收尾项待修，已写入各自任务文档「二次复审」章节：
+  - [3.208 二次复审与返工清单](tasks/3.208-pseudo-cli-viewport-focus-memory-and-wakeup.md#二次复审与返工清单2026-12-09)
+  - [3.209 二次复审意见](tasks/3.209-monitor-pseudo-cli-window-and-focus-ui.md#二次复审意见2026-12-09)
 
-## 已验证
+## 下一步
 
-- 两任务涉及的测试、迁移、Focus 生命周期与 Focus 存储组合：387 项通过；QQ runtime 集成测试 5 项通过。
-- 前端 `npm run check`：75 个测试文件、349 项通过。正式控制台构建已生成并校验 190 个文件。
-- 全库 Ruff、全库 Pyright、import-linter 11 项、OpenAPI、文档卫生通过。
-- 后端结构门禁仅报告历史超限 `inbox_store.py` 与 `learning_workbench_api.py`。其余修改文件均在限制内。
-- 改动使用假器官、假时钟、临时数据库与回环 OneBot，没有连接真实模型或平台。
+1. 交由实现者（GPT）按 `3.208` 二次复审清单修复「8 轮工具循环 + 显式 `stop`/`wait` 才停」、Replyer 缓存/观察页覆盖、`render_page` 参数、边界截断与 2 项后端行数超限，并按 `3.209` 补修观察页刷新按钮 `disabled` 状态。
+2. 返工完成后交回主会话复审，通过后推送 `main` 并通知维护者用 `Aureus.exe` 实机验收。
 
-## 待办
+## 既留状态
 
-1. 审查并提交尚未提交的 3.208 后端、测试与任务记录，中文提交信息。
-2. 复核静态包提交仍只包含 `aureus/web/static/console/`，然后推送本地 main。
-3. 确认远端 main 与本地 HEAD 一致。
-4. 提醒维护者重启根目录 `Aureus.exe` 实机验收，检查伪 CLI 页码/来信刷新、FOCUS 器官名、Planner 与 Replyer 屏幕一致及观察页实时更新。
-
-## 注意
-
-- `tests/channels/test_qq_test_group.py` 目标用例通过。其余 5 个主动联系参数场景依赖测试自建的不完整手工时间线数据库，在本次返工前后均未调用 `run_chat`，不是本次改动路径。
-- 工作区最初带有用户的 AGENTS.md 改动和根 `node_modules/`。保留 AGENTS.md 修改，不暂存依赖目录。
+- 工作区原有用户 `AGENTS.md` 本地改动与根目录 `node_modules/`，提交时勿暂存它们。

@@ -350,8 +350,8 @@
 | 3.205 | D341 | [移除冗余社交电量、补充戳一戳提示词与无聊等待漏网修复](tasks/3.205-cleanup-social-battery-poke-hint-and-boredom-fix.md) | 主会话复审通过，待实机验收 |
 | 3.206 | D342 | [拟人行为第三梯队：会话热情/心流与情绪动态表达耦合](tasks/3.206-flow-and-emotion-expression-coupling.md) | 主会话复审通过，待实机验收 |
 | 3.207 | D343、D344 | [拟人行为第四梯队：自主未完之事（Open Loops）与空闲冲动竞争仲裁器](tasks/3.207-open-loops-and-impulse-arbiter.md) | 返工与 D344 离线复审通过，待实机验收 |
-| 3.208 | D345 | [伪 CLI 分页视野、`focus` 器官精选工作记忆、Prompt 缓存分层排序与唤醒收口大厅](tasks/3.208-pseudo-cli-viewport-focus-memory-and-wakeup.md) | 主会话离线复审通过，待实机验收 |
-| 3.209 | D345 | [前端观察页「伪 CLI 窗口」实时快照与 `focus` 器官联动](tasks/3.209-monitor-pseudo-cli-window-and-focus-ui.md) | 主会话离线复审通过，待实机验收 |
+| 3.208 | D345 | [伪 CLI 分页视野、`focus` 器官精选工作记忆、Prompt 缓存分层排序与唤醒收口大厅](tasks/3.208-pseudo-cli-viewport-focus-memory-and-wakeup.md) | 二次复审待返工（8 轮工具循环与收尾项） |
+| 3.209 | D345 | [前端观察页「伪 CLI 窗口」实时快照与 `focus` 器官联动](tasks/3.209-monitor-pseudo-cli-window-and-focus-ui.md) | 主体通过，待 1 处刷新按钮微调 |
 
 ### Phase 4 · 双手
 
