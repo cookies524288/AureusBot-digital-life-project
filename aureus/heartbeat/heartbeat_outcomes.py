@@ -52,6 +52,7 @@ from aureus.heartbeat.perception import (
     Perception,
     TrustLevel,
 )
+from aureus.heartbeat.planner_navigation import EnterPlatformConversation
 from aureus.heartbeat.planning import (
     Plan,
     robot_reason,
@@ -114,9 +115,10 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             if thought.inbox_discard_reason is None:
                 plan = result
         if isinstance(plan, Plan) and plan.navigation is not None:
-            await self._navigation.apply(plan.navigation)
+            await self._navigation.apply(plan.navigation, plan.continuation)
         elif isinstance(plan, Plan) and plan.lobby_action is not None:
             self._navigation.pending_lobby_action = plan.lobby_action
+            self._navigation.continuation = plan.continuation
         elif isinstance(plan, Plan) and plan.wait_seconds:
             self._navigation.wait(plan.wait_seconds)
         else:
@@ -181,7 +183,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             if self._navigation.allows(social_scope(target)):
                 if thought.round_trace is not None:
                     await self._record_reply_reference(thought, outcome.plan, target)
-                await self._navigation.apply(outcome.plan.navigation)
+                await self._navigation.apply(outcome.plan.navigation, outcome.plan.continuation)
                 return
         rest_navigation()
         return
@@ -264,8 +266,12 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                 scope_label=None,
                 now=self._clock.now(),
             )
+        self._navigation.resume_lobby_action(
+            thought.lobby_action_continuation, f"探索结果：{outcome.outcome.value}。"
+        )
         return
     if thought.task.get_name() == "aureus-qzone-visit":
+        self._navigation.resume_lobby_action(thought.lobby_action_continuation, "空间访问已结束。")
         return
     if thought.task.get_name() == "aureus-boredom-reminisce":
         return
@@ -564,6 +570,12 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         outcome.emoji_task.cancel()
 
     confirmed_segments: set[int] = set()
+    continuation = outcome.plan.continuation if outcome.plan is not None else None
+    if continuation is not None and not continuation.can_resume(
+        self._config.planner_max_rounds, self._config.planner_max_total_calls
+    ):
+        continuation = None
+    nontext_confirmed = outcome.emoji is None and (outcome.qq_action is None or bool(segments))
     correction_receipt = self._typo_receipt(target, typo_plans, route_permitted)
     wait_seconds = outcome.plan.wait_seconds if outcome.plan is not None else 0
     followup_seconds = metadata.get("followup_seconds", 0)
@@ -577,13 +589,32 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             await chat.recheck("followup", target, followup_seconds)
 
     def after_receipt(segment: int | None, accepted: bool) -> ReceiptTail | None:
-        nonlocal acknowledged
+        nonlocal acknowledged, continuation, nontext_confirmed
         tail = None
         if receipt is not None:
             receipt(segment, accepted)
         if not accepted:
+            continuation = None
             return None
         self._navigation.hops = 0
+        if segment is None:
+            nontext_confirmed = True
+        else:
+            confirmed_segments.add(segment)
+        all_delivered = nontext_confirmed and len(confirmed_segments) == len(segments)
+        if continuation is not None and all_delivered:
+            current = self._navigation.current
+            if (
+                current is not None and current.key == social_scope(target) and can_deliver()
+                and self._bound_arrivals == bound_arrivals and not self._pending
+                and not self._unanswered and self._thought is None and self._navigation._can_act()
+            ):
+                self._navigation.continuation = continuation
+                self._navigation.pending_entry = EnterPlatformConversation(
+                    current, self._config.viewport_page_size
+                )
+                self._wake.set()
+            continuation = None
         if segment is None:
             if (
                 isinstance(outcome.emoji, EmojiReplyPart)
@@ -593,7 +624,6 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             if not callback and not segments and target.trust is TrustLevel.VERIFIED_USER:
                 self._last_conversation_at = self._clock.now()
             return None
-        confirmed_segments.add(segment)
         if (
             len(confirmed_segments) == len(segments)
             and outcome.plan is not None

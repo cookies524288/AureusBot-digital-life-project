@@ -13,15 +13,16 @@ from aureus.body import EnergyTier
 from aureus.common.time_format import format_local_time
 from aureus.common.web_identity import WEB_CHANNEL_NAME
 from aureus.heartbeat.chat_history import CHAT_EVENTS, record_route
-from aureus.heartbeat.context import build_identity_context
 from aureus.heartbeat.conversation_round import _Thought
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.navigation_context import lobby_context, lobby_state
 from aureus.heartbeat.navigation_enter import WEB_KEY as WEB_KEY
 from aureus.heartbeat.navigation_enter import enter
 from aureus.heartbeat.navigation_refresh import note_new_messages
 from aureus.heartbeat.open_loop_runtime import prompt_text
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
+from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.heartbeat.planner_navigation import (
     EnterPlatformConversation,
     LeaveConversation,
@@ -52,7 +53,7 @@ from aureus.heartbeat.social_observer import social_scope
 from aureus.organs import OrganRequest
 from aureus.organs.topology import resolve_task_organ
 from aureus.safety import ACTION_CALL_ORGAN, ACTION_REPLY_TO_USER
-from aureus.timeline import ActorType, TimelineQuery, TimelineRecord, VisibilityScope
+from aureus.timeline import TimelineQuery, TimelineRecord, VisibilityScope
 
 if TYPE_CHECKING:
     from aureus.heartbeat.main_loop import Heartbeat
@@ -78,6 +79,7 @@ class PlannerNavigation:
         self.current: PlatformConversationEntry | None = None
         self.pending_lobby: str | None = None
         self.pending_entry: EnterPlatformConversation | None = None
+        self.continuation: PlannerContinuation | None = None
         self.pending_lobby_action: LobbyAction | None = None
         self.hops = 0
         self.boredom = False
@@ -319,12 +321,15 @@ class PlannerNavigation:
         directory = await self.directory.list_platform_conversations(request.platform)
         if isinstance(request, ListPlatformConversations):
             rows = self._render_platform_directory(request, directory)
+            snapshot = self.host.pseudo_cli_snapshot()
+            assert snapshot is not None
             return json.dumps(
-                {"conversations": rows, "notices": directory.notices},
+                {"conversations": rows, "notices": directory.notices,
+                 "screen": snapshot.full_screen_text},
                 ensure_ascii=False,
             )
         if self.hops >= self.host._config.planner_max_lobby_hops:
-            return Plan(False, "", None, "已达到连续换房上限")
+            return "已达到连续换房上限，请在当前窗口选择其他操作。"
         matches = [
             entry
             for entry in directory.entries
@@ -395,6 +400,11 @@ class PlannerNavigation:
         self.pending_lobby = reason
         self.boredom = boredom or self.boredom
         self.host._wake.set()
+
+    def take_continuation(self) -> PlannerContinuation | None:
+        """目的窗口领取已执行动作的规划历史。"""
+        continuation, self.continuation = self.continuation, None
+        return continuation
 
     async def scroll(self, direction: str) -> str:
         """翻页后直接将新的屏幕交还给同一轮 Planner。"""
@@ -492,7 +502,8 @@ class PlannerNavigation:
         self._page_title = title
         self._page_tools = tools
         snapshot = render_conversation_cli(
-            title, page, self.group_tools(tools), self.host._clock.now()
+            title, page, self.group_tools(tools), self.host._clock.now(),
+            user_name=self.host._identity.user.name, timezone=self.host._timezone,
         )
         previous = self.host.pseudo_cli_snapshot()
         if previous is not None:
@@ -507,32 +518,6 @@ class PlannerNavigation:
             text = model_context_text(request, self.host._prompts)
             self.host._pseudo_cli_snapshot = replace(snapshot, model_context_text=text)
             self.host._publish_pseudo_cli_change()
-
-    async def lobby_context(self, now: datetime) -> tuple[str, str]:
-        """沿用普通会话的身份、Focus 记忆与动态状态来源构造大厅上下文。"""
-        host = self.host
-        identity = host._identity
-        stable = build_identity_context(identity, now, host._timezone)
-        memories = []
-        if host._config.focus_working_memory_enabled:
-            layer2, layer3 = await host._focus_memory.context(
-                host._config.focus_activity_retain
-            )
-            if layer2:
-                memories.append(layer2)
-            if layer3:
-                memories.append(layer3)
-        monologues = await host._timeline.async_query(
-            TimelineQuery(
-                event_type="inner_monologue", actor_type=ActorType.ME, latest=True, limit=3
-            )
-        ) if host._config.inner_monologue_enabled else ()
-        if monologues:
-            memories.append(
-                "【最近的三条内心独白】\n"
-                + "\n".join(row.content for row in monologues)
-            )
-        return stable, "\n\n".join(memories)
 
     @staticmethod
     def group_tools(tools: tuple[PlannerTool, ...]) -> dict[str, list[dict[str, str]]]:
@@ -610,7 +595,9 @@ class PlannerNavigation:
             if publish:
                 host._publish_pseudo_cli_change()
 
-    async def apply(self, navigation: NavigationPlan) -> None:
+    async def apply(
+        self, navigation: NavigationPlan, continuation: PlannerContinuation | None = None,
+    ) -> None:
         """离开会话或请求立即进入经授权的目的窗口。"""
         if not self._can_act():
             self.rest()
@@ -642,9 +629,19 @@ class PlannerNavigation:
         self.conversation_wait = None
         self.activity_at = host._clock.now()
         await self.render_lobby()
+        self.continuation = continuation
         if isinstance(navigation, LeaveConversation):
             await self.record_activity("navigation", "离开会话返回大厅")
-            if navigation.open_lobby and self.hops < host._config.planner_max_lobby_hops:
+            if continuation and not continuation.can_resume(
+                host._config.planner_max_rounds, host._config.planner_max_total_calls
+            ):
+                self.rest()
+                if continuation.terminal_wait:
+                    self.wait(continuation.terminal_wait)
+                return
+            if continuation or (
+                navigation.open_lobby and self.hops < host._config.planner_max_lobby_hops
+            ):
                 self.hops += 1
                 self.open_lobby("你退出了上一个会话。")
             else:
@@ -665,6 +662,7 @@ class PlannerNavigation:
         self.pending_entry = None
         self.pending_lobby = None
         self.pending_lobby_action = None
+        self.continuation = None
         self.boredom = False
         self.lobby_due = None
         self.conversation_wait = None
@@ -783,15 +781,9 @@ class PlannerNavigation:
             lobby=True,
             selected=loops.selected,
         )
-        soft_hints = []
-        if host._reading is not None:
-            reading = host._reading
-            if reading.boredom.high:
-                soft_hints.append("你现在有点无聊，想找点事儿干，也可以继续发呆。")
-            if reading.social_need.high:
-                soft_hints.append("你现在有些想和人互动，可以看看是否有合适的会话。")
+        soft_hints = await lobby_state(host, now, strategy)
         snapshot = await self.render_lobby()
-        system_context, memories = await self.lobby_context(now)
+        system_context, memories = await lobby_context(host, now)
         task = asyncio.create_task(
             host._conversation.planning.plan_lobby(
                 "\n\n".join(
@@ -817,6 +809,8 @@ class PlannerNavigation:
                 ),
                 open_loops_enabled=loops.enabled,
                 record_context=self.record_model_context,
+                continuation=self.take_continuation(),
+                screen=snapshot.full_screen_text,
             ),
             name=LOBBY_TASK,
         )
@@ -825,6 +819,7 @@ class PlannerNavigation:
 
     async def run_lobby_action(self, action: LobbyAction) -> None:
         """在大厅规划释放思考槽后，使用既有动作入口。"""
+        continuation = self.continuation
         self.rest()
         host = self.host
         if not self._can_act() or host._pending or host._unanswered:
@@ -833,17 +828,37 @@ class PlannerNavigation:
             platform = host._conversation.qzone
             if platform is not None and platform.config.browse_enabled:
                 await host._maybe_visit_qzone()
+        else:
+            open_loop = None
+            if action.open_loop_id is not None:
+                rows = await host._open_loop_runtime.scoped(None, lobby=True, allows=self.allows)
+                open_loop = next(
+                    (row for row in rows
+                     if row.id == action.open_loop_id and row.kind == "curiosity"),
+                    None,
+                )
+                if open_loop is None or not self._can_act():
+                    self.resume_lobby_action(continuation, "探索事项已不可用。")
+                    return
+            await host._maybe_start_exploration(open_loop=open_loop, topic=action.topic)
+        if host._thought is not None:
+            host._thought = replace(host._thought, lobby_action_continuation=continuation)
+        else:
+            self.resume_lobby_action(continuation, "当前条件不允许启动这项行动。")
+
+    def resume_lobby_action(self, continuation: PlannerContinuation | None, result: str) -> None:
+        """行动任务已收取结果且没有来信抢占时，返回大厅继续原规划。"""
+        config = self.host._config
+        if continuation and continuation.terminal_wait and self._can_act():
+            self.wait(continuation.terminal_wait)
             return
-        open_loop = None
-        if action.open_loop_id is not None:
-            rows = await host._open_loop_runtime.scoped(None, lobby=True, allows=self.allows)
-            open_loop = next(
-                (row for row in rows if row.id == action.open_loop_id and row.kind == "curiosity"),
-                None,
-            )
-            if open_loop is None or not self._can_act():
-                return
-        await host._maybe_start_exploration(open_loop=open_loop, topic=action.topic)
+        if (
+            continuation is not None
+            and continuation.can_resume(config.planner_max_rounds, config.planner_max_total_calls)
+            and self._can_act() and not self.host._pending and not self.host._unanswered
+        ):
+            self.continuation = continuation
+            self.open_lobby(result)
 
     def _destination(self, key: ConversationKey) -> Perception:
         host = self.host

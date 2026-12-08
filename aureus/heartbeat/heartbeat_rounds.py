@@ -256,7 +256,9 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
     with timing.phase("context_ms"):
         bound_arrivals = self._bound_arrivals
         job = replace(
-            await self._reply_job(batch), round_trace=trace, navigation_opened=navigation_opened
+            await self._reply_job(batch), round_trace=trace, navigation_opened=navigation_opened,
+            planner_continuation=(self._navigation.take_continuation()
+                                  if navigation_opened else None),
         )
     if self._stop_requested or self._maintenance_paused or self._bound_arrivals != bound_arrivals:
         return

@@ -19,6 +19,7 @@ from aureus.heartbeat.planner_arguments import (
     normalize_tool_arguments,
     validation_reason,
 )
+from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.heartbeat.planner_navigation import (
     EnterConversation,
     LeaveConversation,
@@ -95,22 +96,11 @@ class SubagentDispatch[Recall]:
     native: Callable[[QQNativeRequest], Awaitable[QQNativeResult | Plan]] | None = None
     manage_open_loops: Callable[[OpenLoopOperation], Awaitable[str]] | None = None
     record_activity: Callable[[str, str], Awaitable[None]] | None = None
+    continuation: PlannerContinuation | None = None
+    screen: str = ""
 
 
-_TERMINAL_TOOLS = frozenset(
-    {
-        "reply",
-        "wait",
-        "stop",
-        "robot_mark",
-        "finish_subagent",
-        "enter_conversation",
-        "leave_conversation",
-        "qq_open_private_chat",
-        "start_exploration",
-        "visit_qzone",
-    }
-)
+_TERMINAL_TOOLS = frozenset({"wait", "stop", "robot_mark", "finish_subagent"})
 
 
 async def dispatch_planner_tools[Recall](
@@ -136,6 +126,10 @@ async def dispatch_planner_tools[Recall](
 ) -> tuple[Plan | None, tuple[Recall, ...] | None]:
     """按声明顺序执行有界工具调用，结果通过请求历史回填。"""
     subagent_dispatch = subagent_dispatch or SubagentDispatch()
+    continuation = subagent_dispatch.continuation
+    if continuation and continuation.terminal_wait is not None:
+        return Plan(False, "", None, "前一窗口已选择结束或等待",
+                    wait_seconds=continuation.terminal_wait), None
     by_name = {tool.name: tool for tool in tools}
     legacy_mode = loop_config is None
     loop_config = loop_config or PlannerToolLoopConfig(
@@ -146,6 +140,8 @@ async def dispatch_planner_tools[Recall](
         max_error_retries=0,
     )
     store = ToolResultStore(slimming.preview_chars) if slimming is not None else None
+    if continuation and continuation.result_store is not None:
+        store = continuation.result_store
     compactor = ToolMicroCompactor(slimming) if slimming is not None else None
     visible = {
         tool.name: tool.definition(with_monologue=with_monologue)
@@ -153,15 +149,21 @@ async def dispatch_planner_tools[Recall](
         if not (slimming and slimming.deferred_tools and tool.deferred)
     }
     request = replace(request, tools=tuple(visible.values()))
+    if continuation and continuation.history:
+        request = replace(request, tool_history=continuation.at_screen(subagent_dispatch.screen))
 
     recalled_results: list[Recall] = []
     evidence = [] if actions is None else actions
     seen_calls: Counter[tuple[str, str]] = Counter()
+    if continuation:
+        seen_calls.update(dict(continuation.call_counts))
     used_call_ids = {
         call.call_id for exchange in request.tool_history for call in exchange.calls if call.call_id
     }
-    total_calls = 0
-    error_retries = 0
+    if continuation:
+        used_call_ids.update(continuation.used_ids)
+    total_calls = continuation.calls if continuation else 0
+    error_retries = continuation.retries if continuation else 0
 
     def canonical_call(name: str, arguments: Any) -> tuple[str, str]:
         return (
@@ -218,7 +220,9 @@ async def dispatch_planner_tools[Recall](
         q_results.append(ToolResult(tool_call.call_id, feedback))
         return True
 
-    for round_number in range(loop_config.max_rounds):
+    for round_number in range(continuation.rounds if continuation else 0, loop_config.max_rounds):
+        if total_calls >= loop_config.max_total_calls:
+            break
         if still_authorized is not None and not still_authorized():
             evidence.append(PlannerAction("planner", "rejected", "会话已被抢占或失去读取权限"))
             break
@@ -282,7 +286,7 @@ async def dispatch_planner_tools[Recall](
                 sorted(
                     selected,
                     key=lambda call: (
-                        terminal_order.get(call.name, 3) if call.name in _TERMINAL_TOOLS else 0
+                        terminal_order.get(call.name, 3 if call.name in _TERMINAL_TOOLS else 0)
                     ),
                 )
             )
@@ -294,7 +298,7 @@ async def dispatch_planner_tools[Recall](
 
         for index, call in enumerate(selected):
             name = call.name if call.name in _TOOL_NAMES else "unknown_tool"
-            if reply_plan is not None and name != "wait":
+            if reply_plan is not None and name not in ("wait", "stop"):
                 mark_not_run(call, "终止工具已结束规划")
                 continue
             if still_authorized is not None and not still_authorized():
@@ -471,16 +475,29 @@ async def dispatch_planner_tools[Recall](
                         )
                     )
                 later_calls = selected[index + 1 :]
+                if continuation is not None and name not in _TERMINAL_TOOLS:
+                    query_calls.append(call)
+                    query_results.append(ToolResult(call.call_id, reason))
+                    exchange = ToolExchange(tuple(query_calls), tuple(query_results))
+                    result = replace(result, continuation=PlannerContinuation(
+                        (*request.tool_history, exchange), round_number + 1, total_calls,
+                        error_retries, frozenset(used_call_ids),
+                        store, tuple(seen_calls.items()),
+                    ))
                 if (
                     not legacy_mode
-                    and name == "reply"
-                    and any(later.name == "wait" for later in later_calls)
+                    and (name == "reply" or (continuation and name not in _TERMINAL_TOOLS))
+                    and any(later.name == "wait" or (continuation and later.name == "stop")
+                            for later in later_calls)
                 ):
                     reply_plan = result
                     continue
                 if reply_plan is not None:
+                    carry = reply_plan.continuation
                     result = replace(
                         reply_plan,
+                        continuation=(replace(carry, terminal_wait=result.wait_seconds)
+                                      if carry and not reply_plan.should_reply else None),
                         wait_seconds=max(reply_plan.wait_seconds, result.wait_seconds),
                         followup_seconds=0,
                         stay_in_conversation=(
@@ -490,7 +507,7 @@ async def dispatch_planner_tools[Recall](
                         ),
                     )
                 for later in later_calls:
-                    mark_not_run(later, "终止工具已结束规划")
+                    mark_not_run(later, "当前窗口的动作已交给心跳执行")
                 return result, tuple(recalled_results) if recalled_results else None
             if result is None:
                 if retry_rejected(

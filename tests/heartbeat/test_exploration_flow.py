@@ -31,7 +31,14 @@ from aureus.heartbeat.diary_runner import DiaryTracker
 from aureus.heartbeat.exploration_runner import ExplorationTracker, explore
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation, OpenLoopRuntime
 from aureus.memory import DiaryBook
-from aureus.organs import CallAttempt, CallPurpose, OrganCallError, OrganRequest, OrganResponse
+from aureus.organs import (
+    CallAttempt,
+    CallPurpose,
+    OrganCallError,
+    OrganRequest,
+    OrganResponse,
+    ToolCall,
+)
 from aureus.people import PeopleDirectory
 from aureus.safety import CallRejectedError
 from aureus.safety.permissions import ACTION_READ_WEB, ACTION_WEB_SEARCH, PermissionLevel
@@ -164,6 +171,39 @@ async def env(tmp_path: Path) -> AsyncIterator[ExplorationEnv]:
         await rig.heartbeat.shut_down()
     for store in reversed([*opened.closers, *opened.interest_stores]):
         store.close()
+
+
+async def test_lobby_resumes_after_exploration_is_recorded(
+    env: ExplorationEnv, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = env.exploring()
+    host = rig.heartbeat
+    host.attach_channel("web", rig.sent.append)
+    host._conversation._capabilities.exploration_available = lambda: True
+    original = env.summary.call
+    lobby_calls = []
+
+    async def planner(request: OrganRequest) -> OrganResponse:
+        if request.context.get("task") != "lobby":
+            return await original(request)
+        lobby_calls.append(request)
+        if request.tool_history:
+            assert request.tool_history[-1].calls[-1].name == "start_exploration"
+            assert len(rig.records("exploration_result")) == 1
+            action = ToolCall("stop", "end", {})
+        else:
+            action = ToolCall("start_exploration", "explore", {"topic": "天文"})
+        return OrganResponse("planner", "", tool_calls=(action,))
+
+    monkeypatch.setattr(env.summary, "call", planner)
+    host._navigation.open_lobby("测试探索续轮")
+    await host.beat()
+    await finish(rig)
+    await finish(rig)
+    await finish(rig)
+    assert len(lobby_calls) == 2
+    assert len(rig.records("exploration_started")) == 1
+    assert env.search.calls == [("天文", 5)]
 
 
 async def test_idle_exploration_records_start_fetches_second_page_and_saves_finding(

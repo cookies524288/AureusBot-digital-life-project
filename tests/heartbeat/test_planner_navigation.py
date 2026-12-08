@@ -8,6 +8,7 @@ import pytest
 
 from aureus.common import HeartbeatConfig, ManualClock
 from aureus.heartbeat import Heartbeat
+from aureus.heartbeat.flow import ExpressionReading
 from aureus.heartbeat.heartbeat_navigation import WEB_KEY
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
@@ -54,11 +55,18 @@ async def test_wait_enter_empty_web_and_leave(tmp_path: Path) -> None:
                         },
                     )
                 else:
+                    assert [c.name for e in request.tool_history for c in e.calls] == [
+                        "web_list_conversations", "enter_conversation", "leave_conversation",
+                    ]
+                    assert "【收件箱】" in request.tool_history[-1].results[0].content
                     action = ToolCall("stop", "stop", {})
                 if action.name != "web_list_conversations":
                     stages.append(action.name)
             else:
                 assert "leave_conversation" in names
+                assert "enter_conversation" not in names
+                assert request.tool_history[-1].calls[0].call_id == "open"
+                assert "scroll_page" in request.tool_history[-1].results[0].content
                 assert "你刚打开了这个聊天窗口" in request.prompt
                 action = ToolCall("leave_conversation", "leave", {})
                 stages.append(action.name)
@@ -97,6 +105,65 @@ async def test_wait_enter_empty_web_and_leave(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("ending", [
+    "wait", "round_limit", "enter_at_limit", "duplicate_id", "batch_wait",
+])
+async def test_navigation_continues_with_one_budget_and_history(
+    tmp_path: Path, ending: str,
+) -> None:
+    calls: list[str] = []
+
+    class MultiRoundOrgans(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            history = [call.name for exchange in request.tool_history for call in exchange.calls]
+            assert history == calls
+            number = len(calls) + 1
+            lists = 7 if ending == "enter_at_limit" else 6
+            if number <= lists:
+                action = ToolCall("web_list_conversations", f"list-{number}", {"limit": number})
+            elif number == lists + 1:
+                action = ToolCall("enter_conversation", "enter", {
+                    "platform": "web", "kind": "private", "recipient_id": WEB_KEY.recipient_id,
+                })
+            else:
+                assert number == 8
+                assert "scroll_page" in request.tool_history[-1].results[0].content
+                if ending == "wait":
+                    action = ToolCall("wait", "wait", {"seconds": 10})
+                else:
+                    action_id = "enter" if ending == "duplicate_id" else "exit"
+                    action = ToolCall("leave_conversation", action_id, {})
+            calls.append(action.name)
+            if ending == "batch_wait" and action.name == "enter_conversation":
+                return OrganResponse("planner", "", tool_calls=(
+                    action, ToolCall("wait", "wait-after-enter", {"seconds": 10}),
+                ))
+            return OrganResponse("planner", "", tool_calls=(action,))
+
+    rig = make_rig([], tmp_path, None, organs=MultiRoundOrgans(None), config=HeartbeatConfig(
+        planner_max_rounds=8 if ending in {"round_limit", "enter_at_limit"} else 10,
+    ))
+    heart = rig.heartbeat
+    heart.attach_channel("web", rig.sent.append)
+    try:
+        heart._navigation.open_lobby("多轮工具回放")
+        for _ in range(5):
+            await heart.beat()
+            await heart.wait_for_thought()
+        assert len(calls) == (7 if ending == "batch_wait" else 8)
+        assert heart._navigation.pending_lobby is None
+        snapshot = heart.pseudo_cli_snapshot()
+        assert snapshot is not None
+        assert (snapshot.mode == "lobby") == (ending == "round_limit")
+        waiting = heart._navigation.conversation_wait is not None
+        assert waiting == (ending in {"wait", "batch_wait"})
+    finally:
+        await heart.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
+
+
+@pytest.mark.asyncio
 async def test_navigation_limit_closes_lobby_and_rests(tmp_path: Path) -> None:
     rig = make_rig([], tmp_path, None, config=HeartbeatConfig(planner_max_lobby_hops=1))
     heart = rig.heartbeat
@@ -111,7 +178,7 @@ async def test_navigation_limit_closes_lobby_and_rests(tmp_path: Path) -> None:
         await navigation.apply(proposed.navigation)
         assert navigation.hops == 1
         blocked = await navigation.tool(request)
-        assert isinstance(blocked, Plan) and blocked.navigation is None and not blocked.should_reply
+        assert isinstance(blocked, str) and "连续换房上限" in blocked
         leave = await navigation.tool(LeaveConversation(open_lobby=True))
         assert isinstance(leave, Plan) and isinstance(leave.navigation, LeaveConversation)
         assert not leave.navigation.open_lobby
@@ -272,7 +339,10 @@ async def test_arriving_inbox_message_refreshes_current_view_without_moving_page
 
 
 @pytest.mark.asyncio
-async def test_reply_uses_last_planner_page_when_live_window_moves(tmp_path: Path) -> None:
+async def test_reply_uses_last_planner_page_when_live_window_moves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ExpressionReading, "replyer_hint", lambda self, maximum: "本轮表达提示")
     class ScrollingOrgans(ScriptedOrgans):
         async def call(self, request: OrganRequest) -> OrganResponse:
             if request.context.get("task") == "plan":
@@ -304,6 +374,12 @@ async def test_reply_uses_last_planner_page_when_live_window_moves(tmp_path: Pat
         await heart.wait_for_thought()
         request = next(request for request in rig.organs.requests if request.organ_id == "replyer")
         assert "旧页样本0" in request.prompt
+        assert "[11-17 12:00] 阿明" in request.prompt
+        assert "本轮表达提示" in request.prompt and "本轮表达提示" not in request.system_context
+        snapshot = heart.pseudo_cli_snapshot()
+        assert snapshot is not None
+        assert "当前页面消息见下方伪 CLI 窗口" in snapshot.model_context_text
+        assert "scroll_page" in snapshot.model_context_text
         assert "最新页的目标" not in request.prompt and "规划途中入箱" not in request.prompt
     finally:
         await heart.shut_down()

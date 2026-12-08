@@ -8,13 +8,9 @@ from dataclasses import replace
 from datetime import date
 from functools import partial
 
-from aureus.common import (
-    MemoryConfig,
-)
+from aureus.common import MemoryConfig
 from aureus.heartbeat.chat_plugins import ChatPluginTools, ChatRequest
-from aureus.heartbeat.context import (
-    build_plan_prompt,
-)
+from aureus.heartbeat.context import build_plan_prompt
 from aureus.heartbeat.conversation_context import ConversationContext
 from aureus.heartbeat.conversation_deps import (
     ConversationCapabilities,
@@ -42,12 +38,9 @@ from aureus.heartbeat.heuristic_recall import (
 from aureus.heartbeat.history_retention import CleanupPreview
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
-from aureus.heartbeat.people_context import (
-    format_candidate_social_context,
-)
-from aureus.heartbeat.perception import (
-    TrustLevel,
-)
+from aureus.heartbeat.people_context import format_candidate_social_context
+from aureus.heartbeat.perception import TrustLevel
+from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.heartbeat.planner_navigation import NavigationRequest, ScrollPage
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig, estimate_tokens, tool_directory
 from aureus.heartbeat.planner_tool_catalog import PlannerTool, navigation_tools
@@ -60,9 +53,7 @@ from aureus.heartbeat.planner_tools import (
     dispatch_planner_tools,
     planner_tools,
 )
-from aureus.heartbeat.planning import (
-    Plan,
-)
+from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_history import HistoryQuery
 from aureus.heartbeat.qq_native_actions import QQNativeConversation
 from aureus.heartbeat.recall import (
@@ -75,9 +66,7 @@ from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.subagent import SubagentConfig, SubagentRunner
 from aureus.heartbeat.subagent_manager import SubagentManager
 from aureus.heartbeat.subagent_tools import subagent_guidance
-from aureus.memory import (
-    MemoryHit,
-)
+from aureus.memory import MemoryHit
 from aureus.organs import (
     OrganCallError,
     OrganRequest,
@@ -85,9 +74,7 @@ from aureus.organs import (
     ToolDefinition,
     join_prompt,
 )
-from aureus.safety import (
-    CallRejectedError,
-)
+from aureus.safety import CallRejectedError
 from aureus.timeline import (
     ActorType,
     VisibilityScope,
@@ -248,6 +235,8 @@ class ConversationPlanning:
         open_loop_operation: Callable[[OpenLoopOperation], Awaitable[str]],
         open_loops_enabled: bool = False,
         record_context: Callable[[OrganRequest], None] | None = None,
+        continuation: PlannerContinuation | None = None,
+        screen: str = "",
     ) -> Plan | None:
         """在不带会话身份的大厅内运行规划工具。"""
         tools = self._lobby_tools(platforms)
@@ -298,6 +287,7 @@ class ConversationPlanning:
                     with_monologue=False,
                     subagent_dispatch=SubagentDispatch(
                         navigate=navigation,
+                        continuation=continuation or PlannerContinuation(), screen=screen,
                         run=delegate if self._config.planner_subagent_enabled else None,
                         record_activity=record_activity,
                     ),
@@ -460,10 +450,8 @@ class ConversationPlanning:
             ),
         )
         tools = planner_tools(options, slimming=True)
-        if options.viewport_enabled:
-            tools = (*tools, *navigation_tools((), lobby=False))
         defer_tools = self._config.planner_deferred_tools_enabled
-        if job.navigation_call is not None:
+        if options.viewport_enabled or job.navigation_call is not None:
             tools += navigation_tools((), lobby=False)
         visible_tools = tuple(tool for tool in tools if not (defer_tools and tool.deferred))
         context_parts = [job.full_context]
@@ -536,7 +524,7 @@ class ConversationPlanning:
         viewport_mode = bool(page_text)
         prompt = build_plan_prompt(
             () if viewport_mode else job.history,
-            "当前页面消息见上方伪 CLI 窗口。" if viewport_mode else job.messages,
+            "当前页面消息见下方伪 CLI 窗口。" if viewport_mode else job.messages,
             job.user_name,
             self._timezone,
             with_agenda=options.agenda,
@@ -842,6 +830,9 @@ class ConversationPlanning:
                 else planning_current,
                 subagent_dispatch=SubagentDispatch(
                     navigate=navigate,
+                    continuation=(job.planner_continuation or PlannerContinuation())
+                    if job.navigation_call is not None else None,
+                    screen=page_text,
                     native=native.run if native is not None else None,
                     run=delegate if options.subagent and not options.subagent_async else None,
                     spawn=spawn if options.subagent_async else None,

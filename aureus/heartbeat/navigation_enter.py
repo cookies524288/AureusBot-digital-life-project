@@ -89,6 +89,7 @@ async def enter(
         effects=None,
         can_quote=False,
         navigation_opened=True,
+        planner_continuation=navigation.take_continuation(),
     )
     if inbox is not None and key != WEB_KEY:
         rows = await asyncio.to_thread(

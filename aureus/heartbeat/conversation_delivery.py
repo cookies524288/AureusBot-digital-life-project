@@ -443,9 +443,6 @@ class ConversationDelivery:
                     [
                         part for part in (
                             job.replyer_context,
-                            job.expression.replyer_hint(self._config.max_reply_messages)
-                            if self._config.split_reply_enabled
-                            else "",
                             FACT_BOUNDARY if self._fact_boundary(job) else "",
                             speech_rules_text(
                                 speech_rule_group(self._speech_rules, job.language_scope_key)
@@ -491,6 +488,8 @@ class ConversationDelivery:
         request = replace(request, prompt=join_prompt([
             request.prompt, job.dynamic_context, job.replyer_emotion_context,
             job.expression.flow.prompt_text(),
+            job.expression.replyer_hint(self._config.max_reply_messages)
+            if self._config.split_reply_enabled else "",
         ]))
         await self._recall._require_current_recall(job, recall)
         emoji_task = self._start_emoji_selection(job, plan)
@@ -498,8 +497,6 @@ class ConversationDelivery:
         try:
             try:
                 request = await self._context._with_vision(job, request)
-                if job.viewport_record_context is not None:
-                    job.viewport_record_context(request)
                 response = await self._call(request)
             except CallRejectedError as rejection:
                 _trace_action(job, PlannerAction("replyer", "rejected", "安全网关拒绝生成回复"))

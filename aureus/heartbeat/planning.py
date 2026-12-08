@@ -11,6 +11,7 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from aureus.common.limits import MAX_INTEREST_CHARS
+from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.heartbeat.planner_navigation import LobbyAction, NavigationPlan
 from aureus.heartbeat.quote_distance import QuoteMode, normalize_quote_mode
 
@@ -170,6 +171,7 @@ class Plan:
     monologue_event_id: int | None = None
     navigation: NavigationPlan | None = None
     lobby_action: LobbyAction | None = None
+    continuation: PlannerContinuation | None = None
 
     @property
     def quote_source(self) -> bool:

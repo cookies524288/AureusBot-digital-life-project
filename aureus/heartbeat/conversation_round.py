@@ -44,6 +44,7 @@ from aureus.heartbeat.perception import (
     TrustLevel,
 )
 from aureus.heartbeat.persona_growth_runner import PersonaReviewOutcome
+from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.heartbeat.planner_navigation import NavigationRequest
 from aureus.heartbeat.planner_tool_catalog import PlannerTool
 from aureus.heartbeat.planner_tools import (
@@ -244,6 +245,7 @@ class _ReplyJob:
     subagent_destination: Perception | None = None
     navigation_opened: bool = False
     viewport_page: ViewportPage | None = None
+    planner_continuation: PlannerContinuation | None = None
     viewport: RoundViewport | None = None
     viewport_record_context: Callable[[OrganRequest], None] | None = None
     viewport_render: (
@@ -487,6 +489,7 @@ class _Thought:
     # 非空表示主动想法；仍与回复共用唯一任务槽（D34、D76）。
     initiative: _InitiativeJob | None = None
     exploration: TimelineRecord | None = None
+    lobby_action_continuation: PlannerContinuation | None = None
     planner_run: "_PlannerRun | None" = None
     round_trace: _RoundTrace | None = None
     inbox_discard_reason: str | None = None
