@@ -57,6 +57,8 @@ class FakePlanner:
                         },
                     ),
                 )
+                if any(tool.name == "stop" for tool in request.tools):
+                    calls += (ToolCall("stop", "fake_stop", {}),)
             return OrganResponse(self.organ_id, "", metadata={"type": "fake"}, tool_calls=calls)
         if task == "inbox_select":
             candidates = json.loads(request.prompt.splitlines()[-1])

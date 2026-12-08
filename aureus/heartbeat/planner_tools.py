@@ -502,7 +502,7 @@ async def dispatch_planner_tools[Recall](
                         followup_seconds=0,
                         stay_in_conversation=(
                             True
-                            if loop_config.stay_in_conversation
+                            if name == "wait" and loop_config.stay_in_conversation
                             else reply_plan.stay_in_conversation
                         ),
                     )

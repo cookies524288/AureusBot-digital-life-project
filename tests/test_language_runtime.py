@@ -98,9 +98,10 @@ class LanguageOrgan:
             }
             if not unknown_topic and "expression_intent" in reply.parameters["properties"]:
                 arguments["expression_intent"] = {"scene": "庆祝跑步成绩"}
-            return OrganResponse(
-                self.organ_id, "", tool_calls=(ToolCall("reply", "language_reply", arguments),)
-            )
+            calls = (ToolCall("reply", "language_reply", arguments),)
+            if any(tool.name == "stop" for tool in request.tools):
+                calls += (ToolCall("stop", "language_stop", {}),)
+            return OrganResponse(self.organ_id, "", tool_calls=calls)
         else:
             text = "收到。"
         return OrganResponse(organ_id=self.organ_id, suggestion=text)
