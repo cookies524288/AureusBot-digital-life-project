@@ -141,8 +141,3 @@ async def enter(
         round_trace=trace,
         navigation_opened=True,
     )
-
-
-
-
-\n

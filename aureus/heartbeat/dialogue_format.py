@@ -94,6 +94,3 @@ def _dialogue_lines(
         if isinstance(records, str)
         else "\n".join(_dialogue_line(record, user_name, timezone) for record in records)
     )
-
-
-\n
