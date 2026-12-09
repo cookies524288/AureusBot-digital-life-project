@@ -366,7 +366,7 @@
 | 3.216 | D352 | [高优先级来信快速通道](tasks/3.216-priority-inbox-fast-path.md) | 待实现（P2） |
 | 3.217 | D353 | [规划工具与再审的墙钟预算及群聊翻阅可配置](tasks/3.217-planner-review-budgets-and-idle-config.md) | 待实现（P2） |
 | 3.218 | D354 | [人物画像召回、人际口径统一与自我回忆修复](tasks/3.218-people-profile-recall-and-memory-alignment.md) | 复审通过，待实机验收 |
-| 3.219 | D355 | [伪 CLI 视口富化同步、大厅空闲唤醒解锁与主动进房后置记账修复](tasks/3.219-viewport-enrichment-lobby-wakeup-and-entered-delivery.md) | 待实现 |
+| 3.219 | D355 | [伪 CLI 视口富化同步、大厅空闲唤醒解锁与主动进房后置记账修复](tasks/3.219-viewport-enrichment-lobby-wakeup-and-entered-delivery.md) | 复审通过，待实机验收 |
 | 3.220 | D356 | [语言学习采样与在线表对齐、Worker 跨线程治理及运行期可靠性修复](tasks/3.220-language-runtime-worker-bridge-and-reliability.md) | 待实现 |
 | 3.221 | D357 | [中文错别字字频量纲与候选排序修复](tasks/3.221-chinese-typo-frequency-scale-and-ranking.md) | 待实现 |
 
