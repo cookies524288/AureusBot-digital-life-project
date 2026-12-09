@@ -452,6 +452,8 @@
 3. **Worker 终端通道可重连且跨线程调用统一走 `CoreBridge`**：`Heartbeat` 提供 `detach_channel(name)` 并在 `_TerminalBridge.serve` 的 `finally` 中卸载 `"terminal"`；`_TerminalBridge`、`/control/shutdown`、`/control/restart` 与 `session_settings_api` 触发核心回调时统一经 `CoreBridge`（或 `core_loop`）投递回核心事件循环执行，不在 `aureus-web` 线程跨循环取消任务或调用 `_wake.set()`。
 4. **运行期状态与资源收口**：`Heartbeat.apply_identity_edit` 在用户称呼或账号变更时同步调用 `self._people.ensure_user(...)`，使重启前 QQ 主人识别立即生效；`QQDesktop._visibility(key)` 按是否为主人账号区分 `USER_ONLY` 与 `PRIVATE`；`FocusMemoryStore` 只读方法改用 `closing(self._connection())` 关闭 SQLite 连接；`heartbeat_delivery._collect_initiative` 在 `can_deliver` 闭包内实时比对 `self._initiative_handoff_generation == handoff_generation`。
 
+补充（2026-12-09）：旧 `language_entries` 与在线 `language_online_terms` 条目重复时，自动去重与策展只停用重复项，两份原件各自保留原有来源和证据片段，不跨表合并证据。
+
 实现见 [3.220](tasks/3.220-language-runtime-worker-bridge-and-reliability.md)。
 
 ### D357 · 中文错别字字频量纲与候选排序修复（2026-12-09，补充 D299）
