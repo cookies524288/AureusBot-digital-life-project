@@ -130,6 +130,10 @@ class Ledger:
             )
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_ledger_timestamp ON ledger(timestamp)")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_ledger_month_tokens "
+            "ON ledger(timestamp, prompt_tokens, completion_tokens, organ_id)"
+        )
         conn.execute("""
             CREATE TRIGGER IF NOT EXISTS no_update_ledger
             BEFORE UPDATE ON ledger

@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import quote
 
 import pytest
 
@@ -17,6 +18,10 @@ from aureus.timeline import ActorType, TimelineDatabase
 START = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
 # 测试用 UTC 日历：边界好算；换时区、夏令时的情况在 tests/common/test_budget_calendar.py。
 UTC_CALENDAR = BudgetCalendar(UTC)
+_MONTH_SUM_SQL = """
+SELECT COALESCE(SUM(prompt_tokens + completion_tokens), 0) AS used
+FROM ledger WHERE timestamp >= ? AND timestamp < ? AND organ_id != ?
+"""
 
 
 def make_attempt(prompt: int = 100, completion: int = 50, **overrides: Any) -> CallAttempt:
@@ -307,6 +312,24 @@ def test_budget_tokens_are_prompt_plus_completion_without_double_counting_cache(
 ) -> None:
     ledger.record("replyer", [make_attempt(1000, 200, cached_tokens=900)])
     assert ledger.tokens_used_in_month(START) == 1200
+
+
+def test_ledger_month_index_exists(ledger: Ledger, db_path: Path) -> None:
+    with sqlite3.connect(db_path) as connection:
+        assert connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'index' "
+            "AND name = 'idx_ledger_month_tokens'"
+        ).fetchone() == (1,)
+
+
+def test_ledger_month_sum_uses_covering_index(ledger: Ledger, db_path: Path) -> None:
+    database_uri = f"file:{quote(str(db_path.resolve()))}?mode=ro"
+    with sqlite3.connect(database_uri, uri=True) as connection:
+        plan = connection.execute(
+            f"EXPLAIN QUERY PLAN {_MONTH_SUM_SQL}",
+            (START.isoformat(), (START + timedelta(days=1)).isoformat(), "local"),
+        ).fetchall()
+    assert any("idx_ledger_month_tokens" in str(row[3]) for row in plan)
 
 
 def test_failed_and_estimated_attempts_count_toward_the_month(ledger: Ledger) -> None:

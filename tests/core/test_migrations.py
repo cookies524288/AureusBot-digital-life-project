@@ -411,7 +411,35 @@ def test_alembic_upgrade_head_builds_canonical_and_background_schema(
         assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (
             target_version(),
         )
-    assert actual == set(CANONICAL_OBJECTS) | BACKGROUND_OBJECTS | POST_BASELINE_MIGRATION_OBJECTS
+    assert actual == (
+        set(CANONICAL_OBJECTS)
+        | BACKGROUND_OBJECTS
+        | POST_BASELINE_MIGRATION_OBJECTS
+        | {("index", "idx_ledger_month_tokens")}
+    )
+
+
+def test_ledger_budget_index_migration_upgrade_and_downgrade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = tmp_path / "ledger-index.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(database))
+    config = migrations._alembic_config()
+    command.upgrade(config, "0015_working_memory_focus")
+    command.upgrade(config, "0016_ledger_budget_index")
+    with closing(sqlite3.connect(database)) as connection:
+        index_sql = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' "
+            "AND name = 'idx_ledger_month_tokens'"
+        ).fetchone()
+        assert index_sql is not None
+        assert "ON ledger(timestamp, prompt_tokens, completion_tokens, organ_id)" in index_sql[0]
+    command.downgrade(config, "0015_working_memory_focus")
+    with closing(sqlite3.connect(database)) as connection:
+        assert connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'index' "
+            "AND name = 'idx_ledger_month_tokens'"
+        ).fetchone() is None
 
 
 def test_expression_index_migration_seeds_active_version_from_legacy_rows(
@@ -516,7 +544,12 @@ def test_prepare_database_builds_fresh_schema_after_backup(
                 "AND name <> 'alembic_version'"
             )
         }
-    assert objects == set(CANONICAL_OBJECTS) | BACKGROUND_OBJECTS | POST_BASELINE_MIGRATION_OBJECTS
+    assert objects == (
+        set(CANONICAL_OBJECTS)
+        | BACKGROUND_OBJECTS
+        | POST_BASELINE_MIGRATION_OBJECTS
+        | {("index", "idx_ledger_month_tokens")}
+    )
     assert ("table", "memory_bundle_vectors") not in objects
     assert ("table", "language_package_corpus") not in objects
     with closing(sqlite3.connect(result.backup_path)) as backup:
@@ -551,8 +584,13 @@ def test_prepare_database_stamps_existing_rows_unchanged(tmp_path: Path) -> None
         if key != ("table", "alembic_version")
         and key not in BACKGROUND_OBJECTS
         and key not in POST_BASELINE_MIGRATION_OBJECTS
+        and key != ("index", "idx_ledger_month_tokens")
     } == before
-    assert after.keys() >= BACKGROUND_OBJECTS | POST_BASELINE_MIGRATION_OBJECTS
+    assert after.keys() >= (
+        BACKGROUND_OBJECTS
+        | POST_BASELINE_MIGRATION_OBJECTS
+        | {("index", "idx_ledger_month_tokens")}
+    )
     assert ("table", "alembic_version") in after
 
 
@@ -578,6 +616,7 @@ def test_prepare_database_preserves_retired_bundle_vectors(tmp_path: Path) -> No
         del after[key]
     for key in POST_BASELINE_MIGRATION_OBJECTS:
         del after[key]
+    del after[("index", "idx_ledger_month_tokens")]
     _strip_vital_signs_columns(after)
     assert after == before
     for database_file in (paths.database_file, result.backup_path):
@@ -632,6 +671,7 @@ def test_prepare_database_preserves_retired_language_package_corpus(tmp_path: Pa
     del after[("table", "alembic_version")]
     for key in BACKGROUND_OBJECTS | POST_BASELINE_MIGRATION_OBJECTS:
         del after[key]
+    del after[("index", "idx_ledger_month_tokens")]
     _strip_vital_signs_columns(after)
     assert after == before
     for database_file in (paths.database_file, result.backup_path):
@@ -786,6 +826,7 @@ def test_existing_inbox_altered_by_store_survives_import_and_baseline(
         upgraded_sql.pop(key)
     for key in POST_BASELINE_MIGRATION_OBJECTS:
         upgraded_sql.pop(key)
+    upgraded_sql.pop(("index", "idx_ledger_month_tokens"))
     _strip_vital_signs_columns(upgraded_sql)
     _expect_curiosity_findings(original_sql)
     assert original_sql == upgraded_sql
