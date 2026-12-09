@@ -98,14 +98,14 @@ def test_overview_profile_summary_batch(directory: PeopleDirectory, tmp_path: Pa
 
     with closing(open_connection(tmp_path / "aureus.db", read_only=True)) as conn:
         per_person = latest_profile_summaries(conn, [first.id, second.id], NOW.timestamp())
-        assert per_person == {first.id: "旧摘要", second.id: "新摘要"}
+        assert per_person == {first.id: "过期摘要", second.id: "新摘要"}
         grouped = latest_profile_summaries(
             conn,
             [],
             NOW.timestamp(),
             groups={first.id: (first.id, second.id)},
         )
-        assert grouped == {first.id: "新摘要"}
+        assert grouped == {first.id: "过期摘要"}
 
     with write_transaction(tmp_path / "aureus.db", operation="test.unmap") as conn:
         conn.execute("DELETE FROM historical_person_keys WHERE person_key = 'first'")
@@ -262,7 +262,6 @@ def _legacy_overview(environment: OverviewEnv, special: frozenset[int]) -> dict:
     """按改动前的逐人实现重算概览，用来做字段对比。"""
     people, book = environment.people, environment.book
     robots = people.robot_marks()
-    known = book.known_person_ids() if book is not None else set()
     groups: dict[str, list[dict]] = {"special": [], "robots": [], "others": []}
     candidates = {person.id: (person, accounts) for person, accounts in people.browse_people()}
     for person_id in (special | robots.keys()) - candidates.keys():
@@ -273,10 +272,8 @@ def _legacy_overview(environment: OverviewEnv, special: frozenset[int]) -> dict:
             group = "special"
         elif person.id in robots:
             group = "robots"
-        elif person.id in known or people.has_profile_or_history(person.id):
-            group = "others"
         else:
-            continue
+            group = "others"
         value = book.current(person.id) if book is not None else None
         mark = robots.get(person.id)
         profiles = people.platform_profiles(person.id)
@@ -609,7 +606,7 @@ def test_people_overview_500_fast(tmp_path: Path) -> None:
                 assert response.status_code == 200
             data = response.json()
         total = sum(len(data[group]) for group in ("special", "robots", "others"))
-        assert total == 500
+        assert total == 501
         durations.sort()
         p95 = durations[int(len(durations) * 0.95) - 1]
         assert p95 <= 1.0, f"p50={durations[9]:.3f}s p95={p95:.3f}s max={durations[-1]:.3f}s"

@@ -1,6 +1,7 @@
 """记忆检索与召回排序（D80）。"""
 
 import asyncio
+import re
 import sqlite3
 from collections.abc import Callable, Collection, Iterable, Sequence
 from contextlib import closing
@@ -246,6 +247,7 @@ class MemoryIndex(MemorySummaryIndex):
         limit: int,
         *,
         person_key: str | tuple[str, ...] | None = None,
+        window_person_keys: Sequence[str] | None = None,
         since: datetime | None = None,
         before: datetime | None = None,
         include_user_extractions: bool = True,
@@ -264,9 +266,22 @@ class MemoryIndex(MemorySummaryIndex):
         where = ["(" + " OR ".join(clauses) + ")"] if clauses else []
         where.append("coalesce(edit.is_enabled, 1) = 1 AND NOT coalesce(edit.is_removed, 0)")
         person_keys = (person_key,) if isinstance(person_key, str) else person_key
+        summary_keys = person_keys if person_keys is not None else window_person_keys
+        person_ids = None if summary_keys is None else frozenset(
+            int(key.removeprefix("aureus:"))
+            for key in summary_keys
+            if re.fullmatch(r"aureus:[+-]?[0-9]+", key)
+        )
         if person_keys is not None:
             where.append("person_key IN (" + ",".join("?" for _ in person_keys) + ")")
             parameters.extend(person_keys)
+        if window_person_keys is not None:
+            where.append(
+                "(person_key IS NULL OR person_key IN ("
+                + ",".join("?" for _ in window_person_keys)
+                + "))"
+            )
+            parameters.extend(window_person_keys)
         if since is not None:
             where.append("julianday(recorded_at) >= julianday(?)")
             parameters.append(since.isoformat())
@@ -343,7 +358,10 @@ class MemoryIndex(MemorySummaryIndex):
                 clauses
                 and fact_only is not False
                 and summary_scope is not None
-                and person_keys is None
+                and (
+                    person_keys is None
+                    or (person_ids and self.summary_person_for_claim is not None)
+                )
                 and self.summary_evidence is not None
                 and self._config.consolidation_enabled
                 and self._config.consolidation_extract_enabled
@@ -359,6 +377,9 @@ class MemoryIndex(MemorySummaryIndex):
                         limit,
                         since=since,
                         before=before,
+                        person_ids=person_ids,
+                        include_shared=person_keys is None,
+                        person_for_claim=self.summary_person_for_claim,
                     )
                     if not self.summary_scope_allowed(summary_scope):
                         facts = []
@@ -371,6 +392,9 @@ class MemoryIndex(MemorySummaryIndex):
                         limit,
                         since=since,
                         before=before,
+                        person_ids=person_ids,
+                        include_shared=person_keys is None,
+                        person_for_claim=self.summary_person_for_claim,
                     )
                 else:
                     facts = []
@@ -392,6 +416,7 @@ class MemoryIndex(MemorySummaryIndex):
                 limit,
                 now=now,
                 person_keys=person_keys,
+                window_person_keys=window_person_keys,
                 since=since,
                 before=before,
                 fact_only=fact_only,

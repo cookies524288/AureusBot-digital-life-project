@@ -476,21 +476,9 @@ class ConversationPlanning:
             except Exception as error:
                 logger.warning("启发式事实复核失败，原因类型：%s", type(error).__name__)
                 facts = ()
-            recall_key = job.recall_key
-            profiles = ()
-            if (
-                recall_key is not None
-                and heuristic.profiles
-                and self._recall._can_recall_profiles()
-            ):
-                verified = await asyncio.to_thread(
-                    self._recall._current_profile_summaries, recall_key, heuristic.profiles
-                )
-                if self._recall._route_allowed_for_recall(recall_key):
-                    profiles = verified
             heuristic_recall, memories, shown_facts = format_heuristic_recall(
                 heuristic.words,
-                HeuristicRecallPayload(heuristic.memories, profiles, tuple(facts)),
+                HeuristicRecallPayload(heuristic.memories, (), tuple(facts)),
                 self._timezone,
                 min(MAX_RECALL_CHARS, self._memory_config.max_recall_chars)
                 - len(jargon)
@@ -521,6 +509,7 @@ class ConversationPlanning:
             page_text = screen.full_screen_text
             if job.viewport is not None:
                 job.viewport.snapshot = screen
+                job.viewport.page = job.viewport_page
         viewport_mode = bool(page_text)
         prompt = build_plan_prompt(
             () if viewport_mode else job.history,
@@ -624,6 +613,24 @@ class ConversationPlanning:
             recall.seen.extend(hit for hit in pending_hits if hit.requires_summary_recheck)
             pending_hits = ()
             await self._recall._require_current_recall(job, recall)
+            key = job.recall_key
+            if heuristic and heuristic.profiles and key and self._recall._can_recall_profiles():
+                window = job.window_people
+                allowed = tuple(
+                    item for item in heuristic.profiles
+                    if window is None or item.person_id in window
+                )
+                profiles = await asyncio.to_thread(
+                    self._recall._current_profile_summaries, key, allowed
+                )
+                if profiles and self._recall._route_allowed_for_recall(key):
+                    block, _, _ = format_heuristic_recall(
+                        heuristic.words, HeuristicRecallPayload(profiles=profiles), self._timezone,
+                        min(MAX_RECALL_CHARS, self._memory_config.max_recall_chars)
+                        - len(jargon) - len(job.working_context) - len(heuristic_recall),
+                    )
+                    if block:
+                        request = replace(request, prompt=join_prompt([request.prompt, block]))
             if job.viewport_record_context is not None:
                 job.viewport_record_context(request)
             response = await self._call(await self._context._with_vision(job, request))
@@ -807,9 +814,10 @@ class ConversationPlanning:
                     result = await job.viewport_navigate(request.direction)
                     if isinstance(result, str):
                         return result
-                    _, viewport_snapshot = result
+                    page, viewport_snapshot = result
                     if job.viewport is not None:
                         job.viewport.snapshot = viewport_snapshot
+                        job.viewport.page = page
                     return viewport_snapshot.full_screen_text
                 if job.navigation_call is None:
                     raise RuntimeError("当前规划器没有导航入口")

@@ -168,6 +168,17 @@ class ProfileRefresh:
         )
         return _references(facts) == stored
 
+    def visible(
+        self,
+        conn: Connection,
+        row: Row,
+        allows: Callable[[SummaryScope], bool] = lambda _: True,
+    ) -> bool:
+        """消费自动画像前，复核人工正文版本、原始来源权限与证据。"""
+        return row["manual_version"] == profiles.manual_version(
+            conn, row["person_id"], self.clock.now()
+        ) and self._visible(conn, row, allows, historical=True)
+
     def details(
         self, person_id: int, allows: Callable[[SummaryScope], bool]
     ) -> dict[str, object] | None:
@@ -176,16 +187,11 @@ class ProfileRefresh:
             conn.execute("BEGIN")
             if not profiles.available(conn):
                 return None
-            manual = profiles.manual_version(conn, person_id, self.clock.now())
             live, draft = profiles.state(conn, person_id)
             current = profiles.version(conn, person_id, profiles.active_id(live))
             suggestion = profiles.version(conn, person_id, draft["version_id"]) if draft else None
             result: dict[str, object] = {}
-            if (
-                current is not None
-                and current["manual_version"] == manual
-                and self._visible(conn, current, allows, historical=True)
-            ):
+            if current is not None and self.visible(conn, current, allows):
                 result["current"] = {
                     "id": current["id"],
                     "summary": current["summary"],

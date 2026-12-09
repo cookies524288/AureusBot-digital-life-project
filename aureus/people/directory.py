@@ -28,6 +28,7 @@ from aureus.people.history import (
 )
 from aureus.people.profile_aliases import ProfileAliases
 from aureus.people.profile_maintenance import ProfileEdit, ProfileSource
+from aureus.people.profile_refresh import RefreshVisible
 
 _TIMESTAMP_PRECISION = "microseconds"
 _LINK_PLATFORM_MAX_CHARS = 64
@@ -114,6 +115,7 @@ class PeopleDirectory:
     def __init__(self, db_path: Path, clock: Clock) -> None:
         self._db_path = db_path
         self._clock = clock
+        self.profile_refresh_visible: RefreshVisible | None = None
         self._conn: sqlite3.Connection | None = None
 
     def open(self) -> None:
@@ -245,12 +247,27 @@ class PeopleDirectory:
 
     def memory_person_keys(self, person_id: int) -> tuple[str, ...]:
         """返回本机人物键及已归属该人物的迁入来源键，供按说话人检索。"""
-        rows = self._require_open().execute(
-            "SELECT instance, person_key FROM historical_person_keys WHERE person_id = ? "
-            "ORDER BY instance, person_key",
-            (person_id,),
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            conn.execute("BEGIN")
+            group = self.linked_person_ids(person_id, connection=conn) or (person_id,)
+            return self._memory_keys(conn, group)
+
+    def window_memory_person_keys(self, person_ids: Sequence[int]) -> tuple[str, ...]:
+        """群聊窗口只取在场人物本人名下的本机键和迁入键。"""
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            return self._memory_keys(conn, person_ids)
+
+    @staticmethod
+    def _memory_keys(conn: sqlite3.Connection, person_ids: Sequence[int]) -> tuple[str, ...]:
+        placeholders = ",".join("?" for _ in person_ids)
+        rows = conn.execute(
+            "SELECT instance, person_key FROM historical_person_keys "
+            f"WHERE person_id IN ({placeholders}) ORDER BY person_id, instance, person_key",
+            person_ids,
         )
-        return (f"aureus:{person_id}", *(f"maibot:{instance}:{key}" for instance, key in rows))
+        keys = [f"aureus:{member}" for member in person_ids]
+        keys.extend(f"maibot:{instance}:{key}" for instance, key in rows)
+        return tuple(dict.fromkeys(keys))
 
     def mapped_memory_subjects(self, person_id: int) -> tuple[tuple[str, str], ...]:
         """按当前账号及 D192 关联组读取明确归属的迁入实例与主体键。"""
@@ -562,7 +579,9 @@ class PeopleDirectory:
         self._require_open()
         with write_transaction(self._db_path, operation="people.publish_history") as conn:
             return history.publish_in_transaction(
-                conn, records, lambda platform, account: self._meet_id(conn, platform, account)
+                conn,
+                records,
+                lambda platform, account, name: self._meet_id(conn, platform, account, name),
             )
 
     prepare_bundle_profiles = staticmethod(bundle_profiles.prepare)
@@ -652,7 +671,13 @@ class PeopleDirectory:
             return history.browse_profiles(conn, query, offset, limit)
 
     def browse_profile_resources(
-        self, query: str, offset: int, limit: int, *, include_versions: bool = False
+        self,
+        query: str,
+        offset: int,
+        limit: int,
+        *,
+        include_versions: bool = False,
+        refresh_visible: RefreshVisible | None = None,
     ) -> tuple[list[dict[str, object]], int]:
         """在同一个目录中浏览人物和画像，不合并同名档案。
 
@@ -660,7 +685,12 @@ class PeopleDirectory:
         """
         with closing(open_connection(self._db_path, read_only=True)) as conn:
             items, total = history.browse_profile_resources(
-                conn, query, offset, limit, include_versions=include_versions
+                conn,
+                query,
+                offset,
+                limit,
+                include_versions=include_versions,
+                refresh_visible=refresh_visible or self.profile_refresh_visible,
             )
             for item in items:
                 if item.get("entry_type") == "person":
@@ -844,16 +874,18 @@ class PeopleDirectory:
     def overview(
         self,
         *,
-        limit: int = 500,
+        limit: int | None = 500,
         extra_ids: Iterable[int] = (),
         affinity: AffinityBook | None = None,
+        refresh_visible: RefreshVisible | None = None,
     ) -> list[PersonOverview]:
         """一个只读快照内批量读取概览；查询条数与人数无关（3.131）。
 
         Args:
-            limit: 常规联系人上限；仍按主人优先、首次记录倒序。
+            limit: 常规联系人上限；为 None 时返回全部联系人。
             extra_ids: 特别关心等必须出现、但可能不在前 ``limit`` 名里的人物编号。
             affinity: 好感账；为 None 时不读好感，概览保持「好感记录未启用」。
+            refresh_visible: 自动画像生成来源当前仍可用时返回真。
 
         Returns:
             按人物列表顺序排列的概览行。
@@ -874,7 +906,14 @@ class PeopleDirectory:
                 member_ids.update(members_by_root.get(root, ()))
             accounts = self._overview_accounts(conn, sorted(member_ids))
             with_history = self._overview_history(conn, person_ids)
-            summaries = self._overview_summaries(conn, person_ids, root_of, members_by_root, now)
+            summaries = self._overview_summaries(
+                conn,
+                person_ids,
+                root_of,
+                members_by_root,
+                now,
+                refresh_visible or self.profile_refresh_visible,
+            )
             affinities, recorded = self._overview_affinity(conn, people, affinity)
             result: list[PersonOverview] = []
             for person, robot in people:
@@ -898,15 +937,16 @@ class PeopleDirectory:
 
     @staticmethod
     def _overview_people(
-        conn: sqlite3.Connection, limit: int, extra_ids: Sequence[int]
+        conn: sqlite3.Connection, limit: int | None, extra_ids: Sequence[int]
     ) -> list[tuple[Person, RobotMark | None]]:
         placeholders = ", ".join("?" for _ in extra_ids)
+        top_limit = "" if limit is None else "LIMIT ?"
         rows = conn.execute(
             f"""
             WITH top AS (
                 SELECT id FROM people
                 ORDER BY kind='user' DESC, first_seen DESC, id DESC
-                LIMIT ?
+                {top_limit}
             )
             SELECT people.id, people.kind, people.name, people.first_seen,
                    mark.marked_at, mark.marked_by, mark.verified, mark.reason
@@ -926,7 +966,7 @@ class PeopleDirectory:
             ORDER BY chosen.extra, people.kind='user' DESC, people.first_seen DESC,
                      people.id DESC
             """,
-            (limit, *extra_ids),
+            ((*extra_ids,) if limit is None else (limit, *extra_ids)),
         ).fetchall()
         result: list[tuple[Person, RobotMark | None]] = []
         for row in rows:
@@ -1034,12 +1074,15 @@ class PeopleDirectory:
         root_of: Mapping[int, int],
         members_by_root: Mapping[int, tuple[int, ...]],
         now: float,
+        refresh_visible: RefreshVisible | None,
     ) -> dict[int, str]:
         groups: dict[int, tuple[int, ...]] = {}
         for person_id in person_ids:
             root = root_of.get(person_id, person_id)
             groups.setdefault(root, members_by_root.get(root, (person_id,)))
-        latest = history.latest_profile_summaries(conn, tuple(groups), now, groups=groups)
+        latest = history.latest_profile_summaries(
+            conn, tuple(groups), now, groups=groups, refresh_visible=refresh_visible
+        )
         return {
             person_id: latest.get(root_of.get(person_id, person_id), "") for person_id in person_ids
         }
@@ -1067,10 +1110,14 @@ class PeopleDirectory:
             filled[person.id] = value
         return filled, recorded
 
-    def visible_profile_sections(self, person_id: int) -> list[str]:
+    def visible_profile_sections(
+        self, person_id: int, *, refresh_visible: RefreshVisible | None = None
+    ) -> list[str]:
         """按长期记忆人物维护的同一读模型取生效摘要，绝不回传原件或证据。"""
         with closing(open_connection(self._db_path, read_only=True)) as conn:
-            return history.visible_profile_sections(conn, person_id, self._clock.now())
+            return history.visible_profile_sections(
+                conn, person_id, self._clock.now(), refresh_visible or self.profile_refresh_visible
+            )
 
     def recall_profile_summaries(self) -> list[tuple[int, str, str]]:
         """读取生效的人物画像摘要，供长期记忆建立派生索引。"""
@@ -1090,6 +1137,7 @@ class PeopleDirectory:
         *,
         use_local_aliases: bool = True,
         use_local_content: bool = True,
+        refresh_visible: RefreshVisible | None = None,
     ) -> tuple[history.PersonPlatformProfile, ...]:
         """在同一只读快照中解析关联组和已授权的最新画像。"""
         self._require_open()
@@ -1101,6 +1149,7 @@ class PeopleDirectory:
                 self._clock.now().timestamp(),
                 use_local_aliases=use_local_aliases,
                 use_local_content=use_local_content,
+                refresh_visible=refresh_visible or self.profile_refresh_visible,
             )
 
     def recall_group(
@@ -1111,13 +1160,23 @@ class PeopleDirectory:
         current_platform: str | None = None,
         use_local_aliases: bool = True,
         use_local_content: bool = True,
+        refresh_visible: RefreshVisible | None = None,
+        include_linked: bool = True,
     ) -> history.PersonRecallGroup:
-        """在同一只读快照中读取关联组；无关联时保留旧历史入口。"""
+        """在同一只读快照中读取关联组资料。"""
         self._require_open()
         with closing(open_connection(self._db_path, read_only=True)) as conn:
             conn.execute("BEGIN")
-            person_ids = self.linked_person_ids(person_id, connection=conn)
-            if len(person_ids) > 1:
+            person_ids = (
+                self.linked_person_ids(person_id, connection=conn)
+                if include_linked else (person_id,)
+            )
+            refresh_visible = refresh_visible or self.profile_refresh_visible
+            if len(person_ids) > 1 or (
+                refresh_visible is not None
+                and history.profile_refresh.active_profile(conn, person_id, visible=refresh_visible)
+                is not None
+            ):
                 return history.recall_group(
                     conn,
                     person_id,
@@ -1127,6 +1186,7 @@ class PeopleDirectory:
                     current_platform=current_platform,
                     use_local_aliases=use_local_aliases,
                     use_local_content=use_local_content,
+                    refresh_visible=refresh_visible,
                 )
             return history.PersonRecallGroup(
                 person_ids,
@@ -1150,6 +1210,7 @@ class PeopleDirectory:
         *,
         use_local_aliases: bool = True,
         use_local_content: bool = True,
+        include_linked: bool = True,
     ) -> tuple[Person, history.PersonRecallGroup] | None:
         """在同一只读快照中核对联系人账号并读取其当前授权画像组。"""
         self._require_open()
@@ -1158,7 +1219,10 @@ class PeopleDirectory:
             person = self.find(platform, account_id, connection=conn)
             if person is None or person.is_user:
                 return None
-            person_ids = self.linked_person_ids(person.id, connection=conn)
+            person_ids = (
+                self.linked_person_ids(person.id, connection=conn)
+                if include_linked else (person.id,)
+            )
             return person, history.recall_group(
                 conn,
                 person.id,
@@ -1168,4 +1232,5 @@ class PeopleDirectory:
                 current_platform=platform,
                 use_local_aliases=use_local_aliases,
                 use_local_content=use_local_content,
+                refresh_visible=self.profile_refresh_visible,
             )

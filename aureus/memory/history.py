@@ -348,6 +348,7 @@ def search_history(
     *,
     now: datetime,
     person_keys: tuple[str, ...] | None,
+    window_person_keys: Sequence[str] | None = None,
     since: datetime | None,
     before: datetime | None,
     fact_only: bool | None = None,
@@ -382,6 +383,10 @@ def search_history(
     elif keywords:
         return []
     _append_filters(where, parameters, person_keys, since, before)
+    if window_person_keys is not None:
+        placeholders = ",".join("?" for _ in window_person_keys)
+        where.append(f"(person_key IS NULL OR person_key IN ({placeholders}))")
+        parameters.extend(window_person_keys)
     parameters.append(limit)
     rank_prefix, score, rank_parameters = effective_ranked_matches(
         keywords, "memory_history_fts", "memory_history.id"

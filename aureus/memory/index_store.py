@@ -187,6 +187,11 @@ class MemoryHit:
         return self.source is not None and self.source.table in ("summary_facts", "summary_deltas")
 
     @property
+    def requires_profile_recheck(self) -> bool:
+        """自动刷新画像在送给回复器前需重核当前来源授权。"""
+        return self.source is not None and self.source.table == "profile_summary"
+
+    @property
     def is_summary_fact(self) -> bool:
         """是否来自需要在对话消费时重验的增量事实。"""
         return self.source is not None and self.source.table == "summary_facts"

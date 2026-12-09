@@ -11,12 +11,11 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
-from aureus.people import profile_aliases, profile_maintenance
+from aureus.people import profile_aliases, profile_maintenance, profile_refresh
 from aureus.people.profile_aliases import ProfileAliases
 from aureus.people.profile_maintenance import ProfileChangedError, ProfileEdit, ProfileSource
+from aureus.people.profile_refresh import RefreshVisible
 
-# A_Memorix query_person_profile 对未设 expires_at 的快照使用此默认期限。
-_AUTOMATIC_PROFILE_TTL_SECONDS = 6 * 60 * 60
 _EDITABLE_PROFILE = """
     history.pending_reason IS NULL AND NOT history.bundle_disabled AND EXISTS (
         SELECT 1 FROM historical_person_keys keys
@@ -151,6 +150,12 @@ def init_schema(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE INDEX IF NOT EXISTS people_history_other ON people_history(other_person_id)"
     )
+    conn.execute("""
+        INSERT OR IGNORE INTO historical_person_keys(instance, person_key, person_id)
+        SELECT instance, json_extract(record, '$.subject_key'), person_id FROM people_history
+        WHERE instance LIKE 'amembundle:%' AND person_id IS NOT NULL AND pending_reason IS NULL
+          AND json_extract(record, '$.subject_key') <> ''
+    """)
     profile_maintenance.init_schema(conn)
 
 
@@ -247,17 +252,20 @@ def browse_profile_resources(
     limit: int,
     *,
     include_versions: bool = False,
+    refresh_visible: RefreshVisible | None = None,
 ) -> tuple[list[dict[str, object]], int]:
     """浏览人物档案；默认每个人物和平台只展示最新画像版本。"""
     conn.execute("BEGIN")
     catalog = f"""
-        WITH entries AS (
+        WITH automatic AS (
+            SELECT value->>0 AS person_id, value->>1 AS id, value->2 AS record
+            FROM json_each(:automatic)
+        ), entries AS (
             SELECT 'person' AS entry_type, person.id, person.name,
                    person.id AS person_id, NULL AS other_person_id, NULL AS pending_reason,
                    person.first_seen, NULL AS record,
-                   unixepoch(person.first_seen, 'subsec') AS happened, 0 AS can_edit_aliases,
-                   NULL AS row_number
-            FROM people person
+                   unixepoch(person.first_seen, 'subsec') AS happened,
+                   0 AS can_edit_aliases, NULL AS row_number FROM people person
             UNION ALL
             SELECT 'profile', history.id, person.name, history.person_id, history.other_person_id,
                    history.pending_reason, NULL, history.record,
@@ -291,19 +299,50 @@ def browse_profile_resources(
             WHERE history.kind IN ('person_profile_snapshots', 'person_profile_overrides',
                                    'person_profile_alias_overrides')
                 AND NOT history.bundle_disabled
+            UNION ALL
+            SELECT 'profile', a.id, person.name, a.person_id, NULL, NULL, NULL, a.record,
+                   json_extract(a.record, '$.occurred_at'), 0, 1
+            FROM automatic a JOIN people person ON a.person_id = person.id
         ), matching AS (
             SELECT * FROM entries
             WHERE :query = '' OR instr(lower(name), lower(:query)) > 0
                 OR instr(lower(record), lower(:query)) > 0 OR CAST(person_id AS TEXT) = :query
         ), visible AS (
             SELECT * FROM matching
-            WHERE :include_versions = 1 OR entry_type = 'person'
-                OR person_id IS NULL OR row_number = 1
+            WHERE :include_versions = 1 OR entry_type = 'person' OR person_id IS NULL
+                OR (row_number = 1 AND (id < 0 OR NOT EXISTS (
+                    SELECT 1 FROM automatic a WHERE a.person_id=matching.person_id)))
         )
     """
+    automatic = []
+    if refresh_visible is not None and profile_refresh.available(conn):
+        person_ids = [
+            row[0]
+            for row in conn.execute("SELECT DISTINCT person_id FROM people_profile_refresh_events")
+        ]
+        for pid, item in profile_refresh.active_summaries(
+            conn, person_ids, visible=refresh_visible
+        ).items():
+            if any(
+                candidate.manual_summary
+                for candidate in _profile_candidates(
+                    conn, pid, 0, use_local_aliases=False, use_local_content=True
+                )
+            ):
+                continue
+            record = HistoricalRecord(
+                instance="aureus",
+                kind=HistoricalKind.PROFILE_SNAPSHOT,
+                source_key=str(item.version_id),
+                summary=item.summary,
+                occurred_at=datetime.fromisoformat(item.recorded_at).timestamp(),
+                profile_version=item.version_id,
+            )
+            automatic.append((pid, -item.version_id, record.model_dump(mode="json")))
     params = {
         "query": query,
         "include_versions": int(include_versions),
+        "automatic": json.dumps(automatic, ensure_ascii=False),
         "limit": limit,
         "offset": offset,
     }
@@ -332,24 +371,13 @@ def browse_profile_resources(
     return items, total
 
 
-def _snapshot_is_current(record: HistoricalRecord, now: float) -> bool:
-    expires = record.expires_at
-    if expires is not None:
-        return isinstance(expires, (int, float)) and not isinstance(expires, bool) and now < expires
-    updated = record.occurred_at
-    return (
-        isinstance(updated, (int, float))
-        and not isinstance(updated, bool)
-        and now < updated + _AUTOMATIC_PROFILE_TTL_SECONDS
-    )
-
-
 def latest_profile_summaries(
     conn: sqlite3.Connection,
     person_ids: Sequence[int],
     now: float,
     *,
     groups: Mapping[int, Sequence[int]] | None = None,
+    refresh_visible: RefreshVisible | None = None,
 ) -> dict[int, str]:
     """每人一条最新可用的已发布画像摘要；没有时不在结果里（3.131 概览口径）。
 
@@ -362,8 +390,9 @@ def latest_profile_summaries(
     Args:
         conn: 调用方的只读快照连接。
         person_ids: 人物编号；``groups`` 为 None 时每个人自成一组。
-        now: 当前时间戳，用来排除过期快照。
+        now: 调用方传入的当前时间戳。
         groups: 关联组；键是返回时使用的组编号。
+        refresh_visible: 自动画像生成来源当前仍可用时返回真。
 
     Returns:
         组编号到摘要的映射；没有可用摘要的组不在结果里。
@@ -379,16 +408,26 @@ def latest_profile_summaries(
     summary = "json_extract(history.record, '$.summary')"
     version = "json_extract(history.record, '$.profile_version')"
     occurred = "json_extract(history.record, '$.occurred_at')"
-    expires = "json_extract(history.record, '$.expires_at')"
     rows = conn.execute(
         f"""
         WITH members(person_id, root_id) AS (VALUES {pairs}),
-             candidates AS (
+             sources AS (
+                 SELECT history.*, row_number() OVER (
+                     PARTITION BY history.instance, json_extract(history.record, '$.subject_key'),
+                                  history.kind
+                     ORDER BY {version} DESC, {occurred} DESC, history.id DESC) AS source_rank
+                 FROM people_history history JOIN members ON members.person_id = history.person_id
+                 WHERE history.kind IN ('person_profile_snapshots', 'person_profile_overrides')
+                   AND {_EDITABLE_PROFILE}
+             ), candidates AS (
                  SELECT members.root_id AS root_id,
                         COALESCE(local.summary, {summary}) AS summary,
+                        (local.summary IS NOT NULL OR
+                         history.kind='person_profile_overrides') AS manual,
                         ROW_NUMBER() OVER (
                             PARTITION BY members.root_id
-                            ORDER BY
+                            ORDER BY (local.summary IS NOT NULL OR
+                                     history.kind='person_profile_overrides') DESC,
                                 CASE WHEN json_type(history.record, '$.profile_version')
                                           IN ('integer', 'real')
                                      THEN {version} END DESC,
@@ -397,7 +436,7 @@ def latest_profile_summaries(
                                      THEN {occurred} END DESC,
                                 history.id DESC
                         ) AS revision
-                 FROM people_history history
+                 FROM sources history
                  JOIN members ON members.person_id = history.person_id
                  LEFT JOIN local_profile_content local
                         ON local.instance = history.instance
@@ -405,33 +444,21 @@ def latest_profile_summaries(
                        AND local.anchor = history.id
                  WHERE history.kind IN ('person_profile_snapshots',
                                         'person_profile_overrides')
-                     AND {_EDITABLE_PROFILE}
+                     AND history.source_rank = 1
                      AND COALESCE(local.summary, {summary}) IS NOT NULL
                      AND COALESCE(local.summary, {summary}) <> ''
-                     AND (
-                         history.kind = 'person_profile_overrides'
-                         OR (
-                             json_type(history.record, '$.expires_at') IN ('integer', 'real')
-                             AND ? < {expires}
-                         )
-                         OR (
-                             (json_type(history.record, '$.expires_at') IS NULL
-                              OR json_type(history.record, '$.expires_at') = 'null')
-                             AND json_type(history.record, '$.occurred_at') IN ('integer', 'real')
-                             AND ? < {occurred} + ?
-                         )
-                     )
              )
-        SELECT root_id, summary FROM candidates WHERE revision = 1
+        SELECT root_id, summary, manual FROM candidates WHERE revision = 1
         """,
-        (
-            *(value for pair in members for value in pair),
-            now,
-            now,
-            _AUTOMATIC_PROFILE_TTL_SECONDS,
-        ),
+        tuple(value for pair in members for value in pair),
     ).fetchall()
-    return {int(row["root_id"]): str(row["summary"]) for row in rows}
+    result = {row["root_id"]: row["summary"] for row in rows}
+    manual = {row["root_id"] for row in rows if row["manual"]}
+    automatic = profile_refresh.active_summaries(
+        conn, person_ids, groups=groups, visible=refresh_visible
+    )
+    result.update({root: item.summary for root, item in automatic.items() if root not in manual})
+    return result
 
 
 def _latest_profiles(
@@ -491,18 +518,7 @@ def _latest_effective_sources(
                                  'person_profile_alias_overrides')""",
         (person_id,),
     )
-    return _profile_source_groups(
-        sorted(
-            (
-                entry
-                for entry in map(_entry, rows)
-                if entry.record.kind is not HistoricalKind.PROFILE_SNAPSHOT
-                or _snapshot_is_current(entry.record, now)
-            ),
-            key=_profile_revision,
-            reverse=True,
-        )
-    )
+    return _profile_source_groups(sorted(map(_entry, rows), key=_profile_revision, reverse=True))
 
 
 @dataclass(frozen=True)
@@ -523,8 +539,6 @@ def _base_profile(
     now: float,
 ) -> tuple[HistoricalEntry | None, HistoricalEntry | None, list[str]]:
     snapshot = group.get(HistoricalKind.PROFILE_SNAPSHOT)
-    if snapshot is not None and not _snapshot_is_current(snapshot.record, now):
-        snapshot = None
     manual = group.get(HistoricalKind.PROFILE_OVERRIDE)
     primary = manual if manual is not None and manual.record.summary else snapshot
     explicit_alias = group.get(HistoricalKind.ALIAS_OVERRIDE)
@@ -644,6 +658,7 @@ def platform_profiles(
     *,
     use_local_aliases: bool,
     use_local_content: bool,
+    refresh_visible: RefreshVisible | None = None,
 ) -> tuple[PersonPlatformProfile, ...]:
     """只读已授权来源的分平台画像，不返回证据或改写原件。"""
     groups: dict[str, list[_ProfileCandidate]] = {}
@@ -675,7 +690,33 @@ def platform_profiles(
         )
         result.append(replace(body, view=replace(body.view, aliases=names.view.aliases)))
     result.sort(key=lambda item: _profile_revision(item.revision), reverse=True)
-    return tuple(item.view for item in result if item.view.summary or item.view.aliases)
+    active = profile_refresh.active_summaries(conn, person_ids, visible=refresh_visible)
+    views = []
+    for item in result:
+        view = item.view
+        refresh = active.pop(view.owner_person_id, None)
+        if refresh is not None and not item.manual_summary:
+            view = replace(view, summary=refresh.summary)
+        if view.summary or view.aliases:
+            views.append(view)
+    for pid, refresh in active.items():
+        platform = _unique_platform(conn, pid)
+        if platform and any(
+            item.view.platform == platform and item.manual_summary for item in result
+        ):
+            continue
+        views.append(
+            PersonPlatformProfile(
+                platform,
+                refresh.summary,
+                (),
+                -refresh.version_id,
+                pid,
+                refresh.version_id,
+                datetime.fromisoformat(refresh.recorded_at).timestamp(),
+            )
+        )
+    return tuple(views)
 
 
 def _profile_text(value: JsonValue) -> str:
@@ -771,6 +812,7 @@ def recall_group(
     current_platform: str | None,
     use_local_aliases: bool,
     use_local_content: bool,
+    refresh_visible: RefreshVisible | None = None,
 ) -> PersonRecallGroup:
     """收集已关联人物的生效画像和已解析人际记录。"""
     if limit == 0:
@@ -781,6 +823,7 @@ def recall_group(
         now,
         use_local_aliases=use_local_aliases,
         use_local_content=use_local_content,
+        refresh_visible=refresh_visible,
     )
     info = _linked_profile_info(conn, person_id, person_ids)
     common = {
@@ -879,10 +922,16 @@ def _profile_view(target: ProfileTarget, edit: ProfileEdit) -> dict[str, object]
     }
 
 
-def visible_profile_sections(conn: sqlite3.Connection, person_id: int, now: datetime) -> list[str]:
+def visible_profile_sections(
+    conn: sqlite3.Connection,
+    person_id: int,
+    now: datetime,
+    refresh_visible: RefreshVisible | None = None,
+) -> list[str]:
     """只返回已绑定来源组当前生效的摘要，复用画像维护的归属、版本和启停检查。"""
     conn.execute("BEGIN")
     result: list[str] = []
+    manual: list[str] = []
     for group in _latest_profiles(conn, person_id).values():
         record = next(iter(group.values())).record
         source = ProfileSource(record.instance, record.kind, record.source_key)
@@ -891,7 +940,14 @@ def visible_profile_sections(conn: sqlite3.Connection, person_id: int, now: date
             summary = _profile_view(target, target.edit)["summary"]
             if isinstance(summary, str) and summary:
                 result.append(summary)
-    return result
+                primary, _, _ = _base_profile(group, now.timestamp())
+                if primary and (
+                    primary.record.kind is HistoricalKind.PROFILE_OVERRIDE
+                    or (target.edit.anchor == primary.id and target.edit.summary is not None)
+                ):
+                    manual.append(summary)
+    refresh = profile_refresh.active_profile(conn, person_id, visible=refresh_visible)
+    return (manual or [refresh.summary]) if refresh else result
 
 
 def profile_details(
@@ -1060,7 +1116,6 @@ def bundle_profile_candidates(
                 or not subject
                 or snapshot is None
                 or HistoricalKind.PROFILE_OVERRIDE in group
-                or not _snapshot_is_current(snapshot.record, now.timestamp())
             ):
                 continue
             record = snapshot.record
@@ -1120,7 +1175,7 @@ def profile_alias_details(
     snapshot = group.get(HistoricalKind.PROFILE_SNAPSHOT)
     if manual is not None and manual.record.aliases is not None:
         original = manual.record.aliases
-    elif snapshot is not None and _snapshot_is_current(snapshot.record, now):
+    elif snapshot is not None:
         original = snapshot.record.aliases or []
     else:
         original = []
@@ -1258,11 +1313,11 @@ def _person_id(conn: sqlite3.Connection, instance: str, key: str | None) -> int 
 def _bind_account(
     conn: sqlite3.Connection,
     record: HistoricalRecord,
-    meet: Callable[[str, str], int],
+    meet: Callable[[str, str, str | None], int],
 ) -> int | None:
     if not record.kind.is_profile or record.account is None or not all(record.account):
         return None
-    person_id = meet(*record.account)
+    person_id = meet(*record.account, (record.name or "").strip() or None)
     if record.subject_key:
         existing = _person_id(conn, record.instance, record.subject_key)
         if existing is not None and existing != person_id:
@@ -1331,7 +1386,9 @@ def _publish_record(
 
 
 def publish(
-    conn: sqlite3.Connection, records: Sequence[HistoricalRecord], meet: Callable[[str, str], int]
+    conn: sqlite3.Connection,
+    records: Sequence[HistoricalRecord],
+    meet: Callable[[str, str, str | None], int],
 ) -> list[HistoricalPublication]:
     """原子发布一个批次。先绑定明确账号，再解析引用，结果顺序与输入一致。"""
     with conn:
@@ -1342,7 +1399,7 @@ def publish(
 def publish_in_transaction(
     conn: sqlite3.Connection,
     records: Sequence[HistoricalRecord],
-    meet: Callable[[str, str], int],
+    meet: Callable[[str, str, str | None], int],
 ) -> list[HistoricalPublication]:
     """在调用方持有的门闩事务中发布人物历史，不开启嵌套事务。"""
     owners = [_bind_account(conn, record, meet) for record in records]

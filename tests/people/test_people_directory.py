@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from aureus.common import ManualClock
+from aureus.common.sqlite import open_connection
 from aureus.people import PeopleDirectory, PeopleError, PersonKind
 
 NOW = datetime(2026, 11, 18, 12, 0, tzinfo=UTC)
@@ -229,6 +230,7 @@ def test_person_links_are_bidirectional_transitive_and_reversible(
     directory.open()
     for contact in (first, second, third):
         assert directory.linked_person_ids(contact.id) == (first.id, second.id, third.id)
+    assert directory.window_memory_person_keys((first.id,)) == (f"aureus:{first.id}",)
     assert directory.linked_person_ids(unrelated.id) == (unrelated.id,)
 
     assert directory.unlink_person_account(third.id, "wechat", "102")
@@ -237,6 +239,26 @@ def test_person_links_are_bidirectional_transitive_and_reversible(
     assert directory.linked_person_ids(first.id) == (first.id, second.id)
     assert directory.find("wechat", "102") == second
     assert directory.find("forum", "103") == third
+    assert directory.memory_person_keys(first.id) == (f"aureus:{first.id}", f"aureus:{second.id}")
+
+
+def test_memory_person_keys_include_the_whole_linked_group(directory: PeopleDirectory) -> None:
+    first = directory.meet("qq", "301")
+    second = directory.meet("wechat", "302")
+    assert directory.link_person_account(first.id, "wechat", "302")
+    with closing(open_connection(directory._db_path)) as conn, conn:
+        conn.executemany(
+            "INSERT INTO historical_person_keys(instance, person_key, person_id) "
+            "VALUES (?, ?, ?)",
+            (("import-a", "alice", first.id), ("import-b", "bob", second.id)),
+        )
+
+    assert directory.memory_person_keys(first.id) == (
+        f"aureus:{first.id}",
+        f"aureus:{second.id}",
+        "maibot:import-a:alice",
+        "maibot:import-b:bob",
+    )
 
 
 def test_person_link_creates_contact_and_audits_only_changes(tmp_path: Path) -> None:

@@ -25,6 +25,7 @@ from aureus.core.migrations import _alembic_config
 from aureus.heartbeat import Heartbeat, MessageKind, OutgoingMessage, Perception, TrustLevel
 from aureus.heartbeat.context import build_initiative_plan_prompt
 from aureus.heartbeat.events import EVENT_RECALL_REPLY_DELIVERED
+from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.planning import parse_plan
 from aureus.heartbeat.recall import MemoryTracker, format_recall, memory_entry
 from aureus.identity import Identity
@@ -45,7 +46,7 @@ from aureus.organs import (
     RerankScore,
     ToolCall,
 )
-from aureus.people import PeopleDirectory
+from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
 from aureus.timeline import (
     ActorType,
@@ -81,6 +82,7 @@ class CountingIndex(MemoryIndex):
         limit: int,
         *,
         person_key: str | tuple[str, ...] | None = None,
+        window_person_keys: Sequence[str] | None = None,
         since: datetime | None = None,
         before: datetime | None = None,
         include_user_extractions: bool = True,
@@ -93,6 +95,7 @@ class CountingIndex(MemoryIndex):
             exclude_ids,
             limit,
             person_key=person_key,
+            window_person_keys=window_person_keys,
             since=since,
             before=before,
             include_user_extractions=include_user_extractions,
@@ -389,8 +392,10 @@ async def test_missing_or_invalid_keywords_do_not_query(
     env.organs.keywords = keywords
     await env.exchange(env.build())
     assert not env.index.searches
-    assert len(env.organs.requests) == (2 if keywords is None else 1)
-    assert bool(env.sent) is (keywords is None)
+    assert len(env.organs.requests) == (2 if keywords is None else 3)
+    if keywords is not None:
+        assert "keywords" in env.organs.requests[1].tool_history[0].results[0].content
+    assert env.sent
     assert "长期记忆检索结果" not in dialogue_text(env.organs.requests[-1])
     assert "recall_keywords" not in env.records("message")[-1].metadata
     assert "recall_record_ids" not in env.records("message")[-1].metadata
@@ -905,7 +910,7 @@ async def test_heartbeat_impression_prefetch_gates_actual_recall(
         assert planner.context["task"] == "plan" and memory_text in dialogue_text(planner)
         assert replyer.context["task"] == "reply"
         [sent] = [message for message in env.sent if message.kind is MessageKind.REPLY]
-        assert sent.content == "记得"
+        assert sent.content == "记得。"
     finally:
         ledger.close()
 
@@ -933,7 +938,127 @@ async def test_query_tool_respects_explicit_limit(env: MemoryEnv, limit: int) ->
         [(_, _, actual)] = env.index.searches
         assert actual == limit
     else:
-        assert not env.index.searches and len(env.organs.requests) == 1 and not env.sent
+        assert not env.index.searches
+        assert "limit" in env.organs.requests[1].tool_history[0].results[0].content
+        assert env.sent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("self_recall", [False, True])
+async def test_group_recall_only_current_speakers_and_their_own_memory(
+    env: MemoryEnv, self_recall: bool
+) -> None:
+    alice = env.people.meet("qq", "alice", "小青")
+    linked = env.people.meet("wechat", "other-account", "小青")
+    outside = env.people.meet("qq", "bob", "小蓝")
+    assert env.people.link_person_account(alice.id, "wechat", "other-account")
+    current, associated, unrelated = "喜欢木卫二蓝笔", "喜欢木卫二画册", "喜欢木卫二橙笔"
+    env.index.publish([
+        HistoricalMemory(
+            MemorySource("sample", "memory", "paragraphs", (person.id,)),
+            text, person.name, person_key=f"aureus:{person.id}",
+        )
+        for person, text in ((alice, current), (linked, associated), (outside, unrelated))
+    ])
+    rig = env.build(MemoryConfig(heuristic_recall_enabled=True))
+    rig.attach_channel("qq", env.sent.append)
+    rig.submit(Perception(
+        "qq", "alice", "你记得我喜欢什么吗？" if self_recall else "还记得木卫二吗？",
+        VisibilityScope.GROUP, TrustLevel.VERIFIED_CONTACT,
+        route=MessageRoute("bot", "group", "room", "incoming"), mentioned=True,
+    ))
+    await rig.beat()
+    await rig.wait_for_thought()
+    await rig.beat()
+    planner, continued, replyer = env.organs.requests
+    assert unrelated not in dialogue_text(planner)
+    for prompt in (continued.tool_history[0].results[0].content, dialogue_text(replyer)):
+        assert current in prompt and unrelated not in prompt
+        assert (associated in prompt) == self_recall
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scroll", [False, True])
+async def test_group_profile_follows_planner_page_in_both_prompts(
+    env: MemoryEnv,
+    scroll: bool,
+) -> None:
+    current, external = "当前账号独有画像", "另一个平台账号独有画像"
+    alice = env.people.meet("qq", "alice", "小青")
+    old = env.people.meet("qq", "bob", "小蓝")
+    env.people.meet("wechat", "linked", "阿青")
+    assert env.people.link_person_account(alice.id, "wechat", "linked")
+    for platform, account, summary in (("qq", "alice", current), ("wechat", "linked", external)):
+        env.people.publish_history(
+            [
+                HistoricalRecord(
+                    instance="sample",
+                    kind=HistoricalKind.PROFILE,
+                    source_key=account,
+                    subject_key=account,
+                    account=(platform, account),
+                ),
+                HistoricalRecord(
+                    instance="sample",
+                    kind=HistoricalKind.PROFILE_SNAPSHOT,
+                    source_key=account,
+                    subject_key=account,
+                    summary=summary,
+                    occurred_at=NOW.timestamp(),
+                ),
+            ]
+        )
+    env.organs.keywords = None
+    original = env.organs.call
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        if scroll and request.context.get("task") == "plan" and not request.tool_history:
+            env.organs.requests.append(request)
+            return OrganResponse(
+                "planner", "", tool_calls=(ToolCall("scroll_page", "back", {"direction": "older"}),)
+            )
+        return await original(request)
+
+    env.organs.call = call
+    rig = env.build(
+        MemoryConfig(heuristic_recall_enabled=True), HeartbeatConfig(viewport_page_size=10)
+    )
+    rig.attach_channel("qq", env.sent.append)
+    for index in range(10):
+        env.timeline.append(
+            "message",
+            f"旧群聊记录{index}",
+            ActorType.PERSON,
+            "bob",
+            VisibilityScope.GROUP,
+            {
+                "channel": "qq",
+                "account_id": "bot",
+                "recipient_id": "room",
+                "message_type": "group",
+                "person_id": old.id,
+            },
+        )
+    rig.submit(
+        Perception(
+            "qq",
+            "alice",
+            "新页来信",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("bot", "group", "room", "incoming"),
+            mentioned=True,
+        )
+    )
+    await rig.beat()
+    await rig.wait_for_thought()
+    first, *continued, reply = env.organs.requests
+    assert current in dialogue_text(first)
+    assert all(external not in dialogue_text(request) for request in env.organs.requests)
+    assert (current in dialogue_text(reply)) == (not scroll)
+    if scroll:
+        assert len(continued) == 1 and current not in dialogue_text(continued[0])
+        assert "旧群聊记录0" in dialogue_text(reply)
 
 
 @pytest.mark.asyncio

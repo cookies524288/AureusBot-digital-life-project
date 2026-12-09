@@ -32,6 +32,7 @@ from aureus.heartbeat.heuristic_recall import (
     PersonProfileSummary,
     PrefetchKey,
 )
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.language_runner import speaker_key
 from aureus.heartbeat.memory_summary_source import summary_scope_for
 from aureus.heartbeat.planning import (
@@ -191,7 +192,7 @@ class ConversationRecall:
             ):
                 continue
             try:
-                result = self._profile_group_for_account(key[0].platform, record.actor_id)
+                result = self._profile_group_for_account(key[0], record.actor_id)
             except Exception as error:
                 logger.warning("启发式画像读取失败，原因类型：%s", type(error).__name__)
                 continue
@@ -218,13 +219,14 @@ class ConversationRecall:
         return tuple(summaries)
 
     def _profile_group_for_account(
-        self, platform: str, account_id: str
+        self, route: ConversationKey, account_id: str
     ) -> tuple[Person, PersonRecallGroup] | None:
         if self._people is None:
             return None
         return self._people.recall_group_for_account(
-            platform,
+            route.platform,
             account_id,
+            include_linked=route.kind != "group",
             use_local_aliases=self._people_config.profile_alias_maintenance_in_reply_enabled,
             use_local_content=self._people_config.profile_content_maintenance_in_reply_enabled,
         )
@@ -239,7 +241,7 @@ class ConversationRecall:
             if profile.person_id in seen:
                 continue
             try:
-                current = self._profile_group_for_account(key[0].platform, profile.account_id)
+                current = self._profile_group_for_account(key[0], profile.account_id)
             except sqlite3.Error as error:
                 logger.warning("启发式画像归属复核失败，原因类型：%s", type(error).__name__)
                 continue
@@ -289,6 +291,7 @@ class ConversationRecall:
                 record.actor_id != records[-1].actor_id for record in records
             ):
                 return (), ()
+            window = self._window_people(key[0], records)
             hits = await self._search_memory(
                 words,
                 self._memory_config.heuristic_max_results,
@@ -300,6 +303,7 @@ class ConversationRecall:
                 fact_only=False,
                 semantic=impression is not None,
                 query=impression,
+                window=window,
             )
             facts = None
             if self._memory_config.heuristic_fact_max_results:
@@ -314,6 +318,7 @@ class ConversationRecall:
                     fact_only=True,
                     semantic=impression is not None,
                     query=impression,
+                    window=window,
                 )
             return tuple(hits or ()), tuple(facts or ())
 
@@ -465,6 +470,23 @@ class ConversationRecall:
             words, payload.memories, payload.profiles, ids, self._clock.now(), payload.facts
         )
 
+    @staticmethod
+    def _window_people(
+        route: ConversationKey | None, records: Sequence[TimelineRecord]
+    ) -> tuple[int, ...] | None:
+        if route is None or route.kind != "group":
+            return None
+        return tuple(
+            dict.fromkeys(
+                person
+                for record in records
+                if record.actor_type in (ActorType.USER, ActorType.PERSON)
+                and record_route(record) == route
+                and not record.metadata.get("qq_social_notice")
+                and (person := _person_id_of(record)) is not None
+            )
+        )
+
     async def _retrieve(
         self,
         job: _ReplyJob,
@@ -484,6 +506,7 @@ class ConversationRecall:
             job.legacy_user_extractions,
             fact_only=fact_only,
             semantic=semantic,
+            window=job.window_people,
         )
 
     async def _search_memory(
@@ -499,23 +522,34 @@ class ConversationRecall:
         fact_only: bool | None = None,
         semantic: bool = True,
         query: str | None = None,
+        window: tuple[int, ...] | None = None,
     ) -> list[MemoryHit] | None:
         """后台读取有上限的检索结果，保留查询失败与无命中的区别。"""
         if self._memory is None:
             return None
         try:
             person_keys = None
+            window_keys = None
             if _self_recall(newest):
-                if person_id is None or self._people is None:
+                if (
+                    person_id is None
+                    or self._people is None
+                    or (window is not None and person_id not in window)
+                ):
                     return []
-                person_keys = self._people.memory_person_keys(person_id)
+                person_keys = await asyncio.to_thread(self._people.memory_person_keys, person_id)
                 words = tuple("喜欢" if "喜欢什么" in term else term for term in words)
+            elif window is not None and self._people is not None:
+                window_keys = (
+                    await asyncio.to_thread(self._people.window_memory_person_keys, window)
+                )
             sparse_search = asyncio.to_thread(
                 self._memory.search,
                 words,
                 history_ids,
                 limit,
                 person_key=person_keys,
+                window_person_keys=window_keys,
                 include_user_extractions=legacy_user_extractions,
                 summary_scope=summary_scope,
                 fact_only=fact_only,
@@ -532,8 +566,15 @@ class ConversationRecall:
                     legacy_user_extractions,
                     person_keys,
                     enabled=semantic,
+                    window_keys=window_keys,
                 ),
-                self._graph_recall(words, limit, fact_only, summary_scope, person_keys),
+                self._graph_recall(
+                    words,
+                    limit,
+                    fact_only,
+                    summary_scope,
+                    window_keys if window_keys is not None else person_keys,
+                ),
             )
             rerank = (
                 semantic
@@ -649,13 +690,13 @@ class ConversationRecall:
         person_keys: tuple[str, ...] | None,
         *,
         enabled: bool = True,
+        window_keys: tuple[str, ...] | None = None,
     ) -> list[MemoryHit]:
         index, space = self._memory, self._capabilities.knowledge_space
         if (
             not enabled
             or index is None
             or space is None
-            or person_keys is not None
             or not words
             or not self._memory_config.knowledge_vector_enabled
         ):
@@ -672,6 +713,8 @@ class ConversationRecall:
                 summary_scope=summary_scope,
                 fact_only=fact_only,
                 include_user_extractions=legacy_user_extractions,
+                person_keys=person_keys,
+                window_person_keys=window_keys,
             )
         except (CallRejectedError, OrganCallError, ValueError, sqlite3.Error) as error:
             logger.warning("知识向量召回失败，原因类型：%s", type(error).__name__)
@@ -680,11 +723,18 @@ class ConversationRecall:
     async def _verified_memory(
         self, job: _ReplyJob, hits: Sequence[MemoryHit]
     ) -> Sequence[MemoryHit]:
-        if not any(hit.requires_summary_recheck for hit in hits):
+        if not any(hit.requires_summary_recheck or hit.requires_profile_recheck for hit in hits):
             return hits
         if self._memory is None:
-            return [hit for hit in hits if not hit.requires_summary_recheck]
-        return await asyncio.to_thread(self._memory.recheck_summary_hits, hits, job.summary_scope)
+            return [
+                hit
+                for hit in hits
+                if not hit.requires_summary_recheck and not hit.requires_profile_recheck
+            ]
+        summaries = await asyncio.to_thread(
+            self._memory.recheck_summary_hits, hits, job.summary_scope
+        )
+        return await asyncio.to_thread(self._memory.recheck_profile_hits, summaries)
 
     async def _require_current_recall(self, job: _ReplyJob, recall: _RoundRecall) -> None:
         if self._session_settings is not None and not self._session_settings.enabled(

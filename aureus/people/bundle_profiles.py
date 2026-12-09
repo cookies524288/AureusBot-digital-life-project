@@ -122,6 +122,12 @@ def publish(
     """在调用方事务中发布历史画像，不以包内姓名或账号建档。"""
     for record in records:
         mapping = _binding(connection, record.subject_key or "")
+        if mapping is not None and record.subject_key:
+            connection.execute(
+                "INSERT OR IGNORE INTO historical_person_keys(instance, person_key, person_id) "
+                "VALUES (?, ?, ?)",
+                (record.instance, record.subject_key, mapping[1]),
+            )
         connection.execute(
             """
             INSERT INTO people_history (

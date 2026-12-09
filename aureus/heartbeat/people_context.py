@@ -105,7 +105,7 @@ def _platform_line(profile: PersonPlatformProfile) -> str:
 
 def format_people_context_group(group: PersonRecallGroup, person_id: int, max_chars: int) -> str:
     """格式化关联组；无关联时完全回退旧逐条格式。"""
-    if len(group.person_ids) == 1:
+    if len(group.person_ids) == 1 and not group.platforms:
         return format_people_context(group.others, person_id, max_chars)
     lines: list[str] = []
     size = len(PEOPLE_CONTEXT_TEMPLATE.fill(people_records=""))

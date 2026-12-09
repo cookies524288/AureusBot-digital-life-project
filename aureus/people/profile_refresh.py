@@ -1,11 +1,12 @@
 """D301 的人物自动画像版本与审核历史。"""
 
 import json
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
 from sqlite3 import Connection, Row
 
-from aureus.people.history import HistoricalKind, _base_profile, _latest_profiles
 from aureus.people.profile_maintenance import content
 
 
@@ -21,6 +22,8 @@ def available(conn: Connection) -> bool:
 
 def manual_version(conn: Connection, person_id: int, now: datetime) -> str:
     """仅取生效的人工正文指纹，别名和证据覆盖不拦截自动发布。"""
+    from aureus.people.history import HistoricalKind, _base_profile, _latest_profiles
+
     summaries = []
     for key, group in _latest_profiles(conn, person_id).items():
         primary, _, _ = _base_profile(group, now.timestamp())
@@ -78,3 +81,61 @@ def event(
            (person_id,version_id,previous_id,action,recorded_at) VALUES (?,?,?,?,?)""",
         (person_id, version_id, previous_id, action, now.isoformat()),
     )
+
+
+type RefreshVisible = Callable[[Connection, Row], bool]
+
+
+@dataclass(frozen=True)
+class ActiveRefreshProfile:
+    """已通过当前来源复核的生效版本。"""
+
+    version_id: int
+    summary: str
+    recorded_at: str
+
+
+def active_summaries(
+    conn: Connection,
+    person_ids: Sequence[int],
+    *,
+    groups: Mapping[int, Sequence[int]] | None = None,
+    visible: RefreshVisible | None = None,
+) -> dict[int, ActiveRefreshProfile]:
+    """在同一快照下选择每组最新且仍有权读取的生效版本。"""
+    if visible is None or not available(conn):
+        return {}
+    if groups is None:
+        groups = {pid: (pid,) for pid in person_ids}
+    member_pairs = [(root, pid) for root, group in groups.items() for pid in group]
+    if not member_pairs:
+        return {}
+    rows = conn.execute(
+        """WITH members(root, pid) AS (SELECT value->>0, value->>1 FROM json_each(?)),
+           live AS (SELECT members.root, e.*, row_number() OVER (
+               PARTITION BY members.root, e.person_id ORDER BY e.id DESC) AS rank
+               FROM members JOIN people_profile_refresh_events e ON e.person_id=members.pid
+               WHERE e.action IN ('publish','adopt','rollback'))
+           SELECT live.root, v.* FROM live JOIN people_profile_refresh_versions v
+           ON v.person_id=live.person_id AND v.id=CASE live.action WHEN 'rollback'
+               THEN live.previous_id ELSE live.version_id END
+           WHERE live.rank=1 AND trim(v.summary) <> '' ORDER BY v.recorded_at DESC, v.id DESC""",
+        (json.dumps(member_pairs),),
+    )
+    result = {}
+    for row in rows:
+        if row["root"] not in result and visible(conn, row):
+            result[row["root"]] = ActiveRefreshProfile(
+                row["id"], row["summary"], row["recorded_at"]
+            )
+    return result
+
+
+def active_profile(
+    conn: Connection,
+    person_id: int,
+    *,
+    visible: RefreshVisible | None = None,
+) -> ActiveRefreshProfile | None:
+    """读取单人的当前生效画像。"""
+    return active_summaries(conn, (person_id,), visible=visible).get(person_id)

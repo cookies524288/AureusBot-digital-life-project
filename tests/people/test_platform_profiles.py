@@ -52,7 +52,7 @@ def _snapshot(
     )
 
 
-def test_group_chooses_latest_valid_version_and_does_not_modify_originals(
+def test_group_keeps_persisted_versions_past_expiration_and_does_not_modify_originals(
     directory: PeopleDirectory,
 ) -> None:
     snapshots = [
@@ -75,7 +75,7 @@ def test_group_chooses_latest_valid_version_and_does_not_modify_originals(
     for person in (first, second):
         profiles = directory.platform_profiles(person.id)
         assert {item.platform: item.summary for item in profiles} == {
-            "qq": "winner",
+            "qq": "expired",
             "wechat": "wechat profile",
         }
     for snapshot in snapshots:
@@ -84,7 +84,7 @@ def test_group_chooses_latest_valid_version_and_does_not_modify_originals(
 
     assert directory.unlink_person_account(first.id, "qq", "second")
     assert [item.summary for item in directory.platform_profiles(second.id)] == [
-        "lower version",
+        "expired",
         "wechat profile",
     ]
 

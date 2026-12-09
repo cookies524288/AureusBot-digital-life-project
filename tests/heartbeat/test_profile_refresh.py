@@ -26,6 +26,7 @@ from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
 from aureus.web.people_api import register_people_routes
+from aureus.web.resource_api import register_resource_routes
 from tests.heartbeat.test_main_loop import make_identity
 from tests.heartbeat.test_memory_summary import Rig, _answer
 from tests.heartbeat.test_memory_summary import rig as rig
@@ -96,6 +97,23 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
             assert await rig.index.async_commit_summary(window, delta, rig.source.check_window)
 
         refresh = ProfileRefresh(rig.index, rig.clock)
+        people.profile_refresh_visible = refresh.visible
+        rig.index._profile_summaries = people.recall_profile_summaries
+
+        def assert_profile_readers(expected: str) -> None:
+            assert people.visible_profile_sections(person.id) == [expected]
+            assert people.overview()[0].profile_summary == expected
+            assert people.recall_profile_summaries() == [(person.id, person.name, expected)]
+            group = people.recall_group_for_account("qq", "200")
+            assert group is not None and [p.summary for p in group[1].platforms] == [expected]
+            entries, total = people.browse_profile_resources("", 0, 10)
+            assert total == 2 and any(
+                item.get("record") and item["record"].summary == expected for item in entries
+            )
+            filtered, count = people.browse_profile_resources(expected, 0, 1)
+            assert count == 1 and filtered[0]["record"].summary == expected
+            assert people.browse_profile_resources(expected, 1, 1) == ([], count)
+
         called = 0
         invalid = True
         known_scope = rig.scope
@@ -104,8 +122,10 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
         revoke_on_response = False
         allow_original = rig.source.allows
 
+        web_enabled = True
+
         def allowed(scope: SummaryScope) -> bool:
-            return scope == known_scope
+            return web_enabled and scope == known_scope
 
         async def summarize(request: OrganRequest) -> OrganResponse:
             nonlocal called
@@ -131,7 +151,18 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
         rig.source.allows = allow_original
         revoke_on_response = False
         assert await refresh.run(summarize, ModelPreference.CHEAPEST, lambda: True)
-        assert people.visible_profile_sections(person.id) == [original]
+        assert_profile_readers(original if manual else generated)
+        if not manual:
+            batch = rig.index.knowledge_missing("synthetic-profile-space")
+            profile_items = [item for item in batch if item.kind == "profile"]
+            assert len(profile_items) == 1 and profile_items[0].memory.text == generated
+            await rig.index.publish_knowledge_vectors(
+                "synthetic-profile-space", profile_items, ((1.0, 0.0),)
+            )
+            before_revocation = rig.index.search_knowledge_vectors(
+                "synthetic-profile-space", (1.0, 0.0), 5, person_keys=(f"aureus:{person.id}",)
+            )
+            assert [hit.text for hit in before_revocation] == [generated]
         details = refresh.details(person.id, allowed)
         assert details is not None and set(details) == ({"draft"} if manual else {"current"})
         with closing(open_connection(rig.path, read_only=True)) as conn:
@@ -171,6 +202,7 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
                 conn.execute("DELETE FROM memory_edits WHERE kind='summary' AND entry_id=2")
             assert await refresh.review(person.id, second, "rollback", allowed, lambda: True)
             assert refresh.details(person.id, allowed) == details
+            assert_profile_readers("画像甲")
             assert await rig.index.rollback_memory_correction(second_operation)
 
         async def token(request: Request) -> str:
@@ -179,6 +211,10 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
             return "maintainer"
 
         app = FastAPI()
+        register_resource_routes(
+            app, token, None, rig.index, people=people, can_show_summary=allowed,
+            profile_refresh=refresh,
+        )
         register_people_routes(
             app,
             token,
@@ -195,7 +231,31 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
             headers = {"authorization": "maintainer", "origin": "http://testserver"}
             assert client.get(path).status_code == 401
             assert client.get(path, headers=headers).json()["profile_refresh"] == details
+            if not manual:
+                endpoints = ("/api/people/overview", path, "/api/resources/profiles")
+                for endpoint in endpoints:
+                    response = client.get(endpoint, headers=headers)
+                    assert response.status_code == 200 and "画像甲" in response.text
+                web_enabled = False
+                assert_profile_readers("画像甲")
+                for endpoint in endpoints:
+                    response = client.get(endpoint, headers=headers)
+                    assert response.status_code == 200 and person.name in response.text
+                    assert "画像甲" not in response.text and original in response.text
+                web_enabled = True
             rig.source.allows = lambda _key: False
+            assert_profile_readers(original)
+            if not manual:
+                assert not rig.index.search_knowledge_vectors(
+                    "synthetic-profile-space", (1.0, 0.0), 5,
+                    person_keys=(f"aureus:{person.id}",),
+                )
+                assert not rig.index.recheck_profile_hits(before_revocation)
+            entries, total = people.browse_profile_resources("", 0, 10)
+            assert total == 2 and all(
+                item.get("entry_type") != "profile" or item["record"].summary != "画像甲"
+                for item in entries
+            )
             assert client.get(path, headers=headers).json()["profile_refresh"] is None
             rig.source.allows = allow_original
             endpoint = f"{path}/profile-refresh/{published}"
@@ -208,6 +268,7 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
             if manual:
                 assert client.post(f"{endpoint}/adopt", headers=headers).json() == {"changed": True}
                 assert "current" in client.get(path, headers=headers).json()["profile_refresh"]
+                assert_profile_readers(original)
                 assert client.post(f"{endpoint}/ignore", headers=headers).status_code == 409
             assert client.post(f"{endpoint}/rollback", headers=headers).json() == {"changed": True}
             restored = client.get(path, headers=headers).json()
@@ -225,7 +286,7 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
                 ).fetchone()[0]
             assert await refresh.review(person.id, latest, "ignore", allowed, lambda: True)
             assert refresh.details(person.id, allowed) is None
-        assert people.visible_profile_sections(person.id) == [original]
+        assert_profile_readers(original if manual else generated)
     finally:
         queue.close()
         people.close()

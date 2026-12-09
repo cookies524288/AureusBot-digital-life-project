@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from aureus.common import ManualClock
+from aureus.common.sqlite import write_transaction
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory, PeopleError
 from aureus.web.memory_lifecycle_api import register_profile_lifecycle_routes
 from tests.heartbeat.test_people_flow import NOW
@@ -235,12 +236,10 @@ def _maintained_profile(
     return people, clock, snapshot, json.dumps(["old", HistoricalKind.PROFILE_SNAPSHOT, "[1]"])
 
 
-@pytest.mark.parametrize("change", ("new_version", "expired"))
 def test_alias_only_change_does_not_revive_an_unanchored_profile_body(
     tmp_path: Path,
-    change: str,
 ) -> None:
-    people, clock, snapshot, source = _maintained_profile(tmp_path)
+    people, _clock, snapshot, source = _maintained_profile(tmp_path)
     app = FastAPI()
 
     async def ready() -> str:
@@ -254,20 +253,17 @@ def test_alias_only_change_does_not_revive_an_unanchored_profile_body(
             planned = client.post(endpoint + "/preview", json={"source": source, "edit": edit})
             assert planned.status_code == 200, planned.text
             assert client.post(f"{endpoint}/{planned.json()['plan_id']}/apply").status_code == 200
-            if change == "new_version":
-                people.publish_history(
-                    [
-                        snapshot.model_copy(
-                            update={
-                                "source_key": "[2]",
-                                "profile_version": 2,
-                                "summary": "新来源画像",
-                            }
-                        )
-                    ]
-                )
-            else:
-                clock.advance(timedelta(hours=2))
+            people.publish_history(
+                [
+                    snapshot.model_copy(
+                        update={
+                            "source_key": "[2]",
+                            "profile_version": 2,
+                            "summary": "新来源画像",
+                        }
+                    )
+                ]
+            )
             person = people.find("qq", "110")
             assert person is not None
             stale = people.history_for(person.id, limit=10)
@@ -510,3 +506,66 @@ def test_publish_conflict_rolls_back_new_accounts_and_records(directory: PeopleD
     assert directory.historical_record("example", HistoricalKind.PROFILE, "2") is None
     report = directory.publish_history([new, known])
     assert [row.status for row in report] == ["written", "existing"]
+
+
+def test_old_snapshot_remains_recallable_and_editable(tmp_path: Path) -> None:
+    people, clock, _, source = _maintained_profile(tmp_path)
+    try:
+        clock.advance(timedelta(days=1))
+        person = people.find("qq", "110")
+        assert person is not None
+        [profile] = people.platform_profiles(person.id)
+        assert profile.summary
+        assert people.overview()[0].profile_summary == profile.summary
+        from aureus.people.profile_maintenance import ProfileEdit, ProfileSource
+
+        preview = people.preview_profile(
+            ProfileSource(*json.loads(source)), ProfileEdit(summary="新正文"), lambda: True
+        )
+        assert preview is not None
+    finally:
+        people.close()
+
+
+def test_publish_history_keeps_manual_name_and_replaces_temporary(
+    directory: PeopleDirectory,
+) -> None:
+    for number, name, expected in (("123", None, "原昵称"), ("234", "手工名", "手工名")):
+        person = directory.meet("qq", number, name)
+        directory.publish_history(
+            [
+                HistoricalRecord(
+                    instance="old",
+                    kind=HistoricalKind.PROFILE,
+                    source_key=number,
+                    subject_key=number,
+                    account=("qq", number),
+                    name=" 原昵称 ",
+                )
+            ]
+        )
+        assert directory.get(person.id).name == expected
+
+
+def test_init_schema_backfills_bundle_profile_person_keys_idempotently(
+    directory: PeopleDirectory, tmp_path: Path
+) -> None:
+    person = directory.meet("qq", "bundle-person")
+    with write_transaction(tmp_path / "aureus.db", operation="test.bundle_missing_key") as conn:
+        conn.execute(
+            "INSERT INTO people_history(instance, kind, source_key, record, person_id, "
+            "pending_reason) "
+            "VALUES ('amembundle:sample', 'person_profile_snapshots', 'source', ?, ?, NULL)",
+            (json.dumps({"subject_key": "bundle-key", "summary": "包画像"}), person.id),
+        )
+        from aureus.people.history import init_schema
+
+        init_schema(conn)
+        init_schema(conn)
+        assert (
+            conn.execute(
+                "SELECT person_id FROM historical_person_keys WHERE instance='amembundle:sample' "
+                "AND person_key='bundle-key'"
+            ).fetchone()[0]
+            == person.id
+        )

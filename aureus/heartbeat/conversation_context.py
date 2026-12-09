@@ -73,6 +73,7 @@ from aureus.organs import (
     OrganRequest,
     join_prompt,
 )
+from aureus.people import PersonRecallGroup
 from aureus.timeline import (
     TimelineQuery,
     TimelineRecord,
@@ -176,6 +177,30 @@ class ConversationContext:
             history = sorted((*history, *pending), key=lambda record: record.id)[-limit:]
         material = await memory.describe_context(focus=experiences)
         return history, material, tuple(record.id for record in experiences)
+
+    async def reply_people_history(self, job: _ReplyJob) -> PersonRecallGroup | None:
+        """在生成回复时读取仍被授权的对象画像。"""
+        people_history = None
+        if (
+            job.messages
+            and job.person_id is not None
+            and (job.window_people is None or job.person_id in job.window_people)
+            and self._people is not None
+            and self._people_config.history_in_reply_enabled
+        ):
+            try:
+                people_history = await asyncio.to_thread(
+                    self._people.recall_group,
+                    job.person_id,
+                    limit=self._people_config.history_in_reply_limit,
+                    current_platform=job.messages[-1].metadata.get("channel"),
+                    include_linked=job.history_route is None or job.history_route.kind != "group",
+                    use_local_aliases=self._people_config.profile_alias_maintenance_in_reply_enabled,
+                    use_local_content=self._people_config.profile_content_maintenance_in_reply_enabled,
+                )
+            except sqlite3.Error as error:
+                logger.warning("读取回复人物资料失败，原因类型：%s", type(error).__name__)
+        return people_history
 
     async def _recent_history(self, target: Perception, limit: int) -> Sequence[TimelineRecord]:
         """按会话和可见范围取最近的对话原件投影。"""
@@ -352,24 +377,6 @@ class ConversationContext:
             if judge_count > 0
             else []
         )
-        people_history = None
-        if (
-            messages
-            and person_id is not None
-            and self._people is not None
-            and self._people_config.history_in_reply_enabled
-        ):
-            try:
-                people_history = await asyncio.to_thread(
-                    self._people.recall_group,
-                    person_id,
-                    limit=self._people_config.history_in_reply_limit,
-                    current_platform=target.channel,
-                    use_local_aliases=self._people_config.profile_alias_maintenance_in_reply_enabled,
-                    use_local_content=self._people_config.profile_content_maintenance_in_reply_enabled,
-                )
-            except sqlite3.Error as error:
-                logger.warning("读取回复人物资料失败，原因类型：%s", type(error).__name__)
         history_ids = (*experience_ids, *(record.id for record in [*history, *messages]))
         history_route = ConversationKey.from_perception(target) if target.route else None
         route_key = history_route.language_scope_key() if history_route is not None else None
@@ -408,7 +415,6 @@ class ConversationContext:
             with_interests=bool(interests_state),
             history_ids=frozen_history.history_ids if frozen_history is not None else history_ids,
             working_context=working_context,
-            people_history=people_history,
             social_context=social_context,
             inbox_attention=inbox_attention,
             can_quote=can_quote,

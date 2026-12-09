@@ -1211,6 +1211,11 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             and allows_inbox_conversation(ConversationKey.from_scope_key(route))
         )
 
+    profile_refresh = (
+        ProfileRefresh(resource_memory, clock)
+        if resource_memory is not None and clock is not None
+        else None
+    )
     register_resource_routes(
         app,
         require_ready,
@@ -1225,6 +1230,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         clock=clock,
         inbox=inbox_store,
         can_show_summary=can_show_summary,
+        profile_refresh=profile_refresh,
         suggest_emoji_replacement=suggest_emoji_replacement,
         emoji_vector_coverage=embedding_progress.emoji_coverage if embedding_progress else None,
         bridge=bridge,
@@ -1393,9 +1399,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         memory=resource_memory,
         social_ledger=social_ledger,
         timeline=timeline,
-        refresh=ProfileRefresh(resource_memory, clock)
-        if resource_memory is not None and clock is not None
-        else None,
+        refresh=profile_refresh,
         allows_profile_source=can_show_summary,
         on_change=publish_console,
     )

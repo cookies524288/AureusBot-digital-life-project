@@ -432,6 +432,7 @@ class ConversationDelivery:
             (job.viewport.snapshot.body_text or "当前页没有消息。")
             if job.viewport is not None else job.messages
         )
+        people_history = await self._context.reply_people_history(job)
         request = replace(
             build_reply_request(
                 self._config.reply_organ,
@@ -473,11 +474,11 @@ class ConversationDelivery:
                 ),
                 people_context=(
                     format_people_context_group(
-                        job.people_history,
+                        people_history,
                         job.person_id,
                         MAX_RECALL_CHARS - len(recall_text) - (2 if recall_text else 0),
                     )
-                    if job.person_id is not None and job.people_history is not None
+                    if job.person_id is not None and people_history is not None
                     else ""
                 ),
             ),

@@ -97,6 +97,7 @@ class MemorySummaryIndex(MemoryIndexStore):
                 conn,
                 check,
                 allows or (lambda source_scope: source_scope == summary_scope),
+                person_for_claim=self.summary_person_for_claim,
             ):
                 yield KnowledgeItem(kind, memory)
         if (
@@ -189,6 +190,8 @@ class MemorySummaryIndex(MemoryIndexStore):
         summary_scope: SummaryScope | None = None,
         fact_only: bool | None = None,
         include_user_extractions: bool = True,
+        person_keys: Sequence[str] | None = None,
+        window_person_keys: Sequence[str] | None = None,
     ) -> list[MemoryHit]:
         """只召回所选空间中当前内容和启用状态仍匹配的知识。"""
         if not self._config.knowledge_vector_enabled or limit <= 0:
@@ -200,6 +203,12 @@ class MemorySummaryIndex(MemoryIndexStore):
             items = (
                 item
                 for item in self._knowledge_items(conn, summary_scope)
+                if person_keys is None or item.memory.person_key in person_keys
+                if person_keys is None or item.memory.source.table != "profile_summary"
+                or self._profile_summaries is not None
+                if window_person_keys is None
+                or item.memory.person_key is None
+                or item.memory.person_key in window_person_keys
                 if (fact_only is None or (item.kind in ("fact", "candidate")) == fact_only)
                 and (include_user_extractions or item.kind != "candidate")
                 and (summary_scope is not None or item.kind not in ("summary", "fact"))
@@ -567,3 +576,24 @@ class MemorySummaryIndex(MemoryIndexStore):
             if not allows(target):
                 return [hit for hit in verified if not hit.requires_summary_recheck]
             return verified
+
+    def recheck_profile_hits(self, hits: Sequence[MemoryHit]) -> list[MemoryHit]:
+        """重新查询画像提供器，只保留仍可见且正文未变的自动画像。"""
+        if not any(hit.requires_profile_recheck for hit in hits):
+            return list(hits)
+        current = {
+            (person_id, text)
+            for person_id, _name, text in (
+                self._profile_summaries() if self._profile_summaries else ()
+            )
+        }
+        return [
+            hit
+            for hit in hits
+            if not hit.requires_profile_recheck
+            or (
+                hit.source is not None
+                and type(hit.source.key[0]) is int
+                and (hit.source.key[0], hit.text) in current
+            )
+        ]

@@ -76,8 +76,8 @@ from aureus.organs import (
     OrganResponse,
     join_prompt,
 )
-from aureus.people import PersonRecallGroup
 from aureus.timeline import (
+    ActorType,
     TimelineDatabase,
     TimelineQuery,
     TimelineRecord,
@@ -172,6 +172,7 @@ class RoundViewport:
     """当前回合实际交给规划器的最后一页。"""
 
     snapshot: PseudoCliSnapshot
+    page: ViewportPage | None = None
 
 
 @dataclass(frozen=True)
@@ -211,7 +212,6 @@ class _ReplyJob:
     dynamic_context: str = ""
     planner_emotion_context: str = ""
     replyer_emotion_context: str = ""
-    people_history: PersonRecallGroup | None = None
     social_context: str = ""
     session_context: str = ""
     session_scope: str = ""
@@ -269,6 +269,24 @@ class _ReplyJob:
         Callable[[OpenLoopOperation, Callable[[], bool]], Awaitable[str]] | None
     ) = None
     expression: ExpressionReading = field(default_factory=ExpressionReading)
+
+    @property
+    def window_people(self) -> tuple[int, ...] | None:
+        route = self.history_route
+        page = self.viewport.page if self.viewport and self.viewport.page else self.viewport_page
+        records = page.messages if page is not None else (*self.history, *self.messages)
+        if route is None or route.kind != "group":
+            return None
+        return tuple(
+            dict.fromkeys(
+                person
+                for record in records
+                if record.actor_type in (ActorType.USER, ActorType.PERSON)
+                and record_route(record) == route
+                and not record.metadata.get("qq_social_notice")
+                and (person := _person_id_of(record)) is not None
+            )
+        )
 
     def quote_distance(self, target: TimelineRecord, *, now: datetime) -> QuoteDistance:
         """按本轮冻结的 history/messages 计算最终目标距离。"""

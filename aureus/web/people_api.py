@@ -87,6 +87,11 @@ def register_people_routes(
     """
     bridge = bridge if bridge is not None else SameLoopBridge()
 
+    def refresh_visible(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
+        return refresh is not None and allows_profile_source is not None and refresh.visible(
+            conn, row, allows_profile_source
+        )
+
     def notify() -> None:
         if on_change is not None:
             on_change("people")
@@ -138,7 +143,7 @@ def register_people_routes(
         include_profile_details: bool = False,
     ) -> dict[str, Any]:
         value = affinity.current(person.id) if affinity else None
-        profiles = directory.platform_profiles(person.id)
+        profiles = directory.platform_profiles(person.id, refresh_visible=refresh_visible)
         sections = [profile.summary for profile in profiles if profile.summary]
         item = card_fields(
             person,
@@ -171,16 +176,16 @@ def register_people_routes(
             if attention_service is not None
             else frozenset()
         )
-        for item in people.overview(limit=500, extra_ids=special, affinity=affinity):
+        for item in people.overview(
+            limit=None, extra_ids=special, affinity=affinity, refresh_visible=refresh_visible
+        ):
             person = item.person
             if person.is_user or person.id in special:
                 group = "special"
             elif item.robot is not None:
                 group = "robots"
-            elif item.affinity_recorded or item.has_history:
-                group = "others"
             else:
-                continue
+                group = "others"
             card = card_fields(
                 person,
                 list(item.accounts),

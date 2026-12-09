@@ -127,6 +127,7 @@ def knowledge_summaries(
     since: datetime | None = None,
     through: datetime | None = None,
     sources: Sequence[MemorySource] = (),
+    person_for_claim: PersonForClaim | None = None,
 ) -> Iterator[tuple[Literal["summary", "fact"], HistoricalMemory]]:
     """读取仍具活跃原件和有效平台证据的摘要与事实。"""
     filters = []
@@ -179,6 +180,11 @@ def knowledge_summaries(
             and _source_exists(connection, scope, row, check)
         ]
         for row in active:
+            person_id = (
+                person_for_claim(connection, scope, row["sender_id"])
+                if person_for_claim is not None and row["sender_id"]
+                else None
+            )
             yield (
                 "fact",
                 HistoricalMemory(
@@ -187,6 +193,7 @@ def knowledge_summaries(
                     "会话事实",
                     recorded_at=timestamp,
                     evidence=_evidence(scope, row),
+                    person_key=f"aureus:{person_id}" if person_id is not None else None,
                 ),
             )
         if len(active) == len(facts) and all(row["edited_content"] is None for row in active):
@@ -513,6 +520,9 @@ def search_summaries(
     *,
     since: datetime | None,
     before: datetime | None,
+    person_ids: frozenset[int] | None = None,
+    person_for_claim: PersonForClaim | None = None,
+    include_shared: bool = False,
 ) -> list[SummaryHit]:
     """只召回本范围仍有真实来源的事实，不召回自由叙述或旧值。"""
     terms = {word.strip().casefold() for word in keywords if word.strip()}
@@ -521,6 +531,14 @@ def search_summaries(
     hits = []
     for row in _facts(connection, scope):
         text = row["edited_content"] or row["text"]
+        if person_ids is not None and (row["sender_id"] or not include_shared):
+            person_id = (
+                person_for_claim(connection, scope, row["sender_id"])
+                if person_for_claim is not None and row["sender_id"]
+                else None
+            )
+            if person_id not in person_ids:
+                continue
         relevance = sum(word in text.casefold() for word in terms)
         timestamp = datetime.fromisoformat(row["recorded_at"])
         if (
@@ -550,6 +568,9 @@ def search_authorized_summaries(
     *,
     since: datetime | None,
     before: datetime | None,
+    person_ids: frozenset[int] | None = None,
+    person_for_claim: PersonForClaim | None = None,
+    include_shared: bool = False,
 ) -> list[SummaryHit]:
     """跨会话读取获准的派生事实，不开放平台原文。"""
     scopes = authorized_summary_scopes(connection, allow_scope)
@@ -565,6 +586,9 @@ def search_authorized_summaries(
                     limit,
                     since=since,
                     before=before,
+                    person_ids=person_ids,
+                    person_for_claim=person_for_claim,
+                    include_shared=include_shared,
                 )
             )
     current = authorized_summary_scopes(connection, allow_scope)

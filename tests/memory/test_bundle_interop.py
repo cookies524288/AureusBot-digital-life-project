@@ -355,3 +355,48 @@ def test_fixed_source_bidirectional_v1_and_v2(tmp_path: Path) -> None:
     finally:
         index.close()
         timeline.close()
+
+
+def test_bound_bundle_profile_can_be_recalled(tmp_path: Path) -> None:
+    from aureus.common.sqlite import write_transaction
+    from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
+
+    path = tmp_path / "people.db"
+    people = PeopleDirectory(path, ManualClock(NOW))
+    people.open()
+    try:
+        people.publish_history(
+            [
+                HistoricalRecord(
+                    instance="old",
+                    kind=HistoricalKind.PROFILE,
+                    source_key="a",
+                    subject_key="key",
+                    account=("qq", "100"),
+                )
+            ]
+        )
+        person = people.find("qq", "100")
+        assert person is not None
+        record = HistoricalRecord(
+            instance="amembundle:test",
+            kind=HistoricalKind.PROFILE_SNAPSHOT,
+            source_key="snapshot",
+            subject_key="key",
+            summary="包内画像",
+        )
+        with write_transaction(path, operation="test.publish") as conn:
+            people.publish_bundle_profiles(conn, "installation", [record])
+            assert (
+                conn.execute(
+                    "SELECT person_id FROM historical_person_keys "
+                    "WHERE instance=? AND person_key=?",
+                    (record.instance, record.subject_key),
+                ).fetchone()[0]
+                == person.id
+            )
+        assert people.overview()[0].profile_summary == record.summary
+        group = people.recall_group_for_account("qq", "100")
+        assert group is not None and group[1].platforms[0].summary == record.summary
+    finally:
+        people.close()

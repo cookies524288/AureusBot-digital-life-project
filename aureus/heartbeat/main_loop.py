@@ -134,6 +134,7 @@ from aureus.heartbeat.perception import (
 from aureus.heartbeat.platform_history import PlatformHistory
 from aureus.heartbeat.proactive_coordinator import ProactiveCoordinator
 from aureus.heartbeat.profile_memory_coordinator import ProfileMemoryCoordinator
+from aureus.heartbeat.profile_refresh import ProfileRefresh
 from aureus.heartbeat.pseudo_cli import PseudoCliSnapshot
 from aureus.heartbeat.qq_social import QQSocialReceipts
 from aureus.heartbeat.quote_distance import QuoteReceipts
@@ -493,6 +494,7 @@ class Heartbeat:
                     return person.id if person is not None else None
 
                 memory.summary_person_for_claim = claim_person
+                people.profile_refresh_visible = ProfileRefresh(memory, clock).visible
         self._profile_memory = ProfileMemoryCoordinator(
             clock, memory, enabled=profile_refresh_enabled and not config.roleplay_mode
         )

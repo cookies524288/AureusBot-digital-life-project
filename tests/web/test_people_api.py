@@ -66,6 +66,17 @@ def people_rig(tmp_path: Path) -> Iterator[tuple[Rig, PeopleDirectory]]:
         rig.close()
 
 
+def test_people_overview_lists_every_met_contact(people_rig: tuple[Rig, PeopleDirectory]) -> None:
+    rig, people = people_rig
+    expected = {people.meet("qq", str(account)).id for account in range(501)}
+    set_password(rig)
+    with rig.client() as client:
+        login(client, GOOD)
+        response = client.get("/api/people/overview")
+    assert response.status_code == 200
+    assert {row["person_id"] for row in response.json()["others"]} == expected
+
+
 def test_people_routes_authentication_groups_and_special_updates(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -210,7 +221,7 @@ def test_people_routes_authentication_groups_and_special_updates(
             for endpoint in endpoints:
                 assert "已授权摘要" not in client.get(endpoint).text
 
-            def revoked(person_id: int) -> tuple[PersonPlatformProfile, ...]:
+            def revoked(person_id: int, **_kwargs: object) -> tuple[PersonPlatformProfile, ...]:
                 rig.sessions.revoke_all()
                 return (PersonPlatformProfile("qq", "已失权的结果", (), 1, person_id, 1, 1),)
 

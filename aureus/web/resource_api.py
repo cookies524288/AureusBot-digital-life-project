@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from aureus.common import Clock, SystemClock
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_store import InboxStore
+from aureus.heartbeat.profile_refresh import ProfileRefresh
 from aureus.memory import (
     MAX_DETAIL,
     MAX_EXAMPLE,
@@ -215,6 +216,7 @@ def register_resource_routes(
     clock: Clock | None = None,
     inbox: InboxStore | None = None,
     can_show_summary: Callable[[SummaryScope], bool] | None = None,
+    profile_refresh: ProfileRefresh | None = None,
     suggest_emoji_replacement: Callable[[OrganRequest], Awaitable[OrganResponse]] | None = None,
     emoji_vector_coverage: Callable[[], Awaitable[dict[str, object] | None]] | None = None,
     bridge: Bridge | None = None,
@@ -591,6 +593,9 @@ def register_resource_routes(
                 offset,
                 limit,
                 include_versions=include_versions,
+                refresh_visible=lambda conn, row: profile_refresh is not None
+                and can_show_summary is not None
+                and profile_refresh.visible(conn, row, can_show_summary),
             )
             if people
             else ([], 0)

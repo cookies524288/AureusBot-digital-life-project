@@ -19,9 +19,12 @@ from aureus.memory import (
     MemoryGraphSource,
     MemoryIndex,
     MemorySource,
+    parse_delta,
 )
 from aureus.memory import index_store as index_module
 from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord
+from tests.heartbeat.test_memory_summary import Rig, _answer
+from tests.heartbeat.test_memory_summary import rig as rig
 
 
 @pytest.fixture
@@ -39,6 +42,62 @@ def opened(tmp_path: Path) -> Iterator[tuple[TimelineDatabase, MemoryIndex]]:
 
 def describe(record: TimelineRecord) -> MemoryEntry | None:
     return MemoryEntry("用户", record.content) if record.event_type == "diary_written" else None
+
+
+@pytest.mark.parametrize("rig", [True], indirect=True)
+@pytest.mark.asyncio
+async def test_person_recall_filters_facts_profiles_and_history(rig: Rig) -> None:
+    index = rig.index
+    for number, sender in enumerate(("200", "201"), start=1):
+        message = f"place-{number}"
+        place = f"晴桂巷{number}号"
+        excerpt = f"我住在{place}。"
+        rig.add(message, excerpt, sender=sender)
+        rig.add(f"context-{number}", "合成上下文")
+        window = rig.window()
+        delta = parse_delta(_answer(place, excerpt, message=message, sender=sender), window)
+        assert await index.async_commit_summary(window, delta, rig.source.check_window)
+    index.summary_person_for_claim = lambda _conn, _scope, sender: {"200": 1, "201": 2}.get(sender)
+    keys = ("aureus:1", "maibot:fixture:one")
+    for allows in (None, lambda scope: scope == rig.scope):
+        index.summary_scope_allowed = allows
+        hits = index.search(["晴桂巷"], (), 5, person_key=keys, summary_scope=rig.scope)
+        assert [hit.text for hit in hits] == ["阿青：居住地点是晴桂巷1号。"]
+
+    profiles = [(1, "甲", "甲画像"), (2, "乙", "乙画像")]
+    index._profile_summaries = lambda: profiles
+    for number, key in enumerate((keys[1], "maibot:fixture:two"), start=1):
+        source = MemorySource("fixture", "memory", "paragraphs", (number,))
+        index.publish([HistoricalMemory(source, f"档案{number}", person_key=key)])
+    batch = index.knowledge_missing("synthetic")
+    await index.publish_knowledge_vectors("synthetic", batch, [(1.0,)] * len(batch))
+    profile_source = MemorySource("aureus", "people", "profile_summary", (1,))
+    with closing(open_connection(rig.path, read_only=True)) as connection:
+        assert connection.execute(
+            "SELECT count(*) FROM memory_knowledge_vectors "
+            "WHERE embedding_space='synthetic' AND item_kind='profile' AND item_key=?",
+            (profile_source.encode(),),
+        ).fetchone()[0] == 1
+
+    def search() -> set[str]:
+        hits = index.search_knowledge_vectors(
+            "synthetic", (1.0,), 20, summary_scope=rig.scope, person_keys=keys
+        )
+        return {hit.text for hit in hits}
+
+    before_revocation = index.search_knowledge_vectors(
+        "synthetic", (1.0,), 20, summary_scope=rig.scope, person_keys=keys
+    )
+    assert {hit.text for hit in before_revocation} == {
+        "阿青：居住地点是晴桂巷1号。",
+        "甲画像",
+        "档案1",
+    }
+    profiles.clear()
+    assert search() == {"阿青：居住地点是晴桂巷1号。", "档案1"}
+    assert "甲画像" not in {
+        hit.text for hit in index.recheck_profile_hits(before_revocation)
+    }
 
 
 def test_incremental_batches_skip_and_resume_cursor(
