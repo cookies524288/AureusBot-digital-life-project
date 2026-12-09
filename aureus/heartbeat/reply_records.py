@@ -200,6 +200,8 @@ def delivery_callbacks(
             details["stage_timings"] = timing.observe_delivery(segment, total)
             if (first_token_ms := timing.total_first_token_ms()) is not None:
                 details["total_first_token_ms"] = first_token_ms
+            if (end_to_end_ms := timing.total_end_to_end_ms()) is not None:
+                details["total_end_to_end_ms"] = end_to_end_ms
         if defer is not None:
             settled = True
             defer(lambda: record_confirmed(details))

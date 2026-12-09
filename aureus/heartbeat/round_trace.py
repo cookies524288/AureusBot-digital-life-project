@@ -178,7 +178,12 @@ async def observed_organ_call(caller: OrganCaller, request: OrganRequest) -> Org
 
     try:
         if isinstance(caller, SafetyGateway):
-            response = await caller.call(request, measurement=measure())
+            response = await caller.call(
+                request,
+                measurement=measure(),
+                wait_measurement=timing.phase("gateway_wait_ms"),
+                bookkeeping_measurement=timing.phase("bookkeeping_ms"),
+            )
         else:
             with measure():
                 response = await caller.call(request)

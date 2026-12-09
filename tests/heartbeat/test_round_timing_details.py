@@ -1,6 +1,9 @@
 """3.76 调用详情数据结构的离线测试。"""
 
+from datetime import UTC, datetime, timedelta
+
 from aureus.heartbeat import round_timing
+from aureus.heartbeat.heartbeat_inbox import _received_wait_seconds
 
 
 def test_total_first_token_excludes_queue_wait_without_double_counting_debounce(
@@ -18,7 +21,11 @@ def test_first_token_example_counts_only_queue_wait(monkeypatch) -> None:
     values = iter([11.0, 15.0])
     monkeypatch.setattr(round_timing, "monotonic", lambda: next(values))
     timing = round_timing.RoundTiming(queued_at=5.0, debounce_until=7.0)
-    assert timing.metadata() == {"inbox_wait_ms": 6000, "debounce_ms": 2000}
+    assert timing.metadata() == {
+        "inbox_wait_ms": 6000,
+        "debounce_ms": 2000,
+        "channel_wait_ms": 0,
+    }
     timing.observe_delivery(1, 1)
     assert timing.total_first_token_ms() == 4000
 
@@ -35,6 +42,23 @@ def test_total_is_zero_when_stage_missing(monkeypatch) -> None:
     monkeypatch.setattr(round_timing, "monotonic", lambda: 10.0)
     timing = round_timing.RoundTiming(queued_at=10.0)
     assert timing.total_first_token_ms() is None
+
+
+def test_channel_wait_and_end_to_end(monkeypatch) -> None:
+    values = iter([5.0, 7.5])
+    monkeypatch.setattr(round_timing, "monotonic", lambda: next(values))
+    timing = round_timing.RoundTiming(queued_at=5.0, channel_wait_ms=2500)
+    assert timing.metadata()["channel_wait_ms"] == 2500
+    assert timing.total_end_to_end_ms() is None
+    timing.observe_delivery(1, 1)
+    metadata = timing.metadata()
+    assert timing.total_end_to_end_ms() == 2500 + metadata["first_delivery_ms"]
+
+
+def test_total_end_to_end_none_before_delivery(monkeypatch) -> None:
+    monkeypatch.setattr(round_timing, "monotonic", lambda: 10.0)
+    timing = round_timing.RoundTiming(queued_at=10.0, channel_wait_ms=500)
+    assert timing.total_end_to_end_ms() is None
 
 
 def test_call_records_keep_failures_and_missing_durations(monkeypatch) -> None:
@@ -78,3 +102,13 @@ def test_running_call_snapshot_has_elapsed_without_fabricating_completion(monkey
     assert call.snapshot(now=2.125)["status"] == "running"
     assert call.snapshot(now=2.125)["duration_ms"] == 125
     assert call.duration_ms is None
+
+
+def test_heard_received_wait_clamps_to_wake_time() -> None:
+    woke = datetime(2026, 12, 8, tzinfo=UTC)
+    received = woke - timedelta(days=1)
+    queued = woke + timedelta(seconds=2)
+    assert _received_wait_seconds(received, queued, woke) == 2
+    assert _received_wait_seconds(woke, queued, None) == 2
+    assert _received_wait_seconds(queued, woke, None) == 0
+    assert _received_wait_seconds(None, queued, woke) == 0

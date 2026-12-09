@@ -156,6 +156,7 @@ class _Heard:
     is_user: bool
     residence: InboxResidence | None = None
     queued_at: float = field(default_factory=timing_now)
+    received_wait_seconds: float = 0.0
 
     def recall_key(self) -> PrefetchKey:
         target = self.perception

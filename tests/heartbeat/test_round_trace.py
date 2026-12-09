@@ -65,7 +65,9 @@ async def test_stage_timings_present_and_monotonic(
         "planner_ms": 2000,
         "replyer_ms": 3000,
         "split_ms": 0,
+        "channel_wait_ms": 0,
     }
+    assert reference.metadata.get("total_end_to_end_ms") is None
     [first] = harness.sent
     assert first.kind is MessageKind.REPLY and first.confirm_delivery is not None
     assert harness.records(EVENT_REPLY_DELIVERED) == []
@@ -77,6 +79,7 @@ async def test_stage_timings_present_and_monotonic(
     [first_record] = harness.records(EVENT_REPLY_DELIVERED)
     assert first_record.metadata["stage_timings"] == {**before_delivery, "first_delivery_ms": 6000}
     assert first_record.metadata["total_first_token_ms"] == 6000
+    assert first_record.metadata["total_end_to_end_ms"] == 6000
     assert first_record.metadata["organ_calls"] == reference.metadata["organ_calls"]
     assert "actions" not in first_record.metadata
 
@@ -217,7 +220,11 @@ def test_round_wait_reports_only_debounce_window_not_later_queue_time(
 ) -> None:
     monkeypatch.setattr(round_timing, "monotonic", lambda: 11)
     timing = round_timing.RoundTiming(queued_at=5, debounce_until=7)
-    assert timing.metadata() == {"inbox_wait_ms": 6000, "debounce_ms": 2000}
+    assert timing.metadata() == {
+        "inbox_wait_ms": 6000,
+        "debounce_ms": 2000,
+        "channel_wait_ms": 0,
+    }
 
 
 @pytest.mark.asyncio

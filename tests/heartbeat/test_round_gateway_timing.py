@@ -37,6 +37,14 @@ async def test_gateway_wait_rejection_and_bookkeeping_are_not_execution_time(
 
     monkeypatch.setattr(harness.ledger, "record_with_retry", slow_record)
     token = CURRENT_TRACE.set(SimpleNamespace(timing=timing))
+    original_admit = gateway._admit
+
+    def timed_admit(request):
+        nonlocal now
+        original_admit(request)
+        now += 0.125
+
+    monkeypatch.setattr(gateway, "_admit", timed_admit)
     try:
         async with gateway._call_permits:
             admitted = asyncio.create_task(observed_organ_call(gateway, harness.request()))
@@ -58,3 +66,5 @@ async def test_gateway_wait_rejection_and_bookkeeping_are_not_execution_time(
         ("completed", 375),
         ("rejected", None),
     ]
+    assert timing.metadata()["gateway_wait_ms"] == 18125
+    assert timing.metadata()["bookkeeping_ms"] == 4000

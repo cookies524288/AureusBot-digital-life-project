@@ -6,7 +6,14 @@ from dataclasses import dataclass, field
 from time import monotonic
 from typing import Literal
 
-type Phase = Literal["context_ms", "planner_ms", "replyer_ms", "split_ms"]
+type Phase = Literal[
+    "context_ms",
+    "planner_ms",
+    "replyer_ms",
+    "split_ms",
+    "gateway_wait_ms",
+    "bookkeeping_ms",
+]
 type CallStatus = Literal["running", "completed", "failed", "rejected"]
 type ToolStatus = Literal["requested", "completed", "failed", "rejected", "not_run"]
 
@@ -69,7 +76,13 @@ class RoundToolCall:
 class RoundTiming:
     """记录真实发生的阶段；缺失的阶段不冒充零耗时。"""
 
-    def __init__(self, queued_at: float, debounce_until: float | None = None) -> None:
+    def __init__(
+        self,
+        queued_at: float,
+        debounce_until: float | None = None,
+        *,
+        channel_wait_ms: int = 0,
+    ) -> None:
         self._queued_at = queued_at
         started = timing_now()
         self._elapsed = {
@@ -77,6 +90,7 @@ class RoundTiming:
             "debounce_ms": max(0.0, min(started, debounce_until) - queued_at)
             if debounce_until is not None
             else 0.0,
+            "channel_wait_ms": max(0, channel_wait_ms) / 1000,
         }
         self._confirmed_segments = 0
         self.calls: list[RoundCall] = []
@@ -163,6 +177,14 @@ class RoundTiming:
         if first_delivery is None:
             return None
         return max(0, first_delivery - metadata.get("inbox_wait_ms", 0))
+
+    def total_end_to_end_ms(self) -> int | None:
+        """返回从通道收件到首次投递确认的总时间。"""
+        metadata = self.metadata()
+        first_delivery = metadata.get("first_delivery_ms")
+        if first_delivery is None:
+            return None
+        return metadata.get("channel_wait_ms", 0) + first_delivery
 
     def calls_snapshot(self, now: float | None = None) -> list[dict[str, object]]:
         """获取器官调用快照；运行中调用包含实时耗时。"""

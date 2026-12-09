@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager, AsyncExitStack, nullcontext
 from dataclasses import replace
 from typing import Protocol
 
@@ -114,13 +114,20 @@ class SafetyGateway:
             logger.warning("失控拦截已关闭：调用频率和连续失败都不再受限制。")
 
     async def call(
-        self, request: OrganRequest, *, measurement: AbstractContextManager[None] | None = None
+        self,
+        request: OrganRequest,
+        *,
+        measurement: AbstractContextManager[None] | None = None,
+        wait_measurement: AbstractContextManager[None] | None = None,
+        bookkeeping_measurement: AbstractContextManager[None] | None = None,
     ) -> OrganResponse:
         """经过安全检查后调用器官。
 
         Args:
             request: 器官请求。
             measurement: 只包住总线执行的计时范围，不含等待许可、安全检查或记账。
+            wait_measurement: 包住许可等待和安全准入检查。
+            bookkeeping_measurement: 包住调用后的账本与审计收尾。
 
         Returns:
             器官的响应。
@@ -145,8 +152,9 @@ class SafetyGateway:
                 response = await self._bus.send(request)
             return response
 
-        async with self._call_permits:
-            return await self._call_admitted(request, invoke)
+        return await self._call_admitted(
+            request, invoke, self._call_permits, wait_measurement, bookkeeping_measurement
+        )
 
     async def rerank(self, request: RerankRequest) -> RerankResponse:
         """按与其他业务器官相同的预算、权限和精力约束重排序。"""
@@ -155,58 +163,76 @@ class SafetyGateway:
     async def test_model(self, probe: Callable[[], Awaitable[OrganResponse]]) -> OrganResponse:
         """手动测试走同一套预算和记账，独立于后台器官的失败计数和并发许可（3.53）。"""
         request = OrganRequest(organ_id="model_test", prompt="", purpose=CallPurpose.USER_REPLY)
-        async with self._test_permits:
-            return await self._call_admitted(request, probe)
+        return await self._call_admitted(request, probe, self._test_permits)
 
     async def _call_admitted(
-        self, request: OrganRequest, invoke: Callable[[], Awaitable[OrganResponse]]
+        self,
+        request: OrganRequest,
+        invoke: Callable[[], Awaitable[OrganResponse]],
+        permits: asyncio.Semaphore,
+        wait_measurement: AbstractContextManager[None] | None = None,
+        bookkeeping_measurement: AbstractContextManager[None] | None = None,
     ) -> OrganResponse:
-        """持有并发许可时的完整流程：检查 → 调用器官 → 收尾。"""
+        """等待窗口截止于准入检查，许可则持有到记账结束（D351）。"""
         organ_id = request.organ_id
-        try:
-            self._admit(request)
-        except CallRejectedError as rejection:
-            logger.warning("%s", rejection)
-            await _wait_for_audit(
-                asyncio.create_task(
-                    self._note_to_timeline(
-                        EVENT_CALL_REJECTED,
-                        str(rejection),
-                        {"organ_id": organ_id, "kind": type(rejection).__name__},
+        bookkeeping = bookkeeping_measurement or nullcontext()
+        async with AsyncExitStack() as lifetime:
+            try:
+                with wait_measurement or nullcontext():
+                    await lifetime.enter_async_context(permits)
+                    self._admit(request)
+            except CallRejectedError as rejection:
+                logger.warning("%s", rejection)
+                with bookkeeping:
+                    await _wait_for_audit(
+                        asyncio.create_task(
+                            self._note_to_timeline(
+                                EVENT_CALL_REJECTED,
+                                str(rejection),
+                                {"organ_id": organ_id, "kind": type(rejection).__name__},
+                            )
+                        )
                     )
-                )
-            )
-            raise
+                raise
 
-        try:
-            response = await invoke()
-        except OrganCallCancelled as cancelled:
-            await self._record_usage(organ_id, cancelled.attempts)
-            raise
-        except OrganCallError as failure:
-            if not failure.skipped_by_circuit:
-                await self._finish(organ_id, failure.attempts, succeeded=False, detail=str(failure))
-            raise
-        except Exception as error:
-            # 器官自己出了错（代码问题）：不知道有没有花 token，账本里没有这次的记录。
-            await self._finish(
-                organ_id,
-                [],
-                succeeded=False,
-                detail=f"器官内部出错：{type(error).__name__}",
-            )
-            raise
-        if self._response_check is not None and (detail := self._response_check(request, response)):
-            attempts = [
-                replace(attempt, succeeded=False, failure_reason=detail)
-                if attempt.succeeded
-                else attempt
-                for attempt in response.attempts
-            ]
-            await self._finish(organ_id, attempts, succeeded=False, detail=detail)
-            raise OrganCallError(organ_id, [detail], attempts)
-        await self._finish(organ_id, response.attempts, succeeded=True, detail="")
-        return response
+            try:
+                response = await invoke()
+            except OrganCallCancelled as cancelled:
+                with bookkeeping:
+                    await self._record_usage(organ_id, cancelled.attempts)
+                raise
+            except OrganCallError as failure:
+                if not failure.skipped_by_circuit:
+                    with bookkeeping:
+                        await self._finish(
+                            organ_id, failure.attempts, succeeded=False, detail=str(failure)
+                        )
+                raise
+            except Exception as error:
+                # 器官自己出了错（代码问题）：不知道有没有花 token，账本里没有这次的记录。
+                with bookkeeping:
+                    await self._finish(
+                        organ_id,
+                        [],
+                        succeeded=False,
+                        detail=f"器官内部出错：{type(error).__name__}",
+                    )
+                raise
+            if self._response_check is not None and (
+                detail := self._response_check(request, response)
+            ):
+                attempts = [
+                    replace(attempt, succeeded=False, failure_reason=detail)
+                    if attempt.succeeded
+                    else attempt
+                    for attempt in response.attempts
+                ]
+                with bookkeeping:
+                    await self._finish(organ_id, attempts, succeeded=False, detail=detail)
+                raise OrganCallError(organ_id, [detail], attempts)
+            with bookkeeping:
+                await self._finish(organ_id, response.attempts, succeeded=True, detail="")
+            return response
 
     def _admit(self, request: OrganRequest) -> None:
         """放行前的全部检查。任何一项不通过就抛 CallRejectedError。"""

@@ -6,6 +6,7 @@ import asyncio
 import logging
 from collections.abc import Sequence
 from dataclasses import replace
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from aureus.attention import (
@@ -22,6 +23,7 @@ from aureus.heartbeat.events import (
     EVENT_MESSAGE,
     EVENT_PLANNING_INTERRUPTED,
 )
+from aureus.heartbeat.heartbeat_lifecycle import is_background_thought
 from aureus.heartbeat.heartbeat_navigation import LOBBY_TASK
 from aureus.heartbeat.heartbeat_routing import (
     _actor_type_of,
@@ -148,6 +150,16 @@ async def _take_inbox_priority(self: Heartbeat, inbox: InboxAttention) -> None:
             if inbox.allows(message.conversation)
         ]
     )
+
+
+def _preempt_background_thought(self: Heartbeat, reason: str) -> bool:
+    thought = self._thought
+    if (
+        thought is None or thought.task.done() or thought.replying_to or thought.initiative is not None
+        or not is_background_thought(thought)
+    ):
+        return False
+    return thought.task.cancel(reason)
 
 
 def _preempt_inbox(self: Heartbeat, inbox: InboxAttention, conversation: ConversationKey) -> None:
@@ -494,11 +506,19 @@ async def _take_in_perceptions(
                 and inbox.residence_started_at == direct_stay[1]
             ):
                 self._weariness.note_direct_contact()
+        received_at = None
+        if inbox_message is not None:
+            received_at = inbox_message.received_at or inbox_message.timestamp
         heard = _Heard(
             perception,
             record,
             person is not None and person.is_user and perception.trust is TrustLevel.VERIFIED_USER,
             message_residence,
+            received_wait_seconds=_received_wait_seconds(
+                received_at,
+                self._clock.now(),
+                self._downtime.woke_at if self._downtime else None,
+            ),
         )
         if inbox_message is None:
             heartbeat_flow.note_incoming(self, perception)
@@ -510,6 +530,16 @@ async def _take_in_perceptions(
             await self._initiative.note_user_message_async(record.timestamp)
     if received_for_residence and inbox is not None and inbox.residence is residence:
         inbox.renew(self._clock.now())
+
+
+def _received_wait_seconds(
+    received_at: datetime | None, now: datetime, woke_at: datetime | None
+) -> float:
+    """只计本次醒来后的通道等待；没有收件时间的来源按零处理。"""
+    if received_at is None:
+        return 0.0
+    start_at = received_at if woke_at is None else max(received_at, woke_at)
+    return max(0.0, (now - start_at).total_seconds())
 
 
 def _enqueue_reply(self: Heartbeat, heard: _Heard, priority: Priority) -> None:

@@ -134,6 +134,8 @@ def _round_metadata(thought: _Thought) -> dict[str, Any]:
                 metadata["planner_tools"] = tools
             if (total := timing.total_first_token_ms()) is not None:
                 metadata["total_first_token_ms"] = total
+            if (total := timing.total_end_to_end_ms()) is not None:
+                metadata["total_end_to_end_ms"] = total
     return metadata
 
 
@@ -158,6 +160,7 @@ def live_round_snapshot(
         "suggestion": asdict(trace.suggestion) if trace.suggestion is not None else None,
         "stage_timings": timing.metadata(),
         "total_first_token_ms": timing.total_first_token_ms(),
+        "total_end_to_end_ms": timing.total_end_to_end_ms(),
     }
 
 

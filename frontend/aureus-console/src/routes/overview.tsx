@@ -26,6 +26,7 @@ interface LiveRound {
   tools: Record<string, unknown>[];
   suggestion?: SuggestionSnapshot | null;
   total_first_token_ms: number | null;
+  total_end_to_end_ms?: number | null;
   background_only?: boolean;
   background_images?: BackgroundTrace;
 }
@@ -201,6 +202,7 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
     tools.some(tool => ['running', 'requested'].includes(String(tool.status))) ? 2 : -1);
   const active = terminal ? -1 : ongoing >= 0 ? ongoing : liveDetail ? Math.min(lastStarted + 1, flowStages.length - 1) : -1;
   const total = liveDetail?.total_first_token_ms ?? measured?.total_first_token_ms;
+  const endToEnd = liveDetail?.total_end_to_end_ms ?? measured?.total_end_to_end_ms;
   const completedBackground = [...round.events].reverse().find(record => record.event_type === 'background_images')?.metadata.background_images;
   const backgroundTrace = completedBackground && typeof completedBackground === 'object'
     ? completedBackground as BackgroundTrace : background;
@@ -225,7 +227,8 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
     </ol>
     {terminal && !calls.length && !tools.length && <p className="console-page-muted">没有调用记录</p>}
     <p className="console-flow-total">本轮总用时 · {failed ? '未送达' : typeof total === 'number' ? durationText(total)
-      : !terminal && (liveDetail || !round.events.length) ? '进行中' : '—'}</p>
+      : !terminal && (liveDetail || !round.events.length) ? '进行中' : '—'}
+      {typeof endToEnd === 'number' && ` · 端到端 ${durationText(endToEnd)}`}</p>
     <BackgroundImages trace={backgroundTrace} />
   </>;
 }
