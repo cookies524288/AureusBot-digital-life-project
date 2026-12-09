@@ -353,18 +353,22 @@
 | 3.208 | D345 | [伪 CLI 分页视野、`focus` 器官精选工作记忆、Prompt 缓存分层排序与唤醒收口大厅](tasks/3.208-pseudo-cli-viewport-focus-memory-and-wakeup.md) | 二次返工完成，待实机验收 |
 | 3.209 | D345 | [前端观察页「伪 CLI 窗口」实时快照与 `focus` 器官联动](tasks/3.209-monitor-pseudo-cli-window-and-focus-ui.md) | 二次返工完成，待实机验收 |
 
-### 3.210–3.217 · 模型级熔断隔离与回复链路延迟治理（D346–D353）
+### 3.210–3.221 · 熔断隔离、回复延迟治理与后端主链路修复（D346–D357）
 
 | 步骤 | 决定 | 任务单 | 状态 |
 |---|---|---|---|
 | 3.210 | D346 | [模型级熔断隔离](tasks/3.210-model-circuit-breaker.md) | 复审通过，待实机验收 |
-| 3.211 | D347 | [收件箱去重查询改走表达式索引](tasks/3.211-inbox-dedup-indexed-lookup.md) | 待实现（P0） |
-| 3.212 | D348 | [月度账本求和改走覆盖索引](tasks/3.212-ledger-month-budget-index.md) | 待实现（P0） |
+| 3.211 | D347 | [收件箱去重查询改走表达式索引](tasks/3.211-inbox-dedup-indexed-lookup.md) | 复审通过，待实机验收 |
+| 3.212 | D348 | [月度账本求和改走覆盖索引](tasks/3.212-ledger-month-budget-index.md) | 复审通过，待实机验收 |
 | 3.213 | D349 | [回复再审哨兵只认完整包裹](tasks/3.213-reply-review-sentinel-strict.md) | 待实现（P0） |
 | 3.214 | D350 | [表情选择取消等待加超时](tasks/3.214-emoji-cancel-bounded-wait.md) | 待实现（P1） |
 | 3.215 | D351 | [回复链路端到端计时与网关等待计时](tasks/3.215-reply-chain-end-to-end-timing.md) | 待实现（P1） |
 | 3.216 | D352 | [高优先级来信快速通道](tasks/3.216-priority-inbox-fast-path.md) | 待实现（P2） |
 | 3.217 | D353 | [规划工具与再审的墙钟预算及群聊翻阅可配置](tasks/3.217-planner-review-budgets-and-idle-config.md) | 待实现（P2） |
+| 3.218 | D354 | [人物画像召回、人际口径统一与自我回忆修复](tasks/3.218-people-profile-recall-and-memory-alignment.md) | 待实现 |
+| 3.219 | D355 | [伪 CLI 视口富化同步、大厅空闲唤醒解锁与主动进房后置记账修复](tasks/3.219-viewport-enrichment-lobby-wakeup-and-entered-delivery.md) | 待实现 |
+| 3.220 | D356 | [语言学习采样与在线表对齐、Worker 跨线程治理及运行期可靠性修复](tasks/3.220-language-runtime-worker-bridge-and-reliability.md) | 待实现 |
+| 3.221 | D357 | [中文错别字字频量纲与候选排序修复](tasks/3.221-chinese-typo-frequency-scale-and-ranking.md) | 待实现 |
 
 ### Phase 4 · 双手
 

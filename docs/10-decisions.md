@@ -10,11 +10,11 @@
 |---|---|---|
 | 核心原则（独立进程/无装饰/器官只给建议/时钟/数据根目录） | D1, D5, D6, D26, D28, D31, D38 | [归档 D1–D200](decisions-archive-d1-d200.md) |
 | 开发与交付流程（设计-实现-复审/不兜底/小步合入/模型分工） | D75, D77, D78, D102–D104, D112 | [归档 D1–D200](decisions-archive-d1-d200.md) |
-| 记忆与学习（工作记忆边界/Reranker/混合召回/语料策展/`focus` 精选工作记忆） | D125, D218, D293, D294, D296, D336, D337, D345 | 归档 + 本页 |
-| 人际、独白与表达（社交账本/内心独白/会话提示/语气纠错） | D295, D297–D299, D301–D304, D309, D320 | 本页 |
+| 记忆与学习（工作记忆边界/Reranker/混合召回/语料策展/`focus` 精选工作记忆/在线学习对齐） | D125, D218, D293, D294, D296, D336, D337, D345, D356 | 归档 + 本页 |
+| 人际、独白与表达（社交账本/内心独白/会话提示/语气纠错/画像召回与人际口径/错字字频） | D295, D297–D299, D301–D304, D309, D320, D354, D357 | 本页 |
 | 拟人行为与活跃内驱（预期差/多目标/厌倦/昼夜/全局无聊/心流耦合/唤醒极简收口大厅） | D338, D341–D345 | 本页 |
 | 规划器子代理与后台非阻塞派发（主规划器瘦身/单轮并发+等待/依赖开关） | D339 | 本页 |
-| 规划器模拟平台前端 UI（伪 CLI 分页视野/全平台目录/原生动作/观察页伪 CLI 窗口） | D340, D345 | 本页 |
+| 规划器模拟平台前端 UI（伪 CLI 分页视野/全平台目录/原生动作/观察页伪 CLI 窗口/视口同步与唤醒） | D340, D345, D355 | 本页 |
 | 平台与 QQ 空间（QZone 通道/预授权/Gallery 图库/表情与动图发送） | D300, D305, D306, D331 | 本页 |
 | 主机、迁移与并发（Alembic/WAL 备份/host-worker/门闩） | D246–D248, D272–D273 | 本页 |
 | 插件宿主与安全边界（UI 扩展点/后端能力/摘要绑定） | D263–D268 | 本页 |
@@ -417,3 +417,43 @@
 ### D353 · 规划工具与再审的墙钟预算及群聊翻阅可配置（2026-12-09，补充 D158、D103）
 
 决定：一、`planner_tool_budget_seconds` 默认 20 秒（0 关闭）；预算用完时停止继续查询，用现有终止工具（reply/wait/stop）再调用一次做最终决定，仍受单轮思考时限；二、再审窗口默认从 300 秒改为 60 秒，显式配置与范围不变；三、群聊空闲翻阅阈值从常量改为 `inbox_idle_before_reading_seconds`（默认 300 秒，0 表示不设门槛），默认行为不变；四、不改变 D158 的轮数/每轮工具数/总工具数上限，不改变 D103 的驳回上限与协议，不改变防抖档位、驻留或夜间心跳。实现见 [3.217](tasks/3.217-planner-review-budgets-and-idle-config.md)。
+
+### D354 · 人物画像召回、人际口径统一与自我回忆修复（2026-12-09，补充 D192、D294、D301）
+
+核查：上线排查发现人物画像长期无法召回、人际页与人物画像页用户不一致、以及“你还记得我喜欢什么吗”类自我回忆跳过全部运行时长期记忆。决定如下：
+1. **取消已持久化 `person_profile_snapshots` 的 6 小时硬 TTL 过期过滤**：AureusBot 不会重新生成 `person_profile_snapshots`，已入库快照不再因 `expires_at` 或 `occurred_at + 6h` 被隐藏或判定失效，仍受 `pending_reason IS NULL`、`NOT bundle_disabled` 与归属校验约束；保留原件 `expires_at` 字段，不改表结构。
+2. **记忆包（Bundle）画像补齐 `historical_person_keys` 归属**：`bundle_profiles.publish()` 在绑定到 `person_id` 时同事务 `INSERT OR IGNORE` 写入 `historical_person_keys(instance, person_key, person_id)`；并在 `history.init_schema()` 幂等回填已有库中已绑定（`person_id IS NOT NULL`）但缺键的 `amembundle:%` 画像记录，使 `_EDITABLE_PROFILE` 保持单一严格口径且存量记忆包立刻生效。
+3. **D301 自动画像刷新（`people_profile_refresh_versions`）接入消费链路**：在 `aureus/people/profile_refresh.py` 提供只读查询接口，把当前生效（`publish`/`adopt` 或 `rollback` 指向版本）的自动刷新画像接入四处：人际页概览摘要（`latest_profile_summaries`）、对话启发式召回与回复上下文（`platform_profiles` / `recall_group`）、长期记忆知识向量索引（`recall_profile_summaries`）、人物画像页浏览（`browse_profile_resources`）；若存在更新的人工正文覆盖（`local_profile_content` 或 `person_profile_overrides`）仍以人工覆盖优先。
+4. **人际页与人物画像页统一核心用户口径**：移除 `aureus/web/people_api.py` 中对无好感记录且无迁入历史的普通联系人的静默丢弃；`PeopleDirectory.overview()` 支持 `limit: int | None = None` 全量单快照读取，人际页概览不再被 500 人硬截断；未绑定账号的游离画像（`person_id IS NULL`）仍仅留在人物画像页便于排查，不在人际页伪造联系人。
+5. **迁入历史人物建档透传昵称**：`PeopleDirectory.publish_history` 与 `history.publish_in_transaction` / `_bind_account` 将 `record.name` 透传给 `_meet_id(..., display_name)`，遵守 D130 不覆盖用户手工改过的名字，仅替换空名或临时占位名（如 `QQ <账号>`）。
+6. **自我回忆（`_self_recall`）恢复运行时长期记忆召回**：`memory/summary_store.py` 的 `search_summaries` / `search_authorized_summaries` 支持可选 `person_ids: frozenset[int] | None` + `person_for_claim` 按人过滤，`MemoryIndex.search` 从 `person_keys` 提取 `aureus:<id>` 传入并去掉 `and person_keys is None` 的阻断；`knowledge_summaries` 为可解析出 `person_id` 的 `fact` 附上 `person_key=f"aureus:{person_id}"`，`MemorySummaryIndex.search_knowledge_vectors` 支持可选 `person_keys: Sequence[str] | None` 过滤，`ConversationRecall._vector_recall` 去掉 `or person_keys is not None` 提前返回并透传 `person_keys`；关系图 `_graph_recall` 因图节点未按人归属，暂保持自指查询时跳过以避免张冠李戴。
+7. **跨平台关联组展开**：`PeopleDirectory.memory_person_keys(person_id)` 复用 `linked_person_ids(person_id)` 返回整组所有成员的 `aureus:{pid}` 及 `maibot:{instance}:{key}`（有序去重）。
+
+实现见 [3.218](tasks/3.218-people-profile-recall-and-memory-alignment.md)。
+
+### D355 · 伪 CLI 视口富化同步、大厅空闲唤醒解锁与主动进房后置记账修复（2026-12-09，补充 D340、D345）
+
+核查：伪 CLI 视口模式、大厅空闲唤醒与主动进房投递存在三处主链路断层。决定如下：
+1. **伪 CLI 视口模式同步多媒体/引用/机器人富化，并消除 Replyer 历史重复与单目标丢失**：在 `ConversationFlow._generate_reply` 完成引用原文还原（`chat_history.references`）、缓存媒体描述（`inbox_media.cached_descriptions`）与实时看图/语音/表情富化（`inbox_media.enrich`），以及在视口构造阶段完成机器人发言人标记（`prompt_speakers`）后，按 `record.id > 0` 将富化后的 `TimelineRecord` 同步回 `job.viewport_page.messages` 并刷新 `job.viewport.snapshot`；在 `ConversationDelivery._reply()` 处于视口模式（`job.viewport is not None`）时，向 `build_reply_request` 传入 `history=()` 避免重复注入历史，并在多人批次锁定单目标（`plan.target_record_id` 或 `job.messages` 为子集）时在 `messages` 中保留当前已富化视口文本并明确标出本轮锁定回复的目标消息。
+2. **会话结束与 `rest()` 释放 `PlannerNavigation.current`，解锁 `natural_lobby_wakeup()`**：`PlannerNavigation.rest()` 同步清空 `self.current = None` 及翻页瞬态字段（`page_index`、`page_hops`、`pending_newer_count`、`page_anchor`、`last_scroll_note`）；自然聊天在 `_collect_outcome()` 正常结束（回复已投递或沉默/无回复收尾）且不存在活跃会话内等待（`conversation_wait is None`）或待执行换房/大厅导航（`pending_entry is None`、`pending_lobby is None`）时释放 `current`，避免首条对话后白天空闲主动行为永久停摆。
+3. **拆分 `ENTERED_TASK` 与 `CALLBACK_TASK`，恢复主动进房后置记账**：在 `heartbeat_outcomes.py` 中不再将 `ENTERED_TASK` 归入 `callback`；`allows_subagent` 校验与跳过 `_after_reply_delivery()` 仅针对子代理回调 `CALLBACK_TASK`。`ENTERED_TASK` 投递确认后正常执行 `_after_reply_delivery()`（日程承诺与结项、`_last_conversation_at`、`SocialLedger`、兴趣变更）、`_weariness.record_reply()` 与 `chat.consume_nudge()`；仅在 `selected.record.id > 0` 时写入 `metadata["in_reply_to"]`，无外部来信对象时不向外部发送系统 notice。
+
+实现见 [3.219](tasks/3.219-viewport-enrichment-lobby-wakeup-and-entered-delivery.md)。
+
+### D356 · 语言学习采样与在线表对齐、Worker 跨线程治理及运行期可靠性修复（2026-12-09，补充 D203、D241、D337、D345）
+
+核查：开启 `focus_working_memory_enabled` 后语言学习样本饥饿、在线学习表与统计/策展链路割裂，以及 Worker 终端重连、跨线程操作、人设账号热同步、桌面私聊可见性与连接句柄泄漏等问题影响长期运行稳定性。决定如下：
+1. **精选工作记忆模式下恢复日常消息语言学习采样**：在 `focus_working_memory_enabled=True` 时，来自已开启 `learning_source_allowed(scope)` 的外部人类来信（`record.id > 0`）进入回复批次处理时直接送入 `_collect_trimmed_learning()`（经 `PendingLearningBuffer` 按 `source_key` 去重），不再仅依赖精选工作记忆被容量淘汰时才收集样本；`tests/test_language_runtime.py` 中依赖会话学习开关或旧工作记忆裁切的用例显式配置前置开关以对齐 D337/D345 语义。
+2. **在线语言学习表 `language_online_terms`（`online:<id>`）接入使用统计、策展、去重与读模型**：`LanguageStore.record_usage` 支持解析 `online:<id>` 键并校验 `language_online_terms` 对应 `kind` 后写入 `language_usage`；`LanguageCuration._entries`、`language_workbench_store.py`（`curate_expression`、`deduplicate`、`disable_unused`）与 `LanguageStatsReadModel` 同步纳入 `language_online_terms` 与 `language_online_evidence`。
+3. **Worker 终端通道可重连且跨线程调用统一走 `CoreBridge`**：`Heartbeat` 提供 `detach_channel(name)` 并在 `_TerminalBridge.serve` 的 `finally` 中卸载 `"terminal"`；`_TerminalBridge`、`/control/shutdown`、`/control/restart` 与 `session_settings_api` 触发核心回调时统一经 `CoreBridge`（或 `core_loop`）投递回核心事件循环执行，不在 `aureus-web` 线程跨循环取消任务或调用 `_wake.set()`。
+4. **运行期状态与资源收口**：`Heartbeat.apply_identity_edit` 在用户称呼或账号变更时同步调用 `self._people.ensure_user(...)`，使重启前 QQ 主人识别立即生效；`QQDesktop._visibility(key)` 按是否为主人账号区分 `USER_ONLY` 与 `PRIVATE`；`FocusMemoryStore` 只读方法改用 `closing(self._connection())` 关闭 SQLite 连接；`heartbeat_delivery._collect_initiative` 在 `can_deliver` 闭包内实时比对 `self._initiative_handoff_generation == handoff_generation`。
+
+实现见 [3.220](tasks/3.220-language-runtime-worker-bridge-and-reliability.md)。
+
+### D357 · 中文错别字字频量纲与候选排序修复（2026-12-09，补充 D299）
+
+核查：`ChineseTypoGenerator.from_dictionaries` 把结巴 `Tokenizer.FREQ` 的原始词条频次（0–约 36 万）直接当作算法里的字频，而 BPP/MaiBot 原实现要求的是「把词典中所有含该字的词频累加后归一化到 0–1000」的汉字使用频率。实测 26703 个汉字中，原始量纲下 `min_freq=9` 放过 8854 个（含大量生僻字）；`min_freq=5000` 仍放过 678 个，且 `影→硬`（`硬` 归一化字频仅 10.2）仍会出现。第二个原因是候选排序 `sorted((权重, 候选字), reverse=True)` 在权重并列时按 Unicode 码点从大到小取前五，系统性偏向码点更高、通常更生僻的字；实测 `园` 的同音候选前五正是 `院/远/袁/缘/愿`，更常用的 `元/原/员` 排不进去；整词路径存在同样问题。
+
+决定：一、恢复上游字频口径：从结巴默认词典的「词→频次」表按字累加，归一化到 0–1000，作为 `character_frequency`；原始词频单独作为 `word_frequency` 供整词路径使用；字频表缓存到数据根目录 `cache/char_frequency.json`，缓存带 jieba 版本，升级后重建。二、`min_freq` 与 `_MAX_FREQUENCY_DROP=200` 只作用于归一化字频；`min_freq` 范围收紧为 0–1000，配置说明改为归一化字频。三、候选排序只按权重（稳定排序，并列保持拼音字典顺序），不再用候选字作第二排序键；整词路径同样按分数稳定排序。四、整词候选对齐上游：候选词必须在词频表中，且词频不低于原词频的 0.1，组合分数 `词频×0.7+归一化字频均值×0.3` 不低于 `min_freq`。不改其他错字参数、纠错权重、投递与撤回流程、配置键名。
+
+实现见 [3.221](tasks/3.221-chinese-typo-frequency-scale-and-ranking.md)。
