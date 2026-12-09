@@ -153,6 +153,7 @@ class MemoryEnv:
         heartbeat: HeartbeatConfig | None = None,
         *,
         body: Body | None = None,
+        subagent: bool = False,
     ) -> Heartbeat:
         stop = EmergencyStop(self.path / "halt.json", self.clock)
         rig = Heartbeat(
@@ -169,7 +170,7 @@ class MemoryEnv:
             ),
             config=(heartbeat or HeartbeatConfig(
                 recent_message_limit=1, shutdown_grace_seconds=0
-            )).model_copy(update={"planner_subagent_enabled": False}),
+            )).model_copy(update={"planner_subagent_enabled": subagent}),
             permissions=PermissionChecker(stop),
             emergency_stop=stop,
             timezone=self.calendar.timezone,
@@ -807,6 +808,18 @@ async def test_switch_hides_rule_and_prevents_search(env: MemoryEnv, config: Mem
     await env.exchange(env.build(config))
     assert "query_memory" not in {tool.name for tool in env.organs.requests[0].tools}
     assert not env.index.searches
+
+
+@pytest.mark.asyncio
+async def test_subagent_enabled_keeps_direct_memory_tool(env: MemoryEnv) -> None:
+    env.organs.keywords = None
+    await env.exchange(env.build(MemoryConfig(heuristic_recall_enabled=True), subagent=True))
+    planner = env.organs.requests[0]
+    names = {tool.name for tool in planner.tools}
+    assert {"query_memory", "subagent"} <= names
+    assert "query_memory：需要回忆以前的约定" in planner.prompt
+    assert "查长期记忆（含人物画像、共同经历）直接用 query_memory" in planner.prompt
+    assert "要查记忆、历史、聊天资料" not in planner.prompt
 
 
 @pytest.mark.asyncio

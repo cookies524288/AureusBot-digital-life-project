@@ -335,6 +335,8 @@
 1. **[3.201](tasks/3.201-planner-subagent-dispatch.md)（子代理任务派发）**：新增 `[heartbeat] planner_subagent_enabled`（默认 `True`）。开启后，向主 Planner 提供 `subagent` 工具，把自包含的查询或整理任务用自然语言交给子代理；子代理在独立上下文与有界工具循环中多轮调用被授权的更丰富工具集（包括既有记忆检索、平台历史、QQ 会话插件、会话笔记、已授权平台动作，以及本次一并开放给子代理的现有 `web_search` / `web_read` 联网查资料工具，均严格继承当前会话可见范围、权限与安全网关检查），完成后仅将精炼结论交还主 Planner。子代理禁止递归调用 `subagent`，也不拥有对外 `reply` 能力（守住「大模型是器官、状态与对外发言走主流程」原则）。子代理器官默认复用 `planner`，并允许高级用户在配置里通过 `planner_subagent_organ` 可选指定其他器官（留空即复用 `planner`）。
 2. **[3.202](tasks/3.202-planner-async-subagent.md)（高级子代理与单轮并发派发）**：新增 `[heartbeat] planner_subagent_async_enabled`（默认 `True`，依赖 `planner_subagent_enabled`）。开启后，子代理改为在后台异步运行：派发后立刻返回 `task_id`，不阻塞主思考槽与当前聊天；子代理结束时将结论封装为内部回调消息送回原会话并唤醒 Planner，由 Planner 自主决定继续回复、追派任务还是 `stop`。同时支持 Planner 在**同一轮决策中并发组合调用多个 `subagent` + `reply` + `wait`**（先执行本轮所有非终止工具，再合并处理 `reply` 与 `wait` 意愿），并提供 `subagent_status`、`subagent_cancel` 工具。同步为 `ConfigFieldMeta` 新增通用的 `depends_on` 依赖开关元数据，设置页自动联动置灰未满足前置条件的开关，控制台复用既有积木展示后台子代理状态。
 
+补充（2026-12-09）：记忆召回改为主 Planner 直连。开启 `planner_subagent_enabled` 时，主 Planner 仍保留 `query_memory` 工具与召回说明，不再把长期记忆检索整体交给子代理；`subagent` 用于多步查询、整理大量资料或执行获准操作，子代理自身仍保留记忆工具。
+
 ### D340 · 3.203–3.204 Planner 模拟平台前端 UI：大厅视图、会话导航与人类原生平台动作（2026-12-07）
 
 维护者指出当前小豆无法主动选择进入某个会话发言，拍板向 Planner 提供**模拟聊天软件前端 UI 的完整状态化交互界面**：根据 Planner 当前处于「会话外（大厅）」还是「会话内（聊天窗口）」，动态注入对应的未读角标与平台原生操作工具；所有记忆检索、历史翻查、网页搜索、会话笔记等后台查询整理继续完全留在 `subagent`。拆分为两步串行实现：

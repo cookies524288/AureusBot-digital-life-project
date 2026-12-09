@@ -63,7 +63,9 @@ async def test_subagent_only_returns_summary_to_parent(tmp_path: Path) -> None:
 
     async def main(request: OrganRequest) -> OrganResponse:
         main_requests.append(request)
-        assert {tool.name for tool in request.tools} == {"reply", "stop", "subagent"}
+        assert {tool.name for tool in request.tools} == {
+            "reply", "stop", "query_memory", "subagent",
+        }
         if not request.tool_history:
             return OrganResponse(
                 "planner", "", tool_calls=(ToolCall("subagent", "delegate", {"task": "查询草稿"}),)

@@ -8,23 +8,27 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from aureus.heartbeat.monologue import MONOLOGUE_MAX_CHARS, validate_monologue
 
 _SUBAGENT_GUIDANCE = (
-    "要查记忆、历史、聊天资料、笔记或公开网页，或执行获准平台操作时，"
-    "用自然语言派发 subagent。收到结论后决定 reply、stop 或已声明的 wait。"
+    "需要多步查询、整理大量资料或执行获准操作时，用自然语言派发 subagent。"
+    "收到结论后决定 reply、stop 或已声明的 wait。"
 )
 _ASYNC_SUBAGENT_GUIDANCE = (
-    "需要查询、整理或执行获准操作时，可在同一轮派发一个或多个 subagent，"
+    "需要多步查询、整理大量资料或执行获准操作时，可在同一轮派发一个或多个 subagent，"
     "仅在预计耗时较长（如联网搜索）且确实需要先打招呼时，才同轮使用 reply。"
-    "查询本地记忆或历史时，通常用 subagent 加 stop，收到结论后一次性回复。结论会回到原会话，"
-    "届时决定补充回复、继续派发或 stop。用 subagent_status 查看进度，"
+    "结论会回到原会话，届时决定补充回复、继续派发或 stop。用 subagent_status 查看进度，"
     "用 subagent_cancel 取消不再需要的任务。后台子代理不提供平台历史清理预览。"
+)
+_DIRECT_RECALL_GUIDANCE = (
+    ("query_memory", "查长期记忆（含人物画像、共同经历）直接用 query_memory"),
 )
 
 
 def subagent_guidance(names: set[str]) -> str:
-    """返回当前子代理工具对应的规划说明。"""
+    """返回当前工具组合对应的规划说明。"""
+    direct = "；".join(text for name, text in _DIRECT_RECALL_GUIDANCE if name in names)
+    prefix = f"{direct}。" if direct else ""
     if "subagent_status" in names:
-        return _ASYNC_SUBAGENT_GUIDANCE
-    return _SUBAGENT_GUIDANCE if "subagent" in names else ""
+        return prefix + _ASYNC_SUBAGENT_GUIDANCE
+    return prefix + _SUBAGENT_GUIDANCE if "subagent" in names else ""
 
 
 class _Arguments(BaseModel):

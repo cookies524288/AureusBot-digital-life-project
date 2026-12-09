@@ -695,7 +695,7 @@ def planner_tools(
         tools.append(
             PlannerTool(
                 "query_memory",
-                "按相关关键词读取获准访问的记忆，用工具结果继续规划。",
+                "按相关关键词直接读取获准访问的长期记忆，用工具结果继续规划。",
                 _QueryArguments,
                 _query,
                 category="memory",
@@ -768,12 +768,12 @@ def planner_tools(
         tools = [
             tool
             for tool in tools
-            if tool.name in {"reply", "stop", "wait", "robot_mark"}
+            if tool.name in {"reply", "stop", "wait", "robot_mark", "query_memory"}
         ]
         tools.append(
             PlannerTool(
                 "subagent",
-                "派发自包含的查询、整理或已授权操作。",
+                "派发需要多步查询、整理大量资料或执行获准操作的自包含子任务。",
                 _SubagentArguments,
                 lambda args: SubagentRequest(**args.model_dump(exclude={"monologue"})),
                 category="memory",

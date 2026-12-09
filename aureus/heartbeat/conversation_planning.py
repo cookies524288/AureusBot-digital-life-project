@@ -518,7 +518,7 @@ class ConversationPlanning:
             self._timezone,
             with_agenda=options.agenda,
             with_interests=options.interests,
-            with_recall=options.recall and not options.subagent,
+            with_recall=options.recall,
             jargon=jargon,
             with_expressions=options.expressions,
             heuristic_recall=heuristic_recall,

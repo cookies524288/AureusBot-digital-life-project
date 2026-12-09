@@ -259,7 +259,7 @@ _PLAN_RECALL = _template(
     "plan_recall_format",
     "召回关键词输出协议",
     "- query_memory：需要回忆以前的约定、共同经历或长期偏好时，"
-    "可以调用一次查询长期记忆。先读取工具结果，再判断是否发言；不需要时不要查。",
+    "可以调用查询长期记忆。先读取工具结果，再判断是否发言；不需要时不要查。",
     editable=False,
 )
 # 判断器官的输出格式。字段名和取值和 judging.parse_judgment 认的一致（D68）。
