@@ -2,14 +2,16 @@
 
 ## 当前基线
 
-- 3.208 二次返工已实现。Planner 跨大厅和会话保留工具历史与剩余轮数，回复按送达回执衔接下一轮。大厅动态提示和 FOCUS 边界已修正。两处超限模块已拆分。
-- 3.209 复用观察页现有按钮。状态或伪 CLI 任一请求进行时禁用刷新；两个按钮用例已纳入前端 351 项测试，正式控制台资源已单独提交并验证 190 个发布文件。
-- 离线验证证据见 [3.208 任务单](tasks/3.208-pseudo-cli-viewport-focus-memory-and-wakeup.md) 和 [3.209 任务单](tasks/3.209-monitor-pseudo-cli-window-and-focus-ui.md)。
+- 3.210 模型级熔断已实现并复审通过（D346，部分取代 D148 第四条的「服务商熔断」范围）。熔断键从服务商名改为模型配置名：同一模型跨器官共享，不同模型即使同服务商也互不影响；日志事件改为 `model_circuit_skip`，原因文案为「模型熔断冷却中」「模型熔断探测在途」。模块 `provider_breaker.py` 已改名 `model_breaker.py`，类改为 `ModelCircuitBreaker` / `ModelCircuitOpenError` / `ModelAttempt`。
+- 定向验证：pyright 0 errors；ruff check / format 通过；熔断 3 项、重排 10 项、索引构建 20 项、表达向量运行时 2 项测试通过。
+- 已知测试基线：语言学习运行时在返工前 f3d05f13 与本轮结果相同，均为 9 项失败、14 项通过；本次未跑全量套件。
 
 ## 待维护者实机验收
 
-用根目录 `Aureus.exe` 重启，查看观察页能否跟随大厅进入会话、翻页及回复，验证回复后仍展示 Planner 的视野。手动刷新时按钮应在两项查询完成后恢复。
+用根目录 `Aureus.exe` 重启，让新的熔断逻辑生效。观察点：本地聊天模型连续失败时，日志只出现该模型的 `model_circuit_skip`（provider 仍记录为 `local_embedding`），bge-m3、chinese-clip 和 qwen3-reranker 仍继续工作；恢复后该模型只放一次半开探测。
 
-## 已知测试基线
+## 坑
 
-语言学习运行时测试在返工前 f3d05f13 与本轮结果相同，均为 9 项失败、14 项通过，失败用例及参数一致。QQ 运行时与导航、送达回执最终组合 26 项通过。
+- `docs/10-decisions.md` 必须保持全文件 CRLF；修改后跑 `uv run python scripts/check_docs_hygiene.py`。
+- 熔断状态不持久化，模型配置热切换后重建；在途旧器官沿用旧状态。
+- 同一模型名被多个器官引用时共用熔断状态，这是 D346 的预期行为。

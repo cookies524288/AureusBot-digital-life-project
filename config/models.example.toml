@@ -9,7 +9,7 @@
 # 配置文件的格式版本。一般不用改。
 config_version = 1
 
-# 业务请求连续失败 3 次后，同名服务商暂停 60 秒再放行一次探测（D148）。
+# 同一模型连续失败 3 次后暂停 60 秒再放行一次探测（D148、D346）。
 # [circuit_breaker]
 # enabled = true
 # failure_threshold = 3
