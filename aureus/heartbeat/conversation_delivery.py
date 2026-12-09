@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import logging
+import re
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import timedelta
@@ -93,6 +94,28 @@ from aureus.timeline import (
 )
 
 logger = logging.getLogger(__name__)
+_REVIEW_MARKER_BLOCK = re.compile(
+    r"<reply_review_[0-9a-fA-F]+>.*?</reply_review_[0-9a-fA-F]+>", re.DOTALL
+)
+_REVIEW_MARKER_TAG = re.compile(r"</?reply_review_[0-9a-fA-F]*>")
+
+
+def _review_block(text: str, sentinel: str) -> str | None:
+    """Strip 后恰好是本轮完整哨兵包裹时返回内部内容。"""
+    if not sentinel:
+        return None
+    stripped = text.strip()
+    opening, closing = f"<{sentinel}>", f"</{sentinel}>"
+    if stripped.startswith(opening) and stripped.endswith(closing):
+        return stripped[len(opening) : -len(closing)]
+    return None
+
+
+def _strip_review_markers(text: str, sentinel: str) -> str:
+    """移除回复正文中的再审标记及非完整包裹的理由片段。"""
+    cleaned = _REVIEW_MARKER_BLOCK.sub("", text)
+    cleaned = _REVIEW_MARKER_TAG.sub("", cleaned)
+    return cleaned.replace("{sentinel}", "")
 
 
 class ConversationDelivery:
@@ -536,14 +559,17 @@ class ConversationDelivery:
             if not text:
                 _trace_action(job, PlannerAction("replyer", "failed", "没有可发送的正文"))
                 return _ThoughtOutcome(notice="模型返回了空回复，这次没有回复。")
-            if _REVIEW_SENTINEL_PREFIX in text or "{sentinel}" in text:
-                opening, closing = f"<{sentinel}>", f"</{sentinel}>"
+            review_body = _review_block(text, sentinel)
+            if review_body is not None:
+                body = review_body.removesuffix("\\")
                 reason = ""
-                if sentinel and text.startswith(opening) and text.endswith(closing):
-                    body = text[len(opening) : -len(closing)].removesuffix("\\")
-                    if _REVIEW_SENTINEL_PREFIX not in body and "{sentinel}" not in body:
-                        reason = clean_text(body, _MAX_REVIEW_REASON_CHARS)
+                if _REVIEW_SENTINEL_PREFIX not in body and "{sentinel}" not in body:
+                    reason = clean_text(body, _MAX_REVIEW_REASON_CHARS)
                 return _ThoughtOutcome(review_reason=reason)
+            text = _strip_review_markers(text, sentinel)
+            if not text.strip():
+                return _ThoughtOutcome(notice="模型返回了空回复，这次没有回复。")
+            response.suggestion = text
             handed_off = True
             return _ThoughtOutcome(
                 response=response,
