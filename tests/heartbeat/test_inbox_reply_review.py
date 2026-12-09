@@ -83,7 +83,7 @@ class _StreamingOrgans:
         sentinel = marker.group(1)
         text = (
             f"<{sentinel}>{_REVIEW_REASON}\\</{sentinel}>"
-            if "用系统通知口吻确认" in request.system_context.split("【本次回复的内心独白】")[-1]
+            if len(self.replies) == 1
             else _FINAL_REPLY
         )
         return OrganResponse(request.organ_id, text)
@@ -106,6 +106,7 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
         split_reply_enabled=False,
         working_memory_capacity=4,
         working_memory_retain=1,
+        focus_working_memory_enabled=False,
     )
     heart = Heartbeat(
         clock=clock,
@@ -247,3 +248,8 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
         organs.review_result.set()
         await heart.shut_down()
         timeline.close()
+
+
+def test_review_window_default_is_sixty_seconds() -> None:
+    assert HeartbeatConfig().reply_review_window_seconds == 60
+    assert HeartbeatConfig(reply_review_window_seconds=300).reply_review_window_seconds == 300

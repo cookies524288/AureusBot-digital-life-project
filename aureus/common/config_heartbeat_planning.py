@@ -365,6 +365,15 @@ class HeartbeatPlanningConfig(BaseModel):
             order=60,
         ),
     ] = Field(default=8, ge=1, le=32)
+    planner_tool_budget_seconds: Annotated[
+        float,
+        meta_field(
+            "规划工具墙钟预算（秒）",
+            "限制串行规划工具调用的总墙钟时间；设为零关闭此预算。",
+            "heartbeat",
+            order=64,
+        ),
+    ] = Field(default=20.0, ge=0, le=180, allow_inf_nan=False)
     planner_max_calls_per_round: Annotated[
         int,
         meta_field(

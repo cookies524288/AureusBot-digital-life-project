@@ -292,6 +292,7 @@ class ConversationPlanning:
                         record_activity=record_activity,
                     ),
                     loop_config=PlannerToolLoopConfig(
+                        budget_seconds=self._config.planner_tool_budget_seconds,
                         max_rounds=self._config.planner_max_rounds,
                         max_calls_per_round=self._config.planner_max_calls_per_round,
                         max_total_calls=self._config.planner_max_total_calls,
@@ -866,6 +867,7 @@ class ConversationPlanning:
                 summarize_reply=not job.subagent_callback_text
                 and (trace is None or not trace.used_platform_history),
                 loop_config=PlannerToolLoopConfig(
+                    budget_seconds=self._config.planner_tool_budget_seconds,
                     max_rounds=self._config.planner_max_rounds,
                     max_calls_per_round=self._config.planner_max_calls_per_round,
                     max_total_calls=self._config.planner_max_total_calls,

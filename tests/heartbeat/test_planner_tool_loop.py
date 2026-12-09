@@ -25,6 +25,99 @@ _REPLY = ToolCall("reply", "reply", {"addressed_to_me": "yes", "monologue": "我
 
 
 @pytest.mark.asyncio
+async def test_tool_budget_makes_one_final_terminal_call(monkeypatch) -> None:
+    now = 10.0
+    monkeypatch.setattr(round_timing, "monotonic", lambda: now)
+    requests: list[OrganRequest] = []
+    responses = iter((_query("query"), _REPLY))
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        return OrganResponse("planner", "", tool_calls=(next(responses),))
+
+    async def retrieve(_words, _limit):
+        nonlocal now
+        now += 2.0
+        return "合成查询结果", None
+
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "合成来信"),
+        planner_tools(PlannerToolOptions(recall=True)),
+        call,
+        retrieve,
+        loop_config=PlannerToolLoopConfig(budget_seconds=1.0),
+    )
+    assert plan is not None and plan.should_reply
+    assert len(requests) == 2
+    assert {tool.name for tool in requests[1].tools} == {"reply", "stop"}
+    assert "工具时间预算已用完" in requests[1].prompt
+
+
+@pytest.mark.asyncio
+async def test_tool_budget_expiry_stops_remaining_queries_in_same_response(monkeypatch) -> None:
+    now = 10.0
+    monkeypatch.setattr(round_timing, "monotonic", lambda: now)
+    requests: list[OrganRequest] = []
+    responses = iter(
+        (
+            (_query("first", "first"), _query("second", "second")),
+            (ToolCall("stop", "stop", {}),),
+        )
+    )
+    retrieved: list[str] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        return OrganResponse("planner", "", tool_calls=next(responses))
+
+    async def retrieve(words, _limit):
+        nonlocal now
+        retrieved.extend(words)
+        now += 2.0
+        return "合成查询结果", None
+
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "合成来信"),
+        planner_tools(PlannerToolOptions(recall=True)),
+        call,
+        retrieve,
+        loop_config=PlannerToolLoopConfig(max_calls_per_round=2, budget_seconds=1.0),
+    )
+    assert plan is not None and not plan.should_reply
+    assert retrieved == ["first"]
+    assert len(requests) == 2
+    assert {tool.name for tool in requests[1].tools} == {"reply", "stop"}
+
+
+@pytest.mark.asyncio
+async def test_tool_budget_without_terminal_decision_returns_none(monkeypatch) -> None:
+    now = 10.0
+    monkeypatch.setattr(round_timing, "monotonic", lambda: now)
+    requests: list[OrganRequest] = []
+    responses = iter((_query("query"), _query("final-query")))
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        return OrganResponse("planner", "", tool_calls=(next(responses),))
+
+    async def retrieve(_words, _limit):
+        nonlocal now
+        now += 2.0
+        return "合成查询结果", None
+
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "合成来信"),
+        planner_tools(PlannerToolOptions(recall=True)),
+        call,
+        retrieve,
+        loop_config=PlannerToolLoopConfig(budget_seconds=1.0),
+    )
+    assert plan is None
+    assert len(requests) == 2
+    assert {tool.name for tool in requests[1].tools} == {"reply", "stop"}
+
+
+@pytest.mark.asyncio
 async def test_bounded_tool_measurements_keep_queries_before_terminal_tool(monkeypatch):
     now = 1.0
     monkeypatch.setattr(round_timing, "monotonic", lambda: now)
@@ -270,7 +363,7 @@ async def test_duplicate_call_limit_stops_repeated_query() -> None:
 
 
 @pytest.mark.asyncio
-async def test_max_rounds_exhausted_stops_without_reply() -> None:
+async def test_tool_budget_zero_keeps_existing_loop() -> None:
     calls = 0
 
     async def call(_request: OrganRequest) -> OrganResponse:
@@ -288,7 +381,7 @@ async def test_max_rounds_exhausted_stops_without_reply() -> None:
         call,
         retrieve,
         actions=actions,
-        loop_config=PlannerToolLoopConfig(2, 1, 8, 2),
+        loop_config=PlannerToolLoopConfig(2, 1, 8, 2, budget_seconds=0),
     )
 
     assert plan is None and calls == 2

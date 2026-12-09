@@ -25,7 +25,7 @@ from aureus.safety import CallRejectedError
 from aureus.timeline import TimelineDatabase, TimelineRecord
 
 SELECTION_TASK = "aureus-inbox-selection"
-_IDLE_BEFORE_READING = timedelta(minutes=5)
+_DEFAULT_IDLE_BEFORE_READING_SECONDS = 300.0
 _PRIORITY_LIMIT = 20
 _CANDIDATE_LIMIT = 100
 MENTION_PULL_LIMIT = 3
@@ -135,6 +135,7 @@ class InboxAttention:
         residence_seconds: float,
         mention_pull_enabled: bool,
         idle_priority_handoff_enabled: bool = True,
+        idle_before_reading_seconds: float = _DEFAULT_IDLE_BEFORE_READING_SECONDS,
         people_attention: PeopleAttention | None = None,
     ) -> None:
         self.store = store
@@ -147,6 +148,7 @@ class InboxAttention:
         self._residence_window = timedelta(seconds=residence_seconds) if residence_seconds else None
         self._mention_pull_enabled = mention_pull_enabled
         self._idle_priority_handoff_enabled = idle_priority_handoff_enabled
+        self._idle_before_reading = timedelta(seconds=idle_before_reading_seconds)
         self._people_attention = people_attention or (
             PeopleAttention(people, timeline, special_enabled=enabled)
             if people is not None
@@ -185,7 +187,7 @@ class InboxAttention:
         if not self._staying or self._residence_deadline is None or now < self._residence_deadline:
             return False
         self.leave()
-        self._idle_since = now - _IDLE_BEFORE_READING
+        self._idle_since = now - self._idle_before_reading
         self._wants_to_read = True
         return True
 
@@ -394,7 +396,7 @@ class InboxAttention:
         if (
             not from_boredom
             and not self._wants_to_read
-            and now - self._idle_since < _IDLE_BEFORE_READING
+            and now - self._idle_since < self._idle_before_reading
         ):
             return []
         self._wants_to_read = False
@@ -447,13 +449,19 @@ class InboxAttention:
         return messages
 
     async def enter_navigation(
-        self, key: ConversationKey, read_count: int, *, now: datetime,
+        self,
+        key: ConversationKey,
+        read_count: int,
+        *,
+        now: datetime,
         allowed: Callable[[], bool],
     ) -> list[InboxMessage]:
         """以目录验证过的地址入房，空会话也能建立停留。"""
         return await self.read_selection(
             InboxSelection(key, min(read_count, self.read_limit)),
-            now=now, can_enter=allowed, allow_empty=True,
+            now=now,
+            can_enter=allowed,
+            allow_empty=True,
         )
 
     async def active_messages(self, *, now: datetime) -> list[InboxMessage]:

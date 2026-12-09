@@ -542,7 +542,16 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
     ] = Field(default=3, ge=1, le=8)
     reply_review_window_seconds: Annotated[
         int, meta_field("再审窗口", "单位秒。", "heartbeat", order=20)
-    ] = Field(default=300, ge=30, le=1800)
+    ] = Field(default=60, ge=30, le=1800)
+    inbox_idle_before_reading_seconds: Annotated[
+        float,
+        meta_field(
+            "群聊空闲翻阅等待（秒）",
+            "自主翻阅群聊前需要连续空闲多久；设为零表示不设置空闲门槛。",
+            "heartbeat",
+            order=65,
+        ),
+    ] = Field(default=300.0, ge=0, le=3600, allow_inf_nan=False)
     fact_boundary_guard_enabled: Annotated[
         bool,
         meta_field("私聊事实边界", "在私聊中提醒区分已确认事实与猜测。", "heartbeat", order=21),
@@ -731,6 +740,14 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         """驻留窗口为 0（关闭）或至少 30 秒（D148）。"""
         if 0 < value < 30:
             raise ValueError("inbox_residence_seconds 必须为 0 或 30–3600 秒")
+        return value
+
+    @field_validator("inbox_idle_before_reading_seconds")
+    @classmethod
+    def validate_idle_before_reading_seconds(cls, value: float) -> float:
+        """空闲翻阅阈值为零（关闭门槛）或至少 30 秒。"""
+        if 0 < value < 30:
+            raise ValueError("inbox_idle_before_reading_seconds 必须为 0 或 30–3600 秒")
         return value
 
     @model_validator(mode="after")

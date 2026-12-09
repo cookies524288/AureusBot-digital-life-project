@@ -118,6 +118,52 @@ async def test_idle_browse_orders_conversations_by_oldest_unread(tmp_path: Path)
 
 
 @pytest.mark.asyncio
+async def test_idle_before_reading_is_configurable(tmp_path: Path) -> None:
+    clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
+    database = tmp_path / "aureus.db"
+    store = InboxStore(database, clock)
+    timeline = TimelineDatabase(database, clock)
+    perception = Perception(
+        "qq",
+        "visitor",
+        "合成来信",
+        VisibilityScope.GROUP,
+        TrustLevel.VERIFIED_CONTACT,
+        route=MessageRoute("bot", "group", "group", "message"),
+    )
+    assert store.add(perception) is not None
+    attention = InboxAttention(
+        store,
+        timeline,
+        None,
+        [],
+        enabled=True,
+        read_limit=10,
+        clock=clock,
+        residence_seconds=300,
+        mention_pull_enabled=True,
+        idle_before_reading_seconds=300,
+    )
+    assert await attention.browse(can_browse=True) == []
+
+    immediate = InboxAttention(
+        store,
+        timeline,
+        None,
+        [],
+        enabled=True,
+        read_limit=10,
+        clock=clock,
+        residence_seconds=300,
+        mention_pull_enabled=True,
+        idle_before_reading_seconds=0,
+    )
+    candidates = await immediate.browse(can_browse=True)
+    assert len(candidates) == 1
+    assert candidates[0].key.recipient_id == "group"
+
+
+@pytest.mark.asyncio
 async def test_planner_selects_one_group_and_rechecks_scope(tmp_path: Path) -> None:
     clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
     database = tmp_path / "aureus.db"

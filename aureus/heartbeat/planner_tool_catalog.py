@@ -117,6 +117,7 @@ class PlannerToolLoopConfig:
     duplicate_call_limit: int = 2
     max_error_retries: int = 2
     stay_in_conversation: bool = False
+    budget_seconds: float = 0.0
 
 
 @dataclass(frozen=True)

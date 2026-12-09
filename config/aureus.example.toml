@@ -149,6 +149,10 @@ config_version = 1
 # planner_max_calls_per_round = 4
 # planner_max_total_calls = 12
 # planner_duplicate_call_limit = 2
+# Planner 工具循环的墙钟预算；0 关闭，仅受轮数与工具数限制。
+# planner_tool_budget_seconds = 20.0
+# 群聊空闲翻阅前需要连续空闲多久；0 表示不设门槛。
+# inbox_idle_before_reading_seconds = 300.0
 # QQ 表情收集与回复选择。配置 [organs.emoji] 可使用专门的文字模型。
 # qq_emoji_collection_enabled = false
 # qq_emoji_selection_enabled = true
@@ -254,7 +258,7 @@ config_version = 1
 # 再审次数达到升级门槛后，增加收敛提示。达到上限后关闭本轮的再审标记。
 # reply_review_escalate_at = 2
 # reply_review_max_vetoes = 3
-# reply_review_window_seconds = 300
+# reply_review_window_seconds = 60
 # 私聊回复提示区分已确认事实与猜测。
 # fact_boundary_guard_enabled = true
 # 日记收尾后生成沉淀笔记，次日进入工作记忆。
