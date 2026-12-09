@@ -1694,12 +1694,12 @@ def test_initiative_defaults_follow_d76(tmp_path: Path) -> None:
     initiative = load_runtime_config(AureusPaths(tmp_path)).initiative
     assert initiative == InitiativeConfig()
     assert initiative.enabled is False
-    assert (initiative.max_per_day, initiative.give_up_after) == (2, 3)
+    assert (initiative.max_per_day, initiative.give_up_after) == (6, 3)
     assert (
         initiative.min_interval_hours,
         initiative.max_interval_hours,
         initiative.answer_window_hours,
-    ) == (3.0, 48.0, 6.0)
+    ) == (1.0, 48.0, 6.0)
 
 
 def test_initiative_example_values_equal_the_defaults(tmp_path: Path) -> None:
