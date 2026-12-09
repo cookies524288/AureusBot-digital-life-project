@@ -353,11 +353,18 @@
 | 3.208 | D345 | [伪 CLI 分页视野、`focus` 器官精选工作记忆、Prompt 缓存分层排序与唤醒收口大厅](tasks/3.208-pseudo-cli-viewport-focus-memory-and-wakeup.md) | 二次返工完成，待实机验收 |
 | 3.209 | D345 | [前端观察页「伪 CLI 窗口」实时快照与 `focus` 器官联动](tasks/3.209-monitor-pseudo-cli-window-and-focus-ui.md) | 二次返工完成，待实机验收 |
 
-### 3.210 · 模型级熔断隔离（D346）
+### 3.210–3.217 · 模型级熔断隔离与回复链路延迟治理（D346–D353）
 
 | 步骤 | 决定 | 任务单 | 状态 |
 |---|---|---|---|
 | 3.210 | D346 | [模型级熔断隔离](tasks/3.210-model-circuit-breaker.md) | 复审通过，待实机验收 |
+| 3.211 | D347 | [收件箱去重查询改走表达式索引](tasks/3.211-inbox-dedup-indexed-lookup.md) | 待实现（P0） |
+| 3.212 | D348 | [月度账本求和改走覆盖索引](tasks/3.212-ledger-month-budget-index.md) | 待实现（P0） |
+| 3.213 | D349 | [回复再审哨兵只认完整包裹](tasks/3.213-reply-review-sentinel-strict.md) | 待实现（P0） |
+| 3.214 | D350 | [表情选择取消等待加超时](tasks/3.214-emoji-cancel-bounded-wait.md) | 待实现（P1） |
+| 3.215 | D351 | [回复链路端到端计时与网关等待计时](tasks/3.215-reply-chain-end-to-end-timing.md) | 待实现（P1） |
+| 3.216 | D352 | [高优先级来信快速通道](tasks/3.216-priority-inbox-fast-path.md) | 待实现（P2） |
+| 3.217 | D353 | [规划工具与再审的墙钟预算及群聊翻阅可配置](tasks/3.217-planner-review-budgets-and-idle-config.md) | 待实现（P2） |
 
 ### Phase 4 · 双手
 

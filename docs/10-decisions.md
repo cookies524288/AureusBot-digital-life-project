@@ -22,6 +22,7 @@
 | 文档卫生、后端治理与接口契约（防膨胀/减负/单源配置/OpenAPI 契约） | D311, D312, D317 | 本页 |
 | 验收口径、Phase 4 双手沙箱与 Manual/Auto/Bypass、Phase 5 技能审核 | D313, D314, D315 | 本页 |
 | 模型管理与熔断（三层配置/思考等级/按模型熔断） | D30, D148, D346 | 归档 + 本页 |
+| 回复链路延迟治理（去重索引/账本索引/端到端计时/快速通道/预算） | D347–D353 | 本页 |
 
 ---
 
@@ -388,3 +389,31 @@
 维护者拍板：模型熔断的隔离粒度从服务商改为模型。一、熔断键取模型配置里的唯一名字（`route.model.name`）；同一模型被多个器官引用时仍共用同一份连续失败数、冷却截止和半开探测状态，不同模型即使挂在同一服务商下也互不影响。二、`[circuit_breaker]` 仍是全局开关与门槛（`enabled`、`failure_threshold`、`cooldown_seconds`），不新增按服务商或按模型的独立配置；状态仍不持久化，热切换后新器官用新状态。三、日志事件改为 `model_circuit_skip`，跳过原因改为「模型熔断冷却中」「模型熔断探测在途」，仍同时记录器官、服务商和模型名便于排查；跳过不写用量账本、不累计安全网关连续失败的规则不变。四、手动测速不受熔断影响。五、实现见 [3.210](tasks/3.210-model-circuit-breaker.md)。
 
 理由：本机 `local_embedding` 服务商同时提供文本嵌入、图片嵌入、重排和聊天模型；按服务商共用时，聊天模型连续失败会把嵌入与重排一起停掉，而它们其实是独立模型、故障互不相关。按模型隔离后，单个慢模型或坏模型只停自己，其它器官照常工作。
+
+### D347 · 收件箱去重查询改走表达式索引（2026-12-09）
+
+维护者要求治理回复链路的总耗时。核查：`_take_in_perceptions` 每条来信按 `metadata={"inbox_message_id": ...}` 查重，通用 metadata 过滤用 `json_each`，走 `idx_timeline_event_type` 从 id 小到大逐行扫描，用不上已有的 `idx_timeline_message_inbox_id`；合成 12 万条 message 记录实测单次约 101ms，直查表达式索引约 0.01ms。决定：新增 `TimelineDatabase.find_inbox_message(inbox_message_id)`，用 `event_type='message' AND json_extract(metadata,'$.inbox_message_id')=? LIMIT 1` 直查；`_take_in_perceptions`、`_maybe_recheck_chat`、`heartbeat_social` 三处改用；不改通用 `TimelineQuery.metadata` 语义、表结构或写入逻辑。实现见 [3.211](tasks/3.211-inbox-dedup-indexed-lookup.md)。
+
+### D348 · 月度账本求和改走覆盖索引（2026-12-09）
+
+核查：安全网关每次放行器官调用前同步执行 `ledger.tokens_used_in_month()`，在事件循环上、持着调用许可；可选调用还会经 `_check_energy` 再查一次；查询按月内行数线性扫描，账本只增不减。合成账本月内约 3.5 万条实测单次约 100ms，加覆盖索引 `(timestamp, prompt_tokens, completion_tokens, organ_id)` 后约 3ms。决定：新增 `idx_ledger_month_tokens` 覆盖索引，新库在 `Ledger._init_schema` 建，已有库用 Alembic `0016_ledger_budget_index` 迁移；不引入缓存/聚合表，不改网关检查顺序、账本写入或触发器。实现见 [3.212](tasks/3.212-ledger-month-budget-index.md)。
+
+### D349 · 再审哨兵只认完整包裹（2026-12-09）
+
+核查：回复器正文只要出现 `reply_review_` 或 `{sentinel}` 就被当作驳回；不是完整包裹时走「驳回格式无效，不发言」，本地模型复述或夹带标记会造成静默不回；完整包裹夹在正文里也会误触发。决定：只有 strip 后整段恰好是 `<sentinel>理由</sentinel>` 才触发再审；正文中零散标记片段、开闭标签和字面 `{sentinel}` 整段移除后照常回复；清理后为空按空回复处理；合法包裹的空理由仍按「驳回格式无效，不发言」。不改再审协议、驳回上限、窗口或 planner 重审流程。实现见 [3.213](tasks/3.213-reply-review-sentinel-strict.md)。
+
+### D350 · 表情选择取消等待加超时（2026-12-09）
+
+核查：`_stop_emoji_selection` 取消任务后无限 `await`；任务若不响应取消，`_finish_reply` 的 finally 会一直等，可能超过「正文就绪后最多等 0.8 秒」的宽限并拖住正文投递。`EmojiSelector.select` 只读，不写状态。决定：取消后最多等 `emoji_selection_cancel_wait_seconds`（默认 1.0 秒，范围 0.1–5.0），超时记 warning 并继续发文字；不取未完成任务的 result；不改 select 算法或宽限默认值。实现见 [3.214](tasks/3.214-emoji-cancel-bounded-wait.md)。
+
+### D351 · 回复链路端到端计时与网关等待计时（2026-12-09）
+
+核查：现有 `RoundTiming` 从 `_Heard.queued_at`（消息已写入时间线之后）开始，频道→收件箱→去重→写入时间线不计入；`total_first_token_ms` 也不含防抖/疲劳/占槽/群聊翻阅；单次调用耗时只包 `bus.send`，不含许可等待、`_admit` 预算读和账本写入。决定：新增 `channel_wait_ms`（`InboxMessage.received_at` 到入队，重启前消息按醒来时间截断）和 `total_end_to_end_ms`（channel wait + 首次投递）；新增 `gateway_wait_ms`（许可等待 + `_admit`）与 `bookkeeping_ms`（账本/审计收尾），标明是阶段子集；现有字段语义不变。实现见 [3.215](tasks/3.215-reply-chain-end-to-end-timing.md)。
+
+### D352 · 高优先级来信快速通道（2026-12-09，部分取代 D94/D149、D190 与 3.12 的默认行为）
+
+维护者要求回复链路优先照顾绑定用户、@ 和特别关心。决定：一、绑定用户来信不受疲劳合并等待（疲劳照常计算）；二、@ 或特别关心来信可取消非回复类后台思考（日记、探索、记忆整理、工作记忆摘要、语言学习、人设审阅、夜间沉淀、大厅/选会话、qzone、无聊回想等），不取消回复、主动联系与子代理回调；三、同一会话有新来信时，把上一条回复尚未发出的后续分段延迟压到最多 `typing_hurry_seconds`（默认 0.5 秒），顺序与内容不变；四、三个行为各有独立开关，默认开启，关闭即完全回到原行为；绑定用户的现有抢占与 `_bound_arrivals` 规则不变。实现见 [3.216](tasks/3.216-priority-inbox-fast-path.md)。
+
+### D353 · 规划工具与再审的墙钟预算及群聊翻阅可配置（2026-12-09，补充 D158、D103）
+
+决定：一、`planner_tool_budget_seconds` 默认 20 秒（0 关闭）；预算用完时停止继续查询，用现有终止工具（reply/wait/stop）再调用一次做最终决定，仍受单轮思考时限；二、再审窗口默认从 300 秒改为 60 秒，显式配置与范围不变；三、群聊空闲翻阅阈值从常量改为 `inbox_idle_before_reading_seconds`（默认 300 秒，0 表示不设门槛），默认行为不变；四、不改变 D158 的轮数/每轮工具数/总工具数上限，不改变 D103 的驳回上限与协议，不改变防抖档位、驻留或夜间心跳。实现见 [3.217](tasks/3.217-planner-review-budgets-and-idle-config.md)。
