@@ -367,7 +367,7 @@
 | 3.218 | D354 | [人物画像召回、人际口径统一与自我回忆修复](tasks/3.218-people-profile-recall-and-memory-alignment.md) | 复审通过，待实机验收 |
 | 3.219 | D355 | [伪 CLI 视口富化同步、大厅空闲唤醒解锁与主动进房后置记账修复](tasks/3.219-viewport-enrichment-lobby-wakeup-and-entered-delivery.md) | 复审通过，待实机验收 |
 | 3.220 | D356 | [语言学习采样与在线表对齐、Worker 跨线程治理及运行期可靠性修复](tasks/3.220-language-runtime-worker-bridge-and-reliability.md) | 复审通过，待实机验收 |
-| 3.221 | D357 | [中文错别字字频量纲与候选排序修复](tasks/3.221-chinese-typo-frequency-scale-and-ranking.md) | 待设计确认（影→硬错声调候选） |
+| 3.221 | D357 | [中文错别字字频量纲与候选排序修复](tasks/3.221-chinese-typo-frequency-scale-and-ranking.md) | 待评审（影→硬错声调候选示例待确认） |
 | 3.222 | D358 | [Planner 三次纠错机会与独白去限制](tasks/3.222-planner-retry-budget-and-free-monologue.md) | 待评审（结构门禁有 6 项基线超限） |
 
 ### Phase 4 · 双手
