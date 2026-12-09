@@ -109,7 +109,8 @@ class QQChannel:
         )
         self.qzone = QzoneChannel(self._transport)
         self.desktop = QQDesktop(
-            self._transport, self.allows_inbox_conversation, self._save_delivered
+            self._transport, self.allows_inbox_conversation, self._save_delivered,
+            is_owner=self._is_owner,
         )
         directory = QQDirectory(self._transport, self._clock, config.account_id, self._allows_route)
         self.list_available_groups = directory.list_available_groups

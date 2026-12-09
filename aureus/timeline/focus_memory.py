@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from typing import Literal, TypedDict
@@ -72,7 +73,7 @@ class FocusMemoryStore:
         """筛出尚未交给 focus 审阅的编号。"""
         if not record_ids:
             return []
-        with self._connection() as connection:
+        with closing(self._connection()) as connection:
             rows = connection.execute(
                 "SELECT CAST(value AS INTEGER) FROM json_each(?) "
                 "WHERE CAST(value AS INTEGER) NOT IN "
@@ -134,7 +135,7 @@ class FocusMemoryStore:
     def items(self, limit: int = 100, *, oldest_first: bool = False) -> list[FocusMemoryItemRow]:
         """读取未压缩的精选条目，按原文编号从早到晚返回。"""
         order = "ASC" if oldest_first else "DESC"
-        with self._connection() as connection:
+        with closing(self._connection()) as connection:
             rows = connection.execute(
                 "SELECT item.record_id, item.source, item.why, item.scope_label, item.created_at "
                 "FROM working_memory_focus_items AS item "
@@ -156,7 +157,7 @@ class FocusMemoryStore:
 
     def activities(self, limit: int = 15) -> list[FocusActivityRow]:
         """读取最近活动并按发生时间升序返回。"""
-        with self._connection() as connection:
+        with closing(self._connection()) as connection:
             rows = connection.execute(
                 "SELECT id, timestamp, kind, summary, scope_label "
                 "FROM working_memory_activity_log ORDER BY id DESC LIMIT ?",
@@ -175,7 +176,7 @@ class FocusMemoryStore:
 
     def summaries(self) -> list[FocusSummaryRow]:
         """读取精选工作记忆滚动摘要。"""
-        with self._connection() as connection:
+        with closing(self._connection()) as connection:
             rows = connection.execute(
                 "SELECT id, timestamp, content, metadata FROM timeline "
                 "WHERE event_type='working_memory_summary' "

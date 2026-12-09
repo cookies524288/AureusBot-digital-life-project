@@ -672,8 +672,6 @@ async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _Thou
         if self._stop_requested and not was_stopping:
             after_failure()
             return
-        interrupted = self._initiative_handoff_generation != handoff_generation
-
         def delivered() -> None:
             after_delivery()
             if job.finding_id is not None or job.reflection_id is not None:
@@ -730,7 +728,8 @@ async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _Thou
             after_failure,
             options=ReplyDeliveryOptions(
                 can_deliver=lambda: (
-                    not interrupted and initiative_route_allowed(self, social_scope(destination))
+                    self._initiative_handoff_generation == handoff_generation
+                    and initiative_route_allowed(self, social_scope(destination))
                 ),
             ),
         )

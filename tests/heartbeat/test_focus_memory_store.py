@@ -1,7 +1,12 @@
 """3.208 精选工作记忆存储边界。"""
 
+import sqlite3
 from datetime import UTC, datetime
 
+import pytest
+
+from aureus.common import ManualClock
+from aureus.timeline import TimelineDatabase
 from aureus.timeline.focus_memory import FocusMemoryStore
 
 
@@ -35,3 +40,31 @@ def test_focus_store_deduplicates_records_and_keeps_activity_order(tmp_path) -> 
             "scope_label": "群聊",
         }
     ]
+
+
+def test_focus_store_closes_connections_after_read_queries(tmp_path, monkeypatch) -> None:
+    database = tmp_path / "focus.db"
+    store = FocusMemoryStore(database)
+    store.open()
+    clock = ManualClock(datetime(2026, 12, 8, tzinfo=UTC))
+    timeline = TimelineDatabase(database, clock)
+    timeline.open()
+    timeline.close()
+    opened = []
+    connection = store._connection
+
+    def track_connection():
+        result = connection()
+        opened.append(result)
+        return result
+
+    monkeypatch.setattr(store, "_connection", track_connection)
+    store.unseen([1])
+    store.items()
+    store.activities()
+    store.summaries()
+
+    assert len(opened) == 4
+    for item in opened:
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            item.execute("SELECT 1")

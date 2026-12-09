@@ -31,10 +31,13 @@ class QQDesktop:
         transport: OneBotTransport,
         allows: Callable[[ConversationKey], bool],
         save_delivered: Callable[[OutgoingMessage, MessageRoute, object, object], Awaitable[None]],
+        *,
+        is_owner: Callable[[str], bool] | None = None,
     ) -> None:
         self._transport = transport
         self._allows = allows
         self._save_delivered = save_delivered
+        self._is_owner = is_owner
 
     def check_scope(self, key: ConversationKey) -> None:
         """核对私聊或群聊仍在当前部署允许的范围。"""
@@ -84,7 +87,7 @@ class QQDesktop:
             key.account_id,
             route=route,
             quote_source=quote_id is not None,
-            visibility=_visibility(key),
+            visibility=self._visibility(key),
         )
         params = encode_message(outgoing, route)
         if target is not None:
@@ -279,5 +282,10 @@ class QQDesktop:
             raise DesktopError(502, f"QQ 未能完成{label}，{detail}") from None
 
 
-def _visibility(key: ConversationKey) -> VisibilityScope:
-    return VisibilityScope.GROUP if key.kind == "group" else VisibilityScope.USER_ONLY
+    def _visibility(self, key: ConversationKey) -> VisibilityScope:
+        """仅将主人私聊归入用户专属可见范围（D356）。"""
+        if key.kind == "group":
+            return VisibilityScope.GROUP
+        if self._is_owner is not None and self._is_owner(key.recipient_id):
+            return VisibilityScope.USER_ONLY
+        return VisibilityScope.PRIVATE

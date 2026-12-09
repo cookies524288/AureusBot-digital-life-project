@@ -52,6 +52,10 @@ async def apply_identity_edit(
 
         async def commit() -> IdentityEditResult:
             result = await asyncio.to_thread(persist)
+            user = result.identity.user
+            if self._people is not None and user != self._identity.user:
+                accounts = [(account.platform, account.id) for account in user.accounts]
+                await asyncio.to_thread(self._people.ensure_user, user.name, accounts)
             self._identity = result.identity
             if not result.changed_layers:
                 return result

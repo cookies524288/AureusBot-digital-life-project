@@ -43,6 +43,29 @@ class Receiver:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("kind", "recipient", "scope"), [
+    ("private", "2100", VisibilityScope.USER_ONLY),
+    ("private", "2101", VisibilityScope.PRIVATE),
+    ("group", str(GROUP), VisibilityScope.GROUP),
+])
+async def test_desktop_archives_visibility(tmp_path, monkeypatch, kind, recipient, scope) -> None:
+    from unittest.mock import AsyncMock
+
+    clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
+    store = InboxStore(tmp_path / "visibility.db", clock)
+    channel = QQChannel(
+        QQConfig(account_id=str(ACCOUNT)), None, Receiver(), lambda account: account == "2100",
+        inbox_store=store, clock=clock,
+    )
+    monkeypatch.setattr(channel._transport, "socket", object())
+    monkeypatch.setattr(channel._transport, "call", AsyncMock(return_value={"message_id": 100}))
+    key = ConversationKey("qq", str(ACCOUNT), kind, recipient)
+    receipt = await channel.desktop.send_text(key, "合成发送", None, None, lambda: None)
+    archived = store.find_platform_message(key, receipt)
+    assert archived is not None and archived.perception.visibility is scope
+
+
+@pytest.mark.asyncio
 async def test_assembled_qq_inbox_queues_commit_before_notification_and_timeline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

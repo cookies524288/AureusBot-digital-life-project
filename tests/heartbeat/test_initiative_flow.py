@@ -136,7 +136,9 @@ class Env:
             ),
             config=(heartbeat or HeartbeatConfig(
                 shutdown_grace_seconds=0, split_reply_enabled=False,
-            )).model_copy(update={"impulse_arbiter_enabled": False}),
+            )).model_copy(update={
+                "impulse_arbiter_enabled": False, "unified_lobby_wakeup_enabled": False,
+            }),
             permissions=PermissionChecker(stop),
             emergency_stop=stop,
             timezone=UTC,
@@ -232,7 +234,7 @@ async def test_initiative_has_honest_reasons_optional_calls_and_expectation(env:
     expectation = env.feedback.get(metadata["feedback_id"])
     assert expectation is not None and expectation.category == PROACTIVE_CONTACT
     assert expectation.expected == 0.5 and expectation.source_id == message.id
-    context = env.organs.requests[-1].system_context
+    context = env.organs.requests[-1].prompt
     assert "这是你主动找阿明" in context and metadata["reasons"][0] in context
     assert "不是在回复" in context and "【身体状态】" in context
     assert rig.heartbeat._last_conversation_at == NOW
@@ -504,6 +506,18 @@ async def test_fast_answer_settles_feedback_before_platform_acknowledges(env: En
     assert rig.records(EVENT_INITIATIVE_RESULT) == [result]
 
 
+async def test_queued_initiative_rechecks_handoff_generation(env: Env) -> None:
+    rig = env.build()
+    await rig.exchange("你好")
+    rig.sent.clear()
+    await consider(env, rig)
+    [message] = rig.sent
+    assert message.can_deliver is not None and message.can_deliver()
+    rig.heartbeat.set_maintenance_paused(True)
+    rig.heartbeat.set_maintenance_paused(False)
+    assert not message.can_deliver()
+
+
 async def test_stop_while_recording_initiative_does_not_start_delivery(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -736,7 +750,7 @@ async def test_due_commitment_alone_can_prompt_initiative(env: Env) -> None:
     [record] = rig.records(EVENT_INITIATIVE_CONSIDERED)
     assert record.metadata["reasons"] == [f"答应的事到期了：#{item.id} 提醒他开会"]
     assert record.metadata["due_item_ids"] == [item.id]
-    context = env.organs.requests[-1].system_context
+    context = env.organs.requests[-1].prompt
     assert "【日程】" in context and f"#{item.id} 提醒他开会" in context
     assert env.agenda.open_items(person.id)  # 主动提醒不擅自结束约定。
 

@@ -221,6 +221,32 @@ def test_the_baseline_needs_the_right_password(rig: Rig, body: dict) -> None:
     assert rig.client.get("/api/status").status_code == 200  # 登录状态还在
 
 
+def test_editing_owner_updates_live_people_directory(rig: Rig, tmp_path: Path, monkeypatch) -> None:
+    from aureus.people import PeopleDirectory
+    from tests.heartbeat.test_judging_flow import make_rig
+
+    runtime = make_rig([], tmp_path, None)
+    people = PeopleDirectory(tmp_path / "aureus.db", runtime.heartbeat._clock)
+    people.open()
+    runtime.heartbeat._people = people
+    monkeypatch.setattr(rig.heartbeat, "apply_identity_edit", runtime.heartbeat.apply_identity_edit)
+    try:
+        rig.log_in()
+        response = rig.client.put("/api/settings", json={
+            "password": GOOD, "user": {"name": "新称呼", "accounts": [
+                {"platform": "qq", "id": "10000"},
+            ]},
+        })
+        assert response.status_code == 200
+        owner = people.find("qq", "10000")
+        assert owner is not None and owner.is_user and owner.name == "新称呼"
+    finally:
+        asyncio.run(runtime.heartbeat.shut_down())
+        people.close()
+        runtime.ledger.close()
+        runtime.timeline.close()
+
+
 def test_the_baseline_is_saved_with_the_right_password(rig: Rig) -> None:
     rig.log_in()
     body = {
