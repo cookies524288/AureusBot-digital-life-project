@@ -486,10 +486,11 @@ class ConversationDelivery:
             model_preference=job.strategy.model_preference,
         )
         request = replace(request, prompt=join_prompt([
-            request.prompt, job.dynamic_context, job.replyer_emotion_context,
+            job.dynamic_context, job.replyer_emotion_context,
             job.expression.flow.prompt_text(),
             job.expression.replyer_hint(self._config.max_reply_messages)
             if self._config.split_reply_enabled else "",
+            request.prompt,
         ]))
         await self._recall._require_current_recall(job, recall)
         emoji_task = self._start_emoji_selection(job, plan)

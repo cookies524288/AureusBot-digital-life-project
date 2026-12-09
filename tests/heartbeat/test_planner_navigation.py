@@ -376,6 +376,9 @@ async def test_reply_uses_last_planner_page_when_live_window_moves(
         assert "旧页样本0" in request.prompt
         assert "[11-17 12:00] 阿明" in request.prompt
         assert "本轮表达提示" in request.prompt and "本轮表达提示" not in request.system_context
+        assert request.prompt.index("本轮表达提示") < request.prompt.index(
+            "第一条消息///第二条消息"
+        )
         snapshot = heart.pseudo_cli_snapshot()
         assert snapshot is not None
         assert "当前页面消息见下方伪 CLI 窗口" in snapshot.model_context_text
