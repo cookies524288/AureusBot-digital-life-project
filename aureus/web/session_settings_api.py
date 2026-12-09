@@ -17,6 +17,7 @@ from aureus.heartbeat.session_notes import (
     SessionSettings,
     SessionSettingsStore,
 )
+from aureus.web.core_bridge import Bridge
 
 
 class SettingsBody(BaseModel):
@@ -50,6 +51,8 @@ def register_session_settings_routes(
     active: Callable[[str], bool],
     store: SessionSettingsStore | None,
     on_change: Callable[[ConversationKey], None],
+    *,
+    bridge: Bridge,
 ) -> None:
     """使用现有维护者认证和会话标识。"""
     if store is None:
@@ -86,10 +89,14 @@ def register_session_settings_routes(
         key = get_key(scope)
         content, reason = (body.content, body.reason) if body else ("", "维护者调整会话注意事项")
         try:
-            changed = await service.change(scope, NoteChange(action, content, note_id, reason))
+            async def apply_note() -> int:
+                changed = await service.change(scope, NoteChange(action, content, note_id, reason))
+                on_change(key)
+                return changed
+
+            changed = await bridge.call(apply_note, name="session_settings.change_note")
         except NoteRejectedError as error:
             raise HTTPException(422, str(error)) from error
-        on_change(key)
         return {"id": changed}
 
     @app.get("/api/sessions/{scope_key}/settings")
@@ -106,8 +113,11 @@ def register_session_settings_routes(
     ) -> dict:
         authorize(request, token)
         key = get_key(scope_key)
-        await service.set_settings(scope_key, SessionSettings(**body.model_dump()))
-        on_change(key)
+        async def apply_settings() -> None:
+            await service.set_settings(scope_key, SessionSettings(**body.model_dump()))
+            on_change(key)
+
+        await bridge.call(apply_settings, name="session_settings.save")
         return await read(scope_key, token)
 
     @app.post("/api/sessions/{scope_key}/notes")

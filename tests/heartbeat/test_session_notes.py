@@ -789,6 +789,7 @@ def test_session_settings_api_reads_and_updates_learning_enabled(
     from aureus.common.write_queue import DatabaseWriteQueue
     from aureus.heartbeat.session_notes import SessionSettingsStore
     from aureus.timeline import TimelineDatabase
+    from aureus.web.core_bridge import SameLoopBridge
     from aureus.web.session_settings_api import register_session_settings_routes
 
     path = tmp_path / "api_settings.db"
@@ -811,6 +812,7 @@ def test_session_settings_api_reads_and_updates_learning_enabled(
         lambda _tok: True,
         store,
         lambda _key: None,
+        bridge=SameLoopBridge(),
     )
     scope = '["qq","bot","group","100",""]'
     url = f"/api/sessions/{quote(scope, safe='')}/settings"

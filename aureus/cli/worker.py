@@ -10,11 +10,12 @@ import os
 import sqlite3
 import subprocess
 import sys
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from anyio import CancelScope
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from loguru import logger
@@ -38,6 +39,7 @@ from aureus.host.supervisor import (
 )
 from aureus.identity import IdentityError
 from aureus.web.assemble import open_web
+from aureus.web.core_bridge import Bridge, CoreBridge, CoreNotRunning
 from aureus.web.runner import LOOPBACK_HOST, WebServer, WebServerError
 
 EXIT_OK = 0
@@ -131,11 +133,13 @@ class _TerminalBridge:
     def __init__(
         self,
         core: Core,
+        bridge: Bridge,
         *,
         request_stop: Any,
         request_restart: Any,
     ) -> None:
         self._core = core
+        self._bridge = bridge
         self._request_stop = request_stop
         self._request_restart = request_restart
         self._active = False
@@ -145,7 +149,6 @@ class _TerminalBridge:
         if self._active:
             await socket.close(code=1008, reason="已有终端连接。")
             return
-        await socket.accept()
         self._active = True
         loop = asyncio.get_running_loop()
         output: asyncio.Queue[str] = asyncio.Queue()
@@ -162,27 +165,48 @@ class _TerminalBridge:
             request_restart=self._request_restart,
             request_stop=self._request_stop,
         )
-        self._core.heartbeat.attach_channel(CHANNEL_NAME, channel.show)
         heartbeat = self._core.heartbeat
-        if heartbeat.downtime is not None:
-            write_line(f"{heartbeat.bot_pronoun}醒来了。{heartbeat.downtime.describe()}")
-        channel.handle_line("/help")
+        attached = False
+
+        def attach() -> None:
+            nonlocal attached
+            heartbeat.attach_channel(CHANNEL_NAME, channel.show)
+            attached = True
+            if heartbeat.downtime is not None:
+                write_line(f"{heartbeat.bot_pronoun}醒来了。{heartbeat.downtime.describe()}")
+            channel.handle_line("/help")
+
+        def detach() -> None:
+            if attached:
+                heartbeat.detach_channel(CHANNEL_NAME)
 
         async def send_output() -> None:
             while True:
                 line = await output.get()
                 await socket.send_text(line)
 
-        sender = asyncio.create_task(send_output(), name="aureus-worker-terminal-output")
         try:
-            while True:
-                channel.handle_line(await socket.receive_text())
-        except (WebSocketDisconnect, RuntimeError):
+            await socket.accept()
+            await self._bridge.run(attach, name="terminal.attach")
+            sender = asyncio.create_task(send_output(), name="aureus-worker-terminal-output")
+            try:
+                while True:
+                    line = await socket.receive_text()
+                    await self._bridge.run(
+                        lambda current_line=line: channel.handle_line(current_line),
+                        name="terminal.line",
+                    )
+            finally:
+                sender.cancel()
+                await asyncio.gather(sender, return_exceptions=True)
+        except WebSocketDisconnect:
             pass
         finally:
-            self._active = False
-            sender.cancel()
-            await asyncio.gather(sender, return_exceptions=True)
+            try:
+                with CancelScope(shield=True), suppress(CoreNotRunning):
+                    await self._bridge.run(detach, name="terminal.detach")
+            finally:
+                self._active = False
 
 
 def _scheduler_state(scheduler: _SchedulerStatusSource | None) -> str:
@@ -267,6 +291,7 @@ def _install_worker_routes(
     request_stop: Any,
     request_restart: Any,
     terminal: _TerminalBridge,
+    bridge: Bridge,
 ) -> None:
     @app.get("/api/health")
     async def health() -> JSONResponse:
@@ -301,12 +326,12 @@ def _install_worker_routes(
 
     @app.post("/control/shutdown")
     async def shutdown() -> dict[str, bool]:
-        request_stop()
+        await bridge.run(request_stop, name="worker.shutdown")
         return {"ok": True}
 
     @app.post("/control/restart")
     async def restart() -> dict[str, bool]:
-        request_restart()
+        await bridge.run(request_restart, name="worker.restart")
         return {"ok": True}
 
     @app.websocket("/ws/terminal")
@@ -426,10 +451,12 @@ def _run_worker(args: argparse.Namespace, token: str) -> int:
         async def open_terminal() -> None:
             await _open_terminal(f"ws://{LOOPBACK_HOST}:{args.port}/ws/terminal", token)
 
+        bridge = CoreBridge()
         with open_web(
             core,
             clock,
             open_terminal=open_terminal,
+            bridge=bridge,
             request_restart=request_restart,
             request_shutdown=request_stop,
             listen_host=LOOPBACK_HOST,
@@ -441,7 +468,7 @@ def _run_worker(args: argparse.Namespace, token: str) -> int:
             if web is None:
                 raise ConfigError("worker 没有组装出内部网页服务。")
             terminal = _TerminalBridge(
-                core,
+                core, bridge,
                 request_stop=request_stop,
                 request_restart=request_restart,
             )
@@ -452,6 +479,7 @@ def _run_worker(args: argparse.Namespace, token: str) -> int:
                 request_stop=request_stop,
                 request_restart=request_restart,
                 terminal=terminal,
+                bridge=bridge,
             )
             web.app.add_middleware(HostTokenMiddleware, token=token)
             asyncio.run(_serve_worker(core, web, state))

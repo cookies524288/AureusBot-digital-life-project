@@ -1386,6 +1386,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         lambda key: live.publish(
             LiveEvent(TOPIC_INBOX, {"conversation": asdict(key), "session_settings": True})
         ),
+        bridge=bridge,
     )
     register_people_routes(
         app,

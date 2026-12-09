@@ -69,7 +69,7 @@ def open_web(
         open_terminal: 启动器提供的本机终端打开操作。
         request_restart: 启动入口提供的正常重启请求。
         request_shutdown: 启动入口提供的正常退出请求；不给就直接请心跳停下。
-        bridge: 只给测试注入同循环实现；生产不传，由这里按核心循环创建 CoreBridge。
+        bridge: Worker 与控制接口共享核心桥；普通启动时由这里创建，测试可注入同循环实现。
         listen_host: 强制绑定的地址；worker 用它固定回环，普通网页服务不传。
         listen_port: 强制绑定的端口；worker 用监管器分配的随机端口。
         publish_address: 是否在 Windows 共享内存里发布公开网页地址；worker 不发布。

@@ -676,6 +676,7 @@ class Heartbeat:
         return self._conversation.expression_recall
 
     attach_channel = heartbeat_channels.attach_channel
+    detach_channel = heartbeat_channels.detach_channel
     _can_quote_reply = heartbeat_channels._can_quote_reply
     submit = heartbeat_channels.submit
     _web_inbound_full = heartbeat_channels._web_inbound_full

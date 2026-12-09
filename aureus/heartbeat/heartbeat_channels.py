@@ -205,6 +205,13 @@ def attach_channel(
         self._quote_routes[name] = can_quote
 
 
+def detach_channel(self: Heartbeat, name: str) -> None:
+    """卸载已断开的通道及其回执和引用能力。"""
+    self._sinks.pop(name, None)
+    self._receipt_channels.discard(name)
+    self._quote_routes.pop(name, None)
+
+
 def _can_quote_reply(self: Heartbeat, target: Perception) -> bool:
     can_quote = self._quote_routes.get(target.channel)
     return target.route is not None and can_quote is not None and can_quote(target.route)

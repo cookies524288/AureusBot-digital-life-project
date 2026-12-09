@@ -1,5 +1,6 @@
 """会话规则通过已认证的维护者接口管理。"""
 
+import threading
 from pathlib import Path
 from urllib.parse import quote
 
@@ -12,7 +13,9 @@ from aureus.common.write_queue import DatabaseWriteQueue
 from aureus.core.migrations import _alembic_config
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.session_notes import SessionSettingsStore
+from aureus.web.core_bridge import CoreBridge
 from aureus.web.server import create_app
+from tests.web.test_core_bridge import CoreLoop
 from tests.web.test_server import GOOD, FakeHeartbeat, Rig, login, set_password
 
 
@@ -21,11 +24,15 @@ def test_session_settings_crud_and_rollback(
 ) -> None:
     path = tmp_path / "aureus.db"
     monkeypatch.setenv("AUREUS_DB_PATH", str(path))
-    command.upgrade(_alembic_config(), "0007_session_prompts_notes")
+    command.upgrade(_alembic_config(), "0011_session_learning_switch")
     rig = Rig(tmp_path)
     writer = DatabaseWriteQueue(path)
     store = SessionSettingsStore(path, rig.clock, HeartbeatConfig(), writer, rig.timeline)
+    core = CoreLoop().start()
+    callback_threads: list[int] = []
+    store.on_change = lambda *_: callback_threads.append(threading.get_ident())
     rig.app = create_app(
+        bridge=CoreBridge(core.loop),
         config=rig.config,
         auth=rig.auth,
         sessions=rig.sessions,
@@ -46,6 +53,7 @@ def test_session_settings_crud_and_rollback(
             assert client.put(endpoint + "/settings", json=settings).status_code == 403
             response = client.put(endpoint + "/settings", headers=origin, json=settings)
             assert response.status_code == 200 and not store.enabled(scope)
+            assert callback_threads == [core.thread.ident]
             response = client.post(
                 endpoint + "/notes", headers=origin, json={"content": "人工笔记"}
             )
@@ -63,5 +71,6 @@ def test_session_settings_crud_and_rollback(
             assert client.delete(note, headers=origin).status_code == 200
             assert not client.get(endpoint + "/settings").json()["notes"]
     finally:
+        core.close()
         writer.close()
         rig.close()

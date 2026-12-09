@@ -3,11 +3,19 @@
 import asyncio
 import threading
 from collections.abc import Callable, Iterator
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from aureus.channels import CHANNEL_NAME, TERMINAL_USER_ID, TerminalChannel
+from aureus.cli.worker import _install_worker_routes, _TerminalBridge, _WorkerState
+from aureus.core.runtime import Core
 from aureus.heartbeat import MessageKind, OutgoingMessage, Perception, TrustLevel, VisibilityScope
+from aureus.web.core_bridge import CoreBridge
+from tests.web.test_core_bridge import CoreLoop
 
 
 class FakeHeartbeat:
@@ -257,3 +265,52 @@ def test_a_word_that_merely_starts_with_halt_is_a_message() -> None:
     terminal.channel.handle_line("/halting")
 
     assert terminal.heartbeat.halts == []
+
+
+def test_worker_terminal_reconnect_and_controls_use_core_loop() -> None:
+    class TerminalHeartbeat(FakeHeartbeat):
+        downtime = None
+        attached = False
+
+        def attach_channel(self, name: str, sink: object) -> None:
+            assert name == CHANNEL_NAME and not self.attached
+            self.attached = True
+            self.thread_ids.append(threading.get_ident())
+
+        def detach_channel(self, name: str) -> None:
+            assert name == CHANNEL_NAME and self.attached
+            self.attached = False
+            self.thread_ids.append(threading.get_ident())
+
+    heart = TerminalHeartbeat()
+    core = cast(Core, SimpleNamespace(heartbeat=heart))
+    loop = CoreLoop().start()
+    bridge = CoreBridge(loop.loop)
+    controls: list[tuple[str, int]] = []
+
+    def stop() -> None:
+        controls.append(("stop", threading.get_ident()))
+
+    def restart() -> None:
+        controls.append(("restart", threading.get_ident()))
+
+    app = FastAPI()
+    terminal = _TerminalBridge(core, bridge, request_stop=stop, request_restart=restart)
+    _install_worker_routes(app, state=_WorkerState(), core=core, request_stop=stop,
+                           request_restart=restart, terminal=terminal, bridge=bridge)
+    try:
+        with TestClient(app) as client:
+            for i in range(2):
+                with client.websocket_connect("/ws/terminal") as socket:
+                    assert socket.receive_text()
+                    socket.send_text(f"来信{i}")
+                    socket.send_text("/help")
+                    assert socket.receive_text()
+                assert not heart.attached
+            for action in ("shutdown", "restart"):
+                assert client.post(f"/control/{action}").json() == {"ok": True}
+        assert [p.content for p in heart.received] == ["来信0", "来信1"]
+        assert heart.thread_ids == [loop.thread.ident] * 6
+        assert controls == [("stop", loop.thread.ident), ("restart", loop.thread.ident)]
+    finally:
+        loop.close()
