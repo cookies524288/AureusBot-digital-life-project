@@ -117,7 +117,7 @@ async def test_robot_tool_uses_exact_account_or_rejects_invalid_target(
     [
         ((), False),
         ((_REPLY,), True),
-        ((ToolCall("reply", "malformed", {"addressed_to_me": "yes"}),), False),
+        ((ToolCall("reply", "malformed", {}),), False),
         (
             (
                 ToolCall(
@@ -132,8 +132,8 @@ async def test_robot_tool_uses_exact_account_or_rejects_invalid_target(
             (
                 ToolCall(
                     "reply",
-                    "blank-reference",
-                    {"addressed_to_me": "yes", "monologue": ""},
+                    "bad-length",
+                    {"addressed_to_me": "yes", "length": "invalid"},
                 ),
             ),
             False,
@@ -408,7 +408,6 @@ async def test_common_model_argument_shapes_are_normalized_before_validation() -
     ("arguments", "field"),
     [
         ({"addressed_to_me": "maybe", "monologue": "我想回应"}, "addressed_to_me"),
-        ({"addressed_to_me": "yes", "monologue": ""}, "monologue"),
         (
             {"addressed_to_me": "yes", "monologue": "我想回应", "target": "第三方"},
             "target",
@@ -534,8 +533,8 @@ async def test_validation_log_does_not_include_chat_text(
     async def call(request: OrganRequest) -> OrganResponse:
         reply = ToolCall(
             "reply",
-            "too-long",
-            {"addressed_to_me": "yes", "monologue": "我想" + "聊天正文" * 100},
+            "bad-address",
+            {"addressed_to_me": "maybe", "monologue": "聊天正文"},
         )
         return OrganResponse(request.organ_id, "", tool_calls=(reply,))
 
@@ -546,7 +545,7 @@ async def test_validation_log_does_not_include_chat_text(
         assert await dispatch_planner_tools(
             OrganRequest("planner", "当前消息"), planner_tools(), call, retrieve
         ) == (None, None)
-    assert "monologue" in caplog.text
+    assert "addressed_to_me" in caplog.text
     assert "聊天正文" not in caplog.text
 
 
@@ -558,9 +557,13 @@ async def test_qq_native_aborts_round_when_scope_revoked(revoke_before_execution
 
     async def call(request: OrganRequest) -> OrganResponse:
         calls.append("plan")
-        return OrganResponse(request.organ_id, "", tool_calls=(
-            ToolCall("qq_send_face", "face", {"face_id": 14, "monologue": "我想发个笑脸"}),
-        ))
+        return OrganResponse(
+            request.organ_id,
+            "",
+            tool_calls=(
+                ToolCall("qq_send_face", "face", {"face_id": 14, "monologue": "我想发个笑脸"}),
+            ),
+        )
 
     async def record(action: MonologueAction, text: str) -> int:
         nonlocal authorized
@@ -582,13 +585,19 @@ async def test_qq_native_aborts_round_when_scope_revoked(revoke_before_execution
     actions: list[PlannerAction] = []
     plan, _ = await dispatch_planner_tools(
         OrganRequest("planner", "当前消息"),
-        planner_tools(PlannerToolOptions(qq_conversation="private")), call, retrieve,
-        actions=actions, still_authorized=lambda: authorized, record_monologue=record,
-        subagent_dispatch=SubagentDispatch(native=native), loop_config=PlannerToolLoopConfig(),
+        planner_tools(PlannerToolOptions(qq_conversation="private")),
+        call,
+        retrieve,
+        actions=actions,
+        still_authorized=lambda: authorized,
+        record_monologue=record,
+        subagent_dispatch=SubagentDispatch(native=native),
+        loop_config=PlannerToolLoopConfig(),
     )
     assert plan is None
-    assert calls == (["plan", "monologue"] if revoke_before_execution else
-                     ["plan", "monologue", "native"])
+    assert calls == (
+        ["plan", "monologue"] if revoke_before_execution else ["plan", "monologue", "native"]
+    )
     assert actions[-1].action == "qq_send_face"
     assert actions[-1].status == "rejected"
     assert "会话已被抢占" in actions[-1].reason

@@ -231,14 +231,14 @@ _PLAN_INSTRUCTION = _template(
 _PLAN_REPLY_MONOLOGUE = _template(
     "plan_reply_monologue",
     "回复独白输出要求",
-    "调用 reply 时，用 monologue 字段写 1–160 字第一人称自白，说清这次具体想表达什么。"
+    "调用 reply 时，可用 monologue 字段写角色自白，说清这次具体想表达什么。"
     "例如‘我想告诉她我周六下午有空，再问她要不要一起喝咖啡’。避免复述私密对话或写出最终发言。",
     editable=False,
 )
 _PLAN_MONOLOGUE = _template(
     "plan_monologue",
     "内心独白输出要求",
-    "每次调用工具（包括回复、等待、结束）都在 monologue 字段写 1–160 字第一人称角色自白。"
+    "每次调用工具（包括回复、等待、结束）都可在 monologue 字段写角色自白。"
     "比如‘我想先查一下’、‘我想跟着吐槽一句，短一点’、‘让我再等几秒’、‘我还是安静听着吧’。"
     "只说自己下一步想做什么，避免复述私密对话、写推理过程或提前写出最终发言。",
     editable=False,
@@ -455,15 +455,28 @@ def build_system_context(
     """
     sections = [
         build_identity_context(
-            identity, now, timezone, include_behavior_style=include_behavior_style,
-            contact_account=contact_account, preview=preview,
+            identity,
+            now,
+            timezone,
+            include_behavior_style=include_behavior_style,
+            contact_account=contact_account,
+            preview=preview,
         ),
         _TIME.fill(time="〔当前时间〕" if preview else format_local_time(now, timezone)),
-        *round_context_notices(now, downtime, timezone, identity_changes, identity_changes_live,
-                               preview=preview),
+        *round_context_notices(
+            now, downtime, timezone, identity_changes, identity_changes_live, preview=preview
+        ),
     ]
-    states = (body_state, hormone_state, weariness_state, affinity_state, mood_state,
-              agenda_state, initiative_note, interests_state)
+    states = (
+        body_state,
+        hormone_state,
+        weariness_state,
+        affinity_state,
+        mood_state,
+        agenda_state,
+        initiative_note,
+        interests_state,
+    )
     return join_prompt([*sections, *(state for state in states if state)])
 
 
@@ -673,9 +686,7 @@ def build_reply_request(
     return OrganRequest(
         organ_id,
         join_prompt(parts),
-        system_context=join_prompt(
-            [part for part in (system_context, attention_drift) if part]
-        ),
+        system_context=join_prompt([part for part in (system_context, attention_drift) if part]),
         preceding_messages=tuple(dialogue),
     )
 

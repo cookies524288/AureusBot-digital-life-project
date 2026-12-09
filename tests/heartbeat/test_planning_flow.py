@@ -48,6 +48,7 @@ from aureus.timeline import (
     TimelineRecord,
     VisibilityScope,
 )
+from tests.prompt_assertions import dialogue_text
 
 pytestmark = pytest.mark.asyncio
 
@@ -207,7 +208,7 @@ async def test_normal_tier_replies_with_monologue_even_when_history_is_off(
     made: list[Rig], tmp_path: Path, history_enabled: bool
 ) -> None:
     def respond(request: OrganRequest) -> str:
-        assert "我想安慰一下，问问细节" in request.system_context
+        assert "我想安慰一下，问问细节" in dialogue_text(request)
         return "先别太难过，面试时发生了什么？"
 
     rig = make_rig(made, tmp_path, inner_monologue_enabled=history_enabled, replyer=[respond])
@@ -224,10 +225,10 @@ async def test_normal_tier_replies_with_monologue_even_when_history_is_off(
     assert "reply_reference" not in reply_tool.parameters["properties"]
     assert "intent" not in reply_tool.parameters["properties"]
     assert "reply_reference" not in planner.prompt
-    assert "【本次回复的内心独白】" in replyer.system_context
-    assert "按这个意思自然说出来" in replyer.system_context
-    assert replyer.system_context.count("我想安慰一下，问问细节") == 1
-    assert "规划器判断新消息是否在对你说话：是" in assemble_messages(replyer)[-2]["content"]
+    assert "【本次回复的内心独白】" in dialogue_text(replyer)
+    assert "按这个意思自然说出来" in dialogue_text(replyer)
+    assert dialogue_text(replyer).count("我想安慰一下，问问细节") == 1
+    assert "规划器判断新消息是否在对你说话：是" in dialogue_text(replyer)
     rendered = str(assemble_messages(replyer))
     assert "回复信息参考" not in rendered
     assert "规划器的回复理由" not in rendered
@@ -259,7 +260,7 @@ def review_reply(form: str) -> Callable[[OrganRequest], str]:
         match = re.search(r"<(reply_review_[0-9a-f]{32})>", request.prompt)
         assert match is not None
         sentinel = match.group(1)
-        assert "【本次回复的内心独白】" in request.system_context
+        assert "【本次回复的内心独白】" in dialogue_text(request)
         assert f"\\</{sentinel}>" in request.prompt
         return form.format(sentinel=sentinel, reason=REVIEW_REASON)
 
@@ -303,8 +304,8 @@ async def test_review_reason_returns_only_to_planner_then_sends_rewrite(
         for request in (first_plan, first_reply, second_reply)
         for message in assemble_messages(request)
     )
-    assert second_reply.system_context.count("我想自然地问后来呢") == 1
-    assert "我想安慰一下，问问细节" in second_reply.system_context
+    assert dialogue_text(second_reply).count("我想自然地问后来呢") == 1
+    assert "我想安慰一下，问问细节" in dialogue_text(second_reply)
     [record] = rig.my_messages()
     assert record.content == "后来呢"
     assert record.metadata["plan"]["intent"] == ""
@@ -372,22 +373,23 @@ async def test_low_energy_review_silence_or_repeat_rejection_does_not_send(
 
 
 @pytest.mark.parametrize(
-    "form",
+    ("form", "expected"),
     [
-        "任务已提交。<{sentinel}>{reason}</{sentinel}>",
-        "<{sentinel}>{reason}",
-        "<{sentinel}></{sentinel}>",
-        "<{{sentinel}}>{reason}</{{sentinel}}>",
+        ("任务已提交。<{sentinel}>{reason}</{sentinel}>", ["任务已提交。"]),
+        ("<{sentinel}>普通正文", ["普通正文"]),
+        ("<{sentinel}></{sentinel}>", []),
+        ("普通{{sentinel}}正文", ["普通正文"]),
     ],
 )
-async def test_malformed_review_returns_no_public_text(
-    made: list[Rig], tmp_path: Path, form: str
+async def test_review_markers_only_remove_wrapped_reasons_and_loose_tags(
+    made: list[Rig], tmp_path: Path, form: str, expected: list[str]
 ) -> None:
     rig = make_rig(made, tmp_path, replyer=[review_reply(form)])
     await rig.exchange("今天面试被拒了")
 
     assert rig.organ_ids() == ["planner", "replyer"]
-    assert rig.sent == rig.my_messages() == []
+    assert [message.content for message in rig.sent] == expected
+    assert [record.content for record in rig.my_messages()] == expected
 
 
 @pytest.mark.parametrize(
@@ -457,7 +459,7 @@ async def test_a_broken_planner_keeps_silent(
 @pytest.mark.parametrize(
     ("calls", "invalid"),
     [
-        ((ToolCall("reply", "synthetic_reply", {"addressed_to_me": "yes"}),), False),
+        ((ToolCall("reply", "synthetic_reply", {"length": "invalid"}),), False),
         ((), True),
     ],
 )
@@ -526,7 +528,7 @@ async def test_saving_tier_plans_and_uses_a_cheaper_shorter_reply(
     assert request.model_preference is ModelPreference.CHEAPER
     assert "长度：三五句话。" in request.prompt
     assert "【行为风格】" in planner.system_context
-    assert "精力 30%（节省档）" in request.system_context
+    assert "精力 30%（节省档）" in dialogue_text(request)
     [reply] = rig.my_messages()
     assert reply.metadata["strategy"]["plan_first"] is True
     assert reply.metadata["plan"]["reply"] is True

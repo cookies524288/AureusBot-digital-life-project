@@ -3,9 +3,7 @@
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
-
-from aureus.heartbeat.monologue import MONOLOGUE_MAX_CHARS, validate_monologue
+from pydantic import BaseModel, ConfigDict, Field
 
 _SUBAGENT_GUIDANCE = (
     "需要多步查询、整理大量资料或执行获准操作时，用自然语言派发 subagent。"
@@ -38,20 +36,8 @@ class _Arguments(BaseModel):
 class _ToolArguments(_Arguments):
     monologue: str | None = Field(
         default=None,
-        min_length=1,
-        max_length=MONOLOGUE_MAX_CHARS,
-        description=(
-            f"必填，1–{MONOLOGUE_MAX_CHARS} 字第一人称角色自白（须含“我”/“咱”等第一人称）。"
-            "简短说自己想做什么，避免复述私密对话或写推理过程。"
-        ),
+        description="可选的角色自白，简短说明自己想做什么。",
     )
-
-    @field_validator("monologue")
-    @classmethod
-    def _first_person(cls, value: str | None) -> str:
-        if value is None:
-            raise ValueError("内心独白须为字符串")
-        return validate_monologue(value)
 
 
 @dataclass(frozen=True)

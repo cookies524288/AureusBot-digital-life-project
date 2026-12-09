@@ -390,11 +390,6 @@ async def dispatch_planner_tools[Recall](
                 if isinstance(arguments_data, dict)
                 else arguments_data,
             )
-            seen_calls[call_key] += 1
-            if seen_calls[call_key] > loop_config.duplicate_call_limit:
-                record_tool_status(name, finish_tool, "rejected", "重复工具调用超过上限")
-                stop_after_queries = True
-                break
             arguments, validation_error = _validate_tool_arguments(tool, arguments_data)
             if validation_error is not None or arguments is None:
                 assert validation_error is not None
@@ -418,10 +413,32 @@ async def dispatch_planner_tools[Recall](
                     continue
                 stop_after_queries = True
                 break
+            if seen_calls[call_key] >= loop_config.duplicate_call_limit:
+                record_tool_status(name, finish_tool, "rejected", "重复工具调用超过上限")
+                stop_after_queries = True
+                break
+            seen_calls[call_key] += 1
             used_call_ids.add(call.call_id)
             if not final_call:
                 total_calls += 1
             result = tool.handle(arguments)
+            if result is None:
+                seen_calls[call_key] -= 1
+                if seen_calls[call_key] == 0:
+                    del seen_calls[call_key]
+                if retry_rejected(
+                    name,
+                    "工具参数不能形成有效建议",
+                    format_semantic_feedback(name),
+                    finish_tool,
+                    call,
+                    query_calls,
+                    query_results,
+                    count_call=False,
+                ):
+                    continue
+                stop_after_queries = True
+                break
             if subagent_dispatch.record_activity is not None:
                 await subagent_dispatch.record_activity("tool", name)
             if isinstance(
@@ -565,20 +582,6 @@ async def dispatch_planner_tools[Recall](
                 for later in later_calls:
                     mark_not_run(later, "当前窗口的动作已交给心跳执行")
                 return result, tuple(recalled_results) if recalled_results else None
-            if result is None:
-                if retry_rejected(
-                    name,
-                    "工具参数不能形成有效建议",
-                    format_semantic_feedback(name),
-                    finish_tool,
-                    call,
-                    query_calls,
-                    query_results,
-                    count_call=False,
-                ):
-                    continue
-                stop_after_queries = True
-                break
             if legacy_mode and round_number + 1 == _MAX_ROUNDS:
                 record_tool_status(name, finish_tool, "not_run", "本轮已达到查询上限")
                 break

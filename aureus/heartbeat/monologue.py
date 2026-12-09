@@ -1,7 +1,6 @@
 """D297 最近三条角色自白，整个心跳共用。"""
 
 import json
-import re
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -11,18 +10,7 @@ from aureus.heartbeat.events import EVENT_INNER_MONOLOGUE
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
 
 MonologueAction = Literal["tool", "reply", "wait", "stop"]
-MONOLOGUE_MAX_CHARS = 160
-_FIRST_PERSON = re.compile(
-    r"我|咱|(?<!\w)i(?:\b|['’])|(?<!\w)let me\b|^先.+吧[。！!]?$", re.IGNORECASE
-)
 _HEADING = "【你刚才的内心独白（仅你自己知道，没有说出口，不要直接复述或念出来）】"
-
-
-def validate_monologue(text: str) -> str:
-    """接受简短的第一人称角色自白。"""
-    if not 1 <= len(text) <= MONOLOGUE_MAX_CHARS or not _FIRST_PERSON.search(text):
-        raise ValueError("内心独白须为 1–160 字第一人称自白")
-    return text
 
 
 @dataclass(frozen=True)

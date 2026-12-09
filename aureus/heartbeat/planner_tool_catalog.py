@@ -19,7 +19,6 @@ from pydantic import (
 
 from aureus.common.limits import MAX_INTEREST_CHARS
 from aureus.heartbeat.chat_plugins import ChatRequest
-from aureus.heartbeat.monologue import MONOLOGUE_MAX_CHARS
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
 from aureus.heartbeat.planner_arguments import (
     interest_only_errors,
@@ -170,12 +169,8 @@ class _ExploreArguments(_ToolArguments):
 
 class _ReplyArguments(_ToolArguments):
     monologue: str | None = Field(
-        min_length=1,
-        max_length=MONOLOGUE_MAX_CHARS,
-        description=(
-            f"必填，1–{MONOLOGUE_MAX_CHARS} 字第一人称内心独白（须含“我”/“咱”等第一人称）。"
-            "说清这次想表达的具体意思，供你组织成自然的发言。"
-        ),
+        default=None,
+        description="角色自白，写清这次想表达什么。",
     )
     addressed_to_me: Literal["yes", "no", "uncertain"] = Field(
         description="先判断是否在对你说话：yes 是，no 否，uncertain 不确定；"
@@ -365,7 +360,7 @@ class PlannerToolOptions:
 
 def _reply(arguments: _Arguments) -> Plan | None:
     data = arguments.model_dump(exclude_none=True)
-    monologue = data.pop("monologue")
+    monologue = data.pop("monologue", "")
     data.pop("reply_reference", None)
     data.pop("intent", None)
     mention_target = data.pop("mention_target", False)
@@ -802,6 +797,7 @@ def planner_tools(
                 )
             )
         if options.lobby_exploration:
+
             def explore(arguments: _Arguments) -> NavigationRequest:
                 assert isinstance(arguments, _ExploreArguments)
                 return LobbyAction("exploration", arguments.topic, arguments.open_loop_id)

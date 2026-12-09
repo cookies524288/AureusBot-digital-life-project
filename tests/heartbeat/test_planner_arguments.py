@@ -84,10 +84,29 @@ def test_blank_optional_fields_are_dropped() -> None:
     assert data["length"] is None
 
 
-def test_blank_monologue_is_still_rejected() -> None:
-    with pytest.raises(ValidationError) as caught:
-        _validated("reply", {"addressed_to_me": "yes", "monologue": ""})
-    assert caught.value.errors()[0]["loc"] == ("monologue",)
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"addressed_to_me": "yes", "monologue": "等候回复。"},
+        {"addressed_to_me": "yes", "monologue": "我" * 200},
+        {"addressed_to_me": "yes", "monologue": ""},
+        {"addressed_to_me": "yes", "monologue": None},
+        {"addressed_to_me": "yes"},
+    ],
+)
+def test_monologue_content_and_presence_are_not_restricted(arguments) -> None:
+    data = _validated("reply", arguments)
+    assert data["monologue"] == arguments.get("monologue")
+
+
+def test_reply_schema_monologue_is_unconstrained() -> None:
+    reply = next(tool for tool in planner_tools() if tool.name == "reply")
+    schema = reply.definition().parameters
+    assert "monologue" in schema["required"]
+    monologue = schema["properties"]["monologue"]
+    assert monologue["type"] == "string"
+    assert "minLength" not in monologue
+    assert "maxLength" not in monologue
 
 
 def test_numeric_string_limit_is_converted() -> None:
@@ -144,7 +163,8 @@ def test_one_character_keyword_is_still_rejected(raw: Any) -> None:
 @pytest.mark.parametrize("raw", ["微笑14", "14", 14])
 def test_emoji_id_is_normalized_for_group_reaction(raw: Any) -> None:
     data = _validated(
-        "qq_react", {"target_record_id": "-9", "emoji_id": raw},
+        "qq_react",
+        {"target_record_id": "-9", "emoji_id": raw},
         PlannerToolOptions(qq_conversation="group"),
     )
     assert data["target_record_id"] == -9
@@ -155,7 +175,8 @@ def test_emoji_id_is_normalized_for_group_reaction(raw: Any) -> None:
 def test_emoji_id_with_ambiguous_number_is_still_rejected(raw: str) -> None:
     with pytest.raises(ValidationError) as caught:
         _validated(
-            "qq_react", {"target_record_id": 9, "emoji_id": raw},
+            "qq_react",
+            {"target_record_id": 9, "emoji_id": raw},
             PlannerToolOptions(qq_conversation="group"),
         )
     assert caught.value.errors()[0]["loc"] == ("emoji_id",)
@@ -163,7 +184,8 @@ def test_emoji_id_with_ambiguous_number_is_still_rejected(raw: str) -> None:
 
 def test_native_action_numbers_are_converted() -> None:
     data = _validated(
-        "qq_resend_image", {"target_record_id": "9", "image_number": "2"},
+        "qq_resend_image",
+        {"target_record_id": "9", "image_number": "2"},
         PlannerToolOptions(qq_conversation="private"),
     )
     assert data["target_record_id"] == 9

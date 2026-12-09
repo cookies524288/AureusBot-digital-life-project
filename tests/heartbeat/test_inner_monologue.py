@@ -150,28 +150,37 @@ async def test_query_and_wait_emit_only_explicit_valid_monologues():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("monologue", ["等候回复。", "我" * 161, None])
-async def test_invalid_monologue_rejected_without_using_legacy_reference(monologue):
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"monologue": "等候回复。"},
+        {"monologue": "我" * 200},
+        {"monologue": ""},
+        {"monologue": None},
+        {},
+    ],
+)
+async def test_subjectless_long_and_missing_monologue_still_reply(fields):
+    recorded = []
+
     async def planner(_request):
-        return OrganResponse(
-            "planner",
-            "忽略",
-            tool_calls=(
-                ToolCall(
-                    "reply",
-                    "1",
-                    {"addressed_to_me": "yes", "reply_reference": "回应", "monologue": monologue},
-                ),
-            ),
-        )
+        call = ToolCall("reply", "1", {"addressed_to_me": "yes", **fields})
+        return OrganResponse("planner", "", tool_calls=(call,))
 
     async def unexpected(*_args):
-        pytest.fail("无效独白不产生副作用")
+        pytest.fail("回复无需查询")
 
-    assert await dispatch_planner_tools(
+    async def record(action, text):
+        recorded.append((action, text))
+        return 1
+
+    plan, _ = await dispatch_planner_tools(
         OrganRequest("planner", "输入"),
         planner_tools(),
         planner,
         unexpected,
-        record_monologue=unexpected,
-    ) == (None, None)
+        record_monologue=record,
+    )
+    text = fields.get("monologue")
+    assert plan is not None and plan.should_reply and plan.monologue == (text or "")
+    assert recorded == ([] if text is None else [("reply", text)])
