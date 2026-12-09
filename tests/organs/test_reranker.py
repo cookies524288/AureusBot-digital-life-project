@@ -12,6 +12,7 @@ from aureus.common import SafetyConfig
 from aureus.core.model_runtime import ModelRuntime
 from aureus.organs import KeyResolver, OrganCallError, RerankRequest, RerankScore
 from aureus.organs.llm_adapter import RerankerOrgan, probe_model
+from aureus.organs.model_breaker import ModelCircuitBreaker
 from aureus.organs.model_config import (
     CircuitBreakerConfig,
     ModelConfig,
@@ -19,7 +20,6 @@ from aureus.organs.model_config import (
     ModelsConfig,
     ProviderConfig,
 )
-from aureus.organs.provider_breaker import ProviderCircuitBreaker
 from aureus.safety import BudgetExceededError
 from tests.safety.test_gateway import Harness
 from tests.safety.test_gateway import harness as harness
@@ -162,7 +162,7 @@ async def test_reranker_gateway_budget_breaker_and_model_test(
 
     transport = httpx.MockTransport(respond)
     resolver = KeyResolver(tmp_path / "missing", environ={})
-    breaker = ProviderCircuitBreaker(CircuitBreakerConfig(failure_threshold=1), harness.clock)
+    breaker = ModelCircuitBreaker(CircuitBreakerConfig(failure_threshold=1), harness.clock)
     harness.bus.register(
         RerankerOrgan(
             "reranker",

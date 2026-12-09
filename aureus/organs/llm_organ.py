@@ -53,13 +53,13 @@ from aureus.organs.interface import (
 )
 from aureus.organs.llm_tools import ToolCallCollector, encode_tool_history, encode_tools
 from aureus.organs.llm_usage import TokenUsage, compute_cost, extract_usage
+from aureus.organs.model_breaker import ModelCircuitBreaker, ModelCircuitOpenError
 from aureus.organs.model_config import (
     CircuitBreakerConfig,
     ModelRoute,
     ModelsConfig,
 )
 from aureus.organs.prompts import PromptStore
-from aureus.organs.provider_breaker import ProviderCircuitBreaker, ProviderCircuitOpenError
 
 _PREFIX_FINGERPRINT_KEY = token_bytes(32)
 
@@ -150,7 +150,7 @@ class LLMOrgan:
         prompts: PromptStore | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         clock: Clock | None = None,
-        circuit_breaker: ProviderCircuitBreaker | None = None,
+        circuit_breaker: ModelCircuitBreaker | None = None,
     ) -> None:
         llm_routes = conversational_routes(organ_id, routes)
         if routes and not llm_routes:
@@ -179,7 +179,7 @@ class LLMOrgan:
         self._transport = transport
         # 分时计费按请求时刻取价格（D134），时间一律从时钟对象取（D26）。
         self._clock = clock or SystemClock()
-        self._circuit_breaker = circuit_breaker or ProviderCircuitBreaker(
+        self._circuit_breaker = circuit_breaker or ModelCircuitBreaker(
             CircuitBreakerConfig(), self._clock
         )
 
@@ -223,7 +223,7 @@ class LLMOrgan:
             sleep,
             transport=transport,
             clock=clock,
-            circuit_breaker=ProviderCircuitBreaker(config.circuit_breaker, clock or SystemClock()),
+            circuit_breaker=ModelCircuitBreaker(config.circuit_breaker, clock or SystemClock()),
         )
 
     async def process(self, request: OrganRequest) -> OrganResponse:
@@ -263,7 +263,7 @@ class LLMOrgan:
                 if attempts:
                     raise OrganCallCancelled(attempts) from None
                 raise
-            except ProviderCircuitOpenError as failure:
+            except ModelCircuitOpenError as failure:
                 if len(attempts) > attempts_before_route:
                     failures.append(f"{route.model.name}：{attempts[-1].failure_reason}")
                 failures.append(f"{route.model.name}：{failure}")

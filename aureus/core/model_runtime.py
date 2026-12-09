@@ -24,7 +24,7 @@ from aureus.organs.llm_adapter import (
     conversational_routes,
     local_expression_endpoint,
 )
-from aureus.organs.provider_breaker import ProviderCircuitBreaker
+from aureus.organs.model_breaker import ModelCircuitBreaker
 
 EMBEDDING_ORGANS = {"text_embedding": "embedding", "image_embedding": "image_embedding"}
 
@@ -111,7 +111,7 @@ class ModelRuntime:
         organs: list[Organ] = []
         available: set[str] = set()
         vision_organs: set[str] = set()
-        circuit_breaker = ProviderCircuitBreaker(config.circuit_breaker, self._clock)
+        circuit_breaker = ModelCircuitBreaker(config.circuit_breaker, self._clock)
         for name in config.organs:
             if name == LOCAL_EXPRESSION_EMBEDDING:
                 continue

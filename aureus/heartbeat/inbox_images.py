@@ -188,7 +188,7 @@ class InboxImageIndex:
                     except OrganCallError as error:
                         if not error.skipped_by_circuit:
                             raise
-                        # 服务商正在熔断冷却：本批立即停下，下一拍再试（D150、D151）。
+                        # 模型正在熔断冷却：本批立即停下，下一拍再试（D150、D151）。
                         return False, written > 0
                     if saved:
                         written += 1

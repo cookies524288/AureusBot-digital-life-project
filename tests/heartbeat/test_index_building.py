@@ -601,11 +601,11 @@ async def test_image_backfill_no_progress_returns_no_more(tmp_path: Path) -> Non
 
 @pytest.mark.asyncio
 async def test_image_backfill_stops_after_circuit_skip(tmp_path: Path) -> None:
-    """服务商熔断时本批立即停下，返回（没有更多，是否已写入），不抛到心跳（D150、D151）。"""
+    """模型熔断时本批立即停下，返回（没有更多，是否已写入），不抛到心跳（D150、D151）。"""
     harness = Harness(tmp_path, inbox=True)
     assert harness.inbox is not None
     harness.call.reject = OrganCallError(
-        "image_embedding", ["服务商熔断冷却中"], skipped_by_circuit=True
+        "image_embedding", ["模型熔断冷却中"], skipped_by_circuit=True
     )
     harness.inbox.add(image_message("group-1", "m1", "file-1", "file-2", "file-3"))
     images = InboxImageIndex(harness.database, harness.call.call, lambda: True)
@@ -627,7 +627,7 @@ async def test_image_backfill_stops_after_circuit_skip(tmp_path: Path) -> None:
 
     async def call(request: OrganRequest) -> OrganResponse:
         if partial.call.requests:
-            raise OrganCallError("image_embedding", ["服务商熔断冷却中"], skipped_by_circuit=True)
+            raise OrganCallError("image_embedding", ["模型熔断冷却中"], skipped_by_circuit=True)
         return await succeed_once(request)
 
     images = InboxImageIndex(partial.database, call, lambda: True)

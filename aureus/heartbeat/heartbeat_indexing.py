@@ -249,7 +249,7 @@ async def _build_indexes(self: Heartbeat) -> None:
         self._indexing_retry_at = self._clock.now() + timedelta(
             seconds=self._indexing.interval_seconds
         )
-        logger.info("索引因服务商熔断暂停：%s", error)
+        logger.info("索引因模型熔断暂停：%s", error)
     else:
         self._indexing_retry_at = self._clock.now() + timedelta(
             seconds=self._indexing.interval_seconds

@@ -35,6 +35,7 @@ from aureus.organs.interface import (
     OrganResponse,
 )
 from aureus.organs.llm_usage import TokenUsage, compute_cost, extract_usage
+from aureus.organs.model_breaker import ModelCircuitBreaker, ModelCircuitOpenError
 from aureus.organs.model_config import (
     IMAGE_EMBEDDING_DATA_URI,
     IMAGE_EMBEDDING_INPUT_KEY,
@@ -42,7 +43,6 @@ from aureus.organs.model_config import (
     ModelConfig,
     ModelRoute,
 )
-from aureus.organs.provider_breaker import ProviderCircuitBreaker, ProviderCircuitOpenError
 
 
 def _uses_image_embedding_data_uri(model: ModelConfig) -> bool:
@@ -108,14 +108,14 @@ class EmbeddingOrgan:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         clock: Clock | None = None,
-        circuit_breaker: ProviderCircuitBreaker | None = None,
+        circuit_breaker: ModelCircuitBreaker | None = None,
     ) -> None:
         self.organ_id = organ_id
         self._routes = routes
         self._resolver = resolver
         self._transport = transport
         self._clock = clock or SystemClock()
-        self._circuit_breaker = circuit_breaker or ProviderCircuitBreaker(
+        self._circuit_breaker = circuit_breaker or ModelCircuitBreaker(
             CircuitBreakerConfig(), self._clock
         )
 
@@ -218,7 +218,7 @@ class EmbeddingOrgan:
                         if _rejected_before_processing(error):
                             usage = TokenUsage()
                     permit.succeeded = failure is None
-            except ProviderCircuitOpenError as error:
+            except ModelCircuitOpenError as error:
                 failures.append(f"{route.model.name}：{error}")
                 skipped += 1
                 continue

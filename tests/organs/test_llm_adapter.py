@@ -55,6 +55,7 @@ from aureus.organs.llm_adapter import (
     model_probe_inputs,
     probe_model,
 )
+from aureus.organs.model_breaker import ModelCircuitBreaker
 from aureus.organs.model_config import (
     IMAGE_EMBEDDING_DATA_URI,
     IMAGE_EMBEDDING_INPUT_KEY,
@@ -65,7 +66,6 @@ from aureus.organs.model_config import (
     ProviderConfig,
     ReasoningLevel,
 )
-from aureus.organs.provider_breaker import ProviderCircuitBreaker
 
 
 def make_image_bytes(format_name: str, mode: str = "RGB") -> bytes:
@@ -1727,7 +1727,7 @@ async def test_total_timeout_covers_non_stream_and_rest_of_stream(
 @pytest.mark.asyncio
 async def test_circuit_breaker_opens_and_half_opens(keys: KeyResolver) -> None:
     clock = ManualClock(datetime(2026, 11, 27, tzinfo=UTC))
-    breaker = ProviderCircuitBreaker(CircuitBreakerConfig(), clock)
+    breaker = ModelCircuitBreaker(CircuitBreakerConfig(), clock)
     primary, backup = make_config().routes_for("replyer")
     probe_started = asyncio.Event()
     finish_probe = asyncio.Event()
@@ -1782,6 +1782,44 @@ async def test_circuit_breaker_opens_and_half_opens(keys: KeyResolver) -> None:
 
 
 @pytest.mark.asyncio
+async def test_circuit_breaker_isolates_models_on_same_provider(keys: KeyResolver) -> None:
+    clock = ManualClock(datetime(2026, 11, 27, tzinfo=UTC))
+    breaker = ModelCircuitBreaker(CircuitBreakerConfig(failure_threshold=1), clock)
+    provider = ProviderConfig(
+        name="cloud",
+        protocol="openai",
+        base_url="https://api.example.com/v1",
+        api_key_env="AUREUS_KEY_CLOUD",
+    )
+    failing = ModelConfig(name="failing", identifier="failing-model", provider="cloud")
+    healthy = ModelConfig(name="healthy", identifier="healthy-model", provider="cloud")
+    calls: list[str] = []
+
+    async def completion(**kwargs: Any) -> Any:
+        calls.append(kwargs["model"])
+        if kwargs["model"] == "openai/failing-model":
+            raise RateLimitError()
+        return make_response("正文", 8, 2)
+
+    def make_organ(name: str, model: ModelConfig) -> LLMOrgan:
+        route = ModelRoute(model, provider, None, None)
+        return LLMOrgan(name, [route], keys, completion, fixed_counter, circuit_breaker=breaker)
+
+    failing_organ = make_organ("replyer", failing)
+    healthy_organ = make_organ("planner", healthy)
+    request = OrganRequest("replyer", "提示")
+
+    with pytest.raises(OrganCallError):
+        await failing_organ.process(request)
+    with pytest.raises(OrganCallError) as skipped:
+        await failing_organ.process(request)
+    assert skipped.value.skipped_by_circuit and not skipped.value.attempts
+    # 同一服务商下的另一个模型不受影响，仍然真实发送并成功。
+    assert (await healthy_organ.process(request)).suggestion == "正文"
+    assert calls == ["openai/failing-model", "openai/healthy-model"]
+
+
+@pytest.mark.asyncio
 async def test_circuit_breaker_records_skip_reason(keys: KeyResolver) -> None:
     config = make_config(organ_models=("big",)).model_copy(
         update={
@@ -1804,11 +1842,11 @@ async def test_circuit_breaker_records_skip_reason(keys: KeyResolver) -> None:
     assert not first.value.skipped_by_circuit
     assert skipped.value.skipped_by_circuit and not skipped.value.attempts
     assert extras[-1] == {
-        "event": "provider_circuit_skip",
+        "event": "model_circuit_skip",
         "organ_id": "replyer",
         "provider": "cloud",
         "model": "big",
-        "reason": "服务商熔断冷却中",
+        "reason": "模型熔断冷却中",
     }
 
 

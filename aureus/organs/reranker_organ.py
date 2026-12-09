@@ -35,11 +35,11 @@ from aureus.organs.interface import (
     RerankScore,
 )
 from aureus.organs.llm_usage import TokenUsage, compute_cost, extract_usage
+from aureus.organs.model_breaker import ModelCircuitBreaker, ModelCircuitOpenError
 from aureus.organs.model_config import (
     CircuitBreakerConfig,
     ModelRoute,
 )
-from aureus.organs.provider_breaker import ProviderCircuitBreaker, ProviderCircuitOpenError
 
 
 def _rerank_inputs(request: RerankRequest) -> dict[str, Any]:
@@ -66,7 +66,7 @@ def _read_rerank_scores(result: Any, request: RerankRequest) -> tuple[RerankScor
 
 
 class RerankerOrgan:
-    """调用兼容 `/rerank` 接口，复用连接、认证、用量和服务商熔断。"""
+    """调用兼容 `/rerank` 接口，复用连接、认证、用量和模型熔断。"""
 
     def __init__(
         self,
@@ -76,16 +76,14 @@ class RerankerOrgan:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         clock: Clock | None = None,
-        circuit_breaker: ProviderCircuitBreaker | None = None,
+        circuit_breaker: ModelCircuitBreaker | None = None,
     ) -> None:
         self.organ_id = organ_id
         self._routes = routes
         self._resolver = resolver
         self._transport = transport
         self._clock = clock or SystemClock()
-        self._breaker = circuit_breaker or ProviderCircuitBreaker(
-            CircuitBreakerConfig(), self._clock
-        )
+        self._breaker = circuit_breaker or ModelCircuitBreaker(CircuitBreakerConfig(), self._clock)
 
     async def process(self, request: OrganRequest) -> OrganResponse:
         """返回原下标对应的有效分数，报告实际发出的请求。"""
@@ -156,7 +154,7 @@ class RerankerOrgan:
                             attempts=attempts,
                             ranking=RerankResponse(scores, route.model.name, usage.prompt_tokens),
                         )
-            except ProviderCircuitOpenError as error:
+            except ModelCircuitOpenError as error:
                 failures.append(f"{route.model.name}：{error}")
                 skipped += 1
             except _RouteFailureError as error:
