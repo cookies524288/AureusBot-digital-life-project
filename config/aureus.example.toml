@@ -75,6 +75,8 @@ config_version = 1
 # recent_message_limit = 20
 # 回复正文就绪后最多再等表情多久，超时就只发文字。
 # emoji_selection_grace_seconds = 0.8
+# 取消表情选择后最多再等多久；超时只发文字。
+# emoji_selection_cancel_wait_seconds = 1.0
 # 各精力档位固定先调用 [organs.planner]，需要回复时使用 [organs.replyer]；在 models.toml 中配置它们的模型。
 # 自主翻阅和规划器调整特别关心的总开关。
 # inbox_attention_enabled = true

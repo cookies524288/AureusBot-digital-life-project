@@ -145,6 +145,15 @@ class HeartbeatPlanningConfig(BaseModel):
             order=90,
         ),
     ] = Field(default=0.8, ge=0, le=5)
+    emoji_selection_cancel_wait_seconds: Annotated[
+        float,
+        meta_field(
+            "表情取消等待（秒）",
+            "取消表情选择后最多再等多久；超时只发文字。",
+            "heartbeat",
+            order=86,
+        ),
+    ] = Field(default=1.0, ge=0.1, le=5.0, allow_inf_nan=False)
     reply_organ: ClassVar[str] = "replyer"
     # 兼容原配置。各档位的回复流程都先请求规划器。
     planning_enabled: Annotated[bool, FILE_ONLY_FIELD] = True

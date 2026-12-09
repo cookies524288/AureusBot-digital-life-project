@@ -23,6 +23,7 @@ from aureus.heartbeat import (
     Perception,
     TrustLevel,
 )
+from aureus.heartbeat.conversation_delivery import ConversationDelivery
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.flow import ExpressionReading
 from aureus.heartbeat.heartbeat_delivery import _after_sticker_receipt
@@ -418,7 +419,7 @@ def test_selector_keeps_one_hundred_shared_descriptions_and_tags(tmp_path: Path)
 class GatedHeartbeatOrgans:
     """规划器直接给出表情意图；回复器和表情选择各有一道闸门，控制完成顺序。"""
 
-    def __init__(self) -> None:
+    def __init__(self, *, ignore_emoji_cancel: bool = False) -> None:
         self.requests: list[OrganRequest] = []
         self.reply_started = asyncio.Event()
         self.emoji_started = asyncio.Event()
@@ -426,6 +427,8 @@ class GatedHeartbeatOrgans:
         self.reply_gate = asyncio.Event()
         self.emoji_gate = asyncio.Event()
         self.emoji_cancelled = asyncio.Event()
+        self.emoji_release = asyncio.Event()
+        self.ignore_emoji_cancel = ignore_emoji_cancel
 
     async def call(self, request: OrganRequest) -> OrganResponse:
         self.requests.append(request)
@@ -443,12 +446,14 @@ class GatedHeartbeatOrgans:
                 await self.emoji_gate.wait()
             except asyncio.CancelledError:
                 self.emoji_cancelled.set()
-                raise
+                if not self.ignore_emoji_cancel:
+                    raise
+                await self.emoji_release.wait()
             self.emoji_done.set()
             return OrganResponse(request.organ_id, '{"selected": 1}')
         self.reply_started.set()
         await self.reply_gate.wait()
-        return OrganResponse(request.organ_id, "好的。")
+        return OrganResponse(request.organ_id, "好的")
 
 
 def make_qq_heartbeat(
@@ -573,6 +578,73 @@ async def test_emoji_selection_past_grace_is_skipped(
     assert not any(message.emoji_digest for message in sent)
 
 
+@pytest.mark.asyncio
+async def test_stop_emoji_selection_awaits_normal_cancel() -> None:
+    started = asyncio.Event()
+
+    async def selection() -> EmojiReplyPart | None:
+        started.set()
+        try:
+            await asyncio.Future[None]()
+        except asyncio.CancelledError:
+            return None
+
+    task = asyncio.create_task(selection())
+    await started.wait()
+    await ConversationDelivery._stop_emoji_selection(task, 0.05)
+    assert task.done()
+
+
+@pytest.mark.asyncio
+async def test_stop_emoji_selection_returns_after_cancel_timeout(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def selection() -> EmojiReplyPart | None:
+        started.set()
+        try:
+            await asyncio.Future[None]()
+        except asyncio.CancelledError:
+            await release.wait()
+        return None
+
+    task = asyncio.create_task(selection())
+    await started.wait()
+    await asyncio.wait_for(ConversationDelivery._stop_emoji_selection(task, 0.01), timeout=0.2)
+    assert "仍未停止，忽略其结果" in caplog.text
+    release.set()
+    await asyncio.wait_for(task, timeout=0.2)
+
+
+@pytest.mark.asyncio
+async def test_finish_reply_does_not_block_on_stuck_emoji(
+    made: list[TimelineDatabase], tmp_path: Path
+) -> None:
+    organs = GatedHeartbeatOrgans(ignore_emoji_cancel=True)
+    beating, sent, _, timeline = make_qq_heartbeat(
+        tmp_path,
+        organs,
+        emoji_selection_grace_seconds=0.01,
+        emoji_selection_cancel_wait_seconds=0.1,
+    )
+    made.append(timeline)
+    submit_group_message(beating)
+    await beating.beat()
+    await asyncio.wait_for(
+        asyncio.gather(organs.reply_started.wait(), organs.emoji_started.wait()), timeout=5
+    )
+    organs.reply_gate.set()
+    await asyncio.wait_for(beating.wait_for_thought(), timeout=1)
+    await beating.beat()
+
+    assert organs.emoji_cancelled.is_set()
+    assert [message.content for message in sent if message.kind is MessageKind.REPLY] == ["好的"]
+    organs.emoji_release.set()
+    await asyncio.wait_for(organs.emoji_done.wait(), timeout=1)
+
+
 def test_sample_respects_last_used_when_recent_sends_empty(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -592,9 +664,7 @@ def test_sample_respects_last_used_when_recent_sends_empty(
     scores = {fresh.digest: 0.9, used.digest: 0.9}
     captured_weights: list[float] = []
 
-    def fake_choices(
-        population: list[str], *, weights: list[float], k: int
-    ) -> list[str]:
+    def fake_choices(population: list[str], *, weights: list[float], k: int) -> list[str]:
         captured_weights.extend(weights)
         return [population[0]]
 
@@ -635,9 +705,7 @@ def test_sample_hard_dedup_excludes_recent_and_falls_back(tmp_path: Path) -> Non
     assert fallback_pick in set(all_digests)
 
 
-def test_after_sticker_receipt_records_sent(
-    made: list[TimelineDatabase], tmp_path: Path
-) -> None:
+def test_after_sticker_receipt_records_sent(made: list[TimelineDatabase], tmp_path: Path) -> None:
     organs = GatedHeartbeatOrgans()
     beating, _sent, _digest, timeline = make_qq_heartbeat(tmp_path, organs)
     made.append(timeline)

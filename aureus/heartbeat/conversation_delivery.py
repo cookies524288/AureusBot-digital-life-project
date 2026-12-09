@@ -317,6 +317,8 @@ class ConversationDelivery:
                 emoji = None
             else:
                 emoji = await self._await_emoji_selection(emoji_task)
+                # 已收取结果或完成限时取消；finally 只清理提前退出的路径。
+                emoji_task = None
             return replace(
                 outcome,
                 response=replace(response, suggestion=text),
@@ -325,7 +327,9 @@ class ConversationDelivery:
                 emoji_task=later,
             )
         finally:
-            await self._stop_emoji_selection(emoji_task)
+            await self._stop_emoji_selection(
+                emoji_task, self._config.emoji_selection_cancel_wait_seconds
+            )
 
     def _choose_after_text(
         self, job: _ReplyJob, plan: Plan, outcome: _ThoughtOutcome, action: QQChatAction | None
@@ -397,14 +401,17 @@ class ConversationDelivery:
             except Exception:
                 logger.exception("选择表情时出错，这次只发文字")
                 return None
-        await self._stop_emoji_selection(task)
+        await self._stop_emoji_selection(
+            task, self._config.emoji_selection_cancel_wait_seconds
+        )
         return None
 
     @staticmethod
     async def _stop_emoji_selection(
         task: asyncio.Task[EmojiReplyPart | None] | None,
+        wait_seconds: float,
     ) -> None:
-        """取消表情任务并等它真正结束，避免残留任务在返回后写状态（D117）。"""
+        """取消表情任务并限时收取结果（D350）。"""
         if task is None:
             return
         if task.done():
@@ -412,8 +419,12 @@ class ConversationDelivery:
                 task.result()
             return
         task.cancel()
-        with contextlib.suppress(asyncio.CancelledError, Exception):
-            await task
+        done, _ = await asyncio.wait({task}, timeout=wait_seconds)
+        if task in done:
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                task.result()
+            return
+        logger.warning("表情选择取消后 %.1f 秒仍未停止，忽略其结果", wait_seconds)
 
     async def _reply(
         self,
@@ -594,4 +605,6 @@ class ConversationDelivery:
             )
         finally:
             if not handed_off:
-                await self._stop_emoji_selection(emoji_task)
+                await self._stop_emoji_selection(
+                    emoji_task, self._config.emoji_selection_cancel_wait_seconds
+                )
