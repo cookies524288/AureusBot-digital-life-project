@@ -750,3 +750,46 @@ def test_jargon_stays_out_of_retrieval_until_evidence_exists(tmp_path: Path) -> 
     sample = LanguageSample("timeline:4", 4, "person:1", "集合，go")
     store.observe([sample], [LanguageProposal(LanguageKind.JARGON, "go", "集合完成", (4,))])
     assert "Go：集合完成" in store.jargon_reference(["GO"])
+
+
+def _save_online_expression(
+    store: LanguageStore, source_key: str, record_id: int, text: str, detail: str
+) -> None:
+    sample = LanguageSample(source_key, record_id, f"person:{record_id}", text)
+    store.observe([sample], [])
+    store.observe_extraction(
+        LanguageKind.EXPRESSION,
+        "synthetic-scope",
+        [sample],
+        {record_id: text},
+        [LanguageProposal(LanguageKind.EXPRESSION, text, detail, (record_id,))],
+    )
+
+
+@pytest.mark.parametrize("operation", ["deduplicate", "curate_online", "curate_observed"])
+def test_duplicate_operations_keep_original_evidence(tmp_path: Path, operation: str) -> None:
+    store = LanguageStore(tmp_path / "language.sqlite")
+    store.open()
+    kind = LanguageKind.EXPRESSION
+    text = "月兔冲线"
+    _save_online_expression(store, "timeline:2", 2, text, "庆祝")
+    store.observe(
+        [LanguageSample("timeline:1", 1, "person:1", text)],
+        [LanguageProposal(kind, text, "庆祝", (1,))],
+    )
+    before = store.expression_pool()
+    observed = next(item for item in before if item.entry_key.startswith('["observed",'))
+    online = next(item for item in before if item.entry_key.startswith("online:"))
+    assert observed.evidence_ids == (1,) and online.evidence_ids == (2,)
+    if operation == "deduplicate":
+        assert store.deduplicate(kind) == 1
+    elif operation == "curate_online":
+        assert store.curate_expression(online, observed)
+    else:
+        assert store.curate_expression(observed, online)
+    [active] = store.expression_pool()
+    assert active.entry_key == (online if operation == "curate_observed" else observed).entry_key
+    after = store.entries(kind, include_disabled=True)
+    assert {item.entry_key: item.evidence_ids for item in after} == {
+        observed.entry_key: (1,), online.entry_key: (2,),
+    }

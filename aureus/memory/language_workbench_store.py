@@ -34,16 +34,15 @@ class LanguageWorkbenchStore(LanguageSqlStore):
     """保存人工修改及维护台的素材包。"""
 
     def curate_expression(self, source: LanguageEntry, keep: LanguageEntry | None) -> bool:
-        """复核原条目后合并证据并停止重复表达，原件继续保留。"""
+        """复核原条目后停用重复表达，原件及各自证据继续保留。"""
         with write_transaction(self._path, operation="memory.language.curate_expression") as conn:
             entries = {entry.entry_key: entry for entry in self.expression_pool(conn)}
             if entries.get(source.entry_key) != source or (
                 keep is not None and entries.get(keep.entry_key) != keep
             ):
                 return False
-            key = json.loads(source.entry_key)
             if (
-                key[0] != "observed"
+                not source.entry_key.startswith(('["observed",', "online:"))
                 or source.original is not None
                 or source.review_status not in (None, "pending")
             ):
@@ -61,14 +60,9 @@ class LanguageWorkbenchStore(LanguageSqlStore):
             if protected:
                 return False
             if keep is not None:
-                keep_key = json.loads(keep.entry_key)
-                if keep_key[0] != "observed":
+                if not keep.entry_key.startswith(('["observed",', "online:")):
                     return False
-                conn.execute(
-                    "INSERT OR IGNORE INTO language_evidence(entry_id, source_key) "
-                    "SELECT ?, source_key FROM language_evidence WHERE entry_id=?",
-                    (keep_key[1], key[1]),
-                )
+                _merge_observed_evidence(conn, source.entry_key, keep.entry_key)
             conn.execute(
                 "INSERT INTO language_edits(entry_key, is_enabled) VALUES (?, 0) "
                 "ON CONFLICT(entry_key) DO UPDATE SET is_enabled=0",
@@ -148,6 +142,25 @@ class LanguageWorkbenchStore(LanguageSqlStore):
                     )
                 )
 
+            for entry in self._catalog_entries(connection, kind, include_disabled=True):
+                if (
+                    entry.entry_key.startswith("online:")
+                    and entry.is_enabled
+                    and not entry.is_removed
+                ):
+                    candidates.append(
+                        _DeduplicateCandidate(
+                            (normalize(entry.text), normalize(entry.detail)),
+                            entry.entry_key,
+                            int(entry.entry_key.removeprefix("online:")),
+                            False,
+                            entry.count,
+                            True,
+                            False,
+                            entry.entry_key in protected,
+                        )
+                    )
+
             groups: dict[tuple[str, str], list[_DeduplicateCandidate]] = {}
             for candidate in candidates:
                 groups.setdefault(candidate.group, []).append(candidate)
@@ -173,23 +186,8 @@ class LanguageWorkbenchStore(LanguageSqlStore):
                 losers = [candidate for candidate in eligible if candidate != winner]
                 if limit is not None:
                     losers = losers[: limit - disabled]
-                if winner.entry_id is not None and not winner.manual:
-                    for candidate in losers:
-                        source_id = candidate.entry_id
-                        if (
-                            source_id is not None
-                            and source_id != winner.entry_id
-                            and not candidate.removed
-                            and not candidate.protected
-                        ):
-                            connection.execute(
-                                """INSERT OR IGNORE INTO language_evidence
-                                   (entry_id, source_key)
-                                   SELECT ?, source_key FROM language_evidence
-                                   WHERE entry_id = ?""",
-                                (winner.entry_id, source_id),
-                            )
                 for candidate in losers:
+                    _merge_observed_evidence(connection, candidate.entry_key, winner.entry_key)
                     connection.execute(
                         """INSERT INTO language_edits
                            (entry_key, text, detail, example, is_enabled)
@@ -722,6 +720,16 @@ class LanguageWorkbenchStore(LanguageSqlStore):
                     ((key,) for key in all_keys),
                 )
         return len(expression_keys), len(jargon_keys)
+
+
+def _merge_observed_evidence(connection: Connection, source: str, keep: str) -> None:
+    """保留旧观察表的合并行为，在线来源证据留在原件。"""
+    if source.startswith('["observed",') and keep.startswith('["observed",'):
+        connection.execute(
+            "INSERT OR IGNORE INTO language_evidence(entry_id, source_key) "
+            "SELECT ?, source_key FROM language_evidence WHERE entry_id=?",
+            (json.loads(keep)[1], json.loads(source)[1]),
+        )
 
 
 def _approved_new_package(kind: LanguageKind, package: LanguagePackageRow) -> bool:

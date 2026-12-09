@@ -29,9 +29,11 @@ from tests.memory.test_emoji import _png
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("online", [False, True])
 async def test_curation_report_mode_performs_zero_writes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    online: bool,
 ) -> None:
     path = tmp_path / "isolated.db"
     monkeypatch.setenv("AUREUS_DB_PATH", str(path))
@@ -57,7 +59,13 @@ async def test_curation_report_mode_performs_zero_writes(
             proposals.append(
                 LanguageProposal(LanguageKind.EXPRESSION, phrase, "练习舞步", (record.id,))
             )
-        store.observe(samples, proposals)
+        store.observe(samples, proposals[:1] if online else proposals)
+        if online:
+            sample = samples[1]
+            store.observe_extraction(
+                LanguageKind.EXPRESSION, "synthetic-group", [sample],
+                {sample.record_id: sample.content}, proposals[1:],
+            )
         before = store.expression_pool()
         assert len(before) == 2
         index.publish("fake", before, ((1.0, 0.0), (1.0, 0.0)))
@@ -78,7 +86,7 @@ async def test_curation_report_mode_performs_zero_writes(
         curation.config = LanguageConfig(curation_mode="apply")
         assert await curation.run() == (1, 1)
         [survivor] = store.expression_pool()
-        assert len(survivor.evidence_ids) == 2
+        assert len(survivor.evidence_ids) == (1 if online else 2)
         loser = next(item for item in before if item.entry_key != survivor.entry_key)
         assert store.update_entry(LanguageKind.EXPRESSION, loser.entry_key, None, True)
         assert len(store.expression_pool()) == 2

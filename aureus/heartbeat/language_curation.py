@@ -182,7 +182,7 @@ class LanguageCuration:
         return [
             item
             for item in self.store.expression_pool()
-            if item.entry_key.startswith('["observed",')
+            if (item.entry_key.startswith('["observed",') or item.entry_key.startswith("online:"))
             and item.original is None
             and item.review_status in (None, "pending")
             and not item.is_removed
