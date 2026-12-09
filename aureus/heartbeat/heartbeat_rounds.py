@@ -279,6 +279,10 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
                 "trimmed_record_ids": [heard.record.id for heard in trimmed],
             },
         )
+    if self._config.focus_working_memory_enabled:
+        self._collect_trimmed_learning(
+            [heard.record for heard in batch if heard.record.id > 0]
+        )
     self._unanswered.remove(queued)
     if debouncer is not None:
         # 批次已经取走：清掉这一批的起点和截止时间，保留上一条供下一批判断（D142）。

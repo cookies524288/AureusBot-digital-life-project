@@ -12,6 +12,7 @@ from threading import Barrier
 import pytest
 
 import aureus.memory.language as language_module
+from aureus.background.models.language_stats import LanguageStatsReadModel
 from aureus.common import ManualClock
 from aureus.common.sqlite import WriteGateTimeoutError, open_connection, write_transaction
 from aureus.memory import (
@@ -132,6 +133,38 @@ def test_record_usage_counts_only_selected_observed_entries_of_the_given_kind(
         (expression.entry_key, first.isoformat(), later.isoformat(), 2, None),
         (jargon.entry_key, later.isoformat(), later.isoformat(), 1, None),
     }
+
+
+def test_online_usage_unused_and_stats_share_learned_terms(tmp_path: Path) -> None:
+    path = tmp_path / "language.sqlite"
+    store = LanguageStore(path)
+    store.open()
+    model = LanguageStatsReadModel()
+    kind = LanguageKind.JARGON
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    with closing(open_connection(path)) as conn:
+        before = model.source_revision(conn)
+    for number, text in enumerate(("GG", "HF"), 1):
+        sample = LanguageSample(f"timeline:{number}", number, "runner", text)
+        store.observe([sample], [])
+        store.observe_extraction(kind, "group", [sample], {number: text}, [
+            LanguageProposal(kind, text, "", (number,)),
+        ])
+    keys = {item.text: item.entry_key for item in store.entries(kind, include_disabled=True)}
+    store.record_usage(kind, [keys["GG"], keys["GG"], "online:999"], now)
+    store.record_usage(LanguageKind.EXPRESSION, [keys["HF"]], now)
+    assert store.disable_unused(kind, 10, now) == 1
+    assert {item.text: item.is_enabled for item in store.entries(kind, include_disabled=True)} == {
+        "GG": True, "HF": False,
+    }
+    with closing(open_connection(path)) as conn:
+        assert [(row[0], row[1]) for row in conn.execute(
+            "SELECT entry_key, use_count FROM language_usage"
+        )] == [(keys["GG"], 1)]
+        assert model.source_revision(conn) != before
+        stats = model.build(conn, now.timestamp())
+        assert isinstance(stats, dict)
+        assert stats["total_entries"] == stats["entries"]["jargon"] == stats["evidence"] == 2
 
 
 def test_record_usage_without_selections_does_not_open_database(tmp_path: Path) -> None:

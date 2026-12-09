@@ -214,29 +214,40 @@ class LanguageWorkbenchStore(LanguageSqlStore):
             self._path, operation="memory.language.disable_unused"
         ) as connection:
             rows = connection.execute(
-                f"""SELECT entry.id
-                    FROM language_entries AS entry
+                f"""WITH candidates AS (
+                       SELECT id, json_array('observed', id) AS entry_key, detail
+                       FROM language_entries WHERE kind = :kind
+                       UNION ALL
+                       SELECT term.id, 'online:' || term.id,
+                              CASE WHEN term.kind = 'expression' THEN term.detail ELSE coalesce((
+                                  SELECT meaning FROM language_jargon_decisions
+                                  WHERE term_id = term.id AND outcome IN ('accepted', 'similar')
+                                  ORDER BY evidence_count DESC LIMIT 1
+                              ), '') END
+                       FROM language_online_terms AS term WHERE term.kind = :kind
+                       AND NOT EXISTS (SELECT 1 FROM language_expression_quality_actions
+                                       WHERE term_id = term.id AND action = 'withdrawn')
+                    ) SELECT entry.entry_key FROM candidates AS entry
                     LEFT JOIN language_edits AS edit
-                        ON edit.entry_key = json_array('observed', entry.id)
+                        ON edit.entry_key = entry.entry_key
                     LEFT JOIN language_usage AS usage
-                        ON usage.entry_key = json_array('observed', entry.id)
-                    WHERE entry.kind = ?
-                      AND coalesce(edit.is_enabled, 1) = 1
+                        ON usage.entry_key = entry.entry_key
+                    WHERE coalesce(edit.is_enabled, 1) = 1
                       AND trim(coalesce(edit.detail, entry.detail)) = ''
                       AND NOT EXISTS (
                           SELECT 1 FROM language_removed AS removed
-                          WHERE removed.entry_key = json_array('observed', entry.id)
+                          WHERE removed.entry_key = entry.entry_key
                       )
                       AND coalesce(usage.use_count, 0) = 0
-                      AND (usage.restored_at IS NULL OR usage.restored_at < ?)
+                      AND (usage.restored_at IS NULL OR usage.restored_at < :restored_before)
                       AND NOT EXISTS (
                           SELECT 1 FROM {review_table} AS review
-                          WHERE review.entry_key = json_array('observed', entry.id)
+                          WHERE review.entry_key = entry.entry_key
                       )
-                    ORDER BY entry.id LIMIT ?""",
-                (kind, restored_before, limit),
+                    ORDER BY entry.id, entry.entry_key LIMIT :limit""",
+                {"kind": kind, "restored_before": restored_before, "limit": limit},
             ).fetchall()
-            keys = [_local_key("observed", row["id"]) for row in rows]
+            keys = [row["entry_key"] for row in rows]
             connection.executemany(
                 """INSERT INTO language_edits
                    (entry_key, text, detail, example, is_enabled)

@@ -9,6 +9,8 @@ _TABLES = (
     "language_frequency_terms",
     "language_entries",
     "language_evidence",
+    "language_online_terms",
+    "language_online_evidence",
     "language_manual",
     "language_edits",
     "language_package_rows",
@@ -34,15 +36,18 @@ class LanguageStatsReadModel:
         """只读语言库表；不经过工作台编号和来源授权投影。"""
         del now
         entries = _counts_by_kind(conn, "language_entries")
+        for kind, count in _counts_by_kind(conn, "language_online_terms").items():
+            entries[kind] += count
         manual = _counts_by_kind(conn, "language_manual")
         packages = _counts_by_kind(conn, "language_package_rows")
+        evidence = _count(conn, "language_evidence") + _count(conn, "language_online_evidence")
         return {
             "entries": entries,
             "manual_entries": manual,
             "packages": packages,
             "total_entries": sum(entries.values()),
             "observations": _count(conn, "language_observations"),
-            "evidence": _count(conn, "language_evidence"),
+            "evidence": evidence,
             "usage_entries": _count(conn, "language_usage"),
             "removed_entries": _count(conn, "language_removed"),
             "jargon_reviews": _count(conn, "language_jargon_reviews"),

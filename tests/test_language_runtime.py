@@ -25,9 +25,10 @@ from aureus.common.sqlite import (
 from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.core import runtime
 from aureus.core.model_runtime import ModelRuntime
-from aureus.heartbeat import MessageRoute, Perception, TrustLevel, language_runner
+from aureus.heartbeat import Heartbeat, MessageRoute, Perception, TrustLevel, language_runner
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.language_runner import learn_language
+from aureus.heartbeat.session_notes import SessionSettings, normalize_session_scope
 from aureus.memory import LanguageKind, LanguageProposal, LanguageSample, LanguageStore
 from aureus.memory.language import LanguageContent, LanguagePackageRow
 from aureus.memory.language_matching import JargonStatus
@@ -119,6 +120,14 @@ def learning_samples(request: OrganRequest) -> list[LearningSample]:
     return [json.loads(content) for role, content in request.preceding_messages if role == "user"]
 
 
+async def enable_learning(heart: Heartbeat, *scopes: str) -> None:
+    assert heart.session_settings is not None
+    for scope in scopes:
+        await heart.session_settings.set_settings(
+            normalize_session_scope(scope), SessionSettings(learning_enabled=True)
+        )
+
+
 @pytest.mark.asyncio
 async def test_assembled_language_observes_and_extracts_on_the_background_queue(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -151,6 +160,7 @@ async def test_assembled_language_observes_and_extracts_on_the_background_queue(
     with runtime.open_core(
         paths, fake_organs=True, clock=ManualClock(NOW), to_console=False
     ) as core:
+        await enable_learning(core.heartbeat, scope)
         store = core.language
         assert store is not None
         original = core.timeline.append(
@@ -276,12 +286,44 @@ async def test_assembled_language_observation_never_succeeds_without_commit(
 
 
 @pytest.mark.asyncio
+async def test_focus_collects_enabled_group_reply_batch(tmp_path: Path) -> None:
+    paths = _paths(tmp_path)
+    paths.runtime_config_file.write_text(
+        "[heartbeat]\nfocus_working_memory_enabled = true\ninbox_debounce_enabled = false\n"
+        '[qq]\nenabled = true\naccount_id = "42"\nendpoint = "ws://127.0.0.1:1"\n',
+        encoding="utf-8",
+    )
+    with runtime.open_core(
+        paths, clock=ManualClock(NOW), fake_organs=True, to_console=False
+    ) as core:
+        heart = core.heartbeat
+        key = ConversationKey("qq", "42", "group", "10")
+        await enable_learning(heart, key.language_scope_key())
+        heart.wake_up()
+        message = Perception(
+            "qq", "friend", "一起跑步", VisibilityScope.GROUP, TrustLevel.VERIFIED_CONTACT,
+            source_message_id="m1", route=MessageRoute("42", "group", "10", "m1"), mentioned=True,
+        )
+        assert core.inbox_store is not None
+        row = core.inbox_store.add(message)
+        assert row is not None
+        heart._submit_inbox([row])
+        await heart.beat()
+        await heart.wait_for_thought()
+        for kind in LanguageKind:
+            learner = heart._language_learners[key.language_scope_key(), kind]
+            assert len(learner.pending) == 1
+        await heart.shut_down()
+
+
+@pytest.mark.asyncio
 async def test_working_memory_trim_releases_independent_learning_batches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     paths = _paths(tmp_path)
     paths.runtime_config_file.write_text(
-        "[heartbeat]\nworking_memory_capacity = 24\nworking_memory_retain = 2\n"
+        "[heartbeat]\nfocus_working_memory_enabled = false\n"
+        "working_memory_capacity = 24\nworking_memory_retain = 2\n"
         "[language]\nexpression_quality_enabled = false\n[diary]\nenabled = false\n",
         encoding="utf-8",
     )
@@ -298,6 +340,7 @@ async def test_working_memory_trim_releases_independent_learning_batches(
     monkeypatch.setattr(runtime, "_build_organ_bus", build_bus)
     with runtime.open_core(paths, clock=ManualClock(NOW), to_console=False) as core:
         heart = core.heartbeat
+        await enable_learning(heart, '["web","local"]')
         heart.attach_channel("web", lambda _message: None)
         heart.wake_up()
         for index in range(22):
@@ -335,7 +378,8 @@ async def test_continuous_language_learning_preserves_safety_gates(
 ) -> None:
     paths = _paths(tmp_path)
     paths.runtime_config_file.write_text(
-        "[heartbeat]\nworking_memory_capacity = 24\nworking_memory_retain = 2\n"
+        "[heartbeat]\nfocus_working_memory_enabled = false\n"
+        "working_memory_capacity = 24\nworking_memory_retain = 2\n"
         "[body]\nsleep_enabled = false\n[judge]\nenabled = false\n"
         "[diary]\nenabled = false\n[safety]\nmonthly_token_limit = 100\n"
         "[language]\nlearning_enabled = false\nrecall_enabled = false\n"
@@ -355,6 +399,7 @@ async def test_continuous_language_learning_preserves_safety_gates(
     monkeypatch.setattr(runtime, "_build_organ_bus", build_bus)
     with runtime.open_core(paths, clock=ManualClock(NOW), to_console=False) as core:
         heart = core.heartbeat
+        await enable_learning(heart, '["terminal","local"]')
         heart.attach_channel("terminal", lambda _message: None)
         heart.wake_up()
         if gate == "stopped":
@@ -398,6 +443,7 @@ async def test_learning_cooldown_frequency_and_cancelled_batch_retries(
     paths = _paths(tmp_path)
     paths.runtime_config_file.write_text(
         "[heartbeat]\ninbox_debounce_enabled = false\n"
+        "focus_working_memory_enabled = false\n"
         "working_memory_capacity = 12\nworking_memory_retain = 2\n"
         "[body]\nsleep_enabled = false\n[judge]\nenabled = false\n[diary]\nenabled = false\n"
         "[language]\nexpression_quality_enabled = false\n"
@@ -418,6 +464,9 @@ async def test_learning_cooldown_frequency_and_cancelled_batch_retries(
     clock = ManualClock(NOW)
     with runtime.open_core(paths, clock=clock, to_console=False) as core:
         heart = core.heartbeat
+        await enable_learning(
+            heart, ConversationKey("qq", "42", "private", "100").language_scope_key()
+        )
         heart.wake_up()
         core.people.ensure_user("合成用户", [("qq", "100")])
         inbox = core.inbox_store
@@ -532,7 +581,8 @@ async def test_language_learning_batches_by_trusted_conversation(
 ) -> None:
     paths = _paths(tmp_path)
     paths.runtime_config_file.write_text(
-        "[heartbeat]\nworking_memory_capacity = 12\nworking_memory_retain = 2\n"
+        "[heartbeat]\nfocus_working_memory_enabled = false\n"
+        "working_memory_capacity = 12\nworking_memory_retain = 2\n"
         "[body]\nsleep_enabled = false\n[judge]\nenabled = false\n"
         "[language]\nlearning_enabled = true\nexpression_quality_enabled = false\n"
         '[qq]\nenabled = true\naccount_id = "42"\nendpoint = "ws://127.0.0.1:1"\n',
@@ -555,6 +605,10 @@ async def test_language_learning_batches_by_trusted_conversation(
         heart.wake_up()
         inbox = InboxStore(paths.database_file, clock)
         routes = (("群十", "group", "10"), ("群二十", "group", "20"), ("私十", "private", "10"))
+        await enable_learning(heart, *(
+            ConversationKey("qq", "42", kind, target).language_scope_key()
+            for _, kind, target in routes
+        ))
         index = 0
         for name, kind, target in routes:
             for _ in range(24):
@@ -620,7 +674,8 @@ async def test_online_expression_filter_runs_before_write(
     )
     paths.runtime_config_file.write_text(
         "[body]\nsleep_enabled = false\n[judge]\nenabled = false\n"
-        "[heartbeat]\nworking_memory_capacity = 12\nworking_memory_retain = 2\n"
+        "[heartbeat]\nfocus_working_memory_enabled = false\n"
+        "working_memory_capacity = 12\nworking_memory_retain = 2\n"
         "[language]\nlearning_enabled = true\nexpression_quality_enabled = false\n"
         '[qq]\nenabled = true\naccount_id = "42"\nendpoint = "ws://127.0.0.1:1"\n',
         encoding="utf-8",
@@ -660,6 +715,9 @@ async def test_online_expression_filter_runs_before_write(
     inbox = InboxStore(paths.database_file, clock)
     with runtime.open_core(paths, clock=clock, to_console=False) as core:
         heart = core.heartbeat
+        await enable_learning(
+            heart, ConversationKey("qq", "42", "group", "10").language_scope_key()
+        )
         heart.wake_up()
         original = [
             "大家冲线啦",
@@ -1085,6 +1143,7 @@ async def test_language_normal_inbound_across_group_and_private_after_restart(
     paths = _paths(tmp_path)
     paths.runtime_config_file.write_text(
         "[heartbeat]\nplanning_enabled = true\ninbox_debounce_enabled = false\n"
+        "focus_working_memory_enabled = false\n"
         "working_memory_capacity = 12\nworking_memory_retain = 2\n"
         "[body]\nsleep_enabled = false\n[judge]\nenabled = false\n"
         "[language]\nexpression_quality_enabled = false\n"
@@ -1128,6 +1187,10 @@ async def test_language_normal_inbound_across_group_and_private_after_restart(
     assert all(stored_samples)
     with runtime.open_core(paths, clock=clock, to_console=False) as core:
         heart = core.heartbeat
+        await enable_learning(heart, *(
+            ConversationKey("qq", "42", "group", group).language_scope_key()
+            for group in ("10", "20")
+        ))
         heart.wake_up()
         owner = core.people.find("web", "local")
         assert owner is not None

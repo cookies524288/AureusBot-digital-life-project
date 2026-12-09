@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import closing, nullcontext
@@ -751,46 +750,21 @@ class LanguageStore(LanguageWorkbenchStore):
         """记录本次真正选入回复参考的现存学习条目。"""
         if not keys:
             return
-        entry_keys: dict[int, str] = {}
-        for key in keys:
-            try:
-                identity = json.loads(key)
-            except (TypeError, json.JSONDecodeError):
-                continue
-            if (
-                not isinstance(identity, list)
-                or len(identity) != 2
-                or identity[0] != "observed"
-                or not isinstance(identity[1], int)
-                or isinstance(identity[1], bool)
-                or identity[1] < 1
-            ):
-                continue
-            entry_id = identity[1]
-            if key == _local_key("observed", entry_id):
-                entry_keys[entry_id] = key
-        if not entry_keys:
-            return
-
-        values = ", ".join("(?, ?)" for _ in entry_keys)
-        parameters: list[object] = [
-            value for entry_id, key in entry_keys.items() for value in (entry_id, key)
-        ]
         timestamp = now.isoformat()
-        parameters.extend((timestamp, timestamp, kind))
         with write_transaction(self._path, operation="memory.language.record_usage") as connection:
-            connection.execute(
-                f"""WITH requested(entry_id, entry_key) AS (VALUES {values})
-                    INSERT INTO language_usage
-                        (entry_key, first_used_at, last_used_at, use_count)
-                    SELECT requested.entry_key, ?, ?, 1
-                    FROM requested
-                    JOIN language_entries AS entry ON entry.id = requested.entry_id
-                    WHERE entry.kind = ?
-                    ON CONFLICT(entry_key) DO UPDATE SET
-                        use_count = language_usage.use_count + 1,
-                        last_used_at = excluded.last_used_at""",
-                parameters,
+            connection.executemany(
+                """INSERT INTO language_usage(entry_key, first_used_at, last_used_at, use_count)
+                   SELECT :key, :now, :now, 1 WHERE EXISTS (
+                       SELECT 1 FROM language_entries WHERE id = json_extract(
+                           CASE WHEN json_valid(:key) THEN :key END, '$[1]')
+                           AND json_array('observed', id) = :key AND kind = :kind
+                       UNION ALL
+                       SELECT 1 FROM language_online_terms WHERE id = CAST(substr(:key, 8) AS INT)
+                           AND 'online:' || id = :key AND kind = :kind
+                   ) ON CONFLICT(entry_key) DO UPDATE SET
+                       use_count = language_usage.use_count + 1,
+                       last_used_at = excluded.last_used_at""",
+                ({"key": key, "now": timestamp, "kind": kind} for key in dict.fromkeys(keys)),
             )
 
     @property
