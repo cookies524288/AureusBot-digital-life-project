@@ -432,11 +432,24 @@ class ConversationDelivery:
             (job.viewport.snapshot.body_text or "当前页没有消息。")
             if job.viewport is not None else job.messages
         )
+        if job.viewport is not None and (
+            plan.target_record_id is not None
+            or (
+                job.target_candidates
+                and {record.id for record in job.messages}
+                != {heard.record.id for heard in job.target_candidates}
+            )
+        ):
+            focus = "\n".join(
+                f"- {record.actor_id or '未知发言人'}：{record.content}"
+                for record in job.messages
+            )
+            messages = f"{messages}\n\n[本轮锁定回复的目标消息]\n{focus}"
         people_history = await self._context.reply_people_history(job)
         request = replace(
             build_reply_request(
                 self._config.reply_organ,
-                job.history,
+                () if job.viewport is not None else job.history,
                 messages,
                 job.user_name,
                 self._timezone,

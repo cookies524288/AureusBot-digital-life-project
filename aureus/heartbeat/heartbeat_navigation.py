@@ -658,6 +658,12 @@ class PlannerNavigation:
 
     def rest(self) -> None:
         """一次导航活动结束，下一次可重新使用完整换房额度。"""
+        self.current = None
+        self.page_index = 0
+        self.page_hops = 0
+        self.pending_newer_count = 0
+        self.page_anchor = None
+        self.last_scroll_note = None
         self.hops = 0
         self.pending_entry = None
         self.pending_lobby = None
@@ -668,6 +674,21 @@ class PlannerNavigation:
         self.conversation_wait = None
         self.activity_at = self.host._clock.now()
         self.host._open_loop_runtime.selected = None
+
+    def leave_idle_conversation(self) -> None:
+        """自然会话收尾时释放窗口，保留等待或导航队列。"""
+        if (
+            self.conversation_wait is not None
+            or self.pending_entry is not None
+            or self.pending_lobby is not None
+        ):
+            return
+        self.current = None
+        self.page_index = 0
+        self.page_hops = 0
+        self.pending_newer_count = 0
+        self.page_anchor = None
+        self.last_scroll_note = None
 
     async def render_lobby(
         self, *, background: bool = False

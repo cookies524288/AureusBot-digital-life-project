@@ -105,9 +105,12 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
     def rest_navigation() -> None:
         if thought.navigation_opened:
             self._navigation.rest()
+        else:
+            self._navigation.leave_idle_conversation()
 
     kind = thought.task.get_name()
-    callback = kind in (CALLBACK_TASK, ENTERED_TASK)
+    callback = kind == CALLBACK_TASK
+    entered = kind == ENTERED_TASK
     if kind == LOBBY_TASK:
         plan = None
         if not thought.task.cancelled():
@@ -400,15 +403,18 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             if self._hormones is not None and outcome.effects and outcome.effects.may_cold_shoulder:
                 self._hormones.note_decline(person_id, self._clock.now())
             await self._record_declined(thought, outcome.plan, outcome.effects)
+        self._navigation.leave_idle_conversation()
         return
     if outcome.response is None and outcome.emoji is None and outcome.qq_action is None:
         rest_navigation()
         if outcome.notice and not callback:
             self._deliver(target, outcome.notice, MessageKind.NOTICE)
+        self._navigation.leave_idle_conversation()
         return
     segments = outcome.reply_segments
     if not segments and outcome.emoji is None and outcome.qq_action is None:
         rest_navigation()
+        self._navigation.leave_idle_conversation()
         return
     reply_permission = self._permissions.check(ACTION_REPLY_TO_USER)
     if not reply_permission.allowed:
@@ -416,12 +422,13 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         # 器官已经返回了，但此刻不允许说话：这句话不进时间线（它没有说出口）。
         logger.warning("回复被权限检查拦下：%s", reply_permission.reason)
         await self._record_round_delivery_block(thought, "回复权限检查未通过，未投递。")
-        if not callback:
+        if not callback and not entered:
             self._deliver(
                 target,
                 f"{reply_permission.reason}。这条消息已经记下，没有回复。",
                 MessageKind.NOTICE,
             )
+        self._navigation.leave_idle_conversation()
         return
     if self._config.focus_working_memory_enabled:
         await self._focus_memory.record_rule_items(
@@ -451,14 +458,16 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         )
         segments = tuple(part.text for part in typo_plans)
     text = "\n".join(segments)
+    round_metadata = {} if callback else self._round_metadata(thought)
+    round_metadata.pop("in_reply_to", None)
     metadata: dict[str, Any] = {
         "channel": target.channel,
-        **({} if callback else self._round_metadata(thought)),
+        **round_metadata,
         INTERNAL_REPLY_RECORD: True,
         "organ_id": outcome.response.organ_id if outcome.response is not None else "planner",
         "strategy": thought.strategy.to_metadata(),
     }
-    if outcome.target_record_id is not None and not callback:
+    if outcome.target_record_id is not None and not callback and selected.record.id > 0:
         metadata["in_reply_to"] = [selected.record.id]
     if not segments:
         metadata["nontext_reply"] = True
@@ -588,6 +597,10 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         elif (chat := self._conversation.chat_plugins) is not None:
             await chat.recheck("followup", target, followup_seconds)
 
+    def release_idle_after_receipt() -> None:
+        if not (wait_seconds or followup_seconds or continuation):
+            self._navigation.leave_idle_conversation()
+
     def after_receipt(segment: int | None, accepted: bool) -> ReceiptTail | None:
         nonlocal acknowledged, continuation, nontext_confirmed
         tail = None
@@ -595,6 +608,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             receipt(segment, accepted)
         if not accepted:
             continuation = None
+            release_idle_after_receipt()
             return None
         self._navigation.hops = 0
         if segment is None:
@@ -623,6 +637,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                 emoji_selector.record_sent(outcome.emoji.digest)
             if not callback and not segments and target.trust is TrustLevel.VERIFIED_USER:
                 self._last_conversation_at = self._clock.now()
+            release_idle_after_receipt()
             return None
         if (
             len(confirmed_segments) == len(segments)
@@ -672,6 +687,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         if chat is not None and target_key is not None and nudge_id:
             nudge_target = target_key
             self._defer_record(lambda: chat.consume_nudge(nudge_target, nudge_id))
+        release_idle_after_receipt()
         return tail
 
     if self._bound_arrivals != bound_arrivals:

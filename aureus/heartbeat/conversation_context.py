@@ -99,7 +99,7 @@ class ConversationRoundMaterial:
     affinity_for_context: Callable[[int | None], str]
     read_mood: Callable[[datetime, Sequence[HormoneTrigger]], MoodReading] | None
     agenda_for_context: Callable[[int | None], Awaitable[str]]
-    viewport_page: object | None = None
+    viewport_page: ViewportPage | None = None
 
 
 class ConversationContext:
@@ -370,6 +370,16 @@ class ConversationContext:
         if self._people is not None:
             history = prompt_speakers(history, self._people.is_robot_account)
             messages = prompt_speakers(messages, self._people.is_robot_account)
+            if material.viewport_page is not None:
+                material = replace(
+                    material,
+                    viewport_page=replace(
+                        material.viewport_page,
+                        messages=prompt_speakers(
+                            material.viewport_page.messages, self._people.is_robot_account
+                        ),
+                    ),
+                )
         judge_count = self._judge.context_messages if self._judge is not None else 0
         judge_history = (
             [record for record in history if _same_judge_source(record, target)][-judge_count:]

@@ -191,6 +191,30 @@ async def test_navigation_limit_closes_lobby_and_rests(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_rest_clears_current_window_and_paging_state(tmp_path: Path) -> None:
+    rig = make_rig([], tmp_path, None)
+    navigation = rig.heartbeat._navigation
+    try:
+        navigation.current = PlatformConversationEntry(WEB_KEY, "网页")
+        navigation.page_index = 2
+        navigation.page_hops = 3
+        navigation.pending_newer_count = 4
+        navigation.page_anchor = 20
+        navigation.last_scroll_note = "已翻页"
+
+        navigation.rest()
+
+        assert navigation.current is None
+        assert navigation.page_index == navigation.page_hops == 0
+        assert navigation.pending_newer_count == 0
+        assert navigation.page_anchor is None and navigation.last_scroll_note is None
+    finally:
+        await rig.heartbeat.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
+
+
+@pytest.mark.asyncio
 async def test_platform_conversation_list_updates_shared_viewport_and_event(
     tmp_path: Path,
 ) -> None:
@@ -552,6 +576,8 @@ async def test_empty_web_can_wait_inside_same_conversation(
             assert len(rig.sent) == 1 and rig.sent[0].confirm_delivery is not None
             rig.sent[0].confirm_delivery()
             await heart.beat()
+        assert heart._navigation.current is not None
+        assert heart._navigation.conversation_wait is not None
         assert await heart.seconds_until_next_beat() == 5
         clock.advance(timedelta(seconds=5))
         await heart.beat()
@@ -563,6 +589,38 @@ async def test_empty_web_can_wait_inside_same_conversation(
         await heart.beat()
         assert planned == ["wait", "wait", "stop"]
         assert len(rig.sent) == int(with_reply)
+    finally:
+        await heart.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
+
+
+@pytest.mark.asyncio
+async def test_natural_wakeup_resumes_after_idle_conversation_releases_window(
+    tmp_path: Path,
+) -> None:
+    class StopLobbyOrgans(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            self.requests.append(request)
+            return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "done", {}),))
+
+    organs = StopLobbyOrgans(None)
+    rig = make_rig(
+        [], tmp_path, None, enabled=False, organs=organs,
+        config=HeartbeatConfig(lobby_idle_wakeup_minutes=1, unified_lobby_wakeup_enabled=True),
+    )
+    heart = rig.heartbeat
+    heart.attach_channel("web", rig.sent.append)
+    clock = heart._clock
+    assert isinstance(clock, ManualClock)
+    try:
+        heart._navigation.current = PlatformConversationEntry(WEB_KEY, "网页")
+        heart._navigation.activity_at = clock.now()
+        heart._navigation.leave_idle_conversation()
+        assert heart._navigation.current is None
+        clock.advance(timedelta(minutes=1))
+        await heart._navigation.natural_lobby_wakeup()
+        assert heart._navigation.pending_lobby is not None
     finally:
         await heart.shut_down()
         rig.timeline.close()

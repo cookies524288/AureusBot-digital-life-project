@@ -1,5 +1,6 @@
 """Planner 与 Replyer 共用的纯文字界面及运行态快照。"""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -27,6 +28,28 @@ class ViewportPage:
     pending_newer_count: int
     last_scroll_note: str | None
     messages: tuple[TimelineRecord, ...]
+
+
+def sync_viewport_page(
+    page: ViewportPage, enriched: Iterable[TimelineRecord]
+) -> ViewportPage:
+    """把已富化的真实时间线记录投影回当前固定页面。"""
+    replacements = {record.id: record for record in enriched if record.id > 0}
+    if not replacements:
+        return page
+    messages = tuple(replacements.get(record.id, record) for record in page.messages)
+    if messages == page.messages:
+        return page
+    return ViewportPage(
+        page.scope_label,
+        page.page_index,
+        page.total_pages,
+        page.has_older,
+        page.has_newer,
+        page.pending_newer_count,
+        page.last_scroll_note,
+        messages,
+    )
 
 
 @dataclass(frozen=True)

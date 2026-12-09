@@ -1,5 +1,6 @@
 """通过实际心跳与送达回执验证大厅提示和发言续轮。"""
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -7,10 +8,15 @@ import pytest
 from aureus.attention import WorkingMemory
 from aureus.common import HeartbeatConfig, HormonesConfig, MoodConfig
 from aureus.heartbeat import Perception, TrustLevel
+from aureus.heartbeat.conversation import _ThoughtOutcome
+from aureus.heartbeat.conversation_round import _Heard, _Thought
+from aureus.heartbeat.heartbeat_navigation import ENTERED_TASK, WEB_KEY
+from aureus.heartbeat.planning import Plan
+from aureus.heartbeat.platform_directory import PlatformConversationEntry
 from aureus.hormones import HormoneKind, Hormones, HormoneTrigger
 from aureus.mood import Mood
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
-from aureus.timeline import ActorType, VisibilityScope
+from aureus.timeline import ActorType, TimelineQuery, TimelineRecord, VisibilityScope
 from tests.heartbeat.test_judging_flow import ScriptedOrgans, make_rig
 
 pytestmark = pytest.mark.asyncio
@@ -83,6 +89,51 @@ async def test_web_reply_only_resumes_once_after_delivery(tmp_path: Path, accept
         if accepted:
             assert plans[-1].tool_history[-1].calls[-1].name == "reply"
         assert rig.sent == [message]
+    finally:
+        await host.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
+
+
+async def test_entered_delivery_records_post_delivery_effects_and_skips_virtual_reply_id(
+    tmp_path: Path,
+) -> None:
+    rig = make_rig([], tmp_path, None, enabled=False)
+    host = rig.heartbeat
+    host.attach_channel("web", rig.sent.append, confirms_delivery=True)
+    try:
+        target = host._navigation._destination(WEB_KEY)
+        record = TimelineRecord(
+            id=0,
+            timestamp=host._clock.now(),
+            actor_type=ActorType.SYSTEM,
+            event_type="conversation_opened",
+            content="进入会话",
+            visibility=VisibilityScope.USER_ONLY,
+        )
+        heard = _Heard(target, record, True)
+        host._navigation.current = PlatformConversationEntry(WEB_KEY, "网页")
+        outcome = _ThoughtOutcome(
+            response=OrganResponse("replyer", "答复正文"),
+            plan=Plan(True, "打招呼", None, "主动进房"),
+            reply_segments=("答复正文",),
+        )
+        async def thought_result():
+            return outcome
+
+        task = asyncio.create_task(thought_result(), name=ENTERED_TASK)
+        await task
+        thought = _Thought(task, (heard,), host._current_strategy(), navigation_opened=True)
+        await host._collect_outcome(thought)
+        [outgoing] = rig.sent
+        assert outgoing.confirm_delivery is not None
+        outgoing.confirm_delivery()
+        await host.beat()
+        assert host._last_conversation_at == host._clock.now()
+        records = rig.timeline.query(
+            TimelineQuery(event_type="message", latest=True, limit=1)
+        )
+        assert records and "in_reply_to" not in records[0].metadata
     finally:
         await host.shut_down()
         rig.timeline.close()

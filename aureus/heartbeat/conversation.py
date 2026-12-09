@@ -56,6 +56,7 @@ from aureus.heartbeat.planner_tools import (
 from aureus.heartbeat.planning import (
     Plan,
 )
+from aureus.heartbeat.pseudo_cli import sync_viewport_page
 from aureus.heartbeat.qzone_platform import QzonePlatform
 from aureus.heartbeat.recall import (
     heuristic_keywords,
@@ -403,6 +404,16 @@ class ConversationFlow:
                     job.messages, job.media_sources, job.strategy.model_preference
                 )
                 job = replace(job, messages=messages)
+            if job.viewport_page is not None:
+                page = sync_viewport_page(job.viewport_page, (*job.history, *job.messages))
+                job = replace(job, viewport_page=page)
+                if job.viewport_render is not None:
+                    assert job.viewport is not None
+                    tools = self.planning.current_tools(job, lobby=False)
+                    job.viewport.snapshot = job.viewport_render(
+                        page, job.navigation_title, tools
+                    )
+                    job.viewport.page = page
             if (
                 self.vision_organs
                 and job.history_route
