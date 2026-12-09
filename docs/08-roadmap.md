@@ -280,7 +280,6 @@
 
 第 21 项按 [D110](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.15-parallel-judge.md) 将判断与规划并行，延后的情绪更新由心跳独立收取，实际回复无需等待判断。
 
-
 ### 3.16–3.153 · 阶段 3 演进与收口里程碑（已完成）
 
 > 阶段 3 后期交互对齐、性能整治、插件宿主与数据库迁移的详细过程记录已留存在 Git 历史与对应任务单中，此处仅保留结构化里程碑索引。
@@ -353,7 +352,7 @@
 | 3.208 | D345 | [伪 CLI 分页视野、`focus` 器官精选工作记忆、Prompt 缓存分层排序与唤醒收口大厅](tasks/3.208-pseudo-cli-viewport-focus-memory-and-wakeup.md) | 二次返工完成，待实机验收 |
 | 3.209 | D345 | [前端观察页「伪 CLI 窗口」实时快照与 `focus` 器官联动](tasks/3.209-monitor-pseudo-cli-window-and-focus-ui.md) | 二次返工完成，待实机验收 |
 
-### 3.210–3.221 · 熔断隔离、回复延迟治理与后端主链路修复（D346–D357）
+### 3.210–3.222 · 熔断隔离、回复延迟治理与后端主链路修复（D346–D358）
 
 | 步骤 | 决定 | 任务单 | 状态 |
 |---|---|---|---|
@@ -369,6 +368,7 @@
 | 3.219 | D355 | [伪 CLI 视口富化同步、大厅空闲唤醒解锁与主动进房后置记账修复](tasks/3.219-viewport-enrichment-lobby-wakeup-and-entered-delivery.md) | 复审通过，待实机验收 |
 | 3.220 | D356 | [语言学习采样与在线表对齐、Worker 跨线程治理及运行期可靠性修复](tasks/3.220-language-runtime-worker-bridge-and-reliability.md) | 复审通过，待实机验收 |
 | 3.221 | D357 | [中文错别字字频量纲与候选排序修复](tasks/3.221-chinese-typo-frequency-scale-and-ranking.md) | 待实现 |
+| 3.222 | D358 | [Planner 三次纠错机会与独白去限制](tasks/3.222-planner-retry-budget-and-free-monologue.md) | 待实现 |
 
 ### Phase 4 · 双手
 
