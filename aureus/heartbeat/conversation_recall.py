@@ -226,7 +226,6 @@ class ConversationRecall:
         return self._people.recall_group_for_account(
             route.platform,
             account_id,
-            include_linked=route.kind != "group",
             use_local_aliases=self._people_config.profile_alias_maintenance_in_reply_enabled,
             use_local_content=self._people_config.profile_content_maintenance_in_reply_enabled,
         )
@@ -495,6 +494,7 @@ class ConversationRecall:
         *,
         fact_only: bool | None = None,
         semantic: bool = True,
+        all_people: bool = False,
     ) -> list[MemoryHit] | None:
         return await self._search_memory(
             words,
@@ -506,7 +506,7 @@ class ConversationRecall:
             job.legacy_user_extractions,
             fact_only=fact_only,
             semantic=semantic,
-            window=job.window_people,
+            window=None if all_people else job.window_people,
         )
 
     async def _search_memory(

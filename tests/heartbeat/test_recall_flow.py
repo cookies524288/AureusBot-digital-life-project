@@ -958,7 +958,7 @@ async def test_query_tool_respects_explicit_limit(env: MemoryEnv, limit: int) ->
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("self_recall", [False, True])
-async def test_group_recall_only_current_speakers_and_their_own_memory(
+async def test_group_explicit_recall_sees_outside_people_unless_self_recall(
     env: MemoryEnv, self_recall: bool
 ) -> None:
     alice = env.people.meet("qq", "alice", "小青")
@@ -986,8 +986,38 @@ async def test_group_recall_only_current_speakers_and_their_own_memory(
     planner, continued, replyer = env.organs.requests
     assert unrelated not in dialogue_text(planner)
     for prompt in (continued.tool_history[0].results[0].content, dialogue_text(replyer)):
-        assert current in prompt and unrelated not in prompt
-        assert (associated in prompt) == self_recall
+        assert current in prompt and associated in prompt
+        assert (unrelated in prompt) is (not self_recall)
+
+
+@pytest.mark.asyncio
+async def test_group_automatic_recall_stays_on_current_page(env: MemoryEnv) -> None:
+    alice = env.people.meet("qq", "alice", "小青")
+    linked = env.people.meet("wechat", "other-account", "小青")
+    outside = env.people.meet("qq", "bob", "小蓝")
+    assert env.people.link_person_account(alice.id, "wechat", "other-account")
+    current, associated, unrelated = "喜欢木卫二蓝笔", "喜欢木卫二画册", "喜欢木卫二橙笔"
+    env.index.publish([
+        HistoricalMemory(
+            MemorySource("sample", "memory", "paragraphs", (person.id,)),
+            text, person.name, person_key=f"aureus:{person.id}",
+        )
+        for person, text in ((alice, current), (linked, associated), (outside, unrelated))
+    ])
+    env.organs.keywords = None
+    rig = env.build(MemoryConfig(heuristic_recall_enabled=True))
+    rig.attach_channel("qq", env.sent.append)
+    rig.submit(Perception(
+        "qq", "alice", "还记得木卫二吗？",
+        VisibilityScope.GROUP, TrustLevel.VERIFIED_CONTACT,
+        route=MessageRoute("bot", "group", "room", "incoming"), mentioned=True,
+    ))
+    await rig.beat()
+    await rig.wait_for_thought()
+    await rig.beat()
+    text = dialogue_text(env.organs.requests[0])
+    assert current in text
+    assert associated not in text and unrelated not in text
 
 
 @pytest.mark.asyncio
@@ -1066,11 +1096,12 @@ async def test_group_profile_follows_planner_page_in_both_prompts(
     await rig.beat()
     await rig.wait_for_thought()
     first, *continued, reply = env.organs.requests
-    assert current in dialogue_text(first)
-    assert all(external not in dialogue_text(request) for request in env.organs.requests)
+    assert current in dialogue_text(first) and external in dialogue_text(first)
     assert (current in dialogue_text(reply)) == (not scroll)
+    assert (external in dialogue_text(reply)) == (not scroll)
     if scroll:
         assert len(continued) == 1 and current not in dialogue_text(continued[0])
+        assert external not in dialogue_text(continued[0])
         assert "旧群聊记录0" in dialogue_text(reply)
 
 

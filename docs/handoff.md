@@ -4,7 +4,7 @@
 
 - 3.210 模型级熔断已实现并复审通过（D346）。
 - 3.218 人物画像召回、人际口径统一与自我回忆修复已实现并复审通过（D354），待实机验收。
-- Planner 开启 subagent 时仍直接保留 `query_memory` 长期记忆召回；子代理负责多步查询、整理大量资料或获准操作（D339 补充）。
+- Planner 开启 subagent 时仍直接保留 `query_memory`；显式查询（含子代理）不再受群聊当前页窗口限制，自动启发式召回与回复器上下文仍按当前页收窄（D339 补充）。
 - 后端主链路三批修复任务单已定稿并落盘（第一批已复审通过，第二、三批待实现）：
   - 第一批 [3.218](tasks/3.218-people-profile-recall-and-memory-alignment.md)（D354）：人物画像召回、人际口径统一与自我回忆修复（已复审通过，待实机验收）；
   - 第二批 [3.219](tasks/3.219-viewport-enrichment-lobby-wakeup-and-entered-delivery.md)（D355）：伪 CLI 视口富化同步、大厅空闲唤醒解锁与主动进房后置记账修复；

@@ -194,7 +194,6 @@ class ConversationContext:
                     job.person_id,
                     limit=self._people_config.history_in_reply_limit,
                     current_platform=job.messages[-1].metadata.get("channel"),
-                    include_linked=job.history_route is None or job.history_route.kind != "group",
                     use_local_aliases=self._people_config.profile_alias_maintenance_in_reply_enabled,
                     use_local_content=self._people_config.profile_content_maintenance_in_reply_enabled,
                 )
