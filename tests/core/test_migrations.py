@@ -15,7 +15,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import OperationalError
 
-from aureus.common import AureusPaths, ManualClock
+from aureus.common import AureusPaths, BudgetCalendar, ManualClock
 from aureus.core import migrations
 from aureus.core.database_operation import DatabaseOperationBusyError, database_operation_lock
 from aureus.core.migration_schema import (
@@ -42,6 +42,7 @@ from aureus.core.portability import export_data, import_data
 from aureus.core.runtime import open_core
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.memory import MemoryEntry, MemoryIndex
+from aureus.safety import Ledger
 from aureus.timeline import ActorType, TimelineDatabase
 
 NOW = datetime(2026, 12, 1, tzinfo=UTC)
@@ -394,6 +395,24 @@ def test_canonical_baseline_creates_full_schema(tmp_path: Path) -> None:
     assert REQUIRED | OPTIONAL.keys() == CANONICAL_OBJECTS.keys()
 
 
+def test_canonical_baseline_accepts_ledger_budget_index(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    with closing(_database(paths)) as connection, connection:
+        create_schema(connection)
+    ledger = Ledger(paths.database_file, ManualClock(NOW), calendar=BudgetCalendar(UTC))
+    ledger.open()
+    ledger.close()
+    with closing(_database(paths)) as connection:
+        validate_schema(connection)
+        assert connection.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' "
+            "AND name = 'idx_ledger_month_tokens'"
+        ).fetchone() == (
+            "CREATE INDEX idx_ledger_month_tokens "
+            "ON ledger(timestamp, prompt_tokens, completion_tokens, organ_id)",
+        )
+
+
 def test_alembic_upgrade_head_builds_canonical_and_background_schema(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -411,12 +430,7 @@ def test_alembic_upgrade_head_builds_canonical_and_background_schema(
         assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (
             target_version(),
         )
-    assert actual == (
-        set(CANONICAL_OBJECTS)
-        | BACKGROUND_OBJECTS
-        | POST_BASELINE_MIGRATION_OBJECTS
-        | {("index", "idx_ledger_month_tokens")}
-    )
+    assert actual == set(CANONICAL_OBJECTS) | BACKGROUND_OBJECTS | POST_BASELINE_MIGRATION_OBJECTS
 
 
 def test_ledger_budget_index_migration_upgrade_and_downgrade(
@@ -544,12 +558,7 @@ def test_prepare_database_builds_fresh_schema_after_backup(
                 "AND name <> 'alembic_version'"
             )
         }
-    assert objects == (
-        set(CANONICAL_OBJECTS)
-        | BACKGROUND_OBJECTS
-        | POST_BASELINE_MIGRATION_OBJECTS
-        | {("index", "idx_ledger_month_tokens")}
-    )
+    assert objects == set(CANONICAL_OBJECTS) | BACKGROUND_OBJECTS | POST_BASELINE_MIGRATION_OBJECTS
     assert ("table", "memory_bundle_vectors") not in objects
     assert ("table", "language_package_corpus") not in objects
     with closing(sqlite3.connect(result.backup_path)) as backup:
@@ -584,13 +593,8 @@ def test_prepare_database_stamps_existing_rows_unchanged(tmp_path: Path) -> None
         if key != ("table", "alembic_version")
         and key not in BACKGROUND_OBJECTS
         and key not in POST_BASELINE_MIGRATION_OBJECTS
-        and key != ("index", "idx_ledger_month_tokens")
     } == before
-    assert after.keys() >= (
-        BACKGROUND_OBJECTS
-        | POST_BASELINE_MIGRATION_OBJECTS
-        | {("index", "idx_ledger_month_tokens")}
-    )
+    assert after.keys() >= BACKGROUND_OBJECTS | POST_BASELINE_MIGRATION_OBJECTS
     assert ("table", "alembic_version") in after
 
 
@@ -616,7 +620,6 @@ def test_prepare_database_preserves_retired_bundle_vectors(tmp_path: Path) -> No
         del after[key]
     for key in POST_BASELINE_MIGRATION_OBJECTS:
         del after[key]
-    del after[("index", "idx_ledger_month_tokens")]
     _strip_vital_signs_columns(after)
     assert after == before
     for database_file in (paths.database_file, result.backup_path):
@@ -671,7 +674,6 @@ def test_prepare_database_preserves_retired_language_package_corpus(tmp_path: Pa
     del after[("table", "alembic_version")]
     for key in BACKGROUND_OBJECTS | POST_BASELINE_MIGRATION_OBJECTS:
         del after[key]
-    del after[("index", "idx_ledger_month_tokens")]
     _strip_vital_signs_columns(after)
     assert after == before
     for database_file in (paths.database_file, result.backup_path):
@@ -826,7 +828,6 @@ def test_existing_inbox_altered_by_store_survives_import_and_baseline(
         upgraded_sql.pop(key)
     for key in POST_BASELINE_MIGRATION_OBJECTS:
         upgraded_sql.pop(key)
-    upgraded_sql.pop(("index", "idx_ledger_month_tokens"))
     _strip_vital_signs_columns(upgraded_sql)
     _expect_curiosity_findings(original_sql)
     assert original_sql == upgraded_sql

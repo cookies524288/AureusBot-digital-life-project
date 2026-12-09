@@ -6,6 +6,10 @@ from aureus.core.open_loops_schema import OPEN_LOOP_OBJECTS
 
 POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
     **OPEN_LOOP_OBJECTS,
+    ("index", "idx_ledger_month_tokens"): (
+        "CREATE INDEX idx_ledger_month_tokens "
+        "ON ledger(timestamp, prompt_tokens, completion_tokens, organ_id)"
+    ),
     (
         "table",
         "working_memory_focus_items",
