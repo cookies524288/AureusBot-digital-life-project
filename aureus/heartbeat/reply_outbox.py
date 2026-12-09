@@ -143,6 +143,18 @@ class ReplyOutbox:
         """是否还有排队分段或待确认的投递。"""
         return bool(self._conversations or self._awaiting_receipt)
 
+    def hurry_for(self, target: Perception) -> None:
+        """把同一会话内尚未投递的分段间隔压短（D352）。"""
+        queue = self._conversations.get(_address(target))
+        if queue is None or not self._config.typing_delay_enabled:
+            return
+        limit = self._config.typing_hurry_seconds
+        for reply in queue.replies:
+            for index, (part, delay) in enumerate(reply.parts):
+                if delay > limit:
+                    reply.parts[index] = (part, limit)
+        self._wake()
+
     def has_pending(self, target: Perception) -> bool:
         """查看目标会话是否还在投递之前的回复。"""
         address = _address(target)

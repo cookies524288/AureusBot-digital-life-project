@@ -166,6 +166,31 @@ async def test_a_reply_is_sent_as_several_short_messages(
     assert all(m.sender_name == "小绿" for m in rig.sent)
 
 
+@pytest.mark.parametrize("hurry", [True, False], ids=["hurry", "original-delay"])
+async def test_new_message_hurries_remaining_segments(
+    made: list[TimelineDatabase], tmp_path: Path, hurry: bool
+) -> None:
+    rig = make_rig(
+        made,
+        tmp_path,
+        typing_hurry_on_new_message=hurry,
+        typing_hurry_seconds=0.5,
+        typing_han_seconds=1,
+        typing_jitter_min_seconds=0,
+        typing_jitter_max_seconds=0,
+        replies=[REPLY, "收到"],
+    )
+    await rig.say("第一条")
+    assert rig.replies() == PIECES[:1]
+    await rig.say("第二条")
+    await rig.advance(0.5)
+    assert rig.replies()[:2] == (PIECES[:2] if hurry else PIECES[:1])
+    await rig.advance(0.5 if hurry else 10)
+    if not hurry:
+        await rig.advance(10)
+    assert rig.replies()[:3] == PIECES
+
+
 async def test_timeline_records_stripped_text(made: list[TimelineDatabase], tmp_path: Path) -> None:
     rig = make_rig(made, tmp_path, typing_delay_enabled=False)
     await rig.say("我今天不太顺")
@@ -417,6 +442,7 @@ async def test_next_planner_sees_only_delivered_parts_and_queue_stays_in_order(
     rig = make_rig(
         made,
         tmp_path,
+        typing_hurry_on_new_message=False,
         replies=["首段，///随时都可以\n  继续说///收尾,", "新回复///稍等"],
         typing_han_seconds=0,
         typing_other_seconds=0,

@@ -28,6 +28,7 @@ from aureus.heartbeat import (
 )
 from aureus.identity import Identity
 from aureus.organs import CallAttempt, OrganRequest, OrganResponse
+from aureus.people import PeopleDirectory
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
 from aureus.timeline import (
     TimelineDatabase,
@@ -192,6 +193,30 @@ async def test_high_fatigue_holds_the_reply_then_answers_all_messages_together(
         assert "在吗" in text
         assert "我想问个事" in text
     assert len(rig.records(EVENT_MESSAGE)) == 3  # 两条用户消息加一条回复
+
+
+@pytest.mark.parametrize("override", [True, False])
+async def test_high_fatigue_user_message_replies_immediately(
+    made: list[Rig], tmp_path: Path, override: bool
+) -> None:
+    rig = make_rig(made, tmp_path, fatigue_batch_user_override=override)
+    people = PeopleDirectory(tmp_path / "people.db", rig.clock)
+    people.open()
+    try:
+        people.ensure_user("阿明", [(CHANNEL, "local")])
+        rig.heartbeat._people = people
+        rig.record_calls(90)
+        rig.say("在吗")
+        await rig.beat()
+        assert rig.heartbeat.is_thinking is override
+        if not override:
+            assert not rig.organs.requests
+            rig.clock.advance(timedelta(seconds=BATCH_SECONDS))
+            await rig.beat()
+        await rig.settle()
+        assert [request.organ_id for request in rig.organs.requests] == ["planner", "replyer"]
+    finally:
+        people.close()
 
 
 async def test_normal_fatigue_replies_at_once(made: list[Rig], tmp_path: Path) -> None:

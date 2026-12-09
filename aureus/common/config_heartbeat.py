@@ -522,6 +522,24 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
             order=59,
         ),
     ] = True
+    priority_preempt_background: Annotated[
+        bool,
+        meta_field(
+            "高优先级来信抢占后台思考", "提及或特别关心来信可取消后台思考。", "heartbeat", order=318
+        ),
+    ] = True
+    typing_hurry_on_new_message: Annotated[
+        bool,
+        meta_field(
+            "新来信催促未发完的分段", "同一会话来信时缩短剩余分段的等待。", "heartbeat", order=319
+        ),
+    ] = True
+    typing_hurry_seconds: Annotated[
+        float,
+        meta_field(
+            "催促后的单段最大延迟（秒）", "新来信后每段最多等待多久。", "heartbeat", order=320
+        ),
+    ] = Field(default=0.5, ge=0, le=5, allow_inf_nan=False)
     typing_delay_enabled: Annotated[
         bool,
         meta_field(

@@ -328,7 +328,9 @@ async def _batch_wait_remaining(self: Heartbeat) -> float:
     reading = self._reading
     if reading is None or self._body is None or not reading.fatigue.high:
         return 0.0
-    if self._body.config.fatigue_batch_user_override and any(item.is_user for item in self._unanswered):
+    if self._body.config.fatigue_batch_user_override and any(
+        item.is_user for item in self._unanswered
+    ):
         return 0.0
     if await self._surprised():
         # 惊讶时这件事的注意力优先级上升：不等疲劳攒消息，马上处理（D69 第 3 条）。

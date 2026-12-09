@@ -2521,6 +2521,52 @@ def test_on_inbox_message_survives_person_lookup_failure(
         people.close()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("name", "enabled", "cancelled", "mention", "special_contact"),
+    [
+        ("aureus-diary", True, True, True, False),
+        ("aureus-diary", False, False, True, False),
+        ("aureus-diary", True, True, False, True),
+        ("aureus-reply", True, False, True, False),
+        ("aureus-callback", True, False, True, False),
+        ("aureus-reply", True, False, False, True),
+    ],
+)
+async def test_mention_cancels_background_thought_only(
+    tmp_path: Path,
+    name: str,
+    enabled: bool,
+    cancelled: bool,
+    mention: bool,
+    special_contact: bool,
+) -> None:
+    from aureus.heartbeat.conversation_round import _Thought
+    from tests.heartbeat.test_residence import Organs as ResidenceOrgans
+    from tests.heartbeat.test_residence import running_heart, save
+
+    async def pending() -> bool:
+        await asyncio.Event().wait()
+        return True
+
+    config = HeartbeatConfig(priority_preempt_background=enabled)
+    async with running_heart(
+        tmp_path, config, ResidenceOrgans(), special_contact=special_contact
+    ) as (heart, store, _, _):
+        task = asyncio.create_task(pending(), name=name)
+        heart._thought = _Thought(task, (), heart._current_strategy())
+        try:
+            heart.on_inbox_message(
+                save(store, "group", "提及", mentioned=mention, sender="friend")
+            )
+            await asyncio.sleep(0)
+            assert task.cancelled() is cancelled
+        finally:
+            heart._thought = None
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
 def test_on_inbox_message_does_not_preempt_for_a_mention(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -235,6 +235,8 @@ def submit(self: Heartbeat, perception: Perception) -> bool:
     if perception.channel == WEB_CHANNEL_NAME and self._web_inbound_full():
         raise InboundQueueFullError("网页待处理消息已满，这句没有收到。请稍后再发。")
     self._pending.append((perception, None))
+    if self._config.typing_hurry_on_new_message:
+        self._reply_outbox.hurry_for(perception)
     self._cancel_language_maintenance()
     self._cancel_emoji_label()
     self._wake.set()
@@ -362,6 +364,8 @@ def on_inbox_message(self: Heartbeat, message: InboxMessage) -> Awaitable[None] 
                 _mark_muted_inbox_read(inbox.store, message.conversation, message.id)
             )
         if allowed and message.direction == "incoming":
+            if self._config.typing_hurry_on_new_message:
+                self._reply_outbox.hurry_for(message.perception)
             self._navigation.note_new_messages(message.conversation, 1)
             heartbeat_flow.note_incoming(self, message.perception)
             self._cancel_language_maintenance()
@@ -381,6 +385,12 @@ def on_inbox_message(self: Heartbeat, message: InboxMessage) -> Awaitable[None] 
             if inbox.preempts(message.perception):
                 self._bound_arrivals += 1
                 self._preempt_inbox(inbox, message.conversation)
+            elif (
+                self._config.priority_preempt_background
+                and message.direction == "incoming"
+                and (message.perception.mentioned or inbox.is_special(message.perception))
+            ):
+                self._preempt_background_thought("高优先级来信抢占后台思考")
             self._wake.set()
         if (
             allowed

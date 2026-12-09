@@ -407,6 +407,24 @@ async def _stop_focus_tasks(self: Heartbeat) -> None:
             logger.warning("focus 任务取消后仍未停止：%s 项", len(pending))
 
 
+def is_background_thought(thought: _Thought) -> bool:
+    """识别取消后无需写入时间线的后台工作（D352）。"""
+    return thought.exploration is not None or thought.task.get_name() in (
+        SELECTION_TASK,
+        LOBBY_TASK,
+        ENTERED_TASK,
+        "aureus-diary",
+        REFLECTION_TASK,
+        "aureus-persona-review",
+        language_runner.TASK_NAME,
+        "aureus-memory-consolidation",
+        PROFILE_REFRESH_TASK,
+        WORKING_MEMORY_TASK,
+        "aureus-qzone-visit",
+        MEMORY_TASK,
+    )
+
+
 async def _record_abandoned(self: Heartbeat, thought: _Thought, *, halted: bool) -> None:
     """记下被取消的想法：网关没机会记账，这次可能用掉的 token 不在账本里（0.8 已知缺口）。
 
@@ -419,22 +437,7 @@ async def _record_abandoned(self: Heartbeat, thought: _Thought, *, halted: bool)
     if thought.inbox_discard_reason is not None:
         self._record_interrupted_round(thought, thought.inbox_discard_reason)
         return
-    if thought.task.get_name() in (SELECTION_TASK, CALLBACK_TASK, LOBBY_TASK, ENTERED_TASK):
-        return
-    if thought.exploration is not None or thought.task.get_name() in (
-        "aureus-diary",
-        REFLECTION_TASK,
-    ):
-        return  # 取消探索或日记不写结果，也不补记（D79、D80）。
-    if thought.task.get_name() in ("aureus-persona-review", language_runner.TASK_NAME):
-        return  # D81：取消不写结果，重启后允许再试。
-    if thought.task.get_name() in (
-        "aureus-memory-consolidation",
-        PROFILE_REFRESH_TASK,
-        WORKING_MEMORY_TASK,
-        "aureus-qzone-visit",
-        MEMORY_TASK,
-    ):
+    if thought.task.get_name() == CALLBACK_TASK or is_background_thought(thought):
         return
     if thought.initiative is not None:
         await self._collect_initiative(

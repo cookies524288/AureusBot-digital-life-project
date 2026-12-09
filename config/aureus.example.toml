@@ -231,6 +231,9 @@ config_version = 1
 # 首段无需等待打字。开启后，同一回复的后续段按打字时长和随机延迟依次发出。
 # 关掉后跳过打字等待，仍按会话顺序发送。
 # typing_delay_enabled = true
+# priority_preempt_background = true
+# typing_hurry_on_new_message = true
+# typing_hurry_seconds = 0.5
 # 自动引用只作用于 auto；相隔条数、秒数任一达到阈值即可。秒数设 0 只关闭时间判断。
 # 按 QQ 群聊和私聊分别登记已成功引用的原件。
 # quote_once_per_message = true
@@ -315,6 +318,7 @@ config_version = 1
 # fatigue_high_at = 0.7
 # 偏高时先等多少秒再开始回。
 # fatigue_batch_seconds = 20.0
+# fatigue_batch_user_override = true
 
 # 压力：来自最近的调用失败率。偏高时发一次自检通知。
 # stress_enabled = true

@@ -87,6 +87,9 @@ class BodyConfig(BaseModel):
         float, meta_field("高疲劳门槛", "疲劳值达到多少算偏高。", "body", order=125)
     ] = Field(default=0.7, gt=0, le=1)
     # 偏高时，收到消息后先等这么多秒再开始回，攒几条一起回。
+    fatigue_batch_user_override: Annotated[
+        bool, meta_field("用户来信跳过疲劳合并", "绑定用户来信可立即开始回复。", "body", order=317)
+    ] = True
     fatigue_batch_seconds: Annotated[
         float,
         meta_field(

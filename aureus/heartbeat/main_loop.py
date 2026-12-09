@@ -951,6 +951,7 @@ class Heartbeat:
     _debouncer_for = heartbeat_inbox._debouncer_for
     _observe_debounce = heartbeat_inbox._observe_debounce
     _take_inbox_priority = heartbeat_inbox._take_inbox_priority
+    _preempt_background_thought = heartbeat_inbox._preempt_background_thought
     _preempt_inbox = heartbeat_inbox._preempt_inbox
     _interrupt_inbox = heartbeat_inbox._interrupt_inbox
     _release_residence_batches = heartbeat_inbox._release_residence_batches

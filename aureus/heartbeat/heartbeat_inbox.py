@@ -155,7 +155,10 @@ async def _take_inbox_priority(self: Heartbeat, inbox: InboxAttention) -> None:
 def _preempt_background_thought(self: Heartbeat, reason: str) -> bool:
     thought = self._thought
     if (
-        thought is None or thought.task.done() or thought.replying_to or thought.initiative is not None
+        thought is None
+        or thought.task.done()
+        or thought.replying_to
+        or thought.initiative is not None
         or not is_background_thought(thought)
     ):
         return False
