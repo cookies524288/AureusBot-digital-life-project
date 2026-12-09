@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from aureus.common import (
     AgendaConfig,
@@ -30,6 +31,7 @@ from aureus.common import (
     QQConfig,
     SafetyConfig,
     TimeConfig,
+    TypoConfig,
     WebConfig,
     load_runtime_config,
     load_settings,
@@ -1292,6 +1294,12 @@ def test_config_without_probability_loads(tmp_path: Path) -> None:
     assert heartbeat.qq_emoji_followup_enabled
     assert heartbeat.qq_emoji_followup_threshold == 0.25
     assert heartbeat.qq_emoji_semantic_threshold == 0.30
+
+
+def test_min_freq_rejects_above_normalized_max() -> None:
+    assert TypoConfig(min_freq=1000).min_freq == 1000
+    with pytest.raises(ValidationError):
+        TypoConfig(min_freq=1001)
 
 
 def test_d232_image_cooldown_defaults_and_legacy_override(tmp_path: Path) -> None:

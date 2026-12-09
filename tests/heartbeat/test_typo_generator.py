@@ -1,5 +1,6 @@
 """D299 同音生成与纠错权重。"""
 
+import re
 from datetime import timedelta
 from random import Random
 
@@ -18,7 +19,8 @@ def _generator(config: TypoConfig) -> ChineseTypoGenerator:
     return ChineseTypoGenerator(
         config,
         {"yin1": ["音", "因", "殷"]},
-        {"音": 10, "因": 10, "殷": 1, "因因": 20},
+        {"音": 10, "因": 10, "殷": 1},
+        {"因因": 20},
         lambda word: ["yin1"] * len(word),
         lambda text: [text.strip()] if text == "音音" else list(text),
         Random(1),
@@ -61,6 +63,7 @@ def test_word_combination_limit_skips_path_exceeding_the_bound(caplog) -> None:
         TypoConfig(enabled=True, word_replace_rate=0.5),
         {"test": ["因"] * 500},
         {"因": 10},
+        {},
         lambda _word: ["test", "test"],
         lambda text: [text],
         Random(1),
@@ -112,3 +115,122 @@ async def test_failed_recall_neither_corrects_nor_changes_delivered_history(tmp_
     finally:
         await heart.shut_down()
         env.close()
+
+
+def test_min_freq_uses_normalized_character_frequency() -> None:
+    generator = ChineseTypoGenerator(
+        TypoConfig(enabled=True, min_freq=9, error_rate=0.5),
+        {"yin1": ["音", "因", "殷"]},
+        {"音": 1000, "因": 8.1, "殷": 3.8},
+        {"音": 100, "因": 90, "殷": 1},
+        lambda _word: ["yin1"],
+        lambda text: [text],
+        Random(2),
+    )
+    assert generator._candidates("yin1") == ["音"]
+    assert generator._one_character("音", "yin1") == "音"
+
+    generator = ChineseTypoGenerator(
+        TypoConfig(enabled=True, min_freq=0, error_rate=0.5),
+        {"yin1": ["音", "因", "殷"]},
+        {"音": 1000, "因": 8.1, "殷": 3.8},
+        {"音": 100, "因": 90, "殷": 1},
+        lambda _word: ["yin1"],
+        lambda text: [text],
+        Random(2),
+    )
+    assert generator._candidates("yin1") == ["音", "因", "殷"]
+
+
+def test_equal_weight_candidates_keep_dictionary_order() -> None:
+    candidates = ["\u5143", "\u539f", "\u5458", "\u56ed", "\u9662", "\u8fdc", "\u8881"]
+    source = "\u56ed"
+    expected = ["\u5143", "\u539f", "\u5458", "\u9662", "\u8fdc"]
+    for seed in range(20):
+        generator = ChineseTypoGenerator(
+            TypoConfig(enabled=True, error_rate=0.5),
+            {"yuan2": candidates},
+            dict.fromkeys(candidates, 100),
+            dict.fromkeys(candidates, 1000),
+            lambda _word: ["yuan2"],
+            lambda text: [text],
+            Random(seed),
+        )
+        ranked = generator._ranked_candidates(source, candidates)
+        assert [char for _, char in ranked] == expected
+        assert generator._one_character(source, "yuan2") in [source, *expected]
+
+
+def test_from_dictionaries_builds_normalized_cached_frequency(tmp_path) -> None:
+    first = ChineseTypoGenerator.from_dictionaries(TypoConfig(), tmp_path)
+    cache_path = tmp_path / "char_frequency.json"
+    assert cache_path.exists()
+    assert max(first.character_frequency.values()) == 1000
+    assert first.character_frequency["\u5143"] > first.character_frequency["\u7f18"]
+    assert first.character_frequency["\u8d62"] < 9
+    assert first.character_frequency["\u7f18"] < 9
+    assert first.character_frequency["\u786c"] >= 9
+    assert "\u8d62" not in first._candidates("ying2")
+
+    cached_data = cache_path.read_bytes()
+    cached_frequency = ChineseTypoGenerator._load_character_frequency(tmp_path, {"新词": 100})
+    assert cached_frequency == first.character_frequency
+    assert cache_path.read_bytes() == cached_data
+
+
+def test_character_frequency_cache_rebuilds_when_jieba_version_changes(tmp_path) -> None:
+    import json
+
+    import jieba
+
+    cache_path = tmp_path / "char_frequency.json"
+    cache_path.write_text(
+        json.dumps({"version": 1, "jieba_version": "old", "frequency": {"旧": 1000}}),
+        encoding="utf-8",
+    )
+    frequency = ChineseTypoGenerator._load_character_frequency(tmp_path, {"新": 100})
+    assert frequency == {"新": 1000.0}
+    assert json.loads(cache_path.read_text(encoding="utf-8"))["jieba_version"] == jieba.__version__
+
+
+def test_corrupt_character_frequency_cache_raises_with_path(tmp_path) -> None:
+    cache_path = tmp_path / "char_frequency.json"
+    cache_path.write_text("{", encoding="utf-8")
+    with pytest.raises(RuntimeError, match=re.escape(str(cache_path))) as error:
+        ChineseTypoGenerator._load_character_frequency(tmp_path, {"新": 100})
+    assert error.value.__cause__ is not None
+
+
+@pytest.mark.parametrize(
+    ("original_frequency", "candidate_frequency", "candidate_character_frequency", "expected"),
+    [
+        pytest.param(100, 9, 40, "AD", id="below-ten-percent-word-frequency"),
+        pytest.param(10, 1, 9, "AD", id="below-combined-score-threshold"),
+        pytest.param(10, 1, 40, "BE", id="higher-character-average-passes"),
+    ],
+)
+def test_whole_word_candidate_uses_word_and_normalized_character_frequency(
+    original_frequency: int,
+    candidate_frequency: int,
+    candidate_character_frequency: float,
+    expected: str,
+) -> None:
+    generator = ChineseTypoGenerator(
+        TypoConfig(min_freq=9),
+        {"a": ["A", "B", "C"], "b": ["D", "E", "F"]},
+        {
+            "A": 100,
+            "B": candidate_character_frequency,
+            "C": 8.1,
+            "D": 100,
+            "E": candidate_character_frequency,
+            "F": 3.8,
+        },
+        {"AD": original_frequency, "BE": candidate_frequency, "CF": 100},
+        lambda word: ["a", "b"][: len(word)],
+        lambda text: [text],
+        Random(4),
+    )
+    assert generator._candidates("a") == ["A", "B"]
+    assert generator._candidates("b") == ["D", "E"]
+    assert generator._whole_word("AD", ["a", "b"]) == expected

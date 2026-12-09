@@ -1,9 +1,12 @@
 """BPP 中文错字算法的 Aureus 移植（GPL-3.0，见 THIRD_PARTY.md）。"""
 
 import itertools
+import json
 import logging
 import math
+import os
 import re
+import tempfile
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -40,14 +43,16 @@ class ChineseTypoGenerator:
         self,
         config: TypoConfig,
         homophones: Mapping[str, Sequence[str]],
-        frequency: Mapping[str, int],
+        character_frequency: Mapping[str, float],
+        word_frequency: Mapping[str, int],
         pronounce: Callable[[str], Sequence[str]],
         segment: Callable[[str], Sequence[str]],
         rng: Random | None = None,
     ) -> None:
         self.config = config
         self.homophones = homophones
-        self.frequency = frequency
+        self.character_frequency = character_frequency
+        self.word_frequency = word_frequency
         self.pronounce = pronounce
         self.segment = segment
         self.rng = rng if rng is not None else Random()
@@ -69,16 +74,74 @@ class ChineseTypoGenerator:
         def pronounce(text: str) -> list[str]:
             return lazy_pinyin(text, style=Style.TONE3, neutral_tone_with_five=True)
 
+        word_frequency = {
+            word: frequency for word, frequency in tokenizer.FREQ.items() if frequency > 0
+        }
+        character_frequency = cls._load_character_frequency(cache, word_frequency)
         homophones: dict[str, list[str]] = defaultdict(list)
         for code in PINYIN_DICT:
             char = chr(code)
-            if _CJK.fullmatch(char) and tokenizer.FREQ.get(char, 0) >= config.min_freq:
+            if _CJK.fullmatch(char) and character_frequency.get(char, 0) >= config.min_freq:
                 for syllable in pronounce(char):
                     homophones[syllable].append(char)
-        return cls(config, homophones, tokenizer.FREQ, pronounce, tokenizer.lcut)
+        return cls(
+            config, homophones, character_frequency, word_frequency, pronounce, tokenizer.lcut
+        )
+
+    @staticmethod
+    def _load_character_frequency(
+        cache: Path, word_frequency: Mapping[str, int]
+    ) -> dict[str, float]:
+        """读取或构建结巴词频聚合后的归一化汉字频率。"""
+        import jieba
+
+        cache_path = cache / "char_frequency.json"
+        if cache_path.exists():
+            try:
+                data = json.loads(cache_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as error:
+                raise RuntimeError(f"读取汉字频率缓存失败：{cache_path}") from error
+            if (
+                isinstance(data, dict)
+                and data.get("version") == 1
+                and data.get("jieba_version") == jieba.__version__
+            ):
+                try:
+                    cached_frequency = data["frequency"]
+                    if not isinstance(cached_frequency, dict):
+                        raise TypeError("frequency 必须是对象")
+                    return {
+                        str(char): float(frequency) for char, frequency in cached_frequency.items()
+                    }
+                except (KeyError, TypeError, ValueError) as error:
+                    raise RuntimeError(f"读取汉字频率缓存失败：{cache_path}") from error
+
+        totals: dict[str, int] = defaultdict(int)
+        for word, frequency in word_frequency.items():
+            for char in word:
+                if _CJK.fullmatch(char):
+                    totals[char] += frequency
+        maximum = max(totals.values(), default=0)
+        normalized = {char: frequency / maximum * 1000 for char, frequency in totals.items()}
+        payload = {
+            "version": 1,
+            "jieba_version": jieba.__version__,
+            "frequency": normalized,
+        }
+        cache.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=cache, delete=False
+        ) as temporary:
+            json.dump(payload, temporary, ensure_ascii=False)
+            temporary_path = Path(temporary.name)
+        os.replace(temporary_path, cache_path)
+        return normalized
 
     def _weight(self, source: str, replacement: str) -> float:
-        difference = max(0, self.frequency.get(source, 0) - self.frequency.get(replacement, 0))
+        difference = max(
+            0,
+            self.character_frequency.get(source, 0) - self.character_frequency.get(replacement, 0),
+        )
         if difference > _MAX_FREQUENCY_DROP:
             return 0
         return math.exp(-3 * difference / _MAX_FREQUENCY_DROP)
@@ -87,8 +150,21 @@ class ChineseTypoGenerator:
         return [
             char
             for char in self.homophones.get(syllable, ())
-            if char not in self.blocked and self.frequency.get(char, 0) >= self.config.min_freq
+            if char not in self.blocked
+            and self.character_frequency.get(char, 0) >= self.config.min_freq
         ]
+
+    def _ranked_candidates(self, source: str, candidates: Sequence[str]) -> list[tuple[float, str]]:
+        """按替换权重稳定排序，权重相同时保留词典候选顺序。"""
+        return sorted(
+            (
+                (self._weight(source, candidate), candidate)
+                for candidate in candidates
+                if candidate != source
+            ),
+            key=lambda item: item[0],
+            reverse=True,
+        )[:5]
 
     def _whole_word(self, word: str, syllables: Sequence[str]) -> str:
         alternatives = [self._candidates(syllable) for syllable in syllables]
@@ -96,13 +172,20 @@ class ChineseTypoGenerator:
             logger.info("同音词组合超过上限，跳过整词替换")
             return word
         candidates: list[tuple[float, str]] = []
+        minimum_word_frequency = self.word_frequency.get(word, 0) * 0.1
         for chars in itertools.product(*alternatives):
             candidate = "".join(chars)
-            frequency = self.frequency.get(candidate, 0)
-            if candidate != word and frequency >= self.config.min_freq:
-                average = sum(self.frequency.get(char, 0) for char in chars) / len(chars)
-                candidates.append((frequency * 0.7 + average * 0.3, candidate))
-        return self.rng.choice(sorted(candidates, reverse=True)[:5])[1] if candidates else word
+            frequency = self.word_frequency.get(candidate, 0)
+            if candidate != word and frequency > 0 and frequency >= minimum_word_frequency:
+                average = sum(self.character_frequency.get(char, 0) for char in chars) / len(chars)
+                combined_score = frequency * 0.7 + average * 0.3
+                if combined_score >= self.config.min_freq:
+                    candidates.append((combined_score, candidate))
+        return (
+            self.rng.choice(sorted(candidates, key=lambda item: item[0], reverse=True)[:5])[1]
+            if candidates
+            else word
+        )
 
     def _one_character(self, char: str, syllable: str) -> str:
         if char in self.blocked or self.rng.random() >= self.config.error_rate:
@@ -114,14 +197,7 @@ class ChineseTypoGenerator:
                 [f"{base}{tone}" for tone in "1234" if f"{base}{tone}" != syllable]
             )
             eligible += self._candidates(other)
-        ranked = sorted(
-            (
-                (self._weight(char, candidate), candidate)
-                for candidate in eligible
-                if candidate != char
-            ),
-            reverse=True,
-        )[:5]
+        ranked = self._ranked_candidates(char, eligible)
         if not ranked:
             return char
         probability, candidate = self.rng.choice(ranked)

@@ -151,8 +151,14 @@ class TypoConfig(BaseModel):
         meta_field("单字替换概率", "单个字符被替换为易混字的概率。", "chinese_typo", order=23),
     ] = Field(default=0.01, ge=0.0, le=0.5)
     min_freq: Annotated[
-        int, meta_field("最低字词频", "筛选替换候选时使用的最低字词频。", "chinese_typo", order=24)
-    ] = Field(default=9, ge=0, le=10000)
+        int,
+        meta_field(
+            "最低字频",
+            "按结巴词典聚合归一化到 0–1000 的汉字使用频率筛选替换候选，数值越大候选越常见。",
+            "chinese_typo",
+            order=24,
+        ),
+    ] = Field(default=9, ge=0, le=1000)
     tone_error_rate: Annotated[
         float, meta_field("错声调概率", "替换时选取错声调候选的概率。", "chinese_typo", order=25)
     ] = Field(default=0.1, ge=0.0, le=1.0)
