@@ -2365,6 +2365,61 @@ async def test_take_in_perceptions_queues_mentions_before_contacts(tmp_path: Pat
         timeline.close()
 
 
+@pytest.mark.asyncio
+async def test_take_in_perceptions_deduplicates_repeated_inbox_message(tmp_path: Path) -> None:
+    """重复提交同一收件箱消息只追加一条时间线并只推进一次已读水位。"""
+    clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
+    database = tmp_path / "aureus.db"
+    timeline = TimelineDatabase(database, clock)
+    timeline.open()
+    store = InboxStore(database, clock)
+    stop = EmergencyStop(tmp_path / "halt.json", clock)
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=Organs(),
+        identity=Identity.model_validate(
+            {
+                "facts": {"name": "测试助手", "birthday": "2026-11-23"},
+                "user": {"name": "维护者"},
+                "persona": {"immutable": "温和。"},
+            }
+        ),
+        config=HeartbeatConfig(split_reply_enabled=False),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+    )
+    heart.attach_channel("qq", lambda _message: None)
+    heart.wake_up()
+    try:
+        message = store.add(
+            Perception(
+                "qq",
+                "visitor",
+                "重复来信",
+                VisibilityScope.PRIVATE,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "private", "visitor", "incoming-1"),
+            )
+        )
+        assert message is not None
+        heart._pending.append((message.perception, message))
+        await heart._take_in_perceptions()
+        assert store.list_unread(message.conversation) == []
+
+        heart._pending.append((message.perception, message))
+        await heart._take_in_perceptions()
+
+        records = timeline.query(
+            TimelineQuery(event_type="message", metadata={"inbox_message_id": message.id})
+        )
+        assert len(records) == 1
+        assert store.list_unread(message.conversation) == []
+    finally:
+        timeline.close()
+
+
 def test_on_inbox_message_survives_person_lookup_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

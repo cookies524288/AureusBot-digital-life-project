@@ -44,7 +44,6 @@ from aureus.safety import (
 )
 from aureus.timeline import (
     ActorType,
-    TimelineQuery,
 )
 
 if TYPE_CHECKING:
@@ -331,9 +330,8 @@ async def _choose_duel(self: Heartbeat, source: InboxMessage, store: InboxStore)
     media = await read(perception, image)
     if media is None or not permitted():
         return
-    context = await self._timeline.async_query(
-        TimelineQuery(event_type=EVENT_MESSAGE, metadata={"inbox_message_id": source.id}, limit=1)
-    )
+    record = await self._timeline.async_read(self._timeline.find_inbox_message, source.id)
+    context = (record,) if record is not None else ()
     emoji = await selector.select(
         EmojiIntent("接群友刚发的图片表情"),
         context,

@@ -620,28 +620,11 @@ class TimelineDatabase:
         if query.latest:
             rows.reverse()
 
-        return [
-            TimelineRecord(
-                id=row["id"],
-                timestamp=datetime.fromisoformat(row["timestamp"]),
-                actor_type=ActorType(row["actor_type"]),
-                actor_id=row["actor_id"],
-                event_type=row["event_type"],
-                content=row["content"],
-                visibility=VisibilityScope(row["visibility"]),
-                metadata=_decode_metadata(row["metadata"]),
-            )
-            for row in rows
-        ]
+        return [self._record_from_row(row) for row in rows]
 
-    def get(
-        self, record_id: int, *, connection: sqlite3.Connection | None = None
-    ) -> TimelineRecord | None:
-        """按序号取一条记录；没有则返回 None，数据库未打开时抛出 RuntimeError。"""
-        database = connection if connection is not None else self._connection()
-        row = database.execute("SELECT * FROM timeline WHERE id = ?", (record_id,)).fetchone()
-        if row is None:
-            return None
+    @staticmethod
+    def _record_from_row(row: sqlite3.Row) -> TimelineRecord:
+        """把 SQLite 时间线行解码为公开记录。"""
         return TimelineRecord(
             id=row["id"],
             timestamp=datetime.fromisoformat(row["timestamp"]),
@@ -652,6 +635,27 @@ class TimelineDatabase:
             visibility=VisibilityScope(row["visibility"]),
             metadata=_decode_metadata(row["metadata"]),
         )
+
+    def get(
+        self, record_id: int, *, connection: sqlite3.Connection | None = None
+    ) -> TimelineRecord | None:
+        """按序号取一条记录；没有则返回 None，数据库未打开时抛出 RuntimeError。"""
+        database = connection if connection is not None else self._connection()
+        row = database.execute("SELECT * FROM timeline WHERE id = ?", (record_id,)).fetchone()
+        if row is None:
+            return None
+        return self._record_from_row(row)
+
+    def find_inbox_message(self, inbox_message_id: int) -> TimelineRecord | None:
+        """按收件箱序号取已写入的时间线消息；只读，走表达式索引。"""
+        if type(inbox_message_id) is not int:
+            raise ValueError("inbox_message_id 必须是整数")
+        row = self._connection().execute(
+            "SELECT * FROM timeline WHERE event_type = 'message' "
+            "AND json_extract(metadata, '$.inbox_message_id') = ? LIMIT 1",
+            (inbox_message_id,),
+        ).fetchone()
+        return None if row is None else self._record_from_row(row)
 
     def inbox_message_ids(self, ids: Iterable[int]) -> set[int]:
         """批量查出这些收件箱序号里已经记进时间线的那些，供收件箱分页去重。"""

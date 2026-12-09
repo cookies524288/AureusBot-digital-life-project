@@ -397,6 +397,39 @@ def test_inbox_message_ids_batches_only_message_records(database: TimelineDataba
     assert database.inbox_message_ids([]) == set()
 
 
+def test_find_inbox_message_uses_expression_index(database: TimelineDatabase) -> None:
+    """单条入箱序号查询由既有表达式索引执行。"""
+    database.append("message", "甲", ActorType.PERSON, metadata={"inbox_message_id": 5})
+    plan = database._connection().execute(
+        "EXPLAIN QUERY PLAN SELECT * FROM timeline WHERE event_type = 'message' "
+        "AND json_extract(metadata, '$.inbox_message_id') = ? LIMIT 1",
+        (5,),
+    ).fetchall()
+    assert any("idx_timeline_message_inbox_id" in row["detail"] for row in plan)
+
+
+def test_find_inbox_message_matches_only_message_records(database: TimelineDatabase) -> None:
+    message = database.append(
+        "message", "收件箱消息", ActorType.PERSON, metadata={"inbox_message_id": 123}
+    )
+    database.append(
+        "reply_delivered", "发送回执", ActorType.SYSTEM, metadata={"inbox_message_id": 123}
+    )
+
+    assert database.find_inbox_message(123) == message
+
+
+def test_find_inbox_message_keeps_json_type_semantics(database: TimelineDatabase) -> None:
+    database.append("message", "字符串标记", ActorType.PERSON, metadata={"inbox_message_id": "123"})
+
+    assert database.find_inbox_message(123) is None
+
+
+def test_find_inbox_message_rejects_bool(database: TimelineDatabase) -> None:
+    with pytest.raises(ValueError, match="整数"):
+        database.find_inbox_message(True)
+
+
 def test_get_latest_id(database: TimelineDatabase):
     """测试获取最大 ID。"""
     assert database.get_latest_id() == 0

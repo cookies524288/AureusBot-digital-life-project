@@ -52,7 +52,6 @@ from aureus.safety import (
 )
 from aureus.timeline import (
     ActorType,
-    TimelineQuery,
     VisibilityScope,
 )
 
@@ -385,14 +384,10 @@ async def _take_in_perceptions(
             else None
         )
         if inbox_message is not None and inbox is not None:
-            previous = await self._timeline.async_query(
-                TimelineQuery(
-                    event_type=EVENT_MESSAGE,
-                    metadata={"inbox_message_id": inbox_message.id},
-                    limit=1,
-                )
+            previous = await self._timeline.async_read(
+                self._timeline.find_inbox_message, inbox_message.id
             )
-            if previous:
+            if previous is not None:
                 if message_residence is None:
                     await inbox.store.async_mark_read([inbox_message.id])
                 self._pending.popleft()
@@ -628,20 +623,18 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
     item, anchor = due
     if item.target.platform not in self._sinks:
         return
-    records = await self._timeline.async_query(
-        TimelineQuery(event_type=EVENT_MESSAGE, metadata={"inbox_message_id": anchor.id}, limit=1)
-    )
-    if not records:
+    record = await self._timeline.async_read(self._timeline.find_inbox_message, anchor.id)
+    if record is None:
         return
     heard = _Heard(
-        anchor.perception, records[0], anchor.perception.trust is TrustLevel.VERIFIED_USER
+        anchor.perception, record, anchor.perception.trust is TrustLevel.VERIFIED_USER
     )
     attempt = await self._timeline.async_append(
         "chat_recheck",
         "到期，仅重新判断原会话。",
         ActorType.SYSTEM,
         visibility=VisibilityScope.PRIVATE,
-        metadata={"kind": item.kind, "anchor_id": records[0].id},
+        metadata={"kind": item.kind, "anchor_id": record.id},
     )
     timing = RoundTiming(heard.queued_at)
     trace = _RoundTrace(
