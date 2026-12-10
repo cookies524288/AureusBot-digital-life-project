@@ -35,9 +35,7 @@ export function useExpressionEditor(entry: Expression | undefined, initialChat: 
 }
 
 export function useLegacyImport() {
-  const [mode, setMode] = useState<'file' | 'path'>('file')
   const [file, setFile] = useState<File>()
-  const [path, setPath] = useState('')
   const [mapping, setMapping] = useState<Record<string, string>>({})
   const targets = useTargets()
   const refresh = useExpressionRefresh()
@@ -51,7 +49,7 @@ export function useLegacyImport() {
     onSuccess: () => { preview.reset(); return refresh() },
   })
   const reset = () => { preview.reset(); write.reset() }
-  return { mode, setMode, file, setFile, path, setPath, mapping, setMapping, mappings, targets, preview, write, reset }
+  return { file, setFile, mapping, setMapping, mappings, targets, preview, write, reset }
 }
 
 export function usePackageImport() {

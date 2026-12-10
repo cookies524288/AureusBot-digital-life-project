@@ -39,7 +39,7 @@ export function ExpressionDetail({ id, close }: { id: number; close: () => void 
 export function LegacyImportDialog({ close }: { close: () => void }) {
   const model = useLegacyImport()
   const pending = model.preview.isPending || model.write.isPending
-  const source = model.mode === 'file' ? model.file : model.path.trim()
+  const source = model.file
   const preview = model.preview.data
   const receipt = model.write.data
   return <Dialog open title="从旧版本导入表达方式" dismissible={!pending} onOpenChange={close} actions={<>
@@ -50,13 +50,8 @@ export function LegacyImportDialog({ close }: { close: () => void }) {
       loading={model.write.isPending} onClick={() => model.write.mutate()}>确认导入</Button>
   </>}>
     <Stack>
-      <FormRow label="预览方式"><Select value={model.mode} disabled={pending} onChange={event => {
-        model.setMode(event.target.value === 'path' ? 'path' : 'file'); model.setFile(undefined); model.reset()
-      }}><option value="file">上传旧版数据库</option><option value="path">输入旧版数据库路径</option></Select></FormRow>
-      {model.mode === 'file' ? <FormRow label="数据库文件"><FilePicker accept=".db,.sqlite,.sqlite3" disabled={pending}
+      <FormRow label="数据库文件"><FilePicker accept=".db,.sqlite,.sqlite3" disabled={pending}
         onChange={event => { model.setFile(event.target.files?.[0]); model.reset() }} /></FormRow>
-        : <FormRow label="旧版数据库路径" description="当前服务仅允许上传数据库文件。" ><Input disabled={pending} value={model.path}
-          onChange={event => { model.setPath(event.target.value); model.reset() }} /></FormRow>}
       <ExpressionError error={model.preview.error} />
       <ExpressionError error={model.write.error} />
       <ExpressionError error={model.targets.error} />

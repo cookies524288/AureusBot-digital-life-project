@@ -63,8 +63,8 @@ test('旧库预览保留 multipart 边界，确认沿用预览标记和来源映
   expect(init?.headers).toBeUndefined()
   expect((init?.body as FormData).get('file')).toBe(file)
   expect(JSON.parse(String(request.mock.calls[1][1]?.body))).toEqual({ db_path: 'preview-id', mappings: [{ old_chat_id: 'old', target_chat_id: null, target_chat_ids: ['a', 'b'] }] })
-  mockApi({ detail: '只支持上传旧版数据库。' }, 422)
-  await expect(previewLegacy('legacy.db')).rejects.toThrow('只支持上传旧版数据库。')
+  mockApi({ detail: '上传的旧库无法读取。' }, 422)
+  await expect(previewLegacy(file)).rejects.toThrow('上传的旧库无法读取。')
   expect(parseSelectedPackage('{"expressions":[{"style":"唔"}]}')).toEqual([{ style: '唔' }])
 })
 

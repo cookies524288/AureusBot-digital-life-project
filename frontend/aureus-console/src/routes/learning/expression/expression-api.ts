@@ -111,8 +111,7 @@ export const deleteExpressions = (ids: number[]) => ids.length === 1
 export const exportSelected = (ids: number[], chatId: string | undefined, signal: AbortSignal) =>
   apiFile(`${endpoint}/export`, { ...jsonPost({ ids, chat_id: chatId }), signal })
 export const importSelected = (expressions: unknown[], chatId?: string) => workbench<CountReceipt>('/import', jsonPost({ expressions, ...(chatId ? { chat_id: chatId } : { is_global: true }) }))
-export const previewLegacy = (source: File | string) => {
-  if (typeof source === 'string') return workbench<LegacyPreview>('/legacy-import/preview', jsonPost({ db_path: source }))
+export const previewLegacy = (source: File) => {
   const body = new FormData()
   body.append('file', source)
   return workbench<LegacyPreview>('/legacy-import/preview-file', { method: 'POST', body })
