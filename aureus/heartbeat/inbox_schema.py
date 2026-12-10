@@ -1,7 +1,8 @@
 """持久收件箱的 SQLite 表结构、索引和旧版迁移。"""
 
-import sqlite3
 from sqlite3 import Connection
+
+from aureus.common.sqlite_script import execute_script
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS inbox_conversations (
@@ -84,20 +85,9 @@ def _migrate_read_range(database: Connection) -> None:
     database.execute("ALTER TABLE inbox_messages DROP COLUMN is_read")
 
 
-def _execute_script(database: Connection, script: str) -> None:
-    statement = ""
-    for line in script.splitlines():
-        statement += line + "\n"
-        if sqlite3.complete_statement(statement):
-            database.execute(statement)
-            statement = ""
-    if statement.strip():
-        raise sqlite3.OperationalError("收件箱数据库脚本语句不完整")
-
-
 def initialize_inbox_schema(database: Connection) -> None:
     """在调用方的写事务内建表并升级旧版收件箱。"""
-    _execute_script(database, _SCHEMA)
+    execute_script(database, _SCHEMA)
     columns = {
         column["name"] for column in database.execute("PRAGMA table_info(inbox_messages)")
     }
@@ -129,4 +119,4 @@ def initialize_inbox_schema(database: Connection) -> None:
         database.execute("ALTER TABLE inbox_conversations ADD COLUMN first_read_id INTEGER")
         database.execute("ALTER TABLE inbox_conversations ADD COLUMN last_read_id INTEGER")
         _migrate_read_range(database)
-    _execute_script(database, _INDEXES)
+    execute_script(database, _INDEXES)
