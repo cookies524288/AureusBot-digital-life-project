@@ -209,14 +209,18 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
     for heard in queued:
         unique.setdefault((record_source_kind(heard.record), heard.record.id), heard)
     batch = list(unique.values())
-    if batch and self._config.inbox_stale_message_seconds > 0 and all(
-        record_source_kind(item.record) == "inbox" for item in batch
+    if (
+        batch
+        and self._config.inbox_stale_message_seconds > 0
+        and all(record_source_kind(item.record) == "inbox" for item in batch)
     ):
         latest = max(effective_message_time(item.record) for item in batch)
         if (self._clock.now() - latest).total_seconds() > self._config.inbox_stale_message_seconds:
             reason = "消息已过期，不再作为新消息回复"
             await self._timeline.async_append(
-                EVENT_PLANNING_INTERRUPTED, reason, ActorType.SYSTEM,
+                EVENT_PLANNING_INTERRUPTED,
+                reason,
+                ActorType.SYSTEM,
                 visibility=batch[-1].perception.visibility,
                 metadata={"reason": reason, **reply_sources(item.record for item in batch)},
             )

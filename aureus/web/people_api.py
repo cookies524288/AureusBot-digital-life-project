@@ -312,8 +312,12 @@ def register_people_routes(
                 if sources.inbox
                 else None
             )
-            if (message is None or message.direction != "incoming" or sources.allows_inbox is None
-                    or not sources.allows_inbox(message.conversation)):
+            if (
+                message is None
+                or message.direction != "incoming"
+                or sources.allows_inbox is None
+                or not sources.allows_inbox(message.conversation)
+            ):
                 raise HTTPException(422, "线头需要引用可访问的原始来信。")
             person = people.find(message.conversation.platform, message.perception.sender_id)
             source = inbox_message_to_record(message, person=person)

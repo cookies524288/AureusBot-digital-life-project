@@ -317,9 +317,7 @@ class FocusMemory:
         source_kind = record.metadata.get("source_kind")
         return ("inbox" if source_kind == "inbox" else "timeline", record.id)
 
-    async def _get_records(
-        self, keys: Sequence[FocusItemKey]
-    ) -> list[TimelineRecord | None]:
+    async def _get_records(self, keys: Sequence[FocusItemKey]) -> list[TimelineRecord | None]:
         """按原件来源从 timeline 或 inbox 读取工作记忆正文。"""
         timeline_ids = [record_id for source, record_id in keys if source == "timeline"]
         timeline_records = await self.timeline.async_read(

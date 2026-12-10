@@ -425,7 +425,7 @@ class PlannerNavigation:
         self.page_hops += 1
         if old is not None and old.has_older:
             if key.kind != "local":
-                self._platform_anchors[self.page_index:] = [old.messages[0].id]
+                self._platform_anchors[self.page_index :] = [old.messages[0].id]
                 self.page_anchor = old.messages[0].id
             elif self.page_index == 0:
                 self.page_anchor = old.messages[-1].id + 1
@@ -457,29 +457,29 @@ class PlannerNavigation:
             )
             return ViewportPage(
                 self.current.display_name if self.current else key.recipient_id,
-                self.page_index, None, older, self.page_index > 0, self.pending_newer_count,
-                self.last_scroll_note, tuple(rows),
+                self.page_index,
+                None,
+                older,
+                self.page_index > 0,
+                self.pending_newer_count,
+                self.last_scroll_note,
+                tuple(rows),
             )
-        fields = {"channel": key.platform}
         limit = (self.page_index + 1) * count
-        query_fields: dict[str, str | int | float | bool | None] = {
-            field: value for field, value in fields.items() if value is not None
-        }
         before = self.page_anchor
-        route = None if key.kind == "local" else key
         newest: list[TimelineRecord] = []
         while len(newest) <= limit:
             records = await self.host._timeline.async_query(
                 TimelineQuery(
                     event_types=CHAT_EVENTS,
-                    metadata=query_fields,
+                    metadata={"channel": key.platform},
                     latest=True,
                     limit=limit + 1,
                     before_id=before,
                 )
             )
             for row in reversed(records):
-                if record_route(row) != route:
+                if record_route(row) is not None:
                     continue
                 projected = await self.host._conversation.chat_history.project(row)
                 if projected is not None and projected.event_type == EVENT_MESSAGE:

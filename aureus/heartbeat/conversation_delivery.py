@@ -178,7 +178,8 @@ class ConversationDelivery:
             if original is not None and original.conversation == job.history_route:
                 distance = inbox_quote_distance(self.inbox_store, original, now)
         return should_quote(
-            plan.quote_mode, distance,
+            plan.quote_mode,
+            distance,
             can_quote=job.can_quote,
             enabled=self._config.quote_auto_enabled,
             threshold=self._config.quote_distance_threshold,

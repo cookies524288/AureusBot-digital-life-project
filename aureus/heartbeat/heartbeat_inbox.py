@@ -73,9 +73,7 @@ def _in_flight_ids(self: Heartbeat) -> set[int]:
     identifiers = {message.id for _, message in self._pending if message is not None}
     heard = [*self._unanswered, *(self._thought.replying_to if self._thought else ())]
     identifiers.update(
-        item.record.id
-        for item in heard
-        if record_source_kind(item.record) == "inbox"
+        item.record.id for item in heard if record_source_kind(item.record) == "inbox"
     )
     return identifiers
 

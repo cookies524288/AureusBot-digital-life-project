@@ -107,7 +107,8 @@ class FocusMemoryStore:
                 )
             }
         return [
-            key for key, normalized_key in zip(keys, normalized, strict=True)
+            key
+            for key, normalized_key in zip(keys, normalized, strict=True)
             if normalized_key not in seen
         ]
 
@@ -137,10 +138,7 @@ class FocusMemoryStore:
             timestamp = now.isoformat()
             connection.executemany(
                 "INSERT OR IGNORE INTO working_memory_focus_items VALUES (?, ?, ?, ?, ?, ?)",
-                [
-                    (*_key(key), source, why[:32], scope_label, timestamp)
-                    for key, why in items
-                ],
+                [(*_key(key), source, why[:32], scope_label, timestamp) for key, why in items],
             )
             if seen_ids:
                 self._mark_seen(connection, [_key(key) for key in seen_ids], timestamp)
@@ -238,9 +236,7 @@ class FocusMemoryStore:
         self._archive(connection, [_key(key) for key in keys], summary_id)
 
     @staticmethod
-    def _archive(
-        connection: sqlite3.Connection, keys: list[FocusItemKey], summary_id: int
-    ) -> None:
+    def _archive(connection: sqlite3.Connection, keys: list[FocusItemKey], summary_id: int) -> None:
         connection.executemany(
             "INSERT OR IGNORE INTO working_memory_focus_archive VALUES (?, ?, ?)",
             [(kind, record_id, summary_id) for kind, record_id in keys],

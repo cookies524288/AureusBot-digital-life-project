@@ -547,10 +547,13 @@ class ConversationFlow:
                 )
             if result.response is not None:
                 result = replace(
-                    result, quote_source=quote_source, quote_mode=decision.quote_mode,
+                    result,
+                    quote_source=quote_source,
+                    quote_mode=decision.quote_mode,
                     inbox_message_id=(
                         selected.messages[-1].metadata.get("inbox_message_id")
-                        if selected.messages else None
+                        if selected.messages
+                        else None
                     ),
                 )
             if job.target_builder is not None and result.response is not None:

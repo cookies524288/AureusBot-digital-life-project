@@ -31,8 +31,12 @@ async def test_focus_reads_and_archives_both_sources_with_the_same_id(tmp_path: 
         local = timeline.append("message", "终端约定", ActorType.USER)
         message = inbox.add(
             Perception(
-                "qq", "sender", "群聊约定", VisibilityScope.GROUP,
-                TrustLevel.VERIFIED_CONTACT, route=MessageRoute("bot", "group", "room", "p1"),
+                "qq",
+                "sender",
+                "群聊约定",
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "group", "room", "p1"),
             ),
             sender_name="联系人",
         )
@@ -56,7 +60,8 @@ async def test_focus_reads_and_archives_both_sources_with_the_same_id(tmp_path: 
 
         async def summarize(request: OrganRequest) -> OrganResponse:
             assert {item["content"] for item in json.loads(request.prompt)["经历"]} == {
-                "群聊约定", "终端约定",
+                "群聊约定",
+                "终端约定",
             }
             return OrganResponse(request.organ_id, "已记下两个约定")
 

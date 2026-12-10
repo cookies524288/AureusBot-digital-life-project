@@ -7,7 +7,7 @@ import pytest
 
 from aureus.common import ManualClock
 from aureus.timeline import TimelineDatabase
-from aureus.timeline.focus_memory import FocusMemoryStore
+from aureus.timeline.focus_memory import FocusItemKey, FocusMemoryStore
 
 
 def test_focus_store_deduplicates_records_and_keeps_activity_order(tmp_path) -> None:
@@ -35,7 +35,8 @@ def test_focus_store_deduplicates_records_and_keeps_activity_order(tmp_path) -> 
         scope_label="群聊",
         now=now,
     )
-    assert store.unseen([("inbox", 7), ("timeline", 7)]) == [("inbox", 7)]
+    keys: list[FocusItemKey] = [("inbox", 7), ("timeline", 7)]
+    assert store.unseen(keys) == [("inbox", 7)]
     assert store.unseen([7, 8]) == [8]
 
     store.add_activity("navigation", "进入群聊", scope_label="群聊", now=now)

@@ -210,9 +210,12 @@ def learning_evidence_available(
         if key.startswith("inbox:"):
             if key != f"inbox:{record_id}" or inbox is None or len(json.loads(scope)) != 5:
                 return False
-            return inbox.get_learning_original(
-                ConversationKey.from_scope_key(scope), record_id, connection
-            ) is not None
+            return (
+                inbox.get_learning_original(
+                    ConversationKey.from_scope_key(scope), record_id, connection
+                )
+                is not None
+            )
         record = timeline.get(record_id, connection=connection)
         if record is None or record.event_type != EVENT_MESSAGE:
             return False
@@ -314,8 +317,12 @@ def language_sample(
             else None
         )
         return LanguageSample(
-            f"inbox:{record.id}", record.id, speaker_key(record), record.content,
-            previous, conversation
+            f"inbox:{record.id}",
+            record.id,
+            speaker_key(record),
+            record.content,
+            previous,
+            conversation,
         )
     if not source_message_id:
         return LanguageSample(
@@ -334,15 +341,11 @@ def previous_language_scope(
 ) -> str | None:
     """从旧观察的不可变时间线原件核对平台地址，不用当前重投地址猜。"""
     record = timeline.get(record_id)
-    if (
-        record is None
-        or previous_key not in (
-            language_sample(record, record.metadata.get("source_message_id")).previous_source_key,
-            language_sample(
-                record, record.metadata.get("source_message_id"),
-                _record_language_scope(record)
-            ).source_key,
-        )
+    if record is None or previous_key not in (
+        language_sample(record, record.metadata.get("source_message_id")).previous_source_key,
+        language_sample(
+            record, record.metadata.get("source_message_id"), _record_language_scope(record)
+        ).source_key,
     ):
         return None
     return _record_language_scope(record)

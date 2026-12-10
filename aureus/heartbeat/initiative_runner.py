@@ -512,8 +512,10 @@ def read_last_conversation(
             continue
         if inbox is not None:
             messages = inbox.get_messages_by_ids(record.metadata.get("in_reply_to_inbox_ids", ()))
-            if any(row.direction == "incoming" and row.perception.trust is TrustLevel.VERIFIED_USER
-                   for row in messages.values()):
+            if any(
+                row.direction == "incoming" and row.perception.trust is TrustLevel.VERIFIED_USER
+                for row in messages.values()
+            ):
                 return record.timestamp
         for record_id in record.metadata.get("in_reply_to", []):
             if isinstance(record_id, int) and not isinstance(record_id, bool):

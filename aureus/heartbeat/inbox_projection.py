@@ -46,11 +46,7 @@ def inbox_message_to_record(
     """将收件箱消息变成内存视图，不写入 timeline。"""
     perception = message.perception
     route = perception.route
-    timestamp = (
-        _timestamp(perception.source_timestamp)
-        or message.received_at
-        or message.timestamp
-    )
+    timestamp = _timestamp(perception.source_timestamp) or message.received_at or message.timestamp
     metadata: dict[str, object] = {
         "source_kind": "inbox",
         "inbox_message_id": message.id,

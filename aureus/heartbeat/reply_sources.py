@@ -12,9 +12,7 @@ def reply_sources(records: Iterable[TimelineRecord]) -> dict[str, list[int]]:
     for record in records:
         if record.id > 0:
             key = (
-                "in_reply_to_inbox_ids"
-                if record_source_kind(record) == "inbox"
-                else "in_reply_to"
+                "in_reply_to_inbox_ids" if record_source_kind(record) == "inbox" else "in_reply_to"
             )
             sources.setdefault(key, []).append(record.id)
     return sources
