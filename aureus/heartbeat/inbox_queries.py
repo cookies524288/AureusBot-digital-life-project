@@ -1,0 +1,302 @@
+"""收件箱会话与原件的行映射和只读查询。"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from sqlite3 import Connection, Row
+from typing import TYPE_CHECKING, Literal
+
+from aureus.common.sqlite import open_connection
+
+from .perception import (
+    MediaReference,
+    MessageComponent,
+    MessageRoute,
+    Perception,
+    TrustLevel,
+    VisibilityScope,
+)
+
+if TYPE_CHECKING:
+    from aureus.timeline import TimelineRecord
+
+_KEY = (
+    "platform = ? AND account_id = ? AND kind = ? AND recipient_id = ? AND temporary_group_id = ?"
+)
+_UNREAD = "m.direction = 'incoming' AND m.id > COALESCE(c.last_read_id, 0)"
+USER_VISIBLE_INBOX_MESSAGE = "m.visibility IN ('user_only', 'group', 'public')"
+_SUMMARY_MESSAGE = f"{USER_VISIBLE_INBOX_MESSAGE} AND m.direction IN ('incoming', 'outgoing')"
+_PREVIEW_LENGTH = 80
+_MESSAGES = f"""
+SELECT m.*, c.platform, c.account_id, c.kind, c.recipient_id, c.temporary_group_id, c.name,
+       NOT ({_UNREAD}) AS is_read
+FROM inbox_messages m JOIN inbox_conversations c ON c.id = m.conversation_id
+"""
+
+@dataclass(frozen=True)
+class ConversationKey:
+    """平台账号下的群聊、普通私聊或临时私聊。"""
+
+    platform: str
+    account_id: str
+    kind: str
+    recipient_id: str
+    temporary_group_id: str | None = None
+
+    @classmethod
+    def from_perception(cls, perception: Perception) -> ConversationKey:
+        """从已通过通道范围检查的感知提取会话。"""
+        route = perception.route
+        if route is None:
+            raise ValueError("收件箱感知必须有回投地址")
+        return cls(
+            perception.channel,
+            route.account_id,
+            route.kind,
+            route.recipient_id,
+            route.temporary_group_id,
+        )
+
+    def parameters(self) -> tuple[str, ...]:
+        """SQLite 使用空串表示没有临时群号，保证唯一键可比较。"""
+        return (
+            self.platform,
+            self.account_id,
+            self.kind,
+            self.recipient_id,
+            self.temporary_group_id or "",
+        )
+
+    def language_scope_key(self) -> str:
+        """以完整路由区分平台、账号、群聊和私聊，不以名称或群号猜测。"""
+        return json.dumps(self.parameters(), separators=(",", ":"))
+
+    @classmethod
+    def from_scope_key(cls, value: str) -> ConversationKey:
+        """读回本系统保存的完整会话键，不用显示名配对。"""
+        platform, account_id, kind, recipient_id, temporary_group_id = json.loads(value)
+        return cls(platform, account_id, kind, recipient_id, temporary_group_id or None)
+
+
+@dataclass(frozen=True)
+class InboxConversation:
+    """会话列表中的名称、未读数量和最新消息。"""
+
+    key: ConversationKey
+    name: str
+    unread_count: int
+    last_message_id: int
+    last_timestamp: datetime
+    last_message_preview: str | None = None
+    avatar_message_id: int | None = None
+
+
+@dataclass(frozen=True)
+class InboxMessage:
+    """保存后可重建原始感知的收件箱条目。"""
+
+    id: int
+    conversation: ConversationKey
+    perception: Perception
+    sender_name: str
+    conversation_name: str
+    timestamp: datetime
+    status: str
+    direction: str = "incoming"
+    # 消息实际收到的时刻（D142）：防抖按它算批次起点，不用平台给的发送时间。
+    received_at: datetime | None = None
+    media_notes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class InboxImageNote:
+    """原件某一位置已经取得的说明，或只能用于查询表情库的摘要。"""
+
+    source: Literal["vlm", "emoji_catalog", "voice", "document", "video"]
+    value: str
+
+
+def _attachment_data(item: MediaReference) -> tuple[str | bool, ...]:
+    base = (item.kind, item.file_id, item.is_emoji)
+    return (*base, item.name) if item.name else base
+
+
+def _note_source(item: MediaReference) -> str:
+    return {
+        "image": "emoji_catalog" if item.is_emoji else "vlm",
+        "record": "voice",
+        "file": "document",
+        "video": "video",
+    }[item.kind]
+
+
+def _note_matches(item: MediaReference, source: str) -> bool:
+    return source == _note_source(item) or (
+        item.kind == "file" and source in ("voice", "vlm", "video")
+    )
+
+
+def _history_notes(perception: Perception, notes: dict[str, list[str]]) -> tuple[str, ...]:
+    labels = {"image": "图片", "record": "语音", "file": "文件", "video": "视频"}
+    result: list[str] = []
+    for position, item in enumerate(perception.attachments):
+        label = "表情" if item.is_emoji else labels[item.kind]
+        source, text = notes.get(str(position), ["", ""])
+        description = text if source != "emoji_catalog" and _note_matches(item, source) else ""
+        result.append(f"[附件 {position + 1} · {label}] {description or '没有已取得的说明'}")
+    return tuple(result)
+
+
+def _conversation(row: Row) -> ConversationKey:
+    return ConversationKey(
+        row["platform"],
+        row["account_id"],
+        row["kind"],
+        row["recipient_id"],
+        row["temporary_group_id"] or None,
+    )
+
+
+def _find_visible_message(
+    database: Connection, conversation: ConversationKey, identifier: int
+) -> Row | None:
+    return database.execute(
+        f"{_MESSAGES} WHERE {_KEY} AND {USER_VISIBLE_INBOX_MESSAGE} AND m.id = ? "
+        "AND m.direction != 'recalled'",
+        (*conversation.parameters(), identifier),
+    ).fetchone()
+
+
+def _message(row: Row, *, history_notes: bool = False) -> InboxMessage:
+    key = _conversation(row)
+    perception = Perception(
+        key.platform,
+        row["sender_id"],
+        row["content"],
+        VisibilityScope(row["visibility"]),
+        TrustLevel(row["trust"]),
+        route=MessageRoute(
+            key.account_id, key.kind, key.recipient_id, row["message_id"], key.temporary_group_id
+        ),
+        mentioned=bool(row["mentioned"]),
+        quoted_message_id=row["quoted_message_id"],
+        source_timestamp=row["source_timestamp"],
+        source_message_id=row["source_message_id"],
+        attachments=tuple(MediaReference(*value) for value in json.loads(row["attachments"])),
+        components=tuple(MessageComponent(**value) for value in json.loads(row["components"])),
+        sender_group_title=row["sender_group_title"],
+        sender_group_level=row["sender_group_level"],
+    )
+    return InboxMessage(
+        row["id"],
+        key,
+        perception,
+        row["sender_name"],
+        row["name"],
+        datetime.fromisoformat(row["timestamp"]),
+        "read" if row["is_read"] else "unread",
+        row["direction"],
+        datetime.fromisoformat(row["received_at"]) if row["received_at"] else None,
+        _history_notes(perception, json.loads(row["image_notes"])) if history_notes else (),
+    )
+
+
+class InboxQueries:
+    """读取会话原件、历史版本和活动计数。"""
+
+    _path: Path
+
+    def history_revision(self, conversation: ConversationKey) -> int:
+        """返回指定会话的原件撤回或清理版本。"""
+        with closing(open_connection(self._path, read_only=True)) as database:
+            return database.execute(
+                "SELECT COALESCE(MAX(rowid),0) FROM inbox_history_exclusions WHERE scope=?",
+                (conversation.language_scope_key(),),
+            ).fetchone()[0]
+
+    def get_message_by_id(self, identifier: int) -> InboxMessage | None:
+        """按收件箱原件编号读取单条消息。"""
+        with closing(open_connection(self._path, read_only=True)) as database:
+            row = database.execute(
+                f"{_MESSAGES} WHERE m.id = ? AND m.direction IN ('incoming', 'outgoing')",
+                (identifier,),
+            ).fetchone()
+        return _message(row) if row is not None else None
+
+    def get_messages_by_ids(self, identifiers: Iterable[int]) -> dict[int, InboxMessage]:
+        """批量读取指定收件箱原件，忽略不存在或已撤回的编号。"""
+        ids = tuple(dict.fromkeys(identifiers))
+        if not ids:
+            return {}
+        with closing(open_connection(self._path, read_only=True)) as database:
+            rows = database.execute(
+                f"{_MESSAGES} WHERE m.id IN (SELECT value FROM json_each(?)) "
+                "AND m.direction IN ('incoming', 'outgoing')",
+                (json.dumps(ids),),
+            ).fetchall()
+        messages = [_message(row) for row in rows]
+        return {message.id: message for message in messages}
+
+    def get_focus_records(self, identifiers: Iterable[int]) -> dict[int, TimelineRecord]:
+        """读取精选工作记忆引用的原件视图。"""
+        from .inbox_projection import inbox_message_to_record
+
+        return {
+            identifier: inbox_message_to_record(message)
+            for identifier, message in self.get_messages_by_ids(identifiers).items()
+        }
+
+    def list_viewport_page(
+        self, conversation: ConversationKey, *, before_id: int | None = None, limit: int = 25
+    ) -> tuple[list[InboxMessage], bool]:
+        """按入箱序号读取当前页，结果正序并报告是否仍有更早消息。"""
+        with closing(open_connection(self._path, read_only=True)) as database:
+            rows = database.execute(
+                f"""{_MESSAGES} WHERE {_KEY}
+                    AND m.direction IN ('incoming', 'outgoing')
+                    AND (? IS NULL OR m.id < ?)
+                    ORDER BY m.id DESC LIMIT ?""",
+                (*conversation.parameters(), before_id, before_id, limit + 1),
+            ).fetchall()
+        has_older = len(rows) > limit
+        page = [_message(row, history_notes=True) for row in reversed(rows[:limit])]
+        return page, has_older
+
+    def count_newer_messages(self, conversation: ConversationKey, *, after_id: int) -> int:
+        """统计同一平台会话中目标原件之后的入站和外发消息。"""
+        with closing(open_connection(self._path, read_only=True)) as database:
+            return int(database.execute(
+                f"""SELECT COUNT(*) FROM inbox_messages m
+                    JOIN inbox_conversations c ON c.id = m.conversation_id
+                    WHERE {_KEY} AND m.direction IN ('incoming', 'outgoing') AND m.id > ?""",
+                (*conversation.parameters(), after_id),
+            ).fetchone()[0])
+
+    def count_recent_messages(
+        self, conversation: ConversationKey, *, since: datetime, now: datetime
+    ) -> int:
+        """按平台发送时间或实际收件时间统计窗口内的会话发言。"""
+        with closing(open_connection(self._path, read_only=True)) as database:
+            return int(database.execute(
+                f"""SELECT COUNT(*) FROM inbox_messages m
+                    JOIN inbox_conversations c ON c.id = m.conversation_id
+                    WHERE {_KEY} AND m.direction IN ('incoming', 'outgoing')
+                    AND COALESCE(
+                        m.source_timestamp,
+                        unixepoch(COALESCE(m.received_at, m.timestamp))
+                    )
+                        BETWEEN ? AND ?""",
+                (*conversation.parameters(), since.timestamp(), now.timestamp()),
+            ).fetchone()[0])
+
+    def global_history_revision(self) -> int:
+        """返回所有会话原件撤回或清理的最大序号。"""
+        with closing(open_connection(self._path, read_only=True)) as database:
+            return database.execute(
+                "SELECT COALESCE(MAX(rowid), 0) FROM inbox_history_exclusions"
+            ).fetchone()[0]

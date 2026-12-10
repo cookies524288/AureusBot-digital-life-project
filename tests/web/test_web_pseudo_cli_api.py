@@ -49,6 +49,7 @@ def test_pseudo_cli_returns_model_screen_and_focus_memory(tmp_path) -> None:
             "items": [
                 {
                     "record_id": 17,
+                    "source_kind": "inbox",
                     "scope": "测试群",
                     "source": "focus",
                     "why": "約定",
@@ -74,6 +75,7 @@ def test_pseudo_cli_returns_model_screen_and_focus_memory(tmp_path) -> None:
         assert payload["tools_by_category"]["窗口与翻页"] == [
             {"name": "scroll_page", "brief": "翻页"}
         ]
+        assert payload["working_memory"]["items"][0]["source_kind"] == "inbox"
         assert payload["working_memory"]["items"][0]["content"] == "周五见面"
         assert payload["working_memory"]["monologues"] == ["先读最新一页。"]
     finally:

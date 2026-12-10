@@ -119,6 +119,7 @@ export interface components {
       "record_id": number;
       "scope": string;
       "source": string;
+      "source_kind"?: "timeline" | "inbox";
       "why": string;
     };
     "HTTPValidationError": {

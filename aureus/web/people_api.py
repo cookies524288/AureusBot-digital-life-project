@@ -3,7 +3,7 @@
 import asyncio
 import sqlite3
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -67,6 +67,15 @@ class ThreadChange(BaseModel):
     ttl_days: int | None = Field(default=None, ge=1, le=30)
 
 
+@dataclass(frozen=True)
+class ThreadSources:
+    """人物话题可以引用的原件库及会话读取权限。"""
+
+    timeline: TimelineDatabase
+    inbox: InboxStore | None
+    allows_inbox: Callable[[ConversationKey], bool] | None
+
+
 def register_people_routes(
     app: FastAPI,
     require_ready: Callable[..., Awaitable[str]],
@@ -79,9 +88,7 @@ def register_people_routes(
     *,
     memory: MemoryIndex | None = None,
     social_ledger: SocialLedger | None = None,
-    timeline: TimelineDatabase | None = None,
-    inbox: InboxStore | None = None,
-    allows_inbox: Callable[[ConversationKey], bool] | None = None,
+    sources: ThreadSources | None = None,
     refresh: ProfileRefresh | None = None,
     allows_profile_source: Callable[[SummaryScope], bool] | None = None,
     on_change: Callable[[str], None] | None = None,
@@ -297,21 +304,21 @@ def register_people_routes(
     ) -> dict[str, int]:
         if not same_origin(request):
             raise HTTPException(403, "需要同源请求。")
-        if social_ledger is None or people is None or timeline is None:
+        if social_ledger is None or people is None or sources is None:
             raise HTTPException(409, "关系账本当前关闭。")
         if body.source_kind == "inbox":
             message = (
-                await asyncio.to_thread(inbox.get_message_by_id, body.record_id)
-                if inbox
+                await asyncio.to_thread(sources.inbox.get_message_by_id, body.record_id)
+                if sources.inbox
                 else None
             )
-            if (message is None or message.direction != "incoming" or allows_inbox is None
-                    or not allows_inbox(message.conversation)):
+            if (message is None or message.direction != "incoming" or sources.allows_inbox is None
+                    or not sources.allows_inbox(message.conversation)):
                 raise HTTPException(422, "线头需要引用可访问的原始来信。")
             person = people.find(message.conversation.platform, message.perception.sender_id)
             source = inbox_message_to_record(message, person=person)
         else:
-            source = await timeline.async_read(timeline.get, body.record_id)
+            source = await sources.timeline.async_read(sources.timeline.get, body.record_id)
         if (
             source is None
             or source.event_type != EVENT_MESSAGE

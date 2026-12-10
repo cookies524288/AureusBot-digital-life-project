@@ -6,6 +6,30 @@ from datetime import datetime, tzinfo
 from aureus.timeline import ActorType, TimelineRecord
 
 
+def planning_trigger(
+    messages: Sequence[TimelineRecord], now: datetime, navigation_opened: bool, is_recheck: bool
+) -> str:
+    """按真实来信时间说明本轮因何触发。"""
+    if is_recheck:
+        return "【本轮触发原因】定时回看。"
+    if navigation_opened:
+        note = (
+            messages[-1].content
+            if messages and messages[-1].event_type == "conversation_opened"
+            else ""
+        )
+        return "你刚打开了这个聊天窗口。" + note
+    latest = max(
+        (row.timestamp for row in messages if row.metadata.get("source_kind") == "inbox"),
+        default=None,
+    )
+    if latest is not None:
+        age = (now - latest).total_seconds()
+        if age >= 120:
+            return f"【本轮触发原因】距今约 {int(age // 60)} 分钟前的未读消息。"
+    return "【本轮触发原因】收到新消息。"
+
+
 def _speaker(record: TimelineRecord, user_name: str) -> str:
     if record.actor_type == ActorType.ME:
         return "你"

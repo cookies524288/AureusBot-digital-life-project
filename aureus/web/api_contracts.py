@@ -473,6 +473,7 @@ class MonitorIssuesResponse(BaseModel):
 class FocusMemoryItemResponse(BaseModel):
     """观察页展示的单条精选工作记忆。"""
 
+    source_kind: Literal["timeline", "inbox"] = "timeline"
     record_id: int
     scope: str
     source: str

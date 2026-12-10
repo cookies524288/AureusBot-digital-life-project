@@ -755,6 +755,15 @@
             "title": "Source",
             "type": "string"
           },
+          "source_kind": {
+            "default": "timeline",
+            "enum": [
+              "timeline",
+              "inbox"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
           "why": {
             "title": "Why",
             "type": "string"

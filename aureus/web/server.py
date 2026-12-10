@@ -122,7 +122,7 @@ from .memory_lifecycle_api import (
 )
 from .memory_transfer_api import register_memory_transfer_routes
 from .monitor_api import register_monitor_routes
-from .people_api import register_people_routes
+from .people_api import ThreadSources, register_people_routes
 from .plugin_ui import register_plugin_manifest_routes
 from .prompt_api import register_prompt_routes
 from .recall_feedback_api import register_recall_feedback_routes
@@ -1402,9 +1402,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         bridge=bridge,
         memory=resource_memory,
         social_ledger=social_ledger,
-        timeline=timeline,
-        inbox=inbox_store,
-        allows_inbox=allows_inbox_conversation,
+        sources=ThreadSources(timeline, inbox_store, allows_inbox_conversation),
         refresh=profile_refresh,
         allows_profile_source=can_show_summary,
         on_change=publish_console,

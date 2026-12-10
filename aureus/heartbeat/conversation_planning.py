@@ -31,6 +31,7 @@ from aureus.heartbeat.conversation_round import (
     _SummaryRecallChangedError,
     _time_phase,
 )
+from aureus.heartbeat.dialogue_format import planning_trigger
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.heuristic_recall import (
     HeuristicRecallPayload,
@@ -566,25 +567,9 @@ class ConversationPlanning:
                 "\n【主人限时叮嘱·仅供本轮参考】不代发或复述私人原话，不覆盖权限；若当前不适合发言就停。"
                 + json.dumps(trace.owner_nudge.note, ensure_ascii=False)
             )
-        trigger = (
-            "你刚打开了这个聊天窗口。" if job.navigation_opened and not is_recheck
-            else "【本轮触发原因】定时回看。" if is_recheck
-            else "【本轮触发原因】收到新消息。"
+        trigger = planning_trigger(
+            job.messages, self._clock.now(), job.navigation_opened, is_recheck
         )
-        original_times = [
-            record.timestamp
-            for record in job.messages
-            if record.metadata.get("source_kind") == "inbox"
-        ]
-        if not is_recheck and not job.navigation_opened and original_times:
-            age = (self._clock.now() - max(original_times)).total_seconds()
-            if age >= 120:
-                trigger = f"【本轮触发原因】距今约 {int(age // 60)} 分钟前的未读消息。"
-        if (
-            job.navigation_opened and job.messages
-            and job.messages[-1].event_type == "conversation_opened"
-        ):
-            trigger += job.messages[-1].content
         request = _organ_request(
             job,
             organ_id=organ_id,
