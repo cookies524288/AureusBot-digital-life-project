@@ -340,7 +340,7 @@ async def test_high_stress_lowers_the_reply_approach_by_one_tier(
     assert strategy["energy_tier"] == "不限"  # 精力读数没变，不会让人以为钱不够
     assert strategy["stress_lowered"] is True
     assert strategy["model_preference"] == "便宜一档"  # 按节省档做
-    assert "压力偏高" in rig.organs.requests[-1].system_context
+    assert "压力偏高" in dialogue_text(rig.organs.requests[-1])
 
 
 async def test_lowered_tier_recovers_only_after_stress_eases_below_half(
@@ -436,12 +436,12 @@ async def test_downtime_reaches_the_reply_context_only_while_sleep_is_enabled(
     awake = make_rig(made, tmp_path / "on")
     awake.say("在吗")
     await awake.beat()
-    assert "停机期间" in awake.organs.requests[0].system_context
+    assert "停机期间" in dialogue_text(awake.organs.requests[0])
 
     ignoring = make_rig(made, tmp_path / "off", sleep_enabled=False)
     ignoring.say("在吗")
     await ignoring.beat()
-    assert "停机期间" not in ignoring.organs.requests[0].system_context
+    assert "停机期间" not in dialogue_text(ignoring.organs.requests[0])
 
 
 # ---------- 状态呈现：身体摘要进系统上下文（1.5） ----------
@@ -458,7 +458,7 @@ async def test_reply_context_carries_the_body_state_matching_the_ledger(
     rig.clock.advance(timedelta(seconds=BATCH_SECONDS))  # 疲劳偏高，先攒了一会儿
     await rig.beat()
 
-    context = rig.organs.requests[0].system_context
+    context = dialogue_text(rig.organs.requests[0])
     assert "【身体状态】" in context
     assert "最近 30 分钟调用 123 次" in context
     assert "疲劳 100%（偏高）" in context
@@ -474,7 +474,7 @@ async def test_reply_context_has_no_body_state_when_the_switch_is_off(
     rig = make_rig(made, tmp_path, state_in_prompt_enabled=False)
     rig.say("你现在怎么样？")
     await rig.beat()
-    assert "【身体状态】" not in rig.organs.requests[0].system_context
+    assert "【身体状态】" not in dialogue_text(rig.organs.requests[0])
 
 
 async def test_reply_context_omits_a_signal_that_is_switched_off(
@@ -483,6 +483,6 @@ async def test_reply_context_omits_a_signal_that_is_switched_off(
     rig = make_rig(made, tmp_path, fatigue_enabled=False)
     rig.say("你现在怎么样？")
     await rig.beat()
-    context = rig.organs.requests[0].system_context
+    context = dialogue_text(rig.organs.requests[0])
     assert "疲劳" not in context
     assert "压力" in context
