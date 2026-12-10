@@ -18,10 +18,10 @@ from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.navigation_context import lobby_context, lobby_state
 from aureus.heartbeat.navigation_enter import WEB_KEY as WEB_KEY
-from aureus.heartbeat.navigation_enter import enter
+from aureus.heartbeat.navigation_enter import destination, enter
 from aureus.heartbeat.navigation_refresh import note_new_messages
 from aureus.heartbeat.open_loop_runtime import prompt_text
-from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
+from aureus.heartbeat.perception import Perception
 from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.heartbeat.planner_navigation import (
     EnterPlatformConversation,
@@ -53,7 +53,7 @@ from aureus.heartbeat.social_observer import social_scope
 from aureus.organs import OrganRequest
 from aureus.organs.topology import resolve_task_organ
 from aureus.safety import ACTION_CALL_ORGAN, ACTION_REPLY_TO_USER
-from aureus.timeline import TimelineQuery, TimelineRecord, VisibilityScope
+from aureus.timeline import TimelineQuery, TimelineRecord
 
 if TYPE_CHECKING:
     from aureus.heartbeat.main_loop import Heartbeat
@@ -882,35 +882,7 @@ class PlannerNavigation:
             self.open_lobby(result)
 
     def _destination(self, key: ConversationKey) -> Perception:
-        host = self.host
-        route = (
-            None
-            if key.kind == "local"
-            else MessageRoute(
-                key.account_id,
-                key.kind,
-                key.recipient_id,
-                "",
-                key.temporary_group_id,
-            )
-        )
-        owner = key == WEB_KEY or (
-            key.kind == "private"
-            and key.temporary_group_id is None
-            and host._people is not None
-            and (person := host._people.find(key.platform, key.recipient_id)) is not None
-            and person.is_user
-        )
-        return Perception(
-            key.platform,
-            key.recipient_id,
-            "你主动打开了聊天窗口。",
-            VisibilityScope.GROUP
-            if key.kind == "group"
-            else (VisibilityScope.USER_ONLY if owner else VisibilityScope.PRIVATE),
-            TrustLevel.VERIFIED_USER if owner else TrustLevel.VERIFIED_CONTACT,
-            route=route,
-        )
+        return destination(self, key)
 
 
 async def planner_ui_snapshot(self: Heartbeat) -> PlannerUiSnapshot:

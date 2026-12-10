@@ -10,10 +10,10 @@ from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
 from aureus.heartbeat.conversation_round import _Heard, _RoundTrace, _Thought
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_store import ConversationKey
-from aureus.heartbeat.perception import TrustLevel
+from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.planner_navigation import EnterPlatformConversation
 from aureus.heartbeat.round_timing import RoundTiming
-from aureus.timeline import ActorType, TimelineRecord
+from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 
 if TYPE_CHECKING:
     from aureus.heartbeat.heartbeat_navigation import PlannerNavigation
@@ -116,9 +116,7 @@ async def enter(
                     metadata={
                         "channel": key.platform,
                         "message_id": (
-                            message.perception.route.message_id
-                            if message.perception.route
-                            else ""
+                            message.perception.route.message_id if message.perception.route else ""
                         ),
                         "account_id": key.account_id,
                         "recipient_id": key.recipient_id,
@@ -141,4 +139,37 @@ async def enter(
         job.strategy,
         round_trace=trace,
         navigation_opened=True,
+    )
+
+
+def destination(navigation: PlannerNavigation, key: ConversationKey) -> Perception:
+    """按会话通道和绑定关系确定主动进房的感知范围。"""
+    host = navigation.host
+    route = (
+        None
+        if key.kind == "local"
+        else MessageRoute(
+            key.account_id,
+            key.kind,
+            key.recipient_id,
+            "",
+            key.temporary_group_id,
+        )
+    )
+    owner = key == WEB_KEY or (
+        key.kind == "private"
+        and key.temporary_group_id is None
+        and host._people is not None
+        and (person := host._people.find(key.platform, key.recipient_id)) is not None
+        and person.is_user
+    )
+    return Perception(
+        key.platform,
+        key.recipient_id,
+        "你主动打开了聊天窗口。",
+        VisibilityScope.GROUP
+        if key.kind == "group"
+        else (VisibilityScope.USER_ONLY if owner else VisibilityScope.PRIVATE),
+        TrustLevel.VERIFIED_USER if owner else TrustLevel.VERIFIED_CONTACT,
+        route=route,
     )
