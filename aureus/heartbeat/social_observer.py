@@ -35,6 +35,7 @@ class SocialMessage:
 
     @property
     def ref(self) -> str:
+        """生成人物话题 API 使用的来源限定原件引用。"""
         return f"inbox:{self.record_id}" if self.source_kind == "inbox" else f"m{self.record_id}"
 
 
@@ -66,7 +67,9 @@ class SocialObserver:
         text = record.content.strip()
         if not text:
             return
-        message = SocialMessage(record.id, person_id, text[:_MESSAGE_CHARS], record_source_kind(record))
+        message = SocialMessage(
+            record.id, person_id, text[:_MESSAGE_CHARS], record_source_kind(record)
+        )
         if key.kind == "group":
             batch = self._groups.pop(key, GroupBatch(record.timestamp))
             batch.last_at = self.clock.now()
@@ -153,9 +156,7 @@ class SocialObserver:
             )
             threads.update((entry.id, entry) for entry in entries)
         materials = {
-            "messages": [
-                {"ref": m.ref, "person": m.person_id, "text": m.text} for m in messages
-            ],
+            "messages": [{"ref": m.ref, "person": m.person_id, "text": m.text} for m in messages],
             "open_threads": [
                 {"id": item.id, "person": item.person_id, "topic": item.topic}
                 for item in threads.values()
@@ -200,9 +201,7 @@ class SocialObserver:
                 and 0 < len(topic.strip()) <= THREAD_TOPIC_MAX
                 and (ttl is None or type(ttl) is int)
             ):
-                await self.ledger.add_thread(
-                    evidence.person_id, topic, evidence.ref, scope, ttl
-                )
+                await self.ledger.add_thread(evidence.person_id, topic, evidence.ref, scope, ttl)
         for row in _rows(result.get("closed")):
             if not allows(key):
                 return

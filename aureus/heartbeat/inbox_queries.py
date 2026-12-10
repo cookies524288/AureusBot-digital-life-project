@@ -38,6 +38,7 @@ SELECT m.*, c.platform, c.account_id, c.kind, c.recipient_id, c.temporary_group_
 FROM inbox_messages m JOIN inbox_conversations c ON c.id = m.conversation_id
 """
 
+
 @dataclass(frozen=True)
 class ConversationKey:
     """平台账号下的群聊、普通私聊或临时私聊。"""
@@ -270,20 +271,23 @@ class InboxQueries:
     def count_newer_messages(self, conversation: ConversationKey, *, after_id: int) -> int:
         """统计同一平台会话中目标原件之后的入站和外发消息。"""
         with closing(open_connection(self._path, read_only=True)) as database:
-            return int(database.execute(
-                f"""SELECT COUNT(*) FROM inbox_messages m
+            return int(
+                database.execute(
+                    f"""SELECT COUNT(*) FROM inbox_messages m
                     JOIN inbox_conversations c ON c.id = m.conversation_id
                     WHERE {_KEY} AND m.direction IN ('incoming', 'outgoing') AND m.id > ?""",
-                (*conversation.parameters(), after_id),
-            ).fetchone()[0])
+                    (*conversation.parameters(), after_id),
+                ).fetchone()[0]
+            )
 
     def count_recent_messages(
         self, conversation: ConversationKey, *, since: datetime, now: datetime
     ) -> int:
         """按平台发送时间或实际收件时间统计窗口内的会话发言。"""
         with closing(open_connection(self._path, read_only=True)) as database:
-            return int(database.execute(
-                f"""SELECT COUNT(*) FROM inbox_messages m
+            return int(
+                database.execute(
+                    f"""SELECT COUNT(*) FROM inbox_messages m
                     JOIN inbox_conversations c ON c.id = m.conversation_id
                     WHERE {_KEY} AND m.direction IN ('incoming', 'outgoing')
                     AND COALESCE(
@@ -291,8 +295,9 @@ class InboxQueries:
                         unixepoch(COALESCE(m.received_at, m.timestamp))
                     )
                         BETWEEN ? AND ?""",
-                (*conversation.parameters(), since.timestamp(), now.timestamp()),
-            ).fetchone()[0])
+                    (*conversation.parameters(), since.timestamp(), now.timestamp()),
+                ).fetchone()[0]
+            )
 
     def global_history_revision(self) -> int:
         """返回所有会话原件撤回或清理的最大序号。"""

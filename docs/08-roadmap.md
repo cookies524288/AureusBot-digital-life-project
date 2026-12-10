@@ -370,7 +370,7 @@
 | 3.221 | D357 | [中文错别字字频量纲与候选排序修复](tasks/3.221-chinese-typo-frequency-scale-and-ranking.md) | 复审通过，待实机验收 |
 | 3.222 | D358 | [Planner 三次纠错机会与独白去限制](tasks/3.222-planner-retry-budget-and-free-monologue.md) | 复审通过，待实机验收 |
 | 3.223 | D359 | [回复前检索热路径性能修复（表达索引缓存、画像批量枚举、单工具预算）](tasks/3.223-reply-retrieval-hot-path-performance.md) | 复审通过，待实机验收 |
-| 3.224 | D360 | [收件箱原生视口翻页、时间线瘦身、旧消息时效治理与自动引用实时重算](tasks/3.224-inbox-native-viewport-and-timeline-slimming.md) | 待实现 |
+| 3.224 | D360 | [收件箱原生视口翻页、时间线瘦身、旧消息时效治理与自动引用实时重算](tasks/3.224-inbox-native-viewport-and-timeline-slimming.md) | 待评审 |
 ### Phase 4 · 双手
 **目标**：在它自己的电脑上动手做事。
 

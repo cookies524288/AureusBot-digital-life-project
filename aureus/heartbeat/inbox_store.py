@@ -53,6 +53,7 @@ from .perception import (
 
 logger = logging.getLogger(__name__)
 
+
 def _resolve_components(
     database: Connection, conversation_id: int, perception: Perception
 ) -> list[dict[str, object]]:
@@ -300,11 +301,16 @@ class InboxStore(InboxQueries):
             )
 
     def list_conversations(
-        self, *, visible_to_user: bool = False, include_preview: bool = False,
+        self,
+        *,
+        visible_to_user: bool = False,
+        include_preview: bool = False,
     ) -> list[InboxConversation]:
         """按最后收到消息的顺序列出会话，最近的在前。"""
         return self._list_conversations(
-            only_unread=False, visible_to_user=visible_to_user, include_preview=include_preview,
+            only_unread=False,
+            visible_to_user=visible_to_user,
+            include_preview=include_preview,
         )
 
     def list_unread_conversations(self) -> list[InboxConversation]:
@@ -312,7 +318,11 @@ class InboxStore(InboxQueries):
         return self._list_conversations(only_unread=True)
 
     def _list_conversations(
-        self, *, only_unread: bool, visible_to_user: bool = False, include_preview: bool = False,
+        self,
+        *,
+        only_unread: bool,
+        visible_to_user: bool = False,
+        include_preview: bool = False,
     ) -> list[InboxConversation]:
         condition = "WHERE summary.first_unread_id IS NOT NULL" if only_unread else ""
         order = "summary.first_unread_id" if only_unread else "m.id DESC"
@@ -346,7 +356,7 @@ class InboxStore(InboxQueries):
             rows = database.execute(f"""
                 SELECT c.*, summary.unread_count, m.id AS last_message_id, m.timestamp
                        {preview_projection}
-                       {', summary.avatar_message_id' if visible_to_user else ''}
+                       {", summary.avatar_message_id" if visible_to_user else ""}
                 FROM inbox_conversations c
                 JOIN (SELECT m.conversation_id, MAX(m.id) AS last_id,
                              COUNT(*) FILTER (WHERE {_UNREAD}) AS unread_count,

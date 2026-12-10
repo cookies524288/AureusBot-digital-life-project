@@ -333,15 +333,20 @@ def _send_reply_part(
     quote_source = quote_source and self._can_quote_reply(target)
     is_emoji = isinstance(part, EmojiReplyPart)
     if (
-        segment == 1 and isinstance(part, (str, AtReplyPart))
-        and not quote_source and quote_mode == "auto" and inbox_message_id is not None
-        and key is not None and self._platform_inbox is not None
+        segment == 1
+        and isinstance(part, (str, AtReplyPart))
+        and not quote_source
+        and quote_mode == "auto"
+        and inbox_message_id is not None
+        and key is not None
+        and self._platform_inbox is not None
     ):
         store = self._platform_inbox.store
         original = store.get_message_by_id(inbox_message_id)
         if original is not None and original.perception.route == target.route:
             quote_source = should_quote(
-                "auto", inbox_quote_distance(store, original, self._clock.now()),
+                "auto",
+                inbox_quote_distance(store, original, self._clock.now()),
                 can_quote=self._can_quote_reply(target),
                 enabled=self._config.quote_auto_enabled,
                 threshold=self._config.quote_distance_threshold,
@@ -701,6 +706,7 @@ async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _Thou
         if self._stop_requested and not was_stopping:
             after_failure()
             return
+
         def delivered() -> None:
             after_delivery()
             if job.finding_id is not None or job.reflection_id is not None:

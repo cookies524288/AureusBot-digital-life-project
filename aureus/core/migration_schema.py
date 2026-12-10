@@ -908,13 +908,12 @@ _LEGACY_TABLE_DEFINITIONS = {
     ),
 }
 
-_LEGACY_ONLY_OBJECTS = {
-    key: definitions[0]
-    for key, definitions in _LEGACY_TABLE_DEFINITIONS.items()
-    if key not in CANONICAL_OBJECTS.keys() | POST_BASELINE_OBJECTS.keys() | _RETIRED_TABLE_DEFINITIONS.keys()
-}
+# Current definitions take precedence over historical shapes with the same name.
 _SUPPORTED_OBJECTS = (
-    CANONICAL_OBJECTS | POST_BASELINE_OBJECTS | _RETIRED_TABLE_DEFINITIONS | _LEGACY_ONLY_OBJECTS
+    {key: definitions[0] for key, definitions in _LEGACY_TABLE_DEFINITIONS.items()}
+    | CANONICAL_OBJECTS
+    | POST_BASELINE_OBJECTS
+    | _RETIRED_TABLE_DEFINITIONS
 )
 
 OPTIONAL: dict[tuple[str, str], str] = {

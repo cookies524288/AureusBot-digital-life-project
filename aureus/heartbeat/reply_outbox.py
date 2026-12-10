@@ -203,8 +203,13 @@ class ReplyOutbox:
         address = _address(target)
         pace_multiplier = (
             self._conversation_pace(
-                address if isinstance(address, ConversationKey) else ConversationKey(
-                    address[0], "", "local", address[1],
+                address
+                if isinstance(address, ConversationKey)
+                else ConversationKey(
+                    address[0],
+                    "",
+                    "local",
+                    address[1],
                 )
             )
             if self._conversation_pace is not None

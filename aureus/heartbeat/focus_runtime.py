@@ -10,6 +10,7 @@ from aureus.body import EnergyTier
 from aureus.heartbeat.live import TOPIC_VIEWPORT, LiveEvent
 from aureus.safety import ACTION_CALL_ORGAN
 from aureus.timeline import ActorType, TimelineQuery, TimelineRecord
+from aureus.timeline.focus_memory import FocusItemKey
 
 if TYPE_CHECKING:
     from aureus.heartbeat.main_loop import Heartbeat
@@ -35,11 +36,10 @@ async def pseudo_cli_memory_snapshot(self: Heartbeat) -> dict[str, object]:
     monologues = await self._timeline.async_query(
         TimelineQuery(event_type="inner_monologue", actor_type=ActorType.ME, latest=True, limit=3)
     )
-    keys = [(item["source_kind"], int(item["record_id"])) for item in items]
+    keys: list[FocusItemKey] = [(item["source_kind"], int(item["record_id"])) for item in items]
     records = await self._focus_memory._get_records(keys)
     content_by_key = {
-        key: record.content for key, record in zip(keys, records, strict=True)
-        if record is not None
+        key: record.content for key, record in zip(keys, records, strict=True) if record is not None
     }
     enriched_items = [
         {
