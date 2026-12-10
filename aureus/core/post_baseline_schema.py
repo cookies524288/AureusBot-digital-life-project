@@ -4,6 +4,20 @@
 # ruff: noqa: E501
 from aureus.core.open_loops_schema import OPEN_LOOP_OBJECTS
 
+LEGACY_FOCUS_TABLES = {
+    ("table", "working_memory_focus_items"): (
+        "CREATE TABLE working_memory_focus_items (record_id INTEGER PRIMARY KEY, "
+        "source TEXT NOT NULL, why TEXT NOT NULL, scope_label TEXT NOT NULL DEFAULT '', "
+        "created_at TEXT NOT NULL)",
+    ),
+    ("table", "working_memory_focus_seen"): (
+        "CREATE TABLE working_memory_focus_seen (record_id INTEGER PRIMARY KEY, seen_at TEXT NOT NULL)",
+    ),
+    ("table", "working_memory_focus_archive"): (
+        "CREATE TABLE working_memory_focus_archive (record_id INTEGER PRIMARY KEY, summary_id INTEGER NOT NULL)",
+    ),
+}
+
 POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
     **OPEN_LOOP_OBJECTS,
     ("index", "idx_ledger_month_tokens"): (

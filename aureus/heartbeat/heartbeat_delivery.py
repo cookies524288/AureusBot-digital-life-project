@@ -61,6 +61,7 @@ from aureus.heartbeat.reply_outbox import (
     PartReceipt,
     PlatformPartReceipt,
     ReceiptTail,
+    ReplyQuote,
 )
 from aureus.heartbeat.reply_records import (
     INTERNAL_REPLY_RECORD,
@@ -625,9 +626,11 @@ def _deliver_reply(
         after_failure,
         emoji=options.emoji,
         qq_action=options.qq_action,
-        quote_source=options.quote_source,
-        quote_mode=options.quote_mode,
-        inbox_message_id=options.inbox_message_id,
+        quote=ReplyQuote(
+            requested=options.quote_source,
+            mode=options.quote_mode,
+            inbox_message_id=options.inbox_message_id,
+        ),
         can_deliver=options.can_deliver,
         on_receipt=options.on_receipt,
         on_platform_receipt=options.on_platform_receipt,

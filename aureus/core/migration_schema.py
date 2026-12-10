@@ -5,12 +5,13 @@
 import re
 from typing import Any
 
+from aureus.core import post_baseline_schema
 from aureus.core.open_loops_schema import (
     CURIOSITY_FINDINGS_TABLE,
     CURIOSITY_FINDINGS_TRIGGER,
 )
-from aureus.core.post_baseline_schema import POST_BASELINE_OBJECTS as POST_BASELINE_OBJECTS
 
+POST_BASELINE_OBJECTS = post_baseline_schema.POST_BASELINE_OBJECTS
 SCHEMA_VERSION = 1
 
 # None marks SQLite FTS5 shadow tables. Creating their virtual parent creates them.
@@ -683,17 +684,7 @@ _RETIRED_TABLE_DEFINITIONS = {
 # CREATE/ALTER statements in the cited commit.  The store owns the repair; the
 # baseline only accepts the shape so the repair can run.
 _LEGACY_TABLE_DEFINITIONS = {
-    ("table", "working_memory_focus_items"): (
-        "CREATE TABLE working_memory_focus_items (record_id INTEGER PRIMARY KEY, "
-        "source TEXT NOT NULL, why TEXT NOT NULL, scope_label TEXT NOT NULL DEFAULT '', "
-        "created_at TEXT NOT NULL)",
-    ),
-    ("table", "working_memory_focus_seen"): (
-        "CREATE TABLE working_memory_focus_seen (record_id INTEGER PRIMARY KEY, seen_at TEXT NOT NULL)",
-    ),
-    ("table", "working_memory_focus_archive"): (
-        "CREATE TABLE working_memory_focus_archive (record_id INTEGER PRIMARY KEY, summary_id INTEGER NOT NULL)",
-    ),
+    **post_baseline_schema.LEGACY_FOCUS_TABLES,
     ("table", "findings"): (CURIOSITY_FINDINGS_TABLE,),
     ("trigger", "no_rewrite_findings"): (CURIOSITY_FINDINGS_TRIGGER,),
     ("table", "memory_edits"): tuple(
@@ -920,10 +911,11 @@ _LEGACY_TABLE_DEFINITIONS = {
 _LEGACY_ONLY_OBJECTS = {
     key: definitions[0]
     for key, definitions in _LEGACY_TABLE_DEFINITIONS.items()
-    if key not in CANONICAL_OBJECTS
-    and key not in POST_BASELINE_OBJECTS
-    and key not in _RETIRED_TABLE_DEFINITIONS
+    if key not in CANONICAL_OBJECTS.keys() | POST_BASELINE_OBJECTS.keys() | _RETIRED_TABLE_DEFINITIONS.keys()
 }
+_SUPPORTED_OBJECTS = (
+    CANONICAL_OBJECTS | POST_BASELINE_OBJECTS | _RETIRED_TABLE_DEFINITIONS | _LEGACY_ONLY_OBJECTS
+)
 
 OPTIONAL: dict[tuple[str, str], str] = {
     **{
@@ -1054,12 +1046,7 @@ def validate_schema(connection: Any) -> None:
         execute = connection.execute
     rows = execute("SELECT type, name FROM sqlite_master WHERE name NOT GLOB 'sqlite_*'")
     present = {(row[0], row[1]) for row in rows}
-    supported_objects = (
-        CANONICAL_OBJECTS
-        | POST_BASELINE_OBJECTS
-        | _RETIRED_TABLE_DEFINITIONS
-        | _LEGACY_ONLY_OBJECTS
-    )
+    supported_objects = _SUPPORTED_OBJECTS
     unknown = present - supported_objects.keys()
 
     actual_sqls: dict[tuple[str, str], str | None] = {}

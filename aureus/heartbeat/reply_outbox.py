@@ -56,6 +56,15 @@ class AtReplyPart:
     action: QQChatAction
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReplyQuote:
+    """首段文字的引用决定和可供实时重算的原件。"""
+
+    requested: bool = False
+    mode: QuoteMode = "auto"
+    inbox_message_id: int | None = None
+
+
 def _address(target: Perception) -> _Address:
     if target.route is not None:
         return ConversationKey.from_perception(target)
@@ -76,9 +85,7 @@ class _Reply:
     on_delivered: Callable[[], None] | None
     on_failed: Callable[[], None] | None
     can_deliver: _DeliveryGuard | None
-    quote_source: bool = False
-    quote_mode: QuoteMode = "auto"
-    inbox_message_id: int | None = None
+    quote: ReplyQuote
     delivered: bool = False
     text_parts: int = 0
     on_receipt: PartReceipt | None = None
@@ -179,9 +186,7 @@ class ReplyOutbox:
         *,
         emoji: EmojiReplyPart | None = None,
         qq_action: QQChatAction | None = None,
-        quote_source: bool = False,
-        quote_mode: QuoteMode = "auto",
-        inbox_message_id: int | None = None,
+        quote: ReplyQuote = ReplyQuote(),
         can_deliver: _DeliveryGuard | None = None,
         on_receipt: PartReceipt | None = None,
         on_platform_receipt: PlatformPartReceipt | None = None,
@@ -229,9 +234,7 @@ class ReplyOutbox:
             on_delivered,
             on_failed,
             can_deliver,
-            quote_source,
-            quote_mode,
-            inbox_message_id,
+            quote,
             on_receipt=on_receipt,
             on_platform_receipt=on_platform_receipt,
             track_receipts=track_receipts,
@@ -353,27 +356,23 @@ class ReplyOutbox:
                 receipt = self._segment_receipt(reply)
             if reply.track_receipts:
                 receipt = self._track_receipt(address, reply, receipt)
-            is_text = isinstance(content, (str, AtReplyPart))
-            quote_source = reply.quote_source and is_text
             delivered = self._send(
                 reply.target,
                 content,
                 reply.record,
-                quote_source,
+                reply.quote.requested and segment == 1,
                 segment,
                 reply.can_deliver,
                 receipt,
                 reply.timing,
                 reply.on_platform_receipt,
-                reply.quote_mode,
-                reply.inbox_message_id,
+                reply.quote.mode,
+                reply.quote.inbox_message_id,
             )
             if delivered and not reply.track_receipts and reply.on_activity is not None:
                 reply.on_activity()
             if not delivered and (stop_on_failure or isinstance(content, AtReplyPart)):
                 reply.segment_confirmed = False
-            if is_text:
-                reply.quote_source = False
             queue.last_sent_at = self._clock.now()
             if not reply.parts:
                 queue.replies.popleft()
