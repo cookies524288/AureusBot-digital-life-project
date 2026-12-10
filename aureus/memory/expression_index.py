@@ -6,7 +6,6 @@ SQLite 替代 JSON/NPZ；键、有效范围及向量计算接 Aureus，不复制
 
 import json
 from _thread import LockType
-from array import array
 from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from contextlib import closing
@@ -24,6 +23,11 @@ from aureus.memory.expression_clusters import (
     _fingerprint,
     _fit_clusters,
     _unit,
+)
+from aureus.memory.expression_snapshot import (
+    ExpressionSnapshotCache,
+    read_active_version,
+    read_generation,
 )
 from aureus.memory.language import LanguageStore
 from aureus.memory.language_matching import LanguageEntry, format_language, normalize
@@ -332,12 +336,7 @@ class ExpressionIndexBuild:
             for key in ordered
         }
 
-    @staticmethod
-    def _read_generation(connection: Connection, space: str) -> int:
-        row = connection.execute(
-            "SELECT generation FROM expression_runtime_generations WHERE space = ?", (space,)
-        ).fetchone()
-        return 0 if row is None else row["generation"]
+    _read_generation = staticmethod(read_generation)
 
     def _ensure_open(self) -> None:
         if self._closed:
@@ -365,9 +364,7 @@ class ExpressionVectorIndex:
 
     def __init__(self, path: Path) -> None:
         self._path = path.resolve()
-        self._snapshot_lock = Lock()
-        self._snapshot_key: tuple[str, int | None, int] | None = None
-        self._snapshot_vectors: dict[str, tuple[str, array[float], int]] = {}
+        self._snapshot_cache = ExpressionSnapshotCache()
         with write_transaction(
             self._path, operation="memory.expression_index_schema"
         ) as connection:
@@ -595,13 +592,7 @@ class ExpressionVectorIndex:
                 self._read_snapshot_from_connection(connection, space),
             )
 
-    @staticmethod
-    def _read_generation(connection: Connection, space: str) -> int:
-        """读取发布代号；旧库的该空间还没有代号时视为 0（D210 第二条）。"""
-        row = connection.execute(
-            "SELECT generation FROM expression_runtime_generations WHERE space = ?", (space,)
-        ).fetchone()
-        return 0 if row is None else row["generation"]
+    _read_generation = staticmethod(read_generation)
 
     @staticmethod
     def _bump_generation(connection: Connection, space: str) -> None:
@@ -612,13 +603,7 @@ class ExpressionVectorIndex:
             (space,),
         )
 
-    @staticmethod
-    def _read_active_version(connection: Connection, space: str) -> int | None:
-        row = connection.execute(
-            "SELECT version FROM expression_runtime_active_versions WHERE space = ?",
-            (space,),
-        ).fetchone()
-        return None if row is None else row["version"]
+    _read_active_version = staticmethod(read_active_version)
 
     @staticmethod
     def _next_version(connection: Connection, space: str) -> int:
@@ -783,21 +768,11 @@ class ExpressionVectorIndex:
     def indexed(self, space: str, entries: Sequence[LanguageEntry]) -> list[IndexedExpression]:
         """必须同时匹配当前候选键、实时文本指纹和当前模型空间。"""
         eligible = {entry.entry_key: entry for entry in entries}
-        with self._snapshot_lock:
-            with closing(open_connection(self._path, read_only=True)) as connection:
-                connection.execute("BEGIN")
-                version = self._read_active_version(connection, space)
-                generation = self._read_generation(connection, space)
-                key = (space, version, generation)
-                if key != self._snapshot_key:
-                    rows = self._read_snapshot_from_connection(connection, space, version)
-                    vectors = {
-                        entry_key: (mark, array("d", json.loads(encoded)), cluster)
-                        for entry_key, (mark, encoded, _, cluster) in rows.items()
-                    }
-                    self._snapshot_vectors = vectors
-                    self._snapshot_key = key
-            snapshot = self._snapshot_vectors
+        snapshot = self._snapshot_cache.read(
+            self._path,
+            space,
+            self._read_snapshot_from_connection,
+        )
         return [
             IndexedExpression(entry, vector, cluster)
             for key, (mark, vector, cluster) in snapshot.items()

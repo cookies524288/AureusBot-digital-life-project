@@ -10,7 +10,7 @@
     "aureus/heartbeat/context.py": 962,
     "aureus/heartbeat/inbox_store.py": 1137,
     "aureus/heartbeat/main_loop.py": 1061,
-    "aureus/memory/expression_index.py": 995,
+    "aureus/memory/expression_index.py": 986,
     "aureus/people/directory.py": 1171,
     "aureus/people/history.py": 1351,
     "aureus/web/learning_workbench_api.py": 1042,
