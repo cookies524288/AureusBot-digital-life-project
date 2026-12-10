@@ -126,13 +126,12 @@ async def test_image_six_messages_back_uses_image_window_not_text_window(
         (plan,) = [req for req in organs.requests if req.context.get("task") == "plan"]
         assert ("紫方块样本" in dialogue_text(plan)) == (text_limit >= 6)
         assert reads == (["picture"] if image_limit >= 6 else [])
-        original = timeline.query(
-            TimelineQuery(event_type="message", metadata={"message_id": "0"})
-        )[0]
+        assert first is not None
+        original = store.find_platform_message(first.conversation, "0")
+        assert original is not None and original.id == first.id
         assert [image.record_id for image in plan.vision_images] == (
             [original.id] if direct and image_limit >= 6 else []
         )
-        assert first is not None
         stored = store.get_visible_image(first.conversation, first.id, 0)
         assert stored and stored[2] == (None if direct else InboxImageNote("vlm", "识别出的内容"))
     finally:
@@ -205,11 +204,9 @@ async def test_planner_replyer_use_current_and_then_recorded_history(
             await heart.beat()
             await heart.wait_for_thought()
             await heart.beat()
-            records = timeline.query(
-                TimelineQuery(event_type="message", metadata={"message_id": "0", "channel": "qq"})
-            )
-            (original,) = records
-            assert original.actor_id == "owner" and original.metadata["inbox_message_id"] == 1
+            original = store.find_platform_message(message.conversation, "0")
+            assert original is not None and original.perception.sender_id == "owner"
+            assert original.id == 1
             by_task = {req.context.get("task"): req for req in organs.requests}
             for task, name in (("plan", "planner"), ("reply", "replyer")):
                 assert [item.record_id for item in by_task[task].vision_images] == (
@@ -282,12 +279,6 @@ async def test_heartbeat_discard_late_background_image_description(
         heart.on_inbox_message(message)
         return message
 
-    def round_id(message: InboxMessage) -> int:
-        (record,) = timeline.query(
-            TimelineQuery(event_type="message", metadata={"inbox_message_id": message.id})
-        )
-        return record.id
-
     try:
         async with asyncio.timeout(8):
             new = None
@@ -323,9 +314,9 @@ async def test_heartbeat_discard_late_background_image_description(
             traces = {
                 event.metadata["round_id"]: event.metadata["background_images"] for event in events
             }
-            assert traces[round_id(old)]["status"] == "cancelled"
+            assert traces[old.id]["status"] == "cancelled"
             if new is not None:
-                assert traces[round_id(new)]["status"] == "completed"
+                assert traces[new.id]["status"] == "completed"
                 saved = store.get_visible_image(new.conversation, new.id, 0)
                 assert saved is not None and saved[2] == InboxImageNote("vlm", "新会话图注")
     finally:
