@@ -9,6 +9,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Literal
 
+from aureus.attention.focus_memory import focus_record_key
 from aureus.body import EnergyTier
 from aureus.common.time_format import format_local_time
 from aureus.common.web_identity import WEB_CHANNEL_NAME
@@ -54,6 +55,7 @@ from aureus.organs import OrganRequest
 from aureus.organs.topology import resolve_task_organ
 from aureus.safety import ACTION_CALL_ORGAN, ACTION_REPLY_TO_USER
 from aureus.timeline import TimelineQuery, TimelineRecord
+from aureus.timeline.focus_memory import FocusItemKey
 
 if TYPE_CHECKING:
     from aureus.heartbeat.main_loop import Heartbeat
@@ -98,7 +100,7 @@ class PlannerNavigation:
         self._last_natural_unread: frozenset[tuple[ConversationKey, int, datetime | None]] = (
             frozenset()
         )
-        self._focus_review_ids: set[int] = set()
+        self._focus_review_ids: set[FocusItemKey] = set()
         self._lobby_directory: ListPlatformConversations | None = None
         self._viewport_task: asyncio.Task[None] | None = None
 
@@ -551,9 +553,10 @@ class PlannerNavigation:
             return
 
         records = tuple(
-            record for record in page.messages if record.id not in self._focus_review_ids
+            record for record in page.messages
+            if focus_record_key(record) not in self._focus_review_ids
         )
-        record_ids = tuple(record.id for record in records)
+        record_ids = tuple(focus_record_key(record) for record in records)
         if not record_ids:
             return
         self._focus_review_ids.update(record_ids)

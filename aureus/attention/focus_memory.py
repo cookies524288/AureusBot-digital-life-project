@@ -75,6 +75,12 @@ class FocusSelection(BaseModel):
         return value[:_MAX_REASON_CHARS] if isinstance(value, str) else value
 
 
+def focus_record_key(record: TimelineRecord) -> FocusItemKey:
+    """使用明确来源与原件编号识别精选记录。"""
+    source_kind = record.metadata.get("source_kind")
+    return ("inbox" if source_kind == "inbox" else "timeline", record.id)
+
+
 def build_focus_select_request(
     messages: Sequence[TimelineRecord],
     user_name: str,
@@ -206,9 +212,9 @@ class FocusMemory:
         """并行筛选当前页未审消息，只保存页内存在的编号。"""
         if self._selection_retry_at is not None and now < self._selection_retry_at:
             return
-        keys = [self._record_key(record) for record in records]
+        keys = [focus_record_key(record) for record in records]
         unseen = set(await asyncio.to_thread(self.store.unseen, keys))
-        pending = [record for record in records if self._record_key(record) in unseen]
+        pending = [record for record in records if focus_record_key(record) in unseen]
         if not pending:
             return
         try:
@@ -256,11 +262,11 @@ class FocusMemory:
             return
         await asyncio.to_thread(
             self.store.add_items,
-            [(self._record_key(record), reason) for record in records],
+            [(focus_record_key(record), reason) for record in records],
             source="rule",
             scope_label=scope_label,
             now=now,
-            seen_ids=[self._record_key(record) for record in records],
+            seen_ids=[focus_record_key(record) for record in records],
         )
 
     async def record_activity(
@@ -313,12 +319,6 @@ class FocusMemory:
         return await self.summary(), json.dumps(
             {"精选消息": focus_rows, "自我轨迹": activities}, ensure_ascii=False
         )
-
-    @staticmethod
-    def _record_key(record: TimelineRecord) -> FocusItemKey:
-        """使用明确来源与原件编号识别精选记录。"""
-        source_kind = record.metadata.get("source_kind")
-        return ("inbox" if source_kind == "inbox" else "timeline", record.id)
 
     async def _get_records(self, keys: Sequence[FocusItemKey]) -> list[TimelineRecord | None]:
         """按原件来源从 timeline 或 inbox 读取工作记忆正文。"""

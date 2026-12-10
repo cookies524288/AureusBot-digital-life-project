@@ -1,6 +1,8 @@
 """focus 审阅在关闭和急停时遵守后台任务生命周期。"""
 
 import asyncio
+import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -55,6 +57,42 @@ async def test_focus_review_is_deduplicated_and_cancelled(tmp_path: Path, stop: 
         assert not heart._navigation._focus_review_ids
         assert heart.focus_memory_store.unseen([record.id]) == [record.id]
     finally:
+        await heart.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
+
+
+@pytest.mark.asyncio
+async def test_review_pages_with_same_id_and_different_sources(tmp_path: Path) -> None:
+    seen: list[str] = []
+    release = asyncio.Event()
+
+    class SlowFocus(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            [item] = json.loads(request.prompt)["messages"]
+            seen.append(item["source_kind"])
+            await release.wait()
+            return OrganResponse(request.organ_id, '{"items": []}')
+
+    rig = make_rig([], tmp_path, None, organs=SlowFocus(None))
+    heart = rig.heartbeat
+    heart.update_available_organs(frozenset({"focus"}))
+    record = await rig.timeline.async_append("message", "本地消息", ActorType.PERSON)
+    page = ViewportPage("本地", 0, 1, False, False, 0, None, (record,))
+    inbox_record = record.model_copy(
+        update={"metadata": {"source_kind": "inbox"}, "content": "群消息"}
+    )
+    inbox_page = replace(page, scope_label="群", messages=(inbox_record,))
+    try:
+        for view in (page, inbox_page, inbox_page):
+            heart._navigation.review_page(view)
+        assert len(heart._focus_tasks) == 2
+        release.set()
+        await asyncio.gather(*heart._focus_tasks)
+        assert sorted(seen) == ["inbox", "timeline"]
+        assert not heart._navigation._focus_review_ids
+    finally:
+        release.set()
         await heart.shut_down()
         rig.timeline.close()
         rig.ledger.close()
