@@ -1231,9 +1231,12 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         inbox=inbox_store,
         can_show_summary=can_show_summary,
         profile_refresh=profile_refresh,
-        suggest_emoji_replacement=suggest_emoji_replacement,
+        suggest_emoji_replacement=(
+            (lambda request: bridge.call(
+                lambda: suggest_emoji_replacement(request), name="gateway.emoji_suggestion"
+            )) if suggest_emoji_replacement is not None else None
+        ),
         emoji_vector_coverage=embedding_progress.emoji_coverage if embedding_progress else None,
-        bridge=bridge,
         on_change=publish_resource,
     )
 
