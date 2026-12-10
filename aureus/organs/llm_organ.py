@@ -555,6 +555,14 @@ class LLMOrgan:
             attempts.append(attempt)
             # from None：不带上原始异常，免得追踪信息里带出请求头里的密钥。
             raise _RouteFailureError(reason, retryable=_retryable(error)) from None
+        if tools is not None and tool_calls is None:
+            logger.warning(
+                "器官 {} 的模型 {} 工具调用无效：原因={} 详情={}",
+                self.organ_id,
+                route.model.name,
+                tools.invalid_reason or "unknown",
+                tools.invalid_detail or "-",
+            )
         if not usage.known:
             usage = self._estimate_usage(route, messages, 1, extra_bytes)
         if self.organ_id != "voice":

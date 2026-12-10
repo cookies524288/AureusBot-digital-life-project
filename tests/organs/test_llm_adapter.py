@@ -727,21 +727,39 @@ async def test_planner_transports_tools_and_continues_with_a_correlated_tool_res
     [("read", "{"), ("read", "[]"), ("read", '{"query": NaN}'), ("unknown", "{}")],
 )
 async def test_malformed_tool_call_disables_the_entire_batch_and_keeps_usage(
-    keys: KeyResolver, name: str, arguments: str
+    keys: KeyResolver, name: str, arguments: str, caplog: pytest.LogCaptureFixture
 ) -> None:
+    import logging
+
     raw = make_response("这不是聊天回复", 10, 5)
     raw.choices[0].message.tool_calls = [
         make_tool_fragment("{}", call_id="call_stop", name="stop"),
         make_tool_fragment(arguments, call_id="call_read", name=name),
     ]
     completion = FakeCompletion(raw)
-    response = await make_planner(completion, keys).process(
-        OrganRequest("planner", "规划材料", tools=(STOP_TOOL, READ_TOOL))
-    )
+    sink = logger.add(caplog.handler, format="{message}", level="WARNING")
+    try:
+        with caplog.at_level(logging.WARNING, logger="aureus.organs.llm_organ"):
+            response = await make_planner(completion, keys).process(
+                OrganRequest("planner", "规划材料", tools=(STOP_TOOL, READ_TOOL))
+            )
+    finally:
+        logger.remove(sink)
     assert response.tool_calls == () and response.suggestion == ""
     assert response.metadata["tool_calls_invalid"] is True
     assert response.attempts[0].budget_tokens == 15
     assert len(completion.calls) == 1
+    expected_reason = {
+        "{": "invalid_arguments_json",
+        "[]": "arguments_not_object",
+        '{"query": NaN}': "invalid_arguments_json",
+        "{}": "undeclared_tool",
+    }[arguments]
+    assert expected_reason in caplog.text
+    assert "planner" in caplog.text and "big" in caplog.text
+    assert "这不是聊天回复" not in caplog.text
+    assert "规划材料" not in caplog.text
+    assert arguments not in caplog.text
 
 
 @pytest.mark.asyncio
