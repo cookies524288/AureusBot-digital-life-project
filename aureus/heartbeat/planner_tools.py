@@ -117,6 +117,7 @@ def _final_decision_calls(
     if not calls:
         logger.warning("规划器最终调用没有选择工具（可能只回了文字）：轮次=%d", round_number)
         return None
+    first_call = calls[0]
     reply = next((call for call in calls if call.name == "reply"), None)
     if reply is None:
         if len(calls) > 1:
@@ -125,8 +126,8 @@ def _final_decision_calls(
                 "规划器最终调用返回了 %d 个工具：%s（轮次=%d）", len(calls), names, round_number
             )
             return None
-        if calls[0].name not in enabled_names:
-            mark_not_run(calls[0], "预算耗尽后的最终调用必须选择终止工具")
+        if first_call.name not in enabled_names:
+            mark_not_run(first_call, "预算耗尽后的最终调用必须选择终止工具")
             return ()
         return calls
     selected = [reply]
