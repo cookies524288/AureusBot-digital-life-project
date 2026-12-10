@@ -23,6 +23,30 @@
   .ov-grid > .ov-slot:nth-child(even) { grid-column: 2; }
   .ov-grid > .ov-slot.vital-signs-panel { grid-column: 1 / -1; }
 }
+/* 精修：两列各自纵向堆叠，左列放运行状态/调用详情/最近动态，右列放精力/状态摘要/聊天界面/后台子代理。 */
+.ov-cols { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0,1.55fr) minmax(0,1fr); gap: var(--layout-header-gap); align-items: start; }
+.ov-col { display: flex; flex-direction: column; gap: var(--layout-header-gap); min-width: 0; }
+@media(max-width:640px) {
+  .ov-cols { grid-template-columns: minmax(0,1fr); gap: var(--layout-card-gap); }
+  .ov-col { gap: var(--layout-card-gap); }
+}
+/* 精修：详情展开沿用动能 token，只作用于总览内的 details。 */
+.console-overview-page { interpolate-size: allow-keywords; }
+.console-overview-page details:not(.ov-about) { overflow: hidden; }
+.console-overview-page details:not(.ov-about)::details-content {
+  block-size: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition: block-size var(--motion-control-time, .24s) var(--motion-ease, cubic-bezier(.22,.72,.24,1)),
+    opacity var(--motion-control-time, .24s) var(--motion-ease, cubic-bezier(.22,.72,.24,1)),
+    content-visibility var(--motion-control-time, .24s) allow-discrete;
+}
+.console-overview-page details:not(.ov-about)[open]::details-content { block-size: auto; opacity: 1; }
+.console-overview-page details:not(.ov-about)[open] > :not(summary) {
+  animation: var(--motion-control-animation, motion-panel-reveal .24s cubic-bezier(.22,.72,.24,1));
+}
+.console-overview-page [data-motion-control-feedback='instant'] details:not(.ov-about)::details-content { transition: none; }
+@media(prefers-reduced-motion:reduce) { .console-overview-page details:not(.ov-about)::details-content { transition: none; } }
 .ov-status-body { display: flex; align-items: center; gap: clamp(var(--space-md),2.5vw,var(--layout-page-y)); }
 .ov-status-body .ov-label { margin-bottom: var(--space-xs); }
 .ov-readout { font-size: var(--text-title); font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
