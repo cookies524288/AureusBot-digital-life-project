@@ -47,6 +47,7 @@ from aureus.heartbeat.events import (
     EVENT_MESSAGE,
 )
 from aureus.heartbeat.inbox_media import InboxMedia
+from aureus.heartbeat.inbox_projection import record_source_kind
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.language_runner import local_language_scope
 from aureus.heartbeat.memory_summary_source import summary_scope_for
@@ -212,13 +213,10 @@ class ConversationContext:
             route_fields = {}
         else:
             key = ConversationKey.from_perception(target)
-            route_fields = {
-                "channel": key.platform,
-                "account_id": key.account_id,
-                "message_type": key.kind,
-                "recipient_id": key.recipient_id,
-                "temporary_group_id": key.temporary_group_id,
-            }
+            rows, _ = await asyncio.to_thread(self.chat_history.inbox_page, key, None, limit)
+            rows = [row for row in rows if row.visibility is target.visibility]
+            statuses = await self.chat_history.pending(key, target.visibility, limit)
+            return (*rows, *statuses)[-limit:]
         visible = []
         before_id = None
         while len(visible) < limit:
@@ -284,7 +282,7 @@ class ConversationContext:
         strategy = material.strategy
         identity = material.identity
         body, reading = material.body, material.reading
-        batch_ids = {record.id for record in messages}
+        batch_ids = {(record_source_kind(record), record.id) for record in messages}
         contact = target.trust is not TrustLevel.VERIFIED_USER
         contact_account = f"{target.channel}:{target.sender_id}" if contact else None
         memory = self._working_memory
@@ -305,25 +303,36 @@ class ConversationContext:
             image_limit = self._image_history_limit(target)
             limit = max(
                 image_limit + len(batch_ids) if image_limit else 0,
-                0 if use_focus else strategy.message_limit,
+                (
+                    0 if use_focus and target.route is None
+                    else strategy.message_limit + len(batch_ids)
+                ),
             )
             recent = await self._recent_history(target, limit) if limit else ()
             image_history = (
-                [record for record in recent if record.id not in batch_ids][-image_limit:]
+                [
+                    record for record in recent
+                    if (record_source_kind(record), record.id) not in batch_ids
+                ][-image_limit:]
                 if image_limit
                 else ()
             )
+            history = []
+            working_context = ""
+            experience_ids = ()
             if use_focus and memory is not None:
                 history, working_context, experience_ids = await self._working_context(
-                    memory, target, batch_ids, strategy.message_limit
+                    memory,
+                    target,
+                    {identifier for kind, identifier in batch_ids if kind == "timeline"},
+                    strategy.message_limit,
                 )
-            else:
+            if not use_focus or target.route is not None:
                 history = [
                     record
-                    for record in recent[-strategy.message_limit :]
-                    if record.id not in batch_ids
-                ]
-                working_context, experience_ids = "", ()
+                    for record in recent
+                    if (record_source_kind(record), record.id) not in batch_ids
+                ][-strategy.message_limit :]
         body_state = self._body_state_for_context(strategy, body, reading)
         now = self._clock.now()
         identity_changes = (
@@ -449,7 +458,7 @@ class ConversationContext:
                 else [
                     record
                     for record in await self._recent_history(target, EMOJI_CONTEXT_LIMIT)
-                    if record.id not in batch_ids
+                    if (record_source_kind(record), record.id) not in batch_ids
                 ]
                 if self.emoji_selector is not None and target.channel == "qq" and target.route
                 else None

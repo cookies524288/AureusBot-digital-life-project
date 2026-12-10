@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
 from aureus.heartbeat.conversation_round import _Heard, _RoundTrace, _Thought
-from aureus.heartbeat.events import EVENT_MESSAGE
+from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.planner_navigation import EnterPlatformConversation
@@ -37,6 +37,7 @@ async def enter(
         navigation.rest()
         return
     inbox = host._platform_inbox
+    stale_age = None
     if key != WEB_KEY:
         if inbox is None:
             navigation.rest()
@@ -44,7 +45,12 @@ async def enter(
         messages = await inbox.enter_navigation(
             key, entry.read_count, now=host._clock.now(), allowed=allowed
         )
-        if messages:
+        if messages and host._config.inbox_stale_message_seconds > 0:
+            latest = max(inbox_message_to_record(row).timestamp for row in messages)
+            age = (host._clock.now() - latest).total_seconds()
+            if age > host._config.inbox_stale_message_seconds:
+                stale_age = age
+        if messages and stale_age is None:
             host._submit_inbox(messages)
             await host._take_in_perceptions(browsing=True, residence=inbox.residence)
             if not host._unanswered:
@@ -63,8 +69,12 @@ async def enter(
         return
     navigation.current = entry.entry
     navigation.page_index = navigation.page_hops = navigation.pending_newer_count = 0
+    navigation.page_anchor = None
     navigation.activity_at = host._clock.now()
     target = navigation._destination(key)
+    if stale_age is not None:
+        age_minutes = int(stale_age // 60)
+        target = replace(target, content=f"浏览旧未读，最近一条距今约 {age_minutes} 分钟。")
     if timed:
         target = replace(target, content="之前决定等待，现在到点回看。")
     record = TimelineRecord(
@@ -91,42 +101,9 @@ async def enter(
         navigation_opened=True,
         planner_continuation=navigation.take_continuation(),
     )
-    if inbox is not None and key != WEB_KEY:
-        rows = await asyncio.to_thread(
-            inbox.store.list_read_history,
-            key,
-            target.visibility,
-            before_id=None,
-            keyword=None,
-            limit=entry.read_count,
-        )
-        job = replace(
-            job,
-            history=tuple(
-                TimelineRecord(
-                    id=-message.id,
-                    timestamp=message.timestamp,
-                    actor_type=ActorType.PERSON
-                    if message.direction == "incoming"
-                    else ActorType.ME,
-                    actor_id=message.sender_name,
-                    visibility=target.visibility,
-                    event_type=EVENT_MESSAGE,
-                    content=message.perception.content,
-                    metadata={
-                        "channel": key.platform,
-                        "message_id": (
-                            message.perception.route.message_id if message.perception.route else ""
-                        ),
-                        "account_id": key.account_id,
-                        "recipient_id": key.recipient_id,
-                        "message_type": key.kind,
-                        "temporary_group_id": key.temporary_group_id,
-                    },
-                )
-                for message in rows
-            ),
-        )
+    if key != WEB_KEY:
+        page = await navigation.conversation_page(key)
+        job = replace(job, history=page.messages)
     if not allowed():
         navigation.current = None
         navigation.rest()

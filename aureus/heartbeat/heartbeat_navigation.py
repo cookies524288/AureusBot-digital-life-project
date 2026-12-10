@@ -87,6 +87,7 @@ class PlannerNavigation:
         self.lobby_due: datetime | None = None
         self.conversation_wait: tuple[datetime, EnterPlatformConversation] | None = None
         self.page_anchor: int | None = None
+        self._platform_anchors: list[int] = []
         self._page_title = ""
         self._page_tools: tuple[PlannerTool, ...] = ()
         self.page_index = 0
@@ -423,7 +424,10 @@ class PlannerNavigation:
         old = await self.conversation_page(key) if direction == "older" else None
         self.page_hops += 1
         if old is not None and old.has_older:
-            if self.page_index == 0:
+            if key.kind != "local":
+                self._platform_anchors[self.page_index:] = [old.messages[0].id]
+                self.page_anchor = old.messages[0].id
+            elif self.page_index == 0:
                 self.page_anchor = old.messages[-1].id + 1
             self.page_index += 1
             self.last_scroll_note = "已翻到更早一页"
@@ -434,6 +438,8 @@ class PlannerNavigation:
             if self.page_index == 0:
                 self.page_anchor = None
                 self.pending_newer_count = 0
+            elif key.kind != "local":
+                self.page_anchor = self._platform_anchors[self.page_index - 1]
             self.last_scroll_note = "已回到最新页" if not self.page_index else "已翻到较新一页"
         page = await self.conversation_page(key)
         await self.record_activity(
@@ -445,13 +451,16 @@ class PlannerNavigation:
     async def conversation_page(self, key: ConversationKey) -> ViewportPage:
         """沿用聊天原件投影，旧页的锚点固定在离开最新页时。"""
         count = self.host._config.viewport_page_size
-        fields = {"channel": key.platform}
         if key.kind != "local":
-            fields.update(
-                account_id=key.account_id, message_type=key.kind, recipient_id=key.recipient_id
+            rows, older = await asyncio.to_thread(
+                self.host._conversation.chat_history.inbox_page, key, self.page_anchor, count
             )
-            if key.temporary_group_id is not None:
-                fields["temporary_group_id"] = key.temporary_group_id
+            return ViewportPage(
+                self.current.display_name if self.current else key.recipient_id,
+                self.page_index, None, older, self.page_index > 0, self.pending_newer_count,
+                self.last_scroll_note, tuple(rows),
+            )
+        fields = {"channel": key.platform}
         limit = (self.page_index + 1) * count
         query_fields: dict[str, str | int | float | bool | None] = {
             field: value for field, value in fields.items() if value is not None

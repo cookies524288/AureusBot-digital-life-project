@@ -10,6 +10,7 @@ from aureus.heartbeat.events import (
     EVENT_REPLY_DELIVERY_FAILED,
     EVENT_SESSION_NOTE_CHANGED,
 )
+from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import TrustLevel
 from aureus.heartbeat.reply_records import (
@@ -141,6 +142,24 @@ class ChatHistory:
         return record.model_copy(
             update={"metadata": {**record.metadata, "chat_references": references}}
         )
+
+    def inbox_page(
+        self, key: ConversationKey, before_id: int | None, limit: int
+    ) -> tuple[list[TimelineRecord], bool]:
+        """读取一页稳定排序的聊天原件，并按当前权限补充引用和媒体说明。"""
+        if self.store is None or not self.allows(key):
+            return [], False
+        rows, has_older = self.store.list_viewport_page(key, before_id=before_id, limit=limit)
+        known = {row.id for row in rows}
+        records = []
+        for row in rows:
+            record = self.references(inbox_message_to_record(row), known)
+            if row.media_notes:
+                record = record.model_copy(
+                    update={"content": "\n".join((record.content, *row.media_notes))}
+                )
+            records.append(record)
+        return records, has_older
 
     async def project(self, record: TimelineRecord) -> TimelineRecord | None:
         """把成功段投影为发言，未确认段仅提示状态，撤回的原件不可见。"""
